@@ -7,26 +7,34 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <random>
 #include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/filter/field.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/ethercat/engine/pool.h"
 #include "driver/ethercat/errors/errors.h"
 #include "driver/ethercat/ethercat.h"
 #include "driver/ethercat/scan_task.h"
+#include "driver/ethercat/slaves.h"
+#include "driver/ethercat/store.h"
 #include "driver/ethercat/testutil/master.h"
+#include "driver/outbox/testutil/testutil.h"
 
 namespace driver::ethercat {
 namespace {
+using SlaveStatus = synnax::ethercat::slave::Status;
+
 /// @brief a loader for a network with no saved slave settings.
 const engine::SlaveConfigs NO_SLAVE_CONFIGS = [](const std::string &,
                                                  const std::string &) {
@@ -49,7 +57,10 @@ protected:
         this->cancel.start();
         this->client = std::make_shared<synnax::Synnax>(new_test_client());
         this->rack = ASSERT_NIL_P(this->client->racks.create("test_rack"));
-        this->ctx = std::make_shared<task::MockContext>(this->client);
+        this->ctx = std::make_shared<task::MockContext>(
+            this->client,
+            ::driver::outbox::testutil::open(this->client->statuses)
+        );
     }
 
     std::shared_ptr<synnax::Synnax> client;
@@ -63,6 +74,85 @@ protected:
             .type = SCAN_TASK_TYPE,
             .internal = true
         };
+    }
+
+    /// @brief returns the slaves of the rack, with their statuses.
+    [[nodiscard]] std::vector<SlaveResource> slaves() const {
+        return ASSERT_NIL_P(this->client->ethercat.slaves.retrieve(
+            synnax::ethercat::slave::Where{.rack = this->rack.key},
+            {.include_status = true}
+        ));
+    }
+
+    /// @brief returns the master of the rack on interface.
+    [[nodiscard]] MasterResource
+    master_on(const std::string &interface = "eth0") const {
+        return ASSERT_NIL_P(this->client->ethercat.masters.retrieve(
+            synnax::ethercat::master::Where{
+                .interface = interface,
+                .rack = this->rack.key,
+            },
+            x::filter::one,
+            {.include_status = true}
+        ));
+    }
+
+    /// @brief returns the slave at position on the bus of interface, with its status.
+    [[nodiscard]] SlaveResource
+    slave_at(const uint16_t position, const std::string &interface = "eth0") const {
+        const auto m = this->master_on(interface);
+        EXPECT_GE(m.slaves.size(), position);
+        return ASSERT_NIL_P(this->client->ethercat.slaves.retrieve(
+            synnax::ethercat::slave::Where{.key = m.slaves.at(position - 1)},
+            x::filter::one,
+            {.include_status = true}
+        ));
+    }
+
+    /// @brief returns the master of the rack on interface, and creates it when the Core
+    /// holds none.
+    [[nodiscard]] MasterResource stored_master(const std::string &interface) const {
+        const auto masters = ASSERT_NIL_P(this->client->ethercat.masters.retrieve(
+            synnax::ethercat::master::Where{
+                .interface = interface,
+                .rack = this->rack.key,
+            }
+        ));
+        if (!masters.empty()) return masters.at(0);
+        MasterResource m{
+            .rack = this->rack.key,
+            .name = interface,
+            .interface = interface,
+        };
+        EXPECT_NIL(this->client->ethercat.masters.create(m));
+        return m;
+    }
+
+    /// @brief stores the slave that props describe at its position on the bus of its
+    /// network, and returns it.
+    SlaveResource store(const slave::Properties &props) const {
+        const auto m = this->stored_master(props.network);
+        auto s = ASSERT_NIL_P(from_properties(props));
+        s.rack = this->rack.key;
+        s.master = m.key;
+        EXPECT_NIL(this->client->ethercat.slaves.create(s));
+        auto order = m.slaves;
+        while (order.size() < props.position)
+            order.push_back(x::uuid::create());
+        order.at(props.position - 1) = s.key;
+        EXPECT_NIL(MasterStore(this->client).write_bus_order(m.key, order));
+        return s;
+    }
+
+    /// @brief sets the field at path of the slave with key to value.
+    void
+    set(const synnax::ethercat::slave::Key &key,
+        const std::string &path,
+        const x::json::json &value) const {
+        ASSERT_NIL(this->client->ethercat.slaves.dispatch(
+            key,
+            {synnax::ethercat::slave::set({.path = {path}, .value = value})}
+        ));
     }
 
     void TearDown() override { this->cancel.stop(); }
@@ -111,13 +201,12 @@ protected:
         );
     }
 
-    /// @brief scans once and returns the status of the only slave device.
-    [[nodiscard]] synnax::device::Status scan_status() const {
-        const auto devices = ASSERT_NIL_P(
-            this->scanner->scan(common::ScannerContext{.count = 1})
-        );
-        EXPECT_EQ(devices.size(), 1);
-        return devices.at(0).status.value();
+    /// @brief scans once and returns the status of the only slave.
+    [[nodiscard]] SlaveStatus scan_status(const std::size_t count = 1) const {
+        ASSERT_NIL_P(this->scanner->scan(common::ScannerContext{.count = count}));
+        const auto got = this->slaves();
+        EXPECT_EQ(got.size(), 1);
+        return got.at(0).status.value();
     }
 };
 
@@ -314,63 +403,59 @@ TEST_F(EtherCATScanProbeTest, ProbesAnInterfaceWithNoSlavesEverySixthScan) {
 }
 
 namespace {
-/// @brief a configured device on eth0.
-const std::unordered_map<std::string, synnax::device::Device> CONFIGURED_ON_ETH0{
-    {"saved",
-     {.key = "saved",
-      .model = SLAVE_DEVICE_MODEL,
-      .configured = true,
-      .properties = {{"network", "eth0"}}}},
+/// @brief a slave on eth0 that no test bus holds.
+const slave::Properties SAVED_ON_ETH0{
+    .network = "eth0",
+    .position = 1,
+    .vendor_id = 0x9,
+    .product_code = 0x9,
+    .name = "Saved",
 };
 }
 
-/// @brief it should scan an interface that holds configured devices and has no slaves
-/// on each scan, report it, and show its slaves on the first scan that finds them.
+/// @brief it should scan an interface that holds configured slaves and has no slaves
+/// on each scan, report it, and save its slaves on the first scan that finds them.
 TEST_F(EtherCATScanProbeTest, ScansAnEmptyInterfaceWithConfiguredDevicesOnEachScan) {
+    this->set(this->store(SAVED_ON_ETH0).key, "identifier", "saved");
     this->master->set_name("Ethernet");
     this->master->inject_scan_error(
         x::errors::Error(errors::NO_SLAVES_FOUND, "no EtherCAT modules found on eth0")
     );
     for (std::size_t i = 0; i < 7; ++i) {
-        const auto [scanned, err] = this->scanner->scan(
-            {.count = i, .devices = &CONFIGURED_ON_ETH0}
-        );
+        const auto err = this->scanner->scan({.count = i}).second;
         ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
         EXPECT_EQ(
             err.data(),
             "No module answered on Ethernet. Check the cable and the power of the "
             "first module."
         );
-        EXPECT_TRUE(scanned.empty());
     }
     EXPECT_EQ(this->master->call_count("scan"), 7);
+    EXPECT_EQ(this->slaves().size(), 1);
     this->master->inject_scan_error(x::errors::NIL);
     this->master->add_slave(
         slave::Properties{.position = 1, .vendor_id = 0x1, .product_code = 0x2}
     );
-    EXPECT_EQ(
-        ASSERT_NIL_P(this->scanner->scan({.count = 7, .devices = &CONFIGURED_ON_ETH0}))
-            .size(),
-        1
-    );
+    ASSERT_NIL_P(this->scanner->scan({.count = 7}));
+    EXPECT_EQ(this->slave_at(1).vendor_id, 0x1);
 }
 
 /// @brief it should probe an empty interface every sixth scan when it holds only
-/// devices that a scan found.
+/// slaves that a scan found.
 TEST_F(EtherCATScanProbeTest, ProbesAnEmptyInterfaceWithUnconfiguredDevices) {
+    this->store(SAVED_ON_ETH0);
     this->master->inject_scan_error(
         x::errors::Error(errors::NO_SLAVES_FOUND, "no EtherCAT modules found on eth0")
     );
-    auto devices = CONFIGURED_ON_ETH0;
-    devices.at("saved").configured = false;
     for (std::size_t i = 0; i < 7; ++i)
-        ASSERT_NIL_P(this->scanner->scan({.count = i, .devices = &devices}));
+        ASSERT_NIL_P(this->scanner->scan({.count = i}));
     EXPECT_EQ(this->master->call_count("scan"), 2);
 }
 
-/// @brief it should scan an interface with configured devices whose replies a filter
+/// @brief it should scan an interface with configured slaves whose replies a filter
 /// blocks on each scan, and report the filter and its interface.
 TEST_F(EtherCATScanProbeTest, ScansABlockedInterfaceWithConfiguredDevicesOnEachScan) {
+    this->set(this->store(SAVED_ON_ETH0).key, "identifier", "saved");
     const auto blocked = x::errors::Error(
         errors::REPLIES_BLOCKED,
         "No EtherCAT modules found on Ethernet. The DewesoftX \"EthercatDAQ Filter\" "
@@ -378,9 +463,7 @@ TEST_F(EtherCATScanProbeTest, ScansABlockedInterfaceWithConfiguredDevicesOnEachS
     );
     this->master->inject_scan_error(blocked);
     for (std::size_t i = 0; i < 7; ++i) {
-        const auto err = this->scanner
-                             ->scan({.count = i, .devices = &CONFIGURED_ON_ETH0})
-                             .second;
+        const auto err = this->scanner->scan({.count = i}).second;
         ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
         EXPECT_EQ(err.data(), blocked.data());
     }
@@ -392,15 +475,15 @@ TEST_F(EtherCATScanProbeTest, ScansABlockedInterfaceWithConfiguredDevicesOnEachS
 }
 
 /// @brief it should show the text of the master when the network port of an interface
-/// with configured devices has no link.
+/// with configured slaves has no link.
 TEST_F(EtherCATScanProbeTest, ShowsWhyAnInterfaceWithConfiguredDevicesHasNoLink) {
+    this->set(this->store(SAVED_ON_ETH0).key, "identifier", "saved");
     const auto no_link = x::errors::Error(
         errors::NO_LINK,
         "No EtherCAT modules found on igh:0. Its network port has no link."
     );
     this->master->inject_scan_error(no_link);
-    const auto err = this->scanner->scan({.count = 0, .devices = &CONFIGURED_ON_ETH0})
-                         .second;
+    const auto err = this->scanner->scan({.count = 0}).second;
     ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
     EXPECT_EQ(err.data(), no_link.data());
 }
@@ -430,8 +513,8 @@ TEST_F(EtherCATScanProbeTest, ReportsAnInterfaceWhoseRepliesAreBlockedOnEachScan
     ASSERT_NIL_P(this->scanner->scan({.count = 12}));
 }
 
-/// @brief scans an adapter with a filter and no devices, and an adapter with one
-/// device.
+/// @brief scans an adapter with a filter and a slave that the Core holds from it, and
+/// an adapter with one slave.
 class EtherCATScanFilterTest : public EtherCATScanTest {
 protected:
     const x::errors::Error blocked = x::errors::Error(
@@ -442,11 +525,21 @@ protected:
     std::unique_ptr<Scanner> scanner;
     /// @brief the master of the adapter with the filter.
     std::shared_ptr<testutil::Master> filtered = std::make_shared<testutil::Master>();
-    /// @brief the master of the adapter with one device.
+    /// @brief the master of the adapter with one slave.
     std::shared_ptr<testutil::Master> bus = std::make_shared<testutil::Master>();
+    /// @brief a slave that the Core holds from the adapter with the filter.
+    SlaveResource saved;
 
     void SetUp() override {
         EtherCATScanTest::SetUp();
+        this->saved = this->store(
+            slave::Properties{
+                .network = "eth0",
+                .position = 1,
+                .vendor_id = 0x9,
+                .name = "Saved",
+            }
+        );
         this->filtered->inject_scan_error(this->blocked);
         this->bus->add_slave(
             slave::Properties{
@@ -461,12 +554,7 @@ protected:
         manager->configure("eth1", this->bus);
         this->scanner = std::make_unique<Scanner>(
             this->ctx,
-            synnax::task::Task{
-                .rack = this->rack.key,
-                .name = "EtherCAT Scanner",
-                .type = SCAN_TASK_TYPE,
-                .internal = true,
-            },
+            this->scan_task(),
             ScanTaskConfig{},
             std::make_shared<engine::Pool>(std::move(manager), NO_SLAVE_CONFIGS),
             [this](const std::vector<std::string> &interfaces) {
@@ -480,11 +568,11 @@ protected:
     std::vector<std::vector<std::string>> disabled;
     /// @brief the error that turning off the filter returns.
     x::errors::Error disable_err = x::errors::NIL;
-    /// @brief a device that the Core holds from the adapter with the filter.
-    const std::unordered_map<std::string, synnax::device::Device> saved{
-        {"saved",
-         synnax::device::Device{.key = "saved", .properties = {{"network", "eth0"}}}},
-    };
+
+    /// @brief deletes the slave that the Core holds from the adapter with the filter.
+    void delete_saved() const {
+        ASSERT_NIL(this->client->ethercat.slaves.del({this->saved.key}));
+    }
 
     /// @brief runs the command that turns off the filter, and returns its status.
     [[nodiscard]] synnax::task::Status disable_filter() const {
@@ -499,14 +587,12 @@ protected:
 /// @brief it should send the interfaces whose replies the filter blocks as status data,
 /// and no data once it reports none.
 TEST_F(EtherCATScanFilterTest, SendsTheFilteredInterfacesAsStatusData) {
-    ASSERT_OCCURRED_AS_P(
-        this->scanner->scan({.devices = &this->saved}),
-        common::PARTIAL_SCAN_ERROR
-    );
+    ASSERT_OCCURRED_AS_P(this->scanner->scan({}), common::PARTIAL_SCAN_ERROR);
     EXPECT_EQ(
         this->scanner->status_data(),
         (x::json::json::object_t{{"filtered", x::json::json::array({"eth0"})}})
     );
+    this->delete_saved();
     ASSERT_NIL_P(this->scanner->scan({}));
     EXPECT_EQ(this->scanner->status_data(), std::nullopt);
 }
@@ -514,28 +600,19 @@ TEST_F(EtherCATScanFilterTest, SendsTheFilteredInterfacesAsStatusData) {
 /// @brief it should report no filtered interface once a scan lacks the permission to
 /// open an adapter.
 TEST_F(EtherCATScanFilterTest, ReportsNoFilterWhenAScanLacksPermission) {
-    ASSERT_OCCURRED_AS_P(
-        this->scanner->scan({.devices = &this->saved}),
-        common::PARTIAL_SCAN_ERROR
-    );
+    ASSERT_OCCURRED_AS_P(this->scanner->scan({}), common::PARTIAL_SCAN_ERROR);
     ASSERT_NE(this->scanner->status_data(), std::nullopt);
     this->filtered->inject_scan_error(
         x::errors::Error(errors::PERMISSION_DENIED, "permission denied opening eth0")
     );
-    // The scanner probes an adapter with no devices again on the sixth scan.
-    ASSERT_OCCURRED_AS_P(
-        this->scanner->scan({.count = 6, .devices = &this->saved}),
-        errors::PERMISSION_DENIED
-    );
+    // The scanner probes an adapter with no slaves again on the sixth scan.
+    ASSERT_OCCURRED_AS_P(this->scanner->scan({.count = 6}), errors::PERMISSION_DENIED);
     EXPECT_EQ(this->scanner->status_data(), std::nullopt);
 }
 
 /// @brief it should turn off the filter on the interfaces that the last scan reported.
 TEST_F(EtherCATScanFilterTest, TurnsOffTheFilterOnTheReportedInterfaces) {
-    ASSERT_OCCURRED_AS_P(
-        this->scanner->scan({.devices = &this->saved}),
-        common::PARTIAL_SCAN_ERROR
-    );
+    ASSERT_OCCURRED_AS_P(this->scanner->scan({}), common::PARTIAL_SCAN_ERROR);
     const auto status = this->disable_filter();
     ASSERT_EQ(this->disabled.size(), 1);
     EXPECT_EQ(this->disabled[0], std::vector<std::string>{"eth0"});
@@ -553,34 +630,25 @@ TEST_F(EtherCATScanFilterTest, TurnsOffTheFilterOnTheReportedInterfaces) {
 /// @brief it should report no filter on the interfaces it started to turn off until
 /// their next probe, a full interval later.
 TEST_F(EtherCATScanFilterTest, ReportsNoFilterUntilTheProbeAfterATurnOff) {
-    ASSERT_OCCURRED_AS_P(
-        this->scanner->scan({.devices = &this->saved}),
-        common::PARTIAL_SCAN_ERROR
-    );
+    ASSERT_OCCURRED_AS_P(this->scanner->scan({}), common::PARTIAL_SCAN_ERROR);
     ASSERT_EQ(this->disable_filter().variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(this->disable_filter().variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(this->disabled.size(), 1);
-    ASSERT_NIL_P(this->scanner->scan({.count = 1, .devices = &this->saved}));
-    ASSERT_NIL_P(this->scanner->scan({.count = 6, .devices = &this->saved}));
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    ASSERT_NIL_P(this->scanner->scan({.count = 6}));
     EXPECT_EQ(this->scanner->status_data(), std::nullopt);
-    ASSERT_OCCURRED_AS_P(
-        this->scanner->scan({.count = 7, .devices = &this->saved}),
-        common::PARTIAL_SCAN_ERROR
-    );
+    ASSERT_OCCURRED_AS_P(this->scanner->scan({.count = 7}), common::PARTIAL_SCAN_ERROR);
     EXPECT_NE(this->scanner->status_data(), std::nullopt);
 }
 
 /// @brief it should report no filter on an interface that a command started to turn off
 /// during the scan.
 TEST_F(EtherCATScanFilterTest, ReportsNoFilterTurnedOffDuringAScan) {
-    ASSERT_OCCURRED_AS_P(
-        this->scanner->scan({.devices = &this->saved}),
-        common::PARTIAL_SCAN_ERROR
-    );
+    ASSERT_OCCURRED_AS_P(this->scanner->scan({}), common::PARTIAL_SCAN_ERROR);
     this->bus->on_scan([this] {
         EXPECT_EQ(this->disable_filter().variant, synnax::status::VARIANT_SUCCESS);
     });
-    ASSERT_NIL_P(this->scanner->scan({.count = 1, .devices = &this->saved}));
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
     EXPECT_EQ(this->scanner->status_data(), std::nullopt);
 }
 
@@ -590,10 +658,7 @@ TEST_F(EtherCATScanFilterTest, ReportsWhyTheFilterIsStillOn) {
         errors::FILTER_ERROR,
         "Windows could not start PowerShell (error 5)."
     );
-    ASSERT_OCCURRED_AS_P(
-        this->scanner->scan({.devices = &this->saved}),
-        common::PARTIAL_SCAN_ERROR
-    );
+    ASSERT_OCCURRED_AS_P(this->scanner->scan({}), common::PARTIAL_SCAN_ERROR);
     const auto status = this->disable_filter();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to turn off the DewesoftX filter");
@@ -604,6 +669,7 @@ TEST_F(EtherCATScanFilterTest, ReportsWhyTheFilterIsStillOn) {
 
 /// @brief it should change nothing when the last scan reported no filter.
 TEST_F(EtherCATScanFilterTest, ChangesNothingWhenTheScanReportedNoFilter) {
+    this->delete_saved();
     ASSERT_NIL_P(this->scanner->scan({}));
     const auto status = this->disable_filter();
     EXPECT_TRUE(this->disabled.empty());
@@ -611,18 +677,21 @@ TEST_F(EtherCATScanFilterTest, ChangesNothingWhenTheScanReportedNoFilter) {
     EXPECT_EQ(status.description, "The DewesoftX filter blocks no adapter.");
 }
 
-/// @brief it should not report the filter of an adapter with no devices while another
-/// adapter shows devices.
+/// @brief it should not report the filter of an adapter with no slaves while another
+/// adapter shows slaves.
 TEST_F(EtherCATScanFilterTest, IgnoresTheFilterOfAnAdapterWithNoDevices) {
-    EXPECT_EQ(ASSERT_NIL_P(this->scanner->scan({})).size(), 1);
+    this->delete_saved();
+    ASSERT_NIL_P(this->scanner->scan({}));
+    EXPECT_EQ(this->master_on("eth1").slaves.size(), 1);
 }
 
-/// @brief it should report the filter of an adapter that the Core holds devices from.
+/// @brief it should report the filter of an adapter that the Core holds slaves from,
+/// and save the slaves of the other adapter.
 TEST_F(EtherCATScanFilterTest, ReportsTheFilterOfAnAdapterThatHadDevices) {
-    const auto [devices, err] = this->scanner->scan({.devices = &this->saved});
+    const auto err = this->scanner->scan({}).second;
     ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
     EXPECT_EQ(err.data(), this->blocked.data());
-    EXPECT_EQ(devices.size(), 1);
+    EXPECT_EQ(this->master_on("eth1").slaves.size(), 1);
 }
 
 /// @brief it should return a partial scan error for an interface it cannot open, then
@@ -631,10 +700,10 @@ TEST_F(EtherCATScanProbeTest, ReturnsAnInterfaceItCannotScanAsAPartialScan) {
     this->master->inject_scan_error(
         x::errors::Error(errors::MASTER_INIT_ERROR, "cannot open eth0")
     );
-    const auto [devices, err] = this->scanner->scan({});
+    const auto err = this->scanner->scan({}).second;
     ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
     EXPECT_EQ(err.data(), "Cannot open eth0.");
-    EXPECT_TRUE(devices.empty());
+    EXPECT_TRUE(this->slaves().empty());
     this->master->inject_scan_error(x::errors::NIL);
     ASSERT_NIL_P(this->scanner->scan({.count = 1}));
 }
@@ -667,14 +736,15 @@ TEST_F(EtherCATScanTest, ScanTaskFailsToConfigureWithoutAPacketCaptureLibrary) {
     );
 }
 
-/// @brief it should give each slave device the name of its network that the user knows,
-/// and keep the location by network key.
-TEST_F(EtherCATScanStatusTest, GivesEachSlaveTheNameOfItsNetwork) {
+/// @brief it should save the master of each bus with the name of its network that the
+/// user knows.
+TEST_F(EtherCATScanStatusTest, NamesTheMasterAfterItsNetwork) {
     this->master->set_name("Ethernet 2");
-    const auto devices = ASSERT_NIL_P(this->scanner->scan({.count = 1}));
-    ASSERT_EQ(devices.size(), 1);
-    EXPECT_EQ(devices[0].properties.at("network_name"), "Ethernet 2");
-    EXPECT_EQ(devices[0].location, "eth0.Slot 1");
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    const auto m = this->master_on();
+    EXPECT_EQ(m.name, "Ethernet 2");
+    EXPECT_EQ(m.network_name, "Ethernet 2");
+    EXPECT_EQ(this->slave_at(1).master, m.key);
 }
 
 /// @brief it should show the discovery result in the status of a slave while the bus is
@@ -683,32 +753,31 @@ TEST_F(EtherCATScanStatusTest, SlaveOnStoppedBusShowsDiscovery) {
     const auto status = this->scan_status();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(status.message, "Discovered (1 inputs, 0 outputs)");
-    EXPECT_TRUE(status.details.connected);
 }
 
-/// @brief it should key a slave with a serial number by its vendor, product, and
-/// serial, not by its position.
-TEST_F(EtherCATScanStatusTest, KeysASlaveBySerialNumber) {
-    const auto devices = ASSERT_NIL_P(
-        this->scanner->scan(common::ScannerContext{.count = 1})
-    );
-    ASSERT_EQ(devices.size(), 1);
-    EXPECT_EQ(devices.at(0).key, "ethercat_1_2_12345");
+/// @brief it should save the identity and PDO entries of a new slave.
+TEST_F(EtherCATScanStatusTest, SavesTheIdentityOfANewSlave) {
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    const auto s = this->slave_at(1);
+    EXPECT_EQ(s.name, "Test Module");
+    EXPECT_EQ(s.serial, 12345U);
+    EXPECT_EQ(s.vendor_id, 0x1U);
+    EXPECT_EQ(s.product_code, 0x2U);
+    ASSERT_EQ(s.pdos.inputs.size(), 1);
+    EXPECT_EQ(s.pdos.inputs[0].index, 0x6000);
+    EXPECT_EQ(s.pdos.inputs[0].pdo_index, 0x1A00);
+}
+
+/// @brief it should keep the key of a slave on a rescan.
+TEST_F(EtherCATScanStatusTest, KeepsTheKeyOfASlaveOnARescan) {
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    const auto key = this->slave_at(1).key;
+    ASSERT_NIL_P(this->scanner->scan({.count = 2}));
+    EXPECT_EQ(this->slave_at(1).key, key);
+    EXPECT_EQ(this->slaves().size(), 1);
 }
 
 namespace {
-using Devices = std::unordered_map<std::string, synnax::device::Device>;
-
-/// @brief adds a stored slave device with key for the slave that props describes.
-void store(Devices &devices, const std::string &key, const slave::Properties &props) {
-    devices[key] = synnax::device::Device{
-        .key = key,
-        .model = SLAVE_DEVICE_MODEL,
-        .name = props.name,
-        .properties = props.to_json().get<x::json::json::object_t>(),
-    };
-}
-
 /// @brief the properties of a slave on network with the given identity.
 slave::Properties identity(
     const uint16_t position,
@@ -727,132 +796,83 @@ slave::Properties identity(
 }
 }
 
-/// @brief it should keep the device of a slave with its serial number after the slave
+/// @brief it should keep the slave of a slave with its serial number after the slave
 /// moves to another position.
-TEST_F(EtherCATScanStatusTest, KeepsTheDeviceOfASlaveThatMoved) {
-    Devices devices;
-    store(devices, "saved", identity(4, 0x2, 12345));
-    const auto scanned = ASSERT_NIL_P(
-        this->scanner->scan({.count = 1, .devices = &devices})
-    );
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_EQ(scanned.at(0).key, "saved");
-    EXPECT_EQ(scanned.at(0).properties.at("position"), 1);
+TEST_F(EtherCATScanStatusTest, KeepsTheSlaveThatMoved) {
+    const auto stored = this->store(identity(4, 0x2, 12345));
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    EXPECT_EQ(this->slave_at(1).key, stored.key);
+    EXPECT_EQ(this->master_on().slaves.size(), 1);
 }
 
-/// @brief it should keep the device of a slave with no serial number at its position.
-TEST_F(EtherCATScanStatusTest, KeepsTheDeviceOfASlaveWithNoSerialAtItsPosition) {
+/// @brief it should keep the slave of a slave with no serial number at its position.
+TEST_F(EtherCATScanStatusTest, KeepsTheSlaveWithNoSerialAtItsPosition) {
     this->master->replace_slave(1, identity(1, 0x2, 0));
-    Devices devices;
-    store(devices, "saved", identity(1, 0x2, 0));
-    const auto scanned = ASSERT_NIL_P(
-        this->scanner->scan({.count = 1, .devices = &devices})
-    );
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_EQ(scanned.at(0).key, "saved");
+    const auto stored = this->store(identity(1, 0x2, 0));
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    EXPECT_EQ(this->slave_at(1).key, stored.key);
 }
 
-/// @brief it should give the serial number to a device saved without one at the
+/// @brief it should give the serial number to a slave saved without one at the
 /// position of a slave of the same model.
-TEST_F(EtherCATScanStatusTest, GivesTheSerialToADeviceSavedWithoutOne) {
-    Devices devices;
-    store(devices, "ethercat_eth0_1_2_1", identity(1, 0x2, 0));
-    const auto scanned = ASSERT_NIL_P(
-        this->scanner->scan({.count = 1, .devices = &devices})
-    );
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_EQ(scanned.at(0).key, "ethercat_eth0_1_2_1");
-    EXPECT_EQ(scanned.at(0).properties.at("serial"), 12345);
+TEST_F(EtherCATScanStatusTest, GivesTheSerialToASlaveSavedWithoutOne) {
+    const auto stored = this->store(identity(1, 0x2, 0));
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    const auto s = this->slave_at(1);
+    EXPECT_EQ(s.key, stored.key);
+    EXPECT_EQ(s.serial, 12345U);
 }
 
-/// @brief it should give a new device to a slave at the position of a saved device of
+/// @brief it should give a new slave to a slave at the position of a saved slave of
 /// another model.
-TEST_F(EtherCATScanStatusTest, KeepsADeviceOfAnotherModelAtThePosition) {
-    Devices devices;
-    store(devices, "ethercat_eth0_1_3_1", identity(1, 0x3, 0));
-    const auto scanned = ASSERT_NIL_P(
-        this->scanner->scan({.count = 1, .devices = &devices})
-    );
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_EQ(scanned.at(0).key, "ethercat_1_2_12345");
+TEST_F(EtherCATScanStatusTest, KeepsASlaveOfAnotherModelAtThePosition) {
+    const auto stored = this->store(identity(1, 0x3, 0));
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    EXPECT_NE(this->slave_at(1).key, stored.key);
+    EXPECT_EQ(this->slaves().size(), 2);
 }
 
-/// @brief it should give a new device to a slave at the position of a saved device of
+/// @brief it should give a new slave to a slave at the position of a saved slave of
 /// another unit of its model.
-TEST_F(EtherCATScanStatusTest, KeepsTheDeviceOfAnotherUnitAtThePosition) {
-    Devices devices;
-    store(devices, "replaced", identity(1, 0x2, 777));
-    const auto scanned = ASSERT_NIL_P(
-        this->scanner->scan({.count = 1, .devices = &devices})
-    );
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_EQ(scanned.at(0).key, "ethercat_1_2_12345");
+TEST_F(EtherCATScanStatusTest, KeepsTheSlaveOfAnotherUnitAtThePosition) {
+    const auto stored = this->store(identity(1, 0x2, 777));
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    EXPECT_NE(this->slave_at(1).key, stored.key);
+    EXPECT_EQ(this->slaves().size(), 2);
 }
 
-/// @brief it should give a slave with no serial number a new key when a device that
-/// moved with another slave holds the key of its position.
-TEST_F(EtherCATScanStatusTest, GivesANewKeyWhenAMovedDeviceHoldsTheKey) {
+/// @brief it should give a slave with no serial number a new key when a slave that
+/// moved holds the key of its position.
+TEST_F(EtherCATScanStatusTest, GivesANewKeyWhenAMovedSlaveHoldsTheKey) {
     this->master->replace_slave(1, identity(1, 0x2, 0));
     this->master->add_slave(identity(2, 0x2, 777));
-    Devices devices;
-    store(devices, "ethercat_eth0_1_2_1", identity(1, 0x2, 777));
-    const auto scanned = ASSERT_NIL_P(
-        this->scanner->scan({.count = 1, .devices = &devices})
-    );
-    ASSERT_EQ(scanned.size(), 2);
-    EXPECT_EQ(scanned.at(0).key, "ethercat_eth0_1_2_1_2");
-    EXPECT_EQ(scanned.at(1).key, "ethercat_eth0_1_2_1");
-    EXPECT_EQ(scanned.at(1).properties.at("position"), 2);
+    const auto stored = this->store(identity(1, 0x2, 777));
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    EXPECT_NE(this->slave_at(1).key, stored.key);
+    EXPECT_EQ(this->slave_at(2).key, stored.key);
 }
 
-/// @brief it should keep a moved device with invalid properties on its slave.
-TEST_F(EtherCATScanStatusTest, KeepsAMovedDeviceWithInvalidProperties) {
+/// @brief it should keep the slave of a slave with no serial number that moved when no
+/// slave holds the position of the stored one.
+TEST_F(EtherCATScanStatusTest, KeepsTheSlaveWithNoSerialThatMoved) {
     this->master->replace_slave(1, identity(1, 0x2, 0));
-    this->master->add_slave(identity(2, 0x2, 777));
-    Devices devices;
-    store(devices, "ethercat_eth0_1_2_1", identity(1, 0x2, 777));
-    devices["ethercat_eth0_1_2_1"].properties["op_mode"] = {
-        {"index", 1},
-        {"assign_activate", 0x0700},
-        {"sync0_cycle", -1},
-    };
-    const auto scanned = ASSERT_NIL_P(
-        this->scanner->scan({.count = 1, .devices = &devices})
-    );
-    ASSERT_EQ(scanned.size(), 2);
-    EXPECT_EQ(scanned.at(0).key, "ethercat_eth0_1_2_1_2");
-    EXPECT_EQ(scanned.at(1).key, "ethercat_eth0_1_2_1");
+    const auto stored = this->store(identity(4, 0x2, 0));
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    EXPECT_EQ(this->slave_at(1).key, stored.key);
 }
 
-/// @brief it should give a new device to a slave with no serial number that moved to
-/// another position, as the scan cannot tell it from another unit of its model.
-TEST_F(EtherCATScanStatusTest, GivesANewDeviceToASlaveWithNoSerialThatMoved) {
+/// @brief it should give a new slave to a slave with no serial number at the position
+/// of a saved slave on another network.
+TEST_F(EtherCATScanStatusTest, GivesANewSlaveToASlaveWithNoSerialOnAnotherNetwork) {
     this->master->replace_slave(1, identity(1, 0x2, 0));
-    Devices devices;
-    store(devices, "ethercat_eth0_1_2_4", identity(4, 0x2, 0));
-    const auto scanned = ASSERT_NIL_P(
-        this->scanner->scan({.count = 1, .devices = &devices})
-    );
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_EQ(scanned.at(0).key, "ethercat_eth0_1_2_1");
+    const auto stored = this->store(identity(1, 0x2, 0, "eth1"));
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    EXPECT_NE(this->slave_at(1).key, stored.key);
 }
 
-/// @brief it should give a new device to a slave with no serial number at the position
-/// of a saved device on another network.
-TEST_F(EtherCATScanStatusTest, GivesANewDeviceToASlaveWithNoSerialOnAnotherNetwork) {
-    this->master->replace_slave(1, identity(1, 0x2, 0));
-    Devices devices;
-    store(devices, "ethercat_eth1_1_2_1", identity(1, 0x2, 0, "eth1"));
-    const auto scanned = ASSERT_NIL_P(
-        this->scanner->scan({.count = 1, .devices = &devices})
-    );
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_EQ(scanned.at(0).key, "ethercat_eth0_1_2_1");
-}
-
-/// @brief it should give the device of a serial number to one slave when slaves on two
+/// @brief it should give the slave of a serial number to one slave when slaves on two
 /// networks have the serial number.
-TEST_F(EtherCATScanTest, GivesADeviceToOneSlaveAcrossNetworks) {
+TEST_F(EtherCATScanTest, GivesASlaveToOneSlaveAcrossNetworks) {
     auto manager = std::make_unique<testutil::Manager>();
     for (const auto *network: {"eth0", "eth1"}) {
         auto master = std::make_shared<testutil::Master>();
@@ -864,26 +884,22 @@ TEST_F(EtherCATScanTest, GivesADeviceToOneSlaveAcrossNetworks) {
         NO_SLAVE_CONFIGS
     );
     Scanner scanner(this->ctx, this->scan_task(), ScanTaskConfig{}, pool, NO_FILTER);
-    Devices devices;
-    store(devices, "saved", identity(1, 0x2, 777));
-    const auto scanned = ASSERT_NIL_P(scanner.scan({.count = 1, .devices = &devices}));
-    ASSERT_EQ(scanned.size(), 2);
-    EXPECT_EQ(scanned.at(0).key, "saved");
-    EXPECT_EQ(scanned.at(1).key, "ethercat_1_2_777");
+    const auto stored = this->store(identity(1, 0x2, 777));
+    ASSERT_NIL_P(scanner.scan({.count = 1}));
+    EXPECT_EQ(this->slave_at(1, "eth0").key, stored.key);
+    EXPECT_NE(this->slave_at(1, "eth1").key, stored.key);
+    EXPECT_EQ(this->slaves().size(), 2);
 }
 
-/// @brief it should save no new device for a slave whose serial number read fails,
+/// @brief it should save no new slave for a slave whose serial number read fails,
 /// discover the slaves again every sixth scan, and report the slave once two
 /// rediscoveries in a row fail to read it.
 TEST_F(EtherCATScanStatusTest, SkipsAndReportsASlaveWhoseSerialReadFails) {
     this->master->fail_serial_read(1, "failed to read 0x1018:04: no response");
-    Devices devices;
-    store(devices, "elsewhere", identity(2, 0x2, 777));
+    this->store(identity(2, 0x2, 777));
     for (size_t i = 0; i < 13; ++i) {
-        const auto [scanned, err] = this->scanner->scan(
-            {.count = i, .devices = &devices}
-        );
-        EXPECT_TRUE(scanned.empty());
+        const auto err = this->scanner->scan({.count = i}).second;
+        EXPECT_EQ(this->slaves().size(), 1);
         if (i < 12) {
             ASSERT_NIL(err);
             continue;
@@ -898,34 +914,29 @@ TEST_F(EtherCATScanStatusTest, SkipsAndReportsASlaveWhoseSerialReadFails) {
     EXPECT_EQ(this->master->call_count("deactivate"), 2);
 }
 
-/// @brief it should keep the stored device and serial number at the position of a
+/// @brief it should keep the stored slave and serial number at the position of a
 /// slave whose serial number read fails.
-TEST_F(EtherCATScanStatusTest, KeepsTheDeviceOfASlaveWhoseSerialReadFails) {
+TEST_F(EtherCATScanStatusTest, KeepsTheSlaveWhoseSerialReadFails) {
     this->master->fail_serial_read(1, "failed to read 0x1018:04: no response");
-    Devices devices;
-    store(devices, "saved", identity(1, 0x2, 777));
-    const auto scanned = ASSERT_NIL_P(
-        this->scanner->scan({.count = 1, .devices = &devices})
-    );
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_EQ(scanned.at(0).key, "saved");
-    EXPECT_EQ(scanned.at(0).properties.at("serial"), 777);
+    const auto stored = this->store(identity(1, 0x2, 777));
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    const auto s = this->slave_at(1);
+    EXPECT_EQ(s.key, stored.key);
+    EXPECT_EQ(s.serial, 777U);
+    EXPECT_EQ(this->slaves().size(), 1);
 }
 
-/// @brief it should keep the stored properties of a slave below PRE-OP, show that it is
+/// @brief it should keep the stored fields of a slave below PRE-OP, show that it is
 /// starting up, and read it at the next rediscovery.
 TEST_F(EtherCATScanStatusTest, ShowsASlaveBelowPreOpAsStartingUp) {
     this->master->set_starting(1, true);
-    Devices devices;
-    store(devices, "saved", identity(1, 0x2, 12345));
+    const auto stored = this->store(identity(1, 0x2, 12345));
     for (size_t i = 0; i < 6; ++i) {
-        const auto scanned = ASSERT_NIL_P(
-            this->scanner->scan({.count = i, .devices = &devices})
-        );
-        ASSERT_EQ(scanned.size(), 1);
-        EXPECT_EQ(scanned.at(0).key, "saved");
-        EXPECT_EQ(scanned.at(0).properties, devices.at("saved").properties);
-        const auto status = scanned.at(0).status.value();
+        ASSERT_NIL_P(this->scanner->scan({.count = i}));
+        const auto s = this->slave_at(1);
+        EXPECT_EQ(s.key, stored.key);
+        EXPECT_EQ(s.pdos.to_json(), stored.pdos.to_json());
+        const auto status = s.status.value();
         EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
         EXPECT_EQ(status.message, "Starting up");
         EXPECT_EQ(
@@ -936,18 +947,19 @@ TEST_F(EtherCATScanStatusTest, ShowsASlaveBelowPreOpAsStartingUp) {
         );
     }
     this->master->set_starting(1, false);
-    const auto read = ASSERT_NIL_P(
-        this->scanner->scan({.count = 6, .devices = &devices})
-    );
-    ASSERT_EQ(read.size(), 1);
-    EXPECT_EQ(read.at(0).key, "saved");
-    EXPECT_EQ(read.at(0).status.value().message, "Discovered (1 inputs, 0 outputs)");
+    ASSERT_NIL_P(this->scanner->scan({.count = 6}));
+    const auto read = this->slave_at(1);
+    EXPECT_EQ(read.key, stored.key);
+    EXPECT_EQ(read.status.value().message, "Discovered (1 inputs, 0 outputs)");
 }
 
-/// @brief it should save no new device for a slave below PRE-OP.
+/// @brief it should save no new slave for a slave below PRE-OP, and keep its place in
+/// the bus order.
 TEST_F(EtherCATScanStatusTest, SkipsANewSlaveBelowPreOp) {
     this->master->set_starting(1, true);
-    EXPECT_TRUE(ASSERT_NIL_P(this->scanner->scan({.count = 0})).empty());
+    ASSERT_NIL_P(this->scanner->scan({.count = 0}));
+    EXPECT_TRUE(this->slaves().empty());
+    EXPECT_EQ(this->master_on().slaves.size(), 1);
 }
 
 /// @brief it should show a failed PDO discovery as a warning that says the Driver tries
@@ -957,7 +969,6 @@ TEST_F(EtherCATScanStatusTest, FailedPDODiscoveryShowsAWarning) {
     const auto status = this->scan_status();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Failed to discover PDOs");
-    EXPECT_TRUE(status.details.connected);
     EXPECT_EQ(
         status.description,
         "No PDO objects found in object dictionary. Channels can use only the entries "
@@ -966,9 +977,6 @@ TEST_F(EtherCATScanStatusTest, FailedPDODiscoveryShowsAWarning) {
 }
 
 namespace {
-/// @brief the device key of the slave of EtherCATScanStatusTest.
-const std::string SLAVE_KEY = "ethercat_1_2_12345";
-
 /// @brief an input entry of object 0x6000 at sub_index.
 pdo::Properties input(const uint8_t sub_index) {
     return {
@@ -982,7 +990,8 @@ pdo::Properties input(const uint8_t sub_index) {
 }
 
 /// @brief the slave of EtherCATScanStatusTest with inputs and the settings of a card
-/// that holds mode value. Each entry of only_read alone reads input 0x6000:1.
+/// that holds mode value. Each entry of only_read alone reads input 0x6000:1, and the
+/// card then has a switch to Synnax.
 slave::Properties card(
     std::vector<pdo::Properties> inputs,
     const int value,
@@ -998,10 +1007,23 @@ slave::Properties card(
             {"settings", x::json::json::array()},
             {"requires", x::json::json::array()},
         });
+    auto change = x::json::json::array();
+    if (!only_read.empty())
+        change.push_back({
+            {"index", 0x8020},
+            {"sub_index", 9},
+            {"data_type", "uint16"},
+            {"value", 0},
+        });
     props.settings = x::json::json{
         {"device", x::json::json::array()},
         {"channels", channels},
-        {"mode", {{"value", value}, {"shared", false}}},
+        {"mode",
+         {{"index", 0x8020},
+          {"sub_index", 9},
+          {"value", value},
+          {"shared", false},
+          {"switch", change}}},
     };
     return props;
 }
@@ -1010,21 +1032,17 @@ slave::Properties card(
 /// @brief it should keep the stored PDOs of a slave whose PDO read is not complete, and
 /// count them in the status.
 TEST_F(EtherCATScanStatusTest, KeepsTheStoredPDOsOfAnIncompleteRead) {
-    Devices devices;
-    const auto stored = card({input(1), input(2)}, 1);
-    store(devices, SLAVE_KEY, stored);
+    const auto stored = this->store(card({input(1), input(2)}, 1));
     this->master->replace_slave(1, card({input(1)}, 1));
     this->master->fall_back_pdo_discovery(
         1,
         "failed to read the PDO layout: no answer, so the Driver uses the PDOs in its "
         "SII"
     );
-    const auto dev = ASSERT_NIL_P(
-                         this->scanner->scan({.count = 0, .devices = &devices})
-    )
-                         .at(0);
-    EXPECT_EQ(dev.properties.at("pdos"), stored.to_json().at("pdos"));
-    const auto status = dev.status.value();
+    ASSERT_NIL_P(this->scanner->scan({.count = 0}));
+    const auto s = this->slave_at(1);
+    EXPECT_EQ(s.pdos.to_json(), stored.pdos.to_json());
+    const auto status = s.status.value();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Discovered (2 inputs, 0 outputs)");
     EXPECT_EQ(
@@ -1039,49 +1057,36 @@ TEST_F(EtherCATScanStatusTest, KeepsTheStoredPDOsOfAnIncompleteRead) {
 /// @brief it should keep the stored settings of a slave whose settings read fails, and
 /// give the status of the stored mode.
 TEST_F(EtherCATScanStatusTest, GivesTheStatusOfTheStoredSettingsAfterAFailedRead) {
-    Devices devices;
-    const auto stored = card({input(1)}, 1, {"DewesoftX"});
-    store(devices, SLAVE_KEY, stored);
+    const auto stored = this->store(card({input(1)}, 1, {"DewesoftX"}));
     auto scanned = card({input(1)}, 1);
     scanned.settings.reset();
     this->master->replace_slave(1, scanned);
     this->master->fail_settings_read(1, "failed to read 0x8020:09: no response");
-    const auto dev = ASSERT_NIL_P(
-                         this->scanner->scan({.count = 0, .devices = &devices})
-    )
-                         .at(0);
-    EXPECT_EQ(dev.properties.at("settings"), stored.to_json().at("settings"));
-    EXPECT_EQ(dev.status.value().message, "Set up for DewesoftX");
+    ASSERT_NIL_P(this->scanner->scan({.count = 0}));
+    const auto s = this->slave_at(1);
+    EXPECT_EQ(s.settings.value().to_json(), stored.settings.value().to_json());
+    EXPECT_EQ(s.status.value().message, "Set up for DewesoftX");
 }
 
-/// @brief it should keep the stored PDOs of a slave whose stored device holds no mode.
-TEST_F(EtherCATScanStatusTest, KeepsTheStoredPDOsOfADeviceWithNoStoredMode) {
-    Devices devices;
-    auto stored = card({input(1), input(2)}, 1);
-    stored.settings.reset();
-    store(devices, SLAVE_KEY, stored);
+/// @brief it should keep the stored PDOs of a slave whose stored settings hold no mode.
+TEST_F(EtherCATScanStatusTest, KeepsTheStoredPDOsOfASlaveWithNoStoredMode) {
+    auto props = card({input(1), input(2)}, 1);
+    props.settings.reset();
+    const auto stored = this->store(props);
     this->master->replace_slave(1, card({input(1)}, 1));
     this->master->fall_back_pdo_discovery(1, "failed to read the PDO layout");
-    const auto dev = ASSERT_NIL_P(
-                         this->scanner->scan({.count = 0, .devices = &devices})
-    )
-                         .at(0);
-    EXPECT_EQ(dev.properties.at("pdos"), stored.to_json().at("pdos"));
+    ASSERT_NIL_P(this->scanner->scan({.count = 0}));
+    EXPECT_EQ(this->slave_at(1).pdos.to_json(), stored.pdos.to_json());
 }
 
 /// @brief it should replace the stored PDOs with an incomplete read of a slave that
 /// holds another mode.
 TEST_F(EtherCATScanStatusTest, ReplacesTheStoredReadOfASlaveInAnotherMode) {
-    Devices devices;
-    store(devices, SLAVE_KEY, card({input(1), input(2)}, 1));
-    const auto scanned = card({input(1)}, 2);
-    this->master->replace_slave(1, scanned);
+    this->store(card({input(1), input(2)}, 1));
+    this->master->replace_slave(1, card({input(1)}, 2));
     this->master->fall_back_pdo_discovery(1, "failed to read the PDO layout");
-    const auto dev = ASSERT_NIL_P(
-                         this->scanner->scan({.count = 0, .devices = &devices})
-    )
-                         .at(0);
-    EXPECT_EQ(dev.properties.at("pdos"), scanned.to_json().at("pdos"));
+    ASSERT_NIL_P(this->scanner->scan({.count = 0}));
+    EXPECT_EQ(this->slave_at(1).pdos.inputs.size(), 1);
 }
 
 /// @brief it should show the PDOs of a fallback discovery with its error as a warning.
@@ -1110,15 +1115,16 @@ TEST_F(EtherCATScanStatusTest, FailedPDODiscoveryRediscoversEverySixthScan) {
     EXPECT_EQ(this->master->call_count("deactivate"), 2);
 }
 
-/// @brief it should save no device for a slave with no vendor and product, discover the
+/// @brief it should save no slave for a slave with no vendor and product, discover the
 /// slaves again every sixth scan, and report the slave once two rediscoveries in a row
 /// find no identity.
 TEST_F(EtherCATScanStatusTest, SkipsASlaveWithNoIdentity) {
     this->master->add_slave(slave::Properties{.network = "eth0", .position = 2});
     for (size_t i = 0; i < 19; ++i) {
-        const auto [devices, err] = this->scanner->scan({.count = i});
-        ASSERT_EQ(devices.size(), 1);
-        EXPECT_EQ(devices.at(0).key, "ethercat_1_2_12345");
+        const auto err = this->scanner->scan({.count = i}).second;
+        const auto got = this->slaves();
+        ASSERT_EQ(got.size(), 1);
+        EXPECT_EQ(got.at(0).serial, 12345U);
         if (i < 12) {
             ASSERT_NIL(err);
             continue;
@@ -1129,6 +1135,25 @@ TEST_F(EtherCATScanStatusTest, SkipsASlaveWithNoIdentity) {
     EXPECT_EQ(this->master->call_count("deactivate"), 3);
 }
 
+/// @brief it should write the bus order of the slaves around a slave with no identity.
+TEST_F(EtherCATScanStatusTest, OrdersTheSlavesAroundASlaveWithNoIdentity) {
+    this->master->add_slave(slave::Properties{.network = "eth0", .position = 2});
+    this->master->add_slave(
+        slave::Properties{
+            .network = "eth0",
+            .position = 3,
+            .vendor_id = 0x1,
+            .product_code = 0x2,
+            .serial = 6789,
+            .name = "Added Module",
+        }
+    );
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    EXPECT_EQ(this->master_on().slaves.size(), 3);
+    EXPECT_EQ(this->slave_at(1).serial, 12345U);
+    EXPECT_EQ(this->slave_at(3).serial, 6789U);
+}
+
 /// @brief it should not report a slave that first has no identity at a rediscovery,
 /// while it reports a slave that had none at the rediscovery before.
 TEST_F(EtherCATScanStatusTest, ReportsOnlyASlaveWithNoIdentityAtTwoRediscoveries) {
@@ -1137,7 +1162,7 @@ TEST_F(EtherCATScanStatusTest, ReportsOnlyASlaveWithNoIdentityAtTwoRediscoveries
         ASSERT_NIL_P(this->scanner->scan({.count = i}));
     this->master->add_slave(slave::Properties{.network = "eth0", .position = 3});
     for (size_t i = 12; i < 18; ++i) {
-        const auto [devices, err] = this->scanner->scan({.count = i});
+        const auto err = this->scanner->scan({.count = i}).second;
         ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
         EXPECT_EQ(err.data(), "Module 2 on eth0 gives no identity. Restart its power.");
     }
@@ -1153,6 +1178,7 @@ TEST_F(EtherCATScanStatusTest, StopsReportingASlaveOnceItHasAnIdentity) {
         this->scanner->scan({.count = 12}),
         common::PARTIAL_SCAN_ERROR
     );
+    EXPECT_EQ(this->master_on().slaves.size(), 2);
     this->master->replace_slave(
         2,
         slave::Properties{
@@ -1164,8 +1190,9 @@ TEST_F(EtherCATScanStatusTest, StopsReportingASlaveOnceItHasAnIdentity) {
             .name = "Restarted Module",
         }
     );
-    const auto devices = ASSERT_NIL_P(this->scanner->scan({.count = 18}));
-    EXPECT_EQ(devices.size(), 2);
+    ASSERT_NIL_P(this->scanner->scan({.count = 18}));
+    EXPECT_EQ(this->slaves().size(), 2);
+    EXPECT_EQ(this->slave_at(2).name, "Restarted Module");
 }
 
 /// @brief it should show a failed settings read as a warning that says the Driver tries
@@ -1180,9 +1207,25 @@ TEST_F(EtherCATScanStatusTest, FailedSettingsReadShowsAWarning) {
     EXPECT_EQ(status.message, "Discovered (1 inputs, 0 outputs)");
     EXPECT_EQ(
         status.description,
-        "Failed to read the settings: failed to read 0x8050:03: Object does not exist in the object dictionary. "
-        "The Driver tries again while no task uses the port."
+        "Failed to read the settings: failed to read 0x8050:03: Object does not exist "
+        "in the object dictionary. The Driver tries again while no task uses the port."
     );
+}
+
+/// @brief it should show settings that do not parse as a failed settings read, and
+/// save no settings.
+TEST_F(EtherCATScanStatusTest, ShowsInvalidSettingsAsAFailedRead) {
+    auto props = card({input(1)}, 1);
+    props.settings.value()["mode"].erase("index");
+    this->master->replace_slave(1, props);
+    const auto status = this->scan_status();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(
+        status.description,
+        "Failed to read the settings: mode.index: This field is required. The Driver "
+        "tries again while no task uses the port."
+    );
+    EXPECT_FALSE(this->slave_at(1).settings.has_value());
 }
 
 /// @brief it should discover the slaves again every sixth scan while a slave has a
@@ -1201,32 +1244,27 @@ TEST_F(EtherCATScanStatusTest, FailedSettingsReadRediscoversEverySixthScan) {
 /// discovery failed.
 TEST_F(EtherCATScanStatusTest, DisabledSlaveIsNotRediscovered) {
     this->master->fail_pdo_discovery(1, "no PDO objects found in object dictionary");
-    auto dev = ASSERT_NIL_P(this->scanner->scan({.count = 0})).at(0);
-    dev.properties["enabled"] = false;
-    const std::unordered_map<std::string, synnax::device::Device> devices{
-        {dev.key, dev}
-    };
+    ASSERT_NIL_P(this->scanner->scan({.count = 0}));
+    this->set(this->slave_at(1).key, "disabled", true);
     for (size_t i = 1; i < 13; ++i)
-        ASSERT_NIL_P(this->scanner->scan({.count = i, .devices = &devices}));
+        ASSERT_NIL_P(this->scanner->scan({.count = i}));
     EXPECT_EQ(this->master->call_count("deactivate"), 0);
 }
 
 /// @brief it should keep the chosen mode of a slave when a scan finds the slave again.
 TEST_F(EtherCATScanStatusTest, KeepsTheChosenModeOnARescan) {
-    auto dev = ASSERT_NIL_P(this->scanner->scan({.count = 0})).at(0);
-    const dc::Choice choice{.index = 1, .assign_activate = 0x0700};
-    dev.properties["op_mode"] = choice.to_json();
-    const std::unordered_map<std::string, synnax::device::Device> devices{
-        {dev.key, dev}
+    ASSERT_NIL_P(this->scanner->scan({.count = 0}));
+    const auto key = this->slave_at(1).key;
+    const synnax::ethercat::slave::OpModeChoice choice{
+        .index = 1,
+        .assign_activate = 0x0700,
     };
-    const auto rescanned = ASSERT_NIL_P(
-        this->scanner->scan({.count = 1, .devices = &devices})
-    );
-    EXPECT_EQ(rescanned.at(0).properties.at("op_mode"), choice.to_json());
+    this->set(key, "op_mode", choice.to_json());
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    EXPECT_EQ(this->slave_at(1).op_mode.value().to_json(), choice.to_json());
 }
 
-/// @brief it should store the settings that a scan reads in the device properties, in
-/// place of the stored ones.
+/// @brief it should store the settings that a scan reads in place of the stored ones.
 TEST_F(EtherCATScanStatusTest, StoresTheSettingsThatAScanReads) {
     const x::json::json settings{
         {"device", x::json::json::array()},
@@ -1243,22 +1281,30 @@ TEST_F(EtherCATScanStatusTest, StoresTheSettingsThatAScanReads) {
             .settings = settings,
         }
     );
-    auto dev = ASSERT_NIL_P(this->scanner->scan({.count = 0})).at(1);
-    EXPECT_EQ(dev.properties.at("settings"), settings);
-    dev.properties["settings"] = {{"device", x::json::json::array()}};
-    const std::unordered_map<std::string, synnax::device::Device> devices{
-        {dev.key, dev}
-    };
-    const auto rescanned = ASSERT_NIL_P(
-        this->scanner->scan({.count = 1, .devices = &devices})
+    ASSERT_NIL_P(this->scanner->scan({.count = 0}));
+    const auto stg = this->slave_at(2);
+    ASSERT_TRUE(stg.settings.has_value());
+    EXPECT_TRUE(stg.settings.value().channels.empty());
+    EXPECT_FALSE(this->slave_at(1).settings.has_value());
+    this->set(
+        stg.key,
+        "settings",
+        {{"device", x::json::json::array()},
+         {"channels",
+          {{{"entries", x::json::json::array()},
+            {"settings", x::json::json::array()},
+            {"requires", x::json::json::array()}}}}}
     );
-    EXPECT_FALSE(rescanned.at(0).properties.contains("settings"));
-    EXPECT_EQ(rescanned.at(1).properties.at("settings"), settings);
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    EXPECT_TRUE(this->slave_at(2).settings.value().channels.empty());
+    EXPECT_FALSE(this->slave_at(1).settings.has_value());
 }
 
 namespace {
 /// @brief the settings of a card whose mode needs sync mode 0x0300.
 const x::json::json UNLISTED_MODE{
+    {"device", x::json::json::array()},
+    {"channels", x::json::json::array()},
     {"mode",
      {{"index", 0x8020},
       {"sub_index", 9},
@@ -1285,8 +1331,7 @@ TEST_F(EtherCATScanStatusTest, WarnsOfASyncModeThatTheModuleDoesNotList) {
             .settings = UNLISTED_MODE,
         }
     );
-    auto dev = ASSERT_NIL_P(this->scanner->scan({.count = 0})).at(0);
-    const auto status = dev.status.value();
+    const auto status = this->scan_status(0);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(
         status.description,
@@ -1294,14 +1339,12 @@ TEST_F(EtherCATScanStatusTest, WarnsOfASyncModeThatTheModuleDoesNotList) {
         "but the module does not list it. The Driver uses another sync mode, and the "
         "module can refuse to start. Choose a sync mode for the device."
     );
-    dev.properties["op_mode"] = dc::Choice{.index = 0, .assign_activate = 0}.to_json();
-    const std::unordered_map<std::string, synnax::device::Device> devices{
-        {dev.key, dev}
-    };
-    const auto rescanned = ASSERT_NIL_P(
-        this->scanner->scan({.count = 1, .devices = &devices})
+    this->set(
+        this->slave_at(1).key,
+        "op_mode",
+        synnax::ethercat::slave::OpModeChoice{}.to_json()
     );
-    EXPECT_EQ(rescanned.at(0).status.value().variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(this->scan_status(1).variant, synnax::status::VARIANT_SUCCESS);
 }
 
 /// @brief it should not ask for a sync mode when the module lists none.
@@ -1318,8 +1361,7 @@ TEST_F(EtherCATScanStatusTest, WarnsOfASyncModeWhenTheModuleListsNone) {
             .settings = UNLISTED_MODE,
         }
     );
-    const auto
-        status = ASSERT_NIL_P(this->scanner->scan({.count = 0})).at(0).status.value();
+    const auto status = this->scan_status(0);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(
         status.description,
@@ -1336,41 +1378,16 @@ TEST_F(EtherCATScanStatusTest, KeepsTheStoredSettingsWhenTheirReadFails) {
         1,
         "failed to read 0x8050:03: Object does not exist in the object dictionary"
     );
-    auto dev = ASSERT_NIL_P(this->scanner->scan({.count = 0})).at(0);
-    EXPECT_FALSE(dev.properties.contains("settings"));
+    ASSERT_NIL_P(this->scanner->scan({.count = 0}));
+    const auto key = this->slave_at(1).key;
+    EXPECT_FALSE(this->slave_at(1).settings.has_value());
     const x::json::json settings{
         {"device", x::json::json::array()},
         {"channels", x::json::json::array()},
     };
-    dev.properties["settings"] = settings;
-    const std::unordered_map<std::string, synnax::device::Device> devices{
-        {dev.key, dev}
-    };
-    const auto rescanned = ASSERT_NIL_P(
-        this->scanner->scan({.count = 1, .devices = &devices})
-    );
-    EXPECT_EQ(rescanned.at(0).properties.at("settings"), settings);
-}
-
-/// @brief it should keep the invalid properties error of a saved device on a rescan.
-TEST_F(EtherCATScanStatusTest, KeepsTheInvalidPropertiesErrorOnARescan) {
-    auto dev = ASSERT_NIL_P(this->scanner->scan({.count = 0})).at(0);
-    dev.properties["op_mode"] = {
-        {"index", 1},
-        {"assign_activate", 0x0700},
-        {"sync0_cycle", -1},
-    };
-    const std::unordered_map<std::string, synnax::device::Device> devices{
-        {dev.key, dev}
-    };
-    const auto rescanned = ASSERT_NIL_P(
-        this->scanner->scan({.count = 1, .devices = &devices})
-    );
-    const auto status = rescanned.at(0).status.value();
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(status.message, "Invalid device properties");
-    EXPECT_EQ(status.description, "op_mode.sync0_cycle: must be 0 or more");
-    EXPECT_FALSE(status.details.connected);
+    this->set(key, "settings", settings);
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    EXPECT_TRUE(this->slave_at(1).settings.has_value());
 }
 
 /// @brief it should not discover the slaves again while every slave has its PDOs.
@@ -1393,7 +1410,6 @@ TEST_F(EtherCATScanStatusTest, SlaveInOpShowsOperational) {
     const auto status = this->scan_status();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(status.message, "Operational");
-    EXPECT_TRUE(status.details.connected);
 }
 
 /// @brief it should show a faulted slave as an error and put its AL status in the
@@ -1413,7 +1429,6 @@ TEST_F(EtherCATScanStatusTest, FaultedSlaveShowsItsALStatus) {
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Device reports an error");
     EXPECT_EQ(status.description, "Sync manager watchdog. The device is in SAFE-OP.");
-    EXPECT_TRUE(status.details.connected);
     this->master->clear_transition_failures();
     ASSERT_EVENTUALLY_TRUE(
         !engine->health().empty() && engine->health()[0].operational()
@@ -1496,7 +1511,6 @@ TEST_F(EtherCATScanStatusTest, SlaveWithAFailedClockRestoreShowsWhy) {
         "no module latched its receive time. The Driver keeps the device out of OP and "
         "tries again. If the error stays, check the power and cabling of the device."
     );
-    EXPECT_TRUE(status.details.connected);
 }
 
 /// @brief it should show a lost slave as not responding.
@@ -1513,7 +1527,6 @@ TEST_F(EtherCATScanStatusTest, LostSlaveShowsNotResponding) {
     const auto status = this->scan_status();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Not responding");
-    EXPECT_FALSE(status.details.connected);
     EXPECT_EQ(status.description, "Check the power and cabling of the device.");
 }
 
@@ -1538,16 +1551,11 @@ TEST_F(EtherCATScanStatusTest, LeftOutSlaveShowsFailedToStart) {
         engine->begin_start(this->cancel)
     ));
     ASSERT_EVENTUALLY_EQ(engine->health().size(), 2);
-    const auto devices = ASSERT_NIL_P(
-        this->scanner->scan(common::ScannerContext{.count = 1})
-    );
-    const auto dev = std::ranges::find(
-        devices,
-        "Left Out Module",
-        &synnax::device::Device::name
-    );
-    ASSERT_NE(dev, devices.end());
-    const auto status = dev->status.value();
+    ASSERT_NIL_P(this->scanner->scan(common::ScannerContext{.count = 1}));
+    const auto got = this->slaves();
+    const auto s = std::ranges::find(got, "Left Out Module", &SlaveResource::name);
+    ASSERT_NE(s, got.end());
+    const auto status = s->status.value();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to start");
     EXPECT_EQ(
@@ -1583,16 +1591,11 @@ TEST_F(EtherCATScanStatusTest, LeftOutSlaveShowsTheDCSyncAdvice) {
         engine->begin_start(this->cancel)
     ));
     ASSERT_EVENTUALLY_EQ(engine->health().size(), 2);
-    const auto devices = ASSERT_NIL_P(
-        this->scanner->scan(common::ScannerContext{.count = 1})
-    );
-    const auto dev = std::ranges::find(
-        devices,
-        "Left Out Module",
-        &synnax::device::Device::name
-    );
-    ASSERT_NE(dev, devices.end());
-    const auto status = dev->status.value();
+    ASSERT_NIL_P(this->scanner->scan(common::ScannerContext{.count = 1}));
+    const auto got = this->slaves();
+    const auto s = std::ranges::find(got, "Left Out Module", &SlaveResource::name);
+    ASSERT_NE(s, got.end());
+    const auto status = s->status.value();
     EXPECT_EQ(
         status.description,
         "It refused SAFE-OP: Invalid DC SYNC configuration. The other devices on the "
@@ -1620,177 +1623,147 @@ TEST_F(EtherCATScanStatusTest, SlaveLeavingOpShowsAWarning) {
     const auto status = this->scan_status();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Not operational");
-    EXPECT_TRUE(status.details.connected);
     EXPECT_EQ(
         status.description,
         "The device is in PRE-OP. The Driver is returning it to OP."
     );
 }
-/// @brief it should show a disabled slave as not connected.
-TEST_F(EtherCATScanStatusTest, DisabledSlaveIsNotConnected) {
-    auto dev = ASSERT_NIL_P(this->scanner->scan(common::ScannerContext{.count = 1}))
-                   .at(0);
-    dev.properties["enabled"] = false;
-    const std::unordered_map<std::string, synnax::device::Device> devices{
-        {dev.key, dev}
-    };
-    const auto scanned = ASSERT_NIL_P(
-        this->scanner->scan(common::ScannerContext{.count = 2, .devices = &devices})
-    );
-    ASSERT_EQ(scanned.size(), 1);
-    const auto &status = scanned[0].status.value();
+
+/// @brief it should show a slave that the user disabled as disabled.
+TEST_F(EtherCATScanStatusTest, ShowsADisabledSlave) {
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    this->set(this->slave_at(1).key, "disabled", true);
+    const auto status = this->scan_status(2);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
     EXPECT_EQ(status.message, "Device disabled");
-    EXPECT_FALSE(status.details.connected);
 }
 
-/// @brief it should keep an enabled slave connected when its device is edited.
-TEST_F(EtherCATScanStatusTest, EditedSlaveStaysConnected) {
-    auto dev = ASSERT_NIL_P(this->scanner->scan(common::ScannerContext{.count = 1}))
-                   .at(0);
-    // A scan derives the key from the serial, so every run would get the same key.
-    dev.key = make_unique_channel_name(dev.key);
-    ASSERT_NIL(this->client->devices.create(dev));
-    this->scanner->on_device_set(dev);
-    const auto status = ASSERT_NIL_P(
-        this->client->statuses.retrieve_by_owner<synnax::device::StatusDetails>(
-            synnax::device::resource_id(dev.key)
-        )
-    );
-    EXPECT_EQ(status.message, "Device enabled");
-    EXPECT_TRUE(status.details.connected);
-}
-
-/// @brief a scanner over a mock bus with one slave, for device set specs.
-class EtherCATScanDeviceSetTest : public EtherCATScanTest {
+/// @brief a scanner over a mock bus with one slave, for signal specs.
+class EtherCATScanSignalTest : public EtherCATScanStatusTest {
 protected:
-    std::unique_ptr<Scanner> scanner;
-
-    void SetUp() override {
-        EtherCATScanTest::SetUp();
-        auto master = std::make_shared<testutil::Master>();
-        master->add_slave(
-            slave::Properties{
-                .position = 1,
-                .vendor_id = 0x2,
-                .product_code = 0xC1E3052,
-                .name = "EL3102",
-            }
-        );
-        auto manager = std::make_unique<testutil::Manager>();
-        manager->configure("eth0", master);
-        this->scanner = std::make_unique<Scanner>(
-            this->ctx,
-            this->scan_task(),
-            ScanTaskConfig{},
-            std::make_shared<engine::Pool>(std::move(manager), NO_SLAVE_CONFIGS),
-            NO_FILTER
+    /// @brief sends the set signal of s to the scanner.
+    void signal_set(const SlaveResource &s) const {
+        this->scanner->on_signal(
+            synnax::channel::Channel{.name = synnax::ethercat::slave::SET_CHANNEL},
+            x::telem::Series(s.to_json().dump())
         );
     }
 
-    /// @brief creates a device of the model with the given enabled value.
-    synnax::device::Device create_slave(
-        const x::json::json &enabled,
-        const std::string &model = SLAVE_DEVICE_MODEL
-    ) {
-        synnax::device::Device dev{
-            .key = "ecat_device_set_" + std::to_string(this->rack.key),
-            .rack = this->rack.key,
-            .location = "eth0.Slot 1",
-            .make = INTEGRATION_NAME,
-            .model = model,
-            .name = "EL3102",
-            .properties = {
-                {"serial", 0},
-                {"vendor_id", 0x2},
-                {"product_code", 0xC1E3052},
-                {"revision", 1},
-                {"name", "EL3102"},
-                {"network", "eth0"},
-                {"position", 1},
-                {"enabled", enabled},
-                {"pdos",
-                 {{"inputs", x::json::json::array()},
-                  {"outputs", x::json::json::array()}}},
-            },
-        };
-        const auto err = this->client->devices.create(dev);
-        EXPECT_NIL(err);
-        return dev;
+    /// @brief deletes the slave with key from the Core, and sends the delete signal to
+    /// the scanner.
+    void del(const synnax::ethercat::slave::Key &key) const {
+        ASSERT_NIL(this->client->ethercat.slaves.del({key}));
+        x::telem::Series series(x::telem::UUID_T, 1);
+        series.write(key.data(), 1);
+        this->scanner->on_signal(
+            synnax::channel::Channel{.name = synnax::ethercat::slave::DELETE_CHANNEL},
+            series
+        );
     }
 
-    [[nodiscard]] synnax::device::Status
-    status(const synnax::device::Device &dev) const {
+    /// @brief returns the status of the slave with key in the Core.
+    [[nodiscard]] SlaveStatus status(const synnax::ethercat::slave::Key &key) const {
         return ASSERT_NIL_P(
-            this->client->statuses.retrieve_by_owner<synnax::device::StatusDetails>(
-                synnax::device::resource_id(dev.key)
-            )
+            this->client->statuses
+                .retrieve_by_owner<synnax::ethercat::slave::StatusDetails>(
+                    synnax::ethercat::slave::resource_id(key)
+                )
         );
     }
 };
 
-/// @brief it should report a changed device that is disabled as not connected.
-TEST_F(EtherCATScanDeviceSetTest, ReportsADisabledDevice) {
-    const auto dev = this->create_slave(false);
-    this->scanner->on_device_set(dev);
-    const auto status = this->status(dev);
+/// @brief it should report a slave that a user disables.
+TEST_F(EtherCATScanSignalTest, ReportsASlaveThatAUserDisables) {
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    auto s = this->slave_at(1);
+    s.disabled = true;
+    this->signal_set(s);
+    const auto status = this->status(s.key);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
     EXPECT_EQ(status.message, "Device disabled");
-    EXPECT_FALSE(status.details.connected);
+    EXPECT_EQ(status.details.slave, s.key);
+    EXPECT_TRUE(status.details.connected);
 }
 
-/// @brief it should write no status for a device that is not a slave.
-TEST_F(EtherCATScanDeviceSetTest, IgnoresADeviceThatIsNotASlave) {
-    const auto dev = this->create_slave(nullptr, "network");
-    const auto before = this->status(dev);
-    this->scanner->on_device_set(dev);
-    const auto after = this->status(dev);
-    EXPECT_EQ(after.message, before.message);
-    EXPECT_EQ(after.variant, before.variant);
-    EXPECT_EQ(after.time, before.time);
+/// @brief it should mark a slave that a scan finds as connected.
+TEST_F(EtherCATScanSignalTest, MarksAFoundSlaveConnected) {
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    EXPECT_TRUE(this->status(this->slave_at(1).key).details.connected);
 }
 
-/// @brief it should report an error status that names the invalid field.
-TEST_F(EtherCATScanDeviceSetTest, ReportsInvalidProperties) {
-    const auto dev = this->create_slave(nullptr);
-    this->scanner->on_device_set(dev);
-    const auto status = this->status(dev);
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(status.message, "Invalid device properties");
-    EXPECT_EQ(status.description, "enabled: type must be boolean, but is null");
+/// @brief it should report a disabled slave that a user enables.
+TEST_F(EtherCATScanSignalTest, ReportsASlaveThatAUserEnables) {
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    this->set(this->slave_at(1).key, "disabled", true);
+    ASSERT_NIL_P(this->scanner->scan({.count = 2}));
+    auto s = this->slave_at(1);
+    s.disabled = false;
+    this->signal_set(s);
+    const auto status = this->status(s.key);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(status.message, "Device enabled");
 }
 
-/// @brief it should show an invalid startup parameter on the device status at each
-/// scan.
-TEST_F(EtherCATScanDeviceSetTest, ScanReportsAnInvalidStartupParameter) {
-    const synnax::device::Device dev{
-        .key = "ethercat_eth0_2_203305042_1",
-        .model = SLAVE_DEVICE_MODEL,
-        .name = "EL3102",
-        .properties = {
-            {"startup_parameters",
-             {{{"index", 0x8000},
-               {"sub_index", 0x15},
-               {"data_type", "uint8"},
-               {"value", 300}}}},
-        },
-    };
-    const std::unordered_map<std::string, synnax::device::Device> devices{
-        {dev.key, dev}
-    };
-    for (std::size_t count = 0; count < 2; ++count) {
-        const auto scanned = ASSERT_NIL_P(this->scanner->scan(
-            common::ScannerContext{.count = count, .devices = &devices}
-        ));
-        ASSERT_EQ(scanned.size(), 1);
-        const auto status = scanned[0].status.value();
-        EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
-        EXPECT_EQ(status.message, "Invalid device properties");
-        EXPECT_EQ(
-            status.description,
-            "startup_parameters.0.value: must be a whole number from 0 to 255"
-        );
-    }
+/// @brief it should keep the disabled status of a slave that a user disables while a
+/// scan discovers the bus.
+TEST_F(EtherCATScanSignalTest, KeepsTheStatusOfASlaveDisabledDuringAScan) {
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    auto s = this->slave_at(1);
+    s.disabled = true;
+    this->master->on_scan([this, s] {
+        this->set(s.key, "disabled", true);
+        this->signal_set(s);
+        this->master->on_scan(nullptr);
+    });
+    ASSERT_NIL_P(this->scanner->scan({.count = 2}));
+    const auto status = this->status(s.key);
+    EXPECT_EQ(status.message, "Device disabled");
+    EXPECT_TRUE(status.details.connected);
+}
+
+/// @brief it should write no status for a slave of another rack that a user disables.
+TEST_F(EtherCATScanSignalTest, IgnoresASlaveOfAnotherRack) {
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    auto s = this->slave_at(1);
+    s.rack = ASSERT_NIL_P(this->client->racks.create("other_rack")).key;
+    s.disabled = true;
+    this->signal_set(s);
+    EXPECT_EQ(this->status(s.key).message, "Discovered (1 inputs, 0 outputs)");
+}
+
+/// @brief it should not create again under its key a slave that a user deletes while
+/// a scan discovers the bus.
+TEST_F(EtherCATScanSignalTest, GivesANewKeyToASlaveDeletedDuringAScan) {
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    const auto key = this->slave_at(1).key;
+    this->master->on_scan([this, key] {
+        this->del(key);
+        this->master->on_scan(nullptr);
+    });
+    ASSERT_NIL_P(this->scanner->scan({.count = 2}));
+    EXPECT_TRUE(this->slaves().empty());
+    ASSERT_NIL_P(this->scanner->scan({.count = 3}));
+    EXPECT_NE(this->slave_at(1).key, key);
+}
+
+/// @brief it should keep the status of an enabled slave that a user edits.
+TEST_F(EtherCATScanSignalTest, KeepsTheStatusOfAnEditedSlave) {
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    auto s = this->slave_at(1);
+    s.name = "Renamed";
+    this->signal_set(s);
+    EXPECT_EQ(this->status(s.key).message, "Discovered (1 inputs, 0 outputs)");
+}
+
+/// @brief it should throw on a signal from a channel that it does not watch.
+TEST_F(EtherCATScanSignalTest, ThrowsOnAnUnknownSignalChannel) {
+    EXPECT_THROW(
+        this->scanner->on_signal(
+            synnax::channel::Channel{.name = "sy_ni_device_set"},
+            x::telem::Series(std::string("{}"))
+        ),
+        std::invalid_argument
+    );
 }
 
 /// @brief a scanner of eth0 with a slave whose input 0x6000:1 might be one that only
@@ -1881,63 +1854,38 @@ protected:
         );
     }
 
-    /// @brief scans once and returns the status of the only slave device.
-    [[nodiscard]] synnax::device::Status scan_status() const {
-        const auto devices = ASSERT_NIL_P(
-            this->scanner->scan(common::ScannerContext{.count = 1})
+    /// @brief scans once and returns the status of the slave at position 1.
+    [[nodiscard]] SlaveStatus scan_status() const {
+        ASSERT_NIL_P(this->scanner->scan(common::ScannerContext{.count = 1}));
+        return this->slave_at(1).status.value();
+    }
+
+    /// @brief returns the stored slave of the module, and stores it at position 1 when
+    /// the Core holds none.
+    [[nodiscard]] SlaveResource stored() const {
+        const auto got = this->slaves();
+        const auto it = std::ranges::find(
+            got,
+            this->props.serial,
+            &SlaveResource::serial
         );
-        EXPECT_EQ(devices.size(), 1);
-        return devices.at(0).status.value();
+        if (it != got.end()) return *it;
+        return this->store(this->props);
     }
 
-    /// @brief the key of the device of the slave.
-    [[nodiscard]] std::string device_key() const {
-        return "ethercat_" + std::to_string(this->props.vendor_id) + "_" +
-               std::to_string(this->props.product_code) + "_" +
-               std::to_string(this->props.serial);
+    /// @brief stores the slave of the module with a switch at time, and scans once.
+    /// Returns the status of the slave.
+    [[nodiscard]] SlaveStatus scan_switched_at(const int64_t time) const {
+        this->set(this->stored().key, "switched_at", time);
+        return this->scan_status();
     }
 
-    /// @brief stores the device of the slave in the Core with a switch at time, and
-    /// scans once with the device that the Core gives back. Returns the status of the
-    /// only slave device.
-    [[nodiscard]] synnax::device::Status scan_switched_at(const int64_t time) const {
-        synnax::device::Device dev{
-            .key = this->device_key(),
-            .rack = this->rack.key,
-            .location = "eth0.Slot 1",
-            .make = INTEGRATION_NAME,
-            .model = SLAVE_DEVICE_MODEL,
-            .name = "Test Module",
-            .properties = this->props.to_json(),
-        };
-        dev.properties["switched_at"] = time;
-        EXPECT_NIL(this->client->devices.create(dev));
-        Devices devices{
-            {dev.key, ASSERT_NIL_P(this->client->devices.retrieve(dev.key))},
-        };
-        const auto scanned = ASSERT_NIL_P(
-            this->scanner->scan({.count = 1, .devices = &devices})
-        );
-        EXPECT_EQ(scanned.size(), 1);
-        return scanned.at(0).status.value();
-    }
-
-    /// @brief creates the device of the slave and sends the set_standalone command for
+    /// @brief stores the slave of the module and sends the set_standalone command for
     /// it. Returns the status that the command sets.
     synnax::task::Status set_standalone() {
-        synnax::device::Device dev{
-            .key = this->device_key(),
-            .rack = this->rack.key,
-            .location = "eth0.Slot 1",
-            .make = INTEGRATION_NAME,
-            .model = SLAVE_DEVICE_MODEL,
-            .name = "Test Module",
-            .properties = this->props.to_json(),
-        };
-        EXPECT_NIL(this->client->devices.create(dev));
         synnax::task::Command cmd;
         cmd.type = SET_STANDALONE_CMD_TYPE;
-        cmd.args = {{"device", dev.key}};
+        cmd.args = {{"device", this->stored().key.to_string()}};
         cmd.key = "1";
         auto task = this->scan_task();
         EXPECT_TRUE(this->scanner->exec(cmd, task, this->ctx));
@@ -2137,21 +2085,13 @@ TEST_F(EtherCATScanModeTest, SetStandaloneWritesTheSwitchToTheSlave) {
     );
 }
 
-/// @brief it should write the time of a switch with the properties of each scan, also
-/// when the devices of the scan do not hold it.
+/// @brief it should write the time of a switch to the slave at each scan.
 TEST_F(EtherCATScanModeTest, ScansWriteTheSwitchTime) {
     this->start(true);
     const auto before = x::telem::TimeStamp::now();
     ASSERT_EQ(this->set_standalone().variant, synnax::status::VARIANT_SUCCESS);
-    Devices devices;
-    store(devices, this->device_key(), this->props);
-    const auto scanned = ASSERT_NIL_P(
-        this->scanner->scan({.count = 1, .devices = &devices})
-    );
-    ASSERT_EQ(scanned.size(), 1);
-    const auto at = x::telem::TimeStamp(
-        scanned.at(0).properties.at("switched_at").get<int64_t>()
-    );
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    const auto at = this->slave_at(1).switched_at.value();
     EXPECT_GE(at, before);
     EXPECT_LE(at, x::telem::TimeStamp::now());
 }
@@ -2163,81 +2103,54 @@ TEST_F(EtherCATScanModeTest, ScansWriteTheSwitchTimeOfAWideSerial) {
     this->props.serial = 0x1'0000'0001;
     this->serve();
     ASSERT_EQ(this->set_standalone().variant, synnax::status::VARIANT_SUCCESS);
-    Devices devices;
-    store(devices, this->device_key(), this->props);
-    const auto scanned = ASSERT_NIL_P(
-        this->scanner->scan({.count = 1, .devices = &devices})
-    );
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_TRUE(scanned.at(0).properties.contains("switched_at"));
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    EXPECT_TRUE(this->slave_at(1).switched_at.has_value());
 }
 
-/// @brief it should leave the switch time of a module out of the device once the
-/// device holds another module, as after the user replaces the module.
+/// @brief it should give no switch time to the slave of a module that replaces a
+/// switched module.
 TEST_F(EtherCATScanModeTest, ScansLeaveOutTheSwitchTimeOfAReplacedModule) {
     this->start(true);
+    const auto switched = this->stored();
     ASSERT_EQ(this->set_standalone().variant, synnax::status::VARIANT_SUCCESS);
     auto replacement = this->props;
     replacement.serial = this->props.serial + 1;
     this->master->replace_slave(1, replacement);
     this->master->deactivate();
-    Devices devices;
-    store(devices, this->device_key(), replacement);
-    const auto scanned = ASSERT_NIL_P(
-        this->scanner->scan({.count = 1, .devices = &devices})
-    );
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_EQ(scanned.at(0).key, this->device_key());
-    EXPECT_FALSE(scanned.at(0).properties.contains("switched_at"));
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    const auto s = this->slave_at(1);
+    EXPECT_NE(s.key, switched.key);
+    EXPECT_FALSE(s.switched_at.has_value());
 }
 
-/// @brief it should leave the switch time of a module with no serial number out of the
-/// device once the device holds a module in another slot.
+/// @brief it should give no switch time to the slave of a module with no serial number
+/// once the slave holds a module in another slot.
 TEST_F(EtherCATScanModeTest, ScansLeaveOutTheSwitchTimeOfAReplacedModuleWithNoSerial) {
     this->start(true);
     this->props.serial = 0;
     this->props.product_code = std::uniform_int_distribution<uint32_t>(3)(this->rng);
     this->serve();
+    const auto switched = this->stored();
     ASSERT_EQ(this->set_standalone().variant, synnax::status::VARIANT_SUCCESS);
     auto replacement = this->props;
     replacement.position = 2;
     this->master->remove_slave(1);
     this->master->add_slave(replacement);
     this->master->deactivate();
-    Devices devices;
-    store(devices, this->device_key(), replacement);
-    const auto scanned = ASSERT_NIL_P(
-        this->scanner->scan({.count = 1, .devices = &devices})
-    );
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_EQ(scanned.at(0).key, this->device_key());
-    EXPECT_FALSE(scanned.at(0).properties.contains("switched_at"));
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    const auto s = this->slave_at(1);
+    EXPECT_EQ(s.key, switched.key);
+    EXPECT_FALSE(s.switched_at.has_value());
 }
 
-/// @brief it should find no change in a switch time that the Core gives back as a
-/// double.
-TEST_F(EtherCATScanModeTest, WritesASwitchTimeThatTheCoreKeeps) {
+/// @brief it should keep the switch time that a scan wrote on the next scan.
+TEST_F(EtherCATScanModeTest, KeepsTheSwitchTimeOnARescan) {
     this->start(true);
     ASSERT_EQ(this->set_standalone().variant, synnax::status::VARIANT_SUCCESS);
-    const auto first = ASSERT_NIL_P(this->scanner->scan({.count = 1}));
-    ASSERT_EQ(first.size(), 1);
-    const auto key = first.at(0).key;
-    ASSERT_NIL(this->client->devices.dispatch(
-        key,
-        {synnax::device::set({
-            .path = {"properties"},
-            .value = x::json::json(first.at(0).properties),
-        })}
-    ));
-    Devices devices{{key, ASSERT_NIL_P(this->client->devices.retrieve(key))}};
-    const auto second = ASSERT_NIL_P(
-        this->scanner->scan({.count = 2, .devices = &devices})
-    );
-    ASSERT_EQ(second.size(), 1);
-    EXPECT_EQ(
-        x::json::json(second.at(0).properties),
-        x::json::json(devices.at(key).properties)
-    );
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    const auto first = this->slave_at(1).switched_at.value();
+    ASSERT_NIL_P(this->scanner->scan({.count = 2}));
+    EXPECT_EQ(this->slave_at(1).switched_at.value(), first);
 }
 
 /// @brief it should warn about a slave that left Synnax mode after a switch, and give
@@ -2259,7 +2172,11 @@ TEST_F(EtherCATScanModeTest, WarnsAboutASlaveThatLeftSynnaxModeAfterASwitch) {
 TEST_F(EtherCATScanModeTest, WarnsAboutASwitchedSlaveInAnUnlistedMode) {
     this->start(false, 0x6041);
     this->set_mode({
-        {"switch", {{{"index", 0x8020}, {"sub_index", 9}, {"value", 0}}}},
+        {"switch",
+         {{{"index", 0x8020},
+           {"sub_index", 9},
+           {"data_type", "uint16"},
+           {"value", 0}}}},
         {"unlisted", true},
     });
     const auto status = this->scan_switched_at(1'763'070'000'000'000'000);
@@ -2276,7 +2193,13 @@ TEST_F(EtherCATScanModeTest, WarnsAboutASwitchedSlaveInAnUnlistedMode) {
 /// catalog lists, with no program that sets it up.
 TEST_F(EtherCATScanModeTest, WarnsAboutASwitchedSlaveInAnotherListedMode) {
     this->start(false, 0x6041);
-    this->set_mode({{"switch", {{{"index", 0x8020}, {"sub_index", 9}, {"value", 0}}}}});
+    this->set_mode(
+        {{"switch",
+          {{{"index", 0x8020},
+            {"sub_index", 9},
+            {"data_type", "uint16"},
+            {"value", 0}}}}}
+    );
     const auto status = this->scan_switched_at(1'763'070'000'000'000'000);
     EXPECT_EQ(status.message, "Left Synnax mode");
     EXPECT_EQ(

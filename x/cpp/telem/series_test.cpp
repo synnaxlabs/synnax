@@ -93,6 +93,103 @@ TYPED_TEST(NumericSeriesTest, testSampleValueConstruction) {
         this->validate_sample_value_ctor(TypeParam{42});
 }
 
+template<typename T>
+class FixedSeriesAccessTest : public ::testing::Test {};
+
+using FixedTypes = ::testing::Types<
+    uint8_t,
+    uint16_t,
+    uint32_t,
+    uint64_t,
+    int8_t,
+    int16_t,
+    int32_t,
+    int64_t,
+    float,
+    double,
+    bool>;
+
+TYPED_TEST_SUITE(FixedSeriesAccessTest, FixedTypes);
+
+/// @brief it should read back each sample written to a fixed-width series.
+TYPED_TEST(FixedSeriesAccessTest, testWriteAt) {
+    const std::array<TypeParam, 3> vals{
+        std::numeric_limits<TypeParam>::min(),
+        static_cast<TypeParam>(1),
+        std::numeric_limits<TypeParam>::max(),
+    };
+    Series s{DataType::infer<TypeParam>(), vals.size()};
+    for (const auto v: vals)
+        ASSERT_EQ(s.write(v), 1);
+    ASSERT_EQ(s.write(vals[0]), 0);
+    ASSERT_EQ(s.size(), vals.size());
+    for (size_t i = 0; i < vals.size(); i++)
+        ASSERT_EQ(s.at<TypeParam>(static_cast<int>(i)), vals[i]);
+    ASSERT_EQ(s.at<TypeParam>(-1), vals.back());
+    ASSERT_EQ(s.at<TypeParam>(-3), vals.front());
+}
+
+/// @brief it should reject a read before the first or after the last sample.
+TYPED_TEST(FixedSeriesAccessTest, testAtOutOfBounds) {
+    Series s{DataType::infer<TypeParam>(), 2};
+    ASSERT_THROW((void) s.at<TypeParam>(0), std::runtime_error);
+    s.write(static_cast<TypeParam>(1));
+    ASSERT_THROW((void) s.at<TypeParam>(1), std::runtime_error);
+    ASSERT_THROW((void) s.at<TypeParam>(-2), std::runtime_error);
+}
+
+/// @brief it should reject a read or write of a type wider or narrower than the
+/// series data type.
+TYPED_TEST(FixedSeriesAccessTest, testDensityMismatch) {
+    using Other = std::conditional_t<sizeof(TypeParam) == 1, int16_t, int8_t>;
+    Series s{DataType::infer<TypeParam>(), 2};
+    ASSERT_THROW(s.write(Other{1}), std::runtime_error);
+    ASSERT_EQ(s.size(), 0);
+    s.write(static_cast<TypeParam>(1));
+    ASSERT_THROW((void) s.at<Other>(0), std::runtime_error);
+}
+
+/// @brief it should write and read timestamps on a timestamp series.
+TEST(TestSeries, testWriteAtTimeStamp) {
+    Series s{TIMESTAMP_T, 3};
+    ASSERT_EQ(s.write(TimeStamp(10)), 1);
+    ASSERT_EQ(s.write<TimeStamp>(TimeStamp(20)), 1);
+    ASSERT_EQ(s.write(std::int64_t{30}), 1);
+    ASSERT_EQ(s.write(TimeStamp(40)), 0);
+    ASSERT_EQ(s.at<TimeStamp>(0), TimeStamp(10));
+    ASSERT_EQ(s.at<TimeStamp>(-2), TimeStamp(20));
+    ASSERT_EQ(s.at<std::int64_t>(2), 30);
+}
+
+/// @brief it should reject a timestamp read or write on a narrower series.
+TEST(TestSeries, testTimeStampDensityMismatch) {
+    Series s{INT32_T, 2};
+    ASSERT_THROW(s.write(TimeStamp(10)), std::runtime_error);
+    s.write(std::int32_t{1});
+    ASSERT_THROW((void) s.at<TimeStamp>(0), std::runtime_error);
+}
+
+/// @brief it should name both types in the error for a mismatched read.
+TEST(TestSeries, testDensityMismatchMessage) {
+    const Series s(std::vector<double>{1.5});
+    try {
+        (void) s.at<std::int32_t>(0);
+        FAIL() << "expected a density mismatch";
+    } catch (const std::runtime_error &e) {
+        ASSERT_EQ(
+            std::string(e.what()),
+            "cannot access a 4 byte sample on a series of type float64 (8 bytes)"
+        );
+    }
+}
+
+/// @brief it should reject a fixed-width read or write on a variable series.
+TEST(TestSeries, testFixedAccessOnVariable) {
+    Series s(std::vector<std::string>{"a"});
+    ASSERT_THROW((void) s.at<std::uint8_t>(0), std::runtime_error);
+    ASSERT_THROW(s.write(std::uint8_t{1}), std::runtime_error);
+}
+
 //// @brief it should correctly initialize and parse a string series.
 TEST(TestSeries, testStringVectorConstruction) {
     const std::vector<std::string> vals = {"hello", "world"};
@@ -379,6 +476,28 @@ TEST(TestSeries, testLastVar) {
 TEST(TestSeries, testLastEmptyThrows) {
     const Series s{INT32_T, 0};
     ASSERT_THROW((void) s.last(), std::runtime_error);
+}
+
+/// @brief it should return sample i of a uuid series, with the alignment of the sample.
+TEST(TestSeries, testSampleUUID) {
+    const auto id = x::uuid::create();
+    Series ids(UUID_T, 2);
+    ids.write(id.data(), 1);
+    ids.write(x::uuid::create().data(), 1);
+    ids.alignment = Alignment(2, 5);
+    const auto s = ids.sample(0);
+    ASSERT_EQ(s.data_type(), UUID_T);
+    ASSERT_EQ(s.size(), 1);
+    ASSERT_EQ(s.at<x::uuid::UUID>(0), id);
+    ASSERT_EQ(s.alignment, Alignment(2, 5));
+    ASSERT_EQ(ids.last().alignment, Alignment(2, 6));
+}
+
+/// @brief it should count a negative i from the end, and throw out of bounds.
+TEST(TestSeries, testSampleBounds) {
+    const Series s{std::vector<std::string>{"a", "bc"}};
+    ASSERT_EQ(s.sample(-2).at<std::string>(0), "a");
+    ASSERT_THROW((void) s.sample(2), std::runtime_error);
 }
 
 /// @brief it should allocate a series with a fixed capacity.
@@ -2916,5 +3035,27 @@ TEST(SeriesTest, ClockKeptByDerivedSeries) {
     Series assigned(FLOAT32_T, 1);
     assigned = std::move(moved);
     ASSERT_EQ(assigned.clock, 5);
+}
+
+/// @brief it should carry the alignment multiple through copies, moves, and the proto
+/// form.
+TEST(SeriesTest, AlignmentMultipleKeptByDerivedSeries) {
+    Series s(std::vector<float>{1, 2, 3});
+    ASSERT_EQ(s.alignment_multiple, 0);
+    s.alignment_multiple = 4;
+    ASSERT_EQ(s.deep_copy().alignment_multiple, 4);
+    ASSERT_EQ(s.shallow_copy().alignment_multiple, 4);
+    ASSERT_EQ(s.last().alignment_multiple, 4);
+    Series dst(FLOAT32_T, 3);
+    dst.copy_from(s);
+    ASSERT_EQ(dst.alignment_multiple, 4);
+    const auto pb = s.to_proto();
+    ASSERT_EQ(pb.alignment_multiple(), 4);
+    ASSERT_EQ(ASSERT_NIL_P(Series::from_proto(pb)).alignment_multiple, 4);
+    Series moved = std::move(dst);
+    ASSERT_EQ(moved.alignment_multiple, 4);
+    Series assigned(FLOAT32_T, 1);
+    assigned = std::move(moved);
+    ASSERT_EQ(assigned.alignment_multiple, 4);
 }
 }

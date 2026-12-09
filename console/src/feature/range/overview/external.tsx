@@ -14,6 +14,7 @@ import { Ranger } from "@synnaxlabs/pluto";
 import { Panel } from "@/platform/panel";
 
 const TAB = {
+  title: "Range",
   Content: Panel.lazyComponent(
     () => import("@/feature/range/overview/Overview"),
     "Overview",

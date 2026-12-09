@@ -214,6 +214,39 @@ describe("Selection", () => {
     });
   });
 
+  describe("useHovered", () => {
+    it("should return the hovered key", () => {
+      const { result } = renderHook(() => Select.useHovered(), {
+        wrapper: staticWrapper({ value: "a", hover: "b" }),
+      });
+      expect(result.current).toBe("b");
+    });
+
+    it("should return undefined when nothing is hovered", () => {
+      const { result } = renderHook(() => Select.useHovered(), {
+        wrapper: staticWrapper({ value: "a" }),
+      });
+      expect(result.current).toBeUndefined();
+    });
+
+    it("should track the hover as it moves", () => {
+      let setHover: (key: string) => void = () => {};
+      const wrapper = ({ children }: PropsWithChildren): ReactElement => {
+        const [hover, setState] = useState("a");
+        setHover = setState;
+        return (
+          <Select.Context value={undefined} hover={hover}>
+            {children}
+          </Select.Context>
+        );
+      };
+      const { result } = renderHook(() => Select.useHovered(), { wrapper });
+      expect(result.current).toBe("a");
+      act(() => setHover("c"));
+      expect(result.current).toBe("c");
+    });
+  });
+
   describe("useSelected", () => {
     it("should return a single value as a one-element array", () => {
       const { result } = renderHook(() => Select.useSelected(), {

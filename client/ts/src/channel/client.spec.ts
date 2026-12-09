@@ -37,10 +37,11 @@ const RENAMED: channel.Payload = {
   isIndex: false,
   index: 0,
   virtual: true,
-  builtIn: false,
+  builtin: false,
   expression: "",
   operations: [],
   concurrency: control.Concurrency.exclusive,
+  description: "",
 };
 const OTHER: channel.Payload = { ...RENAMED, key: 2, name: "other" };
 const SENTINEL: channel.Payload = { ...RENAMED, key: 3, name: "sentinel" };
@@ -60,6 +61,7 @@ const CREATED: channel.Stored = {
   operations: undefined,
   expression: "",
   group: undefined,
+  description: "",
 };
 
 /** Returns a frame of another client's create of the channel. */
@@ -91,6 +93,7 @@ const createStreamedClient = async ({
   answered,
 }: StreamedClientParams = {}) => {
   const dispatchKeys: string[] = [];
+  const usesRetrieves: channel.Key[][] = [];
   const unary: UnaryClient = {
     use: () => {},
     send: async <RQ extends z.ZodType, RS extends z.ZodType = RQ>(
@@ -99,8 +102,16 @@ const createStreamedClient = async ({
       _: RQ,
       resSchema: RS,
     ): Promise<z.infer<RS>> => {
-      if (target === "/channel/retrieve")
+      if (target === "/channel/retrieve") {
+        const { includeUses, where } = channel.retrieveRequestZ.parse(req);
+        const keys = where?.key?.in;
+        if (includeUses === true && keys != null) {
+          usesRetrieves.push(keys);
+          const used = [RENAMED, OTHER, SENTINEL].filter((p) => keys.includes(p.key));
+          return resSchema.parse({ channels: used.map((p) => ({ ...p, uses: [] })) });
+        }
         return resSchema.parse({ channels: [RENAMED, OTHER, SENTINEL] });
+      }
       if (target === "/channel/dispatch") {
         dispatchKeys.push(channel.dispatchReqZ.parse(req).dispatchKey);
         await answered;
@@ -145,7 +156,6 @@ const createStreamedClient = async ({
       batch: batches,
       setGroup: record.map(group.MEMBER_RULES, () => moveNothing),
     }),
-    usesChannels: [],
   });
   await cache.ensureStreaming();
   // Frames apply in order, so the delete applies after the late echo.
@@ -167,7 +177,7 @@ const createStreamedClient = async ({
     await expect.poll(() => channels.store.has(SENTINEL.key)).toBe(false);
   };
   await channels.retrieve([RENAMED.key, OTHER.key, SENTINEL.key]);
-  return { stream, channels, batches, dispatchKeys, pushLateEcho };
+  return { stream, channels, batches, dispatchKeys, usesRetrieves, pushLateEcho };
 };
 
 describe("channel.Client", () => {
@@ -238,6 +248,27 @@ describe("channel.Client", () => {
         channel.set({ path: ["expression"], value: "return 1" }),
       );
       expect(channels.store.get(RENAMED.key)?.dataType).toEqual(DataType.INT64);
+    });
+  });
+
+  describe("a reference change", () => {
+    it("should refetch the watched uses of only the channels it names", async () => {
+      const { stream, channels, usesRetrieves } = await createStreamedClient();
+      const q = { where: { key: { in: [RENAMED.key, OTHER.key] } }, includeUses: true };
+      const list = channels.watch(q);
+      onTestFinished(list.onChange(() => {}));
+      await list.retrieve();
+      expect(usesRetrieves).toEqual([[RENAMED.key, OTHER.key]]);
+      stream.push(
+        new framer.Frame({
+          [query.REFERENCE_CHANGE_CHANNEL_NAME]: new Series([
+            `${channel.TYPE_RESOURCE_ID.type}:${RENAMED.key}`,
+            `secret:${OTHER.key}`,
+          ]),
+        }),
+      );
+      await expect.poll(() => usesRetrieves.length).toBe(2);
+      expect(usesRetrieves[1]).toEqual([RENAMED.key]);
     });
   });
 

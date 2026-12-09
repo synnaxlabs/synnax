@@ -21,9 +21,9 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("AppendSampleText", func() {
-	id := uuid.MustParse("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
+var sampleUUID = uuid.MustParse("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
 
+var _ = Describe("AppendSampleText", func() {
 	DescribeTable(
 		"Should append the text form of a sample",
 		func(s telem.Series, expected string) {
@@ -62,7 +62,7 @@ var _ = Describe("AppendSampleText", func() {
 		Entry("uint8", telem.NewSeriesV[uint8](255), "255"),
 		Entry("boolean", telem.NewSeriesV(true), "1"),
 		Entry("timestamp", telem.NewSeriesSecondsTSV(2), "2000000000"),
-		Entry("uuid", telem.NewSeriesV(id), id.String()),
+		Entry("uuid", telem.NewSeriesV(sampleUUID), sampleUUID.String()),
 		Entry("string", telem.NewSeriesV("a,b"), "a,b"),
 		Entry(
 			"json",

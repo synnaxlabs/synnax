@@ -114,6 +114,13 @@ var resolver = []symbol.Symbol{
 	},
 }
 
+// logChannels holds a flag channel and the channels that routed branches write to.
+var logChannels = []symbol.Symbol{
+	{Name: "flag", Kind: symbol.KindChannel, Type: types.Chan(types.U8())},
+	{Name: "log_str", Kind: symbol.KindChannel, Type: types.Chan(types.String())},
+	{Name: "log_num", Kind: symbol.KindChannel, Type: types.Chan(types.U8())},
+}
+
 var _ = Describe("Flow Statements", func() {
 	Describe("Function Without Input Braces", func() {
 		It(
@@ -1902,23 +1909,6 @@ sequence main {
 		It(
 			"Should accept inline stage with multiple parallel flow statements per case body",
 			func(bCtx SpecContext) {
-				customResolver := []symbol.Symbol{
-					{
-						Name: "flag",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-					{
-						Name: "log_str",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.String()),
-					},
-					{
-						Name: "log_num",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-				}
 				ast := MustSucceed(parser.Parse(`
 			func gate() {value u8} (yes u8, no u8) {
 			    if (value > 0) {
@@ -1944,7 +1934,7 @@ sequence main {
 			        }
 			    }
 			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
+				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 			},
@@ -1953,23 +1943,6 @@ sequence main {
 		It(
 			"Should accept inline sequence with multiple sequential steps per case body",
 			func(bCtx SpecContext) {
-				customResolver := []symbol.Symbol{
-					{
-						Name: "flag",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-					{
-						Name: "log_str",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.String()),
-					},
-					{
-						Name: "log_num",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-				}
 				ast := MustSucceed(parser.Parse(`
 			func gate() {value u8} (yes u8, no u8) {
 			    if (value > 0) {
@@ -1995,7 +1968,7 @@ sequence main {
 			        }
 			    }
 			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
+				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 			},
@@ -2004,18 +1977,6 @@ sequence main {
 		It(
 			"Should register inline stage case bodies under the lexically enclosing scope",
 			func(bCtx SpecContext) {
-				customResolver := []symbol.Symbol{
-					{
-						Name: "flag",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-					{
-						Name: "log_str",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.String()),
-					},
-				}
 				ast := MustSucceed(parser.Parse(`
 			func gate() {value u8} (yes u8, no u8) {
 			    if (value > 0) {
@@ -2031,7 +1992,7 @@ sequence main {
 			        no: stage { "no_branch" -> log_str }
 			    }
 			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
+				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 
@@ -2051,18 +2012,6 @@ sequence main {
 		It(
 			"Should register inline sequence case bodies under the lexically enclosing scope",
 			func(bCtx SpecContext) {
-				customResolver := []symbol.Symbol{
-					{
-						Name: "flag",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-					{
-						Name: "log_str",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.String()),
-					},
-				}
 				ast := MustSucceed(parser.Parse(`
 			func gate() {value u8} (yes u8, no u8) {
 			    if (value > 0) {
@@ -2084,7 +2033,7 @@ sequence main {
 			        }
 			    }
 			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
+				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 
@@ -2228,23 +2177,6 @@ sequence main {
 		It(
 			"Should accept a routing table mixing one inline case body and one chain case body",
 			func(bCtx SpecContext) {
-				customResolver := []symbol.Symbol{
-					{
-						Name: "flag",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-					{
-						Name: "log_str",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.String()),
-					},
-					{
-						Name: "log_num",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-				}
 				ast := MustSucceed(parser.Parse(`
 			func gate() {value u8} (yes u8, no u8) {
 			    if (value > 0) {
@@ -2265,7 +2197,7 @@ sequence main {
 			        }
 			    }
 			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
+				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 			},
@@ -2274,18 +2206,6 @@ sequence main {
 		It(
 			"Should reject a type mismatch inside an inline stage case body",
 			func(bCtx SpecContext) {
-				customResolver := []symbol.Symbol{
-					{
-						Name: "flag",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-					{
-						Name: "log_num",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-				}
 				ast := MustSucceed(parser.Parse(`
 			func gate() {value u8} (yes u8, no u8) {
 			    if (value > 0) {
@@ -2304,7 +2224,7 @@ sequence main {
 			        }
 			    }
 			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
+				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				Expect(
@@ -2316,18 +2236,6 @@ sequence main {
 		It(
 			"Should reject a type mismatch inside an inline sequence case body",
 			func(bCtx SpecContext) {
-				customResolver := []symbol.Symbol{
-					{
-						Name: "flag",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-					{
-						Name: "log_num",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-				}
 				ast := MustSucceed(parser.Parse(`
 			func gate() {value u8} (yes u8, no u8) {
 			    if (value > 0) {
@@ -2346,7 +2254,7 @@ sequence main {
 			        }
 			    }
 			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
+				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				Expect(
@@ -2358,18 +2266,6 @@ sequence main {
 		It(
 			"Should report an undefined symbol referenced inside an inline stage case body",
 			func(bCtx SpecContext) {
-				customResolver := []symbol.Symbol{
-					{
-						Name: "flag",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-					{
-						Name: "log_str",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.String()),
-					},
-				}
 				ast := MustSucceed(parser.Parse(`
 			func gate() {value u8} (yes u8, no u8) {
 			    if (value > 0) {
@@ -2388,7 +2284,7 @@ sequence main {
 			        }
 			    }
 			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
+				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				Expect(
@@ -2501,30 +2397,13 @@ sequence main {
 		It(
 			"Should accept a top-level inline stage with multiple parallel flow statements",
 			func(bCtx SpecContext) {
-				customResolver := []symbol.Symbol{
-					{
-						Name: "flag",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-					{
-						Name: "log_str",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.String()),
-					},
-					{
-						Name: "log_num",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-				}
 				ast := MustSucceed(parser.Parse(`
 			flag -> stage {
 			    "branch_a" -> log_str
 			    "branch_b" -> log_str
 			    1 -> log_num
 			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
+				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 			},
@@ -2533,30 +2412,13 @@ sequence main {
 		It(
 			"Should accept a top-level inline sequence with multiple sequential steps",
 			func(bCtx SpecContext) {
-				customResolver := []symbol.Symbol{
-					{
-						Name: "flag",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-					{
-						Name: "log_str",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.String()),
-					},
-					{
-						Name: "log_num",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-				}
 				ast := MustSucceed(parser.Parse(`
 			flag -> sequence {
 			    "step_1" -> log_str
 			    "step_2" -> log_str
 			    1 -> log_num
 			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
+				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 			},
@@ -2647,21 +2509,9 @@ sequence main {
 		It(
 			"Should reject a named top-level inline stage flow target",
 			func(bCtx SpecContext) {
-				customResolver := []symbol.Symbol{
-					{
-						Name: "flag",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-					{
-						Name: "log_str",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.String()),
-					},
-				}
 				ast := MustSucceed(parser.Parse(`
 			flag -> stage my_step { "branch" -> log_str }`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
+				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				msgs := make([]string, 0, len(*ctx.Diagnostics))
@@ -2677,21 +2527,9 @@ sequence main {
 		It(
 			"Should reject a named top-level inline sequence flow target",
 			func(bCtx SpecContext) {
-				customResolver := []symbol.Symbol{
-					{
-						Name: "flag",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-					{
-						Name: "log_str",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.String()),
-					},
-				}
 				ast := MustSucceed(parser.Parse(`
 			flag -> sequence my_seq { "branch" -> log_str }`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
+				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				msgs := make([]string, 0, len(*ctx.Diagnostics))
@@ -2744,30 +2582,13 @@ sequence main {
 		It(
 			"Should accept a top-level scope mixing one inline flow target and one plain flow chain",
 			func(bCtx SpecContext) {
-				customResolver := []symbol.Symbol{
-					{
-						Name: "flag",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-					{
-						Name: "log_str",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.String()),
-					},
-					{
-						Name: "log_num",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-				}
 				ast := MustSucceed(parser.Parse(`
 			flag -> stage {
 			    "inline_branch" -> log_str
 			    1 -> log_num
 			}
 			flag -> log_num`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
+				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
 			},
@@ -2776,23 +2597,11 @@ sequence main {
 		It(
 			"Should reject a type mismatch inside a top-level inline stage flow target",
 			func(bCtx SpecContext) {
-				customResolver := []symbol.Symbol{
-					{
-						Name: "flag",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-					{
-						Name: "log_num",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-				}
 				ast := MustSucceed(parser.Parse(`
 			flag -> stage {
 			    "wrong_type" -> log_num
 			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
+				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				Expect(
@@ -2804,23 +2613,11 @@ sequence main {
 		It(
 			"Should reject a type mismatch inside a top-level inline sequence flow target",
 			func(bCtx SpecContext) {
-				customResolver := []symbol.Symbol{
-					{
-						Name: "flag",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-					{
-						Name: "log_num",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-				}
 				ast := MustSucceed(parser.Parse(`
 			flag -> sequence {
 			    "wrong_type" -> log_num
 			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
+				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				Expect(
@@ -2832,23 +2629,11 @@ sequence main {
 		It(
 			"Should report an undefined symbol referenced inside a top-level inline stage flow target",
 			func(bCtx SpecContext) {
-				customResolver := []symbol.Symbol{
-					{
-						Name: "flag",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-					},
-					{
-						Name: "log_str",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.String()),
-					},
-				}
 				ast := MustSucceed(parser.Parse(`
 			flag -> stage {
 			    "hello" -> mystery_chan
 			}`))
-				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, customResolver...))
+				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, logChannels...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				Expect(
@@ -3041,6 +2826,61 @@ sequence main {
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			},
+		)
+
+		It(
+			"Should map routing entries to a built-in func that a channel shares a name with",
+			func(bCtx SpecContext) {
+				ast := MustSucceed(parser.Parse(`
+			func demux() {value f64} (high f64, low f64) {
+			    if (value > 100.0) {
+			        high = value
+			    } else {
+			        low = value
+			    }
+			}
+
+			sensor_chan -> demux() -> {
+			    high: output_chan: a,
+			    low: temp_sensor: b
+			} -> ge()`))
+				channels := StaticResolver{{
+					Name: "ge",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   90,
+				}}
+				ctx := context.NewRoot(bCtx, ast, NewRoot(channels, resolver...))
+				analyzer.AnalyzeProgram(ctx)
+				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			},
+		)
+
+		It(
+			"Should check a sink fed by a built-in func that a channel shares a name with",
+			func(bCtx SpecContext) {
+				ast := MustSucceed(parser.Parse(
+					"sensor_chan -> stable_for(duration=10ms) -> label",
+				))
+				channels := StaticResolver{
+					{
+						Name: "stable_for",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F64()),
+						ID:   90,
+					},
+					{
+						Name: "label",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.String()),
+						ID:   91,
+					},
+				}
+				ctx := context.NewRoot(bCtx, ast, NewRoot(channels, resolver...))
+				analyzer.AnalyzeProgram(ctx)
+				Expect(ctx.Diagnostics.String()).
+					To(ContainSubstring("func stable_for output type"))
 			},
 		)
 

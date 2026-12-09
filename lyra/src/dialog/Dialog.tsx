@@ -10,6 +10,7 @@
 import "@/dialog/Dialog.css";
 
 import {
+  type AriaAttributes,
   type KeyboardEvent,
   type PropsWithChildren,
   type ReactElement,
@@ -28,6 +29,7 @@ import { useDropdownFocus } from "@/dialog/useDropdownFocus";
 import { Flex } from "@/flex";
 import { useCombinedRefs, usePopover } from "@/hooks";
 import { Portal } from "@/portal";
+import { Shortcut } from "@/shortcut";
 import { getRootElement } from "@/util";
 
 /** The class of the native modal dialog around a modal surface. */
@@ -41,11 +43,15 @@ const notifyModalChange = (): void => {
   document.dispatchEvent(new Event(Portal.MODAL_CHANGE_EVENT));
 };
 
-interface ModalProps extends PropsWithChildren {
+/** The props that name and describe a dialog to assistive technology. */
+type NameProps = Pick<
+  AriaAttributes,
+  "aria-label" | "aria-labelledby" | "aria-describedby"
+>;
+
+interface ModalProps extends PropsWithChildren, NameProps {
   /** The id of the frame, so a click or focus in the modal counts as inside it. */
   owner: string;
-  /** Called on a `cancel` event of this dialog, whose default is always prevented. */
-  onCancel: () => void;
   /** Called when the browser closes this dialog. */
   onClose: () => void;
   onKeyDown: (e: KeyboardEvent<HTMLDialogElement>) => void;
@@ -56,13 +62,7 @@ interface ModalProps extends PropsWithChildren {
  * only after `showModal()`, so the browser keeps the opener to give the focus back to,
  * and a field with autoFocus can take the focus.
  */
-const Modal = ({
-  children,
-  owner,
-  onCancel,
-  onClose,
-  ...rest
-}: ModalProps): ReactElement => {
+const Modal = ({ children, owner, onClose, ...rest }: ModalProps): ReactElement => {
   const ref = useRef<HTMLDialogElement>(null);
   const [shown, setShown] = useState<HTMLDialogElement | null>(null);
   const [nativeCloses, setNativeCloses] = useState(0);
@@ -71,9 +71,8 @@ const Modal = ({
   useLayoutEffect(() => {
     const dialog = ref.current;
     if (dialog == null) return;
-    // Triggers handles an Escape from inside the modal that reaches the window. The
-    // browser must not also send cancel, since Chromium closes the dialog on a
-    // repeated cancel.
+    // The cancel command closes the modal on Escape. The browser must not also send
+    // cancel, since Chromium closes the dialog on a repeated cancel.
     const handleKeyDown = (e: globalThis.KeyboardEvent): void => {
       if (e.key === "Escape" && e.target instanceof Node && dialog.contains(e.target))
         e.preventDefault();
@@ -95,12 +94,10 @@ const Modal = ({
     dialog.showModal();
     notifyModalChange();
   }, [nativeCloses]);
-  // React passes cancel and close up through a nested modal, so each modal acts only
-  // on its own.
-  const handleCancel = (e: SyntheticEvent<HTMLDialogElement>): void => {
+  // The cancel command closes the modal, so the browser's cancel does nothing.
+  const handleCancel = (e: SyntheticEvent<HTMLDialogElement>): void =>
     e.preventDefault();
-    if (e.target === e.currentTarget) onCancel();
-  };
+  // React passes close up through a nested modal, so each modal acts only on its own.
   const handleClose = (e: SyntheticEvent<HTMLDialogElement>): void => {
     if (e.target !== e.currentTarget) return;
     notifyModalChange();
@@ -128,6 +125,16 @@ const Modal = ({
 /** Props for {@link Dialog}. */
 export interface DialogProps extends Flex.BoxProps<"div"> {}
 
+interface CancelProps {
+  onCancel: () => void;
+}
+
+// Provides cancel in the area of the surface, so the dialog on top wins Escape.
+const Cancel = ({ onCancel }: CancelProps): null => {
+  Shortcut.useCommand(Shortcut.CANCEL_COMMAND, onCancel);
+  return null;
+};
+
 /**
  * The floating surface of a {@link Frame}. It mounts only while open and portals itself
  * into the nearest `Portal.Target`, or the document root outside one. A modal renders
@@ -143,6 +150,9 @@ export const Dialog = ({
   rounded = "small",
   children,
   onKeyDown,
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
+  "aria-describedby": ariaDescribedBy,
   ...rest
 }: DialogProps) => {
   const {
@@ -153,7 +163,6 @@ export const Dialog = ({
     style: ctxStyle,
     modalPosition,
     trigger,
-    cancel,
   } = useInternalContext("Dialog.Dialog");
   const { visible, placed, variant, close } = useContext();
   const modal = variant === "modal";
@@ -170,6 +179,13 @@ export const Dialog = ({
   };
   usePopover(surfaceRef, visible && !modal, portalTarget);
   const dialogStyle = { ...ctxStyle, ...style };
+  // The element with the dialog role carries the name: the native dialog of a modal, or
+  // the surface of any other dialog.
+  const name: NameProps = {
+    "aria-label": ariaLabel,
+    "aria-labelledby": ariaLabelledBy,
+    "aria-describedby": ariaDescribedBy,
+  };
   if (!visible) return null;
   const dialog = (
     <Flex.Box
@@ -196,16 +212,20 @@ export const Dialog = ({
       align="stretch"
       style={dialogStyle}
       onKeyDown={handleKeyDown}
+      {...(modal ? undefined : name)}
       {...rest}
       {...{ [PORTAL_OWNER_ATTR]: id }}
     >
-      {children}
+      <Shortcut.Area active overlay>
+        <Cancel onCancel={close} />
+        {children}
+      </Shortcut.Area>
     </Flex.Box>
   );
   const target = portalTarget ?? getRootElement();
   if (!modal) return createPortal(dialog, target);
   return createPortal(
-    <Modal onCancel={cancel} onClose={close} onKeyDown={handleModalKeyDown} owner={id}>
+    <Modal onClose={close} onKeyDown={handleModalKeyDown} owner={id} {...name}>
       {dialog}
     </Modal>,
     target,

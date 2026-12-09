@@ -21,6 +21,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/http"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -259,7 +260,10 @@ var _ = Describe("NewCodec", func() {
 		Expect(string(b)).To(Equal(`{"Value":1}`))
 	})
 	Describe("MatchCaseInsensitiveNames", func() {
-		loose := json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
+		var loose http.FileCodec
+		BeforeEach(func() {
+			loose = json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
+		})
 
 		It("Should match an object name differing only in case", func() {
 			var d toEncode
@@ -274,8 +278,14 @@ var _ = Describe("NewCodec", func() {
 	})
 
 	Describe("Deterministic", func() {
-		stable := json.NewCodec(jsonv2.Deterministic(true))
-		m := map[string]int{"z": 1, "a": 2, "m": 3, "b": 4, "q": 5}
+		var (
+			stable http.FileCodec
+			m      map[string]int
+		)
+		BeforeEach(func() {
+			stable = json.NewCodec(jsonv2.Deterministic(true))
+			m = map[string]int{"z": 1, "a": 2, "m": 3, "b": 4, "q": 5}
+		})
 
 		It("Should encode map members in sorted order", func() {
 			Expect(string(MustSucceed(stable.Encode(m)))).
@@ -318,7 +328,10 @@ var _ = Describe("NewCodec", func() {
 	})
 
 	Describe("WithIndent", func() {
-		pretty := json.NewCodec(jsontext.WithIndent("  "))
+		var pretty http.FileCodec
+		BeforeEach(func() {
+			pretty = json.NewCodec(jsontext.WithIndent("  "))
+		})
 		Describe("ContentType", func() {
 			It("Should report the JSON content type", func() {
 				Expect(pretty.ContentType()).To(Equal("application/json"))

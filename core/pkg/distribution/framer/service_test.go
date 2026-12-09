@@ -11,6 +11,8 @@ package framer_test
 
 import (
 	"context"
+	"fmt"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -18,10 +20,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -97,7 +101,7 @@ var _ = Describe("Service", func() {
 						DataType: telem.TimestampT,
 					})).To(Succeed())
 				}
-				svc.SetFreeIndexResolver(noFreeIndexes{})
+				svc.SetChannelResolver(noRecords{})
 				StartRun(svc.Run)()
 				w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
 					Keys:           channel.Keys{key},
@@ -116,20 +120,203 @@ var _ = Describe("Service", func() {
 					}
 					Expect(w.Close()).To(Succeed())
 				}()
-				Eventually(written).Should(BeClosed())
+				// A blocked write never ends, so the bound only has to outlast 4,100
+				// writes under the race detector on a loaded runner.
+				Eventually(written).WithTimeout(time.Minute).Should(BeClosed())
 			},
 			Entry("a stored channel", true),
 			Entry("a free channel", false),
 		)
 	})
+
+	Describe("Control", func() {
+		var (
+			idx  = channel.NewKey(1, 1)
+			data = channel.NewKey(1, 2)
+			keys = channel.Keys{idx, data}
+			low  = control.Subject{Key: "low", Name: "Low"}
+			high = control.Subject{Key: "high", Name: "High"}
+		)
+		BeforeEach(func(ctx SpecContext) {
+			Expect(store.TS.CreateChannel(
+				ctx,
+				cesium.Channel{
+					Key:      cesium.ChannelKey(idx),
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesium.Channel{
+					Key:      cesium.ChannelKey(data),
+					Index:    cesium.ChannelKey(idx),
+					DataType: telem.Int64T,
+				},
+			)).To(Succeed())
+			svc.SetChannelResolver(noRecords{})
+		})
+		open := func(
+			ctx SpecContext,
+			subject control.Subject,
+			authority control.Authority,
+		) *framer.Writer {
+			GinkgoHelper()
+			return MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
+				ControlSubject: subject,
+				Keys:           keys,
+				Start:          10 * telem.SecondTS,
+				Authorities:    []control.Authority{authority},
+			}))
+		}
+
+		Describe("ControlStates", func() {
+			It(
+				"Should return the state of each controlled channel",
+				func(ctx SpecContext) {
+					Expect(svc.ControlStates()).To(BeEmpty())
+					w := open(ctx, low, 10)
+					state := func(key channel.Key) writer.ControlState {
+						return writer.ControlState{
+							Subject:   low,
+							Resource:  key,
+							Authority: 10,
+						}
+					}
+					Expect(svc.ControlStates()).To(ConsistOf(state(idx), state(data)))
+					Expect(w.Close()).To(Succeed())
+					Expect(svc.ControlStates()).To(BeEmpty())
+				},
+			)
+		})
+
+		Describe("OnControlUpdate", func() {
+			It("Should notify each transfer of control", func(ctx SpecContext) {
+				updates := make(chan writer.ControlUpdate, 10)
+				DeferCleanup(svc.OnControlUpdate(
+					func(_ context.Context, u writer.ControlUpdate) { updates <- u },
+				))
+				w1 := open(ctx, low, 10)
+				Eventually(updates).Should(Receive(
+					HaveField("Transfers", HaveEach(HaveField("To.Subject", low))),
+				))
+				w2 := open(ctx, high, 20)
+				var u writer.ControlUpdate
+				Eventually(updates).Should(Receive(&u))
+				Expect(u.Transfers).To(HaveLen(2))
+				for _, t := range u.Transfers {
+					Expect(t.From.Subject).To(Equal(low))
+					Expect(t.To.Subject).To(Equal(high))
+				}
+				Expect(w2.Close()).To(Succeed())
+				Expect(w1.Close()).To(Succeed())
+			})
+		})
+
+		Describe("ClaimDelete", func() {
+			var (
+				v      = channel.NewKey(1, 3)
+				leased = channel.Keys{v}
+			)
+			BeforeEach(func() {
+				svc.SetChannelResolver(records{v: {
+					Leaseholder: 1,
+					LocalKey:    3,
+					Virtual:     true,
+					DataType:    telem.Float64T,
+				}})
+			})
+			openLeased := func(ctx context.Context) (*framer.Writer, error) {
+				return svc.OpenWriter(ctx, framer.WriterConfig{
+					ControlSubject: low,
+					Keys:           leased,
+					Start:          10 * telem.SecondTS,
+				})
+			}
+
+			It(
+				"Should refuse a claim on a leased virtual channel that a writer holds",
+				func(ctx SpecContext) {
+					w := MustSucceed(openLeased(ctx))
+					Expect(svc.ClaimDelete(leased)).Error().
+						To(MatchError(cesium.ErrOpen))
+					Expect(w.Close()).To(Succeed())
+				},
+			)
+
+			It(
+				"Should make a writer open wait until the claim releases",
+				func(ctx SpecContext) {
+					release := MustSucceed(svc.ClaimDelete(leased))
+					opened := make(chan error, 1)
+					go func() {
+						w, err := openLeased(ctx)
+						if err == nil {
+							err = w.Close()
+						}
+						opened <- err
+					}()
+					Consistently(opened).ShouldNot(Receive())
+					release()
+					Eventually(opened).Should(Receive(BeNil()))
+				},
+			)
+		})
+
+		Describe("DeleteTimeRange", func() {
+			It(
+				"Should name the writer that holds part of the time range",
+				func(ctx SpecContext) {
+					w := open(ctx, low, 10)
+					Expect(svc.DeleteTimeRange(
+						ctx,
+						keys,
+						(5 * telem.SecondTS).Range(30*telem.SecondTS),
+					)).To(SatisfyAll(
+						MatchError(control.ErrUnauthorized),
+						MatchError(ContainSubstring(fmt.Sprintf(
+							"cannot access time range %v because writer %v holds it",
+							(10*telem.SecondTS).Range(30*telem.SecondTS),
+							low,
+						))),
+					))
+					Expect(w.Close()).To(Succeed())
+				},
+			)
+
+			It(
+				"Should delete a time range that no writer holds",
+				func(ctx SpecContext) {
+					Expect(svc.DeleteTimeRange(
+						ctx,
+						keys,
+						(5 * telem.SecondTS).Range(30*telem.SecondTS),
+					)).To(Succeed())
+				},
+			)
+		})
+	})
 })
 
-// noFreeIndexes resolves no free channel to an index.
-type noFreeIndexes struct{}
+// records resolves each of its keys to its channel.
+type records map[channel.Key]channel.Channel
 
-func (noFreeIndexes) ResolveFreeIndexes(
+func (r records) Resolve(
+	_ context.Context,
+	keys channel.Keys,
+) (map[channel.Key]channel.Channel, error) {
+	resolved := make(map[channel.Key]channel.Channel, len(keys))
+	for _, k := range keys {
+		if ch, ok := r[k]; ok {
+			resolved[k] = ch
+		}
+	}
+	return resolved, nil
+}
+
+// noRecords resolves no channel to a record.
+type noRecords struct{}
+
+func (noRecords) Resolve(
 	context.Context,
 	channel.Keys,
-) (map[channel.Key]channel.Key, error) {
+) (map[channel.Key]channel.Channel, error) {
 	return nil, nil
 }

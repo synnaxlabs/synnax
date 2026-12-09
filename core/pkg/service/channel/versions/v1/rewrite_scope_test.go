@@ -83,12 +83,12 @@ var _ = Describe("Rewriter", func() {
 				Type: types.Chan(types.FromTelem(dt)),
 				ID:   int(key),
 			})
-			Expect(resource.StageRename(
+			Expect(v1.StageRename(
 				ctx,
 				db,
 				resource.ID{Type: resource.TypeChannel, Key: key.String()},
 				name,
-				resource.ReasonClash,
+				v1.ReasonClash,
 			)).To(Succeed())
 		}
 		w = v1.Rewriter{

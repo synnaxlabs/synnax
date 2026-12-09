@@ -87,15 +87,6 @@ export const ORDER_FIELDS = ["name"] as const;
 export const orderFieldZ = z.enum(ORDER_FIELDS);
 export type OrderField = z.infer<typeof orderFieldZ>;
 
-/** CommandStatePair is the pair of channels that writes to one port. */
-export const commandStatePairZ = z.object({
-  /** command is the channel that commands the port. */
-  command: channel.keyZ.optional(),
-  /** state is the channel that holds the state of the port. */
-  state: channel.keyZ.optional(),
-});
-export interface CommandStatePair extends z.infer<typeof commandStatePairZ> {}
-
 /** AnalogInputPorts holds the channels that a device reads analog input into. */
 export const analogInputPortsZ = z.object({
   /** index is the index channel of the analog input channels. */
@@ -135,6 +126,15 @@ export const digitalInputChannelsZ = z.object({
   lines: z.record(zod.uint8, channel.keyZ).default(() => ({})),
 });
 export interface DigitalInputChannels extends z.infer<typeof digitalInputChannelsZ> {}
+
+/** DigitalOutputChannels holds the channels of one digital output port. */
+export const digitalOutputChannelsZ = z.object({
+  /** stateIndex is the index channel of the state channels. */
+  stateIndex: channel.keyZ.optional(),
+  /** lines maps a line number to the channels that write to it. */
+  lines: z.record(zod.uint8, channel.commandStatePairZ).default(() => ({})),
+});
+export interface DigitalOutputChannels extends z.infer<typeof digitalOutputChannelsZ> {}
 
 /** AnalogInputPort is an analog input port of an NI device. */
 export const analogInputPortZ = z.object({
@@ -191,25 +191,33 @@ export const digitalPortZ = z.object({
 export interface DigitalPort extends z.infer<typeof digitalPortZ> {}
 
 /** Order is a sort of devices. */
-export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
-  field: orderFieldZ,
-  /** descending sorts from the greatest value to the least. */
-  descending: z.boolean().default(false),
-});
+export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
-/** DigitalOutputChannels holds the channels of one digital output port. */
-export const digitalOutputChannelsZ = z.object({
-  /** stateIndex is the index channel of the state channels. */
-  stateIndex: channel.keyZ.optional(),
-  /** lines maps a line number to the channels that write to it. */
-  lines: z.record(zod.uint8, commandStatePairZ).default(() => ({})),
+/** Configuration holds the device fields that the user owns. */
+export const configurationZ = z.object({
+  /** name is a human-readable name for the device. */
+  name: z.string().min(1, "Name is required"),
+  /**
+   * identifier is the prefix of the device's channel names. Absent while the device is
+   * unconfigured.
+   */
+  identifier: z.string().optional(),
+  /** analogInput are the channels of the analog input ports. */
+  analogInput: analogInputPortsZ.prefault({}),
+  /** analogOutput maps an analog output port number to its channels. */
+  analogOutput: z.record(zod.uint16, analogOutputChannelsZ).default(() => ({})),
+  /** counterInput maps a counter number to its channels. */
+  counterInput: z.record(zod.uint16, counterInputChannelsZ).default(() => ({})),
+  /** digitalInput maps a digital port number to its input channels. */
+  digitalInput: z.record(zod.uint16, digitalInputChannelsZ).default(() => ({})),
+  /** digitalOutput maps a digital port number to its output channels. */
+  digitalOutput: z.record(zod.uint16, digitalOutputChannelsZ).default(() => ({})),
 });
-export interface DigitalOutputChannels extends z.infer<typeof digitalOutputChannelsZ> {}
+export interface Configuration extends z.infer<typeof configurationZ> {}
 
 /**
  * Hardware is what the Driver reads from DAQmx about the ports, rates, and ranges of an
@@ -290,34 +298,25 @@ export type Where = {
   model?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
 };
-export const whereZ: z.ZodType<Where> = z.strictObject({
-  /** and matches when every child matches. */
-  get and() {
-    return zod.nullToUndefined(whereZ.array());
+export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
+  {
+    /** key selects by key. */
+    key: filter.setZ(keyZ).optional(),
+    /** name selects by name. */
+    name: filter.stringZ.optional(),
+    /** serial selects by serial. */
+    serial: filter.stringZ.optional(),
+    /** resourceName selects by resource_name. */
+    resourceName: filter.stringZ.optional(),
+    /** alias selects by alias. */
+    alias: filter.stringZ.optional(),
+    /** model selects by model. */
+    model: filter.stringZ.optional(),
+    /** rack selects by rack. */
+    rack: filter.setZ(rack.keyZ).optional(),
   },
-  /** or matches when any child matches. */
-  get or() {
-    return zod.nullToUndefined(whereZ.array());
-  },
-  /** not matches when the child does not match. */
-  get not() {
-    return whereZ.optional();
-  },
-  /** key selects by key. */
-  key: filter.setZ(keyZ).optional(),
-  /** name selects by name. */
-  name: filter.stringZ.optional(),
-  /** serial selects by serial. */
-  serial: filter.stringZ.optional(),
-  /** resourceName selects by resource_name. */
-  resourceName: filter.stringZ.optional(),
-  /** alias selects by alias. */
-  alias: filter.stringZ.optional(),
-  /** model selects by model. */
-  model: filter.stringZ.optional(),
-  /** rack selects by rack. */
-  rack: filter.setZ(rack.keyZ).optional(),
-});
+  () => whereZ,
+);
 
 /** StatusDetails identifies the device and rack that a status pertains to. */
 export const statusDetailsZ = z.object({
@@ -341,28 +340,6 @@ export const cursorZ = z.object({
 });
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
-/** Configuration holds the device fields that the user owns. */
-export const configurationZ = z.object({
-  /** name is a human-readable name for the device. */
-  name: z.string().min(1, "Name is required"),
-  /**
-   * identifier is the prefix of the device's channel names. Absent while the device is
-   * unconfigured.
-   */
-  identifier: z.string().optional(),
-  /** analogInput are the channels of the analog input ports. */
-  analogInput: analogInputPortsZ.prefault({}),
-  /** analogOutput maps an analog output port number to its channels. */
-  analogOutput: z.record(zod.uint16, analogOutputChannelsZ).default(() => ({})),
-  /** counterInput maps a counter number to its channels. */
-  counterInput: z.record(zod.uint16, counterInputChannelsZ).default(() => ({})),
-  /** digitalInput maps a digital port number to its input channels. */
-  digitalInput: z.record(zod.uint16, digitalInputChannelsZ).default(() => ({})),
-  /** digitalOutput maps a digital port number to its output channels. */
-  digitalOutput: z.record(zod.uint16, digitalOutputChannelsZ).default(() => ({})),
-});
-export interface Configuration extends z.infer<typeof configurationZ> {}
-
 /** Identity holds the device fields that the scanner owns. */
 export const identityZ = z.object({
   /** rack is the key of the rack the device is connected to. */
@@ -380,10 +357,7 @@ export const identityZ = z.object({
   model: z.string().min(1, "Model is required"),
   /** chassis is the chassis that holds the device. Absent for a standalone device. */
   chassis: niChassis.keyZ.optional(),
-  /**
-   * hardware is what the Driver read from DAQmx about the device. An update without it
-   * keeps the stored value.
-   */
+  /** hardware is what the Driver read from DAQmx about the device. */
   hardware: hardwareZ.optional(),
 });
 export interface Identity extends z.infer<typeof identityZ> {}
@@ -392,54 +366,17 @@ export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
 
 /** RetrieveRequest is a request to retrieve devices. */
-export const retrieveRequestZ = z.strictObject({
-  /** where selects the devices to retrieve. An absent where selects all of them. */
-  where: whereZ.optional(),
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the devices that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the devices. An absent order sorts them by key. */
+  /** order sorts the devices. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the devices strictly past this position in their order. */
   after: cursorZ.optional(),
-  /** limit is the most devices to return. */
-  limit: z.uint32().optional(),
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-
-/** IdentityUpdate writes the fields that the scanner owns. */
-export const identityUpdateZ = identityZ.extend({
-  group: z.literal("identity"),
-});
-export interface IdentityUpdate extends z.infer<typeof identityUpdateZ> {}
-
-/**
- * ConfigurationUpdate replaces the fields that the user owns. A client sends the whole
- * group, because a field it leaves out is cleared.
- */
-export const configurationUpdateZ = configurationZ.extend({
-  group: z.literal("configuration"),
-});
-export interface ConfigurationUpdate extends z.infer<typeof configurationUpdateZ> {}
-
-export const UPDATE_TYPES = ["identity", "configuration"] as const;
-export const updateTypeZ = z.enum(UPDATE_TYPES);
-export type UpdateType = z.infer<typeof updateTypeZ>;
-
-/** Update is a write to one field group of a device. */
-export const updateZ = z.discriminatedUnion("group", [
-  identityUpdateZ,
-  configurationUpdateZ,
-]);
-export type Update = IdentityUpdate | ConfigurationUpdate;
-
-export const UPDATE_SCHEMAS: {
-  [K in UpdateType]: z.ZodType<Extract<Update, { group: K }>>;
-} = {
-  identity: identityUpdateZ,
-  configuration: configurationUpdateZ,
-};
 
 /** Device is an NI module in a chassis, or a standalone USB or PCIe device. */
 export const deviceZ = z.object({
@@ -492,7 +429,7 @@ export interface Device extends z.infer<typeof deviceZ> {}
 export interface New extends z.input<typeof deviceZ> {}
 
 /** RetrieveResponse holds the devices a RetrieveRequest selects. */
-export const retrieveResponseZ = z.object({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** devices are the devices the request selects. */
   devices: deviceZ.array().default(() => []),
 });

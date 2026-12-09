@@ -119,7 +119,7 @@ type Envelope struct {
 	// Service.Import routes through Match.
 	Type string
 	// Name is the resource's human-readable name. Encode requires it on export. On
-	// import it may be empty until Service.Import applies the opts.FileName fallback.
+	// import it may be empty until Service.Import applies the opts.Filename fallback.
 	Name string
 
 	codec encoding.Codec
@@ -390,14 +390,14 @@ func flattenStruct(rv reflect.Value, m map[string]any) {
 // ImportOptions carries the per-request settings for an import that arrive out-of-band
 // from the envelope body: the source file's name, the parent resource, and the group.
 type ImportOptions struct {
-	// FileName is the name of the file the envelope was read from, possibly carrying
+	// Filename is the name of the file the envelope was read from, possibly carrying
 	// directory segments. When the envelope body has no `name` field, the file's base
 	// name — with any trailing extension stripped — becomes the envelope's name. A
 	// `name` in the body always wins. Service.Import applies the fallback before the
 	// envelope reaches an Importer, and a Write ignores the field.
-	FileName string
+	Filename string
 	// Parent is the resource to create the imported resource under, such as the project
-	// of a workspace item. The registry passes it through untouched; each Importer
+	// of a schematic. The registry passes it through untouched; each Importer
 	// decides how the parent applies to its resource type, and whether it needs one.
 	Parent resource.ID
 	// Group is the group a groupable resource sits in, or nil for none. An importer

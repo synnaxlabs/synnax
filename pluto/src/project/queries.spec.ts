@@ -83,6 +83,45 @@ describe("queries", () => {
     });
   });
 
+  describe("useMultiple", () => {
+    it("should retrieve the projects with the keys", async () => {
+      const [a, b] = await Promise.all([
+        client.projects.create({ name: `project_${id.create()}` }),
+        client.projects.create({ name: `project_${id.create()}` }),
+      ]);
+      const { result } = await renderHookSuspended(
+        () => Project.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(result.current?.map(({ key }) => key).sort()).toEqual(
+          [a.key, b.key].sort(),
+        ),
+      );
+    });
+
+    it("should update when one of the projects is renamed", async () => {
+      const [a, b] = await Promise.all([
+        client.projects.create({ name: `project_${id.create()}` }),
+        client.projects.create({ name: `project_${id.create()}` }),
+      ]);
+      const { result } = await renderHookSuspended(
+        () => Project.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toHaveLength(2));
+      const name = `renamed_${a.key}`;
+      await act(async () => {
+        await client.projects.rename(a.key, name);
+      });
+      await waitFor(() =>
+        expect(result.current).toContainEqual(
+          expect.objectContaining({ key: a.key, name }),
+        ),
+      );
+    });
+  });
+
   describe("useRename", () => {
     it("should correctly rename a project", async () => {
       const proj = await client.projects.create({
@@ -188,6 +227,54 @@ describe("queries", () => {
       await waitFor(async () => {
         await expect(client.projects.retrieve(proj.key)).rejects.toThrow(NotFoundError);
       });
+    });
+  });
+
+  describe("useResultContents", () => {
+    it("should count the visualizations of each type in a project", async () => {
+      const proj = await client.projects.create({ name: "contents" });
+      await client.schematics.create({ project: proj.key, name: "A" });
+      await client.schematics.create({ project: proj.key, name: "B" });
+      await client.lineplots.create({ project: proj.key, name: "C" });
+      const { result } = renderHook(
+        () => Project.useResultContents({ key: proj.key }),
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(result.current.data).toEqual({
+          schematic: 2,
+          lineplot: 1,
+          log: 0,
+          table: 0,
+          panel: 0,
+        }),
+      );
+    });
+
+    it("should count again when a visualization is created or deleted", async () => {
+      const proj = await client.projects.create({ name: "contents_live" });
+      const s = await client.schematics.create({ project: proj.key, name: "A" });
+      const { result } = renderHook(
+        () => Project.useResultContents({ key: proj.key }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.data?.schematic).toEqual(1));
+      await client.tables.create({ project: proj.key, name: "B" });
+      await waitFor(() => expect(result.current.data?.table).toEqual(1));
+      await client.schematics.delete(s.key);
+      await waitFor(() => expect(result.current.data?.schematic).toEqual(0));
+    });
+
+    it("should not count the visualizations of another project", async () => {
+      const proj = await client.projects.create({ name: "contents_scoped" });
+      const other = await client.projects.create({ name: "contents_other" });
+      await client.logs.create({ project: other.key, name: "A" });
+      const { result } = renderHook(
+        () => Project.useResultContents({ key: proj.key }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      expect(result.current.data?.log).toEqual(0);
     });
   });
 

@@ -32,9 +32,12 @@
 #include "driver/opcua/scan_task.h"
 #include "driver/opcua/testutil/server.h"
 #include "driver/opcua/testutil/testutil.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/secret/testutil/testutil.h"
 
 namespace driver::opcua {
+namespace srv = ::synnax::opcua::server;
+
 class TestScanTask : public ::testing::Test {
 protected:
     /// @brief the cancel token given to configure_task and exec.
@@ -56,6 +59,9 @@ protected:
     std::shared_ptr<secret::Reader> reader;
     std::unique_ptr<testutil::Server> server;
     std::unique_ptr<testutil::Server> secured_server;
+    /// @brief the endpoint of secured_server, which no server listens on until
+    /// start_secured_server.
+    std::string secured_endpoint = "opc.tcp://localhost:9999";
     synnax::task::Task task;
     synnax::rack::Rack rack;
 
@@ -74,7 +80,10 @@ protected:
     void SetUp() override {
         this->cancel.start();
         client = std::make_shared<synnax::Synnax>(new_test_client());
-        ctx = std::make_shared<task::MockContext>(client);
+        ctx = std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        );
         dir = std::filesystem::temp_directory_path() /
               ("opcua-scan-" + x::uuid::create().to_string());
         std::filesystem::copy(store_dir, dir, std::filesystem::copy_options::recursive);
@@ -114,7 +123,6 @@ protected:
         const std::uint32_t generated_variables = 0
     ) {
         auto cfg = testutil::ServerConfig::create_default();
-        cfg.port = 4871;
         cfg.identity = id;
         cfg.trusted_clients = std::move(trusted_clients);
         cfg.users = std::move(users);
@@ -122,6 +130,7 @@ protected:
         secured_server = std::make_unique<testutil::Server>(cfg);
         secured_server->start();
         ASSERT_TRUE(secured_server->wait_until_ready());
+        secured_endpoint = secured_server->endpoint();
     }
 
     /// @brief replaces the Store with an empty one that issues certificates inside the
@@ -135,57 +144,80 @@ protected:
         conn_pool = std::make_shared<connection::Pool>(store);
     }
 
-    [[nodiscard]] static connection::Config secured_config() {
+    [[nodiscard]] connection::Config secured_config() const {
         connection::Config cfg;
-        cfg.endpoint = "opc.tcp://localhost:4871";
+        cfg.endpoint = this->secured_endpoint;
         cfg.security_mode = "SignAndEncrypt";
         cfg.security_policy = "Basic256Sha256";
         return cfg;
     }
 
-    [[nodiscard]] synnax::device::Device
-    secured_device(const connection::Config &cfg) const {
-        synnax::device::Device dev;
-        dev.key = "secured-device";
-        dev.name = "Secured Device";
-        dev.make = "opc";
-        dev.rack = rack.key;
-        dev.properties = x::json::json{
-            {"connection", testutil::connection_json(cfg)},
-            {"channels", x::json::json::array()}
-        };
-        return dev;
-    }
-
     /// @returns the secured connection that logs in as "user" with the password in the
     /// secret with key.
-    [[nodiscard]] static connection::Config
-    password_config(const synnax::secret::Key &key) {
+    [[nodiscard]] connection::Config
+    password_config(const synnax::secret::Key &key) const {
         auto cfg = secured_config();
         cfg.username = "user";
         cfg.password_secret = key;
         return cfg;
     }
 
-    /// @returns a secured device on the rack that logs in with the password in a new
-    /// secret, saved in the Core so that the rack may read the secret.
-    [[nodiscard]] synnax::device::Device create_password_device() const {
-        auto dev = secured_device(
-            password_config(secret::testutil::create_secret(*this->client))
-        );
-        dev.key = "password-device-" + x::uuid::create().to_string();
-        dev.location = "opc.tcp://localhost:4871";
-        dev.model = "OPC UA";
-        EXPECT_NIL(this->client->devices.create(dev));
-        return dev;
+    /// @returns the connection to the secured server with the given trust.
+    [[nodiscard]] srv::Connection
+    secured_connection(srv::Trust trust = srv::FirstUseTrust{}) const {
+        srv::SignAndEncryptSecurity security;
+        security.policy = srv::SECURITY_POLICY_BASIC_256_SHA_256;
+        security.server_trust = std::move(trust);
+        return {.endpoint = this->secured_endpoint, .security = security};
     }
 
-    [[nodiscard]] std::vector<synnax::device::Device>
-    scan(Scanner &scanner, const synnax::device::Device &dev) const {
-        std::unordered_map<std::string, synnax::device::Device> devices{{dev.key, dev}};
-        common::ScannerContext scan_ctx;
-        scan_ctx.devices = &devices;
-        return ASSERT_NIL_P(scanner.scan(scan_ctx));
+    /// @returns the connection to the secured server that pins its certificate.
+    [[nodiscard]] srv::Connection pinned_connection() const {
+        return secured_connection(
+            srv::PinnedTrust{
+                .certificate = secret::testutil::create_certificate(
+                    *this->client,
+                    server_id.certificate.pem()
+                ),
+            }
+        );
+    }
+
+    /// @brief creates a server on the rack that connects with conn.
+    [[nodiscard]] srv::Server create_server(srv::Connection conn) const {
+        srv::Server server{
+            .rack = this->rack.key,
+            .name = "Server " + x::uuid::create().to_string(),
+            .connection = std::move(conn),
+        };
+        EXPECT_NIL(this->client->opcua.servers.create(server));
+        return server;
+    }
+
+    /// @brief creates a secured server on the rack that logs in as "user" with the
+    /// password in a new secret.
+    [[nodiscard]] srv::Server create_password_server() const {
+        auto conn = secured_connection();
+        conn.auth = srv::UsernameAuth{
+            .username = "user",
+            .password = secret::testutil::create_secret(*this->client),
+        };
+        return create_server(conn);
+    }
+
+    /// @returns the status that the Core holds for server.
+    [[nodiscard]] srv::Status stored_status(const srv::Server &server) const {
+        const auto stored = ASSERT_NIL_P(
+            this->client->opcua.servers.retrieve(server.key, {.include_status = true})
+        );
+        EXPECT_TRUE(stored.status.has_value());
+        return stored.status.value_or(srv::Status{});
+    }
+
+    /// @brief runs one scan and returns the status that it saved for server.
+    [[nodiscard]] srv::Status scan(Scanner &scanner, const srv::Server &server) const {
+        ASSERT_NIL_P(scanner.scan({}));
+        return stored_status(server);
     }
 };
 
@@ -201,9 +233,7 @@ TEST_F(TestScanTask, testBasicScan) {
     );
 
     connection::Config conn_cfg;
-    conn_cfg.endpoint = "opc.tcp://localhost:4840";
-    conn_cfg.security_mode = "None";
-    conn_cfg.security_policy = "None";
+    conn_cfg.endpoint = server->endpoint();
 
     x::json::json scan_cmd{
         {"connection", testutil::connection_json(conn_cfg)},
@@ -287,9 +317,7 @@ TEST_F(TestScanTask, testConnectionPooling) {
     );
 
     connection::Config conn_cfg;
-    conn_cfg.endpoint = "opc.tcp://localhost:4840";
-    conn_cfg.security_mode = "None";
-    conn_cfg.security_policy = "None";
+    conn_cfg.endpoint = server->endpoint();
 
     x::json::json scan_cmd{
         {"connection", testutil::connection_json(conn_cfg)},
@@ -330,9 +358,7 @@ TEST_F(TestScanTask, testTestConnection) {
     );
 
     connection::Config conn_cfg;
-    conn_cfg.endpoint = "opc.tcp://localhost:4840";
-    conn_cfg.security_mode = "None";
-    conn_cfg.security_policy = "None";
+    conn_cfg.endpoint = server->endpoint();
 
     x::json::json test_conn_cmd{
         {"connection", testutil::connection_json(conn_cfg)},
@@ -368,7 +394,7 @@ TEST_F(TestScanTask, testTestServerConnection) {
         .task = task.key,
         .type = TEST_CONNECTION_CMD_TYPE,
         .key = "test_server_conn_cmd",
-        .args = {{"server_connection", {{"endpoint", "opc.tcp://localhost:4840"}}}},
+        .args = {{"server_connection", {{"endpoint", server->endpoint()}}}},
     };
     scan_task->exec(cmd, this->cancel);
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
@@ -393,7 +419,7 @@ TEST_F(TestScanTask, testTestServerConnectionZeroReadNodeTimeout) {
         .key = "test_zero_timeout_cmd",
         .args = {
             {"server_connection",
-             {{"endpoint", "opc.tcp://localhost:4840"}, {"read_node_timeout", 0}}}
+             {{"endpoint", server->endpoint()}, {"read_node_timeout", 0}}}
         },
     };
     scan_task->exec(cmd, this->cancel);
@@ -415,8 +441,6 @@ TEST_F(TestScanTask, testInvalidConnection) {
 
     connection::Config conn_cfg;
     conn_cfg.endpoint = "opc.tcp://localhost:9999";
-    conn_cfg.security_mode = "None";
-    conn_cfg.security_policy = "None";
 
     x::json::json scan_cmd{
         {"connection", testutil::connection_json(conn_cfg)},
@@ -452,11 +476,7 @@ command(const std::string &type, const std::string &endpoint, x::json::json args
 /// the URI of their namespace.
 TEST_F(TestScanTask, testBrowsePrintsNamespaceURIs) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    auto cmd = command(
-        BROWSE_CMD_TYPE,
-        "opc.tcp://localhost:4840",
-        {{"node_id", "i=85"}}
-    );
+    auto cmd = command(BROWSE_CMD_TYPE, server->endpoint(), {{"node_id", "i=85"}});
     ASSERT_TRUE(scanner.exec(cmd, task, ctx));
     ASSERT_EQ(ctx->statuses.size(), 1);
     const auto &state = ctx->statuses[0];
@@ -475,11 +495,7 @@ TEST_F(TestScanTask, testBrowsePrintsNamespaceURIs) {
 /// connection opened.
 TEST_F(TestScanTask, testBrowsePrintsNamespaceAddedAfterConnect) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    auto cmd = command(
-        BROWSE_CMD_TYPE,
-        "opc.tcp://localhost:4840",
-        {{"node_id", "i=85"}}
-    );
+    auto cmd = command(BROWSE_CMD_TYPE, server->endpoint(), {{"node_id", "i=85"}});
     ASSERT_TRUE(scanner.exec(cmd, task, ctx));
     UA_Float value = 5.0f;
     UA_Variant variant;
@@ -506,7 +522,7 @@ TEST_F(TestScanTask, testBrowseUnknownNamespace) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
     auto cmd = command(
         BROWSE_CMD_TYPE,
-        "opc.tcp://localhost:4840",
+        server->endpoint(),
         {{"node_id", "nsu=urn:missing;i=85"}}
     );
     ASSERT_TRUE(scanner.exec(cmd, task, ctx));
@@ -522,7 +538,7 @@ TEST_F(TestScanTask, testBrowseUnknownNamespace) {
 TEST_F(TestScanTask, testGetEndpoints) {
     start_secured_server(server_id);
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    auto cmd = command(GET_ENDPOINTS_CMD_TYPE, "opc.tcp://localhost:4871");
+    auto cmd = command(GET_ENDPOINTS_CMD_TYPE, secured_server->endpoint());
     ASSERT_TRUE(scanner.exec(cmd, task, ctx));
     ASSERT_EQ(ctx->statuses.size(), 1);
     const auto &state = ctx->statuses[0];
@@ -561,11 +577,10 @@ TEST_F(TestScanTask, testGetEndpointsUnreachable) {
     EXPECT_EQ(ctx->statuses[0].message, "Failed to get endpoints");
 }
 
-/// @brief Tests that Scanner::config() returns correct values.
-TEST_F(TestScanTask, testConfigReturnsCorrectValues) {
+/// @brief it should keep no legacy devices, since it checks the servers on the rack.
+TEST_F(TestScanTask, testConfigKeepsNoDevices) {
     const Scanner scanner(ctx, task, conn_pool, store, reader);
-    auto cfg = scanner.config();
-    EXPECT_EQ(cfg.make, "opc");
+    EXPECT_FALSE(scanner.config().make.has_value());
 }
 
 /// @brief Tests that exec() returns false for unknown commands.
@@ -576,58 +591,43 @@ TEST_F(TestScanTask, testExecReturnsFalseForUnknownCommand) {
     EXPECT_FALSE(handled);
 }
 
-/// @brief Tests that scan() checks device health and updates status.
-TEST_F(TestScanTask, testScanChecksDeviceHealth) {
+/// @brief it should check the health of each server on the rack and save its status.
+TEST_F(TestScanTask, testScanChecksServerHealth) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
+    const auto server = create_server({.endpoint = this->server->endpoint()});
+    const auto status = scan(scanner, server);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(status.message, "Server connected");
+    EXPECT_EQ(status.name, server.name);
+    EXPECT_EQ(status.details.rack, rack.key);
+    EXPECT_EQ(status.details.server, server.key);
+    EXPECT_TRUE(status.details.connected);
+}
 
-    // Create device with valid OPC connection properties
-    synnax::device::Device dev;
-    dev.key = "health-test-device";
-    dev.name = "Health Test Device";
-    dev.make = "opc";
-    dev.rack = rack.key;
-    dev.properties = x::json::json{
-        {"connection",
-         {{"endpoint", "opc.tcp://localhost:4840"},
-          {"security_mode", "None"},
-          {"security_policy", "None"}}},
-        {"channels", x::json::json::array()}
+/// @brief it should leave the servers on other racks alone.
+TEST_F(TestScanTask, testScanSkipsOtherRacks) {
+    Scanner scanner(ctx, task, conn_pool, store, reader);
+    const auto other = ASSERT_NIL_P(client->racks.create("opc_scan_task_other_rack"));
+    srv::Server server{
+        .rack = other.key,
+        .name = "Other Rack Server",
+        .connection = {.endpoint = this->server->endpoint()},
     };
-
-    // Pass devices via ScannerContext
-    std::unordered_map<std::string, synnax::device::Device> devices_map;
-    devices_map[dev.key] = dev;
-    common::ScannerContext scan_ctx;
-    scan_ctx.devices = &devices_map;
-
-    auto devices = ASSERT_NIL_P(scanner.scan(scan_ctx));
-    ASSERT_EQ(devices.size(), 1);
-    EXPECT_EQ(devices[0].status.value().variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(devices[0].status.value().message, "Server connected");
-    EXPECT_TRUE(devices[0].status.value().details.connected);
+    ASSERT_NIL(client->opcua.servers.create(server));
+    EXPECT_EQ(scan(scanner, server).message, "Waiting for the Driver");
 }
 
 /// @brief it should not open a session of its own when a task received a reply from the
 /// server since the last check, and open one when no task did.
 TEST_F(TestScanTask, testHealthCheckRidesTaskSession) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    connection::Config cfg;
-    cfg.endpoint = "opc.tcp://localhost:4840";
-    synnax::device::Device dev;
-    dev.key = "ride-device";
-    dev.name = "Ride Device";
-    dev.make = "opc";
-    dev.rack = rack.key;
-    dev.properties = x::json::json{
-        {"connection", testutil::connection_json(cfg)},
-        {"channels", x::json::json::array()}
-    };
-    const auto task_conn = ASSERT_NIL_P(conn_pool->acquire(cfg, "[test] "));
-    const auto first = this->scan(scanner, dev);
-    EXPECT_EQ(first[0].status.value().message, "Server connected");
+    const auto server = create_server({.endpoint = this->server->endpoint()});
+    const auto task_conn = ASSERT_NIL_P(
+        conn_pool->acquire(connection::from_server(server.connection), "[test] ")
+    );
+    EXPECT_EQ(scan(scanner, server).message, "Server connected");
     EXPECT_EQ(conn_pool->size(), 1);
-    const auto second = this->scan(scanner, dev);
-    EXPECT_EQ(second[0].status.value().message, "Server connected");
+    EXPECT_EQ(scan(scanner, server).message, "Server connected");
     EXPECT_EQ(conn_pool->size(), 2);
 }
 
@@ -635,95 +635,32 @@ TEST_F(TestScanTask, testHealthCheckRidesTaskSession) {
 /// reply to its own probe does not hide an outage on the next scan.
 TEST_F(TestScanTask, testHealthCheckProbesEachScan) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    connection::Config cfg;
-    cfg.endpoint = "opc.tcp://localhost:4840";
-    synnax::device::Device dev;
-    dev.key = "probe-device";
-    dev.name = "Probe Device";
-    dev.make = "opc";
-    dev.rack = rack.key;
-    dev.properties = x::json::json{
-        {"connection", testutil::connection_json(cfg)},
-        {"channels", x::json::json::array()}
-    };
-    const auto first = this->scan(scanner, dev);
-    EXPECT_EQ(first[0].status.value().message, "Server connected");
-    server->stop();
-    const auto second = this->scan(scanner, dev);
-    EXPECT_EQ(second[0].status.value().variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(second[0].status.value().message, "Failed to reach server");
-    EXPECT_FALSE(second[0].status.value().details.connected);
+    const auto server = create_server({.endpoint = this->server->endpoint()});
+    EXPECT_EQ(scan(scanner, server).message, "Server connected");
+    this->server->stop();
+    const auto status = scan(scanner, server);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(status.message, "Failed to reach server");
+    EXPECT_FALSE(status.details.connected);
 }
 
-/// @brief Tests that health check detects connection state changes (server up/down/up).
+/// @brief it should report a server that goes down and comes back up.
 TEST_F(TestScanTask, testHealthCheckDetectsConnectionStateChanges) {
-    // Create device with connection properties
-    synnax::device::Device dev;
-    dev.key = "connection-state-device";
-    dev.name = "Connection State Test Device";
-    dev.make = "opc";
-    dev.rack = rack.key;
-    dev.properties = x::json::json{
-        {"connection",
-         {{"endpoint", "opc.tcp://localhost:4840"},
-          {"security_mode", "None"},
-          {"security_policy", "None"}}},
-        {"channels", x::json::json::array()}
-    };
-
-    std::unordered_map<std::string, synnax::device::Device> devices_map;
-    devices_map[dev.key] = dev;
-    common::ScannerContext scan_ctx;
-    scan_ctx.devices = &devices_map;
-
-    // Use a fresh connection pool to avoid cached connections
-    auto fresh_conn_pool = std::make_shared<connection::Pool>(store);
-    Scanner scanner(ctx, task, fresh_conn_pool, store, reader);
-
-    // Step 1: Server is running (started in SetUp) - health should be good
-    {
-        auto devices = ASSERT_NIL_P(scanner.scan(scan_ctx));
-        ASSERT_EQ(devices.size(), 1);
-        EXPECT_EQ(devices[0].status.value().variant, synnax::status::VARIANT_SUCCESS);
-        EXPECT_EQ(devices[0].status.value().message, "Server connected");
-    }
-
-    // Step 2: Stop the server - health should be bad
-    server->stop();
-    // Clear the connection pool to force new connection attempts
-    fresh_conn_pool = std::make_shared<connection::Pool>(store);
-    // Recreate scanner with fresh pool
-    Scanner scanner2(ctx, task, fresh_conn_pool, store, reader);
-
-    {
-        auto devices = ASSERT_NIL_P(scanner2.scan(scan_ctx));
-        ASSERT_EQ(devices.size(), 1);
-        // When server is down, health check should return WARNING with connection error
-        EXPECT_EQ(devices[0].status.value().variant, synnax::status::VARIANT_WARNING);
-        // The message should indicate a connection failure (not empty)
-        EXPECT_FALSE(devices[0].status.value().message.empty());
-        EXPECT_NE(devices[0].status.value().message, "Server connected");
-        LOG(INFO) << "[test] Server down - status: "
-                  << devices[0].status.value().variant
-                  << ", message: " << devices[0].status.value().message;
-    }
-
-    // Step 3: Restart the server - health should be good again
+    Scanner scanner(ctx, task, conn_pool, store, reader);
+    const auto server = create_server({.endpoint = this->server->endpoint()});
+    EXPECT_EQ(scan(scanner, server).variant, synnax::status::VARIANT_SUCCESS);
+    this->server->stop();
+    const auto down = scan(scanner, server);
+    EXPECT_EQ(down.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(down.message, "Failed to reach server");
     auto server_cfg = testutil::ServerConfig::create_default();
-    server = std::make_unique<testutil::Server>(server_cfg);
-    server->start();
-    ASSERT_TRUE(server->wait_until_ready());
-
-    // Use fresh connection pool again
-    fresh_conn_pool = std::make_shared<connection::Pool>(store);
-    Scanner scanner3(ctx, task, fresh_conn_pool, store, reader);
-
-    {
-        auto devices = ASSERT_NIL_P(scanner3.scan(scan_ctx));
-        ASSERT_EQ(devices.size(), 1);
-        EXPECT_EQ(devices[0].status.value().variant, synnax::status::VARIANT_SUCCESS);
-        EXPECT_EQ(devices[0].status.value().message, "Server connected");
-    }
+    server_cfg.port = this->server->port();
+    this->server = std::make_unique<testutil::Server>(server_cfg);
+    this->server->start();
+    ASSERT_TRUE(this->server->wait_until_ready());
+    const auto up = scan(scanner, server);
+    EXPECT_EQ(up.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(up.message, "Server connected");
 }
 
 /// @brief it should reply with a server certificate that the command does not trust,
@@ -797,86 +734,83 @@ TEST_F(TestScanTask, testTestConnectionDriverCertificateRejected) {
     );
 }
 
-/// @brief it should trust the first certificate of a secured device that trusts
-/// none, and keep using its connection once the device trusts that certificate.
+/// @brief it should pin the first certificate of a secured server that trusts the
+/// first one, and keep using its connection once the server pins that certificate.
 TEST_F(TestScanTask, testHealthCheckTrustsFirstCertificate) {
     start_secured_server(server_id);
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    auto scanned = scan(scanner, secured_device(secured_config()));
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_EQ(scanned[0].status.value().variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(scanned[0].status.value().message, "Server connected");
-    const auto pinned_key = ASSERT_NIL_P(
-        x::uuid::UUID::parse(
-            scanned[0]
-                .properties.at("connection")
-                .at("server_certificate")
-                .get<std::string>()
-        )
+    const auto server = create_server(secured_connection());
+    auto status = scan(scanner, server);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    EXPECT_EQ(status.message, "Server connected");
+    const auto stored = ASSERT_NIL_P(client->opcua.servers.retrieve(server.key));
+    const auto &channel = std::get<srv::SignAndEncryptSecurity>(
+        stored.connection.security
     );
+    const auto &trust = std::get<srv::PinnedTrust>(channel.server_trust);
     const auto pinned = std::get<synnax::certificate::StoredCertificate>(
-        ASSERT_NIL_P(this->client->certificates.retrieve(pinned_key))
+        ASSERT_NIL_P(this->client->certificates.retrieve(trust.certificate))
     );
-    EXPECT_EQ(pinned.name, scanned[0].name + " server certificate");
+    EXPECT_EQ(pinned.name, server.name + " server certificate");
     EXPECT_EQ(pinned.pem, server_id.certificate.pem());
     EXPECT_FALSE(pinned.private_key.has_value());
 
-    scanned = scan(scanner, scanned[0]);
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_EQ(scanned[0].status.value().message, "Server connected");
+    status = scan(scanner, server);
+    EXPECT_EQ(status.message, "Server connected");
     EXPECT_EQ(conn_pool->size(), 1);
 }
 
-/// @brief it should log in to a device's server with the password in its secret.
+/// @brief it should log in to a server with the password in its secret.
 TEST_F(TestScanTask, testHealthCheckReadsPassword) {
     start_secured_server(server_id, {}, {{"user", x::x509::testutil::KEY}});
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    const auto scanned = scan(scanner, create_password_device());
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_EQ(scanned[0].status.value().message, "Server connected")
-        << scanned[0].status.value().description;
+    const auto status = scan(scanner, create_password_server());
+    EXPECT_EQ(status.message, "Server connected") << status.description;
 }
 
-/// @brief it should report a device whose password secret it cannot read.
+/// @brief it should report a server whose password secret it cannot read.
 TEST_F(TestScanTask, testHealthCheckMissingPassword) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    const auto missing = x::uuid::create();
-    const auto scanned = scan(scanner, secured_device(password_config(missing)));
-    ASSERT_EQ(scanned.size(), 1);
-    const auto &status = scanned[0].status.value();
+    auto conn = secured_connection();
+    conn.auth = srv::UsernameAuth{
+        .username = "user",
+        .password = secret::testutil::create_file_secret(rack.key, "password"),
+    };
+    const auto status = scan(scanner, create_server(conn));
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Failed to read password");
-    EXPECT_EQ(
-        status.description,
-        "Found no secret with key " + missing.to_string() + "."
-    );
+    EXPECT_TRUE(status.description.starts_with("Cannot read secret \""))
+        << status.description;
     EXPECT_FALSE(status.details.connected);
 }
 
-/// @brief it should report a device whose server certificate it cannot read.
+/// @brief it should report a server whose pinned certificate file is missing.
 TEST_F(TestScanTask, testHealthCheckMissingCertificate) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    const auto missing = x::uuid::create();
-    auto cfg = secured_config();
-    cfg.server_certificate_item = missing;
-    const auto scanned = scan(scanner, secured_device(cfg));
-    ASSERT_EQ(scanned.size(), 1);
-    const auto &status = scanned[0].status.value();
+    synnax::certificate::Certificate missing = synnax::certificate::FileCertificate{};
+    auto &file = std::get<synnax::certificate::FileCertificate>(missing);
+    file.name = "Missing";
+    file.path = (dir / "missing.der").string();
+    file.rack = rack.key;
+    ASSERT_NIL(client->certificates.create(missing));
+    const auto status = scan(
+        scanner,
+        create_server(secured_connection(srv::PinnedTrust{.certificate = file.key}))
+    );
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Failed to read certificate");
-    EXPECT_EQ(
-        status.description,
-        "Found no certificate where key = \"" + missing.to_string() + "\""
-    );
+    EXPECT_TRUE(
+        status.description.starts_with("Failed to read certificate \"Missing\"")
+    ) << status.description;
     EXPECT_FALSE(status.details.connected);
 }
 
-/// @brief it should browse, find variables on, and read a node of a saved device's
-/// server with the password in its secret.
-TEST_F(TestScanTask, testDeviceCommandsReadPassword) {
+/// @brief it should browse, find variables on, and read a node of a stored server with
+/// the password in its secret.
+TEST_F(TestScanTask, testServerCommandsReadPassword) {
     start_secured_server(server_id, {}, {{"user", x::x509::testutil::KEY}}, 1);
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    const auto dev = create_password_device();
+    const auto server = create_password_server();
     const std::vector<std::tuple<std::string, std::string, std::string>> cases{
         {BROWSE_CMD_TYPE, "i=85", "Browsed nodes"},
         {BROWSE_VARIABLES_CMD_TYPE, "NS=1;S=Generated", "Found variables"},
@@ -887,7 +821,7 @@ TEST_F(TestScanTask, testDeviceCommandsReadPassword) {
         synnax::task::Command cmd{
             .type = type,
             .key = type + "_cmd",
-            .args = {{"device", dev.key}, {"node_id", node_id}},
+            .args = {{"device", server.key.to_string()}, {"node_id", node_id}},
         };
         ASSERT_TRUE(scanner.exec(cmd, task, ctx));
         ASSERT_EQ(ctx->statuses.size(), 1);
@@ -985,7 +919,7 @@ TEST_F(TestScanTask, testSentClientCertificateNeedsGrant) {
 TEST_F(TestScanTask, testUnsecuredClientCertificateNeedsNoGrant) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
     connection::Config cfg;
-    cfg.endpoint = "opc.tcp://localhost:4840";
+    cfg.endpoint = server->endpoint();
     cfg.client_certificate_item = x::uuid::create();
     synnax::task::Command cmd{
         .type = TEST_CONNECTION_CMD_TYPE,
@@ -1023,8 +957,8 @@ TEST_F(TestScanTask, testServerCertificateWithKeyNeedsNoGrant) {
     EXPECT_EQ(state.message, "Connected to server");
 }
 
-/// @brief it should present the stored client certificate of a device, reading its
-/// private key because the device uses the certificate.
+/// @brief it should present the stored client certificate of a server, reading its
+/// private key because the server uses the certificate.
 TEST_F(TestScanTask, testHealthCheckReadsClientCertificate) {
     start_secured_server(server_id, {other_id.certificate});
     Scanner scanner(ctx, task, conn_pool, store, reader);
@@ -1033,21 +967,17 @@ TEST_F(TestScanTask, testHealthCheckReadsClientCertificate) {
         other_id.certificate.pem(),
         other_id.private_key
     );
-    auto cfg = secured_config();
-    cfg.client_certificate_item = own.key;
-    cfg.server_certificate_item = secret::testutil::create_certificate(
-        *client,
-        server_id.certificate.pem()
+    auto conn = secured_connection(
+        srv::PinnedTrust{
+            .certificate = secret::testutil::create_certificate(
+                *client,
+                server_id.certificate.pem()
+            ),
+        }
     );
-    auto dev = secured_device(cfg);
-    dev.key = "client-certificate-device-" + x::uuid::create().to_string();
-    dev.location = "opc.tcp://localhost:4871";
-    dev.model = "OPC UA";
-    ASSERT_NIL(client->devices.create(dev));
-    const auto scanned = scan(scanner, dev);
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_EQ(scanned[0].status.value().message, "Server connected")
-        << scanned[0].status.value().description;
+    std::get<srv::SignAndEncryptSecurity>(conn.security).client_certificate = own.key;
+    const auto status = scan(scanner, create_server(conn));
+    EXPECT_EQ(status.message, "Server connected") << status.description;
 }
 
 /// @brief it should refuse a command whose grant argument is not the key of a grant,
@@ -1080,19 +1010,19 @@ TEST_F(TestScanTask, testExecRejectsBadGrant) {
     }
 }
 
-/// @brief it should report a secured device whose server presents another
-/// certificate than the trusted one.
+/// @brief it should report a secured server that presents another certificate than
+/// the pinned one, and keep the pinned one.
 TEST_F(TestScanTask, testHealthCheckCertificateMismatch) {
     start_secured_server(server_id);
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    auto conn_cfg = secured_config();
-    conn_cfg.server_certificate_item = secret::testutil::create_certificate(
+    const auto pinned = secret::testutil::create_certificate(
         *this->client,
         other_id.certificate.pem()
     );
-    const auto scanned = scan(scanner, secured_device(conn_cfg));
-    ASSERT_EQ(scanned.size(), 1);
-    const auto &status = scanned[0].status.value();
+    const auto server = create_server(
+        secured_connection(srv::PinnedTrust{.certificate = pinned})
+    );
+    const auto status = scan(scanner, server);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Server certificate not trusted");
     EXPECT_TRUE(status.details.connected);
@@ -1103,42 +1033,39 @@ TEST_F(TestScanTask, testHealthCheckCertificateMismatch) {
             ". If the server certificate changed on purpose, trust the new one in the "
             "device's connection settings."
     );
-    EXPECT_EQ(
-        scanned[0].properties.at("connection").at("server_certificate"),
-        conn_cfg.server_certificate_item.to_string()
+    const auto stored = ASSERT_NIL_P(client->opcua.servers.retrieve(server.key));
+    const auto &trust = std::get<srv::PinnedTrust>(
+        std::get<srv::SignAndEncryptSecurity>(stored.connection.security).server_trust
     );
+    EXPECT_EQ(trust.certificate, pinned);
 }
 
-/// @brief it should warn about a secured device that accepts any server certificate.
+/// @brief it should warn about a secured server that accepts any server certificate.
 TEST_F(TestScanTask, testHealthCheckValidationDisabled) {
     start_secured_server(server_id);
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    auto conn_cfg = secured_config();
-    conn_cfg.certificate_validation_disabled = true;
-    const auto scanned = scan(scanner, secured_device(conn_cfg));
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_EQ(scanned[0].status.value().variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(
-        scanned[0].status.value().message,
-        "Connected without certificate validation"
+    const auto server = create_server(
+        secured_connection(srv::ValidationDisabledTrust{})
     );
-    EXPECT_TRUE(scanned[0].status.value().details.connected);
-    EXPECT_FALSE(scanned[0].properties.at("connection").contains("server_certificate"));
+    const auto status = scan(scanner, server);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(status.message, "Connected without certificate validation");
+    EXPECT_TRUE(status.details.connected);
+    const auto stored = ASSERT_NIL_P(client->opcua.servers.retrieve(server.key));
+    EXPECT_TRUE(
+        std::holds_alternative<srv::ValidationDisabledTrust>(
+            std::get<srv::SignAndEncryptSecurity>(stored.connection.security)
+                .server_trust
+        )
+    );
 }
 
 /// @brief it should name the Driver certificate when the server rejects it.
 TEST_F(TestScanTask, testHealthCheckDriverCertificateRejected) {
     start_secured_server(server_id, {other_id.certificate});
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    auto conn_cfg = secured_config();
-    conn_cfg.server_certificate_item = secret::testutil::create_certificate(
-        *this->client,
-        server_id.certificate.pem()
-    );
-    const auto scanned = scan(scanner, secured_device(conn_cfg));
-    ASSERT_EQ(scanned.size(), 1);
+    const auto status = scan(scanner, create_server(pinned_connection()));
     const auto current = ASSERT_NIL_P(store->current());
-    const auto &status = scanned[0].status.value();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Server rejected the Driver certificate");
     EXPECT_TRUE(status.details.connected);
@@ -1204,14 +1131,8 @@ TEST_F(TestScanTask, testRenewalSwitchesWhenServersAccept) {
     const auto old = ASSERT_NIL_P(store->current());
     start_secured_server(server_id);
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    auto conn_cfg = secured_config();
-    conn_cfg.server_certificate_item = secret::testutil::create_certificate(
-        *this->client,
-        server_id.certificate.pem()
-    );
-    const auto scanned = scan(scanner, secured_device(conn_cfg));
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_EQ(scanned[0].status.value().message, "Server connected");
+    const auto status = scan(scanner, create_server(pinned_connection()));
+    EXPECT_EQ(status.message, "Server connected");
     const auto current = ASSERT_NIL_P(store->current());
     EXPECT_NE(current.certificate, old.certificate);
     const auto next = ASSERT_NIL_P(store->next());
@@ -1225,18 +1146,11 @@ TEST_F(TestScanTask, testRenewalWaitsForServers) {
     const auto old = ASSERT_NIL_P(store->current());
     start_secured_server(server_id, {old.certificate});
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    auto conn_cfg = secured_config();
-    conn_cfg.server_certificate_item = secret::testutil::create_certificate(
-        *this->client,
-        server_id.certificate.pem()
-    );
-    const auto scanned = scan(scanner, secured_device(conn_cfg));
-    ASSERT_EQ(scanned.size(), 1);
+    const auto status = scan(scanner, create_server(pinned_connection()));
     const auto current = ASSERT_NIL_P(store->current());
     EXPECT_EQ(current.certificate, old.certificate);
     const auto next = ASSERT_NIL_P(store->next());
     ASSERT_TRUE(next.has_value());
-    const auto &status = scanned[0].status.value();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Server does not trust the next certificate");
     EXPECT_TRUE(status.details.connected);
@@ -1254,20 +1168,15 @@ TEST_F(TestScanTask, testRenewalIgnoresUnreachableServer) {
     use_short_lived_store();
     const auto old = ASSERT_NIL_P(store->current());
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    auto conn_cfg = secured_config();
-    conn_cfg.server_certificate_item = secret::testutil::create_certificate(
-        *this->client,
-        server_id.certificate.pem()
-    );
-    const auto dev = secured_device(conn_cfg);
-    const auto unreachable = scan(scanner, dev);
-    ASSERT_EQ(unreachable.size(), 1);
-    EXPECT_EQ(unreachable[0].status.value().message, "Failed to reach server");
     start_secured_server(server_id);
-    const auto scanned = scan(scanner, dev);
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_EQ(scanned[0].status.value().variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(scanned[0].status.value().message, "Server connected");
+    secured_server->stop();
+    const auto server = create_server(pinned_connection());
+    EXPECT_EQ(scan(scanner, server).message, "Failed to reach server");
+    secured_server->start();
+    ASSERT_TRUE(secured_server->wait_until_ready());
+    const auto status = scan(scanner, server);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(status.message, "Server connected");
     const auto current = ASSERT_NIL_P(store->current());
     EXPECT_EQ(current.certificate, old.certificate);
 }
@@ -1276,7 +1185,7 @@ TEST_F(TestScanTask, testRenewalIgnoresUnreachableServer) {
 TEST_F(TestScanTask, testScanSavesDriverCertificate) {
     ctx->set_rack_name(rack.name);
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    ASSERT_EQ(scan(scanner, secured_device(secured_config())).size(), 1);
+    ASSERT_NIL_P(scanner.scan({}));
     const auto current = ASSERT_NIL_P(store->current());
     const auto records = ASSERT_NIL_P(
         client->certificates.retrieve(synnax::certificate::Where{.racks = rack.key})
@@ -1284,10 +1193,10 @@ TEST_F(TestScanTask, testScanSavesDriverCertificate) {
     ASSERT_EQ(records.size(), 1);
     const auto &file = std::get<synnax::certificate::FileCertificate>(records[0]);
     EXPECT_EQ(file.name, rack.name + " OPC UA Driver certificate");
-    EXPECT_EQ(file.certificate_path, store->cert_path(current).string());
+    EXPECT_EQ(file.path, store->cert_path(current).string());
 }
 
-/// @brief it should keep the scanned devices and report a failed renewal as a partial
+/// @brief it should still check the servers and report a failed renewal as a partial
 /// scan failure.
 TEST_F(TestScanTask, testRenewalFailureIsPartialScan) {
     const auto certs = dir / "own" / "certs";
@@ -1295,25 +1204,23 @@ TEST_F(TestScanTask, testRenewalFailureIsPartialScan) {
     const auto corrupt = certs / "corrupt.der";
     std::ofstream(corrupt) << "not a certificate";
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    const auto dev = secured_device(secured_config());
-    std::unordered_map<std::string, synnax::device::Device> devices{{dev.key, dev}};
-    common::ScannerContext scan_ctx;
-    scan_ctx.devices = &devices;
-    const auto [scanned, err] = scanner.scan(scan_ctx);
+    const auto server = create_server({.endpoint = this->server->endpoint()});
+    const auto err = scanner.scan({}).second;
     ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
     ASSERT_EQ(
         err.data(),
         "Failed to renew the Driver certificate: Failed to parse " + corrupt.string()
     );
-    ASSERT_EQ(scanned.size(), 1);
+    EXPECT_EQ(stored_status(server).message, "Server connected");
 }
-/// @brief it should keep the scanned devices and report a failed save of the Driver
+
+/// @brief it should still check the servers and report a failed save of the Driver
 /// certificate as a partial scan failure.
 TEST_F(TestScanTask, testRecordsFailureIsPartialScan) {
     synnax::certificate::Certificate stale = synnax::certificate::FileCertificate{};
     auto &file = std::get<synnax::certificate::FileCertificate>(stale);
     file.name = "Stale";
-    file.certificate_path = "/var/lib/synnax/Synnax Driver [00].der";
+    file.path = "/var/lib/synnax/Synnax Driver [00].der";
     file.rack = rack.key;
     ASSERT_NIL(client->certificates.create(stale));
     // Another rack cannot delete the stale record on this rack.
@@ -1323,11 +1230,7 @@ TEST_F(TestScanTask, testRecordsFailureIsPartialScan) {
     );
     denied->set_rack_name(rack.name);
     Scanner scanner(denied, task, conn_pool, store, reader);
-    const auto dev = secured_device(secured_config());
-    std::unordered_map<std::string, synnax::device::Device> devices{{dev.key, dev}};
-    common::ScannerContext scan_ctx;
-    scan_ctx.devices = &devices;
-    const auto [scanned, err] = scanner.scan(scan_ctx);
+    const auto err = scanner.scan({}).second;
     ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
     ASSERT_EQ(
         err.data(),
@@ -1335,22 +1238,148 @@ TEST_F(TestScanTask, testRecordsFailureIsPartialScan) {
             std::to_string(other.key) + " cannot delete certificate:" +
             file.key.to_string() + ": access denied: auth error"
     );
-    ASSERT_EQ(scanned.size(), 1);
 }
 
-/// @brief browses the node at path in the server on port 4881, and returns the status.
+/// @brief it should move each parked binding to the node ID that names its namespace
+/// by URI, and keep the binding of a namespace the server does not list parked.
+TEST_F(TestScanTask, testHealthCheckResolvesParkedBindings) {
+    Scanner scanner(ctx, task, conn_pool, store, reader);
+    const auto index = ASSERT_NIL_P(
+        client->channels
+            .create(make_unique_channel_name("index"), x::telem::TIMESTAMP_T, 0, true)
+    );
+    const auto read_ch = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("read"),
+        x::telem::FLOAT64_T,
+        index.key,
+        false
+    ));
+    const auto write_ch = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("write"),
+        x::telem::FLOAT64_T,
+        index.key,
+        false
+    ));
+    const auto missing_ch = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("missing"),
+        x::telem::FLOAT64_T,
+        index.key,
+        false
+    ));
+    srv::Server server{
+        .rack = rack.key,
+        .name = "Parked Server",
+        .connection = {.endpoint = this->server->endpoint()},
+    };
+    srv::ReadUnresolved read;
+    read.key = std::to_string(read_ch.key);
+    read.node = "ns=1;s=TestDouble";
+    read.index = index.key;
+    read.channel = read_ch.key;
+    srv::WriteUnresolved write;
+    write.key = std::to_string(write_ch.key);
+    write.node = "ns=1;s=TestFloat";
+    write.channel = write_ch.key;
+    srv::ReadUnresolved missing;
+    missing.key = std::to_string(missing_ch.key);
+    missing.node = "ns=9;s=Gone";
+    missing.index = index.key;
+    missing.channel = missing_ch.key;
+    server.unresolved = {read, write, missing};
+    ASSERT_NIL(client->opcua.servers.create(server));
+
+    const auto status = scan(scanner, server);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(status.message, "Failed to resolve node IDs");
+    EXPECT_EQ(
+        status.description,
+        "Node ns=9;s=Gone stays unresolved: the server lists no namespace with its "
+        "index."
+    );
+    EXPECT_TRUE(status.details.connected);
+    const auto stored = ASSERT_NIL_P(client->opcua.servers.retrieve(server.key));
+    ASSERT_EQ(stored.reads.size(), 1);
+    EXPECT_EQ(
+        stored.reads[0].node,
+        "nsu=urn:open62541.server.application;s=TestDouble"
+    );
+    EXPECT_EQ(stored.reads[0].channel, read_ch.key);
+    ASSERT_EQ(stored.writes.size(), 1);
+    EXPECT_EQ(
+        stored.writes[0].node,
+        "nsu=urn:open62541.server.application;s=TestFloat"
+    );
+    ASSERT_EQ(stored.unresolved.size(), 1);
+    EXPECT_EQ(std::get<srv::ReadUnresolved>(stored.unresolved[0]).node, "ns=9;s=Gone");
+}
+
+/// @brief it should keep a parked binding parked, with the error of the Core, when the
+/// Core refuses its resolve.
+TEST_F(TestScanTask, testHealthCheckKeepsRefusedResolveParked) {
+    Scanner scanner(ctx, task, conn_pool, store, reader);
+    const auto index = ASSERT_NIL_P(
+        client->channels
+            .create(make_unique_channel_name("index"), x::telem::TIMESTAMP_T, 0, true)
+    );
+    const auto read_ch = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("read"),
+        x::telem::FLOAT64_T,
+        index.key,
+        false
+    ));
+    const auto parked_ch = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("parked"),
+        x::telem::FLOAT64_T,
+        index.key,
+        false
+    ));
+    srv::Server server{
+        .rack = rack.key,
+        .name = "Duplicate Server",
+        .connection = {.endpoint = this->server->endpoint()},
+    };
+    srv::Read read;
+    read.key = std::to_string(read_ch.key);
+    read.node = "nsu=urn:open62541.server.application;s=TestDouble";
+    read.index = index.key;
+    read.channel = read_ch.key;
+    server.reads = {read};
+    srv::ReadUnresolved parked;
+    parked.key = std::to_string(parked_ch.key);
+    parked.node = "ns=1;s=TestDouble";
+    parked.index = index.key;
+    parked.channel = parked_ch.key;
+    server.unresolved = {parked};
+    ASSERT_NIL(client->opcua.servers.create(server));
+
+    const auto status = scan(scanner, server);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(status.message, "Failed to resolve node IDs");
+    EXPECT_TRUE(
+        status.description.starts_with("Node ns=1;s=TestDouble stays unresolved: ")
+    );
+    const auto stored = ASSERT_NIL_P(client->opcua.servers.retrieve(server.key));
+    ASSERT_EQ(stored.reads.size(), 1);
+    EXPECT_EQ(stored.reads[0].channel, read_ch.key);
+    ASSERT_EQ(stored.unresolved.size(), 1);
+    EXPECT_EQ(
+        std::get<srv::ReadUnresolved>(stored.unresolved[0]).node,
+        "ns=1;s=TestDouble"
+    );
+}
+
+/// @brief browses the node at path in the server at endpoint, and returns the status.
 synnax::task::Status browse_node(
     const std::shared_ptr<task::MockContext> &ctx,
     const synnax::task::Task &task,
     const std::shared_ptr<connection::Pool> &pool,
     const std::shared_ptr<certificate::Store> &store,
+    const std::string &endpoint,
     const std::string &node_id,
     const std::string &field
 ) {
     connection::Config conn_cfg;
-    conn_cfg.endpoint = "opc.tcp://localhost:4881";
-    conn_cfg.security_mode = "None";
-    conn_cfg.security_policy = "None";
+    conn_cfg.endpoint = endpoint;
     Scanner scanner(
         ctx,
         task,
@@ -1378,7 +1407,6 @@ synnax::task::Status browse_node(
 /// a TestSensor node, whose structure holds an array.
 std::unique_ptr<testutil::Server> start_motor_server() {
     auto cfg = testutil::ServerConfig::create_default();
-    cfg.port = 4881;
     cfg.motor = testutil::Motor{
         .speed = 1500.0,
         .running = true,
@@ -1395,8 +1423,15 @@ std::unique_ptr<testutil::Server> start_motor_server() {
 /// not the type definition of the variable.
 TEST_F(TestScanTask, testBrowsesStructureMembers) {
     const auto motor_server = start_motor_server();
-    const auto
-        status = browse_node(ctx, task, conn_pool, store, "NS=1;S=TestMotor", "");
+    const auto status = browse_node(
+        ctx,
+        task,
+        conn_pool,
+        store,
+        motor_server->endpoint(),
+        "NS=1;S=TestMotor",
+        ""
+    );
     ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
     const auto &channels = status.details.data.value().at("channels");
     ASSERT_EQ(channels.size(), 3);
@@ -1419,6 +1454,7 @@ TEST_F(TestScanTask, testBrowsesNestedMembers) {
         task,
         conn_pool,
         store,
+        motor_server->endpoint(),
         "NS=1;S=TestMotor",
         "Position"
     );
@@ -1434,8 +1470,15 @@ TEST_F(TestScanTask, testBrowsesNestedMembers) {
 /// @brief it should list a member that holds an array, and no members of it.
 TEST_F(TestScanTask, testBrowsesArrayMember) {
     const auto motor_server = start_motor_server();
-    const auto
-        sensor = browse_node(ctx, task, conn_pool, store, "NS=1;S=TestSensor", "");
+    const auto sensor = browse_node(
+        ctx,
+        task,
+        conn_pool,
+        store,
+        motor_server->endpoint(),
+        "NS=1;S=TestSensor",
+        ""
+    );
     ASSERT_EQ(sensor.variant, synnax::status::VARIANT_SUCCESS) << sensor.description;
     const auto &members = sensor.details.data.value().at("channels");
     ASSERT_EQ(members.size(), 1);
@@ -1446,6 +1489,7 @@ TEST_F(TestScanTask, testBrowsesArrayMember) {
         task,
         conn_pool,
         store,
+        motor_server->endpoint(),
         "NS=1;S=TestSensor",
         "Readings"
     );
@@ -1459,13 +1503,19 @@ TEST_F(TestScanTask, testBrowsesArrayMember) {
 /// build, and warn that its members do not list.
 TEST_F(TestScanTask, testBrowsesChildrenOfUnbuiltStructure) {
     auto cfg = testutil::ServerConfig::create_default();
-    cfg.port = 4881;
     cfg.broken = testutil::Broken{};
     testutil::Server server(cfg);
     server.start();
     ASSERT_TRUE(server.wait_until_ready());
-    const auto
-        status = browse_node(ctx, task, conn_pool, store, "NS=1;S=TestBroken", "");
+    const auto status = browse_node(
+        ctx,
+        task,
+        conn_pool,
+        store,
+        server.endpoint(),
+        "NS=1;S=TestBroken",
+        ""
+    );
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Failed to list structure members");
     EXPECT_EQ(
@@ -1487,8 +1537,15 @@ TEST_F(TestScanTask, testBrowsesChildrenOfUnbuiltStructure) {
 /// @brief it should fail to list the members of a node that holds no structure.
 TEST_F(TestScanTask, testRejectsFieldOfScalar) {
     const auto motor_server = start_motor_server();
-    const auto
-        status = browse_node(ctx, task, conn_pool, store, "NS=1;S=TestDouble", "Speed");
+    const auto status = browse_node(
+        ctx,
+        task,
+        conn_pool,
+        store,
+        motor_server->endpoint(),
+        "NS=1;S=TestDouble",
+        "Speed"
+    );
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to browse nodes");
     EXPECT_EQ(status.description, "Double has no member Speed");
@@ -1502,7 +1559,7 @@ synnax::task::Status run_command(
     const std::shared_ptr<connection::Pool> &pool,
     const std::shared_ptr<certificate::Store> &store,
     const std::string &type,
-    const int port,
+    const std::string &endpoint,
     x::json::json args,
     const x::telem::TimeSpan read_node_timeout = connection::Config{}.read_node_timeout
 ) {
@@ -1513,11 +1570,7 @@ synnax::task::Status run_command(
         store,
         std::make_shared<secret::Reader>(ctx->client, secret::Config{})
     );
-    auto cmd = command(
-        type,
-        "opc.tcp://localhost:" + std::to_string(port),
-        std::move(args)
-    );
+    auto cmd = command(type, endpoint, std::move(args));
     cmd.args["connection"]["read_node_timeout"] = read_node_timeout.nanoseconds();
     const auto before = ctx->statuses.size();
     EXPECT_TRUE(scanner.exec(cmd, task, ctx));
@@ -1529,7 +1582,6 @@ synnax::task::Status run_command(
 std::unique_ptr<testutil::Server>
 start_generated_server(const std::uint32_t variables, const std::uint32_t folders = 0) {
     auto cfg = testutil::ServerConfig::create_default();
-    cfg.port = 4882;
     cfg.generated_variables = variables;
     cfg.generated_folders = folders;
     cfg.max_nodes_per_browse = 1000;
@@ -1549,7 +1601,7 @@ TEST_F(TestScanTask, testBrowseVariables) {
         conn_pool,
         store,
         BROWSE_VARIABLES_CMD_TYPE,
-        4882,
+        generated->endpoint(),
         {{"node_id", "NS=1;S=Generated"}}
     );
     ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
@@ -1582,7 +1634,7 @@ TEST_F(TestScanTask, testBrowseVariablesReturnsSkippedErrors) {
         conn_pool,
         store,
         BROWSE_VARIABLES_CMD_TYPE,
-        4882,
+        generated->endpoint(),
         {{"node_id", "NS=1;S=Missing"}}
     );
     ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
@@ -1604,7 +1656,7 @@ TEST_F(TestScanTask, testBrowseVariablesStopsAtLimit) {
         conn_pool,
         store,
         BROWSE_VARIABLES_CMD_TYPE,
-        4882,
+        generated->endpoint(),
         {{"node_id", "NS=1;S=Generated"}}
     );
     ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
@@ -1624,7 +1676,7 @@ TEST_F(TestScanTask, testBrowseStopsAtChildLimit) {
         conn_pool,
         store,
         BROWSE_CMD_TYPE,
-        4882,
+        generated->endpoint(),
         {{"node_id", "NS=1;S=Generated"}}
     );
     ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
@@ -1638,7 +1690,6 @@ TEST_F(TestScanTask, testBrowseStopsAtChildLimit) {
 /// ms before it handles each request and takes the type of one variable in each Read.
 std::unique_ptr<testutil::Server> start_slow_server(const std::uint32_t variables) {
     auto cfg = testutil::ServerConfig::create_default();
-    cfg.port = 4882;
     cfg.generated_variables = variables;
     cfg.max_nodes_per_read = 2;
     auto server = std::make_unique<testutil::Server>(cfg);
@@ -1659,7 +1710,7 @@ TEST_F(TestScanTask, testBrowseStopsAtDeadline) {
         conn_pool,
         store,
         BROWSE_CMD_TYPE,
-        4882,
+        slow->endpoint(),
         {{"node_id", "NS=1;S=Generated"}}
     );
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
@@ -1682,7 +1733,7 @@ TEST_F(TestScanTask, testBrowseVariablesStopsAtDeadline) {
         conn_pool,
         store,
         BROWSE_VARIABLES_CMD_TYPE,
-        4882,
+        slow->endpoint(),
         {{"node_id", "NS=1;S=Generated"}}
     );
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(30));
@@ -1703,7 +1754,7 @@ TEST_F(TestScanTask, testBrowseVariablesStopsAtObjectLimit) {
         conn_pool,
         store,
         BROWSE_VARIABLES_CMD_TYPE,
-        4882,
+        generated->endpoint(),
         {{"node_id", "NS=1;S=Generated"}}
     );
     ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
@@ -1723,7 +1774,6 @@ std::unique_ptr<testutil::Server> start_one_node_server(
     const x::telem::TimeSpan delay
 ) {
     auto cfg = testutil::ServerConfig::create_default();
-    cfg.port = 4882;
     cfg.max_nodes_per_read = 1;
     auto server = std::make_unique<testutil::Server>(cfg);
     server->start();
@@ -1734,7 +1784,7 @@ std::unique_ptr<testutil::Server> start_one_node_server(
         pool,
         store,
         READ_NODE_CMD_TYPE,
-        4882,
+        server->endpoint(),
         {{"node_id", "NS=1;S=TestDouble"}}
     );
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
@@ -1753,7 +1803,7 @@ TEST_F(TestScanTask, testReadNodeOneNodePerRequest) {
         conn_pool,
         store,
         READ_NODE_CMD_TYPE,
-        4882,
+        slow->endpoint(),
         {{"node_id", "NS=1;S=TestDouble"}}
     );
     EXPECT_GT(
@@ -1774,7 +1824,7 @@ TEST_F(TestScanTask, testReadNodeStopsAtDeadline) {
         conn_pool,
         store,
         READ_NODE_CMD_TYPE,
-        4882,
+        slow->endpoint(),
         {{"node_id", "NS=1;S=TestDouble"}},
         300 * x::telem::MILLISECOND
     );
@@ -1795,7 +1845,7 @@ TEST_F(TestScanTask, testReadNodeDeadlineCoversNamespaceRead) {
         conn_pool,
         store,
         READ_NODE_CMD_TYPE,
-        4882,
+        slow->endpoint(),
         {{"node_id", "NS=1;S=TestDouble"}},
         10 * x::telem::MILLISECOND
     );
@@ -1813,7 +1863,7 @@ TEST_F(TestScanTask, testReadNodeDeadlineCoversConnection) {
         conn_pool,
         store,
         READ_NODE_CMD_TYPE,
-        4840,
+        server->endpoint(),
         {{"node_id", "NS=1;S=TestDouble"}},
         x::telem::TimeSpan(1)
     );
@@ -1830,7 +1880,7 @@ TEST_F(TestScanTask, testReadNode) {
         conn_pool,
         store,
         READ_NODE_CMD_TYPE,
-        4840,
+        server->endpoint(),
         {{"node_id", "NS=1;S=TestDouble"}}
     );
     ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
@@ -1863,7 +1913,7 @@ TEST_F(TestScanTask, testReadNodeArray) {
         conn_pool,
         store,
         READ_NODE_CMD_TYPE,
-        4840,
+        server->endpoint(),
         {{"node_id", "NS=1;S=TestDoubleArray"}}
     );
     ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
@@ -1884,7 +1934,7 @@ TEST_F(TestScanTask, testReadNodeObject) {
         conn_pool,
         store,
         READ_NODE_CMD_TYPE,
-        4840,
+        server->endpoint(),
         {{"node_id", "i=85"}}
     );
     ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
@@ -1906,7 +1956,7 @@ TEST_F(TestScanTask, testReadNodeStructure) {
         conn_pool,
         store,
         READ_NODE_CMD_TYPE,
-        4881,
+        motor_server->endpoint(),
         {{"node_id", "NS=1;S=TestMotor"}}
     );
     ASSERT_EQ(whole.variant, synnax::status::VARIANT_SUCCESS) << whole.description;
@@ -1923,7 +1973,7 @@ TEST_F(TestScanTask, testReadNodeStructure) {
         conn_pool,
         store,
         READ_NODE_CMD_TYPE,
-        4881,
+        motor_server->endpoint(),
         {{"node_id", "NS=1;S=TestMotor"}, {"field", "Position.Y"}}
     );
     ASSERT_EQ(member.variant, synnax::status::VARIANT_SUCCESS) << member.description;
@@ -1945,7 +1995,7 @@ TEST_F(TestScanTask, testReadNodeArrayMember) {
         conn_pool,
         store,
         READ_NODE_CMD_TYPE,
-        4881,
+        motor_server->endpoint(),
         {{"node_id", "NS=1;S=TestSensor"}, {"field", "Readings"}}
     );
     ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
@@ -1967,7 +2017,7 @@ TEST_F(TestScanTask, testReadNodeUnknown) {
         conn_pool,
         store,
         READ_NODE_CMD_TYPE,
-        4840,
+        server->endpoint(),
         {{"node_id", "NS=1;S=Missing"}}
     );
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);

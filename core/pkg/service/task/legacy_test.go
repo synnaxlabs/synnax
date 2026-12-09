@@ -31,19 +31,29 @@ import (
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
+	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
+	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
+	modbusserver "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
+	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
+	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktask "github.com/synnaxlabs/synnax/pkg/service/rack/task"
@@ -55,6 +65,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -122,6 +133,24 @@ var legacyDiscarded = map[string]set.Set[string]{
 var legacySecrets = map[string]struct{ key, plain string }{
 	"pagerduty_alert": {key: "routing_key", plain: "plain_routing_key"},
 }
+
+// legacyRekeyed lists the task types whose import rekeys each device to the key that
+// the device cutover gives it.
+var legacyRekeyed = set.New(
+	"ethercat_read",
+	"ethercat_write",
+	"labjack_read",
+	"labjack_write",
+	"ni_analog_read",
+	"ni_analog_write",
+	"ni_counter_read",
+	"ni_digital_read",
+	"ni_digital_write",
+	"modbus_read",
+	"modbus_write",
+	"opc_read",
+	"opc_write",
+)
 
 // legacyICD describes a task type whose import moves fields into the messages of a new
 // ICD, named after the task.
@@ -437,13 +466,14 @@ func rekeyed(raw []byte, keys map[float64]float64) []byte {
 // createFixtureTargets creates the channels, devices, and statuses that the fixtures in
 // testdata reference, so an import keeps every key. The channel of the index field of a
 // record is an index channel, and every other channel is virtual. It returns the key of
-// the channel created for each channel key in the fixtures.
+// the channel created for each channel key in the fixtures, and the device keys in the
+// fixtures.
 func createFixtureTargets(
 	ctx context.Context,
 	db *gorp.DB,
 	channels *channel.Service,
 	targets *tasktestutil.Targets,
-) map[float64]float64 {
+) (map[float64]float64, set.Set[device.Key]) {
 	GinkgoHelper()
 	var (
 		fixtureChannels = make(set.Set[float64])
@@ -455,10 +485,14 @@ func createFixtureTargets(
 	walk = func(v any) {
 		switch v := v.(type) {
 		case map[string]any:
-			if index, ok := v["index"].(string); ok && index != "" {
-				fields, _ := v["fields"].([]any)
+			index, ok := v["index"].(string)
+			fields, hasFields := v["fields"].([]any)
+			if ok && index != "" && hasFields {
 				for _, f := range fields {
-					field, _ := f.(map[string]any)
+					field, ok := f.(map[string]any)
+					if !ok {
+						continue
+					}
 					if ch, ok := field["channel"].(float64); ok &&
 						field["key"] == index {
 						indexes.Add(ch)
@@ -530,7 +564,7 @@ func createFixtureTargets(
 	for st := range statuses {
 		Expect(targets.CreateStatus(ctx, st)).To(Succeed())
 	}
-	return keys
+	return keys, devices
 }
 
 var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
@@ -595,14 +629,21 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				Source: arc.Source{Variant: arc.TextSource{}},
 			}}},
 		}).Exec(ctx, db)).To(Succeed())
+		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        db,
+			NameRules: channeltestutil.NameRules(),
+		}))
 		channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
+			Group:   groupSvc,
 		}))
-		toCreated = createFixtureTargets(
+		var devices set.Set[device.Key]
+		toCreated, devices = createFixtureTargets(
 			ctx,
 			db,
 			channelSvc,
@@ -626,50 +667,205 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			ImEx:        imex.NewService(),
 			Enumeration: enumerationSvc,
 		}))
+		niSvc := MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
+			DB:     db,
+			Status: statusSvc,
+		}))
+		// NI configs key each device by its typed key, so the NI fixtures need the NI
+		// devices that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := niSvc.Devices.NewWriter(tx)
+			for d := range devices {
+				dev := nidevice.Device{
+					Key:          device.TypedKey(d),
+					Rack:         rackSvc.EmbeddedKey,
+					Name:         d,
+					ResourceName: d,
+					Model:        "PXI-6255",
+				}
+				if err := w.Create(ctx, &dev); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+		ethercatSvc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
+			DB:     db,
+			Status: statusSvc,
+		}))
+		// EtherCAT configs key each slave by its typed key, so the EtherCAT fixtures
+		// need the slaves that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			m := master.Master{
+				Rack:      rackSvc.EmbeddedKey,
+				Name:      "Bus",
+				Interface: "eth0",
+			}
+			if err := ethercatSvc.Masters.NewWriter(tx).Create(ctx, &m); err != nil {
+				return err
+			}
+			w := ethercatSvc.Slaves.NewWriter(tx)
+			for d := range devices {
+				s := slave.Slave{
+					Key:    device.TypedKey(d),
+					Rack:   rackSvc.EmbeddedKey,
+					Name:   d,
+					Master: m.Key,
+				}
+				if err := w.Create(ctx, &s); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+		opcuaSvc := MustOpen(opcua.OpenService(ctx, opcua.ServiceConfig{
+			DB:          db,
+			Status:      statusSvc,
+			Secret:      secretSvc,
+			Certificate: certSvc,
+		}))
+		// OPC UA configs key each server by its typed key, so the OPC UA fixtures need
+		// the servers that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := opcuaSvc.Servers.NewWriter(tx)
+			for d := range devices {
+				var conn server.Connection
+				conn.SetDefaults()
+				conn.Endpoint = "opc.tcp://localhost:4840"
+				srv := server.Server{
+					Key:        device.TypedKey(d),
+					Rack:       rackSvc.EmbeddedKey,
+					Name:       d,
+					Connection: conn,
+				}
+				if err := w.Create(ctx, &srv); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+		modbusSvc := MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
+			DB:     db,
+			Status: statusSvc,
+		}))
+		// Modbus configs key each server by its typed key, so the Modbus fixtures need
+		// the servers that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := modbusSvc.Servers.NewWriter(tx)
+			for d := range devices {
+				srv := modbusserver.Server{
+					Key:  device.TypedKey(d),
+					Rack: rackSvc.EmbeddedKey,
+					Name: d,
+					Connection: modbusserver.Connection{
+						Variant: modbusserver.TCPConnection{
+							Timeout: telem.Second,
+							Address: net.Address{Host: "localhost"},
+							UnitID:  1,
+						},
+					},
+				}
+				srv.RequestPolicy.SetDefaults()
+				if err := w.Create(ctx, &srv); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+		ljSvc := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+			DB:     db,
+			Status: statusSvc,
+		}))
+		// LabJack configs key each device by its typed key, so the LabJack fixtures
+		// need the LabJack devices that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := ljSvc.Devices.NewWriter(tx)
+			serial := uint32(470010000)
+			for d := range devices {
+				serial++
+				dev := ljdevice.Device{
+					Key:        device.TypedKey(d),
+					Rack:       rackSvc.EmbeddedKey,
+					Name:       d,
+					Serial:     serial,
+					Connection: ljdevice.ConnectionUSB,
+					Model:      ljdevice.ModelT7,
+					Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
+				}
+				if err := w.Create(ctx, &dev); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+		kafkaSvc := MustOpen(kafka.OpenService(ctx, kafka.ServiceConfig{
+			DB:          db,
+			Channel:     channelSvc,
+			ICD:         icdSvc,
+			Enumeration: enumerationSvc,
+			Status:      statusSvc,
+			Secret:      secretSvc,
+			Certificate: certSvc,
+			Rack:        rackSvc,
+		}))
+		// Kafka configs key each cluster by its typed key, so the Kafka fixtures need
+		// the clusters that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			r := rack.Rack{Name: "Kafka", Integrations: []string{cluster.Integration}}
+			if err := rackSvc.NewWriter(tx).Create(ctx, &r); err != nil {
+				return err
+			}
+			w := kafkaSvc.Clusters.NewWriter(tx)
+			for d := range devices {
+				c := cluster.Cluster{
+					Key:     device.TypedKey(d),
+					Rack:    r.Key,
+					Name:    d,
+					Brokers: []net.Address{{Host: "localhost"}},
+				}
+				c.SetDefaults()
+				if err := w.Create(ctx, &c); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+		httpSvc := MustOpen(http.OpenService(ctx, http.ServiceConfig{
+			DB:          db,
+			Channel:     channelSvc,
+			ICD:         icdSvc,
+			Enumeration: enumerationSvc,
+			Status:      statusSvc,
+			Secret:      secretSvc,
+			Certificate: certSvc,
+		}))
+		// HTTP configs key each server by its typed key, so the HTTP fixtures need the
+		// servers that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := httpSvc.Servers.NewWriter(tx)
+			for d := range devices {
+				srv := httpserver.Server{
+					Key:     device.TypedKey(d),
+					Rack:    rackSvc.EmbeddedKey,
+					Name:    d,
+					Address: net.Address{Host: "localhost"},
+				}
+				srv.SetDefaults()
+				if err := w.Create(ctx, &srv); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
 		stores := slices.Concat(
 			MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db})).Stores(),
-			MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
-				DB:     db,
-				Device: deviceSvc,
-				Status: statusSvc,
-			})).Stores(),
-			MustOpen(http.OpenService(ctx, http.ServiceConfig{
-				DB:          db,
-				Channel:     channelSvc,
-				ICD:         icdSvc,
-				Enumeration: enumerationSvc,
-				Status:      statusSvc,
-				Secret:      secretSvc,
-			})).Stores(),
-			MustOpen(kafka.OpenService(ctx, kafka.ServiceConfig{
-				DB:          db,
-				Channel:     channelSvc,
-				ICD:         icdSvc,
-				Enumeration: enumerationSvc,
-				Status:      statusSvc,
-				Secret:      secretSvc,
-				Certificate: certSvc,
-				Rack:        rackSvc,
-			})).Stores(),
-			MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
-				DB:     db,
-				Status: statusSvc,
-				Device: deviceSvc,
-			})).Stores(),
-			MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
-				DB:     db,
-				Status: statusSvc,
-			})).Stores(),
-			MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
-				DB:     db,
-				Status: statusSvc,
-			})).Stores(),
-			MustOpen(opcua.OpenService(ctx, opcua.ServiceConfig{
-				DB:          db,
-				Status:      statusSvc,
-				Secret:      secretSvc,
-				Certificate: certSvc,
-			})).Stores(),
+			ethercatSvc.Stores(),
+			httpSvc.Stores(),
+			kafkaSvc.Stores(),
+			ljSvc.Stores(),
+			modbusSvc.Stores(),
+			niSvc.Stores(),
+			opcuaSvc.Stores(),
 			MustOpen(pagerduty.OpenService(ctx, pagerduty.ServiceConfig{
 				DB:     db,
 				Secret: secretSvc,
@@ -750,7 +946,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		var id resource.ID
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			id, err = imexSvc.Import(ctx, tx, env, imex.ImportOptions{
-				FileName: name + ".json",
+				Filename: name + ".json",
 			})
 			return err
 		})).To(Succeed())
@@ -909,15 +1105,16 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			expectSubset("config", map[string]any(expected), revealed)
 
 			// The rewrite and the ladder must leave their own output unchanged. An
-			// unversioned copy of a config reads each secret key as a plain value, and
-			// stages again the fields that the import moved into an ICD.
+			// unversioned copy of a config reads each secret key as a plain value,
+			// reads each typed device key as a legacy key, and stages again the fields
+			// that the import moved into an ICD.
 			reimportErr, unreadable := legacyReimportErrors[fixture]
 			if unreadable {
 				Expect(store.Decode(ctx, 0, imported.Config)).Error().
 					To(MatchError(ContainSubstring(reimportErr)))
 			}
 			_, moved := legacySecrets[env.Type]
-			if unreadable || moved || icds {
+			if unreadable || moved || icds || legacyRekeyed.Contains(env.Type) {
 				Expect(
 					MustSucceed(
 						store.Decode(ctx, store.Version(), imported.Config),

@@ -55,6 +55,25 @@ func RetrieveKey(typ Type) (TypeRef, bool) {
 	return TypeRef{Name: name}, true
 }
 
+// RemovedMembers returns the members that `@removed` expressions on the enum typ name,
+// each mapped to the keys of the Core migrations that delete its stored values. A
+// removed member no longer exists, but data that a release stored may still hold it.
+func RemovedMembers(typ Type) map[string][]string {
+	dom, ok := typ.Domains["removed"]
+	if !ok {
+		return nil
+	}
+	removed := make(map[string][]string, len(dom.Expressions))
+	for _, expr := range dom.Expressions {
+		keys := make([]string, len(expr.Values))
+		for i, v := range expr.Values {
+			keys[i] = v.StringValue
+		}
+		removed[expr.Name] = keys
+	}
+	return removed
+}
+
 // RetrieveNoun returns the noun that a `@retrieve noun` expression declares on typ.
 // Generated field names and docs use it and its plural in place of the type name.
 func RetrieveNoun(typ Type) (string, bool) {
@@ -710,8 +729,14 @@ func recordFields(typ Type, args []TypeRef, table *Table) ([]Field, bool) {
 		fields = slices.Clone(UnifiedFields(typ, table))
 	case UnionForm:
 		for _, ext := range form.Extends {
-			if base, _, ok := Dealias(ext, table); ok {
-				fields = append(fields, UnifiedFields(base, table)...)
+			base, ref, ok := Dealias(ext, table)
+			if !ok {
+				continue
+			}
+			baseArgs := TypeArgMap(TypeParams(base.Form), ref.TypeArgs)
+			for _, f := range UnifiedFields(base, table) {
+				f.Type = SubstituteTypeRef(f.Type, baseArgs)
+				fields = append(fields, f)
 			}
 		}
 		// The tag of an unnamed enum has no type to give the field.
@@ -814,10 +839,9 @@ func inheritedFields(form StructForm, table *Table) []Field {
 			if seenFields.Contains(pf.Name) {
 				continue // First parent wins
 			}
-			substitutedField := pf
-			substitutedField.Type = SubstituteTypeRef(pf.Type, typeArgMap)
+			pf.Type = SubstituteTypeRef(pf.Type, typeArgMap)
 			seenFields.Add(pf.Name)
-			allParentFields = append(allParentFields, substitutedField)
+			allParentFields = append(allParentFields, pf)
 		}
 	}
 	return allParentFields

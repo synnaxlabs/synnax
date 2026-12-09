@@ -1,0 +1,259 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { type rack, udp } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { UDP } from "@/feature/udp";
+import { createTestSink } from "@/platform/analytics/testutil";
+import { createRunningRack } from "@/platform/device/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
+import { commitFieldInput } from "@/platform/task/testutil";
+import { getSwitchInput } from "@/testutil";
+
+const client = createTestClient();
+
+const REMOTE_CHECKBOX = "Remote address";
+
+const createSocket = async (rack: rack.Key): Promise<udp.socket.Socket> =>
+  await client.udp.sockets.create({
+    rack,
+    name: uniqueName("udp"),
+    local: { host: "127.0.0.1", port: 5032 },
+    remote: { host: "10.0.0.7", port: 5031 },
+  });
+
+const expectFieldError = async (input: HTMLElement, message: string) => {
+  const item = input.closest<HTMLElement>(".lyra-input__item");
+  if (item == null) throw new Error("the input is in no field");
+  expect(await within(item).findByText(message)).toBeTruthy();
+};
+
+const saveAndRetrieve = async (
+  result: () => Promise<udp.socket.Key | null> | undefined,
+): Promise<udp.socket.Socket> => {
+  pressSubmit();
+  const key = await result();
+  if (key == null) throw new Error("the modal closed without a socket");
+  return await client.udp.sockets.retrieve({ key, includeStatus: true });
+};
+
+const openNew = async () => {
+  const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+  const opened = await renderModalOpener(
+    UDP.Socket.useConnectModal,
+    [{ rack: rack.key }],
+    { client },
+  );
+  fireEvent.change(await screen.findByPlaceholderText("Device name"), {
+    target: { value: uniqueName("udp") },
+  });
+  return { ...opened, rack };
+};
+
+describe("UDP.Socket.useConnectModal", () => {
+  it("should populate the form from an existing socket", async () => {
+    const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+    const socket = await createSocket(rack.key);
+    await renderModalOpener(UDP.Socket.useConnectModal, [{ deviceKey: socket.key }], {
+      client,
+    });
+    await screen.findByDisplayValue(socket.name);
+    expect(screen.getByDisplayValue("127.0.0.1")).toBeTruthy();
+    expect(screen.getByDisplayValue("5032")).toBeTruthy();
+    expect(getSwitchInput(REMOTE_CHECKBOX).checked).toBe(true);
+    expect(screen.getByDisplayValue("10.0.0.7")).toBeTruthy();
+    expect(screen.getByDisplayValue("5031")).toBeTruthy();
+  });
+
+  it("should save a socket with no remote at its trimmed local address", async () => {
+    const { result, rack } = await openNew();
+    fireEvent.change(screen.getByPlaceholderText("All interfaces"), {
+      target: { value: " 127.0.0.1\n" },
+    });
+    commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("0"), "5032");
+    const socket = await saveAndRetrieve(result);
+    expect(socket.rack).toBe(rack.key);
+    expect(socket.local).toEqual({ host: "127.0.0.1", port: 5032 });
+    expect(socket.remote).toBeUndefined();
+  });
+
+  it("should store a status that says nothing monitors the connection", async () => {
+    const { result, rack } = await openNew();
+    commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("0"), "5032");
+    const socket = await saveAndRetrieve(result);
+    expect(socket.status).toMatchObject({
+      variant: "disabled",
+      message: "Connection not monitored",
+      details: { rack: rack.key, socket: socket.key },
+    });
+  });
+
+  it("should save the trimmed remote that the checkbox turns on", async () => {
+    const { result } = await openNew();
+    fireEvent.click(getSwitchInput(REMOTE_CHECKBOX));
+    fireEvent.change(await screen.findByPlaceholderText("192.168.1.20"), {
+      target: { value: " 10.0.0.7\n" },
+    });
+    commitFieldInput(screen.getAllByDisplayValue<HTMLInputElement>("0")[1], "5031");
+    const socket = await saveAndRetrieve(result);
+    expect(socket.local).toEqual({});
+    expect(socket.remote).toEqual({ host: "10.0.0.7", port: 5031 });
+  });
+
+  it("should remove the remote that the checkbox turns off", async () => {
+    const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+    const created = await createSocket(rack.key);
+    const { result } = await renderModalOpener(
+      UDP.Socket.useConnectModal,
+      [{ deviceKey: created.key }],
+      { client },
+    );
+    await screen.findByDisplayValue(created.name);
+    fireEvent.click(getSwitchInput(REMOTE_CHECKBOX));
+    expect(screen.queryByDisplayValue("10.0.0.7")).toBeNull();
+    const saved = await saveAndRetrieve(result);
+    expect(saved.local).toEqual({ host: "127.0.0.1", port: 5032 });
+    expect(saved.remote).toBeUndefined();
+  });
+
+  it("should put each address with its port in one row", async () => {
+    const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+    const socket = await createSocket(rack.key);
+    await renderModalOpener(UDP.Socket.useConnectModal, [{ deviceKey: socket.key }], {
+      client,
+    });
+    await screen.findByDisplayValue(socket.name);
+    const box = (value: string) =>
+      screen.getByDisplayValue(value).getBoundingClientRect();
+    const sameRow = (a: DOMRect, b: DOMRect) => a.top < b.bottom && b.top < a.bottom;
+    expect(sameRow(box("127.0.0.1"), box("5032"))).toBe(true);
+    expect(sameRow(box("10.0.0.7"), box("5031"))).toBe(true);
+    expect(box("10.0.0.7").top).toBeGreaterThanOrEqual(box("5032").bottom);
+  });
+
+  it("should mark the remote host as required and not the remote port", async () => {
+    const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+    const socket = await createSocket(rack.key);
+    await renderModalOpener(UDP.Socket.useConnectModal, [{ deviceKey: socket.key }], {
+      client,
+    });
+    const mark = (input: HTMLElement) =>
+      input.closest(".lyra-input__item")?.querySelector(".lyra-required-indicator");
+    expect(mark(await screen.findByDisplayValue("10.0.0.7"))).toBeTruthy();
+    expect(mark(screen.getByDisplayValue("5031"))).toBeFalsy();
+  });
+
+  it("should show a local address that is not an IP address on its field", async () => {
+    await openNew();
+    fireEvent.change(screen.getByPlaceholderText("All interfaces"), {
+      target: { value: "localhost" },
+    });
+    commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("0"), "5032");
+    pressSubmit();
+    await expectFieldError(
+      screen.getByPlaceholderText("All interfaces"),
+      "Local address must be an IP address",
+    );
+  });
+
+  it("should show port 0 with no remote on the port field", async () => {
+    await openNew();
+    pressSubmit();
+    await expectFieldError(
+      screen.getByDisplayValue("0"),
+      "Local port is required when the device has no remote",
+    );
+  });
+
+  it("should show a remote host that is not a host on its field", async () => {
+    await openNew();
+    fireEvent.click(getSwitchInput(REMOTE_CHECKBOX));
+    const host = await screen.findByPlaceholderText("192.168.1.20");
+    fireEvent.change(host, { target: { value: "plc:502" } });
+    commitFieldInput(screen.getAllByDisplayValue<HTMLInputElement>("0")[1], "5031");
+    pressSubmit();
+    await expectFieldError(
+      host,
+      "Host must be a hostname or an IP address, with no scheme, port, path, or brackets",
+    );
+  });
+
+  it("should show a blank remote host on its field", async () => {
+    await openNew();
+    fireEvent.click(getSwitchInput(REMOTE_CHECKBOX));
+    const host = await screen.findByPlaceholderText("192.168.1.20");
+    fireEvent.change(host, { target: { value: "  " } });
+    commitFieldInput(screen.getAllByDisplayValue<HTMLInputElement>("0")[1], "5031");
+    pressSubmit();
+    await expectFieldError(host, "Host is required");
+  });
+
+  it("should keep a concurrent edit to another field", async () => {
+    const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+    const socket = await createSocket(rack.key);
+    const { result } = await renderModalOpener(
+      UDP.Socket.useConnectModal,
+      [{ deviceKey: socket.key }],
+      { client },
+    );
+    fireEvent.change(await screen.findByDisplayValue("10.0.0.7"), {
+      target: { value: "10.0.0.8" },
+    });
+    const renamed = uniqueName("renamed");
+    await createTestClient().udp.sockets.dispatch(
+      socket.key,
+      udp.socket.set({ path: ["name"], value: renamed }),
+    );
+    await screen.findByDisplayValue(renamed);
+    pressSubmit();
+    expect(await result()).toBe(socket.key);
+    const stored = await client.udp.sockets.retrieve({ key: socket.key });
+    expect(stored.name).toBe(renamed);
+    expect(stored.remote?.host).toBe("10.0.0.8");
+  });
+
+  it("should send device_connected when it creates a socket", async () => {
+    const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+    const analytics = createTestSink();
+    const { result } = await renderModalOpener(
+      UDP.Socket.useConnectModal,
+      [{ rack: rack.key }],
+      { client, analytics },
+    );
+    fireEvent.change(await screen.findByPlaceholderText("Device name"), {
+      target: { value: uniqueName("udp") },
+    });
+    commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("0"), "5032");
+    await saveAndRetrieve(result);
+    expect(analytics.capture).toHaveBeenCalledWith("device_connected", {
+      integration: "udp",
+    });
+  });
+
+  it("should not send device_connected when it edits a socket", async () => {
+    const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+    const socket = await createSocket(rack.key);
+    const analytics = createTestSink();
+    const { result } = await renderModalOpener(
+      UDP.Socket.useConnectModal,
+      [{ deviceKey: socket.key }],
+      { client, analytics },
+    );
+    await screen.findByDisplayValue(socket.name);
+    await saveAndRetrieve(result);
+    expect(analytics.capture).not.toHaveBeenCalledWith(
+      "device_connected",
+      expect.anything(),
+    );
+  });
+});

@@ -13,6 +13,7 @@ import { DataType, deep, Density } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Device } from "@/feature/modbus/device";
+import { Server } from "@/feature/modbus/server";
 
 type Order = "device" | Device.ByteOrder;
 
@@ -51,15 +52,15 @@ export const ByteOrderField = ({
   path,
   dataType,
 }: ByteOrderFieldProps): ReactElement => {
-  const connection = Device.useFromConfig()?.properties.connection;
+  const connection = Server.useFromConfig()?.connection;
   const ctx = Form.useContext();
   const { bytesSwapped: bytesPath, wordsSwapped: wordsPath } = deep.widen(path);
   const bytesSwapped = Form.useFieldValue(bytesPath, { optional: true });
   const wordsSwapped = Form.useFieldValue(wordsPath, { optional: true });
   const size = new DataType(dataType).density.valueOf();
   const multiWord = size > Density.BIT16.valueOf();
-  const deviceBytes = connection?.swapBytes ?? false;
-  const deviceWords = connection?.swapWords ?? false;
+  const deviceBytes = connection?.bytesSwapped ?? false;
+  const deviceWords = connection?.wordsSwapped ?? false;
   const device = orderOf(multiWord, deviceBytes, deviceWords);
   const value: Order =
     bytesSwapped == null && wordsSwapped == null

@@ -393,15 +393,19 @@ var _ = Describe("MigrateData", func() {
 			"Should walk the chain to legacy.Data, preserving edge.data and dropping orphans",
 			func(fixture string, expectNodes, expectEdges, expectInputOrphans int) {
 				blob, raw := loadFixture(fixture)
-				rawNodes, _ := raw["nodes"].([]any)
-				rawEdges, _ := raw["edges"].([]any)
+				rawNodes, ok := raw["nodes"].([]any)
+				Expect(ok).To(BeTrue())
+				rawEdges, ok := raw["edges"].([]any)
+				Expect(ok).To(BeTrue())
 				Expect(rawNodes).To(HaveLen(expectNodes))
 				Expect(rawEdges).To(HaveLen(expectEdges))
 
 				validRawEdges := make([]map[string]any, 0, len(rawEdges))
 				for _, re := range rawEdges {
-					em, _ := re.(map[string]any)
-					if stringOr(em["source"]) == "" || stringOr(em["target"]) == "" {
+					em, ok := re.(map[string]any)
+					if !ok ||
+						stringOr(em["source"]) == "" ||
+						stringOr(em["target"]) == "" {
 						continue
 					}
 					validRawEdges = append(validRawEdges, em)

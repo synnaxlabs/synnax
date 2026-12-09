@@ -19,13 +19,15 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Reduction", func() {
-	stride := telem.Reduction{Variant: telem.StrideReduction{Factor: 4}}
-	limit := telem.Reduction{Variant: telem.LimitReduction{
+var (
+	stride = telem.Reduction{Variant: telem.StrideReduction{Factor: 4}}
+	limit  = telem.Reduction{Variant: telem.LimitReduction{
 		Aggregation: telem.AggregationAverage,
 		PointLimit:  512,
 	}}
+)
 
+var _ = Describe("Reduction", func() {
 	Describe("MarshalJSON", func() {
 		DescribeTable("Should tag the variant",
 			func(r telem.Reduction, expected string) {

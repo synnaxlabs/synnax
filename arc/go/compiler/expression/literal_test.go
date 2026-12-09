@@ -12,7 +12,6 @@ package expression_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/synnaxlabs/arc/compiler/wasm"
-	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 )
@@ -563,30 +562,14 @@ var _ = Describe("Literal Compilation", func() {
 
 				Entry("single function call", "[getI32()]",
 					map[string]uint32{"getI32": 5},
-					[]symbol.Symbol{{
-						Name: "getI32",
-						Kind: symbol.KindFunction,
-						Type: types.Function(types.FunctionProperties{
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.I32()},
-							},
-						}),
-					}},
+					[]symbol.Symbol{funcSymbol("getI32", types.I32())},
 					types.Series(types.I32()),
 					OpI32Const, int32(1), OpCall, uint32(0),
 					OpI32Const, int32(0), OpCall, uint32(7), OpCall, uint32(1),
 				),
 				Entry("two function calls", "[getI32(), getI32()]",
 					map[string]uint32{"getI32": 5},
-					[]symbol.Symbol{{
-						Name: "getI32",
-						Kind: symbol.KindFunction,
-						Type: types.Function(types.FunctionProperties{
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.I32()},
-							},
-						}),
-					}},
+					[]symbol.Symbol{funcSymbol("getI32", types.I32())},
 					types.Series(types.I32()),
 					OpI32Const, int32(2), OpCall, uint32(0),
 					OpI32Const, int32(0), OpCall, uint32(7), OpCall, uint32(1),
@@ -594,34 +577,19 @@ var _ = Describe("Literal Compilation", func() {
 				),
 				Entry("function call returning f64", "[getF64()]",
 					map[string]uint32{"getF64": 7},
-					[]symbol.Symbol{{
-						Name: "getF64",
-						Kind: symbol.KindFunction,
-						Type: types.Function(types.FunctionProperties{
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.F64()},
-							},
-						}),
-					}},
+					[]symbol.Symbol{funcSymbol("getF64", types.F64())},
 					types.Series(types.F64()),
 					OpI32Const, int32(1), OpCall, uint32(0),
 					OpI32Const, int32(0), OpCall, uint32(9), OpCall, uint32(1),
 				),
 				Entry("function call with argument", "[add(1, 2)]",
 					map[string]uint32{"add": 3},
-					[]symbol.Symbol{{
-						Name: "add",
-						Kind: symbol.KindFunction,
-						Type: types.Function(types.FunctionProperties{
-							Inputs: types.Params{
-								{Name: "a", Type: types.I32()},
-								{Name: "b", Type: types.I32()},
-							},
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.I32()},
-							},
-						}),
-					}},
+					[]symbol.Symbol{funcSymbol(
+						"add",
+						types.I32(),
+						types.Param{Name: "a", Type: types.I32()},
+						types.Param{Name: "b", Type: types.I32()},
+					)},
 					types.Series(types.I32()),
 					OpI32Const, int32(1), OpCall, uint32(0),
 					OpI32Const, int32(0),
@@ -630,15 +598,7 @@ var _ = Describe("Literal Compilation", func() {
 				),
 				Entry("literal then function call", "[i32(42), getI32()]",
 					map[string]uint32{"getI32": 5},
-					[]symbol.Symbol{{
-						Name: "getI32",
-						Kind: symbol.KindFunction,
-						Type: types.Function(types.FunctionProperties{
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.I32()},
-							},
-						}),
-					}},
+					[]symbol.Symbol{funcSymbol("getI32", types.I32())},
 					types.Series(types.I32()),
 					OpI32Const, int32(2), OpCall, uint32(0),
 					OpI32Const, int32(0), OpI32Const, int32(42), OpCall, uint32(1),
@@ -646,15 +606,7 @@ var _ = Describe("Literal Compilation", func() {
 				),
 				Entry("function call then literal", "[getI32(), i32(42)]",
 					map[string]uint32{"getI32": 5},
-					[]symbol.Symbol{{
-						Name: "getI32",
-						Kind: symbol.KindFunction,
-						Type: types.Function(types.FunctionProperties{
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.I32()},
-							},
-						}),
-					}},
+					[]symbol.Symbol{funcSymbol("getI32", types.I32())},
 					types.Series(types.I32()),
 					OpI32Const, int32(2), OpCall, uint32(0),
 					OpI32Const, int32(0), OpCall, uint32(7), OpCall, uint32(1),
@@ -662,15 +614,7 @@ var _ = Describe("Literal Compilation", func() {
 				),
 				Entry("function call in expression", "[getI32() + i32(1)]",
 					map[string]uint32{"getI32": 5},
-					[]symbol.Symbol{{
-						Name: "getI32",
-						Kind: symbol.KindFunction,
-						Type: types.Function(types.FunctionProperties{
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.I32()},
-							},
-						}),
-					}},
+					[]symbol.Symbol{funcSymbol("getI32", types.I32())},
 					types.Series(types.I32()),
 					OpI32Const, int32(1), OpCall, uint32(0),
 					OpI32Const, int32(0),

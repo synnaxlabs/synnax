@@ -176,9 +176,8 @@ jobs:
           token: ${{ github.token }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: ./.github/actions/setup-uv
         with:
-          version: latest-known
           # A project outside the workspace, such as scripts/runners, has its own lock.
           cache-dependency-glob: |
             uv.lock
@@ -231,8 +230,11 @@ jobs:
             { echo "::error::Run scripts/fix.sh to format the changed files."; exit 1; }
 
       # Windows and macOS rows exist only in full runs (nightly and release), so mypy
-      # checks each OS's stubs there and the Linux stubs on other runs.
+      # checks each OS's stubs there and the Linux stubs on other runs. Both Windows
+      # rows use the same stubs, and a Windows ARM row can lack dev dependencies that
+      # have no wheel for it, so only the x64 row checks them when both run.
       - name: Check types
+        if: runner.os != 'Windows' || runner.arch != 'ARM64' || !inputs.windows
         shell: bash
         env:
           TYPE_CHECK_DIR: ${{ inputs.type_check_dir }}
@@ -286,10 +288,12 @@ jobs:
       - name: Upload coverage
         if: inputs.test && inputs.coverage_flag != '' && matrix.python == '3.15'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        timeout-minutes: 10
+        continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:
           CURL_HOME: ${{ github.workspace }}/.github/codecov
         with:
-          fail_ci_if_error: ${{ github.event_name != 'merge_group' }}
+          fail_ci_if_error: true
           flags: ${{ inputs.coverage_flag }}
           directory: ${{ inputs.directory }}
 

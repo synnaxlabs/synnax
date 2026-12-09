@@ -915,6 +915,7 @@ var _ = Describe("Delete", func() {
 			t := createTask(ctx)
 			needs := deleteNeeds(t)
 			grantAll(ctx, u, slices.Delete(slices.Clone(needs), refused, refused+1)...)
+			grantAll(ctx, u, need{access.ActionRetrieve, object(ctx, t)})
 			Expect(deleteWith(time.Second)(
 				AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: []task.Key{t.Key}},
 			)).Error().To(denied(u, needs[refused].action, object(ctx, t)))
@@ -979,7 +980,7 @@ var _ = Describe("Import", func() {
 				name,
 			), &env)).To(Succeed())
 			fctx := AuthedCtx(ctx, u)
-			fctx.Set("params", `{"file_name":"Legacy.json"}`)
+			fctx.Set("params", `{"filename":"Legacy.json"}`)
 			return importFile(fctx, env)
 		}
 		It("Should move the plain key of a legacy alert file into a new secret", func(
@@ -1007,7 +1008,7 @@ var _ = Describe("Import", func() {
 			routingKey secret.Key,
 		) (apiproject.ImportResponse, error) {
 			fctx := AuthedCtx(ctx, u)
-			fctx.Set("params", `{"file_name":"Alerts.zip"}`)
+			fctx.Set("params", `{"filename":"Alerts.zip"}`)
 			return importBundle(fctx, zip.Files{
 				"manifest.json": fmt.Appendf(nil,
 					`{"version":1,"type":"project","name":%q}`, name,

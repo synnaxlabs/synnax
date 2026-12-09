@@ -15,7 +15,7 @@ import { useDeleteDataModal } from "@/feature/framer/useDeleteDataModal";
 import { Command } from "@/platform/command";
 
 const DeleteDataCommand = Command.create({
-  key: "delete_data",
+  key: "data_delete",
   name: "Delete data",
   icon: <Icon.Delete />,
   useOnSelect: useDeleteDataModal,

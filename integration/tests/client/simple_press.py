@@ -41,10 +41,20 @@ class SimplePress(SimDaqCase):
         )
         super().setup()
 
+    def _wait(
+        self,
+        ctrl: sy.Controller,
+        cond: Callable[[sy.Controller], bool],
+        desc: str,
+        timeout: sy.CrudeTimeSpan,
+    ) -> None:
+        """Fails the test unless cond holds within timeout."""
+        if not ctrl.wait_until(cond, timeout=timeout):
+            self.fail(f"Timed out waiting for {desc}")
+
     def run(self) -> None:
         client: sy.Synnax = self.client
 
-        # Define the control channel names
         END_TEST_CMD = "end_test_cmd"
         PRESS_VALVE_CMD = "press_vlv_cmd"
         PRESS_VALVE_STATE = "press_vlv_state"
@@ -59,10 +69,11 @@ class SimplePress(SimDaqCase):
             read=[PRESSURE, PRESS_VALVE_STATE, VENT_VALVE_STATE],
         ) as ctrl:
             # Wait for initial state to be received before proceeding
-            ctrl.wait_until_defined(
+            if not ctrl.wait_until_defined(
                 [PRESSURE, PRESS_VALVE_STATE, VENT_VALVE_STATE],
                 timeout=5 * sy.TimeSpan.SECOND,
-            )
+            ):
+                self.fail("Timed out waiting for the initial state")
 
             target_pressure = 30
             ctrl[PRESS_VALVE_CMD] = False
@@ -72,11 +83,12 @@ class SimplePress(SimDaqCase):
             for _ in range(4):
                 if self.should_stop:
                     return
-                # Open press valve and wait
                 ctrl[PRESS_VALVE_CMD] = 1
-                ctrl.wait_until(
-                    lambda c: c[PRESS_VALVE_STATE] and not c[VENT_VALVE_STATE],
-                    timeout=3 * sy.TimeSpan.SECOND,
+                self._wait(
+                    ctrl,
+                    lambda c: bool(c[PRESS_VALVE_STATE] and not c[VENT_VALVE_STATE]),
+                    "the press valve to open",
+                    3 * sy.TimeSpan.SECOND,
                 )
                 if ctrl.wait_until(
                     _above(PRESSURE, target_pressure),
@@ -87,9 +99,11 @@ class SimplePress(SimDaqCase):
                         f"{target_pressure}"
                     )
                     ctrl[PRESS_VALVE_CMD] = 0
-                    ctrl.wait_until(
+                    self._wait(
+                        ctrl,
                         lambda c: not c[PRESS_VALVE_STATE] and not c[VENT_VALVE_STATE],
-                        timeout=3 * sy.TimeSpan.SECOND,
+                        "the press valve to close",
+                        3 * sy.TimeSpan.SECOND,
                     )
                     target_pressure += 30
                 else:
@@ -97,17 +111,23 @@ class SimplePress(SimDaqCase):
 
             # Depressurize the system
             ctrl[VENT_VALVE_CMD] = 1
-            ctrl.wait_until(
-                lambda c: not c[PRESS_VALVE_STATE] and c[VENT_VALVE_STATE],
-                timeout=3 * sy.TimeSpan.SECOND,
+            self._wait(
+                ctrl,
+                lambda c: bool(not c[PRESS_VALVE_STATE] and c[VENT_VALVE_STATE]),
+                "the vent valve to open",
+                3 * sy.TimeSpan.SECOND,
             )
-            ctrl.wait_until(
-                lambda c: c[PRESSURE] < 5,
-                timeout=10 * sy.TimeSpan.SECOND,
+            self._wait(
+                ctrl,
+                lambda c: bool(c[PRESSURE] < 5),
+                f"{PRESSURE} < 5",
+                10 * sy.TimeSpan.SECOND,
             )
             ctrl[VENT_VALVE_CMD] = 0
-            ctrl.wait_until(
+            self._wait(
+                ctrl,
                 lambda c: not c[PRESS_VALVE_STATE] and not c[VENT_VALVE_STATE],
-                timeout=3 * sy.TimeSpan.SECOND,
+                "the vent valve to close",
+                3 * sy.TimeSpan.SECOND,
             )
             ctrl[END_TEST_CMD] = 1

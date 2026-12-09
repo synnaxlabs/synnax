@@ -19,7 +19,6 @@ import (
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	resourcev0 "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -67,25 +66,27 @@ var _ = Describe("FolderNameRuleMigration", func() {
 	}
 
 	DescribeTable("Should rewrite a name that a path cannot hold and stage it",
-		func(ctx SpecContext, name, expected string) {
+		func(ctx SpecContext, name, expected string, reason v1.Reason) {
 			Expect(migrate(ctx, folder(first, name, nil))[first]).To(Equal(expected))
-			Expect(MustSucceed(resourcev0.StagedRenames(db))).To(ConsistOf(
-				resourcev0.Rename{
-					ID:     groupID(first),
-					From:   name,
-					Reason: resourcev0.RenameReason(name),
-				},
+			Expect(MustSucceed(v1.StagedRenames(db))).To(ConsistOf(
+				v1.StagedRename{ID: groupID(first), From: name, Reason: reason},
 			))
 		},
-		Entry("a separator", "Stand.A", "Stand_A"),
-		Entry("each invalid byte", "Stand\xffA", "Stand\uFFFDA"),
-		Entry("an empty name", "", "folder"),
+		Entry("a separator", "Stand.A", "Stand_A", v1.ReasonSeparator),
+		Entry("each invalid byte", "Stand\xffA", "Stand\uFFFDA", v1.ReasonInvalidBytes),
+		Entry(
+			"an invalid byte after a separator",
+			"Stand.\xff",
+			"Stand_\uFFFD",
+			v1.ReasonInvalidBytes,
+		),
+		Entry("an empty name", "", "folder", v1.ReasonEmpty),
 	)
 
 	DescribeTable("Should keep a name that breaks the rule but not a path",
 		func(ctx SpecContext, name string) {
 			Expect(migrate(ctx, folder(first, name, nil))[first]).To(Equal(name))
-			Expect(MustSucceed(resourcev0.StagedRenames(db))).To(BeEmpty())
+			Expect(MustSucceed(v1.StagedRenames(db))).To(BeEmpty())
 		},
 		Entry("a zero-width space", "Stand\u200BA"),
 		Entry("a no-break space alone", "\u00A0"),
@@ -94,7 +95,7 @@ var _ = Describe("FolderNameRuleMigration", func() {
 	It("Should write a kept name in NFC with no staged rename", func(ctx SpecContext) {
 		Expect(migrate(ctx, folder(first, "Cafe\u0301", nil))[first]).
 			To(Equal("Caf\u00E9"))
-		Expect(MustSucceed(resourcev0.StagedRenames(db))).To(BeEmpty())
+		Expect(MustSucceed(v1.StagedRenames(db))).To(BeEmpty())
 	})
 
 	It("Should keep each legal name, repeats in other parents included",
@@ -111,7 +112,7 @@ var _ = Describe("FolderNameRuleMigration", func() {
 				second: "Stand A",
 				third:  "Rigs",
 			}))
-			Expect(MustSucceed(resourcev0.StagedRenames(db))).To(BeEmpty())
+			Expect(MustSucceed(v1.StagedRenames(db))).To(BeEmpty())
 		})
 
 	It("Should keep the name of the lower key in a parent and move the higher key",
@@ -152,7 +153,7 @@ var _ = Describe("FolderNameRuleMigration", func() {
 			Expect(names[second]).To(Equal(v1.MetricsFolder))
 			Expect([]string{names[a], names[b]}).
 				To(ConsistOf(v1.MetricsFolder, v1.MetricsFolder+"_2"))
-			Expect(MustSucceed(resourcev0.StagedRenames(db))).To(HaveLen(1))
+			Expect(MustSucceed(v1.StagedRenames(db))).To(HaveLen(1))
 		})
 
 	It("Should give a new name the first suffix that no sibling holds",

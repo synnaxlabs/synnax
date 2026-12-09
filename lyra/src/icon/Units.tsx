@@ -7,19 +7,26 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { ReactElement, SVGProps } from "react";
+
 import { wrapSVGIcon } from "@/icon/Icon";
+
+/** The 24 by 24 frame of a units icon, which fills its paths with the text color. */
+const UnitsSVG = (props: SVGProps<SVGSVGElement>): ReactElement => (
+  <svg
+    viewBox="0 0 24 24"
+    xmlns="http://www.w3.org/2000/svg"
+    stroke="currentColor"
+    fill="currentColor"
+    strokeWidth={0}
+    {...props}
+  />
+);
 
 export const Units = {
   Acceleration: wrapSVGIcon(
     (props) => (
-      <svg
-        viewBox="0 0 24 24"
-        xmlns="http://www.w3.org/2000/svg"
-        stroke="currentColor"
-        fill="currentColor"
-        strokeWidth={0}
-        {...props}
-      >
+      <UnitsSVG {...props}>
         <path
           fillRule="evenodd"
           clipRule="evenodd"
@@ -35,20 +42,13 @@ export const Units = {
           clipRule="evenodd"
           d="M2.25 13.125C1.974 13.125 1.75 12.901 1.75 12.625V11.375C1.75 11.099 1.974 10.875 2.25 10.875H11C11.276 10.875 11.5 11.099 11.5 11.375V12.625C11.5 12.901 11.276 13.125 11 13.125Z"
         />
-      </svg>
+      </UnitsSVG>
     ),
     "units-acceleration",
   ),
   Current: wrapSVGIcon(
     (props) => (
-      <svg
-        viewBox="0 0 24 24"
-        xmlns="http://www.w3.org/2000/svg"
-        stroke="currentColor"
-        fill="currentColor"
-        strokeWidth={0}
-        {...props}
-      >
+      <UnitsSVG {...props}>
         <path
           fillRule="evenodd"
           clipRule="evenodd"
@@ -59,20 +59,13 @@ export const Units = {
           clipRule="evenodd"
           d="M15.533 12.377C15.844 12.126 15.844 11.874 15.533 11.623L9.967 7.127C9.656 6.876 9.5 6.95 9.5 7.35V16.65C9.5 17.05 9.656 17.124 9.967 16.873Z"
         />
-      </svg>
+      </UnitsSVG>
     ),
     "units-current",
   ),
   Force: wrapSVGIcon(
     (props) => (
-      <svg
-        viewBox="0 0 24 24"
-        xmlns="http://www.w3.org/2000/svg"
-        stroke="currentColor"
-        fill="currentColor"
-        strokeWidth={0}
-        {...props}
-      >
+      <UnitsSVG {...props}>
         <path
           fillRule="evenodd"
           clipRule="evenodd"
@@ -88,20 +81,13 @@ export const Units = {
           clipRule="evenodd"
           d="M12.334 12.432C12.611 12.144 12.611 11.855 12.334 11.567L6.916 5.932C6.639 5.644 6.5 5.699 6.5 6.1V17.9C6.5 18.3 6.639 18.356 6.916 18.068Z"
         />
-      </svg>
+      </UnitsSVG>
     ),
     "units-force",
   ),
   Pressure: wrapSVGIcon(
     (props) => (
-      <svg
-        viewBox="0 0 24 24"
-        xmlns="http://www.w3.org/2000/svg"
-        stroke="currentColor"
-        fill="currentColor"
-        strokeWidth={0}
-        {...props}
-      >
+      <UnitsSVG {...props}>
         <path
           fillRule="evenodd"
           clipRule="evenodd"
@@ -117,39 +103,25 @@ export const Units = {
           clipRule="evenodd"
           d="M9.25 12C9.25 10.481 10.481 9.25 12 9.25C13.519 9.25 14.75 10.481 14.75 12C14.75 13.519 13.519 14.75 12 14.75C10.481 14.75 9.25 13.519 9.25 12Z"
         />
-      </svg>
+      </UnitsSVG>
     ),
     "units-pressure",
   ),
   Resistance: wrapSVGIcon(
     (props) => (
-      <svg
-        viewBox="0 0 24 24"
-        xmlns="http://www.w3.org/2000/svg"
-        stroke="currentColor"
-        fill="currentColor"
-        strokeWidth={0}
-        {...props}
-      >
+      <UnitsSVG {...props}>
         <path
           fillRule="evenodd"
           clipRule="evenodd"
           d="M1.75 13.125H5.784L6.75 10.504L10.25 20.004L13.75 10.504L17.25 20.004L19.784 13.125H22.25V10.875H18.216L17.25 13.496L13.75 3.996L10.25 13.496L6.75 3.996L4.216 10.875H1.75Z"
         />
-      </svg>
+      </UnitsSVG>
     ),
     "units-resistance",
   ),
   Strain: wrapSVGIcon(
     (props) => (
-      <svg
-        viewBox="0 0 24 24"
-        xmlns="http://www.w3.org/2000/svg"
-        stroke="currentColor"
-        fill="currentColor"
-        strokeWidth={0}
-        {...props}
-      >
+      <UnitsSVG {...props}>
         <path
           fillRule="evenodd"
           clipRule="evenodd"
@@ -165,39 +137,25 @@ export const Units = {
           clipRule="evenodd"
           d="M16.75 21.75C16.336 21.75 16 21.414 16 21V18.75C16 18.336 16.336 18 16.75 18H20.75C21.164 18 21.5 18.336 21.5 18.75V21C21.5 21.414 21.164 21.75 20.75 21.75Z"
         />
-      </svg>
+      </UnitsSVG>
     ),
     "units-strain",
   ),
   Temperature: wrapSVGIcon(
     (props) => (
-      <svg
-        viewBox="0 0 24 24"
-        xmlns="http://www.w3.org/2000/svg"
-        stroke="currentColor"
-        fill="currentColor"
-        strokeWidth={0}
-        {...props}
-      >
+      <UnitsSVG {...props}>
         <path
           fillRule="evenodd"
           clipRule="evenodd"
           d="M8.75 12.5V5C8.75 3.205 10.205 1.75 12 1.75C13.795 1.75 15.25 3.205 15.25 5V12.5C15.25 12.796 15.21 13.083 15.136 13.356C16.273 14.273 17 15.677 17 17.25C17 20.011 14.761 22.25 12 22.25C9.239 22.25 7 20.011 7 17.25C7 15.676 7.727 14.272 8.864 13.356C8.79 13.083 8.75 12.796 8.75 12.5ZM12 11.25C12.621 11.25 13.125 10.746 13.125 10.125V5.375C13.125 4.754 12.621 4.25 12 4.25C11.379 4.25 10.875 4.754 10.875 5.375V10.125C10.875 10.746 11.379 11.25 12 11.25Z"
         />
-      </svg>
+      </UnitsSVG>
     ),
     "units-temperature",
   ),
   Torque: wrapSVGIcon(
     (props) => (
-      <svg
-        viewBox="0 0 24 24"
-        xmlns="http://www.w3.org/2000/svg"
-        stroke="currentColor"
-        fill="currentColor"
-        strokeWidth={0}
-        {...props}
-      >
+      <UnitsSVG {...props}>
         <path
           fillRule="evenodd"
           clipRule="evenodd"
@@ -213,20 +171,13 @@ export const Units = {
           clipRule="evenodd"
           d="M8.75 12C8.75 10.205 10.205 8.75 12 8.75C13.795 8.75 15.25 10.205 15.25 12C15.25 13.795 13.795 15.25 12 15.25C10.205 15.25 8.75 13.795 8.75 12Z"
         />
-      </svg>
+      </UnitsSVG>
     ),
     "units-torque",
   ),
   Velocity: wrapSVGIcon(
     (props) => (
-      <svg
-        viewBox="0 0 24 24"
-        xmlns="http://www.w3.org/2000/svg"
-        stroke="currentColor"
-        fill="currentColor"
-        strokeWidth={0}
-        {...props}
-      >
+      <UnitsSVG {...props}>
         <path
           fillRule="evenodd"
           clipRule="evenodd"
@@ -247,26 +198,19 @@ export const Units = {
           clipRule="evenodd"
           d="M2.875 17.75C2.254 17.75 1.75 17.246 1.75 16.625V16.625C1.75 16.004 2.254 15.5 2.875 15.5H9.125C9.746 15.5 10.25 16.004 10.25 16.625V16.625C10.25 17.246 9.746 17.75 9.125 17.75Z"
         />
-      </svg>
+      </UnitsSVG>
     ),
     "units-velocity",
   ),
   Voltage: wrapSVGIcon(
     (props) => (
-      <svg
-        viewBox="0 0 24 24"
-        xmlns="http://www.w3.org/2000/svg"
-        stroke="currentColor"
-        fill="currentColor"
-        strokeWidth={0}
-        {...props}
-      >
+      <UnitsSVG {...props}>
         <path
           fillRule="evenodd"
           clipRule="evenodd"
           d="M14.379 2.338C14.46 1.946 14.372 1.904 14.117 2.212L5.133 13.039C4.878 13.347 4.95 13.501 5.35 13.501H10.65C11.05 13.501 11.211 13.697 11.132 14.089L9.617 21.662C9.539 22.054 9.625 22.095 9.878 21.785L18.871 10.716C19.123 10.406 19.049 10.25 18.649 10.25H13.349C12.949 10.25 12.789 10.054 12.87 9.662Z"
         />
-      </svg>
+      </UnitsSVG>
     ),
     "units-voltage",
   ),

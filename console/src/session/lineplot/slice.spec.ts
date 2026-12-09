@@ -33,7 +33,10 @@ describe("LinePlot Slice", () => {
   let store: ReturnType<typeof storeWith>;
 
   beforeEach(() => {
-    store = storeWith(LinePlot.ZERO_SLICE_STATE);
+    store = storeWith({
+      ...LinePlot.ZERO_SLICE_STATE,
+      windows: inWindow({ [KEY]: LinePlot.ZERO_STATE }),
+    });
   });
 
   const docOf = (key: string = KEY) =>
@@ -42,8 +45,6 @@ describe("LinePlot Slice", () => {
   // A window is a viewport: an edit in one window must not reach another window's
   // view of the same document.
   it("should keep each window's view of a document independent", () => {
-    store.dispatch(LinePlot.create({ key: KEY }));
-    store.dispatch(LinePlot.create({ key: KEY, windowKey: AUX_WINDOW }));
     store.dispatch(
       LinePlot.setActiveToolbarTab({ key: KEY, tab: "axes", windowKey: AUX_WINDOW }),
     );
@@ -52,42 +53,9 @@ describe("LinePlot Slice", () => {
     expect(documentIn(slice, KEY)?.toolbar.activeTab).toBe("data");
   });
 
-  describe("create", () => {
-    it("should bootstrap session state from ZERO_STATE for the key", () => {
-      act(() => void store.dispatch(LinePlot.create({ key: KEY })));
-      expect(docOf()).toEqual(LinePlot.ZERO_STATE);
-    });
-
-    it("should create multiple plots independently", () => {
-      act(() => {
-        store.dispatch(LinePlot.create({ key: "plot-1" }));
-        store.dispatch(LinePlot.create({ key: "plot-2" }));
-        store.dispatch(LinePlot.setActiveToolbarTab({ key: "plot-1", tab: "lines" }));
-        store.dispatch(LinePlot.setActiveToolbarTab({ key: "plot-2", tab: "axes" }));
-      });
-      expect(docOf("plot-1")?.toolbar.activeTab).toBe("lines");
-      expect(docOf("plot-2")?.toolbar.activeTab).toBe("axes");
-    });
-
-    it("should fill annotations with the default for a key", () => {
-      act(() => void store.dispatch(LinePlot.create({ key: KEY })));
-      expect(docOf()?.annotations).toEqual(LinePlot.ZERO_STATE.annotations);
-    });
-
-    it("should not overwrite an existing entry", () => {
-      act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
-        store.dispatch(LinePlot.setActiveToolbarTab({ key: KEY, tab: "lines" }));
-        store.dispatch(LinePlot.create({ key: KEY }));
-      });
-      expect(docOf()?.toolbar.activeTab).toBe("lines");
-    });
-  });
-
   describe("setActiveToolbarTab", () => {
     it("should set the active toolbar tab", () => {
       act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
         store.dispatch(LinePlot.setActiveToolbarTab({ key: KEY, tab: "axes" }));
       });
       expect(docOf()?.toolbar.activeTab).toBe("axes");
@@ -96,16 +64,17 @@ describe("LinePlot Slice", () => {
     it("should lazily create the entry when the key does not exist", () => {
       act(
         () =>
-          void store.dispatch(LinePlot.setActiveToolbarTab({ key: KEY, tab: "axes" })),
+          void store.dispatch(
+            LinePlot.setActiveToolbarTab({ key: "plot-2", tab: "axes" }),
+          ),
       );
-      expect(docOf()?.toolbar.activeTab).toBe("axes");
+      expect(docOf("plot-2")?.toolbar.activeTab).toBe("axes");
     });
   });
 
   describe("setControlHold", () => {
     it("should set the hold state to true", () => {
       act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
         store.dispatch(LinePlot.setControlHold({ key: KEY, hold: true }));
       });
       expect(docOf()?.control.hold).toBe(true);
@@ -113,14 +82,12 @@ describe("LinePlot Slice", () => {
 
     it("should set the hold state to false", () => {
       act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
         store.dispatch(LinePlot.setControlHold({ key: KEY, hold: false }));
       });
       expect(docOf()?.control.hold).toBe(false);
     });
 
     it("should toggle the hold state when value is undefined", () => {
-      act(() => void store.dispatch(LinePlot.create({ key: KEY })));
       expect(docOf()?.control.hold).toBe(false);
       act(() => void store.dispatch(LinePlot.setControlHold({ key: KEY })));
       expect(docOf()?.control.hold).toBe(true);
@@ -132,7 +99,6 @@ describe("LinePlot Slice", () => {
   describe("toggleControlClickMode", () => {
     it("should set the click mode when it is currently null", () => {
       act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
         store.dispatch(LinePlot.toggleControlClickMode({ key: KEY, mode: "measure" }));
       });
       expect(docOf()?.control.clickMode).toBe("measure");
@@ -140,7 +106,6 @@ describe("LinePlot Slice", () => {
 
     it("should clear the click mode when it already matches the mode", () => {
       act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
         store.dispatch(LinePlot.toggleControlClickMode({ key: KEY, mode: "measure" }));
         store.dispatch(LinePlot.toggleControlClickMode({ key: KEY, mode: "measure" }));
       });
@@ -149,7 +114,6 @@ describe("LinePlot Slice", () => {
 
     it("should switch to the new mode when a different mode is active", () => {
       act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
         store.dispatch(LinePlot.toggleControlClickMode({ key: KEY, mode: "measure" }));
         store.dispatch(LinePlot.toggleControlClickMode({ key: KEY, mode: "annotate" }));
       });
@@ -160,7 +124,6 @@ describe("LinePlot Slice", () => {
   describe("setControlEnableTooltip", () => {
     it("should set the tooltip state to true", () => {
       act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
         store.dispatch(LinePlot.setControlEnableTooltip({ key: KEY, enabled: true }));
       });
       expect(docOf()?.control.enableTooltip).toBe(true);
@@ -168,14 +131,12 @@ describe("LinePlot Slice", () => {
 
     it("should set the tooltip state to false", () => {
       act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
         store.dispatch(LinePlot.setControlEnableTooltip({ key: KEY, enabled: false }));
       });
       expect(docOf()?.control.enableTooltip).toBe(false);
     });
 
     it("should toggle the tooltip state when value is undefined", () => {
-      act(() => void store.dispatch(LinePlot.create({ key: KEY })));
       const initial = docOf()?.control.enableTooltip;
       act(() => void store.dispatch(LinePlot.setControlEnableTooltip({ key: KEY })));
       expect(docOf()?.control.enableTooltip).toBe(!initial);
@@ -187,7 +148,6 @@ describe("LinePlot Slice", () => {
   describe("setViewportMode", () => {
     it("should set the viewport mode", () => {
       act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
         store.dispatch(LinePlot.setViewportMode({ key: KEY, mode: "pan" }));
       });
       expect(docOf()?.mode).toBe("pan");
@@ -202,7 +162,6 @@ describe("LinePlot Slice", () => {
     };
 
     it("should reset the viewport and bump the render trigger on setViewport", () => {
-      act(() => void store.dispatch(LinePlot.create({ key: KEY })));
       const before = viewportOf().renderTrigger;
       act(
         () =>
@@ -217,7 +176,6 @@ describe("LinePlot Slice", () => {
 
     it("should merge over the existing viewport on storeViewport", () => {
       act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
         store.dispatch(
           LinePlot.storeViewport({
             key: KEY,
@@ -235,7 +193,6 @@ describe("LinePlot Slice", () => {
   describe("window key", () => {
     it("should not store the window key in the viewport or selection", () => {
       act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
         store.dispatch(LinePlot.setViewport({ key: KEY, pan: { x: 1, y: 1 } }));
         store.dispatch(LinePlot.storeViewport({ key: KEY, ...ZERO_VIEWPORT }));
         store.dispatch(
@@ -261,14 +218,8 @@ describe("LinePlot Slice", () => {
         }),
       );
 
-    it("should default to no open breaks on a newly created plot", () => {
-      act(() => void store.dispatch(LinePlot.create({ key: KEY })));
-      expect(docOf()?.breaks.open).toEqual([]);
-    });
-
     it("should store the open breaks with the view and the selection", () => {
       act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
         storeBreaks();
       });
       const doc = docOf();
@@ -280,7 +231,6 @@ describe("LinePlot Slice", () => {
 
     it("should close every break on setViewport", () => {
       act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
         storeBreaks();
         store.dispatch(LinePlot.setViewport({ key: KEY }));
       });
@@ -291,7 +241,6 @@ describe("LinePlot Slice", () => {
   describe("setSelectedRule", () => {
     it("should set the selected rules and switch to the annotations tab", () => {
       act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
         store.dispatch(LinePlot.setSelectedRule({ key: KEY, ruleKey: ["r1", "r2"] }));
       });
       expect(docOf()?.selectedRules).toEqual(["r1", "r2"]);
@@ -300,7 +249,6 @@ describe("LinePlot Slice", () => {
 
     it("should accept a single rule key", () => {
       act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
         store.dispatch(LinePlot.setSelectedRule({ key: KEY, ruleKey: "r1" }));
       });
       expect(docOf()?.selectedRules).toEqual(["r1"]);
@@ -310,7 +258,6 @@ describe("LinePlot Slice", () => {
   describe("setMeasureMode", () => {
     it("should set the measure mode", () => {
       act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
         store.dispatch(LinePlot.setMeasureMode({ key: KEY, mode: "two" }));
       });
       expect(docOf()?.measure.mode).toBe("two");
@@ -318,13 +265,7 @@ describe("LinePlot Slice", () => {
   });
 
   describe("setBreaksHidden", () => {
-    it("should default to shown on a newly created plot", () => {
-      act(() => void store.dispatch(LinePlot.create({ key: KEY })));
-      expect(docOf()?.breaks.hidden).toBe(false);
-    });
-
     it("should hide and re-show breaks", () => {
-      act(() => void store.dispatch(LinePlot.create({ key: KEY })));
       act(
         () => void store.dispatch(LinePlot.setBreaksHidden({ key: KEY, hidden: true })),
       );
@@ -338,7 +279,6 @@ describe("LinePlot Slice", () => {
 
     it("should reset the zoom and close the open breaks", () => {
       act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
         store.dispatch(
           LinePlot.storeBreaks({
             key: KEY,
@@ -362,13 +302,7 @@ describe("LinePlot Slice", () => {
   });
 
   describe("setRangeAnnotationsVisible", () => {
-    it("should default to visible on a newly created plot", () => {
-      act(() => void store.dispatch(LinePlot.create({ key: KEY })));
-      expect(docOf()?.annotations.visible).toBe(true);
-    });
-
     it("should hide and re-show range annotations", () => {
-      act(() => void store.dispatch(LinePlot.create({ key: KEY })));
       act(
         () =>
           void store.dispatch(
@@ -389,7 +323,6 @@ describe("LinePlot Slice", () => {
   describe("remove", () => {
     it("should remove a plot by key", () => {
       act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
         store.dispatch(LinePlot.setActiveToolbarTab({ key: KEY, tab: "lines" }));
       });
       expect(docOf()?.toolbar.activeTab).toBe("lines");
@@ -399,7 +332,6 @@ describe("LinePlot Slice", () => {
 
     it("should ignore keys that do not exist", () => {
       act(() => {
-        store.dispatch(LinePlot.create({ key: KEY }));
         store.dispatch(LinePlot.remove({ keys: ["absent"] }));
       });
       expect(docOf()).toEqual(LinePlot.ZERO_STATE);
@@ -424,6 +356,8 @@ describe("LinePlot Slice", () => {
     expect(zero.toolbar.activeTab).toBe("data");
     expect(zero.measure.mode).toBe("one");
     expect(zero.annotations.visible).toBe(true);
+    expect(zero.breaks.open).toEqual([]);
+    expect(zero.breaks.hidden).toBe(false);
     expect(zero.selectedRules).toEqual([]);
     expect(zero.hiddenLines).toEqual([]);
   });

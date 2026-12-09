@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package driver runs the embedded C++ Driver as a subprocess of the Core. It starts
+// the Driver, pipes its logs into the Core, and stops it when the Core shuts down.
 package driver
 
 import (
@@ -47,22 +49,22 @@ import (
 	"go.uber.org/zap"
 )
 
-// trustAnchorFileName is the file in the Driver's working directory that holds the
+// trustAnchorFilename is the file in the Driver's working directory that holds the
 // certificates it verifies the Core against.
-const trustAnchorFileName = "trust-anchors.pem"
+const trustAnchorFilename = "trust-anchors.pem"
 
 // grpcRootsEnv is the gRPC environment variable that replaces the system trust store
 // with a PEM file.
 const grpcRootsEnv = "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH"
 
-// stateFileName is the file in the Driver's working directory that holds its persisted
+// stateFilename is the file in the Driver's working directory that holds its persisted
 // state. Without it, the Driver uses a machine-wide directory that the Core's user may
 // not be able to write and that other Drivers on the host share.
-const stateFileName = "state.json"
+const stateFilename = "state.json"
 
-const configFileName = "config.json"
+const configFilename = "config.json"
 
-const keyFileName = "embedded-driver-key"
+const keyFilename = "embedded-driver-key"
 
 const apiKeyName = "Embedded Driver"
 
@@ -185,6 +187,7 @@ var (
 	// AllIntegrations are the integrations that the embedded Driver runs by default.
 	AllIntegrations = []string{
 		"arc",
+		"can",
 		"ethercat",
 		"file",
 		"http",
@@ -192,6 +195,9 @@ var (
 		"modbus",
 		"ni",
 		"opc",
+		"serial",
+		"tcp",
+		"udp",
 	}
 )
 
@@ -578,7 +584,7 @@ func (d *Driver) removeFiles(files []string) {
 	for _, f := range slices.Backward(files) {
 		if err := os.Remove(f); err != nil {
 			d.cfg.L.Error(
-				"failed to remove driver file",
+				"failed to remove Driver file",
 				zap.String("path", f),
 				zap.Error(err),
 			)
@@ -782,7 +788,7 @@ func writeFileAtomic(path string, data []byte) error {
 
 func (d *Driver) workDir() string { return filepath.Join(d.cfg.ParentDirname, "driver") }
 
-func (d *Driver) keyPath() string { return filepath.Join(d.cfg.KeyDirname, keyFileName) }
+func (d *Driver) keyPath() string { return filepath.Join(d.cfg.KeyDirname, keyFilename) }
 
 // Close stops the Driver and waits for it to exit. It cancels the supervisor context,
 // which asks the subprocess to stop gracefully and escalates to a kill after
@@ -816,7 +822,7 @@ func (d *Driver) setupCmd(
 	}
 	var trustAnchorFile string
 	if len(d.cfg.TrustAnchorsPEM) > 0 && !*d.cfg.Insecure {
-		trustAnchorFile = filepath.Join(workDir, trustAnchorFileName)
+		trustAnchorFile = filepath.Join(workDir, trustAnchorFilename)
 		if err := os.WriteFile(
 			trustAnchorFile,
 			d.cfg.TrustAnchorsPEM,
@@ -830,7 +836,7 @@ func (d *Driver) setupCmd(
 	if err != nil {
 		return nil, tempFiles, err
 	}
-	cfgFile := filepath.Join(workDir, configFileName)
+	cfgFile := filepath.Join(workDir, configFilename)
 	if err = os.WriteFile(cfgFile, b, xfs.UserRW); err != nil {
 		return nil, tempFiles, err
 	}
@@ -846,7 +852,7 @@ func (d *Driver) setupCmd(
 	flags = append(
 		flags,
 		"--config", cfgFile,
-		"--state-file", filepath.Join(workDir, stateFileName),
+		"--state-file", filepath.Join(workDir, stateFilename),
 	)
 	cmd := exec.CommandContext(ctx, binary, flags...)
 	if trustAnchorFile != "" {

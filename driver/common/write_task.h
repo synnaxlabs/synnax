@@ -9,18 +9,26 @@
 
 #pragma once
 
+#include <algorithm>
 #include <condition_variable>
+#include <cstddef>
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <set>
+#include <stdexcept>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "absl/log/log.h"
 
 #include "client/cpp/task/json.gen.h"
+#include "x/cpp/strings/strings.h"
+#include "x/cpp/telem/convert.h"
+#include "x/cpp/thread/thread.h"
 
 #include "driver/bypass/pipeline/factory.h"
 #include "driver/common/common.h"
@@ -49,13 +57,56 @@ public:
         synnax::channel::Key command = 0;
         /// @brief the channel the output writes its state to, if it has one.
         std::optional<synnax::channel::Channel> state;
+        /// @brief the data type that the hardware takes. The sink reads each command of
+        /// the output as this type from convert().
+        x::telem::DataType data_type;
+        /// @brief the name of the command channel, which warnings show.
+        std::string name;
+    };
+
+    /// @brief the commands of one write, each converted to the data type of every
+    /// output that receives it.
+    class Commands {
+        /// @brief a command converted to one data type.
+        struct Converted {
+            x::telem::DataType data_type;
+            /// @brief empty when the write has no command for the channel, or the
+            /// command does not convert to data_type.
+            std::optional<x::telem::SampleValue> value;
+        };
+        /// @brief a command channel and the data types of its outputs.
+        struct Channel {
+            std::string name;
+            std::vector<Converted> converted;
+        };
+        std::unordered_map<synnax::channel::Key, Channel> channels;
+        friend class Sink;
+
+    public:
+        /// @returns the last command of the channel in the write as data_type, or
+        /// nullptr when the write has no command for the channel or the command does
+        /// not convert to data_type.
+        [[nodiscard]] const x::telem::SampleValue *find(
+            const synnax::channel::Key command,
+            const x::telem::DataType &data_type
+        ) const {
+            const auto it = this->channels.find(command);
+            if (it == this->channels.end()) return nullptr;
+            for (const auto &c: it->second.converted)
+                if (c.data_type == data_type) return c.value ? &*c.value : nullptr;
+            return nullptr;
+        }
     };
 
 private:
     /// @brief the vector of channels to stream for commands.
     std::vector<synnax::channel::Key> cmd_channels;
-    /// @brief the state channel of each output, keyed by its command channel.
-    std::unordered_map<synnax::channel::Key, synnax::channel::Channel> state_channels;
+    /// @brief the outputs of the sink. Several outputs may share a command channel.
+    std::vector<Output> outputs;
+    /// @brief the commands of the current write.
+    Commands commands;
+    /// @brief the keys of the state channels.
+    std::set<synnax::channel::Key> state_channels;
     /// @brief the index keys of the state channels.
     std::set<synnax::channel::Key> state_indexes;
     /// @brief whether data saving is disabled for the task.
@@ -67,6 +118,42 @@ private:
     friend class WriteTask;
 
 protected:
+    /// @brief converts the last command of each channel in frame to the data type of
+    /// each output of the channel, once for each data type. Warns with the channel and
+    /// the value of each command that does not convert, so that the sink skips the
+    /// write and the state of those outputs and writes the others.
+    /// @returns the commands of the write, which set_state() echoes.
+    const Commands &convert(const x::telem::Frame &frame) {
+        for (auto &[_, ch]: this->commands.channels)
+            for (auto &c: ch.converted)
+                c.value.reset();
+        std::vector<std::string> refused;
+        for (const auto &[key, s]: frame) {
+            const auto it = this->commands.channels.find(key);
+            if (it == this->commands.channels.end()) continue;
+            for (auto &c: it->second.converted) {
+                if (s.data_type() == c.data_type) {
+                    c.value = s.at(-1);
+                    continue;
+                }
+                auto [converted, err] = x::telem::convert(s.sample(-1), c.data_type);
+                if (err) {
+                    refused.push_back(
+                        err.wrap("channel " + it->second.name).data() + "."
+                    );
+                    continue;
+                }
+                c.value = converted.at(0);
+            }
+        }
+        if (!refused.empty())
+            this->warn({
+                .message = "Skipped invalid command",
+                .description = x::strings::join(refused, " "),
+            });
+        return this->commands;
+    }
+
     /// @brief reports a problem with the frame in the current write that does not stop
     /// the task, such as a command the sink skipped. The task shows it as a warning
     /// without a retry wait. The next write without a warning clears it.
@@ -99,6 +186,13 @@ public:
         data_saving_disabled(false),
         state_rate(0) {}
 
+    /// @brief constructs a sink whose outputs write no state.
+    /// @throws std::invalid_argument when an output has no data type.
+    explicit Sink(const std::vector<Output> &outputs):
+        Sink(x::telem::Rate(0), outputs, false) {}
+
+    /// @brief constructs a sink that writes the state of its outputs at state_rate.
+    /// @throws std::invalid_argument when an output has no data type.
     Sink(
         const x::telem::Rate state_rate,
         const std::vector<Output> &outputs,
@@ -106,10 +200,24 @@ public:
     ):
         data_saving_disabled(data_saving_disabled), state_rate(state_rate) {
         for (const auto &out: outputs) {
-            this->cmd_channels.push_back(out.command);
+            if (out.data_type.name().empty())
+                throw std::invalid_argument(
+                    "the output of command channel " + std::to_string(out.command) +
+                    " has no data type"
+                );
+            auto &ch = this->commands.channels[out.command];
+            if (ch.converted.empty()) {
+                this->cmd_channels.push_back(out.command);
+                ch.name = out.name;
+            }
+            if (std::ranges::none_of(ch.converted, [&](const auto &c) {
+                    return c.data_type == out.data_type;
+                }))
+                ch.converted.push_back({out.data_type, std::nullopt});
+            this->outputs.push_back(out);
             if (!out.state) continue;
-            this->state_channels[out.command] = *out.state;
             this->chan_state[out.state->key] = out.state->data_type.cast(0);
+            this->state_channels.insert(out.state->key);
             if (out.state->index != 0) this->state_indexes.insert(out.state->index);
         }
     }
@@ -142,10 +250,10 @@ public:
     }
 
     [[nodiscard]] synnax::framer::WriterConfig writer_config() const {
-        std::vector<synnax::channel::Key> keys;
-        keys.reserve(this->state_channels.size());
-        for (const auto &[_, ch]: this->state_channels)
-            keys.push_back(ch.key);
+        std::vector<synnax::channel::Key> keys(
+            this->state_channels.begin(),
+            this->state_channels.end()
+        );
         for (const auto idx: this->state_indexes)
             keys.push_back(idx);
         return synnax::framer::WriterConfig{
@@ -154,15 +262,16 @@ public:
         };
     }
 
-    void set_state(const x::telem::Frame &frame) {
+    /// @brief echoes the command that the last convert() gave each output to the state
+    /// channel of the output, and wakes the state source.
+    void set_state() {
         std::lock_guard lock{this->chan_state_lock};
         this->chan_state_changed = true;
         this->chan_state_cv.notify_all();
-        for (const auto &[cmd_key, s]: frame) {
-            const auto it = this->state_channels.find(cmd_key);
-            if (it == this->state_channels.end()) continue;
-            const auto state_key = it->second.key;
-            this->chan_state[state_key] = it->second.data_type.cast(s.at(-1));
+        for (const auto &out: this->outputs) {
+            if (!out.state) continue;
+            if (const auto *value = this->commands.find(out.command, out.data_type))
+                this->chan_state[out.state->key] = out.state->data_type.cast(*value);
         }
     }
 
@@ -275,6 +384,7 @@ class WriteTask final : public driver::task::Task {
         // The start status waits for the streamer, so a client that waits for it can
         // send commands at once.
         void opened() override {
+            this->cmd_opened();
             std::lock_guard lock(this->p.state_mu);
             if (!this->p.opening) return;
             this->p.answer_pending_starts();
@@ -285,6 +395,17 @@ class WriteTask final : public driver::task::Task {
         void missed() override {
             std::lock_guard lock(this->logged_mu);
             this->show_locked(MISSED_COMMANDS);
+        }
+
+        void waiting_for_core(const x::errors::Error &err) override {
+            this->p.wait_failed(this->p.cmd_wait, this->p.cmd_wait_warning, err);
+        }
+
+        void core_reopened() override { this->cmd_opened(); }
+
+        /// @brief records that the command streamer reached the Core.
+        void cmd_opened() {
+            this->p.wait_opened(this->p.cmd_wait, this->p.cmd_wait_warning);
         }
 
         x::errors::Error write(x::telem::Frame &frame) override {
@@ -321,8 +442,13 @@ class WriteTask final : public driver::task::Task {
         explicit StateSource(WriteTask &p): p(p) {}
 
         void writer_opened() override {
+            this->p.wait_opened(this->p.state_wait, this->p.state_wait_warning);
             std::lock_guard lock(this->p.state_mu);
             this->writer_open = true;
+        }
+
+        void waiting_for_core(const x::errors::Error &err) override {
+            this->p.wait_failed(this->p.state_wait, this->p.state_wait_warning, err);
         }
 
         void stopped_with_err(const x::errors::Error &err) override {
@@ -359,6 +485,83 @@ class WriteTask final : public driver::task::Task {
     std::mutex state_mu;
     /// @brief used to manage and communicate the task's state.
     StatusHandler state;
+    /// @brief how long the task retries a Core error before it shows a warning.
+    x::telem::TimeSpan core_warning_delay;
+    /// @brief guards cmd_wait, state_wait, and their warnings.
+    std::mutex wait_mu;
+    /// @brief the waits for the Core of the command pipeline and the state pipeline,
+    /// and the warning that each shows.
+    CoreWait cmd_wait;
+    CoreWait state_wait;
+    Warning cmd_wait_warning;
+    Warning state_wait_warning;
+
+    /// @brief shows the warning of either wait, the command pipeline's first. Requires
+    /// wait_mu.
+    void show_wait_locked() {
+        this->state.set_background_warning(
+            this->cmd_wait_warning.empty() ? this->state_wait_warning
+                                           : this->cmd_wait_warning
+        );
+    }
+
+    /// @brief records a failed request to the Core of one pipeline.
+    void wait_failed(CoreWait &wait, Warning &slot, const x::errors::Error &err) {
+        std::lock_guard lock(this->wait_mu);
+        slot = wait.failed(err, x::telem::TimeStamp::now());
+        this->show_wait_locked();
+    }
+
+    /// @brief records that the writer or streamer of one pipeline reached the Core,
+    /// and has the notifier clear its warning once the wait ends.
+    void wait_opened(CoreWait &wait, const Warning &slot) {
+        x::telem::TimeStamp ends;
+        {
+            std::lock_guard lock(this->wait_mu);
+            wait.opened(x::telem::TimeStamp::now());
+            if (slot.empty()) return;
+            ends = wait.ends_at();
+        }
+        this->recheck_waits_at(ends);
+    }
+
+    /// @brief forgets both waits and their warning before the pipelines start.
+    void forget_waits() {
+        std::lock_guard lock(this->wait_mu);
+        this->cmd_wait.reset();
+        this->state_wait.reset();
+        this->cmd_wait_warning = {};
+        this->state_wait_warning = {};
+        this->show_wait_locked();
+    }
+
+    /// @brief clears the warning of each wait that its pipeline has recovered from,
+    /// and has the notifier check again when the next open wait ends.
+    void clear_recovered() {
+        auto next = x::telem::TimeStamp(0);
+        {
+            std::lock_guard lock(this->wait_mu);
+            const auto now = x::telem::TimeStamp::now();
+            bool changed = false;
+            for (auto [wait, slot]: {
+                     std::pair{&this->cmd_wait, &this->cmd_wait_warning},
+                     std::pair{&this->state_wait, &this->state_wait_warning},
+                 }) {
+                if (slot->empty()) continue;
+                if (wait->recovered(now)) {
+                    *slot = {};
+                    changed = true;
+                } else if (
+                    const auto ends = wait->ends_at();
+                    ends != x::telem::TimeStamp(0) &&
+                    (next == x::telem::TimeStamp(0) || ends < next)
+                )
+                    next = ends;
+            }
+            if (changed) this->show_wait_locked();
+        }
+        if (next != x::telem::TimeStamp(0)) this->recheck_waits_at(next);
+    }
     /// @brief true from a start until the command streamer opens or fails to open.
     bool opening = false;
     /// @brief true while a sink with no command channels holds its hardware. Such a
@@ -374,6 +577,9 @@ class WriteTask final : public driver::task::Task {
     std::condition_variable notice_cv;
     /// @brief true from a warning_changed() of the sink until the notifier shows it.
     bool notice_pending = false;
+    /// @brief when the notifier next clears the warning of each recovered wait. Zero
+    /// if it has none to clear.
+    x::telem::TimeStamp recheck_at = x::telem::TimeStamp(0);
     /// @brief true once the task is destroyed.
     bool notice_closing = false;
     /// @brief shows the held warning of the sink after a change. The thread that
@@ -438,6 +644,22 @@ class WriteTask final : public driver::task::Task {
         std::lock_guard lock(this->notice_mu);
         if (this->notice_closing) return;
         this->notice_pending = true;
+        this->wake_notifier();
+    }
+
+    /// @brief asks the notifier to clear the warning of each recovered wait at at, or
+    /// at an earlier time already asked for. Thread-safe.
+    void recheck_waits_at(const x::telem::TimeStamp at) {
+        std::lock_guard lock(this->notice_mu);
+        if (this->notice_closing) return;
+        if (this->recheck_at != x::telem::TimeStamp(0) && this->recheck_at <= at)
+            return;
+        this->recheck_at = at;
+        this->wake_notifier();
+    }
+
+    /// @brief starts the notifier on first use and wakes it. Requires notice_mu.
+    void wake_notifier() {
         if (!this->notifier.joinable())
             this->notifier = std::thread(&WriteTask::run_notifier, this);
         this->notice_cv.notify_one();
@@ -446,13 +668,26 @@ class WriteTask final : public driver::task::Task {
     void run_notifier() {
         std::unique_lock lock(this->notice_mu);
         while (true) {
-            this->notice_cv.wait(lock, [this] {
-                return this->notice_pending || this->notice_closing;
-            });
+            const auto target = this->recheck_at;
+            const auto woken = [this, target] {
+                return this->notice_pending || this->notice_closing ||
+                       this->recheck_at != target;
+            };
+            if (target == x::telem::TimeStamp(0))
+                this->notice_cv.wait(lock, woken);
+            else if (
+                const auto left = target - x::telem::TimeStamp::now();
+                left > x::telem::TimeSpan::ZERO()
+            )
+                this->notice_cv.wait_for(lock, left.chrono(), woken);
             if (this->notice_closing) return;
-            this->notice_pending = false;
+            const bool show = std::exchange(this->notice_pending, false);
+            const bool recheck = this->recheck_at != x::telem::TimeStamp(0) &&
+                                 x::telem::TimeStamp::now() >= this->recheck_at;
+            if (recheck) this->recheck_at = x::telem::TimeStamp(0);
             lock.unlock();
-            {
+            if (recheck) this->clear_recovered();
+            if (show) {
                 // The sink starts and stops under state_mu. opened() shows the held
                 // warning once the start is answered.
                 std::lock_guard state_lock(this->state_mu);
@@ -501,6 +736,9 @@ public:
         const std::shared_ptr<driver::pipeline::StreamerFactory> &streamer_factory
     ):
         state(ctx, task),
+        core_warning_delay(ctx->core_warning_delay()),
+        cmd_wait(this->core_warning_delay),
+        state_wait(this->core_warning_delay),
         sink(std::make_shared<WrappedSink>(*this, std::move(sink))),
         state_source(std::make_shared<StateSource>(*this)),
         cmd_write_pipe(
@@ -515,7 +753,7 @@ public:
             this->state_source->writer_config(),
             this->state_source,
             breaker_cfg,
-            task.name + ":state"
+            x::thread::suffixed_name(task.name, ":state")
         ) {
         this->sink->internal->on_warning_changed = [this] { this->notice(); };
     }
@@ -630,6 +868,7 @@ public:
             this->state_source->writer_open = false;
             this->pending_starts = {cmd_key};
         }
+        this->forget_waits();
         this->cmd_write_pipe.start();
         if (!this->sink->internal->writer_config().channels.empty())
             this->state_write_pipe.start();

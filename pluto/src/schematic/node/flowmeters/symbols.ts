@@ -9,7 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import type { Names } from "@/schematic/node/builtIns";
+import type { Names } from "@/schematic/node/builtins";
 import { SYMBOL as CORIOLIS } from "@/schematic/node/flowmeters/Coriolis";
 import { SYMBOL as ELECTROMAGNETIC } from "@/schematic/node/flowmeters/Electromagnetic";
 import { SYMBOL as FLOAT_SENSOR } from "@/schematic/node/flowmeters/FloatSensor";
@@ -23,8 +23,8 @@ import { SYMBOL as TURBINE } from "@/schematic/node/flowmeters/Turbine";
 import { SYMBOL as VARIABLE_AREA } from "@/schematic/node/flowmeters/VariableArea";
 import { SYMBOL as VENTURI } from "@/schematic/node/flowmeters/Venturi";
 
-/** BUILT_INS maps the name of each built-in symbol to its spec. */
-export const BUILT_INS = {
+/** BUILTINS maps the name of each built-in symbol to its spec. */
+export const BUILTINS = {
   flowmeter_coriolis: CORIOLIS,
   flowmeter_electromagnetic: ELECTROMAGNETIC,
   flowmeter_float_sensor: FLOAT_SENSOR,
@@ -59,4 +59,4 @@ export const NAMES = {
   flowmeter_turbine: { name: "Turbine", label: "Turbine flowmeter" },
   flowmeter_variable_area: { name: "Variable area", label: "Variable area flowmeter" },
   flowmeter_venturi: { name: "Venturi", label: "Venturi flowmeter" },
-} as const satisfies Record<keyof typeof BUILT_INS, Names>;
+} as const satisfies Record<keyof typeof BUILTINS, Names>;

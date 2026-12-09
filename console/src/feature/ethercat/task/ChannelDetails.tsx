@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, ethercat } from "@synnaxlabs/client";
+import { ethercat } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -18,6 +18,7 @@ import type { FC, ReactNode } from "react";
 import type { z } from "zod";
 
 import { Device } from "@/feature/ethercat/device";
+import { useRetrieve } from "@/feature/ethercat/slave/queries";
 import { ChannelSettings } from "@/feature/ethercat/task/ChannelSettings";
 import { SelectEntryField } from "@/feature/ethercat/task/SelectEntryField";
 import {
@@ -68,9 +69,7 @@ const ChannelDetails: FC<ChannelDetailsProps> = ({
     <PForm.Sections>
       <PForm.Section title="Entry">
         <Device.SelectSlave path={path.device} onChange={onDeviceChange} />
-        {primitive.isNonZero(ch.device) && (
-          <Device.SetupNote deviceKey={ch.device} aligned />
-        )}
+        {ch.device != null && <Device.SetupNote slaveKey={ch.device} aligned />}
         <SelectEntryField path={path} pdoType={pdoType} schema={schema} />
         {hasEntry(ch) && !calibrated && (
           <PForm.Field
@@ -93,22 +92,16 @@ const ChannelDetails: FC<ChannelDetailsProps> = ({
  */
 const useRecalibrate = (
   path: deep.Path<ReadChannel>,
-): ((key: device.Key, ctx: PForm.ContextValue) => void) => {
+): ((key: ethercat.slave.Key, ctx: PForm.ContextValue) => void) => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   return (key, { get, set }) => {
     if (client == null || primitive.isZero(key)) return;
     handleError(async () => {
-      const slave = await client.devices.retrieve({
-        key,
-        schemas: Device.SLAVE_SCHEMAS,
-      });
+      const slave = await client.ethercat.slaves.retrieve({ key });
       const ch = get<ReadChannel>(path).value;
       if (!hasEntry(ch) || ch.device !== key) return;
-      set(
-        deep.variant(path, "type", "entry").calibrated,
-        isCalibrated(slave.properties, ch),
-      );
+      set(deep.variant(path, "type", "entry").calibrated, isCalibrated(slave, ch));
     }, "Failed to retrieve device");
   };
 };
@@ -155,12 +148,10 @@ interface DetailsTitleProps {
 
 const DetailsTitle: FC<DetailsTitleProps> = ({ path, pdoType }) => {
   const ch = PForm.useFieldValue(path);
-  const { data: slave } = Device.useResultSlave(
-    primitive.isZero(ch.device) ? null : { key: ch.device },
-  );
+  const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
   let title = getPortLabel(ch);
   if (hasEntry(ch)) {
-    const entry = entryAt(slave?.properties.pdos[pdoType] ?? [], ch);
+    const entry = entryAt(slave?.pdos[pdoType] ?? [], ch);
     if (entry != null)
       title = `${getEntryLabel(entry)} · ${ethercat.formatAddress(ch)}`;
   }

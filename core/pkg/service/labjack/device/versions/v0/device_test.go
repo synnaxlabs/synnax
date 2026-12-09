@@ -70,11 +70,11 @@ var _ = Describe("Device", func() {
 		d := device()
 		d.Ports = v0.Ports{Variant: v0.T7Ports{
 			AnalogInput: map[v0.T7AnalogInputPort]channel.Key{"AIN127": 1},
-			AnalogOutput: map[v0.AnalogOutputPort]v0.CommandStatePair{
+			AnalogOutput: map[v0.AnalogOutputPort]channel.CommandStatePair{
 				"DAC1": {Command: 2, State: new(channel.Key(3))},
 			},
 			DigitalInput: map[v0.T7DigitalPort]channel.Key{"DIO0": 4},
-			DigitalOutput: map[v0.T7DigitalPort]v0.CommandStatePair{
+			DigitalOutput: map[v0.T7DigitalPort]channel.CommandStatePair{
 				"DIO22": {Command: 5, State: new(channel.Key(6))},
 			},
 		}}
@@ -107,14 +107,14 @@ var _ = Describe("Device", func() {
 		),
 		Entry(
 			"a T7 analog output",
-			v0.T7Ports{AnalogOutput: map[v0.AnalogOutputPort]v0.CommandStatePair{
+			v0.T7Ports{AnalogOutput: map[v0.AnalogOutputPort]channel.CommandStatePair{
 				"DAC2": {Command: 1, State: new(channel.Key(2))},
 			}},
 			"invalid analog_output key: DAC2",
 		),
 		Entry(
 			"a T8 digital output",
-			v0.T8Ports{DigitalOutput: map[v0.T8DigitalPort]v0.CommandStatePair{
+			v0.T8Ports{DigitalOutput: map[v0.T8DigitalPort]channel.CommandStatePair{
 				"DIO20": {Command: 1, State: new(channel.Key(2))},
 			}},
 			"invalid digital_output key: DIO20",
@@ -134,6 +134,17 @@ var _ = Describe("Device", func() {
 		Entry("no serial", func(d *v0.Device) { d.Serial = 0 }, "serial"),
 		Entry("no model", func(d *v0.Device) { d.Model = "" }, "model"),
 		Entry("no ports", func(d *v0.Device) { d.Ports = v0.Ports{} }, "ports"),
+		Entry(
+			"a commandless analog output",
+			func(d *v0.Device) {
+				d.Ports = v0.Ports{Variant: v0.T7Ports{
+					AnalogOutput: map[v0.AnalogOutputPort]channel.CommandStatePair{
+						"DAC0": {State: new(channel.Key(2))},
+					},
+				}}
+			},
+			"analog_output.dac_0.command",
+		),
 		Entry(
 			"an unknown connection",
 			func(d *v0.Device) { d.Connection = "LJM_ctTCP" },

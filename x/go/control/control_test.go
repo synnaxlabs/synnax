@@ -81,16 +81,20 @@ var _ = Describe("State", func() {
 	})
 
 	Describe("Transfer", func() {
-		state1 := control.State[string]{
-			Subject:   control.Subject{Key: "cat", Name: "Hat"},
-			Resource:  "cookie",
-			Authority: 12,
-		}
-		state2 := control.State[string]{
-			Subject:   control.Subject{Key: "shredr", Name: "Dog"},
-			Resource:  "cookie",
-			Authority: 13,
-		}
+		var state1 control.State[string]
+		var state2 control.State[string]
+		BeforeEach(func() {
+			state1 = control.State[string]{
+				Subject:   control.Subject{Key: "cat", Name: "Hat"},
+				Resource:  "cookie",
+				Authority: 12,
+			}
+			state2 = control.State[string]{
+				Subject:   control.Subject{Key: "shredr", Name: "Dog"},
+				Resource:  "cookie",
+				Authority: 13,
+			}
+		})
 		Describe("IsAcquire", func() {
 			It("Should return false when from is not nil", func() {
 				Expect(

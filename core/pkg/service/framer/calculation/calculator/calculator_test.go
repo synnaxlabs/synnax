@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
@@ -52,12 +53,18 @@ var _ = Describe("Calculator", Ordered, func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: node.DB,
 		}))
+		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        node.DB,
+			NameRules: NameRules(),
+		}))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
+			Group:   groupSvc,
 		}))
 		creator = calctestutil.Creator{DB: db, Channel: channelSvc}
 	})
@@ -81,9 +88,9 @@ var _ = Describe("Calculator", Ordered, func() {
 				if channel.Virtual {
 					continue
 				}
-				toGet := i
-				if len(*indexes) == 1 {
-					toGet = 0
+				toGet := 0
+				if len(*indexes) > 1 {
+					toGet = i
 				}
 				channel.LocalIndex = (*indexes)[toGet].LocalKey
 				(*bases)[i] = channel

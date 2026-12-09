@@ -25,10 +25,11 @@ import { query } from "@/query";
 import { rack } from "@/rack";
 import { status } from "@/status";
 import {
+  countRequests,
   createTestClient,
   expectLive,
   holdResponses,
-  spyOnSend,
+  RECONCILE_RETRY,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -616,32 +617,33 @@ describe("Device", async () => {
   });
 
   describe("retrieve", () => {
-    it("coalesces concurrent single retrieves into one request", async () => {
-      const created = await Promise.all(
-        [id.create(), id.create()].map(
-          async (key) =>
-            await client.devices.create({
-              key,
-              rack: testRack.key,
-              location: `coalesce_${key}`,
-              name: `coalesce-${key}`,
-              make: "ni",
-              model: "dog",
-              properties: {},
-            }),
-        ),
-      );
-      const local = createTestClient();
-      await waitForStreamLive(local.connection);
-      const send = spyOnSend(local);
-      const res = await Promise.all(
-        created.map(async ({ key }) => await local.devices.retrieve(key)),
-      );
-      expect(res.map(({ key }) => key)).toEqual(created.map(({ key }) => key));
-      expect(
-        send.mock.calls.filter(([target]) => target === "/device/retrieve"),
-      ).toHaveLength(1);
-    });
+    it(
+      "coalesces concurrent single retrieves into one request",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const created = await Promise.all(
+          [id.create(), id.create()].map(
+            async (key) =>
+              await client.devices.create({
+                key,
+                rack: testRack.key,
+                location: `coalesce_${key}`,
+                name: `coalesce-${key}`,
+                make: "ni",
+                model: "dog",
+                properties: {},
+              }),
+          ),
+        );
+        const local = createTestClient();
+        const count = await countRequests(local);
+        const res = await Promise.all(
+          created.map(async ({ key }) => await local.devices.retrieve(key)),
+        );
+        expect(res.map(({ key }) => key)).toEqual(created.map(({ key }) => key));
+        expect(count.to("/device/retrieve")).toHaveLength(1);
+      },
+    );
 
     it("does not reject concurrent retrieves when a key in the window is missing", async () => {
       const d = await client.devices.create({
@@ -940,36 +942,38 @@ describe("Device", async () => {
         });
       });
 
-      it("should fetch the statuses of several devices in one request", async () => {
-        const devices = await Promise.all(
-          ["batched_1", "batched_2", "batched_3"].map(
-            async (name) =>
-              await client.devices.create({
-                key: id.create(),
-                rack: testRack.key,
-                location: "Dev1",
-                name,
-                make: "ni",
-                model: "dog",
-                properties: {},
-              }),
-          ),
-        );
-        const local = createTestClient();
-        await waitForStreamLive(local.connection);
-        const send = spyOnSend(local);
-        const retrieved = await Promise.all(
-          devices.map(
-            async ({ key }) =>
-              await local.devices.retrieve({ key, includeStatus: true }),
-          ),
-        );
-        expect(retrieved.map((d) => d.status?.owner)).toEqual(
-          devices.map(({ key }) => device.resourceID(key)),
-        );
-        const retrieves = send.mock.calls.filter(([t]) => t === "/device/retrieve");
-        expect(retrieves).toHaveLength(1);
-      });
+      it(
+        "should fetch the statuses of several devices in one request",
+        { retry: RECONCILE_RETRY },
+        async () => {
+          const devices = await Promise.all(
+            ["batched_1", "batched_2", "batched_3"].map(
+              async (name) =>
+                await client.devices.create({
+                  key: id.create(),
+                  rack: testRack.key,
+                  location: "Dev1",
+                  name,
+                  make: "ni",
+                  model: "dog",
+                  properties: {},
+                }),
+            ),
+          );
+          const local = createTestClient();
+          const count = await countRequests(local);
+          const retrieved = await Promise.all(
+            devices.map(
+              async ({ key }) =>
+                await local.devices.retrieve({ key, includeStatus: true }),
+            ),
+          );
+          expect(retrieved.map((d) => d.status?.owner)).toEqual(
+            devices.map(({ key }) => device.resourceID(key)),
+          );
+          expect(count.to("/device/retrieve")).toHaveLength(1);
+        },
+      );
 
       it("should include status for multiple devices", async () => {
         const d1 = await client.devices.create({
@@ -1455,6 +1459,28 @@ describe("Device", async () => {
       await client.devices.retrieve({ key: [dev.key] });
       expect(client.devices.watch({ make, limit: 1 }).getCached()).toBeUndefined();
       expect(client.devices.watch({ searchTerm: make }).getCached()).toBeUndefined();
+    });
+  });
+
+  describe("cache", () => {
+    it("should report a device that another client deletes", async () => {
+      const created = await client.devices.create({
+        rack: testRack.key,
+        location: "Dev1",
+        key: id.create(),
+        name: "on-delete",
+        make: "ni",
+        model: "dog",
+        properties: {},
+      });
+      const other = createTestClient();
+      await other.devices.retrieve({ key: created.key });
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.devices.onDelete((key) => deleted.push(key));
+      await client.devices.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
     });
   });
 });

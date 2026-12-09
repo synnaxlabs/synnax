@@ -208,10 +208,10 @@ export const union = (bounds: Crude[]): Bounds => {
 };
 
 /**
- * @returns bounds that have the minimum span of the given bounds i.e. the max of all
- * of the lower bounds and the min of all of the upper bounds. Note that this function
- * may create invalid bounds if the highest lower bound is greater than the lowest upper
- * bound. Members are not reordered.
+ * @returns bounds that have the minimum span of the given bounds i.e. the max of all of
+ * the lower bounds and the min of all of the upper bounds. This function may create
+ * invalid bounds if the highest lower bound is greater than the lowest upper bound.
+ * Members are not reordered.
  */
 export const intersection = (bounds: Crude[]): Bounds => {
   let lower = -Infinity;

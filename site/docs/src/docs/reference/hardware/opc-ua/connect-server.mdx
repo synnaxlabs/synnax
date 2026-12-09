@@ -63,48 +63,55 @@ seconds at the default), the dialog shows the error and keeps your entries.
 from synnax import opcua
 
 rack = client.racks.retrieve_embedded_rack("opc")
-device = client.devices.create(
-    opcua.Device(
+server = client.opcua.servers.create(
+    opcua.server.Server(
         name="Line 1 PLC",
-        endpoint="opc.tcp://192.168.1.50:4840",
-        location="opc.tcp://192.168.1.50:4840",
         rack=rack.key,
+        connection=opcua.server.Connection(endpoint="opc.tcp://192.168.1.50:4840"),
     )
 )
 ```
 
-Python does not test the connection. Pass the key of a rack, or the device has no
-Driver.
+Python does not test the connection. To log in, keep the password as a secret and pass
+its key:
+
+```python
+password = client.secrets.create(name="Line 1 PLC password", value="<password>")
+auth = opcua.server.UsernameAuth(username="operator", password=password.key)
+```
+
+Then pass `auth=auth` to `opcua.server.Connection`.
 
   </Fragment>
   <Fragment slot="typescript">
 
 ```typescript
 const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
-await client.devices.create({
-  key: crypto.randomUUID(),
+const server = await client.opcua.servers.create({
   name: "Line 1 PLC",
   rack: rack.key,
-  location: "opc.tcp://192.168.1.50:4840",
-  make: "opc",
-  model: "OPC UA server",
-  configured: true,
-  properties: {
-    version: "2.0.0",
-    connection: {
-      endpoint: "opc.tcp://192.168.1.50:4840",
-      security_mode: "None",
-      security_policy: "None",
-      certificate_validation_disabled: false,
-    },
-    read: { indexes: [], channels: {} },
-    write: { channels: {} },
-  },
+  connection: { endpoint: "opc.tcp://192.168.1.50:4840" },
 });
 ```
 
-Write the keys of `properties` in snake case, as the Core stores them. TypeScript does
-not test the connection.
+TypeScript does not test the connection. To log in, keep the password as a secret and
+pass its key:
+
+```typescript
+const password = await client.secrets.create({
+  name: "Line 1 PLC password",
+  source: "stored",
+  value: "<password>",
+});
+await client.opcua.servers.create({
+  name: "Line 1 PLC",
+  rack: rack.key,
+  connection: {
+    endpoint: "opc.tcp://192.168.1.50:4840",
+    auth: { type: "username", username: "operator", password: password.key },
+  },
+});
+```
 
   </Fragment>
 </Client.Tabs>
@@ -127,9 +134,9 @@ policy, most secure first, with the logins that each one accepts. Select one to 
 **Mode** and the **Policy**. A policy that the Driver does not support shows as "not
 supported" and you cannot select it.
 
-The other security fields show when the mode is not **None**. In Python and TypeScript,
-set a policy other than `"None"` when the mode is not `"None"`. With the policy at
-`"None"`, the Driver does not load the certificates, even when the mode is `"Sign"`.
+The other security fields show when the mode is not **None**. In Python, set `security`
+on the connection to `opcua.server.SignAndEncryptSecurity(policy="Basic256Sha256")`. In
+TypeScript, set it to `{ mode: "sign_and_encrypt", policy: "Basic256Sha256" }`.
 
 ### Client certificate
 
@@ -219,25 +226,25 @@ plain text. The Driver cannot log in with a user certificate.
 
 ## Connection options
 
-| Console label               | Python field                      | Default                    | Notes                                                                                     |
-| --------------------------- | --------------------------------- | -------------------------- | ----------------------------------------------------------------------------------------- |
-| Connect from                | `rack`                            |                            | The key of the rack that runs the Driver.                                                 |
-| Endpoint                    | `endpoint`                        | `opc.tcp://localhost:4840` | Required in Python.                                                                       |
-| Username                    | `username`                        | Empty                      | Empty for an anonymous login.                                                             |
-| Password                    | `password`                        | Empty                      | The key of the secret that holds the password.                                            |
-| Mode                        | `security_mode`                   | None                       | `"None"`, `"Sign"`, or `"SignAndEncrypt"`.                                                |
-| Policy                      | `security_policy`                 | None                       | `"None"` goes only with the mode `"None"`. See [security policies](#security-policies).   |
-| Certificate                 | `client_certificate`              | Empty                      | The key of a certificate with a private key. Empty uses the Driver certificate.           |
-| Server certificate          | `server_certificate`              | Empty                      | The key of the trusted certificate. Empty trusts the certificate of the first connection. |
-| Validate server certificate | `certificate_validation_disabled` | `False`                    | The switch shows the opposite value.                                                      |
-| Request timeout             | `client_timeout_ms`               | 5,000 ms                   | The wait for a reply to each request and connection attempt.                              |
-| Session timeout             | `session_timeout_ms`              | 1,200,000 ms (20 minutes)  | How long the server keeps a session that gets no requests.                                |
-| Channel lifetime            | `secure_channel_lifetime_ms`      | 600,000 ms (10 minutes)    | How long the keys of the connection last before the Driver renews them.                   |
-| Node read timeout           |                                   | 20 s                       | The longest time to read the details of one node. The Python client cannot set it.        |
+| Console label               | Python field                             | Default    | Notes                                                                       |
+| --------------------------- | ---------------------------------------- | ---------- | --------------------------------------------------------------------------- |
+| Connect from                | `rack`                                   |            | The key of the rack that runs the Driver.                                   |
+| Endpoint                    | `connection.endpoint`                    |            | Required.                                                                   |
+| Username                    | `connection.auth.username`               |            | Set `auth` to `UsernameAuth`. The default `auth` logs in anonymously.       |
+| Password                    | `connection.auth.password`               | Empty      | The key of the secret that holds the password.                              |
+| Mode                        | `connection.security.mode`               | `"none"`   | `"none"`, `"sign"`, or `"sign_and_encrypt"`.                                |
+| Policy                      | `connection.security.policy`             |            | Required when the mode is not `"none"`. See [policies](#security-policies). |
+| Certificate                 | `connection.security.client_certificate` | Empty      | The key of a certificate with a private key. Empty uses the Driver one.     |
+| Server certificate          | `connection.security.server_trust`       | First use  | `pinned` with the key of the trusted certificate, or `first_use`.           |
+| Validate server certificate | `connection.security.server_trust`       | On         | `validation_disabled` clears the checkbox.                                  |
+| Request timeout             | `connection.client_timeout`              | 5 s        | The wait for a reply to each request and connection attempt.                |
+| Session timeout             | `connection.session_timeout`             | 20 minutes | How long the server keeps a session that gets no requests.                  |
+| Channel lifetime            | `connection.secure_channel_lifetime`     | 10 minutes | How long the keys of the connection last before the Driver renews them.     |
+| Node read timeout           | `connection.read_node_timeout`           | 20 s       | The longest time to read the details of one node.                           |
 
-The timeouts are in the **Advanced** section of the dialog. In TypeScript, the fields
-are in `properties.connection`, with the same snake case keys. `read_node_timeout` is in
-nanoseconds, not milliseconds.
+The timeouts are in the **Advanced** section of the dialog. In Python, they are
+`sy.TimeSpan` values. In TypeScript, they are in nanoseconds, and the fields are in
+camel case, such as `clientCertificate`, `serverTrust`, and `clientTimeout`.
 
 ### Security policies
 

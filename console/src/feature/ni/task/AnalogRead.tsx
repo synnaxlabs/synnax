@@ -179,7 +179,9 @@ const onConfigure: Task.OnConfigure<typeof analogReadConfigZ> = async (
   client,
   config,
 ) => {
-  const devices = unique.unique(config.channels.map((c) => c.device));
+  const devices = unique.unique(
+    config.channels.map((c) => c.device).filter((key) => key != null),
+  );
   let rackKey: rack.Key | undefined;
   const allDevices = await Device.retrieveTargets(client, devices, "analogInput");
   PlatformDevice.checkFound(devices, allDevices);
@@ -217,7 +219,7 @@ const onConfigure: Task.OnConfigure<typeof analogReadConfigZ> = async (
         if (primitive.isZero(exKey)) toCreate.push(channel);
         else
           try {
-            await client.channels.retrieve(exKey.toString());
+            await client.channels.retrieve(exKey);
           } catch (e) {
             if (QueryError.matches(e)) toCreate.push(channel);
             else throw errors.fromUnknown(e);

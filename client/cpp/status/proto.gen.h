@@ -431,6 +431,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_statuses() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -442,6 +443,7 @@ RetrieveResponse::from_proto(const ::api::status::pb::RetrieveResponse &pb) {
             pb.statuses()
         ))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 

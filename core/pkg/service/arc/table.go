@@ -11,13 +11,16 @@ package arc
 
 import (
 	"context"
+	"sync"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
+	driftv1 "github.com/synnaxlabs/synnax/pkg/service/arc/drift/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
@@ -28,6 +31,10 @@ import (
 
 // rootName is the name of the directory that holds every Arc.
 const rootName = "Arcs"
+
+// DriftTable is the name of the table of drift records. A record holds the channels of
+// its task's deployed program, so a reference it holds stands for the task.
+const DriftTable = "arc_drift"
 
 // TableConfig is the configuration for opening the Arc table.
 type TableConfig struct {
@@ -71,6 +78,8 @@ type Table struct {
 	directories *directory.Table
 	root        directory.Key
 	drifts      *gorp.Table[drift.Key, drift.Record]
+	state       *actions.State[Key, Action]
+	resyncs     *gorp.Attachment[Key]
 }
 
 // OpenTable opens the Arc table and migrates the stored Arcs. Close the table after the
@@ -80,7 +89,11 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &Table{indexes: newIndexes()}
+	t := &Table{
+		indexes: newIndexes(),
+		state:   actions.NewState[Key, Action](cfg.DB),
+		resyncs: gorp.NewAttachment[Key](),
+	}
 	if t.directories, err = directory.OpenTable(ctx, directory.TableConfig{
 		DB:              cfg.DB,
 		Instrumentation: cfg.Instrumentation,
@@ -91,18 +104,38 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 		return nil, errors.Combine(err, t.directories.Close())
 	}
 	if t.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Arc]{
-		DB:              cfg.DB,
-		Name:            tableName,
-		Indexes:         t.indexes.all(),
-		References:      []gorp.Reference[Key, Arc]{newDirectoryReference()},
+		DB:      cfg.DB,
+		Name:    tableName,
+		Indexes: t.indexes.all(),
+		References: append(
+			[]gorp.Reference[Key, Arc]{newDirectoryReference()},
+			// Only a graph Arc reads the params, so text Arcs never build them.
+			newChannelReferences(sync.OnceValue(func() channelParams {
+				return newChannelParams(standardSymbols())
+			}))...,
+		),
 		Migrations:      versions.NewMigrations(t.root, cfg.Parser),
 		Instrumentation: cfg.Instrumentation,
+		// A heal rewrites an Arc outside any Arc write, so the table sends the Arc as a
+		// create and resyncs it, as a write does.
+		OnRewrite: func(_ context.Context, tx gorp.Tx, a Arc) error {
+			key := a.Base().Key
+			t.state.Dispatcher().
+				Attach(tx, key, NewCreateAction(CreatePayload{Arc: a}))
+			t.resyncs.Add(tx, key)
+			return nil
+		},
 	}); err != nil {
 		return nil, errors.Combine(err, t.directories.Close())
 	}
 	if t.drifts, err = gorp.OpenTable(ctx, gorp.TableConfig[drift.Key, drift.Record]{
-		DB:              cfg.DB,
-		References:      []gorp.Reference[drift.Key, drift.Record]{newTaskReference()},
+		DB:   cfg.DB,
+		Name: DriftTable,
+		References: append(
+			[]gorp.Reference[drift.Key, drift.Record]{newTaskReference()},
+			newDeployedReferences()...,
+		),
+		Migrations:      []gorp.Migration{driftv1.Migration},
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, errors.Combine(

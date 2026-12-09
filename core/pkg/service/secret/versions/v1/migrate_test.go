@@ -39,7 +39,7 @@ var _ = Describe("NewMigration", func() {
 		Expect(gorp.NewRetrieve[v1.Key, v1.Secret]().Entries(&got).Exec(ctx, db)).
 			To(Succeed())
 		Expect(got).To(ConsistOf(
-			v1.Secret{Variant: v1.FileSecret{Base: file, FileName: "k.pem", Rack: 7}},
+			v1.Secret{Variant: v1.FileSecret{Base: file, Filename: "k.pem", Rack: 7}},
 			v1.Secret{Variant: v1.StoredSecret{Base: stored, Value: []byte{1, 2}}},
 		))
 	})

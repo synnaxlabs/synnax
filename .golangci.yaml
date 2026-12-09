@@ -23,6 +23,7 @@ linters:
     - suiteconfig
     - errmatch
     - teardown
+    - wrapverb
   disable:
     # Deprecated: replaced by exhaustruct_v5, gomodguard_v2, and wsl_v5.
     - exhaustruct
@@ -70,6 +71,8 @@ linters:
       use-builtin-exclusions: false
     bodyclose:
       check-consumption: true
+    copyloopvar:
+      check-alias: true
     depguard:
       rules:
         errors:
@@ -234,6 +237,11 @@ linters:
           Forbids Close calls in AfterEach, JustAfterEach, AfterAll, AfterSuite, and
           SynchronizedAfterSuite. MustOpen or DeferClose registers the cleanup next to
           the open.
+      wrapverb:
+        type: "module"
+        description: >
+          Forbids formatting an error argument of errors.Newf with a verb other than %w.
+          Only %w makes the argument a cause that errors.Is and errors.As find.
   exclusions:
     rules:
       # golangci-lint loads a module plugin only through register.Plugin in init().

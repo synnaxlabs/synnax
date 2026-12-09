@@ -59,26 +59,31 @@ func (f imageFile) Sync() error {
 // and returns the first refusal.
 func replay(image *fault.FS, h *state.Snapshot) error {
 	GinkgoHelper()
+	_, err := replayInto(MustSucceed(state.Open(config(&appended{}), h)), image, 1)
+	return err
+}
+
+// replayInto replays the valid frames of log 1 in image into s, whose next entry is
+// next. It returns the sequence of the entry after the last that it replayed, and the
+// first refusal.
+func replayInto(s *state.State, image *fault.FS, next uint64) (uint64, error) {
+	GinkgoHelper()
 	f := MustSucceed(image.Open(log.Name(1), os.O_RDONLY))
-	b := MustSucceed(io.ReadAll(f))
-	Expect(f.Close()).To(Succeed())
-	s := MustSucceed(state.Open(config(&appended{}), h))
-	// A frame that fails to decode, again at the next block, ends the replay.
-	decode := func(at int64) (log.Frame, bool) {
-		fr, err := log.DecodeFrame(b[at:], 7, 1, uint64(at))
-		return fr, err == nil
-	}
+	defer func() { Expect(f.Close()).To(Succeed()) }()
+	size := MustSucceed(f.Stat()).Size()
+	// A frame that fails its decode ends the valid frames, unless the log wrote a mark
+	// there and goes on at the next block boundary.
 	at := int64(log.FramesStart)
-	for at+log.FrameHeaderSize <= int64(len(b)) {
-		fr, ok := decode(at)
+	for at+log.FrameHeaderSize <= size {
+		fr, ok := readFrame(f, size, at)
 		if !ok {
 			aligned := (at + log.BlockSize - 1) &^ (log.BlockSize - 1)
-			if aligned == at || aligned+log.FrameHeaderSize > int64(len(b)) {
-				return nil
+			if aligned == at || aligned+log.FrameHeaderSize > size {
+				return next, nil
 			}
 			at = aligned
-			if fr, ok = decode(at); !ok {
-				return nil
+			if fr, ok = readFrame(f, size, at); !ok {
+				return next, nil
 			}
 		}
 		seq := fr.Sequence
@@ -94,13 +99,29 @@ func replay(image *fault.FS, h *state.Snapshot) error {
 				records = append(records, r)
 			}
 			if err := s.Replay(seq, records); err != nil {
-				return err
+				return next, err
 			}
-			off += n
+			off, next = off+n, seq+1
 		}
 		at += int64(fr.Size())
 	}
-	return nil
+	return next, nil
+}
+
+// readFrame reads the frame at at from f, a log of size bytes, and reports whether it
+// decodes.
+func readFrame(f io.ReaderAt, size, at int64) (log.Frame, bool) {
+	GinkgoHelper()
+	b := make([]byte, log.FrameHeaderSize)
+	MustSucceed(f.ReadAt(b, at))
+	n, ok := log.FrameSize(b)
+	if !ok || at+int64(n) > size {
+		return log.Frame{}, false
+	}
+	b = make([]byte, n)
+	MustSucceed(f.ReadAt(b, at))
+	fr, err := log.DecodeFrame(b, 7, 1, uint64(at))
+	return fr, err == nil
 }
 
 var _ = Describe("Check: a Reserve at each crash point", func() {
@@ -114,8 +135,8 @@ var _ = Describe("Check: a Reserve at each crash point", func() {
 					mu     sync.Mutex
 					images []*fault.FS
 					l      *log.Log
-					errs   hookErrs
 					goExe  = func(f func()) { go f() }
+					errs   hookErrs
 				)
 				take := func() {
 					mu.Lock()
@@ -126,13 +147,10 @@ var _ = Describe("Check: a Reserve at each crash point", func() {
 						DataSurvivalRate:  0.5,
 					})))
 				}
-				st := MustSucceed(state.Open(state.Config{
-					Versions: config(&appended{}).Versions,
-					Version:  1,
-					Append:   func(e *log.Entry) { l.Append(e) },
-					Executor: goExe,
-					OnHead:   func(uint64, *state.Snapshot) {},
-				}, head(1, 1)))
+				cfg := config(&appended{})
+				cfg.Append = func(e *log.Entry) { l.Append(e) }
+				cfg.Executor, cfg.OnHead = goExe, func(uint64, *state.Snapshot) {}
+				st := MustSucceed(state.Open(cfg, head(1, 1)))
 				l = MustSucceed(log.Start(log.Config{
 					FS:       imageFS{FS: disk, take: take},
 					Executor: goExe,

@@ -27,7 +27,7 @@ These properties are the same for each message format.
 
 <Field.Item id="icd-name" label="Name" field="name" type="string" required>
   The name of the ICD. A new ICD that the Console creates for a task has the name of the
-  task.
+  device. For an HTTP task, it has the name of the task.
 </Field.Item>
 
 <Field.Item
@@ -38,6 +38,11 @@ These properties are the same for each message format.
   default="[]"
 >
   The messages that the ICD holds.
+</Field.Item>
+
+<Field.Item id="icd-framing" label="Framing" field="framing" type="framing">
+  How a stream of bytes splits into messages. Empty means that each message arrives
+  whole. See [framing](#framing).
 </Field.Item>
 
 </Field.List>
@@ -59,6 +64,17 @@ These properties are the same for each message format.
   The format of the payload: **JSON**, **Text**, or **Binary**. In Python, the class of
   the payload sets the format: `JSONPayload`, `TextPayload`, or `BinaryPayload`. In
   TypeScript, `format` is `"json"`, `"text"`, or `"binary"`.
+</Field.Item>
+
+<Field.Item
+  label="Cycle time"
+  field={{ py: "cycle_time", ts: "cycleTime" }}
+  type="duration"
+>
+  How often the device sends the message, as its protocol states. Empty means that the
+  protocol states none. When you pick the message for the target of a serial, TCP, or
+  UDP write task, the Console sets the period of the target to the cycle time. In the
+  Console, a number with no unit is in milliseconds.
 </Field.Item>
 
 </Field.List>
@@ -107,8 +123,8 @@ These properties are the same for each message format.
 
 ## JSON messages
 
-A JSON message reads one JSON document. MQTT, Kafka, and HTTP read and write tasks use
-JSON messages.
+A JSON message reads one JSON document. MQTT, Kafka, HTTP, serial, TCP, and UDP read and
+write tasks use JSON messages.
 
 ### JSON message properties
 
@@ -209,14 +225,15 @@ lists only the data types that fit.
 ### Match rules
 
 A topic can carry more than one kind of document. A match rule selects the documents of
-a message by the value at one pointer.
+a message by the value at one pointer, or by a value that is present at a pointer.
 
 <Field.List>
 
 <Field.Item id="match-type" label="Type" field="type" console="Match" type="string">
   The type of the value: **String**, **Signed integer**, **Unsigned integer**,
-  **Float**, or **Boolean**. In Python, the class sets the type, such as
-  `StringJSONMatch`.
+  **Float**, **Boolean**, or **Present**. A **Present** rule matches each document that
+  holds a value other than null at the pointer. In Python, the class sets the type, such
+  as `StringJSONMatch`.
 </Field.Item>
 
 <Field.Item id="match-pointer" label="Pointer" field="pointer" type="string">
@@ -225,14 +242,15 @@ a message by the value at one pointer.
 
 <Field.Item id="match-value" label="Value" field="value" required>
   The value that the document must hold at the pointer, such as `status`. A float value
-  must be finite.
+  must be finite. A **Present** rule has no value.
 </Field.Item>
 
 </Field.List>
 
 When a task reads more than one message from a topic:
 
-- **One pointer** -> every rule tests the same pointer.
+- **One pointer** -> every value rule tests the same pointer. A **Present** rule can
+  test a different pointer, but not a pointer at or above the pointer of another rule.
 - **One message for each value** -> two messages cannot match the same value.
 - **One message with no rule** -> at most one message has no rule. It reads each
   document that matches no rule.
@@ -324,8 +342,8 @@ click **Add mapping**.
 
 ## Text messages
 
-A text message reads one line of text. MQTT, Kafka, and HTTP read tasks use text
-messages.
+A text message reads one line of text. MQTT, Kafka, and HTTP read tasks, and serial,
+TCP, and UDP read and write tasks, use text messages.
 
 ### Text message properties
 
@@ -383,7 +401,7 @@ TypeScript, `encoding` is `"delimited"` or `"tagged"`.
 ## Binary messages
 
 A binary message reads the bytes of one frame, such as a CAN frame. MQTT, Kafka, and
-HTTP read tasks use binary messages.
+HTTP read tasks, and serial, TCP, and UDP read and write tasks, use binary messages.
 
 ### Binary message properties
 
@@ -529,6 +547,145 @@ TypeScript, `kind` is `"float"`, `"integer"`, or `"unsigned"`.
 
 Two fields cannot use the same bits, unless their multiplex values keep them out of the
 same frame.
+
+<Divider.Divider x />
+
+## Framing
+
+A serial port or a TCP connection carries a stream of bytes with no marks between
+messages. The framing of an ICD says how the stream splits into frames. Each frame holds
+one message.
+
+- **Serial and TCP** -> a task needs an ICD with a framing. All ICDs of one read task
+  must have the same framing. Each target of a write task uses the framing of its ICD.
+- **UDP** -> with no framing, each datagram holds one message. With a framing, the task
+  splits each datagram into frames.
+- **MQTT, Kafka, and HTTP** -> the tasks ignore the framing.
+
+A read task finds the frames in the bytes that arrive. A write task puts each message in
+the framing before it sends it. A read task also sends each poll query in the framing.
+
+Set the framing in the **Framing** section at the top of the ICD editor. In code, set
+`framing` on the ICD.
+
+| Type            | Python class       | A frame is                                         | Use when                                             |
+| --------------- | ------------------ | -------------------------------------------------- | ---------------------------------------------------- |
+| Delimited       | `DelimitedFraming` | The bytes before a delimiter, such as `\n`         | The device sends lines of text.                      |
+| Fixed length    | `FixedFraming`     | A set number of bytes                              | Each message has the same length.                    |
+| Sync and length | `SyncFraming`      | A header with sync bytes and a length, then a body | The device sends binary packets with a header.       |
+| COBS            | `CobsFraming`      | COBS-encoded bytes that end with a zero byte       | The protocol uses consistent overhead byte stuffing. |
+| SLIP            | `SlipFraming`      | SLIP-escaped bytes that end with the byte `0xC0`   | The protocol uses SLIP (RFC 1055).                   |
+
+A frame is at most 65536 bytes. A read task drops a frame that breaks the framing, and
+shows the warning "Dropped invalid data".
+
+### Delimited
+
+<Field.List>
+
+<Field.Item label="Delimiter" field="delimiter" type="string" default='"\n"'>
+  The text that ends each frame. The frame does not include it. In the Console, write a
+  control character as an escape, such as `\n`, `\r\n`, or `\x1F`.
+</Field.Item>
+
+</Field.List>
+
+### Fixed length
+
+<Field.List>
+
+<Field.Item label="Length" field="length" type="number" default="1">
+  The number of bytes in each frame, from 1 to 65536. A binary message with a length
+  must have this length.
+</Field.Item>
+
+</Field.List>
+
+After 50 ms with no bytes, a read task drops a partial frame, so that the next frame
+starts in step.
+
+### Sync and length
+
+A sync frame starts with sync bytes and a length field, and can end with a checksum. A
+frame that a read task decodes starts at the first sync byte and has no checksum, so the
+start bits of a binary message count from the first sync byte. When a write task sends a
+message, it writes the sync bytes and the length into the first bytes of the message,
+and adds the checksum. Keep the fields of the message after the header.
+
+<Field.List>
+
+<Field.Item label="Sync bytes" field="sync" type="bytes" required>
+  The bytes that start each frame. In the Console, enter pairs of hex digits, such as
+  `AA 55`.
+</Field.Item>
+
+<Field.Item
+  label="Length offset"
+  field={{ py: "length_offset", ts: "lengthOffset" }}
+  type="number"
+  default="0"
+>
+  The position of the length field from the start of the frame, in bytes. It must not
+  overlap the sync bytes. A new framing in the Console starts at `2`.
+</Field.Item>
+
+<Field.Item
+  label="Length size"
+  field={{ py: "length_size", ts: "lengthSize" }}
+  type="string"
+  default='"one"'
+>
+  The size of the length field: **1 byte**, **2 bytes**, or **4 bytes** (`"one"`,
+  `"two"`, or `"four"`).
+</Field.Item>
+
+<Field.Item
+  label="Length byte order"
+  field={{ py: "byte_order", ts: "byteOrder" }}
+  type="string"
+  default='"little_endian"'
+>
+  The byte order of the length field: `"little_endian"` or `"big_endian"`.
+</Field.Item>
+
+<Field.Item
+  label="Length adjustment"
+  field={{ py: "length_adjustment", ts: "lengthAdjustment" }}
+  type="number"
+  default="0"
+>
+  The number that the task adds to the length field to get the number of bytes after the
+  length field, checksum included. For example, use `2` when the length counts only the
+  body and a 2-byte checksum follows it.
+</Field.Item>
+
+<Field.Item
+  label="Max length"
+  field={{ py: "max_length", ts: "maxLength" }}
+  type="number"
+  default="65536"
+>
+  The most bytes in a frame, sync bytes included and checksum excluded, from 1 to 65536.
+  A read task drops a frame whose length field is larger.
+</Field.Item>
+
+<Field.Item label="Checksum" field="checksum" type="checksum">
+  The CRC at the end of each frame, which covers each byte before it. Empty means that
+  frames have no checksum. The algorithm is **CRC-16/CCITT-FALSE**
+  (`"crc16_ccitt_false"`), **CRC-16/MODBUS** (`"crc16_modbus"`), or **CRC-32**
+  (`"crc32"`). **Checksum byte order** (`byte_order`, or `byteOrder` in TypeScript) is
+  `"little_endian"` by default. A read task drops a frame with a bad checksum.
+</Field.Item>
+
+</Field.List>
+
+After 50 ms with no bytes, a read task drops a partial frame and looks for the next sync
+bytes.
+
+### COBS and SLIP
+
+COBS and SLIP have no properties. Each frame ends with a zero byte (COBS) or the END
+byte `0xC0` (SLIP). A read task drops an empty frame.
 
 <Divider.Divider x />
 
@@ -849,14 +1006,11 @@ save.
 
 <Problem.List>
 
-<Problem.Item
-  message={[
-    "a binary field must be a float, an integer, or an unsigned integer",
-    "a float field must be 32 or 64 bits",
-  ]}
->
-  <Problem.Cause>The type of a binary field does not fit its bits.</Problem.Cause>
-  <Problem.Fix>Select a number type. Give a float field 32 or 64 bits.</Problem.Fix>
+<Problem.Item message={"a float field must be 32 or 64 bits"}>
+  <Problem.Cause>
+    A float field of a binary message has a different width.
+  </Problem.Cause>
+  <Problem.Fix>Give the float field 32 or 64 bits.</Problem.Fix>
 </Problem.Item>
 
 <Problem.Item
@@ -954,11 +1108,48 @@ save.
 
 </Problem.List>
 
+### Framing
+
+<Problem.List>
+
+<Problem.Item message={"the length field overlaps the sync sequence"}>
+  <Problem.Cause>
+    **Length offset** is less than the number of sync bytes.
+  </Problem.Cause>
+  <Problem.Fix>
+    Set **Length offset** to the end of the sync bytes or later.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={"the maximum length of <n> is less than the <m> bytes of the header"}
+>
+  <Problem.Cause>
+    **Max length** is less than **Length offset** plus **Length size**.
+  </Problem.Cause>
+  <Problem.Fix>Raise **Max length**.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "length <n> must equal the frame length <m>",
+    "length <n> exceeds the max frame length <m>",
+  ]}
+>
+  <Problem.Cause>
+    The length of a binary message does not fit the framing: it differs from a fixed
+    **Length**, or it is more than the **Max length** of a sync framing.
+  </Problem.Cause>
+  <Problem.Fix>Change the length of the message, or the framing.</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
 ### Match rules on a topic
 
 These errors come from the [match rules](#match-rules) of the messages that one topic
-reads. A task gives the first three when it deploys, and it does not start. It gives the
-last one while it runs, and it skips the document.
+reads. A task gives the first four when it deploys, and it does not start. It gives the
+last two while it runs, and it skips the document.
 
 <Problem.List>
 
@@ -970,13 +1161,39 @@ last one while it runs, and it skips the document.
 <Problem.Item
   message={'messages <a> and <b> match at different pointers "<p>" and "<q>"'}
 >
-  <Problem.Cause>The rules of two messages test different pointers.</Problem.Cause>
-  <Problem.Fix>Give each rule of the topic the same pointer.</Problem.Fix>
+  <Problem.Cause>
+    The value rules of two messages test different pointers.
+  </Problem.Cause>
+  <Problem.Fix>
+    Give each value rule of the topic the same pointer, or change one rule to
+    **Present**.
+  </Problem.Fix>
 </Problem.Item>
 
 <Problem.Item message={"messages <a> and <b> match the same value <value>"}>
   <Problem.Cause>The rules of two messages test for the same value.</Problem.Cause>
   <Problem.Fix>Change the value of one rule.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={'messages <a> and <b> both match a value at "<p>"'}>
+  <Problem.Cause>
+    A **Present** rule tests a pointer at or above the pointer of another rule, so it
+    matches each document that the other rule matches.
+  </Problem.Cause>
+  <Problem.Fix>
+    Move the **Present** rule to a pointer that no other rule is below.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"document matches messages <a> and <b>"}>
+  <Problem.Cause>
+    A document holds a value at the pointer of a **Present** rule, and it also matches a
+    value rule or a second **Present** rule.
+  </Problem.Cause>
+  <Problem.Fix>
+    Change the rules so that each document can match only one message, such as by moving
+    the **Present** rule to a pointer that only its own documents hold.
+  </Problem.Fix>
 </Problem.Item>
 
 <Problem.Item message={"the payload matches no message"}>

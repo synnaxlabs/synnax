@@ -103,9 +103,10 @@ var _ = Describe("PlanDelete checks", func() {
 				pdChannelRef("output", gorp.Cascade, func(m *pdMirror) []uint32 {
 					return []uint32{m.Output}
 				}, 0),
-				pdChannelRef("plotted", gorp.Detach, func(m *pdMirror) []uint32 {
-					return m.Plotted
-				}, 0),
+				pdDetachRef(
+					"plotted",
+					func(m *pdMirror) *[]uint32 { return &m.Plotted },
+				),
 				pdChannelRef("symbol", gorp.Weak, func(m *pdMirror) []uint32 {
 					return []uint32{m.Symbol}
 				}, 0),

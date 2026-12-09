@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package certificate serves the certificate API routes that the C++ client calls over
+// gRPC. It translates requests and responses between protobuf and API types.
 package certificate
 
 import (
@@ -63,48 +65,30 @@ type (
 )
 
 type (
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	refreshRequestTranslator   struct{}
-	dispatchRequestTranslator  struct{}
-	deleteRequestTranslator    struct{}
+	createRequestTranslator   struct{}
+	createResponseTranslator  struct{}
+	refreshRequestTranslator  struct{}
+	dispatchRequestTranslator struct{}
+	deleteRequestTranslator   struct{}
 )
 
 var (
-	_ grpc.BackwardTranslator[certificate.RetrieveRequest, *pb.RetrieveRequest]  = retrieveRequestTranslator{}
-	_ grpc.ForwardTranslator[certificate.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
-	_ grpc.BackwardTranslator[certificate.CreateRequest, *CreateRequest]         = createRequestTranslator{}
-	_ grpc.ForwardTranslator[certificate.CreateResponse, *CreateResponse]        = createResponseTranslator{}
-	_ grpc.BackwardTranslator[certificate.RefreshRequest, *RefreshRequest]       = refreshRequestTranslator{}
-	_ grpc.BackwardTranslator[certificate.DispatchRequest, *DispatchRequest]     = dispatchRequestTranslator{}
-	_ grpc.BackwardTranslator[certificate.DeleteRequest, *DeleteRequest]         = deleteRequestTranslator{}
+	_ grpc.BackwardTranslator[certificate.CreateRequest, *CreateRequest]     = createRequestTranslator{}
+	_ grpc.ForwardTranslator[certificate.CreateResponse, *CreateResponse]    = createResponseTranslator{}
+	_ grpc.BackwardTranslator[certificate.RefreshRequest, *RefreshRequest]   = refreshRequestTranslator{}
+	_ grpc.BackwardTranslator[certificate.DispatchRequest, *DispatchRequest] = dispatchRequestTranslator{}
+	_ grpc.BackwardTranslator[certificate.DeleteRequest, *DeleteRequest]     = deleteRequestTranslator{}
 )
-
-func (retrieveRequestTranslator) Backward(
-	_ context.Context,
-	req *pb.RetrieveRequest,
-) (certificate.RetrieveRequest, error) {
-	return pb.RetrieveRequestFromPB(req)
-}
-
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	res certificate.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(res)
-}
 
 func inputFromPB(in *Input) (certificate.Input, error) {
 	out := certificate.Input{
-		Name:            in.Name,
-		Source:          secret.Source(in.Source),
-		Pem:             in.Pem,
-		PrivateKeyPem:   in.PrivateKeyPem,
-		CertificatePath: in.CertificatePath,
-		PrivateKeyFile:  in.PrivateKeyFile,
-		Rack:            rack.Key(in.Rack),
+		Name:           in.Name,
+		Source:         secret.Source(in.Source),
+		Pem:            in.Pem,
+		PrivateKeyPem:  in.PrivateKeyPem,
+		Path:           in.Path,
+		PrivateKeyFile: in.PrivateKeyFile,
+		Rack:           rack.Key(in.Rack),
 	}
 	if in.Key != "" {
 		key, err := uuid.Parse(in.Key)
@@ -209,10 +193,14 @@ func (deleteRequestTranslator) Backward(
 // gRPC transport.
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	retrieve := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &CertificateRetrieveService_ServiceDesc,
-		Errors:             errs,
+		RequestTranslator: grpc.BackwardFunc[certificate.RetrieveRequest, *pb.RetrieveRequest](
+			pb.RetrieveRequestFromPB,
+		),
+		ResponseTranslator: grpc.ForwardFunc[certificate.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &CertificateRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	t.CertificateRetrieve = retrieve
 	create := &createServer{

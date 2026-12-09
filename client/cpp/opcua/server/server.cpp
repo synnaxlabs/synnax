@@ -8,15 +8,35 @@
 // included in the file licenses/APL.txt.
 
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/opcua/server/proto.gen.h"
 #include "client/cpp/opcua/server/server.h"
 
 namespace synnax::opcua::server {
 Client::Client(
+    std::unique_ptr<CreateClient> create_client,
     std::unique_ptr<RetrieveClient> retrieve_client,
-    std::unique_ptr<DispatchClient> dispatch_client
+    std::unique_ptr<DispatchClient> dispatch_client,
+    std::unique_ptr<DeleteClient> delete_client
 ):
+    create_client(std::move(create_client)),
     retrieve_client(std::move(retrieve_client)),
-    dispatch_client(std::move(dispatch_client)) {}
+    dispatch_client(std::move(dispatch_client)),
+    delete_client(std::move(delete_client)) {}
+
+x::errors::Error Client::create(Server &server) const {
+    ::grpc::opcua_server::CreateRequest req;
+    auto [pb, pb_err] = server.to_proto();
+    if (pb_err) return pb_err;
+    *req.add_servers() = std::move(pb);
+    auto [res, err] = this->create_client->send("/opcua/server/create", req);
+    if (err) return err;
+    if (res.servers_size() != 1)
+        return errors::unexpected_missing_error("OPC UA server");
+    auto [key, key_err] = Key::parse(res.servers(0).key());
+    if (key_err) return key_err;
+    server.key = key;
+    return x::errors::NIL;
+}
 
 std::pair<std::vector<Action>, x::errors::Error>
 Client::dispatch(const Key &key, const std::vector<Action> &actions) const {
@@ -57,17 +77,15 @@ std::pair<Server, x::errors::Error> Client::retrieve(
     x::filter::One,
     const RetrieveOptions &options
 ) const {
-    if (options.limit.has_value() || options.after.has_value())
-        return {Server{}, errors::paged_one_error()};
-    auto [servers, err] = this->retrieve(where, options);
-    if (err) return {Server{}, err};
-    if (const auto one_err = errors::check_one(
-            "OPC UA server",
-            where.to_json(),
-            options.search_term,
-            servers.size()
-        ))
-        return {Server{}, one_err};
-    return {std::move(servers[0]), x::errors::NIL};
+    return errors::retrieve_one("OPC UA server", where, options, [&] {
+        return this->retrieve(where, options);
+    });
+}
+
+x::errors::Error Client::del(const std::vector<Key> &keys) const {
+    ::grpc::opcua_server::DeleteRequest req;
+    for (const auto &key: keys)
+        req.add_keys(key.to_string());
+    return this->delete_client->send("/opcua/server/delete", req).second;
 }
 }

@@ -50,7 +50,7 @@ func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
 		return
 	}
 	freshType := types.Freshen(funcType.Type, freshenKey(ctx.AST, name))
-	args := inputArguments(ctx, ctx.AST)
+	args := inputArguments(ctx, ctx.AST, freshType, funcType.Trigger.Target)
 	AnalyzeComputedArgs(ctx, args)
 	expression.AnalyzeCall(
 		ctx,
@@ -166,7 +166,7 @@ func parseFunction(
 	}
 
 	freshType := types.Freshen(funcType.Type, freshenKey(ctx.AST, name))
-	args := inputArguments(ctx, ctx.AST)
+	args := inputArguments(ctx, ctx.AST, freshType, funcType.Trigger.Target)
 	AnalyzeComputedArgs(ctx, args)
 
 	var externallySatisfied []string
@@ -432,6 +432,9 @@ func analyzeIdentifier(
 		ctx.Diagnostics.Add(d)
 		return
 	}
+	if !atypes.CheckChannel(ctx, sym) {
+		return
+	}
 	if prevNode != nil {
 		if sym.IsReactive() {
 			ctx.Diagnostics.Add(codes.ReadOnlyWrite.Atf(ctx.AST,
@@ -535,15 +538,11 @@ func flowSourceType(
 		return srcValueType, fmt.Sprintf("%s value type %s", srcName, srcValueType)
 	}
 	if prevFn := prevNode.Function(); prevFn != nil {
-		// Resolve without ctx.Resolve: the call node already resolved this
-		// name, and resolving it again would duplicate deprecation warnings.
+		// Resolve through Scope, not ctx: the call node already resolved this name, and
+		// resolving it again would duplicate deprecation warnings.
 		head, tail := parser.FunctionNameParts(prevFn)
-		fnName := head
-		fnSym, err := ctx.Scope.Resolve(ctx, head)
-		if err == nil && tail != "" {
-			fnName = head + "." + tail
-			fnSym, err = fnSym.Resolve(ctx, tail)
-		}
+		fnName := parser.FunctionName(prevFn)
+		fnSym, err := ctx.Scope.ResolveCallee(ctx, head, tail)
 		if err != nil || fnSym.Kind != symbol.KindFunction {
 			return types.Type{}, ""
 		}
@@ -569,7 +568,7 @@ func resolveFunc[T antlr.ParserRuleContext](
 	if tail != "" {
 		name = head + "." + tail
 	}
-	sym, err := ctx.ResolveQualified(head, tail)
+	sym, err := ctx.ResolveCallee(head, tail)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return nil, name
@@ -607,14 +606,25 @@ func resolveFuncOutput[T antlr.ParserRuleContext](
 	return types.Type{}
 }
 
-// inputArguments analyzes each argument of a flow function node and returns them.
+// inputArguments analyzes each argument of a flow function node of type fnType and
+// returns them. trigger is the parameter that positional arguments skip.
 func inputArguments[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	fn parser.IFunctionContext,
+	fnType types.Type,
+	trigger string,
 ) []symbol.Argument {
 	args := symbol.FunctionArguments(fn)
+	positional := fnType.Inputs.Positional(trigger)
 	for _, arg := range args {
-		expression.Analyze(ctx.Child(arg.Expr))
+		name := arg.Name
+		if name == "" && arg.Index < len(positional) {
+			name = positional[arg.Index].Name
+		}
+		argCtx := ctx.Child(arg.Expr)
+		argCtx.KeyOnly = parser.ExpressionName(arg.Expr).Head != "" &&
+			atypes.KeyOnly(fnType, name)
+		expression.Analyze(argCtx)
 	}
 	return args
 }
@@ -756,10 +766,7 @@ func resolveNextFunc(
 			continue
 		}
 		head, tail := parser.FunctionNameParts(fn)
-		scope, err := ctx.Scope.Resolve(ctx, head)
-		if err == nil && tail != "" {
-			scope, err = scope.Resolve(ctx, tail)
-		}
+		scope, err := ctx.Scope.ResolveCallee(ctx, head, tail)
 		if err == nil && scope.Kind == symbol.KindFunction {
 			return fn, scope.Type
 		}
@@ -1016,7 +1023,7 @@ func analyzeRoutingTargetWithParam(
 		}
 
 		freshType := types.Freshen(fnType.Type, freshenKey(fn, fnName))
-		args := inputArguments(ctx, fn)
+		args := inputArguments(ctx, fn, freshType, fnType.Trigger.Target)
 		AnalyzeComputedArgs(ctx, args)
 		var externallySatisfied []string
 		if fnType.Trigger.Target != "" {
@@ -1086,7 +1093,7 @@ func inferFlowNodeOutputType(ctx context.Context[parser.IFlowNodeContext]) types
 	}
 	if fn := ctx.AST.Function(); fn != nil {
 		fnName := parser.FunctionName(fn)
-		sym, err := ctx.ResolveQualified(parser.FunctionNameParts(fn))
+		sym, err := ctx.ResolveCallee(parser.FunctionNameParts(fn))
 		if err != nil || sym.Kind != symbol.KindFunction {
 			return types.Type{}
 		}

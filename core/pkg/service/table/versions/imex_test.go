@@ -143,8 +143,14 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		ctx SpecContext,
 	) {
 		t := decode(ctx, "testdata/import_console_v0_dataless.json")
-		Expect(t.Rows).ToNot(BeEmpty())
-		Expect(t.Columns).ToNot(BeEmpty())
+		Expect(layout(t)).To(Equal([]rowLayout{
+			{key: "row-0", size: 36, cells: []string{"TRxIdbX3qAS", "pZ88NSOAERN"}},
+			{key: "row-1", size: 36, cells: []string{"HD1ekfhgLfR", "Q6FiyIqFrPM"}},
+		}))
+		Expect(t.Columns).To(Equal([]versions.Column{
+			{Key: "col-0", Size: 72},
+			{Key: "col-1", Size: 72},
+		}))
 	})
 
 	It("Should lift a Console export whose state sits under data", func(

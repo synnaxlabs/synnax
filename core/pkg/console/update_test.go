@@ -24,8 +24,9 @@ import (
 )
 
 type platform struct {
-	Signature string `json:"signature"`
-	URL       string `json:"url"`
+	Signature      string `json:"signature"`
+	MLDSASignature string `json:"ml_dsa_signature,omitempty"`
+	URL            string `json:"url"`
 }
 
 type manifest struct {
@@ -52,16 +53,45 @@ var release = manifest{
 	Notes:   "Synnax Update",
 	PubDate: "2026-10-28T22:40:43Z",
 	Platforms: map[string]platform{
-		"darwin-aarch64": {Signature: "app-signature", URL: releaseURL + appFile},
-		"darwin-x86_64":  {Signature: "intel-signature", URL: releaseURL + intelFile},
-		"linux-x86_64":   {Signature: linuxSignature, URL: releaseURL + appFile},
-		"windows-x86_64": {Signature: "nsis-signature", URL: releaseURL + nsisFile},
-		"windows-x86_64-nsis": {
-			Signature: "nsis-signature",
-			URL:       releaseURL + nsisFile,
+		"darwin-aarch64": {
+			Signature:      "app-signature",
+			MLDSASignature: "app-ml-dsa-signature",
+			URL:            releaseURL + appFile,
 		},
-		"windows-x86_64-msi": {Signature: "msi-signature", URL: releaseURL + msiFile},
+		"darwin-x86_64": {
+			Signature:      "intel-signature",
+			MLDSASignature: "intel-ml-dsa-signature",
+			URL:            releaseURL + intelFile,
+		},
+		"linux-x86_64": {Signature: linuxSignature, URL: releaseURL + appFile},
+		"windows-x86_64": {
+			Signature:      "nsis-signature",
+			MLDSASignature: "nsis-ml-dsa-signature",
+			URL:            releaseURL + nsisFile,
+		},
+		"windows-x86_64-nsis": {
+			Signature:      "nsis-signature",
+			MLDSASignature: "nsis-ml-dsa-signature",
+			URL:            releaseURL + nsisFile,
+		},
+		"windows-x86_64-msi": {
+			Signature:      "msi-signature",
+			MLDSASignature: "msi-ml-dsa-signature",
+			URL:            releaseURL + msiFile,
+		},
 	},
+}
+
+// withoutMLDSA returns m with no ML-DSA signatures, as in the manifest of an old
+// release.
+func withoutMLDSA(m manifest) manifest {
+	platforms := make(map[string]platform, len(m.Platforms))
+	for target, p := range m.Platforms {
+		p.MLDSASignature = ""
+		platforms[target] = p
+	}
+	m.Platforms = platforms
+	return m
 }
 
 var _ = Describe("Update", func() {
@@ -98,7 +128,7 @@ var _ = Describe("Update", func() {
 		return serve(app, req)
 	}
 
-	getManifest := func(app *fiber.App, host, forwardedProto string) manifest {
+	getManifestJSON := func(app *fiber.App, host, forwardedProto string) []byte {
 		GinkgoHelper()
 		req := httptest.NewRequest(http.MethodGet, "/console/update/latest.json", nil)
 		req.Host = host
@@ -107,9 +137,37 @@ var _ = Describe("Update", func() {
 		}
 		res := serve(app, req)
 		Expect(res.StatusCode).To(Equal(http.StatusOK))
+		return MustSucceed(io.ReadAll(res.Body))
+	}
+
+	getManifest := func(app *fiber.App, host, forwardedProto string) manifest {
+		GinkgoHelper()
 		var served manifest
-		Expect(json.NewDecoder(res.Body).Decode(&served)).To(Succeed())
+		Expect(json.Unmarshal(
+			getManifestJSON(app, host, forwardedProto),
+			&served,
+		)).To(Succeed())
 		return served
+	}
+
+	// getPlatformFields returns the field names that the served manifest has for each
+	// platform.
+	getPlatformFields := func(app *fiber.App) map[string][]string {
+		GinkgoHelper()
+		var served struct {
+			Platforms map[string]map[string]json.RawMessage `json:"platforms"`
+		}
+		Expect(json.Unmarshal(
+			getManifestJSON(app, "synnax.example.com", ""),
+			&served,
+		)).To(Succeed())
+		fields := make(map[string][]string, len(served.Platforms))
+		for target, p := range served.Platforms {
+			for name := range p {
+				fields[target] = append(fields[target], name)
+			}
+		}
+		return fields
 	}
 
 	Describe("Manifest", func() {
@@ -174,6 +232,44 @@ var _ = Describe("Update", func() {
 				"windows-x86_64-nsis": "nsis-signature",
 				"windows-x86_64-msi":  "msi-signature",
 			}))
+		})
+
+		It("Should keep the ML-DSA signatures", func() {
+			served := getManifest(open(updateFS, false), "synnax.example.com", "")
+			signatures := make(map[string]string, len(served.Platforms))
+			for target, p := range served.Platforms {
+				signatures[target] = p.MLDSASignature
+			}
+			Expect(signatures).To(Equal(map[string]string{
+				"darwin-aarch64":      "app-ml-dsa-signature",
+				"linux-x86_64":        "",
+				"windows-x86_64":      "nsis-ml-dsa-signature",
+				"windows-x86_64-nsis": "nsis-ml-dsa-signature",
+				"windows-x86_64-msi":  "msi-ml-dsa-signature",
+			}))
+		})
+
+		It("Should leave out the ML-DSA signature of a platform that has none", func() {
+			fields := getPlatformFields(open(updateFS, false))
+			Expect(fields["linux-x86_64"]).
+				To(ConsistOf("signature", "url"))
+			Expect(fields["darwin-aarch64"]).
+				To(ConsistOf("signature", "ml_dsa_signature", "url"))
+		})
+
+		It("Should serve a manifest that has no ML-DSA signatures", func() {
+			updateFS["latest.json"] = &fstest.MapFile{
+				Data: MustSucceed(json.Marshal(withoutMLDSA(release))),
+			}
+			app := open(updateFS, false)
+			fields := getPlatformFields(app)
+			Expect(fields).To(HaveLen(len(release.Platforms) - 1))
+			for _, names := range fields {
+				Expect(names).To(ConsistOf("signature", "url"))
+			}
+			served := getManifest(app, "synnax.example.com", "")
+			Expect(served.Platforms["darwin-aarch64"].Signature).
+				To(Equal("app-signature"))
 		})
 
 		It("Should drop a platform whose file the Core does not embed", func() {

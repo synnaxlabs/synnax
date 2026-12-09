@@ -95,8 +95,9 @@ export const resolve = (obj: unknown, path: string): Resolved | null => {
 };
 
 /**
- * Rewrites each array index in a path into the key of the entry it reaches. The parts
- * past where the path leaves the object stay as they are.
+ * Rewrites each array index in a path into the key of the entry it reaches, when that
+ * key reaches the same entry. The parts past where the path leaves the object stay as
+ * they are.
  */
 export const resolvePath = <T = record.Unknown>(path: string, obj: T): string => {
   const parts = path.split(SEPARATOR);
@@ -106,13 +107,12 @@ export const resolvePath = <T = record.Unknown>(path: string, obj: T): string =>
   while (start < parts.length) {
     const found = step(value, parts, start);
     if (found == null) break;
-    const entry =
-      Array.isArray(value) && isContainer(found.value) && "key" in found.value;
-    resolved.push(
-      entry
-        ? String((found.value as record.Unknown).key)
-        : parts.slice(start, found.end).join(SEPARATOR),
-    );
+    const key = isContainer(found.value) ? found.value.key : undefined;
+    const keyed =
+      Array.isArray(value) &&
+      typeof key === "string" &&
+      child(value, key)?.[1] === found.value;
+    resolved.push(keyed ? key : parts.slice(start, found.end).join(SEPARATOR));
     value = found.value;
     start = found.end;
   }

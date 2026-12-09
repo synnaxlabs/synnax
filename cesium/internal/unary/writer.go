@@ -12,16 +12,14 @@ package unary
 import (
 	"context"
 	"sync/atomic"
-	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/control"
+	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/x/config"
-	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
@@ -29,15 +27,14 @@ import (
 )
 
 type WriterConfig struct {
-	// Persist denotes whether the writer writes its data to FS. If Persist is off, no
-	// data is written.
+	// Unstored makes the writer claim, stamp, and commit its series and write no byte
+	// to disk. It does not check the order of an index series.
 	//
-	// [OPTIONAL] - Defaults to true
-	Persist *bool
-	// Bounded limits the writer's control region to the time it has committed, so that
-	// it can write behind another writer. The writer fails to open when another writer
-	// holds its start, and a commit fails when it reaches another region. A bounded
-	// region reports no control transfers.
+	// [OPTIONAL] - Defaults to false
+	Unstored *bool
+	// Bounded limits the writer's claim to the time it has committed, so that it can
+	// write behind another writer. The writer fails to open when another writer holds
+	// its start, and a commit fails when it reaches another claim.
 	//
 	// [OPTIONAL] - Defaults to false
 	Bounded *bool
@@ -45,19 +42,9 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to True
 	EnableAutoCommit *bool
-	// ErrOnUnauthorizedOpen controls whether the writer will return an error on open
-	// when attempting to write to a channel that is does not have authority over.
-	//
-	// [OPTIONAL] - Defaults to false
-	ErrOnUnauthorizedOpen *bool
-	// Subject is the control subject held by the writer.
-	//
-	// [REQUIRED]
-	Subject xcontrol.Subject
-	// Start marks the start of the writer's control region and, unless
-	// Writer.SetDomainStart sets another, of the domain it writes. A zero Start means
-	// the time the writer opens. A non-zero Start fails the open when stored data holds
-	// it.
+	// Start marks the start of the writer's claim and, unless Writer.SetDomainStart
+	// sets another, of the domain it writes. A zero Start means the time the writer
+	// opens. A non-zero Start fails the open when stored data holds it.
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp
@@ -73,11 +60,11 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 1s.
 	AutoIndexPersistInterval telem.TimeSpan
-	// Authority is the control authority held by the writer: higher authority entities
-	// have priority access to the region.
+	// Holder names the writer in the claim.HeldError of a refusal that reaches its
+	// claim. The writer never reads it.
 	//
 	// [OPTIONAL]
-	Authority xcontrol.Authority
+	Holder any
 }
 
 var (
@@ -90,9 +77,7 @@ var (
 // Validate implements config.Config.
 func (c WriterConfig) Validate() error {
 	v := validate.New("unary.writer_config")
-	v.NotEmptyString("subject.key", c.Subject.Key)
-	v.NotNil("err_on_unauthorized_open", c.ErrOnUnauthorizedOpen)
-	v.NotNil("persist", c.Persist)
+	v.NotNil("unstored", c.Unstored)
 	v.NotNil("bounded", c.Bounded)
 	v.NotNil("enable_auto_commit", c.EnableAutoCommit)
 	v.Ternary(
@@ -107,19 +92,14 @@ func (c WriterConfig) Validate() error {
 func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 	c.Start = override.Zero(c.Start, other.Start)
 	c.End = override.Zero(c.End, other.End)
-	c.Subject = override.If(c.Subject, other.Subject, other.Subject.Key != "")
-	c.Authority = override.Numeric(c.Authority, other.Authority)
-	c.Persist = override.Nil(c.Persist, other.Persist)
+	c.Unstored = override.Nil(c.Unstored, other.Unstored)
 	c.Bounded = override.Nil(c.Bounded, other.Bounded)
 	c.EnableAutoCommit = override.Nil(c.EnableAutoCommit, other.EnableAutoCommit)
 	c.AutoIndexPersistInterval = override.Zero(
 		c.AutoIndexPersistInterval,
 		other.AutoIndexPersistInterval,
 	)
-	c.ErrOnUnauthorizedOpen = override.Nil(
-		c.ErrOnUnauthorizedOpen,
-		other.ErrOnUnauthorizedOpen,
-	)
+	c.Holder = override.Nil(c.Holder, other.Holder)
 	return c
 }
 
@@ -132,60 +112,56 @@ func (c WriterConfig) domain() domain.WriterConfig {
 	}
 }
 
-func (c WriterConfig) controlTimeRange(start telem.TimeStamp) telem.TimeRange {
+func (c WriterConfig) claimTimeRange(start telem.TimeStamp) telem.TimeRange {
 	if *c.Bounded {
 		return start.SpanRange(telem.Nanosecond)
 	}
 	return start.Range(lo.Ternary(c.End.IsZero(), telem.TimeStampMax, c.End))
 }
 
-// controlledWriter is used for exchanging control between multiple unary writers. When
-// control is transferred, ownership of the domain writer is moved to the new unary
-// writer. Additional state is included to ensure that write positions and channel
-// information are consistent.
-type controlledWriter struct {
+// sharedWriter is the domain writer that the writers of one claim share, with the state
+// that keeps their write positions consistent.
+type sharedWriter struct {
 	*domain.Writer
-	channelKey channel.Key
 	// alignment tracks the position the next write will start at, as a packed domain
 	// index (upper 32 bits) and sample index (lower 32 bits). Channels indexed by this
 	// one read it to resolve their own alignment, so it is published after every write
-	// rather than only at region creation. This field is accessed atomically because
-	// Gate.Authorize and Gate.PeekResource return a shared pointer to this struct, and
-	// the region's RWMutex is released before the caller accesses the field. This means
-	// one goroutine may write alignment through Authorize while another reads it
-	// through PeekResource concurrently.
+	// rather than only at region creation. It is atomic because DB.WriteCursor reads it
+	// with no use lock while a holder writes it in Claim.Use.
 	alignment atomic.Uint64
-	// tracker holds per-domain offset state shared across every Writer that takes
-	// control of this resource. It is created once when the resource is opened and
-	// survives control handoffs (where a higher-authority Writer joins an existing
-	// region) so that per-sample byte offsets, the cumulative session sample count,
-	// and the current domain start remain consistent across owners. Reset on rollover
-	// via the domain.Writer's OnRollover hook.
+	// tracker holds per-domain offset state shared across every Writer of the claim. It
+	// is created once when the resource is opened, so that per-sample byte offsets, the
+	// cumulative session sample count, and the current domain start stay consistent
+	// across writers. Reset on rollover via the domain.Writer's OnRollover hook.
 	tracker *offsetTracker
-	// highWaterMark is the last index timestamp that any owner persisted. Only valid
-	// for index channels.
+	// highWaterMark is the last stamp that any holder persisted: of its series for an
+	// index, and of the index series written beside its series for a data channel.
 	highWaterMark telem.TimeStamp
+	// stamped is the session sample count at the last data write that gave a stamp. The
+	// samples past it have a stamp only in the index.
+	stamped int64
+	// first is the first writer that wrote in the session, and shared is true once
+	// another writer wrote in it too.
+	first  *Writer
+	shared bool
 	// sessionStart is the start of the resource's first domain since it last ended one.
 	// Commits that resolve their end from the session sample count anchor on it.
 	sessionStart telem.TimeStamp
 	// alignments reserves the alignment domain of each domain after the first.
 	alignments *telem.AlignmentCounter
+	// commits counts the commits of the domain writer.
+	commits uint64
 }
 
-var _ control.Resource = &controlledWriter{}
-
-// ChannelKey implements controller.Resource.
-func (w *controlledWriter) ChannelKey() channel.Key { return w.channelKey }
-
-func (w *controlledWriter) loadAlignment() telem.Alignment {
+func (w *sharedWriter) loadAlignment() telem.Alignment {
 	return telem.Alignment(w.alignment.Load())
 }
 
-func (w *controlledWriter) storeAlignment(a telem.Alignment) {
+func (w *sharedWriter) storeAlignment(a telem.Alignment) {
 	w.alignment.Store(uint64(a))
 }
 
-func (w *controlledWriter) setStart(start telem.TimeStamp) error {
+func (w *sharedWriter) setStart(start telem.TimeStamp) error {
 	if err := w.SetStart(start); err != nil {
 		return err
 	}
@@ -194,7 +170,7 @@ func (w *controlledWriter) setStart(start telem.TimeStamp) error {
 	return nil
 }
 
-func (w *controlledWriter) endDomain(ctx context.Context) error {
+func (w *sharedWriter) endDomain(ctx context.Context) error {
 	if w.Len() == 0 {
 		return nil
 	}
@@ -206,13 +182,13 @@ func (w *controlledWriter) endDomain(ctx context.Context) error {
 		return err
 	}
 	w.tracker.reset()
+	w.stamped, w.first, w.shared = 0, nil, false
 	w.storeAlignment(a)
 	return nil
 }
 
 type Writer struct {
-	// control stores the gate held by the writer in the controller of the unaryDB.
-	control *control.Gate[*controlledWriter]
+	claim *claim.Claim[*sharedWriter]
 	// idx stores the index of the unaryDB (rate or domain).
 	idx *index.Domain
 	// wrapError is a function that wraps any error originating from this writer to
@@ -228,31 +204,31 @@ type Writer struct {
 	// closed stores whether the writer is closed. Operations like Write and Commit do
 	// not succeed on closed writers.
 	closed bool
+	// wroteAt is the commit count of the shared writer at the writer's last write.
+	wroteAt uint64
 }
 
 func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (
 	w *Writer,
-	transfer control.Transfer,
 	err error,
 ) {
-	db.pending.Add(1)
-	defer db.pending.Add(-1)
+	unpin := db.domain.Pin()
+	defer unpin()
 	if db.closed.Load() {
-		return nil, transfer, db.wrapError(ErrDBClosed)
+		return nil, db.wrapError(ErrDBClosed)
 	}
 	cfg, err := config.New(WriterConfig{
-		Persist:                  new(true),
+		Unstored:                 new(false),
 		Bounded:                  new(false),
 		EnableAutoCommit:         new(true),
 		AutoIndexPersistInterval: 1 * telem.Second,
-		ErrOnUnauthorizedOpen:    new(false),
 	}, cfgs...)
 	if err != nil {
-		return nil, transfer, err
+		return nil, err
 	}
 	start := cfg.Start
 	if start.IsZero() {
-		start = telem.Now()
+		start = telem.NewTimeStamp(db.cfg.Clock.Now())
 	}
 	w = &Writer{
 		cfg:         cfg,
@@ -261,20 +237,17 @@ func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (
 		wrapError:   db.wrapError,
 		domainStart: start,
 	}
-	if w.control, transfer, err = db.controller.OpenGate(
-		control.GateConfig[*controlledWriter]{
-			Bounded:               cfg.Bounded,
-			ErrOnUnauthorizedOpen: cfg.ErrOnUnauthorizedOpen,
-			TimeRange:             cfg.controlTimeRange(start),
-			Authority:             cfg.Authority,
-			Subject:               cfg.Subject,
-			OpenResource: func() (*controlledWriter, error) {
+	if w.claim, err = db.claims.Open(
+		claim.Config[*sharedWriter]{
+			Bounded:   *cfg.Bounded,
+			Holder:    cfg.Holder,
+			TimeRange: cfg.claimTimeRange(start),
+			Open: func() (*sharedWriter, error) {
 				a, err := db.leadingAlignment.Next()
 				if err != nil {
 					return nil, err
 				}
-				cw := &controlledWriter{
-					channelKey:   db.cfg.Channel.Key,
+				cw := &sharedWriter{
 					tracker:      db.resolver.newTracker(),
 					sessionStart: start,
 					alignments:   db.leadingAlignment,
@@ -289,9 +262,9 @@ func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (
 			},
 		},
 	); err != nil {
-		return nil, transfer, w.wrapError(err)
+		return nil, w.wrapError(err)
 	}
-	return w, w.visible(transfer), w.wrapError(err)
+	return w, nil
 }
 
 // Write writes series to db in a domain that starts at start.
@@ -301,66 +274,83 @@ func Write(
 	start telem.TimeStamp,
 	series telem.Series,
 ) (err error) {
-	w, _, err := db.OpenWriter(ctx, WriterConfig{
-		Start:     start,
-		Authority: xcontrol.AuthorityAbsolute,
-		Subject:   xcontrol.Subject{Key: uuid.New().String(), Name: "write"},
-	})
+	w, err := db.OpenWriter(ctx, WriterConfig{Start: start})
 	if err != nil {
 		return db.wrapError(err)
 	}
 	w.SetDomainStart(start)
 	defer func() {
-		_, errClose := w.Close()
-		err = db.wrapError(errors.Combine(err, errClose))
+		err = db.wrapError(errors.Combine(err, w.Close()))
 	}()
-	if _, err = w.Write(series); err != nil {
+	if _, _, err = w.write(series, 0, 0, true, nil); err != nil {
 		return err
 	}
 	_, err = w.Commit(ctx)
 	return err
 }
 
-// Write validates and writes the given series, deriving its alignment from the
-// channel's own sample position within the current domain. This is only meaningful for
-// index channels, whose sample positions define the alignment space that every channel
-// they index is expressed in. Data channels must use WriteAt.
-func (w *Writer) Write(series telem.Series) (telem.Alignment, error) {
-	return w.write(series, 0, true)
+// WriteUnless validates and writes series, unless skip returns true for the channel. It
+// derives the alignment from the channel's own sample position in the current domain,
+// so only an index channel uses it. Data channels use WriteAtUnless. It calls a non-nil
+// skip first with no lock and skips at once on true, so a writer that skips takes no
+// claim lock. Otherwise it calls skip again under the claim's lock, so the decision
+// holds for the write. It returns true when it skipped the series.
+func (w *Writer) WriteUnless(
+	series telem.Series,
+	skip func(channel.Key) bool,
+) (telem.Alignment, bool, error) {
+	return w.write(series, 0, 0, true, skip)
 }
 
-// WriteAt validates and writes the given series, stamping it with a, an alignment
-// resolved in the sample space of this channel's index. Returns the alignment of the
-// first sample written.
-func (w *Writer) WriteAt(
+// WriteAtUnless validates and writes series, unless skip returns true for the channel.
+// It stamps series with a, an alignment in the sample space of the channel's index.
+// When last is not zero, it is the last stamp of the index series written with series,
+// and the domain commits through it. It calls skip as WriteUnless does. It returns the
+// alignment of the first sample written, and true when it skipped the series.
+func (w *Writer) WriteAtUnless(
 	series telem.Series,
 	a telem.Alignment,
-) (telem.Alignment, error) {
-	return w.write(series, a, false)
+	last telem.TimeStamp,
+	skip func(channel.Key) bool,
+) (telem.Alignment, bool, error) {
+	return w.write(series, a, last, false, skip)
 }
 
 func (w *Writer) write(
 	series telem.Series,
 	a telem.Alignment,
+	last telem.TimeStamp,
 	derive bool,
-) (telem.Alignment, error) {
+	skip func(channel.Key) bool,
+) (telem.Alignment, bool, error) {
 	if w.closed {
-		return 0, w.wrapError(ErrWriterClosed)
+		return 0, false, w.wrapError(ErrWriterClosed)
 	}
 	if err := w.Channel.ValidateSeries(series); err != nil {
-		return 0, w.wrapError(err)
+		return 0, false, w.wrapError(err)
 	}
-	err := w.control.Authorize(func(dw *controlledWriter) error {
+	if skip != nil && skip(w.Channel.Key) {
+		return 0, true, nil
+	}
+	skipped := false
+	err := w.claim.Use(func(dw *sharedWriter) error {
+		if skip != nil && skip(w.Channel.Key) {
+			skipped = true
+			return nil
+		}
 		mark := dw.highWaterMark
-		if w.Channel.IsIndex && *w.cfg.Persist {
+		stored := !*w.cfg.Unstored
+		if w.Channel.IsIndex && stored {
 			var err error
 			if mark, err = checkOrder(mark, series); err != nil {
 				return err
 			}
+		} else if !w.Channel.IsIndex {
+			mark = max(mark, last)
 		}
-		if *w.cfg.Persist && dw.Len() == 0 {
+		if stored && dw.Len() == 0 {
 			// Move first, so that no delete can reach the domain setStart checks.
-			if err := w.control.MoveStart(w.domainStart); err != nil {
+			if err := w.claim.MoveStart(w.domainStart); err != nil {
 				return err
 			}
 			if err := dw.setStart(w.domainStart); err != nil {
@@ -368,66 +358,73 @@ func (w *Writer) write(
 			}
 		}
 		if derive {
-			// The tracker is only fed when persisting, so in stream-only mode the
-			// published cursor is the sole record of where the next write lands.
-			if *w.cfg.Persist {
+			// The tracker counts only stored samples, so an unstored writer derives
+			// from the published cursor alone.
+			a = dw.loadAlignment()
+			if stored {
 				a = telem.NewAlignment(
-					dw.loadAlignment().DomainIndex(),
+					a.DomainIndex(),
 					uint32(dw.tracker.count(dw.Writer)),
 				)
-			} else {
-				a = dw.loadAlignment()
 			}
 		}
 		// Publish where the next write lands before this one is on disk, so a channel
 		// resolving its alignment against this one reserves the slot after this write
 		// instead of colliding with it.
 		dw.storeAlignment(a.AddSamples(uint32(series.Len())))
-		if *w.cfg.Persist {
-			baseOffset := uint32(dw.tracker.domainBytes)
-			dw.tracker.record(series.Data, baseOffset)
-			if _, err := dw.Write(series.Data); err != nil {
-				return err
-			}
-			dw.highWaterMark = mark
+		if !stored {
+			w.wroteAt = dw.commits
+			return nil
 		}
+		baseOffset := uint32(dw.tracker.domainBytes)
+		dw.tracker.record(series.Data, baseOffset)
+		if _, err := dw.Write(series.Data); err != nil {
+			return err
+		}
+		dw.highWaterMark = mark
+		if dw.first == nil {
+			dw.first = w
+		}
+		dw.shared = dw.shared || dw.first != w
+		if last != 0 {
+			dw.stamped = dw.tracker.count(dw.Writer)
+		}
+		w.wroteAt = dw.commits
 		return nil
 	})
 	if err != nil {
-		return 0, w.wrapError(err)
+		return 0, false, w.wrapError(err)
 	}
-	return a, nil
+	return a, skipped, nil
 }
 
 // SetDomainStart sets where the writer's domain starts, in place of Start. It applies
 // at the next persisted write, and only while the domain holds no data. The writer's
-// control region moves to the start, unless the writer is bounded and the start comes
-// after the region.
+// claim moves to the start, unless the writer is bounded and the start comes after the
+// claim.
 func (w *Writer) SetDomainStart(start telem.TimeStamp) { w.domainStart = start }
 
-// EndDomain ends the domain the writer holds, discarding any uncommitted samples. The
-// next persisted write starts a new domain in a new alignment domain, at the start
-// given to SetDomainStart. EndDomain does nothing when the domain holds no data.
-func (w *Writer) EndDomain(ctx context.Context) error {
+// EndDomainUnless ends the domain the writer holds, discarding any uncommitted samples,
+// unless skip returns true for the channel. It calls a non-nil skip under the claim's
+// lock, so the decision holds for the end. The next persisted write starts a new domain
+// in a new alignment domain, at the start given to SetDomainStart. EndDomainUnless does
+// nothing when the domain holds no data. It returns true when it skipped the end.
+func (w *Writer) EndDomainUnless(
+	ctx context.Context,
+	skip func(channel.Key) bool,
+) (bool, error) {
 	if w.closed {
-		return w.wrapError(ErrWriterClosed)
+		return false, w.wrapError(ErrWriterClosed)
 	}
-	return w.wrapError(w.control.Authorize(func(dw *controlledWriter) error {
+	skipped := false
+	err := w.claim.Use(func(dw *sharedWriter) error {
+		if skip != nil && skip(w.Channel.Key) {
+			skipped = true
+			return nil
+		}
 		return dw.endDomain(ctx)
-	}))
-}
-
-func (w *Writer) SetAuthority(a xcontrol.Authority) control.Transfer {
-	return w.visible(w.control.SetAuthority(a))
-}
-
-// visible hides a transfer of a bounded writer, which says nothing about who controls
-// the channel.
-func (w *Writer) visible(t control.Transfer) control.Transfer {
-	if *w.cfg.Bounded {
-		return control.Transfer{}
-	}
-	return t
+	})
+	return skipped, w.wrapError(err)
 }
 
 // checkOrder returns the last timestamp in series, or mark if series is empty. It
@@ -450,12 +447,12 @@ func checkOrder(mark telem.TimeStamp, series telem.Series) (telem.TimeStamp, err
 }
 
 // Persist writes the index of the channel's domains to disk, so that a reopen of the DB
-// sees every commit made before the call. It needs no control of the channel.
+// sees every commit made before the call.
 func (w *Writer) Persist() error {
 	if w.closed {
 		return w.wrapError(ErrWriterClosed)
 	}
-	return w.wrapError(w.control.PeekResource().Persist())
+	return w.wrapError(w.claim.Resource().Persist())
 }
 
 // Commit commits the written series to the database.
@@ -463,80 +460,191 @@ func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
 	if w.closed {
 		return 0, w.wrapError(ErrWriterClosed)
 	}
-	ts, err := w.commitWithEnd(ctx, telem.TimeStamp(0), nil)
+	ts, _, _, err := w.commitWithEnd(ctx, telem.TimeStamp(0), nil, nil, false)
 	if err != nil {
 		return 0, w.wrapError(err)
 	}
 	return ts, nil
 }
 
-// CommitWithEnd commits the written series with end as the end of the domain. When g is
-// not nil, readers see the commit only once g publishes.
-func (w *Writer) CommitWithEnd(
+// stored reports whether a commit after the writer's last write stored its series
+// through end: the domain that the writer shares with the other holders of its claim
+// reaches end or starts at or after it.
+func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
+	return dw.commits > w.wroteAt && (dw.CommitEnd() >= end || !dw.Start.Before(end))
+}
+
+// CommitHeldUnless commits the written series with end as the end of the domain, unless
+// skip returns true for the channel. The commit ends past the stamp of the last sample
+// of the domain when that is after end. It leaves the commit when a commit after
+// the writer's last write stored its series through end: the domain that the writer
+// shares with the other holders of its claim reaches end or starts at or after it. When
+// g is not nil, readers see the commit only once g publishes. It calls a non-nil skip
+// first with no lock and skips at once on true. Otherwise it calls skip again under the
+// claim's lock, so the decision holds for the commit. It returns true for left when it
+// leaves the commit, and true for skipped when it skips the commit for skip.
+func (w *Writer) CommitHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
 	g *domain.Group,
-) (err error) {
+	skip func(channel.Key) bool,
+) (left, skipped bool, err error) {
 	if w.closed {
-		return w.wrapError(ErrWriterClosed)
+		return false, false, w.wrapError(ErrWriterClosed)
 	}
-	_, err = w.commitWithEnd(ctx, end, g)
-	return w.wrapError(err)
+	if skip != nil && skip(w.Channel.Key) {
+		return false, true, nil
+	}
+	_, skipped, left, err = w.commitWithEnd(ctx, end, g, skip, true)
+	return left, skipped, w.wrapError(err)
+}
+
+// CommitIndexHeldUnless commits the written series as CommitHeldUnless does, then calls
+// then. It does both under the claim's lock, so no holder of the claim writes between
+// them. It checks whether to leave the commit before it calls skip, so another holder's
+// stored stamps let the data of a group commit while skip holds its index. It calls
+// then after a commit or a leave, never after a skip, and returns the error of then as
+// it is. then can lock the claims of other channels, so code that holds one of those
+// claims must not wait for this one.
+func (w *Writer) CommitIndexHeldUnless(
+	ctx context.Context,
+	end telem.TimeStamp,
+	g *domain.Group,
+	skip func(channel.Key) bool,
+	then func() error,
+) (left, skipped bool, err error) {
+	if w.closed {
+		return false, false, w.wrapError(ErrWriterClosed)
+	}
+	var thenErr error
+	err = w.claim.Use(func(dw *sharedWriter) error {
+		if left = w.stored(dw, end); !left {
+			if skipped = skip != nil && skip(w.Channel.Key); skipped {
+				return nil
+			}
+			if _, err := w.commitTo(ctx, dw, end, g); err != nil {
+				return err
+			}
+		}
+		thenErr = then()
+		return nil
+	})
+	switch {
+	case err != nil:
+		return false, false, w.wrapError(err)
+	case thenErr != nil:
+		return false, false, thenErr
+	}
+	return left, skipped, nil
 }
 
 func (w *Writer) commitWithEnd(
 	ctx context.Context,
 	end telem.TimeStamp,
 	g *domain.Group,
-) (telem.TimeStamp, error) {
-	err := w.control.Authorize(func(dw *controlledWriter) error {
-		if end.IsZero() && w.Channel.IsIndex {
-			end = dw.highWaterMark + 1
-		} else if end.IsZero() {
-			// Subtract 1 because we want the timestamp of the last written sample.
-			// Anchor on the session start with the cumulative session sample count,
-			// since after a rollover the per-domain start is "previous commit end +
-			// 1ns" which is not a sample boundary in the index.
-			approx, err := w.idx.Stamp(
-				ctx,
-				dw.sessionStart,
-				dw.tracker.count(dw.Writer)-1,
-				index.MustBeContinuous,
-			)
-			if err != nil {
-				return err
-			}
-			if !approx.Exact() {
-				return index.NewDiscontinuousStampError(dw.sessionStart)
-			}
-			// Add 1 to the end timestamp because the end timestamp is exclusive.
-			end = approx.Lower + 1
+	skip func(channel.Key) bool,
+	leaveHeld bool,
+) (telem.TimeStamp, bool, bool, error) {
+	skipped, left := false, false
+	err := w.claim.Use(func(dw *sharedWriter) error {
+		if skip != nil && skip(w.Channel.Key) {
+			skipped = true
+			return nil
 		}
-		if *w.cfg.Bounded {
-			if err := w.control.Reach(end); err != nil {
-				return err
-			}
+		if leaveHeld && w.stored(dw, end) {
+			left = true
+			return nil
 		}
-		if err := dw.Commit(ctx, end, g); err != nil {
-			return err
-		}
-		dw.tracker.publish(end)
-		return nil
+		var err error
+		end, err = w.commitTo(ctx, dw, end, g)
+		return err
 	})
 	if err != nil {
+		return 0, false, false, err
+	}
+	return end, skipped, left, nil
+}
+
+// lastStamp returns the stamp of sample n-1 of the session of dw, the last sample of
+// the domain, through the index. It returns zero when the index does not stamp that
+// sample yet.
+func (w *Writer) lastStamp(
+	ctx context.Context,
+	dw *sharedWriter,
+	n int64,
+) (telem.TimeStamp, error) {
+	approx, err := w.idx.Stamp(ctx, dw.sessionStart, n-1, index.MustBeContinuous)
+	if errors.Is(err, index.ErrDiscontinuous) || err == nil && !approx.Exact() {
+		return 0, nil
+	}
+	return approx.Lower, err
+}
+
+// commitTo commits the written series of dw with end as the end of the domain, and
+// returns that end. A zero end commits to the last written sample. The commit ends past
+// the last stamp that a holder of the claim gave, and, for data samples past it, past
+// the stamp of the last one once the index holds it. The caller holds the claim's lock.
+func (w *Writer) commitTo(
+	ctx context.Context,
+	dw *sharedWriter,
+	end telem.TimeStamp,
+	g *domain.Group,
+) (telem.TimeStamp, error) {
+	if end.IsZero() && !w.Channel.IsIndex {
+		// Subtract 1 because we want the timestamp of the last written sample. Anchor
+		// on the session start with the cumulative session sample count, since after a
+		// rollover the per-domain start is "previous commit end + 1ns" which is not a
+		// sample boundary in the index.
+		approx, err := w.idx.Stamp(
+			ctx,
+			dw.sessionStart,
+			dw.tracker.count(dw.Writer)-1,
+			index.MustBeContinuous,
+		)
+		if err != nil {
+			return 0, err
+		}
+		if !approx.Exact() {
+			return 0, index.NewDiscontinuousStampError(dw.sessionStart)
+		}
+		// Add 1 to the end timestamp because the end timestamp is exclusive.
+		end = approx.Lower + 1
+	}
+	// Another holder of the claim may have written samples through a later stamp.
+	end = max(end, dw.highWaterMark+1)
+	// A sample that another writer of the session wrote with no stamp may lie past end.
+	if !w.Channel.IsIndex && dw.shared {
+		if n := dw.tracker.count(dw.Writer); n > dw.stamped {
+			last, err := w.lastStamp(ctx, dw, n)
+			if err != nil {
+				return 0, err
+			}
+			end = max(end, last+1)
+		}
+	}
+	if *w.cfg.Bounded {
+		if err := w.claim.Reach(end); err != nil {
+			return 0, err
+		}
+	}
+	if err := dw.Commit(ctx, end, g); err != nil {
 		return 0, err
 	}
+	dw.commits++
+	dw.tracker.publish(end)
 	return end, nil
 }
 
-func (w *Writer) Close() (control.Transfer, error) {
+// Close releases the writer's claim, and closes the shared domain writer when the claim
+// was the last of its region.
+func (w *Writer) Close() error {
 	if w.closed {
-		return control.Transfer{}, nil
+		return nil
 	}
 	w.closed = true
-	dw, t := w.control.Release()
-	if t.IsRelease() {
-		return w.visible(t), w.wrapError(dw.Close())
+	dw, last := w.claim.Release()
+	if last {
+		return w.wrapError(dw.Close())
 	}
-	return w.visible(t), nil
+	return nil
 }

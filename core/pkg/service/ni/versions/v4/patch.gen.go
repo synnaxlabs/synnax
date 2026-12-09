@@ -56,13 +56,11 @@ func (arc *AnalogReadConfig) HashContent(h *content.Hash) {
 func (awc *AnalogWriteConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "key":
-		return patch.Value(&awc.WriteConfig.WriteConfig.PersistConfig.StartConfig.KeyedConfig.Key, c.Next())
+		return patch.Value(&awc.WriteConfig.PersistConfig.StartConfig.KeyedConfig.Key, c.Next())
 	case "auto_start":
-		return patch.Value(&awc.WriteConfig.WriteConfig.PersistConfig.StartConfig.AutoStart, c.Next())
+		return patch.Value(&awc.WriteConfig.PersistConfig.StartConfig.AutoStart, c.Next())
 	case "data_saving_disabled":
-		return patch.Value(&awc.WriteConfig.WriteConfig.PersistConfig.DataSavingDisabled, c.Next())
-	case "device":
-		return patch.Value(&awc.WriteConfig.WriteConfig.Device, c.Next())
+		return patch.Value(&awc.WriteConfig.PersistConfig.DataSavingDisabled, c.Next())
 	case "state_rate":
 		return patch.Defaulted(&awc.WriteConfig.StateRate, c.Next(), func(def *AnalogWriteConfig) {
 			awc.WriteConfig.StateRate = def.WriteConfig.StateRate
@@ -76,9 +74,8 @@ func (awc *AnalogWriteConfig) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (awc *AnalogWriteConfig) HashContent(h *content.Hash) {
-	h.Bool(awc.WriteConfig.WriteConfig.PersistConfig.StartConfig.AutoStart)
-	h.Bool(awc.WriteConfig.WriteConfig.PersistConfig.DataSavingDisabled)
-	h.String(awc.WriteConfig.WriteConfig.Device)
+	h.Bool(awc.WriteConfig.PersistConfig.StartConfig.AutoStart)
+	h.Bool(awc.WriteConfig.PersistConfig.DataSavingDisabled)
 	h.Float(float64(awc.WriteConfig.StateRate))
 	h.Len(len(awc.Channels))
 	for i0 := range awc.Channels {
@@ -135,6 +132,8 @@ func (dic *DIChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&dic.Channel, c.Next())
 	case "port":
 		return patch.Value(&dic.Port, c.Next())
+	case "device":
+		return patch.OptionalValue(&dic.Device, c.Next())
 	case "line":
 		return patch.Value(&dic.Line, c.Next())
 	default:
@@ -151,6 +150,12 @@ func (dic *DIChannel) HashContent(h *content.Hash) {
 	h.Bool(dic.Disabled)
 	h.Uint(uint64(dic.Channel))
 	h.Uint(uint64(dic.Port))
+	if dic.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*dic.Device)[:])
+	}
 	h.Uint(uint64(dic.Line))
 }
 
@@ -171,6 +176,8 @@ func (doc *DOChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&doc.StateChannelName, c.Next())
 	case "port":
 		return patch.Value(&doc.Port, c.Next())
+	case "device":
+		return patch.OptionalValue(&doc.Device, c.Next())
 	case "line":
 		return patch.Value(&doc.Line, c.Next())
 	default:
@@ -189,6 +196,12 @@ func (doc *DOChannel) HashContent(h *content.Hash) {
 	h.String(doc.CmdChannelName)
 	h.String(doc.StateChannelName)
 	h.Uint(uint64(doc.Port))
+	if doc.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*doc.Device)[:])
+	}
 	h.Uint(uint64(doc.Line))
 }
 
@@ -209,8 +222,6 @@ func (drc *DigitalReadConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&drc.ReadConfig.StreamRate, c.Next(), func(def *DigitalReadConfig) {
 			drc.ReadConfig.StreamRate = def.ReadConfig.StreamRate
 		})
-	case "device":
-		return patch.Value(&drc.Device, c.Next())
 	case "channels":
 		return patch.List(&drc.Channels, c.Next())
 	default:
@@ -224,7 +235,6 @@ func (drc *DigitalReadConfig) HashContent(h *content.Hash) {
 	h.Bool(drc.ReadConfig.PersistConfig.DataSavingDisabled)
 	h.Float(float64(drc.ReadConfig.SampleRate))
 	h.Float(float64(drc.ReadConfig.StreamRate))
-	h.String(drc.Device)
 	h.Len(len(drc.Channels))
 	for i0 := range drc.Channels {
 		drc.Channels[i0].HashContent(h)
@@ -235,13 +245,11 @@ func (drc *DigitalReadConfig) HashContent(h *content.Hash) {
 func (dwc *DigitalWriteConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "key":
-		return patch.Value(&dwc.WriteConfig.WriteConfig.PersistConfig.StartConfig.KeyedConfig.Key, c.Next())
+		return patch.Value(&dwc.WriteConfig.PersistConfig.StartConfig.KeyedConfig.Key, c.Next())
 	case "auto_start":
-		return patch.Value(&dwc.WriteConfig.WriteConfig.PersistConfig.StartConfig.AutoStart, c.Next())
+		return patch.Value(&dwc.WriteConfig.PersistConfig.StartConfig.AutoStart, c.Next())
 	case "data_saving_disabled":
-		return patch.Value(&dwc.WriteConfig.WriteConfig.PersistConfig.DataSavingDisabled, c.Next())
-	case "device":
-		return patch.Value(&dwc.WriteConfig.WriteConfig.Device, c.Next())
+		return patch.Value(&dwc.WriteConfig.PersistConfig.DataSavingDisabled, c.Next())
 	case "state_rate":
 		return patch.Defaulted(&dwc.WriteConfig.StateRate, c.Next(), func(def *DigitalWriteConfig) {
 			dwc.WriteConfig.StateRate = def.WriteConfig.StateRate
@@ -255,9 +263,8 @@ func (dwc *DigitalWriteConfig) Patch(c patch.Cursor) error {
 
 // HashContent writes the content of the value to h, without its keys.
 func (dwc *DigitalWriteConfig) HashContent(h *content.Hash) {
-	h.Bool(dwc.WriteConfig.WriteConfig.PersistConfig.StartConfig.AutoStart)
-	h.Bool(dwc.WriteConfig.WriteConfig.PersistConfig.DataSavingDisabled)
-	h.String(dwc.WriteConfig.WriteConfig.Device)
+	h.Bool(dwc.WriteConfig.PersistConfig.StartConfig.AutoStart)
+	h.Bool(dwc.WriteConfig.PersistConfig.DataSavingDisabled)
 	h.Float(float64(dwc.WriteConfig.StateRate))
 	h.Len(len(dwc.Channels))
 	for i0 := range dwc.Channels {
@@ -842,7 +849,7 @@ func (aivc *AIVoltageChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aivc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aivc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aivc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aivc.MinMaxVal.Range, c.Next(), func(def *AIVoltageChannel) {
 			aivc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -869,7 +876,12 @@ func (aivc *AIVoltageChannel) HashContent(h *content.Hash) {
 	h.Bool(aivc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aivc.BaseAIChannel.Channel))
 	h.Uint(uint64(aivc.BaseAIChannel.Port))
-	h.String(aivc.BaseAIChannel.Device)
+	if aivc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aivc.BaseAIChannel.Device)[:])
+	}
 	aivc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aivc.Terminal.TerminalConfig))
 	aivc.CustomScale.CustomScale.HashContent(h)
@@ -889,7 +901,7 @@ func (aiac *AIAccelChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aiac.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aiac.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aiac.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aiac.MinMaxVal.Range, c.Next(), func(def *AIAccelChannel) {
 			aiac.MinMaxVal.Range = def.MinMaxVal.Range
@@ -932,7 +944,12 @@ func (aiac *AIAccelChannel) HashContent(h *content.Hash) {
 	h.Bool(aiac.BaseAIChannel.Disabled)
 	h.Uint(uint64(aiac.BaseAIChannel.Channel))
 	h.Uint(uint64(aiac.BaseAIChannel.Port))
-	h.String(aiac.BaseAIChannel.Device)
+	if aiac.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aiac.BaseAIChannel.Device)[:])
+	}
 	aiac.MinMaxVal.Range.HashContent(h)
 	h.String(string(aiac.Terminal.TerminalConfig))
 	h.Float(aiac.Sensitivity.Sensitivity)
@@ -957,7 +974,7 @@ func (aibc *AIBridgeChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aibc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aibc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aibc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aibc.MinMaxVal.Range, c.Next(), func(def *AIBridgeChannel) {
 			aibc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -998,7 +1015,12 @@ func (aibc *AIBridgeChannel) HashContent(h *content.Hash) {
 	h.Bool(aibc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aibc.BaseAIChannel.Channel))
 	h.Uint(uint64(aibc.BaseAIChannel.Port))
-	h.String(aibc.BaseAIChannel.Device)
+	if aibc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aibc.BaseAIChannel.Device)[:])
+	}
 	aibc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aibc.Bridge.BridgeConfig))
 	h.Float(aibc.Bridge.NominalBridgeResistance)
@@ -1022,7 +1044,7 @@ func (aicc *AICurrentChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aicc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aicc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aicc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aicc.MinMaxVal.Range, c.Next(), func(def *AICurrentChannel) {
 			aicc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -1057,7 +1079,12 @@ func (aicc *AICurrentChannel) HashContent(h *content.Hash) {
 	h.Bool(aicc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aicc.BaseAIChannel.Channel))
 	h.Uint(uint64(aicc.BaseAIChannel.Port))
-	h.String(aicc.BaseAIChannel.Device)
+	if aicc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aicc.BaseAIChannel.Device)[:])
+	}
 	aicc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aicc.Terminal.TerminalConfig))
 	aicc.CustomScale.CustomScale.HashContent(h)
@@ -1079,7 +1106,7 @@ func (aifbtc *AIForceBridgeTableChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aifbtc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aifbtc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aifbtc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aifbtc.MinMaxVal.Range, c.Next(), func(def *AIForceBridgeTableChannel) {
 			aifbtc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -1132,7 +1159,12 @@ func (aifbtc *AIForceBridgeTableChannel) HashContent(h *content.Hash) {
 	h.Bool(aifbtc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aifbtc.BaseAIChannel.Channel))
 	h.Uint(uint64(aifbtc.BaseAIChannel.Port))
-	h.String(aifbtc.BaseAIChannel.Device)
+	if aifbtc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aifbtc.BaseAIChannel.Device)[:])
+	}
 	aifbtc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aifbtc.Bridge.BridgeConfig))
 	h.Float(aifbtc.Bridge.NominalBridgeResistance)
@@ -1166,7 +1198,7 @@ func (aifbtplc *AIForceBridgeTwoPointLinChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aifbtplc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aifbtplc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aifbtplc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aifbtplc.MinMaxVal.Range, c.Next(), func(def *AIForceBridgeTwoPointLinChannel) {
 			aifbtplc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -1227,7 +1259,12 @@ func (aifbtplc *AIForceBridgeTwoPointLinChannel) HashContent(h *content.Hash) {
 	h.Bool(aifbtplc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aifbtplc.BaseAIChannel.Channel))
 	h.Uint(uint64(aifbtplc.BaseAIChannel.Port))
-	h.String(aifbtplc.BaseAIChannel.Device)
+	if aifbtplc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aifbtplc.BaseAIChannel.Device)[:])
+	}
 	aifbtplc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aifbtplc.Bridge.BridgeConfig))
 	h.Float(aifbtplc.Bridge.NominalBridgeResistance)
@@ -1257,7 +1294,7 @@ func (aifiepec *AIForceIEPEChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aifiepec.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aifiepec.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aifiepec.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aifiepec.MinMaxVal.Range, c.Next(), func(def *AIForceIEPEChannel) {
 			aifiepec.MinMaxVal.Range = def.MinMaxVal.Range
@@ -1300,7 +1337,12 @@ func (aifiepec *AIForceIEPEChannel) HashContent(h *content.Hash) {
 	h.Bool(aifiepec.BaseAIChannel.Disabled)
 	h.Uint(uint64(aifiepec.BaseAIChannel.Channel))
 	h.Uint(uint64(aifiepec.BaseAIChannel.Port))
-	h.String(aifiepec.BaseAIChannel.Device)
+	if aifiepec.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aifiepec.BaseAIChannel.Device)[:])
+	}
 	aifiepec.MinMaxVal.Range.HashContent(h)
 	h.String(string(aifiepec.Terminal.TerminalConfig))
 	h.Float(aifiepec.Sensitivity.Sensitivity)
@@ -1325,7 +1367,7 @@ func (aimc *AIMicrophoneChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aimc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aimc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aimc.BaseAIChannel.Device, c.Next())
 	case "terminal_config":
 		return patch.Defaulted(&aimc.Terminal.TerminalConfig, c.Next(), func(def *AIMicrophoneChannel) {
 			aimc.Terminal.TerminalConfig = def.Terminal.TerminalConfig
@@ -1358,7 +1400,12 @@ func (aimc *AIMicrophoneChannel) HashContent(h *content.Hash) {
 	h.Bool(aimc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aimc.BaseAIChannel.Channel))
 	h.Uint(uint64(aimc.BaseAIChannel.Port))
-	h.String(aimc.BaseAIChannel.Device)
+	if aimc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aimc.BaseAIChannel.Device)[:])
+	}
 	h.String(string(aimc.Terminal.TerminalConfig))
 	h.String(string(aimc.CurrentExcitation.CurrentExcitSource))
 	h.Float(aimc.CurrentExcitation.CurrentExcitVal)
@@ -1381,7 +1428,7 @@ func (aipbtc *AIPressureBridgeTableChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aipbtc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aipbtc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aipbtc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aipbtc.MinMaxVal.Range, c.Next(), func(def *AIPressureBridgeTableChannel) {
 			aipbtc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -1434,7 +1481,12 @@ func (aipbtc *AIPressureBridgeTableChannel) HashContent(h *content.Hash) {
 	h.Bool(aipbtc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aipbtc.BaseAIChannel.Channel))
 	h.Uint(uint64(aipbtc.BaseAIChannel.Port))
-	h.String(aipbtc.BaseAIChannel.Device)
+	if aipbtc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aipbtc.BaseAIChannel.Device)[:])
+	}
 	aipbtc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aipbtc.Bridge.BridgeConfig))
 	h.Float(aipbtc.Bridge.NominalBridgeResistance)
@@ -1468,7 +1520,7 @@ func (aipbtplc *AIPressureBridgeTwoPointLinChannel) Patch(c patch.Cursor) error 
 	case "port":
 		return patch.Value(&aipbtplc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aipbtplc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aipbtplc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aipbtplc.MinMaxVal.Range, c.Next(), func(def *AIPressureBridgeTwoPointLinChannel) {
 			aipbtplc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -1529,7 +1581,12 @@ func (aipbtplc *AIPressureBridgeTwoPointLinChannel) HashContent(h *content.Hash)
 	h.Bool(aipbtplc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aipbtplc.BaseAIChannel.Channel))
 	h.Uint(uint64(aipbtplc.BaseAIChannel.Port))
-	h.String(aipbtplc.BaseAIChannel.Device)
+	if aipbtplc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aipbtplc.BaseAIChannel.Device)[:])
+	}
 	aipbtplc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aipbtplc.Bridge.BridgeConfig))
 	h.Float(aipbtplc.Bridge.NominalBridgeResistance)
@@ -1559,7 +1616,7 @@ func (airc *AIResistanceChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&airc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&airc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&airc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&airc.MinMaxVal.Range, c.Next(), func(def *AIResistanceChannel) {
 			airc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -1592,7 +1649,12 @@ func (airc *AIResistanceChannel) HashContent(h *content.Hash) {
 	h.Bool(airc.BaseAIChannel.Disabled)
 	h.Uint(uint64(airc.BaseAIChannel.Channel))
 	h.Uint(uint64(airc.BaseAIChannel.Port))
-	h.String(airc.BaseAIChannel.Device)
+	if airc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*airc.BaseAIChannel.Device)[:])
+	}
 	airc.MinMaxVal.Range.HashContent(h)
 	h.String(string(airc.Resistance.ResistanceConfig))
 	h.String(string(airc.CurrentExcitation.CurrentExcitSource))
@@ -1614,7 +1676,7 @@ func (airtdc *AIRTDChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&airtdc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&airtdc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&airtdc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&airtdc.MinMaxVal.Range, c.Next(), func(def *AIRTDChannel) {
 			airtdc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -1650,7 +1712,12 @@ func (airtdc *AIRTDChannel) HashContent(h *content.Hash) {
 	h.Bool(airtdc.BaseAIChannel.Disabled)
 	h.Uint(uint64(airtdc.BaseAIChannel.Channel))
 	h.Uint(uint64(airtdc.BaseAIChannel.Port))
-	h.String(airtdc.BaseAIChannel.Device)
+	if airtdc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*airtdc.BaseAIChannel.Device)[:])
+	}
 	airtdc.MinMaxVal.Range.HashContent(h)
 	h.String(string(airtdc.Resistance.ResistanceConfig))
 	h.String(string(airtdc.CurrentExcitation.CurrentExcitSource))
@@ -1674,7 +1741,7 @@ func (aisgc *AIStrainGaugeChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aisgc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aisgc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aisgc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aisgc.MinMaxVal.Range, c.Next(), func(def *AIStrainGaugeChannel) {
 			aisgc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -1717,7 +1784,12 @@ func (aisgc *AIStrainGaugeChannel) HashContent(h *content.Hash) {
 	h.Bool(aisgc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aisgc.BaseAIChannel.Channel))
 	h.Uint(uint64(aisgc.BaseAIChannel.Port))
-	h.String(aisgc.BaseAIChannel.Device)
+	if aisgc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aisgc.BaseAIChannel.Device)[:])
+	}
 	aisgc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aisgc.VoltageExcitation.VoltageExcitSource))
 	h.Float(aisgc.VoltageExcitation.VoltageExcitVal)
@@ -1742,7 +1814,7 @@ func (aitbc *AITempBuiltinChannel) Patch(c patch.Cursor) error {
 	case "channel":
 		return patch.Value(&aitbc.Channel, c.Next())
 	case "device":
-		return patch.Value(&aitbc.Device, c.Next())
+		return patch.OptionalValue(&aitbc.Device, c.Next())
 	case "units":
 		return patch.Defaulted(&aitbc.Units, c.Next(), func(def *AITempBuiltinChannel) {
 			aitbc.Units = def.Units
@@ -1757,7 +1829,12 @@ func (aitbc *AITempBuiltinChannel) HashContent(h *content.Hash) {
 	h.String(aitbc.Name)
 	h.Bool(aitbc.Disabled)
 	h.Uint(uint64(aitbc.Channel))
-	h.String(aitbc.Device)
+	if aitbc.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aitbc.Device)[:])
+	}
 	h.String(string(aitbc.Units))
 }
 
@@ -1775,7 +1852,7 @@ func (aitc *AIThermocoupleChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aitc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aitc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aitc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aitc.MinMaxVal.Range, c.Next(), func(def *AIThermocoupleChannel) {
 			aitc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -1806,7 +1883,12 @@ func (aitc *AIThermocoupleChannel) HashContent(h *content.Hash) {
 	h.Bool(aitc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aitc.BaseAIChannel.Channel))
 	h.Uint(uint64(aitc.BaseAIChannel.Port))
-	h.String(aitc.BaseAIChannel.Device)
+	if aitc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aitc.BaseAIChannel.Device)[:])
+	}
 	aitc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aitc.Units))
 	h.String(string(aitc.ThermocoupleType))
@@ -1827,7 +1909,7 @@ func (aitbtc *AITorqueBridgeTableChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aitbtc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aitbtc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aitbtc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aitbtc.MinMaxVal.Range, c.Next(), func(def *AITorqueBridgeTableChannel) {
 			aitbtc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -1880,7 +1962,12 @@ func (aitbtc *AITorqueBridgeTableChannel) HashContent(h *content.Hash) {
 	h.Bool(aitbtc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aitbtc.BaseAIChannel.Channel))
 	h.Uint(uint64(aitbtc.BaseAIChannel.Port))
-	h.String(aitbtc.BaseAIChannel.Device)
+	if aitbtc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aitbtc.BaseAIChannel.Device)[:])
+	}
 	aitbtc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aitbtc.Bridge.BridgeConfig))
 	h.Float(aitbtc.Bridge.NominalBridgeResistance)
@@ -1914,7 +2001,7 @@ func (aitbtplc *AITorqueBridgeTwoPointLinChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aitbtplc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aitbtplc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aitbtplc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aitbtplc.MinMaxVal.Range, c.Next(), func(def *AITorqueBridgeTwoPointLinChannel) {
 			aitbtplc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -1975,7 +2062,12 @@ func (aitbtplc *AITorqueBridgeTwoPointLinChannel) HashContent(h *content.Hash) {
 	h.Bool(aitbtplc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aitbtplc.BaseAIChannel.Channel))
 	h.Uint(uint64(aitbtplc.BaseAIChannel.Port))
-	h.String(aitbtplc.BaseAIChannel.Device)
+	if aitbtplc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aitbtplc.BaseAIChannel.Device)[:])
+	}
 	aitbtplc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aitbtplc.Bridge.BridgeConfig))
 	h.Float(aitbtplc.Bridge.NominalBridgeResistance)
@@ -2005,7 +2097,7 @@ func (aiviepec *AIVelocityIEPEChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aiviepec.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aiviepec.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aiviepec.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aiviepec.MinMaxVal.Range, c.Next(), func(def *AIVelocityIEPEChannel) {
 			aiviepec.MinMaxVal.Range = def.MinMaxVal.Range
@@ -2048,7 +2140,12 @@ func (aiviepec *AIVelocityIEPEChannel) HashContent(h *content.Hash) {
 	h.Bool(aiviepec.BaseAIChannel.Disabled)
 	h.Uint(uint64(aiviepec.BaseAIChannel.Channel))
 	h.Uint(uint64(aiviepec.BaseAIChannel.Port))
-	h.String(aiviepec.BaseAIChannel.Device)
+	if aiviepec.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aiviepec.BaseAIChannel.Device)[:])
+	}
 	aiviepec.MinMaxVal.Range.HashContent(h)
 	h.String(string(aiviepec.Terminal.TerminalConfig))
 	h.Float(aiviepec.Sensitivity.Sensitivity)
@@ -2073,7 +2170,7 @@ func (aiawdcvc *AIAccel4WireDCVoltageChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aiawdcvc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aiawdcvc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aiawdcvc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aiawdcvc.MinMaxVal.Range, c.Next(), func(def *AIAccel4WireDCVoltageChannel) {
 			aiawdcvc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -2118,7 +2215,12 @@ func (aiawdcvc *AIAccel4WireDCVoltageChannel) HashContent(h *content.Hash) {
 	h.Bool(aiawdcvc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aiawdcvc.BaseAIChannel.Channel))
 	h.Uint(uint64(aiawdcvc.BaseAIChannel.Port))
-	h.String(aiawdcvc.BaseAIChannel.Device)
+	if aiawdcvc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aiawdcvc.BaseAIChannel.Device)[:])
+	}
 	aiawdcvc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aiawdcvc.Terminal.TerminalConfig))
 	h.Float(aiawdcvc.Sensitivity.Sensitivity)
@@ -2144,7 +2246,7 @@ func (aiacc *AIAccelChargeChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aiacc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aiacc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aiacc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aiacc.MinMaxVal.Range, c.Next(), func(def *AIAccelChargeChannel) {
 			aiacc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -2181,7 +2283,12 @@ func (aiacc *AIAccelChargeChannel) HashContent(h *content.Hash) {
 	h.Bool(aiacc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aiacc.BaseAIChannel.Channel))
 	h.Uint(uint64(aiacc.BaseAIChannel.Port))
-	h.String(aiacc.BaseAIChannel.Device)
+	if aiacc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aiacc.BaseAIChannel.Device)[:])
+	}
 	aiacc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aiacc.Terminal.TerminalConfig))
 	h.Float(aiacc.Sensitivity.Sensitivity)
@@ -2204,7 +2311,7 @@ func (aicc *AIChargeChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aicc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aicc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aicc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aicc.MinMaxVal.Range, c.Next(), func(def *AIChargeChannel) {
 			aicc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -2235,7 +2342,12 @@ func (aicc *AIChargeChannel) HashContent(h *content.Hash) {
 	h.Bool(aicc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aicc.BaseAIChannel.Channel))
 	h.Uint(uint64(aicc.BaseAIChannel.Port))
-	h.String(aicc.BaseAIChannel.Device)
+	if aicc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aicc.BaseAIChannel.Device)[:])
+	}
 	aicc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aicc.Terminal.TerminalConfig))
 	aicc.CustomScale.CustomScale.HashContent(h)
@@ -2256,7 +2368,7 @@ func (aicrmsc *AICurrentRMSChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aicrmsc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aicrmsc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aicrmsc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aicrmsc.MinMaxVal.Range, c.Next(), func(def *AICurrentRMSChannel) {
 			aicrmsc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -2291,7 +2403,12 @@ func (aicrmsc *AICurrentRMSChannel) HashContent(h *content.Hash) {
 	h.Bool(aicrmsc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aicrmsc.BaseAIChannel.Channel))
 	h.Uint(uint64(aicrmsc.BaseAIChannel.Port))
-	h.String(aicrmsc.BaseAIChannel.Device)
+	if aicrmsc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aicrmsc.BaseAIChannel.Device)[:])
+	}
 	aicrmsc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aicrmsc.Terminal.TerminalConfig))
 	aicrmsc.CustomScale.CustomScale.HashContent(h)
@@ -2313,7 +2430,7 @@ func (aifbpc *AIForceBridgePolynomialChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aifbpc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aifbpc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aifbpc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aifbpc.MinMaxVal.Range, c.Next(), func(def *AIForceBridgePolynomialChannel) {
 			aifbpc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -2366,7 +2483,12 @@ func (aifbpc *AIForceBridgePolynomialChannel) HashContent(h *content.Hash) {
 	h.Bool(aifbpc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aifbpc.BaseAIChannel.Channel))
 	h.Uint(uint64(aifbpc.BaseAIChannel.Port))
-	h.String(aifbpc.BaseAIChannel.Device)
+	if aifbpc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aifbpc.BaseAIChannel.Device)[:])
+	}
 	aifbpc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aifbpc.Bridge.BridgeConfig))
 	h.Float(aifbpc.Bridge.NominalBridgeResistance)
@@ -2400,7 +2522,7 @@ func (aifvc *AIFreqVoltageChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aifvc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aifvc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aifvc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aifvc.MinMaxVal.Range, c.Next(), func(def *AIFreqVoltageChannel) {
 			aifvc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -2427,7 +2549,12 @@ func (aifvc *AIFreqVoltageChannel) HashContent(h *content.Hash) {
 	h.Bool(aifvc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aifvc.BaseAIChannel.Channel))
 	h.Uint(uint64(aifvc.BaseAIChannel.Port))
-	h.String(aifvc.BaseAIChannel.Device)
+	if aifvc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aifvc.BaseAIChannel.Device)[:])
+	}
 	aifvc.MinMaxVal.Range.HashContent(h)
 	aifvc.CustomScale.CustomScale.HashContent(h)
 	h.Float(aifvc.ThresholdLevel)
@@ -2448,7 +2575,7 @@ func (aipbpc *AIPressureBridgePolynomialChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aipbpc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aipbpc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aipbpc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aipbpc.MinMaxVal.Range, c.Next(), func(def *AIPressureBridgePolynomialChannel) {
 			aipbpc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -2501,7 +2628,12 @@ func (aipbpc *AIPressureBridgePolynomialChannel) HashContent(h *content.Hash) {
 	h.Bool(aipbpc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aipbpc.BaseAIChannel.Channel))
 	h.Uint(uint64(aipbpc.BaseAIChannel.Port))
-	h.String(aipbpc.BaseAIChannel.Device)
+	if aipbpc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aipbpc.BaseAIChannel.Device)[:])
+	}
 	aipbpc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aipbpc.Bridge.BridgeConfig))
 	h.Float(aipbpc.Bridge.NominalBridgeResistance)
@@ -2535,7 +2667,7 @@ func (aitiec *AIThermistorIExChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aitiec.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aitiec.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aitiec.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aitiec.MinMaxVal.Range, c.Next(), func(def *AIThermistorIExChannel) {
 			aitiec.MinMaxVal.Range = def.MinMaxVal.Range
@@ -2571,7 +2703,12 @@ func (aitiec *AIThermistorIExChannel) HashContent(h *content.Hash) {
 	h.Bool(aitiec.BaseAIChannel.Disabled)
 	h.Uint(uint64(aitiec.BaseAIChannel.Channel))
 	h.Uint(uint64(aitiec.BaseAIChannel.Port))
-	h.String(aitiec.BaseAIChannel.Device)
+	if aitiec.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aitiec.BaseAIChannel.Device)[:])
+	}
 	aitiec.MinMaxVal.Range.HashContent(h)
 	h.String(string(aitiec.Resistance.ResistanceConfig))
 	h.String(string(aitiec.CurrentExcitation.CurrentExcitSource))
@@ -2596,7 +2733,7 @@ func (aitvec *AIThermistorVExChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aitvec.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aitvec.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aitvec.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aitvec.MinMaxVal.Range, c.Next(), func(def *AIThermistorVExChannel) {
 			aitvec.MinMaxVal.Range = def.MinMaxVal.Range
@@ -2634,7 +2771,12 @@ func (aitvec *AIThermistorVExChannel) HashContent(h *content.Hash) {
 	h.Bool(aitvec.BaseAIChannel.Disabled)
 	h.Uint(uint64(aitvec.BaseAIChannel.Channel))
 	h.Uint(uint64(aitvec.BaseAIChannel.Port))
-	h.String(aitvec.BaseAIChannel.Device)
+	if aitvec.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aitvec.BaseAIChannel.Device)[:])
+	}
 	aitvec.MinMaxVal.Range.HashContent(h)
 	h.String(string(aitvec.Resistance.ResistanceConfig))
 	h.String(string(aitvec.VoltageExcitation.VoltageExcitSource))
@@ -2660,7 +2802,7 @@ func (aitbpc *AITorqueBridgePolynomialChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aitbpc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aitbpc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aitbpc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aitbpc.MinMaxVal.Range, c.Next(), func(def *AITorqueBridgePolynomialChannel) {
 			aitbpc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -2713,7 +2855,12 @@ func (aitbpc *AITorqueBridgePolynomialChannel) HashContent(h *content.Hash) {
 	h.Bool(aitbpc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aitbpc.BaseAIChannel.Channel))
 	h.Uint(uint64(aitbpc.BaseAIChannel.Port))
-	h.String(aitbpc.BaseAIChannel.Device)
+	if aitbpc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aitbpc.BaseAIChannel.Device)[:])
+	}
 	aitbpc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aitbpc.Bridge.BridgeConfig))
 	h.Float(aitbpc.Bridge.NominalBridgeResistance)
@@ -2747,7 +2894,7 @@ func (aivrmsc *AIVoltageRMSChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aivrmsc.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aivrmsc.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aivrmsc.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aivrmsc.MinMaxVal.Range, c.Next(), func(def *AIVoltageRMSChannel) {
 			aivrmsc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -2774,7 +2921,12 @@ func (aivrmsc *AIVoltageRMSChannel) HashContent(h *content.Hash) {
 	h.Bool(aivrmsc.BaseAIChannel.Disabled)
 	h.Uint(uint64(aivrmsc.BaseAIChannel.Channel))
 	h.Uint(uint64(aivrmsc.BaseAIChannel.Port))
-	h.String(aivrmsc.BaseAIChannel.Device)
+	if aivrmsc.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aivrmsc.BaseAIChannel.Device)[:])
+	}
 	aivrmsc.MinMaxVal.Range.HashContent(h)
 	h.String(string(aivrmsc.Terminal.TerminalConfig))
 	aivrmsc.CustomScale.CustomScale.HashContent(h)
@@ -2794,7 +2946,7 @@ func (aivwec *AIVoltageWithExcitChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&aivwec.BaseAIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&aivwec.BaseAIChannel.Device, c.Next())
+		return patch.OptionalValue(&aivwec.BaseAIChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aivwec.MinMaxVal.Range, c.Next(), func(def *AIVoltageWithExcitChannel) {
 			aivwec.MinMaxVal.Range = def.MinMaxVal.Range
@@ -2833,7 +2985,12 @@ func (aivwec *AIVoltageWithExcitChannel) HashContent(h *content.Hash) {
 	h.Bool(aivwec.BaseAIChannel.Disabled)
 	h.Uint(uint64(aivwec.BaseAIChannel.Channel))
 	h.Uint(uint64(aivwec.BaseAIChannel.Port))
-	h.String(aivwec.BaseAIChannel.Device)
+	if aivwec.BaseAIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aivwec.BaseAIChannel.Device)[:])
+	}
 	aivwec.MinMaxVal.Range.HashContent(h)
 	h.String(string(aivwec.Terminal.TerminalConfig))
 	h.String(string(aivwec.VoltageExcitation.VoltageExcitSource))
@@ -2929,6 +3086,8 @@ func (aocc *AOCurrentChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&aocc.BaseAOChannel.Disabled, c.Next())
 	case "port":
 		return patch.Value(&aocc.BaseAOChannel.Port, c.Next())
+	case "device":
+		return patch.OptionalValue(&aocc.BaseAOChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aocc.MinMaxVal.Range, c.Next(), func(def *AOCurrentChannel) {
 			aocc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -2957,6 +3116,12 @@ func (aocc *AOCurrentChannel) Patch(c patch.Cursor) error {
 func (aocc *AOCurrentChannel) HashContent(h *content.Hash) {
 	h.Bool(aocc.BaseAOChannel.Disabled)
 	h.Uint(uint64(aocc.BaseAOChannel.Port))
+	if aocc.BaseAOChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aocc.BaseAOChannel.Device)[:])
+	}
 	aocc.MinMaxVal.Range.HashContent(h)
 	aocc.CustomScale.CustomScale.HashContent(h)
 	h.Uint(uint64(aocc.CommandedAOChannel.CmdChannel))
@@ -2974,6 +3139,8 @@ func (aofgc *AOFuncGenChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&aofgc.BaseAOChannel.Disabled, c.Next())
 	case "port":
 		return patch.Value(&aofgc.BaseAOChannel.Port, c.Next())
+	case "device":
+		return patch.OptionalValue(&aofgc.BaseAOChannel.Device, c.Next())
 	case "wave_type":
 		return patch.Defaulted(&aofgc.WaveType, c.Next(), func(def *AOFuncGenChannel) {
 			aofgc.WaveType = def.WaveType
@@ -2993,6 +3160,12 @@ func (aofgc *AOFuncGenChannel) Patch(c patch.Cursor) error {
 func (aofgc *AOFuncGenChannel) HashContent(h *content.Hash) {
 	h.Bool(aofgc.BaseAOChannel.Disabled)
 	h.Uint(uint64(aofgc.BaseAOChannel.Port))
+	if aofgc.BaseAOChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aofgc.BaseAOChannel.Device)[:])
+	}
 	h.String(string(aofgc.WaveType))
 	h.Float(aofgc.Frequency)
 	h.Float(aofgc.Amplitude)
@@ -3008,6 +3181,8 @@ func (aovc *AOVoltageChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&aovc.BaseAOChannel.Disabled, c.Next())
 	case "port":
 		return patch.Value(&aovc.BaseAOChannel.Port, c.Next())
+	case "device":
+		return patch.OptionalValue(&aovc.BaseAOChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aovc.MinMaxVal.Range, c.Next(), func(def *AOVoltageChannel) {
 			aovc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -3036,6 +3211,12 @@ func (aovc *AOVoltageChannel) Patch(c patch.Cursor) error {
 func (aovc *AOVoltageChannel) HashContent(h *content.Hash) {
 	h.Bool(aovc.BaseAOChannel.Disabled)
 	h.Uint(uint64(aovc.BaseAOChannel.Port))
+	if aovc.BaseAOChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aovc.BaseAOChannel.Device)[:])
+	}
 	aovc.MinMaxVal.Range.HashContent(h)
 	aovc.CustomScale.CustomScale.HashContent(h)
 	h.Uint(uint64(aovc.CommandedAOChannel.CmdChannel))
@@ -3279,7 +3460,7 @@ func (cifc *CIFrequencyChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&cifc.BaseCIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&cifc.BaseCIChannel.Device, c.Next())
+		return patch.OptionalValue(&cifc.BaseCIChannel.Device, c.Next())
 	case "custom_scale":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&cifc.CustomScale.CustomScale, c, func(def *CIFrequencyChannel) {
@@ -3324,7 +3505,12 @@ func (cifc *CIFrequencyChannel) HashContent(h *content.Hash) {
 	h.Bool(cifc.BaseCIChannel.Disabled)
 	h.Uint(uint64(cifc.BaseCIChannel.Channel))
 	h.Uint(uint64(cifc.BaseCIChannel.Port))
-	h.String(cifc.BaseCIChannel.Device)
+	if cifc.BaseCIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*cifc.BaseCIChannel.Device)[:])
+	}
 	cifc.CustomScale.CustomScale.HashContent(h)
 	cifc.MinMaxVal.Range.HashContent(h)
 	h.String(string(cifc.Units))
@@ -3349,7 +3535,7 @@ func (ciecc *CIEdgeCountChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&ciecc.BaseCIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&ciecc.BaseCIChannel.Device, c.Next())
+		return patch.OptionalValue(&ciecc.BaseCIChannel.Device, c.Next())
 	case "active_edge":
 		return patch.Defaulted(&ciecc.ActiveEdge, c.Next(), func(def *CIEdgeCountChannel) {
 			ciecc.ActiveEdge = def.ActiveEdge
@@ -3373,7 +3559,12 @@ func (ciecc *CIEdgeCountChannel) HashContent(h *content.Hash) {
 	h.Bool(ciecc.BaseCIChannel.Disabled)
 	h.Uint(uint64(ciecc.BaseCIChannel.Channel))
 	h.Uint(uint64(ciecc.BaseCIChannel.Port))
-	h.String(ciecc.BaseCIChannel.Device)
+	if ciecc.BaseCIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*ciecc.BaseCIChannel.Device)[:])
+	}
 	h.String(string(ciecc.ActiveEdge))
 	h.String(string(ciecc.CountDirection))
 	h.Uint(uint64(ciecc.InitialCount))
@@ -3394,7 +3585,7 @@ func (cipc *CIPeriodChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&cipc.BaseCIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&cipc.BaseCIChannel.Device, c.Next())
+		return patch.OptionalValue(&cipc.BaseCIChannel.Device, c.Next())
 	case "custom_scale":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&cipc.CustomScale.CustomScale, c, func(def *CIPeriodChannel) {
@@ -3439,7 +3630,12 @@ func (cipc *CIPeriodChannel) HashContent(h *content.Hash) {
 	h.Bool(cipc.BaseCIChannel.Disabled)
 	h.Uint(uint64(cipc.BaseCIChannel.Channel))
 	h.Uint(uint64(cipc.BaseCIChannel.Port))
-	h.String(cipc.BaseCIChannel.Device)
+	if cipc.BaseCIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*cipc.BaseCIChannel.Device)[:])
+	}
 	cipc.CustomScale.CustomScale.HashContent(h)
 	cipc.MinMaxVal.Range.HashContent(h)
 	h.String(string(cipc.Units))
@@ -3464,7 +3660,7 @@ func (cipwc *CIPulseWidthChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&cipwc.BaseCIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&cipwc.BaseCIChannel.Device, c.Next())
+		return patch.OptionalValue(&cipwc.BaseCIChannel.Device, c.Next())
 	case "custom_scale":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&cipwc.CustomScale.CustomScale, c, func(def *CIPulseWidthChannel) {
@@ -3497,7 +3693,12 @@ func (cipwc *CIPulseWidthChannel) HashContent(h *content.Hash) {
 	h.Bool(cipwc.BaseCIChannel.Disabled)
 	h.Uint(uint64(cipwc.BaseCIChannel.Channel))
 	h.Uint(uint64(cipwc.BaseCIChannel.Port))
-	h.String(cipwc.BaseCIChannel.Device)
+	if cipwc.BaseCIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*cipwc.BaseCIChannel.Device)[:])
+	}
 	cipwc.CustomScale.CustomScale.HashContent(h)
 	cipwc.MinMaxVal.Range.HashContent(h)
 	h.String(string(cipwc.Units))
@@ -3519,7 +3720,7 @@ func (cispc *CISemiPeriodChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&cispc.BaseCIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&cispc.BaseCIChannel.Device, c.Next())
+		return patch.OptionalValue(&cispc.BaseCIChannel.Device, c.Next())
 	case "custom_scale":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&cispc.CustomScale.CustomScale, c, func(def *CISemiPeriodChannel) {
@@ -3548,7 +3749,12 @@ func (cispc *CISemiPeriodChannel) HashContent(h *content.Hash) {
 	h.Bool(cispc.BaseCIChannel.Disabled)
 	h.Uint(uint64(cispc.BaseCIChannel.Channel))
 	h.Uint(uint64(cispc.BaseCIChannel.Port))
-	h.String(cispc.BaseCIChannel.Device)
+	if cispc.BaseCIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*cispc.BaseCIChannel.Device)[:])
+	}
 	cispc.CustomScale.CustomScale.HashContent(h)
 	cispc.MinMaxVal.Range.HashContent(h)
 	h.String(string(cispc.Units))
@@ -3569,7 +3775,7 @@ func (citesc *CITwoEdgeSepChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&citesc.BaseCIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&citesc.BaseCIChannel.Device, c.Next())
+		return patch.OptionalValue(&citesc.BaseCIChannel.Device, c.Next())
 	case "custom_scale":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&citesc.CustomScale.CustomScale, c, func(def *CITwoEdgeSepChannel) {
@@ -3608,7 +3814,12 @@ func (citesc *CITwoEdgeSepChannel) HashContent(h *content.Hash) {
 	h.Bool(citesc.BaseCIChannel.Disabled)
 	h.Uint(uint64(citesc.BaseCIChannel.Channel))
 	h.Uint(uint64(citesc.BaseCIChannel.Port))
-	h.String(citesc.BaseCIChannel.Device)
+	if citesc.BaseCIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*citesc.BaseCIChannel.Device)[:])
+	}
 	citesc.CustomScale.CustomScale.HashContent(h)
 	citesc.MinMaxVal.Range.HashContent(h)
 	h.String(string(citesc.Units))
@@ -3632,7 +3843,7 @@ func (civlc *CIVelocityLinearChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&civlc.BaseCIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&civlc.BaseCIChannel.Device, c.Next())
+		return patch.OptionalValue(&civlc.BaseCIChannel.Device, c.Next())
 	case "custom_scale":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&civlc.CustomScale.CustomScale, c, func(def *CIVelocityLinearChannel) {
@@ -3671,7 +3882,12 @@ func (civlc *CIVelocityLinearChannel) HashContent(h *content.Hash) {
 	h.Bool(civlc.BaseCIChannel.Disabled)
 	h.Uint(uint64(civlc.BaseCIChannel.Channel))
 	h.Uint(uint64(civlc.BaseCIChannel.Port))
-	h.String(civlc.BaseCIChannel.Device)
+	if civlc.BaseCIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*civlc.BaseCIChannel.Device)[:])
+	}
 	civlc.CustomScale.CustomScale.HashContent(h)
 	civlc.MinMaxVal.Range.HashContent(h)
 	h.String(string(civlc.Units))
@@ -3695,7 +3911,7 @@ func (civac *CIVelocityAngularChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&civac.BaseCIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&civac.BaseCIChannel.Device, c.Next())
+		return patch.OptionalValue(&civac.BaseCIChannel.Device, c.Next())
 	case "custom_scale":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&civac.CustomScale.CustomScale, c, func(def *CIVelocityAngularChannel) {
@@ -3734,7 +3950,12 @@ func (civac *CIVelocityAngularChannel) HashContent(h *content.Hash) {
 	h.Bool(civac.BaseCIChannel.Disabled)
 	h.Uint(uint64(civac.BaseCIChannel.Channel))
 	h.Uint(uint64(civac.BaseCIChannel.Port))
-	h.String(civac.BaseCIChannel.Device)
+	if civac.BaseCIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*civac.BaseCIChannel.Device)[:])
+	}
 	civac.CustomScale.CustomScale.HashContent(h)
 	civac.MinMaxVal.Range.HashContent(h)
 	h.String(string(civac.Units))
@@ -3758,7 +3979,7 @@ func (ciplc *CIPositionLinearChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&ciplc.BaseCIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&ciplc.BaseCIChannel.Device, c.Next())
+		return patch.OptionalValue(&ciplc.BaseCIChannel.Device, c.Next())
 	case "custom_scale":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&ciplc.CustomScale.CustomScale, c, func(def *CIPositionLinearChannel) {
@@ -3805,7 +4026,12 @@ func (ciplc *CIPositionLinearChannel) HashContent(h *content.Hash) {
 	h.Bool(ciplc.BaseCIChannel.Disabled)
 	h.Uint(uint64(ciplc.BaseCIChannel.Channel))
 	h.Uint(uint64(ciplc.BaseCIChannel.Port))
-	h.String(ciplc.BaseCIChannel.Device)
+	if ciplc.BaseCIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*ciplc.BaseCIChannel.Device)[:])
+	}
 	ciplc.CustomScale.CustomScale.HashContent(h)
 	h.Bool(ciplc.ZIndex.ZIndexEnabled)
 	h.Float(ciplc.ZIndex.ZIndexVal)
@@ -3833,7 +4059,7 @@ func (cipac *CIPositionAngularChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&cipac.BaseCIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&cipac.BaseCIChannel.Device, c.Next())
+		return patch.OptionalValue(&cipac.BaseCIChannel.Device, c.Next())
 	case "custom_scale":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&cipac.CustomScale.CustomScale, c, func(def *CIPositionAngularChannel) {
@@ -3880,7 +4106,12 @@ func (cipac *CIPositionAngularChannel) HashContent(h *content.Hash) {
 	h.Bool(cipac.BaseCIChannel.Disabled)
 	h.Uint(uint64(cipac.BaseCIChannel.Channel))
 	h.Uint(uint64(cipac.BaseCIChannel.Port))
-	h.String(cipac.BaseCIChannel.Device)
+	if cipac.BaseCIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*cipac.BaseCIChannel.Device)[:])
+	}
 	cipac.CustomScale.CustomScale.HashContent(h)
 	h.Bool(cipac.ZIndex.ZIndexEnabled)
 	h.Float(cipac.ZIndex.ZIndexVal)
@@ -3908,7 +4139,7 @@ func (cidcc *CIDutyCycleChannel) Patch(c patch.Cursor) error {
 	case "port":
 		return patch.Value(&cidcc.BaseCIChannel.Port, c.Next())
 	case "device":
-		return patch.Value(&cidcc.BaseCIChannel.Device, c.Next())
+		return patch.OptionalValue(&cidcc.BaseCIChannel.Device, c.Next())
 	case "custom_scale":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&cidcc.CustomScale.CustomScale, c, func(def *CIDutyCycleChannel) {
@@ -3937,7 +4168,12 @@ func (cidcc *CIDutyCycleChannel) HashContent(h *content.Hash) {
 	h.Bool(cidcc.BaseCIChannel.Disabled)
 	h.Uint(uint64(cidcc.BaseCIChannel.Channel))
 	h.Uint(uint64(cidcc.BaseCIChannel.Port))
-	h.String(cidcc.BaseCIChannel.Device)
+	if cidcc.BaseCIChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*cidcc.BaseCIChannel.Device)[:])
+	}
 	cidcc.CustomScale.CustomScale.HashContent(h)
 	cidcc.MinMaxVal.Range.HashContent(h)
 	h.String(string(cidcc.ActiveEdge))
@@ -3947,8 +4183,8 @@ func (cidcc *CIDutyCycleChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (cjc *CJC) Patch(c patch.Cursor) error {
 	switch v := cjc.Variant.(type) {
-	case BuiltInCJC:
-		c, ok := c.Guard("source", "built_in")
+	case BuiltinCJC:
+		c, ok := c.Guard("source", "builtin")
 		if !ok {
 			return nil
 		}
@@ -3994,8 +4230,8 @@ func (cjc *CJC) Patch(c patch.Cursor) error {
 // HashContent writes the content of the value to h, without its keys.
 func (cjc *CJC) HashContent(h *content.Hash) {
 	switch v := cjc.Variant.(type) {
-	case BuiltInCJC:
-		h.String("built_in")
+	case BuiltinCJC:
+		h.String("builtin")
 		v.HashContent(h)
 	case ConstValCJC:
 		h.String("const_val")
@@ -4009,7 +4245,7 @@ func (cjc *CJC) HashContent(h *content.Hash) {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (bicjc *BuiltInCJC) Patch(c patch.Cursor) error {
+func (bcjc *BuiltinCJC) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	default:
 		return c.UnknownField()
@@ -4017,7 +4253,7 @@ func (bicjc *BuiltInCJC) Patch(c patch.Cursor) error {
 }
 
 // HashContent writes the content of the value to h, without its keys.
-func (bicjc *BuiltInCJC) HashContent(h *content.Hash) {
+func (bcjc *BuiltinCJC) HashContent(h *content.Hash) {
 }
 
 // Patch applies the path action at c, which is not done, to the value.

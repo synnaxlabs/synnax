@@ -8,12 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/channel/v1"
+import "schemas/synnax/versions/icd/v1"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/secret/v1"
 import "schemas/synnax/versions/status/v2"
 import "schemas/synnax/versions/tls/v0"
 import "schemas/x/versions/http/v0"
 import "schemas/x/versions/net/v0"
+import "schemas/x/versions/payload/v0"
 import "schemas/x/versions/telem/v0"
 
 Key = uuid {
@@ -67,7 +69,7 @@ Auth union on type {
 }
 
 BaseResponse struct {
-    pointer string {
+    pointer payload.Pointer {
         @doc value "is the JSON Pointer to the value in the response body."
     }
 
@@ -109,7 +111,7 @@ HealthCheck struct {
     method       http.Method = get {
         @doc value "is the method of the health check request."
     }
-    path         string = "" {
+    path         http.Path = "" {
         @doc value "is the path appended to the base URL. Empty requests the base URL."
     }
     headers      http.Header[] = [] {
@@ -136,7 +138,7 @@ Request struct {
     method http.Method = post {
         @doc value "is the method of the request."
     }
-    path   string = "" {
+    path   http.Path = "" {
         @doc value "is the path appended to the base URL. Empty requests the base URL."
     }
     query  http.QueryParam[] = [] {
@@ -151,7 +153,7 @@ ReadRequest struct {
     method http.Method = get {
         @doc value "is the method of the request."
     }
-    path   string = "" {
+    path   http.Path = "" {
         @doc value "is the path appended to the base URL. Empty requests the base URL."
     }
     query  http.QueryParam[] = [] {
@@ -166,16 +168,16 @@ Read struct {
     key     string = create {
         @doc value "uniquely identifies the binding within the server."
     }
-    request ReadRequest {
+    request ReadRequest     {
         @doc value "is the request whose responses hold the value."
     }
-    pointer string = "" {
+    pointer payload.Pointer = "" {
         @doc value "is the JSON Pointer to the value in the response body."
     }
-    index   channel.Key {
+    index   channel.Key     {
         @doc value "is the index channel of the channel."
     }
-    channel channel.Key {
+    channel channel.Key     {
         @doc value "is the channel that holds the samples of the value."
     }
 
@@ -187,11 +189,16 @@ Write struct {
     key     string = create {
         @doc value "uniquely identifies the binding within the server."
     }
-    request Request     {
+    request Request       {
         @doc value "is the request that commands send."
     }
-    channel channel.Key {
+    channel channel.Key   {
         @doc value "is the channel whose commands send the request."
+    }
+    field   icd.FieldKey? {
+        @doc value """
+            is the ICD field whose values the commands of the channel set, if any.
+        """
     }
 
     @doc value  "binds a request to the channel whose commands send it."
