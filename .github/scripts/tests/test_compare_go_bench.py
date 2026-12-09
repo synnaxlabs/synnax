@@ -11,7 +11,15 @@ import re
 
 import pytest
 
-from compare_go_bench import Measure, Package, parse, pattern, regressed, table
+from compare_go_bench import (
+    Measure,
+    Package,
+    parse,
+    pattern,
+    regressed,
+    table,
+    unmeasured,
+)
 
 PAIR = """goos: linux
 ,base.txt,,head.txt,,,
@@ -93,6 +101,21 @@ class TestPackage:
     def test_should_name_the_module_and_package(self) -> None:
         pkg = Package("core", "./pkg/service/channel", "^Benchmark$")
         assert pkg.id == "core_pkg_service_channel"
+
+
+class TestUnmeasured:
+    """Tests for the packages that the head did not measure."""
+
+    def test_lists_a_package_with_no_benchmark(self) -> None:
+        assert unmeasured({"a": {}}) == ["a"]
+
+    def test_lists_a_package_with_only_base_measures(self) -> None:
+        found = {"X": {"sec/op": Measure(1.0, None, 1.0)}}
+        assert unmeasured({"a": found}) == ["a"]
+
+    def test_skips_a_package_with_a_head_measure(self) -> None:
+        found = {"X": {"sec/op": Measure(None, 1.0, 1.0)}}
+        assert unmeasured({"a": found}) == []
 
 
 class TestTable:

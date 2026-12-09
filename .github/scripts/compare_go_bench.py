@@ -21,7 +21,8 @@ time or bytes per operation grow with p < 0.05, by more than 2%, and by more tha
 or 16 B. --flagged writes the regressed benchmarks to a file, and the script then exits
 0, so that a new job can run them again with --only. Without --flagged, the script exits
 1 on a regression, unless advisory. It exits 1 when a head binary fails to build or
-run. A base that fails is a warning, and its benchmarks show as new.
+run, or measures no benchmark of a package. A base that fails is a warning, and its
+benchmarks show as new.
 """
 
 import argparse
@@ -208,6 +209,16 @@ def compare(out: Path, pkg: Package) -> dict[str, dict[str, Measure]]:
     return parse(result.stdout)
 
 
+def unmeasured(results: dict[str, dict[str, dict[str, Measure]]]) -> list[str]:
+    """Returns the id of each package with no head measure, such as one whose -bench
+    pattern matches no benchmark."""
+    return [
+        pkg_id
+        for pkg_id, found in results.items()
+        if not any(m.head is not None for ms in found.values() for m in ms.values())
+    ]
+
+
 def value(unit: str, v: float | None) -> str:
     """Formats one measure in its unit."""
     if v is None:
@@ -275,6 +286,8 @@ def main(argv: list[str]) -> int:
     roots = {"base": args.base.resolve(), "head": args.head.resolve()}
     failures = measure(roots, args.out, packages, only, args.rounds, args.benchtime)
     results = {p.id: compare(args.out, p) for p in packages}
+    for pkg_id in unmeasured(results):
+        failures.setdefault(("head", pkg_id), "the head measured no benchmark")
     report = table(results)
     print(report)
     title = "Go benchmarks, rerun" if args.only else "Go benchmarks"
