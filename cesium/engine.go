@@ -166,15 +166,14 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		return nil, nil, err
 	}
 	e.bounds = e.state.Bounds()
+	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
+		return nil, nil, err
+	}
 	if err = e.recover(r); err != nil {
 		return nil, nil, err
 	}
 	// Readers see the recovered state before Run.
-	recovered := e.state.EndReplay()
-	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
-		return nil, nil, err
-	}
-	return e, recovered, nil
+	return e, e.state.EndReplay(), nil
 }
 
 // create makes a new database in a root with no head that passes: it removes the head
@@ -322,13 +321,10 @@ func (e *engine) checkTails() {
 // tailDamaged reports whether the tail of the open segment seg of key fails its check
 // against its durable length and tail checksum.
 func (e *engine) tailDamaged(key ChannelKey, seg state.Segment) (bool, error) {
-	f, err := e.fs.Open(segmentName(key, seg.ID), os.O_RDONLY)
-	if err != nil {
-		return false, err
-	}
+	h := e.budget.Open(e.fs, segmentName(key, seg.ID))
 	c := e.committed(key, seg)
-	_, damaged, _, err := c.Damage(f)
-	return damaged, errors.Join(err, f.Close())
+	_, damaged, _, err := c.Damage(h)
+	return damaged, errors.Join(err, h.Close())
 }
 
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
