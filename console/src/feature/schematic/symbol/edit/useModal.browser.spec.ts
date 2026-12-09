@@ -2562,6 +2562,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await waitFor(() => expect(findButton("Save").disabled).toBe(false));
       await expectWhole();
       addItem("command");
+      await awaitTextEditingElement();
       fireEvent.click(findButton("Save"));
       await expectPart("Body");
       expect(screen.getByText(SHAPES_ISSUE)).toBeDefined();

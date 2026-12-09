@@ -749,7 +749,8 @@ export const selectFromDropdown = async (
     const dialogs = screen.getAllByRole("dialog");
     return within(dialogs[dialogs.length - 1]).getByText(optionText);
   });
-  fireEvent.click(option);
+  // A new value can re-render form parts that suspend on their first query.
+  await act(async () => fireEvent.click(option));
 };
 
 /**
