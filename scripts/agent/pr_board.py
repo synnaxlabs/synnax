@@ -23,8 +23,10 @@ Every connection is paged to its end, except the Sedosaur runs: the newest 100 o
 of the last 10 commits, as the Review gate reads 100. Results are cached for --max-age
 seconds (default 60) in the `pr` folder of SYNNAX_AGENT_CACHE (default
 ~/.cache/synnax-agent), so parallel sessions share one API budget. On a rate limit or a
-server error, the script backs off and retries once per run, then serves the stale
-cache, never ready. Every requested PR gets a row: an error row when it cannot be read.
+server error, the script backs off and retries each query (15 s, then 60 s). After a
+rate limit outlasts the retries, later queries fail at once. A query that still fails
+serves the stale cache, never ready. Every requested PR gets a row: an error row when it
+cannot be read.
 """
 
 import argparse
