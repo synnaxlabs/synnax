@@ -1,0 +1,70 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+name: SY-7436 bench
+on:
+  push:
+    branches: [sy-7436-tail-bench]
+permissions:
+  contents: read
+jobs:
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-build-bot, macos-build-bot]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: cesium/go.mod
+          cache: false
+      - name: Host
+        run: |
+          uname -a; uptime
+          (nproc || sysctl -n hw.ncpu); df -h "$RUNNER_TEMP"
+          (sysctl -n machdep.cpu.brand_string || lscpu | head -15) 2>/dev/null || true
+      - name: Parallel fsync
+        working-directory: cesium
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: >-
+          go test -run '^$' -bench 'BenchmarkParallelFsync' -benchtime 100x -count 5 . |
+          grep Bench
+      - name: Concurrent sync with the sync probe
+        working-directory: cesium
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: >-
+          go test -run '^$' -bench 'BenchmarkSyncTail' -benchtime 2000x -count 5
+          -timeout 60m . | grep Bench
+      - name: Concurrent sync, both layouts
+        working-directory: cesium
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: >-
+          go test -run '^$' -bench 'BenchmarkConcurrentSync' -benchtime 2000x -count 5
+          -timeout 60m . | grep Bench
+      - name: Relay delay after
+        working-directory: core/pkg/distribution/framer/writer
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: >-
+          go test -run '^$' -bench 'BenchmarkRelayDelay' -benchtime 400x -count 5 . |
+          grep Bench
+      - name: Relay delay before
+        working-directory: core/pkg/distribution/framer/writer
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          git fetch -q --depth 1 origin 054ce7122324f54501ad2b4f1031b8bf0b50a1be
+          git show 054ce7122324f54501ad2b4f1031b8bf0b50a1be:core/pkg/distribution/framer/writer/session.go > session.go
+          go test -run '^$' -bench 'BenchmarkRelayDelay' -benchtime 400x -count 5 . | grep Bench
