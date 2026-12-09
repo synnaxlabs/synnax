@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/udp/socket/proto.gen.h"
 #include "client/cpp/udp/socket/socket.h"
 
 namespace synnax::udp::socket {

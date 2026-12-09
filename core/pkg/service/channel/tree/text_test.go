@@ -28,7 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -46,7 +46,7 @@ var _ = Describe("Text pass", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 		svc = layer.Tree
 		proj = project.Project{Name: "Text pass"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

@@ -36,7 +36,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	thttp "github.com/synnaxlabs/synnax/pkg/transport/http"
 	"github.com/synnaxlabs/x/control"
@@ -85,7 +85,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 	db = node.DB
 	rootCreds := auth.Credentials{Username: "root", Password: "root"}
-	svc = MustOpenContext(svctestutil.OpenLayer(
+	svc = MustOpenContext(layer.Open(
 		ctx,
 		node,
 		service.LayerConfig{RootCredentials: rootCreds},

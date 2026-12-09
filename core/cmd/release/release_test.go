@@ -74,27 +74,41 @@ var _ = Describe("Run", func() {
 			}
 		})
 
+		// expectStatement checks that text is one statement of the statement spec
+		// var, signed by the key of kid 1.
+		expectStatement := func(text []byte) {
+			GinkgoHelper()
+			rawURL := base64.RawURLEncoding
+			parts := strings.Split(strings.TrimSpace(string(text)), ".")
+			Expect(parts).To(HaveLen(3))
+			Expect(rawURL.DecodeString(parts[0])).To(BeEquivalentTo(
+				`{"alg":"ML-DSA-87","kid":"1","typ":"synnax-release"}`,
+			))
+			Expect(rawURL.DecodeString(parts[1])).To(BeEquivalentTo(
+				`{"file":"` + statement.File + `","version":"` + statement.Version +
+					`","sha512":"` + rawURL.EncodeToString(statement.SHA512[:]) + `"}`,
+			))
+			Expect(mldsa.Verify(
+				keys["1"],
+				[]byte(parts[0]+"."+parts[1]),
+				MustSucceed(rawURL.DecodeString(parts[2])),
+				nil,
+			)).To(Succeed())
+		}
+
 		It("Should sign a file with the seed of the environment", func() {
 			env["RELEASE_ML_DSA_KEY"] = seed
 			Expect(run("-kid", "1", "-version", "0.63.0", path)).To(Succeed())
 			Expect(stdout.String()).To(HaveSuffix("\n"))
 			Expect(strings.Count(stdout.String(), "\n")).To(Equal(1))
-			Expect(pkgrelease.VerifyStatement(
-				keys,
-				stdout.Bytes(),
-				statement,
-			)).To(Succeed())
+			expectStatement(stdout.Bytes())
 			Expect(stdout.String() + stderr.String()).ToNot(ContainSubstring(seed))
 		})
 
 		It("Should read the seed from stdin when the environment has none", func() {
 			stdin = seed + "\n"
 			Expect(run("-kid", "1", "-version", "0.63.0", path)).To(Succeed())
-			Expect(pkgrelease.VerifyStatement(
-				keys,
-				stdout.Bytes(),
-				statement,
-			)).To(Succeed())
+			expectStatement(stdout.Bytes())
 		})
 
 		It("Should sign under the name of the file in its release", func() {
@@ -107,11 +121,7 @@ var _ = Describe("Run", func() {
 			)).To(Succeed())
 			statement.File = "Synnax_0.63.0_x64-setup.exe"
 			statement.Version = "0.63.0-2"
-			Expect(pkgrelease.VerifyStatement(
-				keys,
-				stdout.Bytes(),
-				statement,
-			)).To(Succeed())
+			expectStatement(stdout.Bytes())
 		})
 
 		It("Should fail with no seed", func() {

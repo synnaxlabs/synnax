@@ -38,6 +38,10 @@ type verifier interface {
 type hasher interface {
 	verifier
 	hash(plaintext string) ([]byte, error)
+	// weaker returns true when hash, which the hasher made, has weaker parameters
+	// than the hashes the hasher makes now: for Argon2id, less memory, or the same
+	// memory and less time; for PBKDF2, fewer iterations.
+	weaker(hash []byte) bool
 }
 
 const (
@@ -116,21 +120,28 @@ func (a argon2id) hash(plaintext string) ([]byte, error) {
 	), nil
 }
 
-func (argon2id) verify(hash []byte, plaintext string) error {
-	params, s, key, err := phc(hash)
-	if err != nil {
-		return err
-	}
-	var memory, time uint32
-	var threads uint8
-	if _, err := fmt.Sscanf(
+// argon2idParams reads the memory, time, and threads of an Argon2id hash.
+func argon2idParams(params string) (memory, time uint32, threads uint8, err error) {
+	if _, err = fmt.Sscanf(
 		params,
 		"m=%d,t=%d,p=%d",
 		&memory,
 		&time,
 		&threads,
 	); err != nil {
-		return errors.Combine(errMalformedHash, err)
+		err = errors.Combine(errMalformedHash, err)
+	}
+	return memory, time, threads, err
+}
+
+func (argon2id) verify(hash []byte, plaintext string) error {
+	params, s, key, err := phc(hash)
+	if err != nil {
+		return err
+	}
+	memory, time, threads, err := argon2idParams(params)
+	if err != nil {
+		return err
 	}
 	computed := argon2.IDKey(
 		[]byte(plaintext),
@@ -145,6 +156,16 @@ func (argon2id) verify(hash []byte, plaintext string) error {
 
 func (argon2id) made(hash []byte) bool {
 	return bytes.HasPrefix(hash, []byte(argon2idTag))
+}
+
+func (a argon2id) weaker(hash []byte) bool {
+	params, _, _, err := phc(hash)
+	if err != nil {
+		return false
+	}
+	memory, time, _, err := argon2idParams(params)
+	return err == nil &&
+		(memory < a.memory || (memory == a.memory && time < a.time))
 }
 
 // pbkdf2SHA256 is the one password hash NIST approves. It makes hashes with its
@@ -174,14 +195,22 @@ func (p pbkdf2SHA256) hash(plaintext string) ([]byte, error) {
 	), nil
 }
 
+// pbkdf2Iterations reads the iteration count of a PBKDF2 hash.
+func pbkdf2Iterations(params string) (iterations int, err error) {
+	if _, err = fmt.Sscanf(params, "i=%d", &iterations); err != nil {
+		err = errors.Combine(errMalformedHash, err)
+	}
+	return iterations, err
+}
+
 func (pbkdf2SHA256) verify(hash []byte, plaintext string) error {
 	params, s, key, err := phc(hash)
 	if err != nil {
 		return err
 	}
-	var iterations int
-	if _, err := fmt.Sscanf(params, "i=%d", &iterations); err != nil {
-		return errors.Combine(errMalformedHash, err)
+	iterations, err := pbkdf2Iterations(params)
+	if err != nil {
+		return err
 	}
 	computed, err := pbkdf2.Key(sha256.New, plaintext, s, iterations, len(key))
 	if err != nil {
@@ -192,6 +221,15 @@ func (pbkdf2SHA256) verify(hash []byte, plaintext string) error {
 
 func (pbkdf2SHA256) made(hash []byte) bool {
 	return bytes.HasPrefix(hash, []byte(pbkdf2Tag))
+}
+
+func (p pbkdf2SHA256) weaker(hash []byte) bool {
+	params, _, _, err := phc(hash)
+	if err != nil {
+		return false
+	}
+	iterations, err := pbkdf2Iterations(params)
+	return err == nil && iterations < p.iterations
 }
 
 // bcryptVerifier only checks hashes stored before Argon2id; it never makes one.

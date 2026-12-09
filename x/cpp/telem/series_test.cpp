@@ -3014,4 +3014,26 @@ TEST(SeriesTest, ClockKeptByDerivedSeries) {
     assigned = std::move(moved);
     ASSERT_EQ(assigned.clock, 5);
 }
+
+/// @brief it should carry the alignment multiple through copies, moves, and the proto
+/// form.
+TEST(SeriesTest, AlignmentMultipleKeptByDerivedSeries) {
+    Series s(std::vector<float>{1, 2, 3});
+    ASSERT_EQ(s.alignment_multiple, 0);
+    s.alignment_multiple = 4;
+    ASSERT_EQ(s.deep_copy().alignment_multiple, 4);
+    ASSERT_EQ(s.shallow_copy().alignment_multiple, 4);
+    ASSERT_EQ(s.last().alignment_multiple, 4);
+    Series dst(FLOAT32_T, 3);
+    dst.copy_from(s);
+    ASSERT_EQ(dst.alignment_multiple, 4);
+    const auto pb = s.to_proto();
+    ASSERT_EQ(pb.alignment_multiple(), 4);
+    ASSERT_EQ(ASSERT_NIL_P(Series::from_proto(pb)).alignment_multiple, 4);
+    Series moved = std::move(dst);
+    ASSERT_EQ(moved.alignment_multiple, 4);
+    Series assigned(FLOAT32_T, 1);
+    assigned = std::move(moved);
+    ASSERT_EQ(assigned.alignment_multiple, 4);
+}
 }

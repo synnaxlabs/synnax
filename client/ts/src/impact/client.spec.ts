@@ -44,14 +44,10 @@ const createPlot = async (ch: channel.Key): Promise<lineplot.LinePlot> => {
 
 const createReadTask = async (ch: channel.Key): Promise<task.Task> => {
   const rack = await client.racks.create({ name: id.create() });
-  const device = await client.devices.create({
-    key: id.create(),
+  const device = await client.modbus.servers.create({
     rack: rack.key,
-    location: "127.0.0.1:502",
     name: "plc",
-    make: "modbus",
-    model: "modbus",
-    properties: {},
+    connection: { transport: "tcp", address: { host: "127.0.0.1" } },
   });
   return await rack.createTask({
     name: id.create(),

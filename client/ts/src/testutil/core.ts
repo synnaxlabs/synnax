@@ -21,11 +21,13 @@ import {
   TimeRange,
   TimeSpan,
   TimeStamp,
+  unique,
 } from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
 import { AccessDeniedError, NotFoundError, ValidationError } from "@/errors";
 import { framer } from "@/framer";
+import { ReadAdapter } from "@/framer/adapter";
 import { query } from "@/query";
 
 // Samples per series in an unreduced read, matching an iterator response.
@@ -314,7 +316,8 @@ export class SyntheticCore {
   openFeed(props: Partial<framer.FeedProps> = {}): framer.Feed {
     return new framer.Feed({
       now: this.now,
-      readRemote: async (tr, keys, reduction) => this.read(tr, keys, reduction),
+      readRemote: async (tr, keys, reduction) =>
+        await this.readTimed(tr, keys, reduction),
       retrieveChannels: this.retrieveChannels,
       openStreamer: async (config) => this.openStreamer(config),
       readLatest: async (keys, count, tr) => this.readLatest(keys, count, tr),
@@ -427,6 +430,21 @@ export class SyntheticCore {
       );
     }
     return frame;
+  }
+
+  /**
+   * Reads the channels as a client does: the frame holds the time of each clock that
+   * its series name, reduced with them.
+   */
+  async readTimed(
+    tr: TimeRange,
+    keys: channel.Key[],
+    reduction?: Reduction,
+  ): Promise<framer.Frame> {
+    const clocks = keys.map((k) => this.clockOf(k)).filter((c) => c !== 0);
+    const frame = this.read(tr, unique.unique([...keys, ...clocks]), reduction);
+    const adapter = await ReadAdapter.open(this.retrieveChannels, keys);
+    return adapter.adapt(frame);
   }
 
   /** Reads the first sample of each channel. */

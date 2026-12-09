@@ -43,32 +43,23 @@ export type Where = {
   groups?: group.Key[];
   grouped?: boolean;
 };
-export const whereZ: z.ZodType<Where> = z.strictObject({
-  /** and matches when every child matches. */
-  get and() {
-    return zod.nullToUndefined(whereZ.array());
+export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
+  {
+    /** key selects by key. */
+    key: filter.setZ(keyZ).optional(),
+    /** name selects by name. */
+    name: filter.stringZ.optional(),
+    /** embedded selects by embedded. */
+    embedded: filter.boolZ.optional(),
+    /** integrations selects by integrations. */
+    integrations: filter.containsZ(z.string()).optional(),
+    /** groups matches the racks in any of the given groups. */
+    groups: zod.nullToUndefined(group.keyZ.array()),
+    /** grouped matches the racks in a group, or in no group when false. */
+    grouped: z.boolean().optional(),
   },
-  /** or matches when any child matches. */
-  get or() {
-    return zod.nullToUndefined(whereZ.array());
-  },
-  /** not matches when the child does not match. */
-  get not() {
-    return whereZ.optional();
-  },
-  /** key selects by key. */
-  key: filter.setZ(keyZ).optional(),
-  /** name selects by name. */
-  name: filter.stringZ.optional(),
-  /** embedded selects by embedded. */
-  embedded: filter.boolZ.optional(),
-  /** integrations selects by integrations. */
-  integrations: filter.containsZ(z.string()).optional(),
-  /** groups matches the racks in any of the given groups. */
-  groups: zod.nullToUndefined(group.keyZ.array()),
-  /** grouped matches the racks in a group, or in no group when false. */
-  grouped: z.boolean().optional(),
-});
+  () => whereZ,
+);
 
 /** Cursor is a position in an order of racks: the sort value and the key of a rack. */
 export const cursorZ = z.object({
@@ -80,29 +71,20 @@ export const cursorZ = z.object({
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
 /** Order is a sort of racks. */
-export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort in storage order. */
-  field: orderFieldZ,
-  /** descending sorts from the greatest value to the least. */
-  descending: z.boolean().default(false),
-});
+export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
 
 /** RetrieveRequest is a request to retrieve racks. */
-export const retrieveRequestZ = z.strictObject({
-  /** where selects the racks to retrieve. An absent where selects all of them. */
-  where: whereZ.optional(),
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the racks that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the racks. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the racks strictly past this position in their order. */
   after: cursorZ.optional(),
-  /** limit is the most racks to return. */
-  limit: z.uint32().optional(),
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
@@ -148,14 +130,9 @@ export const newZ = payloadZ.omit({ embedded: true, role: true, key: true }).ext
 export interface New extends z.input<typeof newZ> {}
 
 /** RetrieveResponse holds the racks a RetrieveRequest selects. */
-export const retrieveResponseZ = z.object({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** racks are the racks the request selects. */
   racks: payloadZ.array().default(() => []),
-  /**
-   * seq is the number of the last commit that the retrieve reads. The response holds
-   * each action batch with a seq at or below it.
-   */
-  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
