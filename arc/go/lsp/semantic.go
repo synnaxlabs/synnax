@@ -529,7 +529,7 @@ func mapLexerTokenType(antlrType int) *uint32 {
 		parser.ArcLexerELSE, parser.ArcLexerRETURN,
 		parser.ArcLexerFOR, parser.ArcLexerBREAK, parser.ArcLexerCONTINUE,
 		parser.ArcLexerSEQUENCE, parser.ArcLexerSTAGE,
-		parser.ArcLexerNEXT, parser.ArcLexerAND, parser.ArcLexerOR,
+		parser.ArcLexerNEXT, parser.ArcLexerINLINE, parser.ArcLexerAND, parser.ArcLexerOR,
 		parser.ArcLexerNOT, parser.ArcLexerAUTHORITY,
 		parser.ArcLexerIMPORT, parser.ArcLexerEXPORT, parser.ArcLexerAS:
 		tokenType = SemanticTokenTypeKeyword
