@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -35,7 +35,7 @@ var _ = Describe("Legacy project bundles", func() {
 	openLayer := func(ctx SpecContext) (*service.Layer, *gorp.DB) {
 		GinkgoHelper()
 		node := testutil.NewNode(ctx)
-		return MustOpenContext(svctestutil.OpenLayer(ctx, node)), node.DB
+		return MustOpenContext(layer.Open(ctx, node)), node.DB
 	}
 
 	// importInto imports the bundle directory at path into l.

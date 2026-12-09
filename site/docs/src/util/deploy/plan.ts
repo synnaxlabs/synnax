@@ -34,10 +34,15 @@ export interface Options {
   /** Builds this ref instead. It needs exactly one version. */
   ref?: string;
   /**
-   * A train whose docs a release or a push to its branch changed. It deploys only if it
-   * has a site and is not frozen.
+   * A train whose docs a release changed. It deploys only if it has a site and is not
+   * frozen.
    */
   changed?: string;
+  /**
+   * A release branch whose push changed its train's docs, such as `release/0.62`. The
+   * train deploys as a changed train does, and only from the branch.
+   */
+  pushed?: string;
 }
 
 export interface Lookups {
@@ -67,12 +72,13 @@ export interface Plan {
  * @param requested - Trains such as `0.62`, `next`, `latest`, or `previous`. `previous`
  * adds nothing while only one train exists.
  * @throws {Error} if no train has a site, if a version is neither `next` nor a train
- * with a site, if a frozen train comes without `ref`, or if `ref` comes with more than
- * one version.
+ * with a site, if a frozen train comes without `ref`, if `ref` comes with more than one
+ * version, or if a pushed branch lacks its train's newest stable Core tag, since the
+ * train would then build from the tag without the pushed change.
  */
 export const plan = async (
   requested: string[],
-  { ref, changed }: Options,
+  { ref, changed, pushed }: Options,
   { trains: listTrains, newest, holds }: Lookups,
 ): Promise<Plan> => {
   const trains = await listTrains();
@@ -85,13 +91,15 @@ export const plan = async (
     return [name];
   };
   const names = unique.unique(requested.flatMap(expand));
-  if (
-    changed != null &&
-    trains.includes(changed) &&
-    !FROZEN.has(changed) &&
-    !names.includes(changed)
-  )
-    names.push(changed);
+  const pushedTrain = pushed?.replace(/^release\//, "");
+  for (const train of [changed, pushedTrain])
+    if (
+      train != null &&
+      trains.includes(train) &&
+      !FROZEN.has(train) &&
+      !names.includes(train)
+    )
+      names.push(train);
   if (ref != null && names.length !== 1)
     throw new Error(`A ref builds exactly one version, not ${names.length}`);
   const refOf = async (train: string): Promise<[string, string]> => {
@@ -102,6 +110,15 @@ export const plan = async (
   const refs = Object.fromEntries(
     await Promise.all(trains.filter((train) => !FROZEN.has(train)).map(refOf)),
   );
+  if (
+    pushedTrain != null &&
+    names.includes(pushedTrain) &&
+    refs[pushedTrain] !== pushed
+  )
+    throw new Error(
+      `${pushed} lacks ${refs[pushedTrain]}, so a push to it cannot deploy ` +
+        `${pushedTrain}. Merge the tag into the branch`,
+    );
   const deployments = names.map((name) => {
     const { url } = resolve(name, trains, null);
     return {

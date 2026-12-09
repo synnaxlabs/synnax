@@ -75,6 +75,31 @@ test_command(const synnax::task::Task &t, const device::ConnectionConfig &cfg) {
         .args = {{"connection", cfg.to_json()}},
     };
 }
+
+/// @brief expects that a scanner of a server on unit 1 of slave accepts cfg in a
+/// connection test and in the checks after the server takes cfg.
+void expect_scanner_accepts(
+    const testutil::Slave &slave,
+    const device::ConnectionConfig &cfg
+) {
+    auto ctx = scan_context();
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    Scanner scanner(ctx, t, std::make_shared<device::Manager>());
+    auto server = rtu_server(slave, "server", 1);
+    scanner.check({server});
+
+    auto cmd = test_command(t, cfg);
+    ASSERT_TRUE(scanner.exec(cmd, t, ctx));
+    ASSERT_EQ(ctx->statuses.size(), 1);
+    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
+    scanner.check({server});
+    server.connection = testutil::to_server(cfg);
+    const auto scanned = scanner.check({server});
+    ASSERT_EQ(scanned.size(), 1);
+    EXPECT_EQ(scanned[0].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(scanned[0].message, "Server connected");
+}
 }
 
 /// @brief it should read every table and write coils and registers over RTU, with
@@ -87,7 +112,6 @@ TEST(RTU, ReadsAndWrites) {
     cfg.input_registers[4] = static_cast<uint16_t>(5678);
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     device::Manager manager;
     auto dev = ASSERT_NIL_P(manager.acquire(rtu(slave, 1)));
 
@@ -129,7 +153,6 @@ TEST(RTU, ReadsAndWrites) {
 TEST(RTU, SharesPortAmongUnits) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     device::Manager manager;
     const std::vector<std::shared_ptr<device::Device>> devs = {
         ASSERT_NIL_P(manager.acquire(rtu(slave, 1))),
@@ -159,7 +182,6 @@ TEST(RTU, SharesPortAmongUnits) {
 TEST(RTU, LocksPortToOneConnection) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     const auto link = std::filesystem::temp_directory_path() /
                       ("modbus-rtu-" + x::uuid::create().to_string());
     device::Manager manager;
@@ -185,7 +207,6 @@ TEST(RTU, LocksPortToOneConnection) {
 TEST(RTU, RefusesPortBeforeChangingLineSettings) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     const auto link = std::filesystem::temp_directory_path() /
                       ("modbus-rtu-" + x::uuid::create().to_string());
     device::Manager manager;
@@ -228,7 +249,6 @@ TEST(RTU, DemotesSilentUnitWhileOthersAnswer) {
     cfg.silent_units = {3};
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     device::Manager manager;
     auto silent = ASSERT_NIL_P(manager.acquire(rtu(slave, 3)));
     auto live = ASSERT_NIL_P(manager.acquire(rtu(slave, 1)));
@@ -258,7 +278,6 @@ TEST(RTU, InterruptEndsWaitForReply) {
     cfg.silent_units = {3};
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     device::Manager manager;
     auto conn = rtu(slave, 3);
     conn.timeout = x::telem::SECOND * 5;
@@ -285,7 +304,6 @@ TEST(RTU, WaitsForReplyOfInterruptedRequest) {
     cfg.holding_registers[1] = static_cast<uint16_t>(22);
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     device::Manager manager;
     auto conn = rtu(slave, 1);
     conn.timeout = x::telem::SECOND;
@@ -311,7 +329,6 @@ TEST(RTU, WaitsForReplyOfInterruptedRequest) {
 TEST(RTU, RejectsReplyFromOtherUnit) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     device::Manager manager;
     auto dev = ASSERT_NIL_P(manager.acquire(rtu(slave, 1)));
 
@@ -326,7 +343,6 @@ TEST(RTU, RejectsReplyFromOtherUnit) {
 TEST(RTU, WaitsFrameGapBetweenRequests) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     auto cfg = rtu(slave, 1);
     cfg.serial.baud_rate = 1200;
     device::Manager manager;
@@ -350,7 +366,6 @@ TEST(RTU, RecoversFromDamagedReply) {
     cfg.holding_registers[0] = static_cast<uint16_t>(1234);
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     device::Manager manager;
     auto dev = ASSERT_NIL_P(manager.acquire(rtu(slave, 1)));
 
@@ -370,7 +385,6 @@ TEST(RTU, RecoversAfterUnplug) {
     cfg.holding_registers[0] = static_cast<uint16_t>(1234);
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     const auto link = std::filesystem::temp_directory_path() /
                       ("modbus-rtu-" + x::uuid::create().to_string());
     std::filesystem::create_symlink(slave.serial_port(), link);
@@ -400,10 +414,8 @@ TEST(RTU, RecoversAfterUnplug) {
 TEST(RTU, SharesConnectionAfterPortMoves) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     testutil::Slave moved(serial_slave());
     ASSERT_NIL(moved.start());
-    x::defer::defer stop_moved([&moved] { moved.stop(); });
     const auto link = std::filesystem::temp_directory_path() /
                       ("modbus-rtu-" + x::uuid::create().to_string());
     std::filesystem::create_symlink(slave.serial_port(), link);
@@ -435,12 +447,10 @@ TEST(RTU, KeepsPathOnPortWhenLinkMoves) {
     before_cfg.holding_registers[0] = static_cast<uint16_t>(1);
     testutil::Slave before(before_cfg);
     ASSERT_NIL(before.start());
-    x::defer::defer stop_before([&before] { before.stop(); });
     auto after_cfg = serial_slave();
     after_cfg.holding_registers[0] = static_cast<uint16_t>(2);
     testutil::Slave after(after_cfg);
     ASSERT_NIL(after.start());
-    x::defer::defer stop_after([&after] { after.stop(); });
     const auto link = std::filesystem::temp_directory_path() /
                       ("modbus-rtu-" + x::uuid::create().to_string());
     std::filesystem::create_symlink(before.serial_port(), link);
@@ -481,7 +491,6 @@ TEST(RTU, MissingPortIsUnreachable) {
 TEST(RTU, ScannerTestsConnection) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
@@ -499,26 +508,9 @@ TEST(RTU, ScannerTestsConnection) {
 TEST(RTU, ScannerAcceptsNewLineSettings) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = scan_context();
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    Scanner scanner(ctx, t, std::make_shared<device::Manager>());
-    auto server = rtu_server(slave, "server", 1);
-    scanner.check({server});
     auto cfg = rtu(slave, 1);
     cfg.serial.baud_rate = 9600;
-
-    auto cmd = test_command(t, cfg);
-    ASSERT_TRUE(scanner.exec(cmd, t, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
-    scanner.check({server});
-    server.connection = testutil::to_server(cfg);
-    const auto scanned = scanner.check({server});
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_EQ(scanned[0].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(scanned[0].message, "Server connected");
+    expect_scanner_accepts(slave, cfg);
 }
 
 /// @brief it should accept a new path to a serial port that only the scanner holds
@@ -526,30 +518,13 @@ TEST(RTU, ScannerAcceptsNewLineSettings) {
 TEST(RTU, ScannerAcceptsNewPathToPort) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     const auto link = std::filesystem::temp_directory_path() /
                       ("modbus-rtu-" + x::uuid::create().to_string());
     std::filesystem::create_symlink(slave.serial_port(), link);
     x::defer::defer remove_link([&link] { std::filesystem::remove(link); });
-    auto ctx = scan_context();
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    Scanner scanner(ctx, t, std::make_shared<device::Manager>());
-    auto server = rtu_server(slave, "server", 1);
-    scanner.check({server});
     auto cfg = rtu(slave, 1);
     cfg.serial.port = link.string();
-
-    auto cmd = test_command(t, cfg);
-    ASSERT_TRUE(scanner.exec(cmd, t, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
-    scanner.check({server});
-    server.connection = testutil::to_server(cfg);
-    const auto scanned = scanner.check({server});
-    ASSERT_EQ(scanned.size(), 1);
-    EXPECT_EQ(scanned[0].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(scanned[0].message, "Server connected");
+    expect_scanner_accepts(slave, cfg);
 }
 
 /// @brief it should wait for a scan's probe of a serial port to end before it tests the
@@ -559,7 +534,6 @@ TEST(RTU, ScannerTestsNewLineSettingsDuringProbe) {
     slave_cfg.silent_units = {4};
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
@@ -584,7 +558,6 @@ TEST(RTU, ScannerTestsNewLineSettingsDuringProbe) {
 TEST(RTU, ScannerRejectsLineSettingsOfOpenPort) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
@@ -611,7 +584,6 @@ TEST(RTU, ScannerRejectsLineSettingsOfOpenPort) {
 TEST(RTU, ScannerKeepsPortForFirstServer) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     auto ctx = scan_context();
     synnax::task::Task t;
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
@@ -655,7 +627,6 @@ TEST(RTU, ScannerChecksEachUnit) {
     cfg.silent_units = {4};
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     auto ctx = scan_context();
     synnax::task::Task t;
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
