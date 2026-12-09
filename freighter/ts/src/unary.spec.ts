@@ -7,11 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { breaker } from "@synnaxlabs/x";
+import { type breaker, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { Interrupted, type UnaryClient, unaryWithBreaker, Unreachable } from "@/index";
+import {
+  Interrupted,
+  Timeout,
+  type UnaryClient,
+  unaryWithBreaker,
+  Unreachable,
+} from "@/index";
 
 const NO_SLEEP: breaker.Config = { sleepFn: async () => {} };
 const UNREACHABLE_MESSAGE = "server down";
@@ -61,6 +67,84 @@ describe("unaryWithBreaker", () => {
     await expect(send(client)).rejects.toThrow(Interrupted);
     expect(unary.send).toHaveBeenCalledTimes(1);
     expect(onRetry).not.toHaveBeenCalled();
+  });
+
+  describe("replayable", () => {
+    const delivered = new Unreachable({
+      message: UNREACHABLE_MESSAGE,
+      delivered: true,
+    });
+    const replayOnly =
+      (allowed: string) =>
+      (target: string): boolean =>
+        target === allowed;
+
+    it("should not resend a delivered request by default", async () => {
+      const unary = failingUnary(delivered);
+      const client = unaryWithBreaker(unary, { ...NO_SLEEP, maxRetries: 2 });
+      await expect(send(client)).rejects.toThrow(UNREACHABLE_MESSAGE);
+      expect(unary.send).toHaveBeenCalledTimes(1);
+    });
+
+    it("should not resend a delivered request it does not allow", async () => {
+      const unary = failingUnary(delivered);
+      const replayable = vi.fn(replayOnly("other"));
+      const client = unaryWithBreaker(
+        unary,
+        { ...NO_SLEEP, maxRetries: 2 },
+        vi.fn(),
+        replayable,
+      );
+      await expect(send(client)).rejects.toThrow(UNREACHABLE_MESSAGE);
+      expect(unary.send).toHaveBeenCalledTimes(1);
+      expect(replayable).toHaveBeenCalledWith("check", undefined);
+    });
+
+    it.each([
+      ["a delivered request", delivered],
+      ["an interrupted request", new Interrupted(FATAL_MESSAGE)],
+      ["a request that timed out", new Timeout(FATAL_MESSAGE)],
+    ])("should resend %s that it allows", async (_, error) => {
+      const unary = failingUnary(error);
+      const client = unaryWithBreaker(
+        unary,
+        { ...NO_SLEEP, maxRetries: 2 },
+        vi.fn(),
+        replayOnly("check"),
+      );
+      await expect(send(client)).rejects.toThrow(error.message);
+      expect(unary.send).toHaveBeenCalledTimes(3);
+    });
+
+    it("should pass the params of the request", async () => {
+      const unary = failingUnary(delivered);
+      const replayable = vi.fn(() => false);
+      const client = unaryWithBreaker(
+        unary,
+        { ...NO_SLEEP, maxRetries: 2 },
+        vi.fn(),
+        replayable,
+      );
+      await expect(
+        client.send("check", undefined, z.void(), z.void(), { key: "value" }),
+      ).rejects.toThrow(UNREACHABLE_MESSAGE);
+      expect(replayable).toHaveBeenCalledWith("check", { key: "value" });
+    });
+
+    it("should back off on the injected clock between retries", async () => {
+      const unary = failingUnary(delivered);
+      const sleepFn = vi.fn(async (_: TimeSpan) => {});
+      const client = unaryWithBreaker(
+        unary,
+        { sleepFn, baseInterval: TimeSpan.milliseconds(10), scale: 2, maxRetries: 3 },
+        vi.fn(),
+        replayOnly("check"),
+      );
+      await expect(send(client)).rejects.toThrow(UNREACHABLE_MESSAGE);
+      expect(sleepFn.mock.calls.map(([d]) => new TimeSpan(d).milliseconds)).toEqual([
+        10, 20, 40,
+      ]);
+    });
   });
 
   it("should warn on the console about a retry by default", async () => {

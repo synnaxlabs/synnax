@@ -2097,3 +2097,66 @@ describe("connection", () => {
     });
   });
 });
+
+describe("replays", () => {
+  const KEY = { "Idempotency-Key": '"8e03978e-40d5-43e8-bc93-6e0a2d1b6d4b"' };
+
+  it("should allow no request before the first check", async () => {
+    const client = createClient(failingUnary());
+    expect(client.replays("/label/retrieve")).toBe(false);
+    await client.close();
+  });
+
+  it("should follow the routes that the Core lists", async () => {
+    const client = createClient(liveUnary());
+    await client.connect();
+    expect(client.replays("/label/retrieve")).toBe(true);
+    expect(client.replays("/label/delete")).toBe(false);
+    expect(client.replays("/connectivity/check")).toBe(false);
+    await client.close();
+  });
+
+  it("should allow a keyed route only with an idempotency key", async () => {
+    const client = createClient(liveUnary());
+    await client.connect();
+    expect(client.replays("/label/create")).toBe(false);
+    expect(client.replays("/label/create", KEY)).toBe(true);
+    expect(
+      client.replays("/label/create", { "idempotency-key": KEY["Idempotency-Key"] }),
+    ).toBe(true);
+    await client.close();
+  });
+
+  it("should allow no request against a Core that leaves out the routes", async () => {
+    const client = createClient(createScriptedUnary());
+    await client.connect();
+    expect(client.replays("/channel/retrieve")).toBe(false);
+    expect(client.replays("/channel/create", KEY)).toBe(false);
+    await client.close();
+  });
+
+  it("should parse the routes from a check response", async () => {
+    const unary: UnaryClient = {
+      send: vi.fn().mockImplementation(async (_t, _r, _rq, resZ: z.ZodType) =>
+        resZ.parse({
+          clusterKey: "test-cluster",
+          nodeVersion: __VERSION__,
+          nodeKey: 1,
+          nodeTime: TimeStamp.now().valueOf(),
+          license: "ok",
+          replayableRoutes: [
+            { path: "/label/create", keyed: true },
+            { path: "/label/retrieve", keyed: false },
+          ],
+        }),
+      ),
+      use: vi.fn(),
+    };
+    const client = createClient(unary);
+    await client.connect();
+    expect(client.replays("/label/retrieve")).toBe(true);
+    expect(client.replays("/label/create")).toBe(false);
+    expect(client.replays("/label/create", KEY)).toBe(true);
+    await client.close();
+  });
+});

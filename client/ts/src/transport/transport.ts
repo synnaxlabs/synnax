@@ -13,6 +13,7 @@ import {
   HTTPClient,
   type KeepAlive,
   type Middleware,
+  type Replayable,
   type UnaryClient,
   unaryWithBreaker,
   WebSocketClient,
@@ -29,6 +30,11 @@ export interface TransportConfig {
   secure: boolean;
   /** Receives each failed attempt that the unary client retries. */
   onRetry?: (error: Error) => void;
+  /**
+   * Allows the unary client to retry a request that the Core may have received.
+   * Defaults to allowing none.
+   */
+  replayable?: Replayable;
   /**
    * Opens the connections. Defaults to the global fetch and WebSocket. In Node, when
    * HTTP_PROXY or HTTPS_PROXY is set, defaults to a connector that uses that proxy.
@@ -60,6 +66,7 @@ export class Transport {
     retry = {},
     secure,
     onRetry,
+    replayable,
     connector,
     streamOpenTimeout,
     streamKeepAlive,
@@ -72,7 +79,7 @@ export class Transport {
     // client deliberately skips the breaker's retry wrapper: an upload body may be a
     // one-shot ReadableStream that cannot be re-sent on a retry.
     const http = new HTTPClient({ endpoint: this.url, codec, secure, connector });
-    this.unary = unaryWithBreaker(http, retry, onRetry);
+    this.unary = unaryWithBreaker(http, retry, onRetry, replayable);
     this.unaryNoRetry = http;
     this.file = http;
     this.stream = new WebSocketClient({
