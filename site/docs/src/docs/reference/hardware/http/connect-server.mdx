@@ -116,8 +116,8 @@ result as the server status in the devices toolbar. For the messages, see
   expected value. The status is "Health check failed" when the value is different. A
   HEAD request has no body, so it shows no **Response**. In Python, set `response` to a
   type such as `http.server.StringResponse(pointer="/status", expected_value="ok")`.
-  With no `response`, any successful response passes. An empty `pointer` compares the
-  whole body.
+  With no `response`, any successful response passes. The Console requires a **JSON
+  pointer**. In code, an empty `pointer` compares the whole body.
 
 <Divider.Divider x />
 
@@ -213,15 +213,20 @@ await client.http.servers.create({
 <Problem.Item message={"Failed to reach server"}>
 <Problem.Cause>
 
-The health check got no answer from the server. The description shows the reason. A slow
-server can take longer than the **Timeout**, which is 1 s by default.
+The health check got no answer from the server. The description shows the reason. A
+wrong **Transport**, a certificate that the Driver does not trust, or a server slower
+than the **Timeout** (1 s by default) can cause it.
 
 </Problem.Cause>
 <Problem.Fix>
 
 1. Make sure that the Driver can reach the server on the network.
-2. For a slow server, right-click the server and select **Edit connection**. In the
-   **Requests** section, increase **Timeout**.
+2. Right-click the server and select **Edit connection**.
+3. Match **Transport** to the server. For a local device, you often must select **Plain
+   text**.
+4. For a server with a certificate from a private authority, set **Server trust** to
+   **Certificate authority**. See [TLS](#tls).
+5. For a slow server, increase **Timeout** in the **Requests** section.
 
 </Problem.Fix>
 </Problem.Item>
