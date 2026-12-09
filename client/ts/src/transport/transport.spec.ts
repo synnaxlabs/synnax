@@ -110,7 +110,7 @@ describe("Transport against the Core", () => {
     const replayable: Replayable = (target, e, p) => conn.retries(target, e, p);
     const transport = new Transport({
       url: address,
-      secure: false,
+      insecure: true,
       connector,
       retry: { maxRetries: 2, sleepFn: async () => {} },
       onRetry: () => {},
