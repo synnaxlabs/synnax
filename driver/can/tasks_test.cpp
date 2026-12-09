@@ -17,7 +17,7 @@
 
 #include "gtest/gtest.h"
 
-#include "client/cpp/can/types.gen.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/task/types.gen.h"
@@ -53,9 +53,9 @@ channel(const synnax::channel::Key key, const x::telem::DataType &dt) {
 }
 
 /// @returns a classic CAN device on can0.
-synnax::can::Properties props() {
-    synnax::can::Properties p;
-    p.port = "can0";
+synnax::can::bus::Bus props() {
+    synnax::can::bus::Bus p;
+    p.interface = "can0";
     return p;
 }
 
