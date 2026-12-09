@@ -37,6 +37,11 @@
 #include "driver/bypass/outage.h"
 #include "driver/pipeline/acquisition.h"
 
+#ifdef BENCH_PAD
+#define BENCH_ALIGN alignas(64)
+#else
+#define BENCH_ALIGN
+#endif
 namespace driver::bypass::pipeline {
 inline int64_t bench_env(const char *name, const int64_t fallback) {
     const char *v = std::getenv(name);
@@ -212,7 +217,7 @@ class Forwarder {
     /// thread touches it.
     std::vector<x::telem::Frame> reusable;
 
-    std::mutex mu;
+    BENCH_ALIGN std::mutex mu;
     std::condition_variable cv;
     std::deque<Entry> queue;
     /// @brief frames that went to the Core, which the task thread reuses. The task
@@ -223,7 +228,7 @@ class Forwarder {
     size_t spent_bytes = 0;
     /// @brief the bytes that queue and batch hold, which budget also counts. Changed
     /// only under mu, except that the forwarder thread subtracts each op it sends.
-    std::atomic<size_t> queue_bytes = 0;
+    BENCH_ALIGN std::atomic<size_t> queue_bytes = 0;
     /// @brief the ops that queue and batch hold, which change with queue_bytes.
     std::atomic<size_t> queue_ops = 0;
     /// @brief the ops at the front of the queue that came while the Core was
@@ -256,14 +261,14 @@ class Forwarder {
     /// @brief true once interrupt() ends the writes that wait for space.
     std::atomic<bool> interrupted = false;
     /// @brief true while a write waits for the queue to drain below LATE.
-    std::atomic<bool> pacing = false;
+    BENCH_ALIGN std::atomic<bool> pacing = false;
     /// @brief the steady clock time at which a write last waited for the queue to
     /// drain, in nanoseconds.
     std::atomic<int64_t> paced_at{std::numeric_limits<int64_t>::min() / 2};
     /// @brief signals a write that waits for the queue to drain. Used with mu.
     std::condition_variable paced;
     /// @brief the steady clock time of the last op the Core took, in nanoseconds.
-    std::atomic<int64_t> progressed{0};
+    BENCH_ALIGN std::atomic<int64_t> progressed{0};
     /// @brief the steady clock time at which the op in flight started, in nanoseconds,
     /// or 0 when none is in flight.
     std::atomic<int64_t> sending_since{0};
@@ -273,7 +278,7 @@ class Forwarder {
     /// little.
     static constexpr int64_t COST_WEIGHT = 64;
     /// @brief the time between the last two ops that entered the queue, in nanoseconds.
-    std::atomic<int64_t> gap{std::numeric_limits<int64_t>::max()};
+    BENCH_ALIGN std::atomic<int64_t> gap{std::numeric_limits<int64_t>::max()};
     /// @brief when the last op entered the queue. Changed only under mu.
     std::chrono::steady_clock::time_point last_queued;
     Drops drops;
@@ -344,6 +349,11 @@ class Forwarder {
     }
 
     [[nodiscard]] bool expired() const {
+#ifdef BENCH_LEAN
+        if (this->close_deadline.load(std::memory_order_relaxed) ==
+            std::numeric_limits<int64_t>::max())
+            return false;
+#endif
         return std::chrono::steady_clock::now() >= this->deadline();
     }
 
@@ -554,8 +564,19 @@ class Forwarder {
 
     /// @brief sends batch to writer, and gives back the bytes of each op it sends.
     x::errors::Error send(::driver::pipeline::Writer &writer) {
+#ifdef BENCH_LEAN
+        size_t unreleased = 0;
+        x::defer::defer flush([&] {
+            if (unreleased > 0) this->budget->release(unreleased);
+        });
+        auto next_start = std::chrono::steady_clock::now();
+#endif
         while (!this->batch.empty() && !this->expired()) {
+#ifdef BENCH_LEAN
+            const auto start = next_start;
+#else
             const auto start = std::chrono::steady_clock::now();
+#endif
             this->sending_since.store(
                 start.time_since_epoch().count(),
                 std::memory_order_relaxed
@@ -564,6 +585,9 @@ class Forwarder {
             this->sending_since.store(0, std::memory_order_relaxed);
             if (err) return err;
             const auto end = std::chrono::steady_clock::now();
+#ifdef BENCH_LEAN
+            next_start = end;
+#endif
             this->progressed.store(
                 end.time_since_epoch().count(),
                 std::memory_order_relaxed
@@ -590,7 +614,16 @@ class Forwarder {
                 { std::lock_guard lock(this->mu); }
                 this->paced.notify_all();
             }
+#ifdef BENCH_LEAN
+            unreleased += entry.bytes;
+            if (this->budget->waiting() ||
+                this->pacing.load(std::memory_order_relaxed)) {
+                this->budget->release(unreleased);
+                unreleased = 0;
+            }
+#else
             this->budget->release(entry.bytes);
+#endif
             if (std::holds_alternative<x::telem::Frame>(entry.op))
                 this->sent.push_back(std::move(entry));
             this->batch.pop_front();

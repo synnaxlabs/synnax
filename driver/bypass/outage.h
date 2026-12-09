@@ -186,6 +186,10 @@ public:
         this->cv.notify_all();
     }
 
+    [[nodiscard]] bool waiting() const {
+        return this->waiters.load(std::memory_order_relaxed) > 0;
+    }
+
     /// @returns the bytes that all reservations hold.
     [[nodiscard]] size_t used() const {
         return this->held.load(std::memory_order_relaxed);

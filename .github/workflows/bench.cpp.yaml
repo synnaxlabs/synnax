@@ -247,44 +247,47 @@ jobs:
           flags+=(-c opt --copt=-falign-functions=64 --copt=-falign-loops=64)
           cd head
           mock=driver/pipeline/testutil/pipeline.h
-          shas=(48bac0033198143523173e62fb6d24bd5e8f5f3b
-            bffa7d7a12ad5c1869a7dd3f66b7382d47afea15)
-          for sha in "${shas[@]}"; do
+          drop_mock() {
+            sed -i 's|#pragma once|#pragma once\n#include <cstdlib>|' "$mock"
+            sed -i 's|this->writes->push_back(fr.deep_copy());|{ auto c = fr.deep_copy(); static_cast<void>(c); }|' "$mock"
+            grep -q 'static_cast<void>(c)' "$mock"
+          }
+          build() {
+            bazel build --jobs=4 "${flags[@]}" "$@" //driver/bypass:bypass_bench
+            cp -L bazel-bin/driver/bypass/bypass_bench "$RUNNER_TEMP/bb_$name"
+          }
+          head=$(git rev-parse HEAD)
+          drop_mock
+          name=base build
+          name=pad build --copt=-DBENCH_PAD
+          name=lean build --copt=-DBENCH_LEAN
+          name=padlean build --copt=-DBENCH_PAD --copt=-DBENCH_LEAN
+          git checkout -q -f "$head"
+          for sha in 48bac0033198143523173e62fb6d24bd5e8f5f3b \
+            bffa7d7a12ad5c1869a7dd3f66b7382d47afea15; do
             git fetch -q --depth=1 origin "$sha"
             git checkout -q -f FETCH_HEAD
-            sed -i 's|#pragma once|#pragma once\n#include <cstdlib>|' "$mock"
-            sed -i 's|this->writes->push_back(fr.deep_copy());|{ auto c = fr.deep_copy(); if (std::getenv("BENCH_MOCK_DROP") == nullptr) this->writes->push_back(std::move(c)); }|' "$mock"
-            grep -q BENCH_MOCK_DROP "$mock"
-            bazel build --jobs=4 "${flags[@]}" //driver/bypass:bypass_bench
-            cp -L bazel-bin/driver/bypass/bypass_bench "$RUNNER_TEMP/bb_$sha"
+            drop_mock
+            name=${sha:0:7} build
           done
-          git checkout -q -f -
+          git checkout -q -f "$head"
           bazel shutdown
           out="$RUNNER_TEMP/micro.txt"
+          run() {
+            taskset -c 2-7 "$RUNNER_TEMP/bb_$1" --benchmark_filter='BM_EndToEnd' \
+              --benchmark_min_time=0.5s | grep BM_EndToEnd | sed "s/^/$1 $2 /" >> "$out"
+          }
           for _ in 1 2 3 4 5; do
-            for drop in keep drop; do
-              for sha in "${shas[@]}"; do
-                if [ "$drop" = drop ]; then export BENCH_MOCK_DROP=1; else unset BENCH_MOCK_DROP; fi
-                taskset -c 2-7 "$RUNNER_TEMP/bb_$sha" \
-                  --benchmark_filter='BM_EndToEnd' --benchmark_min_time=0.5s \
-                  | grep BM_EndToEnd | sed "s/^/$sha $drop /" >> "$out"
-              done
+            run 48bac00 -
+            run bffa7d7 -
+            for b in base pad lean padlean; do
+              SYNNAX_BYPASS_RESUME_DIV=1 run "$b" div1
+              SYNNAX_BYPASS_LATE_US=0 SYNNAX_BYPASS_STALL_US=2000 \
+                SYNNAX_BYPASS_STALL_COST_MULT=8 SYNNAX_BYPASS_STALL_BACKLOG=1 \
+                SYNNAX_BYPASS_LATE_OPS=4 SYNNAX_BYPASS_PACE_SPIN_US=50 \
+                SYNNAX_BYPASS_RESUME_DIV=2 run "$b" ops4
             done
           done
-          unset BENCH_MOCK_DROP
-          if command -v perf > /dev/null; then
-            for sha in "${shas[@]}"; do
-              for drop in keep drop; do
-                if [ "$drop" = drop ]; then export BENCH_MOCK_DROP=1; else unset BENCH_MOCK_DROP; fi
-                echo "== perf $sha $drop" >> "$out"
-                taskset -c 2-7 perf stat -e task-clock,context-switches,cpu-migrations,page-faults,cycles,instructions,cache-misses,dTLB-load-misses \
-                  "$RUNNER_TEMP/bb_$sha" --benchmark_filter='BM_EndToEnd/2' \
-                  --benchmark_min_time=1s 2>> "$out" > /dev/null || true
-              done
-            done
-          else
-            echo "no perf" >> "$out"
-          fi
           { echo '```'; cat "$out"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run
