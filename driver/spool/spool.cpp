@@ -675,6 +675,7 @@ std::uint64_t Writer::lost() const {
 }
 
 x::errors::Error Writer::write(const x::telem::Frame &frame) {
+    this->kept = false;
     if (this->closed) return x::errors::Error(BASE_ERROR, "writer is closed");
     if (this->failed) {
         ++this->spool.refused_count;
@@ -754,6 +755,7 @@ x::errors::Error Writer::write(const x::telem::Frame &frame) {
         return this->fail(w_err, bytes, marker);
     this->size += bytes;
     this->unflushed = this->file->buffered() == 0 ? 0 : this->unflushed + 1;
+    this->kept = true;
     return x::errors::NIL;
 }
 
@@ -811,6 +813,7 @@ x::errors::Error Writer::fail(
     const auto end = this->size + reserved;
     if (this->file != nullptr && this->file->pos() == end) {
         this->size = end;
+        this->kept = true;
         return this->failed;
     }
     this->spool.release(reserved + marker);

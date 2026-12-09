@@ -1845,6 +1845,50 @@ TEST_F(ForwarderSpoolTest, ShowsAFailedSpoolSync) {
     EXPECT_NE(shown.back().second.find("disk failed"), std::string::npos);
 }
 
+/// @brief it should count a frame that the spool kept but failed to sync as spooled,
+/// and show the failed sync on the task status, also after an earlier drop.
+TEST_F(ForwarderSpoolTest, ShowsASyncThatFailsInAWrite) {
+    // Below 0 fails every sync. From 0 on, it counts the syncs and fails from the
+    // third: the start of a segment, the sync of its first frame, then the second.
+    auto syncs = std::make_shared<std::atomic<int>>(-1);
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        spool::Spool::open({
+            .dir = this->dir,
+            .sync_bytes = 1,
+            .on_sync = [syncs](const x::errors::Error &err) {
+                if (syncs->load() < 0 || (*syncs)++ >= 2)
+                    return x::errors::Error("test.disk", "disk failed");
+                return err;
+            },
+        })
+    );
+    const auto warnings = std::make_shared<Warnings>();
+    Forwarder forwarder(
+        factory(std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)),
+        {.channels = {1}},
+        {.warn = record(warnings),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .open_segment = this->open_segment()}
+    );
+    ASSERT_NIL(forwarder.opened());
+    // The spool cannot start a segment, so the first frame drops.
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(forwarder.dropped().total(), 1);
+    *syncs = 0;
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_NIL(forwarder.write(frame(2)));
+    ASSERT_EVENTUALLY_GE(syncs->load(), 3);
+    ASSERT_EVENTUALLY_TRUE([&] {
+        const auto shown = warnings->snapshot();
+        return !shown.empty() && shown.back().first == "Failed to store spooled frames";
+    }());
+    ASSERT_EQ(forwarder.dropped().total(), 1);
+    *syncs = 0;
+    static_cast<void>(forwarder.close());
+    ASSERT_EQ(this->spooled(), (std::vector<float>{1, 2}));
+}
+
 /// @brief it should clear a failed spool sync from the task status once
 /// drop_report_interval passes, so the status does not keep it for good.
 TEST_F(ForwarderSpoolTest, ClearsAFailedSpoolSyncAfterTheReportInterval) {
