@@ -216,6 +216,7 @@ func BenchmarkRetrieve(b *testing.B) {
 	env := newBenchEnv(b, count)
 	defer env.close(b)
 	ctx := b.Context()
+	virtual := channel.And(channel.MatchVirtual(true), channel.MatchIsIndex(false))
 	entries := func(b *testing.B, where channel.Filter, n int) {
 		b.Helper()
 		var channels []channel.Channel
@@ -251,7 +252,7 @@ func BenchmarkRetrieve(b *testing.B) {
 	b.Run("filter/entries", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			entries(b, channel.MatchCalculated(), count)
+			entries(b, virtual, count)
 		}
 	})
 	b.Run("filter/entry", func(b *testing.B) {
@@ -259,7 +260,7 @@ func BenchmarkRetrieve(b *testing.B) {
 		for b.Loop() {
 			var ch channel.Channel
 			if err := env.svc.NewRetrieve().
-				Where(channel.MatchCalculated()).
+				Where(virtual).
 				Entry(&ch).
 				Exec(ctx, env.db); err != nil {
 				b.Fatalf("failed to retrieve: %v", err)
