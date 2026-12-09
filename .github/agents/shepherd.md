@@ -60,11 +60,12 @@ run when it found one. The removal cancels the run, so it can show as cancelled.
 2. Read the failed jobs: `gh run view <run> --log-failed`.
 3. Merge the base branch as in step 1. Fix what the merged tree breaks, in one place.
    Run the failed check locally when you can.
-4. When the failure does not come from this pull request, change no code. For a flake or
-   an outage, put the line `<!-- agent:rerun -->` in your last message. Never rerun the
-   merge group run of a removed pull request: it cannot put the pull request back, and a
-   rerun of an old head can cancel a newer run. Never dequeue a pull request for a flake
-   while it is still in the queue. The workflow then turns auto-merge on again for a
+4. When the failure does not come from this pull request, change no code. While a pull
+   request is still in the queue, a flaky merge group run gets only its failed jobs
+   rerun, never a dequeue. Once the queue removed it, for a flake or an outage, put the
+   line `<!-- agent:rerun -->` in your last message. Never rerun the merge group run of
+   a removed pull request: it cannot put the pull request back, and a rerun of an old
+   head can cancel a newer run. The workflow then turns auto-merge on again for a
    `review/bot` pull request that is not a draft, not `review/human`, and not in a
    stack, and GitHub queues it when the checks of its head pass. For any other pull
    request, also name the flake in your last message so a person can queue it again. For
