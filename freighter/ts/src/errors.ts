@@ -127,16 +127,11 @@ export const asTLSFailure = (
 ): UntrustedCertificate | NoTLS | null => {
   if (causedBy(err, isUntrusted))
     return new UntrustedCertificate(
-      `The certificate of ${target.toString()} is not trusted. Set caCert to the ` +
-        "CA certificate that signed it.",
+      `The certificate of ${target.toString()} is not trusted`,
       { cause: err },
     );
   if (causedBy(err, isNoTLS))
-    return new NoTLS(
-      `The Core at ${target.host}:${target.port} does not use TLS. If it runs with ` +
-        "--insecure, set secure: false or SYNNAX_SECURE=false.",
-      { cause: err },
-    );
+    return new NoTLS(`${target.toString()} does not use TLS`, { cause: err });
   return null;
 };
 

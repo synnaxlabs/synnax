@@ -247,7 +247,7 @@ func buildData(
 		}
 	}
 
-	data.AddImport("zod", "z")
+	data.AddNamespaceImport("zod", "z")
 	data.AddImport(tspaths.CalculateImport(outputPath, "x/ts/src/filter"), "filter")
 	data.AddImport(
 		tspaths.CalculateImport(outputPath, outputPath)+"/types.gen",

@@ -16,6 +16,12 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/serial/port/port.h"
+#include "client/cpp/serial/port/types.gen.h"
+#include "client/cpp/tcp/server/server.h"
+#include "client/cpp/tcp/server/types.gen.h"
+#include "x/cpp/uuid/uuid.h"
+
 #include "driver/task/status_cache.h"
 
 namespace driver::task {
@@ -68,7 +74,7 @@ x::errors::Error StatusCache::resend() {
         // drop can run between the copy and the lock.
         if (entry->dropped) continue;
         auto status = entry->status;
-        status.time = x::telem::TimeStamp::now();
+        status.time = x::telem::Timestamp::now();
         if (const auto err = this->write(status); err && !first_err) first_err = err;
     }
     return first_err;
@@ -123,6 +129,54 @@ legacy_devices(std::shared_ptr<const synnax::device::Client> devices) {
         return std::pair{found, x::errors::NIL};
     };
 }
+
+/// @returns the lookup of the name and rack of the serial ports that ports reads. A key
+/// that is not a UUID names no port.
+StatusOwnerLookup
+serial_ports(std::shared_ptr<const synnax::serial::port::Client> ports) {
+    return [ports = std::move(ports)](const std::vector<std::string> &keys) {
+        std::unordered_map<std::string, StatusOwner> found;
+        std::vector<synnax::serial::port::Key> port_keys;
+        for (const auto &key: keys)
+            if (auto [port_key, err] = x::uuid::UUID::parse(key); !err)
+                port_keys.push_back(port_key);
+        if (port_keys.empty()) return std::pair{found, x::errors::NIL};
+        auto [found_ports, err] = ports->retrieve(
+            synnax::serial::port::Where{.key = port_keys}
+        );
+        if (err) return std::pair{found, err};
+        for (const auto &port: found_ports)
+            found[port.key.to_string()] = StatusOwner{
+                .name = port.name,
+                .rack = port.rack,
+            };
+        return std::pair{found, x::errors::NIL};
+    };
+}
+
+/// @returns the lookup of the name and rack of the TCP servers that servers reads. A
+/// key that is not a UUID names no server.
+StatusOwnerLookup
+tcp_servers(std::shared_ptr<const synnax::tcp::server::Client> servers) {
+    return [servers = std::move(servers)](const std::vector<std::string> &keys) {
+        std::unordered_map<std::string, StatusOwner> found;
+        std::vector<synnax::tcp::server::Key> server_keys;
+        for (const auto &key: keys)
+            if (auto [server_key, err] = x::uuid::UUID::parse(key); !err)
+                server_keys.push_back(server_key);
+        if (server_keys.empty()) return std::pair{found, x::errors::NIL};
+        auto [found_servers, err] = servers->retrieve(
+            synnax::tcp::server::Where{.key = server_keys}
+        );
+        if (err) return std::pair{found, err};
+        for (const auto &server: found_servers)
+            found[server.key.to_string()] = StatusOwner{
+                .name = server.name,
+                .rack = server.rack,
+            };
+        return std::pair{found, x::errors::NIL};
+    };
+}
 }
 
 DeviceStatusCache::DeviceStatusCache(
@@ -154,6 +208,20 @@ DeviceStatusCache::DeviceStatusCache(
              // Keeps client, which holds the device client, alive with the cache.
              legacy_devices(
                  std::shared_ptr<const synnax::device::Client>(client, &client->devices)
+             )},
+            {synnax::serial::port::TYPE_RESOURCE_ID.type,
+             serial_ports(
+                 std::shared_ptr<const synnax::serial::port::Client>(
+                     client,
+                     &client->serial.ports
+                 )
+             )},
+            {synnax::tcp::server::TYPE_RESOURCE_ID.type,
+             tcp_servers(
+                 std::shared_ptr<const synnax::tcp::server::Client>(
+                     client,
+                     &client->tcp.servers
+                 )
              )},
         },
         rack
@@ -229,7 +297,7 @@ x::errors::Error DeviceStatusCache::flush() {
 x::errors::Error DeviceStatusCache::resend() {
     {
         std::lock_guard lock{this->mu};
-        const auto now = x::telem::TimeStamp::now();
+        const auto now = x::telem::Timestamp::now();
         for (auto &[_, entry]: this->entries) {
             entry.status.time = now;
             entry.pending = true;

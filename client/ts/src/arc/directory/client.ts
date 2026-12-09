@@ -9,7 +9,7 @@
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import { array, type destructor } from "@synnaxlabs/x";
-import z from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { setDirectory } from "@/arc/actions.gen";

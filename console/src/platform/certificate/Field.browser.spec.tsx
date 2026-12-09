@@ -26,7 +26,7 @@ import {
 } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, assert, describe, expect, it, type Mock, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Certificate } from "@/platform/certificate";
 import {

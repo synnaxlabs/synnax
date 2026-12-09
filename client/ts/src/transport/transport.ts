@@ -9,6 +9,7 @@
 
 import {
   type Connector,
+  defaultConnector,
   type FileTransport,
   HTTPClient,
   type KeepAlive,
@@ -27,13 +28,14 @@ export interface TransportConfig {
   url: url.URL;
   /** How the unary client retries a request that fails. Defaults to the breaker's. */
   retry?: breaker.Config;
-  /** Whether to connect with TLS. */
-  secure: boolean;
+  /** Whether to connect without TLS, to a Core that runs with --insecure. */
+  insecure: boolean;
   /** Receives each failed attempt that the unary client retries. */
   onRetry?: (error: Error) => void;
   /**
-   * Opens the connections. Defaults to the global fetch and WebSocket. In Node, when
-   * HTTP_PROXY or HTTPS_PROXY is set, defaults to a connector that uses that proxy.
+   * Opens the connections. Defaults to the global fetch and WebSocket. In Node,
+   * defaults to a connector that trusts the operating system certificate store and
+   * uses the proxy that HTTP_PROXY or HTTPS_PROXY names.
    */
   connector?: Connector;
   /**
@@ -55,19 +57,18 @@ export class Transport {
   readonly unaryNoRetry: UnaryClient;
   readonly file: FileTransport;
   readonly stream: WebSocketClient;
-  readonly secure: boolean;
 
   constructor({
     url,
     retry = {},
-    secure,
+    insecure,
     onRetry,
-    connector,
+    connector = defaultConnector(),
     streamOpenTimeout,
     streamKeepAlive,
   }: TransportConfig) {
     registerErrors();
-    this.secure = secure;
+    const secure = !insecure;
     this.url = url.child("/api/v1/");
     const codec = new binary.JSONCodec();
     // The streaming file client and the unary client share one HTTPClient, so

@@ -28,8 +28,8 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-// Open opens a service layer on node with an insecure security provider and a
-// license that covers it. Fields set on cfgs take precedence.
+// Open opens a service layer on node with an insecure security provider and a license
+// that covers it. Fields set on cfgs take precedence.
 func Open(
 	ctx context.Context,
 	node disttestutil.Node,
@@ -57,9 +57,9 @@ func Open(
 	return service.OpenLayer(ctx, append([]service.LayerConfig{base}, cfgs...)...)
 }
 
-// Start opens a layer as Open does, runs it with StartRun, and returns once
-// its Driver has configured the stored tasks of its rack. The goroutines of those tasks
-// are then in the baseline of a later leak check. The layer logs to an observer, so an
+// Start opens a layer as Open does, runs it with StartRun, and returns once its Driver
+// has configured the stored tasks of its rack. The goroutines of those tasks are then
+// in the baseline of a later leak check. The layer logs to an observer, so an
 // Instrumentation set on cfgs has no effect.
 func Start(
 	ctx context.Context,

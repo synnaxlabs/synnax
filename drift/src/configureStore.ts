@@ -131,8 +131,8 @@ const receivePreloadedStateAndListen = async <
     return resetInitialState<S>(defaultWindowProps, debug, preloadedState);
   }
 
-  // A non-main window asks the main window for its state. It subscribes before it
-  // asks, so the reply cannot arrive before the listener.
+  // A non-main window asks the main window for its state. It subscribes before it asks,
+  // so the reply cannot arrive before the listener.
   const statePromise = await new Promise<S | undefined>((resolve, reject) => {
     const startListening = async () => {
       try {

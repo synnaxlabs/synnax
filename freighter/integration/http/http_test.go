@@ -11,21 +11,27 @@ package http_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/v2"
 	"io"
-	"net"
 	"net/http"
-	"time"
+	"net/http/httptest"
 
 	"github.com/fasthttp/websocket"
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	ihttp "github.com/synnaxlabs/freighter/integration/http"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// serveOne serves req on h and returns the response.
+func serveOne(h http.Handler, req *http.Request) *http.Response {
+	GinkgoHelper()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec.Result()
+}
 
 type message struct {
 	Message string `json:"message"`
@@ -33,14 +39,8 @@ type message struct {
 }
 
 var _ = Describe("BindTo", func() {
-	It("Should register every integration endpoint on the provided Fiber app", func() {
-		app := fiber.New(fiber.Config{})
-		Expect(ihttp.BindTo(GinkgoT().Context(), app)).To(Succeed())
-		registered := set.New[string]()
-		for _, r := range app.GetRoutes() {
-			registered = registered.Add(r.Path)
-		}
-
+	It("Should serve every integration endpoint", func() {
+		handler := MustSucceed(ihttp.New(GinkgoT().Context()))
 		routes := []string{
 			"/stream/echo",
 			"/stream/sendMessageAfterClientClose",
@@ -59,15 +59,17 @@ var _ = Describe("BindTo", func() {
 			"/unary/emptyResponse",
 		}
 		for _, path := range routes {
-			Expect(registered.Contains(path)).To(BeTrue())
+			req := httptest.NewRequest(http.MethodPost, path, nil)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			Expect(rec.Code).ToNot(Equal(http.StatusNotFound), path)
 		}
 	})
 
 	It(
 		"Should respond to /unary/echo with the request payload and the ID incremented",
 		func() {
-			app := fiber.New(fiber.Config{})
-			Expect(ihttp.BindTo(GinkgoT().Context(), app)).To(Succeed())
+			app := MustSucceed(ihttp.New(GinkgoT().Context()))
 
 			body := MustSucceed(json.Marshal(message{Message: "hello", ID: 1}))
 			req := MustSucceed(
@@ -77,10 +79,10 @@ var _ = Describe("BindTo", func() {
 					bytes.NewReader(body),
 				),
 			)
-			req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-			req.Header.Set(fiber.HeaderAccept, fiber.MIMEApplicationJSON)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json")
 
-			resp := MustSucceed(app.Test(req))
+			resp := serveOne(app, req)
 			DeferCleanup(func() { Expect(resp.Body.Close()).To(Succeed()) })
 			Expect(resp.StatusCode).To(Equal(http.StatusOK))
 
@@ -91,8 +93,7 @@ var _ = Describe("BindTo", func() {
 	)
 
 	It("Should reject /unary/middlewareCheck when the Test header is missing", func() {
-		app := fiber.New(fiber.Config{})
-		Expect(ihttp.BindTo(GinkgoT().Context(), app)).To(Succeed())
+		app := MustSucceed(ihttp.New(GinkgoT().Context()))
 
 		body := MustSucceed(json.Marshal(message{Message: "hello", ID: 1}))
 		req := MustSucceed(
@@ -102,10 +103,10 @@ var _ = Describe("BindTo", func() {
 				bytes.NewReader(body),
 			),
 		)
-		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-		req.Header.Set(fiber.HeaderAccept, fiber.MIMEApplicationJSON)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json")
 
-		resp := MustSucceed(app.Test(req))
+		resp := serveOne(app, req)
 		DeferCleanup(func() { Expect(resp.Body.Close()).To(Succeed()) })
 		Expect(resp.StatusCode).ToNot(Equal(http.StatusOK))
 	})
@@ -113,8 +114,7 @@ var _ = Describe("BindTo", func() {
 	It(
 		"Should pass /unary/middlewareCheck when the Test header is set to 'test'",
 		func() {
-			app := fiber.New(fiber.Config{})
-			Expect(ihttp.BindTo(GinkgoT().Context(), app)).To(Succeed())
+			app := MustSucceed(ihttp.New(GinkgoT().Context()))
 
 			body := MustSucceed(json.Marshal(message{Message: "hello", ID: 7}))
 			req := MustSucceed(
@@ -124,11 +124,11 @@ var _ = Describe("BindTo", func() {
 					bytes.NewReader(body),
 				),
 			)
-			req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-			req.Header.Set(fiber.HeaderAccept, fiber.MIMEApplicationJSON)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json")
 			req.Header.Set("Test", "test")
 
-			resp := MustSucceed(app.Test(req))
+			resp := serveOne(app, req)
 			DeferCleanup(func() { Expect(resp.Body.Close()).To(Succeed()) })
 			Expect(resp.StatusCode).To(Equal(http.StatusOK))
 
@@ -142,8 +142,7 @@ var _ = Describe("BindTo", func() {
 var _ = Describe("unaryParamEcho", func() {
 	postParamEcho := func(query, text string) message {
 		GinkgoHelper()
-		app := fiber.New(fiber.Config{})
-		Expect(ihttp.BindTo(GinkgoT().Context(), app)).To(Succeed())
+		app := MustSucceed(ihttp.New(GinkgoT().Context()))
 
 		target := "http://localhost/unary/paramEcho"
 		if query != "" {
@@ -153,10 +152,10 @@ var _ = Describe("unaryParamEcho", func() {
 		req := MustSucceed(
 			http.NewRequest(http.MethodPost, target, bytes.NewReader(body)),
 		)
-		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-		req.Header.Set(fiber.HeaderAccept, fiber.MIMEApplicationJSON)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json")
 
-		resp := MustSucceed(app.Test(req))
+		resp := serveOne(app, req)
 		DeferCleanup(func() { Expect(resp.Body.Close()).To(Succeed()) })
 		Expect(resp.StatusCode).To(Equal(http.StatusOK))
 
@@ -197,7 +196,7 @@ var _ = Describe("unaryParamEcho", func() {
 })
 
 var _ = Describe("flakyUnavailable", func() {
-	post := func(app *fiber.App, msg message) *http.Response {
+	post := func(app http.Handler, msg message) *http.Response {
 		GinkgoHelper()
 		body := MustSucceed(json.Marshal(msg))
 		req := MustSucceed(
@@ -207,16 +206,15 @@ var _ = Describe("flakyUnavailable", func() {
 				bytes.NewReader(body),
 			),
 		)
-		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-		req.Header.Set(fiber.HeaderAccept, fiber.MIMEApplicationJSON)
-		resp := MustSucceed(app.Test(req))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json")
+		resp := serveOne(app, req)
 		DeferCleanup(func() { Expect(resp.Body.Close()).To(Succeed()) })
 		return resp
 	}
 
 	It("Should respond with a retryable 503 the first time it sees a message", func() {
-		app := fiber.New(fiber.Config{})
-		Expect(ihttp.BindTo(GinkgoT().Context(), app)).To(Succeed())
+		app := MustSucceed(ihttp.New(GinkgoT().Context()))
 
 		resp := post(app, message{Message: "flaky-first-503", ID: 1})
 		Expect(resp.StatusCode).To(Equal(http.StatusServiceUnavailable))
@@ -229,8 +227,7 @@ var _ = Describe("flakyUnavailable", func() {
 	It(
 		"Should echo nominally with the ID incremented when the same message is retried",
 		func() {
-			app := fiber.New(fiber.Config{})
-			Expect(ihttp.BindTo(GinkgoT().Context(), app)).To(Succeed())
+			app := MustSucceed(ihttp.New(GinkgoT().Context()))
 
 			first := post(app, message{Message: "flaky-recovers", ID: 1})
 			Expect(first.StatusCode).To(Equal(http.StatusServiceUnavailable))
@@ -244,8 +241,7 @@ var _ = Describe("flakyUnavailable", func() {
 	)
 
 	It("Should track the first-seen state of each message independently", func() {
-		app := fiber.New(fiber.Config{})
-		Expect(ihttp.BindTo(GinkgoT().Context(), app)).To(Succeed())
+		app := MustSucceed(ihttp.New(GinkgoT().Context()))
 
 		Expect(post(app, message{Message: "flaky-a", ID: 1}).StatusCode).
 			To(Equal(http.StatusServiceUnavailable))
@@ -256,9 +252,8 @@ var _ = Describe("flakyUnavailable", func() {
 	})
 
 	It("Should keep the first-seen state of each server apart", func() {
-		first, second := fiber.New(fiber.Config{}), fiber.New(fiber.Config{})
-		Expect(ihttp.BindTo(GinkgoT().Context(), first)).To(Succeed())
-		Expect(ihttp.BindTo(GinkgoT().Context(), second)).To(Succeed())
+		first := MustSucceed(ihttp.New(GinkgoT().Context()))
+		second := MustSucceed(ihttp.New(GinkgoT().Context()))
 		msg := message{Message: "flaky-per-server", ID: 1}
 		Expect(post(first, msg).StatusCode).To(Equal(http.StatusServiceUnavailable))
 		Expect(post(second, msg).StatusCode).To(Equal(http.StatusServiceUnavailable))
@@ -267,8 +262,7 @@ var _ = Describe("flakyUnavailable", func() {
 
 var _ = Describe("emptyResponse", func() {
 	It("Should respond with 200 OK and a genuinely empty body", func() {
-		app := fiber.New(fiber.Config{})
-		Expect(ihttp.BindTo(GinkgoT().Context(), app)).To(Succeed())
+		app := MustSucceed(ihttp.New(GinkgoT().Context()))
 
 		body := MustSucceed(json.Marshal(message{Message: "x", ID: 1}))
 		req := MustSucceed(
@@ -278,10 +272,10 @@ var _ = Describe("emptyResponse", func() {
 				bytes.NewReader(body),
 			),
 		)
-		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-		req.Header.Set(fiber.HeaderAccept, fiber.MIMEApplicationJSON)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json")
 
-		resp := MustSucceed(app.Test(req))
+		resp := serveOne(app, req)
 		DeferCleanup(func() { Expect(resp.Body.Close()).To(Succeed()) })
 		Expect(resp.StatusCode).To(Equal(http.StatusOK))
 		Expect(MustSucceed(io.ReadAll(resp.Body))).To(BeEmpty())
@@ -290,17 +284,16 @@ var _ = Describe("emptyResponse", func() {
 
 var _ = Describe("Test error", func() {
 	It("Should encode a test error returned by a middleware", func() {
-		app := fiber.New(fiber.Config{})
-		Expect(ihttp.BindTo(GinkgoT().Context(), app)).To(Succeed())
+		app := MustSucceed(ihttp.New(GinkgoT().Context()))
 		body := MustSucceed(json.Marshal(message{Message: "hello", ID: 1}))
 		req := MustSucceed(http.NewRequest(
 			http.MethodPost,
 			"http://localhost/unary/middlewareCheck",
 			bytes.NewReader(body),
 		))
-		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-		req.Header.Set(fiber.HeaderAccept, fiber.MIMEApplicationJSON)
-		resp := MustSucceed(app.Test(req))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json")
+		resp := serveOne(app, req)
 		DeferCleanup(func() { Expect(resp.Body.Close()).To(Succeed()) })
 		var pld errors.Payload
 		Expect(json.UnmarshalRead(resp.Body, &pld)).To(Succeed())
@@ -319,23 +312,16 @@ type wsMessage struct {
 
 var _ = Describe("Test error over a stream", func() {
 	It("Should decode the test error a client closes with", func(ctx SpecContext) {
-		app := fiber.New(fiber.Config{})
-		app.Server().MaxIdleWorkerDuration = 100 * time.Millisecond
-		Expect(ihttp.BindTo(ctx, app)).To(Succeed())
-		lis := MustSucceed(net.Listen("tcp", "localhost:0"))
+		life, endStreams := context.WithCancel(ctx)
+		srv := httptest.NewServer(MustSucceed(ihttp.New(life)))
 		DeferCleanup(func() {
-			Expect(app.Shutdown()).To(Succeed())
-			Expect(errors.Skip(lis.Close(), net.ErrClosed)).To(Succeed())
+			endStreams()
+			srv.Close()
 		})
-		go func() {
-			defer GinkgoRecover()
-			err := app.Listener(lis, fiber.ListenConfig{DisableStartupMessage: true})
-			Expect(errors.Skip(err, net.ErrClosed)).To(Succeed())
-		}()
 		conn, res := MustSucceed2(websocket.DefaultDialer.DialContext(
 			ctx,
-			"ws://"+lis.Addr().String()+"/stream/echo",
-			http.Header{fiber.HeaderContentType: {fiber.MIMEApplicationJSON}},
+			"ws://"+srv.Listener.Addr().String()+"/stream/echo",
+			http.Header{"Content-Type": {"application/json"}},
 		))
 		Expect(res.Body.Close()).To(Succeed())
 		DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })

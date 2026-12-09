@@ -28,11 +28,12 @@ variable "control_instance_type" {
   default = "t3.large"
 }
 
-# Each runner runs one job at a time. An idle runner uses about 80 MiB.
+# Each runner runs one job at a time. An idle runner uses about 80 MiB. A merge group's
+# integration turn gate holds a runner while it waits, so leave room for one per group.
 variable "control_runners" {
   description = "Runners on the control host"
   type        = number
-  default     = 24
+  default     = 40
   validation {
     condition = (
       var.control_runners > 0 && floor(var.control_runners) == var.control_runners
@@ -178,7 +179,7 @@ resource "aws_instance" "control" {
   }
   root_block_device {
     volume_type = "gp3"
-    volume_size = 30
+    volume_size = 100
     encrypted   = true
   }
   metadata_options {
