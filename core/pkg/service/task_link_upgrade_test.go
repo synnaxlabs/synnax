@@ -28,7 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -135,7 +135,7 @@ var _ = Describe("Task link upgrade", func() {
 			Type: "mqtt_read",
 		})).To(Succeed())
 		return upgraded{
-			layer: MustOpenContext(svctestutil.OpenLayer(ctx, node)),
+			layer: MustOpenContext(svclayer.Open(ctx, node)),
 			db:    db,
 			key:   cfg.Key,
 		}

@@ -65,14 +65,16 @@ describe("check", () => {
 
     it("should refuse a commit that lacks the served commit", async () => {
       expect(await check(target(), lookups(served))).toEqual(
-        "0.62 at release/0.62 lacks side, which docs.synnaxlabs.com serves now",
+        "0.62 at release/0.62 lacks side, which docs.synnaxlabs.com serves now. " +
+          "Deploy a ref that holds it, or set force to replace it",
       );
     });
 
     it("should compare the checked-out commit, not the ref", async () => {
       const holds = { "release/0.62": ["side"] };
       expect(await check(target(), lookups(served, holds))).toEqual(
-        "0.62 at release/0.62 lacks side, which docs.synnaxlabs.com serves now",
+        "0.62 at release/0.62 lacks side, which docs.synnaxlabs.com serves now. " +
+          "Deploy a ref that holds it, or set force to replace it",
       );
     });
   });
@@ -94,13 +96,18 @@ describe("check", () => {
     it("should refuse when the moved train's ref lacks the served commit", async () => {
       expect(await check(newTrain, lookups(served))).toEqual(
         "0.62 at release/0.62 lacks side, which docs.synnaxlabs.com serves now, and " +
-          "0.63 moves 0.62 to its own host",
+          "0.63 moves 0.62 to its own host. Deploy a ref that holds it, or set force " +
+          "to replace it",
       );
     });
 
-    it("should pass a train with no ref, such as a frozen one", async () => {
-      const frozen = { [ROOT]: { version: "0.61", commit: "old" } };
-      expect(await check(newTrain, lookups(frozen))).toBeNull();
+    it("should refuse a train that shipped after the plan", async () => {
+      const newer = { [ROOT]: { version: "0.64", commit: "head64" } };
+      expect(await check(newTrain, lookups(newer))).toEqual(
+        "docs.synnaxlabs.com serves 0.64, which this plan does not know, such as a " +
+          "train that shipped after the plan. Dispatch the deploy again, or set force " +
+          "to replace it",
+      );
     });
   });
 });

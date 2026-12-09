@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
@@ -29,7 +29,7 @@ var _ = Describe("LabJack cut", func() {
 	var node testutil.Node
 	BeforeEach(func(ctx SpecContext) {
 		probe := testutil.NewNode(ctx)
-		rackKey := MustOpenContext(svctestutil.OpenLayer(ctx, probe)).Rack.EmbeddedKey
+		rackKey := MustOpenContext(svclayer.Open(ctx, probe)).Rack.EmbeddedKey
 		node = testutil.NewNode(ctx)
 		markApplied(
 			ctx,
@@ -57,7 +57,7 @@ var _ = Describe("LabJack cut", func() {
 	It("Should move a legacy LabJack device into the typed device table", func(
 		ctx SpecContext,
 	) {
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 
 		var d labjackdevice.Device
 		Expect(layer.LabJack.Devices.NewRetrieve().
@@ -80,7 +80,7 @@ var _ = Describe("LabJack cut", func() {
 			node.DB,
 			resource.ID{Type: resource.TypeDevice},
 		)
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 		Expect(policyObjects(ctx, layer, node.DB, one)).To(Equal([]resource.ID{
 			labjackdevice.ResourceID(device.TypedKey("470010001")),
 		}))

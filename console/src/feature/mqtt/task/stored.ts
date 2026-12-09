@@ -59,6 +59,10 @@ const parseTag = (key: string): ParsedTag | null => {
   return { group, edgeNode, device, tag: tag.join("/") };
 };
 
+/** @returns the key of the topic and message, or of the tag, that r reads. */
+const readKey = (r: mqtt.broker.Read): string =>
+  r.type === "plain" ? plainKey(r.topic, r.message) : sparkplugPropertiesKey(r);
+
 /** @returns the channels that the broker binds, as the task forms read them. */
 const storedOf = ({
   reads,
@@ -67,8 +71,7 @@ const storedOf = ({
 }: Pick<mqtt.broker.Broker, "reads" | "writes" | "edgeCommands">): StoredProperties => {
   const read: Record<string, Task.ReadChannelProps> = {};
   for (const r of reads) {
-    const key =
-      r.type === "plain" ? plainKey(r.topic, r.message) : sparkplugPropertiesKey(r);
+    const key = readKey(r);
     const pointer = r.type === "plain" ? r.pointer : "";
     read[key] ??= { index: r.index, channels: {} };
     if (read[key].index === r.index) read[key].channels[pointer] ??= r.channel;
@@ -155,15 +158,52 @@ export const retrieveStored = async (
   key: mqtt.broker.Key,
 ): Promise<StoredBroker> => storedBrokerOf(await client.mqtt.brokers.retrieve({ key }));
 
-/** Applies to target each key of after that differs from before, and each removal. */
+/**
+ * Applies to target each key of after that differs from before, and each removal.
+ * @returns the keys that it applied.
+ */
 const applyChanges = <V>(
   target: Record<string, V>,
   before: Record<string, V>,
   after: Record<string, V>,
-): void => {
+): Set<string> => {
+  const changed = new Set<string>();
   for (const [key, value] of Object.entries(after))
-    if (!deep.equal(before[key], value)) target[key] = value;
-  for (const key of Object.keys(before)) if (!(key in after)) delete target[key];
+    if (!deep.equal(before[key], value)) {
+      target[key] = value;
+      changed.add(key);
+    }
+  for (const key of Object.keys(before))
+    if (!(key in after)) {
+      delete target[key];
+      changed.add(key);
+    }
+  return changed;
+};
+
+type Bindings = Pick<mqtt.broker.Broker, "reads" | "writes" | "edgeCommands">;
+
+/**
+ * @returns the bindings that a broker that stores fresh holds after a deploy changes
+ * its channels from before to after. The reads of each topic and message, or tag, that
+ * the deploy leaves alone stay as fresh holds them, because the task forms keep one
+ * index for each.
+ */
+const nextBindings = (
+  fresh: Bindings,
+  before: StoredProperties,
+  after: StoredProperties,
+): Bindings => {
+  const next = storedOf(fresh);
+  const changed = applyChanges(next.read, before.read, after.read);
+  applyChanges(next.write, before.write, after.write);
+  applyChanges(next.edge, before.edge, after.edge);
+  const bindings = bindingsOf(next);
+  const reads = [
+    ...fresh.reads.filter((r) => !changed.has(readKey(r))),
+    ...bindings.reads.filter((r) => changed.has(readKey(r))),
+  ];
+  return { ...bindings, reads };
 };
 
 /**
@@ -178,11 +218,7 @@ export const saveStored = async (
 ): Promise<void> => {
   if (deep.equal(before, properties)) return;
   const fresh = await client.mqtt.brokers.retrieve({ key });
-  const next = storedOf(fresh);
-  applyChanges(next.read, before.read, properties.read);
-  applyChanges(next.write, before.write, properties.write);
-  applyChanges(next.edge, before.edge, properties.edge);
-  const bindings = bindingsOf(next);
+  const bindings = nextBindings(fresh, before, properties);
   const actions: mqtt.broker.Action[] = [];
   // Paths and values take the snake_case form that the Core stores.
   const setIfChanged = (path: string, value: unknown[], stored: unknown[]): void => {

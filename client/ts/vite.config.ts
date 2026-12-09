@@ -110,6 +110,8 @@ export default defineConfig({
       entry: {
         index: path.resolve(".", "src/index.ts"),
         testutil: path.resolve(".", "src/testutil/index.ts"),
+        // The synthetic Core alone loads outside Vitest, as in a bench page.
+        "testutil/core": path.resolve(".", "src/testutil/core.ts"),
       },
     },
     rolldownOptions: {
