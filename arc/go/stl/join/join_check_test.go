@@ -36,7 +36,9 @@ type checkGraph struct {
 	emitted []int
 	// woke is true when the node asked to run again in its last pass.
 	woke bool
-	errs []error
+	// deadlines holds each deadline that the node set in its last pass.
+	deadlines []telem.TimeSpan
+	errs      []error
 }
 
 func newCheckGraph(
@@ -78,10 +80,11 @@ func newCheckGraph(
 	}
 	g.ctx = node.Context{
 		Context:         context.Background(),
+		Elapsed:         5 * telem.Second,
 		MarkChanged:     func(i int) { g.emitted = append(g.emitted, i) },
 		MarkSelfChanged: func() { g.woke = true },
 		MarkDone:        func() {},
-		SetDeadline:     func(telem.TimeSpan) {},
+		SetDeadline:     func(d telem.TimeSpan) { g.deadlines = append(g.deadlines, d) },
 		ReportError:     func(err error) { g.errs = append(g.errs, err) },
 	}
 	if g.node, err = host.Create(
@@ -101,7 +104,7 @@ func (g *checkGraph) push(i int, data, time telem.Series) {
 
 // next runs one pass of the join node.
 func (g *checkGraph) next() {
-	g.emitted, g.woke = g.emitted[:0], false
+	g.emitted, g.woke, g.deadlines = g.emitted[:0], false, g.deadlines[:0]
 	g.node.Next(g.ctx)
 }
 
@@ -299,6 +302,78 @@ var _ = Describe("Check: the join node", func() {
 		Expect(g.emitted).To(BeEmpty())
 	})
 
+	It("Should take the pushes of a history read while runs wait to be emitted, past "+
+		"the samples that a join holds unpassed", func() {
+		until := telem.TimeStamp(0)
+		g := MustSucceed(newCheckGraph(
+			historyHost(&until, nil),
+			twoFloats(),
+			[]bool{false, false},
+			0,
+		))
+		g.push(0, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
+		g.push(1, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
+		g.next()
+		g.push(0, valuesOf(span(10, 12, 1)), stampsAt(100, 10, 11, 12))
+		g.push(1, valuesOf(span(10, 12, 1)), stampsAt(0, 10, 11, 12))
+		g.next()
+		until = telem.TimeStampMax
+		g.next()
+		Expect(g.woke).To(BeTrue())
+		var (
+			joined int64
+			last   telem.TimeStamp
+		)
+		for pass, first := range []int{13, 40013} {
+			millis := span(first, first+39_999, 1)
+			g.push(
+				0,
+				valuesOf(millis),
+				stampsAt(telem.Alignment(103+40_000*pass), millis...),
+			)
+			g.push(1, valuesOf(millis), stampsAt(0, millis...))
+			g.next()
+			Expect(g.emitted).To(ConsistOf(0, 1))
+			_, time := g.output(0)
+			joined += time.Len()
+			last = time.ValueAt[telem.TimeStamp](-1)
+		}
+		Expect(g.errs).To(BeEmpty())
+		Expect(joined).To(BeEquivalentTo(80_003))
+		Expect(last).To(Equal(ms(80_012)))
+	})
+
+	It(
+		"Should ask to run again at once while runs wait to be emitted, and only on the "+
+			"next cycle while a history read waits for its stamps",
+		func() {
+			until := telem.TimeStamp(0)
+			g := MustSucceed(newCheckGraph(
+				historyHost(&until, nil),
+				twoFloats(),
+				[]bool{false, false},
+				0,
+			))
+			g.push(0, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
+			g.push(1, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
+			g.next()
+			Expect(g.woke).To(BeTrue())
+			Expect(g.deadlines).To(BeEmpty())
+			until = telem.TimeStampMax
+			g.push(0, valuesOf(span(4, 6, 1)), stampsAt(100, 4, 5, 6))
+			g.push(1, valuesOf(span(4, 6, 1)), stampsAt(0, 4, 5, 6))
+			g.next()
+			Expect(g.woke).To(BeTrue())
+			Expect(
+				g.deadlines,
+			).To(HaveExactElements(BeNumerically("<=", g.ctx.Elapsed)))
+			g.next()
+			Expect(g.emitted).To(ConsistOf(0, 1))
+			Expect(g.woke).To(BeFalse())
+			Expect(g.deadlines).To(BeEmpty())
+		},
+	)
+
 	It("Should load the stored samples of each input other than the primary that has "+
 		"a clock, once, and hold the last of them for the first primary stamps", func() {
 		var (
@@ -405,6 +480,51 @@ var _ = Describe("Check: the join node", func() {
 				{Input: 1, Limit: 30 * telem.Millisecond},
 			}}))
 		})
+
+		It(
+			"Should give the hook each stale input once while runs wait to be emitted, "+
+				"and again in a pass after they are emitted",
+			func() {
+				var (
+					until = telem.TimeStamp(0)
+					calls [][]basejoin.Stale
+				)
+				g := MustSucceed(newCheckGraph(
+					historyHost(&until, func(stale []basejoin.Stale) {
+						calls = append(calls, append([]basejoin.Stale(nil), stale...))
+					}),
+					twoFloats(),
+					[]bool{false, false},
+					0,
+				))
+				g.push(0, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
+				g.push(1, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
+				g.next()
+				g.push(0, valuesOf(span(10, 12, 1)), stampsAt(100, 10, 11, 12))
+				g.next()
+				g.push(0, valuesOf(span(20, 22, 1)), stampsAt(200, 20, 21, 22))
+				g.push(1, valuesOf(span(20, 22, 1)), stampsAt(0, 20, 21, 22))
+				g.next()
+				until = telem.TimeStampMax
+				g.next()
+				stale := []basejoin.Stale{{Input: 1, Limit: 3 * telem.Millisecond}}
+				Expect(calls).To(Equal([][]basejoin.Stale{stale}))
+				Expect(g.woke).To(BeTrue())
+				g.push(0, valuesOf(span(30, 32, 1)), stampsAt(300, 30, 31, 32))
+				g.next()
+				for range 10 {
+					if !g.woke {
+						break
+					}
+					g.next()
+				}
+				Expect(g.woke).To(BeFalse())
+				Expect(calls).To(Equal([][]basejoin.Stale{stale}))
+				g.push(0, valuesOf(span(40, 42, 1)), stampsAt(400, 40, 41, 42))
+				g.next()
+				Expect(calls).To(Equal([][]basejoin.Stale{stale, stale}))
+			},
+		)
 
 		It("Should not give the stale inputs of an earlier pass again", func() {
 			var (
