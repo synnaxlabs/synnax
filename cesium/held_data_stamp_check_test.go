@@ -131,9 +131,25 @@ var _ = Describe(
 				Expect(at(ctx, 5)).To(BeEmpty())
 			})
 
-		It("Should read the samples that two writers of the data channel alone write "+
-			"before the index stamps them at the stamps of their positions after a "+
-			"domain ends", func(ctx SpecContext) {
+		// stamp opens a writer of the index alone at 10 s, and commits stamps at the
+		// given seconds.
+		stamp := func(ctx SpecContext, seconds ...telem.TimeStamp) {
+			GinkgoHelper()
+			c := open(ctx, 10*telem.SecondTS, index)
+			write(
+				ctx,
+				c,
+				[]cesium.ChannelKey{index},
+				telem.NewSeriesSecondsTSV(seconds...),
+			)
+			MustSucceed2(c.Commit(ctx, nil))
+		}
+
+		DescribeTable("Should read the samples that two writers of the data channel "+
+			"alone write at the stamps of their positions after a domain ends", func(
+			ctx SpecContext,
+			stampFirst bool,
+		) {
 			a := open(ctx, 1*telem.SecondTS, index, data)
 			write(
 				ctx,
@@ -144,13 +160,16 @@ var _ = Describe(
 			)
 			MustSucceed2(a.Commit(ctx, nil))
 			Expect(MustSucceed(a.EndDomain(ctx, nil))).To(BeFalse())
+			if stampFirst {
+				stamp(ctx, 10, 11)
+			}
 			d := open(ctx, 10*telem.SecondTS, data)
 			e := open(ctx, 10*telem.SecondTS, data)
 			write(ctx, d, []cesium.ChannelKey{data}, telem.NewSeriesV[int64](100))
 			write(ctx, e, []cesium.ChannelKey{data}, telem.NewSeriesV[int64](110))
-			c := open(ctx, 10*telem.SecondTS, index)
-			write(ctx, c, []cesium.ChannelKey{index}, telem.NewSeriesSecondsTSV(10, 11))
-			MustSucceed2(c.Commit(ctx, nil))
+			if !stampFirst {
+				stamp(ctx, 10, 11)
+			}
 			MustSucceed2(d.Commit(ctx, nil))
 			Expect(at(ctx, 10)).To(Equal([]int64{100}))
 			Expect(at(ctx, 11)).To(Or(BeEmpty(), Equal([]int64{110})))
@@ -159,24 +178,25 @@ var _ = Describe(
 			Expect(at(ctx, 10)).To(Equal([]int64{100}))
 			Expect(at(ctx, 11)).To(Equal([]int64{110}))
 			Expect(at(ctx, 12)).To(BeEmpty())
-		})
+		},
+			Entry("when the index stamps the positions before the writes", true),
+			Entry("when the index stamps the positions after the writes", false),
+		)
 
-		It("Should read the samples that two writers of the data channel alone write "+
-			"before the index stamps them at the stamps of their positions when the "+
-			"first writer writes last", func(ctx SpecContext) {
+		DescribeTable("Should read the samples that two writers of the data channel "+
+			"alone write at the stamps of their positions when the first writer "+
+			"writes last", func(ctx SpecContext, stampFirst bool) {
+			if stampFirst {
+				stamp(ctx, 10, 11, 12)
+			}
 			d := open(ctx, 10*telem.SecondTS, data)
 			e := open(ctx, 10*telem.SecondTS, data)
 			write(ctx, d, []cesium.ChannelKey{data}, telem.NewSeriesV[int64](100))
 			write(ctx, e, []cesium.ChannelKey{data}, telem.NewSeriesV[int64](110))
 			write(ctx, d, []cesium.ChannelKey{data}, telem.NewSeriesV[int64](120))
-			c := open(ctx, 10*telem.SecondTS, index)
-			write(
-				ctx,
-				c,
-				[]cesium.ChannelKey{index},
-				telem.NewSeriesSecondsTSV(10, 11, 12),
-			)
-			MustSucceed2(c.Commit(ctx, nil))
+			if !stampFirst {
+				stamp(ctx, 10, 11, 12)
+			}
 			MustSucceed2(e.Commit(ctx, nil))
 			Expect(at(ctx, 10)).To(Equal([]int64{100}))
 			Expect(at(ctx, 11)).To(Equal([]int64{110}))
@@ -186,7 +206,10 @@ var _ = Describe(
 			Expect(at(ctx, 11)).To(Equal([]int64{110}))
 			Expect(at(ctx, 12)).To(Equal([]int64{120}))
 			Expect(at(ctx, 13)).To(BeEmpty())
-		})
+		},
+			Entry("when the index stamps the positions before the writes", true),
+			Entry("when the index stamps the positions after the writes", false),
+		)
 
 		It("Should read the sample of a writer of the data channel alone at its stamp "+
 			"after a commit rolls the file over", func(ctx SpecContext) {
