@@ -285,11 +285,15 @@ var _ = Describe("Idempotency", func() {
 				if err := idx.Set(ctx, tx, "other", "b", withData(2)); err != nil {
 					return err
 				}
+				if err := idx.Set(ctx, tx, "user", "d", record(1, 2)); err != nil {
+					return err
+				}
 				return idx.Set(ctx, tx, "user", "c", withData(3))
 			})).To(Succeed())
 			Expect(entries.NewDelete().
 				Where(gorp.MatchKeys[int32, entry](2)).
 				Exec(ctx, db)).To(Succeed())
+			Expect(entries.Idempotency().Get(db, "user", "d")).To(Equal(record(1, 2)))
 			Expect(entries.Idempotency().Get(db, "user", "a")).
 				To(Equal(record(1, 1, 2)))
 			Expect(entries.Idempotency().Get(db, "other", "b")).To(Equal(record(1, 2)))
