@@ -766,7 +766,8 @@ TEST(SpoolLostTest, DescribesLossesAndSetAsideSegments) {
         "/data/spool",
         {.frames = 3, .segments = 1},
         {{.path = "/data/spool/4.seg.bad",
-          .cause = x::errors::Error(spool::CORRUPT, "frame is not valid")}}
+          .cause = x::errors::Error(spool::CORRUPT, "frame is not valid")}},
+        0
     );
     EXPECT_EQ(health.message, "Set aside 1 spool segments");
     EXPECT_EQ(
@@ -775,6 +776,19 @@ TEST(SpoolLostTest, DescribesLossesAndSetAsideSegments) {
         "their times. The Driver deleted 1 spool segments of another cluster. The "
         "Driver kept the segments that failed their checks in /data/spool: 4.seg.bad: "
         "frame is not valid."
+    );
+}
+
+/// @brief it should keep the bytes that the spool cut from damaged segments in the
+/// warning of a later loss, which replaces the warning of the cut.
+TEST(SpoolLostTest, KeepsTheCutBytes) {
+    const auto health = spool_lost("/data/spool", {.frames = 2}, {}, 40);
+    EXPECT_EQ(health.message, "Dropped spooled frames");
+    EXPECT_EQ(
+        health.description,
+        "The Core refused 2 spooled frames, most often because it had stored data at "
+        "their times. " +
+            spool_cut("/data/spool", 40).description
     );
 }
 
