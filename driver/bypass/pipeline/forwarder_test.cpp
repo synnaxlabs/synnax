@@ -1347,14 +1347,15 @@ TEST(ForwarderTest, BoundsTheWaitOfAWriteBehindAStall) {
         ASSERT_NIL(forwarder.write(frame(0)));
     server->delay = std::chrono::microseconds(1500);
     ASSERT_EVENTUALLY_TRUE(server->written > 205);
-    auto longest = std::chrono::steady_clock::duration::zero();
+    size_t most_taken = 0;
     for (int i = 0; i < 20; i++) {
-        const auto start = std::chrono::steady_clock::now();
+        const size_t before = server->written;
         ASSERT_NIL(forwarder.write(frame(0)));
-        longest = std::max(longest, std::chrono::steady_clock::now() - start);
+        most_taken = std::max(most_taken, server->written - before);
     }
-    // Without the bound, each write would wait for the hundreds of frames ahead of it.
-    EXPECT_LT(longest, std::chrono::milliseconds(100));
+    // The stall bound is a few frames of the Core's cost, however long the sleep of a
+    // frame takes. Without it, a write would wait for the hundreds of frames ahead.
+    EXPECT_LT(most_taken, 50);
     server->delay = std::chrono::milliseconds(0);
     ASSERT_NIL(forwarder.close());
 }
@@ -1399,19 +1400,16 @@ TEST(ForwarderTest, DoesNotLearnTheCostOfTheFirstFrame) {
     ASSERT_NIL(forwarder.opened());
     ASSERT_NIL(forwarder.write(frame(0)));
     ASSERT_EVENTUALLY_EQ(server->written.load(), 1);
-    server->delay = std::chrono::milliseconds(1);
+    server->delay = std::chrono::milliseconds(0);
     while (server->written < 100)
         ASSERT_NIL(forwarder.write(frame(0)));
     server->delay = std::chrono::milliseconds(60);
-    auto longest = std::chrono::steady_clock::duration::zero();
-    for (int i = 0; i < 5; i++) {
-        const auto start = std::chrono::steady_clock::now();
+    const size_t before = server->written;
+    for (int i = 0; i < 5; i++)
         ASSERT_NIL(forwarder.write(frame(0)));
-        longest = std::max(longest, std::chrono::steady_clock::now() - start);
-    }
-    // A stall bound learned from the first frame would hold each write for the whole
-    // 60 ms frame.
-    EXPECT_LT(longest, std::chrono::milliseconds(40));
+    // A stall bound learned from the first frame would hold each write until the Core
+    // took the slow frame ahead of it.
+    EXPECT_LE(server->written - before, 1);
     server->delay = std::chrono::milliseconds(0);
     ASSERT_NIL(forwarder.close());
 }
@@ -3733,25 +3731,29 @@ TEST_F(ForwarderSpoolTest, SpillsFramesBeforeAChangeWithTheFilterBeforeIt) {
     auto release = std::make_shared<std::promise<void>>();
     auto released = release->get_future().share();
     auto calls = std::make_shared<std::atomic<int>>(0);
-    // A write filters on this thread while the Core is unreachable, so the filter
-    // waits only when the forwarder calls it.
+    // A write filters on this thread while the Core is unreachable, so the spec writes
+    // once the Core is open, and the filter waits only when the forwarder calls it.
     const auto spec = std::this_thread::get_id();
+    auto opened = std::make_shared<std::atomic<bool>>(false);
     Forwarder forwarder(
         server,
         {.channels = {1}},
         {.budget = std::make_shared<Budget>(2 * FRAME_SIZE),
          .drain_timeout = SHORT_DRAIN,
+         .on_open = [opened] { *opened = true; },
          .spool = this->spool,
          .segment_header = segment_header(),
-         .filter = [=](const x::telem::Frame &fr) {
-             if (std::this_thread::get_id() != spec && (*calls)++ == 0) {
-                 entered->set_value();
-                 released.wait();
-             }
-             if (handed_off->load()) return x::telem::Frame();
-             return fr.shallow_copy();
-         }}
+         .filter =
+             [=](const x::telem::Frame &fr) {
+                 if (std::this_thread::get_id() != spec && (*calls)++ == 0) {
+                     entered->set_value();
+                     released.wait();
+                 }
+                 if (handed_off->load()) return x::telem::Frame();
+                 return fr.shallow_copy();
+             }}
     );
+    ASSERT_EVENTUALLY_TRUE(opened->load());
     for (int i = 0; i < 10; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     entered->get_future().wait();
@@ -3788,6 +3790,10 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
 
         x::errors::Error write(const x::telem::Frame &fr) override {
             if (this->core.down) return freighter::UNREACHABLE;
+            if (this->core.writes_left.fetch_sub(1) == 0) {
+                this->core.down = true;
+                return freighter::UNREACHABLE;
+            }
             std::lock_guard lock(this->core.mu);
             for (size_t i = 0; i < fr.size(); i++) {
                 const auto &series = fr.series->at(i);
@@ -3829,6 +3835,8 @@ public:
     std::atomic<bool> down = true;
     /// @brief makes the next commit after a write fail as not valid.
     std::atomic<bool> refuse_commit = false;
+    /// @brief the writes the Core takes before it goes down. Negative means no limit.
+    std::atomic<int> writes_left = -1;
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
@@ -4105,6 +4113,40 @@ TEST_F(ForwarderSpoolTest, GivesARefusedReplayToTheDrainer) {
     ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
     ASSERT_EQ(core->taken(), std::vector<float>{6});
     ASSERT_EVENTUALLY_TRUE(warned(*warnings, "The Core refused frames"));
+    ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should keep the marks of a replayed segment at its first frame that the
+/// Core has not confirmed, when the Core goes away before a commit.
+TEST_F(ForwarderSpoolTest, KeepsTheMarksOfUnconfirmedReplayedFrames) {
+    const auto core = std::make_shared<OrderedCore>();
+    Forwarder forwarder(
+        core,
+        {.channels = {1}},
+        {.commit_interval = x::telem::HOUR,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    for (int i = 0; i < 3; i++)
+        ASSERT_NIL(forwarder.write(
+            at(static_cast<float>(i), base + x::telem::MILLISECOND * (10 * i))
+        ));
+    auto &order = this->spool->order();
+    const auto probe = order.owner();
+    const auto between = base + x::telem::MILLISECOND * 5;
+    ASSERT_EVENTUALLY_TRUE(order.blocked(probe, {1}, between));
+    core->writes_left = 1;
+    core->down = false;
+    forwarder.retry();
+    ASSERT_EVENTUALLY_EQ(core->writes_left.load(), -1);
+    ASSERT_EVENTUALLY_TRUE(core->down.load());
+    EXPECT_TRUE(order.blocked(probe, {1}, between));
+    core->writes_left = -1;
+    core->down = false;
+    forwarder.retry();
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 4);
     ASSERT_NIL(forwarder.close());
 }
 
