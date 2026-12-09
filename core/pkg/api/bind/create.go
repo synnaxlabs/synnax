@@ -74,79 +74,122 @@ func Create[RQ freighter.Payload, RS interface {
 	s.accept(server)
 	unkeyed := Write(s, create)
 	reqType := types.Name[RQ]()
-	server.BindHandler(func(ctx context.Context, req RQ) (res RS, err error) {
-		var (
-			key   string
-			keyed bool
-		)
-		if md, ok := ctx.(freighter.Context); ok {
-			if key, keyed, err = idempotency.Key(md.Params); err != nil {
-				return res, err
-			}
-		}
-		if !keyed {
-			return unkeyed(ctx, req)
-		}
-		scope := auth.GetSubject(ctx).String()
-		hash, err := s.hash(req)
-		if err != nil {
-			return res, err
-		}
-		running := scope + "\x00" + reqType + "\x00" + key
-		if !s.start(running) {
-			return res, idempotency.ErrInProgress
-		}
-		defer s.finish(running)
-		var sources []resource.ID
-		if c, ok := any(req).(Copy); ok {
-			sources = c.Sources()
-		}
-		err = s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			if n, ok := any(req).(Named); ok {
-				if err := s.enforceNamed(ctx, tx, n.Named()); err != nil {
-					return err
-				}
-			}
-			rec, err := replay.Index.Get(tx, scope, key)
-			if err == nil {
-				if !hmac.Equal(rec.Hash, hash) {
-					return idempotency.ErrMismatch
-				}
-				if res, err = replay.Retrieve(ctx, tx, rec); err != nil {
-					return err
-				}
-				var owners []resource.ID
-				if replay.Owners != nil {
-					owners = replay.Owners(res)
-				}
-				return s.checkReplay(ctx, tx, sources, res, owners)
-			}
-			if !errors.Is(err, query.ErrNotFound) {
-				return err
-			}
-			if res, err = create(ctx, tx, req); err != nil {
-				return err
-			}
-			var data []byte
-			if replay.Seal != nil {
-				data = replay.Seal(res)
-			}
-			if err = replay.Index.Set(ctx, tx, scope, key, gorp.IdempotencyRecord[K]{
-				Keys:      replay.Keys(res),
-				Hash:      hash,
-				CreatedAt: s.cfg.Now(),
-				Data:      data,
-			}); err != nil {
-				return err
-			}
-			return s.check(ctx, tx, append(slices.Clip(sources), unchanged(tx, res)...))
-		})
+	server.BindHandler(func(ctx context.Context, req RQ) (RS, error) {
+		key, keyed, err := requestKey(ctx)
 		if err != nil {
 			var zero RS
 			return zero, err
 		}
-		return res, nil
+		if !keyed {
+			return unkeyed(ctx, req)
+		}
+		return keyedCreate[RQ, RS, K]{
+			s:       s,
+			create:  create,
+			replay:  replay,
+			reqType: reqType,
+			key:     key,
+		}.exec(ctx, req)
 	})
+}
+
+// requestKey returns the idempotency key that the request of ctx carries, if any.
+func requestKey(ctx context.Context) (string, bool, error) {
+	md, ok := ctx.(freighter.Context)
+	if !ok {
+		return "", false, nil
+	}
+	return idempotency.Key(md.Params)
+}
+
+// keyedCreate runs one create request that carries an idempotency key.
+type keyedCreate[RQ freighter.Payload, RS interface {
+	freighter.Payload
+	Returns
+}, K gorp.Key] struct {
+	s       *Service
+	create  func(context.Context, gorp.Tx, RQ) (RS, error)
+	replay  Replay[RS, K]
+	reqType string
+	key     string
+}
+
+func (c keyedCreate[RQ, RS, K]) exec(ctx context.Context, req RQ) (RS, error) {
+	var (
+		zero  RS
+		res   RS
+		scope = auth.GetSubject(ctx).String()
+	)
+	hash, err := c.s.hash(req)
+	if err != nil {
+		return zero, err
+	}
+	running := scope + "\x00" + c.reqType + "\x00" + c.key
+	if !c.s.start(running) {
+		return zero, idempotency.ErrInProgress
+	}
+	defer c.s.finish(running)
+	var sources []resource.ID
+	if cp, ok := any(req).(Copy); ok {
+		sources = cp.Sources()
+	}
+	if err = c.s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+		if n, ok := any(req).(Named); ok {
+			if err = c.s.enforceNamed(ctx, tx, n.Named()); err != nil {
+				return err
+			}
+		}
+		res, err = c.run(ctx, tx, req, scope, hash, sources)
+		return err
+	}); err != nil {
+		return zero, err
+	}
+	return res, nil
+}
+
+// run replays the create that scope recorded under the key in tx, or runs it and
+// records it.
+func (c keyedCreate[RQ, RS, K]) run(
+	ctx context.Context,
+	tx gorp.Tx,
+	req RQ,
+	scope string,
+	hash []byte,
+	sources []resource.ID,
+) (res RS, err error) {
+	rec, err := c.replay.Index.Get(tx, scope, c.key)
+	if err == nil {
+		if !hmac.Equal(rec.Hash, hash) {
+			return res, idempotency.ErrMismatch
+		}
+		if res, err = c.replay.Retrieve(ctx, tx, rec); err != nil {
+			return res, err
+		}
+		var owners []resource.ID
+		if c.replay.Owners != nil {
+			owners = c.replay.Owners(res)
+		}
+		return res, c.s.checkReplay(ctx, tx, sources, res, owners)
+	}
+	if !errors.Is(err, query.ErrNotFound) {
+		return res, err
+	}
+	if res, err = c.create(ctx, tx, req); err != nil {
+		return res, err
+	}
+	var data []byte
+	if c.replay.Seal != nil {
+		data = c.replay.Seal(res)
+	}
+	if err = c.replay.Index.Set(ctx, tx, scope, c.key, gorp.IdempotencyRecord[K]{
+		Keys:      c.replay.Keys(res),
+		Hash:      hash,
+		CreatedAt: c.s.cfg.Now(),
+		Data:      data,
+	}); err != nil {
+		return res, err
+	}
+	return res, c.s.check(ctx, tx, append(slices.Clip(sources), unchanged(tx, res)...))
 }
 
 // checkReplay returns an error wrapping access.ErrDenied when the subject of ctx cannot
