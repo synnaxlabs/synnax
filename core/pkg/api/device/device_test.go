@@ -149,6 +149,35 @@ var _ = Describe("Create", func() {
 			Expect(second.Devices[0].Key).To(Equal(devKey))
 		})
 
+		It("Should send no broadcast for a retry", func(ctx SpecContext) {
+			MustSucceed(send(ctx, "Before"))
+			rec := &Recorder[device.Key, device.Action]{}
+			DeferCleanup(svc.Device.OnAction(rec.Record))
+			MustSucceed(send(ctx, "Before"))
+			Expect(rec.Snapshot()).To(BeEmpty())
+		})
+
+		It("Should return a not found error for a deleted device", func(
+			ctx SpecContext,
+		) {
+			MustSucceed(send(ctx, "Before"))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Device.NewWriter(tx).Delete(ctx, devKey)
+			})).To(Succeed())
+			Expect(send(ctx, "Before")).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should deny a retry without retrieve on the device", func(
+			ctx SpecContext,
+		) {
+			u = CreateUser(ctx, db, svc)
+			d := newDevice(devKey)
+			grantAll(ctx, u, newDeviceNeeds(d.ResourceID())...)
+			MustSucceed(send(ctx, "Before"))
+			Expect(send(ctx, "Before")).Error().
+				To(Denied(u, access.ActionRetrieve, d.ResourceID()))
+		})
+
 		It("Should return a mismatch for another request", func(ctx SpecContext) {
 			MustSucceed(send(ctx, "Before"))
 			Expect(send(ctx, "After")).Error().To(MatchError(idempotency.ErrMismatch))

@@ -186,9 +186,11 @@ var _ = Describe("Service", func() {
 				grantRetrieve(ctx)
 				s := newSlave()
 				s.Key = uuid.Nil()
-				req := apislave.CreateRequest{Slaves: []slave.Slave{s}}
-				res := MustSucceed(create(keyed(ctx), req))
-				again := MustSucceed(create(keyed(ctx), req))
+				req := func() apislave.CreateRequest {
+					return apislave.CreateRequest{Slaves: []slave.Slave{s}}
+				}
+				res := MustSucceed(create(keyed(ctx), req()))
+				again := MustSucceed(create(keyed(ctx), req()))
 				Expect(again.Slaves[0].Key).To(Equal(res.Slaves[0].Key))
 				Expect(create(keyed(ctx), apislave.CreateRequest{})).Error().
 					To(MatchError(idempotency.ErrMismatch))

@@ -144,6 +144,17 @@ func (s *Service) Replay() bind.Replay[CreateResponse, task.Key] {
 				Exec(ctx, tx); err != nil {
 				return CreateResponse{}, err
 			}
+			statuses, err := s.status.Join[task.StatusDetails](
+				ctx,
+				tx,
+				task.ResourceIDsFromTasks(res.Tasks),
+			)
+			if err != nil {
+				return CreateResponse{}, err
+			}
+			for i, st := range statuses {
+				res.Tasks[i].Status = st
+			}
 			return res, nil
 		},
 	}

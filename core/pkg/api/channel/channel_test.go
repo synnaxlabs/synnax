@@ -138,6 +138,46 @@ var _ = Describe("Service", func() {
 				Expect(second.Channels).To(Equal(first.Channels))
 			})
 
+			It(
+				"Should deny a retry after the data of a calculation input is revoked",
+				func(
+					ctx SpecContext,
+				) {
+					input := createChannel(ctx, telem.Float32T)
+					p := MustSucceed(rbactestutil.Grant(
+						ctx,
+						db,
+						rbacSvc,
+						userSvc,
+						u.Key,
+						[]access.Action{access.ActionRetrieve},
+						framer.ResourceIDs(channel.Keys{input.Key()})...,
+					))
+					name := UniqueChannelName()
+					req := func() apichannel.CreateRequest {
+						return apichannel.CreateRequest{Channels: []apichannel.Channel{{
+							Name:       name,
+							DataType:   telem.Float32T,
+							Virtual:    true,
+							Expression: fmt.Sprintf("return %s * 2", input.Name),
+						}}}
+					}
+					keyed := KeyedCtx(AuthedCtx(ctx, u), key)
+					MustSucceed(createChannels(keyed, req()))
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return rbacSvc.Policy.NewWriter(tx, false).Delete(ctx, p.Key)
+					})).To(Succeed())
+					Expect(createChannels(keyed, req())).Error().To(SatisfyAll(
+						MatchError(access.ErrDenied),
+						MatchError(ContainSubstring(
+							"%s cannot retrieve %s",
+							u.ResourceID(),
+							framer.ResourceIDs(channel.Keys{input.Key()})[0],
+						)),
+					))
+				},
+			)
+
 			It("Should return a mismatch for another request", func(ctx SpecContext) {
 				MustSucceed(send(ctx, UniqueChannelName()))
 				Expect(send(ctx, UniqueChannelName())).Error().

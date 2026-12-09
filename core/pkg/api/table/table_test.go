@@ -84,6 +84,16 @@ var _ = Describe("Create", func() {
 			Expect(second.Tables[0].Name).To(Equal(key))
 		})
 
+		It("Should return a not found error for a deleted table", func(
+			ctx SpecContext,
+		) {
+			first := MustSucceed(send(ctx, key))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Table.NewWriter(tx).Delete(ctx, first.Tables[0].Key)
+			})).To(Succeed())
+			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+		})
+
 		It("Should return a mismatch for another request", func(ctx SpecContext) {
 			MustSucceed(send(ctx, key))
 			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
