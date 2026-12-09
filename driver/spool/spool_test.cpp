@@ -1043,6 +1043,7 @@ TEST_F(SpoolTest, RefusesTheBufferedFramesOfAFailedWrite) {
     ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
     EXPECT_GT(written, 1);
     EXPECT_EQ(spool->refused(), written);
+    EXPECT_EQ(writer->lost(), written - 1);
     EXPECT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
     ASSERT_NIL(writer->close());
     EXPECT_TRUE(spool->segments().empty());
@@ -1129,6 +1130,29 @@ TEST_F(SpoolTest, SyncsSegmentsAtOpen) {
     );
     EXPECT_EQ(*syncs, 4);
     EXPECT_EQ(spool->segments().size(), 2);
+}
+
+/// @brief it should count the frames of a buffered segment as lost when the sync at
+/// its close fails.
+TEST_F(SpoolTest, LosesTheBufferedFramesOfAFailedClose) {
+    const auto spool = ASSERT_NIL_P(
+        Spool::open(
+            Config{
+                .dir = this->dir,
+                .on_sync = [](const x::errors::Error &) {
+                    return x::errors::Error("test.disk", "disk failed");
+                },
+            }
+        )
+    );
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true, true));
+    const x::telem::Frame frame{1, x::telem::Series(1.5f)};
+    ASSERT_NIL(writer->write(frame));
+    ASSERT_NIL(writer->write(frame));
+    ASSERT_EQ(writer->lost(), 0);
+    ASSERT_OCCURRED_AS(writer->close(), x::errors::Error("test.disk", ""));
+    EXPECT_EQ(writer->lost(), 2);
+    EXPECT_EQ(spool->refused(), 2);
 }
 
 /// @brief it should not rewrite a closed segment when it opens.

@@ -9,7 +9,10 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <filesystem>
+#include <future>
+#include <mutex>
 #include <thread>
 
 #include "gtest/gtest.h"
@@ -1478,6 +1481,103 @@ TEST(WriterTest, SpoolsWithTheAuthorityItHeldBeforeItsGateCloses) {
     ASSERT_TRUE(spooled.has_value());
     EXPECT_EQ(spooled.value().size(), 1);
     ASSERT_NIL(low->close());
+}
+
+/// @brief finds the Core unreachable, and once held, holds each open until the test
+/// releases it.
+class HeldOpenFactory final : public ::driver::pipeline::WriterFactory {
+    std::mutex mu;
+    std::condition_variable cv;
+    bool released = false;
+
+public:
+    std::atomic<bool> held = false;
+    std::atomic<bool> holding = false;
+
+    void release() {
+        {
+            std::lock_guard lock(this->mu);
+            this->released = true;
+        }
+        this->cv.notify_all();
+    }
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        if (this->held) {
+            std::unique_lock lock(this->mu);
+            this->holding = true;
+            this->cv.wait(lock, [this] { return this->released; });
+        }
+        return {nullptr, freighter::UNREACHABLE};
+    }
+};
+
+/// @brief it should spool the frames it queued before an authority change with the
+/// channels it held before the change, also when the change hands them to another
+/// writer.
+TEST(WriterTest, SpoolsWithTheAuthorityItHeldBeforeAChange) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("writer_test_" + x::uuid::create().to_string());
+    x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
+    const auto server = std::make_shared<HeldOpenFactory>();
+    const auto states = std::make_shared<control::States>();
+    WriterFactory factory(
+        server,
+        std::make_shared<Bus>(),
+        states,
+        7,
+        [](const std::vector<synnax::channel::Key> &,
+           const std::shared_ptr<freighter::Canceler> &) {
+            return std::pair{
+                std::vector<synnax::channel::Channel>{
+                    {.key = 1, .data_type = x::telem::FLOAT32_T},
+                },
+                x::errors::NIL,
+            };
+        },
+        {.breaker = {.base_interval = x::telem::HOUR}},
+        {.spool = spool, .header = {.cluster = x::uuid::create(), .rack = 7}}
+    );
+    auto high = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {1},
+         .authorities = {200},
+         .subject = {.key = "high", .name = "high"}},
+        nullptr
+    ));
+    auto low = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {1},
+         .authorities = {100},
+         .subject = {.key = "low", .name = "low"}},
+        nullptr
+    ));
+    server->held = true;
+    states->disconnect();
+    states->set({});
+    ASSERT_EVENTUALLY_TRUE(server->holding.load());
+    x::telem::Frame fr;
+    fr.emplace(1, x::telem::Series(1.5f));
+    ASSERT_NIL(high->write(fr));
+    ASSERT_NIL(high->set_authority({.authorities = {50}}));
+    server->release();
+    ASSERT_NIL(high->close());
+    ASSERT_NIL(low->close());
+    std::vector<x::telem::Frame> spooled;
+    for (const auto &key: spool->segments()) {
+        const auto reader = ASSERT_NIL_P(spool->open_reader(key));
+        if (reader->header.subject.name != "high") continue;
+        while (true) {
+            auto next = ASSERT_NIL_P(reader->read());
+            if (!next.has_value()) break;
+            spooled.push_back(std::move(next.value()));
+        }
+    }
+    ASSERT_EQ(spooled.size(), 1);
+    EXPECT_EQ(spooled[0].size(), 1);
 }
 
 /// @brief it should drop and count the frames of an outage as unspooled until it gets
