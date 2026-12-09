@@ -452,6 +452,8 @@ Master::start(const std::function<void(const master::Image &)> &start_cycle) {
         } else {
             result.properties.serial = scanned.properties.serial;
             result.status.serial_error = std::move(scanned.status.serial_error);
+            result.properties.settings = std::move(scanned.properties.settings);
+            result.status.settings_error = std::move(scanned.status.settings_error);
         }
         scanned = std::move(result);
     }
