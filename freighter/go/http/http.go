@@ -44,7 +44,7 @@ const (
 	headerContentType          = "Content-Type"
 	headerCookie               = "Cookie"
 	headerHost                 = "Host"
-	headerSecWebSocketProtocol = "Sec-Websocket-Protocol"
+	headerSecWebSocketProtocol = "Sec-WebSocket-Protocol"
 )
 
 func subprotocolToken(header string) (string, bool) {
@@ -74,12 +74,12 @@ func parseRequest(
 		Sec:      requestSecurityInfo(r),
 		Role:     freighter.RoleServer,
 		Variant:  lo.Ternary(stream, freighter.VariantStream, freighter.VariantUnary),
+		Params:   make(freighter.Params, len(r.Header)+2),
 	}
-	ctx.Params = make(freighter.Params, len(r.Header)+2)
 	for k, v := range r.Header {
 		// The subprotocol header can hold the session token, so it never becomes a
 		// param that middleware could log or echo.
-		if len(v) > 0 && k != headerSecWebSocketProtocol {
+		if len(v) > 0 && !strings.EqualFold(k, headerSecWebSocketProtocol) {
 			ctx.Params[k] = v[0]
 		}
 	}

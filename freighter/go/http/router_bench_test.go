@@ -11,8 +11,10 @@ package http_test
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -61,6 +63,21 @@ func newBenchRouter(b *testing.B) *fhttp.Router {
 	return router
 }
 
+// reportLatency reports the median, 99th percentile, and maximum of latencies.
+func reportLatency(b *testing.B, latencies []time.Duration) {
+	b.Helper()
+	if len(latencies) == 0 {
+		return
+	}
+	slices.Sort(latencies)
+	at := func(p float64) float64 {
+		return float64(latencies[int(p*float64(len(latencies)-1))].Microseconds())
+	}
+	b.ReportMetric(at(0.5), "p50-µs")
+	b.ReportMetric(at(0.99), "p99-µs")
+	b.ReportMetric(at(1), "p100-µs")
+}
+
 // BenchmarkUnary measures the round trip of a small unary request over loopback, with
 // each client on its own goroutine.
 func BenchmarkUnary(b *testing.B) {
@@ -82,6 +99,7 @@ func BenchmarkUnary(b *testing.B) {
 				b.Fatal(err)
 			}
 			req := testutil.Request{ID: 1, Message: "channel"}
+			latencies := make([][]time.Duration, clients)
 			var wg sync.WaitGroup
 			b.ResetTimer()
 			for c := range clients {
@@ -89,16 +107,21 @@ func BenchmarkUnary(b *testing.B) {
 				if c < b.N%clients {
 					n++
 				}
+				latencies[c] = make([]time.Duration, 0, n)
 				wg.Go(func() {
 					for range n {
+						start := time.Now()
 						if _, err := client.Send(b.Context(), addr, req); err != nil {
 							b.Error(err)
 							return
 						}
+						latencies[c] = append(latencies[c], time.Since(start))
 					}
 				})
 			}
 			wg.Wait()
+			b.StopTimer()
+			reportLatency(b, slices.Concat(latencies...))
 		})
 	}
 }
@@ -117,7 +140,7 @@ func BenchmarkStreamWrite(b *testing.B) {
 			for {
 				if _, err := stream.Receive(); err != nil {
 					received <- n
-					return nil
+					return errors.Skip(err, io.EOF)
 				}
 				n++
 			}
@@ -147,4 +170,57 @@ func BenchmarkStreamWrite(b *testing.B) {
 	if n := <-received; n != b.N {
 		b.Fatalf("server received %d of %d messages", n, b.N)
 	}
+}
+
+// BenchmarkStreamEcho measures the round trip of a 1 KiB message through a stream
+// server that echoes it back.
+func BenchmarkStreamEcho(b *testing.B) {
+	router := newBenchRouter(b)
+	router.NewStreamServer[testutil.Request, testutil.Response]("/echo").
+		BindHandler(func(
+			_ context.Context,
+			stream freighter.ServerStream[testutil.Request, testutil.Response],
+		) error {
+			for {
+				req, err := stream.Receive()
+				if err != nil {
+					return errors.Skip(err, io.EOF)
+				}
+				if err := stream.Send(testutil.Response(req)); err != nil {
+					return err
+				}
+			}
+		})
+	addr := serveBench(b, router) + "/echo"
+	client, err := fhttp.NewStreamClient[testutil.Request, testutil.Response](
+		fhttp.StreamClientConfig{Codec: json.Codec, Errors: errorCodec()},
+	)
+	if err != nil {
+		b.Fatal(err)
+	}
+	stream, err := client.Stream(b.Context(), addr)
+	if err != nil {
+		b.Fatal(err)
+	}
+	req := testutil.Request{ID: 1, Message: strings.Repeat("x", 1024)}
+	latencies := make([]time.Duration, 0, b.N)
+	b.ResetTimer()
+	for range b.N {
+		start := time.Now()
+		if err := stream.Send(req); err != nil {
+			b.Fatal(err)
+		}
+		if _, err := stream.Receive(); err != nil {
+			b.Fatal(err)
+		}
+		latencies = append(latencies, time.Since(start))
+	}
+	b.StopTimer()
+	if err := stream.CloseSend(); err != nil {
+		b.Fatal(err)
+	}
+	if _, err := stream.Receive(); !errors.Is(err, io.EOF) {
+		b.Fatalf("stream ended with %v", err)
+	}
+	reportLatency(b, latencies)
 }

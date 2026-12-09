@@ -208,7 +208,10 @@ func (s *unaryServer[RQ, RS]) write(
 	encoder http.Encoder,
 	v any,
 ) {
-	buf := bufferPool.Get().(*bytes.Buffer)
+	buf, ok := bufferPool.Get().(*bytes.Buffer)
+	if !ok {
+		panic("buffer pool holds a value that is not a *bytes.Buffer")
+	}
 	defer func() {
 		buf.Reset()
 		bufferPool.Put(buf)
@@ -312,6 +315,8 @@ func (s *unaryServer[RQ, RS]) negotiateEncoder(accept string) (http.Encoder, boo
 	}
 	return nil, false
 }
+
+const gzipEncoding = "gzip"
 
 // requestAcceptsGzip reports whether the Accept-Encoding of r accepts gzip. A request
 // without the header may come from a client that cannot decode gzip.

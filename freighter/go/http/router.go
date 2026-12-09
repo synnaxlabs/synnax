@@ -13,6 +13,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -171,6 +172,8 @@ func (r *Router) register(method, path string, transport interface {
 ) {
 	pattern := method + " " + path
 	r.mux.Handle(pattern, transport)
+	// The Python client ends every path with a slash.
+	r.mux.Handle(method+" "+strings.TrimSuffix(path, "/")+"/{$}", transport)
 	r.transports = append(r.transports, transport)
 	r.patterns = append(r.patterns, pattern)
 }

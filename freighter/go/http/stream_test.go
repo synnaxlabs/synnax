@@ -99,7 +99,11 @@ var _ = Describe("Stream", Ordered, func() {
 		It(
 			"should return 426 Upgrade Required when the request is not a websocket upgrade",
 			func() {
-				res := MustSucceed(http.Get("http://" + addr.String() + "/"))
+				req := MustSucceed(http.NewRequest(
+					http.MethodGet, "http://"+addr.String()+"/", nil,
+				))
+				req.Close = true
+				res := MustSucceed(http.DefaultClient.Do(req))
 				DeferCleanup(func() { Expect(res.Body.Close()).To(Succeed()) })
 				Expect(res.StatusCode).To(Equal(http.StatusUpgradeRequired))
 			},

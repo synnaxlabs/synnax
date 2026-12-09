@@ -140,7 +140,7 @@ var _ = Describe("HTTP", func() {
 
 		DescribeTable("Should register a route for each API endpoint",
 			func(method, path string) {
-				res := MustSucceed(app.Test(httptest.NewRequest(method, path, nil)))
+				res := serveOne(app, httptest.NewRequest(method, path, nil))
 				Expect(res.StatusCode).ToNot(Equal(http.StatusNotFound))
 			},
 			Entry(
@@ -467,9 +467,10 @@ var _ = Describe("HTTP", func() {
 
 		DescribeTable("Should not register a route for a deleted endpoint",
 			func(path string) {
-				res := MustSucceed(app.Test(
+				res := serveOne(
+					app,
 					httptest.NewRequest(http.MethodPost, "/api/v1"+path, nil),
-				))
+				)
 				Expect(res.StatusCode).To(Equal(http.StatusNotFound))
 			},
 			Entry("user rename", "/user/rename"),
@@ -512,9 +513,10 @@ var _ = Describe("HTTP", func() {
 		)
 
 		It("Should not register a route for an unknown path", func() {
-			res := MustSucceed(app.Test(
+			res := serveOne(
+				app,
 				httptest.NewRequest(http.MethodPost, "/api/v1/does-not-exist", nil),
-			))
+			)
 			Expect(res.StatusCode).To(Equal(http.StatusNotFound))
 		})
 	})
@@ -671,7 +673,7 @@ var _ = Describe("HTTP", func() {
 			)
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Accept", "application/json")
-			created := MustSucceed(app.Test(req))
+			created := serveOne(app, req)
 			Expect(created.StatusCode).To(Equal(http.StatusOK))
 			cookies := created.Cookies()
 			Expect(cookies).To(HaveLen(1))
@@ -683,7 +685,7 @@ var _ = Describe("HTTP", func() {
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Accept", "application/json")
 			req.Header.Set("Cookie", cookies[0].Name+"="+cookies[0].Value)
-			res := MustSucceed(app.Test(req))
+			res := serveOne(app, req)
 			Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
 			Expect(res.Header.Get("Authorization")).To(BeEmpty())
 		})

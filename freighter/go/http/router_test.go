@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/freighter/testutil"
+	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
@@ -46,6 +47,7 @@ var _ = Describe("Router", func() {
 					Errors:              errorCodec(),
 					StreamWriteDeadline: 100 * time.Millisecond,
 					StreamPartSize:      1024,
+					RequestSizeLimit:    1 << 20,
 				}
 				Expect(cfg.Validate()).To(Succeed())
 			})
@@ -222,7 +224,7 @@ var _ = Describe("Router", func() {
 
 	Describe("ServeHTTP", func() {
 		It(
-			"should serve a registered unary route",
+			"should serve a registered unary route with or without a trailing slash",
 			func(specCtx SpecContext) {
 				router := MustSucceed(
 					fhttp.NewRouter(
@@ -241,14 +243,16 @@ var _ = Describe("Router", func() {
 				addr := serveRouter(router)
 
 				client := newUnaryClient()
-				res := MustSucceed(
-					client.Send(
-						specCtx,
-						addr+"/echo",
-						testutil.Request{ID: 1, Message: "hi"},
-					),
-				)
-				Expect(res).To(Equal(testutil.Response{ID: 1, Message: "hi"}))
+				for _, path := range []string{"/echo", "/echo/"} {
+					res := MustSucceed(
+						client.Send(
+							specCtx,
+							addr+address.Address(path),
+							testutil.Request{ID: 1, Message: "hi"},
+						),
+					)
+					Expect(res).To(Equal(testutil.Response{ID: 1, Message: "hi"}))
+				}
 			},
 		)
 
