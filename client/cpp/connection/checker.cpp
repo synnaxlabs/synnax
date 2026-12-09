@@ -113,7 +113,8 @@ State Checker::check() {
 
     x::telem::ClockSkewCalculator skew_calc;
     skew_calc.start();
-    google::protobuf::Empty req;
+    grpc::connectivity::CheckRequest req;
+    req.set_replayable_hash(this->replayable->hash());
     auto [res, err] = this->client->send("/connectivity/check", req);
 
     State snapshot;
@@ -124,7 +125,7 @@ State Checker::check() {
             this->current_state.error = err;
             this->current_state.message = err.message();
         } else {
-            this->replayable->set(res.replayable_routes());
+            this->replayable->update(res);
             skew_calc.end(x::telem::TimeStamp(res.node_time()));
             this->current_state.clock_skew = skew_calc.skew();
             this->current_state.clock_skew_exceeded = skew_calc.exceeds(

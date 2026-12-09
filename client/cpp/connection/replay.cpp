@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cctype>
 #include <ranges>
+#include <utility>
 
 #include "client/cpp/connection/replay.h"
 
@@ -32,14 +33,23 @@ std::string route_of(std::string path) {
 }
 }
 
-void Replayable::set(
-    const google::protobuf::RepeatedPtrField<grpc::connectivity::Route> &routes
-) {
-    std::unordered_map<std::string, bool> next;
-    for (const auto &r: routes)
-        next[r.path()] = r.keyed();
+std::string Replayable::hash() const {
     std::lock_guard lk(this->mu);
-    this->keyed = std::move(next);
+    return this->route_hash;
+}
+
+void Replayable::update(const grpc::connectivity::CheckResponse &res) {
+    std::lock_guard lk(this->mu);
+    if (!res.replayable_hash().empty() && !res.replayable_routes().empty()) {
+        this->route_hash = res.replayable_hash();
+        this->keyed.clear();
+        for (const auto &r: res.replayable_routes())
+            this->keyed[r.path()] = r.keyed();
+        return;
+    }
+    if (res.replayable_hash() == this->route_hash && !this->route_hash.empty()) return;
+    this->route_hash.clear();
+    this->keyed.clear();
 }
 
 bool Replayable::allows(
@@ -72,7 +82,7 @@ ReplayMiddleware::operator()(freighter::Context context, freighter::Next &next) 
     for (size_t failures = 1;; failures++) {
         auto [res, err] = next(context);
         if (!err.matches(freighter::UNREACHABLE) ||
-            failures > static_cast<size_t>(this->breaker.max_retries) ||
+            std::cmp_greater(failures, this->breaker.max_retries) ||
             !this->replayable->allows(route, context.params))
             return {std::move(res), err};
         this->sleep(this->breaker.interval(failures));

@@ -38,9 +38,22 @@ google::protobuf::RepeatedPtrField<grpc::connectivity::Route> routes() {
     return rs;
 }
 
+/// @brief a check response with hash, and with routes when listed is true.
+grpc::connectivity::CheckResponse
+answer(const std::string &hash, const bool listed = true) {
+    grpc::connectivity::CheckResponse res;
+    res.set_node_version("0.0.0");
+    res.set_node_time(x::telem::TimeStamp::now().nanoseconds());
+    res.set_replayable_hash(hash);
+    if (listed) *res.mutable_replayable_routes() = routes();
+    return res;
+}
+
+const std::string HASH = "aaaaaaaaaaaaaaaa";
+
 std::shared_ptr<Replayable> listing() {
     auto r = std::make_shared<Replayable>();
-    r->set(routes());
+    r->update(answer(HASH));
     return r;
 }
 
@@ -166,7 +179,7 @@ TEST(ReplayMiddlewareTest, BoundedBackoff) {
 }
 
 using MockCheckClient = freighter::testutil::
-    UnaryClient<google::protobuf::Empty, grpc::connectivity::CheckResponse>;
+    UnaryClient<grpc::connectivity::CheckRequest, grpc::connectivity::CheckResponse>;
 
 /// @brief it should allow no request when the Core leaves out the routes.
 TEST(CheckerReplayTest, OldCoreAllowsNone) {
@@ -186,10 +199,7 @@ TEST(CheckerReplayTest, OldCoreAllowsNone) {
 
 /// @brief it should take the routes of the check response.
 TEST(CheckerReplayTest, TakesTheRoutes) {
-    grpc::connectivity::CheckResponse res;
-    res.set_node_version("0.0.0");
-    res.set_node_time(x::telem::TimeStamp::now().nanoseconds());
-    *res.mutable_replayable_routes() = routes();
+    const auto res = answer(HASH);
     Checker checker(
         std::make_unique<MockCheckClient>(
             std::vector(2, res),
@@ -200,6 +210,52 @@ TEST(CheckerReplayTest, TakesTheRoutes) {
     );
     EXPECT_TRUE(checker.routes()->allows("/label/retrieve", NO_PARAMS));
     EXPECT_TRUE(checker.routes()->allows("/label/create", KEY));
+}
+
+/// @brief it should send the hash it holds and keep its routes when the Core leaves
+/// them out.
+TEST(CheckerReplayTest, KeepsTheRoutesOnAHit) {
+    auto client = std::make_unique<MockCheckClient>(
+        std::vector{answer(HASH), answer(HASH, false)},
+        std::vector(2, x::errors::NIL)
+    );
+    const auto *sent = client.get();
+    Checker checker(std::move(client), x::telem::HOUR, "0.0.0");
+    checker.check();
+    const auto requests = sent->sent();
+    ASSERT_EQ(requests.size(), 2);
+    EXPECT_EQ(requests[0].replayable_hash(), "");
+    EXPECT_EQ(requests[1].replayable_hash(), HASH);
+    EXPECT_TRUE(checker.routes()->allows("/label/retrieve", NO_PARAMS));
+}
+
+/// @brief it should take the routes of a Core whose hash differs.
+TEST(ReplayableTest, TakesTheRoutesOnAMiss) {
+    Replayable r;
+    r.update(answer(HASH));
+    auto other = answer("bbbbbbbbbbbbbbbb", false);
+    other.add_replayable_routes()->set_path("/label/delete");
+    r.update(other);
+    EXPECT_EQ(r.hash(), "bbbbbbbbbbbbbbbb");
+    EXPECT_TRUE(r.allows("/label/delete", NO_PARAMS));
+    EXPECT_FALSE(r.allows("/label/retrieve", NO_PARAMS));
+}
+
+/// @brief it should drop its routes when a Core sends no hash.
+TEST(ReplayableTest, DropsTheRoutesWithoutAHash) {
+    Replayable r;
+    r.update(answer(HASH));
+    r.update(answer("", false));
+    EXPECT_EQ(r.hash(), "");
+    EXPECT_FALSE(r.allows("/label/retrieve", NO_PARAMS));
+}
+
+/// @brief it should drop its routes when a Core sends another hash and no routes.
+TEST(ReplayableTest, DropsTheRoutesOnAnUnlistedMiss) {
+    Replayable r;
+    r.update(answer(HASH));
+    r.update(answer("bbbbbbbbbbbbbbbb", false));
+    EXPECT_FALSE(r.allows("/label/retrieve", NO_PARAMS));
 }
 
 /// @brief it should allow the reads and keyed creates that the test Core lists.
