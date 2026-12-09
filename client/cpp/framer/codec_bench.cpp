@@ -55,6 +55,12 @@ static void BM_CodecEncode(benchmark::State &state) {
         state.SkipWithError(err.message());
         return;
     }
+    // Only an encode of a microsecond or more is long enough to time on its own.
+    if (state.range(0) < 400) {
+        for (auto _: state)
+            benchmark::DoNotOptimize(codec.encode(fr, out));
+        return;
+    }
     x::bench::run_with_latency(state, [&] {
         benchmark::DoNotOptimize(codec.encode(fr, out));
     });

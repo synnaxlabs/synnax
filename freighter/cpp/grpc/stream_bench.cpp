@@ -45,10 +45,15 @@ static void BM_StreamRoundTrip(benchmark::State &state) {
     const std::string payload(state.range(0), 'x');
     x::bench::run_with_latency(state, [&] {
         msg.set_payload(payload);
-        auto [spent, err] = stream->send(std::move(msg));
-        if (err) state.SkipWithError(err.message());
+        auto [spent, send_err] = stream->send(std::move(msg));
         msg = std::move(spent);
-        benchmark::DoNotOptimize(stream->receive());
+        if (send_err) {
+            state.SkipWithError(send_err.message());
+            return;
+        }
+        auto [res, err] = stream->receive();
+        if (err) state.SkipWithError(err.message());
+        benchmark::DoNotOptimize(res);
     });
     close(*stream);
 }
