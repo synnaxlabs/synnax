@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
+#include <chrono>
 #include <thread>
 
 #include "gtest/gtest.h"
@@ -151,6 +153,28 @@ TEST(BusTest, CloseUnblocksPop) {
     x::telem::Frame received;
     ASSERT_FALSE(sub->pop(received));
     closer.join();
+}
+
+/// @brief it should wake a pop that is about to wait when the subscription closes.
+TEST(BusTest, CloseNeverLosesWakeupOfPop) {
+    for (int i = 0; i < 20000; i++) {
+        Subscription sub(std::vector<synnax::channel::Key>{1});
+        std::atomic<bool> returned{false};
+        std::thread popper([&sub, &returned] {
+            x::telem::Frame received;
+            sub.pop(received);
+            returned = true;
+        });
+        sub.close();
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::seconds(2);
+        while (!returned && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::yield();
+        const bool missed = !returned;
+        if (missed) sub.push(x::telem::Frame{});
+        popper.join();
+        ASSERT_FALSE(missed) << "pop missed close at iteration " << i;
+    }
 }
 
 TEST(BusTest, SingleDeliveryPerPublish) {
