@@ -1443,3 +1443,16 @@ var _ = Describe("Service", func() {
 			})
 	})
 })
+
+var _ = Describe("Idempotency", func() {
+	It("Should record the keys of a create in the index", func(ctx SpecContext) {
+		e := newEnv(ctx, telem.Hour)
+		tx := DeferClose(e.db.OpenTx())
+		rec := gorp.IdempotencyRecord[certificate.Key]{
+			Keys: []certificate.Key{uuid.New()},
+			Hash: []byte{1},
+		}
+		Expect(e.svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+		Expect(e.svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+	})
+})

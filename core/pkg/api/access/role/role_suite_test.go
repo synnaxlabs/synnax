@@ -60,7 +60,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiSvc = MustSucceed(apirole.NewService(apirole.ServiceConfig{RBAC: svc.RBAC}))
 	binder := apitestutil.NewBinder(node.DB, svc)
-	create = bind.Write(binder, apiSvc.Create)
+	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.Write(binder, apiSvc.Delete)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })

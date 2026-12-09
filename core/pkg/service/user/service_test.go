@@ -102,3 +102,15 @@ var _ = Describe("Service", func() {
 		})
 	})
 })
+
+var _ = Describe("Idempotency", func() {
+	It("Should record the keys of a create in the index", func(ctx SpecContext) {
+		tx := DeferClose(db.OpenTx())
+		rec := gorp.IdempotencyRecord[user.Key]{
+			Keys: []user.Key{uuid.New()},
+			Hash: []byte{1},
+		}
+		Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+		Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+	})
+})

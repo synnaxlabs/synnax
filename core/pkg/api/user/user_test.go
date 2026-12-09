@@ -17,6 +17,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	apiuser "github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -135,6 +136,23 @@ func roleOf(ctx SpecContext, key user.Key) role.Key {
 
 var _ = Describe("Service", func() {
 	Describe("Create", func() {
+		It("Should replay a user create that carries an idempotency key", func(
+			ctx SpecContext,
+		) {
+			idemKey := uuid.New().String()
+			req := apiuser.CreateRequest{Users: []user.User{
+				{Name: "Keyed", Role: rbacSvc.Builtin.ViewerKey},
+			}}
+			res := MustSucceed(create(KeyedCtx(rootCtx(ctx), idemKey), req))
+			again := MustSucceed(create(KeyedCtx(rootCtx(ctx), idemKey), req))
+			Expect(again.Users).To(HaveLen(1))
+			Expect(again.Users[0].Key).To(Equal(res.Users[0].Key))
+			Expect(
+				create(KeyedCtx(rootCtx(ctx), idemKey), apiuser.CreateRequest{}),
+			).Error().
+				To(MatchError(idempotency.ErrMismatch))
+		})
+
 		It("Should create users and give each a new key", func(ctx SpecContext) {
 			viewer := rbacSvc.Builtin.ViewerKey
 			res := MustSucceed(create(rootCtx(ctx), apiuser.CreateRequest{

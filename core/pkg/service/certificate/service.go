@@ -249,6 +249,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	}
 }
 
+// Idempotency returns the idempotency index of certificates.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // NewRetrieve opens a query that retrieves certificates.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{gorp: s.table.NewRetrieve(), indexes: s.indexes}

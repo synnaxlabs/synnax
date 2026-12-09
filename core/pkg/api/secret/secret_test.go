@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -147,6 +148,27 @@ var _ = Describe("ServiceConfig", func() {
 
 var _ = Describe("Service", func() {
 	Describe("Create", func() {
+		It("Should replay a secret create that carries an idempotency key", func(
+			ctx SpecContext,
+		) {
+			u := createUser(ctx)
+			allow(ctx, u.ResourceID(), all, secretType)
+			idemKey := uuid.New().String()
+			req := apisecret.CreateRequest{Secrets: []apisecret.Input{{
+				Source: secret.SourceStored,
+				Name:   "Keyed",
+				Value:  "a",
+			}}}
+			res := MustSucceed(create(KeyedCtx(AuthedCtx(ctx, u), idemKey), req))
+			again := MustSucceed(create(KeyedCtx(AuthedCtx(ctx, u), idemKey), req))
+			Expect(again.Secrets).To(HaveLen(1))
+			Expect(again.Secrets[0].GorpKey()).To(Equal(res.Secrets[0].GorpKey()))
+			Expect(
+				create(KeyedCtx(AuthedCtx(ctx, u), idemKey), apisecret.CreateRequest{}),
+			).Error().
+				To(MatchError(idempotency.ErrMismatch))
+		})
+
 		It("Should refuse a secret whose key exists", func(ctx SpecContext) {
 			u := createUser(ctx)
 			allow(ctx, u.ResourceID(), all, secretType)

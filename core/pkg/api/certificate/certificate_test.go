@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	apicertificate "github.com/synnaxlabs/synnax/pkg/api/certificate"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
@@ -154,6 +155,40 @@ var _ = Describe("ServiceConfig", func() {
 
 var _ = Describe("Service", func() {
 	Describe("Create", func() {
+		It("Should replay a certificate create that carries an idempotency key", func(
+			ctx SpecContext,
+		) {
+			u := createUser(ctx)
+			grant(ctx, u.ResourceID(), creates, certificateType, secretType, statusType)
+			grant(
+				ctx,
+				u.ResourceID(),
+				[]access.Action{access.ActionRetrieve},
+				certificateType,
+			)
+			certPEM, keyPEM := certtestutil.NewPair()
+			idemKey := uuid.New().String()
+			req := apicertificate.CreateRequest{Certificates: []apicertificate.Input{{
+				Source:        secret.SourceStored,
+				Name:          "Plant",
+				Pem:           certPEM,
+				PrivateKeyPem: keyPEM,
+			}}}
+			res := MustSucceed(create(KeyedCtx(AuthedCtx(ctx, u), idemKey), req))
+			again := MustSucceed(create(KeyedCtx(AuthedCtx(ctx, u), idemKey), req))
+			Expect(again.Certificates).To(HaveLen(1))
+			Expect(
+				again.Certificates[0].GorpKey(),
+			).To(Equal(res.Certificates[0].GorpKey()))
+			Expect(
+				create(
+					KeyedCtx(AuthedCtx(ctx, u), idemKey),
+					apicertificate.CreateRequest{},
+				),
+			).Error().
+				To(MatchError(idempotency.ErrMismatch))
+		})
+
 		It("Should refuse a certificate whose key exists", func(ctx SpecContext) {
 			u := createUser(ctx)
 			grant(ctx, u.ResourceID(), creates, certificateType, statusType)

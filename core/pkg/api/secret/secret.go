@@ -187,6 +187,42 @@ type CreateResponse struct {
 	Secrets []Secret `json:"secrets"`
 }
 
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Secrets, func(e secret.Secret, _ int) resource.ID {
+		return e.ResourceID()
+	})
+}
+
+// Replay reads back the secrets of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, secret.Key] {
+	return bind.Replay[CreateResponse, secret.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []secret.Key {
+			return lo.Map(
+				res.Secrets,
+				func(e secret.Secret, _ int) secret.Key { return e.GorpKey() },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[secret.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(secret.MatchKeys(rec.Keys...)).
+				Entries(&res.Secrets).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
+
 // Create creates the secrets. It returns a validation error when a secret with one of
 // the keys exists.
 func (s *Service) Create(
