@@ -485,10 +485,10 @@ func (s *Server) extractDocComment(sym *symbol.Symbol) string {
 func trailsCode(tokens []antlr.Token, i int) bool {
 	for _, t := range slices.Backward(tokens[:i]) {
 		switch t.GetTokenType() {
-		case parser.ArcLexerWS:
+		case parser.ArcLexerWS,
+			parser.ArcLexerSINGLE_LINE_COMMENT,
+			parser.ArcLexerMULTI_LINE_COMMENT:
 			continue
-		case parser.ArcLexerSINGLE_LINE_COMMENT, parser.ArcLexerMULTI_LINE_COMMENT:
-			return false
 		}
 		return diagnostics.TokenEnd(t).Line == diagnostics.TokenStart(tokens[i]).Line
 	}
