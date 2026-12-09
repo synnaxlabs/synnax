@@ -72,8 +72,8 @@ var _ = Describe("Sweeper", func() {
 		})
 	}
 
-	// tick runs one sweep and waits for it to return. The second tick is taken only
-	// once the first sweep has returned.
+	// tick runs one sweep and waits for it to return. Each tick is taken only once the
+	// sweep before it has returned.
 	tick := func() {
 		ticks <- time.Time{}
 		ticks <- time.Time{}
@@ -93,6 +93,7 @@ var _ = Describe("Sweeper", func() {
 	}
 
 	exists := func(key string) bool {
+		GinkgoHelper()
 		_, err := table.Idempotency().Get(db, "user", key)
 		if errors.Is(err, query.ErrNotFound) {
 			return false
@@ -115,6 +116,12 @@ var _ = Describe("Sweeper", func() {
 		Entry("default", idempotency.DefaultTTL, 14*time.Hour),
 		Entry("short", 10*time.Second, time.Second),
 	)
+
+	It("Should sweep once when it starts", func(ctx SpecContext) {
+		set(ctx, "old", now.Add(-telem.TimeSpan(ttl)-1))
+		run(ctx, open(ttl))
+		Eventually(func() bool { return exists("old") }).Should(BeFalse())
+	})
 
 	It(
 		"Should delete the records older than the TTL on each tick",
