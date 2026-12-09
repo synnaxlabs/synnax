@@ -214,6 +214,7 @@ export class Context {
       };
       framePort.onmessage = () => {
         frames.inFlight = false;
+        if (frames.dirty.size > 0) this.loop.wake();
       };
       this.frames = frames;
     }
@@ -376,7 +377,10 @@ export class Context {
   }
 
   private markDirty(canvases: CanvasVariant[]): void {
-    canvases.forEach((c) => this.frames?.dirty.add(c));
+    const { frames } = this;
+    if (frames == null) return;
+    canvases.forEach((c) => frames.dirty.add(c));
+    this.loop.wake();
   }
 
   private createBackBuffer(): BackBuffer {
