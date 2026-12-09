@@ -99,8 +99,8 @@ struct CodecFlags {
     bool equal_alignments = true;
     /// @brief whether every alignment is zero, so the frame stores none.
     bool zero_alignments = true;
-    /// @brief whether each series carries an alignment multiple. The codec does not
-    /// support multiples, so decode rejects frames that set this flag.
+    /// @brief whether each series carries its alignment multiple after its alignment.
+    /// Set only when a series has a multiple above one.
     bool multiples_present = false;
     /// @brief whether the extension flags follow the sequence number.
     bool extended = false;

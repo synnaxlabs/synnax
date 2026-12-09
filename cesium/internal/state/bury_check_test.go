@@ -44,7 +44,7 @@ func emptySealed(chs ...*state.Channel) []uint64 {
 var _ = Describe("Check: a sealed segment with no pointer", func() {
 	It("Should leave none in the state after each event and after the replay of a "+
 		"crash at each point", func() {
-		const size = log.MinFileSize
+		const size = 8 * log.DeleteReserve
 		keys := []state.WriterKey{{Key: 5, DataType: 4}}
 		for runKey := range uint64(8) {
 			rnd := rand.New(rand.NewPCG(runKey, 1))

@@ -157,6 +157,17 @@ func (c stallConn) Invoke(
 	return c.ClientConnInterface.Invoke(ctx, method, args, reply, opts...)
 }
 
+var _ = Describe("DefaultConfig", func() {
+	It("Should retry after 1 s, doubling to a cap of 30 s, without a limit", func() {
+		Expect(ingest.DefaultConfig.Retry).To(And(
+			HaveField("BaseInterval", time.Second),
+			HaveField("Scale", 2.0),
+			HaveField("MaxInterval", 30*time.Second),
+			HaveField("MaxRetries", breaker.InfiniteRetries),
+		))
+	})
+})
+
 var _ = Describe("Engine", func() {
 	var (
 		server *fake.Server
