@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { can, type channel } from "@synnaxlabs/client";
+import { can, type channel, type Synnax } from "@synnaxlabs/client";
 import { deep } from "@synnaxlabs/x";
 
 import type { Bus } from "@/platform/bus";
@@ -37,14 +37,34 @@ const toWriteChannels = (
 ): Record<string, can.bus.WriteChannel> =>
   Object.fromEntries(Object.entries(write).map(([k, channel]) => [k, { channel }]));
 
-// The number of sets that a store sends before it stops racing other deploys.
-const MAX_SETS = 5;
+// pending holds the last store of each bus, so the stores of one Console run in turn.
+const pending = new Map<string, Promise<void>>();
+
+const storeOnce = async (
+  client: Synnax,
+  { key, read, write }: Bus.Holder,
+  before: Bus.Channels,
+): Promise<void> => {
+  const { reads, writes } = await client.can.buses.retrieve({ key });
+  const nextReads = applyChanges(reads, before.read, read);
+  const nextWrites = applyChanges(
+    writes,
+    toWriteChannels(before.write),
+    toWriteChannels(write),
+  );
+  const actions: can.bus.Action[] = [];
+  if (!deep.equal(reads, nextReads))
+    actions.push(can.bus.set({ path: ["reads"], value: nextReads }));
+  if (!deep.equal(writes, nextWrites))
+    actions.push(can.bus.set({ path: ["writes"], value: nextWrites }));
+  if (actions.length > 0) await client.can.buses.dispatch(key, actions);
+};
 
 /**
  * Keeps the channels of CAN task deploys in the reads and writes of the bus. A store
  * reads the bus and sets only the entries that the deploy changed onto the stored
- * ones. A set holds the whole reads or writes, so a concurrent deploy can erase it: the
- * store reads the bus again after each set, and sets again until its entries hold.
+ * ones. The stores of one Console on one bus run in turn. A set holds the whole reads
+ * or writes, so stores from two Consoles that overlap can still lose one set.
  */
 export const CHANNELS: Bus.ChannelStore<can.bus.Bus> = {
   of: ({ reads, writes }) => ({ read: reads, write: toKeys(writes) }),
@@ -52,26 +72,17 @@ export const CHANNELS: Bus.ChannelStore<can.bus.Bus> = {
     const { name, rack, reads, writes } = await client.can.buses.retrieve({ key });
     return { key, name, rack, read: reads, write: toKeys(writes) };
   },
-  store: async (client, { key, read, write }, before) => {
-    for (let sets = 0; ; sets++) {
-      const { reads, writes } = await client.can.buses.retrieve({ key });
-      const nextReads = applyChanges(reads, before.read, read);
-      const nextWrites = applyChanges(
-        writes,
-        toWriteChannels(before.write),
-        toWriteChannels(write),
-      );
-      const actions: can.bus.Action[] = [];
-      if (!deep.equal(reads, nextReads))
-        actions.push(can.bus.set({ path: ["reads"], value: nextReads }));
-      if (!deep.equal(writes, nextWrites))
-        actions.push(can.bus.set({ path: ["writes"], value: nextWrites }));
-      if (actions.length === 0) return;
-      if (sets === MAX_SETS)
-        throw new Error(
-          `Other deploys kept changing the channels of CAN bus ${key}. Deploy again.`,
-        );
-      await client.can.buses.dispatch(key, actions);
+  store: async (client, holder, before) => {
+    const { key } = holder;
+    const prev = pending.get(key) ?? Promise.resolve();
+    const next = prev
+      .catch(() => {})
+      .then(async () => await storeOnce(client, holder, before));
+    pending.set(key, next);
+    try {
+      await next;
+    } finally {
+      if (pending.get(key) === next) pending.delete(key);
     }
   },
 };
