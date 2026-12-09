@@ -75,9 +75,14 @@ jobs:
   surface:
     name: Compare ${{ matrix.title }}
     needs: windows-runner
+    # The Core report builds the whole Core twice. A hosted runner has 4 CPUs and only
+    # main's cache, so a pull request on an older base took up to 41 minutes there. A
+    # fork never runs on a build bot.
     runs-on:
       ${{ matrix.surface == 'core-windows' && needs.windows-runner.outputs.os ==
-      'windows-latest' && 'windows-latest' || 'ubuntu-latest' }}
+      'windows-latest' && 'windows-latest' || matrix.surface == 'core' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      'ubuntu-build-bot' || 'ubuntu-latest' }}
     defaults:
       run:
         shell: bash
@@ -168,6 +173,11 @@ jobs:
           Add-Content $env:GITHUB_ENV "GOMODCACHE=$env:RUNNER_TEMP\gomod"
           Add-Content $env:GITHUB_ENV "GOTMPDIR=$env:RUNNER_TEMP\gotmp"
 
+      # Two Core builds take about 25 GB of scratch and cache.
+      - name: Free disk space
+        if: steps.base.outputs.touched == 'true' && runner.environment == 'self-hosted'
+        run: integration/scripts/clean_build_caches.sh 40
+
       - name: Set up Go
         if: steps.base.outputs.touched == 'true' && matrix.go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -194,8 +204,12 @@ jobs:
       # Without a cache, the head and the base each build the whole Core, which takes up
       # to 45 minutes when the pull request changes a package that all of the Core
       # imports. Main saves this cache from the Core image build.
+      # A build bot keeps its own Go caches, and Go makes the module cache read-only, so
+      # an extract over it fails.
       - name: Restore the Core build cache
-        if: steps.base.outputs.touched == 'true' && matrix.surface == 'core'
+        if:
+          steps.base.outputs.touched == 'true' && matrix.surface == 'core' &&
+          runner.environment == 'github-hosted'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
@@ -253,6 +267,9 @@ jobs:
             echo skipped > "out/surface-$SURFACE/status"
             exit 0
           fi
+          # A build bot keeps the base worktree of its last job.
+          git worktree remove --force ../base 2> /dev/null || rm -rf ../base
+          git worktree prune
           # No surface reads a Git LFS file, so the base takes no LFS download.
           GIT_LFS_SKIP_SMUDGE=1 git worktree add --detach ../base "$BASE"
           .github/scripts/surface.sh "$SURFACE" ../base . "out/surface-$SURFACE"
