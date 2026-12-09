@@ -155,7 +155,8 @@ type Service struct {
 		groups map[int]*group
 		// pending counts the requests for each channel whose add waits on a retry.
 		pending map[channel.Key]int
-		// rejected counts the requests for each channel that the graph did not add.
+		// rejected counts the requests for each channel that the graph did not add. A
+		// change to the channel or a retry adds them again.
 		rejected map[channel.Key]int
 		// retries compiles a changed calculation again after the channels it reads
 		// changed during each compile.
@@ -340,15 +341,9 @@ func (s *Service) applyChanges(ctx context.Context, changed []channel.Channel) e
 			// The graph can hold ch as a dependency of another calculation while
 			// requests wait on ch, so the change can be for an update and a request.
 			s.update(ctx, ch, c)
-			n := s.state.pending[ch.Key()]
-			if n == 0 {
-				continue
+			if s.requestWaiting(ctx, ch, c) {
+				rebuild = true
 			}
-			delete(s.state.pending, ch.Key())
-			for range n {
-				s.request(ctx, ch, c)
-			}
-			rebuild = true
 		case s.state.graph.Contains(ch.Key()):
 			// The calculation was deleted, so its requests wait for a new one.
 			n := s.state.graph.Requests(ch.Key())
@@ -414,6 +409,25 @@ func (s *Service) request(
 	}
 }
 
+// requestWaiting adds again each request for ch that waits on a retry or that the
+// graph rejected, and reports whether ch had any.
+func (s *Service) requestWaiting(
+	ctx context.Context,
+	ch channel.Channel,
+	c calculation.Calculation,
+) bool {
+	n := s.state.pending[ch.Key()] + s.state.rejected[ch.Key()]
+	if n == 0 {
+		return false
+	}
+	delete(s.state.pending, ch.Key())
+	delete(s.state.rejected, ch.Key())
+	for range n {
+		s.request(ctx, ch, c)
+	}
+	return true
+}
+
 // releaseUnheld removes one request for the channel with key from counts, and
 // returns false when counts holds none.
 func releaseUnheld(counts map[channel.Key]int, key channel.Key) bool {
@@ -440,7 +454,7 @@ func (s *Service) start(ctx context.Context, running set.Set[channel.Key]) error
 }
 
 // retry runs update on the stored definition of the channel with key, then adds its
-// pending requests.
+// waiting requests again.
 func (s *Service) retry(ctx context.Context, key channel.Key) {
 	var ch channel.Channel
 	err := s.cfg.Channel.NewRetrieve().
@@ -471,14 +485,9 @@ func (s *Service) retry(ctx context.Context, key channel.Key) {
 	// Another request can add the channel while its own request is pending, so the
 	// retry can be for an update and a request at once.
 	s.update(ctx, ch, c)
-	pending := s.state.pending[key]
-	if pending == 0 {
-		return
-	}
-	delete(s.state.pending, key)
 	running := s.state.graph.CalculatedKeys()
-	for range pending {
-		s.request(ctx, ch, c)
+	if !s.requestWaiting(ctx, ch, c) {
+		return
 	}
 	if err := s.start(ctx, running); err != nil {
 		s.cfg.L.Error("failed to start calculation",
