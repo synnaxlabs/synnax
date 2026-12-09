@@ -57,6 +57,7 @@ import (
 type CoreConfig struct {
 	insecure             *bool
 	fips                 *bool
+	weakPasswordHashes   *bool
 	debug                *bool
 	autoCert             *bool
 	validateChannelNames *bool
@@ -91,7 +92,8 @@ var _ config.Config[CoreConfig] = CoreConfig{}
 
 func defaultCoreConfig() CoreConfig {
 	return CoreConfig{
-		certFactoryConfig: cert.DefaultFactoryConfig(),
+		certFactoryConfig:  cert.DefaultFactoryConfig(),
+		weakPasswordHashes: new(false),
 		// a Core installed before these flags existed starts without them
 		sessionIdleTimeout: auth.DefaultIdleTimeout,
 		idempotencyTTL:     idempotency.DefaultTTL,
@@ -250,6 +252,10 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			other.validateChannelNames,
 		),
 		keyExchange: override.String(c.keyExchange, other.keyExchange),
+		weakPasswordHashes: override.Nil(
+			c.weakPasswordHashes,
+			other.weakPasswordHashes,
+		),
 	}
 }
 
@@ -453,6 +459,7 @@ func BootupCore(
 		Storage:            storageLayer,
 		RootCredentials:    cfg.rootCredentials,
 		FIPS:               cfg.fips,
+		WeakPasswordHashes: cfg.weakPasswordHashes,
 		SessionIdleTimeout: cfg.sessionIdleTimeout,
 		IdempotencyTTL:     cfg.idempotencyTTL,
 		AuthMethods:        cfg.authMethods,

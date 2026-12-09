@@ -16,14 +16,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("NewServer", func() {
 	It("Should return a server that the server writer stores", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 		s := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 		key := s.Key
 		Expect(key).ToNot(BeZero())
