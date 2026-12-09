@@ -18,24 +18,19 @@ import { value } from "@/vis/value/aether";
 const VALUES = 100;
 const REGION = box.construct(0, 0, 1000, 1000);
 const KEY = `${diagram.Diagram.TYPE}-diagram`;
-
-// mount draws a diagram of 100 values on the real canvas and loop, then clears the
-// stats of its first frame.
+const STATE = { position: xy.ZERO, zoom: 1, region: REGION, visible: true };
 const STALE = color.construct("#ff0000");
 const STALENESS_TIMEOUT = TimeSpan.seconds(1);
 
+// mount draws a diagram of 100 values on the real canvas and loop, then clears the
+// stats of its first frame.
 const mount = () => {
   const m = mountCanvas({
     region: REGION,
     registry: { ...diagram.REGISTRY, ...value.REGISTRY },
   });
   const path = [...m.path, "diagram"];
-  m.stack.driver.update(path, diagram.Diagram.TYPE, {
-    position: xy.ZERO,
-    zoom: 1,
-    region: REGION,
-    visible: true,
-  });
+  m.stack.driver.update(path, diagram.Diagram.TYPE, STATE);
   const sources = Array.from({ length: VALUES }, (_, i) => {
     const source = telemTest.source<string>("0");
     m.stack.driver.update([...path, `value-${i}`], value.Value.TYPE, {
@@ -49,7 +44,18 @@ const mount = () => {
   m.frame();
   m.stats();
   m.recorder.clear();
-  return { ...m, sources };
+  return {
+    ...m,
+    sources,
+    hide: () =>
+      m.stack.driver.update(path, diagram.Diagram.TYPE, { ...STATE, visible: false }),
+    remove: () => m.stack.driver.delete(path),
+    // A WebGL restore rebuilds the 2D canvases, which wipes them.
+    restore: () => {
+      m.glCanvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
+      m.glCanvas.dispatchEvent(new Event("webglcontextrestored"));
+    },
+  };
 };
 
 const countGlyphs = (calls: { op: string }[]): number =>
@@ -82,13 +88,32 @@ describe("diagram render counts", () => {
 
   it("should draw every value again when the 2D canvases restore", () => {
     const m = mount();
-    m.glCanvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
-    m.glCanvas.dispatchEvent(new Event("webglcontextrestored"));
+    m.restore();
     m.recorder.clear();
     m.frame();
     const { requests } = m.stats();
     expect(requests[KEY]).toMatchObject({ renders: 1, text: VALUES });
     expect(countGlyphs(m.recorder.upper2d.calls)).toBe(VALUES);
+  });
+
+  it("should ask for no render when the 2D canvases restore while hidden", () => {
+    const m = mount();
+    m.hide();
+    m.frame();
+    m.stats();
+    m.restore();
+    m.frame();
+    expect(m.stats().requests[KEY]).toBeUndefined();
+  });
+
+  it("should ask for no render when the 2D canvases restore after a delete", () => {
+    const m = mount();
+    m.remove();
+    m.frame();
+    m.stats();
+    m.restore();
+    m.frame();
+    expect(m.stats().requests[KEY]).toBeUndefined();
   });
 
   it("should draw every value once when the canvas resizes", () => {
