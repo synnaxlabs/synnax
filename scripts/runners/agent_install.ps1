@@ -10,7 +10,8 @@
 # Installs agent_boot.py at $Commit on a Windows runner and restarts the agent. Also
 # installs start-runner.ps1 and the GitHubActionsRunner task for the runner name prefix
 # $Prefix and the $Labels of the runner's pool, in the first of the $Runners folders
-# that holds a GitHub runner, registered or not.
+# that holds a GitHub runner, registered or not. On a build bot it also installs
+# nvme-scratch.ps1 for the image's NVMeScratch task.
 
 param($Commit, $CoreHost, $Ca, $Prefix, $Labels, [string[]]$Runners)
 
@@ -45,8 +46,21 @@ foreach ($file in 'agent_boot.py', 'pyproject.toml', 'uv.lock', 'start-runner.ps
     $out = Join-Path $staging $file
     Invoke-WebRequest "$Source/$file" -OutFile $out -UseBasicParsing
 }
+# A build bot image has the NVMeScratch boot task, which runs this script.
+$scratchTask = Get-ScheduledTask -TaskName 'NVMeScratch' -ErrorAction Ignore
+if ($scratchTask) {
+    Invoke-WebRequest "$Source/nvme-scratch.ps1" -UseBasicParsing `
+        -OutFile (Join-Path $staging 'nvme-scratch.ps1')
+}
 # A running runner already read its script, so the copy does not disturb it.
 Move-Item (Join-Path $staging 'start-runner.ps1') $Runner -Force
+if ($scratchTask) {
+    Move-Item (Join-Path $staging 'nvme-scratch.ps1') 'C:\provision' -Force
+}
+# Each job's cleanup keeps the Bazel output base in bounds. This weekly task restarted
+# the host with no drain, under a running job.
+Unregister-ScheduledTask -TaskName 'CleanBazelCache' -Confirm:$false -ErrorAction Ignore
+Remove-Item 'C:\Scripts\CleanBazelCache.ps1' -Force -ErrorAction Ignore
 # The agent starts the GitHub runner, so the task has no trigger.
 $start = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument (
     "-ExecutionPolicy Bypass -NoProfile -File `"$Runner\start-runner.ps1`" " +
