@@ -1464,7 +1464,11 @@ var _ = Describe("Calculation", Ordered, func() {
 			outlet     confluence.Outlet[streamer.Response]
 			compileErr atomic.Pointer[error]
 		)
-		BeforeEach(func(ctx SpecContext) {
+		// setUp opens a service whose compiles fail with compileErr, a writer to base,
+		// and a streamer of calc. Each spec calls it, as the writer closes with the
+		// context that opens it.
+		setUp := func(ctx context.Context) {
+			GinkgoHelper()
 			base = createVirtual(ctx, telem.Int64T)
 			calc = createDouble(ctx, base)
 			failed := errors.New("compile failed")
@@ -1502,7 +1506,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			_, outlet = confluencetestutil.Attach(s, 1)
 			s.Flow(sCtx)
 			Eventually(outlet.Outlet()).Should(Receive())
-		})
+		}
 		// request opens a request for calc that the graph rejects.
 		request := func(ctx context.Context) *calculation.RequestManager {
 			GinkgoHelper()
@@ -1554,6 +1558,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		It(
 			"Should start a rejected request when a change fixes the calculation",
 			func(ctx SpecContext) {
+				setUp(ctx)
 				rm := request(ctx)
 				DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
 				compileErr.Store(nil)
@@ -1565,6 +1570,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		It(
 			"Should start a rejected request when a retry compiles the calculation",
 			func(ctx SpecContext) {
+				setUp(ctx)
 				rm := request(ctx)
 				DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
 				changed := resolver.ErrLookupsChanged
@@ -1582,6 +1588,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		It(
 			"Should stop the calculation once each request that a fix started closes",
 			func(ctx SpecContext) {
+				setUp(ctx)
 				first, second := request(ctx), request(ctx)
 				compileErr.Store(nil)
 				setExpression(ctx, fmt.Sprintf("return %s * 3", base.Name))
@@ -1597,6 +1604,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			"Should keep one rejected request and report the new error when a change "+
 				"fails again",
 			func(ctx SpecContext) {
+				setUp(ctx)
 				rm := request(ctx)
 				again := errors.New("compile failed again")
 				compileErr.Store(&again)
