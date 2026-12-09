@@ -63,7 +63,11 @@ func makeMathGraph(nodeType string, dt types.Type, inputs types.Params) graph.Gr
 	}
 }
 
-func makeMathGraphWithReset(nodeType string, dt, resetDt types.Type) graph.Graph {
+func makeMathGraphWithReset(
+	nodeType string,
+	dt, resetDt types.Type,
+	inputs types.Params,
+) graph.Graph {
 	return graph.Graph{
 		Nodes: []graph.Node{
 			{Key: "input"},
@@ -73,7 +77,7 @@ func makeMathGraphWithReset(nodeType string, dt, resetDt types.Type) graph.Graph
 		Inputs: map[string]msgpack.EncodedJSON{
 			"input":        {"type": "input"},
 			"reset_signal": {"type": "reset_signal"},
-			"math":         nodeConfig(nodeType, nil),
+			"math":         nodeConfig(nodeType, inputs),
 		},
 		Edges: graph.Edges{
 			{
@@ -126,16 +130,22 @@ func openMath(
 	return mathSetup{state: s, inputNode: inputNode, n: n}
 }
 
-func openMathWithReset(ctx SpecContext, nodeType string, dt types.Type) mathSetup {
+func openMathWithReset(
+	ctx SpecContext,
+	nodeType string,
+	dt types.Type,
+	inputs types.Params,
+	opts ...stlmath.Option,
+) mathSetup {
 	GinkgoHelper()
-	g := makeMathGraphWithReset(nodeType, dt, types.Bool())
+	g := makeMathGraphWithReset(nodeType, dt, types.Bool(), inputs)
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
 	s := MustSucceed(node.New(analyzed))
 	inputNode := s.Node("input")
-	m := MustSucceed(stlmath.NewHost(ctx, nil))
+	m := MustSucceed(stlmath.NewHost(ctx, nil, opts...))
 	n := MustSucceed(m.Create(node.Config{
-		Node:    ir.Node{Key: "math", Type: nodeType},
+		Node:    ir.Node{Key: "math", Type: nodeType, Inputs: inputs},
 		State:   s.Node("math"),
 		Program: program.Program{IR: analyzed},
 	}))
@@ -739,6 +749,41 @@ var _ = Describe("Avg", func() {
 			},
 		)
 
+		It(
+			"Should restart a window's value on a reset, and emit nothing for a reset "+
+				"with no new sample",
+			func(ctx SpecContext) {
+				s := openMathWithReset(
+					ctx,
+					"avg",
+					types.F64(),
+					fiveSeconds,
+					stlmath.WithAbsoluteWindows(),
+				)
+				reset := s.state.Node("reset_signal")
+				signal := func(second telem.TimeStamp) {
+					*reset.Output(0) = telem.NewSeriesV(true)
+					*reset.OutputTime(0) = telem.NewSeriesSecondsTSV(second)
+					reset.MarkFresh(0)
+				}
+				push(s, []float64{10, 20}, 1, 2)
+				Expect(drain(ctx, s)).To(Equal([]emitted{
+					{value: 15, stamp: 2 * telem.SecondTS},
+				}))
+				push(s, []float64{30}, 3)
+				signal(3)
+				Expect(drain(ctx, s)).To(Equal([]emitted{
+					{value: 30, stamp: 3 * telem.SecondTS},
+				}))
+				signal(4)
+				Expect(drain(ctx, s)).To(BeEmpty())
+				push(s, []float64{40}, 4)
+				Expect(drain(ctx, s)).To(Equal([]emitted{
+					{value: 40, stamp: 4 * telem.SecondTS},
+				}))
+			},
+		)
+
 		It("Should start a window at the first stamp without the option",
 			func(ctx SpecContext) {
 				s := openMath(ctx, "avg", types.F64(), fiveSeconds)
@@ -784,7 +829,7 @@ var _ = Describe("Avg", func() {
 	})
 
 	It("Should reset on signal", func(ctx SpecContext) {
-		s := openMathWithReset(ctx, "avg", types.F64())
+		s := openMathWithReset(ctx, "avg", types.F64(), nil)
 		resetNode := s.state.Node("reset_signal")
 		*s.inputNode.Output(0) = telem.NewSeriesV(10.0, 20.0, 30.0)
 		*s.inputNode.OutputTime(0) = telem.NewSeriesSecondsTSV(1, 2, 3)
@@ -808,7 +853,7 @@ var _ = Describe("Avg", func() {
 	})
 
 	It("Should stamp from the data, not a longer reset batch", func(ctx SpecContext) {
-		s := openMathWithReset(ctx, "avg", types.F64())
+		s := openMathWithReset(ctx, "avg", types.F64(), nil)
 		resetNode := s.state.Node("reset_signal")
 		*s.inputNode.Output(0) = telem.NewSeriesV(10.0)
 		*s.inputNode.OutputTime(0) = telem.NewSeriesSecondsTSV(10)
@@ -983,7 +1028,7 @@ var _ = Describe("Min", func() {
 	})
 
 	It("Should reset on signal", func(ctx SpecContext) {
-		s := openMathWithReset(ctx, "min", types.I32())
+		s := openMathWithReset(ctx, "min", types.I32(), nil)
 		resetNode := s.state.Node("reset_signal")
 		*s.inputNode.Output(0) = telem.NewSeriesV[int32](50, 10, 70)
 		*s.inputNode.OutputTime(0) = telem.NewSeriesSecondsTSV(1, 2, 3)
@@ -1099,7 +1144,7 @@ var _ = Describe("Max", func() {
 	})
 
 	It("Should reset on signal", func(ctx SpecContext) {
-		s := openMathWithReset(ctx, "max", types.F64())
+		s := openMathWithReset(ctx, "max", types.F64(), nil)
 		resetNode := s.state.Node("reset_signal")
 		*s.inputNode.Output(0) = telem.NewSeriesV(10.0, 50.0, 30.0)
 		*s.inputNode.OutputTime(0) = telem.NewSeriesSecondsTSV(1, 2, 3)
@@ -1141,7 +1186,7 @@ var _ = Describe("Max", func() {
 	})
 
 	It("Should catch fast reset pulses (1->0 transition)", func(ctx SpecContext) {
-		s := openMathWithReset(ctx, "avg", types.I64())
+		s := openMathWithReset(ctx, "avg", types.I64(), nil)
 		resetNode := s.state.Node("reset_signal")
 
 		*s.inputNode.Output(0) = telem.NewSeriesV[int64](10, 20, 30)
@@ -1165,7 +1210,7 @@ var _ = Describe("Max", func() {
 		expectOutputTime(s.state, 6*telem.SecondTS)
 	})
 	It("Should reject a non-boolean reset signal", func(ctx SpecContext) {
-		g := makeMathGraphWithReset("max", types.I64(), types.U8())
+		g := makeMathGraphWithReset("max", types.I64(), types.U8(), nil)
 		_, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 		Expect(diagnostics.Ok()).To(BeFalse())
 		Expect(diagnostics.String()).To(ContainSubstring("type mismatch"))
@@ -1196,7 +1241,7 @@ var _ = Describe("Alignment", func() {
 	})
 
 	It("Should sum alignments when reset signal is connected", func(ctx SpecContext) {
-		s := openMathWithReset(ctx, "avg", types.I64())
+		s := openMathWithReset(ctx, "avg", types.I64(), nil)
 		resetNode := s.state.Node("reset_signal")
 
 		inputSeries := telem.NewSeriesV[int64](10, 20, 30)

@@ -107,7 +107,8 @@ type Config struct {
 	// [OPTIONAL] - Only when Live.
 	Load func(ctx context.Context, input int) (data, time telem.Series, err error)
 	// Stale receives the inputs that left a primary stamp with no output, after each
-	// pass of a join that found one once the join settled. It runs on the scheduler's
+	// pass of a join that found one once the join settled. While runs of joined samples
+	// wait for their passes, it receives each input once. It runs on the scheduler's
 	// goroutine, so it must not block, and the slice is valid only during the call.
 	//
 	// [OPTIONAL]
@@ -200,8 +201,8 @@ type joinNode struct {
 	cfg  Config
 	join *join.Join
 	out  join.Output
-	// next is the index of the run of out that the node emits next, and reported
-	// counts the entries of out.Stale that the Stale hook has had.
+	// next is the index of the run of out that the node emits next, and reported counts
+	// the entries of out.Stale that the Stale hook has had.
 	next     int
 	reported int
 	// inputs holds the index in the node's state of each input of the join.

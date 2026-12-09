@@ -337,7 +337,9 @@ type Option func(*Host)
 
 // WithAbsoluteWindows starts each duration window of avg, min, and max at a multiple of
 // the duration in absolute time, not at the first stamp. A window then holds the same
-// samples however its input splits into series.
+// samples however its input splits into series. A series that reaches more than one
+// window gives the value of each, one per pass, with the stamp and bounds of its last
+// sample in that window.
 func WithAbsoluteWindows() Option { return func(h *Host) { h.absoluteWindows = true } }
 
 // NewHost registers math's WASM host bindings with rt and returns a Host
@@ -557,8 +559,6 @@ func (r *avgNode) Next(ctx node.Context) {
 	r.Emit(ctx, 0)
 }
 
-// resetSignaled reports whether the reset input holds a true sample newer than the last
-// reset, and moves the last reset time to its newest sample.
 // reduceWindows reduces the new samples of the input, splitting them where an absolute
 // window of duration ends, and adds the value of each part to the windows to emit.
 func (r *avgNode) reduceWindows(duration telem.TimeSpan) {
@@ -628,6 +628,8 @@ func (r *avgNode) emitWindow(ctx node.Context) {
 	r.ends, r.emitted = r.ends[:0], 0
 }
 
+// resetSignaled reports whether the reset input holds a true sample newer than the last
+// reset, and moves the last reset time to its newest sample.
 func (r *avgNode) resetSignaled() bool {
 	if r.resetIdx < 0 {
 		return false
