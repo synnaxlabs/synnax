@@ -154,6 +154,8 @@ class Watcher:
         self.read = read or self._board
         # The PRs the last poll asked for and got no fresh summary of.
         self.unread: set[int] = set()
+        # Whether the last poll asked for PRs and got no fresh summary at all.
+        self.missed_all = False
 
     def _board(self, numbers: list[int], max_age: float) -> list[dict[str, Any]]:
         cache = Cache(self.root, clock=self.clock)
@@ -203,6 +205,7 @@ class Watcher:
         ]
         numbers = sorted({n for _, _, read, _ in watched for n in read})
         self.unread = set()
+        self.missed_all = False
         if not numbers:
             for name, seen, _, _ in watched:
                 self._save(name, seen)
@@ -214,6 +217,7 @@ class Watcher:
             if not s.get("stale") and "error" not in s
         }
         self.unread = set(numbers) - set(summaries)
+        self.missed_all = self.unread == set(numbers)
         count = 0
         for name, seen, read, _ in watched:
             lines = []
@@ -282,7 +286,9 @@ class Watcher:
         self, only: set[int] | None = None, max_age: float = MAX_AGE
     ) -> bool:
         """Polls once under a lock, so two watchers never append the same event.
-        Returns false when the poll failed or another watcher held the lock."""
+        Returns false when the poll failed, read no PR fresh (GitHub down or in a rate
+        limit), or another watcher held the lock. A partial read is a pass, since one
+        bad number always gives an error row."""
         self.root.mkdir(parents=True, exist_ok=True)
         with (self.root / "watch.lock").open("w") as lock:
             try:
@@ -296,6 +302,9 @@ class Watcher:
                 print(f"poll failed: {e}", file=sys.stderr)
                 self.unread = set(only or ())
                 return False
+        if self.missed_all:
+            print("poll failed: no PR was read", file=sys.stderr)
+            return False
         return True
 
 
@@ -315,6 +324,8 @@ class Failure:
     reason: str
     delay: float
     retry_at: float
+    # How many times a create was tried; a PR skipped after other failures has none.
+    tries: int
 
 
 class Supervisor:
@@ -382,11 +393,16 @@ class Supervisor:
             elif listener.proc.poll() is not None:
                 self._stop(n, delete=False)
         self.failed = {n: f for n, f in self.failed.items() if n in live}
-        due = [
-            n
-            for n in sorted(live - set(self.listeners))
-            if n not in self.failed or now >= self.failed[n].retry_at
-        ]
+        # The PRs tried least go first, so failing numbers do not end the round
+        # before them.
+        due = sorted(
+            (
+                n
+                for n in live - set(self.listeners)
+                if n not in self.failed or now >= self.failed[n].retry_at
+            ),
+            key=lambda n: (self.failed[n].tries if n in self.failed else -1, n),
+        )
         if due:
             self._subscribe(due, now)
         self._mode(live)
@@ -395,8 +411,8 @@ class Supervisor:
         """Starts a listener for each PR. A failure skips only its PR, which is
         tried again later, each time after twice the wait, up to RETRY seconds. Two
         failures in a row look like a refusal for the account (a limit, the preview
-        off, no network), so the PRs not yet tried wait as well, and no loop of
-        creates probes the limit."""
+        off, no network), so the PRs not yet tried wait as well, with no longer wait,
+        and no loop of creates probes the limit."""
         errors = (pr_events.Refused, subprocess.SubprocessError, OSError)
         try:
             subs = pr_events.subscriptions()
@@ -409,7 +425,7 @@ class Supervisor:
             if streak >= 2:
                 reason = self.failed[numbers[i - 1]].reason
                 for rest in numbers[i:]:
-                    self._fail(rest, reason, now)
+                    self._fail(rest, reason, now, tried=False)
                 return
             url = f"{URL}{n}"
             try:
@@ -426,10 +442,14 @@ class Supervisor:
                 self._fail(n, str(e), now)
                 streak += 1
 
-    def _fail(self, n: int, reason: str, now: float) -> None:
+    def _fail(self, n: int, reason: str, now: float, tried: bool = True) -> None:
         old = self.failed.get(n)
-        delay = min(old.delay * 2, RETRY) if old else RECONCILE
-        self.failed[n] = Failure(" ".join(reason.split()), delay, now + delay)
+        if old is None:
+            delay = RECONCILE
+        else:
+            delay = min(old.delay * 2, RETRY) if tried else old.delay
+        tries = (old.tries if old else 0) + tried
+        self.failed[n] = Failure(" ".join(reason.split()), delay, now + delay, tries)
 
     def _mode(self, live: set[int]) -> None:
         """Says in the events files when some live PR loses its listener, so it is

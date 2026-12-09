@@ -370,12 +370,41 @@ class TestSupervisor:
         sup, _, clock, root = setup
         Fleet("s1", root=root).add_prs([1])
 
-        def down(_: list[int], __: float) -> list[dict[str, Any]]:
-            raise pr_board.Transient("HTTP 502")
+        def down(numbers: list[int], _: float) -> list[dict[str, Any]]:
+            return [pr_board.error_row(n, "could not read: HTTP 502") for n in numbers]
 
         sup.watcher.read = down
         sup.step(0)
         assert sup.next_poll == clock.now + pr_watch.RECONCILE
+
+    def test_a_full_poll_with_one_bad_number_still_counts(
+        self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
+    ) -> None:
+        sup, reader, clock, root = setup
+        Fleet("s1", root=root).add_prs([1, 2])
+
+        def partial(numbers: list[int], age: float) -> list[dict[str, Any]]:
+            good = reader([n for n in numbers if n != 2], age)
+            return [*good, pr_board.error_row(2, "no such pull request")]
+
+        sup.watcher.read = partial
+        sup.step(0)
+        assert sup.next_poll == clock.now + pr_watch.FULL_POLL
+
+    def test_two_bad_numbers_do_not_keep_later_prs_from_subscribing(
+        self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
+    ) -> None:
+        sup, _, clock, root = setup
+        bad = [f"{URL}1", f"{URL}2"]
+        gh.state({"subs": [], "refuse_urls": bad})
+        Fleet("s1", root=root).add_prs([1, 2, 3])
+        sup.reconcile()
+        assert sup.listeners == {}
+        assert sup.failed[3].delay == pr_watch.RECONCILE
+        clock.now += pr_watch.RECONCILE
+        sup.reconcile()
+        assert sorted(sup.listeners) == [3]
+        assert sup.failed[1].delay == 2 * pr_watch.RECONCILE
 
     def test_a_pr_on_its_way_to_the_queue_is_read_every_3_minutes(
         self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
