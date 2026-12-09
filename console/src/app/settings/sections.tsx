@@ -90,7 +90,10 @@ const CONSOLE: Page.Section[] = [
     name: "Keyboard shortcuts",
     icon: <Icon.Keyboard.Command />,
     // The page lists every command of the Console, so it loads only when opened.
-    Content: Panel.lazyComponent(() => import("@/app/command/Keyboard"), "Keyboard"),
+    Content: Panel.lazyComponent(
+      async () => ({ Keyboard: (await import("@/app/command")).Command.Keyboard }),
+      "Keyboard",
+    ),
   },
   {
     key: "storage",
