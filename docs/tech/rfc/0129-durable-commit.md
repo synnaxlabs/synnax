@@ -120,8 +120,8 @@ readable in memory after the log fails and vanish at the restart, so the hole is
 same and readers no longer see data that will vanish.
 
 **Loss at a kill**: A writer that never commits loses the round in progress and every
-write since that round started. No reader saw them. On Linux that is 5 to 13 ms p50
-(§5.1), against up to 1 s of readable data today.
+write since that round started. No reader saw them. On Linux that is 5.5 to 14 ms P50
+and up to 131 ms P100 (§5.1), against up to 1 s of readable data today.
 
 **Handoff**: A same-clock handoff (`cesium/writer_handoff.go`) moves the loser's pending
 list to the gainer ahead of its own writes (RFC 0121 §4.2), with no wait. A write is
@@ -208,7 +208,7 @@ before its stream opened and is not readable yet.
   `now - COMMIT_MARGIN` too, and the stream fills the rest. `Latest` after a drop and
   the log's newer pages read the same way (`latest.ts:204-212`,
   `pluto/src/log/aether/telem/sources.ts:295-301`) and get the same bound. A round must
-  stay well under 1 s at p99 (§5.2), so macOS needs §4.4.
+  stay well under 1 s at P100 (§5.2), so macOS needs §4.4.
 - **Sift ingest**: It catches up from storage to the end, then reads `[sent, gap)` when
   the stream skips (`core/pkg/service/sift/ingest/ingest.go:364-385, 914-955`). That
   read can end short by one round, so it reads again until it reaches `gap`, as the
@@ -219,9 +219,12 @@ before its stream opened and is not readable yet.
 
 ## 5 Measurements
 
-Benches: `cesium/sync_bench_test.go` (NEW) and `BenchmarkRelayDelay` (#10517). 100
-samples of an index and a float32 channel per write, OS file system. Linux: an
-`ubuntu-build-bot` runner, 8 cores, ext4 on its network root disk. macOS: M3 Max, APFS.
+Benches: `cesium/sync_bench_test.go` and `cesium/sync_tail_bench_test.go` (NEW), and
+`BenchmarkRelayDelay` (#10517). 100 samples of an index and a float32 channel per write,
+OS file system. §5.0 ran on an M3 Max and one `ubuntu-build-bot`. §5.1 to §5.3 ran five
+times each on the CI build bots, which run one job at a time: `macos-build-bot` (M2 Max,
+APFS) and `ubuntu-build-bot` (AMD EPYC, 8 cores, ext4 on a network disk). A cell gives
+the range over the five runs.
 
 ### 5.0 Write cost
 
@@ -244,31 +247,60 @@ does. The old index does not grow: a write that continues a domain extends its p
 ### 5.1 Round time
 
 The time from `Write` to readable is one round. `BenchmarkConcurrentSync` times `main`'s
-commit and sync, which is one round per writer today, with the log sync shared:
+commit and sync, which is one round per writer today, with the log sync shared. Each
+writer commits in a closed loop, 2,000 commits per run. P50 / P99 / P100:
 
-| Writers | Linux p50 / p99    | Linux commits/s | macOS p50 / p99  | macOS commits/s |
-| ------- | ------------------ | --------------- | ---------------- | --------------- |
-| 1       | 5.4 / 7.6 ms       | 186             | 16 / 61 ms       | 52              |
-| 10      | 6.7 / 13 ms        | 1,415           | 100 / 193 ms     | 95              |
-| 100     | 11-13 / 103-135 ms | 3,267           | 1,054 / 3,534 ms | 86              |
+| Layout      | Writers | Linux                           | macOS                            |
+| ----------- | ------- | ------------------------------- | -------------------------------- |
+| Pointer log | 1       | 5.5 / 7.6 / 9.0-12.5 ms         | 15.7 / 16.8-17.7 / 21.7-22.6 ms  |
+| Pointer log | 10      | 6.9-7.1 / 12.8-13.5 / 15-17 ms  | 40-42 / 72-76 / 88-110 ms        |
+| Pointer log | 100     | 12.5-13.9 / 83-101 / 103-131 ms | 336-366 / 755-910 / 892-1,084 ms |
+| Old         | 1       | 15 / 25 / 42-85 µs              | 8-13 / 12-29 / 42-146 µs         |
+| Old         | 10      | 18 µs / 0.1-0.2 / 2.0-2.5 ms    | 72-83 µs / 0.6-1.4 / 3.3-7.0 ms  |
+| Old         | 100     | 18 µs / 0.1-2.8 / 6.5-6.9 ms    | 36-42 µs / 0.9-94 / 14-147 ms    |
 
-On the old layout a round is an index write: 15-18 µs p50 on Linux at 1 to 100 writers.
-On macOS each segment sync is a full flush, so the round grows with the writers. §4.4
-makes it two full flushes per log frame, about 16 ms (`BenchmarkCommitSync`), at any
-count of writers. Phase 3 measures it.
+The old layout syncs no file (§4.3), so its rows are not durable and do not compare with
+the pointer log rows. The pointer log commits 183-186, 1,330-1,410, and 3,300-3,600
+times per second on Linux at 1, 10, and 100 writers, and 65, 166-173, and 193-200 on
+macOS.
+
+**The macOS tail**: Go's `File.Sync` on macOS is `F_FULLFSYNC`, and the drive runs those
+flushes one at a time. `BenchmarkParallelFsync` writes 4 KiB to each of n files and
+syncs them all at once:
+
+| Files | Full flush, macOS (P50 / P100) | Plain `fsync`, macOS    | `File.Sync`, Linux |
+| ----- | ------------------------------ | ----------------------- | ------------------ |
+| 1     | 4.0 / 5-10 ms                  | 0.03-0.06 / 0.04-0.2 ms | 2.8 / 3-3.6 ms     |
+| 10    | 21-24 / 29-37 ms               | 0.24 / 1.4-6.5 ms       | 5.3-7.3 / 9-24 ms  |
+| 100   | 214-233 / 253-306 ms           | 3.1-6.9 / 9-31 ms       | 34-62 / 41-78 ms   |
+
+A round syncs up to 32 segments at once (`cesium/options.go:162-166`). At 100 writers
+`BenchmarkSyncTail` saw 33 syncs in flight, and the log sync queued behind the segment
+flushes: its P50 rose from 4 ms at 1 writer to 41-50 ms, and its P100 to 168-234 ms. A
+segment sync rose from 8 ms to 27-37 ms P50 and 230-301 ms P100. The drive then gives
+about 197 durable commits per second, about 5 ms of drive time each, so each of 100
+writers waits about 0.5 s, and the queue order stretches the P100 to about 1 s. §4.4
+replaces the segment flushes with plain `fsync` and one barrier, which the table puts at
+3-7 ms P50 and 9-31 ms P100 for 100 files. Phase 3 measures the round.
+
+On Linux at 100 writers, the 32-wide pool on the network disk sets the P100 of 103-131
+ms. Each Linux run also had one log sync of 489 ms that no commit waited on.
 
 ### 5.2 What a reader waits for
 
-A read lags the stream by one round: on the pointer log, 5 to 13 ms p50 and up to 135 ms
-p99 on Linux. Today it lags the stream by nothing, and durability lags by up to 1 s. The
-TypeScript cache's 1 s margin (§4.5) covers the Linux p99. The macOS p99 of 3.5 s at 100
-writers does not, until §4.4 lands.
+A read lags the stream by one round: on the pointer log on Linux, 5.5 to 14 ms P50 and
+up to 131 ms P100. Today it lags the stream by nothing, and durability lags by up to 1
+s. The TypeScript cache's 1 s margin (§4.5) covers Linux. On macOS the P100 at 100
+writers is 0.9 to 1.1 s, past the margin, so macOS needs §4.4 before rounds make data
+readable.
 
 ### 5.3 Relay delay and old layout sync
 
-- **Relay**: `BenchmarkRelayDelay`, writes 25 ms apart, sync on every write: p50 8.7 ms
-  to 0.1 ms on macOS with #10517, and 5.5 ms to 0.07 ms on Linux (p99 11-157 ms to
-  0.2-1.3 ms). With rounds off the session, a closed loop drops to the write cost too.
+- **Relay**: `BenchmarkRelayDelay`, writes 25 ms apart, a sync on every write, before
+  and after #10517, P50 / P99 / P100: on macOS 8.8-11.8 / 12.9-13.7 / 17-21 ms to
+  0.17-0.18 / 0.37-0.47 / 8.5-9.5 ms, and on Linux 5.5 / 5.7-30 / 5.8-124 ms to 0.06 /
+  0.14-0.15 / 1.0-2.3 ms. With rounds off the session, a closed loop drops to the write
+  cost too.
 - **Old layout sync**: `BenchmarkFsync` (write and sync a data file and an index file):
   3.5-3.7 ms on Linux and 9.3-9.7 ms on macOS.
 
