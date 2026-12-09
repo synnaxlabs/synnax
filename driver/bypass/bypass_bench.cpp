@@ -327,7 +327,9 @@ public:
     x::errors::Error close() override { return x::errors::NIL; }
 };
 
-/// @brief a bypass writer to a CopyWriter, with a bus subscription to its channels.
+/// @brief a bypass writer to a CopyWriter, with a bus subscription to its channels. It
+/// registers the channels and their authority as WriterFactory::open_writer does, with
+/// the first channel as the index of the rest.
 struct EndToEnd {
     std::shared_ptr<driver::bypass::Bus> bus = std::make_shared<driver::bypass::Bus>();
     std::shared_ptr<driver::control::States>
@@ -337,16 +339,22 @@ struct EndToEnd {
     std::shared_ptr<driver::bypass::Subscription> sub;
 
     explicit EndToEnd(const FrameWorkload &w): keys(w.channels) {
-        for (uint32_t i = 0; i < w.channels; i++)
+        std::vector<synnax::channel::Channel> channels(w.channels);
+        for (uint32_t i = 0; i < w.channels; i++) {
             this->keys[i] = i + 1;
+            channels[i].key = i + 1;
+            channels[i].is_index = i == 0;
+            channels[i].index = 1;
+        }
+        const x::control::Subject subject{.key = "bench-key", .name = "bench"};
+        this->bus->register_channels(channels);
+        for (const auto key: this->keys)
+            this->states->apply_increase(subject, key, x::control::AUTHORITY_ABSOLUTE);
         this->writer = std::make_unique<driver::bypass::pipeline::Writer>(
             std::make_unique<CopyWriter>(),
             this->bus,
             this->states,
-            synnax::framer::WriterConfig{
-                .channels = this->keys,
-                .subject = {.key = "bench-key", .name = "bench"},
-            }
+            synnax::framer::WriterConfig{.channels = this->keys, .subject = subject}
         );
         this->sub = this->bus->subscribe(this->keys);
     }
