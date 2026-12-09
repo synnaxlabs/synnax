@@ -43,6 +43,7 @@ cc_test(
         "//client/cpp/testutil",
         "//driver/ni/channel",
         "//driver/ni/daqmx:mock",
+        "//driver/ni/testutil",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

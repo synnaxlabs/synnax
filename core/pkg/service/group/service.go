@@ -450,7 +450,8 @@ func (w Writer) parentScope(
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
-		resource.TypeSerialPort:
+		resource.TypeSerialPort,
+		resource.TypeCANBus:
 	}
 	return "", validate.PathedError(errors.Wrapf(
 		validate.ErrValidation,

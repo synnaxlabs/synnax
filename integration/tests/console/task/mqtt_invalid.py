@@ -44,14 +44,13 @@ class MQTTInvalidConfig(MQTTCase):
 
     second: mqtt.broker.Broker | None = None
 
-    def teardown(self) -> None:
-        """Run the remaining teardown, then delete the second broker."""
-        try:
-            super().teardown()
-        finally:
-            if self.second is not None:
-                with self._try_to("delete the second MQTT broker"):
-                    self.client.mqtt.brokers.delete(self.second.key)
+    def delete_test_servers(self) -> None:
+        """Delete the second broker too. Its reads keep their channels from deletion,
+        so the teardown deletes it before the channels."""
+        super().delete_test_servers()
+        if self.second is not None:
+            self.client.mqtt.brokers.delete(self.second.key)
+            self.second = None
 
     def run(self) -> None:
         page = self.test_no_device()
