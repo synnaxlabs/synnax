@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  lost,
   type Middleware,
   type Replayable,
   type UnaryClient,
@@ -42,6 +43,7 @@ import {
   AuthError,
   DisconnectedError,
   errorsMiddleware,
+  InProgressError,
   InternalError,
 } from "@/errors";
 import { license } from "@/license";
@@ -375,11 +377,19 @@ export class Client implements Handle {
    * needs an idempotency key in params. Before the first answer, and against a Core
    * that lists no routes, it allows no request.
    */
-  readonly replays: Replayable = (target, params) => {
+  readonly replays = (target: string, params?: Record<string, string>): boolean => {
     const keyed = this.replay.routes.get(target);
     if (keyed == null) return false;
     return !keyed || hasIdempotencyKey(params);
   };
+
+  /**
+   * Reports whether a request to target that failed with error is safe to send again:
+   * replays allows it, and the error leaves the outcome unknown or says that an earlier
+   * create with the same key still runs.
+   */
+  readonly retries: Replayable = (target, error, params) =>
+    (lost(error) || InProgressError.matches(error)) && this.replays(target, params);
 
   /** Folds an outside fact into the connection status. */
   notify(event: FactEvent): void {

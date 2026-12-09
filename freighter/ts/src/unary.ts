@@ -36,16 +36,28 @@ export interface UnaryClient extends Transport {
 }
 
 /**
- * Reports whether a request to target with params is safe to send again after the
- * target may have received it.
+ * Reports whether a request to target with params, which failed with error after the
+ * target may have received it, is safe to send again.
  */
-export type Replayable = (target: string, params?: Record<string, string>) => boolean;
+export type Replayable = (
+  target: string,
+  error: Error,
+  params?: Record<string, string>,
+) => boolean;
+
+/**
+ * Reports whether error leaves unknown if the target applied the request: the target
+ * received it, stopped while handling it, or did not answer in time.
+ */
+export const lost = (error: Error): boolean =>
+  error instanceof Unreachable ||
+  error instanceof Interrupted ||
+  error instanceof Timeout;
 
 /**
  * Wraps a unary client so it retries requests that fail on an unreachable target. It
- * retries a request that the target did not receive. When replayable allows it, it
- * also retries one that the target received, stopped while handling, or did not answer
- * in time.
+ * retries a request that the target did not receive. It retries any other failure only
+ * when replayable allows it.
  * @param onRetry - Receives each failure the breaker retries. Defaults to console.warn.
  * @param replayable - Defaults to allowing no request.
  */
@@ -80,12 +92,7 @@ export const unaryWithBreaker = (
         } catch (err) {
           const e = errors.fromUnknown(err);
           const undelivered = e instanceof Unreachable && !e.delivered;
-          const lost =
-            e instanceof Unreachable ||
-            e instanceof Interrupted ||
-            e instanceof Timeout;
-          if (!brk.canRetry || !(undelivered || (lost && replayable(target, params))))
-            throw e;
+          if (!brk.canRetry || !(undelivered || replayable(target, e, params))) throw e;
           onRetry(new Error(brk.retryMessage, { cause: e }));
           await brk.wait();
         }

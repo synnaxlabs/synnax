@@ -107,7 +107,7 @@ describe("Transport against the Core", () => {
   const open = async (
     connector: Connector,
   ): Promise<{ transport: Transport; conn: connection.Client }> => {
-    const replayable: Replayable = (target, p) => conn.replays(target, p);
+    const replayable: Replayable = (target, e, p) => conn.retries(target, e, p);
     const transport = new Transport({
       url: address,
       secure: false,

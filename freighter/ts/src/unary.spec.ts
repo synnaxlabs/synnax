@@ -13,6 +13,7 @@ import { z } from "zod";
 
 import {
   Interrupted,
+  lost,
   Timeout,
   type UnaryClient,
   unaryWithBreaker,
@@ -30,6 +31,15 @@ const failingUnary = (error: Error): UnaryClient => ({
 
 const send = async (client: UnaryClient): Promise<void> =>
   await client.send("check", undefined, z.void(), z.void());
+
+describe("lost", () => {
+  it("should hold the failures that leave the outcome unknown", () => {
+    expect(lost(new Unreachable({ message: UNREACHABLE_MESSAGE }))).toBe(true);
+    expect(lost(new Interrupted(FATAL_MESSAGE))).toBe(true);
+    expect(lost(new Timeout(FATAL_MESSAGE))).toBe(true);
+    expect(lost(new Error(FATAL_MESSAGE))).toBe(false);
+  });
+});
 
 describe("unaryWithBreaker", () => {
   it("should retry an unreachable target until the retries run out", async () => {
@@ -97,7 +107,7 @@ describe("unaryWithBreaker", () => {
       );
       await expect(send(client)).rejects.toThrow(UNREACHABLE_MESSAGE);
       expect(unary.send).toHaveBeenCalledTimes(1);
-      expect(replayable).toHaveBeenCalledWith("check", undefined);
+      expect(replayable).toHaveBeenCalledWith("check", delivered, undefined);
     });
 
     it.each([
@@ -116,6 +126,20 @@ describe("unaryWithBreaker", () => {
       expect(unary.send).toHaveBeenCalledTimes(3);
     });
 
+    it("should resend another failure that it allows", async () => {
+      const error = new Error(FATAL_MESSAGE);
+      const unary = failingUnary(error);
+      const replayable = vi.fn((_t: string, e: Error) => e === error);
+      const client = unaryWithBreaker(
+        unary,
+        { ...NO_SLEEP, maxRetries: 2 },
+        vi.fn(),
+        replayable,
+      );
+      await expect(send(client)).rejects.toThrow(FATAL_MESSAGE);
+      expect(unary.send).toHaveBeenCalledTimes(3);
+    });
+
     it("should pass the params of the request", async () => {
       const unary = failingUnary(delivered);
       const replayable = vi.fn(() => false);
@@ -128,7 +152,7 @@ describe("unaryWithBreaker", () => {
       await expect(
         client.send("check", undefined, z.void(), z.void(), { key: "value" }),
       ).rejects.toThrow(UNREACHABLE_MESSAGE);
-      expect(replayable).toHaveBeenCalledWith("check", { key: "value" });
+      expect(replayable).toHaveBeenCalledWith("check", delivered, { key: "value" });
     });
 
     it("should back off on the injected clock between retries", async () => {
