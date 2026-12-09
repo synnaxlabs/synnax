@@ -180,24 +180,34 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
     }
 
     /// @brief applies the outputs at positions to the DAQmx task, and the sample clock
-    /// of a clocked task.
+    /// of a clocked task, then verifies the task. A value that DAQmx rejects comes
+    /// back as a field error.
     [[nodiscard]] x::errors::Error apply(
         const std::shared_ptr<daqmx::SugaredAPI> &dmx,
         TaskHandle task_handle,
         const std::vector<std::size_t> &positions
     ) const {
         const auto outs = this->outputs();
-        for (const auto i: positions)
+        std::vector<const channel::Output *> applied;
+        applied.reserve(positions.size());
+        for (const auto i: positions) {
             if (const auto err = outs[i]->apply(dmx, task_handle)) return err;
-        if (!this->clocked()) return x::errors::NIL;
-        return dmx->CfgSampClkTiming(
-            task_handle,
-            nullptr,
-            this->execution_rate.hz(),
-            DAQmx_Val_Rising,
-            DAQmx_Val_HWTimedSinglePoint,
-            1
-        );
+            applied.push_back(outs[i]);
+        }
+        if (this->clocked())
+            if (const auto err = channel::at_task(
+                    dmx->CfgSampClkTiming(
+                        task_handle,
+                        nullptr,
+                        this->execution_rate.hz(),
+                        DAQmx_Val_Rising,
+                        DAQmx_Val_HWTimedSinglePoint,
+                        1
+                    ),
+                    channel::WRITE_TASK_FIELDS
+                ))
+                return err;
+        return channel::verify(dmx, task_handle, applied, channel::WRITE_TASK_FIELDS);
     }
 };
 

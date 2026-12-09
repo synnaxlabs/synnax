@@ -9,11 +9,12 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <functional>
 #include <mutex>
 #include <optional>
 #include <set>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,10 @@
 #include "driver/ni/ni.h"
 
 namespace driver::ni {
+/// @brief the largest difference between the configured and the actual sample rate
+/// that a read task accepts, as a fraction of the configured rate.
+const double MAX_RATE_ERROR = 1e-3;
+
 /// @brief the configuration for a read task.
 struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief sets the timing source for the task. If not provided, the task will
@@ -171,14 +176,19 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     }
 
     /// @brief applies the channels at positions, and the timing of the task, to the
-    /// DAQmx task.
+    /// DAQmx task, then verifies it. A value that DAQmx rejects comes back as a field
+    /// error.
     [[nodiscard]] x::errors::Error apply(
         const std::shared_ptr<daqmx::SugaredAPI> &dmx,
         TaskHandle handle,
         const std::vector<std::size_t> &positions
     ) const {
-        for (const auto i: positions)
+        std::vector<const channel::Input *> applied;
+        applied.reserve(positions.size());
+        for (const auto i: positions) {
             if (auto err = this->channels[i]->apply(dmx, handle)) return err;
+            applied.push_back(this->channels[i].get());
+        }
         // After an abort, a read fails at once instead of starting the task again.
         if (const auto err = dmx->SetReadAttributeBool(
                 handle,
@@ -186,52 +196,9 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 static_cast<bool32>(false)
             ))
             return err;
-        if (this->software_timed) return x::errors::NIL;
-
-        std::set<std::string> device_locations;
-        for (const auto i: positions)
-            if (const auto &loc = this->channels[i]->dev_loc; !loc.empty())
-                device_locations.insert(loc);
-
-        for (const auto &location: device_locations) {
-            float64 min_rate = 0.0;
-            auto err = dmx->GetDeviceAttributeDouble(
-                location.c_str(),
-                DAQmx_Dev_AI_MinRate,
-                &min_rate
-            );
-            if (err) {
-                LOG(WARNING) << "[ni] failed to query minimum sample rate for device "
-                             << location << ": " << err.message();
-                continue;
-            }
-
-            if (this->sample_rate.hz() < min_rate) {
-                char model_buffer[256];
-                auto model_err = dmx->GetDeviceAttributeString(
-                    location.c_str(),
-                    DAQmx_Dev_ProductType,
-                    model_buffer,
-                    sizeof(model_buffer)
-                );
-                std::string model = model_err ? "Unknown" : model_buffer;
-
-                std::ostringstream msg;
-                msg << "configured sample rate (" << this->sample_rate
-                    << ") is below device minimum (" << min_rate << " Hz) for "
-                    << location << " (" << model << ")";
-                return x::errors::Error(x::errors::VALIDATION, msg.str());
-            }
-        }
-
-        return dmx->CfgSampClkTiming(
-            handle,
-            this->timing_source.empty() ? nullptr : this->timing_source.c_str(),
-            this->sample_rate.hz(),
-            DAQmx_Val_Rising,
-            DAQmx_Val_ContSamps,
-            this->samples_per_chan
-        );
+        if (const auto err = this->apply_timing(dmx, handle)) return err;
+        if (const auto err = channel::verify(dmx, handle, applied, channel::READ_TASK_FIELDS)) return err;
+        return this->check_rate(dmx, handle);
     }
 
     [[nodiscard]] synnax::framer::WriterConfig writer() const {
@@ -259,6 +226,56 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 this->timing.correct_skew
             )
         );
+    }
+
+private:
+    [[nodiscard]] x::errors::Error apply_timing(
+        const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+        TaskHandle handle
+    ) const {
+        if (this->software_timed) return x::errors::NIL;
+        return channel::at_task(dmx->CfgSampClkTiming(
+            handle,
+            this->timing_source.empty() ? nullptr : this->timing_source.c_str(),
+            this->sample_rate.hz(),
+            DAQmx_Val_Rising,
+            DAQmx_Val_ContSamps,
+            this->samples_per_chan
+        ), channel::READ_TASK_FIELDS);
+    }
+
+    /// @brief fails when DAQmx moved the sample rate by more than one step of the
+    /// sample clock timebase, or by more than MAX_RATE_ERROR. The sample clock stamps
+    /// samples from the configured rate, so a moved rate gives wrong timestamps. A
+    /// device that cannot report the rate skips the check, and one that cannot report
+    /// the timebase gets MAX_RATE_ERROR alone.
+    [[nodiscard]] x::errors::Error
+    check_rate(const std::shared_ptr<daqmx::SugaredAPI> &dmx, TaskHandle handle) const {
+        if (this->software_timed) return x::errors::NIL;
+        float64 actual = 0;
+        if (const auto err = dmx->GetTimingAttributeDouble(
+                handle,
+                DAQmx_SampClk_Rate,
+                &actual
+            )) {
+            LOG(WARNING) << "[ni] failed to read back the sample rate: " << err;
+            return x::errors::NIL;
+        }
+        const auto configured = this->sample_rate.hz();
+        if (actual == configured) return x::errors::NIL;
+        auto tolerance = MAX_RATE_ERROR * configured;
+        float64 timebase = 0;
+        if (const auto err = dmx->GetTimingAttributeDouble(
+                handle,
+                DAQmx_SampClk_Timebase_Rate,
+                &timebase
+            ))
+            LOG(WARNING) << "[ni] failed to read the sample clock timebase: " << err;
+        else
+            tolerance = std::min(tolerance, configured * configured / timebase);
+        if (std::abs(actual - configured) <= tolerance) return x::errors::NIL;
+        const auto rate = channel::format_number(actual);
+        return channel::field_err("sample_rate", "Device would run at " + rate + " Hz");
     }
 };
 
