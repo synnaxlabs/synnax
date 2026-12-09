@@ -25,11 +25,21 @@ import sys
 from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
+from typing import TypedDict
 
 NS_PER_MINUTE = 60 * 10**9
 
 
-def compile_ns(actions: Iterable[dict]) -> Counter[str]:
+class Action(TypedDict, total=False):
+    """The fields of a Go action graph entry that the report reads."""
+
+    Mode: str
+    Package: str
+    CmdUser: int
+    CmdSys: int
+
+
+def compile_ns(actions: Iterable[Action]) -> Counter[str]:
     """Returns the compile CPU of each package in nanoseconds."""
     totals: Counter[str] = Counter()
     for action in actions:

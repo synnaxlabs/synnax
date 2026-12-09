@@ -13,12 +13,13 @@ from pathlib import Path
 import pytest
 
 import go_compile_cpu
+from go_compile_cpu import Action
 
 MINUTE = go_compile_cpu.NS_PER_MINUTE
 
 
-def build(package: str, user: int, sys: int | None = None) -> dict:
-    action = {"Mode": "build", "Package": package, "CmdUser": user}
+def build(package: str, user: int, sys: int | None = None) -> Action:
+    action: Action = {"Mode": "build", "Package": package, "CmdUser": user}
     if sys is not None:
         action["CmdSys"] = sys
     return action
@@ -30,7 +31,7 @@ class TestCompileNs:
         assert totals == {"a": 5}
 
     def test_counts_a_missing_time_as_zero(self) -> None:
-        cached = {"Mode": "build", "Package": "a"}
+        cached: Action = {"Mode": "build", "Package": "a"}
         totals = go_compile_cpu.compile_ns([cached, build("b", 4)])
         assert totals == {"a": 0, "b": 4}
 
@@ -39,7 +40,7 @@ class TestCompileNs:
         assert go_compile_cpu.compile_ns(actions) == {"a": 3, "a_test": 4}
 
     def test_skips_actions_other_than_build(self) -> None:
-        actions = [
+        actions: list[Action] = [
             {"Mode": "link", "Package": "a", "CmdUser": 9},
             {"Mode": "vet", "Package": "a", "CmdUser": 9},
             build("a", 1),
