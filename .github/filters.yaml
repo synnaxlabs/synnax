@@ -36,7 +36,6 @@ cpp: &cpp
   - .github/actions/setup-uv/**
   - .github/scripts/apt_install.sh
   - .github/scripts/apt_lock_timeout.sh
-  - .github/scripts/specs_without_core.sh
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
   - scripts/check_clang_format.sh
@@ -237,7 +236,6 @@ desktop_shell:
   - *console
   - .github/scripts/apt_install.sh
   - .github/scripts/apt_lock_timeout.sh
-  - .github/scripts/specs_without_core.sh
 
 site_common: &site_common
   - *lyra
@@ -592,7 +590,6 @@ integration:
   - *x_py
   - .github/scripts/apt_install.sh
   - .github/scripts/apt_lock_timeout.sh
-  - .github/scripts/specs_without_core.sh
   - .github/scripts/check_artifact_cache.sh
   - .github/workflows/build.synnax.yaml
   - .github/workflows/test.integration.worker.yaml
