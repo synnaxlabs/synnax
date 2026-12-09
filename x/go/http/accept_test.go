@@ -15,16 +15,26 @@ import (
 	"github.com/synnaxlabs/x/http"
 )
 
+// values returns the values of a header that a request carries once, or none for
+// "absent".
+func values(header string) []string {
+	if header == "absent" {
+		return nil
+	}
+	return []string{header}
+}
+
 var _ = Describe("Negotiate", func() {
 	mediaTypes := []string{"application/x-gob", "application/json"}
 
 	DescribeTable(
 		"should pick a media type",
 		func(header, expected string) {
-			Expect(http.Negotiate(header, mediaTypes, http.AcceptsMediaType)).
+			Expect(http.Negotiate(values(header), mediaTypes, http.AcceptsMediaType)).
 				To(Equal(expected))
 		},
-		Entry("as the first offer for an empty header", "", "application/x-gob"),
+		Entry("as the first offer for a missing header", "absent", "application/x-gob"),
+		Entry("as none for an empty header", "", ""),
 		Entry("as the first offer for */*", "*/*", "application/x-gob"),
 		Entry("named exactly", "application/json", "application/json"),
 		Entry(
@@ -53,12 +63,16 @@ var _ = Describe("Negotiate", func() {
 	)
 
 	It("should pick nothing from no offers", func() {
-		Expect(http.Negotiate("*/*", nil, http.AcceptsMediaType)).To(BeEmpty())
+		Expect(
+			http.Negotiate([]string{"*/*"}, nil, http.AcceptsMediaType),
+		).To(BeEmpty())
 	})
 
 	DescribeTable("should pick a coding",
 		func(header, expected string) {
-			Expect(http.Negotiate(header, []string{"gzip"}, http.AcceptsCoding)).
+			Expect(
+				http.Negotiate(values(header), []string{"gzip"}, http.AcceptsCoding),
+			).
 				To(Equal(expected))
 		},
 		Entry("named exactly", "gzip", "gzip"),
@@ -68,5 +82,10 @@ var _ = Describe("Negotiate", func() {
 		Entry("as none when a zero weight refuses it", "gzip;q=0, *", ""),
 		Entry("as none when only other codings are named", "br, deflate", ""),
 		Entry("as none for an empty entry list", " , ", ""),
+		Entry("as the offer for a missing header", "absent", "gzip"),
+		Entry("as none for a header with no value", "", ""),
+		Entry("as none when a negative weight refuses it", "gzip;q=-1", ""),
+		Entry("as none when a NaN weight refuses it", "gzip;q=NaN", ""),
+		Entry("as none when a weight above one refuses it", "gzip;q=2", ""),
 	)
 })
