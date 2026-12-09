@@ -66,8 +66,8 @@ var _ = Describe("Check: the full-match gate of a search filter", func() {
 		ids := retrieveIDs(ctx, db, table.NewRetrieve().
 			Where(idx.Filter("pressure sensor")).
 			Where(renaming))
-		// Entry 4 matches some words in the snapshot that the retrieve reads, and
-		// every word after the commit, so it is a match either way.
+		// Entry 4 matches some words in the snapshot that the retrieve reads, and every
+		// word after the commit, so it is a match either way.
 		Expect(ids).To(ContainElement(int32(4)))
 	}, SpecTimeout(10*time.Second))
 

@@ -84,6 +84,7 @@ type CoreConfig struct {
 	streamPartSize       int
 	sessionIdleTimeout   time.Duration
 	idempotencyTTL       time.Duration
+	apiKeyMaxLifetime    time.Duration
 	taskWorkerCount      uint8
 	secretsKey           secret.EncryptionKey
 }
@@ -158,6 +159,7 @@ func (c CoreConfig) Validate() error {
 	v.Positive("stream_part_size", c.streamPartSize)
 	v.Positive("session_idle_timeout", c.sessionIdleTimeout)
 	v.Positive("idempotency_ttl", c.idempotencyTTL)
+	v.GreaterThanEq("api_key_max_lifetime", c.apiKeyMaxLifetime, 0)
 	v.NotNil("no_driver", c.noDriver)
 	v.NotNil("update_backup_disabled", c.updateBackupDisabled)
 	v.NotEmptySlice("auth_methods", c.authMethods)
@@ -213,7 +215,11 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			other.sessionIdleTimeout,
 		),
 		idempotencyTTL: override.Numeric(c.idempotencyTTL, other.idempotencyTTL),
-		noDriver:       override.Nil(c.noDriver, other.noDriver),
+		apiKeyMaxLifetime: override.Numeric(
+			c.apiKeyMaxLifetime,
+			other.apiKeyMaxLifetime,
+		),
+		noDriver: override.Nil(c.noDriver, other.noDriver),
 		updateBackupDisabled: override.Nil(
 			c.updateBackupDisabled,
 			other.updateBackupDisabled,
@@ -465,6 +471,7 @@ func BootupCore(
 		WeakPasswordHashes: cfg.weakPasswordHashes,
 		SessionIdleTimeout: cfg.sessionIdleTimeout,
 		IdempotencyTTL:     cfg.idempotencyTTL,
+		APIKeyMaxLifetime:  cfg.apiKeyMaxLifetime,
 		AuthMethods:        cfg.authMethods,
 		OIDCProviders:      cfg.oidcProviders,
 		License: license.ServiceConfig{

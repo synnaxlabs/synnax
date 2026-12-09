@@ -17,8 +17,8 @@ import (
 	"github.com/synnaxlabs/arc/types"
 )
 
-// compileAbsFunctions compiles the absolute value function of each signed integer
-// width the program uses. The module holds them after bodies functions, with no export.
+// compileAbsFunctions compiles the absolute value function of each signed integer width
+// the program uses. The module holds them after bodies functions, with no export.
 func compileAbsFunctions(
 	rootCtx context.Context[antlr.ParserRuleContext],
 	bodies int,

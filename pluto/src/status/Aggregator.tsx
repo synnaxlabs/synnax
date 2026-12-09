@@ -19,8 +19,8 @@ const WorkerBridge = ({ children }: PropsWithChildren): ReactElement => {
   // The worker keeps a short tail of what it reported, one status per key, and sends
   // the tail after each status. Main reads each push as it arrives, since one render
   // can follow a burst longer than the tail. Each status is forwarded once, even when
-  // it replaces an earlier status with the same key, so trimming the tail never
-  // replays one.
+  // it replaces an earlier status with the same key, so trimming the tail never replays
+  // one.
   const forwarded = useRef(new Map<string, Base.Status>());
   const [{ path }] = Aether.use({
     type: status.Aggregator.TYPE,
