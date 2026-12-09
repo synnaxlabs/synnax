@@ -52,9 +52,9 @@ public:
     ) const;
 };
 
-/// @brief sends a unary request again after the Core is unreachable, when replayable
-/// allows its target, up to breaker.max_retries times on the backoff of breaker. sleep
-/// waits out each backoff.
+/// @brief sends a unary request again after the Core is unreachable, or while an
+/// earlier send of a keyed create still runs, when replayable allows its target, up to
+/// breaker.max_retries times on the backoff of breaker. sleep waits out each backoff.
 class ReplayMiddleware final : public freighter::Middleware {
     std::shared_ptr<Replayable> replayable;
     x::breaker::Config breaker;

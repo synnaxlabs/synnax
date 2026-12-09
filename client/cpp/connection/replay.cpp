@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "client/cpp/connection/replay.h"
+#include "client/cpp/errors/errors.h"
 
 namespace synnax::connection {
 namespace {
@@ -82,7 +83,8 @@ ReplayMiddleware::operator()(freighter::Context context, freighter::Next &next) 
     const auto route = route_of(context.target.path);
     for (size_t failures = 1;; failures++) {
         auto [res, err] = next(context);
-        if (!err.matches(freighter::UNREACHABLE) ||
+        if (!(err.matches(freighter::UNREACHABLE) ||
+              err.matches(errors::IN_PROGRESS)) ||
             std::cmp_greater(failures, this->breaker.max_retries) ||
             !this->replayable->allows(route, context.params))
             return {std::move(res), err};

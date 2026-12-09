@@ -22,6 +22,7 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//client/cpp/errors",
         "//core/pkg/transport/grpc:api_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/breaker",
@@ -40,10 +41,21 @@ cc_test(
     ],
     deps = [
         ":connection",
-        "//client/cpp:synnax",
-        "//client/cpp/testutil",
+        "//client/cpp/errors",
         "//freighter/cpp/testutil",
         "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "replay_core_test",
+    srcs = ["replay_core_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":connection",
+        "//client/cpp:synnax",
+        "//client/cpp/testutil",
         "@googletest//:gtest_main",
     ],
 )

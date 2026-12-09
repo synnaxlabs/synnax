@@ -10,15 +10,16 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
 
 #include "client/cpp/connection/checker.h"
 #include "client/cpp/connection/replay.h"
-#include "client/cpp/synnax.h"
-#include "client/cpp/testutil/testutil.h"
+#include "client/cpp/errors/errors.h"
 #include "freighter/cpp/testutil/testutil.h"
+#include "x/cpp/testutil/testutil.h"
 
 #include "core/pkg/transport/grpc/connectivity/connectivity.pb.h"
 
@@ -113,7 +114,7 @@ TEST(ReplayableTest, KeyedRouteNeedsKey) {
 TEST(ReplayMiddlewareTest, ResendsListedRequest) {
     const auto r = open({freighter::UNREACHABLE, x::errors::NIL});
     int req = 1;
-    ASSERT_FALSE(r->client->send("localhost:9090/label/retrieve", req).second);
+    ASSERT_NIL(r->client->send("localhost:9090/label/retrieve", req).second);
     EXPECT_EQ(r->client->params.size(), 2);
     EXPECT_EQ(r->waits, std::vector{100 * x::telem::MILLISECOND});
 }
@@ -148,7 +149,21 @@ TEST(ReplayMiddlewareTest, ResendsKeyedCreate) {
                              freighter::SendOptions{.params = KEY}
                          )
                          .second;
-    ASSERT_FALSE(err);
+    ASSERT_NIL(err);
+    EXPECT_EQ(r->client->params.size(), 2);
+}
+
+/// @brief it should send a keyed create again while an earlier send still runs.
+TEST(ReplayMiddlewareTest, ResendsKeyedCreateInProgress) {
+    const auto r = open({errors::IN_PROGRESS, x::errors::NIL});
+    int req = 1;
+    ASSERT_NIL(r->client
+                   ->send_with(
+                       "localhost:9090/label/create",
+                       req,
+                       freighter::SendOptions{.params = KEY}
+                   )
+                   .second);
     EXPECT_EQ(r->client->params.size(), 2);
 }
 
@@ -197,11 +212,27 @@ TEST(ReplayMiddlewareTest, StopsAtTheDeadline) {
     EXPECT_TRUE(r->waits.empty());
 }
 
-/// @brief it should not send a cancelled call again.
+/// @brief cancels canceler once the call it passes fails.
+class CancelAfter final : public freighter::Middleware {
+    std::shared_ptr<freighter::Canceler> canceler;
+
+public:
+    explicit CancelAfter(std::shared_ptr<freighter::Canceler> canceler):
+        canceler(std::move(canceler)) {}
+
+    std::pair<freighter::Context, x::errors::Error>
+    operator()(freighter::Context context, freighter::Next &next) override {
+        auto res = next(context);
+        this->canceler->cancel();
+        return res;
+    }
+};
+
+/// @brief it should not send a call again once its canceler is cancelled.
 TEST(ReplayMiddlewareTest, StopsWhenCancelled) {
     const auto r = open(std::vector(2, freighter::UNREACHABLE));
     const auto canceler = std::make_shared<freighter::Canceler>();
-    canceler->cancel();
+    r->client->use(std::make_shared<CancelAfter>(canceler));
     int req = 1;
     const auto err = r->client
                          ->send_with(
@@ -210,8 +241,8 @@ TEST(ReplayMiddlewareTest, StopsWhenCancelled) {
                              freighter::SendOptions{.canceler = canceler}
                          )
                          .second;
-    EXPECT_FALSE(err.ok());
-    EXPECT_LE(r->client->params.size(), 1);
+    ASSERT_OCCURRED_AS(err, freighter::UNREACHABLE);
+    EXPECT_EQ(r->client->params.size(), 1);
     EXPECT_TRUE(r->waits.empty());
 }
 
@@ -293,16 +324,5 @@ TEST(ReplayableTest, DropsTheRoutesOnAnUnlistedMiss) {
     r.update(answer(HASH));
     r.update(answer("bbbbbbbbbbbbbbbb", false));
     EXPECT_FALSE(r.allows("/label/retrieve", NO_PARAMS));
-}
-
-/// @brief it should allow the reads and keyed creates that the test Core lists.
-TEST(CheckerReplayTest, FollowsTheCore) {
-    const auto client = new_test_client();
-    const auto r = client.connectivity->routes();
-    EXPECT_TRUE(r->allows("/channel/retrieve", NO_PARAMS));
-    EXPECT_FALSE(r->allows("/channel/create", NO_PARAMS));
-    EXPECT_TRUE(r->allows("/channel/create", KEY));
-    EXPECT_FALSE(r->allows("/channel/delete", KEY));
-    EXPECT_FALSE(r->allows("/connectivity/check", NO_PARAMS));
 }
 }
