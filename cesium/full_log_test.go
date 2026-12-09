@@ -56,7 +56,7 @@ func (f logSpaceFS) Open(name string, flag int) (xfs.File, error) {
 		return f.FS.Open(name, flag)
 	}
 	if f.full.Load() && flag&os.O_CREATE != 0 {
-		exists, err := f.FS.Exists(name)
+		exists, err := f.Exists(name)
 		if err != nil {
 			return nil, err
 		}
