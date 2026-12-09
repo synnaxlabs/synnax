@@ -1799,6 +1799,56 @@ var _ = Describe("Version-Laid-Out Packages", func() {
 		Expect(gen).ToNot(ContainSubstring("types.Name[v3.Value]"))
 	})
 
+	It("Should pin the stored name of a generic @go entry type", func() {
+		source := `
+			@go output "out/versions/v3"
+			@pb
+
+			Entry struct<D> {
+				key uuid @key
+				details D
+				@go entry "entries"
+				@go marshal
+			}
+		`
+		resp := MustGenerate(source, "test", loader, marshalPlugin)
+		Expect(MustContentOf(resp, "out/versions/v3/codec_gen_test.go")).To(
+			MatchRegexp(`Expect\(types\.Name\[v3\.Entry\[\w+\]\]\(\)\)\.` +
+				`To\(Equal\("entries"\)\)`),
+		)
+	})
+
+	It("Should pin the stored name of a union @go entry type", func() {
+		source := `
+			@go output "out/versions/v3"
+			@pb
+
+			Base struct {
+				key uuid @key
+				@go marshal
+			}
+			File struct {
+				path string
+				@go marshal
+			}
+			Inline struct {
+				body string
+				@go marshal
+			}
+
+			Source union on kind extends Base {
+				file   File
+				inline Inline
+				@go entry "sources"
+				@go marshal
+			}
+		`
+		resp := MustGenerate(source, "test", loader, marshalPlugin)
+		Expect(MustContentOf(resp, "out/versions/v3/codec_gen_test.go")).To(
+			ContainSubstring(`Expect(types.Name[v3.Source]()).To(Equal("sources"))`),
+		)
+	})
+
 	It("Should alias the types import when another import is named types", func() {
 		loader.Add("schemas/types", `
 			@go output "out/types"

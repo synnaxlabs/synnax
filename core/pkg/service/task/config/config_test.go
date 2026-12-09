@@ -39,16 +39,16 @@ import (
 // is the Arc task config, picked because it has schema defaults and validation.
 const testType = "arc_task"
 
-// countKeys returns the number of keys in the suite's DB that start with prefix.
-func countKeys(prefix string) int {
+// keysWithPrefix returns the keys in the suite's DB that start with prefix.
+func keysWithPrefix(prefix string) []string {
 	GinkgoHelper()
 	iter := MustSucceed(db.OpenIterator(kv.IterPrefix([]byte(prefix))))
-	n := 0
+	var keys []string
 	for ok := iter.First(); ok; ok = iter.Next() {
-		n++
+		keys = append(keys, string(iter.Key()))
 	}
 	Expect(iter.Close()).To(Succeed())
-	return n
+	return keys
 }
 
 var _ = Describe("Service", func() {
@@ -84,9 +84,11 @@ var _ = Describe("Service", func() {
 	Describe("OpenService", func() {
 		It("Should store records and migrations under the name of the record type",
 			func(ctx SpecContext) {
-				createTask(ctx)
-				Expect(countKeys("gorp.arc_config")).To(BeNumerically(">=", 1))
-				Expect(countKeys("gorp.migration.arc_config")).To(Equal(1))
+				key := createTask(ctx)
+				Expect(keysWithPrefix("gorp.arc_config")).
+					To(HaveEach(HaveLen(len("gorp.arc_config") + len(key))))
+				Expect(keysWithPrefix("gorp.migration.arc_config")).
+					To(Equal([]string{"gorp.migration.arc_config"}))
 			})
 
 		It("Should reject a config missing the DB", func(ctx SpecContext) {

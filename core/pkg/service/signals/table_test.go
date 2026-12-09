@@ -23,26 +23,37 @@ import (
 	certificateversions "github.com/synnaxlabs/synnax/pkg/service/certificate/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions"
+	ethercatmasterversions "github.com/synnaxlabs/synnax/pkg/service/ethercat/master/versions"
+	ethercatslaveversions "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	groupversions "github.com/synnaxlabs/synnax/pkg/service/group/versions"
 	httpserverversions "github.com/synnaxlabs/synnax/pkg/service/http/server/versions"
 	icdversions "github.com/synnaxlabs/synnax/pkg/service/icd/versions"
+	kafkaclusterversions "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster/versions"
 	labelversions "github.com/synnaxlabs/synnax/pkg/service/label/versions"
 	labjackdeviceversions "github.com/synnaxlabs/synnax/pkg/service/labjack/device/versions"
 	legacydeviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	lineplotversions "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions"
 	logversions "github.com/synnaxlabs/synnax/pkg/service/log/versions"
+	modbusserverversions "github.com/synnaxlabs/synnax/pkg/service/modbus/server/versions"
 	mqttbrokerversions "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions"
+	nichassisversions "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions"
+	nideviceversions "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
+	opcuaserverversions "github.com/synnaxlabs/synnax/pkg/service/opcua/server/versions"
 	panelversions "github.com/synnaxlabs/synnax/pkg/service/panel/versions"
 	projectversions "github.com/synnaxlabs/synnax/pkg/service/project/versions"
 	rackversions "github.com/synnaxlabs/synnax/pkg/service/rack/versions"
 	rangerversions "github.com/synnaxlabs/synnax/pkg/service/ranger/versions"
 	schematicversions "github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	secretversions "github.com/synnaxlabs/synnax/pkg/service/secret/versions"
+	serialportversions "github.com/synnaxlabs/synnax/pkg/service/serial/port/versions"
+	siftenvironmentversions "github.com/synnaxlabs/synnax/pkg/service/sift/environment/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	statusversions "github.com/synnaxlabs/synnax/pkg/service/status/versions"
 	tableversions "github.com/synnaxlabs/synnax/pkg/service/table/versions"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
+	tcpserverversions "github.com/synnaxlabs/synnax/pkg/service/tcp/server/versions"
+	udpsocketversions "github.com/synnaxlabs/synnax/pkg/service/udp/socket/versions"
 	userversions "github.com/synnaxlabs/synnax/pkg/service/user/versions"
 	viewversions "github.com/synnaxlabs/synnax/pkg/service/view/versions"
 	"github.com/synnaxlabs/x/confluence"
@@ -289,6 +300,72 @@ var _ = Describe("Table", func() {
 				defaultChannelNames[viewversions.Key, viewversions.View](),
 				"sy_view_set",
 				"sy_view_delete",
+			),
+			Entry(
+				"ethercatmaster.Master",
+				defaultChannelNames[ethercatmasterversions.Key, ethercatmasterversions.Master](),
+				"sy_ethercat_master_set",
+				"sy_ethercat_master_delete",
+			),
+			Entry(
+				"ethercatslave.Slave",
+				defaultChannelNames[ethercatslaveversions.Key, ethercatslaveversions.Slave](),
+				"sy_ethercat_slave_set",
+				"sy_ethercat_slave_delete",
+			),
+			Entry(
+				"kafkacluster.Cluster",
+				defaultChannelNames[kafkaclusterversions.Key, kafkaclusterversions.Cluster](),
+				"sy_kafka_cluster_set",
+				"sy_kafka_cluster_delete",
+			),
+			Entry(
+				"modbusserver.Server",
+				defaultChannelNames[modbusserverversions.Key, modbusserverversions.Server](),
+				"sy_modbus_server_set",
+				"sy_modbus_server_delete",
+			),
+			Entry(
+				"nichassis.Chassis",
+				defaultChannelNames[nichassisversions.Key, nichassisversions.Chassis](),
+				"sy_ni_chassis_set",
+				"sy_ni_chassis_delete",
+			),
+			Entry(
+				"nidevice.Device",
+				defaultChannelNames[nideviceversions.Key, nideviceversions.Device](),
+				"sy_ni_device_set",
+				"sy_ni_device_delete",
+			),
+			Entry(
+				"opcuaserver.Server",
+				defaultChannelNames[opcuaserverversions.Key, opcuaserverversions.Server](),
+				"sy_opcua_server_set",
+				"sy_opcua_server_delete",
+			),
+			Entry(
+				"serialport.Port",
+				defaultChannelNames[serialportversions.Key, serialportversions.Port](),
+				"sy_serial_port_set",
+				"sy_serial_port_delete",
+			),
+			Entry(
+				"siftenvironment.Environment",
+				defaultChannelNames[siftenvironmentversions.Key, siftenvironmentversions.Environment](),
+				"sy_sift_environment_set",
+				"sy_sift_environment_delete",
+			),
+			Entry(
+				"tcpserver.Server",
+				defaultChannelNames[tcpserverversions.Key, tcpserverversions.Server](),
+				"sy_tcp_server_set",
+				"sy_tcp_server_delete",
+			),
+			Entry(
+				"udpsocket.Socket",
+				defaultChannelNames[udpsocketversions.Key, udpsocketversions.Socket](),
+				"sy_udp_socket_set",
+				"sy_udp_socket_delete",
 			),
 		)
 	})

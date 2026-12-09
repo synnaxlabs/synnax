@@ -33,16 +33,16 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// countKeys returns the number of keys in db that start with prefix.
-func countKeys(db *gorp.DB, prefix string) int {
+// keysWithPrefix returns the keys in db that start with prefix.
+func keysWithPrefix(db *gorp.DB, prefix string) []string {
 	GinkgoHelper()
 	iter := MustSucceed(db.OpenIterator(kv.IterPrefix([]byte(prefix))))
-	n := 0
+	var keys []string
 	for ok := iter.First(); ok; ok = iter.Next() {
-		n++
+		keys = append(keys, string(iter.Key()))
 	}
 	Expect(iter.Close()).To(Succeed())
-	return n
+	return keys
 }
 
 var _ = Describe("ServiceConfig", func() {
@@ -134,9 +134,11 @@ var _ = Describe("Service", func() {
 
 		It("Should store grants and their migrations under the name Grant",
 			func(ctx SpecContext) {
-				create(ctx)
-				Expect(countKeys(db, "gorp.Grant")).To(Equal(1))
-				Expect(countKeys(db, "gorp.migration.Grant")).To(Equal(1))
+				g := create(ctx)
+				Expect(keysWithPrefix(db, "gorp.Grant")).
+					To(ConsistOf(HaveLen(len("gorp.Grant") + len(g.Key))))
+				Expect(keysWithPrefix(db, "gorp.migration.Grant")).
+					To(Equal([]string{"gorp.migration.Grant"}))
 			})
 	})
 
