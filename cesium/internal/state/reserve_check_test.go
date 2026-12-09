@@ -93,7 +93,6 @@ var _ = Describe("Check: a Reserve on a full log", func() {
 		}))
 		ctx, cancel := context.WithCancel(context.Background())
 		var wg sync.WaitGroup
-		wg.Go(func() { errs.add(errors.Skip(st.Run(ctx), context.Canceled)) })
 		wg.Go(func() { errs.add(errors.Skip(l.Run(ctx), context.Canceled)) })
 		DeferCleanup(func() {
 			Expect(l.Close()).To(Succeed())
@@ -118,6 +117,8 @@ var _ = Describe("Check: a Reserve on a full log", func() {
 				}
 			}
 		}
+		// The state starts on the full log, so the Reserve of its start is refused.
+		wg.Go(func() { errs.add(errors.Skip(st.Run(ctx), context.Canceled)) })
 		w := MustSucceed(st.OpenWriter(context.Background(), state.WriterConfig{
 			Keys:  []state.WriterKey{{Key: 5, DataType: 4}},
 			Clock: 5,

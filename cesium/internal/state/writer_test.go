@@ -72,8 +72,9 @@ var _ = Describe("Writer", func() {
 	It("Should return at the deadline of an open that waits for Run, and never run it",
 		func() {
 			a = &appended{}
-			s = MustSucceed(state.Open(config(a), head(5, 3)))
-			a.s, a.seq = s, 3
+			h := head(5, 3)
+			s = MustSucceed(state.Open(config(a), h))
+			a.s, a.seq = s, h.Sequence
 			ctx, cancel := context.WithTimeout(
 				context.Background(),
 				50*time.Millisecond,
@@ -307,6 +308,21 @@ var _ = Describe("Writer", func() {
 			}))
 		})
 
+	It("Should reserve when it starts, so the first stretch and segment after a start "+
+		"do not wait for the log", func() {
+		start(head(5, 3))
+		Eventually(func() state.Limits { return MustSucceed(s.Snapshot()).Limits }).
+			Should(Equal(state.Limits{Segments: 21, Alignments: 19}))
+		Expect(a.reserves()).To(HaveExactElements(
+			log.Reserve{Segments: 21, Alignments: 19},
+		))
+		// A later Reserve would fail, so the values come from the Reserve of the start.
+		a.refuse(errors.New("log file is full"))
+		w := open(clockWriter(0, false, 1))
+		Expect(w.NewAlignment()).To(Equal(uint32(3)))
+		Expect(w.NewSegment(1)).To(Equal(uint64(5)))
+	})
+
 	It("Should refuse a new stretch once every stored alignment number is out", func() {
 		start(head(5, 1<<31-1))
 		w := open(clockWriter(0, false, 1))
@@ -319,9 +335,13 @@ var _ = Describe("Writer", func() {
 
 	It("Should fail the requests that wait for a Reserve that the log refuses for "+
 		"room, and let no commit name its values", func() {
-		start(head(5, 3))
 		full := errors.New("log file is full")
+		a = &appended{}
 		a.refuse(errors.Wrap(full, "no room"))
+		h := head(5, 3)
+		s = MustSucceed(state.Open(config(a), h))
+		a.s, a.seq = s, h.Sequence
+		run(s)
 		w := open(clockWriter(0, false, 1))
 		Expect(w.NewAlignment()).Error().To(MatchError(full))
 		Expect(w.NewSegment(1)).Error().To(MatchError(full))
@@ -337,7 +357,8 @@ var _ = Describe("Writer", func() {
 			log.Reserve{Segments: 21, Alignments: 19},
 			log.Reserve{Segments: 21, Alignments: 19},
 			log.Reserve{Segments: 21, Alignments: 19},
-		), "two refused, then one durable")
+			log.Reserve{Segments: 21, Alignments: 19},
+		), "three refused, at the start and for each request, then one durable")
 		Expect(s.Err()).To(Succeed())
 	})
 
