@@ -230,8 +230,15 @@ def failed_jobs(run: Run, jobs: list[Job]) -> list[Job]:
     """Returns the jobs of run that failed. A job that reached its timeout ends
     cancelled with a runner. In the merge queue, Fail fast cancels every job of a run
     when one fails or is cancelled, so a run with no failed job returns the cancelled
-    job that ended first, for the caller to check for a timeout."""
-    jobs = [j for j in jobs if j["name"].split(" / ")[-1] not in GATES]
+    job that ended first, for the caller to check for a timeout. A job of an earlier
+    attempt is left out, since the sweep of that attempt's end read it."""
+    attempt = run["run_attempt"]
+    jobs = [
+        j
+        for j in jobs
+        if j["name"].split(" / ")[-1] not in GATES
+        and (j.get("run_attempt") or attempt) >= attempt
+    ]
     if run["event"] == "merge_group":
         out = [j for j in jobs if j["conclusion"] in FAILED]
         cancelled = [
@@ -313,7 +320,8 @@ class Sweep:
         return _rows(
             self.api,
             f"repos/{self.repo}/actions/runs/{run_id}/jobs?filter=latest&per_page=100",
-            ".jobs[] | {id, name, conclusion, runner_id, html_url, completed_at}",
+            ".jobs[] | {id, name, conclusion, runner_id, html_url, completed_at,"
+            " run_attempt}",
         )
 
     def annotations(self, job: Job) -> str:

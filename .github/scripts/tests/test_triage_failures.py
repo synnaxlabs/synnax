@@ -503,6 +503,27 @@ class TestSweep:
             " sweep tries again |"
         ) in summary(result)
 
+    def test_should_skip_a_job_of_an_earlier_attempt(self) -> None:
+        nightly = run(
+            event="schedule", conclusion="failure", head_branch="main", run_attempt=2
+        )
+        jobs = [
+            {**job(5, "Cesium / Test"), "run_attempt": 1},
+            {**job(6, "driver / Test"), "run_attempt": 2},
+        ]
+        fake = api(
+            [],
+            jobs,
+            fixture("ginkgo"),
+            **{
+                r"workflows/nightly\.yaml/runs\?event=schedule": lines(nightly),
+                r"^repos/synnaxlabs/synnax/issues$": "77\n",
+                r"issues/77/comments$": "{}",
+            },
+        )
+        _, result = run_sweep(fake)
+        assert {f.job["id"] for f in result.failures} == {6}
+
     def test_should_not_post_a_run_whose_write_failed(self) -> None:
         nightly = run(event="schedule", conclusion="failure", head_branch="main")
         fake = api(
