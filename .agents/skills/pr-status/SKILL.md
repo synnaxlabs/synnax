@@ -12,8 +12,10 @@ description:
 
 # PR status
 
-Report the live state of the PRs this session owns, and keep a watch on them. This skill
-only reads. It never merges, pushes, backmerges, comments, or requests a review.
+Report the live state of the PRs this session owns, and keep a watch on them. Reading
+the board (Steps 2 to 4) only reads: it never merges, pushes, backmerges, comments, or
+requests a review. Steps 1 and 6 write the fleet file, and Steps 5 and 6 act: on an
+event that is the session's work, and on a stopped agent, which runs and pushes again.
 
 `scripts/agent/pr_board.py` is the only source of status, readiness, and the todo list.
 Never build a status from `gh pr view`, `gh pr checks`, or the score in a PR body, and
@@ -86,18 +88,20 @@ gh api "repos/synnaxlabs/synnax/compare/$lower...$upper" --jq .behind_by
 ```
 
 Zero means the upper branch contains the lower one; any other number means it needs a
-backmerge. For the lowest open PR of a native stack, `$lower` is its base: GitHub moves
-it onto `main` when the PR below merges. In a base chain, when the base PR merged, use
-its `mergeCommit.oid` from the first call above as `$lower`; the PR also needs a
-retarget to `main`.
+backmerge. The lowest open PR of a native stack has no pair: GitHub moves it onto `main`
+when the PR below merges. Report how far it is behind `main` as information only; it is
+a problem only if the PR conflicts. In a base chain, when the base PR merged, use its
+`mergeCommit.oid` from the first call above as `$lower`; the PR also needs a retarget to
+`main`.
 
 The board's `conflicts` comes from GitHub, which can keep a false `CONFLICTING` after a
 burst of pushes. Before you act on a conflict, confirm it; exit status 1 means a real
-conflict:
+conflict. `$target` is the PR's base, except in a native stack: there GitHub tests
+against the stack's base, `main`, so `$target` is `main`.
 
 ```bash
-git fetch origin "$base" "$head"
-git merge-tree --write-tree "origin/$base" "origin/$head"
+git fetch origin "$target" "$head"
+git merge-tree --write-tree "origin/$target" "origin/$head"
 ```
 
 <!-- R-ae1ebe ruled Q2149 -->
