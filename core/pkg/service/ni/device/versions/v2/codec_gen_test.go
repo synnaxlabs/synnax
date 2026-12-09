@@ -26,6 +26,7 @@ import (
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -339,6 +340,9 @@ var _ = Describe("Codec", func() {
 				Group:         new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567821"))),
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.Device]()).To(Equal("ni_device"))
+		})
 	})
 	Describe("DigitalInputChannels", func() {
 		DescribeTable("should round-trip encode and decode",

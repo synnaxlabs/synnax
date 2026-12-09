@@ -22,6 +22,7 @@ import (
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -55,6 +56,9 @@ var _ = Describe("Codec", func() {
 				Group:        nil,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.Chassis]()).To(Equal("ni_chassis"))
+		})
 	})
 })
 

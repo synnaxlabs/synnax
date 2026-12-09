@@ -98,8 +98,8 @@ func CheckMember(
 }
 
 // pinnedMember returns the first member of a pinned type that sits in the group with
-// key or in a group under it, or nil when there is none. It reads each group once, as
-// a group of a stored cycle sits under itself.
+// key or in a group under it, or nil when there is none. It reads each group once, as a
+// group of a stored cycle sits under itself.
 func (w Writer) pinnedMember(ctx context.Context, key Key) (*resource.ID, error) {
 	groups, passed := []Key{key}, set.New(key)
 	for i := 0; i < len(groups); i++ {
