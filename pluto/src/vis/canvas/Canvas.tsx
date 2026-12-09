@@ -31,6 +31,7 @@ import type { z } from "zod";
 import { Aether } from "@/aether";
 import { CSS } from "@/css";
 import { canvas } from "@/vis/canvas/aether";
+import { Pointer } from "@/vis/canvas/Pointer";
 import type { render } from "@/vis/render";
 
 type State = z.infer<typeof canvas.canvasStateZ>;
@@ -237,19 +238,12 @@ export const Canvas = ({
         className={CSS.cls(CSS.B("canvas"), CSS.BM("canvas", "upper2d"))}
       />
       <Context value={gpuMissing}>
-        <Aether.Composite path={path}>{bootstrapped && children}</Aether.Composite>
+        <Aether.Composite path={path}>
+          {bootstrapped && <Pointer container={elRef}>{children}</Pointer>}
+        </Aether.Composite>
       </Context>
     </div>
   );
-};
-
-/**
- * @returns the top left of the mounted canvas in client pixels, or null when no canvas
- * is mounted.
- */
-export const topLeft = (): xy.XY | null => {
-  const container = document.querySelector(`.${CSS.B("canvas-container")}`);
-  return container == null ? null : box.topLeft(container);
 };
 
 export const useRegion = (
