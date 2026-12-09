@@ -24,18 +24,20 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -935,22 +937,29 @@ var _ = Describe("Service", func() {
 				Expect(ok).To(BeTrue())
 				key = *stored.PrivateKey
 			})
-			It("Should return the private key of a certificate a device uses",
+			It("Should return the private key of a certificate a record uses",
 				func(ctx SpecContext) {
 					rk := svc.Rack.EmbeddedKey
-					dev := device.Device{
-						Key:      uuid.New().String(),
-						Rack:     rk,
-						Location: "opc.tcp://plc:4840",
-						Make:     "opc",
-						Model:    "OPC UA",
-						Name:     "PLC",
-						Properties: msgpack.EncodedJSON{"connection": map[string]any{
-							"client_certificate": cert.Base().Key.String(),
-						}},
+					clientCert := cert.Base().Key
+					env := environment.Environment{
+						Key:     uuid.New(),
+						Rack:    rk,
+						Name:    "Sift",
+						Address: net.Address{Host: "api.siftstack.com"},
+						Transport: environment.Transport{
+							Variant: environment.TLSTransport{TLS: tls.TLS{
+								ServerTrust: tls.ServerTrust{
+									Variant: tls.SystemRootsServerTrust{},
+								},
+								ClientCertificate: &clientCert,
+							}},
+						},
+						APIKey: createSecret(ctx, "API key", "k").Base().Key,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.Device.NewWriter(tx).Create(ctx, &dev)
+						return gorp.NewCreate[environment.Key, environment.Environment]().
+							Entry(&env).
+							Exec(ctx, tx)
 					})).To(Succeed())
 					res := MustSucceed(resolve(
 						SubjectCtx(ctx, rk.ResourceID()),

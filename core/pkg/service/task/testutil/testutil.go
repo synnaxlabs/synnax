@@ -99,7 +99,6 @@ func (t *Tasks) open(ctx context.Context, cfg TasksConfig) (err error) {
 	}
 	t.Targets = NewTargets(TargetsConfig{
 		DB:     cfg.DB,
-		Device: cfg.Device,
 		Status: cfg.Status,
 		Rack:   cfg.Rack.EmbeddedKey,
 	})
@@ -149,7 +148,6 @@ func (t *Tasks) openDevice(ctx context.Context, cfg *TasksConfig) (err error) {
 	if cfg.Device, err = device.OpenService(ctx, device.ServiceConfig{
 		DB:     cfg.DB,
 		Status: cfg.Status,
-		Rack:   cfg.Rack,
 	}); err != nil {
 		return err
 	}
@@ -159,14 +157,14 @@ func (t *Tasks) openDevice(ctx context.Context, cfg *TasksConfig) (err error) {
 
 // TargetsConfig is the configuration for Targets.
 type TargetsConfig struct {
-	// DB is the database that Targets creates devices and statuses in.
+	// DB is the database that Targets creates devices and statuses in. The device
+	// table must be open on DB.
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Device and Status store the devices and statuses that Targets creates.
+	// Status stores the statuses that Targets creates.
 	//
 	// [REQUIRED]
-	Device *device.Service
 	Status *status.Service
 	// Rack is the rack that Targets creates devices on.
 	//
@@ -185,14 +183,14 @@ func NewTargets(cfg TargetsConfig) *Targets { return &Targets{cfg: cfg} }
 // reference.
 func (t *Targets) CreateDevice(ctx context.Context, key device.Key) error {
 	return t.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return t.cfg.Device.NewWriter(tx).Create(ctx, &device.Device{
+		return gorp.NewCreate[device.Key, device.Device]().Entry(&device.Device{
 			Key:      key,
 			Rack:     t.cfg.Rack,
 			Name:     key,
 			Make:     "test",
 			Model:    "test",
 			Location: "test",
-		})
+		}).Exec(ctx, tx)
 	})
 }
 

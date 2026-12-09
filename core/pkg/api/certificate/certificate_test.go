@@ -20,13 +20,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -372,36 +373,49 @@ var _ = Describe("Service", func() {
 			var (
 				u   user.User
 				c   certificate.Certificate
-				dev device.Device
+				env environment.Environment
 			)
 			BeforeEach(func(ctx SpecContext) {
 				u = createUser(ctx)
 				grant(ctx, u.ResourceID(), retrieves, certificateType)
 				c = createCertificate(ctx, "Plant")
-				dev = device.Device{
-					Key:      uuid.New().String(),
-					Rack:     svc.Rack.EmbeddedKey,
-					Location: "opc.tcp://plc:4840",
-					Make:     "opc",
-					Model:    "OPC UA",
-					Name:     "PLC",
-					Properties: msgpack.EncodedJSON{"connection": map[string]any{
-						"server_certificate": c.Base().Key.String(),
-					}},
+				apiKey := secret.Secret{
+					Variant: secret.StoredSecret{Base: secret.Base{Name: "API key"}},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.Device.NewWriter(tx).Create(ctx, &dev)
+					return svc.Secret.NewWriter(tx).Create(ctx, &apiKey, []byte("k"))
+				})).To(Succeed())
+				env = environment.Environment{
+					Key:     uuid.New(),
+					Rack:    svc.Rack.EmbeddedKey,
+					Name:    "Sift",
+					Address: net.Address{Host: "api.siftstack.com"},
+					Transport: environment.Transport{
+						Variant: environment.TLSTransport{TLS: tls.TLS{
+							ServerTrust: tls.ServerTrust{
+								Variant: tls.CertificateAuthorityServerTrust{
+									Certificate: c.Base().Key,
+								},
+							},
+						}},
+					},
+					APIKey: apiKey.Base().Key,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return gorp.NewCreate[environment.Key, environment.Environment]().
+						Entry(&env).
+						Exec(ctx, tx)
 				})).To(Succeed())
 			})
 			It("Should return the resources that use each certificate",
 				func(ctx SpecContext) {
-					grant(ctx, u.ResourceID(), retrieves, device.ResourceID(dev.Key))
+					grant(ctx, u.ResourceID(), retrieves, env.ResourceID())
 					res := MustSucceed(
 						retrieve(AuthedCtx(ctx, u), whereKeysWithUses(c.Base().Key)),
 					)
 					Expect(res.Certificates).To(HaveLen(1))
 					Expect(res.Certificates[0].Base().Uses).
-						To(Equal([]resource.ID{device.ResourceID(dev.Key)}))
+						To(Equal([]resource.ID{env.ResourceID()}))
 				},
 			)
 			It("Should leave out the uses that the caller cannot read",
@@ -415,7 +429,7 @@ var _ = Describe("Service", func() {
 			)
 			It("Should leave uses nil when the request does not ask for them",
 				func(ctx SpecContext) {
-					grant(ctx, u.ResourceID(), retrieves, device.ResourceID(dev.Key))
+					grant(ctx, u.ResourceID(), retrieves, env.ResourceID())
 					res := MustSucceed(
 						retrieve(AuthedCtx(ctx, u), whereKeys(c.Base().Key)),
 					)

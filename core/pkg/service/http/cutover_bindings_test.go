@@ -56,7 +56,6 @@ var _ = Describe("DeviceMigration bindings", func() {
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
-			Rack:   racks,
 		}))
 		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
 			DB:          db,
@@ -77,7 +76,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 			Properties: map[string]any{"version": 1},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &dev)
+			return gorp.NewCreate[device.Key, device.Device]().Entry(&dev).Exec(ctx, tx)
 		})).To(Succeed())
 		m = jsonMessage("Status",
 			jsonField("ts", "/ts", icd.TimestampJSONField{
@@ -333,7 +332,8 @@ var _ = Describe("DeviceMigration bindings", func() {
 			Name:     "Other API",
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &other)
+			return gorp.NewCreate[device.Key, device.Device]().Entry(&other).
+				Exec(ctx, tx)
 		})).To(Succeed())
 		storeFor(ctx, other.Key, nil, []http.WriteEndpoint{
 			write("/setpoint", value.Key()),

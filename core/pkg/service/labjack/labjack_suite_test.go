@@ -48,7 +48,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 		DB:     db,
 		Status: statusSvc,
-		Rack:   rackSvc,
 	}))
 })
 

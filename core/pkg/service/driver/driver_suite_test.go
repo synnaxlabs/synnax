@@ -107,7 +107,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	deviceSvc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 		DB:     node.DB,
 		Status: statusSvc,
-		Rack:   rackService,
 	}))
 	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB:        node.DB,

@@ -28,6 +28,8 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -207,12 +209,32 @@ var _ = Describe("ScanTask", func() {
 		return st
 	}
 
-	// writeDevices runs write in one transaction, as the API does, so a device and its
-	// status change together.
-	writeDevices := func(ctx context.Context, write func(device.Writer) error) {
+	// writeDevice writes dev and its status in one transaction, as the API does. The
+	// status takes the name and rack of dev, and starts as unknown.
+	writeDevice := func(ctx context.Context, dev device.Device) {
 		GinkgoHelper()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return write(deviceSvc.NewWriter(tx))
+			if err := gorp.NewCreate[device.Key, device.Device]().
+				Entry(&dev).
+				Exec(ctx, tx); err != nil {
+				return err
+			}
+			stat := device.Status{
+				Owner:   new(dev.ResourceID()),
+				Time:    telem.Now(),
+				Variant: status.VariantDisabled,
+				Message: "Device status unknown",
+			}
+			err := statusSvc.NewRetrieve[device.StatusDetails]().
+				Where(status.MatchOwners[device.StatusDetails](dev.ResourceID())).
+				Entry(&stat).
+				Exec(ctx, tx)
+			if err := errors.Skip(err, query.ErrNotFound); err != nil {
+				return err
+			}
+			stat.Name = dev.Name
+			stat.Details.Rack = dev.Rack
+			return statusSvc.NewWriter(tx).Set(ctx, &stat)
 		})).To(Succeed())
 	}
 
@@ -226,7 +248,7 @@ var _ = Describe("ScanTask", func() {
 			Make:     deviceMake,
 			Model:    "broker",
 		}
-		writeDevices(ctx, func(w device.Writer) error { return w.Create(ctx, &dev) })
+		writeDevice(ctx, dev)
 		return dev
 	}
 
@@ -398,9 +420,8 @@ var _ = Describe("ScanTask", func() {
 			st := open(time.Hour)
 			Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
 			Eventually(scanner.started).Should(Receive())
-			writeDevices(ctx, func(w device.Writer) error {
-				return w.Rename(ctx, dev.Key, "Renamed broker")
-			})
+			dev.Name = "Renamed broker"
+			writeDevice(ctx, dev)
 			Eventually(func(g Gomega) {
 				g.Expect(deviceStatus(ctx, dev).Message).To(Equal("Broker connected"))
 			}).Should(Succeed())
@@ -419,11 +440,8 @@ var _ = Describe("ScanTask", func() {
 				st := open(time.Hour)
 				Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
 				Eventually(scanner.started).Should(Receive())
-				writeDevices(ctx, func(w device.Writer) error {
-					return w.Apply(ctx, dev.Key, device.NewSetRackAction(
-						device.SetRackPayload{Rack: other.Key},
-					))
-				})
+				dev.Rack = other.Key
+				writeDevice(ctx, dev)
 				Eventually(func() int { return scanner.checkCount(dev.Key) }).
 					Should(BeNumerically(">", 0))
 				Consistently(func(g Gomega) {
@@ -444,18 +462,16 @@ var _ = Describe("ScanTask", func() {
 					g.Expect(deviceStatus(ctx, dev).Message).
 						To(Equal("Broker connected"))
 				}).Should(Succeed())
-				writeDevices(ctx, func(w device.Writer) error {
-					return w.Delete(ctx, dev.Key)
-				})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return deviceSvc.NewWriter(tx).Delete(ctx, dev.Key)
+				})).To(Succeed())
 				Expect(deviceStatus(ctx, dev).Message).To(BeEmpty())
 				// The second check of witness belongs to a scan that began after the
 				// delete, so that scan forgets dev.
 				checks := scanner.checkCount(witness.Key)
 				Eventually(func() int { return scanner.checkCount(witness.Key) }).
 					Should(BeNumerically(">", checks+1))
-				writeDevices(ctx, func(w device.Writer) error {
-					return w.Create(ctx, &dev)
-				})
+				writeDevice(ctx, dev)
 				Eventually(func(g Gomega) {
 					g.Expect(deviceStatus(ctx, dev).Message).
 						To(Equal("Broker connected"))

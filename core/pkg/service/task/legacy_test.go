@@ -605,7 +605,6 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		deviceSvc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
-			Rack:   rackSvc,
 		}))
 		secretSvc = secrettestutil.OpenService(ctx, db)
 		certSvc := MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
@@ -649,7 +648,6 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			channelSvc,
 			tasktestutil.NewTargets(tasktestutil.TargetsConfig{
 				DB:     db,
-				Device: deviceSvc,
 				Status: statusSvc,
 				Rack:   rackSvc.EmbeddedKey,
 			}),

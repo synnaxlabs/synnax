@@ -23,7 +23,6 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -110,23 +109,14 @@ func openEnv(ctx SpecContext) *env {
 	e.devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 		DB:     e.db,
 		Status: e.statuses,
-		Rack:   e.racks,
-		References: []gorp.Reference[device.Key, device.Device]{
-			opcua.PasswordReference(e.secrets),
-			opcua.CertificateReference(e.certs),
-		},
 	}))
 	return e
 }
 
 // create creates a device named "Pump PLC" of make mk with the given connection
 // properties, on the embedded rack.
-// write creates a device of make mk with the given connection properties.
-func (e *env) write(
-	ctx SpecContext,
-	mk string,
-	conn map[string]any,
-) (device.Device, error) {
+func (e *env) create(ctx SpecContext, mk string, conn map[string]any) device.Device {
+	GinkgoHelper()
 	dev := device.Device{
 		Key:        uuid.New().String(),
 		Rack:       e.racks.EmbeddedKey,
@@ -136,12 +126,8 @@ func (e *env) write(
 		Name:       "Pump PLC",
 		Properties: msgpack.EncodedJSON{"connection": conn},
 	}
-	return dev, e.db.WithTx(ctx, func(tx gorp.Tx) error {
-		return e.devices.NewWriter(tx).Create(ctx, &dev)
-	})
-}
-
-func (e *env) create(ctx SpecContext, mk string, conn map[string]any) device.Device {
-	GinkgoHelper()
-	return MustSucceed(e.write(ctx, mk, conn))
+	Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+		return gorp.NewCreate[device.Key, device.Device]().Entry(&dev).Exec(ctx, tx)
+	})).To(Succeed())
+	return dev
 }

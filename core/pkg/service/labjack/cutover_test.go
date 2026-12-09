@@ -79,7 +79,6 @@ var _ = Describe("Cutover", func() {
 		devices = MustOpen(legacy.OpenService(ctx, legacy.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
-			Rack:   rackSvc,
 		}))
 	})
 
@@ -118,7 +117,7 @@ var _ = Describe("Cutover", func() {
 			d.Name = "T7-0001"
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &d)
+			return gorp.NewCreate[legacy.Key, legacy.Device]().Entry(&d).Exec(ctx, tx)
 		})
 		return d
 	}
@@ -378,7 +377,8 @@ var _ = Describe("Cutover", func() {
 			return groups.NewWriter(tx).Create(ctx, &g)
 		})
 		inTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).SetGroup(ctx, &g.Key, d.Key)
+			d.Group = &g.Key
+			return gorp.NewCreate[legacy.Key, legacy.Device]().Entry(&d).Exec(ctx, tx)
 		})
 		core, logs := observer.New(zapcore.WarnLevel)
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -515,7 +515,7 @@ var _ = Describe("Cutover", func() {
 			Model:    "NI 9205",
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &ni)
+			return gorp.NewCreate[legacy.Key, legacy.Device]().Entry(&ni).Exec(ctx, tx)
 		})
 		openLabJack(ctx)
 		Expect(devices.NewRetrieve().
