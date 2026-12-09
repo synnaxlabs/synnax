@@ -2241,6 +2241,32 @@ var _ = Describe("C++ PB Plugin", func() {
 						)
 				},
 			)
+
+			It(
+				"Should declare each type parameter of a translator as a typename",
+				func() {
+					source := `
+					@cpp output "x/cpp/pair"
+					@pb output "x/go/pair/pb"
+
+					Pair struct<A, B> {
+						first  A
+						second B
+					}
+				`
+					resp := MustGenerate(source, "pair", loader, pbPlugin)
+					ExpectContent(resp, "proto.gen.h").
+						ToContain(
+							"template <typename A, typename B>\n"+
+								"inline std::pair<pb::Pair, x::errors::Error> "+
+								"Pair<A, B>::to_proto() const {",
+							"template <typename A, typename B>\n"+
+								"inline std::pair<Pair<A, B>, x::errors::Error> "+
+								"Pair<A, B>::from_proto(",
+						).
+						ToNotContain("template <typename A, B>")
+				},
+			)
 		})
 
 		Context("generic struct instance field", func() {

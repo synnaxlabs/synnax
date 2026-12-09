@@ -527,6 +527,7 @@ suppressions_py:
 
 runners:
   - *py
+  - integration/scripts/clean_build_caches.sh
   - scripts/runners/**
 
 # Only the code that serves TLS from the Core or trusts its CA in a client, and the
