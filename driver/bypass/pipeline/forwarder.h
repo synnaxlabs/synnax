@@ -65,8 +65,15 @@ using Filter = std::function<x::telem::Frame(const x::telem::Frame &)>;
 struct Spill {
     std::mutex mu;
     std::condition_variable cv;
+    /// @brief a frame of pending.
+    struct Pending {
+        x::telem::Frame frame;
+        /// @brief true when the filter kept the frame at its write, so the spill keeps
+        /// all of it.
+        bool filtered = false;
+    };
     /// @brief the frames that the spill thread has not yet stored.
-    std::deque<x::telem::Frame> pending;
+    std::deque<Pending> pending;
     /// @brief the bytes of pending and of the frames the spill thread stores now.
     size_t pending_bytes = 0;
     /// @brief true once the forwarder thread ends the spill. Writes then go to the
@@ -273,6 +280,10 @@ class Forwarder {
         std::uint64_t mark = 0;
         /// @brief for an authority change, when the task made it.
         x::telem::TimeStamp changed_at{0};
+        /// @brief true for a frame that the filter kept at its write, while the Core
+        /// was unreachable. The spool keeps all of it, since a hand-off of another
+        /// task after the write must not drop it.
+        bool filtered = false;
     };
 
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
@@ -718,7 +729,9 @@ class Forwarder {
             if (this->batch[i].before) keep = this->batch[i].before.get();
             if (keep == nullptr) tail = i;
             const auto *fr = std::get_if<x::telem::Frame>(&this->batch[i].op);
-            if (fr != nullptr) kept[i] = apply(keep ? *keep : this->filter, *fr);
+            if (fr == nullptr) continue;
+            kept[i] = this->batch[i].filtered ? fr->shallow_copy()
+                                              : apply(keep ? *keep : this->filter, *fr);
         }
         // The frames after the last change of the batch keep the channels from before
         // the first change in the queue. The writer queues a change before the
@@ -735,7 +748,8 @@ class Forwarder {
         }
         if (queued != nullptr)
             for (size_t i = tail; i < this->batch.size(); i++)
-                if (const auto *fr = std::get_if<x::telem::Frame>(&this->batch[i].op))
+                if (const auto *fr = std::get_if<x::telem::Frame>(&this->batch[i].op);
+                    fr != nullptr && !this->batch[i].filtered)
                     kept[i] = (*queued)(*fr);
         return kept;
     }
@@ -1154,14 +1168,15 @@ class Forwarder {
     /// stored hold spill_size bytes or more, it waits for the disk until interrupt().
     /// @returns false when the forwarder thread ended run first, so fr goes to the
     /// queue again. fr is unchanged then.
-    bool spill_to(Spill &run, x::telem::Frame &fr, const size_t bytes) {
+    bool
+    spill_to(Spill &run, x::telem::Frame &fr, const size_t bytes, const bool filtered) {
         std::unique_lock lock(run.mu);
         run.cv.wait(lock, [&] {
             return run.ending || run.pending_bytes == 0 ||
                    run.pending_bytes + bytes <= this->spill_size || this->interrupted;
         });
         if (run.ending) return false;
-        run.pending.push_back(std::move(fr));
+        run.pending.push_back({std::move(fr), filtered});
         run.pending_bytes += bytes;
         lock.unlock();
         run.cv.notify_all();
@@ -1172,7 +1187,7 @@ class Forwarder {
     /// ends run, then closes the writer into run.keys. Runs on the spill thread.
     void store_spill(Spill &run) {
         x::thread::set_name("spill:" + this->config.subject.name);
-        std::deque<x::telem::Frame> frames;
+        std::deque<Spill::Pending> frames;
         std::unique_lock lock(run.mu);
         while (true) {
             run.cv.wait(lock, [&] { return run.ending || !run.pending.empty(); });
@@ -1181,11 +1196,11 @@ class Forwarder {
             lock.unlock();
             size_t stored = 0;
             size_t refused = 0;
-            for (const auto &fr: frames) {
+            for (const auto &[fr, filtered]: frames) {
                 stored += frame_bytes(fr);
                 x::telem::Frame kept;
                 const auto *out = &fr;
-                if (this->filter) {
+                if (this->filter && !filtered) {
                     {
                         // An authority change sets before under the lock before the
                         // authority changes, so the live filter reads the old one.
@@ -1988,7 +2003,8 @@ public:
         // The Core ignores the channels that a writer does not control. While it is
         // unreachable, the filter tells which those are, as the hand-offs of the
         // outage happen in this Driver.
-        if (this->filter && !this->reachable) {
+        const bool filtered = this->filter && !this->reachable;
+        if (filtered) {
             fr = this->filter(fr);
             if (fr.empty()) {
                 std::lock_guard lock(this->mu);
@@ -2005,11 +2021,11 @@ public:
                 run = this->spill;
             }
             if (run == nullptr) {
-                auto [started, err] = this->queue_frame(fr, bytes);
+                auto [started, err] = this->queue_frame(fr, bytes, filtered);
                 if (err || started == nullptr) return err;
                 run = std::move(started);
             }
-            if (this->spill_to(*run, fr, bytes)) return x::errors::NIL;
+            if (this->spill_to(*run, fr, bytes, filtered)) return x::errors::NIL;
         }
     }
 
@@ -2017,7 +2033,7 @@ public:
     /// @returns the new spill, which fr goes to, and the Core error that stopped the
     /// forwarder, if any.
     std::pair<std::shared_ptr<Spill>, x::errors::Error>
-    queue_frame(x::telem::Frame &fr, const size_t bytes) {
+    queue_frame(x::telem::Frame &fr, const size_t bytes, const bool filtered) {
         const auto fits = [&] {
             // With a spool, a frame that finds the queue of this forwarder empty goes
             // through, so other forwarders that fill the budget start no spill here.
@@ -2048,7 +2064,9 @@ public:
                 return {nullptr, this->err};
             }
             if (reserved)
-                wake = this->push_locked({.op = std::move(fr), .bytes = bytes});
+                wake = this->push_locked(
+                    {.op = std::move(fr), .bytes = bytes, .filtered = filtered}
+                );
             else if (this->spool != nullptr) {
                 this->spill = std::make_shared<Spill>();
                 run = this->spill;

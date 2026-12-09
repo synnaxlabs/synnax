@@ -4185,6 +4185,296 @@ TEST_F(ForwarderSpoolTest, SendsPastTheDrainerWhileOpen) {
     ASSERT_NIL(open.close());
 }
 
+/// @brief a Core that gives channel 1 to the open writer with the highest authority,
+/// or to the first to open on a tie, and leaves out the channel 1 frames of any other
+/// writer, as a Core does when a writer does not fail on an unauthorized write.
+class ControlCore final : public ::driver::pipeline::WriterFactory {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::uint64_t next_open = 0;
+    /// @brief the number of drop() calls, which end the streams of earlier writers.
+    std::uint64_t drops = 0;
+    std::vector<float> values;
+    std::vector<float> left_out;
+
+    class Writer;
+    std::vector<Writer *> open;
+
+    class Writer final : public ::driver::pipeline::Writer {
+        ControlCore &core;
+
+    public:
+        const std::uint64_t opened;
+        const std::uint64_t drop;
+        x::control::Authority authority;
+        bool closed = false;
+
+        Writer(
+            ControlCore &core,
+            const std::uint64_t opened,
+            const std::uint64_t drop,
+            const x::control::Authority authority
+        ):
+            core(core), opened(opened), drop(drop), authority(authority) {}
+
+        ~Writer() override {
+            std::lock_guard lock(this->core.mu);
+            std::erase(this->core.open, this);
+        }
+
+        [[nodiscard]] bool ended() const {
+            return this->core.down || this->core.drops != this->drop;
+        }
+
+        x::errors::Error write(const x::telem::Frame &fr) override {
+            std::lock_guard lock(this->core.mu);
+            if (this->ended()) return freighter::UNREACHABLE;
+            for (size_t i = 0; i < fr.size(); i++) {
+                if (fr.channels->at(i) != 1) continue;
+                const auto value = fr.series->at(i).at<float>(0);
+                if (this->core.controller() == this)
+                    this->core.values.push_back(value);
+                else
+                    this->core.left_out.push_back(value);
+            }
+            return x::errors::NIL;
+        }
+
+        [[nodiscard]] x::errors::Error
+        set_authority(const ::driver::pipeline::Authorities &auth) override {
+            std::lock_guard lock(this->core.mu);
+            if (this->ended()) return freighter::UNREACHABLE;
+            this->authority = auth.authorities.at(0);
+            return x::errors::NIL;
+        }
+
+        [[nodiscard]] x::errors::Error commit() override {
+            std::lock_guard lock(this->core.mu);
+            if (this->ended()) return freighter::UNREACHABLE;
+            return x::errors::NIL;
+        }
+
+        [[nodiscard]] bool wait() override {
+            std::unique_lock lock(this->core.mu);
+            this->core.cv.wait(lock, [this] { return this->ended() || this->closed; });
+            return !this->closed;
+        }
+
+        x::errors::Error close() override {
+            bool ended = false;
+            {
+                std::lock_guard lock(this->core.mu);
+                this->closed = true;
+                ended = this->ended();
+            }
+            this->core.cv.notify_all();
+            // As with the client, close returns why the stream ended.
+            return ended ? freighter::UNREACHABLE : x::errors::NIL;
+        }
+    };
+
+    /// @returns the writer that holds channel 1. Requires mu.
+    Writer *controller() {
+        Writer *best = nullptr;
+        for (auto *w: this->open)
+            if (best == nullptr || w->authority > best->authority ||
+                (w->authority == best->authority && w->opened < best->opened))
+                best = w;
+        return best;
+    }
+
+public:
+    /// @brief true while each open fails as unreachable, and the streams of open
+    /// writers end.
+    std::atomic<bool> down = false;
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        std::lock_guard lock(this->mu);
+        if (this->down) return {nullptr, freighter::UNREACHABLE};
+        const auto authority = config.authorities.empty() ? x::control::Authority(0)
+                                                          : config.authorities.at(0);
+        auto w = std::make_unique<Writer>(
+            *this,
+            this->next_open++,
+            this->drops,
+            authority
+        );
+        this->open.push_back(w.get());
+        return {std::move(w), x::errors::NIL};
+    }
+
+    /// @brief ends the stream of each open writer, and fails opens until up().
+    void lose() {
+        {
+            std::lock_guard lock(this->mu);
+            this->down = true;
+            this->drops++;
+        }
+        this->cv.notify_all();
+    }
+
+    /// @brief takes opens again.
+    void up() {
+        std::lock_guard lock(this->mu);
+        this->down = false;
+    }
+
+    /// @returns the channel 1 values that the Core took, in order.
+    std::vector<float> taken() {
+        std::lock_guard lock(this->mu);
+        return this->values;
+    }
+
+    /// @returns the channel 1 values that the Core left out for lack of control.
+    std::vector<float> uncontrolled() {
+        std::lock_guard lock(this->mu);
+        return this->left_out;
+    }
+};
+
+/// @brief it should deliver the frames of a task that took a channel from a lower
+/// authority task during an outage, whichever of the two opens first after it.
+TEST_F(ForwarderSpoolTest, DeliversTheFramesOfATakerAfterAnOutage) {
+    const auto core = std::make_shared<ControlCore>();
+    const auto high_holds = std::make_shared<std::atomic<bool>>(false);
+    Forwarder low(
+        core,
+        {.channels = {1},
+         .authorities = {100},
+         .subject = {.key = "low", .name = "low"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1}),
+         .filter = [high_holds](const x::telem::Frame &fr) {
+             return high_holds->load() ? x::telem::Frame() : fr.shallow_copy();
+         }}
+    );
+    Forwarder high(
+        core,
+        {.channels = {1},
+         .authorities = {0},
+         .subject = {.key = "high", .name = "high"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    ASSERT_NIL(low.opened());
+    ASSERT_NIL(high.opened());
+    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    ASSERT_NIL(low.write(at(0, base)));
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
+    core->lose();
+    ASSERT_NIL(high.set_authority({.keys = {}, .authorities = {200}}));
+    *high_holds = true;
+    for (int i = 2; i <= 4; i++)
+        ASSERT_NIL(high.write(at(1, base + x::telem::MILLISECOND * i)));
+    ASSERT_NIL(low.write(at(0, base + x::telem::MILLISECOND * 5)));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    core->up();
+    low.retry();
+    high.retry();
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 4);
+    ASSERT_NIL(low.close());
+    ASSERT_NIL(high.close());
+    ASSERT_EQ(core->taken(), (std::vector<float>{0, 1, 1, 1}));
+    ASSERT_TRUE(core->uncontrolled().empty());
+}
+
+/// @brief it should deliver the frames of a task that took a channel during an
+/// outage when the Core goes away again while the task waits for its turn.
+TEST_F(ForwarderSpoolTest, DeliversTheFramesOfATakerAfterASecondOutage) {
+    const auto core = std::make_shared<ControlCore>();
+    const auto high_warnings = std::make_shared<Warnings>();
+    const auto high_holds = std::make_shared<std::atomic<bool>>(false);
+    Forwarder low(
+        core,
+        {.channels = {1},
+         .authorities = {100},
+         .subject = {.key = "low", .name = "low"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1}),
+         .filter = [high_holds](const x::telem::Frame &fr) {
+             return high_holds->load() ? x::telem::Frame() : fr.shallow_copy();
+         }}
+    );
+    Forwarder high(
+        core,
+        {.channels = {1},
+         .authorities = {0},
+         .subject = {.key = "high", .name = "high"}},
+        {.warn = record(high_warnings),
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    ASSERT_NIL(low.opened());
+    ASSERT_NIL(high.opened());
+    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    core->lose();
+    ASSERT_NIL(low.write(at(0, base)));
+    ASSERT_NIL(low.write(at(0, base + x::telem::MILLISECOND)));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    ASSERT_NIL(high.set_authority({.keys = {}, .authorities = {200}}));
+    *high_holds = true;
+    for (int i = 2; i <= 4; i++)
+        ASSERT_NIL(high.write(at(1, base + x::telem::MILLISECOND * i)));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    // high comes back first and waits for the earlier frames of low, then the Core
+    // goes away again.
+    core->up();
+    high.retry();
+    ASSERT_EVENTUALLY_TRUE(warned(*high_warnings, TURN_WARNING));
+    core->lose();
+    core->up();
+    low.retry();
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 5);
+    ASSERT_NIL(low.close());
+    ASSERT_NIL(high.close());
+    ASSERT_EQ(core->taken(), (std::vector<float>{0, 0, 1, 1, 1}));
+    ASSERT_TRUE(core->uncontrolled().empty());
+}
+
+/// @brief it should spool a frame that a task wrote during an outage, when another
+/// task takes the channel before the forwarder stores the frame.
+TEST_F(ForwarderSpoolTest, KeepsAFrameWrittenBeforeAHandOffDuringAnOutage) {
+    const auto core = std::make_shared<ControlCore>();
+    const auto handing_off = std::make_shared<std::atomic<bool>>(false);
+    const auto taken = std::make_shared<std::atomic<bool>>(false);
+    Forwarder forwarder(
+        core,
+        {.channels = {1}, .subject = {.key = "low", .name = "low"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1}),
+         // The other task takes the channel right after the write keeps the frame.
+         .filter = [handing_off, taken](const x::telem::Frame &fr) {
+             if (taken->load()) return x::telem::Frame();
+             if (handing_off->load()) *taken = true;
+             return fr.shallow_copy();
+         }}
+    );
+    ASSERT_NIL(forwarder.opened());
+    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    ASSERT_NIL(forwarder.write(at(0, base)));
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
+    core->lose();
+    ASSERT_NIL(forwarder.write(at(1, base + x::telem::MILLISECOND)));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    *handing_off = true;
+    ASSERT_NIL(forwarder.write(at(2, base + x::telem::MILLISECOND * 2)));
+    ASSERT_TRUE(taken->load());
+    core->up();
+    forwarder.retry();
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 3);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(core->taken(), (std::vector<float>{0, 1, 2}));
+}
+
 /// @brief it should spool an op that waits for its turn past the close deadline,
 /// instead of sending it before the earlier frames of another writer.
 TEST_F(ForwarderSpoolTest, SpoolsAnOpThatWaitsForItsTurnPastTheClose) {
