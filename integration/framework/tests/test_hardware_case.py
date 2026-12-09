@@ -139,12 +139,19 @@ class Integration:
         self.servers = servers
 
 
-class Client:
-    """A client that holds no tasks and records OPC UA and Modbus server deletes."""
+class CAN:
+    def __init__(self, buses: Servers) -> None:
+        self.buses = buses
 
-    def __init__(self, opcua: Servers, modbus: Servers) -> None:
+
+class Client:
+    """A client that holds no tasks and records OPC UA server, Modbus server, and CAN
+    bus deletes."""
+
+    def __init__(self, opcua: Servers, modbus: Servers, can: Servers) -> None:
         self.opcua = Integration(opcua)
         self.modbus = Integration(modbus)
+        self.can = CAN(can)
 
 
 class Case(HardwareCase):
@@ -162,6 +169,7 @@ class Case(HardwareCase):
         self._test_ni_device_keys = []
         self._test_opcua_server_keys = []
         self._test_modbus_server_keys = []
+        self._test_can_bus_keys = []
         self._test_task_keys = []
         self._test_icd_keys = []
 
@@ -173,11 +181,35 @@ def create_case(
     monkeypatch: pytest.MonkeyPatch,
     opcua: Servers | None = None,
     modbus: Servers | None = None,
+    can: Servers | None = None,
 ) -> Case:
     case = Case()
-    client = Client(opcua or Servers(), modbus or Servers())
+    client = Client(opcua or Servers(), modbus or Servers(), can or Servers())
     monkeypatch.setattr(case, "client", client, raising=False)
     return case
+
+
+class TestTrackTestCANBuses:
+    """Deletes the tracked CAN buses in teardown."""
+
+    def test_should_delete_the_tracked_buses(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        buses = Servers()
+        case = create_case(monkeypatch, can=buses)
+        keys: list[sy.can.bus.Key] = [uuid4(), uuid4()]
+        case.track_test_can_buses(keys)
+        case.teardown()
+        assert buses.deleted == [keys]
+        assert case._error_message is None
+
+    def test_should_skip_the_delete_with_no_tracked_buses(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        buses = Servers()
+        case = create_case(monkeypatch, can=buses)
+        case.teardown()
+        assert buses.deleted == []
 
 
 class TestTrackTestOPCUAServers:

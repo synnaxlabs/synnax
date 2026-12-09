@@ -12,7 +12,7 @@ import "schemas/synnax/versions/can_bus/v0"
 import "schemas/synnax/versions/task/v2"
 
 ReadConfig struct extends task.PersistConfig {
-    device  can_bus.Key? {
+    device  can_bus.Key?    {
         @doc value "is the key of the CAN bus to read from, if any."
     }
     entries bus.ReadEntry[] {
@@ -30,7 +30,7 @@ ReadConfig struct extends task.PersistConfig {
 }
 
 WriteConfig struct extends task.StartConfig {
-    device  can_bus.Key? {
+    device  can_bus.Key?      {
         @doc value "is the key of the CAN bus to write to, if any."
     }
     targets bus.WriteTarget[] {
