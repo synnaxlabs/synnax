@@ -272,7 +272,7 @@ var _ = Describe("Cutover", func() {
 			Exists(ctx, e.db)).To(BeTrue())
 	})
 
-	It("Should quarantine a device whose properties do not decode", func(
+	It("Should drop a device whose properties do not decode", func(
 		ctx SpecContext,
 	) {
 		dev := device.Device{
@@ -288,13 +288,10 @@ var _ = Describe("Cutover", func() {
 			return e.devices.NewWriter(tx).Create(ctx, &dev)
 		})).To(Succeed())
 		svc := open(ctx)
-		b, closer := MustSucceed2(e.db.Get([]byte("sy_device_quarantine/bad")))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring("bad"))
 		Expect(svc.Servers.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 	})
 
-	It("Should quarantine a device whose endpoint is not OPC UA", func(
+	It("Should drop a device whose endpoint is not OPC UA", func(
 		ctx SpecContext,
 	) {
 		dev := e.create(ctx, opcMake, map[string]any{
@@ -303,15 +300,12 @@ var _ = Describe("Cutover", func() {
 			"password": "hunter2",
 		})
 		svc := open(ctx)
-		b, closer := MustSucceed2(e.db.Get([]byte("sy_device_quarantine/" + dev.Key)))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring(dev.Key))
 		Expect(svc.Servers.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 		Expect(e.secrets.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 		Expect(e.devices.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 	})
 
-	It("Should delete the certificates of a secured device it quarantines", func(
+	It("Should delete the certificates of a secured device it drops", func(
 		ctx SpecContext,
 	) {
 		pem, _ := certtestutil.NewPair()
@@ -324,9 +318,6 @@ var _ = Describe("Cutover", func() {
 			"client_private_key": "/pki/own/private/private.pem",
 		})
 		svc := open(ctx)
-		b, closer := MustSucceed2(e.db.Get([]byte("sy_device_quarantine/" + dev.Key)))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring(dev.Key))
 		Expect(svc.Servers.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 		Expect(e.certs.NewRetrieve().Count(ctx, e.db)).To(BeZero())
 		var statuses []status.Status[any]

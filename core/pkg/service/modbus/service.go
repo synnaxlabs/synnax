@@ -117,7 +117,7 @@ var (
 )
 
 // danglingServers clears each config reference to a server that did not move into the
-// server table, such as a quarantined device.
+// server table, such as a dropped device.
 const danglingServers = "v63_modbus_config_dangling_servers"
 
 // cutover moves the legacy devices into the server table. It first brings the stored

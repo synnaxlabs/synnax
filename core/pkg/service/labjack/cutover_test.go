@@ -423,7 +423,7 @@ var _ = Describe("Cutover", func() {
 		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(Equal(1))
 	})
 
-	It("Should keep a typed device when its legacy row is quarantined", func(
+	It("Should keep a typed device when its legacy row is dropped", func(
 		ctx SpecContext,
 	) {
 		pre := MustSucceed(labjack.OpenService(ctx, labjack.ServiceConfig{
@@ -524,15 +524,10 @@ var _ = Describe("Cutover", func() {
 	})
 
 	DescribeTable(
-		"Should quarantine a device that cannot move",
+		"Should drop a device that cannot move",
 		func(ctx SpecContext, d legacy.Device) {
 			d = createLegacy(ctx, d)
 			svc := openLabJack(ctx)
-			b, closer := MustSucceed2(
-				node.DB.Get([]byte("sy_device_quarantine/" + d.Key)),
-			)
-			DeferClose(closer)
-			Expect(string(b)).To(ContainSubstring(d.Key))
 			Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 			Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 		},
@@ -545,7 +540,7 @@ var _ = Describe("Cutover", func() {
 		}),
 	)
 
-	It("Should quarantine a device with a port its model does not have", func(
+	It("Should drop a device with a port its model does not have", func(
 		ctx SpecContext,
 	) {
 		keys := createChannels(ctx, 1)
@@ -558,9 +553,6 @@ var _ = Describe("Cutover", func() {
 		})
 		svc := openLabJack(ctx)
 		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
-		b, closer := MustSucceed2(node.DB.Get([]byte("sy_device_quarantine/" + d.Key)))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring("AIN48"))
 	})
 
 	DescribeTable("Should refuse to delete a moved device that a task config uses",

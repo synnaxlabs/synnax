@@ -91,7 +91,7 @@ const (
 // read fields and write endpoints of its tasks become bindings, and it keeps its
 // status. It must run after the ICD migrations, as it reads read fields from ICDs. A
 // device whose properties do not decode, whose location does not parse, or whose server
-// is invalid is quarantined. A device that already has a server is skipped. Every HTTP
+// is invalid is dropped. A device that already has a server is skipped. Every HTTP
 // device leaves legacy, and a task config whose server did not move loses its server.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
@@ -163,12 +163,14 @@ func (m *move) run(ctx context.Context) error {
 		err = json.Unmarshal(b, &p)
 	}
 	if err != nil {
-		return m.quarantine(ctx, errors.Wrap(err, "properties do not decode"))
+		m.drop(errors.Wrap(err, "properties do not decode"))
+		return nil
 	}
 	next := server.Server{Key: key, Rack: m.d.Rack, Name: m.d.Name}
 	next.SetDefaults()
 	if next.Address, next.BasePath, err = parseLocation(m.d.Location); err != nil {
-		return m.quarantine(ctx, err)
+		m.drop(err)
+		return nil
 	}
 	next.Transport = transport(p)
 	next.Timeout = defaultLegacyTimeout
@@ -195,7 +197,8 @@ func (m *move) run(ctx context.Context) error {
 			Delete(ctx, m.secrets...); err != nil {
 			return err
 		}
-		return m.quarantine(ctx, err)
+		m.drop(err)
+		return nil
 	}
 	if m.d.Group != nil {
 		m.warn("an HTTP device left its group because typed devices have no groups")
@@ -212,9 +215,7 @@ func (m *move) run(ctx context.Context) error {
 	return m.bind(ctx, next.Key)
 }
 
-func (m *move) quarantine(ctx context.Context, reason error) error {
-	return device.Quarantine(ctx, m.tx, m.ins, m.d, reason.Error())
-}
+func (m *move) drop(reason error) { device.Drop(m.ins, m.d, reason.Error()) }
 
 func (m *move) warn(msg string) {
 	m.ins.L.Warn(msg, zap.String("key", m.d.Key), zap.String("name", m.d.Name))
@@ -408,7 +409,7 @@ func (m *move) response(r legacyResponse) *server.Response {
 }
 
 // clearMissingServers clears the server of each stored config whose server does not
-// exist, such as the server of a quarantined device, with a warning.
+// exist, such as the server of a dropped device, with a warning.
 func clearMissingServers[E gorp.Entry[uuid.UUID]](
 	ctx context.Context,
 	tx gorp.Tx,

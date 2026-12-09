@@ -30,7 +30,7 @@ import (
 
 // legacyMigration moves each LabJack device of the legacy device table into the device
 // table, under legacy.TypedKey of its key. Each moved device keeps its status. A device
-// whose properties do not decode or whose typed row is invalid is quarantined. Every
+// whose properties do not decode or whose typed row is invalid is dropped. Every
 // LabJack device leaves the legacy table.
 func (s *Service) legacyMigration(
 	devices *legacy.Service,
@@ -143,7 +143,8 @@ func (s *Service) move(
 ) error {
 	next, err := typedDevice(d)
 	if err != nil {
-		return legacy.Quarantine(ctx, tx, ins, d, err.Error())
+		legacy.Drop(ins, d, err.Error())
+		return nil
 	}
 	if err = s.dropChannels(ctx, tx, ins, channels, d, &next); err != nil {
 		return err
@@ -167,7 +168,8 @@ func (s *Service) move(
 	next.Key = legacy.TypedKey(d.Key)
 	if err = w.Create(ctx, &next); err != nil {
 		if errors.Is(err, validate.ErrValidation) {
-			return legacy.Quarantine(ctx, tx, ins, d, err.Error())
+			legacy.Drop(ins, d, err.Error())
+			return nil
 		}
 		return err
 	}

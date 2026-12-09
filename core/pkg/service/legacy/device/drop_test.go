@@ -238,10 +238,13 @@ var _ = Describe("DropMigration", func() {
 		}),
 	)
 
-	It("Should delete every quarantined device", func(ctx SpecContext) {
-		key := []byte("sy_device_quarantine/old")
-		Expect(ddb.Set(ctx, key, []byte("{}"))).To(Succeed())
-		run(ctx)
-		Expect(ddb.Get(key)).Error().To(MatchError(query.ErrNotFound))
-	})
+	It(
+		"Should delete each device copy that an earlier build staged",
+		func(ctx SpecContext) {
+			key := []byte("sy_device_quarantine/old")
+			Expect(ddb.Set(ctx, key, []byte("{}"))).To(Succeed())
+			run(ctx)
+			Expect(ddb.Get(key)).Error().To(MatchError(query.ErrNotFound))
+		},
+	)
 })

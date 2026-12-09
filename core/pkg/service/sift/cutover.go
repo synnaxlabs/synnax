@@ -41,7 +41,7 @@ type legacyProperties struct {
 // environment table, under device.TypedKey of its key, and deletes the device. The
 // environment keeps the secret of the device's API key and its status. A device whose
 // properties do not decode, whose URI does not parse, or whose environment is invalid
-// is quarantined. A device that already has an environment is skipped. A stream config
+// is dropped. A device that already has an environment is skipped. A stream config
 // whose device did not move loses its environment, and each upload status takes the
 // key of the environment of its device.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
@@ -93,9 +93,8 @@ func (s *Service) move(
 	}
 	var props legacyProperties
 	if err = d.Properties.Unmarshal(&props); err != nil {
-		return device.Quarantine(
-			ctx, tx, ins, d, errors.Wrap(err, "properties do not decode").Error(),
-		)
+		device.Drop(ins, d, errors.Wrap(err, "properties do not decode").Error())
+		return nil
 	}
 	next := environment.Environment{
 		Key:    key,
@@ -105,7 +104,8 @@ func (s *Service) move(
 	}
 	next.SetDefaults()
 	if next.Address, err = parseURI(props.URI); err != nil {
-		return device.Quarantine(ctx, tx, ins, d, err.Error())
+		device.Drop(ins, d, err.Error())
+		return nil
 	}
 	if isLocal(next.Address.Host) {
 		next.Transport.Variant = environment.PlaintextTransport{}
@@ -114,7 +114,8 @@ func (s *Service) move(
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
-		return device.Quarantine(ctx, tx, ins, d, err.Error())
+		device.Drop(ins, d, err.Error())
+		return nil
 	}
 	if d.Group != nil {
 		ins.L.Warn(

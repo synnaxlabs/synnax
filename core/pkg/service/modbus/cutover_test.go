@@ -163,13 +163,10 @@ var _ = Describe("Cutover", func() {
 		return s
 	}
 
-	quarantined := func(ctx SpecContext, props map[string]any) {
+	dropped := func(ctx SpecContext, props map[string]any) {
 		GinkgoHelper()
 		dev := create(ctx, "Modbus", props)
 		svc := open(ctx)
-		b, closer := MustSucceed2(cdb.Get([]byte("sy_device_quarantine/" + dev.Key)))
-		DeferClose(closer)
-		Expect(string(b)).To(ContainSubstring(dev.Key))
 		Expect(svc.Servers.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 	}
 
@@ -270,11 +267,11 @@ var _ = Describe("Cutover", func() {
 			Expect(got.Message).To(Equal("Connected"))
 		})
 
-		DescribeTable("Should quarantine a device", func(
+		DescribeTable("Should drop a device", func(
 			ctx SpecContext,
 			props map[string]any,
 		) {
-			quarantined(ctx, props)
+			dropped(ctx, props)
 		},
 			Entry("with an empty host", map[string]any{
 				"connection": map[string]any{"host": "", "port": 502},
@@ -1023,10 +1020,10 @@ var _ = Describe("Cutover", func() {
 			bad := create(ctx, "Modbus", map[string]any{
 				"connection": map[string]any{"host": "", "port": 502},
 			})
-			quarantinedKey := storeWrite(ctx, bad.Key)
+			droppedKey := storeWrite(ctx, bad.Key)
 			missingKey := storeWrite(ctx, "missing")
 			svc := open(ctx)
-			Expect(MustSucceed(svc.Write.Read(ctx, cdb, quarantinedKey))["device"]).
+			Expect(MustSucceed(svc.Write.Read(ctx, cdb, droppedKey))["device"]).
 				To(BeNil())
 			Expect(MustSucceed(svc.Write.Read(ctx, cdb, missingKey))["device"]).
 				To(BeNil())

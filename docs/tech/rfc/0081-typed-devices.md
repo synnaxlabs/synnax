@@ -546,10 +546,9 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    `patch.Set` on `config/channels/<key>/node_id` to `/task/dispatch`, outside task
    configure. An empty reference stays absent. A key with no typed row, because its
    device was dropped or deleted, is dropped as a missing reference, with a warning.
-5. Delete the legacy table. A row that no move took, such as one of a make a user made
-   up, is dropped with a warning that names its key, name, and make, and so is the
-   status it owns and each policy object that names it. CAN rows stay until the CAN cut
-   moves them.
+5. Drop the legacy rows that no move took, such as one of a make a user made up, with a
+   warning that names its key, name, and make. The status it owns and each policy object
+   that names it go too. CAN rows stay in the legacy table until the CAN cut moves them.
 
 Steps 1 to 3 are one migration, step 4 is one per integration, and step 5 runs last.
 They are ordered by version, so a 0.59 Core runs all of them on its first start.
@@ -668,8 +667,8 @@ green at every step. The migration brings 0.59 data forward near the end.
   20d form reads the serial ports from the scan task of Phase 14d. Each phase adds
   `reads` to its resource, and the read task deploy writes it.
 - **Phases 20g to 20m: CAN bus.** The schema and service, the TypeScript, Python, and
-  C++ clients, the Driver, the Console, and the cut. The cut lands before Phase 23 drops
-  the legacy rows that no cut moved.
+  C++ clients, the Driver, the Console, and the cut. Phase 23 keeps the CAN rows, and
+  the cut moves them.
 - **Phase 21: Migration.** §4.8 steps 1 to 3 and the policy rewrite.
 - **Phase 22: Task config references.** Typed device keys on every config, with the
   config migrations of §4.8 step 4 computing the same keys.
@@ -679,9 +678,10 @@ green at every step. The migration brings 0.59 data forward near the end.
 - **Phase 24: Documentation.** Device pages per integration and the Python and
   TypeScript examples.
 
-Compatibility: a 0.59 Core upgrades through Phase 23 with every device, status,
-reference, and policy carried forward. A client older than Phase 23 gets a not-found on
-`/device/*` from a Core at Phase 23; clients and the Core ship in one train.
+Compatibility: a 0.59 Core upgrades through Phase 23 with every device of a known make,
+and its status, references, and policies, carried forward. §4.8 step 5 drops the rest. A
+client older than Phase 23 gets a not-found on `/device/*` from a Core at Phase 23;
+clients and the Core ship in one train.
 
 ## 7 What this RFC does not cover
 

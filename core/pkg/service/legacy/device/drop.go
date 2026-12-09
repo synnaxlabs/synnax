@@ -24,13 +24,14 @@ import (
 	"go.uber.org/zap"
 )
 
+const quarantineKVPrefix = "sy_device_quarantine/"
+
 // DropMigration returns the migration that deletes every device left in the legacy
 // device table, with the statuses they own, except the devices of the makes in keep.
 // It logs a warning with the key, name, and make of each device it deletes. It also
 // removes each policy object that names one legacy device other than a kept one, and
-// every quarantined device.
-// It must run after every migration that moves legacy devices and after
-// PolicyMigration.
+// each device copy that an earlier build staged under sy_device_quarantine/. It must
+// run after every migration that moves legacy devices and after PolicyMigration.
 func (s *Service) DropMigration(
 	policies *policy.Service,
 	keep ...string,
