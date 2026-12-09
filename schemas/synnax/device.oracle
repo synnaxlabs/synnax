@@ -13,15 +13,13 @@ import "schemas/synnax/status"
 import "schemas/x/filter"
 import "schemas/x/patch"
 
-@cpp output "client/cpp/device"
-@go output  "core/pkg/service/legacy/device"
+@go output "core/pkg/service/legacy/device"
 @pb
-@py output  "client/py/synnax/device"
-@ts output  "client/ts/src/device"
+@py output "client/py/synnax/device"
+@ts output "client/ts/src/device"
 
 Key = string {
-    @cpp include "client/cpp/device/key.h"
-    @doc value   "is a unique identifier for the device"
+    @doc value "is a unique identifier for the device"
 }
 
 StatusDetails struct {
@@ -112,7 +110,6 @@ Device struct<
         @include
     }
     group      group.Key? {
-        @cpp omit
         @doc value     "is the group the device sits in, if any."
         @group pinned
         @group scope   device
@@ -178,19 +175,15 @@ Where filter Device {
     location
     rack
     groups   group.Key[] {
-        @cpp omit
         @doc value "matches the devices in any of the given groups."
     }
     grouped  bool        {
-        @cpp omit
         @doc value "matches the devices in a group, or in no group when false."
     }
     parents  Key[]       {
-        @cpp omit
         @doc value "matches the devices that any of the given devices hold."
     }
     nested   bool        {
-        @cpp omit
         @doc value """
             matches the devices that another device holds, or the devices that sit
             directly on their rack when false.

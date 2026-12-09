@@ -243,6 +243,7 @@ WriteConfig struct extends PersistConfig {
         @doc value "is the key of the device the task writes to."
     }
 
+    @cpp omit
     @doc value "carries the configuration fields shared by hardware control tasks."
     @pb omit
 }
