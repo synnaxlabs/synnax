@@ -176,6 +176,8 @@ class Writer {
     std::uint64_t lost_frames = 0;
     bool refused = false;
     bool closed = false;
+    /// @brief true when the last write put its frame in the segment.
+    bool kept = false;
     x::errors::Error failed;
     /// @brief the error of the last segment end, which close returns.
     x::errors::Error end_err;
@@ -217,6 +219,10 @@ public:
     /// Spool::refused counts each of these frames. When only the sync after the frame
     /// fails, the frame stays in the segment, and readers can read it.
     x::errors::Error write(const x::telem::Frame &frame);
+
+    /// @returns true when the last write put its frame in the segment, also when it
+    /// returned the error of the sync after the frame.
+    [[nodiscard]] bool kept_last() const { return this->kept; }
 
     /// @brief syncs the segment when a sync is due. Call it at least once per
     /// sync_interval() when no frames come, so the last frames reach the disk in time.
@@ -333,7 +339,7 @@ class Spool {
     /// @brief the number of open readers of each segment.
     std::map<std::uint64_t, std::size_t> readers;
     std::vector<BadSegment> bad;
-    Order order_;
+    Order segment_order;
 
     std::pair<std::unique_ptr<Reader>, x::errors::Error>
     open_reader(std::uint64_t key, bool shared);
@@ -411,7 +417,7 @@ public:
 
     /// @returns the order of the frames in the segments of the spool, which a segment
     /// leaves once the spool removes it or sets it aside.
-    [[nodiscard]] Order &order() { return this->order_; }
+    [[nodiscard]] Order &order() { return this->segment_order; }
 
     /// @brief opens a reader on a closed segment. The readers of a segment share its
     /// read offset, and the last commit of any of them wins.

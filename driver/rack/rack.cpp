@@ -354,7 +354,7 @@ status::Health needs_update(const x::errors::Error &err) {
 Rack::Rack(const x::breaker::Config &breaker_config):
     Rack(breaker_config, [](const std::string &core_version) {
         return synnax::connection::versions_compatible(
-            SYNNAX_DRIVER_VERSION,
+            driver::version::get(),
             core_version
         );
     }) {}
@@ -438,7 +438,7 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
             spool::Header{
                 .cluster = cfg.remote_info.cluster_key,
                 .rack = cfg.rack.key,
-                .version = SYNNAX_DRIVER_VERSION,
+                .version = driver::version::get(),
             }
         );
     }

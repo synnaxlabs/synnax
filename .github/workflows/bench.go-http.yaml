@@ -72,6 +72,7 @@ jobs:
               echo "::error::$side must name a branch of this repository: $ref"
               exit 1
             fi
+            rm -rf "$side"
             git clone --quiet --depth 1 --no-tags --branch "$ref" "$remote" "$side"
           done
 

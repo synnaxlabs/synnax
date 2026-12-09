@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -114,6 +115,12 @@ var _ = Describe("Check: executor", func() {
 			Append:   func(*log.Entry) {},
 			Executor: ex,
 			OnHead:   func(g uint64, s *state.Snapshot) { cp.Head(g, s) },
+			Bounds: state.Bounds{
+				Length:   1 << 30,
+				Pointers: 4096,
+				Span:     7 * telem.Day,
+			},
+			Now: func() telem.TimeStamp { return 0 },
 		}, &state.Snapshot{Limits: state.Limits{Segments: 1, Alignments: 1}}))
 		cp = MustSucceed(checkpoint.New(checkpoint.Config{
 			FS:         fs,
@@ -149,6 +156,12 @@ var _ = Describe("Check: executor", func() {
 			Append:   func(e *log.Entry) { l.Append(e) },
 			Executor: ex,
 			OnHead:   func(uint64, *state.Snapshot) {},
+			Bounds: state.Bounds{
+				Length:   1 << 30,
+				Pointers: 4096,
+				Span:     7 * telem.Day,
+			},
+			Now: func() telem.TimeStamp { return 0 },
 		}, &state.Snapshot{Limits: state.Limits{Segments: 1, Alignments: 1}}))
 		l = MustSucceed(log.Start(log.Config{
 			FS:       fs,
