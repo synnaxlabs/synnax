@@ -161,8 +161,6 @@ type sharedWriter struct {
 	alignments *telem.AlignmentCounter
 	// commits counts the commits of the domain writer.
 	commits uint64
-	// ends counts the domains that the domain writer ended.
-	ends uint64
 	// session is the state of the domain that the holders of the claim write now.
 	session *session
 }
@@ -209,7 +207,6 @@ func (w *sharedWriter) endDomain(ctx context.Context) error {
 	w.session.ended = true
 	w.session = &session{}
 	w.storeAlignment(a)
-	w.ends++
 	return nil
 }
 
@@ -233,9 +230,6 @@ type Writer struct {
 	// wroteAt is the commit count of the shared writer at the writer's last write or
 	// commit.
 	wroteAt uint64
-	// wroteIn is the count of ended domains of the shared writer at the writer's last
-	// write.
-	wroteIn uint64
 	// wrote is the session of the writer's last write. wroteFrom and wroteTo are the
 	// sample counts of that session before and after the write, and before is the last
 	// stamp of the domain before it.
@@ -243,8 +237,8 @@ type Writer struct {
 	wroteFrom int64
 	wroteTo   int64
 	before    telem.TimeStamp
-	// appended is true when a write of the writer in the session wrote landed at the
-	// next position of the domain in place of its alignment.
+	// appended is true when a write of the writer in the session landed at the next
+	// position of the domain in place of its alignment.
 	appended bool
 }
 
@@ -628,7 +622,7 @@ func (w *Writer) noteWrite(
 		w.wroteTo = dw.tracker.count(dw.Writer)
 	}
 	w.appended = w.appended || p != aligned
-	w.wroteAt, w.wroteIn = dw.commits, dw.ends
+	w.wroteAt = dw.commits
 }
 
 // SetDomainStart sets where the writer's domain starts, in place of Start. It applies
@@ -810,22 +804,21 @@ func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 	if w.wrote != nil && w.wrote.ended {
 		return w.wrote.committed >= w.wroteTo
 	}
-	return dw.ends > w.wroteIn ||
-		dw.commits > w.wroteAt && (dw.CommitEnd() >= end || !dw.Start.Before(end))
+	return dw.commits > w.wroteAt && (dw.CommitEnd() >= end || !dw.Start.Before(end))
 }
 
 // CommitHeldUnless commits the written series with end as the end of the domain, unless
 // skip returns true for the channel. The commit ends past the stamp of the last sample
 // of the domain when that is after end. A zero end commits every written sample of the
 // domain through the last one. It leaves the commit when the series of the writer's
-// last write is stored through a non-zero end: the domain of the write ended, or a
-// commit of another holder after the write stored the domain that the writer shares
-// with the other holders of its claim, and the domain reaches end or starts at or after
-// it. When g is not nil, readers see the commit only once g publishes. It calls a
-// non-nil skip first with no lock and skips at once on true. Otherwise it calls skip
-// again under the claim's lock, so the decision holds for the commit. It returns true
-// for left when it leaves the commit, and true for skipped when it skips the commit for
-// skip.
+// last write is stored through a non-zero end: the end of the domain of the write
+// committed it, or a commit of another holder after the write stored the domain that
+// the writer shares with the other holders of its claim, and the domain reaches end or
+// starts at or after it. When g is not nil, readers see the commit only once g
+// publishes. It calls a non-nil skip first with no lock and skips at once on true.
+// Otherwise it calls skip again under the claim's lock, so the decision holds for the
+// commit. It returns true for left when it leaves the commit, and true for skipped when
+// it skips the commit for skip.
 func (w *Writer) CommitHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
