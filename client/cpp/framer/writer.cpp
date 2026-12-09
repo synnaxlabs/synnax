@@ -64,6 +64,8 @@ x::errors::Error WriterConfig::to_proto(grpc::framer::WriterConfig *f) const {
 
 x::errors::Error Writer::write(const x::telem::Frame &fr) {
     if (this->close_err) return this->close_err;
+    if (this->pending->failed.load(std::memory_order_acquire))
+        return this->close(x::errors::NIL);
     if (const auto err = this->init_request(fr)) return this->close(err);
     return this->exec(*this->cached_write_req, false).second;
 }
@@ -155,7 +157,10 @@ void Writer::wait() {
     grpc::framer::WriterResponse res;
     while (!this->end_err && this->stream->read(res)) {
         this->end_err = x::errors::Error(res.error());
-        if (this->end_err) break;
+        if (this->end_err) {
+            this->pending->failed.store(true, std::memory_order_release);
+            break;
+        }
         std::lock_guard ack_lock(this->pending->mu);
         if (this->pending->command == res.command()) {
             this->pending->res = res;

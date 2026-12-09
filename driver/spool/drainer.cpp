@@ -77,6 +77,8 @@ void Drainer::run() {
     std::size_t failures = 0;
     Losses reported;
     std::size_t reported_bad = 0;
+    // The rack reports the cut that the spool found at its open.
+    auto reported_cut = this->cfg.spool->cut();
     while (true) {
         x::errors::Error err;
         for (const auto key: this->cfg.spool->segments()) {
@@ -90,10 +92,12 @@ void Drainer::run() {
         }
         const auto lost = this->lost();
         const auto bad = this->cfg.spool->bad_segments();
+        const auto cut = this->cfg.spool->cut();
         if (lost.frames != reported.frames || lost.segments != reported.segments ||
-            bad.size() != reported_bad) {
+            bad.size() != reported_bad || cut != reported_cut) {
             reported = lost;
             reported_bad = bad.size();
+            reported_cut = cut;
             this->cfg.on_loss(lost, bad);
         }
         if (!err)

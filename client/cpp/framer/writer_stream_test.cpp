@@ -208,6 +208,20 @@ TEST(WriterStream, WaitEndsOnAnErrorResponse) {
     ASSERT_EQ(watched->opened->finishes, 0);
 }
 
+/// @brief it should return the error of an error response from a later write, since
+/// the Core refuses that write without a response.
+TEST(WriterStream, WriteReturnsAnErrorResponseThatAWaitRead) {
+    auto transport = std::make_unique<WatchedStreamClient>();
+    auto *watched = transport.get();
+    const Client client{nullptr, std::move(transport), channel::Client()};
+    auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
+    std::thread waiter([&writer] { writer.wait(); });
+    watched->opened->respond(x::errors::VALIDATION);
+    waiter.join();
+    ASSERT_OCCURRED_AS(writer.write(x::telem::Frame{}), x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
+}
+
 /// @brief it should open the writer stream with the canceler, so a cancelled canceler
 /// fails the open.
 TEST(WriterStream, OpensStreamWithCanceler) {

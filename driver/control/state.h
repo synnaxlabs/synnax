@@ -32,6 +32,15 @@ namespace driver::control {
 /// @brief receives a frame that the mirror lets onto the local bus.
 using Publish = std::function<void(const x::telem::Frame &)>;
 
+/// @brief what States::route did with a frame.
+struct Routed {
+    /// @brief true when the control state decided the channels that the subject may
+    /// write.
+    bool checked = false;
+    /// @brief the channels that the subject may write, when they are not all of them.
+    std::optional<x::telem::Frame> kept;
+};
+
 /// @brief maintains a local mirror of per-channel authority state. It also keeps a gate
 /// for each local writer. While the Core is connected, the Core's holder of a channel
 /// decides for the writers open on the Core, and the mirror takes their authority
@@ -562,10 +571,9 @@ public:
 
     /// @brief publishes the channels of frame that subject may write. During a hold it
     /// keeps the frame instead, and before the first set it drops the frame.
-    /// @returns the channels of frame that subject may write, when it may not write
-    /// all of them. Nothing when it may write all of them, or the bus has no control
-    /// state to tell.
-    std::optional<x::telem::Frame> route(
+    /// @returns whether the control state decided the channels of frame that subject
+    /// may write, and those channels when they are not all of them.
+    Routed route(
         const x::telem::Frame &frame,
         const x::control::Subject &subject,
         const Publish &publish
@@ -585,13 +593,13 @@ public:
                 for (auto [key, series]: frame)
                     copy.emplace(key, series.shallow_copy());
                 this->held.push_back({std::move(copy), subject, publish});
-                return std::nullopt;
+                return {};
             }
             if (this->mode == Mode::CLOSED) {
                 LOG_EVERY_N(WARNING, 1000)
                     << "[bus.writer] dropped a frame from the bus for " << subject.name
                     << ": the control state was never read";
-                return std::nullopt;
+                return {};
             }
         }
         x::telem::Frame filtered;
@@ -600,7 +608,7 @@ public:
             if (this->all_authorized_locked(frame, subject)) {
                 lock.unlock();
                 publish(frame);
-                return std::nullopt;
+                return {.checked = true};
             }
             filtered = this->filter_locked(frame, subject);
         }
@@ -610,7 +618,7 @@ public:
                 << frame.size() << " channels from bus for " << subject.name
                 << ": no authority. This is normal when another writer holds control.";
         if (!filtered.empty()) publish(filtered);
-        return filtered;
+        return {.checked = true, .kept = std::move(filtered)};
     }
 
     /// @brief applies the control updates carried by a series from the control channel.
