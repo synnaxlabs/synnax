@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, scale, xy } from "@synnaxlabs/x";
+import { box, type destructor, scale, xy } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
@@ -34,6 +34,7 @@ interface InternalState {
   renderCtx: render.Context;
   viewportScale: scale.XY;
   handleError: status.ErrorHandler;
+  stopListeningRestore?: destructor.Destructor;
 }
 
 const CANVASES: render.CanvasVariant[] = ["upper2d", "lower2d"];
@@ -48,20 +49,26 @@ export class Diagram extends aether.Composite<
   override schema = Diagram.stateZ;
 
   override afterUpdate(ctx: aether.Context): void {
-    this.internal.renderCtx = render.Context.use(ctx);
-    this.internal.handleError = status.useErrorHandler(ctx);
+    const { internal: i } = this;
+    i.renderCtx = render.Context.use(ctx);
+    i.handleError = status.useErrorHandler(ctx);
+    i.stopListeningRestore?.();
+    i.stopListeningRestore = i.renderCtx.on2DRestore(() => {
+      if (this.state.visible) this.requestRender("high");
+    });
     render.control(ctx, () => {
       if (!this.state.visible) return;
       this.requestRender("low");
     });
     if (!this.state.visible && !this.prevState.visible) return;
-    this.internal.viewportScale = scale.XY.magnify(xy.construct(this.state.zoom))
+    i.viewportScale = scale.XY.magnify(xy.construct(this.state.zoom))
       .translate(box.topLeft(this.state.region))
       .translate(this.state.position);
     this.requestRender("high");
   }
 
   override afterDelete(): void {
+    this.internal.stopListeningRestore?.();
     this.requestRender("high");
   }
 

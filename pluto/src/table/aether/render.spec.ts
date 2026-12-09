@@ -77,6 +77,27 @@ describe("table render counts", () => {
     expect(countGlyphs(m.recorder.upper2d.calls)).toBe(CELLS);
   });
 
+  it("should draw every cell again when the 2D canvases restore", () => {
+    const m = mount();
+    m.glCanvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
+    m.glCanvas.dispatchEvent(new Event("webglcontextrestored"));
+    m.recorder.clear();
+    m.frame();
+    const { requests } = m.stats();
+    expect(requests[KEY]).toMatchObject({ renders: 1, text: CELLS });
+    expect(countGlyphs(m.recorder.upper2d.calls)).toBe(CELLS);
+  });
+
+  it("should draw every cell once when the canvas resizes", () => {
+    const m = mount();
+    m.resize(box.construct(0, 0, 400, 600));
+    m.frame();
+    const { frames, requests } = m.stats();
+    expect(frames).toHaveLength(1);
+    expect(requests[KEY]).toMatchObject({ renders: 1, text: CELLS });
+    expect(countGlyphs(m.recorder.upper2d.calls)).toBe(CELLS);
+  });
+
   it("should draw no frame and ask for none while nothing changes", () => {
     const m = mount();
     vi.advanceTimersByTime(TimeSpan.seconds(2).milliseconds);

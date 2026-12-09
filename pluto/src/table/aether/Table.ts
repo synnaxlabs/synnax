@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, scale, xy } from "@synnaxlabs/x";
+import { box, type destructor, scale, xy } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
@@ -36,6 +36,7 @@ export interface Cell extends aether.Component {
 interface InternalState {
   renderCtx: render.Context;
   handleError: status.ErrorHandler;
+  stopListeningRestore?: destructor.Destructor;
 }
 
 const CANVASES: render.CanvasVariant[] = ["upper2d", "lower2d"];
@@ -49,6 +50,10 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState, C
     const { internal: i } = this;
     i.renderCtx = render.Context.use(ctx);
     i.handleError = status.useErrorHandler(ctx);
+    i.stopListeningRestore?.();
+    i.stopListeningRestore = i.renderCtx.on2DRestore(() => {
+      if (this.state.visible) this.requestRender("high");
+    });
     render.control(ctx, () => {
       if (!this.state.visible) return;
       this.requestRender("low");
@@ -58,6 +63,7 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState, C
   }
 
   override afterDelete(): void {
+    this.internal.stopListeningRestore?.();
     this.requestRender("high");
   }
 
