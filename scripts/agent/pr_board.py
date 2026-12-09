@@ -19,10 +19,12 @@ head, the Sedosaur score and whether it scored the head, the Review gate, open r
 threads, the tier label, approvals, and screenshots for a UI PR. `ready` is true only
 when every readiness rule holds; `blockers` names each rule that fails.
 
-Every connection is paged to its end. Results are cached for --max-age seconds (default
-60) in the `pr` folder of SYNNAX_AGENT_CACHE (default ~/.cache/synnax-agent), so
-parallel sessions share one API budget. On a rate limit or a server error, the script
-backs off and retries, then serves the stale cache.
+Every connection is paged to its end, except the Sedosaur runs: the newest 100 of each
+of the last 10 commits, as the Review gate reads 100. Results are cached for --max-age
+seconds (default 60) in the `pr` folder of SYNNAX_AGENT_CACHE (default
+~/.cache/synnax-agent), so parallel sessions share one API budget. On a rate limit or a
+server error, the script backs off and retries once per run, then serves the stale
+cache, never ready. Every requested PR gets a row: an error row when it cannot be read.
 """
 
 import argparse
@@ -107,15 +109,25 @@ def with_backoff(
     sleep: Callable[[float], None] = time.sleep,
     delays: Iterable[float] = BACKOFF,
 ) -> Query:
-    """Wraps query so it waits and retries on a transient failure, once per delay."""
+    """Wraps query so it waits and retries on a transient failure, once per delay.
+    Once a call fails after every retry, each later call fails at once, so a board
+    in a rate limit falls back to the cache without waiting per batch."""
+    delays = tuple(delays)
+    failed: list[Transient] = []
 
     def run(q: str) -> dict[str, Any]:
+        if failed:
+            raise failed[0]
         for delay in delays:
             try:
                 return query(q)
             except Transient:
                 sleep(delay)
-        return query(q)
+        try:
+            return query(q)
+        except Transient as e:
+            failed.append(e)
+            raise
 
     return run
 
@@ -175,11 +187,12 @@ CONNECTIONS = (
     ),
 )
 
-# The newest Sedosaur run is on one of the last commits; an older one is stale anyway.
+# The Sedosaur runs of the last commits, newest last; an older one is stale anyway.
+# The Review gate reads at most 100 runs of the head, so 100 is enough here too.
 REVIEWED = (
     "reviewed:commits(last:10){nodes{commit{oid "
-    f'checkSuites(first:5,filterBy:{{checkName:"{SEDOSAUR}"}}){{nodes{{app{{slug}} '
-    f'checkRuns(first:5,filterBy:{{checkName:"{SEDOSAUR}"}}){{nodes{{'
+    f'checkSuites(last:10,filterBy:{{checkName:"{SEDOSAUR}"}}){{nodes{{app{{slug}} '
+    f'checkRuns(last:100,filterBy:{{checkName:"{SEDOSAUR}"}}){{nodes{{'
     "title conclusion status startedAt externalId}}}}}}}"
 )
 
@@ -288,20 +301,25 @@ def search_mine(query: Query) -> list[int]:
 
 
 def _sedosaur(pr: dict[str, Any]) -> dict[str, Any]:
+    """The newest Sedosaur run of this PR and base on the head, as the Review gate
+    chooses it, else the newest one on an older commit."""
     key = f"{pr['number']}:{pr['baseRefName']}"
-    reviewed = _get(pr, ("reviewed", "nodes")) or []
-    best: dict[str, Any] | None = None
-    for node in reviewed:
+    head = pr["headRefOid"]
+    newest: dict[str, dict[str, Any]] = {}
+    for node in _get(pr, ("reviewed", "nodes")) or []:
         commit = node["commit"]
         for suite in _get(commit, ("checkSuites", "nodes")) or []:
             if _get(suite, ("app", "slug")) != "sedosaur":
                 continue
             for run in _get(suite, ("checkRuns", "nodes")) or []:
-                if run.get("externalId") not in (None, key):
+                if run.get("externalId") != key:
                     continue
-                if best is None or run["startedAt"] >= best["run"]["startedAt"]:
-                    best = {"run": run, "oid": commit["oid"]}
-    head = pr["headRefOid"]
+                old = newest.get(commit["oid"])
+                if old is None or _started(run) >= _started(old["run"]):
+                    newest[commit["oid"]] = {"run": run, "oid": commit["oid"]}
+    best = newest.get(head)
+    if best is None and newest:
+        best = max(newest.values(), key=lambda b: _started(b["run"]))
     if best is None:
         return {"score": None, "on_head": False, "conclusion": None, "sha": None}
     run = best["run"]
@@ -312,6 +330,12 @@ def _sedosaur(pr: dict[str, Any]) -> dict[str, Any]:
         "conclusion": (run.get("conclusion") or run.get("status") or "").lower(),
         "sha": best["oid"],
     }
+
+
+def _started(run: dict[str, Any]) -> str:
+    """When run started; a queued run has no start yet and is the newest."""
+    started: str = run.get("startedAt") or "~"
+    return started
 
 
 def _latest(contexts: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -353,12 +377,11 @@ def _checks(contexts: list[dict[str, Any]]) -> dict[str, Any]:
             failed.append(name)
         elif state in ("pending", "expected", "queued", "in_progress"):
             pending += 1
-    if ok == "success" and not any(
-        r["state"] in _BAD for r in required if r["name"] != GATE
-    ):
-        ci = "pass"
-    elif ok in _BAD or any(r["state"] in _BAD for r in required if r["name"] != GATE):
+    others = [r["state"] for r in required if r["name"] != GATE]
+    if ok in _BAD or any(state in _BAD for state in others):
         ci = "fail"
+    elif ok == "success" and all(state in _GREEN for state in others):
+        ci = "pass"
     elif contexts:
         ci = "pending"
     else:
@@ -375,6 +398,7 @@ def _checks(contexts: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 _BAD = ("failure", "error", "cancelled", "timed_out", "action_required")
+_GREEN = ("success", "skipped", "neutral")
 
 
 def summarize(pr: dict[str, Any]) -> dict[str, Any]:
@@ -459,6 +483,10 @@ def _stack(stack: dict[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
+# The status of a check run that has not finished.
+_RUNNING = ("queued", "in_progress", "pending", "waiting", "requested")
+
+
 def blockers(s: dict[str, Any]) -> list[str]:
     """Names each readiness rule an open pull request fails, in the order to fix
     them."""
@@ -477,7 +505,7 @@ def blockers(s: dict[str, Any]) -> list[str]:
     if s["tier"] is None:
         out.append("no tier label")
     sed = s["sedosaur"]
-    if not sed["on_head"]:
+    if not sed["on_head"] or sed["conclusion"] in _RUNNING:
         out.append("Sedosaur pending")
     elif sed["score"] != 5 or sed["conclusion"] != "success":
         out.append(f"Sedosaur {sed['score'] if sed['score'] is not None else '?'}/5")
@@ -542,7 +570,7 @@ def board(
         except (Transient, RuntimeError, subprocess.SubprocessError) as e:
             for n in chunk:
                 if (s := cache.get(n, float("inf"))) is not None:
-                    out[n] = {**s, "stale": True}
+                    out[n] = {**s, "stale": True, "ready": False}
                 else:
                     out[n] = error_row(n, f"could not read: {e}")
             continue
@@ -597,8 +625,17 @@ def _waits(s: dict[str, Any]) -> str:
     if s["ready"]:
         if s["queued"]:
             return "the queue"
-        return "human review" if s["tier"] == "review/human" else "merge"
+        return "human review" if _needs_review(s) else "merge"
     return ", ".join(s["blockers"])
+
+
+def _needs_review(s: dict[str, Any]) -> bool:
+    return (
+        s["tier"] == "review/human"
+        and not s["approvals"]
+        and not s["auto_merge"]
+        and not s["queued"]
+    )
 
 
 def render_text(summaries: list[dict[str, Any]], width: int = WIDTH) -> str:
@@ -640,12 +677,14 @@ def todo(summaries: list[dict[str, Any]]) -> str:
     """The actions the board asks for: reviews for the user, fixes for the agent."""
     errors = [s for s in summaries if "error" in s]
     read = [s for s in summaries if "error" not in s]
-    user = [
-        f"- Review #{s['number']}"
-        for s in read
-        if s["ready"] and s["tier"] == "review/human" and not s["queued"]
-    ]
+    user = [f"- Review #{s['number']}" for s in read if s["ready"] and _needs_review(s)]
     agent = [f"- #{s['number']}: {s['error']}" for s in errors]
+    agent += [
+        f"- #{s['number']}: could not read it again; the row is old"
+        for s in read
+        if s.get("stale")
+    ]
+    read = [s for s in read if not s.get("stale")]
     agent += [
         f"- #{s['number']}: {', '.join(s['blockers'])}"
         for s in read
@@ -672,7 +711,10 @@ def main(argv: list[str] | None = None) -> int:
     query = with_backoff(gh_query)
     numbers = list(args.numbers)
     if args.mine:
-        numbers += search_mine(query)
+        try:
+            numbers += search_mine(query)
+        except (Transient, RuntimeError, subprocess.SubprocessError) as e:
+            print(f"--mine: the search failed: {e}", file=sys.stderr)
     if not numbers:
         parser.error("give PR numbers or --mine")
     summaries = board(numbers, query=query, cache=Cache(), max_age=args.max_age)
