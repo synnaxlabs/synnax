@@ -63,10 +63,11 @@ run when it found one. The removal cancels the run, so it can show as cancelled.
 4. When the failure does not come from this pull request, change no code. For a flake or
    an outage, put the line `<!-- agent:rerun -->` in your last message. Never rerun the
    merge group run. The workflow then turns auto-merge on again for a `review/bot` pull
-   request that is not a draft, not `review/human`, and not in a stack, and GitHub
-   queues it when the checks of its head pass. For any other pull request, also name the
-   flake in your last message so a person can queue it again. For a break on the base
-   branch, follow the base branch case of section 2.
+   request that is not a draft, not `review/human`, not labeled `hold`, and not in a
+   stack, and GitHub queues it when the checks of its head pass. For any other pull
+   request, also name the flake in your last message so a person can queue it again.
+   Never remove a `hold` label: a person put it there, and only a person removes it. For
+   a break on the base branch, follow the base branch case of section 2.
 
 ## 5. Address every review finding
 
