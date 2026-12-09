@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -109,6 +110,9 @@ var _ = Describe("Codec", func() {
 				Keys: []v2.Key{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.PendingDrop]()).To(Equal("PendingDrop"))
+		})
 	})
 	Describe("Tombstone", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -132,6 +136,9 @@ var _ = Describe("Codec", func() {
 				Group: nil,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.Tombstone]()).To(Equal("channel_tombstone"))
+		})
 	})
 })
 
