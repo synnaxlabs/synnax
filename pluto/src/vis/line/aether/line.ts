@@ -476,8 +476,13 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
   }
 
   xBounds(): DataBounds {
-    const x = this.internal.xTelem.value();
-    const b = x.data[0];
+    const { xTelem, yTelem, hold } = this.internal;
+    const x = xTelem.value(this.xProps({}));
+    let b = x.data[0];
+    if (hold.holding) {
+      pairedX(hold, x, yTelem.value());
+      b = hold.widen(b);
+    }
     const { shift } = this;
     return {
       bounds: { lower: b.lower - shift, upper: b.upper - shift },

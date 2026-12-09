@@ -9,6 +9,7 @@
 
 import {
   array,
+  type bounds,
   DataType,
   MultiSeries,
   type NumberArray,
@@ -275,8 +276,14 @@ class Held {
   // The look-back at the build, and its samples before x's first held sample.
   private lookBack: telem.LookBack | undefined = undefined;
   private back: Back | null = null;
+  // The stamp of x's first sample at the build.
+  private first = 0n;
   // The GL offset of the held values.
   private offset = 0;
+  // The smallest and largest look-back values that y's samples hold, relative to the
+  // offset, or Infinity and -Infinity when none do.
+  private backLower = Infinity;
+  private backUpper = -Infinity;
 
   constructor(private readonly y: Series) {}
 
@@ -317,13 +324,22 @@ class Held {
       this.release();
       this.offset = offsetOf(xs, times, stamps[0]);
       this.lookBack = lookBack;
-      this.back = backOf(lookBack, firstOf(times), this.offset);
+      this.first = firstOf(times);
+      this.back = backOf(lookBack, this.first, this.offset);
+      this.backLower = Infinity;
+      this.backUpper = -Infinity;
     }
     const finals = this.final?.length ?? 0;
     // The pending series stays intact while x got no sample.
     const intact = change === "none" && this.pending != null;
     const start = change === "none" ? this.length : finals;
     const values = compute(xs, times, stamps, start, n, this.offset, this.back);
+    // Only the y samples before x's first sample hold the look-back.
+    for (let i = start; this.back != null && i < n && stamps[i] < this.first; i++) {
+      const v = values[i - start];
+      if (v < this.backLower) this.backLower = v;
+      if (v > this.backUpper) this.backUpper = v;
+    }
     const split = intact ? 0 : firstAfter(stamps, start, n, boundary) - start;
     if (!intact) {
       this.pending?.release();
@@ -365,6 +381,16 @@ class Held {
     this.lengths = xs.map((s) => s.length);
     this.length = n;
     this.fit(stamps);
+  }
+
+  /**
+   * @param b - the bounds of x's samples.
+   * @returns b widened to the look-back values that y's samples hold.
+   */
+  widen(b: bounds.Bounds): bounds.Bounds {
+    const lower = Math.min(b.lower, this.backLower + this.offset);
+    const upper = Math.max(b.upper, this.backUpper + this.offset);
+    return lower === b.lower && upper === b.upper ? b : { lower, upper };
   }
 
   // Sets the time ranges of the held series to the time of the y samples they hold, so
@@ -501,6 +527,17 @@ export class Hold {
     const result = new MultiSeries(out);
     this.last = new Call(x, xTime, y, yTime, lookBack, result);
     return result;
+  }
+
+  /**
+   * @param b - the bounds of x's samples.
+   * @returns b widened to the look-back values that the last call to x held. A y sample
+   * before x's first sample can hold one outside b.
+   */
+  widen(b: bounds.Bounds): bounds.Bounds {
+    let out = b;
+    for (const h of this.helds.values()) out = h.widen(out);
+    return out;
   }
 
   /** Releases every series that the hold built. */

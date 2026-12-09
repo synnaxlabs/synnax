@@ -681,6 +681,18 @@ describe("line", () => {
             expect(m.line.findByXValue(PROPS, 9).value).toEqual({ x: 9, y: 1 });
           });
 
+          it("should widen x's bounds to the look-back values that y holds", () => {
+            const m = mountBack([0, 0.5, 1]);
+            m.line.render(PROPS);
+            expect(m.line.xBounds().bounds).toEqual({ lower: 9, upper: 30 });
+          });
+
+          it("should keep x's bounds when the look-back is past its hold limit", () => {
+            const m = mountBack([0, 0.1, 0.2]);
+            m.line.render(PROPS);
+            expect(m.line.xBounds().bounds).toEqual({ lower: 10, upper: 30 });
+          });
+
           it("should leave a gap where x's look-back is past its hold limit", () => {
             const m = mountBack([0, 0.1, 0.2]);
             m.line.render(PROPS);
