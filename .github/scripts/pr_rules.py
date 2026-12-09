@@ -1,0 +1,162 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+"""Checks the shape of a pull request and fails with one line for each broken rule.
+
+    python3 pr_rules.py <pr_number> [stack_wait_seconds]
+
+A pull request whose base is not main or a release branch is in a native GitHub
+stack. It has one tier label, and review/human when it changes a schema. Its body has
+a ## Performance section with text. The script reads the pull request through the API
+and never changes it. `gh stack link` often comes just after the pull request opens,
+so a pull request in no stack is read again until stack_wait_seconds pass.
+Environment: GH_TOKEN, GITHUB_REPOSITORY.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from typing import Any
+
+from classify import BOT, HUMAN
+
+TIERS = {BOT, HUMAN}
+STACK_POLL_SECONDS = 15
+PERFORMANCE = "## Performance"
+# Review - Sedosaur appends its review to the body after this marker.
+SEDOSAUR_MARKER = "<!-- sedosaur_comment -->"
+HEADING = re.compile(r"^#{1,2}\s")
+COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+
+
+def stack_problem(pull: dict[str, Any], *, parent: int | None) -> str | None:
+    base = pull["base"]["ref"]
+    if base == "main" or base.startswith("release/") or pull.get("stack"):
+        return None
+    link = f"gh stack link {parent} {pull['number']}" if parent else "gh stack link"
+    return (
+        f"The base is `{base}`, not `main` or a `release/` branch, and the pull "
+        f"request is in no native stack. Link it to its parent: `{link}`."
+    )
+
+
+def human_files(files: list[str]) -> list[str]:
+    """Returns the changed files that CONTRIBUTING.md always puts under review/human.
+    The classifier judges client, CLI, config, and Console changes by their reports."""
+    return [f for f in files if f.startswith("schemas/") and not f.endswith(".md")]
+
+
+def tier_problem(labels: list[str], *, files: list[str]) -> str | None:
+    tiers = sorted(label for label in labels if label.startswith("review/"))
+    if not tiers:
+        return (
+            f"The pull request has no tier label. Add `{BOT}` or `{HUMAN}`: "
+            "CONTRIBUTING.md, Review tiers, says which."
+        )
+    if len(tiers) > 1 or tiers[0] not in TIERS:
+        found = ", ".join(f"`{t}`" for t in tiers)
+        return f"Keep one tier label, `{BOT}` or `{HUMAN}`. Found: {found}."
+    schema = human_files(files)
+    if schema and tiers[0] != HUMAN:
+        shown = ", ".join(f"`{f}`" for f in schema[:5])
+        more = f" and {len(schema) - 5} more" if len(schema) > 5 else ""
+        return (
+            f"The pull request changes a schema ({shown}{more}), so it needs "
+            f"`{HUMAN}`, not `{tiers[0]}`."
+        )
+    return None
+
+
+def performance_text(body: str) -> str:
+    """Returns the text of the ## Performance section without HTML comments."""
+    body = body.split(SEDOSAUR_MARKER, 1)[0]
+    lines = body.splitlines()
+    headings = [line.rstrip() for line in lines]
+    if PERFORMANCE not in headings:
+        return ""
+    start = headings.index(PERFORMANCE)
+    end = next(
+        (i for i in range(start + 1, len(lines)) if HEADING.match(lines[i])),
+        len(lines),
+    )
+    return COMMENT.sub("", "\n".join(lines[start + 1 : end])).strip()
+
+
+def performance_problem(body: str | None) -> str | None:
+    if performance_text(body or ""):
+        return None
+    return (
+        f"The body needs a `{PERFORMANCE}` section with text: the measured cost, or "
+        "why no runtime code path changes."
+    )
+
+
+def problems(
+    pull: dict[str, Any], *, files: list[str], parent: int | None
+) -> list[str]:
+    found = [
+        stack_problem(pull, parent=parent),
+        tier_problem([label["name"] for label in pull["labels"]], files=files),
+        performance_problem(pull.get("body")),
+    ]
+    return [p for p in found if p is not None]
+
+
+def gh(*args: str) -> str:
+    return subprocess.run(
+        ["gh", *args], capture_output=True, text=True, check=True
+    ).stdout
+
+
+def read_pull(repo: str, number: int) -> dict[str, Any]:
+    pull: dict[str, Any] = json.loads(gh("api", f"repos/{repo}/pulls/{number}"))
+    return pull
+
+
+def find_parent(repo: str, pull: dict[str, Any]) -> int | None:
+    owner = repo.split("/", 1)[0]
+    numbers = gh(
+        "api",
+        f"repos/{repo}/pulls?state=open&head={owner}:{pull['base']['ref']}",
+        "--jq",
+        ".[].number",
+    ).split()
+    return int(numbers[0]) if numbers else None
+
+
+def main() -> None:
+    number = int(sys.argv[1])
+    wait = float(sys.argv[2]) if len(sys.argv) > 2 else 0
+    repo = os.environ["GITHUB_REPOSITORY"]
+    pull = read_pull(repo, number)
+    deadline = time.monotonic() + wait
+    while stack_problem(pull, parent=None) and time.monotonic() < deadline:
+        time.sleep(STACK_POLL_SECONDS)
+        pull = read_pull(repo, number)
+    files = gh(
+        "api",
+        "--paginate",
+        f"repos/{repo}/pulls/{number}/files",
+        "--jq",
+        ".[].filename",
+    ).splitlines()
+    parent = find_parent(repo, pull) if stack_problem(pull, parent=None) else None
+    found = problems(pull, files=files, parent=parent)
+    for problem in found:
+        print(f"::error::{problem}")
+    if found:
+        sys.exit(1)
+    print(f"#{number} follows the pull request rules")
+
+
+if __name__ == "__main__":
+    main()

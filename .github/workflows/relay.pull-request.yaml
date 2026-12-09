@@ -12,7 +12,8 @@
 # event. This file runs from the pull request, and a token can dispatch only for a
 # branch of this repository, so a fork reaches none of them. CONTRIBUTING.md says what a
 # maintainer does for a fork. A member dispatches the review of a fork, and Sedosaur
-# reviews only a head that a maintainer approved.
+# reviews only a head that a maintainer approved. The rules job checks the pull request
+# itself, so it runs for a fork too.
 
 name: Relay - Pull request
 run-name: ${{ github.event.pull_request.number }}
@@ -91,6 +92,43 @@ jobs:
           .github/scripts/gh_api.sh \
             "repos/$GH_REPO/actions/workflows/agent.shepherd.yaml/dispatches" \
             -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
+  # Fails when the pull request breaks a rule of its shape: a native stack off main, one
+  # tier label, and a Performance section. It reads the pull request through the API
+  # with a read-only token, and the script comes from main, so no pull request code runs.
+  # It waits for a stack link only after an open or a base change.
+  rules:
+    name: Check pull request rules
+    if: >-
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      contains(fromJSON('["opened", "reopened", "synchronize", "edited",
+      "ready_for_review", "labeled", "unlabeled"]'), github.event.action) &&
+      (!contains(fromJSON('["labeled", "unlabeled"]'), github.event.action) ||
+      startsWith(github.event.label.name, 'review/'))
+    concurrency:
+      group: relay-rules-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the main scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Check the rules
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          WAIT:
+            ${{ (contains(fromJSON('["opened", "reopened"]'), github.event.action) ||
+            github.event.changes.base) && 180 || 0 }}
+        run: python3 .github/scripts/pr_rules.py "$PR" "$WAIT"
 
   sedosaur:
     name: Relay review request
