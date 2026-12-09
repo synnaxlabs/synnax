@@ -58,7 +58,7 @@ export const tokens = {
   },
   stringPlaceholder: {
     dark: "#556bf8",
-    light: "#3774D0",
+    light: "#4059D6",
     scopes: [
       "punctuation.definition.template-expression.begin.arc",
       "punctuation.definition.template-expression.end.arc",
@@ -81,7 +81,7 @@ export const tokens = {
   },
   channel: {
     dark: "#61AFEF",
-    light: "#0070C1",
+    light: "#009AC4",
     scopes: ["support.type.channel.arc"],
   },
   namespace: {
@@ -96,7 +96,7 @@ export const tokens = {
   },
   function: {
     dark: "#556bf8",
-    light: "#3774D0",
+    light: "#4059D6",
     scopes: [
       "entity.name.function.arc",
       "support.function.builtin.arc",
@@ -121,7 +121,7 @@ export const tokens = {
   },
   channelVariable: {
     dark: "#61AFEF",
-    light: "#0070C1",
+    light: "#009AC4",
     scopes: [],
   },
   block: {
