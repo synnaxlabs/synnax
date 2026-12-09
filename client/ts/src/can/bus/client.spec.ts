@@ -284,7 +284,7 @@ describe("CAN bus", async () => {
       const s = await create();
       await client.can.buses.dispatch(
         s.key,
-        can.bus.set({ path: ["fd"], value: { dataBitrate: 2000000 } }),
+        can.bus.set({ path: ["fd"], value: { data_bitrate: 2000000 } }),
       );
       await client.can.buses.retrieve({ key: s.key });
       await client.can.buses.dispatch(
