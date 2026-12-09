@@ -462,8 +462,7 @@ func plaintextAddress() string {
 			if err != nil {
 				return
 			}
-			_, err = io.ReadFull(conn, make([]byte, 4))
-			Expect(err).ToNot(HaveOccurred())
+			MustSucceed(io.ReadFull(conn, make([]byte, 4)))
 			Expect(conn.Close()).To(Succeed())
 		}
 	}()
