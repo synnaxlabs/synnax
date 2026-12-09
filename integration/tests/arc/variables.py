@@ -977,9 +977,11 @@ class Variables(ArcCase):
         self.wait_for_eq("i64_final", 6)
         self.wait_for_eq("str_final", "x?")
 
-        # The literal section left both bool outputs at 1, so expect 0 from each.
+        # The literal section left both bool outputs at 1. The write of 1 must keep
+        # bool_final at 1, so only the write of 0 can set it to 0.
         self.writer.write("channel_read_bool", 1)
         self.wait_for_eq("bool_initial", 0)
+        self.wait_for_eq("bool_final", 1)
         self.writer.write("channel_read_bool", 0)
         self.wait_for_eq("bool_final", 0)
 
