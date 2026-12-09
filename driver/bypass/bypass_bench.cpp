@@ -228,16 +228,21 @@ static void BM_AuthorityFilter_NonePass(benchmark::State &state) {
 BENCHMARK(BM_AuthorityFilter_NonePass)->DenseRange(0, NUM_WORKLOADS - 1);
 
 // --- Move-based authority filter benchmarks ---
+//
+// Each case frees the last filtered frame while the timer is paused. A free in the
+// timed region measures the allocator, whose cost depends on the cases that ran before.
 
 static void BM_AuthorityFilterMove_AllPass(benchmark::State &state) {
     const auto &w = WORKLOADS[state.range(0)];
     driver::control::States states;
     x::control::Subject subject{.key = "bench-key", .name = "bench"};
+    x::telem::Frame filtered;
     for (auto _: state) {
         state.PauseTiming();
+        filtered = {};
         auto frame = make_frame(w.channels, w.samples);
         state.ResumeTiming();
-        auto filtered = states.filter(std::move(frame), subject);
+        filtered = states.filter(std::move(frame), subject);
         benchmark::DoNotOptimize(filtered);
     }
     state.SetBytesProcessed(
@@ -268,11 +273,13 @@ static void BM_AuthorityFilterMove_HalfPass(benchmark::State &state) {
             states.apply(update);
         }
     }
+    x::telem::Frame filtered;
     for (auto _: state) {
         state.PauseTiming();
+        filtered = {};
         auto frame = make_frame(w.channels, w.samples);
         state.ResumeTiming();
-        auto filtered = states.filter(std::move(frame), subject);
+        filtered = states.filter(std::move(frame), subject);
         benchmark::DoNotOptimize(filtered);
     }
     state.SetLabel(w.name);
@@ -298,11 +305,13 @@ static void BM_AuthorityFilterMove_NonePass(benchmark::State &state) {
         );
         states.apply(update);
     }
+    x::telem::Frame filtered;
     for (auto _: state) {
         state.PauseTiming();
+        filtered = {};
         auto frame = make_frame(w.channels, w.samples);
         state.ResumeTiming();
-        auto filtered = states.filter(std::move(frame), subject);
+        filtered = states.filter(std::move(frame), subject);
         benchmark::DoNotOptimize(filtered);
     }
     state.SetLabel(w.name);
