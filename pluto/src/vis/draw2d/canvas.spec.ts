@@ -302,18 +302,6 @@ describe("Canvas", () => {
     });
   });
 
-  describe("hairlineWidth", () => {
-    it.each([
-      [1, 1],
-      [2, 0.5],
-      [4, 0.25],
-    ])("should return one device pixel at dpr %i", (dpr, expected) => {
-      const [canvas] = create();
-      canvas.reset(dpr);
-      expect(canvas.hairlineWidth).toEqual(expected);
-    });
-  });
-
   describe("fillText", () => {
     it("should draw text at its position", () => {
       const [canvas, fake] = create();

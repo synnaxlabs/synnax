@@ -44,6 +44,22 @@ class Label extends aether.Leaf<typeof labelStateZ> {
   }
 }
 
+/** A prose font, with kerning pairs in KERNED. */
+const PROSE = theme.fontString(theme.SYNNAX_LIGHT, { level: "h1" });
+const KERNED = "AVA To Ta WAV";
+
+let measured: text.Service | null = null;
+
+/** Keeps the text service of the render context it mounts in. */
+class Measurer extends aether.Leaf<typeof labelStateZ> {
+  static readonly TYPE = "test.Measurer";
+  override schema = labelStateZ;
+
+  override afterUpdate(ctx: aether.Context): void {
+    measured = render.Context.use(ctx).text;
+  }
+}
+
 type TextStyle = Pick<
   OffscreenCanvasRenderingContext2D,
   "font" | "fillStyle" | "textAlign" | "textBaseline"
@@ -87,6 +103,29 @@ const loadedInkWidth = (): number => {
 describe("Canvas", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("should measure text as wide as the canvas draws it", () => {
+    const stack = buildStack({
+      registry: { ...canvas.REGISTRY, [Measurer.TYPE]: Measurer },
+    });
+    const canvasPath = [...stack.basePath, "canvas"];
+    const lower2dCanvas = new OffscreenCanvas(0, 0);
+    stack.driver.update(canvasPath, canvas.Canvas.TYPE, {
+      bootstrap: true,
+      glCanvas: new OffscreenCanvas(0, 0),
+      lower2dCanvas,
+      upper2dCanvas: new OffscreenCanvas(0, 0),
+      region: box.construct(0, 0, WIDTH, HEIGHT),
+      dpr: 1,
+      os: "macOS",
+    });
+    stack.driver.update([...canvasPath, "measurer"], Measurer.TYPE, {});
+    const drawn = lower2dCanvas.getContext("2d");
+    if (drawn == null || measured == null) throw new Error("no render context");
+    drawn.font = PROSE;
+    expect(measured.width(KERNED, PROSE)).toEqual(drawn.measureText(KERNED).width);
+    stack.driver.delete([aetherTest.ROOT_KEY]);
   });
 
   it("should redraw atlas text with a font that loads after the first draw", async () => {

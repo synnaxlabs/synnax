@@ -342,7 +342,7 @@ export class Scale
     }
   }
 
-  private renderFill(ctx: draw2d.Canvas, bar: box.Box, ratio: number): void {
+  private renderFill(canvas: draw2d.Canvas, bar: box.Box, ratio: number): void {
     const { borderRadius } = this.state;
     const { fillColor } = this.internal;
     const zero = this.zeroEdge(bar);
@@ -363,21 +363,21 @@ export class Scale
     if (cornerRadii != null) {
       // Scissor to the filled rectangle so the liquid surface is flat, then fill the
       // full rounded bar so the tank's rounded corners are preserved at the fill edges.
-      const restore = ctx.scissor(region);
-      ctx.beginPath();
-      ctx.roundRect(
+      const restore = canvas.scissor(region);
+      canvas.beginPath();
+      canvas.roundRect(
         box.left(bar),
         box.top(bar),
         box.width(bar),
         box.height(bar),
         draw2d.domRadii(cornerRadii),
       );
-      ctx.fillStyle = color.hex(fillColor);
-      ctx.fill();
+      canvas.fillStyle = color.hex(fillColor);
+      canvas.fill();
       restore();
       return;
     }
-    ctx.box({ region, fill: fillColor, radius: borderRadius });
+    canvas.box({ region, fill: fillColor, radius: borderRadius });
   }
 
   /**
@@ -423,22 +423,22 @@ export class Scale
    * Fills a triangle with its point at tip, opening away from it along the axis the
    * readout is offset on, so the caret always aims back at the value.
    */
-  private drawCaret(ctx: draw2d.Canvas, tip: xy.XY): void {
+  private drawCaret(canvas: draw2d.Canvas, tip: xy.XY): void {
     const dir = this.outwardOf(this.state.caretSide);
     const horizontal = this.caretAxis === "x";
     const base = (horizontal ? tip.x : tip.y) + dir * CARET_SIZE;
-    ctx.beginPath();
-    ctx.moveTo(tip.x, tip.y);
+    canvas.beginPath();
+    canvas.moveTo(tip.x, tip.y);
     if (horizontal) {
-      ctx.lineTo(base, tip.y - CARET_SIZE);
-      ctx.lineTo(base, tip.y + CARET_SIZE);
+      canvas.lineTo(base, tip.y - CARET_SIZE);
+      canvas.lineTo(base, tip.y + CARET_SIZE);
     } else {
-      ctx.lineTo(tip.x - CARET_SIZE, base);
-      ctx.lineTo(tip.x + CARET_SIZE, base);
+      canvas.lineTo(tip.x - CARET_SIZE, base);
+      canvas.lineTo(tip.x + CARET_SIZE, base);
     }
-    ctx.closePath();
-    ctx.fillStyle = color.hex(this.caretColor);
-    ctx.fill();
+    canvas.closePath();
+    canvas.fillStyle = color.hex(this.caretColor);
+    canvas.fill();
   }
 
   /**

@@ -308,7 +308,7 @@ export const drawFills = (
  * the plot edge fades out. A running bar whose end is in view ends in a pulsing head.
  */
 export const drawBars = (
-  ctx: draw2d.Canvas,
+  canvas: draw2d.Canvas,
   t: theme.Theme,
   bars: Bar[],
   region: box.Box,
@@ -323,10 +323,10 @@ export const drawBars = (
   order.forEach((bar) => {
     const b = barBox(bar, region, lanes);
     const lit = sameRange(bar, hovered);
-    ctx.globalAlpha = hovered != null && !lit ? DIMMED_ALPHA : 1;
+    canvas.globalAlpha = hovered != null && !lit ? DIMMED_ALPHA : 1;
     if (isThin(bar.lane)) {
-      ctx.fillStyle = color.hex(bar.display);
-      ctx.fillRect(box.left(b), box.top(b), box.width(b), box.height(b));
+      canvas.fillStyle = color.hex(bar.display);
+      canvas.fillRect(box.left(b), box.top(b), box.width(b), box.height(b));
       return;
     }
     const cutLeft = bar.startCut || bar.start < box.left(region);
@@ -338,30 +338,30 @@ export const drawBars = (
     const fill = color.over(bar.color, t.colors.gray.l0, tint);
     const stroke = color.setOpacity(bar.display, s.stroke);
     const paint = (c: color.Color): string | CanvasGradient =>
-      cutLeft || cutRight ? fadeEdges(ctx, b, c, cutLeft, cutRight) : color.hex(c);
-    ctx.beginPath();
-    ctx.roundRect(box.left(b), box.top(b), box.width(b), box.height(b), radii);
-    ctx.fillStyle = paint(fill);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.roundRect(
+      cutLeft || cutRight ? fadeEdges(canvas, b, c, cutLeft, cutRight) : color.hex(c);
+    canvas.beginPath();
+    canvas.roundRect(box.left(b), box.top(b), box.width(b), box.height(b), radii);
+    canvas.fillStyle = paint(fill);
+    canvas.fill();
+    canvas.beginPath();
+    canvas.roundRect(
       box.left(b) + 0.5,
       box.top(b) + 0.5,
       box.width(b) - 1,
       box.height(b) - 1,
       radii,
     );
-    ctx.strokeStyle = paint(stroke);
-    ctx.lineWidth = 1;
-    ctx.setLineDash([]);
-    ctx.stroke();
+    canvas.strokeStyle = paint(stroke);
+    canvas.lineWidth = 1;
+    canvas.setLineDash([]);
+    canvas.stroke();
     let x1 = box.right(b) - LABEL_PADDING;
     if (bar.running && !cutRight) {
-      drawHead(ctx, b, radii, bar.display, now);
+      drawHead(canvas, b, radii, bar.display, now);
       x1 -= HEAD_SPACE;
     }
     drawLabel(
-      ctx,
+      canvas,
       t,
       bar.range.name,
       timeOf(bar, now),
@@ -371,7 +371,7 @@ export const drawBars = (
       withLightness(bar.display, s.label),
     );
   });
-  ctx.globalAlpha = 1;
+  canvas.globalAlpha = 1;
 };
 
 // Draws the name from x0, and the time against x1 when both fit.
@@ -432,13 +432,13 @@ const clockOf = (span: TimeSpan): string => {
 
 // Returns a fill that fades out over each cut end of the box.
 const fadeEdges = (
-  ctx: draw2d.Canvas,
+  canvas: draw2d.Canvas,
   b: box.Box,
   c: color.Color,
   cutLeft: boolean,
   cutRight: boolean,
 ): CanvasGradient => {
-  const gradient = ctx.createLinearGradient(box.left(b), 0, box.right(b), 0);
+  const gradient = canvas.createLinearGradient(box.left(b), 0, box.right(b), 0);
   const f = Math.min(0.5, FADE_WIDTH / box.width(b));
   const solid = color.hex(c);
   const clear = color.hex(color.setOpacity(c, 0));
@@ -452,7 +452,7 @@ const fadeEdges = (
 // Draws a bright cap that bends around the right corners of the box, with a glow inside
 // the bar that pulses.
 const drawHead = (
-  ctx: draw2d.Canvas,
+  canvas: draw2d.Canvas,
   b: box.Box,
   radii: number[],
   c: color.Color,
@@ -461,26 +461,26 @@ const drawHead = (
   const x = box.right(b);
   const phase = (now.milliseconds % PULSE_PERIOD) / PULSE_PERIOD;
   const alpha = HEAD_GLOW_ALPHA * (0.5 + 0.5 * Math.cos(2 * Math.PI * phase));
-  const glow = ctx.createLinearGradient(x - HEAD_GLOW, 0, x, 0);
+  const glow = canvas.createLinearGradient(x - HEAD_GLOW, 0, x, 0);
   glow.addColorStop(0, color.hex(color.setOpacity(c, 0)));
   glow.addColorStop(1, color.hex(color.setOpacity(c, alpha)));
-  ctx.beginPath();
-  ctx.roundRect(box.left(b), box.top(b), box.width(b), box.height(b), radii);
-  ctx.fillStyle = glow;
-  ctx.fill();
+  canvas.beginPath();
+  canvas.roundRect(box.left(b), box.top(b), box.width(b), box.height(b), radii);
+  canvas.fillStyle = glow;
+  canvas.fill();
   const radius = radii[1];
   const corner = Math.max(0, radius - HEAD_WIDTH / 2);
   const r = x - HEAD_WIDTH / 2;
   const top = box.top(b) + HEAD_WIDTH / 2;
   const bottom = box.bottom(b) - HEAD_WIDTH / 2;
-  ctx.beginPath();
-  ctx.moveTo(r - radius, top);
-  ctx.arcTo(r, top, r, bottom, corner);
-  ctx.arcTo(r, bottom, r - radius, bottom, corner);
-  ctx.lineTo(r - radius, bottom);
-  ctx.strokeStyle = color.hex(c);
-  ctx.lineWidth = HEAD_WIDTH;
-  ctx.stroke();
+  canvas.beginPath();
+  canvas.moveTo(r - radius, top);
+  canvas.arcTo(r, top, r, bottom, corner);
+  canvas.arcTo(r, bottom, r - radius, bottom, corner);
+  canvas.lineTo(r - radius, bottom);
+  canvas.strokeStyle = color.hex(c);
+  canvas.lineWidth = HEAD_WIDTH;
+  canvas.stroke();
 };
 
 const DAY = 86_400_000_000_000n;

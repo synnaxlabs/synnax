@@ -565,7 +565,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       radius: HOVER_CIRCLE_INNER_RADIUS,
       position,
     });
-    this.upper2d.text({
+    upper2d.text({
       text: measureModeText(this.state.mode),
       position,
       font: this.internal.modeFont,

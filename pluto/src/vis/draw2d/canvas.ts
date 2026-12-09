@@ -231,11 +231,6 @@ export class Canvas {
     this.zoom = this.zooms.pop() ?? 1;
   }
 
-  /** @returns the width in CSS pixels of a single device pixel. */
-  get hairlineWidth(): number {
-    return 1 / this.dpr;
-  }
-
   get font(): string {
     return this.cachedFont ?? this.ctx.font;
   }
