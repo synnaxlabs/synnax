@@ -31,7 +31,9 @@ Keep in the parent:
 - Each wait for CI, review, or the merge queue, and "babysit until merged" or "drive to
   5/5 and green". Watch with one Monitor or `/loop`, and spawn a new subagent per fix
   that the watch finds.
-- A restack or update of a whole stack. Give one layer to each agent at most.
+- Each restack. The session that created a stack owns it, and only the owner restacks,
+  with `gh stack sync`, or `gh stack rebase` then `gh stack push`, and only for a
+  conflict with the parent or a broken stack. Give one layer to each agent at most.
 - Work on a branch that the owner or another agent pushes at the same time.
 - A lookup of a few commands that you can run yourself.
 
@@ -50,8 +52,10 @@ Stop and report when: <CI or review is needed | someone else pushed | a decision
 Facts already checked: <PR, head SHA, base, what is ruled out, the logs you read>.
 Branch owner: <who else can push this branch>. Fetch before each push.
 Hard rules:
-- Never force-push: no --force, --force-with-lease, +refspec, amend or rebase of a
-  pushed commit. Update a branch with scripts/agent/git-sync-pr <pr>.
+- Never force-push: no -f, --force, --force-with-lease, or +refspec. Push plain
+  commits. When a push is rejected, run scripts/agent/git-sync-pr <pr>.
+- Never restack, rebase, or merge the parent into a stack layer. If the layer
+  conflicts with its parent, stop and report it: the stack's owner restacks.
 - Push first, checks after. Open or update the PR as soon as the change is coherent,
   then run the checks for the languages you touched and push fixes as new commits.
 - Do not wait for CI or review. Push, report the head SHA, and stop.
@@ -74,7 +78,8 @@ For an agent in an isolated worktree, add these lines. The guard refuses the res
   second git in one command.
 - Put a script in a file with the Write tool, then run it by path with literal
   arguments. No heredoc scripts in Bash, and no `bash x.sh`.
-- Update a PR branch with `scripts/agent/git-sync-pr <pr>`.
+- After a rejected push, run `scripts/agent/git-sync-pr <pr>`. It merges the remote
+  head, never a stack parent, and pushes plain.
 - Answer a review thread with `scripts/agent/gh-thread-reply <pr> <thread id> <body
   file>`, and resolve one that a pushed commit fixed with
   `scripts/agent/gh-thread-resolve <thread id>`.
@@ -104,7 +109,7 @@ Report, as your last message:
    can change after it.
 2. If the report is a status line ("waiting for the build"), the agent stopped early.
    Send it a message to finish, or spawn a new agent with the facts it found.
-3. After a push to a stack, check each PR for a force-push:
+3. Check each PR the agent pushed for a force-push:
    `gh api repos/synnaxlabs/synnax/issues/<n>/timeline --jq '.[] | select(.event == "head_ref_force_pushed")'`.
 4. Give the next wait to your own watch, not to the agent.
 
