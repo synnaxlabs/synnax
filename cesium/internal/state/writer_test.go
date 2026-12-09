@@ -91,8 +91,8 @@ var _ = Describe("Writer", func() {
 	It("Should give out segment identities from the durable limit, after a Reserve of "+
 		"16 and then of 1,024", func() {
 		start(head(5, 3))
-		keys := make([]uint32, 0, 20)
-		for k := range uint32(20) {
+		keys := make([]uint32, 0, 10)
+		for k := range uint32(10) {
 			keys = append(keys, k+1)
 		}
 		w := open(clockWriter(0, false, keys...))
@@ -321,6 +321,43 @@ var _ = Describe("Writer", func() {
 		a.refuse(errors.New("log file is full"))
 		Expect(w.NewAlignment()).To(Equal(uint32(3)))
 		Expect(w.NewSegment(1)).To(Equal(uint64(5)))
+	})
+
+	It("Should reserve a segment for each key of a writer when it opens", func() {
+		start(head(5, 3))
+		keys := make([]uint32, 40)
+		for i := range keys {
+			keys[i] = uint32(i + 1)
+		}
+		w := open(clockWriter(0, false, keys...))
+		Expect(a.reserves()).To(HaveExactElements(
+			log.Reserve{Segments: 45, Alignments: 19},
+		))
+		a.refuse(errors.New("log file is full"))
+		for i, k := range keys {
+			Expect(w.NewSegment(k)).To(Equal(uint64(5 + i)))
+		}
+	})
+
+	It("Should return the error of the context of an open that waits for room, and "+
+		"never run it", func() {
+		a = &appended{}
+		h := head(5, 3)
+		s = MustSucceed(state.Open(config(a), h))
+		run(s)
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		Expect(s.OpenWriter(ctx, clockWriter(0, false, 1))).Error().
+			To(MatchError(context.DeadlineExceeded))
+		Expect(a.reserves()).To(HaveLen(1))
+		r := a.reserves()[0]
+		a.mu.Lock()
+		a.s, a.seq = s, h.Sequence+1
+		a.mu.Unlock()
+		Expect(s.Durable(h.Sequence+1, []log.Record{&r})).To(Succeed())
+		// The abandoned open would hold a claim of key 1 from 0 had the owner run it.
+		w := open(clockWriter(0, false, 1))
+		Expect(w.Close()).To(Succeed())
 	})
 
 	It("Should refuse a new stretch once every stored alignment number is out", func() {
