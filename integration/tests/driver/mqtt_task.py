@@ -226,16 +226,10 @@ class MQTTReadTaskCase(MQTTBrokerCase, ReadTaskCase[mqtt.ReadTask]):
         """Create the channels of the task and return its entries."""
         ...
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> mqtt.ReadTask:
+    @override
+    def create_task(self) -> mqtt.ReadTask:
         return mqtt.ReadTask(
-            name=task_name,
+            name=self.task_name,
             device=self.broker_key(),
             entries=self.create_channels(self.client),
         )
@@ -261,16 +255,10 @@ class MQTTWriteTaskCase(MQTTBrokerCase, WriteTaskCase[mqtt.WriteTask]):
         """Create the command channels of the task and return its targets."""
         ...
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> mqtt.WriteTask:
+    @override
+    def create_task(self) -> mqtt.WriteTask:
         return mqtt.WriteTask(
-            name=task_name,
+            name=self.task_name,
             device=self.broker_key(),
             targets=self.create_channels(self.client),
         )

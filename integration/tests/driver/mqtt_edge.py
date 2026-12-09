@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import override
 
 import synnax as sy
 from framework.utils import create_indexed_channel
@@ -32,14 +33,8 @@ class MQTTEdgeNode(MQTTBrokerCase, WriteTaskCase[mqtt.EdgeTask]):
 
     task_name = "MQTT Sparkplug Edge Node"
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> mqtt.EdgeTask:
+    @override
+    def create_task(self) -> mqtt.EdgeTask:
         idx = create_index(self.client, "mqtt_edge_node_time")
         temperature = create_channel(
             self.client,
@@ -61,7 +56,7 @@ class MQTTEdgeNode(MQTTBrokerCase, WriteTaskCase[mqtt.EdgeTask]):
             index=cmd_idx.key,
         )
         return mqtt.EdgeTask(
-            name=task_name,
+            name=self.task_name,
             device=self.broker_key(),
             group=GROUP,
             edge_node=EDGE_NODE,
