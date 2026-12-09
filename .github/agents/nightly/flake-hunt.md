@@ -6,13 +6,13 @@ Find tests that failed and then passed on a retry, and fix the cause.
 
 The "Repeat flakes" section below holds `.github/flakes.json` from `main`: the test
 files (`path`) that got two or more flake fixes (`fixes`, the PR numbers), and the date
-of the newest one (`last_fixed`). Work the "Start here" entries first when there are
-any, then the repeat flakes from the top, then the steps under "Other flakes". For each
-entry, read the earlier fixes (`git log --oneline -- <path>`). Skip an entry only when a
-fix of its file merged after `last_fixed` and the CI search under "Other flakes" finds
-no failure of the file after that fix. Name each skipped entry in the report. When an
-entry has no `last_fixed`, use the newest commit of the entry's lines in
-`git blame main -- .github/flakes.json`.
+of the newest one (`last_fixed`). First run steps 1 to 3 under "Other flakes" and keep
+their failures. Then work the "Start here" entries when there are any, then the repeat
+flakes from the top, then the rest of the flakes from steps 1 to 3. For each entry, read
+the earlier fixes (`git log --oneline -- <path>`). Skip an entry only when a fix of its
+file merged after `last_fixed` and steps 1 to 3 found no failure of the file after that
+fix. Name each skipped entry in the report. When an entry has no `last_fixed`, use the
+newest commit of the entry's lines in `git blame main -- .github/flakes.json`.
 
 A second fix of a flake must remove its cause: replace the wall-clock wait with an
 injected clock or a wait on the event, or remove the race. Run the test in a loop under
