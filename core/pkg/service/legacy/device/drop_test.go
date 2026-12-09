@@ -34,27 +34,36 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-// failingTx fails each Delete of a key that fails holds, and each iterator whose lower
-// bound it holds.
+// failingTx fails each Delete of a key that deletes holds, and each iterator whose
+// lower bound iters holds.
 type failingTx struct {
 	gorp.Tx
-	fails func(key []byte) bool
+	deletes func(key []byte) bool
+	iters   func(key []byte) bool
 }
 
 var errInjected = errors.New("injected")
 
 func (t failingTx) Delete(ctx context.Context, key []byte) error {
-	if t.fails(key) {
+	if t.deletes(key) {
 		return errInjected
 	}
 	return t.Tx.Delete(ctx, key)
 }
 
 func (t failingTx) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
-	if t.fails(opts.LowerBound) {
+	if t.iters(opts.LowerBound) {
 		return nil, errInjected
 	}
 	return t.Tx.OpenIterator(opts)
+}
+
+func always([]byte) bool { return true }
+
+func never([]byte) bool { return false }
+
+func isQuarantine(key []byte) bool {
+	return bytes.HasPrefix(key, []byte("sy_device_quarantine/"))
 }
 
 var _ = Describe("DropMigration", func() {
@@ -201,29 +210,31 @@ var _ = Describe("DropMigration", func() {
 		Expect(got.Objects).To(Equal([]resource.ID{rackID, all}))
 	})
 
-	DescribeTable("Should return the error of a failed write", func(
+	DescribeTable("Should return the error of a failed read or write", func(
 		ctx SpecContext,
-		fails func(key []byte) bool,
+		tx func(gorp.Tx) failingTx,
 	) {
 		Expect(ddb.Set(ctx, []byte("sy_device_quarantine/old"), []byte("{}"))).
 			To(Succeed())
-		tx := ddb.OpenTx()
-		defer func() { Expect(tx.Close()).To(Succeed()) }()
+		base := ddb.OpenTx()
+		defer func() { Expect(base.Close()).To(Succeed()) }()
 		Expect(svc.DropMigration(policies).Run(
 			ctx,
-			failingTx{Tx: tx, fails: fails},
+			tx(base),
 			alamos.Instrumentation{},
 		)).To(MatchError(errInjected))
 	},
-		Entry("on a read", func([]byte) bool { return true }),
-		Entry("on a device delete", func(key []byte) bool {
-			return !bytes.HasPrefix(key, []byte("sy_device_quarantine/"))
+		Entry("on a device read", func(base gorp.Tx) failingTx {
+			return failingTx{Tx: base, deletes: never, iters: always}
 		}),
-		Entry("on a quarantine read", func(key []byte) bool {
-			return bytes.Equal(key, []byte("sy_device_quarantine/"))
+		Entry("on a device delete", func(base gorp.Tx) failingTx {
+			return failingTx{Tx: base, deletes: always, iters: never}
 		}),
-		Entry("on a quarantine delete", func(key []byte) bool {
-			return bytes.HasPrefix(key, []byte("sy_device_quarantine/old"))
+		Entry("on a quarantine read", func(base gorp.Tx) failingTx {
+			return failingTx{Tx: base, deletes: never, iters: isQuarantine}
+		}),
+		Entry("on a quarantine delete", func(base gorp.Tx) failingTx {
+			return failingTx{Tx: base, deletes: isQuarantine, iters: never}
 		}),
 	)
 
