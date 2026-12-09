@@ -49,6 +49,12 @@ var _ = Describe("Closer", func() {
 			Expect(closer.Close()).To(Succeed())
 			Expect(callCount).To(Equal(2))
 		})
+
+		It("should panic when Close is called on a nil CloserFunc", func() {
+			var closer io.CloserFunc
+			Expect(func() { Expect(closer.Close()).To(Succeed()) }).
+				To(PanicWith(MatchError("io: Close called on a nil closer")))
+		})
 	})
 
 	Describe("NoFailCloserFunc", func() {
@@ -69,7 +75,8 @@ var _ = Describe("Closer", func() {
 		It("should panic when Close is called on a nil NoFailCloserFunc", func() {
 			var closer io.NoFailCloserFunc
 			Expect(closer).To(BeNil())
-			Expect(func() { Expect(closer.Close()).To(Succeed()) }).To(Panic())
+			Expect(func() { Expect(closer.Close()).To(Succeed()) }).
+				To(PanicWith(MatchError("io: Close called on a nil closer")))
 		})
 	})
 
@@ -160,7 +167,8 @@ var _ = Describe("Closer", func() {
 		It("should panic on nil closer", func() {
 			closer1 := io.CloserFunc(func() error { return nil })
 			multi := io.MultiCloser{closer1, nil}
-			Expect(func() { Expect(multi.Close()).To(Succeed()) }).To(Panic())
+			Expect(func() { Expect(multi.Close()).To(Succeed()) }).
+				To(PanicWith(MatchError("io: Close called on a nil closer")))
 		})
 
 		Describe("Integration tests", func() {
