@@ -461,10 +461,10 @@ describe("reduce.Reducer", () => {
     const o = spanned(op(ramp(6), ramp(6)), 0, 6);
     const next = spanned(op(ramp(2, alignment(1, 0)), ramp(2, alignment(1, 0))), 6, 8);
     const ops = new reduce.Reducer().reduce([o, next], "min_max", 4);
-    const values = Array.from(line.edgeSegments(line.chain(ops), scale.XY.IDENTITY));
+    const values = Array.from(line.capsules(line.chain(ops), scale.XY.IDENTITY));
     const ends: number[][] = [];
-    for (let i = 0; i < values.length; i += line.EDGE_SEGMENT_VALUES)
-      ends.push(values.slice(i + 2, i + 6));
+    for (let i = 0; i < values.length; i += line.CAPSULE_VALUES)
+      ends.push(values.slice(i, i + line.CAPSULE_VALUES));
     expect(ends).toContainEqual([5, 5, 0, 0]);
   });
 

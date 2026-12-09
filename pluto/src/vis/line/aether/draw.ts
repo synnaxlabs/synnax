@@ -157,59 +157,36 @@ export const chain = (ops: DrawOperation[]): Chain => {
 /** Places a sample of data, as a scale does. */
 export type Place = Pick<scale.XY, "pos">;
 
-/** @returns the place of sample i of op. */
-export const placeOf = (op: DrawOperation, i: number, place: Place): xy.XY =>
+// Returns the place of sample i of op.
+const placeOf = (op: DrawOperation, i: number, place: Place): xy.XY =>
   place.pos({
     x: Number(op.x.at(op.xOffset + i, true)),
     y: Number(op.y.at(op.yOffset + i, true)),
   });
 
-/** The count of float32 values of each segment that {@link edgeSegments} returns. */
-export const EDGE_SEGMENT_VALUES = 10;
+/** The count of float32 values of each capsule that {@link capsules} returns. */
+export const CAPSULE_VALUES = 4;
 
 /**
- * @returns the segments of a chain that a draw from the samples of one series cannot
- * hold: the first and last segment of each finite run, and the segment joining each op
- * to the next. Each segment holds the x and y, from {@link placeOf}, of the sample
- * before it, of its start, of its end, and of the sample after it, then 1 if the line
- * goes on to the sample before it and 1 if it goes on to the sample after it, else 0. A
- * sample the line does not go on to repeats the end beside it.
+ * @returns the segments of a chain that the draw of a run does not hold, as the x and y
+ * of the start and of the end of each, from place: the first and the last segment of
+ * each finite run, every segment of a run of three samples, and the segment that joins
+ * each op to the next.
  */
-export const edgeSegments = ({ ops, joined }: Chain, place: Place): Float32Array => {
-  const at = (op: DrawOperation, i: number): xy.XY => placeOf(op, i, place);
-  const finite = ({ x, y }: xy.XY): boolean => Number.isFinite(x) && Number.isFinite(y);
-  const last = (op: DrawOperation): xy.XY => at(op, Math.max(op.count - 1, 0));
-  // The samples of the line before and after sample j of ops[i], where it goes on.
-  const before = (i: number, j: number): xy.XY | undefined => {
-    if (j > 0) {
-      const p = at(ops[i], j - 1);
-      return finite(p) ? p : undefined;
-    }
-    return joined[i - 1] === true ? last(ops[i - 1]) : undefined;
-  };
-  const after = (i: number, j: number): xy.XY | undefined => {
-    if (j + 1 < ops[i].count) {
-      const p = at(ops[i], j + 1);
-      return finite(p) ? p : undefined;
-    }
-    return joined[i] ? at(ops[i + 1], 0) : undefined;
-  };
+export const capsules = ({ ops, joined }: Chain, place: Place): Float32Array => {
   const values: number[] = [];
-  const push = (start: xy.XY, end: xy.XY, prev?: xy.XY, next?: xy.XY): void => {
-    const b = prev ?? start;
-    const a = next ?? end;
-    values.push(b.x, b.y, start.x, start.y, end.x, end.y, a.x, a.y);
-    values.push(prev == null ? 0 : 1, next == null ? 0 : 1);
+  const push = (a: DrawOperation, i: number, b: DrawOperation, j: number): void => {
+    const start = placeOf(a, i, place);
+    const end = placeOf(b, j, place);
+    values.push(start.x, start.y, end.x, end.y);
   };
   ops.forEach((op, i) => {
     for (const [first, count] of finiteRuns(op)) {
-      const ends = count === 2 ? [first] : [first, first + count - 2];
-      for (const j of ends)
-        push(at(op, j), at(op, j + 1), before(i, j), after(i, j + 1));
+      const last = first + count - 2;
+      push(op, first, op, first + 1);
+      if (last > first) push(op, last, op, last + 1);
     }
-    if (!joined[i]) return;
-    const j = Math.max(op.count - 1, 0);
-    push(last(op), at(ops[i + 1], 0), before(i, j), after(i + 1, 0));
+    if (joined[i]) push(op, Math.max(op.count - 1, 0), ops[i + 1], 0);
   });
   return new Float32Array(values);
 };

@@ -71,22 +71,20 @@ describe("line", () => {
       dataToDecimalScale: scale.XY.IDENTITY,
     };
 
-    // The attribute locations of the line programs for the x and y of the start and end
-    // sample of a segment, and of the samples before and after it.
+    // The attribute locations of the line programs for the x and y of the sample before
+    // a segment, its start and end samples, and the sample after it.
     const LOC = {
-      x0: 1,
-      x1: 2,
-      y0: 3,
-      y1: 4,
-      xBefore: 5,
-      yBefore: 6,
-      xAfter: 7,
+      xBefore: 1,
+      x0: 2,
+      x1: 3,
+      xAfter: 4,
+      yBefore: 5,
+      y0: 6,
+      y1: 7,
       yAfter: 8,
     };
-    // The location that says whether the line goes on before and after a segment.
-    const JOINED = 9;
-    // Edge segments hold ten float32 values each.
-    const EDGE_STRIDE = 40;
+    // Capsules hold four float32 values each.
+    const CAPSULE_STRIDE = 16;
     const isDraw = (c: { op: string }): boolean => c.op === "drawArraysInstanced";
     const isPointer = (c: { op: string }): boolean =>
       c.op === "vertexAttribPointer" || c.op === "vertexAttribIPointer";
@@ -137,7 +135,8 @@ describe("line", () => {
       return draws;
     };
 
-    const isEdge = (d: Draw): boolean => d.pointers.get(LOC.x0)?.stride === EDGE_STRIDE;
+    const isEdge = (d: Draw): boolean =>
+      d.pointers.get(LOC.x0)?.stride === CAPSULE_STRIDE;
 
     const mount = (
       x: Series[],
@@ -574,24 +573,24 @@ describe("line", () => {
         expect(m.edges()).toEqual([RUN_EDGES + 1]);
         const upload = m.calls.filter((c) => c.op === "bufferData").at(-1);
         const values = Array.from(upload?.args[1] as Float32Array);
-        // The join comes after the two edge segments of X1, and goes on into both runs.
-        expect(values.slice(2 * 10, 3 * 10)).toEqual([
-          1, 20, 2, 30, 5, 40, 6, 50, 1, 1,
-        ]);
+        // The join comes after the two capsules of X1.
+        expect(values.slice(2 * 4, 3 * 4)).toEqual([2, 30, 5, 40]);
+        // A capsule reads its start as the sample before it, and its end as the sample
+        // after it.
         const edge = m.draws().at(-1);
         const locs = [
-          LOC.xBefore,
-          LOC.yBefore,
-          LOC.x0,
-          LOC.y0,
-          LOC.x1,
-          LOC.y1,
-          LOC.xAfter,
-          LOC.yAfter,
-          JOINED,
+          [LOC.xBefore, LOC.x0],
+          [LOC.yBefore, LOC.y0],
+          [LOC.x1, LOC.xAfter],
+          [LOC.y1, LOC.yAfter],
         ];
-        expect(locs.map((loc) => edge?.pointers.get(loc)?.offset)).toEqual([
-          0, 4, 8, 12, 16, 20, 24, 28, 32,
+        expect(
+          locs.map((pair) => pair.map((loc) => edge?.pointers.get(loc)?.offset)),
+        ).toEqual([
+          [0, 0],
+          [4, 4],
+          [8, 8],
+          [12, 12],
         ]);
       });
 
@@ -649,50 +648,47 @@ describe("line", () => {
         );
       });
 
+      const uniform = (
+        m: ReturnType<typeof mount>,
+        name: string,
+      ): unknown[] | undefined =>
+        m.calls.findLast((c) => (c.args[0] as { name?: string } | null)?.name === name)
+          ?.args;
+
       it("should set its half width and the drawing buffer size in device pixels", () => {
         const m = mount([X1], [Y1], { strokeWidth: 3 });
         m.recorder.resize(PROPS.region, 2);
         m.line.render(PROPS);
-        const uniform = (name: string): unknown[] | undefined =>
-          m.calls.findLast(
-            (c) => (c.args[0] as { name?: string } | null)?.name === name,
-          )?.args;
-        expect(uniform("u_half_width")).toEqual([{ name: "u_half_width" }, 3]);
-        expect(Array.from(uniform("u_viewport")?.[1] as number[])).toEqual([
+        // A line is half its stroke width wide in CSS pixels.
+        expect(uniform(m, "u_half_width")).toEqual([{ name: "u_half_width" }, 1.5]);
+        expect(Array.from(uniform(m, "u_viewport")?.[1] as number[])).toEqual([
           1600, 1200,
         ]);
       });
 
-      // The shader compares each segment with its neighbors by distance, so the samples
-      // that a run and its edge segments share must hold the same values.
-      it.each([
-        { beside: "distinct", x: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], head: 3, tail: 3 },
-        { beside: "equal", x: [0, 1, 2, 2, 4, 5, 6, 6, 8, 9], head: 4, tail: 4 },
-      ])(
-        "should place the samples at each end of a run as its edge segments do, with $beside samples beside them",
-        ({ x, head, tail }) => {
-          const time = { start: 0, end: 100 };
-          const y = x.map((v) => 10 * v + 10);
-          const m = mount([series(x, 0n, time)], [series(y, 0n, time)]);
-          m.line.render(PROPS);
-          const set = (name: string): unknown[] =>
-            m.calls
-              .filter((c) => (c.args[0] as { name?: string } | null)?.name === name)
-              .map((c) => c.args[1]);
-          // The edge segments place their samples in clip space themselves.
-          expect(set("u_count")).toEqual([x.length, 0]);
-          expect(set("u_head")).toEqual([head]);
-          expect(set("u_tail")).toEqual([tail]);
-          const ends = Array.from(set("u_ends")[0] as Float32Array);
-          const upload = m.calls.filter((c) => c.op === "bufferData").at(-1);
-          const edges = Array.from(upload?.args[1] as Float32Array);
-          // The first edge segment holds samples 0 to 2 from its start, and the last
-          // holds samples 7 to 9 from the sample before it.
-          expect(ends.slice(0, 6)).toEqual(edges.slice(2, 8));
-          expect(ends.slice(10)).toEqual(edges.slice(10, 16));
-          expect(ends.slice(6, 10)).toEqual([x[3], y[3], x[6], y[6]]);
-        },
-      );
+      it("should draw a line no thinner than one device pixel", () => {
+        const m = mount([X1], [Y1], { strokeWidth: 1 });
+        m.line.render(PROPS);
+        expect(uniform(m, "u_half_width")).toEqual([{ name: "u_half_width" }, 0.5]);
+      });
+
+      it("should join each inner segment to its neighbors, and draw capsules whole", () => {
+        const m = mount([X1_LONG], [Y1_LONG]);
+        m.line.render(PROPS);
+        const joined = m.calls.flatMap((c, i) => {
+          if (!isDraw(c)) return [];
+          const set = m.calls
+            .slice(0, i)
+            .findLast(
+              (p) => (p.args[0] as { name?: string } | null)?.name === "u_joined",
+            );
+          return [Array.from(set?.args[1] as number[])];
+        });
+        expect(joined).toEqual([
+          [1, 1],
+          [0, 0],
+        ]);
+      });
 
       it("should blend premultiplied color only while it draws", () => {
         const m = mount([X1, X2], [Y1, Y2]);

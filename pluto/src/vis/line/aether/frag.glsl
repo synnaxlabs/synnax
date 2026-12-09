@@ -15,12 +15,14 @@ uniform vec4 u_color;
 uniform float u_half_width;
 // The size of the drawing buffer in device pixels.
 uniform vec2 u_viewport;
+// x is 1 when the line goes on to the sample before the segment, and y is 1 when it
+// goes on to the sample after it, else 0.
+uniform vec2 u_joined;
 
 flat in vec2 v_before;
 flat in vec2 v_start;
 flat in vec2 v_end;
 flat in vec2 v_after;
-flat in vec2 v_joined;
 
 out vec4 fragColor;
 
@@ -55,11 +57,11 @@ void main(void) {
   vec2 p = gl_FragCoord.xy - 0.5 * u_viewport;
   float dist = distance_to(p, v_start, v_end);
   bool zero = v_start == v_end;
-  if (v_joined.x > 0.5) {
+  if (u_joined.x > 0.5) {
     float prev = distance_to(p, v_before, v_start);
     if (prev < dist || (prev == dist && v_before == v_start && !zero)) discard;
   }
-  if (v_joined.y > 0.5) {
+  if (u_joined.y > 0.5) {
     float next = distance_to(p, v_end, v_after);
     if (next < dist || (next == dist && !(zero && v_end != v_after))) discard;
   }

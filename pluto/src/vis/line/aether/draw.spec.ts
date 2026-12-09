@@ -393,10 +393,8 @@ describe("buildDrawOperations", () => {
 });
 
 interface Segment {
-  before?: number[];
   start: number[];
   end: number[];
-  after?: number[];
 }
 
 describe("chain", () => {
@@ -415,22 +413,12 @@ describe("chain", () => {
   const f32 = (...data: number[]): Series => new Series(new Float32Array(data));
   const shifted = (sampleOffset: bigint, ...data: number[]): Series =>
     new Series({ data: new Float32Array(data), sampleOffset });
-  // Returns each edge segment of ops, with the samples the line goes on to around it.
+  // Returns each capsule of ops.
   const segments = (ops: line.DrawOperation[], s = scale.XY.IDENTITY): Segment[] => {
-    const v = Array.from(line.edgeSegments(line.chain(ops), s));
+    const v = Array.from(line.capsules(line.chain(ops), s));
     const out: Segment[] = [];
-    for (let i = 0; i < v.length; i += line.EDGE_SEGMENT_VALUES) {
-      const [bx, by, sx, sy, ex, ey, ax, ay, joinedBefore, joinedAfter] = v.slice(
-        i,
-        i + line.EDGE_SEGMENT_VALUES,
-      );
-      out.push({
-        ...(joinedBefore === 1 ? { before: [bx, by] } : {}),
-        start: [sx, sy],
-        end: [ex, ey],
-        ...(joinedAfter === 1 ? { after: [ax, ay] } : {}),
-      });
-    }
+    for (let i = 0; i < v.length; i += line.CAPSULE_VALUES)
+      out.push({ start: v.slice(i, i + 2), end: v.slice(i + 2, i + 4) });
     return out;
   };
   // Returns the start and end of each segment that joins one op to the next: the
@@ -615,67 +603,61 @@ describe("chain", () => {
     expect(line.chain([b, a]).joined).toEqual([true, false]);
   });
 
-  describe("edge segments", () => {
+  describe("capsules", () => {
     const xs = (count: number): Series =>
       f32(...Array.from({ length: count }, (_, i) => i));
 
-    it("should give a run of two samples one segment that goes on to nothing", () => {
-      expect(segments([op(f32(0, 1), f32(2, 3), 2)])).toEqual([
-        { start: [0, 2], end: [1, 3] },
-      ]);
-    });
-
-    it("should repeat the end beside a sample the line does not go on to", () => {
-      const v = line.edgeSegments(
+    it("should give a run of two samples one capsule", () => {
+      const v = line.capsules(
         line.chain([op(f32(0, 1), f32(2, 3), 2)]),
         scale.XY.IDENTITY,
       );
-      expect(Array.from(v)).toEqual([0, 2, 0, 2, 1, 3, 1, 3, 0, 0]);
+      expect(Array.from(v)).toEqual([0, 2, 1, 3]);
     });
 
-    it("should give a run of three samples two segments that go on to each other", () => {
+    it("should give a run of three samples two capsules", () => {
       expect(segments([op(xs(3), f32(5, 6, 7), 3)])).toEqual([
-        { start: [0, 5], end: [1, 6], after: [2, 7] },
-        { before: [0, 5], start: [1, 6], end: [2, 7] },
+        { start: [0, 5], end: [1, 6] },
+        { start: [1, 6], end: [2, 7] },
       ]);
     });
 
     it("should give only the first and last segment of a longer run", () => {
       expect(segments([op(xs(6), f32(5, 6, 7, 8, 9, 4), 6)])).toEqual([
-        { start: [0, 5], end: [1, 6], after: [2, 7] },
-        { before: [3, 8], start: [4, 9], end: [5, 4] },
+        { start: [0, 5], end: [1, 6] },
+        { start: [4, 9], end: [5, 4] },
       ]);
     });
 
-    it("should not go on across a non-finite sample", () => {
+    it("should split a run at a non-finite sample", () => {
       expect(segments([op(xs(6), f32(5, 6, NaN, 8, 9, 4), 6)])).toEqual([
         { start: [0, 5], end: [1, 6] },
-        { start: [3, 8], end: [4, 9], after: [5, 4] },
-        { before: [3, 8], start: [4, 9], end: [5, 4] },
+        { start: [3, 8], end: [4, 9] },
+        { start: [4, 9], end: [5, 4] },
       ]);
     });
 
-    it("should go on from each end of a joining segment into both ops", () => {
+    it("should give the segment that joins two ops after the ends of the first", () => {
       const a = op(xs(3), f32(5, 6, 7), 3);
       const b = op(f32(3, 4, 5), f32(8, 9, 4), 3);
       expect(segments([a, b])).toEqual([
-        { start: [0, 5], end: [1, 6], after: [2, 7] },
-        { before: [0, 5], start: [1, 6], end: [2, 7], after: [3, 8] },
-        { before: [1, 6], start: [2, 7], end: [3, 8], after: [4, 9] },
-        { before: [2, 7], start: [3, 8], end: [4, 9], after: [5, 4] },
-        { before: [3, 8], start: [4, 9], end: [5, 4] },
+        { start: [0, 5], end: [1, 6] },
+        { start: [1, 6], end: [2, 7] },
+        { start: [2, 7], end: [3, 8] },
+        { start: [3, 8], end: [4, 9] },
+        { start: [4, 9], end: [5, 4] },
       ]);
     });
 
-    it("should go on through an op with one sample", () => {
+    it("should join through an op with one sample", () => {
       const a = op(f32(0, 1), f32(2, 3), 2);
       const lone = op(f32(5), f32(7), 1);
       const c = op(f32(8, 9), f32(4, 6), 2);
       expect(segments([a, lone, c])).toEqual([
-        { start: [0, 2], end: [1, 3], after: [5, 7] },
-        { before: [0, 2], start: [1, 3], end: [5, 7], after: [8, 4] },
-        { before: [1, 3], start: [5, 7], end: [8, 4], after: [9, 6] },
-        { before: [5, 7], start: [8, 4], end: [9, 6] },
+        { start: [0, 2], end: [1, 3] },
+        { start: [1, 3], end: [5, 7] },
+        { start: [5, 7], end: [8, 4] },
+        { start: [8, 4], end: [9, 6] },
       ]);
     });
   });
