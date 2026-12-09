@@ -343,9 +343,9 @@ Cursor::from_proto(const ::api::ranger::pb::Cursor &pb) {
     }
     if (pb.has_name()) cpp.name = pb.name();
     if (pb.has_time_range_start())
-        cpp.time_range_start = ::x::telem::TimeStamp::from_proto(pb.time_range_start());
+        cpp.time_range_start = ::x::telem::Timestamp::from_proto(pb.time_range_start());
     if (pb.has_time_range_end())
-        cpp.time_range_end = ::x::telem::TimeStamp::from_proto(pb.time_range_end());
+        cpp.time_range_end = ::x::telem::Timestamp::from_proto(pb.time_range_end());
     return {cpp, x::errors::NIL};
 }
 
