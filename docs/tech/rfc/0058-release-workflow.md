@@ -37,9 +37,9 @@ survives: every product and package shares one minor, and patches move independe
 Three binary products release by dispatch: Console, Core, Driver. The Python and
 TypeScript packages publish from the same dispatch. Compatible products and packages
 share a major.minor, the train, such as `0.59`. `main` is always releasable: unfinished
-work ships dark behind a flag. No binary publishes on push; a person dispatches every
-release. No file in Git carries a version; the tag is the version, and every manifest
-carries `0.0.0`.
+work ships dark behind a flag (since removed, see §2.4). No binary publishes on push; a
+person dispatches every release. No file in Git carries a version; the tag is the
+version, and every manifest carries `0.0.0`.
 
 ### 2.0 Branching
 
@@ -266,6 +266,9 @@ removes it:
 - **Docs site**: `site/docs/src/flags.ts` reads `FLAG_*` through `astro:env`. Pages opt
   in with `flag` frontmatter (404 when off); `PageNavNode` gains `flag`. Preview deploys
   set every flag on.
+
+SY-5127 removed the Console flags and the `VITE_FLAGS_ENABLED` build input. No surface
+has flags now.
 
 ### 2.5 Out of scope
 
