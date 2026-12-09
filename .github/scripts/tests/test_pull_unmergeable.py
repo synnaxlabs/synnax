@@ -41,13 +41,14 @@ def entry(position: int, state: str, *, mergeable: str = "MERGEABLE") -> dict[st
 
 def gate(e: dict[str, Any], name: str, state: str) -> dict[str, Any]:
     """Returns e with one required gate of its merge group in state."""
-    node = (
-        {"context": name, "state": state}
-        if name == "Review gate"
-        else {"name": name, "conclusion": state}
-    )
-    rollup = {"contexts": {"nodes": [node]}}
-    return {**e, "headCommit": {**e["headCommit"], "statusCheckRollup": rollup}}
+    commit = dict(e["headCommit"])
+    if name == "Review gate":
+        commit["status"] = {"context": {"state": state}}
+    else:
+        runs = {"nodes": [{"conclusion": state}]}
+        other: dict[str, Any] = {"checkRuns": {"nodes": []}}
+        commit["checkSuites"] = {"nodes": [other, {"checkRuns": runs}]}
+    return {**e, "headCommit": commit}
 
 
 def run(
@@ -125,6 +126,11 @@ class TestChoose:
         held = gate(entry(1, "UNMERGEABLE"), name, state)
         running = run(status="in_progress")
         assert choose([held], lambda _: running, NOW) == (held, None)
+
+    def test_should_wait_for_a_review_gate_without_a_status(self) -> None:
+        held = {**entry(1, "UNMERGEABLE")}
+        held["headCommit"] = {"oid": "sha1", "status": None, "checkSuites": None}
+        assert choose([held], lambda _: run(status="in_progress"), NOW) is None
 
     def test_should_wait_for_a_gate_that_passed(self) -> None:
         held = gate(entry(1, "UNMERGEABLE"), "Review gate", "SUCCESS")

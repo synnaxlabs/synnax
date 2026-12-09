@@ -18,7 +18,7 @@ looks at the UNMERGEABLE entry with the lowest position. An entry behind it can 
 only because of it, so the script never looks further. It removes the entry when:
 
 - its pull request conflicts, or the queue could build no merge group for it, or
-- a required gate (GATES) of its merge group failed, or
+- the Review gate or the CodeQL gate of its merge group failed, or
 - the CI run of its merge group failed, and Merge - Rerun no longer reruns it: the run
   is past its first attempt, or it completed more than WAIT ago, or
 - the CI run passed more than WAIT ago, so another required check failed.
@@ -40,7 +40,6 @@ from typing import Any
 
 WAIT = timedelta(minutes=10)
 FAILED = ("failure", "timed_out")
-GATES = ("Review gate", "CodeQL gate")
 GATE_FAILED = ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE")
 NOT_CHECKS = ("OK", "Fail fast", "Wake the shepherd")
 # A job that Fail fast cancels ends after Fail fast saw the failure.
@@ -55,11 +54,11 @@ QUERY = """query($owner: String!, $name: String!) {
           pullRequest { id number mergeable }
           headCommit {
             oid
-            statusCheckRollup {
-              contexts(first: 100) {
-                nodes {
-                  ... on StatusContext { context state }
-                  ... on CheckRun { name conclusion }
+            status { context(name: "Review gate") { state } }
+            checkSuites(first: 50) {
+              nodes {
+                checkRuns(first: 1, filterBy: {checkName: "CodeQL gate"}) {
+                  nodes { conclusion }
                 }
               }
             }
@@ -89,14 +88,17 @@ class CommentFailed(Exception):
 
 
 def failed_gates(commit: dict[str, Any]) -> list[str]:
-    """Returns the required gates that failed on the merge group commit."""
-    rollup = commit.get("statusCheckRollup") or {}
+    """Returns the required gates that failed on the merge group commit: the Review
+    gate commit status and the CodeQL gate check run. Each is read by name, since a
+    merge group commit has more checks than a page holds."""
     failed = []
-    for node in rollup.get("contexts", {}).get("nodes", []):
-        name = node.get("context") or node.get("name")
-        state = node.get("state") or node.get("conclusion")
-        if name in GATES and state in GATE_FAILED:
-            failed.append(name)
+    review = ((commit.get("status") or {}).get("context") or {}).get("state")
+    if review in GATE_FAILED:
+        failed.append("Review gate")
+    suites = (commit.get("checkSuites") or {}).get("nodes", [])
+    runs = [r for s in suites for r in s["checkRuns"]["nodes"]]
+    if any(r["conclusion"] in GATE_FAILED for r in runs):
+        failed.append("CodeQL gate")
     return failed
 
 
