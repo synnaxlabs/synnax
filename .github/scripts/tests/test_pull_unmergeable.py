@@ -9,6 +9,7 @@
 
 import json
 import os
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,7 @@ import pytest
 from scripts_common import FakeGH
 
 import pull_unmergeable
-from pull_unmergeable import choose, reason, sweep
+from pull_unmergeable import CommentFailed, choose, failed_jobs, reason, sweep
 
 REPO = "synnaxlabs/synnax"
 NOW = datetime(2026, 12, 7, 7, 0, tzinfo=UTC)
@@ -36,6 +37,17 @@ def entry(position: int, state: str, *, mergeable: str = "MERGEABLE") -> dict[st
         },
         "headCommit": {"oid": f"sha{position}"},
     }
+
+
+def gate(e: dict[str, Any], name: str, state: str) -> dict[str, Any]:
+    """Returns e with one required gate of its merge group in state."""
+    node = (
+        {"context": name, "state": state}
+        if name == "Review gate"
+        else {"name": name, "conclusion": state}
+    )
+    rollup = {"contexts": {"nodes": [node]}}
+    return {**e, "headCommit": {**e["headCommit"], "statusCheckRollup": rollup}}
 
 
 def run(
@@ -92,9 +104,32 @@ class TestChoose:
         stale = run(attempt=1, updated_at=OLD)
         assert choose([entry(1, "UNMERGEABLE")], lambda _: stale, NOW) is not None
 
-    def test_should_pick_an_entry_whose_run_passed(self) -> None:
-        passed = run(conclusion="success", attempt=1, updated_at=RECENT)
+    def test_should_pick_an_entry_whose_run_passed_long_ago(self) -> None:
+        passed = run(conclusion="success", attempt=1, updated_at=OLD)
         assert choose([entry(1, "UNMERGEABLE")], lambda _: passed, NOW) is not None
+
+    def test_should_wait_after_a_rerun_that_just_passed(self) -> None:
+        passed = run(conclusion="success", attempt=2, updated_at=RECENT)
+        assert choose([entry(1, "UNMERGEABLE")], lambda _: passed, NOW) is None
+
+    def test_should_pick_a_recent_failed_rerun(self) -> None:
+        failed = run(attempt=2, updated_at=RECENT)
+        assert choose([entry(1, "UNMERGEABLE")], lambda _: failed, NOW) is not None
+
+    @pytest.mark.parametrize(
+        ("name", "state"), [("Review gate", "FAILURE"), ("CodeQL gate", "FAILURE")]
+    )
+    def test_should_pick_a_failed_gate_while_ci_runs(
+        self, name: str, state: str
+    ) -> None:
+        held = gate(entry(1, "UNMERGEABLE"), name, state)
+        running = run(status="in_progress")
+        assert choose([held], lambda _: running, NOW) == (held, None)
+
+    def test_should_wait_for_a_gate_that_passed(self) -> None:
+        held = gate(entry(1, "UNMERGEABLE"), "Review gate", "SUCCESS")
+        running = run(status="in_progress")
+        assert choose([held], lambda _: running, NOW) is None
 
     def test_should_wait_for_an_entry_without_a_run(self) -> None:
         assert choose([entry(1, "UNMERGEABLE")], lambda _: None, NOW) is None
@@ -104,15 +139,58 @@ class TestReason:
     """Tests the reason the comment gives."""
 
     def test_should_name_a_conflict(self) -> None:
-        assert "conflicts" in reason(None, [])
+        assert "conflicts" in reason(entry(1, "UNMERGEABLE"), None, [])
 
-    def test_should_name_the_failed_jobs(self) -> None:
-        text = reason(run(), ["Console / Test (ubuntu-latest, 2/3)"])
-        assert "`Console / Test (ubuntu-latest, 2/3)`" in text
+    def test_should_name_a_failed_gate(self) -> None:
+        held = gate(entry(1, "UNMERGEABLE"), "CodeQL gate", "FAILURE")
+        assert "`CodeQL gate` failed" in reason(held, None, [])
+
+    def test_should_name_the_failed_jobs_and_the_conclusion(self) -> None:
+        text = reason(entry(1, "UNMERGEABLE"), run(), ["Console / Test (1/3)"])
+        assert "`Console / Test (1/3)`" in text
         assert "attempt 2" in text
+        assert "`failure`" in text
+
+    def test_should_give_the_real_conclusion_without_failed_jobs(self) -> None:
+        text = reason(entry(1, "UNMERGEABLE"), run(conclusion="startup_failure"), [])
+        assert "`startup_failure`" in text
+        assert "no job ended as failed" in text
 
     def test_should_name_another_check_when_ci_passed(self) -> None:
-        assert "Review gate" in reason(run(conclusion="success"), [])
+        text = reason(entry(1, "UNMERGEABLE"), run(conclusion="success"), [])
+        assert "another required check" in text
+
+
+def job(name: str, conclusion: str, at: str, runner: int | None = 7) -> dict[str, Any]:
+    return {
+        "name": name,
+        "conclusion": conclusion,
+        "runner_id": runner,
+        "completed_at": at,
+    }
+
+
+JOBS = [
+    job("Console / Test (ubuntu-latest, 2/3)", "failure", "2026-12-07T06:20:00Z"),
+    job("Core / Test (ubuntu-latest)", "cancelled", "2026-12-07T06:21:31Z"),
+    job("Fail fast", "failure", "2026-12-07T06:21:30Z"),
+    job("OK", "failure", "2026-12-07T06:21:35Z"),
+]
+
+
+class TestFailedJobs:
+    """Tests the jobs that the comment names."""
+
+    def test_should_name_a_failed_job_but_not_one_fail_fast_cancelled(self) -> None:
+        assert failed_jobs(JOBS) == ["Console / Test (ubuntu-latest, 2/3)"]
+
+    def test_should_name_a_job_that_timed_out_as_cancelled(self) -> None:
+        timeout = job("Integration / driver", "cancelled", "2026-12-07T06:19:00Z")
+        assert "Integration / driver" in failed_jobs([*JOBS, timeout])
+
+    def test_should_ignore_a_cancelled_job_without_a_runner(self) -> None:
+        queued = job("Driver / Test", "cancelled", "2026-12-07T06:19:00Z", None)
+        assert "Driver / Test" not in failed_jobs([*JOBS, queued])
 
 
 class FakeAPI:
@@ -122,9 +200,14 @@ class FakeAPI:
         self.entries = entries
         self.runs = runs
         self.writes: list[tuple[str, ...]] = []
+        self.queued = False
+        self.refuse: set[str] = set()
 
     def read(self, *args: str) -> str:
         path = args[0]
+        if path == "graphql" and "mergeQueueEntry" in args[2]:
+            pull = {"mergeQueueEntry": {"position": 1} if self.queued else None}
+            return json.dumps({"data": {"repository": {"pullRequest": pull}}})
         if path == "graphql":
             nodes = {"nodes": self.entries}
             queue = {"mergeQueue": {"entries": nodes}}
@@ -133,20 +216,14 @@ class FakeAPI:
             sha = path.split("head_sha=")[1].split("&")[0]
             return json.dumps(self.runs.get(sha))
         if path.endswith("/jobs?filter=latest&per_page=100"):
-            jobs = [
-                {
-                    "name": "Console / Test (ubuntu-latest, 2/3)",
-                    "conclusion": "failure",
-                },
-                {"name": "Core / Test (ubuntu-latest)", "conclusion": "cancelled"},
-                {"name": "Fail fast", "conclusion": "failure"},
-                {"name": "OK", "conclusion": "failure"},
-            ]
-            return "".join(json.dumps(j) + "\n" for j in jobs)
+            return "".join(json.dumps(j) + "\n" for j in JOBS)
         raise AssertionError(f"unexpected read: {args}")
 
     def write(self, *args: str) -> str:
         self.writes.append(args)
+        kind = "dequeue" if args[0] == "graphql" else "comment"
+        if kind in self.refuse:
+            raise subprocess.CalledProcessError(1, "gh")
         return ""
 
 
@@ -165,6 +242,27 @@ class TestSweep:
         assert "`Console / Test (ubuntu-latest, 2/3)`" in comment[-1]
         assert "Fail fast" not in comment[-1]
         assert "Core / Test" not in comment[-1]
+
+    def test_should_comment_after_a_failed_dequeue_that_landed(self) -> None:
+        api = FakeAPI([entry(4, "UNMERGEABLE")], {"sha4": run()})
+        api.refuse = {"dequeue"}
+        assert sweep(api.read, api.write, REPO, NOW) is not None
+        assert len(api.writes) == 2
+
+    def test_should_raise_after_a_failed_dequeue_that_did_not_land(self) -> None:
+        api = FakeAPI([entry(4, "UNMERGEABLE")], {"sha4": run()})
+        api.refuse = {"dequeue"}
+        api.queued = True
+        with pytest.raises(subprocess.CalledProcessError):
+            sweep(api.read, api.write, REPO, NOW)
+        assert len(api.writes) == 1
+
+    def test_should_keep_the_line_when_the_comment_fails(self) -> None:
+        api = FakeAPI([entry(4, "UNMERGEABLE")], {"sha4": run()})
+        api.refuse = {"comment"}
+        with pytest.raises(CommentFailed) as e:
+            sweep(api.read, api.write, REPO, NOW)
+        assert e.value.args[0].startswith("Removed #10004")
 
     def test_should_write_nothing_when_no_entry_is_chosen(self) -> None:
         api = FakeAPI([entry(1, "AWAITING_CHECKS")], {})
@@ -190,6 +288,21 @@ class TestMain:
         pull_unmergeable.main()
         assert capsys.readouterr().out.startswith("Removed #10001")
         assert retries == [True, False, False]
+
+    def test_should_print_the_line_and_fail_when_the_comment_fails(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        api = FakeAPI([entry(1, "UNMERGEABLE", mergeable="CONFLICTING")], {})
+        api.refuse = {"comment"}
+        monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+        monkeypatch.setattr(
+            pull_unmergeable,
+            "_gh",
+            lambda *a, retry: api.read(*a) if retry else api.write(*a),
+        )
+        with pytest.raises(SystemExit):
+            pull_unmergeable.main()
+        assert capsys.readouterr().out.startswith("Removed #10001")
 
     def test_should_print_nothing_without_a_removal(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

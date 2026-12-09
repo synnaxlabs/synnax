@@ -18,18 +18,21 @@ looks at the UNMERGEABLE entry with the lowest position. An entry behind it can 
 only because of it, so the script never looks further. It removes the entry when:
 
 - its pull request conflicts, or the queue could build no merge group for it, or
+- a required gate (GATES) of its merge group failed, or
 - the CI run of its merge group failed, and Merge - Rerun no longer reruns it: the run
   is past its first attempt, or it completed more than WAIT ago, or
-- the CI run passed, so another required check failed.
+- the CI run passed more than WAIT ago, so another required check failed.
 
-It waits while the CI run is in progress. After a removal it comments the reason on
-the pull request, and prints one line that names it. Environment: GH_TOKEN and
-GITHUB_REPOSITORY.
+It waits while the CI run is in progress, and for WAIT after it passed, since GitHub
+can mark the entry again a little later. After a removal it prints one line that names
+the pull request, then comments the reason on it. A dequeue that fails can still land,
+so the script then reads the queue again. Environment: GH_TOKEN and GITHUB_REPOSITORY.
 """
 
 import json
 import os
 import subprocess
+import sys
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -37,7 +40,11 @@ from typing import Any
 
 WAIT = timedelta(minutes=10)
 FAILED = ("failure", "timed_out")
+GATES = ("Review gate", "CodeQL gate")
+GATE_FAILED = ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE")
 NOT_CHECKS = ("OK", "Fail fast", "Wake the shepherd")
+# A job that Fail fast cancels ends after Fail fast saw the failure.
+CANCEL_MARGIN = timedelta(seconds=10)
 QUERY = """query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     mergeQueue(branch: "main") {
@@ -46,10 +53,25 @@ QUERY = """query($owner: String!, $name: String!) {
           position
           state
           pullRequest { id number mergeable }
-          headCommit { oid }
+          headCommit {
+            oid
+            statusCheckRollup {
+              contexts(first: 100) {
+                nodes {
+                  ... on StatusContext { context state }
+                  ... on CheckRun { name conclusion }
+                }
+              }
+            }
+          }
         }
       }
     }
+  }
+}"""
+QUEUED = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) { mergeQueueEntry { position } }
   }
 }"""
 DEQUEUE = """mutation($id: ID!) {
@@ -59,6 +81,23 @@ DEQUEUE = """mutation($id: ID!) {
 Api = Callable[..., str]
 Entry = dict[str, Any]
 Run = dict[str, Any]
+Job = dict[str, Any]
+
+
+class CommentFailed(Exception):
+    """The entry left the queue, but the comment that says why failed."""
+
+
+def failed_gates(commit: dict[str, Any]) -> list[str]:
+    """Returns the required gates that failed on the merge group commit."""
+    rollup = commit.get("statusCheckRollup") or {}
+    failed = []
+    for node in rollup.get("contexts", {}).get("nodes", []):
+        name = node.get("context") or node.get("name")
+        state = node.get("state") or node.get("conclusion")
+        if name in GATES and state in GATE_FAILED:
+            failed.append(name)
+    return failed
 
 
 def choose(
@@ -72,39 +111,73 @@ def choose(
         commit = entry["headCommit"]
         if entry["pullRequest"]["mergeable"] == "CONFLICTING" or commit is None:
             return entry, None
+        if failed_gates(commit):
+            return entry, None
         run = run_of(commit["oid"])
         if run is None or run["status"] != "completed":
             return None
-        completed = datetime.fromisoformat(run["updated_at"])
-        if (
-            run["conclusion"] != "success"
-            and run["run_attempt"] == 1
-            and completed > now - WAIT
-        ):
+        recent = datetime.fromisoformat(run["updated_at"]) > now - WAIT
+        if recent and (run["conclusion"] == "success" or run["run_attempt"] == 1):
             return None
         return entry, run
     return None
 
 
-def reason(run: Run | None, failed: list[str]) -> str:
+def failed_jobs(jobs: list[Job]) -> list[str]:
+    """Returns the jobs that failed the run: each failed or timed out job, and each
+    cancelled job with a runner that ended before Fail fast cancelled the run, such as
+    a job at its timeout."""
+    ends = [j["completed_at"] for j in jobs if j["name"] == "Fail fast"]
+    stop = ends[0] if ends else None
+    out = []
+    for j in jobs:
+        if j["name"] in NOT_CHECKS:
+            continue
+        if j["conclusion"] in FAILED or (
+            j["conclusion"] == "cancelled"
+            and j["runner_id"]
+            and stop is not None
+            and j["completed_at"]
+            and datetime.fromisoformat(j["completed_at"])
+            < datetime.fromisoformat(stop) - CANCEL_MARGIN
+        ):
+            out.append(j["name"])
+    return out
+
+
+def reason(entry: Entry, run: Run | None, failed: list[str]) -> str:
     """Returns the reason to post for the removal of an entry."""
+    commit = entry["headCommit"]
+    gates = failed_gates(commit) if commit else []
+    if run is None and gates:
+        return f"The required check {', '.join(f'`{g}`' for g in gates)} failed."
     if run is None:
         return "It conflicts with `main` or with an entry ahead of it in the queue."
+    link = f"[run {run['id']}]({run['html_url']})"
     if run["conclusion"] == "success":
-        return (
-            f"CI passed in [run {run['id']}]({run['html_url']}), so another required "
-            "check, such as the Review gate, failed."
-        )
-    jobs = ", ".join(f"`{j}`" for j in failed) or "no job (the run was cancelled)"
+        return f"CI passed in {link}, so another required check failed."
+    jobs = ", ".join(f"`{j}`" for j in failed) or "no job ended as failed"
     return (
-        f"CI failed in [run {run['id']}]({run['html_url']}) on attempt "
-        f"{run['run_attempt']}. Failed: {jobs}."
+        f"CI ended `{run['conclusion']}` in {link} on attempt {run['run_attempt']}. "
+        f"Failed: {jobs}."
     )
+
+
+def _queued(read: Api, repo: str, number: int) -> bool:
+    owner, name = repo.split("/")
+    out = read(
+        "graphql",
+        *("-f", f"query={QUEUED}", "-f", f"owner={owner}", "-f", f"name={name}"),
+        *("-F", f"number={number}"),
+    )
+    pull = json.loads(out)["data"]["repository"]["pullRequest"]
+    return pull["mergeQueueEntry"] is not None
 
 
 def sweep(read: Api, write: Api, repo: str, now: datetime) -> str | None:
     """Removes the entry that choose picks and comments the reason. Returns a line
-    that names it, or None. Read calls may be retried; write calls must not be."""
+    that names it, or None. Raises CommentFailed, with the line, when only the comment
+    failed. Read calls may be retried; write calls must not be."""
     owner, name = repo.split("/")
     out = read(
         "graphql",
@@ -128,23 +201,29 @@ def sweep(read: Api, write: Api, repo: str, now: datetime) -> str | None:
     if run is not None and run["conclusion"] != "success":
         jobs = read(
             f"repos/{repo}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100",
-            *("--paginate", "--jq", ".jobs[] | {name, conclusion} | tojson"),
+            "--paginate",
+            "--jq",
+            ".jobs[] | {name, conclusion, runner_id, completed_at} | tojson",
         )
-        failed = [
-            j["name"]
-            for j in map(json.loads, filter(None, jobs.split("\n")))
-            if j["conclusion"] in FAILED and j["name"] not in NOT_CHECKS
-        ]
+        failed = failed_jobs([json.loads(j) for j in jobs.split("\n") if j])
     pull = entry["pullRequest"]
-    why = reason(run, failed)
-    write("graphql", "-f", f"query={DEQUEUE}", "-f", f"id={pull['id']}")
+    why = reason(entry, run, failed)
+    try:
+        write("graphql", "-f", f"query={DEQUEUE}", "-f", f"id={pull['id']}")
+    except subprocess.CalledProcessError:
+        if _queued(read, repo, pull["number"]):
+            raise
+    line = f"Removed #{pull['number']} from the merge queue. {why}"
     body = (
         "<!-- queue:pull -->\nRemoved from the merge queue at position "
         f"{entry['position']}. {why} Fix it, then add the pull request to the queue "
         "again."
     )
-    write(f"repos/{repo}/issues/{pull['number']}/comments", "-f", f"body={body}")
-    return f"Removed #{pull['number']} from the merge queue. {why}"
+    try:
+        write(f"repos/{repo}/issues/{pull['number']}/comments", "-f", f"body={body}")
+    except subprocess.CalledProcessError as e:
+        raise CommentFailed(line) from e
+    return line
 
 
 def _gh(*args: str, retry: bool) -> str:
@@ -155,12 +234,16 @@ def _gh(*args: str, retry: bool) -> str:
 
 
 def main() -> None:
-    line = sweep(
-        lambda *a: _gh(*a, retry=True),
-        lambda *a: _gh(*a, retry=False),
-        os.environ["GITHUB_REPOSITORY"],
-        datetime.now(UTC),
-    )
+    try:
+        line = sweep(
+            lambda *a: _gh(*a, retry=True),
+            lambda *a: _gh(*a, retry=False),
+            os.environ["GITHUB_REPOSITORY"],
+            datetime.now(UTC),
+        )
+    except CommentFailed as e:
+        print(f"{e.args[0]} The comment on the pull request failed.")
+        sys.exit(1)
     if line is not None:
         print(line)
 
