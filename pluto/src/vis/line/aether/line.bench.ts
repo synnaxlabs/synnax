@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import inspector from "node:inspector";
+
 import {
   type bounds,
   box,
@@ -362,7 +364,10 @@ const createLive = (clock: number, period: number, count: number): LiveChannel =
   return ch;
 };
 
+// Writes count samples to the live series, as the cache does when they arrive. With no
+// samples, the source keeps its value, as the cache keeps its snapshot.
 const append = (ch: LiveChannel, count: number): void => {
+  if (count === 0) return;
   const start = ch.written;
   ch.series
     .at(-1)
@@ -420,6 +425,10 @@ const uploaded = (calls: canvasTest.Call[]): number =>
   }, 0);
 
 interface LiveCase {
+  // Adds the samples of the next frame, outside the time of the frame.
+  prep: () => void;
+  // Reads the line's y bounds, renders it, and finds the point under a target, as a
+  // plot does in a frame.
   frame: () => void;
   // Returns the mean bytes uploaded and draw calls of the frames since the mount.
   perFrame: () => { bytes: number; draws: number };
@@ -430,16 +439,23 @@ interface LiveOptions {
   flushEvery?: number;
   // The samples that each frame adds to y.
   step?: number;
+  // The samples that each frame adds to x. It defaults to those x takes in the time of
+  // y's step.
+  xStep?: number;
 }
+
+// The window of x that the plot bounds y in, and the x value that it finds a point at.
+const LIVE_WINDOW = { lower: 0, upper: 1 };
+const LIVE_TARGET = 0.5;
 
 /**
  * @param clocks - the clocks of x and y. On two clocks, x samples at half y's rate.
- * @returns a function that adds step samples to y, and as many as x takes in that time,
- * then renders one frame of the line.
+ * @returns the frames of a plot that draws the line while y gets step samples a frame,
+ * and x gets xStep.
  */
 const mountLive = (
   clocks: 1 | 2,
-  { flushEvery = 0, step = LIVE_STEP }: LiveOptions = {},
+  { flushEvery = 0, step = LIVE_STEP, xStep }: LiveOptions = {},
 ): LiveCase => {
   const y = createLive(1, 1, LIVE_PREFILL);
   const xPeriod = clocks === 1 ? 1 : 2;
@@ -463,47 +479,121 @@ const mountLive = (
   let bytes = 0;
   let draws = 0;
   let frames = 0;
-  const frame = (): void => {
+  // Counts the GL calls of the frames since the last count.
+  const count = (): void => {
+    bytes += uploaded(calls);
+    draws += calls.filter((c) => c.op === "drawArraysInstanced").length;
     calls.length = 0;
+  };
+  const prep = (): void => {
+    count();
     if (flushEvery > 0 && frames > 0 && frames % flushEvery === 0) {
       flush(y);
       flush(x);
     }
     append(y, step);
-    append(x, step / xPeriod);
+    append(x, xStep ?? step / xPeriod);
+  };
+  const frame = (): void => {
+    component.yBounds(LIVE_WINDOW);
     component.render(RENDER_PROPS);
-    bytes += uploaded(calls);
-    draws += calls.filter((c) => c.op === "drawArraysInstanced").length;
+    component.findByXValue(RENDER_PROPS, LIVE_TARGET);
     frames++;
   };
+  prep();
   frame();
+  count();
   [bytes, draws, frames] = [0, 0, 0];
-  const perFrame = () => ({
-    bytes: Math.round(bytes / Math.max(frames, 1)),
-    draws: draws / Math.max(frames, 1),
-  });
-  return { frame, perFrame };
+  const perFrame = () => {
+    count();
+    return {
+      bytes: Math.round(bytes / Math.max(frames, 1)),
+      draws: draws / Math.max(frames, 1),
+    };
+  };
+  return { prep, frame, perFrame };
+};
+
+interface ProfileNode {
+  id: number;
+  callFrame: { url: string };
+  children: ProfileNode[];
+}
+
+interface HeapProfile {
+  head: ProfileNode;
+  samples: Array<{ size: number; nodeId: number }>;
+}
+
+// Code that is not the line's: the inspector, the bench, and the test sources and GL.
+const harness = (url: string): boolean =>
+  url.startsWith("node:") || url.includes("/testutil/") || url.endsWith(".bench.ts");
+
+// The frames whose heap the bench samples for each case.
+const HEAP_FRAMES = 50;
+
+/**
+ * @returns the mean heap bytes that the line allocates in a frame. A V8 built-in counts
+ * as the code that calls it.
+ */
+const heapPerFrame = ({ prep, frame }: LiveCase): number => {
+  const session = new inspector.Session();
+  session.connect();
+  // The inspector answers a session in the same thread before post returns.
+  const post = (method: string, params: object = {}): unknown => {
+    const answer: { error: Error | null; result: unknown } = {
+      error: null,
+      result: undefined,
+    };
+    session.post(method, params, (error, result) => {
+      [answer.error, answer.result] = [error, result];
+    });
+    if (answer.error != null) throw answer.error;
+    return answer.result;
+  };
+  post("HeapProfiler.enable");
+  let bytes = 0;
+  for (let f = 0; f < HEAP_FRAMES; f++) {
+    prep();
+    post("HeapProfiler.startSampling", {
+      samplingInterval: 1,
+      includeObjectsCollectedByMajorGC: true,
+      includeObjectsCollectedByMinorGC: true,
+    });
+    frame();
+    const { profile } = post("HeapProfiler.stopSampling") as { profile: HeapProfile };
+    const urls = new Map<number, string>();
+    const walk = (n: ProfileNode, caller: string): void => {
+      const url = n.callFrame.url === "" ? caller : n.callFrame.url;
+      urls.set(n.id, url);
+      n.children.forEach((child) => walk(child, url));
+    };
+    walk(profile.head, "");
+    for (const { size, nodeId } of profile.samples)
+      if (!harness(urls.get(nodeId) ?? "")) bytes += size;
+  }
+  session.disconnect();
+  return Math.round(bytes / HEAP_FRAMES);
 };
 
 test("render a live XY line", async ({ bench }) => {
-  const cases = {
+  const cases: Record<string, LiveCase> = {
     "one clock": mountLive(1),
     "one clock, flush every 50 frames": mountLive(1, { flushEvery: 50 }),
     "two clocks": mountLive(2),
+    "two clocks, new y samples only": mountLive(2, { xStep: 0 }),
     "two clocks, no new samples": mountLive(2, { step: 0 }),
   };
+  const entries = Object.entries(cases);
   await bench.compare(
-    bench("one clock", cases["one clock"].frame),
-    bench(
-      "one clock, flush every 50 frames",
-      cases["one clock, flush every 50 frames"].frame,
-    ),
-    bench("two clocks", cases["two clocks"].frame),
-    bench("two clocks, no new samples", cases["two clocks, no new samples"].frame),
+    ...entries.map(([name, c]) => bench(name, { beforeEach: c.prep }, c.frame)),
     LIVE_OPTS,
   );
-  Object.entries(cases).forEach(([name, c]) => {
+  entries.forEach(([name, c]) => {
     const { bytes, draws } = c.perFrame();
-    console.log(`${name}: ${bytes} bytes uploaded and ${draws} draw calls per frame`);
+    const heap = heapPerFrame(c);
+    console.log(
+      `${name}: ${bytes} bytes uploaded, ${draws} draw calls, and ${heap} heap bytes per frame`,
+    );
   });
 });

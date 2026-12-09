@@ -19,7 +19,7 @@ import {
 } from "@synnaxlabs/x";
 
 import { type DrawOperation, touching } from "@/vis/line/aether/draw";
-import { grow } from "@/vis/line/aether/grow";
+import { grow, type Props } from "@/vis/line/aether/grow";
 
 interface Points {
   xs: number[];
@@ -254,6 +254,13 @@ const releaseReduced = (r: Reduced | null): void => {
   r?.y.release();
 };
 
+// Returns true when an op of the chain past its first is not the op there in prev.
+const replacedPast = (prev: DrawOperation[], chain: DrawOperation[]): boolean => {
+  for (let i = 1; i < prev.length; i++)
+    if (prev[i].x !== chain[i]?.x || prev[i].y !== chain[i]?.y) return true;
+  return false;
+};
+
 // The reduced form of one full-resolution op. The op draws each group that starts in
 // it, reading past its end into the ops that continue it. With no op before it, it also
 // draws the group it starts inside. Complete groups reduce once and append to series
@@ -282,8 +289,8 @@ class Pair {
   private count = 0;
   private available = 0;
   private drawn: Drawn[] | null = null;
-  // The ops of the chain past the op at the last update, and the links of the chain.
-  private past: DrawOperation[] = [];
+  // The chain at the last update, and its links.
+  private chain: DrawOperation[] = [];
   private links: Link[] = [];
   // Whether a group that reads past the op stays in the tail.
   private inside = false;
@@ -318,9 +325,7 @@ class Pair {
     let available = 0;
     for (const op of chain) available += op.count;
     available = Math.min(available, end);
-    const replaced = this.past.some(
-      (op, i) => op.x !== chain[i + 1]?.x || op.y !== chain[i + 1]?.y,
-    );
+    const replaced = replacedPast(this.chain, chain);
     if (
       this.drawn != null &&
       !replaced &&
@@ -337,7 +342,7 @@ class Pair {
       !sameSamples(this.links, links, this.count, this.reach);
     if (stale) this.inside = true;
     if (origin !== this.origin || available < this.reach || stale) this.reset(origin);
-    this.past = chain.slice(1);
+    this.chain = chain;
     this.links = links;
     const complete: Points = { xs: [], ys: [] };
     const bound = this.inside ? Math.min(available, count) : available;
@@ -348,8 +353,8 @@ class Pair {
     }
     if (complete.xs.length > 0) {
       this.complete = {
-        x: this.append(this.complete?.x, this.x, complete.xs),
-        y: this.append(this.complete?.y, this.y, complete.ys),
+        x: this.append(this.complete?.x, this.x, complete.xs, this.xProps),
+        y: this.append(this.complete?.y, this.y, complete.ys, this.yProps),
       };
       const i = complete.xs.length - 1;
       this.last = { x: complete.xs[i], y: complete.ys[i] };
@@ -452,14 +457,19 @@ class Pair {
   }
 
   // Appends values to the complete series s.
-  private append(s: Series | undefined, source: Series, values: number[]): Series {
-    return grow(
-      s,
-      new Series({ data: values, dataType: source.glDataType }),
-      MIN_CAPACITY,
-      this.props(source, this.origin),
-    );
+  private append(
+    s: Series | undefined,
+    source: Series,
+    values: number[],
+    props: () => Props,
+  ): Series {
+    const data = new Series({ data: values, dataType: source.glDataType });
+    return grow(s, data, MIN_CAPACITY, props);
   }
+
+  // The props of a new series of the complete points of x and of y.
+  private readonly xProps = (): Props => this.props(this.x, this.origin);
+  private readonly yProps = (): Props => this.props(this.y, this.origin);
 
   private series(source: Series, values: number[]): Series {
     const at = this.last == null ? this.next : this.next - this.step;
@@ -470,7 +480,7 @@ class Pair {
 
   // Returns the series props of reduced points of source whose first group starts at op
   // index at.
-  private props(source: Series, at: number) {
+  private props(source: Series, at: number): Props {
     return {
       dataType: source.glDataType,
       timeRange: source.timeRange,

@@ -237,6 +237,20 @@ const holds = (xs: Series[], y: Series): boolean => {
   return true;
 };
 
+// Returns true when a series of y holds x.
+const holdsAny = (xs: Series[], ys: Series[]): boolean => {
+  for (let i = 0; i < ys.length; i++) if (holds(xs, ys[i])) return true;
+  return false;
+};
+
+// Returns the series of x on the clock of a series of y.
+const onClocks = (xs: Series[], ys: Series[]): Series[] =>
+  xs.filter((s) => ys.some((t) => clocksMatch(s, t)));
+
+const variable = (s: Series): boolean => s.dataType.isVariable;
+
+const releaseHeld = (h: Held): void => h.release();
+
 // The smallest capacity of a pending series.
 const MIN_PENDING = 64;
 
@@ -324,19 +338,29 @@ class Held {
     };
     // fit sets the time range of each held series, so each gets its own.
     if (split > 0)
-      this.final = grow(this.final, float64(values.slice(0, split)), y.capacity, {
-        ...props,
-        timeRange: new TimeRange(y.timeRange),
-        alignment: y.alignment,
-      });
+      this.final = grow(
+        this.final,
+        float64(values.slice(0, split)),
+        y.capacity,
+        () => ({
+          ...props,
+          timeRange: new TimeRange(y.timeRange),
+          alignment: y.alignment,
+        }),
+      );
     if (split < values.length) {
       const alignment =
         y.alignment + BigInt(this.final?.length ?? 0) * y.alignmentMultiple;
-      this.pending = grow(this.pending, float64(values.slice(split)), MIN_PENDING, {
-        ...props,
-        timeRange: new TimeRange(y.timeRange),
-        alignment,
-      });
+      this.pending = grow(
+        this.pending,
+        float64(values.slice(split)),
+        MIN_PENDING,
+        () => ({
+          ...props,
+          timeRange: new TimeRange(y.timeRange),
+          alignment,
+        }),
+      );
     }
     this.xs = xs.slice();
     this.lengths = xs.map((s) => s.length);
@@ -421,6 +445,7 @@ const offsetOf = (xs: Series[], xTimes: BigInt64Array[], stamp: bigint): number 
  */
 export class Hold {
   private helds = new Map<Series, Held>();
+  private last: Call | null = null;
 
   /** True when the last call to x gave a held series. */
   get holding(): boolean {
@@ -438,6 +463,8 @@ export class Hold {
    * @returns the x series that pair with the series of y by alignment: those of x on a
    * clock of y, and held series for each y series that no x series pairs with. It
    * returns x when every y series has a series of x to pair with, or a time is unknown.
+   * It returns its last result again for the same series, with no sample added and no
+   * time range moved.
    * @throws {Error} if a y series holds x, and x has a variable length data type.
    */
   x(
@@ -447,38 +474,98 @@ export class Hold {
     yTime: MultiSeries | undefined,
     lookBack?: telem.LookBack,
   ): MultiSeries {
+    const { last } = this;
+    if (last?.same(x, xTime, y, yTime, lookBack) === true) return last.out;
     const xs = x.series;
     const ys = y.series;
-    let anyHolds = false;
-    for (let i = 0; i < ys.length && !anyHolds; i++) anyHolds = holds(xs, ys[i]);
-    if (anyHolds && xs.some((s) => s.dataType.isVariable))
+    const anyHolds = holdsAny(xs, ys);
+    if (anyHolds && xs.some(variable))
       throw new Error("cannot hold x of a variable length data type");
-    const boundary = xTime == null ? null : lastStamp(xTime.series);
-    if (!anyHolds || xTime == null || yTime == null || boundary == null) {
+    const boundary = anyHolds && xTime != null ? lastStamp(xTime.series) : null;
+    if (boundary == null || xTime == null || yTime == null) {
       this.release();
       return x;
     }
+    // x has no closure, so a call that holds nothing allocates no context.
     const helds = new Map<Series, Held>();
-    const out = xs.filter((s) => ys.some((t) => clocksMatch(s, t)));
-    ys.forEach((s, i) => {
-      const time = yTime.series[i];
-      if (!holds(xs, s) || s.length === 0) return;
+    const out = onClocks(xs, ys);
+    for (let i = 0; i < ys.length; i++) {
+      const s = ys[i];
+      if (!holds(xs, s) || s.length === 0) continue;
       const held = this.helds.get(s) ?? new Held(s);
-      held.update(xs, xTime.series, time.data as BigInt64Array, boundary, lookBack);
+      const time = yTime.series[i].data as BigInt64Array;
+      held.update(xs, xTime.series, time, boundary, lookBack);
       helds.set(s, held);
       out.push(...held.series);
-    });
-    this.helds.forEach((h, s) => {
-      if (helds.get(s) !== h) h.release();
-    });
+    }
+    for (const [s, h] of this.helds) if (helds.get(s) !== h) h.release();
     this.helds = helds;
-    return new MultiSeries(out);
+    const result = new MultiSeries(out);
+    this.last = new Call(x, xTime, y, yTime, lookBack, result);
+    return result;
   }
 
   /** Releases every series that the hold built. */
   release(): void {
-    this.helds.forEach((h) => h.release());
+    this.last = null;
+    // Map.clear allocates a new table, even for an empty map.
+    if (this.helds.size === 0) return;
+    this.helds.forEach(releaseHeld);
     this.helds.clear();
+  }
+}
+
+// Call is a call to Hold.x that held, and its result. It keeps the length of each
+// series and the time range of each series of y, as a series grows and the cache moves
+// the end of its range in place.
+class Call {
+  private readonly lengths: number[];
+  private readonly ranges: TimeStamp[];
+
+  constructor(
+    private readonly x: MultiSeries,
+    private readonly xTime: MultiSeries,
+    private readonly y: MultiSeries,
+    private readonly yTime: MultiSeries,
+    private readonly lookBack: telem.LookBack | undefined,
+    readonly out: MultiSeries,
+  ) {
+    this.lengths = [...x.series, ...y.series].map((s) => s.length);
+    this.ranges = y.series.flatMap(({ timeRange }) => [timeRange.start, timeRange.end]);
+  }
+
+  // Returns true when the call gets the same series, with no sample added and no time
+  // range moved, so it gives the same result.
+  same(
+    x: MultiSeries,
+    xTime: MultiSeries | undefined,
+    y: MultiSeries,
+    yTime: MultiSeries | undefined,
+    lookBack: telem.LookBack | undefined,
+  ): boolean {
+    if (
+      x !== this.x ||
+      xTime !== this.xTime ||
+      y !== this.y ||
+      yTime !== this.yTime ||
+      lookBack !== this.lookBack
+    )
+      return false;
+    const { lengths, ranges } = this;
+    const xs = x.series;
+    const ys = y.series;
+    if (lengths.length !== xs.length + ys.length) return false;
+    for (let i = 0; i < xs.length; i++) if (xs[i].length !== lengths[i]) return false;
+    for (let i = 0; i < ys.length; i++) {
+      const { length, timeRange } = ys[i];
+      if (
+        length !== lengths[xs.length + i] ||
+        timeRange.start !== ranges[2 * i] ||
+        timeRange.end !== ranges[2 * i + 1]
+      )
+        return false;
+    }
+    return true;
   }
 }
 
@@ -499,11 +586,9 @@ export const stamps = (
 ): MultiSeries => {
   const xs = x.series;
   const ys = y.series;
-  if (yTime == null || !ys.some((s) => holds(xs, s))) return x;
-  const out = xs.filter((s) => ys.some((t) => clocksMatch(s, t)));
-  ys.forEach((s, i) => {
-    if (holds(xs, s)) out.push(yTime.series[i]);
-  });
+  if (yTime == null || !holdsAny(xs, ys)) return x;
+  const out = onClocks(xs, ys);
+  for (let i = 0; i < ys.length; i++) if (holds(xs, ys[i])) out.push(yTime.series[i]);
   return new MultiSeries(out);
 };
 

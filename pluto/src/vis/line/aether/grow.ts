@@ -9,11 +9,13 @@
 
 import { Series } from "@synnaxlabs/x";
 
-type Props = Omit<Parameters<typeof Series.alloc>[0], "capacity">;
+// Props are the props of a series that grow allocates.
+export type Props = Omit<Parameters<typeof Series.alloc>[0], "capacity">;
 
 /**
  * @returns s with values written at its end. s keeps its identity while it has room.
- * Else s and values go to a new series of props, which is acquired, and s is released.
+ * Else s and values go to a new series with the props that props gives, which is
+ * acquired, and s is released.
  * The new series has room for capacity samples, or for its samples rounded up to a
  * power of 2 when that is more.
  */
@@ -21,12 +23,12 @@ export const grow = (
   s: Series | null | undefined,
   values: Series,
   capacity: number,
-  props: Props,
+  props: () => Props,
 ): Series => {
   const length = (s?.length ?? 0) + values.length;
   if (s == null || length > s.capacity) {
     const grown = Series.alloc({
-      ...props,
+      ...props(),
       capacity: Math.max(capacity, 2 ** Math.ceil(Math.log2(length))),
     });
     grown.acquire();

@@ -349,7 +349,7 @@ describe("Hold", () => {
     }
 
     const alloc = (clock: number, dataType: DataType): Series =>
-      Series.alloc({ capacity: 256, dataType, timeRange: RANGE, clock });
+      Series.alloc({ capacity: 256, dataType, timeRange: new TimeRange(RANGE), clock });
 
     const live = (clock: number): Live => ({
       series: [alloc(clock, DataType.FLOAT64)],
@@ -517,6 +517,60 @@ describe("Hold", () => {
       },
     );
 
+    // Returns the series of x and y and their time, for calls that get the same
+    // objects.
+    const same = (x: Live, y: Live): Parameters<pair.Hold["x"]> => [
+      new MultiSeries(x.series),
+      new MultiSeries(x.times),
+      new MultiSeries(y.series),
+      new MultiSeries(y.times),
+    ];
+
+    it("should hold the samples that y gets in place for the same series", () => {
+      const x = live(X_CLOCK);
+      const y = live(Y_CLOCK);
+      push(x, [10], [1]);
+      push(y, [0, 0], [1, 2]);
+      const args = same(x, y);
+      const hold = new pair.Hold();
+      const first = hold.x(...args);
+      push(y, [0], [3]);
+      const out = hold.x(...args);
+      expect(out).not.toBe(first);
+      expect(heldValues(out)).toEqual([10, 10, 10]);
+    });
+
+    it("should hold the samples that x gets in place for the same series", () => {
+      const x = live(X_CLOCK);
+      const y = live(Y_CLOCK);
+      push(x, [10], [1]);
+      push(y, [0, 0], [1, 2]);
+      const args = same(x, y);
+      const hold = new pair.Hold();
+      hold.x(...args);
+      push(x, [20], [2]);
+      expect(heldValues(hold.x(...args))).toEqual([10, 20]);
+    });
+
+    it.each([
+      ["start", 0, 0.5],
+      ["end", 1, 50],
+    ] as const)(
+      "should fit the held series to a %s of y's time range that moves in place",
+      (bound, series, seconds) => {
+        const x = live(X_CLOCK);
+        const y = live(Y_CLOCK);
+        push(x, [10], [1]);
+        push(y, [0, 0], [1, 2]);
+        const args = same(x, y);
+        const hold = new pair.Hold();
+        hold.x(...args);
+        const moved = TimeStamp.seconds(seconds);
+        y.series[0].timeRange[bound] = moved;
+        expect(hold.x(...args).series[series].timeRange[bound]).toEqual(moved);
+      },
+    );
+
     it("should release each held series that leaves the data, and on release", () => {
       const x = live(X_CLOCK);
       push(x, [10], [1]);
@@ -531,6 +585,91 @@ describe("Hold", () => {
       expect(first.map((s) => s.refCount)).toEqual([0, 0]);
       hold.release();
       expect(second.map((s) => s.refCount)).toEqual([0, 0]);
+    });
+  });
+
+  describe("a repeated call", () => {
+    const xs = multi([[[10], [1]]], X_CLOCK);
+    const ys = multi(
+      [
+        [
+          [0, 0],
+          [1, 2],
+        ],
+      ],
+      Y_CLOCK,
+    );
+    const ARGS: Parameters<pair.Hold["x"]> = [xs.series, xs.time, ys.series, ys.time];
+
+    it("should return its last result for the same series", () => {
+      const hold = new pair.Hold();
+      const first = hold.x(...ARGS);
+      expect(hold.x(...ARGS)).toBe(first);
+    });
+
+    it.each([
+      ["x", 0, multi([[[20], [1]]], X_CLOCK).series, [20, 20]],
+      [
+        "y",
+        2,
+        multi(
+          [
+            [
+              [0, 0],
+              [1, 2],
+            ],
+          ],
+          Y_CLOCK,
+        ).series,
+        [10, 10],
+      ],
+    ] as const)("should hold again for another %s", (_, i, other, want) => {
+      const hold = new pair.Hold();
+      const first = hold.x(...ARGS);
+      const out = hold.x(...(ARGS.with(i, other) as Parameters<pair.Hold["x"]>));
+      expect(out).not.toBe(first);
+      expect(heldValues(out)).toEqual(want);
+    });
+
+    it("should hold again after a release", () => {
+      const hold = new pair.Hold();
+      const first = hold.x(...ARGS);
+      hold.release();
+      const out = hold.x(...ARGS);
+      expect(out).not.toBe(first);
+      expect(heldValues(out)).toEqual([10, 10]);
+    });
+
+    it("should hold again for another look-back", () => {
+      const early = multi(
+        [
+          [
+            [0, 0],
+            [0.75, 2],
+          ],
+        ],
+        Y_CLOCK,
+      );
+      const back = multi([[[5], [0.5]]], X_CLOCK);
+      const hold = new pair.Hold();
+      const args = [xs.series, xs.time, early.series, early.time] as const;
+      expect(heldValues(hold.x(...args))).toEqual([NaN, 10]);
+      const out = hold.x(...args, {
+        data: back.series,
+        time: back.time,
+        end: TimeStamp.seconds(1),
+      });
+      expect(heldValues(out)).toEqual([5, 10]);
+    });
+
+    it.each([
+      ["x", 1],
+      ["y", 3],
+    ] as const)("should return x when the time of %s becomes unknown", (_, i) => {
+      const hold = new pair.Hold();
+      hold.x(...ARGS);
+      const out = hold.x(...(ARGS.with(i, undefined) as Parameters<pair.Hold["x"]>));
+      expect(out).toBe(xs.series);
     });
   });
 });

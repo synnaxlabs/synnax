@@ -367,11 +367,9 @@ interface InternalState {
   stopListeningYTelem?: destructor.Destructor;
   requestRender: render.Requestor;
   reducer: reduce.Reducer;
-  // A hold releases what its last call left out, so each of render, yBounds, and
-  // findByXValue, which read x and y apart, keeps its own.
+  // render, yBounds, and findByXValue share the hold. A source serves one snapshot at a
+  // time, so the calls of a frame get the series that the first one held.
   hold: pair.Hold;
-  boundsHold: pair.Hold;
-  findHold: pair.Hold;
   // zoom is the log2 span of the last bounds drawn, and settleTimer runs until that
   // zoom has held for ZOOM_SETTLE.
   zoom?: number;
@@ -417,8 +415,6 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     i.background = theming.use(ctx).colors.gray.l0;
     i.reducer ??= new reduce.Reducer();
     i.hold ??= new pair.Hold();
-    i.boundsHold ??= new pair.Hold();
-    i.findHold ??= new pair.Hold();
     i.drawn ??= [];
     i.xBounds ??= bounds.INVALID;
     i.groupSize ??= 1;
@@ -436,8 +432,6 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     i.yTelem.cleanup?.();
     i.reducer.release();
     i.hold.release();
-    i.boundsHold.release();
-    i.findHold.release();
     i.requestRender("layout");
   }
 
@@ -499,7 +493,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
    * @returns the y bounds of this line's samples inside the window.
    */
   yBounds(axisWindow: bounds.Bounds): DataBounds {
-    const { xTelem, yTelem, boundsHold } = this.internal;
+    const { xTelem, yTelem, hold } = this.internal;
     const { shift } = this;
     const xWindow = {
       lower: axisWindow.lower + shift,
@@ -512,7 +506,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     const x = xTelem.value(this.xProps(valueProps));
     return {
       bounds: pair.windowBounds(
-        pairedX(boundsHold, x, y),
+        pairedX(hold, x, y),
         yData,
         xWindow,
         DEFAULT_OVERLAP_THRESHOLD,
@@ -523,7 +517,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
   }
 
   findByXValue(props: LineProps, axisTarget: number): FindResult {
-    const { xTelem, yTelem, findHold } = this.internal;
+    const { xTelem, yTelem, hold } = this.internal;
     const { shift } = this;
     const target = axisTarget + shift;
     const absolute = this.absolute(props);
@@ -533,7 +527,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     const yResult = yTelem.value(valueProps);
     const [xBounds] = xResult.data;
     const [, yData] = yResult.data;
-    const xData = pairedX(findHold, xResult, yResult);
+    const xData = pairedX(hold, xResult, yResult);
     let [index, series] = [-1, -1];
     xData.series.find((x, i) => {
       const v = pair.search(x, target);

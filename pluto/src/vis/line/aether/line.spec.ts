@@ -637,25 +637,20 @@ describe("line", () => {
             });
           });
 
-          it("should not build its held series again after yBounds reads other series", () => {
+          it("should share one held x across render, yBounds, and findByXValue", () => {
             const m = mountXY();
-            const read = m.ySource.value.bind(m.ySource);
-            const other = new MultiSeries([onClock([1, 2, 3], 2)]);
-            vi.spyOn(m.ySource, "value").mockImplementation((props) => {
-              const result = read(props);
-              if (props?.extremesKept !== true) return result;
-              return { ...result, data: [result.data[0], other] };
-            });
-            // Returns the count of buffers that one render uploads.
-            const uploads = () => {
-              const before = m.calls.filter((c) => c.op === "bufferData").length;
-              m.line.render(PROPS);
-              return m.calls.filter((c) => c.op === "bufferData").length - before;
-            };
-            uploads();
-            const steady = uploads();
+            const x = vi.spyOn(pair.Hold.prototype, "x");
+            onTestFinished(() => x.mockRestore());
+            const alloc = vi.spyOn(Series, "alloc");
+            onTestFinished(() => alloc.mockRestore());
+            m.line.render(PROPS);
+            const built = alloc.mock.calls.length;
             m.line.yBounds({ lower: 0, upper: 100 });
-            expect(uploads()).toBe(steady);
+            m.line.findByXValue(PROPS, 20);
+            const [drawn, bounded, found] = x.mock.results.map((r) => r.value);
+            expect(bounded).toBe(drawn);
+            expect(found).toBe(drawn);
+            expect(alloc).toHaveBeenCalledTimes(built);
           });
 
           // x's look-back holds 7, 8, and 9 before x's first sample at 2 s, and y's
