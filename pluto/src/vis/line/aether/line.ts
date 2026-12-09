@@ -238,9 +238,11 @@ export class GLProgram extends render.GLProgram {
     const alpha = opacity * color.opacity(c);
     this.uniformColor("u_color", alpha === 1 ? c : color.over(c, background, alpha));
     this.uniformFloat("u_half_width", (strokeWidth * dpr) / 2);
+    // GL truncates the viewport to whole device pixels. The fragment shader finds each
+    // pixel from the viewport, so a fraction left here would move it off its quad.
     this.uniformXY("u_viewport", {
-      x: box.width(region) * dpr,
-      y: box.height(region) * dpr,
+      x: Math.trunc(box.width(region) * dpr),
+      y: Math.trunc(box.height(region) * dpr),
     });
   }
 

@@ -599,6 +599,7 @@ describe("chain", () => {
     const [x] = vertices([a, b], s);
     expect(x).toBeCloseTo(0.5, 5);
   });
+
   it("should join no two ops whose join would end at a non-finite sample", () => {
     const a = op(f32(0, 1), f32(2, NaN), 2);
     const b = op(f32(5, 6), f32(7, 4), 2);

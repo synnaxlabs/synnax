@@ -11,6 +11,7 @@ import {
   bounds,
   box,
   color,
+  type dimensions,
   MultiSeries,
   scale,
   Series,
@@ -33,13 +34,13 @@ const HEIGHT = 100;
 // Data values are CSS pixels from the bottom left of the canvas, so a sample at x and y
 // lands on device pixel x * dpr, y * dpr of readPixels, whose origin is also the bottom
 // left.
-const PROPS: line.LineProps = {
-  region: box.construct(0, 0, WIDTH, HEIGHT),
+const propsOf = ({ width, height }: dimensions.Dimensions): line.LineProps => ({
+  region: box.construct(0, 0, width, height),
   dataToDecimalScale: new scale.XY(
-    scale.Transform.scale<number>(0, WIDTH).scale(0, 1),
-    scale.Transform.scale<number>(0, HEIGHT).scale(0, 1),
+    scale.Transform.scale<number>(0, width).scale(0, 1),
+    scale.Transform.scale<number>(0, height).scale(0, 1),
   ),
-};
+});
 
 interface DrawProps {
   x: number[];
@@ -48,6 +49,8 @@ interface DrawProps {
   dpr?: number;
   /** The samples that start a new series, so the line joins one series to the next. */
   splits?: number[];
+  /** The size of the canvas in CSS pixels. */
+  size?: dimensions.Dimensions;
 }
 
 // seriesSpec returns a source of data cut into series at splits. Each series touches
@@ -92,7 +95,15 @@ afterEach(() => {
 
 // Draws a line through the real canvas, its render context, and the line programs,
 // then reads the drawing buffer back.
-const draw = ({ x, y, strokeWidth, dpr = 1, splits = [] }: DrawProps): Drawn => {
+const draw = ({
+  x,
+  y,
+  strokeWidth,
+  dpr = 1,
+  splits = [],
+  size = { width: WIDTH, height: HEIGHT },
+}: DrawProps): Drawn => {
+  const props = propsOf(size);
   const stack = buildStack({
     registry: {
       ...canvas.REGISTRY,
@@ -107,7 +118,7 @@ const draw = ({ x, y, strokeWidth, dpr = 1, splits = [] }: DrawProps): Drawn => 
     glCanvas: new OffscreenCanvas(0, 0),
     lower2dCanvas: new OffscreenCanvas(0, 0),
     upper2dCanvas: new OffscreenCanvas(0, 0),
-    region: PROPS.region,
+    region: props.region,
     dpr,
     os: "macOS",
   });
@@ -120,7 +131,7 @@ const draw = ({ x, y, strokeWidth, dpr = 1, splits = [] }: DrawProps): Drawn => 
     color: color.construct("#000000"),
     strokeWidth,
   });
-  stack.driver.find<line.Line>(linePath).render(PROPS);
+  stack.driver.find<line.Line>(linePath).render(props);
   const { renderCtx } = stack.driver.find<canvas.Canvas>(canvasPath);
   if (renderCtx == null) throw new Error("the canvas has no WebGL2 context");
   const { gl } = renderCtx;
@@ -134,6 +145,10 @@ const draw = ({ x, y, strokeWidth, dpr = 1, splits = [] }: DrawProps): Drawn => 
     coverage: (px, py) => pixels[(py * width + px) * 4 + 3] / 255,
   };
 };
+
+// byte returns coverage as the 8-bit value the drawing buffer stores. Two draws of one
+// line may round a pixel one step of 255 apart.
+const byte = (c: number): number => Math.round(c * 255);
 
 // The coverage of each pixel within half a pixel of a sample point steps along each
 // segment, so the steps visit every pixel that the segment's center line crosses.
@@ -174,6 +189,22 @@ describe("line", () => {
           expect(band).toBeCloseTo(device, 0);
         },
       );
+
+      it("should keep its width where the canvas is not whole device pixels", () => {
+        // 203 by 103 px at DPR 1.25 is 253.75 by 128.75 device pixels, and GL truncates
+        // the drawing buffer to whole pixels. Pixels near the top move the most.
+        const dpr = 1.25;
+        const size = { width: 203, height: 103 };
+        const column = 100 * dpr;
+        const bands = Array.from({ length: 10 }, (_, i) => {
+          const at = 91 + i * 0.1;
+          const drawn = draw({ x: [20, 180], y: [at, at], strokeWidth: 2, dpr, size });
+          let band = 0;
+          for (let py = 0; py < drawn.height; py++) band += drawn.coverage(column, py);
+          return band;
+        });
+        bands.forEach((band) => expect(band).toBeCloseTo(2 * dpr, 1));
+      });
     });
 
     describe("caps", () => {
@@ -203,6 +234,26 @@ describe("line", () => {
         const y = [20, 80, 20, 80, 20, 80, 20, 80, 20];
         const drawn = draw({ x, y, strokeWidth: 1 });
         expect(uncoveredOnPath(drawn, x, y)).toEqual([]);
+      });
+
+      it("should cover each pixel of a turn as much as its nearer segment does", () => {
+        const dpr = 2;
+        const x = [20, 60, 100, 140, 180];
+        const y = [30, 70, 30, 70, 30];
+        const turned = draw({ x, y, strokeWidth: 2, dpr });
+        const alone = x
+          .slice(1)
+          .map((_, i) =>
+            draw({ x: x.slice(i, i + 2), y: y.slice(i, i + 2), strokeWidth: 2, dpr }),
+          );
+        const differ: xy.XY[] = [];
+        for (let px = 0; px < turned.width; px++)
+          for (let py = 0; py < turned.height; py++) {
+            const nearer = Math.max(...alone.map((d) => d.coverage(px, py)));
+            if (Math.abs(byte(turned.coverage(px, py)) - byte(nearer)) > 1)
+              differ.push({ x: px, y: py });
+          }
+        expect(differ).toEqual([]);
       });
     });
 
@@ -248,8 +299,6 @@ describe("line", () => {
           const many = draw({ x, y, strokeWidth: 2, dpr, splits });
           const end = x[x.length - 1];
           const two = draw({ x: [20, end], y: [f(20), f(end)], strokeWidth: 2, dpr });
-          // Two draws of one line may round a pixel one step of 255 apart.
-          const byte = (c: number): number => Math.round(c * 255);
           const differ: xy.XY[] = [];
           for (let col = 40 * dpr; col < 160 * dpr; col++)
             for (let row = 0; row < many.height; row++)
