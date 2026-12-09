@@ -70,8 +70,7 @@ TEST(Checked, FailsAnUnknownReplyFromAnotherVersion) {
 
 /// @brief it should pass the reply unchanged when the Core is at the same version.
 TEST(Checked, PassesAReplyFromTheSameVersion) {
-    const auto [res, err] = send(99, "0.63.0");
-    EXPECT_NIL(err);
+    const auto res = ASSERT_NIL_P(send(99, "0.63.0"));
     EXPECT_EQ(res.channels(0).concurrency(), 99);
 }
 
@@ -104,8 +103,7 @@ TEST(Checked, ForgetsTheCoreVersionWhenTheCoreIsUnreachable) {
 
 /// @brief it should pass a reply with only known values from another version.
 TEST(Checked, PassesAKnownReplyFromAnotherVersion) {
-    const auto [res, err] = send(::x::control::pb::CONCURRENCY_SHARED, "0.61.2");
-    EXPECT_NIL(err);
+    const auto res = ASSERT_NIL_P(send(::x::control::pb::CONCURRENCY_SHARED, "0.61.2"));
     EXPECT_EQ(res.channels_size(), 1);
 }
 }
