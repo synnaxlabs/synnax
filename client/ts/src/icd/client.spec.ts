@@ -810,12 +810,13 @@ describe("icd", () => {
           ),
         ])
         .catch((e: unknown) => e);
-      // Go picks the verb of its JSON error at random, so only our prefix is pinned.
       expect(err).toBeInstanceOf(PathError);
       expect(err).toMatchObject({
         path: ["requests", "2"],
         error: expect.any(ValidationError),
-        message: expect.stringMatching(/^requests\.2: decoding document: /),
+        message: expect.stringMatching(
+          /^requests\.2: \[key\]: the path names no editable field/,
+        ),
       });
       for (const c of [client, createTestClient()]) {
         await expect(c.icds.retrieve(key)).rejects.toThrow(

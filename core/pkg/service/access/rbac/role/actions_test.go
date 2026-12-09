@@ -32,11 +32,16 @@ var _ = Describe("Actions", func() {
 				MatchError(ContainSubstring("[description]: the document requires")),
 			))
 		})
-		It("Should leave the role unchanged when the field is missing", func() {
+		It("Should refuse the removal of a field the role does not have", func() {
 			Expect(role.Reduce(
 				base,
 				role.NewRemoveAction(role.RemovePayload{Key: "tags"}),
-			)).To(Equal(base))
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					ContainSubstring("[tags]: the path names no editable field"),
+				),
+			))
 		})
 	})
 
@@ -56,7 +61,9 @@ var _ = Describe("Actions", func() {
 				Value: map[string]any{"key": "a"},
 			}))).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("decoding document")),
+				MatchError(
+					ContainSubstring("[tags]: the path names no editable field"),
+				),
 			))
 		})
 	})
@@ -71,11 +78,16 @@ var _ = Describe("Actions", func() {
 				MatchError(ContainSubstring("[name]: the value is not a list")),
 			))
 		})
-		It("Should leave the role unchanged when the list is missing", func() {
+		It("Should refuse a move in a list the role does not have", func() {
 			Expect(role.Reduce(base, role.NewMoveAction(role.MovePayload{
 				Path: tags,
 				Key:  "a",
-			}))).To(Equal(base))
+			}))).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					ContainSubstring("[tags]: the path names no editable field"),
+				),
+			))
 		})
 	})
 })
