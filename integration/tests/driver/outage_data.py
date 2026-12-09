@@ -92,8 +92,8 @@ class _OutageData(OutageCase):
             self.core.channels.create(name=name, data_type=data_type, index=index.key)
 
     def run(self) -> None:
-        device = self.core.devices.create(
-            ModbusSim.create_device(self.core, self.rack.key)
+        device = self.core.modbus.servers.create(
+            ModbusSim.create_server(self.core, self.rack.key)
         )
         modbus = self.core.tasks.configure(
             sy.modbus.ReadTask(
