@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <chrono>
+#include <cstring>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -319,8 +320,29 @@ namespace {
 class CopyWriter final : public driver::pipeline::Writer {
 public:
     x::errors::Error write(const x::telem::Frame &fr) override {
+#if defined(BENCH_NOCOPY)
+        benchmark::DoNotOptimize(fr);
+#elif defined(BENCH_BUSY)
+        const auto until = std::chrono::steady_clock::now() +
+                           std::chrono::nanoseconds(BENCH_BUSY);
+        while (std::chrono::steady_clock::now() < until) {}
+        benchmark::DoNotOptimize(fr);
+#elif defined(BENCH_TOUCH)
+        thread_local std::vector<std::byte> buf;
+        size_t n = 0;
+        for (const auto &s: *fr.series)
+            n += s.byte_size();
+        if (buf.size() < n) buf.resize(n);
+        size_t at = 0;
+        for (const auto &s: *fr.series) {
+            std::memcpy(buf.data() + at, s.data(), s.byte_size());
+            at += s.byte_size();
+        }
+        benchmark::DoNotOptimize(buf.data());
+#else
         auto copy = fr.deep_copy();
         benchmark::DoNotOptimize(copy);
+#endif
         return x::errors::NIL;
     }
 

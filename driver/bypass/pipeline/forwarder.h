@@ -37,6 +37,13 @@
 #include "driver/pipeline/acquisition.h"
 
 namespace driver::bypass::pipeline {
+inline void cpu_pause() {
+#if defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#elif defined(__aarch64__)
+    asm volatile("yield");
+#endif
+}
 /// @brief an estimate of the bookkeeping bytes that one heap allocation costs.
 constexpr size_t ALLOCATION_OVERHEAD = 32;
 /// @brief the bytes a queued frame holds in addition to its series.
@@ -392,9 +399,21 @@ class Forwarder {
     bool take() {
         if (this->gap.load(std::memory_order_relaxed) < SPIN.count()) {
             const auto until = std::chrono::steady_clock::now() + SPIN;
+#if defined(BENCH_NOSPIN)
+            (void) until;
+#elif defined(BENCH_PAUSE)
+            int backoff = 1;
+            while (this->queue_bytes.load(std::memory_order_relaxed) == 0 &&
+                   std::chrono::steady_clock::now() < until) {
+                for (int i = 0; i < backoff; i++)
+                    cpu_pause();
+                if (backoff < 64) backoff *= 2;
+            }
+#else
             while (this->queue_bytes.load(std::memory_order_relaxed) == 0 &&
                    std::chrono::steady_clock::now() < until)
                 std::this_thread::yield();
+#endif
         }
         bool taken = false;
         {
@@ -594,6 +613,15 @@ class Forwarder {
     /// writer, or interrupt() runs.
     void wait_for_pace() {
         if (!this->late()) return;
+#ifdef BENCH_PACESPIN
+        {
+            const auto until = std::chrono::steady_clock::now() +
+                               std::chrono::microseconds(BENCH_PACESPIN);
+            while (this->late() && std::chrono::steady_clock::now() < until)
+                cpu_pause();
+            if (!this->late()) return;
+        }
+#endif
         std::unique_lock lock(this->mu);
         this->pacing = true;
         x::defer::defer done([this] { this->pacing = false; });
