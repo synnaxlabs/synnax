@@ -2089,6 +2089,32 @@ var _ = Describe("C++ PB Plugin", func() {
 						)
 				},
 			)
+
+			It(
+				"Should translate an optional fixed-size uint8 array only when it is set",
+				func() {
+					source := `
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Hash uint8[32]
+
+					Digest struct {
+						hash Hash?
+					}
+				`
+					resp := MustGenerate(source, "types", loader, pbPlugin)
+
+					ExpectContent(resp, "proto.gen.h").
+						ToContain(
+							"if (this->hash.has_value()) "+
+								"pb.set_hash(this->hash->data(), this->hash->size());",
+							"if (pb.has_hash()) std::copy(pb.hash().begin(), "+
+								"pb.hash().end(), cpp.hash.emplace().begin());",
+						).
+						ToNotContain("this->hash.data()", "cpp.hash.begin()")
+				},
+			)
 		})
 
 		Context("proto include resolution", func() {

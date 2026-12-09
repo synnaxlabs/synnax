@@ -1946,6 +1946,26 @@ func (p *Plugin) generateFixedSizeUint8ArrayConversion(
 ) (forward, backward string) {
 	fieldName := casing.FieldSnake(field.Name)
 	accessorName := keywords.Escape(fieldName)
+	data.AddSystem("algorithm")
+
+	if field.Optional {
+		forward = fmt.Sprintf(
+			"if (this->%s.has_value()) pb.set_%s(this->%s->data(), this->%s->size())",
+			fieldName,
+			accessorName,
+			fieldName,
+			fieldName,
+		)
+		backward = fmt.Sprintf(
+			"if (pb.has_%s()) std::copy(pb.%s().begin(), pb.%s().end(), "+
+				"cpp.%s.emplace().begin());",
+			accessorName,
+			accessorName,
+			accessorName,
+			fieldName,
+		)
+		return forward, backward
+	}
 
 	forward = fmt.Sprintf(
 		"pb.set_%s(this->%s.data(), this->%s.size())",
@@ -1959,8 +1979,6 @@ func (p *Plugin) generateFixedSizeUint8ArrayConversion(
 		accessorName,
 		fieldName,
 	)
-	data.AddSystem("algorithm")
-
 	return forward, backward
 }
 
