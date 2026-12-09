@@ -237,6 +237,38 @@ var _ = Describe("storage", func() {
 		})).Error().To(MatchError(ContainSubstring("log file size 1048576")))
 	})
 
+	It("Should make each log file of the pointer log 8 times the log delete reserve "+
+		"of the config", func(ctx SpecContext) {
+		tsFS := xfs.NewMem()
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:           "data",
+			Version:           "0.0.0",
+			KVFS:              vfs.NewMem(),
+			TSFS:              tsFS,
+			Random:            rand.NewPCG(1, 2),
+			PointerLogEnabled: new(true),
+			LogFileSize:       512 << 10,
+			LogDeleteReserve:  64 << 10,
+		}))
+		StartRun(l.Run)()
+		info := MustSucceed(tsFS.Stat(
+			path.Join("data", "cesium", "0000000000000001.log"),
+		))
+		Expect(info.Size()).To(Equal(int64(512 << 10)))
+	})
+
+	It("Should refuse a log delete reserve below the minimum of the pointer log",
+		func(ctx SpecContext) {
+			Expect(storage.OpenLayer(ctx, storage.LayerConfig{
+				Dirname:           "data",
+				Version:           "0.0.0",
+				KVFS:              vfs.NewMem(),
+				TSFS:              xfs.NewMem(),
+				PointerLogEnabled: new(true),
+				LogDeleteReserve:  32 << 10,
+			})).Error().To(MatchError(ContainSubstring("log delete reserve 32768")))
+		})
+
 	It("Should check the blocks of each data read of the pointer log when read checks "+
 		"are on", func(ctx SpecContext) {
 		tsFS := xfs.NewMem()

@@ -19,7 +19,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/log"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -100,7 +99,7 @@ func waitCheckOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
 		"",
 		cesium.WithFS(fs),
 		cesium.WithPointerLog(),
-		cesium.WithLogFileSize(log.MinFileSize),
+		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
 	))
 	stop := StartRun(db.Run)
