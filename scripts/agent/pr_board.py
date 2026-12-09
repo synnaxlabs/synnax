@@ -10,10 +10,11 @@
 """Reads the live state of pull requests in one batched GraphQL query and prints a
 board.
 
-Usage: python3 scripts/agent/pr_board.py [N ...] [--mine]
+Usage: python3 scripts/agent/pr_board.py [N ...] [--mine] [--fleet NAME]
     [--format text|markdown|json] [--max-age SECONDS]
 
-Give PR numbers, --mine for every open PR of the `gh` login, or both. Each PR gets its
+Give PR numbers, --mine for every open PR of the `gh` login, --fleet for the PRs of a
+fleet (see fleet.py), or a mix. Each PR gets its
 state, queue position, base and stack, conflicts, the CI and required checks of the
 head, the Sedosaur score and whether it scored the head, the Review gate, open review
 threads, the tier label, approvals, and screenshots for a UI PR. `ready` is true only
@@ -642,6 +643,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("numbers", nargs="*", type=int)
     parser.add_argument("--mine", action="store_true")
+    parser.add_argument("--fleet", action="append", default=[])
     parser.add_argument(
         "--format", choices=("text", "markdown", "json"), default="text"
     )
@@ -651,8 +653,14 @@ def main(argv: list[str] | None = None) -> int:
     numbers = list(args.numbers)
     if args.mine:
         numbers += search_mine(query)
+    for name in args.fleet:
+        path = cache_root() / "fleet" / f"{name}.json"
+        try:
+            numbers += json.loads(path.read_text())["prs"]
+        except FileNotFoundError:
+            parser.error(f"no fleet {name}: {path} does not exist")
     if not numbers:
-        parser.error("give PR numbers or --mine")
+        parser.error("give PR numbers, --mine, or a fleet with PRs")
     summaries = board(numbers, query=query, cache=Cache(), max_age=args.max_age)
     if args.format == "json":
         print(json.dumps(summaries, indent=2))

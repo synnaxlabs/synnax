@@ -437,3 +437,23 @@ class TestMain:
     def test_it_needs_a_pull_request(self) -> None:
         with pytest.raises(SystemExit):
             pr_board.main([])
+
+    def test_it_reads_the_prs_of_a_fleet(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        monkeypatch.setenv("SYNNAX_AGENT_CACHE", str(tmp_path))
+        Cache().put(pr_board.summarize(raw()[10758]))
+        (tmp_path / "fleet").mkdir()
+        (tmp_path / "fleet" / "s1.json").write_text('{"prs": [10758]}')
+        pr_board.main(["--fleet", "s1", "--format", "json"])
+        assert json.loads(capsys.readouterr().out)[0]["number"] == 10758
+
+    def test_a_missing_fleet_fails(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("SYNNAX_AGENT_CACHE", str(tmp_path))
+        with pytest.raises(SystemExit):
+            pr_board.main(["--fleet", "nope"])

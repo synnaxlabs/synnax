@@ -132,6 +132,15 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
   the live state and readiness of PRs from one batched, fully paged GraphQL query. Use
   it, not `gh pr view` or `gh pr checks` loops, for any PR status. It caches each PR for
   60 s in `~/.cache/synnax-agent/pr`, so parallel sessions share one API budget.
+  `--fleet NAME` reads the PRs of a fleet.
+- `python3 scripts/agent/fleet.py NAME add-pr|remove-pr|add-agent|decision|show` — keeps
+  a session's PRs, agents, and open decisions in
+  `~/.cache/synnax-agent/fleet/NAME.json`, so a restarted session can pick them up.
+- `python3 scripts/agent/pr_watch.py` — polls the PRs of every fleet every 3 minutes
+  under launchd, and appends each change (review, score, CI failure, conflict, dequeue,
+  ready, merge) as a JSON line to `~/.cache/synnax-agent/events/NAME.jsonl`. A session
+  watches that file with `tail -n 0 -F`. Run `pr_watch.py install` once from the main
+  checkout to load the launchd agent.
 
 ## Toolchain bootstrap
 
