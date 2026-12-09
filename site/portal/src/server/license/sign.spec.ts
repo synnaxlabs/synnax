@@ -11,9 +11,9 @@ import { generateKeyPairSync, verify } from "node:crypto";
 
 import {
   GetPublicKeyCommand,
-  type KMSClient,
   type KeySpec,
-  SignCommand,
+  type KMSClient,
+  type SignCommand,
 } from "@aws-sdk/client-kms";
 import { license } from "@synnaxlabs/client";
 import { binary } from "@synnaxlabs/x";
@@ -26,7 +26,7 @@ const decode = (segment: string): unknown =>
   JSON.parse(Buffer.from(segment, "base64url").toString());
 
 describe("sign", () => {
-  const { privateKey, publicKey } = generateKeyPairSync("ml-dsa-87");
+  const { privateKey } = generateKeyPairSync("ml-dsa-87");
   const signer = local(privateKey, "test");
 
   describe.each([

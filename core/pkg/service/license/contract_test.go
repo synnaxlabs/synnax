@@ -12,6 +12,7 @@ package license_test
 import (
 	"crypto/mldsa"
 	"encoding/base64"
+	"io/fs"
 	"os"
 	"strings"
 	"time"
@@ -34,16 +35,18 @@ var _ = Describe("Portal license key", func() {
 			)
 
 			BeforeEach(func() {
-				name := "testdata/" + strings.ToLower(params.String())
-				raw := MustSucceed(os.ReadFile(name + ".pub"))
+				testdata := os.DirFS("testdata")
+				name := strings.ToLower(params.String())
+				raw := MustSucceed(fs.ReadFile(testdata, name+".pub"))
 				pub := MustSucceed(base64.StdEncoding.DecodeString(
 					strings.TrimSpace(string(raw)),
 				))
 				anchors = license.Anchors{
 					"contract": MustSucceed(mldsa.NewPublicKey(params, pub)),
 				}
-				key = strings.TrimSpace(string(MustSucceed(os.ReadFile(
-					name + ".lic",
+				key = strings.TrimSpace(string(MustSucceed(fs.ReadFile(
+					testdata,
+					name+".lic",
 				))))
 			})
 

@@ -17,9 +17,10 @@ import { build } from "@/server/license/claims";
 import { local, sign } from "@/server/license/sign";
 import { HASH_A, LICENSE, NOW } from "@/server/license/testutil";
 
-// The Core's license spec reads the same fixtures. Regenerate the fixtures of one
-// algorithm with
-// CONTRACT_REGENERATE=ml-dsa-87 pnpm exec vitest run src/server/license/contract.spec.ts
+// The Core's license spec reads the same fixtures. To regenerate the fixtures of one
+// algorithm, run from site/portal:
+// CONTRACT_REGENERATE=ml-dsa-87 pnpm exec vitest run \
+//   src/server/license/contract.spec.ts
 const TESTDATA = path.resolve(
   import.meta.dirname,
   "../../../../../core/pkg/service/license/testdata",
