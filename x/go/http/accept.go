@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/samber/lo"
 )
 
 // acceptSpec is one entry of an Accept or Accept-Encoding header.
@@ -35,11 +37,12 @@ func parseAccept(header string) []acceptSpec {
 		}
 		for param := range strings.SplitSeq(params, ";") {
 			k, v, _ := strings.Cut(param, "=")
-			if strings.TrimSpace(k) != "q" {
+			if !strings.EqualFold(strings.TrimSpace(k), "q") {
 				continue
 			}
 			if q, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
-				spec.q = q
+				// A weight outside [0, 1], or NaN, refuses the entry.
+				spec.q = lo.Ternary(q > 0 && q <= 1, q, 0)
 			}
 		}
 		specs = append(specs, spec)
@@ -51,22 +54,23 @@ func parseAccept(header string) []acceptSpec {
 	return specs
 }
 
-// Negotiate returns the first of offers that the highest weighted entry of header
-// accepts. An empty header accepts the first offer, and an entry with a weight of zero
-// refuses the offer it names exactly. Negotiate returns "" when no entry accepts any
-// offer.
+// Negotiate returns the first of offers that the highest weighted entry of the header
+// values accepts, as http.Header.Values returns them. A missing header (no values)
+// accepts the first offer. A header that is present but has no entries accepts none.
+// An entry with a weight of zero refuses the offer it names exactly. Negotiate returns
+// "" when no entry accepts any offer.
 func Negotiate(
-	header string,
+	values []string,
 	offers []string,
 	accepts func(spec, offer string) bool,
 ) string {
 	if len(offers) == 0 {
 		return ""
 	}
-	if strings.TrimSpace(header) == "" {
+	if len(values) == 0 {
 		return offers[0]
 	}
-	specs := parseAccept(header)
+	specs := parseAccept(strings.Join(values, ","))
 	refused := func(offer string) bool {
 		return slices.ContainsFunc(specs, func(s acceptSpec) bool {
 			return s.q == 0 && strings.EqualFold(s.value, offer)

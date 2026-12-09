@@ -202,7 +202,9 @@ var _ = Describe("Router", func() {
 				}()
 				Eventually(entered).Should(BeClosed())
 				Expect(app.Shutdown()).To(Succeed())
-				Expect(errors.Skip(<-served, net.ErrClosed)).To(Succeed())
+				var serveErr error
+				Eventually(served).Should(Receive(&serveErr))
+				Expect(errors.Skip(serveErr, net.ErrClosed)).To(Succeed())
 				var r *http.Response
 				Eventually(res).Should(Receive(&r))
 				Expect(r.StatusCode).To(Equal(http.StatusBadRequest))
@@ -256,7 +258,9 @@ var _ = Describe("Router", func() {
 				Expect(wsRes.Body.Close()).To(Succeed())
 				Eventually(auth).Should(Receive(Equal("Bearer sys_abc")))
 				Expect(app.Shutdown()).To(Succeed())
-				Expect(errors.Skip(<-served, net.ErrClosed)).To(Succeed())
+				var serveErr error
+				Eventually(served).Should(Receive(&serveErr))
+				Expect(errors.Skip(serveErr, net.ErrClosed)).To(Succeed())
 				Eventually(ended).Should(BeClosed())
 			},
 		)
@@ -287,8 +291,7 @@ var _ = Describe("Router", func() {
 			Expect(stream.Receive()).
 				To(Equal(testutil.Response{ID: 2, Message: "hi"}))
 			Expect(stream.CloseSend()).To(Succeed())
-			_, err := stream.Receive()
-			Expect(err).To(MatchError(io.EOF))
+			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
 		})
 	})
 
@@ -502,9 +505,9 @@ var _ = Describe("Router", func() {
 	)
 
 	Describe("ServeHTTP", func() {
-		It(
-			"should serve a registered unary route with or without a trailing slash",
-			func(specCtx SpecContext) {
+		DescribeTable(
+			"should serve a registered unary route",
+			func(specCtx SpecContext, path string) {
 				router := MustSucceed(
 					fhttp.NewRouter(
 						GinkgoT().Context(),
@@ -521,18 +524,17 @@ var _ = Describe("Router", func() {
 				)
 				addr := serveRouter(router)
 
-				client := newUnaryClient()
-				for _, path := range []string{"/echo", "/echo/"} {
-					res := MustSucceed(
-						client.Send(
-							specCtx,
-							addr+address.Address(path),
-							testutil.Request{ID: 1, Message: "hi"},
-						),
-					)
-					Expect(res).To(Equal(testutil.Response{ID: 1, Message: "hi"}))
-				}
+				res := MustSucceed(
+					newUnaryClient().Send(
+						specCtx,
+						addr+address.Address(path),
+						testutil.Request{ID: 1, Message: "hi"},
+					),
+				)
+				Expect(res).To(Equal(testutil.Response{ID: 1, Message: "hi"}))
 			},
+			Entry("without a trailing slash", "/echo"),
+			Entry("with a trailing slash", "/echo/"),
 		)
 
 		It("should report the TLS state of the connection", func(ctx SpecContext) {
