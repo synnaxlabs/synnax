@@ -460,9 +460,9 @@ names.
   for all tasks together. When it is full, new frames go to the spool on the disk, and
   reach the Core in order after the frames before them. Without a spool, tasks wait for
   the Core while it is reachable, and drop new frames and show the count on their status
-  while it is unreachable. A task also waits while the Core still takes its frames but
-  would take more than 5 ms to send the ones queued since the Core was last reached. In
-  the configuration file, it goes in `outage`.
+  while it is unreachable. A task also waits, for a few milliseconds at most, while the
+  Core still sends the frames queued since the Core was last reached. In the
+  configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="drain_timeout" default="5">
