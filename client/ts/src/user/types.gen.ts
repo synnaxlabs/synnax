@@ -36,10 +36,10 @@ export const userZ = z.object({
   /** name is the user's display name. */
   name: z.string().min(1),
   /**
-   * rootUser is true if this is a root/admin user with full system access. Root users
-   * cannot be deleted.
+   * root is true if this is the root user, which has full system access and cannot be
+   * deleted.
    */
-  rootUser: z.boolean().default(false),
+  root: z.boolean().default(false),
   /** role is the role that grants the user its permissions. */
   role: role.keyZ
     .min(1, "Role is required")
@@ -73,7 +73,7 @@ export const cursorZ = z.object({
   name: z.string().optional(),
 });
 export interface Cursor extends z.infer<typeof cursorZ> {}
-export interface New extends Omit<z.input<typeof userZ>, "rootUser"> {}
+export interface New extends Omit<z.input<typeof userZ>, "root"> {}
 
 /** RetrieveResponse holds the users a RetrieveRequest selects. */
 export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({

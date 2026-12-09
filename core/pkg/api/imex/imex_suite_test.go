@@ -141,7 +141,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	importEnvelope = bind.WriteRetrievable(binder, apiSvc.Import)
 	export = bind.Read(binder, apiSvc.Export)
 	Expect(userSvc.NewRetrieve().
-		Where(user.MatchRootUser(true)).
+		Where(user.MatchRoot(true)).
 		Entry(&root).Exec(ctx, db)).To(Succeed())
 })
 

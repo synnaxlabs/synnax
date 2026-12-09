@@ -115,7 +115,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Rack:     svc.Rack,
 	}))
 	Expect(svc.User.NewRetrieve().
-		Where(user.MatchRootUser(true)).
+		Where(user.MatchRoot(true)).
 		Entry(&root).
 		Exec(ctx, db)).To(Succeed())
 })

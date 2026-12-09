@@ -221,7 +221,7 @@ describe("User.Members", () => {
   });
 
   it("should not let anyone change the role of the root user or delete them", async () => {
-    const root = (await client.users.retrieve({})).find((u) => u.rootUser);
+    const root = (await client.users.retrieve({})).find((u) => u.root);
     if (root == null) throw new Error("no root user");
     const { as } = await logInAsOwner();
     await renderMembers(as);

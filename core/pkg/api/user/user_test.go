@@ -179,7 +179,7 @@ var _ = Describe("Service", func() {
 			Expect(create(rootCtx(ctx), apiuser.CreateRequest{
 				Users: []user.User{{
 					Name:     "root",
-					RootUser: true,
+					Root: true,
 					Role:     rbacSvc.Builtin.OwnerKey,
 				}},
 			})).Error().To(MatchError(validate.ErrValidation))

@@ -59,7 +59,7 @@ func createUser(ctx context.Context, username, pwd string, root bool) user.User 
 	var u user.User
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		if root {
-			u = user.User{Key: uuid.New(), Name: username, RootUser: true, Role: owner}
+			u = user.User{Key: uuid.New(), Name: username, Root: true, Role: owner}
 			if err := gorp.WrapWriter[user.Key, user.User](tx).Set(ctx, u); err != nil {
 				return err
 			}
@@ -97,7 +97,7 @@ func rootUsers(ctx context.Context) []user.User {
 	GinkgoHelper()
 	var roots []user.User
 	Expect(svc.NewRetrieve().
-		Where(user.MatchRootUser(true)).
+		Where(user.MatchRoot(true)).
 		Entries(&roots).
 		Exec(ctx, db)).To(Succeed())
 	return roots
@@ -134,7 +134,7 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 	})
 	It("Should create a root user on a fresh Core", func(ctx SpecContext) {
 		root := provision(ctx, "alpha", "p1")
-		Expect(root.RootUser).To(BeTrue())
+		Expect(root.Root).To(BeTrue())
 		Expect(root.Name).To(Equal("alpha"))
 		Expect(root.Role).To(Equal(owner))
 		Expect(findUser(ctx, "alpha")).To(Equal(root))
@@ -186,9 +186,9 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		func(ctx SpecContext) {
 			provision(ctx, "alpha", "p1")
 			provision(ctx, "beta", "p2")
-			Expect(findUser(ctx, "alpha").RootUser).To(BeFalse())
+			Expect(findUser(ctx, "alpha").Root).To(BeFalse())
 			Expect(findUser(ctx, "alpha").Role).To(Equal(owner))
-			Expect(findUser(ctx, "beta").RootUser).To(BeTrue())
+			Expect(findUser(ctx, "beta").Root).To(BeTrue())
 			Expect(rootUsers(ctx)).To(HaveLen(1))
 			MustSucceed(logIn(ctx, "alpha", "p1"))
 			MustSucceed(logIn(ctx, "beta", "p2"))
@@ -199,10 +199,10 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		before := createUser(ctx, "gamma", "x", false)
 		after := provision(ctx, "gamma", "p3")
 		Expect(after.Key).To(Equal(before.Key))
-		Expect(after.RootUser).To(BeTrue())
+		Expect(after.Root).To(BeTrue())
 		Expect(after.Role).To(Equal(owner))
 		Expect(findUser(ctx, "gamma").Role).To(Equal(owner))
-		Expect(findUser(ctx, "old-root").RootUser).To(BeFalse())
+		Expect(findUser(ctx, "old-root").Root).To(BeFalse())
 		Expect(rootUsers(ctx)).To(HaveLen(1))
 		MustSucceed(logIn(ctx, "gamma", "p3"))
 		Expect(logIn(ctx, "gamma", "x")).Error().
@@ -223,13 +223,13 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 			SatisfyAll(
 				HaveField("Key", next.Key),
 				HaveField("Actions", Equal([]user.Action{
-					set("root_user", true),
+					set("root", true),
 					set("role", owner),
 				})),
 			),
 			SatisfyAll(
 				HaveField("Key", prev.Key),
-				HaveField("Actions", Equal([]user.Action{set("root_user", false)})),
+				HaveField("Actions", Equal([]user.Action{set("root", false)})),
 			),
 		))
 	})
@@ -239,9 +239,9 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		createUser(ctx, "stale2", "x", true)
 		Expect(rootUsers(ctx)).To(HaveLen(3))
 		provision(ctx, "fresh", "p4")
-		Expect(findUser(ctx, "stale1").RootUser).To(BeFalse())
-		Expect(findUser(ctx, "stale2").RootUser).To(BeFalse())
-		Expect(findUser(ctx, "fresh").RootUser).To(BeTrue())
+		Expect(findUser(ctx, "stale1").Root).To(BeFalse())
+		Expect(findUser(ctx, "stale2").Root).To(BeFalse())
+		Expect(findUser(ctx, "fresh").Root).To(BeTrue())
 		Expect(rootUsers(ctx)).To(HaveLen(1))
 	})
 	It("Should promote the owner of the password, not a user with the name", func(

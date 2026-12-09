@@ -68,7 +68,7 @@ var _ = Describe("Check: an API refusal names main's channel and kind", func() {
 		})).To(Succeed())
 		keys = channel.Keys{index.Key(), data.Key()}
 		Expect(svc.User.NewRetrieve().
-			Where(user.MatchRootUser(true)).
+			Where(user.MatchRoot(true)).
 			Entry(&root).
 			Exec(ctx, db)).To(Succeed())
 		// The layer names the error a stream ends with through a namer of this config.

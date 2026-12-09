@@ -477,15 +477,15 @@ describe("cached reads", () => {
     }
   });
 
-  test("should reduce a root_user set locally before the Core rejects it", async () => {
+  test("should reduce a root set locally before the Core rejects it", async () => {
     const u = await createUser();
     await client.users.retrieve(u.key);
     // The client applies the set to the held user before it sends. A client that could
     // not apply it would throw a plain error, not the Core's validation error.
     await expect(
-      client.users.dispatch(u.key, user.set({ path: ["root_user"], value: true })),
+      client.users.dispatch(u.key, user.set({ path: ["root"], value: true })),
     ).rejects.toThrow(ValidationError);
-    expect(expectLive(client.users.watch(u.key).getCached()).rootUser).toBe(false);
+    expect(expectLive(client.users.watch(u.key).getCached()).root).toBe(false);
   });
 
   test("should deliver a remote role change to a subscribed user", async () => {

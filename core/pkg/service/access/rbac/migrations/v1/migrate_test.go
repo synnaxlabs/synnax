@@ -130,7 +130,7 @@ var _ = Describe("User role migration", func() {
 	}
 
 	It("Should give each root user the Owner role", func(ctx SpecContext) {
-		root := storeUser(ctx, user.User{Name: "root", RootUser: true})
+		root := storeUser(ctx, user.User{Name: "root", Root: true})
 		storeEdges(ctx, root, builtins.ViewerKey)
 		migrate(ctx)
 		Expect(roleOf(ctx, root)).To(Equal(builtins.OwnerKey))

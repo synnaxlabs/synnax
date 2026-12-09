@@ -115,7 +115,7 @@ func findRoot(ctx SpecContext, svc *user.Service) user.User {
 	GinkgoHelper()
 	var u user.User
 	Expect(
-		svc.NewRetrieve().Where(user.MatchRootUser(true)).Entry(&u).Exec(ctx, db),
+		svc.NewRetrieve().Where(user.MatchRoot(true)).Entry(&u).Exec(ctx, db),
 	).To(Succeed())
 	return u
 }

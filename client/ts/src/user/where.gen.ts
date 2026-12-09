@@ -68,7 +68,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
     .transform((input) => filter.split(input, ["and", "or", "not", "key", "roles"]));
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
-export const LIST_FIELDS: readonly string[] = ["key", "name", "root_user", "role"];
+export const LIST_FIELDS: readonly string[] = ["key", "name", "root", "role"];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(
   (record: User): Cursor => ({ key: record.key }),

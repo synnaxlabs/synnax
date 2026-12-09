@@ -145,7 +145,7 @@ func pickRole(
 	held []role.Key,
 ) (role.Key, error) {
 	switch {
-	case u.RootUser:
+	case u.Root:
 		return cfg.Owner, nil
 	case len(held) == 0:
 		return noAccessKey, nil
