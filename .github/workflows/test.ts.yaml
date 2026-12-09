@@ -400,7 +400,7 @@ jobs:
           BENCH: ${{ inputs.bench }}
         run: |
           read -ra files <<< "$BENCH"
-          pnpm bench --run "${files[@]}"
+          pnpm run bench --run "${files[@]}"
 
       - name: Run the examples
         if:

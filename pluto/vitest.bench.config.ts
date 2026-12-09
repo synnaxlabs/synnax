@@ -14,8 +14,9 @@ import { mergeConfig } from "vite";
 import config from "./vite.config.ts";
 
 // Benches run in the jsdom project alone. They call Node APIs, such as the allocation
-// counts of X's bench helpers, and bench:browser times frames in real browsers.
-const projects = config.test?.projects?.filter(
+// counts of X's bench helpers, and bench:browser times frames in real browsers. With no
+// jsdom project, Vitest stops at startup.
+const projects = (config.test?.projects ?? []).filter(
   (p) => typeof p === "object" && "test" in p && p.test?.name === "jsdom",
 );
 
