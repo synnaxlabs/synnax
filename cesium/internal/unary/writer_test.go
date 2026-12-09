@@ -1404,6 +1404,48 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								11*telem.SecondTS,
 							),
 						)
+						DescribeTable(
+							"Over the samples of another holder",
+							func(
+								ctx SpecContext,
+								start telem.TimeStamp,
+								series telem.Series,
+								last telem.TimeStamp,
+							) {
+								Expect(w2.RestartAtUnless(
+									ctx,
+									start,
+									series,
+									b,
+									last,
+									nil,
+								)).Error().To(MatchError(domain.ErrWriteConflict))
+								Expect(values(ctx, telem.TimeRangeMax)).To(BeEmpty())
+								Expect(
+									MustSucceed(w1.Commit(ctx)),
+								).To(Equal(14*telem.SecondTS + 1))
+								Expect(values(ctx, telem.TimeRangeMax)).
+									To(Equal([]int64{3, 4}))
+							},
+							Entry(
+								"with a start inside the domain",
+								14*telem.SecondTS,
+								telem.NewSeries([]int64{0}),
+								telem.TimeStamp(0),
+							),
+							Entry(
+								"with a start before the domain that runs into it",
+								12*telem.SecondTS,
+								telem.NewSeries([]int64{0, 1}),
+								telem.TimeStamp(0),
+							),
+							Entry(
+								"with the stamp of its last sample in the domain",
+								12*telem.SecondTS,
+								telem.NewSeries([]int64{0, 1}),
+								13*telem.SecondTS,
+							),
+						)
 						Specify("At the next position of the domain",
 							func(ctx SpecContext) {
 								Expect(MustSucceed2(w2.RestartAtUnless(

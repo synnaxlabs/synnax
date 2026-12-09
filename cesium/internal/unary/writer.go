@@ -349,9 +349,9 @@ func (w *Writer) AppendAtUnless(
 // of its last sample and ends it, so series starts a new domain. When start is not
 // zero, a new domain starts at start in place of the start given to SetDomainStart. It
 // holds the claim's lock through all of it, so no other holder writes between the
-// steps. It returns an error that wraps index.ErrDiscontinuous or
-// domain.ErrRangeNotFound, and changes nothing, when the index does not stamp the last
-// sample of the domain yet.
+// steps. It changes nothing and returns an error that wraps index.ErrDiscontinuous or
+// domain.ErrRangeNotFound when the index does not stamp the last sample of the domain
+// yet, and one that wraps domain.ErrWriteConflict when series overlaps the domain.
 func (w *Writer) RestartAtUnless(
 	ctx context.Context,
 	start telem.TimeStamp,
@@ -361,15 +361,32 @@ func (w *Writer) RestartAtUnless(
 	skip func(channel.Key) bool,
 ) (telem.Alignment, bool, error) {
 	skipped, err := w.useUnless(series, skip, func(dw *sharedWriter) (err error) {
+		if start.IsZero() {
+			start = w.domainStart
+		}
 		if w.pastGap(dw, a) {
-			if _, err = w.commitTo(ctx, dw, 0, nil); err != nil {
+			end, err := w.commitEnd(ctx, dw, 0)
+			if err != nil {
+				return err
+			}
+			final := last
+			if final.IsZero() && series.Len() > 1 {
+				if final, err = w.exactStamp(ctx, start, series.Len()-1); err != nil {
+					return err
+				}
+			}
+			written, held := start.Range(max(start, final)+1), dw.Start.Range(end)
+			if written.OverlapsWith(held) {
+				return domain.NewRangeWriteConflictError(written, held)
+			}
+			if err = w.commitAt(ctx, dw, end, nil); err != nil {
 				return err
 			}
 			if err = dw.endDomain(ctx); err != nil {
 				return err
 			}
 		}
-		if dw.Len() == 0 && !start.IsZero() {
+		if dw.Len() == 0 {
 			w.domainStart = start
 		}
 		a, err = w.writeLocked(dw, series, a, last, aligned)
@@ -685,30 +702,47 @@ func (w *Writer) commitWithEnd(
 	return end, skipped, left, nil
 }
 
-// lastStamp returns the stamp of sample n-1 of the session of dw, the last sample of
-// the domain, through the index. It returns zero when the index does not stamp that
-// sample yet.
-func (w *Writer) lastStamp(
+// exactStamp returns the stamp of the sample that lies offset samples after the sample
+// at ref, through the index. It returns zero when the index does not stamp that sample
+// yet.
+func (w *Writer) exactStamp(
 	ctx context.Context,
-	dw *sharedWriter,
-	n int64,
+	ref telem.TimeStamp,
+	offset int64,
 ) (telem.TimeStamp, error) {
-	approx, err := w.idx.Stamp(ctx, dw.sessionStart, n-1, index.MustBeContinuous)
+	approx, err := w.idx.Stamp(ctx, ref, offset, index.MustBeContinuous)
 	if errors.Is(err, index.ErrDiscontinuous) || err == nil && !approx.Exact() {
 		return 0, nil
 	}
 	return approx.Lower, err
 }
 
-// commitTo commits the written series of dw with end as the end of the domain, and
-// returns that end. A zero end commits to the last written sample. The commit ends past
-// the last stamp that a holder of the claim gave, and, for data samples past it, past
-// the stamp of the last one once the index holds it. The caller holds the claim's lock.
+// commitTo commits the written series of dw through the end that commitEnd gives end,
+// and returns that end. The caller holds the claim's lock.
 func (w *Writer) commitTo(
 	ctx context.Context,
 	dw *sharedWriter,
 	end telem.TimeStamp,
 	g *domain.Group,
+) (telem.TimeStamp, error) {
+	end, err := w.commitEnd(ctx, dw, end)
+	if err != nil {
+		return 0, err
+	}
+	if err = w.commitAt(ctx, dw, end, g); err != nil {
+		return 0, err
+	}
+	return end, nil
+}
+
+// commitEnd returns the end of a commit of dw with end as the end of the domain. A zero
+// end commits to the last written sample. The commit ends past the last stamp that a
+// holder of the claim gave, and, for data samples past it, past the stamp of the last
+// one once the index holds it. The caller holds the claim's lock.
+func (w *Writer) commitEnd(
+	ctx context.Context,
+	dw *sharedWriter,
+	end telem.TimeStamp,
 ) (telem.TimeStamp, error) {
 	if end.IsZero() && !w.Channel.IsIndex {
 		// Subtract 1 because we want the timestamp of the last written sample. Anchor
@@ -735,25 +769,36 @@ func (w *Writer) commitTo(
 	// A sample that another writer of the session wrote with no stamp may lie past end.
 	if !w.Channel.IsIndex && dw.shared {
 		if n := dw.tracker.count(dw.Writer); n > dw.stamped {
-			last, err := w.lastStamp(ctx, dw, n)
+			last, err := w.exactStamp(ctx, dw.sessionStart, n-1)
 			if err != nil {
 				return 0, err
 			}
 			end = max(end, last+1)
 		}
 	}
+	return end, nil
+}
+
+// commitAt commits the written series of dw through end, an end that commitEnd gave.
+// The caller holds the claim's lock.
+func (w *Writer) commitAt(
+	ctx context.Context,
+	dw *sharedWriter,
+	end telem.TimeStamp,
+	g *domain.Group,
+) error {
 	if *w.cfg.Bounded {
 		if err := w.claim.Reach(end); err != nil {
-			return 0, err
+			return err
 		}
 	}
 	if err := dw.Commit(ctx, end, g); err != nil {
-		return 0, err
+		return err
 	}
 	dw.commits++
 	w.wroteAt = dw.commits
 	dw.tracker.publish(end)
-	return end, nil
+	return nil
 }
 
 // Close releases the writer's claim, and closes the shared domain writer when the claim
