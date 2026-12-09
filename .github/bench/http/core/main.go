@@ -7,16 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Command core serves a Freighter unary echo route through the server package of the
-// Core, over TLS and beside a gRPC branch, as the Core does. The TLS configuration and
-// its ALPN list come from the security package. It writes the PEM trust anchor to the
-// file that -cert names, then prints "ready".
+// Command core serves a Freighter unary echo route and two stream routes through the
+// server package of the Core, over TLS and beside a gRPC branch, as the Core does. The
+// TLS configuration and its ALPN list come from the security package. It writes the
+// PEM trust anchor to the file that -cert names, then prints "ready". With -insecure,
+// it serves without TLS, as an insecure Core does.
 package main
 
 import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -33,6 +35,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 )
 
+// message is the payload of every route.
 type message struct {
 	ID      int    `json:"id"      msgpack:"id"`
 	Message string `json:"message" msgpack:"message"`
@@ -46,6 +49,7 @@ func main() {
 		false,
 		"list the gRPC branch before the HTTP branch, as the Core of the side does",
 	)
+	insecure := flag.Bool("insecure", false, "serve without TLS")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
@@ -53,7 +57,13 @@ func main() {
 		syscall.SIGTERM,
 	)
 	defer stop()
-	if err := run(ctx, address.Address(*addr), *certFile, *grpcFirst); err != nil {
+	if err := run(
+		ctx,
+		address.Address(*addr),
+		*certFile,
+		*grpcFirst,
+		*insecure,
+	); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -63,6 +73,7 @@ func run(
 	addr address.Address,
 	certFile string,
 	grpcFirst bool,
+	insecure bool,
 ) error {
 	fs := xfs.NewMem()
 	ca, err := cert.NewFactory(cert.FactoryConfig{
@@ -77,7 +88,7 @@ func run(
 	}
 	prov, err := security.NewProvider(security.ProviderConfig{
 		FS:       fs,
-		Insecure: new(false),
+		Insecure: new(insecure),
 	})
 	if err != nil {
 		return err
@@ -107,6 +118,7 @@ func run(
 	router.NewUnaryServer[message, message]("/api/echo").BindHandler(
 		func(_ context.Context, m message) (message, error) { return m, nil },
 	)
+	bindStreams(router)
 	branches := []server.Branch{
 		&server.SecureHTTPBranch{Router: router},
 		&server.GRPCBranch{},
@@ -116,7 +128,7 @@ func run(
 	}
 	srv, err := server.Serve(server.Config{
 		Listeners: []server.Listener{{Address: addr, TLS: prov.TLSConfigFor(src)}},
-		Security:  server.SecurityConfig{Insecure: new(false)},
+		Security:  server.SecurityConfig{Insecure: new(insecure)},
 		Branches:  branches,
 	})
 	if err != nil {
@@ -125,4 +137,31 @@ func run(
 	fmt.Println("ready")
 	<-ctx.Done()
 	return srv.Close()
+}
+
+// bindStreams binds /api/stream/echo, which sends back each message, and
+// /api/stream/write, which reads each message and sends nothing.
+func bindStreams(router *fhttp.Router) {
+	router.NewStreamServer[message, message]("/api/stream/echo").BindHandler(
+		func(_ context.Context, s freighter.ServerStream[message, message]) error {
+			for {
+				m, err := s.Receive()
+				if err != nil {
+					return errors.Skip(err, io.EOF)
+				}
+				if err = s.Send(m); err != nil {
+					return err
+				}
+			}
+		},
+	)
+	router.NewStreamServer[message, message]("/api/stream/write").BindHandler(
+		func(_ context.Context, s freighter.ServerStream[message, message]) error {
+			for {
+				if _, err := s.Receive(); err != nil {
+					return errors.Skip(err, io.EOF)
+				}
+			}
+		},
+	)
 }

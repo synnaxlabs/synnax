@@ -11,11 +11,12 @@
 # head on one runner. The servers, load generator, and scripts come from the ref the
 # workflow runs on. With the freighter server, a ref whose router is an http.Handler
 # serves HTTP/1.1, h2c, and HTTP/2 over TLS through net/http, and any other ref serves
-# HTTP/1.1 through Fiber. With the core server, each ref serves TLS through the server
-# package of the Core, and the load generator acts as a browser: it offers h2 and
-# http/1.1, opens at most 6 connections, and runs again at 50 ms RTT with a twentieth of
-# the calls. The job writes the median P50, P99, and P100 of each case to the job
-# summary.
+# HTTP/1.1 through Fiber. With the core server, each ref serves through the server
+# package of the Core, through Fiber or net/http as the ref does. Over TLS, the load
+# generator acts as a browser (it offers h2 and http/1.1, opens at most 6 connections,
+# and runs again at 50 ms RTT with a twentieth of the calls), then offers only
+# http/1.1, then opens streams. Without TLS, it sends unary calls and opens streams.
+# The job writes the median P50, P99, and P100 of each case to the job summary.
 
 name: Bench - Go HTTP
 
@@ -46,8 +47,7 @@ on:
       server:
         description:
           The server to measure. freighter serves the router alone; core serves it
-          through the server package of the Core over TLS, so both refs must serve the
-          router through net/http.
+          through the server package of the Core, with and without TLS.
         required: false
         type: choice
         options:
@@ -113,12 +113,12 @@ jobs:
               variant=nethttp
             fi
             if [ "$SERVER" = core ]; then
-              if [ "$variant" != nethttp ]; then
-                echo "::error::the core server needs net/http on $side"
-                exit 1
-              fi
-              variant=core
               module=core
+              if [ "$variant" = nethttp ]; then
+                variant=core
+              else
+                variant=core-fiber
+              fi
               if grep -q SettingsMatchers "$side/core/pkg/server/branch.go"; then
                 touch "$out/$side-grpc-first"
               fi
@@ -129,7 +129,7 @@ jobs:
               "$side/$module/benchserver/main.go"
             go -C "$side/$module" build -o "$out/$side-server" ./benchserver
           done
-          go -C bench/.github/bench/http/loadgen build -o "$out/loadgen" main.go
+          go -C bench/.github/bench/http/loadgen build -o "$out/loadgen" *.go
 
       - name: Run
         env:

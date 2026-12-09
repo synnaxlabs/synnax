@@ -11,7 +11,9 @@
 // one line with the P50, P99, and P100 latency, the throughput, and the HTTP version
 // the server chose. Its transport keeps connections alive with the same settings as
 // the Go unary client. It can cap the connections and add a round trip of delay to
-// act as a browser on a remote network.
+// act as a browser on a remote network. In the echo and write modes, each client
+// opens one Freighter stream over a WebSocket instead: echo times a 1 KiB message
+// sent and echoed back, and write sends 1 KiB messages as fast as it can.
 package main
 
 import (
@@ -40,8 +42,10 @@ func main() {
 	proto := flag.String(
 		"proto",
 		"h1",
-		"h1, h2c, h2, or alpn, which offers h2 and http/1.1 over TLS as a browser does",
+		"h1, h1tls (HTTP/1.1 over TLS), h2c, h2, or alpn, which offers h2 and "+
+			"http/1.1 over TLS as a browser does",
 	)
+	mode := flag.String("mode", "unary", "unary, echo, or write")
 	caFile := flag.String("ca", "", "PEM certificate to trust for h2 and alpn")
 	conns := flag.Int("conns", 0, "most connections to the server, or 0 for no limit")
 	rtt := flag.Duration("rtt", 0, "delay added to each round trip")
@@ -54,6 +58,10 @@ func main() {
 			"clients and calls must be at least 1, and warmup, conns, and rtt at " +
 				"least 0",
 		)
+	}
+	if *mode != "unary" {
+		runStreams(*mode, *url, *proto, *caFile, *clients, *calls, *warmup)
+		return
 	}
 	t := newTransport(*proto, *caFile, *clients)
 	t.MaxConnsPerHost = *conns
@@ -77,8 +85,8 @@ func main() {
 		return latencies[int(q*float64(len(latencies)-1))].Microseconds()
 	}
 	fmt.Printf(
-		"proto=%s negotiated=%s conns=%d rtt_ms=%d clients=%d calls=%d p50_us=%d "+
-			"p99_us=%d p100_us=%d rps=%.0f\n",
+		"mode=unary proto=%s negotiated=%s conns=%d rtt_ms=%d clients=%d calls=%d "+
+			"p50_us=%d p99_us=%d p100_us=%d rps=%.0f\n",
 		*proto,
 		negotiated(),
 		*conns,
@@ -110,16 +118,11 @@ func newTransport(proto, caFile string, clients int) *http.Transport {
 		t.Protocols.SetHTTP1(true)
 	case "h2c":
 		t.Protocols.SetUnencryptedHTTP2(true)
+	case "h1tls":
+		t.TLSClientConfig = tlsConfig(caFile)
+		t.Protocols.SetHTTP1(true)
 	case "h2", "alpn":
-		pemBytes, err := os.ReadFile(caFile)
-		if err != nil {
-			log.Fatal(err)
-		}
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(pemBytes) {
-			log.Fatalf("no certificate in %s", caFile)
-		}
-		t.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+		t.TLSClientConfig = tlsConfig(caFile)
 		t.Protocols.SetHTTP2(true)
 		t.Protocols.SetHTTP1(proto == "alpn")
 	default:
@@ -130,6 +133,18 @@ func newTransport(proto, caFile string, clients int) *http.Transport {
 
 // run sends calls requests split across clients goroutines and returns the latency of
 // each.
+func tlsConfig(caFile string) *tls.Config {
+	pemBytes, err := os.ReadFile(caFile)
+	if err != nil {
+		log.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pemBytes) {
+		log.Fatalf("no certificate in %s", caFile)
+	}
+	return &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+}
+
 func run(client *http.Client, url string, clients, calls int) []time.Duration {
 	results := make([][]time.Duration, clients)
 	var wg sync.WaitGroup
