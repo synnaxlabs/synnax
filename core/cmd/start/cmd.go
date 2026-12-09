@@ -9,7 +9,6 @@
 
 package start
 
-// TEMPORARY proof change.
 import (
 	"context"
 	"fmt"
@@ -355,3 +354,6 @@ func authMethodsFromViper() []auth.Method {
 		func(m string, _ int) auth.Method { return auth.Method(m) },
 	)
 }
+
+// TEMPORARY proof change.
+var _ = 1
