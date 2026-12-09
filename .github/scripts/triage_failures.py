@@ -662,6 +662,8 @@ def sweep(
         except subprocess.CalledProcessError as e:
             print(f"Run {run['id']}: {e}", file=sys.stderr)
             result.errors.append(run)
+    errored = {r["id"] for r in result.errors}
+    result.failures = [f for f in result.failures if f.run["id"] not in errored]
     _queue_only(result.failures, sweeper)
     _alert(result.failures, sweeper, since, until)
     for run in {r["id"]: r for r in result.errors}.values():

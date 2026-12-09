@@ -503,6 +503,22 @@ class TestSweep:
             " sweep tries again |"
         ) in summary(result)
 
+    def test_should_not_post_a_run_whose_write_failed(self) -> None:
+        nightly = run(event="schedule", conclusion="failure", head_branch="main")
+        fake = api(
+            [],
+            [job(5, "Cesium / Test")],
+            fixture("ginkgo"),
+            **{
+                r"workflows/nightly\.yaml/runs\?event=schedule": lines(nightly),
+                r"^repos/synnaxlabs/synnax/issues$": MISSING,
+            },
+        )
+        _, result = run_sweep(fake)
+        assert result.failures == []
+        assert result.unread == {1: 1}
+        assert digest(result, SINCE, URL) is None
+
     def test_should_read_an_unread_run_again(self) -> None:
         old = run(3, updated_at=(SINCE - timedelta(hours=1)).isoformat())
         fake = api([], [job(5, "core / Test")], fixture("disk_full"))
