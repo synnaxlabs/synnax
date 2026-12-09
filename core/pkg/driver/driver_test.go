@@ -651,6 +651,18 @@ var _ = Describe("Open", func() {
 				To(Equal(rackKey.ResourceID()))
 		})
 
+		It("Should not start when it cannot read the state", func(ctx SpecContext) {
+			if runtime.GOOS == "windows" {
+				Skip("Windows reports another error for a read of a directory")
+			}
+			logger, _ := newTestLogger()
+			keyDir := GinkgoT().TempDir()
+			Expect(os.MkdirAll(keptState(keyDir), 0o700)).To(Succeed())
+			Expect(driver.Open(ctx, mockConfig(logger), driver.Config{
+				KeyDirname: keyDir,
+			})).Error().To(MatchError(ContainSubstring("is a directory")))
+		})
+
 		It("Should make the state readable by its owner alone", func(ctx SpecContext) {
 			if runtime.GOOS == "windows" {
 				Skip("Windows does not use Unix permission bits")
