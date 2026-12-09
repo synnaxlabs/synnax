@@ -295,8 +295,10 @@ class Forwarder {
     /// @brief the error that kept the last frame out of the spool.
     x::errors::Error spool_err;
     /// @brief the failed sync or close of a spool segment, after which spooled frames
-    /// can be lost. A later segment that syncs and closes clears it.
+    /// can be lost. The task status shows it until drop_report_interval passes or a
+    /// later segment syncs and closes.
     x::errors::Error sync_err;
+    std::chrono::steady_clock::time_point sync_failed_at;
     /// @brief the held segment that failed the last read, and its failed reads.
     std::uint64_t unread_key = 0;
     size_t unread_count = 0;
@@ -517,6 +519,9 @@ class Forwarder {
                 this->show_drops(this->dropped());
             return;
         }
+        if (this->sync_err && std::chrono::steady_clock::now() - this->sync_failed_at >=
+                                  this->drop_report_interval)
+            this->sync_err = x::errors::NIL;
         if (this->sync_err) {
             this->show(
                 "Failed to store spooled frames",
@@ -747,6 +752,7 @@ class Forwarder {
                      << " failed to sync its spool segment: " << err;
         this->segment_failed = true;
         this->sync_err = err;
+        this->sync_failed_at = std::chrono::steady_clock::now();
     }
 
     /// @brief holds the shared segments of the same task and channels that no reader
