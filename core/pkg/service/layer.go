@@ -1581,6 +1581,7 @@ var rackedDevices = []resource.Type{
 	resource.TypeTCPServer,
 	resource.TypeUDPSocket,
 	resource.TypeSerialPort,
+	resource.TypeCANBus,
 }
 
 // movedDevices are the resource types that legacy devices move into when their
@@ -1606,6 +1607,7 @@ var typedDevices = []resource.Type{
 	resource.TypeEtherCATSlave,
 	resource.TypeTCPServer,
 	resource.TypeSerialPort,
+	resource.TypeCANBus,
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
