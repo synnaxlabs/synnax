@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package gorp_test
+package pinning_test
 
 import (
 	"runtime"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,13 +21,49 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-// heapAlloc returns the live heap after two collections.
-func heapAlloc() int64 {
-	runtime.GC()
-	runtime.GC()
-	var s runtime.MemStats
-	runtime.ReadMemStats(&s)
-	return int64(s.HeapAlloc)
+type txItem struct {
+	Key    int32
+	Name   string
+	Labels []string
+}
+
+func (i txItem) GorpKey() int32 { return i.Key }
+
+type txLabel struct{ Key string }
+
+func (l txLabel) GorpKey() string { return l.Key }
+
+// inUseFrom returns the live heap bytes whose allocation stack passes through a
+// function whose name contains fn.
+func inUseFrom(fn string) int64 {
+	for range 3 {
+		runtime.GC()
+	}
+	var records []runtime.MemProfileRecord
+	n, _ := runtime.MemProfile(nil, false)
+	for {
+		records = make([]runtime.MemProfileRecord, n+64)
+		var ok bool
+		if n, ok = runtime.MemProfile(records, false); ok {
+			records = records[:n]
+			break
+		}
+	}
+	var total int64
+	for _, r := range records {
+		frames := runtime.CallersFrames(r.Stack())
+		for {
+			f, more := frames.Next()
+			if strings.Contains(f.Function, fn) {
+				total += r.InUseBytes()
+				break
+			}
+			if !more {
+				break
+			}
+		}
+	}
+	return total
 }
 
 var _ = Describe(
@@ -57,7 +94,10 @@ var _ = Describe(
 					Name:       "txitem",
 					References: []gorp.Reference[int32, txItem]{labels},
 				}))
-				const n = 200_000
+				// Four times the room that an index keeps for staged changes between
+				// transactions. Each structure that would pin these keys alone holds
+				// more than the 16 KiB limit below.
+				const n = 4096
 				entries := make([]txItem, n)
 				keys := make([]int32, n)
 				for i := range n {
@@ -73,7 +113,7 @@ var _ = Describe(
 						Exec(ctx, db),
 				).To(Succeed())
 				Expect(none).To(HaveLen(n))
-				before := heapAlloc()
+				before := inUseFrom("gorp/internal/index.")
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					if err := items.NewDelete().
 						Where(gorp.MatchKeys[int32, txItem](keys...)).
@@ -92,8 +132,8 @@ var _ = Describe(
 						return items.NewCreate().Entry(&entries[i]).Exec(ctx, tx)
 					})).To(Succeed())
 				}
-				after := heapAlloc()
-				Expect(after - before).To(BeNumerically("<", 1<<20))
+				after := inUseFrom("gorp/internal/index.")
+				Expect(after - before).To(BeNumerically("<", 16<<10))
 			},
 		)
 	},
