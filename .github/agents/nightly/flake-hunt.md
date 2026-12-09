@@ -8,9 +8,9 @@ The "Repeat flakes" section below holds `.github/flakes.json` from `main`: the t
 that flaked again after a fix. Work the "Start here" entries first when there are any,
 then the repeat flakes from the top, then the steps under "Other flakes". For each
 repeat flake, read the earlier fixes (`git log --oneline -- <file>`). Skip an entry when
-a fix of its file merged after the entry last changed
-(`git log -1 --format=%cI -S '<test>' main -- .github/flakes.json`), and name it in the
-report.
+a fix of its file merged after the entry's last flake, and name it in the report. The
+last flake is the newest run or date in the entry. When the entry has none, it is the
+newest commit of the entry's lines in `git blame main -- .github/flakes.json`.
 
 A second fix of a flake must remove its cause: replace the wall-clock wait with an
 injected clock or a wait on the event, or remove the race. Run the test in a loop under
