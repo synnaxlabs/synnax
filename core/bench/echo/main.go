@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 // Command echo serves a Freighter unary echo route through the server package of the
-// Core, over TLS and beside a gRPC branch, as the Core does. The TLS configuration and
-// its ALPN list come from the security package. It writes the PEM trust anchor to the
-// file that -cert names, then prints "ready".
+// Core, over TLS and beside a gRPC branch, in the branch order of the Core. The TLS
+// configuration and its ALPN list come from the security package. It writes the PEM
+// trust anchor to the file that -cert names, then prints "ready". With -protocols, it
+// prints the protocols it serves and exits.
 package main
 
 import (
@@ -42,30 +43,25 @@ type message struct {
 func main() {
 	addr := flag.String("addr", "localhost:9443", "address to serve TLS on")
 	certFile := flag.String("cert", "cert.pem", "file to write the trust anchor to")
-	grpcFirst := flag.Bool(
-		"grpc-first",
-		false,
-		"list the gRPC branch before the HTTP branch, as the Core of the side does",
-	)
+	protocols := flag.Bool("protocols", false, "print the protocols served and exit")
 	flag.Parse()
+	if *protocols {
+		fmt.Println("alpn")
+		return
+	}
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
 		os.Interrupt,
 		syscall.SIGTERM,
 	)
-	err := run(ctx, address.Address(*addr), *certFile, *grpcFirst)
+	err := run(ctx, address.Address(*addr), *certFile)
 	stop()
 	if err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(
-	ctx context.Context,
-	addr address.Address,
-	certFile string,
-	grpcFirst bool,
-) error {
+func run(ctx context.Context, addr address.Address, certFile string) error {
 	tlsConfig, err := newTLSConfig(addr, certFile)
 	if err != nil {
 		return err
@@ -80,17 +76,13 @@ func run(
 	router.NewUnaryServer[message, message]("/api/echo").BindHandler(
 		func(_ context.Context, m message) (message, error) { return m, nil },
 	)
-	branches := []server.Branch{
-		&server.SecureHTTPBranch{Transports: []fhttp.BindableTransport{router}},
-		&server.GRPCBranch{},
-	}
-	if grpcFirst {
-		branches[0], branches[1] = branches[1], branches[0]
-	}
 	srv, err := server.Serve(server.Config{
 		Listeners: []server.Listener{{Address: addr, TLS: tlsConfig}},
 		Security:  server.SecurityConfig{Insecure: new(false)},
-		Branches:  branches,
+		Branches: []server.Branch{
+			&server.SecureHTTPBranch{Transports: []fhttp.BindableTransport{router}},
+			&server.GRPCBranch{},
+		},
 	})
 	if err != nil {
 		return err

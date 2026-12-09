@@ -8,7 +8,9 @@
 // included in the file licenses/APL.txt.
 
 // Command echo serves a Freighter unary echo route over HTTP/1.1 for the Go HTTP
-// latency bench. It prints "ready" once it listens.
+// latency bench. It prints "ready" once it listens. With -protocols, it prints the
+// protocols it serves and exits. A server that lists h2 also takes -tls-addr and -cert,
+// serves h2 over TLS on -tls-addr, and writes its certificate to -cert.
 package main
 
 import (
@@ -34,7 +36,12 @@ type message struct {
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:9090", "address for HTTP/1.1")
+	protocols := flag.Bool("protocols", false, "print the protocols served and exit")
 	flag.Parse()
+	if *protocols {
+		fmt.Println("h1")
+		return
+	}
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
 		os.Interrupt,
