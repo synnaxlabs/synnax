@@ -11,7 +11,6 @@ package testutil_test
 
 import (
 	"context"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -109,10 +108,10 @@ var _ = Describe("KeyedCtx", func() {
 	) {
 		params := freighter.Params{"other": "value"}
 		base := freighter.Context{Context: ctx, Params: params}
-		keyed := KeyedCtx(base, uuid.Nil.String())
+		keyed := KeyedCtx(base, "key")
 		Expect(keyed.Params).To(HaveKeyWithValue(
 			idempotency.Header,
-			`"`+uuid.Nil.String()+`"`,
+			`"key"`,
 		))
 		Expect(keyed.Params).To(HaveKeyWithValue("other", "value"))
 		Expect(params).ToNot(HaveKey(idempotency.Header))
