@@ -506,7 +506,7 @@ public:
 };
 
 /// @brief the type of the devices that HeldDevices holds.
-const std::string DEVICE_TYPE = "test_device";
+const std::string DEVICE_TYPE = "serial_port";
 
 /// @returns the lookup that reads devices.
 StatusOwnerLookup lookup(const std::shared_ptr<HeldDevices> &devices) {
@@ -747,7 +747,7 @@ TEST_F(TypedStatusCacheTest, FlushWritesEachTypeThroughItsLookup) {
     for (const auto &status: this->transport->sent())
         owners.push_back(status.owner.value().type);
     std::ranges::sort(owners);
-    EXPECT_EQ(owners, (std::vector<std::string>{"tcp_server", DEVICE_TYPE}));
+    EXPECT_EQ(owners, (std::vector<std::string>{DEVICE_TYPE, "tcp_server"}));
 }
 
 /// @brief it should forget a typed device that its lookup does not find.
