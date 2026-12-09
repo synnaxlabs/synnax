@@ -685,6 +685,7 @@ var _ = Describe("ConnContext", func() {
 				tlsCfg,
 			)
 			mux := cmux.New(lis)
+			matched := mux.Match(cmux.Any())
 			srv := &http.Server{
 				Handler:           router,
 				ReadHeaderTimeout: 5 * time.Second,
@@ -694,7 +695,7 @@ var _ = Describe("ConnContext", func() {
 			go func() {
 				defer GinkgoRecover()
 				defer close(served)
-				err := srv.Serve(mux.Match(cmux.Any()))
+				err := srv.Serve(matched)
 				Expect(errors.Skip(err, http.ErrServerClosed, cmux.ErrListenerClosed)).
 					To(Succeed())
 			}()
