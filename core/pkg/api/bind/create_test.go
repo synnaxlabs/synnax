@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -352,7 +353,7 @@ var _ = Describe("Create", func() {
 	// runs retrieve, and returns the address of its server.
 	bindReplay := func(
 		retrieve func(context.Context, gorp.Tx, []label.Key) (labelsResponse, error),
-	) string {
+	) address.Address {
 		srv := network.UnaryServer("")
 		bind.Create(
 			binder,
