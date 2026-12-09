@@ -14,7 +14,6 @@ import "schemas/x/filter"
 import "schemas/x/patch"
 
 @go output "core/pkg/service/legacy/device"
-@pb
 @py output "client/py/synnax/device"
 @ts output "client/ts/src/device"
 
@@ -190,6 +189,6 @@ Where filter Device {
         """
     }
 
-    @doc value         "is a filter that selects devices."
-    @go request_output "core/pkg/api/device"
+    @doc value "is a filter that selects devices."
+    @go omit
 }
