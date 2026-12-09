@@ -89,7 +89,7 @@ Python does not create channels. Create the channels and the ICD first.
 import synnax as sy
 from synnax import tcp
 
-dev = client.devices.retrieve(name="Analyzer")
+server = client.tcp.servers.retrieve(name="Analyzer")
 time = client.channels.create(
     name="analyzer_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -110,7 +110,7 @@ ic = client.icds.create(
 
 task = tcp.ReadTask(
     name="Analyzer",
-    device=dev.key,
+    device=server.key,
     entries=[
         sy.bus.ReadEntry(
             icd=ic.key,

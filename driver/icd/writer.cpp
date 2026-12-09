@@ -166,9 +166,12 @@ std::string unsent(const icd::Message &msg) {
     return "has no field on a channel";
 }
 
-/// @brief replaces the sample of last with sample i of s, a series of the data type of
-/// last.
+/// @brief replaces the sample of last with sample i of s, in the data type of s.
 void set_last(x::telem::Series &last, const x::telem::Series &s, const std::size_t i) {
+    if (last.data_type() != s.data_type()) {
+        last = s.sample(static_cast<int>(i));
+        return;
+    }
     last.clear();
     if (s.data_type().is_variable()) {
         last.write(s.at<std::string>(static_cast<int>(i)));

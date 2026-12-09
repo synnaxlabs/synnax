@@ -56,8 +56,8 @@ export const measure = (svg: string): dimensions.Dimensions | null => {
 };
 
 // pixels returns the size of length in pixels, or 100 when it has none, as for a
-// missing, percent, or font-relative length. WebKit throws when it reads the value of
-// a font-relative length in a parsed document, so only absolute units are read.
+// missing, percent, or font-relative length. WebKit throws when it reads the value of a
+// font-relative length in a parsed document, so only absolute units are read.
 const pixels = (length: SVGAnimatedLength | undefined): number => {
   if (length == null) return 100;
   const { baseVal: l } = length;

@@ -22,7 +22,7 @@ from framework.hardware_case import HardwareCase
 from framework.test_case import TestCase
 from tests.driver.ni_task import retrieve_present_device
 from tests.driver.task import (
-    DriverTask,
+    assert_deploy_fails,
     assert_duplicate_channel_rejected,
     assert_start_rejected,
     create_channel,
@@ -79,7 +79,7 @@ class NIInvalidConfig(TestCase):
                 ),
             ],
         )
-        self._assert_deploy_fails(task, "invalid port")
+        assert_deploy_fails(self, task, "invalid port")
 
     def test_incorrect_task_type(self) -> None:
         """Configure an RTD channel on a voltage-only module (NI 9205)."""
@@ -109,7 +109,7 @@ class NIInvalidConfig(TestCase):
                 ),
             ],
         )
-        self._assert_deploy_fails(task, "incorrect channel type")
+        assert_deploy_fails(self, task, "incorrect channel type")
 
     def test_out_of_range_values(self) -> None:
         """Configure an analog read task with min/max far outside hardware limits."""
@@ -134,7 +134,7 @@ class NIInvalidConfig(TestCase):
                 ),
             ],
         )
-        self._assert_deploy_fails(task, "out-of-range values")
+        assert_deploy_fails(self, task, "out-of-range values")
 
     def test_duplicate_channel(self) -> None:
         """Configure and run two tasks that use the same channel on the same port."""
@@ -166,13 +166,6 @@ class NIInvalidConfig(TestCase):
         task_a = _make_task("NI Dup Channel Task A")
         task_b = _make_task("NI Dup Channel Task B")
         assert_duplicate_channel_rejected(self, task_a, task_b)
-
-    def _assert_deploy_fails(
-        self, task: DriverTask[sy.task.StartConfig], label: str
-    ) -> None:
-        """Save a task and assert the driver rejects it on start."""
-        message = assert_start_rejected(self.client, task, label)
-        self.log(f"  Correctly rejected ({label}): {message}")
 
 
 class NIMissingLibraries(HardwareCase):
