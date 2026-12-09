@@ -257,8 +257,8 @@ func compressible(contentType string) bool {
 }
 
 func acceptsGzip(r *http.Request) bool {
-	header := r.Header.Get("Accept-Encoding")
-	return header != "" &&
+	header := r.Header.Values("Accept-Encoding")
+	return len(header) > 0 &&
 		xhttp.Negotiate(header, []string{"gzip"}, xhttp.AcceptsCoding) == "gzip"
 }
 
