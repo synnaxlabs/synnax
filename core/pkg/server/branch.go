@@ -11,6 +11,7 @@ package server
 
 import (
 	"crypto/tls"
+	"io"
 	"net"
 
 	"github.com/soheilhy/cmux"
@@ -73,6 +74,10 @@ func (r RoutingPolicy) ShouldServe(insecure, insecureMux bool) bool {
 	panic("[server]  - invalid routing policy")
 }
 
+// SettingsMatcher reports whether a connection belongs to a Branch. It may write to the
+// connection. The Server closes a connection for which it returns an error.
+type SettingsMatcher func(w io.Writer, r io.Reader) (bool, error)
+
 // BranchRouting is the information provided by a Branch to the Server so that it can
 // appropriately route requests to it.
 type BranchRouting struct {
@@ -84,7 +89,7 @@ type BranchRouting struct {
 	// the client acknowledges. The Server drops those acknowledgements on the
 	// connections that it hands to the Branches after this one. A Branch sets Matchers
 	// or SettingsMatchers.
-	SettingsMatchers []cmux.MatchWriter
+	SettingsMatchers []SettingsMatcher
 	// Policy determines how this branch should be served depending on the current
 	// security configuration of the server.
 	Policy RoutingPolicy

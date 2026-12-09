@@ -113,13 +113,13 @@ func (c *settingsAckConn) next() error {
 func (c *settingsAckConn) readPreface() error {
 	for n := 1; ; n = c.r.Buffered() + 1 {
 		b, err := c.r.Peek(min(n, len(http2Preface)))
-		if err != nil {
-			c.prefaced, c.passthrough = true, true
-			return nil
-		}
 		if string(b) != http2Preface[:len(b)] {
 			c.prefaced, c.passthrough = true, true
 			return nil
+		}
+		if err != nil {
+			c.prefaced, c.passthrough = true, true
+			return err
 		}
 		if len(b) == len(http2Preface) {
 			c.prefaced = true

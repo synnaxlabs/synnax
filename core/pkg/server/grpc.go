@@ -13,7 +13,6 @@ import (
 	"cmp"
 	"time"
 
-	"github.com/soheilhy/cmux"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/x/errors"
 	"google.golang.org/grpc"
@@ -61,8 +60,13 @@ var _ Branch = (*GRPCBranch)(nil)
 func (g *GRPCBranch) Routing() BranchRouting {
 	return BranchRouting{
 		Policy: RoutingPolicyServeAlwaysPreferSecure,
-		SettingsMatchers: []cmux.MatchWriter{
-			matchHTTP2ContentType("application/grpc", matchWriteTimeout),
+		// A TLS client on an insecure Core reaches gRPC, which sends its SETTINGS at
+		// once. The client reads them as a TLS record of the wrong version and reports
+		// a Core without TLS. With the answer of net/http, some OpenSSL builds report a
+		// record layer failure instead.
+		SettingsMatchers: []SettingsMatcher{
+			matchHTTP2ContentType("application/grpc"),
+			matchTLSHandshake,
 		},
 	}
 }

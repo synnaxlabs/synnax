@@ -16,6 +16,7 @@ import (
 	"crypto/x509"
 	"encoding/json/v2"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"time"
@@ -162,8 +163,9 @@ var _ = Describe("HTTP/2", func() {
 			body,
 		))
 		go func() {
+			defer GinkgoRecover()
 			if res, err := t.RoundTrip(req); err == nil {
-				_ = res.Body.Close()
+				Expect(res.Body.Close()).To(Succeed())
 			}
 		}()
 		MustSucceed(stall.Write([]byte("partial")))
@@ -265,3 +267,105 @@ var _ = Describe("HTTP/2", func() {
 		Expect(res.Status).To(Equal(healthpb.HealthCheckResponse_SERVING))
 	})
 })
+
+var _ = Describe("A TLS client on an insecure Core", func() {
+	It("Should get the SETTINGS of gRPC as its first record", func() {
+		srv := MustSucceed(server.Serve(server.Config{
+			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Security:  server.SecurityConfig{Insecure: new(true)},
+			Branches: []server.Branch{
+				&server.GRPCBranch{},
+				&server.SecureHTTPBranch{},
+			},
+		}))
+		DeferCleanup(srv.Close)
+		conn := tls.Client(
+			MustSucceed(net.Dial("tcp", srv.Addresses()[0].String())),
+			&tls.Config{InsecureSkipVerify: true},
+		)
+		DeferCleanup(conn.Close)
+		var recordErr tls.RecordHeaderError
+		Expect(errors.As(conn.Handshake(), &recordErr)).To(BeTrue())
+		Expect(http2.FrameType(recordErr.RecordHeader[3])).
+			To(Equal(http2.FrameSettings))
+	})
+})
+
+// serveSecure serves branches on a Core over TLS and returns its address and the trust
+// anchors of its certificate.
+func serveSecure(branches ...server.Branch) (string, *x509.CertPool) {
+	GinkgoHelper()
+	fs := xfs.NewMem()
+	testutil.GenerateCerts(fs)
+	prov := MustSucceed(security.NewProvider(security.ProviderConfig{
+		FS:       fs,
+		Insecure: new(false),
+	}))
+	ca := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+		FS:      fs,
+		KeySize: testutil.SmallKeySize,
+	}))
+	src := MustSucceed(auto.NewSource(ca, "localhost:0"))
+	srv := MustSucceed(server.Serve(server.Config{
+		Listeners: []server.Listener{
+			{Address: "localhost:0", TLS: prov.TLSConfigFor(src)},
+		},
+		Security: server.SecurityConfig{Insecure: new(false)},
+		Branches: branches,
+	}))
+	DeferCleanup(srv.Close)
+	l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
+	return srv.Addresses()[0].String(), certPool(MustSucceed(l.TrustAnchorsPEM()))
+}
+
+// dialSecure opens a TLS connection that offers protocol and has 5 seconds to finish.
+func dialSecure(addr string, anchors *x509.CertPool, protocol string) *tls.Conn {
+	GinkgoHelper()
+	// Closing the TCP connection, not the TLS one, does not fail when the Core has
+	// already closed it.
+	raw := MustSucceed(net.Dial("tcp", addr))
+	DeferCleanup(raw.Close)
+	host, _ := MustSucceed2(net.SplitHostPort(addr))
+	conn := tls.Client(raw, &tls.Config{
+		RootCAs:    anchors,
+		ServerName: host,
+		NextProtos: []string{protocol},
+	})
+	Expect(conn.SetDeadline(time.Now().Add(5 * time.Second))).To(Succeed())
+	Expect(conn.Handshake()).To(Succeed())
+	return conn
+}
+
+// frame builds an HTTP/2 frame.
+func frame(
+	kind http2.FrameType,
+	flags http2.Flags,
+	stream byte,
+	payload string,
+) string {
+	n := len(payload)
+	return string([]byte{
+		byte(n >> 16), byte(n >> 8), byte(n), byte(kind), byte(flags), 0, 0, 0, stream,
+	}) + payload
+}
+
+// getHeaders is a HEADERS frame on stream 1 for a GET with no body.
+func getHeaders() string {
+	GinkgoHelper()
+	var block bytes.Buffer
+	enc := hpack.NewEncoder(&block)
+	for _, f := range []hpack.HeaderField{
+		{Name: ":method", Value: "GET"},
+		{Name: ":scheme", Value: "https"},
+		{Name: ":path", Value: "/api/missing"},
+		{Name: ":authority", Value: "localhost"},
+	} {
+		Expect(enc.WriteField(f)).To(Succeed())
+	}
+	return frame(
+		http2.FrameHeaders,
+		http2.FlagHeadersEndHeaders|http2.FlagHeadersEndStream,
+		1,
+		block.String(),
+	)
+}

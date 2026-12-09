@@ -12,7 +12,6 @@ package server
 import (
 	"io"
 	"strings"
-	"time"
 
 	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/x/errors"
@@ -28,10 +27,10 @@ const (
 	matchMaxBytes = maxHeaderBytes + 16<<10
 	// matchMaxFrames bounds the frames that a matcher reads.
 	matchMaxFrames = 64
-	// matchMaxSettings bounds the client SETTINGS frames that a matcher answers.
+	// matchMaxSettings bounds the client SETTINGS frames that a matcher answers. The
+	// answers fit in the send buffer of any connection, so a client that never reads
+	// cannot block them.
 	matchMaxSettings = 4
-	// matchWriteTimeout bounds each SETTINGS write of a matcher.
-	matchWriteTimeout = 5 * time.Second
 )
 
 var errMatchBounds = errors.New("http/2 connection exceeded the bounds of a match")
@@ -43,26 +42,24 @@ var errMatchBounds = errors.New("http/2 connection exceeded the bounds of a matc
 // net/http and gRPC servers do, because a client closes a connection on which that
 // value changes (RFC 9218 §2.1).
 //
-// The matcher closes an HTTP/2 connection that it cannot read to the end of its first
-// headers in time or within its bounds. The Branches after it would otherwise get a
-// connection that had already sent its preface and SETTINGS to the matcher.
-func matchHTTP2ContentType(prefix string, writeTimeout time.Duration) cmux.MatchWriter {
-	return func(w io.Writer, r io.Reader) bool {
-		matched, err := matchContentType(w, r, prefix, writeTimeout)
-		if c, ok := w.(io.Closer); ok && err != nil {
-			// The match already failed the connection, so no caller acts on a failed
-			// close.
-			_ = c.Close()
-		}
-		return matched
+// The matcher returns an error for an HTTP/2 connection that it cannot read to the end
+// of its first headers in time or within its bounds.
+func matchHTTP2ContentType(prefix string) SettingsMatcher {
+	return func(w io.Writer, r io.Reader) (bool, error) {
+		return matchContentType(w, r, prefix)
 	}
+}
+
+// matchTLSHandshake matches a TLS handshake, which reaches a multiplexer without TLS
+// when a client uses TLS on an insecure Core.
+func matchTLSHandshake(_ io.Writer, r io.Reader) (bool, error) {
+	return cmux.TLS()(r), nil
 }
 
 func matchContentType(
 	w io.Writer,
 	r io.Reader,
 	prefix string,
-	writeTimeout time.Duration,
 ) (bool, error) {
 	if isHTTP2, err := readHTTP2Preface(r); !isHTTP2 {
 		return false, err
@@ -76,7 +73,6 @@ func matchContentType(
 	dec.SetMaxStringLength(maxHeaderBytes)
 	framer := http2.NewFramer(w, &boundedReader{r: r, n: matchMaxBytes})
 	framer.SetMaxReadFrameSize(16 << 10)
-	deadline, _ := w.(interface{ SetWriteDeadline(time.Time) error })
 	settings := 0
 	for frames := 0; !done; frames++ {
 		if frames == matchMaxFrames {
@@ -95,7 +91,10 @@ func matchContentType(
 			if settings++; settings > matchMaxSettings {
 				return false, errMatchBounds
 			}
-			if err = writeSettings(framer, deadline, writeTimeout); err != nil {
+			if err = framer.WriteSettings(http2.Setting{
+				ID:  http2.SettingNoRFC7540Priorities,
+				Val: 1,
+			}); err != nil {
 				return false, err
 			}
 			continue
@@ -113,28 +112,6 @@ func matchContentType(
 		}
 	}
 	return matched, nil
-}
-
-// writeSettings answers a client SETTINGS frame within timeout, when the connection
-// takes write deadlines.
-func writeSettings(
-	framer *http2.Framer,
-	conn interface{ SetWriteDeadline(time.Time) error },
-	timeout time.Duration,
-) error {
-	if conn != nil {
-		if err := conn.SetWriteDeadline(time.Now().Add(timeout)); err != nil {
-			return err
-		}
-	}
-	err := framer.WriteSettings(http2.Setting{
-		ID:  http2.SettingNoRFC7540Priorities,
-		Val: 1,
-	})
-	if conn != nil {
-		err = errors.Combine(err, conn.SetWriteDeadline(time.Time{}))
-	}
-	return err
 }
 
 // boundedReader fails with errMatchBounds once n bytes have been read from r.

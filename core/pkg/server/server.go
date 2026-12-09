@@ -305,7 +305,12 @@ func (s *Server) startBranches(
 	for i, b := range branches {
 		r := b.Routing()
 		if len(r.SettingsMatchers) > 0 {
-			listeners[i] = mux.MatchWithWriters(r.SettingsMatchers...)
+			listeners[i] = mux.MatchWithWriters(lo.Map(
+				r.SettingsMatchers,
+				func(m SettingsMatcher, _ int) cmux.MatchWriter {
+					return s.closeOnError(m)
+				},
+			)...)
 		} else {
 			listeners[i] = mux.Match(r.Matchers...)
 		}
@@ -321,6 +326,22 @@ func (s *Server) startBranches(
 		sCtx.Go(func(context.Context) error {
 			return filterCloserError(b.Serve(bc))
 		}, signal.WithKey(b.Key()+"_"+l.Address.String()))
+	}
+}
+
+// closeOnError closes a connection for which m returns an error. The Branches after m
+// would otherwise get a connection that m had already read from or written to.
+func (s *Server) closeOnError(m SettingsMatcher) cmux.MatchWriter {
+	return func(w io.Writer, r io.Reader) bool {
+		matched, err := m(w, r)
+		if err == nil {
+			return matched
+		}
+		if c, ok := w.(io.Closer); ok {
+			err = errors.Combine(err, c.Close())
+		}
+		s.L.Debug("closed a connection that failed its match", zap.Error(err))
+		return false
 	}
 }
 

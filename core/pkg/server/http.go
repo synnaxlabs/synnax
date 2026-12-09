@@ -224,7 +224,7 @@ type timedBody struct {
 
 func (b *timedBody) expire() {
 	b.expired.Store(true)
-	if err := b.ReadCloser.Close(); err != nil {
+	if err := b.Close(); err != nil {
 		b.ins.L.Warn("failed to close a request body that timed out", zap.Error(err))
 	}
 }

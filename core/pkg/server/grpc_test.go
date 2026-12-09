@@ -24,13 +24,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
-	"github.com/synnaxlabs/synnax/pkg/security"
-	"github.com/synnaxlabs/synnax/pkg/security/cert"
-	"github.com/synnaxlabs/synnax/pkg/security/cert/auto"
-	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
-	"github.com/synnaxlabs/x/errors"
-	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/hpack"
@@ -167,6 +161,7 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 	// openSilent opens a connection that writes b, reads until the Core closes it, and
 	// then sends the time it closed.
 	openSilent := func(addr string, b []byte) chan time.Time {
+		GinkgoHelper()
 		conn := MustSucceed(net.Dial("tcp", addr))
 		DeferCleanup(conn.Close)
 		MustSucceed(conn.Write(b))
@@ -174,8 +169,7 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 		closed := make(chan time.Time, 1)
 		go func() {
 			defer GinkgoRecover()
-			_, err := io.Copy(io.Discard, conn)
-			Expect(err).ToNot(HaveOccurred())
+			MustSucceed(io.Copy(io.Discard, conn))
 			closed <- time.Now()
 		}()
 		return closed
@@ -183,6 +177,7 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 	// openSilentTLS opens a TLS connection that writes b, reads until the Core closes
 	// it, and then sends the time it closed.
 	openSilentTLS := func(addr string, anchors *x509.CertPool, b []byte) chan time.Time {
+		GinkgoHelper()
 		conn := MustSucceed(tls.Dial("tcp", addr, &tls.Config{
 			RootCAs:    anchors,
 			NextProtos: []string{"h2"},
@@ -193,8 +188,8 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 		closed := make(chan time.Time, 1)
 		go func() {
 			defer GinkgoRecover()
-			_, err := io.Copy(io.Discard, conn)
-			Expect(errors.Is(err, os.ErrDeadlineExceeded)).To(BeFalse())
+			Expect(io.Copy(io.Discard, conn)).Error().
+				To(Or(Succeed(), Not(MatchError(os.ErrDeadlineExceeded))))
 			closed <- time.Now()
 		}()
 		return closed
@@ -223,34 +218,11 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 		DeferCleanup(b.Close)
 		closed = openSilent(b.Addresses()[0].String(), grpcRequest())
 		unmatched = openSilent(b.Addresses()[0].String(), []byte(http2Preface))
-		fs := xfs.NewMem()
-		testutil.GenerateCerts(fs)
-		prov := MustSucceed(security.NewProvider(security.ProviderConfig{
-			FS:       fs,
-			Insecure: new(false),
-		}))
-		ca := MustSucceed(cert.NewFactory(cert.FactoryConfig{
-			FS:      fs,
-			KeySize: testutil.SmallKeySize,
-		}))
-		src := MustSucceed(auto.NewSource(ca, "localhost:0"))
-		secure := MustSucceed(server.Serve(server.Config{
-			Listeners: []server.Listener{
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(src)},
-			},
-			Security: server.SecurityConfig{Insecure: new(false)},
-			Branches: []server.Branch{
-				&server.GRPCBranch{},
-				&server.SecureHTTPBranch{},
-			},
-		}))
-		DeferCleanup(secure.Close)
-		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
-		secureSilent = openSilentTLS(
-			secure.Addresses()[0].String(),
-			certPool(MustSucceed(l.TrustAnchorsPEM())),
-			[]byte(http2Preface),
+		secureAddr, anchors := serveSecure(
+			&server.GRPCBranch{},
+			&server.SecureHTTPBranch{},
 		)
+		secureSilent = openSilentTLS(secureAddr, anchors, []byte(http2Preface))
 		conn := MustSucceed(grpc.NewClient(
 			b.Addresses()[0].String(),
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
