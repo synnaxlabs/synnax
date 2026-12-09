@@ -255,6 +255,29 @@ describe("line", () => {
           }
         expect(differ).toEqual([]);
       });
+
+      // Only the segment of zero length between two equal samples keeps the outer side
+      // of a turn there. Both neighbors keep the inner side, so it can blend twice.
+      it("should cover each pixel of a turn at a sample that comes twice at least as much as its nearer segment does", () => {
+        const dpr = 2;
+        const x = [20, 60, 100, 140, 180];
+        const y = [30, 70, 30, 70, 30];
+        const pairs = (v: number[]) => v.flatMap((s) => [s, s]);
+        const turned = draw({ x: pairs(x), y: pairs(y), strokeWidth: 2, dpr });
+        const alone = x
+          .slice(1)
+          .map((_, i) =>
+            draw({ x: x.slice(i, i + 2), y: y.slice(i, i + 2), strokeWidth: 2, dpr }),
+          );
+        const under: xy.XY[] = [];
+        for (let px = 0; px < turned.width; px++)
+          for (let py = 0; py < turned.height; py++) {
+            const nearer = Math.max(...alone.map((d) => d.coverage(px, py)));
+            if (byte(turned.coverage(px, py)) < byte(nearer) - 1)
+              under.push({ x: px, y: py });
+          }
+        expect(under).toEqual([]);
+      });
     });
 
     describe("dense samples", () => {
@@ -284,6 +307,25 @@ describe("line", () => {
         }
       });
 
+      const slope = (v: number) => 0.4 * v + 10.3;
+
+      // differ returns the pixels where a straight line drawn through x and y differs
+      // from the same line drawn through its two end samples.
+      const differ = (x: number[], y: number[], splits: number[] = []): xy.XY[] => {
+        const dpr = 2;
+        const many = draw({ x, y, strokeWidth: 2, dpr, splits });
+        const ends = (v: number[]) => [v[0], v[v.length - 1]];
+        const two = draw({ x: ends(x), y: ends(y), strokeWidth: 2, dpr });
+        const out: xy.XY[] = [];
+        for (let col = 40 * dpr; col < 160 * dpr; col++)
+          for (let row = 0; row < many.height; row++)
+            if (
+              Math.abs(byte(many.coverage(col, row)) - byte(two.coverage(col, row))) > 1
+            )
+              out.push({ x: col, y: row });
+        return out;
+      };
+
       // A split joins two series with a segment between them, and a split one sample
       // after another leaves a series of one sample between them.
       it.each([
@@ -293,21 +335,21 @@ describe("line", () => {
       ])(
         "should draw a straight line with many samples in $within as with two",
         ({ splits }) => {
-          const dpr = 2;
-          const f = (v: number) => 0.4 * v + 10.3;
+          const { x, y } = dense(20, 180, slope);
+          expect(differ(x, y, splits)).toEqual([]);
+        },
+      );
+
+      // A min-max group of equal samples reduces to two equal points.
+      it.each([
+        { line: "flat", f: () => 50.3 },
+        { line: "slanted", f: slope },
+      ])(
+        "should draw a $line line whose samples come in equal pairs as with two",
+        ({ f }) => {
           const { x, y } = dense(20, 180, f);
-          const many = draw({ x, y, strokeWidth: 2, dpr, splits });
-          const end = x[x.length - 1];
-          const two = draw({ x: [20, end], y: [f(20), f(end)], strokeWidth: 2, dpr });
-          const differ: xy.XY[] = [];
-          for (let col = 40 * dpr; col < 160 * dpr; col++)
-            for (let row = 0; row < many.height; row++)
-              if (
-                Math.abs(byte(many.coverage(col, row)) - byte(two.coverage(col, row))) >
-                1
-              )
-                differ.push({ x: col, y: row });
-          expect(differ).toEqual([]);
+          const pairs = (v: number[]) => v.flatMap((s) => [s, s]);
+          expect(differ(pairs(x), pairs(y))).toEqual([]);
         },
       );
     });

@@ -44,11 +44,23 @@ float distance_to(vec2 p, vec2 a, vec2 b) {
 // segments that meet never blend twice into one pixel. A tie goes to the later segment.
 // Every segment computes the same distances from the same samples and the same pixel
 // position, so exactly one of two neighbors keeps each pixel.
+//
+// Two equal samples, as min-max gives for a group of equal values, make a segment of
+// zero length that ties with both neighbors behind its point and hides them from each
+// other. A tie between it and a longer segment goes to the zero-length one, so it keeps
+// only the pixels that both neighbors would tie on.
 void main(void) {
   vec2 p = gl_FragCoord.xy - 0.5 * u_viewport;
   float dist = distance_to(p, v_start, v_end);
-  if (v_joined.x > 0.5 && distance_to(p, v_before, v_start) < dist) discard;
-  if (v_joined.y > 0.5 && distance_to(p, v_end, v_after) <= dist) discard;
+  bool zero = v_start == v_end;
+  if (v_joined.x > 0.5) {
+    float prev = distance_to(p, v_before, v_start);
+    if (prev < dist || (prev == dist && v_before == v_start && !zero)) discard;
+  }
+  if (v_joined.y > 0.5) {
+    float next = distance_to(p, v_end, v_after);
+    if (next < dist || (next == dist && !(zero && v_end != v_after))) discard;
+  }
   float coverage = clamp(u_half_width + 0.5 - dist, 0.0, 1.0);
   fragColor = vec4(u_color.rgb * u_color.a, u_color.a) * coverage;
 }
