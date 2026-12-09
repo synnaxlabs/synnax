@@ -545,6 +545,17 @@ describe("Auth login", () => {
       expect(screen.queryByText("Log in with company-sso")).toBeNull();
     });
 
+    it("should show the invite code above the username", async () => {
+      const { core } = await serveInvites({ methods: ["password", "oidc"] });
+      await renderLogin(core);
+      await typeInviteCode();
+      const field = screen.getByLabelText(INVITE_LABEL);
+      expect(
+        field.compareDocumentPosition(screen.getByLabelText(USERNAME_LABEL)) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
     it("should set the credentials and open the session", async () => {
       const { server, core } = await serveInvites({ methods: ["password", "oidc"] });
       // the session wrapper builds a client from the raw record, which a token-only
@@ -626,7 +637,7 @@ describe("Auth login", () => {
       );
     });
 
-    it("should drop a refusal once the person cancels the invite", async () => {
+    it("should drop a refusal once the person goes back to log in", async () => {
       const { core } = await serveInvites({
         methods: ["password", "oidc"],
         providers: [],
@@ -638,13 +649,13 @@ describe("Auth login", () => {
       await vi.waitFor(() =>
         expect(getBySelector(container, ERROR).classList).not.toContain(GHOST),
       );
-      fireEvent.click(screen.getByText("Cancel"));
+      fireEvent.click(screen.getByText(BACK_TO_LOG_IN));
       await vi.waitFor(() =>
         expect(getBySelector(container, ERROR).classList).toContain(GHOST),
       );
     });
 
-    it("should hold Cancel and the providers while a redeem runs", async () => {
+    it("should hold going back and the providers while a redeem runs", async () => {
       const hold = createHold("/auth/oidc/invite/redeem-password");
       const { server, core } = await serveInvites({
         methods: ["password", "oidc"],
@@ -655,11 +666,11 @@ describe("Auth login", () => {
       await typeInviteCode();
       await redeemWithPassword();
       await vi.waitFor(() => expect(server.held).toBe(1));
-      expect(findButton("Cancel").getAttribute("aria-disabled")).toBe("true");
+      expect(findButton(BACK_TO_LOG_IN).getAttribute("aria-disabled")).toBe("true");
       expect(findButton("Log in with company-sso").getAttribute("aria-disabled")).toBe(
         "true",
       );
-      fireEvent.click(screen.getByText("Cancel"));
+      fireEvent.click(screen.getByText(BACK_TO_LOG_IN));
       hold.release();
       await vi.waitFor(() =>
         expect(getBySelector(container, ERROR).classList).not.toContain(GHOST),

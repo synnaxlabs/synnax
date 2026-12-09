@@ -503,6 +503,23 @@ export const Login = (): ReactElement => {
             >
               <PlatformShell.Mark />
               <Flex.Box y align="center" gap="medium" full="x">
+                {inviteOffered && inviteRevealed && (
+                  <Input.Item label="Invite code" full="x" padHelpText>
+                    {linked == null ? (
+                      <Input.Text
+                        value={inviteCode}
+                        onChange={setInviteCode}
+                        size="large"
+                        full="x"
+                        autoFocus
+                      />
+                    ) : (
+                      <Text.Text level="p" color={10} overflow="fade">
+                        {linked.code}
+                      </Text.Text>
+                    )}
+                  </Input.Item>
+                )}
                 {passwordAccepted ? (
                   // A form, so Enter in either field logs in.
                   <Flex.Box
@@ -571,23 +588,6 @@ export const Login = (): ReactElement => {
                     message="Provider login needs HTTPS"
                     description="The browser can only log in through a provider on a page served over HTTPS. Open the Console over HTTPS, or use the desktop Console."
                   />
-                )}
-                {inviteOffered && inviteRevealed && (
-                  <Input.Item label="Invite code" full="x" padHelpText>
-                    {linked == null ? (
-                      <Input.Text
-                        value={inviteCode}
-                        onChange={setInviteCode}
-                        size="large"
-                        full="x"
-                        autoFocus
-                      />
-                    ) : (
-                      <Text.Text level="p" color={10} overflow="fade">
-                        {linked.code}
-                      </Text.Text>
-                    )}
-                  </Input.Item>
                 )}
                 {providersShown && (
                   <Flex.Box
