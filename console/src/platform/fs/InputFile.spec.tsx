@@ -21,6 +21,7 @@ import {
   describe,
   expect,
   it,
+  type Mock,
   vi,
 } from "vitest";
 import * as z from "zod";
@@ -66,6 +67,22 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+const renderAndClickText = async (): Promise<Mock> => {
+  const onChange = vi.fn();
+  await renderWithConsole(
+    <FS.InputFile
+      value=""
+      onChange={onChange}
+      title="Select file"
+      extension="txt"
+      schema={z.string()}
+      decoder={binary.TEXT_CODEC}
+    />,
+  );
+  fireEvent.click(screen.getByText("Select file"));
+  return onChange;
+};
+
 describe("FS.InputFile", () => {
   beforeEach(() => {
     mocks.engine = "web";
@@ -95,18 +112,7 @@ describe("FS.InputFile", () => {
 
   it("should read a file picked in the browser", async () => {
     const picker = interceptFilePicker();
-    const onChange = vi.fn();
-    await renderWithConsole(
-      <FS.InputFile
-        value=""
-        onChange={onChange}
-        title="Select file"
-        extension="txt"
-        schema={z.string()}
-        decoder={binary.TEXT_CODEC}
-      />,
-    );
-    fireEvent.click(screen.getByText("Select file"));
+    const onChange = await renderAndClickText();
     await waitFor(() => expect(picker.lastInput()).toBeDefined());
     picker.selectFiles([fakePickedFile("notes.txt", "file body")]);
     await waitFor(() =>
@@ -150,18 +156,7 @@ describe("FS.InputFile", () => {
       const path = join(dir, "chosen.txt");
       await writeFile(path, "chosen body");
       openMock.mockResolvedValue(path);
-      const onChange = vi.fn();
-      await renderWithConsole(
-        <FS.InputFile
-          value=""
-          onChange={onChange}
-          title="Select file"
-          extension="txt"
-          schema={z.string()}
-          decoder={binary.TEXT_CODEC}
-        />,
-      );
-      fireEvent.click(screen.getByText("Select file"));
+      const onChange = await renderAndClickText();
       await waitFor(() =>
         expect(onChange).toHaveBeenCalledWith("chosen body", "chosen.txt"),
       );
@@ -170,18 +165,7 @@ describe("FS.InputFile", () => {
     it("should not call onChange when the chosen file does not exist", async () => {
       const path = join(dir, "missing.txt");
       openMock.mockResolvedValue(path);
-      const onChange = vi.fn();
-      await renderWithConsole(
-        <FS.InputFile
-          value=""
-          onChange={onChange}
-          title="Select file"
-          extension="txt"
-          schema={z.string()}
-          decoder={binary.TEXT_CODEC}
-        />,
-      );
-      fireEvent.click(screen.getByText("Select file"));
+      const onChange = await renderAndClickText();
       await waitFor(() => expect(readFileMock).toHaveBeenCalledWith(path));
       expect(onChange).not.toHaveBeenCalled();
     });

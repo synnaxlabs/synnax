@@ -31,7 +31,7 @@ permissions: {}
 jobs:
   gate:
     name: Report queue review gate
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       contents: read
       pull-requests: read

@@ -415,6 +415,12 @@ describe("applyField", () => {
     expect(next).toEqual({ key: "a", maxSize: 1 });
   });
 
+  it("should throw when a required field is set to null", () => {
+    expect(() => apply(setAt(["max_size"], null))).toThrow(
+      "Failed to parse maxSize (1 issue)",
+    );
+  });
+
   it.each([[["key"]], [["missing"]], [["constructor"]], [["__proto__"]], [[]]])(
     "should throw on a set at %j",
     (path) => {

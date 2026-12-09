@@ -12,6 +12,16 @@ import * as z from "zod";
 
 import { Task } from "@/platform/task";
 
+const expectDuplicateChannel = (
+  result: z.ZodSafeParseResult<unknown>,
+  channel: number,
+): void => {
+  expect(result.error?.issues).toHaveLength(2);
+  expect(result.error?.issues.map(({ message }) => message)).toContain(
+    `Synnax channel with key ${channel} is used for multiple channels`,
+  );
+};
+
 describe("Hardware Task Types", () => {
   describe("Channel Validation", () => {
     const channelZ = z.object({ disabled: z.boolean(), key: z.string() });
@@ -106,19 +116,7 @@ describe("Hardware Task Types", () => {
           { ...ZERO_READ_CHANNEL, key: "channel2", channel: 1 },
         ];
 
-        const result = readChannelsArrayZ.safeParse(channels);
-
-        expect(result.success).toBe(false);
-        if (!result.success) {
-          expect(result.error.issues.length).toBe(2); // Two issues - one for each channel with duplicate value
-          expect(
-            result.error.issues.some(
-              (issue) =>
-                issue.message ===
-                "Synnax channel with key 1 is used for multiple channels",
-            ),
-          ).toBe(true);
-        }
+        expectDuplicateChannel(readChannelsArrayZ.safeParse(channels), 1);
       });
 
       it("should report duplicate channel values on channels with names", () => {
@@ -227,19 +225,7 @@ describe("Hardware Task Types", () => {
           },
         ];
 
-        const result = writeChannelsArrayZ.safeParse(channels);
-
-        expect(result.success).toBe(false);
-        if (!result.success) {
-          expect(result.error.issues.length).toBe(2);
-          expect(
-            result.error.issues.some(
-              (issue) =>
-                issue.message ===
-                "Synnax channel with key 1 is used for multiple channels",
-            ),
-          ).toBe(true);
-        }
+        expectDuplicateChannel(writeChannelsArrayZ.safeParse(channels), 1);
       });
 
       it("should report errors for duplicate state channels", () => {
@@ -258,19 +244,7 @@ describe("Hardware Task Types", () => {
           },
         ];
 
-        const result = writeChannelsArrayZ.safeParse(channels);
-
-        expect(result.success).toBe(false);
-        if (!result.success) {
-          expect(result.error.issues.length).toBe(2);
-          expect(
-            result.error.issues.some(
-              (issue) =>
-                issue.message ===
-                "Synnax channel with key 3 is used for multiple channels",
-            ),
-          ).toBe(true);
-        }
+        expectDuplicateChannel(writeChannelsArrayZ.safeParse(channels), 3);
       });
 
       it("should not report errors for valid write channels", () => {
