@@ -188,11 +188,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read
       id-token: write
     env:
       INSTANCE: i-0daf42c1631de819a
     steps:
+      # A runners deploy stops the controller and the Core for some minutes, and the
+      # controller can take 6 more minutes to start, so the check skips that window.
+      - name: Skip during a runners deploy
+        id: deploy
+        shell: bash
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          since=$(date -u -d '-10 minutes' +%Y-%m-%dT%H:%M:%SZ)
+          busy=$(gh run list --workflow deploy.runners.yaml --limit 5 \
+            --json status,updatedAt --jq "[.[] | select(.status != \"completed\"
+              or .updatedAt > \"$since\")] | length")
+          if [ "$busy" != 0 ]; then
+            echo "scaler check skipped: a runners deploy is running or just ended"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Assume the scaler check role
+        if: steps.deploy.outputs.skip != 'true'
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: arn:aws:iam::004704223095:role/synnax-runner-scaler-check
@@ -201,6 +221,7 @@ jobs:
       # The box runs scaler_check.py, which fails when the scaler is off for over 30
       # minutes. While it is off, no runner or seat starts or stops.
       - name: Check the scaler
+        if: steps.deploy.outputs.skip != 'true'
         shell: bash
         run: |
           id=$(aws ssm send-command --instance-ids "$INSTANCE" \
