@@ -489,7 +489,9 @@ def _queue_only(failures: list[Failure], sweeper: Sweep) -> None:
     merge groups of one pull request have failed it. It counts the pull requests of
     this sweep and of the merge groups that the test's issue links, so the count
     reaches past one sweep."""
-    queue_only = [f for f in failures if f.queue_only and f.pr and f.category == "new"]
+    queue_only = [
+        f for f in failures if f.queue_only and f.pr and f.category in ("new", "known")
+    ]
     prs: dict[str, set[int]] = {}
     for f in queue_only:
         prs.setdefault(f.group(), set()).add(f.pr or 0)
@@ -567,15 +569,13 @@ SECTIONS: tuple[tuple[Category, str], ...] = (
 def digest(result: Result, since: datetime, repo_url: str) -> str | None:
     """Returns the Slack text of the sweep, or None when it found nothing a person
     needs to see: no failure, or only failures of their own pull request, infra
-    faults that it reran, or test failures that an earlier sweep handled."""
+    faults that it reran. It keeps a failure whose issue already links the job,
+    because only a sweep that failed before its Slack post reads a run twice."""
     shown = [
         f
         for f in result.failures
-        if not f.seen
-        and (
-            f.category in ("new", "known")
-            or (f.category == "infra" and result.reruns.get(f.run["id"]) != "rerun")
-        )
+        if f.category in ("new", "known")
+        or (f.category == "infra" and result.reruns.get(f.run["id"]) != "rerun")
     ]
     if not shown and not result.errors:
         return None

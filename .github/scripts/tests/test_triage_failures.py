@@ -318,7 +318,7 @@ class TestSweep:
         _, result = run_sweep(fake)
         assert result.failures == []
 
-    def test_should_not_repeat_a_job_that_its_issue_already_links(self) -> None:
+    def test_should_not_comment_again_on_a_job_that_its_issue_links(self) -> None:
         key = "integration task/ni_counter_read_forms"
         issue = {"number": 12, "body": f"<!-- flake-key: {key} -->\nOld."}
         fake = api(
@@ -335,7 +335,7 @@ class TestSweep:
         _, result = run_sweep(fake)
         assert [f.seen for f in result.failures] == [True]
         assert fake.posted("issues") == []
-        assert digest(result, SINCE, URL) is None
+        assert "ni_counter_read_forms" in (digest(result, SINCE, URL) or "")
 
     def test_should_drop_a_job_whose_group_left_the_queue(self) -> None:
         fake = api(
@@ -402,7 +402,12 @@ class TestSweep:
         )
         _, result = run_sweep(fake)
         assert [(f.category, f.note, f.issue) for f in result.failures] == [
-            ("known", "issue #12", 12)
+            (
+                "known",
+                "issue #12; only #10735's merge groups failed it so far, and its CI"
+                " does not run this job",
+                12,
+            )
         ]
         assert fake.posted(r"issues$") == []
 
