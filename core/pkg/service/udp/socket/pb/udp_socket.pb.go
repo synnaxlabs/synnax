@@ -106,9 +106,9 @@ type Socket struct {
 	// Absent when the socket only receives.
 	Remote *pb.Endpoint `protobuf:"bytes,5,opt,name=remote,proto3,oneof" json:"remote,omitempty"`
 	// status is the current status of the socket.
-	Status *pb1.Status `protobuf:"bytes,6,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb1.Status `protobuf:"bytes,8,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	// group is the group the socket sits in, if any.
-	Group         *string `protobuf:"bytes,7,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Group         *string `protobuf:"bytes,9,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -596,18 +596,18 @@ const file_core_pkg_service_udp_socket_pb_udp_socket_proto_rawDesc = "" +
 	"/core/pkg/service/udp/socket/pb/udp_socket.proto\x12\x15service.udp_socket.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x15x/go/net/pb/net.proto\";\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
-	"\x06socket\x18\x02 \x01(\tR\x06socket\"\x93\x02\n" +
+	"\x06socket\x18\x02 \x01(\tR\x06socket\"\x9f\x02\n" +
 	"\x06Socket\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12+\n" +
 	"\x05local\x18\x04 \x01(\v2\x15.x.net.pb.BindAddressR\x05local\x12/\n" +
 	"\x06remote\x18\x05 \x01(\v2\x12.x.net.pb.EndpointH\x00R\x06remote\x88\x01\x01\x126\n" +
-	"\x06status\x18\x06 \x01(\v2\x19.service.status.pb.StatusH\x01R\x06status\x88\x01\x01\x12\x19\n" +
-	"\x05group\x18\a \x01(\tH\x02R\x05group\x88\x01\x01B\t\n" +
+	"\x06status\x18\b \x01(\v2\x19.service.status.pb.StatusH\x01R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\t \x01(\tH\x02R\x05group\x88\x01\x01B\t\n" +
 	"\a_remoteB\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_group\"A\n" +
+	"\x06_groupJ\x04\b\x06\x10\aJ\x04\b\a\x10\b\"A\n" +
 	"\tWhereList\x124\n" +
 	"\x06values\x18\x01 \x03(\v2\x1c.service.udp_socket.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +

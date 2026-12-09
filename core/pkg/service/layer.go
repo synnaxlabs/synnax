@@ -1620,6 +1620,7 @@ var typedDevices = []resource.Type{
 	resource.TypeMqttBroker,
 	resource.TypeTCPServer,
 	resource.TypeSerialPort,
+	resource.TypeUDPSocket,
 	resource.TypeCANBus,
 }
 
