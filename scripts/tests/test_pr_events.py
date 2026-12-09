@@ -418,6 +418,23 @@ class TestSupervisor:
         assert notes[0].startswith("no event subscription for #1 (")
         assert notes[1].startswith("no event subscription for #3 (")
 
+    def test_a_lost_subscription_is_noted_only_in_the_fleets_of_its_pr(
+        self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
+    ) -> None:
+        sup, _, clock, root = setup
+        gh.state({"subs": [], "refuse_urls": [f"{URL}1"]})
+        Fleet("s1", root=root).add_prs([1, 2])
+        Fleet("s2", root=root).add_prs([2])
+        sup.reconcile()
+        assert lines(root, "s2") == []
+        [note] = lines(root, "s1")
+        assert note["detail"].startswith("no event subscription for #1 (")
+        gh.state({"subs": gh.subs()})
+        clock.now += pr_watch.RECONCILE
+        sup.reconcile()
+        assert lines(root, "s2") == []
+        assert lines(root, "s1")[-1]["detail"].startswith("events on")
+
     def test_a_failed_full_poll_runs_again_soon(
         self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
     ) -> None:

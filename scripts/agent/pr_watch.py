@@ -240,12 +240,19 @@ class Watcher:
             count += len(lines)
         return count
 
-    def notice(self, detail: str) -> None:
-        """Appends a `watch_mode` line, about the watcher itself, to every events
-        file."""
-        line = json.dumps({"time": self._now(), "type": "watch_mode", "detail": detail})
+    def notice(self, prs: set[int], detail: Callable[[list[int]], str]) -> None:
+        """Appends a `watch_mode` line, about how the watcher follows some PRs, to
+        the events file of each fleet that holds one of prs. detail gets that
+        fleet's PRs of prs, so no session wakes for a PR it does not own."""
         for fleet in fleets(self.root):
-            self._append(fleet["name"], [line])
+            mine = sorted(prs & set(fleet["prs"]))
+            if mine:
+                line = {
+                    "time": self._now(),
+                    "type": "watch_mode",
+                    "detail": detail(mine),
+                }
+                self._append(fleet["name"], [json.dumps(line)])
 
     def _now(self) -> str:
         return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock()))
@@ -467,17 +474,24 @@ class Supervisor:
         """Says in the events files when a live PR loses its listener, so it is read
         every FALLBACK_POLL seconds, and when every PR has one again."""
         missing = live - set(self.listeners)
-        new = sorted(missing - self.missing)
+        new = missing - self.missing
         if new:
-            reasons = {self.failed[n].reason for n in new if n in self.failed}
-            reason = "; ".join(sorted(reasons)) or "not started"
-            prs = ", ".join(f"#{n}" for n in new)
-            self.watcher.notice(
-                f"no event subscription for {prs} ({reason}); "
-                "polling them every 3 minutes"
-            )
+
+            def lost(prs: list[int]) -> str:
+                reasons = {self.failed[n].reason for n in prs if n in self.failed}
+                reason = "; ".join(sorted(reasons)) or "not started"
+                names = ", ".join(f"#{n}" for n in prs)
+                return (
+                    f"no event subscription for {names} ({reason}); "
+                    "polling them every 3 minutes"
+                )
+
+            self.watcher.notice(new, lost)
         elif self.missing and not missing:
-            self.watcher.notice("events on for every PR; full poll every 15 minutes")
+            self.watcher.notice(
+                self.missing,
+                lambda _: "events on for every PR; full poll every 15 minutes",
+            )
         self.missing = missing
 
     def _start(self, n: int, sub: str, expires: float) -> None:
