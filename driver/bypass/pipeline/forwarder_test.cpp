@@ -1740,6 +1740,43 @@ TEST_F(ForwarderSpoolTest, ShowsAFailedSpoolSync) {
     EXPECT_NE(shown.back().second.find("disk failed"), std::string::npos);
 }
 
+/// @brief it should clear a failed spool sync from the task status once
+/// drop_report_interval passes, so the status does not keep it for good.
+TEST_F(ForwarderSpoolTest, ClearsAFailedSpoolSyncAfterTheReportInterval) {
+    const std::shared_ptr<spool::Spool> failing = ASSERT_NIL_P(
+        spool::Spool::open({
+            .dir = this->dir / "failing",
+            .sync_interval = x::telem::MILLISECOND,
+            .on_sync = [](const x::errors::Error &) {
+                return x::errors::Error("test.disk", "disk failed");
+            },
+        })
+    );
+    const auto warnings = std::make_shared<Warnings>();
+    Forwarder forwarder(
+        factory(std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)),
+        {.channels = {1}},
+        {.drop_report_interval = 50 * x::telem::MILLISECOND,
+         .warn = record(warnings),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = failing,
+         .segment_header = segment_header()}
+    );
+    ASSERT_NIL(forwarder.opened());
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_TRUE([&] {
+        const auto shown = warnings->snapshot();
+        return std::ranges::any_of(shown, [](const auto &w) {
+            return w.first == "Failed to store spooled frames";
+        });
+    }());
+    ASSERT_EVENTUALLY_TRUE([&] {
+        const auto shown = warnings->snapshot();
+        return !shown.empty() && shown.back().first != "Failed to store spooled frames";
+    }());
+    static_cast<void>(forwarder.close());
+}
+
 /// @brief it should clear a failed spool sync from the task status once the segment
 /// of a later outage syncs and closes.
 TEST_F(ForwarderSpoolTest, ClearsAFailedSpoolSyncOnceALaterSegmentSyncs) {
@@ -3677,6 +3714,52 @@ TEST_F(ForwarderSpoolTest, SendsInterleavedOutagesInTimeOrder) {
     ASSERT_NIL(a.close());
     ASSERT_NIL(b.close());
     ASSERT_TRUE(this->spool->order().empty());
+}
+
+/// @brief it should open a forwarder whose earliest frame comes before the marks of
+/// another forwarder on a channel that it has not written, so neither waits for good.
+TEST_F(ForwarderSpoolTest, OpensBeforeLaterMarksOnAnUnwrittenChannel) {
+    const auto core = std::make_shared<OrderedCore>();
+    Forwarder a(
+        core,
+        {.channels = {1, 2}, .subject = {.key = "a", .name = "a"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1, 2})}
+    );
+    Forwarder b(
+        core,
+        {.channels = {1, 2}, .subject = {.key = "b", .name = "b"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1, 2})}
+    );
+    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    ASSERT_NIL(a.write(at(1, base + x::telem::MILLISECOND)));
+    ASSERT_NIL(a.write(at(3, base + x::telem::MILLISECOND * 3)));
+    x::telem::Frame other;
+    auto series = x::telem::Series(5.0f);
+    series.time_range = {
+        base + x::telem::MILLISECOND * 5,
+        base + x::telem::MILLISECOND * 6,
+    };
+    other.emplace(2, std::move(series));
+    ASSERT_NIL(a.write(other));
+    // B writes only channel 1. The spool gives the owners in order, so A is the
+    // first, and only B's mark blocks A on channel 1 before A's second frame.
+    ASSERT_NIL(b.write(at(2, base + x::telem::MILLISECOND * 2)));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 2));
+    constexpr spool::Order::Owner first_owner = 1;
+    ASSERT_EVENTUALLY_TRUE(
+        this->spool->order().blocked(first_owner, {1}, base + x::telem::MILLISECOND * 3)
+    );
+    core->down = false;
+    a.retry();
+    b.retry();
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 3);
+    ASSERT_EQ(core->taken(), (std::vector<float>{1, 2, 3}));
+    ASSERT_NIL(a.close());
+    ASSERT_NIL(b.close());
 }
 
 /// @brief it should not hold the frames of an open writer for the drainer, which the
