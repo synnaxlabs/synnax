@@ -11,7 +11,7 @@ import { can } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { useConnectModal } from "@/feature/can/bus/Connect";
-import { useDelete, useRetrieve } from "@/feature/can/bus/queries";
+import { useDelete, useRename, useRetrieve } from "@/feature/can/bus/queries";
 import { Device as CANDevice } from "@/feature/can/device";
 import { Device } from "@/platform/device";
 import type { Tree } from "@/platform/tree";
@@ -23,6 +23,7 @@ const TreeItem = Device.createStatusTreeItem({
   retrieve: async (client, key) => await client.can.buses.retrieve({ key }),
   useRetrieve,
   useDelete,
+  useRename,
   useConnectModal,
   linkable: true,
   location: {

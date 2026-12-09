@@ -10,7 +10,7 @@
 import { can } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
-import { assertDefined } from "@synnaxlabs/x/testutil";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -28,7 +28,7 @@ import {
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
 import { createCore, createCoreState } from "@/session/core/testutil";
-import { createTestStore } from "@/testutil";
+import { awaitTextEditingElement, commitTextEdit, createTestStore } from "@/testutil";
 
 const client = createTestClient();
 
@@ -59,6 +59,18 @@ describe("CAN bus tree context menu", async () => {
     const edit = await screen.findByText("Edit connection");
     await act(async () => fireEvent.click(edit));
     expect(await screen.findByDisplayValue("can0")).toBeTruthy();
+  });
+
+  it("should rename the bus from the tree", async () => {
+    const bus = await createBus(client, rack.key);
+    await renderTree(bus.key);
+    await openTreeRowContextMenu(bus.name);
+    fireEvent.click(await screen.findByText("Rename"));
+    const renamed = uniqueName("renamed");
+    commitTextEdit(await awaitTextEditingElement(), renamed);
+    await waitFor(async () =>
+      expect((await client.can.buses.retrieve({ key: bus.key })).name).toBe(renamed),
+    );
   });
 
   it("should not offer Edit connection for several buses", async () => {
