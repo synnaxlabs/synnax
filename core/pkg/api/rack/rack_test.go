@@ -159,7 +159,7 @@ var _ = Describe("Create", func() {
 		It("Should return a not found error for a deleted rack", func(ctx SpecContext) {
 			first := MustSucceed(send(ctx, "New"))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Rack.NewWriter(tx).Delete(ctx, first.Racks[0].Key)
+				return svc.Rack.NewWriter(tx).Delete(ctx, nil, first.Racks[0].Key)
 			})).To(Succeed())
 			Expect(send(ctx, "New")).Error().To(MatchError(query.ErrNotFound))
 		})
