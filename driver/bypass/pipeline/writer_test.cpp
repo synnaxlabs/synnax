@@ -647,7 +647,7 @@ TEST(WriterTest, SetAuthorityIncreaseEndToEnd) {
     ASSERT_EQ(abort_filtered.size(), 1);
 }
 
-TEST(WriterTest, WriteFiltersUnauthorizedChannels) {
+TEST(WriterTest, WriteFiltersUnauthorizedChannelsFromBus) {
     auto bus = std::make_shared<Bus>();
     auto states = std::make_shared<control::States>();
     const x::control::Subject arc{"arc", "arc-1"};
@@ -669,15 +669,13 @@ TEST(WriterTest, WriteFiltersUnauthorizedChannels) {
     frame.emplace(2, x::telem::Series(static_cast<float>(2.0)));
     ASSERT_NIL(writer->write(frame));
     ASSERT_EVENTUALLY_EQ(mock_factory->writes->size(), 1);
-    // The Core records what the bus sent, not the channel that another writer holds.
-    ASSERT_EQ(mock_factory->writes->at(0).size(), 1);
-    ASSERT_TRUE(mock_factory->writes->at(0).contains(2));
+    ASSERT_EQ(mock_factory->writes->at(0).size(), 2);
     x::telem::Frame received;
     ASSERT_TRUE(sub->try_pop(received));
     ASSERT_EQ(received.size(), 1);
 }
 
-TEST(WriterTest, WriteSendsNothingWhenFullyUnauthorized) {
+TEST(WriterTest, WritePublishesNothingToBusWhenFullyUnauthorized) {
     auto bus = std::make_shared<Bus>();
     auto states = std::make_shared<control::States>();
     const x::control::Subject arc{"arc", "arc-1"};
@@ -697,8 +695,7 @@ TEST(WriterTest, WriteSendsNothingWhenFullyUnauthorized) {
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));
     ASSERT_NIL(writer->write(frame));
-    ASSERT_NIL(writer->close());
-    ASSERT_TRUE(mock_factory->writes->empty());
+    ASSERT_EVENTUALLY_EQ(mock_factory->writes->size(), 1);
     x::telem::Frame received;
     ASSERT_FALSE(sub->try_pop(received));
 }
