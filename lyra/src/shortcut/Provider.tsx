@@ -253,9 +253,9 @@ const index = (bindings: Record<string, string[]>, mac: boolean): Index => {
 /** Props for {@link Provider}. */
 export interface ProviderProps extends PropsWithChildren {
   /**
-   * The bindings of each command, such as { save: ["Mod+S"] }. They replace the
-   * default bindings of the same command, such as Escape for {@link CANCEL_COMMAND}.
-   * Defaults to none.
+   * The bindings of each command, such as { save: ["Mod+S"] }. They replace the default
+   * bindings of the same command, such as Escape for {@link CANCEL_COMMAND}. Defaults
+   * to none.
    */
   bindings?: Record<string, string[]>;
   /**
