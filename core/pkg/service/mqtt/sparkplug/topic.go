@@ -45,9 +45,9 @@ func (t MessageType) InSession() bool {
 	case NBirth, NDeath, DBirth, DDeath, NData, DData:
 		return true
 	case NCmd, DCmd, State:
-		return false
+		fallthrough
 	default:
-		panic("unknown message type " + string(t))
+		return false
 	}
 }
 
