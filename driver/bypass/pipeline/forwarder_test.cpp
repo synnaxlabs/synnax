@@ -1619,6 +1619,49 @@ TEST_F(ForwarderSpoolTest, ShowsAFailedSpoolSync) {
     EXPECT_NE(shown.back().second.find("disk failed"), std::string::npos);
 }
 
+/// @brief it should clear a failed spool sync from the task status once
+/// drop_report_interval passes, so the status does not keep it for good.
+TEST_F(ForwarderSpoolTest, ClearsAFailedSpoolSyncAfterTheReportInterval) {
+    const std::shared_ptr<spool::Spool> failing = ASSERT_NIL_P(
+        spool::Spool::open({
+            .dir = this->dir / "failing",
+            .sync_interval = x::telem::MILLISECOND,
+            .on_sync = [](const x::errors::Error &) {
+                return x::errors::Error("test.disk", "disk failed");
+            },
+        })
+    );
+    const auto warnings = std::make_shared<Warnings>();
+    Forwarder forwarder(
+        factory(std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)),
+        {.channels = {1}},
+        {.drop_report_interval = 50 * x::telem::MILLISECOND,
+         .warn = record(warnings),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .open_segment = [failing] {
+             return failing->open_writer({
+                 .cluster = x::uuid::create(),
+                 .channels = {1},
+                 .indexes = {0},
+                 .data_types = {x::telem::FLOAT32_T},
+             });
+         }}
+    );
+    ASSERT_NIL(forwarder.opened());
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_TRUE([&] {
+        const auto shown = warnings->snapshot();
+        return std::ranges::any_of(shown, [](const auto &w) {
+            return w.first == "Failed to store spooled frames";
+        });
+    }());
+    ASSERT_EVENTUALLY_TRUE([&] {
+        const auto shown = warnings->snapshot();
+        return !shown.empty() && shown.back().first != "Failed to store spooled frames";
+    }());
+    static_cast<void>(forwarder.close());
+}
+
 /// @brief it should clear a failed spool sync from the task status once the segment
 /// of a later outage syncs and closes.
 TEST_F(ForwarderSpoolTest, ClearsAFailedSpoolSyncOnceALaterSegmentSyncs) {
