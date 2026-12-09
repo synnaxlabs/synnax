@@ -123,11 +123,12 @@ struct ForwarderConfig {
 /// own thread. While the Core writer is open, a task waits on the Core as it would on
 /// a direct Core writer: when the queue is full, and while the Core has paced ops to
 /// send. It waits for paced ops at most stall(), and not at all on a Core that takes
-/// no op for stall(). It opens and reopens the Core writer after a transient Core
-/// error, and for up to ForwarderConfig::subject_wait while the Core refuses it for its
-/// control subject. Any other Core error stops it, drops and counts what it holds, and
-/// its next write returns that error. All methods are safe to call from one task
-/// thread.
+/// no op for stall(). While a fast Core takes ops more slowly than the task writes
+/// them and the queue is empty, a write sends its frame on the task thread. It opens
+/// and reopens the Core writer after a transient Core error, and for up to
+/// ForwarderConfig::subject_wait while the Core refuses it for its control subject. Any
+/// other Core error stops it, drops and counts what it holds, and its next write
+/// returns that error. All methods are safe to call from one task thread.
 class Forwarder {
     using Op = std::variant<x::telem::Frame, ::driver::pipeline::Authorities>;
 

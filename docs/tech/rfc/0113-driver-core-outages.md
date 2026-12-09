@@ -88,11 +88,14 @@ does not wait for the backlog to drain. It also waits for space when the budget 
 The stall bound is 2 ms, or 8 times the average time the Core takes per frame when that
 is longer. Until the Core takes its second frame, it is 50 ms, since a first frame can
 be slow. A frame that takes the stall bound or longer stays out of the average, but
-three such frames in a row show a slower Core, and the last one sets the average. A Core
-that takes no frame for the stall bound counts as stalled, and `write` does not wait on
-it. One `write` waits at most the stall bound for the Core, and then the frames it
-waited behind stop counting. A stop ends the wait. While the Core is unreachable,
-`write` drops the frame and counts it.
+three such frames in a row show a slower Core, and the last one sets the average. While
+the Core takes frames more slowly than the task writes them, but in under 250 µs each,
+and the queue is empty, `write` sends its frame on the task thread, as a direct Core
+writer does. This saves the hand-off to the forwarder thread when the task would wait
+anyway. A Core that takes no frame for the stall bound counts as stalled, and `write`
+does not wait on it. One `write` waits at most the stall bound for the Core, and then
+the frames it waited behind stop counting. A stop ends the wait. While the Core is
+unreachable, `write` drops the frame and counts it.
 
 After a short network loss, the Core can still hold the old writer's control subject and
 refuse the reopened one with `sy.control.subject_taken`. The forwarder keeps its queue
