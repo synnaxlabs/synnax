@@ -984,14 +984,7 @@ class SlowFactory final : public ::driver::pipeline::WriterFactory {
         explicit Writer(SlowFactory &factory): factory(factory) {}
 
         x::errors::Error write(const x::telem::Frame &) override {
-            const auto now = std::chrono::steady_clock::now();
-            if (this->factory.written > 0)
-                this->factory.max_gap = std::max(
-                    this->factory.max_gap.load(),
-                    now - this->factory.last
-                );
             std::this_thread::sleep_for(this->factory.delay.load());
-            this->factory.last = std::chrono::steady_clock::now();
             this->factory.written++;
             return x::errors::NIL;
         }
@@ -1003,9 +996,6 @@ public:
     /// @brief how long the Core takes each frame.
     std::atomic<std::chrono::nanoseconds> delay;
     std::atomic<size_t> written = 0;
-    /// @brief the longest time the Core sat idle between two writes.
-    std::atomic<std::chrono::steady_clock::duration> max_gap;
-    std::chrono::steady_clock::time_point last;
 
     /// @brief false while opens fail as if the Core is unreachable.
     std::atomic<bool> reachable = true;
@@ -1119,8 +1109,6 @@ TEST(ForwarderTest, PacesWritesToACoreSlowerThanTheTask) {
             most_queued = std::max(most_queued, frames - server->written.load());
     }
     EXPECT_LT(most_queued, 20);
-    // A Core that sits idle while writes wait would fall behind a direct Core writer.
-    EXPECT_LT(server->max_gap.load(), std::chrono::milliseconds(30));
     bool lagged = false;
     for (size_t i = 0; i < warnings->size(); i++)
         lagged = lagged || warnings->at(i).first == "Falling behind the Core";
@@ -1128,6 +1116,34 @@ TEST(ForwarderTest, PacesWritesToACoreSlowerThanTheTask) {
     // The warning clears once the queue empties.
     ASSERT_EVENTUALLY_EQ(warnings->at(warnings->size() - 1).first, "");
     ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should send each frame to the Core at once, and end the wait of the next
+/// write as soon as the Core takes that frame, not at the stall bound.
+TEST(ForwarderTest, EndsTheWaitOfAPacedWriteOnceTheCoreTakesTheFrameBefore) {
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.drain_timeout = SHORT_DRAIN, .stall_floor = 3600 * x::telem::SECOND}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.opened());
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    for (size_t i = 1; i < 10; i++) {
+        auto paced = std::async(std::launch::async, [&] {
+            return forwarder.write(frame(static_cast<float>(i)));
+        });
+        ASSERT_EQ(paced.wait_for(BLOCKED), std::future_status::timeout);
+        server->allow(1);
+        ASSERT_EQ(paced.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+        ASSERT_NIL(paced.get());
+        ASSERT_EVENTUALLY_EQ(server->started.load(), i + 1);
+    }
+    server->allow(1);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->written, 10);
 }
 
 /// @brief it should not make a write wait for the frames that queued during an outage
