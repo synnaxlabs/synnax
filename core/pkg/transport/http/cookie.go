@@ -78,6 +78,16 @@ func sessionCookieMiddleware() freighter.Middleware {
 		}
 		name := sessionCookieName(host, ctx.Sec.TLS.Used)
 		fromCookie := sessionCookieValue(ctx.Params, name)
+		// Earlier Cores could not see TLS under the multiplexer, so a secure Core on
+		// the
+		// default port named its cookie after port 80. Read that cookie, then move the
+		// session to the current name.
+		legacyName := sessionCookieName(host, false)
+		legacy := ctx.Sec.TLS.Used && legacyName != name &&
+			sessionCookieValue(ctx.Params, legacyName) != ""
+		if legacy && fromCookie == "" {
+			fromCookie = sessionCookieValue(ctx.Params, legacyName)
+		}
 		_, hasHeader := ctx.Get("Authorization")
 		injected := !hasHeader && fromCookie != ""
 		if injected {
@@ -114,10 +124,14 @@ func sessionCookieMiddleware() freighter.Middleware {
 		if oCtx.Params == nil {
 			oCtx.Params = make(freighter.Params)
 		}
-		oCtx.Set(
-			"Set-Cookie",
-			sessionCookieHeader(name, cookie, ctx.Sec.TLS.Used),
-		)
+		lines := []string{sessionCookieHeader(name, cookie, ctx.Sec.TLS.Used)}
+		if legacy {
+			lines = append(
+				lines,
+				sessionCookieHeader(legacyName, auth.SessionCookie{}, true),
+			)
+		}
+		oCtx.Set("Set-Cookie", lines)
 		return oCtx, err
 	})
 }

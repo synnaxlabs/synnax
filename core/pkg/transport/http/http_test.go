@@ -1037,6 +1037,66 @@ var _ = Describe("HTTP", func() {
 			)
 			Expect(again.StatusCode).To(Equal(http.StatusBadRequest))
 		})
+		Describe("Port 80 cookie on a secure Core on the default port", func() {
+			postTLS := func(path string, cookie *http.Cookie, body any) *http.Response {
+				GinkgoHelper()
+				req := httptest.NewRequest(
+					http.MethodPost,
+					"https://localhost"+path,
+					bytes.NewReader(MustSucceed(json.Marshal(body))),
+				)
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Accept", "application/json")
+				req.Header.Set("Cookie", cookie.Name+"="+cookie.Value)
+				return serveOne(app, req)
+			}
+			byName := func(res *http.Response) map[string]*http.Cookie {
+				return lo.SliceToMap(
+					res.Cookies(),
+					func(c *http.Cookie) (string, *http.Cookie) { return c.Name, c },
+				)
+			}
+			It("Should accept the cookie and move it to the port 443 name", func() {
+				old := loginWithCookie("localhost")
+				res := postTLS(
+					"/api/v1/auth/session/retrieve",
+					old,
+					session.RetrieveRequest{},
+				)
+				Expect(res.StatusCode).To(Equal(http.StatusOK))
+				cookies := byName(res)
+				Expect(cookies).To(HaveLen(2))
+				moved := cookies["synnax-session-443"]
+				Expect(moved).ToNot(BeNil())
+				Expect(moved.Value).To(Equal(old.Value))
+				Expect(moved.Secure).To(BeTrue())
+				Expect(moved.MaxAge).
+					To(Equal(int(auth.DefaultIdleTimeout / time.Second)))
+				cleared := cookies["synnax-session-80"]
+				Expect(cleared).ToNot(BeNil())
+				Expect(cleared.Value).To(BeEmpty())
+				Expect(cleared.MaxAge).To(BeNumerically("<", 0))
+			})
+			It("Should clear both cookies when the session logs out", func() {
+				old := loginWithCookie("localhost")
+				renew := postTLS("/api/v1/auth/session/renew", old, struct{}{})
+				Expect(renew.StatusCode).To(Equal(http.StatusOK))
+				var parsed session.RenewResponse
+				Expect(json.NewDecoder(renew.Body).Decode(&parsed)).To(Succeed())
+				res := postTLS(
+					"/api/v1/auth/session/delete",
+					old,
+					session.DeleteRequest{Keys: []auth.SessionKey{parsed.Session.Key}},
+				)
+				Expect(res.StatusCode).To(Equal(http.StatusOK))
+				cookies := byName(res)
+				Expect(cookies).To(HaveLen(2))
+				for _, c := range cookies {
+					Expect(c.Value).To(BeEmpty())
+					Expect(c.MaxAge).To(BeNumerically("<", 0))
+				}
+			})
+		})
 	})
 	Describe("Credentials", func() {
 		var app *fhttp.Router

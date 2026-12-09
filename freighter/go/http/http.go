@@ -141,11 +141,18 @@ func ConnContext(ctx context.Context, conn net.Conn) context.Context {
 	return ctx
 }
 
-// setResponseHeaders copies the string params of ctx into h.
+// setResponseHeaders copies the string params of ctx into h. A string slice param
+// becomes one header line per string.
 func setResponseHeaders(h http.Header, ctx freighter.Context) {
 	for k, v := range ctx.Params {
-		if vStr, ok := v.(string); ok {
-			h.Set(k, vStr)
+		switch v := v.(type) {
+		case string:
+			h.Set(k, v)
+		case []string:
+			h.Del(k)
+			for _, line := range v {
+				h.Add(k, line)
+			}
 		}
 	}
 }

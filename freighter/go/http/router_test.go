@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"time"
 
 	"github.com/cockroachdb/cmux"
@@ -273,6 +274,42 @@ var _ = Describe("Router", func() {
 			Entry("without a trailing slash", "/echo"),
 			Entry("with a trailing slash", "/echo/"),
 		)
+
+		It("should write one header line for each string of a slice param", func() {
+			router := MustSucceed(
+				fhttp.NewRouter(
+					GinkgoT().Context(),
+					fhttp.RouterConfig{Errors: errorCodec()},
+				),
+			)
+			server := router.NewUnaryServer[testutil.Request, testutil.Response](
+				"/echo",
+			)
+			server.Use(freighter.MiddlewareFunc(func(
+				ctx freighter.Context,
+				next freighter.Next,
+			) (freighter.Context, error) {
+				oCtx, err := next(ctx)
+				oCtx.Set("Set-Cookie", []string{"a=1", "b=2"})
+				return oCtx, err
+			}))
+			server.BindHandler(
+				func(_ context.Context, req testutil.Request) (testutil.Response, error) {
+					return testutil.Response(req), nil
+				},
+			)
+			req := httptest.NewRequest(
+				http.MethodPost,
+				"/echo",
+				strings.NewReader("{}"),
+			)
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			Expect(rec.Code).To(Equal(http.StatusOK))
+			Expect(rec.Result().Header.Values("Set-Cookie")).
+				To(Equal([]string{"a=1", "b=2"}))
+		})
 
 		It("should report the TLS state of the connection", func(ctx SpecContext) {
 			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
