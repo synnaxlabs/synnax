@@ -91,8 +91,13 @@ permissions:
   pull-requests: read
 
 jobs:
+  # The bench needs a build bot, which keeps its disk between jobs, so a fork's pull
+  # request skips it.
   bench:
     name: Bench
+    if:
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-build-bot
     timeout-minutes: 120
     steps:
