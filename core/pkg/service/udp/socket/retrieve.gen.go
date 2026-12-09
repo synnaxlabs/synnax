@@ -13,8 +13,10 @@ package socket
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
@@ -37,10 +39,13 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, Socket, string]
-	rack   *gorp.KeyReference[Key, Socket, rack.Key]
-	group  *gorp.KeyReference[Key, Socket, group.Key]
-	search *gorp.SearchIndex[Key, Socket]
+	name          *gorp.SortedIndex[Key, Socket, string]
+	rack          *gorp.KeyReference[Key, Socket, rack.Key]
+	group         *gorp.KeyReference[Key, Socket, group.Key]
+	readsIndex    *gorp.KeyReference[Key, Socket, channel.Key]
+	readsChannels *gorp.KeyReference[Key, Socket, channel.Key]
+	writesChannel *gorp.KeyReference[Key, Socket, channel.Key]
+	search        *gorp.SearchIndex[Key, Socket]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -98,6 +103,151 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		readsIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Socket, channel.Key]{
+			Name:     "reads.index",
+			Table:    "channel",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *Socket) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Reads {
+					if v1.Index != 0 {
+						targets = append(targets, v1.Index)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Socket, t channel.Key) []string {
+				for k6, v7 := range e.Reads {
+					if v7.Index == t {
+						return []string{"reads", fmt.Sprint(k6), "index"}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Socket, t channel.Key) {
+				for k3, v2 := range e.Reads {
+					if v2.Index == t {
+						v2.Index = 0
+					}
+					e.Reads[k3] = v2
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Socket,
+				to map[channel.Key]channel.Key,
+			) error {
+				for k5, v4 := range e.Reads {
+					if t, ok := to[v4.Index]; ok {
+						v4.Index = t
+					}
+					e.Reads[k5] = v4
+				}
+				return nil
+			},
+		}),
+		readsChannels: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Socket, channel.Key]{
+			Name:     "reads.channels",
+			Table:    "channel",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Use,
+			Tag:      2, // direction write
+			Targets: func(e *Socket) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Reads {
+					for _, k2 := range v1.Channels {
+						targets = append(targets, k2)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Socket, t channel.Key) []string {
+				for k11, v12 := range e.Reads {
+					for k13, v14 := range v12.Channels {
+						if v14 == t {
+							return []string{"reads", fmt.Sprint(k11), "channels", fmt.Sprint(k13)}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Socket, t channel.Key) {
+				for k4, v3 := range e.Reads {
+					for k5, v6 := range v3.Channels {
+						if v6 == t {
+							delete(v3.Channels, k5)
+						}
+					}
+					e.Reads[k4] = v3
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Socket,
+				to map[channel.Key]channel.Key,
+			) error {
+				for k8, v7 := range e.Reads {
+					for k9, v10 := range v7.Channels {
+						if t, ok := to[v10]; ok {
+							v10 = t
+							v7.Channels[k9] = v10
+						}
+					}
+					e.Reads[k8] = v7
+				}
+				return nil
+			},
+		}),
+		writesChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Socket, channel.Key]{
+			Name:     "writes.channel",
+			Table:    "channel",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *Socket) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Writes {
+					if v1.Channel != 0 {
+						targets = append(targets, v1.Channel)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Socket, t channel.Key) []string {
+				for k6, v7 := range e.Writes {
+					if v7.Channel == t {
+						return []string{"writes", fmt.Sprint(k6), "channel"}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Socket, t channel.Key) {
+				for k3, v2 := range e.Writes {
+					if v2.Channel == t {
+						v2.Channel = 0
+					}
+					e.Writes[k3] = v2
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Socket,
+				to map[channel.Key]channel.Key,
+			) error {
+				for k5, v4 := range e.Writes {
+					if t, ok := to[v4.Channel]; ok {
+						v4.Channel = t
+					}
+					e.Writes[k5] = v4
+				}
+				return nil
+			},
+		}),
 		search: gorp.NewSearchIndex[Key, Socket](
 			"search",
 			func(e *Socket) []string {
@@ -122,6 +272,9 @@ func (i indexes) references() []gorp.Reference[Key, Socket] {
 	return []gorp.Reference[Key, Socket]{
 		i.rack,
 		i.group,
+		i.readsIndex,
+		i.readsChannels,
+		i.writesChannel,
 	}
 }
 
