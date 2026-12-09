@@ -87,12 +87,13 @@ the branch below it. Compare each pair from the bottom up:
 gh api "repos/synnaxlabs/synnax/compare/$lower...$upper" --jq .behind_by
 ```
 
-Zero means the upper branch contains the lower one; any other number means it needs a
-backmerge. The lowest open PR of a native stack has no pair: GitHub moves it onto `main`
-when the PR below merges. Report how far it is behind `main` as information only; it is
-a problem only if the PR conflicts. In a base chain, when the base PR merged, use its
-`mergeCommit.oid` from the first call above as `$lower`; the PR also needs a retarget to
-`main`.
+Zero means the upper branch contains the lower one. Any other number means that it is
+behind: report the count as information. The pair is broken, and needs a restack by the
+stack's owner, only if it conflicts. The lowest open PR of a native stack has no pair:
+GitHub moves it onto `main` when the PR below merges. Report how far it is behind `main`
+as information only; it is a problem only if the PR conflicts. In a base chain, when the
+base PR merged, use its `mergeCommit.oid` from the first call above as `$lower`; the PR
+also needs a retarget to `main`.
 
 The board's `conflicts` comes from GitHub, which can keep a false `CONFLICTING` after a
 burst of pushes. Before you act on a conflict, confirm it; exit status 1 means a real
@@ -112,9 +113,9 @@ Answer the user's open question first, in full. The board comes after the answer
 in place of it.
 
 Paste the board that `pr_board.py` printed. Do not rewrite its cells. Put each stack's
-PRs together, bottom first, with one line above them: `Backmerged.` or each broken pair.
-Then paste its todo list: "For you" is the user's reviews, "For the agent" is your own
-work.
+PRs together, bottom first, with one line above them: `No conflicts.` or each broken
+pair, a pair that conflicts. Then paste its todo list: "For you" is the user's reviews,
+"For the agent" is your own work.
 
 Stop after the board and the todo list, unless the board is part of a progress update.
 No summary and no next steps.
