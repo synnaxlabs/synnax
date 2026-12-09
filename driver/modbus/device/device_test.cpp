@@ -1642,16 +1642,16 @@ TEST(DeviceTest, TurnWaitCountsLateReplyOfEarlierRequest) {
     ASSERT_NIL(slave.start());
     Connection conn(modbus_new_tcp_pi("127.0.0.1", "1689"), "127.0.0.1:1689", DEMOTION);
     ConnectionConfig slow{"127.0.0.1", 1689};
-    slow.timeout = x::telem::SECOND * 2;
+    slow.timeout = x::telem::SECOND * 3;
     slow.retries = 0;
     ConnectionConfig fast{"127.0.0.1", 1689};
-    fast.timeout = x::telem::MILLISECOND * 50;
+    fast.timeout = x::telem::MILLISECOND * 250;
     fast.retries = 0;
     const auto read = Request::read(MODBUS_FC_READ_HOLDING_REGISTERS, 0, 1);
     const std::atomic<bool> interrupted = false;
-    // The slow request times out at 2 s, and its reply comes at 3.5 s. The fast request
-    // then waits 1.5 s for that reply, past its own limit of 1.15 s.
-    slave.stall_next(MODBUS_TCP_SLAVE, std::chrono::milliseconds(3500));
+    // The slow request times out at 3 s, and its reply comes at 5 s. The fast request
+    // then waits 2 s for that reply, past its own limit of 1.75 s.
+    slave.stall_next(MODBUS_TCP_SLAVE, std::chrono::milliseconds(5000));
     ASSERT_OCCURRED_AS_P(
         conn.exec(slow, x::telem::TimeSpan(0), false, read, std::nullopt, interrupted),
         UNREACHABLE
