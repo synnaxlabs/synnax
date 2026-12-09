@@ -407,9 +407,10 @@ var _ = Describe("Join", func() {
 			},
 		)
 
-		It("Should wake itself when it emits its last run and holds samples that it "+
-			"has not joined", func(ctx SpecContext) {
-			p, n := build(ctx, history(), []bool{false, false}, 0)
+		// gapped pushes samples that give a history join two runs, with a gap after 16
+		// s, and passes the join once.
+		gapped := func(ctx SpecContext, p program, n node.Node) {
+			GinkgoHelper()
 			held := make([]float64, 0, 19)
 			for s := range 17 {
 				held = append(held, float64(s))
@@ -418,15 +419,55 @@ var _ = Describe("Join", func() {
 			p.push(1, values(held...), stamps(0, held...))
 			p.push(0, values(1, 2, 3), stamps(0, 16, 20, 22))
 			Expect(next(ctx, n).woke).To(BeTrue())
-			p.push(1, values(23), stamps(19, 23))
-			p.push(0, values(4), stamps(3, 23))
-			second := next(ctx, n)
-			Expect(p.data(1)).To(MatchSeriesDataV(22.0))
-			Expect(second.woke).To(BeTrue())
-			last := next(ctx, n)
-			Expect(last.changed).To(Equal([]int{0, 1}))
-			Expect(last.woke).To(BeFalse())
-			Expect(p.data(1)).To(MatchSeriesDataV(23.0))
+			want, _ := joined(0, []float64{16}, 16)
+			Expect(p.data(1)).To(MatchSeries(want))
+		}
+
+		It("Should join the pushes of a pass that emits an earlier run",
+			func(ctx SpecContext) {
+				p, n := build(ctx, history(), []bool{false, false}, 0)
+				gapped(ctx, p, n)
+				p.push(1, values(23), stamps(19, 23))
+				p.push(0, values(4), stamps(3, 23))
+				second := next(ctx, n)
+				Expect(second.changed).To(Equal([]int{0, 1}))
+				Expect(second.woke).To(BeFalse())
+				want, _ := joined(2, []float64{22, 23}, 22, 23)
+				Expect(p.data(1)).To(MatchSeries(want))
+			},
+		)
+
+		It("Should pass the pushes of each pass while earlier runs wait, so a fast "+
+			"input stays under the join's limit", func(ctx SpecContext) {
+			p, n := build(ctx, history(), []bool{false, false}, 0)
+			gapped(ctx, p, n)
+			// fast returns count samples of an input at 1 kHz, from the stamp from.
+			fast := func(alignment telem.Alignment, from telem.TimeStamp, count int) (
+				telem.Series,
+				telem.Series,
+			) {
+				vs := make([]float64, count)
+				ts := make([]telem.TimeStamp, count)
+				for i := range count {
+					vs[i] = float64(i)
+					ts[i] = from + telem.TimeStamp(i)*telem.MillisecondTS
+				}
+				t := telem.NewSeriesV(ts...)
+				t.Alignment = alignment
+				return values(vs...), t
+			}
+			data, t := fast(19, secs(23), 40_000)
+			p.push(1, data, t)
+			primary := make([]float64, 41)
+			seconds := make([]float64, 41)
+			for i := range primary {
+				primary[i], seconds[i] = float64(i), float64(23+i)
+			}
+			p.push(0, values(primary...), stamps(3, seconds...))
+			Expect(next(ctx, n).errs).To(BeEmpty())
+			data, t = fast(40_019, secs(63), 30_000)
+			p.push(1, data, t)
+			Expect(next(ctx, n).errs).To(BeEmpty())
 		})
 
 		It("Should report a refused push, and still push the other inputs",
