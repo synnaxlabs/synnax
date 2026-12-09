@@ -21,9 +21,10 @@ Modules reference siblings via relative-path `replace` directives in each `go.mo
   of a module and usage (`unused` or `tests-only`) that `.github/exports-go.json` lists.
   A PR that brings a pair to zero adds it there. A file in `.github/exports-go/` names
   identifiers and the PR that adds their first caller, so an identifier can land before
-  its caller. Use one file per caller, named after the caller's branch, so PRs with
-  other callers do not conflict. The check then fails on the caller's PR until that PR
-  deletes the file.
+  its caller. Use one file per caller, named after the caller's branch with each `/`
+  changed to `-`, so PRs with other callers do not conflict. The check fails on a
+  subfolder or a file that is not JSON. The check then fails on the caller's PR until
+  that PR deletes the file.
 - Modernize: `CGO_ENABLED=0 GOOS=<os> go fix ./...` applies the modernizer fixes for one
   GOOS. CI fails when `go fix -diff ./...` prints a diff for any GOOS that lint checks,
   so run it for `linux`, `windows`, and `darwin`.

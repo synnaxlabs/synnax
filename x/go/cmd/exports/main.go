@@ -28,9 +28,7 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -64,17 +62,15 @@ func main() {
 		cfg.Workspace = strings.Split(*workspace, ",")
 	}
 	if *gates != "" {
-		var file struct {
-			Gated []exports.Gate `json:"gated"`
-		}
-		if err := decodeStrict(*gates, &file); err != nil {
+		gated, err := exports.ReadGates(*gates)
+		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
-		cfg.Gated = file.Gated
+		cfg.Gated = gated
 	}
 	if *pending != "" {
-		entries, err := readPending(*pending)
+		entries, err := exports.ReadPending(*pending)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
@@ -105,36 +101,4 @@ func main() {
 		fmt.Fprintf(os.Stderr, summary, len(findings))
 		os.Exit(1)
 	}
-}
-
-// decodeStrict decodes the JSON file at path into v. A key that v lacks is an error, so
-// a pending list left in the gates file fails.
-func decodeStrict(path string, v any) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	return nil
-}
-
-// readPending reads the entries of every JSON file in dir.
-func readPending(dir string) ([]exports.Pending, error) {
-	paths, err := filepath.Glob(filepath.Join(dir, "*.json"))
-	if err != nil {
-		return nil, err
-	}
-	var all []exports.Pending
-	for _, p := range paths {
-		var entries []exports.Pending
-		if err := decodeStrict(p, &entries); err != nil {
-			return nil, err
-		}
-		all = append(all, entries...)
-	}
-	return all, nil
 }
