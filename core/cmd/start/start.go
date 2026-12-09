@@ -543,9 +543,7 @@ func BootupCore(
 	rootServer, err := server.Serve(
 		server.Config{
 			Branches: []server.Branch{
-				&server.SecureHTTPBranch{
-					Transports: []http.BindableTransport{r, embeddedConsole},
-				},
+				&server.SecureHTTPBranch{Router: r, Fallback: embeddedConsole},
 				&server.GRPCBranch{Transports: transportLayer.GRPC},
 				server.NewHTTPRedirectBranch(),
 			},

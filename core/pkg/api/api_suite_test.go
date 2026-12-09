@@ -16,9 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
@@ -60,7 +58,7 @@ var (
 	// exec runs a batch as the API layer binds it.
 	exec freighter.UnaryHandler[batch.ExecRequest, batch.ExecResponse]
 	// app serves the API layer over HTTP.
-	app *fiber.App
+	app http.Handler
 	// rootToken is the session token of the root user.
 	rootToken string
 )
@@ -106,9 +104,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errs}),
 	)
 	thttp.Bind(apiLayer, router)
-	app = fiber.New()
-	router.BindTo(app)
-	DeferCleanup(func() { Expect(app.Shutdown()).To(Succeed()) })
+	app = router
+	DeferCleanup(router.Stop)
 	var login session.CreateResponse
 	Expect(post("", "/api/v1/auth/session/create", session.CreateRequest{
 		Proof: auth.Proof{Variant: auth.PasswordProof{Credentials: rootCreds}},
@@ -127,9 +124,9 @@ func post(token, path string, req, res any) error {
 		path,
 		bytes.NewReader(MustSucceed(json.Codec.Encode(req))),
 	)
-	httpReq.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-	httpReq.Header.Set(fiber.HeaderAccept, fiber.MIMEApplicationJSON)
-	httpReq.Header.Set(fiber.HeaderAuthorization, "Bearer "+token)
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+token)
 	httpRes := send(httpReq)
 	defer func() { Expect(httpRes.Body.Close()).To(Succeed()) }()
 	body := MustSucceed(io.ReadAll(httpRes.Body))
@@ -147,10 +144,9 @@ func post(token, path string, req, res any) error {
 // send sends req to app. The caller closes the body of the response.
 func send(req *http.Request) *http.Response {
 	GinkgoHelper()
-	return MustSucceed(app.Test(req, fiber.TestConfig{
-		Timeout:       10 * time.Second,
-		FailOnTimeout: true,
-	}))
+	rec := httptest.NewRecorder()
+	app.ServeHTTP(rec, req)
+	return rec.Result()
 }
 
 var testSubject = control.Subject{Name: "test_writer"}
@@ -167,9 +163,9 @@ func readFrames(key channel.Key) (int, []byte) {
 			TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
 		}))),
 	)
-	req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-	req.Header.Set(fiber.HeaderAccept, "application/vnd.synnax.frame")
-	req.Header.Set(fiber.HeaderAuthorization, "Bearer "+rootToken)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/vnd.synnax.frame")
+	req.Header.Set("Authorization", "Bearer "+rootToken)
 	res := send(req)
 	body := MustSucceed(io.ReadAll(res.Body))
 	Expect(res.Body.Close()).To(Succeed())

@@ -11,12 +11,10 @@ package framer_test
 
 import (
 	"context"
-	"net"
 	nethttp "net/http"
-	"time"
+	"net/http/httptest"
 
 	ws "github.com/fasthttp/websocket"
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
@@ -173,30 +171,15 @@ var _ = Describe("FramerCodec", func() {
 					received <- nil
 				}
 			})
-			app := fiber.New()
-			// fasthttp's idle worker cleaner sleeps this long, so a short value lets it
-			// exit before the goroutine leak check.
-			app.Server().MaxIdleWorkerDuration = 100 * time.Millisecond
-			router.BindTo(app)
-			lis := MustSucceed(net.Listen("tcp", "localhost:0"))
-			go func() {
-				defer GinkgoRecover()
-				Expect(app.Listener(lis, fiber.ListenConfig{
-					DisableStartupMessage: true,
-				})).To(Succeed())
-			}()
-			DeferCleanup(func() { Expect(app.Shutdown()).To(Succeed()) })
+			DeferCleanup(router.Stop)
+			srv := httptest.NewServer(router)
+			DeferCleanup(srv.Close)
 			headers := nethttp.Header{}
-			headers.Set(fiber.HeaderContentType, "application/vnd.synnax.frame")
-			var conn *ws.Conn
-			Eventually(func(g Gomega) {
-				c, res, err := (&ws.Dialer{}).DialContext(
-					ctx, "ws://"+lis.Addr().String()+"/write", headers,
-				)
-				g.Expect(err).ToNot(HaveOccurred())
-				g.Expect(res.Body.Close()).To(Succeed())
-				conn = c
-			}).Should(Succeed())
+			headers.Set("Content-Type", "application/vnd.synnax.frame")
+			conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
+				ctx, "ws://"+srv.Listener.Addr().String()+"/write", headers,
+			))
+			Expect(res.Body.Close()).To(Succeed())
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
 			encoder := framer.NewCodec(ctx, codec.NewStatic(
 				channel.Keys{ch.Key()},

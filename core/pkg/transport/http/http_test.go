@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/fasthttp/websocket"
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -52,7 +51,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-func openLicensed(ctx SpecContext, creds auth.Credentials) *fiber.App {
+func openLicensed(ctx SpecContext, creds auth.Credentials) *fhttp.Router {
 	GinkgoHelper()
 	node := testutil.NewNode(ctx)
 	signer := svctestutil.NewSigner()
@@ -81,14 +80,12 @@ func openLicensed(ctx SpecContext, creds auth.Credentials) *fiber.App {
 		fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errs}),
 	)
 	thttp.Bind(layer, router)
-	app := fiber.New()
-	router.BindTo(app)
-	DeferCleanup(func() { Expect(app.Shutdown()).To(Succeed()) })
-	return app
+	DeferCleanup(router.Stop)
+	return router
 }
 
 func postJSON(
-	app *fiber.App,
+	app http.Handler,
 	path string,
 	headers map[string]string,
 	body any,
@@ -99,18 +96,23 @@ func postJSON(
 		path,
 		bytes.NewReader(MustSucceed(json.Marshal(body))),
 	)
-	req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-	req.Header.Set(fiber.HeaderAccept, fiber.MIMEApplicationJSON)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	if host, ok := headers[fiber.HeaderHost]; ok {
+	if host, ok := headers["Host"]; ok {
 		req.Host = host
 	}
-	return MustSucceed(app.Test(req, fiber.TestConfig{
-		Timeout:       10 * time.Second,
-		FailOnTimeout: true,
-	}))
+	return serveOne(app, req)
+}
+
+// serveOne serves req on h and returns the response.
+func serveOne(h http.Handler, req *http.Request) *http.Response {
+	GinkgoHelper()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec.Result()
 }
 
 // A browser sends back the name and value only, for every Core on the host.
@@ -119,24 +121,22 @@ func withCookie(host string, cs ...*http.Cookie) map[string]string {
 		return c.Name + "=" + c.Value
 	})
 	return map[string]string{
-		fiber.HeaderHost:   host,
-		fiber.HeaderCookie: strings.Join(pairs, "; "),
+		"Host":   host,
+		"Cookie": strings.Join(pairs, "; "),
 	}
 }
 
 var _ = Describe("HTTP", func() {
 	Describe("Bind", func() {
-		var app *fiber.App
+		var app *fhttp.Router
 		BeforeEach(func() {
 			errs := api.NewErrorCodec()
-			router := MustSucceed(
+			app = MustSucceed(
 				fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errs}),
 			)
-			thttp.Bind(apiLayer, router)
-			app = fiber.New()
-			router.BindTo(app)
+			thttp.Bind(apiLayer, app)
+			DeferCleanup(app.Stop)
 		})
-		AfterEach(func() { Expect(app.Shutdown()).To(Succeed()) })
 
 		DescribeTable("Should register a route for each API endpoint",
 			func(method, path string) {
@@ -521,7 +521,7 @@ var _ = Describe("HTTP", func() {
 
 	Describe("License gate", func() {
 		var (
-			app    *fiber.App
+			app    *fhttp.Router
 			signer svctestutil.Signer
 		)
 		creds := auth.Credentials{Username: "root", Password: "root"}
@@ -546,13 +546,11 @@ var _ = Describe("HTTP", func() {
 				Distribution: node.Layer,
 				Errors:       errs,
 			}))
-			router := MustSucceed(
+			app = MustSucceed(
 				fhttp.NewRouter(context.Background(), fhttp.RouterConfig{Errors: errs}),
 			)
-			thttp.Bind(layer, router)
-			app = fiber.New()
-			router.BindTo(app)
-			DeferCleanup(func() { Expect(app.Shutdown()).To(Succeed()) })
+			thttp.Bind(layer, app)
+			DeferCleanup(app.Stop)
 		})
 		post := func(path, token string, body any) (int, []byte) {
 			GinkgoHelper()
@@ -561,13 +559,10 @@ var _ = Describe("HTTP", func() {
 				path,
 				bytes.NewReader(MustSucceed(json.Marshal(body))),
 			)
-			req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-			req.Header.Set(fiber.HeaderAccept, fiber.MIMEApplicationJSON)
-			req.Header.Set(fiber.HeaderAuthorization, "Bearer "+token)
-			res := MustSucceed(app.Test(req, fiber.TestConfig{
-				Timeout:       10 * time.Second,
-				FailOnTimeout: true,
-			}))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json")
+			req.Header.Set("Authorization", "Bearer "+token)
+			res := serveOne(app, req)
 			return res.StatusCode, MustSucceed(io.ReadAll(res.Body))
 		}
 		logIn := func() string {
@@ -595,11 +590,8 @@ var _ = Describe("HTTP", func() {
 						MustSucceed(msgpack.Codec.Encode(map[string]any{})),
 					),
 				)
-				req.Header.Set(fiber.HeaderContentType, msgpack.Codec.ContentType())
-				res := MustSucceed(app.Test(req, fiber.TestConfig{
-					Timeout:       10 * time.Second,
-					FailOnTimeout: true,
-				}))
+				req.Header.Set("Content-Type", msgpack.Codec.ContentType())
+				res := serveOne(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusUnsupportedMediaType))
 			},
 			Entry("session create", "/api/v1/auth/session/create"),
@@ -677,8 +669,8 @@ var _ = Describe("HTTP", func() {
 					Cookie: true,
 				}))),
 			)
-			req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-			req.Header.Set(fiber.HeaderAccept, fiber.MIMEApplicationJSON)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json")
 			created := MustSucceed(app.Test(req))
 			Expect(created.StatusCode).To(Equal(http.StatusOK))
 			cookies := created.Cookies()
@@ -688,16 +680,16 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/channel/retrieve",
 				bytes.NewReader(MustSucceed(json.Marshal(channel.RetrieveRequest{}))),
 			)
-			req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-			req.Header.Set(fiber.HeaderAccept, fiber.MIMEApplicationJSON)
-			req.Header.Set(fiber.HeaderCookie, cookies[0].Name+"="+cookies[0].Value)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json")
+			req.Header.Set("Cookie", cookies[0].Name+"="+cookies[0].Value)
 			res := MustSucceed(app.Test(req))
 			Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
-			Expect(res.Header.Get(fiber.HeaderAuthorization)).To(BeEmpty())
+			Expect(res.Header.Get("Authorization")).To(BeEmpty())
 		})
 	})
 	Describe("Session cookie", func() {
-		var app *fiber.App
+		var app *fhttp.Router
 		creds := auth.Credentials{Username: "root", Password: "root"}
 		BeforeEach(func(ctx SpecContext) { app = openLicensed(ctx, creds) })
 		post := func(path string, headers map[string]string, body any) *http.Response {
@@ -708,7 +700,7 @@ var _ = Describe("HTTP", func() {
 			GinkgoHelper()
 			res := post(
 				"/api/v1/auth/session/create",
-				map[string]string{fiber.HeaderHost: host},
+				map[string]string{"Host": host},
 				session.CreateRequest{
 					Proof:  auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},
 					Cookie: true,
@@ -752,7 +744,7 @@ var _ = Describe("HTTP", func() {
 			func(host, origin string) {
 				cookie := loginWithCookie(host)
 				headers := withCookie(host, cookie)
-				headers[fiber.HeaderOrigin] = origin
+				headers["Origin"] = origin
 				res := post("/api/v1/auth/session/renew", headers, struct{}{})
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
 			},
@@ -774,7 +766,7 @@ var _ = Describe("HTTP", func() {
 			func(path, origin string) {
 				cookie := loginWithCookie("localhost:9090")
 				headers := withCookie("localhost:9090", cookie)
-				headers[fiber.HeaderOrigin] = origin
+				headers["Origin"] = origin
 				res := post(path, headers, struct{}{})
 				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
 				body := string(MustSucceed(io.ReadAll(res.Body)))
@@ -814,9 +806,9 @@ var _ = Describe("HTTP", func() {
 			res := post(
 				"/api/v1/auth/session/renew",
 				map[string]string{
-					fiber.HeaderHost:          "localhost:9090",
-					fiber.HeaderOrigin:        "tauri://localhost",
-					fiber.HeaderAuthorization: "Bearer " + cookie.Value,
+					"Host":          "localhost:9090",
+					"Origin":        "tauri://localhost",
+					"Authorization": "Bearer " + cookie.Value,
 				},
 				struct{}{},
 			)
@@ -825,24 +817,17 @@ var _ = Describe("HTTP", func() {
 		Describe("Stream", func() {
 			var host string
 			BeforeEach(func() {
-				// Lets fasthttp's idle worker cleaner exit before the leak check.
-				app.Server().MaxIdleWorkerDuration = 100 * time.Millisecond
-				lis := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
-				host = lis.Addr().String()
-				go func() {
-					defer GinkgoRecover()
-					Expect(app.Listener(lis, fiber.ListenConfig{
-						DisableStartupMessage: true,
-					})).To(Succeed())
-				}()
+				srv := httptest.NewServer(app)
+				DeferCleanup(srv.Close)
+				host = srv.Listener.Addr().String()
 			})
 			open := func(ctx context.Context, origin string) fhttp.WSMessage[struct{}] {
 				GinkgoHelper()
 				cookie := loginWithCookie(host)
 				headers := http.Header{}
-				headers.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-				headers.Set(fiber.HeaderCookie, cookie.Name+"="+cookie.Value)
-				headers.Set(fiber.HeaderOrigin, origin)
+				headers.Set("Content-Type", "application/json")
+				headers.Set("Cookie", cookie.Name+"="+cookie.Value)
+				headers.Set("Origin", origin)
 				conn, res := MustSucceed2(websocket.DefaultDialer.DialContext(
 					ctx,
 					"ws://"+host+"/api/v1/frame/stream",
@@ -899,8 +884,8 @@ var _ = Describe("HTTP", func() {
 			res := post(
 				"/api/v1/auth/session/renew",
 				map[string]string{
-					fiber.HeaderHost:          "localhost:9090",
-					fiber.HeaderAuthorization: "Bearer " + cookie.Value,
+					"Host":          "localhost:9090",
+					"Authorization": "Bearer " + cookie.Value,
 				},
 				struct{}{},
 			)
@@ -929,7 +914,7 @@ var _ = Describe("HTTP", func() {
 		It("Should authenticate a frame read that carries only the cookie", func() {
 			cookie := loginWithCookie("localhost:9090")
 			headers := withCookie("localhost:9090", cookie)
-			headers[fiber.HeaderAccept] = "text/csv"
+			headers["Accept"] = "text/csv"
 			res := post("/api/v1/frame/read", headers, apiframer.ReadRequest{
 				TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
 			})
@@ -972,13 +957,15 @@ var _ = Describe("HTTP", func() {
 				"localhost:9090",
 				&http.Cookie{Name: "synnax-session-9090", Value: "sys_unknown"},
 			)
-			routes := lo.Filter(app.GetRoutes(true), func(r fiber.Route, _ int) bool {
-				return r.Method == http.MethodPost
+			patterns, ok := app.Report()["routes"].([]string)
+			Expect(ok).To(BeTrue())
+			routes := lo.FilterMap(patterns, func(p string, _ int) (string, bool) {
+				return strings.CutPrefix(p, http.MethodPost+" ")
 			})
 			Expect(routes).ToNot(BeEmpty())
-			unread := lo.FilterMap(routes, func(r fiber.Route, _ int) (string, bool) {
-				body := MustSucceed(io.ReadAll(post(r.Path, headers, struct{}{}).Body))
-				return r.Path, strings.Contains(string(body), unauthenticated)
+			unread := lo.FilterMap(routes, func(path string, _ int) (string, bool) {
+				body := MustSucceed(io.ReadAll(post(path, headers, struct{}{}).Body))
+				return path, strings.Contains(string(body), unauthenticated)
 			})
 			Expect(unread).To(BeEmpty())
 		})
@@ -1012,7 +999,7 @@ var _ = Describe("HTTP", func() {
 		})
 	})
 	Describe("Credentials", func() {
-		var app *fiber.App
+		var app *fhttp.Router
 		creds := auth.Credentials{Username: "root", Password: "root"}
 		BeforeEach(func(ctx SpecContext) { app = openLicensed(ctx, creds) })
 		call := func(path, token string, body, res any) int {
@@ -1020,7 +1007,7 @@ var _ = Describe("HTTP", func() {
 			r := postJSON(
 				app,
 				path,
-				map[string]string{fiber.HeaderAuthorization: "Bearer " + token},
+				map[string]string{"Authorization": "Bearer " + token},
 				body,
 			)
 			raw := MustSucceed(io.ReadAll(r.Body))

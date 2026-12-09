@@ -10,12 +10,14 @@
 package console_test
 
 import (
+	"bytes"
+	"compress/gzip"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing/fstest"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/console"
@@ -36,8 +38,13 @@ var testFS = fstest.MapFS{
 	"pluto/assets/editor.worker-abc123.js": &fstest.MapFile{
 		Data: []byte(workerScript),
 	},
-	"assets/index-abc123.js": &fstest.MapFile{Data: []byte(entryScript)},
+	"assets/index-abc123.js":  &fstest.MapFile{Data: []byte(entryScript)},
+	"assets/vendor-abc123.js": &fstest.MapFile{Data: []byte(vendorScript)},
+	"assets/logo-abc123.png":  &fstest.MapFile{Data: bytes.Repeat([]byte{0x89}, 4096)},
 }
+
+// vendorScript is large enough for the Console to gzip.
+var vendorScript = strings.Repeat("export const v = () => {};\n", 200)
 
 const (
 	workerScript = `self.onmessage = () => {};`
@@ -115,30 +122,28 @@ var _ = Describe("Console", func() {
 	Describe("Enabled", func() {
 		var (
 			cons *console.Console
-			app  *fiber.App
+			app  *http.ServeMux
 		)
 		BeforeEach(func() {
 			cons = MustSucceed(
 				console.New(console.Config{FS: testFS, Insecure: new(false)}),
 			)
-			app = fiber.New()
-			// The Core binds its API before the Console.
-			app.Get("/api/v1/thing", func(ctx fiber.Ctx) error {
-				return ctx.Type("html").SendString("<p>api</p>")
+			app = http.NewServeMux()
+			// The Core serves its API beside the Console.
+			app.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/html")
+				MustSucceed(w.Write([]byte("<p>api</p>")))
 			})
-			cons.BindTo(app)
-		})
-		AfterEach(func() {
-			Expect(app.Shutdown()).To(Succeed())
+			app.Handle("/", cons)
 		})
 
-		Describe("BindTo", func() {
+		Describe("ServeHTTP", func() {
 			It("Should serve index.html at the root", func() {
 				req := httptest.NewRequest(http.MethodGet, "/", nil)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
-				Expect(res.Header.Get(fiber.HeaderContentType)).
-					To(ContainSubstring(fiber.MIMETextHTML))
+				Expect(res.Header.Get("Content-Type")).
+					To(ContainSubstring("text/html"))
 			})
 
 			It("Should serve static assets", func() {
@@ -157,7 +162,7 @@ var _ = Describe("Console", func() {
 				)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
-				Expect(res.Header.Get(fiber.HeaderContentType)).
+				Expect(res.Header.Get("Content-Type")).
 					To(ContainSubstring("javascript"))
 				body := MustSucceed(io.ReadAll(res.Body))
 				Expect(string(body)).To(Equal(workerScript))
@@ -167,8 +172,8 @@ var _ = Describe("Console", func() {
 				req := httptest.NewRequest(http.MethodGet, "/some/spa/route", nil)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
-				Expect(res.Header.Get(fiber.HeaderContentType)).
-					To(ContainSubstring(fiber.MIMETextHTML))
+				Expect(res.Header.Get("Content-Type")).
+					To(ContainSubstring("text/html"))
 			})
 
 			// A stored copy of index.html outlives the release it came from: it keeps
@@ -180,7 +185,7 @@ var _ = Describe("Console", func() {
 					res := serve(app, req)
 					Expect(res.StatusCode).To(Equal(http.StatusOK))
 					Expect(
-						res.Header.Get(fiber.HeaderCacheControl),
+						res.Header.Get("Cache-Control"),
 					).To(Equal("no-store"))
 				},
 				Entry("index.html", "/"),
@@ -193,7 +198,7 @@ var _ = Describe("Console", func() {
 					req := httptest.NewRequest(http.MethodGet, path, nil)
 					res := serve(app, req)
 					Expect(res.StatusCode).To(Equal(http.StatusOK))
-					Expect(res.Header.Get(fiber.HeaderCacheControl)).
+					Expect(res.Header.Get("Cache-Control")).
 						To(Equal("public, max-age=31536000, immutable"))
 				},
 				Entry("a bundle asset", "/assets/index-abc123.js"),
@@ -215,18 +220,60 @@ var _ = Describe("Console", func() {
 			)
 		})
 
+		Describe("Compression", func() {
+			get := func(path, acceptEncoding string) *http.Response {
+				GinkgoHelper()
+				req := httptest.NewRequest(http.MethodGet, path, nil)
+				if acceptEncoding != "" {
+					req.Header.Set("Accept-Encoding", acceptEncoding)
+				}
+				res := serve(app, req)
+				Expect(res.StatusCode).To(Equal(http.StatusOK))
+				return res
+			}
+
+			It("Should gzip a large script for a client that accepts gzip", func() {
+				res := get("/assets/vendor-abc123.js", "gzip, deflate, br")
+				Expect(res.Header.Get("Content-Encoding")).To(Equal("gzip"))
+				Expect(res.Header.Get("Vary")).To(Equal("Accept-Encoding"))
+				Expect(
+					res.Header.Get("Content-Type"),
+				).To(ContainSubstring("javascript"))
+				gz := MustSucceed(gzip.NewReader(res.Body))
+				Expect(string(MustSucceed(io.ReadAll(gz)))).To(Equal(vendorScript))
+			})
+
+			DescribeTable(
+				"Should send the file as is",
+				func(path, acceptEncoding string) {
+					res := get(path, acceptEncoding)
+					Expect(res.Header.Get("Content-Encoding")).To(BeEmpty())
+				},
+				Entry("to a client that does not accept gzip",
+					"/assets/vendor-abc123.js", ""),
+				Entry("to a client that refuses gzip",
+					"/assets/vendor-abc123.js", "gzip;q=0"),
+				Entry("when the file is small", "/assets/index-abc123.js", "gzip"),
+				Entry(
+					"when the file does not compress",
+					"/assets/logo-abc123.png",
+					"gzip",
+				),
+			)
+		})
+
 		Describe("Security headers", func() {
 			DescribeTable("Should set a Content Security Policy on the app shell",
 				func(path string) {
 					req := httptest.NewRequest(http.MethodGet, path, nil)
 					res := serve(app, req)
 					Expect(res.StatusCode).To(Equal(http.StatusOK))
-					csp := res.Header.Get(fiber.HeaderContentSecurityPolicy)
+					csp := res.Header.Get("Content-Security-Policy")
 					Expect(csp).To(ContainSubstring(
 						"script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval';",
 					))
 					Expect(csp).To(ContainSubstring("frame-ancestors 'none'"))
-					Expect(res.Header.Get(fiber.HeaderXContentTypeOptions)).
+					Expect(res.Header.Get("X-Content-Type-Options")).
 						To(Equal("nosniff"))
 				},
 				Entry("index.html", "/"),
@@ -241,9 +288,9 @@ var _ = Describe("Console", func() {
 				)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
-				Expect(res.Header.Get(fiber.HeaderXContentTypeOptions)).
+				Expect(res.Header.Get("X-Content-Type-Options")).
 					To(Equal("nosniff"))
-				Expect(res.Header.Get(fiber.HeaderContentSecurityPolicy)).To(BeEmpty())
+				Expect(res.Header.Get("Content-Security-Policy")).To(BeEmpty())
 			})
 
 			It("Should not set security headers on an API route", func() {
@@ -252,14 +299,8 @@ var _ = Describe("Console", func() {
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
 				body := MustSucceed(io.ReadAll(res.Body))
 				Expect(string(body)).To(Equal("<p>api</p>"))
-				Expect(res.Header.Get(fiber.HeaderContentSecurityPolicy)).To(BeEmpty())
-				Expect(res.Header.Get(fiber.HeaderXContentTypeOptions)).To(BeEmpty())
-			})
-		})
-
-		Describe("Use", func() {
-			It("Should not panic", func() {
-				Expect(func() { cons.Use() }).ToNot(Panic())
+				Expect(res.Header.Get("Content-Security-Policy")).To(BeEmpty())
+				Expect(res.Header.Get("X-Content-Type-Options")).To(BeEmpty())
 			})
 		})
 
@@ -273,30 +314,26 @@ var _ = Describe("Console", func() {
 	Describe("Disabled", func() {
 		var (
 			cons *console.Console
-			app  *fiber.App
+			app  http.Handler
 		)
 		BeforeEach(func() {
 			cons = MustSucceed(console.New(console.Config{Insecure: new(false)}))
-			app = fiber.New()
-			cons.BindTo(app)
-		})
-		AfterEach(func() {
-			Expect(app.Shutdown()).To(Succeed())
+			app = cons
 		})
 
-		Describe("BindTo", func() {
+		Describe("ServeHTTP", func() {
 			It("Should serve the fallback page at the root", func() {
 				req := httptest.NewRequest(http.MethodGet, "/", nil)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
-				Expect(res.Header.Get(fiber.HeaderContentType)).
-					To(ContainSubstring(fiber.MIMETextHTML))
+				Expect(res.Header.Get("Content-Type")).
+					To(ContainSubstring("text/html"))
 				body := MustSucceed(io.ReadAll(res.Body))
 				html := string(body)
 				Expect(html).To(ContainSubstring("<title>Synnax Core</title>"))
 				Expect(html).To(ContainSubstring("built without embedded Console"))
 				Expect(html).To(ContainSubstring("<code>-tags=console</code>"))
-				Expect(res.Header.Get(fiber.HeaderContentSecurityPolicy)).
+				Expect(res.Header.Get("Content-Security-Policy")).
 					To(ContainSubstring("default-src 'self'"))
 			})
 
@@ -308,12 +345,6 @@ var _ = Describe("Console", func() {
 				)
 				res := serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusNotFound))
-			})
-		})
-
-		Describe("Use", func() {
-			It("Should not panic", func() {
-				Expect(func() { cons.Use() }).ToNot(Panic())
 			})
 		})
 

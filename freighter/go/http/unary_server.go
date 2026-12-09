@@ -19,7 +19,6 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/gofiber/fiber/v3"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
@@ -128,65 +127,6 @@ func (s *unaryServer[RQ, RS]) BindHandler(handler freighter.UnaryHandler[RQ, RS]
 	s.handle = handler
 }
 
-func (s *unaryServer[RQ, RS]) fiberHandler(fCtx fiber.Ctx) error {
-	decoder, ok := s.resolveRequestDecoder(fCtx.Get(fiber.HeaderContentType))
-	if !ok {
-		return fCtx.SendStatus(fiber.StatusUnsupportedMediaType)
-	}
-	encoder, ok := s.resolveResponseEncoder(fCtx)
-	if !ok {
-		return fCtx.SendStatus(fiber.StatusNotAcceptable)
-	}
-	fCtx.Set(fiber.HeaderContentType, encoder.ContentType())
-	var (
-		res     RS
-		handled bool
-	)
-	oMD, err := s.Exec(
-		parseRequestCtx(fCtx.RequestCtx(), fCtx, address.Address(fCtx.Path()), false),
-		freighter.FinalizerFunc(func(ctx freighter.Context) (freighter.Context, error) {
-			var req RQ
-			err := decoder.Decode(fCtx.BodyRaw(), &req)
-			oCtx := freighter.Context{
-				Protocol: ctx.Protocol,
-				Params:   make(freighter.Params),
-			}
-			if err != nil {
-				return oCtx, err
-			}
-			res, err = s.handle(ctx, req)
-			handled = err == nil
-			return oCtx, err
-		}),
-	)
-	// fasthttp cancels a request's context only when the server shuts down.
-	if errors.Is(err, context.Canceled) && fCtx.RequestCtx().Err() != nil {
-		err = freighter.ErrInterrupted
-	}
-	// A middleware can fail after the handler succeeds. No encoder then receives res,
-	// so nothing else releases what it holds.
-	if closer, ok := any(res).(io.Closer); ok && handled && err != nil {
-		err = errors.Combine(err, closer.Close())
-	}
-	fErr := s.errs.Encode(err, false)
-	if fErr.Type == errors.TypeNil {
-		setResponseCtx(fCtx, oMD)
-		if s.streaming {
-			return s.streamAndWrite(fCtx, encoder, res)
-		}
-		return encodeAndWrite(fCtx, encoder, res)
-	}
-	return s.writeError(fCtx, fErr)
-}
-
-// writeError answers the request with fErr as a 400 in JSON. Errors skip the route's
-// response encoders, which may carry only one payload shape.
-func (s *unaryServer[RQ, RS]) writeError(fCtx fiber.Ctx, fErr errors.Payload) error {
-	fCtx.Set(fiber.HeaderContentType, json.Codec.ContentType())
-	fCtx.Status(fiber.StatusBadRequest)
-	return encodeAndWrite(fCtx, json.Codec, fErr)
-}
-
 func (s *unaryServer[RQ, RS]) resolveRequestDecoder(
 	contentType string,
 ) (http.Decoder, bool) {
@@ -196,122 +136,6 @@ func (s *unaryServer[RQ, RS]) resolveRequestDecoder(
 		}
 	}
 	return nil, false
-}
-
-func (s *unaryServer[RQ, RS]) resolveResponseEncoder(
-	fCtx fiber.Ctx,
-) (http.Encoder, bool) {
-	offers := lo.Map(s.responseEncoders, func(e http.Encoder, _ int) string {
-		return e.ContentType()
-	})
-	matched := fCtx.Accepts(offers...)
-	if matched == "" {
-		return nil, false
-	}
-	for _, e := range s.responseEncoders {
-		if e.ContentType() == matched {
-			return e, true
-		}
-	}
-	return nil, false
-}
-
-// streamAndWrite writes v as a chunked body, gzipping it when the route names the
-// resolved encoder as compressed and the request accepts that encoding. It commits the
-// status when the first bytes reach the body, so an encoder that fails before then gets
-// a 400. The writer can outlive the handler, which recycles c on return, so the closure
-// only captures values read here.
-func (s *unaryServer[RQ, RS]) streamAndWrite(
-	c fiber.Ctx,
-	encoder http.Encoder,
-	v any,
-) error {
-	var gz *gzip.Writer
-	if s.compressed.Contains(encoder.ContentType()) && acceptsGzip(c) {
-		var err error
-		// Compression competes with the encoder for CPU on a body large enough to need
-		// streaming, so take the fastest level over the smallest output.
-		if gz, err = gzip.NewWriterLevel(nil, gzip.BestSpeed); err != nil {
-			return err
-		}
-	}
-	var (
-		pr, pw  = io.Pipe()
-		started = make(chan struct{})
-		done    = make(chan error, 1)
-	)
-	go func() {
-		w := bufio.NewWriter(&startWriter{Writer: pw, started: started})
-		var dst io.Writer = w
-		if gz != nil {
-			gz.Reset(w)
-			dst = gz
-		}
-		err := encoder.EncodeStream(dst, v)
-		if gz != nil && err == nil {
-			err = gz.Close()
-		}
-		if err == nil {
-			err = w.Flush()
-		}
-		if err != nil {
-			select {
-			case <-started:
-				s.L.Error("failed to write streamed response", zap.Error(err))
-			default:
-				// The handler sends the failure to the client as a 400.
-			}
-		}
-		done <- err
-		// Once bytes reach the body, the status is committed. A pipe closed with an
-		// error makes the server drop the connection before the chunk that ends the
-		// body, so the client sees the body cut short instead of complete.
-		if cErr := pw.CloseWithError(err); cErr != nil {
-			s.L.Error("failed to close streamed response", zap.Error(cErr))
-		}
-	}()
-	select {
-	case <-started:
-	case err := <-done:
-		if err != nil {
-			return s.writeError(c, s.errs.Encode(err, false))
-		}
-	}
-	if gz != nil {
-		c.Set(fiber.HeaderContentEncoding, gzipEncoding)
-	}
-	return c.SendStream(pr)
-}
-
-// startWriter closes started on the first write that carries bytes.
-type startWriter struct {
-	io.Writer
-	started chan struct{}
-	once    sync.Once
-}
-
-// Write implements io.Writer.
-func (w *startWriter) Write(p []byte) (int, error) {
-	if len(p) > 0 {
-		w.once.Do(func() { close(w.started) })
-	}
-	return w.Writer.Write(p)
-}
-
-const gzipEncoding = "gzip"
-
-// acceptsGzip reports whether the request's Accept-Encoding accepts gzip. Fiber weighs
-// q-values and wildcards, but it accepts any coding when the header is missing, and a
-// client that never asked for gzip may not decode it.
-func acceptsGzip(c fiber.Ctx) bool {
-	return c.Get(fiber.HeaderAcceptEncoding) != "" &&
-		c.AcceptsEncodings(gzipEncoding) == gzipEncoding
-}
-
-// encodeAndWrite encodes v straight into the response rather than into a buffer the
-// caller then copies, so a large response body is written once.
-func encodeAndWrite(c fiber.Ctx, encoder http.Encoder, v any) error {
-	return encoder.EncodeStream(c, v)
 }
 
 // ServeHTTP implements http.Handler. It reads the request body only after every

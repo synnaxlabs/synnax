@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v3"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
@@ -74,15 +73,15 @@ func sessionCookieMiddleware() freighter.Middleware {
 		// the value a handler leaves for this middleware.
 		delete(ctx.Params, auth.SessionCookieParam)
 		var host string
-		if h, ok := ctx.GetDefault(fiber.HeaderHost, "").(string); ok {
+		if h, ok := ctx.GetDefault("Host", "").(string); ok {
 			host = h
 		}
 		name := sessionCookieName(host, ctx.Sec.TLS.Used)
 		fromCookie := sessionCookieValue(ctx.Params, name)
-		_, hasHeader := ctx.Get(fiber.HeaderAuthorization)
+		_, hasHeader := ctx.Get("Authorization")
 		injected := !hasHeader && fromCookie != ""
 		if injected {
-			origin, _ := ctx.GetDefault(fiber.HeaderOrigin, "").(string)
+			origin, _ := ctx.GetDefault("Origin", "").(string)
 			if !sameOrigin(origin, host) {
 				return freighter.Context{}, errors.Wrapf(
 					svcauth.ErrAccessDenied,
@@ -92,11 +91,11 @@ func sessionCookieMiddleware() freighter.Middleware {
 					host,
 				)
 			}
-			ctx.Set(fiber.HeaderAuthorization, "Bearer "+fromCookie)
+			ctx.Set("Authorization", "Bearer "+fromCookie)
 		}
 		oCtx, err := next(ctx)
 		if injected {
-			delete(oCtx.Params, fiber.HeaderAuthorization)
+			delete(oCtx.Params, "Authorization")
 		}
 		v, ok := ctx.Get(auth.SessionCookieParam)
 		if !ok {
@@ -116,7 +115,7 @@ func sessionCookieMiddleware() freighter.Middleware {
 			oCtx.Params = make(freighter.Params)
 		}
 		oCtx.Set(
-			fiber.HeaderSetCookie,
+			"Set-Cookie",
 			sessionCookieHeader(name, cookie, ctx.Sec.TLS.Used),
 		)
 		return oCtx, err
@@ -156,7 +155,7 @@ func withPort(host, port string) string {
 }
 
 func sessionCookieValue(params freighter.Params, name string) string {
-	raw, ok := params.Get(fiber.HeaderCookie)
+	raw, ok := params.Get("Cookie")
 	if !ok {
 		return ""
 	}

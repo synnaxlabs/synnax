@@ -12,10 +12,14 @@ package http_test
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"time"
 
+	"github.com/cockroachdb/cmux"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
@@ -206,18 +210,15 @@ var _ = Describe("Router", func() {
 		})
 	})
 
-	It(
-		"should report an empty Report — the router itself is a passive container",
-		func() {
-			r := MustSucceed(
-				fhttp.NewRouter(
-					GinkgoT().Context(),
-					fhttp.RouterConfig{Errors: errorCodec()},
-				),
-			)
-			Expect(r.Report()).To(BeEmpty())
-		},
-	)
+	It("should report the method and path of each route", func(ctx SpecContext) {
+		r := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{Errors: errorCodec()}))
+		r.NewUnaryServer[testutil.Request, testutil.Response]("/unary")
+		r.NewStreamServer[testutil.Request, testutil.Response]("/stream")
+		Expect(r.Report()).To(HaveKeyWithValue(
+			"routes",
+			[]string{"POST /unary", "GET /stream"},
+		))
+	})
 
 	Describe("ServeHTTP", func() {
 		It(
@@ -596,3 +597,77 @@ func newUnaryClient() freighter.UnaryClient[testutil.Request, testutil.Response]
 		},
 	))
 }
+
+var _ = Describe("ConnContext", func() {
+	It(
+		"should carry the TLS state of a connection that a cmux listener accepts",
+		func(ctx SpecContext) {
+			// The test server supplies a certificate and a client that trusts it.
+			certSource := httptest.NewTLSServer(http.NotFoundHandler())
+			client := certSource.Client()
+			tlsCfg := certSource.TLS.Clone()
+			certSource.Close()
+			DeferCleanup(client.CloseIdleConnections)
+
+			router := MustSucceed(
+				fhttp.NewRouter(ctx, fhttp.RouterConfig{Errors: errorCodec()}),
+			)
+			secure := make(chan bool, 1)
+			server := router.NewUnaryServer[testutil.Request, testutil.Response]("/")
+			server.Use(freighter.MiddlewareFunc(func(
+				ctx freighter.Context,
+				next freighter.Next,
+			) (freighter.Context, error) {
+				secure <- ctx.Sec.TLS.Used &&
+					ctx.Sec.TLS.ConnectionState.HandshakeComplete
+				return next(ctx)
+			}))
+			server.BindHandler(
+				func(_ context.Context, req testutil.Request) (testutil.Response, error) {
+					return testutil.Response(req), nil
+				},
+			)
+			lis := tls.NewListener(
+				MustSucceed(net.Listen("tcp", "localhost:0")),
+				tlsCfg,
+			)
+			mux := cmux.New(lis)
+			srv := &http.Server{
+				Handler:           router,
+				ReadHeaderTimeout: 5 * time.Second,
+				ConnContext:       fhttp.ConnContext,
+			}
+			served := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(served)
+				err := srv.Serve(mux.Match(cmux.Any()))
+				Expect(errors.Skip(err, http.ErrServerClosed, cmux.ErrListenerClosed)).
+					To(Succeed())
+			}()
+			muxed := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(muxed)
+				Expect(errors.Skip(mux.Serve(), net.ErrClosed)).To(Succeed())
+			}()
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(srv.Shutdown(ctx)).To(Succeed())
+				Expect(errors.Skip(lis.Close(), net.ErrClosed)).To(Succeed())
+				Eventually(served).Should(BeClosed())
+				Eventually(muxed).Should(BeClosed())
+			})
+			req := MustSucceed(http.NewRequestWithContext(
+				ctx,
+				http.MethodPost,
+				"https://"+lis.Addr().String()+"/",
+				bytes.NewReader([]byte(`{}`)),
+			))
+			req.Header.Set("Content-Type", "application/json")
+			res := MustSucceed(client.Do(req))
+			Expect(res.Body.Close()).To(Succeed())
+			Expect(res.StatusCode).To(Equal(http.StatusOK))
+			Eventually(secure).Should(Receive(BeTrue()))
+		},
+	)
+})

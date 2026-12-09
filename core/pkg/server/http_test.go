@@ -13,13 +13,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
-	"io"
 	"net/http"
-	"time"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
@@ -27,38 +25,147 @@ import (
 )
 
 var _ = Describe("HTTP", func() {
-	It("Should serve http requests", func(ctx context.Context) {
-		r := MustSucceed(fhttp.NewRouter(
+	var (
+		router *fhttp.Router
+		base   string
+	)
+	// serve serves the router and fallback on a new insecure server.
+	serve := func(
+		ctx context.Context,
+		fallback http.Handler,
+		debug bool,
+	) *server.SecureHTTPBranch {
+		GinkgoHelper()
+		router = MustSucceed(fhttp.NewRouter(
 			ctx,
-			fhttp.RouterConfig{Errors: errors.NewCodec()},
+			fhttp.RouterConfig{Errors: errors.NewCodec(freighter.ErrorProvider())},
 		))
-		s := r.NewUnaryServer[int, int]("/basic")
-		s.BindHandler(func(_ context.Context, req int) (int, error) {
-			req++
-			return req, nil
-		})
+		router.NewUnaryServer[int, int]("/api/basic").BindHandler(
+			func(_ context.Context, req int) (int, error) { return req + 1, nil },
+		)
+		branch := &server.SecureHTTPBranch{Router: router, Fallback: fallback}
 		srv := MustOpen(server.Serve(server.Config{
 			Listeners: []server.Listener{{Address: "localhost:0"}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
-			Branches: []server.Branch{
-				&server.SecureHTTPBranch{
-					Transports:            []fhttp.BindableTransport{r},
-					MaxIdleWorkerDuration: 100 * time.Millisecond,
-				},
-			},
+			Debug:     new(debug),
+			Branches:  []server.Branch{branch},
 		}))
-		url := "http://" + srv.Addresses()[0].String() + "/basic"
-		body := MustSucceed(json.Marshal(1))
+		base = "http://" + srv.Addresses()[0].String()
+		return branch
+	}
+	do := func(ctx context.Context, method, path string, header http.Header) *http.Response {
+		GinkgoHelper()
 		req := MustSucceed(http.NewRequestWithContext(
-			ctx, http.MethodPost, url, bytes.NewReader(body),
+			ctx, method, base+path, bytes.NewReader(MustSucceed(json.Marshal(1))),
 		))
-		req.Header.Set(fiber.HeaderContentType, "application/json")
-		res := MustSucceed((&http.Client{}).Do(req))
-		defer func() { Expect(res.Body.Close()).To(Succeed()) }()
+		if header != nil {
+			req.Header = header
+		}
+		res := MustSucceed(http.DefaultClient.Do(req))
+		DeferCleanup(func() { Expect(res.Body.Close()).To(Succeed()) })
+		return res
+	}
+	jsonHeader := func() http.Header {
+		return http.Header{"Content-Type": {"application/json"}}
+	}
+
+	It("Should serve the router under /api/", func(ctx context.Context) {
+		serve(ctx, nil, false)
+		res := do(ctx, http.MethodPost, "/api/basic", jsonHeader())
 		Expect(res.StatusCode).To(Equal(http.StatusOK))
-		respBody := MustSucceed(io.ReadAll(res.Body))
 		var got int
-		Expect(json.Unmarshal(respBody, &got)).To(Succeed())
+		Expect(json.UnmarshalRead(res.Body, &got)).To(Succeed())
 		Expect(got).To(Equal(2))
+	})
+
+	It(
+		"Should send a request outside /api/ to the fallback",
+		func(ctx context.Context) {
+			serve(ctx, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusTeapot)
+			}), false)
+			Expect(do(ctx, http.MethodGet, "/channels", nil).StatusCode).
+				To(Equal(http.StatusTeapot))
+			Expect(do(ctx, http.MethodGet, "/api/missing", nil).StatusCode).
+				To(Equal(http.StatusNotFound))
+		},
+	)
+
+	It("Should answer 404 outside /api/ without a fallback", func(ctx context.Context) {
+		serve(ctx, nil, false)
+		Expect(do(ctx, http.MethodGet, "/channels", nil).StatusCode).
+			To(Equal(http.StatusNotFound))
+	})
+
+	Describe("CORS", func() {
+		It(
+			"Should let a page on any origin read a response",
+			func(ctx context.Context) {
+				serve(ctx, nil, false)
+				header := jsonHeader()
+				header.Set("Origin", "https://example.com")
+				res := do(ctx, http.MethodPost, "/api/basic", header)
+				Expect(res.StatusCode).To(Equal(http.StatusOK))
+				Expect(res.Header.Get("Access-Control-Allow-Origin")).To(Equal("*"))
+			},
+		)
+
+		It("Should answer a preflight request", func(ctx context.Context) {
+			serve(ctx, nil, false)
+			res := do(ctx, http.MethodOptions, "/api/basic", http.Header{
+				"Origin":                         {"https://example.com"},
+				"Access-Control-Request-Method":  {"POST"},
+				"Access-Control-Request-Headers": {"content-type, authorization"},
+			})
+			Expect(res.StatusCode).To(Equal(http.StatusNoContent))
+			Expect(res.Header.Get("Access-Control-Allow-Origin")).To(Equal("*"))
+			Expect(res.Header.Get("Access-Control-Allow-Methods")).
+				To(ContainSubstring("POST"))
+			Expect(res.Header.Get("Access-Control-Allow-Headers")).
+				To(Equal("content-type, authorization"))
+		})
+	})
+
+	DescribeTable("Should serve pprof only in debug mode",
+		func(ctx context.Context, debug bool, status int) {
+			serve(ctx, nil, debug)
+			Expect(do(ctx, http.MethodGet, "/debug/pprof/", nil).StatusCode).
+				To(Equal(status))
+		},
+		Entry("in debug mode", true, http.StatusOK),
+		Entry("outside debug mode", false, http.StatusNotFound),
+	)
+
+	It("Should interrupt a request in flight when it stops", func(ctx context.Context) {
+		branch := serve(ctx, nil, false)
+		entered := make(chan struct{})
+		router.NewUnaryServer[int, int]("/api/wait").BindHandler(
+			func(ctx context.Context, _ int) (int, error) {
+				close(entered)
+				<-ctx.Done()
+				return 0, ctx.Err()
+			},
+		)
+		req := MustSucceed(http.NewRequestWithContext(
+			ctx,
+			http.MethodPost,
+			base+"/api/wait",
+			bytes.NewReader([]byte("1")),
+		))
+		req.Header = jsonHeader()
+		res := make(chan *http.Response, 1)
+		go func() {
+			defer GinkgoRecover()
+			res <- MustSucceed(http.DefaultClient.Do(req))
+		}()
+		Eventually(entered).Should(BeClosed())
+		branch.Stop()
+		var got *http.Response
+		Eventually(res).Should(Receive(&got))
+		DeferCleanup(func() { Expect(got.Body.Close()).To(Succeed()) })
+		Expect(got.StatusCode).To(Equal(http.StatusBadRequest))
+		var pld errors.Payload
+		Expect(json.UnmarshalRead(got.Body, &pld)).To(Succeed())
+		Expect(pld.Type).To(Equal("freighter.interrupted"))
 	})
 })

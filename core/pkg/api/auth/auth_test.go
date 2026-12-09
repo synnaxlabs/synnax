@@ -14,7 +14,6 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -141,7 +140,7 @@ var _ = Describe("Middleware", func() {
 	withToken := func(ctx context.Context, variant freighter.Variant) freighter.Context {
 		fctx := requestCtx(ctx)
 		fctx.Variant = variant
-		fctx.Set(fiber.HeaderAuthorization, "Bearer "+token)
+		fctx.Set("Authorization", "Bearer "+token)
 		return fctx
 	}
 	exec := func(fctx freighter.Context, next freighter.Next) error {
