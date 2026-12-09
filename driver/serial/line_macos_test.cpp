@@ -30,7 +30,7 @@ Settings dirty() {
 /// @brief it should apply seven data bits, odd parity, two stop bits, and hardware flow
 /// control.
 TEST(Line, AppliesSevenDataBitsOddParityTwoStopBitsAndHardwareFlowControl) {
-    synnax::serial::Properties p;
+    synnax::serial::port::Line p;
     p.baud_rate = 19200;
     p.data_bits = 7;
     p.parity = synnax::serial::port::PARITY_ODD_;
@@ -51,7 +51,7 @@ TEST(Line, AppliesSevenDataBitsOddParityTwoStopBitsAndHardwareFlowControl) {
 /// defaults.
 TEST(Line, ClearsParityStopBitsAndFlowControlForTheDefaults) {
     auto s = dirty();
-    ASSERT_NIL(apply(synnax::serial::Properties{}, s));
+    ASSERT_NIL(apply(synnax::serial::port::Line{}, s));
     EXPECT_EQ(s.c_cflag, static_cast<tcflag_t>(CS8 | CREAD | CLOCAL));
     EXPECT_EQ(s.c_iflag, static_cast<tcflag_t>(INPCK | PARMRK));
     EXPECT_EQ(::cfgetospeed(&s), static_cast<speed_t>(B9600));
@@ -59,7 +59,7 @@ TEST(Line, ClearsParityStopBitsAndFlowControlForTheDefaults) {
 
 /// @brief it should apply software flow control.
 TEST(Line, AppliesSoftwareFlowControl) {
-    synnax::serial::Properties p;
+    synnax::serial::port::Line p;
     p.flow_control = synnax::serial::port::FLOW_CONTROL_SOFTWARE;
     auto s = dirty();
     ASSERT_NIL(apply(p, s));
@@ -69,7 +69,7 @@ TEST(Line, AppliesSoftwareFlowControl) {
 
 /// @brief it should apply even parity.
 TEST(Line, AppliesEvenParity) {
-    synnax::serial::Properties p;
+    synnax::serial::port::Line p;
     p.parity = synnax::serial::port::PARITY_EVEN_;
     auto s = dirty();
     ASSERT_NIL(apply(p, s));
@@ -79,7 +79,7 @@ TEST(Line, AppliesEvenParity) {
 /// @brief it should leave the speed unchanged for a baud rate outside the termios
 /// table.
 TEST(Line, LeavesTheSpeedForABaudRateOutsideTheTermiosTable) {
-    synnax::serial::Properties p;
+    synnax::serial::port::Line p;
     p.baud_rate = 250000;
     auto s = dirty();
     ASSERT_NIL(apply(p, s));
@@ -89,7 +89,7 @@ TEST(Line, LeavesTheSpeedForABaudRateOutsideTheTermiosTable) {
 
 /// @brief it should refuse mark and space parity.
 TEST(Line, RejectsMarkAndSpaceParity) {
-    synnax::serial::Properties p;
+    synnax::serial::port::Line p;
     Settings s{};
     for (const auto *parity:
          {synnax::serial::port::PARITY_MARK_, synnax::serial::port::PARITY_SPACE_}) {
@@ -102,7 +102,7 @@ TEST(Line, RejectsMarkAndSpaceParity) {
 
 /// @brief it should refuse 1.5 stop bits.
 TEST(Line, RejectsOneAndAHalfStopBits) {
-    synnax::serial::Properties p;
+    synnax::serial::port::Line p;
     p.stop_bits = synnax::serial::port::STOP_BITS_ONE_AND_HALF;
     Settings s{};
     const auto err = apply(p, s);

@@ -49,21 +49,8 @@ var _ = Describe("Service", func() {
 		channelSvc *channel.Service
 		svc        *broker.Service
 		tx         gorp.Tx
-		channels   channel.Keys
+		ch         channel.Keys
 	)
-	createChannels := func(ctx context.Context, count int) channel.Keys {
-		GinkgoHelper()
-		chs := make([]channel.Channel, count)
-		for i := range chs {
-			chs[i] = channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.Float64T,
-				Virtual:  true,
-			}
-		}
-		Expect(channelSvc.NewWriter(tx).CreateMany(ctx, &chs)).To(Succeed())
-		return channel.KeysFromChannels(chs)
-	}
 	BeforeEach(func(ctx SpecContext) {
 		groups := MustOpen(group.OpenService(
 			ctx,
@@ -107,7 +94,16 @@ var _ = Describe("Service", func() {
 			Group:   groups,
 		}))
 		tx = DeferClose(db.OpenTx())
-		channels = createChannels(ctx, 5)
+		channels := make([]channel.Channel, 4)
+		for i := range channels {
+			channels[i] = channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float64T,
+				Virtual:  true,
+			}
+		}
+		Expect(channelSvc.NewWriter(tx).CreateMany(ctx, &channels)).To(Succeed())
+		ch = channel.KeysFromChannels(channels)
 		Expect(rackSvc.NewWriter(tx).Apply(
 			ctx,
 			rackSvc.EmbeddedKey,
@@ -124,7 +120,6 @@ var _ = Describe("Service", func() {
 		Expect(rackSvc.NewWriter(tx).Create(ctx, &r)).To(Succeed())
 		return r.Key
 	}
-	key := func(n int) channel.Key { return channels[n] }
 	newBroker := func() broker.Broker {
 		var b broker.Broker
 		b.SetDefaults()
@@ -138,8 +133,8 @@ var _ = Describe("Service", func() {
 			Topic:   topic,
 			Message: message,
 			Pointer: pointer,
-			Index:   key(1),
-			Channel: key(2),
+			Index:   ch[0],
+			Channel: ch[1],
 		}}
 	}
 	sparkplugRead := func(device, tag string) broker.Read {
@@ -148,15 +143,15 @@ var _ = Describe("Service", func() {
 			EdgeNode: "Line1",
 			Device:   device,
 			Tag:      tag,
-			Index:    key(1),
-			Channel:  key(2),
+			Index:    ch[0],
+			Channel:  ch[1],
 		}}
 	}
 	plainWrite := func(topic string, field uuid.UUID) broker.Write {
 		return broker.Write{Variant: broker.PlainWrite{
 			Topic:   topic,
 			Field:   field,
-			Channel: key(3),
+			Channel: ch[2],
 		}}
 	}
 	sparkplugWrite := func(tag string) broker.Write {
@@ -164,7 +159,7 @@ var _ = Describe("Service", func() {
 			Group:    "Plant",
 			EdgeNode: "Line1",
 			Tag:      tag,
-			Channel:  key(3),
+			Channel:  ch[2],
 		}}
 	}
 	edgeCommand := func(tag string) broker.EdgeCommand {
@@ -172,7 +167,7 @@ var _ = Describe("Service", func() {
 			Group:    "Plant",
 			EdgeNode: "Synnax",
 			Tag:      tag,
-			Channel:  key(4),
+			Channel:  ch[3],
 		}
 	}
 	createSecret := func(ctx context.Context) secret.Key {
@@ -304,9 +299,9 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should keep a channel that a broker binds from being deleted",
 			func(ctx SpecContext, bind func(b *broker.Broker) channel.Key) {
 				b := newBroker()
-				ch := bind(&b)
+				key := bind(&b)
 				Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
-				Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).To(SatisfyAll(
+				Expect(channelSvc.NewWriter(tx).Delete(ctx, key, false)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
 						"because mqtt_broker %s references it",
@@ -316,31 +311,31 @@ var _ = Describe("Service", func() {
 			},
 			Entry("a plain read index", func(b *broker.Broker) channel.Key {
 				b.Reads = []broker.Read{plainRead("plant/temp", "/t", uuid.New())}
-				return key(1)
+				return ch[0]
 			}),
 			Entry("a plain read channel", func(b *broker.Broker) channel.Key {
 				b.Reads = []broker.Read{plainRead("plant/temp", "/t", uuid.New())}
-				return key(2)
+				return ch[1]
 			}),
 			Entry("a Sparkplug read index", func(b *broker.Broker) channel.Key {
 				b.Reads = []broker.Read{sparkplugRead("", "Pressure")}
-				return key(1)
+				return ch[0]
 			}),
 			Entry("a Sparkplug read channel", func(b *broker.Broker) channel.Key {
 				b.Reads = []broker.Read{sparkplugRead("", "Pressure")}
-				return key(2)
+				return ch[1]
 			}),
 			Entry("a plain write channel", func(b *broker.Broker) channel.Key {
 				b.Writes = []broker.Write{plainWrite("plant/valve", uuid.New())}
-				return key(3)
+				return ch[2]
 			}),
 			Entry("a Sparkplug write channel", func(b *broker.Broker) channel.Key {
 				b.Writes = []broker.Write{sparkplugWrite("Speed")}
-				return key(3)
+				return ch[2]
 			}),
 			Entry("an edge command channel", func(b *broker.Broker) channel.Key {
 				b.EdgeCommands = []broker.EdgeCommand{edgeCommand("Setpoint")}
-				return key(4)
+				return ch[3]
 			}),
 		)
 	})
@@ -758,6 +753,8 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, b.Key).Rack).To(Equal(b.Rack))
 		})
 
+		// Each entry builds its action in the spec, after BeforeEach creates the
+		// channels that an edge command binds.
 		DescribeTable("Should reject an invalid write",
 			func(ctx SpecContext, act func() broker.Action) {
 				b := create(ctx)

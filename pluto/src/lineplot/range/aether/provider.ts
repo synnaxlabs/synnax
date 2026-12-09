@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type color, ranger, type Synnax } from "@synnaxlabs/client";
+import type { theme } from "@synnaxlabs/lyra/theme";
 import { bounds, box, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { z } from "zod";
 
@@ -29,7 +30,6 @@ import { status } from "@/status/aether";
 import { synnax } from "@/synnax/aether";
 import { theming } from "@/theming/aether";
 import { canvas } from "@/vis/canvas/aether";
-import { Draw2D } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 
 export const selectedStateZ = ranger.payloadZ.extend({
@@ -59,7 +59,7 @@ interface InternalState {
   render: render.Context;
   pointer: canvas.PointerContext;
   requestRender: render.Requestor;
-  draw: Draw2D;
+  theme: theme.Theme;
   runAsync: status.ErrorHandler;
   // Draws the strip again when it next changes on its own.
   timer?: ReturnType<typeof setTimeout>;
@@ -121,7 +121,7 @@ export class Provider extends aether.Leaf<typeof providerStateZ, InternalState> 
     const { internal: i } = this;
     i.windows ??= [];
     i.render = render.Context.use(ctx);
-    i.draw = new Draw2D(i.render.upper2d, theming.use(ctx));
+    i.theme = theming.use(ctx);
     i.pointer = canvas.PointerContext.use(ctx);
     i.requestRender = render.useRequestor(ctx);
     i.runAsync = status.useErrorHandler(ctx);
@@ -193,7 +193,7 @@ export class Provider extends aether.Leaf<typeof providerStateZ, InternalState> 
       });
       i.colors.update(i.client, {});
     }
-    const { draw } = i;
+    const { upper2d, text } = i.render;
     const fetched = i.retrieve.value ?? [];
     const inView = fetched.filter((r) =>
       pieces.some(
@@ -209,7 +209,7 @@ export class Provider extends aether.Leaf<typeof providerStateZ, InternalState> 
       saturated ? [] : inView,
       region,
       (v) => box.left(region) + xLayout.pos(v) * box.width(region),
-      draw.theme,
+      i.theme,
       i.named,
       now,
       newest,
@@ -243,18 +243,20 @@ export class Provider extends aether.Leaf<typeof providerStateZ, InternalState> 
       hovered = bars.find((b) => b.range.key === shown.key) ?? null;
     else if (visible && cursor != null) hovered = hitTest(bars, region, lanes, cursor);
     if (visible) {
-      const clearScissor = draw.canvas.scissor(
+      const clearScissor = upper2d.scissor(
         box.construct(
           { x: box.left(region) - 2, y: box.top(region) - height },
           { x: box.right(region) + 2, y: box.bottom(region) },
         ),
       );
-      drawFills(draw, bars, region, hovered);
-      drawBars(draw, bars, region, lanes, hovered, now);
+      drawFills(upper2d, i.theme, bars, region, hovered);
+      drawBars(upper2d, i.theme, bars, region, lanes, hovered, now);
       clearScissor();
       // The tooltip draws over the bands of the breaks, which draw after the strip.
       if (hovered != null && cursor != null && !menuOpen)
-        raised.push(() => drawTooltip(draw, hovered, cursor, region, now));
+        raised.push(() =>
+          drawTooltip(upper2d, text, i.theme, hovered, cursor, region, now),
+        );
     }
     let hoveredState: SelectedState | null = null;
     if (hovered != null) {

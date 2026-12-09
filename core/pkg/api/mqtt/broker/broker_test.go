@@ -20,7 +20,6 @@ import (
 	apibroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -541,14 +540,14 @@ var _ = Describe("Service", func() {
 		}
 
 		It("Should rename the broker and keep its bindings", func(ctx SpecContext) {
-			chs := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 2))
+			ch := createChannels(ctx, 2)
 			s := createBroker(ctx, func(s *broker.Broker) {
 				s.Reads = []broker.Read{{Variant: broker.SparkplugRead{
 					Group:    "Plant",
 					EdgeNode: "Line1",
 					Tag:      "Pressure",
-					Index:    chs[0],
-					Channel:  chs[1],
+					Index:    ch[0],
+					Channel:  ch[1],
 				}}}
 			})
 			grantWrites(ctx, s.Rack)
