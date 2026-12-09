@@ -189,7 +189,7 @@ type Bindings = Pick<mqtt.broker.Broker, "reads" | "writes" | "edgeCommands">;
  * the deploy leaves alone stay as fresh holds them, because the task forms keep one
  * index for each.
  */
-export const nextBindings = (
+const nextBindings = (
   fresh: Bindings,
   before: StoredProperties,
   after: StoredProperties,

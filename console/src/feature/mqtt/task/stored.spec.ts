@@ -7,9 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { MQTT } from "@/feature/mqtt";
+import { createRack, createTypedBroker } from "@/feature/mqtt/testutil";
 
 const BINDINGS = {
   reads: [
@@ -80,40 +83,80 @@ describe("MQTT.Task stored bindings", () => {
   });
 });
 
-describe("MQTT.Task.nextBindings", () => {
-  const twoIndexes = {
-    ...BINDINGS,
-    reads: [
-      ...BINDINGS.reads,
-      { ...BINDINGS.reads[0], pointer: "/hum", index: 50, channel: 51 },
-    ],
+describe("MQTT.Task.saveStored", () => {
+  const client = createTestClient();
+
+  const createIndexed = async (name: string) => {
+    const index = await client.channels.create({
+      name: uniqueName(`${name}_time`),
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    const ch = await client.channels.create({
+      name: uniqueName(name),
+      dataType: "float64",
+      index: index.key,
+    });
+    return { index: index.key, channel: ch.key };
   };
 
-  it("should keep the reads of a message on another index when a deploy leaves it alone", () => {
-    const before = propertiesOf(twoIndexes);
-    const after = { ...before, write: { ...before.write, "plant/set#f2": 33 } };
-    expect(MQTT.Task.nextBindings(twoIndexes, before, after)).toEqual({
-      ...twoIndexes,
-      writes: [
-        ...twoIndexes.writes,
-        { type: "plain", topic: "plant/set", field: "f2", channel: 33 },
-      ],
+  /** Creates a broker that reads one message on two indexes. */
+  const createTwoIndexBroker = async () => {
+    const temp = await createIndexed("temp");
+    const hum = await createIndexed("hum");
+    const read = { type: "plain" as const, topic: "plant/a", message: "m1" };
+    const reads = [
+      { ...read, pointer: "/temp", ...temp },
+      { ...read, pointer: "/hum", ...hum },
+    ];
+    const rack = await createRack(client);
+    const broker = await createTypedBroker(client, rack.key, { reads });
+    return { broker, reads };
+  };
+
+  it("should keep the reads of a message on another index when a deploy leaves it alone", async () => {
+    const { broker, reads } = await createTwoIndexBroker();
+    const stored = MQTT.Task.storedBrokerOf(broker);
+    const cmd = await client.channels.create({
+      name: uniqueName("cmd"),
+      dataType: "float64",
+      virtual: true,
     });
+    const before = stored.properties;
+    const properties = {
+      ...before,
+      write: { ...before.write, "plant/set#f1": cmd.key },
+    };
+    await MQTT.Task.saveStored(client, { ...stored, properties }, before);
+    const saved = await client.mqtt.brokers.retrieve({ key: broker.key });
+    expect(saved.reads).toEqual(reads);
+    expect(saved.writes).toEqual([
+      { type: "plain", topic: "plant/set", field: "f1", channel: cmd.key },
+    ]);
   });
 
-  it("should replace every read of a message that a deploy changes", () => {
-    const before = propertiesOf(twoIndexes);
-    const after = {
+  it("should replace every read of a message that a deploy changes", async () => {
+    const { broker } = await createTwoIndexBroker();
+    const stored = MQTT.Task.storedBrokerOf(broker);
+    const next = await createIndexed("next");
+    const before = stored.properties;
+    const properties = {
       ...before,
       read: {
         ...before.read,
-        "plant/a#b#m1": { index: 60, channels: { "/temp": 61, "/hum": 62 } },
+        "plant/a#m1": { index: next.index, channels: { "/temp": next.channel } },
       },
     };
-    expect(MQTT.Task.nextBindings(twoIndexes, before, after).reads).toEqual([
-      BINDINGS.reads[1],
-      { ...BINDINGS.reads[0], index: 60, channel: 61 },
-      { ...BINDINGS.reads[0], pointer: "/hum", index: 60, channel: 62 },
+    await MQTT.Task.saveStored(client, { ...stored, properties }, before);
+    const saved = await client.mqtt.brokers.retrieve({ key: broker.key });
+    expect(saved.reads).toEqual([
+      {
+        type: "plain",
+        topic: "plant/a",
+        message: "m1",
+        pointer: "/temp",
+        ...next,
+      },
     ]);
   });
 });
