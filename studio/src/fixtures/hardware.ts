@@ -29,18 +29,30 @@ export interface SimulatedDevice extends Omit<device.New, "rack"> {
   treePrefix?: string;
   /**
    * Creates the device in the table of its type, not as a generic device. Returns the
-   * resource that owns the status of the device.
+   * resource that owns the status of the device and the details that the status of its
+   * type requires beyond the rack, such as the key of the device.
    */
   create?: (
     client: Synnax,
     rack: rack.Key,
     dev: SimulatedDevice,
-  ) => Promise<resource.ID>;
+  ) => Promise<TypedStatus>;
 }
+
+/** The owner and extra details of the status of a typed device. */
+export interface TypedStatus {
+  owner: resource.ID;
+  details: Record<string, string>;
+}
+
+const identifier = ({ properties }: SimulatedDevice): string => {
+  const id = properties?.identifier;
+  return typeof id === "string" ? id : "";
+};
 
 /** An NI USB-6343 the Driver found but nobody has configured yet. */
 export const NI_USB_6343: SimulatedDevice = {
-  key: "01F5A3C2",
+  key: "01f5a3c2-6343-4c1a-9a2e-5b0f2d7e9e21",
   name: "NI USB-6343",
   make: "NI",
   model: "USB-6343",
@@ -78,16 +90,19 @@ export const NI_USB_6343: SimulatedDevice = {
     },
   },
   treePrefix: "ni_device:",
-  create: async (client, rack, { name, model, properties }) => {
+  create: async (client, rack, dev) => {
     const d = await client.ni.devices.create({
-      key: "01f5a3c2-6343-4c1a-9a2e-5b0f2d7e9e21",
+      key: dev.key,
       rack,
-      name,
+      name: dev.name,
       resourceName: "Dev1",
-      model,
-      hardware: ni.device.hardwareZ.parse(caseconv.snakeToCamel(properties?.hardware)),
+      model: dev.model,
+      identifier: identifier(dev) || undefined,
+      hardware: ni.device.hardwareZ.parse(
+        caseconv.snakeToCamel(dev.properties?.hardware),
+      ),
     });
-    return ni.device.resourceID(d.key);
+    return { owner: ni.device.resourceID(d.key), details: { device: d.key } };
   },
 };
 
@@ -100,17 +115,17 @@ export const LABJACK_T7: SimulatedDevice = {
   location: "LJM_ctUSB",
   properties: { identifier: "" },
   treePrefix: "labjack_device:",
-  create: async (client, rack, { name }) => {
+  create: async (client, rack, dev) => {
     const d = await client.labjack.devices.create({
       rack,
-      name,
+      name: dev.name,
       serial: 470018422,
       connection: "LJM_ctUSB",
-      identifier: "",
+      identifier: identifier(dev),
       model: "t7",
       ports: { model: "t7" },
     });
-    return labjack.device.resourceID(d.key);
+    return { owner: labjack.device.resourceID(d.key), details: { device: d.key } };
   },
 };
 
@@ -140,7 +155,10 @@ export const MODBUS_PLC: SimulatedDevice = {
       name,
       connection: { transport: "tcp", address: { host: "192.168.1.20", port: 502 } },
     });
-    return modbus.server.resourceID(server.key);
+    return {
+      owner: modbus.server.resourceID(server.key),
+      details: { server: server.key },
+    };
   },
 };
 
@@ -369,10 +387,12 @@ export const simulatedDriver = async ({
     );
   for (const dev of devices) {
     if (dev.create == null) continue;
-    const owner = await dev.create(client, embedded.key, dev);
+    const { owner, details } = await dev.create(client, embedded.key, dev);
+    const base = deviceStatus(embedded.key, dev, dev.message);
     await client.statuses.set({
-      ...deviceStatus(embedded.key, dev, dev.message),
+      ...base,
       owner,
+      details: { ...base.details, ...details },
     });
   }
 

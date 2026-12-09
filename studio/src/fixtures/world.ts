@@ -398,9 +398,11 @@ const report = async (
   { rack, task: acquire }: { rack: rack.Rack; task: task.Task },
 ): Promise<void> => {
   await client.statuses.set(rackStatus(rack));
+  const daq = deviceStatus(rack.key, { key: DAQ_DEVICE, name: "NI PXIe-6363" });
   await client.statuses.set({
-    ...deviceStatus(rack.key, { key: DAQ_DEVICE, name: "NI PXIe-6363" }),
+    ...daq,
     owner: ni.device.resourceID(DAQ_DEVICE),
+    details: { ...daq.details, device: DAQ_DEVICE },
   });
   await client.statuses.set(taskStatus(rack.key, acquire, true));
 };
