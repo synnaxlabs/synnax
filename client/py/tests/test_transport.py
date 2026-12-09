@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
+import os
 import platform
 import socket
 import ssl
@@ -25,7 +26,8 @@ from websockets.sync.server import ServerConnection, serve
 
 import synnax as sy
 from alamos import NOOP
-from freighter import URL, Empty, Unreachable
+from freighter import URL, Empty, Interrupted, Timeout, Unreachable
+from freighter.mock import MockUnaryClient
 from freighter.websocket import Message
 from synnax import transport
 from synnax.exceptions import create_registry
@@ -239,6 +241,44 @@ class TestTLS:
         """Should trust a Core certificate that ca_cert signs."""
         await _connect(tls_endpoints, ca_cert)
 
+    async def test_no_resend_after_send(
+        self, server_ctx: ssl.SSLContext, ca_cert: str
+    ) -> None:
+        """Should not send a request again when the connection fails after the Core
+        received it, unless replayable allows its target."""
+        listener = socket.create_server((_HOST, 0))
+        received: list[bytes] = []
+
+        def serve() -> None:
+            while True:
+                try:
+                    conn, _ = listener.accept()
+                except OSError:
+                    return
+                with server_ctx.wrap_socket(conn, server_side=True) as tls:
+                    received.append(tls.recv(65536))
+                    # Bytes outside a TLS record fail the client's read with an
+                    # SSL error.
+                    with socket.socket(fileno=os.dup(tls.fileno())) as raw:
+                        raw.sendall(b"\x00" * 64)
+
+        threading.Thread(target=serve, daemon=True).start()
+        client = Transport(
+            url=URL(host=_HOST, port=listener.getsockname()[1]),
+            instrumentation=NOOP,
+            registry=create_registry(),
+            secure=True,
+            ca_cert=ca_cert,
+            max_retries=2,
+            sleep=lambda _: None,
+        )
+        try:
+            with pytest.raises(Unreachable):
+                client.unary.send("/label/create", Empty(), Empty)
+        finally:
+            listener.close()
+        assert len(received) == 1
+
     async def test_x25519mlkem768(
         self,
         tls_endpoints: tuple[URL, URL],
@@ -385,3 +425,61 @@ class TestUnreachable:
         finally:
             server.shutdown()
             server.server_close()
+
+
+class TestReplayingUnaryClient:
+    """The retry of a request that the Core may have received."""
+
+    @staticmethod
+    def _open(
+        errors: list[Exception | None], allowed: str = ""
+    ) -> tuple[transport._ReplayingUnaryClient, MockUnaryClient, list[float]]:
+        base = MockUnaryClient(
+            responses=[Empty()] * len(errors), response_errors=list(errors)
+        )
+        waits: list[float] = []
+        client = transport._ReplayingUnaryClient(
+            base, lambda target: target == allowed, 3, waits.append
+        )
+        return client, base, waits
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            Unreachable(message="reset"),
+            Timeout("no answer"),
+            Interrupted("stopped"),
+        ],
+    )
+    def test_resend_allowed(self, error: Exception) -> None:
+        """Should send a request again when the target allows it."""
+        client, base, waits = self._open([error, None], allowed="/label/retrieve")
+        assert client.send("/label/retrieve", Empty(), Empty) == Empty()
+        assert len(base.requests) == 2
+        assert waits == [0.1]
+
+    def test_no_resend_not_allowed(self) -> None:
+        """Should not send a request again when the target is not allowed."""
+        client, base, waits = self._open([Unreachable(message="reset"), None])
+        with pytest.raises(Unreachable):
+            client.send("/label/create", Empty(), Empty)
+        assert len(base.requests) == 1
+        assert waits == []
+
+    def test_no_resend_other_error(self) -> None:
+        """Should not send a request again after an error from the Core."""
+        client, base, _ = self._open(
+            [ValueError("bad request"), None], allowed="/label/retrieve"
+        )
+        with pytest.raises(ValueError, match="bad request"):
+            client.send("/label/retrieve", Empty(), Empty)
+        assert len(base.requests) == 1
+
+    def test_bounded_backoff(self) -> None:
+        """Should double the wait between retries and stop after max_retries."""
+        errors: list[Exception | None] = [Unreachable(message="reset")] * 5
+        client, base, waits = self._open(errors, allowed="/label/retrieve")
+        with pytest.raises(Unreachable):
+            client.send("/label/retrieve", Empty(), Empty)
+        assert len(base.requests) == 4
+        assert waits == pytest.approx([0.1, 0.2, 0.4])
