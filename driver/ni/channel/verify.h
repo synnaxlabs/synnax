@@ -169,8 +169,7 @@ x::errors::Error at_channel(const x::errors::Error &err, const Channel &ch) {
 
 /// @brief returns err as a field error when its DAQmx property is one of the task
 /// fields.
-inline x::errors::Error
-at_task(const x::errors::Error &err, const TaskFields &fields) {
+inline x::errors::Error at_task(const x::errors::Error &err, const TaskFields &fields) {
     if (!err) return err;
     const auto it = fields.find(line_value(err.data(), "Property"));
     if (it == fields.end()) return err;
