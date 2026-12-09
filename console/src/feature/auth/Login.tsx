@@ -481,8 +481,8 @@ export const Login = (): ReactElement => {
         />
       ) : (
         <Flex.Box y gap="huge" className={CSS.BE("login", "form")} grow>
-          {/* an invite from a link is for its Core alone */}
-          {servingCore == null && linked == null && (
+          {/* an invite has its own way back */}
+          {servingCore == null && !inviteRevealed && (
             <Button.Button
               variant="text"
               className={CSS.BE("login", "back")}
@@ -517,9 +517,14 @@ export const Login = (): ReactElement => {
                         autoFocus
                       />
                     ) : (
-                      <Text.Text level="p" color={10} overflow="fade">
-                        {linked.code}
-                      </Text.Text>
+                      <Input.Text
+                        value={linked.code}
+                        onChange={() => {}}
+                        size="large"
+                        full="x"
+                        area
+                        readOnly
+                      />
                     )}
                   </Input.Item>
                 )}
