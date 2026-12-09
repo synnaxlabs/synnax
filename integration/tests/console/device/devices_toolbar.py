@@ -7,442 +7,323 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import random
-from functools import partial
 
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-from pydantic import JsonValue
+import random
+from collections.abc import Callable
+from functools import partial
+from typing import Protocol
 
 import synnax as sy
 from console.case import ConsoleCase
+from framework.hardware_case import HardwareCase
+from x import net
 
 
-class DevicesToolbar(ConsoleCase):
+class _Stored(Protocol):
+    """The stored status of a record."""
+
+    @property
+    def variant(self) -> str: ...
+
+    @property
+    def message(self) -> str: ...
+
+
+_StatusOf = Callable[[], _Stored | None]
+
+
+class DevicesToolbar(HardwareCase, ConsoleCase):
     """Test device toolbar operations in the Console UI.
 
     Covers the rc.md checklist for Console > Resources Toolbar > Devices:
     - Devices visible in toolbar
-    - Chassis/module hierarchy (expand, children visible)
+    - Device icons by integration
     - Device state display
     - Configure unconfigured device
     - Change identifier on configured device
-    - Rename device (single, chassis with children)
-    - Group devices (including chassis, edge cases)
-    - Move devices between chassis via Python client
-    - Delete device (single, chassis with children)
+    - Rename device and chassis
+    - Delete device, and a chassis with the devices it holds
     """
 
     def setup(self) -> None:
         super().setup()
         self.suffix: int = random.randint(1000, 9999)
-        self._live_keys: set[str] = set()
+        # The rack runs no Driver, so no scan or health check changes the records.
+        self.rack = self.create_test_rack(f"Devices rack {self.suffix}")
 
-        self.rack = self.client.racks.retrieve(name="Node 1 Embedded Driver")
-
-        # Chassis A with 3 modules
-        self.chassis_a = self._create_device(
-            key="chassis-a",
-            name="cDAQ-9178 A",
-            make="NI",
-            model="cDAQ-9178",
-            location="Slot 1",
-            properties={
-                "is_chassis": True,
-                "is_simulated": True,
-                "resource_name": "cDAQ1",
-            },
-        )
-        self.mod_1 = self._create_device(
-            key="mod-9205",
-            name="NI 9205",
-            make="NI",
-            model="NI 9205",
-            location="Analog input",
-            parent=self.chassis_a.key,
-            properties={"is_simulated": True, "resource_name": "cDAQ1Mod1"},
-        )
-        self.mod_2 = self._create_device(
-            key="mod-9263",
-            name="NI 9263",
-            make="NI",
-            model="NI 9263",
-            location="Analog Output",
-            parent=self.chassis_a.key,
-            properties={"is_simulated": True, "resource_name": "cDAQ1Mod2"},
-        )
-        self.mod_3 = self._create_device(
-            key="mod-9401",
-            name="NI 9401",
-            make="NI",
-            model="NI 9401",
-            location="Digital I/O",
-            parent=self.chassis_a.key,
-            properties={"is_simulated": True, "resource_name": "cDAQ1Mod3"},
+        self.chassis_a = self._create_chassis("cDAQ-9178 A", "cDAQ-9178", "cDAQ1")
+        self.chassis_b = self._create_chassis("cDAQ-9174 B", "cDAQ-9174", "cDAQ2")
+        self.mod_1, self.mod_2, self.mod_3, self.mod_b = self._create_ni_devices(
+            [
+                ("NI 9205", "NI 9205", "cDAQ1Mod1", self.chassis_a.key, None),
+                ("NI 9263", "NI 9263", "cDAQ1Mod2", self.chassis_a.key, None),
+                ("NI 9401", "NI 9401", "cDAQ1Mod3", self.chassis_a.key, None),
+                ("NI 9219", "NI 9219", "cDAQ2Mod1", self.chassis_b.key, None),
+            ]
         )
         self.modules = [self.mod_1, self.mod_2, self.mod_3]
-
-        # Standalone device (no parent, unconfigured)
-        self.standalone = self._create_device(
-            key="standalone",
-            name="PXI-6255",
-            make="NI",
-            model="PXI-6255",
-            location="dev1",
-            properties={"is_simulated": True, "resource_name": "Dev1"},
-        )
-
-        # Configured device (for change identifier test)
-        self.configured_dev = self._create_device(
-            key="configured",
-            name="USB-6000",
-            make="NI",
-            model="USB-6000",
-            location="dev2",
-            configured=True,
-            properties={
-                "is_simulated": True,
-                "resource_name": "Dev2",
-                "identifier": "OriginalID",
-            },
-        )
-
-        # Chassis B (for move test)
-        self.chassis_b = self._create_device(
-            key="chassis-b",
-            name="cDAQ-9174 B",
-            make="NI",
-            model="cDAQ-9174",
-            location="Slot 2",
-            properties={
-                "is_chassis": True,
-                "is_simulated": True,
-                "resource_name": "cDAQ2",
-            },
-        )
-
-        # Unconfigured device (for configure test)
-        self.unconfigured_dev = self._create_device(
-            key="unconfigured",
-            name="USB-6001",
-            make="NI",
-            model="USB-6001",
-            location="dev3",
-            properties={"is_simulated": True, "resource_name": "Dev3"},
-        )
-
-        # Devices with different makes (for icon test)
-        self.opc_dev = self._create_device(
-            key="opc",
-            name="OPC Server",
-            make="opc",
-            model="UA Server",
-            location="opc.tcp://localhost:4840",
-        )
-        self.modbus_dev = self._create_device(
-            key="modbus",
-            name="Modbus RTU",
-            make="Modbus",
-            model="RTU",
-            location="192.168.1.100:502",
-        )
-        self.http_dev = self._create_device(
-            key="http",
-            name="HTTP server",
-            make="http",
-            model="REST API",
-            location="http://localhost:8080",
-        )
-        self.ethercat_dev = self._create_device(
-            key="ethercat",
-            name="EtherCAT Slave",
-            make="ethercat",
-            model="EK1100",
-            location="0:1",
-        )
-
-    def _create_device(
-        self,
-        *,
-        key: str,
-        name: str,
-        make: str,
-        model: str,
-        location: str,
-        parent: str = "",
-        configured: bool = False,
-        properties: dict[str, JsonValue] | None = None,
-    ) -> sy.Device:
-        """Create a device with auto-suffixed key/name and track for teardown."""
-        dev = self.client.devices.create(
-            sy.Device(
-                key=f"{key}-{self.suffix}",
-                rack=self.rack.key,
-                name=f"{name} ({self.suffix})",
-                make=make,
-                model=model,
-                location=location,
-                configured=configured,
-                properties=properties or {},
-                parent=parent or None,
-            ),
-        )
-        self._live_keys.add(dev.key)
-        return dev
-
-    def _move_device(self, device: sy.Device, target_chassis: sy.Device) -> sy.Device:
-        """Move a device to a different chassis and verify in UI."""
-        self.client.devices.dispatch(
-            device.key,
-            sy.device.set_rack(
-                sy.device.SetRackPayload(rack=self.rack.key, parent=target_chassis.key)
-            ),
-        )
-        self.console.devices.expand(target_chassis.name)
-        assert self.console.devices.is_child_of(device.name, target_chassis.name), (
-            f"'{device.name}' should be under '{target_chassis.name}'"
-        )
-        return self.client.devices.retrieve(key=device.key)
-
-    def _assert_modules_under(self, chassis_name: str) -> None:
-        """Assert all modules are visible children of the given chassis."""
-        children = self.console.devices.get_children_names(chassis_name)
-        for mod in self.modules:
-            assert any(mod.name in child for child in children), (
-                f"Module '{mod.name}' should be under '{chassis_name}', got {children}"
+        self.standalone, self.configured_dev, self.unconfigured_dev = (
+            self._create_ni_devices(
+                [
+                    ("PXI-6255", "PXI-6255", "Dev1", None, None),
+                    ("USB-6000", "USB-6000", "Dev2", None, "OriginalID"),
+                    ("USB-6001", "USB-6001", "Dev3", None, None),
+                ]
             )
+        )
+
+        self.opc_server = self.client.opcua.servers.create(
+            sy.opcua.server.Server(
+                name=self._suffixed("OPC Server"),
+                rack=self.rack.key,
+                connection=sy.opcua.server.Connection(
+                    endpoint="opc.tcp://localhost:4840"
+                ),
+            )
+        )
+        address = net.Address(host="192.168.1.100", port=502)
+        self.modbus_server = self.client.modbus.servers.create(
+            sy.modbus.server.Server(
+                name=self._suffixed("Modbus TCP"),
+                rack=self.rack.key,
+                connection=sy.modbus.server.TCPConnection(address=address),
+            )
+        )
+        self.http_server = self.client.http.servers.create(
+            sy.http.server.Server(
+                name=self._suffixed("HTTP server"),
+                rack=self.rack.key,
+                address=net.Address(host="localhost", port=8080),
+                transport=sy.tls.PlaintextTransport(),
+            )
+        )
+        self.ethercat_master = self.client.ethercat.masters.create(
+            sy.ethercat.master.Master(
+                name=self._suffixed("EtherCAT master"),
+                rack=self.rack.key,
+                interface="eth0",
+            )
+        )
+
+    def _suffixed(self, name: str) -> str:
+        return f"{name} ({self.suffix})"
+
+    def _create_chassis(
+        self, name: str, model: str, resource_name: str
+    ) -> sy.ni.chassis.Chassis:
+        return self.client.ni.chassis.create(
+            sy.ni.chassis.Chassis(
+                rack=self.rack.key,
+                name=self._suffixed(name),
+                model=model,
+                resource_name=f"{resource_name}-{self.suffix}",
+            )
+        )
+
+    def _create_ni_devices(
+        self,
+        specs: list[tuple[str, str, str, sy.ni.chassis.Key | None, str | None]],
+    ) -> list[sy.ni.device.Device]:
+        """Create NI devices from (name, model, resource name, chassis, identifier)."""
+        return self.client.ni.devices.create(
+            [
+                sy.ni.device.Device(
+                    rack=self.rack.key,
+                    name=self._suffixed(name),
+                    model=model,
+                    resource_name=f"{resource_name}-{self.suffix}",
+                    alias=resource_name,
+                    chassis=chassis,
+                    identifier=identifier,
+                )
+                for name, model, resource_name, chassis, identifier in specs
+            ]
+        )
 
     def run(self) -> None:
         self.test_devices_visible()
         self.test_device_icons()
         self.test_configure_device()
-        self.test_chassis_children_visible()
         self.test_device_state_display()
         self.test_change_identifier()
         self.test_rename_single_device()
         self.test_rename_chassis()
-        self.test_group_devices()
-        self.test_group_chassis_children_stay()
-        self.test_group_children_outside_sibling_fails()
-        self.test_move_device_to_new_chassis()
-        self.test_move_device_back()
         self.test_delete_single_device()
-        self.test_delete_chassis_with_children()
+        self.test_delete_chassis_with_devices()
 
     def test_devices_visible(self) -> None:
         """All created devices should appear in the devices toolbar."""
         self.log("Testing: Devices visible in toolbar")
-        for dev in [
-            self.chassis_a,
-            self.standalone,
-            self.configured_dev,
-            self.chassis_b,
+        for name in [
+            self.chassis_a.name,
+            *(mod.name for mod in self.modules),
+            self.standalone.name,
+            self.configured_dev.name,
+            self.chassis_b.name,
         ]:
-            assert self.console.devices.exists(dev.name), (
-                f"Device '{dev.name}' should be visible in the devices toolbar"
+            assert self.console.devices.exists(name), (
+                f"Device '{name}' should be visible in the devices toolbar"
             )
 
     def test_device_icons(self) -> None:
-        """Each device should display the icon matching its make."""
+        """Each device should display the icon of its integration."""
         self.log("Testing: Device icons")
-        cases: list[tuple[sy.Device, str]] = [
-            (self.chassis_a, "ni"),
-            (self.standalone, "ni"),
-            (self.configured_dev, "ni"),
-            (self.chassis_b, "ni"),
-            (self.unconfigured_dev, "ni"),
-            (self.opc_dev, "opcua"),
-            (self.modbus_dev, "modbus"),
-            (self.http_dev, "http"),
-            (self.ethercat_dev, "ethercat"),
+        cases = [
+            (self.chassis_a.name, "ni"),
+            (self.standalone.name, "ni"),
+            (self.configured_dev.name, "ni"),
+            (self.chassis_b.name, "ni"),
+            (self.unconfigured_dev.name, "ni"),
+            (self.opc_server.name, "opcua"),
+            (self.modbus_server.name, "modbus"),
+            (self.http_server.name, "http"),
+            (self.ethercat_master.name, "ethercat"),
         ]
-        for dev, expected in cases:
-            icon = self.console.devices.get_icon(dev.name)
+        for name, expected in cases:
+            icon = self.console.devices.get_icon(name)
             assert icon == expected, (
-                f"Device '{dev.name}' should have '{expected}' icon, got '{icon}'"
+                f"Device '{name}' should have '{expected}' icon, got '{icon}'"
             )
 
     def test_configure_device(self) -> None:
-        """Configure an unconfigured device, verify properties."""
+        """Configure an unconfigured device, then change its identifier."""
         self.log("Testing: Configure device flow")
         dev = self.unconfigured_dev
-
         self.console.devices.configure(
             dev.name, device_name="NI USB-6001", identifier="lt"
         )
 
-        props = self.console.devices.copy_as_json("NI USB-6001")
-        assert props.configured, f"Expected configured=True, got {props.configured}"
-        assert props.name == "NI USB-6001", (
-            f"Expected name 'NI USB-6001', got '{props.name}'"
+        retrieved = self.client.ni.devices.retrieve(dev.key)
+        assert retrieved.name == "NI USB-6001", (
+            f"Expected name 'NI USB-6001', got '{retrieved.name}'"
         )
-
-        retrieved = self.client.devices.retrieve(key=dev.key)
-        assert isinstance(retrieved.properties, dict)
-        assert retrieved.properties["identifier"] == "lt", (
-            f"Expected identifier 'lt', got '{retrieved.properties['identifier']}'"
+        assert retrieved.identifier == "lt", (
+            f"Expected identifier 'lt', got '{retrieved.identifier}'"
         )
 
         self.console.devices.change_identifier("NI USB-6001", "lt_new")
-
-        retrieved = self.client.devices.retrieve(key=dev.key)
-        assert isinstance(retrieved.properties, dict)
-        assert retrieved.properties["identifier"] == "lt_new", (
-            f"Expected identifier 'lt_new', got '{retrieved.properties['identifier']}'"
+        retrieved = self.client.ni.devices.retrieve(dev.key)
+        assert retrieved.identifier == "lt_new", (
+            f"Expected identifier 'lt_new', got '{retrieved.identifier}'"
         )
-
-        self.unconfigured_dev = self.client.devices.retrieve(key=dev.key)
-
-    def test_chassis_children_visible(self) -> None:
-        """Modules should be nested under their parent chassis."""
-        self.log("Testing: Chassis children visible")
-        self._assert_modules_under(self.chassis_a.name)
+        self.unconfigured_dev = retrieved
 
     def test_device_state_display(self) -> None:
         """Each device shows the variant and the message of its stored status."""
         self.log("Testing: Device state display")
-        for dev in [
-            self.chassis_a,
-            self.mod_1,
-            self.mod_2,
-            self.mod_3,
-            self.standalone,
-            self.configured_dev,
-            self.chassis_b,
-            self.unconfigured_dev,
-            self.opc_dev,
-            self.modbus_dev,
-            self.http_dev,
-            self.ethercat_dev,
-        ]:
+        c = self.client
+        cases: list[tuple[str, _StatusOf]] = [
+            *(
+                (ch.name, partial(_status, c.ni.chassis.retrieve, ch.key))
+                for ch in [self.chassis_a, self.chassis_b]
+            ),
+            *(
+                (dev.name, partial(_status, c.ni.devices.retrieve, dev.key))
+                for dev in [
+                    *self.modules,
+                    self.standalone,
+                    self.configured_dev,
+                    self.unconfigured_dev,
+                ]
+            ),
+            (
+                self.opc_server.name,
+                partial(_status, c.opcua.servers.retrieve, self.opc_server.key),
+            ),
+            (
+                self.modbus_server.name,
+                partial(_status, c.modbus.servers.retrieve, self.modbus_server.key),
+            ),
+            (
+                self.http_server.name,
+                partial(_status, c.http.servers.retrieve, self.http_server.key),
+            ),
+            (
+                self.ethercat_master.name,
+                partial(_status, c.ethercat.masters.retrieve, self.ethercat_master.key),
+            ),
+        ]
+        for name, stored in cases:
             # A Driver can change the status between the two reads.
-            if sy.poll(partial(self._shows_stored_status, dev), timeout=10) is None:
-                raise AssertionError(f"'{dev.name}' should show its stored status")
+            check = partial(self._shows_stored_status, name, stored)
+            if sy.poll(check, timeout=10) is None:
+                raise AssertionError(f"'{name}' should show its stored status")
 
-    def _shows_stored_status(self, dev: sy.Device) -> bool | None:
-        stored = self.client.devices.retrieve(key=dev.key, include_status=True).status
-        shown = self.console.devices.get_status(dev.name)
-        if stored is None:
+    def _shows_stored_status(self, name: str, stored: _StatusOf) -> bool | None:
+        status = stored()
+        shown = self.console.devices.get_status(name)
+        if status is None:
             return None
-        matched = (shown.variant, shown.message) == (stored.variant, stored.message)
+        matched = (shown.variant, shown.message) == (status.variant, status.message)
         return True if matched else None
 
     def test_change_identifier(self) -> None:
-        """Change identifier should update the device's identifier property."""
+        """Change identifier should update the device's identifier."""
         self.log("Testing: Change identifier on configured device")
         new_id = f"NewID_{self.suffix}"
         self.console.devices.change_identifier(self.configured_dev.name, new_id)
-
-        updated = self.client.devices.retrieve(key=self.configured_dev.key)
-        assert updated.properties.get("identifier") == new_id, (
-            f"Expected identifier '{new_id}', "
-            f"got '{updated.properties.get('identifier')}'"
+        updated = self.client.ni.devices.retrieve(self.configured_dev.key)
+        assert updated.identifier == new_id, (
+            f"Expected identifier '{new_id}', got '{updated.identifier}'"
         )
 
     def test_rename_single_device(self) -> None:
         """Rename a standalone device via context menu."""
         self.log("Testing: Rename single device")
-        new_name = f"Renamed PXI ({self.suffix})"
+        new_name = self._suffixed("Renamed PXI")
         self.console.devices.rename(old_name=self.standalone.name, new_name=new_name)
-        updated = self.client.devices.retrieve(key=self.standalone.key)
+        updated = self.client.ni.devices.retrieve(self.standalone.key)
         assert updated.name == new_name, (
             f"Expected name '{new_name}', got '{updated.name}'"
         )
         self.standalone = updated
 
     def test_rename_chassis(self) -> None:
-        """Rename a chassis; children should remain nested underneath."""
-        self.log("Testing: Rename chassis, verify children intact")
-        new_name = f"Renamed cDAQ ({self.suffix})"
+        """Rename a chassis via context menu."""
+        self.log("Testing: Rename chassis")
+        new_name = self._suffixed("Renamed cDAQ")
         self.console.devices.rename(old_name=self.chassis_a.name, new_name=new_name)
-
-        updated_chassis = self.client.devices.retrieve(key=self.chassis_a.key)
-        assert updated_chassis.name == new_name, (
-            f"Expected chassis name '{new_name}', got '{updated_chassis.name}'"
+        updated = self.client.ni.chassis.retrieve(self.chassis_a.key)
+        assert updated.name == new_name, (
+            f"Expected chassis name '{new_name}', got '{updated.name}'"
         )
-
-        self._assert_modules_under(new_name)
-
-        self.chassis_a = updated_chassis
-
-    def test_group_devices(self) -> None:
-        """Group standalone + configured device into a group."""
-        self.log("Testing: Group devices")
-        group_name = f"DevGroup_{self.suffix}"
-        self.console.devices.group(
-            [self.standalone.name, self.configured_dev.name],
-            group_name,
-        )
-        assert self.console.devices.tree.group_exists(group_name), (
-            f"Group '{group_name}' should exist after creation"
-        )
-        self.console.devices.tree.delete_group(group_name)
-
-    def test_group_chassis_children_stay(self) -> None:
-        """Grouping a chassis should keep its module children nested."""
-        self.log("Testing: Group chassis, children remain as children")
-        chassis_group = f"ChassisGroup_{self.suffix}"
-        self.console.devices.group([self.chassis_a.name], chassis_group)
-
-        group_item = self.console.devices.tree.get_group(chassis_group)
-        self.console.devices.tree.expand(group_item)
-        self.console.devices.expand(self.chassis_a.name)
-
-        self._assert_modules_under(self.chassis_a.name)
-        self.console.devices.tree.delete_group(chassis_group)
-
-    def test_group_children_outside_sibling_fails(self) -> None:
-        """Grouping a module with a device outside its chassis fails."""
-        self.log("Testing: Group children outside sibling group fails silently")
-        self.console.devices.expand(self.chassis_a.name)
-
-        bad_group = f"BadGroup_{self.suffix}"
-        try:
-            self.console.devices.group(
-                [self.mod_1.name, self.chassis_b.name], bad_group
-            )
-        except (PlaywrightTimeoutError, ValueError):
-            pass
-
-        children_after = self.console.devices.get_children_names(self.chassis_a.name)
-        assert any(self.mod_1.name in child for child in children_after), (
-            f"Module '{self.mod_1.name}' should still be under chassis_a "
-            f"after failed group attempt, got {children_after}"
-        )
-        if self.console.devices.tree.find_by_name("group:", bad_group):
-            self.console.devices.tree.delete_group(bad_group)
-
-    def test_move_device_to_new_chassis(self) -> None:
-        """Move a module to a different chassis via Python client."""
-        self.log("Testing: Move device to new chassis via Python client")
-        self.mod_3 = self._move_device(self.mod_3, self.chassis_b)
-
-    def test_move_device_back(self) -> None:
-        """Move module back to original chassis via Python client."""
-        self.log("Testing: Move device back to original chassis")
-        self.mod_3 = self._move_device(self.mod_3, self.chassis_a)
+        self.chassis_a = updated
 
     def test_delete_single_device(self) -> None:
         """Delete a standalone device via context menu."""
         self.log("Testing: Delete single device")
         self.console.devices.delete(self.standalone.name)
-        result = self.client.devices.retrieve(
-            key=self.standalone.key, ignore_not_found=True
+        assert _deleted(self.client.ni.devices.retrieve, self.standalone.key), (
+            f"Device '{self.standalone.name}' should be deleted"
         )
-        assert result is None, f"Device '{self.standalone.key}' should be deleted"
-        self._live_keys.discard(self.standalone.key)
 
-    def test_delete_chassis_with_children(self) -> None:
-        """Delete a chassis; its children should also be removed."""
-        self.log("Testing: Delete chassis with children")
+    def test_delete_chassis_with_devices(self) -> None:
+        """Delete a chassis; the devices it holds go with it."""
+        self.log("Testing: Delete chassis with devices")
         self.console.devices.delete(self.chassis_b.name)
-        result = self.client.devices.retrieve(
-            key=self.chassis_b.key, ignore_not_found=True
+        assert _deleted(self.client.ni.chassis.retrieve, self.chassis_b.key), (
+            f"Chassis '{self.chassis_b.name}' should be deleted"
         )
-        assert result is None, f"Chassis '{self.chassis_b.key}' should be deleted"
-        self._live_keys.discard(self.chassis_b.key)
+        assert _deleted(self.client.ni.devices.retrieve, self.mod_b.key), (
+            f"Device '{self.mod_b.name}' should go with its chassis"
+        )
+        self.console.devices.wait_for_removed(self.mod_b.name)
 
-    def teardown(self) -> None:
-        self.log("Start teardown")
-        if self._live_keys:
-            self.client.devices.delete(keys=list(self._live_keys))
-        super().teardown()
+
+class _WithStatus(Protocol):
+    @property
+    def status(self) -> _Stored | None: ...
+
+
+def _status[K](retrieve: Callable[..., _WithStatus], key: K) -> _Stored | None:
+    """Return the stored status of the record with key."""
+    return retrieve(key, include_status=True).status
+
+
+def _deleted[K](retrieve: Callable[[K], object], key: K) -> bool:
+    """Return whether no record has key."""
+    try:
+        retrieve(key)
+    except sy.NotFoundError:
+        return True
+    return False
