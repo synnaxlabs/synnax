@@ -1382,11 +1382,11 @@ var _ = Describe("Writer", func() {
 					Expect(fr.Get(data.Key()).Len()).To(Equal(int64(len(want))))
 				},
 			)
-			It(
+			DescribeTable(
 				"Should take back the samples of both holders of a clock when the "+
 					"first sync after a handoff fails, report their range, and report "+
 					"their loss to the last holder",
-				func(ctx SpecContext) {
+				func(ctx SpecContext, lazy bool) {
 					tsFS := WrapFaultyFS(xfs.NewMem())
 					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
 					var (
@@ -1400,7 +1400,11 @@ var _ = Describe("Writer", func() {
 							changes = append(changes, c)
 						},
 					))
-					holder := open(ctx, "holder", 100)
+					openHolder := open
+					if lazy {
+						openHolder = openLazy
+					}
+					holder := openHolder(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
 					write(taker, 14)
@@ -1430,12 +1434,16 @@ var _ = Describe("Writer", func() {
 						framer.HistoryChange{Key: data.Key(), TimeRange: tr},
 					))
 					Expect(taker.Close()).To(MatchError(ErrFault))
-					Expect(holder.Close()).To(SatisfyAll(
+					lost := SatisfyAll(
 						MatchError(ErrFault),
 						MatchError(
 							ContainSubstring("failed to make the samples of clock"),
 						),
-					), "the last holder learns that its samples are lost")
+					)
+					if lazy {
+						Expect(holder.Commit()).Error().To(lost)
+					}
+					Expect(holder.Close()).To(lost)
 					iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
 						Keys:   keys,
 						Bounds: telem.TimeRangeMax,
@@ -1443,6 +1451,8 @@ var _ = Describe("Writer", func() {
 					Expect(iter.SeekFirst()).To(BeFalse())
 					Expect(iter.Close()).To(Succeed())
 				},
+				Entry("at its close", false),
+				Entry("at its next commit, before its next sync", true),
 			)
 			DescribeTable(
 				"Should refuse the end of domain of a session that does not control "+
