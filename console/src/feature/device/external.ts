@@ -36,7 +36,7 @@ export const COMMANDS: Command.Command[] = [
   ...HTTP.Server.COMMANDS,
   Kafka.Cluster.CONNECT_COMMAND,
   ...Modbus.Server.COMMANDS,
-  ...MQTT.Device.COMMANDS,
+  MQTT.Broker.CONNECT_COMMAND,
   ...OPCUA.Server.COMMANDS,
   ...Sift.Device.COMMANDS,
   ...(FLAGS.typedSerialPorts ? Serial.Port.COMMANDS : Serial.Device.COMMANDS),

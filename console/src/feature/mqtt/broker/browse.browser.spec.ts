@@ -18,12 +18,11 @@ const client = createTestClient();
 
 // Creates a broker whose scan task the spec answers.
 const createScannedBroker = async () => {
-  const { key } = await createBroker(client);
-  const dev = await client.devices.retrieve({ key, schemas: MQTT.Device.SCHEMAS });
+  const dev = await createBroker(client);
   return { dev, scanner: await openScanner(client, dev.rack) };
 };
 
-describe("MQTT.Device browse", () => {
+describe("MQTT.Broker browse", () => {
   it("should return the topics and the shapes of a browse reply", async () => {
     const { dev, scanner } = await createScannedBroker();
     const topic = {
@@ -49,7 +48,7 @@ describe("MQTT.Device browse", () => {
       ],
       retained: false,
     };
-    const browsed = MQTT.Device.browseTopics(client, dev, "plant/#");
+    const browsed = MQTT.Broker.browseTopics(client, dev, "plant/#");
     await scanner.answer({ data: { topics: [topic], truncated: true } });
     expect(await browsed).toEqual({
       topics: [{ ...topic, key: "plant/temp" }],
@@ -59,7 +58,7 @@ describe("MQTT.Device browse", () => {
 
   it("should fail a browse whose reply is not a browse reply", async () => {
     const { dev, scanner } = await createScannedBroker();
-    const browsed = MQTT.Device.browseTopics(client, dev, "plant/#");
+    const browsed = MQTT.Broker.browseTopics(client, dev, "plant/#");
     await Promise.all([
       expect(browsed).rejects.toThrow(ZodError),
       scanner.answer({ data: { topics: [] } }),
@@ -68,7 +67,7 @@ describe("MQTT.Device browse", () => {
 
   it("should fail a Sparkplug B browse whose reply is not a Sparkplug B reply", async () => {
     const { dev, scanner } = await createScannedBroker();
-    const browsed = MQTT.Device.browseSparkplug(client, dev, {
+    const browsed = MQTT.Broker.browseSparkplug(client, dev, {
       group: "plant",
       edgeNode: "line_1",
     });
