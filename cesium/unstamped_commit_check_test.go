@@ -204,6 +204,7 @@ var _ = Describe(
 						at(ctx, s)
 					}
 					Expect(all(ctx)).To(ContainElement(int64(10 * first)))
+					Expect(all(ctx)).ToNot(ContainElement(BeElementOf(values)))
 				}
 				expect()
 				closeWriters()
@@ -224,6 +225,22 @@ var _ = Describe(
 				12,
 				10*telem.SecondTS+telem.SecondTS/2,
 				[]int64{105},
+			),
+			Entry(
+				"from a start in the gap between two index domains, before the later "+
+					"domain",
+				[][]int{{10, 11, 12}, {20, 21, 22}},
+				20,
+				15*telem.SecondTS,
+				[]int64{150, 151},
+			),
+			Entry(
+				"from a start in the gap between two index domains, after the domain "+
+					"of the other writer",
+				[][]int{{10, 11, 12}, {20, 21, 22}},
+				10,
+				15*telem.SecondTS,
+				[]int64{150},
 			),
 		)
 	},
