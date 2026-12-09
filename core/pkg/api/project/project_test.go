@@ -10,6 +10,7 @@
 package project_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -17,6 +18,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apiimex "github.com/synnaxlabs/synnax/pkg/api/imex"
 	apiproject "github.com/synnaxlabs/synnax/pkg/api/project"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -229,6 +231,37 @@ var _ = Describe("Import", func() {
 })
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = createUser(ctx)
+			grantOn(ctx, u.ResourceID(), access.ActionCreate, projectType)
+			grantOn(ctx, u.ResourceID(), access.ActionRetrieve, projectType)
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apiproject.CreateResponse, error) {
+			return create(KeyedCtx(AuthedCtx(ctx, u), key), apiproject.CreateRequest{
+				Projects: []project.Project{{Name: name}},
+			})
+		}
+
+		It("Should return the same project for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			second := MustSucceed(send(ctx, key))
+			Expect(second.Projects).To(HaveLen(1))
+			Expect(second.Projects[0].Key).To(Equal(first.Projects[0].Key))
+			Expect(second.Projects[0].Name).To(Equal(key))
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It("Should refuse the create without create on the project", func(
 		ctx SpecContext,
 	) {

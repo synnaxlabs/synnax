@@ -10,11 +10,13 @@
 package table_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apitable "github.com/synnaxlabs/synnax/pkg/api/table"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -56,6 +58,38 @@ var _ = Describe("Retrieve", func() {
 })
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = newCreator(ctx)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
+				Type: resource.TypeTable,
+			})
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apitable.CreateResponse, error) {
+			return create(KeyedCtx(AuthedCtx(ctx, u), key), apitable.CreateRequest{
+				Tables: []table.Table{{Name: name, Project: &proj.Key}},
+			})
+		}
+
+		It("Should return the same table for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			second := MustSucceed(send(ctx, key))
+			Expect(second.Tables).To(HaveLen(1))
+			Expect(second.Tables[0].Key).To(Equal(first.Tables[0].Key))
+			Expect(second.Tables[0].Name).To(Equal(key))
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It("Should stamp the dispatch key onto the create broadcast", func(
 		ctx SpecContext,
 	) {
