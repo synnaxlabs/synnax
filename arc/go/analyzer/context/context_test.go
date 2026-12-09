@@ -279,16 +279,18 @@ var _ = Describe("Context", func() {
 		})
 
 		It(
-			"Should preserve parent's TypeHint and InTypeInferenceMode",
+			"Should preserve parent's TypeHint, InTypeInferenceMode, and KeyOnly",
 			func(ctx SpecContext) {
 				parentAST := testutil.NewMockAST(1)
 				childAST := testutil.NewMockAST(2)
 				parent := analyzerContext.NewRoot(ctx, parentAST, nil)
 				parent.TypeHint = types.F64()
 				parent.InTypeInferenceMode = true
+				parent.KeyOnly = true
 				child := parent.Child(childAST)
 				Expect(child.TypeHint).To(Equal(types.F64()))
 				Expect(child.InTypeInferenceMode).To(BeTrue())
+				Expect(child.KeyOnly).To(BeTrue())
 			},
 		)
 	})

@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -142,7 +142,7 @@ func sampleAt(fr framer.Frame, key channel.Key, i int) (telem.TimeStamp, bool) {
 // writeSink is the driver.Sink of a Kafka write task with targets.
 type writeSink struct {
 	cfg     FactoryConfig
-	device  device.Key
+	device  *cluster.Key
 	targets []*target
 }
 

@@ -12,6 +12,7 @@ import { box, runtime } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
+import { Pointer, PointerContext } from "@/vis/canvas/aether/pointer";
 import { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
 
@@ -37,6 +38,20 @@ const createCanvases = () => ({
 });
 
 export const canvasMethodsZ = {
+  /**
+   * Turns render stats on or off, and returns what they recorded. Stats stay off until
+   * a call turns them on. Returns null before the canvas has a render context.
+   */
+  renderStats: z.function({
+    input: z.tuple([
+      z.object({
+        enabled: z.boolean().optional(),
+        /** Clears the stats after the read. */
+        reset: z.boolean().optional(),
+      }),
+    ]),
+    output: render.statsReportZ.nullable(),
+  }),
   /** Draws each component on the canvas again. */
   wake: z.function({ input: z.tuple([]), output: z.void() }),
 };
@@ -55,6 +70,20 @@ export class Canvas
   override schema = canvasStateZ;
   override methods = canvasMethodsZ;
   renderCtx: render.Context | null = null;
+  private pointer: PointerContext | null = null;
+
+  renderStats({
+    enabled,
+    reset,
+  }: {
+    enabled?: boolean;
+    reset?: boolean;
+  }): render.StatsReport | null {
+    const { renderCtx } = this;
+    if (renderCtx == null) return null;
+    if (enabled != null) renderCtx.enableStats(enabled);
+    return renderCtx.stats.read(reset);
+  }
 
   wake(): void {
     // Publishing the render context again re-runs each component that reads it.
@@ -63,6 +92,9 @@ export class Canvas
   }
 
   override afterUpdate(ctx: aether.Context): void {
+    // A store that attaches again builds the canvas with bootstrapped set, so the
+    // pointer must not wait for the bootstrap.
+    if (this.pointer == null) this.pointer = PointerContext.create(ctx);
     if (!this.state.bootstrapped) {
       if (!this.state.bootstrap) return;
       const { os, framePort } = this.state;
@@ -100,4 +132,5 @@ export class Canvas
 
 export const REGISTRY: aether.ComponentRegistry = {
   [Canvas.TYPE]: Canvas,
+  [Pointer.TYPE]: Pointer,
 };

@@ -96,7 +96,7 @@ first.
 import synnax as sy
 from synnax import http
 
-server = client.devices.retrieve(name="Pump controller")
+server = client.http.servers.retrieve(name="Pump controller")
 cmd_time = client.channels.create(
     name="pump_setpoint_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -145,9 +145,7 @@ first.
 ```typescript
 import { http, icd } from "@synnaxlabs/client";
 
-const [server] = await client.devices.retrieve({
-  where: { name: { eq: "Pump controller" } },
-});
+const server = await client.http.servers.retrieve({ name: "Pump controller" });
 const cmdTime = await client.channels.create({
   name: "pump_setpoint_cmd_time",
   isIndex: true,

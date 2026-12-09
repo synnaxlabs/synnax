@@ -835,6 +835,29 @@ var _ = Describe("Log", func() {
 					To(MatchError("log is closed"))
 			})
 
+			DescribeTable(
+				"Should write the mark of Close clean unless the log refused "+
+					"an entry that holds a Seal",
+				func(
+					refused func(n int) *log.Entry,
+					clean bool,
+				) {
+					open(logSize)
+					n := logSize - reserve - log.FramesStart - 24
+					Expect(l.Append(refused(n)).Wait()).Error().
+						To(MatchError(ContainSubstring("log file is full")))
+					closeLog()
+					frames := walk(fileBytes(fs))
+					last := frames[len(frames)-1]
+					Expect(last.Count).To(BeZero())
+					Expect(last.Clean).To(Equal(clean))
+				},
+				Entry("a Commit", commitEntry, true),
+				Entry("a Seal", func(n int) *log.Entry {
+					return fill(of(&log.Seal{Segment: 1, Length: 8}), n)
+				}, false),
+			)
+
 			It("Should fail queued and later entries when the context of Run ends, "+
 				"and return that error at Close", func() {
 				start(logSize, 1)

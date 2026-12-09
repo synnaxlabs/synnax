@@ -23,7 +23,7 @@ import { ConfigureHardware } from "@/feature/device/Configure";
 import {
   CONNECT_NETWORK,
   FIND_HARDWARE,
-  type Hardware,
+  type Findable,
   NETWORK,
 } from "@/feature/device/integrations";
 import { CSS } from "@/platform/css";
@@ -141,7 +141,7 @@ const Picker = ({ racks, rack: rackKey, onSelect }: PickerProps): ReactElement =
 };
 
 interface FindStepProps {
-  hardware: Hardware;
+  hardware: Findable;
   rack: rack.Key | undefined;
   close: () => void;
   onBack: () => void;
