@@ -40,7 +40,7 @@ jobs:
           git show 03244b6d7dd02fea37bccfae428579e5146dd036:cesium/writer_log.go > ../../../../../cesium/writer_log.go
           git show 03244b6d7dd02fea37bccfae428579e5146dd036:cesium/engine.go > ../../../../../cesium/engine.go
           go test -run '^$' -bench 'BenchmarkRelayDelay' -benchtime 400x -count 5 . | grep Bench
-          git checkout -- ../../../../../cesium
+          git -C "$GITHUB_WORKSPACE" checkout -- cesium
       - name: Relay delay with the reserve at open
         working-directory: core/pkg/distribution/framer/writer
         env:
