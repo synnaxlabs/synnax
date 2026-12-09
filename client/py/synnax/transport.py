@@ -119,7 +119,7 @@ class _ReplayingUnaryClient(UnaryClient):
     def __init__(
         self,
         base: UnaryClient,
-        replayable: Callable[[str], bool],
+        replayable: Callable[[str, dict[str, str] | None], bool],
         max_retries: int,
         sleep: Callable[[float], None],
     ) -> None:
@@ -134,18 +134,23 @@ class _ReplayingUnaryClient(UnaryClient):
 
     @override
     def send[RQ: BaseModel, RS: BaseModel](
-        self, target: str, req: RQ, res_t: type[RS]
+        self,
+        target: str,
+        req: RQ,
+        res_t: type[RS],
+        *,
+        params: dict[str, str] | None = None,
     ) -> RS:
         interval = _REPLAY_BASE_INTERVAL
         retries = 0
         while True:
             try:
-                return self._base.send(target, req, res_t)
+                return self._base.send(target, req, res_t, params=params)
             except (Unreachable, FreighterTimeout, Interrupted) as e:
                 if (
                     retries >= self._max_retries
                     or _connect_retried(e)
-                    or not self._replayable(target)
+                    or not self._replayable(target, params)
                 ):
                     raise
             retries += 1
@@ -174,7 +179,9 @@ class Transport:
         max_retries: int = 3,
         ca_cert: str | None = None,
         openssl_version: tuple[int, ...] = ssl.OPENSSL_VERSION_INFO,
-        replayable: Callable[[str], bool] = lambda _: False,
+        replayable: Callable[[str, dict[str, str] | None], bool] = (
+            lambda _target, _params: False
+        ),
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         """
