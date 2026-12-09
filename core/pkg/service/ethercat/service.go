@@ -271,8 +271,8 @@ func entry(e slave.PDOEntry) v2.Entry {
 	}
 }
 
-// legacySlavesOf reads the slaves of slaves by legacy device key, through the key
-// that the device cutover gives each slave.
+// legacySlavesOf reads the slaves of slaves by legacy device key, through the key that
+// the device cutover gives each slave.
 func legacySlavesOf(slaves v2.Slaves[slave.Key]) v2.Slaves[string] {
 	return func(
 		ctx context.Context,

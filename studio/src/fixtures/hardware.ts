@@ -7,8 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, rack, task } from "@synnaxlabs/client";
-import { sleep, TimeSpan } from "@synnaxlabs/x";
+import {
+  device,
+  labjack,
+  modbus,
+  ni,
+  rack,
+  type resource,
+  type Synnax,
+  task,
+} from "@synnaxlabs/client";
+import { caseconv, sleep, TimeSpan } from "@synnaxlabs/x";
 
 import { connect, type ConnectionOptions } from "@/fixtures/client";
 
@@ -16,11 +25,34 @@ import { connect, type ConnectionOptions } from "@/fixtures/client";
 export interface SimulatedDevice extends Omit<device.New, "rack"> {
   /** Message of the device status. Defaults to "Device present". */
   message?: string;
+  /** The prefix of the id of the device's tree item. Defaults to `device:`. */
+  treePrefix?: string;
+  /**
+   * Creates the device in the table of its type, not as a generic device. Returns the
+   * resource that owns the status of the device and the details that the status of its
+   * type requires beyond the rack, such as the key of the device.
+   */
+  create?: (
+    client: Synnax,
+    rack: rack.Key,
+    dev: SimulatedDevice,
+  ) => Promise<TypedStatus>;
 }
+
+/** The owner and extra details of the status of a typed device. */
+export interface TypedStatus {
+  owner: resource.ID;
+  details: Record<string, string>;
+}
+
+const identifier = ({ properties }: SimulatedDevice): string => {
+  const id = properties?.identifier;
+  return typeof id === "string" ? id : "";
+};
 
 /** An NI USB-6343 the Driver found but nobody has configured yet. */
 export const NI_USB_6343: SimulatedDevice = {
-  key: "01F5A3C2",
+  key: "01f5a3c2-6343-4c1a-9a2e-5b0f2d7e9e21",
   name: "NI USB-6343",
   make: "NI",
   model: "USB-6343",
@@ -57,6 +89,21 @@ export const NI_USB_6343: SimulatedDevice = {
       ai_max_multi_channel_rate: 500_000,
     },
   },
+  treePrefix: "ni_device:",
+  create: async (client, rack, dev) => {
+    const d = await client.ni.devices.create({
+      key: dev.key,
+      rack,
+      name: dev.name,
+      resourceName: "Dev1",
+      model: dev.model,
+      identifier: identifier(dev) || undefined,
+      hardware: ni.device.hardwareZ.parse(
+        caseconv.snakeToCamel(dev.properties?.hardware),
+      ),
+    });
+    return { owner: ni.device.resourceID(d.key), details: { device: d.key } };
+  },
 };
 
 /** A LabJack T7 on USB that nobody has configured yet. */
@@ -67,6 +114,19 @@ export const LABJACK_T7: SimulatedDevice = {
   model: "LJM_dtT7",
   location: "LJM_ctUSB",
   properties: { identifier: "" },
+  treePrefix: "labjack_device:",
+  create: async (client, rack, dev) => {
+    const d = await client.labjack.devices.create({
+      rack,
+      name: dev.name,
+      serial: 470018422,
+      connection: "LJM_ctUSB",
+      identifier: identifier(dev),
+      model: "t7",
+      ports: { model: "t7" },
+    });
+    return { owner: labjack.device.resourceID(d.key), details: { device: d.key } };
+  },
 };
 
 /** A Modbus TCP server connected by hand. */
@@ -87,6 +147,18 @@ export const MODBUS_PLC: SimulatedDevice = {
     },
     read: { index: 0, channels: {} },
     write: { channels: {} },
+  },
+  treePrefix: "modbus_server:",
+  create: async (client, rack, { name }) => {
+    const server = await client.modbus.servers.create({
+      rack,
+      name,
+      connection: { transport: "tcp", address: { host: "192.168.1.20", port: 502 } },
+    });
+    return {
+      owner: modbus.server.resourceID(server.key),
+      details: { server: server.key },
+    };
   },
 };
 
@@ -304,14 +376,25 @@ export const simulatedDriver = async ({
       })),
     );
 
-  if (devices.length > 0)
+  const generic = devices.filter((dev) => dev.create == null);
+  if (generic.length > 0)
     await client.devices.create(
-      devices.map(({ message, ...dev }) => ({
+      generic.map(({ message, treePrefix: _, create: __, ...dev }) => ({
         ...dev,
         rack: embedded.key,
         status: deviceStatus(embedded.key, dev, message),
       })),
     );
+  for (const dev of devices) {
+    if (dev.create == null) continue;
+    const { owner, details } = await dev.create(client, embedded.key, dev);
+    const base = deviceStatus(embedded.key, dev, dev.message);
+    await client.statuses.set({
+      ...base,
+      owner,
+      details: { ...base.details, ...details },
+    });
+  }
 
   const streamer = await client.openStreamer([task.COMMAND_CHANNEL_NAME]);
   const answer = (async () => {
