@@ -46,7 +46,7 @@ describe("createTestClient", () => {
         async (ctx, next) => {
           if (failures === 0 && ctx.target.endsWith("/channel/retrieve")) {
             failures++;
-            throw new Unreachable();
+            throw new Unreachable({ delivered: false });
           }
           return await next(ctx);
         },
