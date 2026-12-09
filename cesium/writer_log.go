@@ -925,11 +925,31 @@ func (w *logWriter) close() error {
 	if w.unstored {
 		return nil
 	}
-	err := w.sync(context.Background())
+	err := errors.Join(w.sealEmpty(), w.sync(context.Background()))
 	err = errors.Join(err, w.st.Close(), w.closeFiles())
 	// A Delete of a key that w claims waits for this close.
 	w.e.askDelete()
 	return err
+}
+
+// sealEmpty seals each open segment that w holds and a delete emptied, so its file goes
+// once the Seal is durable: no switch comes to seal it on a full disk.
+func (w *logWriter) sealEmpty() error {
+	seals, err := w.st.SealEmpty()
+	if err != nil {
+		return err
+	}
+	for i := range seals {
+		w.entry.Add(&seals[i])
+		w.pendingSeals = append(w.pendingSeals, seals[i])
+		for _, lk := range w.keys {
+			if lk.h != nil && lk.id == seals[i].Segment {
+				w.sealed = append(w.sealed, lk.h)
+				lk.h, lk.w = nil, nil
+			}
+		}
+	}
+	return nil
 }
 
 // closeFiles closes the segment files of w.

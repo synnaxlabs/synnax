@@ -798,6 +798,36 @@ func (w *Writer) Seal(key uint32) (log.Seal, error) {
 	return r.seal, nil
 }
 
+type sealEmptyRequest struct {
+	w     *Writer
+	seals []log.Seal
+}
+
+func (r *sealEmptyRequest) fail(err error) { r.w.done <- err }
+
+func (r *sealEmptyRequest) run(s *State) {
+	for _, seg := range r.w.held {
+		if seg.vis.Length > 0 && seg.vis.Pointers.Len() == 0 &&
+			seg.dur.pointers.Len() == 0 {
+			r.seals = append(r.seals, s.sealVisible(r.w, seg))
+			s.core.channels[seg.key].publish()
+		}
+	}
+	sortSeals(r.seals)
+	r.w.done <- nil
+}
+
+// SealEmpty seals each open segment that w holds whose committed bytes no pointer uses,
+// durable or not, as a delete that empties the segment leaves it, and returns their
+// Seals, which the caller logs.
+func (w *Writer) SealEmpty() ([]log.Seal, error) {
+	r := &sealEmptyRequest{w: w}
+	if err := w.call(r); err != nil {
+		return nil, err
+	}
+	return r.seals, nil
+}
+
 // Taken is the time range of the samples of a key that a take back took out of the
 // visible view.
 type Taken struct {
