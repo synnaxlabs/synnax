@@ -26,6 +26,19 @@ describe("OPCUA.Server.useForm", async () => {
   const rack = await client.racks.create({ name: uniqueName("opcua_rack") });
   const wrapper = await createAsyncSynnaxWrapper({ client });
 
+  const renderStored = async (connection: opcua.server.New["connection"]) => {
+    const server = await client.opcua.servers.create({
+      rack: rack.key,
+      name: uniqueName("opcua_server"),
+      connection,
+    });
+    const { result } = await renderHookSuspended(
+      () => OPCUA.Server.useForm({ query: { key: server.key } }),
+      { wrapper },
+    );
+    return { server, result };
+  };
+
   it("should start a new server with the endpoint scheme", () => {
     const { result } = renderHook(() => OPCUA.Server.useForm({ query: null }), {
       wrapper,
@@ -52,18 +65,10 @@ describe("OPCUA.Server.useForm", async () => {
   });
 
   it("should keep a server certificate pinned after the form loaded", async () => {
-    const server = await client.opcua.servers.create({
-      rack: rack.key,
-      name: uniqueName("opcua_server"),
-      connection: {
-        endpoint: "opc.tcp://plc:4840",
-        security: { mode: "sign", policy: "Basic256Sha256" },
-      },
+    const { server, result } = await renderStored({
+      endpoint: "opc.tcp://plc:4840",
+      security: { mode: "sign", policy: "Basic256Sha256" },
     });
-    const { result } = await renderHookSuspended(
-      () => OPCUA.Server.useForm({ query: { key: server.key } }),
-      { wrapper },
-    );
     const cert = await client.certificates.create({
       name: uniqueName("opcua_server_certificate"),
       source: "stored",
@@ -89,18 +94,10 @@ describe("OPCUA.Server.useForm", async () => {
   });
 
   it("should replace the security when its mode changes", async () => {
-    const server = await client.opcua.servers.create({
-      rack: rack.key,
-      name: uniqueName("opcua_server"),
-      connection: {
-        endpoint: "opc.tcp://plc:4840",
-        security: { mode: "sign", policy: "Basic256Sha256" },
-      },
+    const { server, result } = await renderStored({
+      endpoint: "opc.tcp://plc:4840",
+      security: { mode: "sign", policy: "Basic256Sha256" },
     });
-    const { result } = await renderHookSuspended(
-      () => OPCUA.Server.useForm({ query: { key: server.key } }),
-      { wrapper },
-    );
     act(() => result.current.form.set(path.connection.security, { mode: "none" }));
     await act(async () => expect(await result.current.saveAsync()).toBe(true));
     const { connection } = await client.opcua.servers.retrieve({ key: server.key });
@@ -113,18 +110,10 @@ describe("OPCUA.Server.useForm", async () => {
       source: "stored",
       value: "secret",
     });
-    const server = await client.opcua.servers.create({
-      rack: rack.key,
-      name: uniqueName("opcua_server"),
-      connection: {
-        endpoint: "opc.tcp://plc:4840",
-        auth: { type: "username", username: "op", password: password.key },
-      },
+    const { server, result } = await renderStored({
+      endpoint: "opc.tcp://plc:4840",
+      auth: { type: "username", username: "op", password: password.key },
     });
-    const { result } = await renderHookSuspended(
-      () => OPCUA.Server.useForm({ query: { key: server.key } }),
-      { wrapper },
-    );
     act(() =>
       result.current.form.set(path.connection.auth, {
         type: "username",

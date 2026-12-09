@@ -353,6 +353,18 @@ var _ = Describe("HTTP", func() {
 				http.MethodPost,
 				"/api/v1/serial/port/delete",
 			),
+			Entry("unary CAN bus create", http.MethodPost, "/api/v1/can/bus/create"),
+			Entry(
+				"unary CAN bus retrieve",
+				http.MethodPost,
+				"/api/v1/can/bus/retrieve",
+			),
+			Entry(
+				"unary CAN bus dispatch",
+				http.MethodPost,
+				"/api/v1/can/bus/dispatch",
+			),
+			Entry("unary CAN bus delete", http.MethodPost, "/api/v1/can/bus/delete"),
 			Entry(
 				"unary MQTT broker dispatch",
 				http.MethodPost,

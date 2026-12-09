@@ -23,7 +23,7 @@ const client = createTestClient();
 
 describe("TCP.Server.useConnectModal", () => {
   const createServer = async (): Promise<tcp.server.Server> => {
-    const rack = await createRunningRack(client, TCP.Device.INTEGRATION_KEY);
+    const rack = await createRunningRack(client, TCP.Server.INTEGRATION_KEY);
     return await client.tcp.servers.create({
       rack: rack.key,
       name: uniqueName("tcp_server"),
@@ -42,7 +42,7 @@ describe("TCP.Server.useConnectModal", () => {
   });
 
   it("should create a server with the trimmed host and report it", async () => {
-    const rack = await createRunningRack(client, TCP.Device.INTEGRATION_KEY);
+    const rack = await createRunningRack(client, TCP.Server.INTEGRATION_KEY);
     const analytics = createTestSink();
     const { result } = await renderModalOpener(
       TCP.Server.useConnectModal,
@@ -111,7 +111,7 @@ describe("TCP.Server.useConnectModal", () => {
   });
 
   it("should show that a blank host is required at its input", async () => {
-    const rack = await createRunningRack(client, TCP.Device.INTEGRATION_KEY);
+    const rack = await createRunningRack(client, TCP.Server.INTEGRATION_KEY);
     await renderModalOpener(TCP.Server.useConnectModal, [{ rack: rack.key }], {
       client,
     });

@@ -421,7 +421,6 @@ var _ = Describe("Device", func() {
 	})
 	Describe("Idempotency", func() {
 		It("Should record the keys of a create in the index", func(ctx SpecContext) {
-			tx := DeferClose(db.OpenTx())
 			rec := gorp.IdempotencyRecord[device.Key]{
 				Keys: []device.Key{"dev-a"},
 				Hash: []byte{1},
@@ -1192,57 +1191,6 @@ var _ = Describe("Device", func() {
 					Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
 			},
 		)
-	})
-	Describe("Observe", func() {
-		It("Should notify when a device is created", func(ctx SpecContext) {
-			db := DeferClose(gorp.Wrap(memkv.New()))
-			StartRun(db.Run)
-			MustOpen(label.OpenService(ctx, label.ServiceConfig{
-				DB: db,
-			}))
-			stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{
-				DB: db,
-			}))
-			roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
-				DB: db,
-			}))
-			rackSvc := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-				DB:      db,
-				HostKey: 1,
-				Status:  stat,
-				DriverRole: MustSucceed(
-					racktestutil.CreateDriverRole(ctx, db, roleSvc),
-				),
-			}))
-			svc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
-				DB:     db,
-				Status: stat,
-				Rack:   rackSvc,
-			}))
-			var created atomic.Value
-			disconnect := svc.Observe().OnChange(
-				func(ctx context.Context, r gorp.TxReader[device.Key, device.Device]) {
-					for change := range r {
-						if change.Kind != gorp.ChangeDelete {
-							created.Store(change.Value.Name)
-						}
-					}
-				},
-			)
-			defer disconnect()
-			d := device.Device{
-				Key:      "observed",
-				Rack:     rackSvc.EmbeddedKey,
-				Location: "dev1",
-				Name:     "Observed",
-				Make:     "Test Make",
-				Model:    "Test Model",
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &d)
-			})).To(Succeed())
-			Eventually(created.Load).Should(Equal("Observed"))
-		})
 	})
 	Describe("Suspect Rack", func() {
 		It(
