@@ -1291,6 +1291,47 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					},
 				)
 				Specify(
+					"Restart past a gap after one sample at a stamp that no index "+
+						"domain holds",
+					func(ctx SpecContext) {
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+						)).To(Succeed())
+						w1 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 20 * telem.SecondTS},
+						)))
+						w2 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						a, b := telem.NewAlignment(5, 0), telem.NewAlignment(4, 0)
+						MustSucceed2(
+							w1.WriteAtUnless(telem.NewSeries([]int64{0}), a, 0, nil),
+						)
+						Expect(w2.RestartAtUnless(
+							ctx,
+							10*telem.SecondTS,
+							telem.NewSeries([]int64{1}),
+							b,
+							0,
+							nil,
+						)).Error().To(MatchError(domain.ErrRangeNotFound))
+						Expect(w2.WriteAtUnless(
+							telem.NewSeries([]int64{1}),
+							b,
+							0,
+							nil,
+						)).Error().To(MatchError(unary.ErrMisaligned))
+						Expect(MustSucceed(
+							ReadUnary(ctx, dataDB, telem.TimeRangeMax),
+						).Count()).To(Equal(0))
+					},
+				)
+				Specify(
 					"Commit end after a control handoff",
 					func(ctx SpecContext) {
 						Expect(unary.Write(

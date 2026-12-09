@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
@@ -208,6 +209,19 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 				Expect(mustCommit(ctx, b)).To(Equal(15*telem.SecondTS + 1))
 				closeWriters(a, b)
 				Expect(between(ctx, d, 11, 13)).To(Equal([]int64{111, 112}))
+				Expect(errs).ToNot(Receive())
+			},
+		)
+
+		It("Should write at the next position of the domain and warn when no index "+
+			"domain holds the one sample of the other writer",
+			func(ctx SpecContext) {
+				a = open(ctx, 11*telem.SecondTS, false, d)
+				mustWrite(ctx, a, dataOf(111))
+				b = open(ctx, 15*telem.SecondTS, false, d)
+				mustWrite(ctx, b, dataOf(115))
+				Expect(errs).To(Receive(MatchError(domain.ErrRangeNotFound)))
+				closeWriters(a, b)
 				Expect(errs).ToNot(Receive())
 			},
 		)

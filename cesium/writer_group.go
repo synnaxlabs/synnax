@@ -157,12 +157,7 @@ func (w *idxWriter) write(
 		if idx.written {
 			uWriter.SetDomainStart(idx.timeRange.Start)
 		}
-		_, keySkipped, err := uWriter.WriteAtUnless(
-			series,
-			alignment,
-			idx.last,
-			skip,
-		)
+		_, keySkipped, err := uWriter.WriteAtUnless(series, alignment, idx.last, skip)
 		if errors.Is(err, unary.ErrMisaligned) {
 			keySkipped, err = w.writeAfterGap(
 				ctx,

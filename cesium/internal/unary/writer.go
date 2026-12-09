@@ -710,7 +710,7 @@ func (w *Writer) writeRange(
 	last telem.TimeStamp,
 ) (telem.TimeRange, error) {
 	if !last.IsZero() {
-		return start.Range(max(start, last) + 1), nil
+		return start.Range(last + 1), nil
 	}
 	approx, err := w.idx.Stamp(ctx, start, n-1, index.MustBeContinuous)
 	if errors.Is(err, index.ErrDiscontinuous) ||
