@@ -60,10 +60,9 @@ type Replay[RS freighter.Payload, K gorp.Key] struct {
 // transaction. A later request from the same subject with the same key and request
 // replays the create: it returns what replay.Retrieve reads, and needs retrieve on each
 // record that the response returns, create on each of them that the create made, and
-// create on each owner that replay.Owners returns other than the caller. A record of
-// an owned table that the caller owns needs neither. The response must implement
-// Returns. A
-// request with the same key and another request returns idempotency.ErrMismatch, and
+// create on each owner that replay.Owners returns other than the caller. A record of an
+// owned table that the subject owns needs neither. The response must implement Returns.
+// A request with the same key and another request returns idempotency.ErrMismatch, and
 // one whose key is still running returns idempotency.ErrInProgress.
 func Create[RQ freighter.Payload, RS interface {
 	freighter.Payload

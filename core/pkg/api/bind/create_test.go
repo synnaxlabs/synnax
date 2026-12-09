@@ -566,7 +566,7 @@ var _ = Describe("Create of an owned record", func() {
 			server,
 			func(ctx context.Context, tx gorp.Tx, req panelsRequest) (panelsResponse, error) {
 				err := svc.Panel.NewWriter(tx).CreateMany(ctx, &req.Panels)
-				return panelsResponse{Panels: req.Panels}, err
+				return panelsResponse(req), err
 			},
 			bind.Replay[panelsResponse, panel.Key]{
 				Index: svc.Panel.Idempotency(),
