@@ -89,5 +89,6 @@ var _ = Describe("Check: delete notes", Ordered, func() {
 		})
 		Expect(of).To(HaveLen(1))
 		Expect(of[0].Effect).To(Equal(impact.EffectRestrict))
+		Expect(of[0].Notes).To(Equal([]impact.Note{impact.NoteBareRebind}))
 	})
 })
