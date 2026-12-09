@@ -27,7 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
@@ -172,7 +172,7 @@ var _ = Describe(
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
 			n = testutil.NewNode(ctx)
-			l = MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l = MustOpenContext(layer.Open(ctx, n))
 			rk = rack.Rack{
 				Name:         "Plant rack",
 				Integrations: []string{broker.Integration},
@@ -502,7 +502,7 @@ var _ = Describe("Check: MQTT brokers stored before their channel references", f
 	It("Should refuse the delete of a channel that a stored broker binds, and keep "+
 		"a binding to a deleted channel through a heal", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
-		first := MustSucceed(svctestutil.OpenLayer(ctx, n))
+		first := MustSucceed(layer.Open(ctx, n))
 		rk := rack.Rack{Name: "Plant rack", Integrations: []string{broker.Integration}}
 		idx := channel.Channel{
 			Name:     UniqueChannelName(),
@@ -565,7 +565,7 @@ var _ = Describe("Check: MQTT brokers stored before their channel references", f
 			return gorp.WrapWriter[broker.Key, broker.Broker](tx).Set(ctx, b)
 		})).To(Succeed())
 
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 		deleteChannel := func(k channel.Key) error {
 			return n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Channel.NewWriter(tx).Delete(ctx, k, false)
