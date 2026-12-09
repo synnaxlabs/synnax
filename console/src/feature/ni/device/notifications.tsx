@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, NotFoundError } from "@synnaxlabs/client";
+import {
+  ni,
+  NotFoundError,
+  type rack,
+  type Synnax as Client,
+} from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -17,6 +22,7 @@ import { useEffect, useRef } from "react";
 import { z } from "zod";
 
 import { TYPED_HARDWARE } from "@/feature/ni/device/hardware";
+import { SCAN_TYPE } from "@/feature/ni/task/types";
 import { Device } from "@/platform/device";
 import type { Notifications } from "@/platform/notifications";
 
@@ -91,4 +97,14 @@ export const NOTIFICATION_RULE: Notifications.Rule = {
     }
   },
   warningsDelayed: true,
+};
+
+/** The NI scanner for the task notification rule. It finds configured devices in the
+ * typed device table. */
+export const SCANNER = {
+  scanType: SCAN_TYPE,
+  hasConfiguredDevice: async (client: Client, rack: rack.Key): Promise<boolean> =>
+    (await client.ni.devices.retrieve({ where: { rack: { eq: rack } } })).some(
+      ({ identifier }) => identifier != null,
+    ),
 };

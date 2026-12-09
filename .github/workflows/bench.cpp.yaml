@@ -46,10 +46,10 @@ on:
       cpus:
         description:
           The CPUs the benchmarks run on, as taskset reads them. Empty runs them on any
-          CPU.
+          CPU. Pinning to 2-7 gave no less noise on an unchanged commit.
         required: false
         type: string
-        default: 2-7
+        default: ""
       identical:
         description:
           Whether a binary with the same content in both builds runs too, to measure the
