@@ -60,8 +60,13 @@ var _ Branch = (*GRPCBranch)(nil)
 // Routing implements Branch.
 func (g *GRPCBranch) Routing() BranchRouting {
 	return BranchRouting{
-		Policy:   RoutingPolicyServeAlwaysPreferSecure,
-		Matchers: []cmux.Matcher{cmux.Any()},
+		Policy: RoutingPolicyServeAlwaysPreferSecure,
+		SettingsMatchers: []cmux.MatchWriter{
+			cmux.HTTP2MatchHeaderFieldPrefixSendSettings(
+				"content-type",
+				"application/grpc",
+			),
+		},
 	}
 }
 

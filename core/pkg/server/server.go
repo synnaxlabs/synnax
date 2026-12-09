@@ -64,7 +64,8 @@ type Config struct {
 	// Listeners is the set of addresses the server binds to. Every Listener serves the
 	// full set of Branches.
 	Listeners []Listener
-	// Branches is a list of branches to serve.
+	// Branches is a list of branches to serve. Each multiplexer tries the matchers of
+	// the Branches in this order.
 	Branches []Branch
 }
 
@@ -288,8 +289,18 @@ func (s *Server) startBranches(
 	)
 
 	listeners := make([]net.Listener, len(branches))
+	matchedSettings := false
 	for i, b := range branches {
-		listeners[i] = mux.Match(b.Routing().Matchers...)
+		r := b.Routing()
+		if len(r.SettingsMatchers) > 0 {
+			listeners[i] = mux.MatchWithWriters(r.SettingsMatchers...)
+		} else {
+			listeners[i] = mux.Match(r.Matchers...)
+		}
+		if matchedSettings {
+			listeners[i] = settingsAckListener{Listener: listeners[i]}
+		}
+		matchedSettings = matchedSettings || len(r.SettingsMatchers) > 0
 	}
 	bc := s.baseBranchContext(l)
 	for i, b := range branches {

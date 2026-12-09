@@ -137,7 +137,7 @@ func (p *secureProvider) baseTLSConfig(
 		ClientCAs:            p.certPool,
 		GetClientCertificate: p.getClientCert,
 		MinVersion:           tls.VersionTLS13,
-		NextProtos:           []string{"http/1.1", "h2"},
+		NextProtos:           []string{"h2", "http/1.1"},
 	}
 	if groups := p.KeyExchange.groups(); groups != nil {
 		cfg.CurvePreferences = groups

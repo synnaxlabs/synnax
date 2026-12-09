@@ -60,7 +60,7 @@ var _ Branch = (*SecureHTTPBranch)(nil)
 func (*SecureHTTPBranch) Routing() BranchRouting {
 	return BranchRouting{
 		Policy:   RoutingPolicyServeAlwaysPreferSecure,
-		Matchers: []cmux.Matcher{cmux.HTTP1Fast()},
+		Matchers: []cmux.Matcher{cmux.Any()},
 	}
 }
 
@@ -94,7 +94,13 @@ func (b *SecureHTTPBranch) Init(ctx BranchContext) {
 	}
 	base, cancel := context.WithCancel(context.Background())
 	b.endRequests = cancel
+	// The TLS multiplexer hands net/http a decrypted connection, so it serves HTTP/2 on
+	// TLS as unencrypted HTTP/2.
+	var protocols http.Protocols
+	protocols.SetHTTP1(true)
+	protocols.SetUnencryptedHTTP2(ctx.TLS != nil)
 	b.server = &http.Server{
+		Protocols: &protocols,
 		Handler: b.boundBodyRead(
 			cmp.Or(b.BodyReadTimeout, bodyReadTimeout),
 			allowAnyOrigin(mux),
