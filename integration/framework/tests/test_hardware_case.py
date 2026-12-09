@@ -274,7 +274,7 @@ class TestTrackTestOPCUAServers:
         case = _Case.__new__(_Case)
         HardwareCase.__init__(case, name="case", results_dir=Path("."))
         servers = Servers()
-        client = Client(servers, Servers())
+        client = Client(servers, Servers(), Servers())
         monkeypatch.setattr(case, "client", client, raising=False)
         case.delete_test_servers()
         keys: list[sy.opcua.server.Key] = [uuid4()]
