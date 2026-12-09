@@ -144,14 +144,14 @@ describe("NI device tree item", async () => {
   });
 
   it("should delete the device after the user confirms", async () => {
-    const dev = await createDevice(rack.key);
-    await renderMenuFor([dev]);
+    const name = await renderDeviceTree();
+    await openTreeRowContextMenu(name);
     fireEvent.click(await screen.findByText("Delete"));
-    await screen.findByText(`Are you sure you want to delete ${dev.name}?`);
+    await screen.findByText(`Are you sure you want to delete ${name}?`);
     fireEvent.click(findLastButton("Delete"));
     await waitFor(async () =>
       expect(
-        await client.ni.devices.retrieve({ where: { name: { eq: dev.name } } }),
+        await client.ni.devices.retrieve({ where: { name: { eq: name } } }),
       ).toHaveLength(0),
     );
   });
