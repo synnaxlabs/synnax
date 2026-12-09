@@ -49,18 +49,4 @@ private:
     int64_t total = 0;
     int64_t max = 0;
 };
-
-/// @brief runs body once per iteration of state, times each call, and reports P50,
-/// P99 and P100 with Latency::report. The two clock reads add about 20 to 50 ns to
-/// each iteration, so use it for operations that take a microsecond or more.
-template<typename F>
-void run_with_latency(benchmark::State &state, const F &body) {
-    Latency latency;
-    for (auto _: state) {
-        const auto start = std::chrono::steady_clock::now();
-        body();
-        latency.record(std::chrono::steady_clock::now() - start);
-    }
-    latency.report(state);
-}
 }

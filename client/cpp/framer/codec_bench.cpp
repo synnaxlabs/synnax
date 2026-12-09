@@ -12,8 +12,6 @@
 #include "benchmark/benchmark.h"
 
 #include "client/cpp/framer/framer.h"
-#include "x/cpp/bench/latency.h"
-
 namespace {
 constexpr size_t N_CHANNELS = 10;
 constexpr synnax::channel::Key INDEX_KEY = 100;
@@ -55,8 +53,7 @@ static void BM_CodecEncode(benchmark::State &state) {
         state.SkipWithError(err.message());
         return;
     }
-    x::bench::run_with_latency(state, [&] {
+    for (auto _: state)
         benchmark::DoNotOptimize(codec.encode(fr, out));
-    });
 }
 BENCHMARK(BM_CodecEncode)->Arg(1)->Arg(40)->Arg(400);
