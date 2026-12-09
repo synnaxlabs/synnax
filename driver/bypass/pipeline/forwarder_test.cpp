@@ -807,7 +807,7 @@ class SlowFactory final : public ::driver::pipeline::WriterFactory {
                     this->factory.max_gap.load(),
                     now - this->factory.last
                 );
-            std::this_thread::sleep_for(this->factory.delay);
+            std::this_thread::sleep_for(this->factory.delay.load());
             this->factory.last = std::chrono::steady_clock::now();
             this->factory.written++;
             return x::errors::NIL;
@@ -817,7 +817,8 @@ class SlowFactory final : public ::driver::pipeline::WriterFactory {
     };
 
 public:
-    const std::chrono::milliseconds delay;
+    /// @brief how long the Core takes each frame.
+    std::atomic<std::chrono::nanoseconds> delay;
     std::atomic<size_t> written = 0;
     /// @brief the longest time the Core sat idle between two writes.
     std::atomic<std::chrono::steady_clock::duration> max_gap;
@@ -928,8 +929,7 @@ TEST(ForwarderTest, PacesWritesToACoreSlowerThanTheTask) {
     while (server->written < 300) {
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(frames))));
         frames++;
-        // The writes before the Core takes its first frames hold no measure of its
-        // speed, so they do not wait.
+        // The first frames can take the Core longer than the frames after them.
         if (server->written >= 100)
             most_queued = std::max(most_queued, frames - server->written.load());
     }
@@ -994,6 +994,31 @@ TEST(ForwarderTest, PacesWritesAgainOnceTheBacklogOfAnOutageDrains) {
             most_queued = std::max(most_queued, frames - server->written.load());
     }
     EXPECT_LT(most_queued, 20);
+    ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should stop a write that waits behind frames that queued while the Core
+/// stalled after about the stall bound, even while the Core takes frames again.
+TEST(ForwarderTest, BoundsTheWaitOfAWriteBehindAStall) {
+    const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(0));
+    Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
+    ASSERT_NIL(forwarder.opened());
+    while (server->written < 200)
+        ASSERT_NIL(forwarder.write(frame(0)));
+    server->delay = std::chrono::milliseconds(30);
+    for (int i = 0; i < 500; i++)
+        ASSERT_NIL(forwarder.write(frame(0)));
+    server->delay = std::chrono::microseconds(1500);
+    ASSERT_EVENTUALLY_TRUE(server->written > 205);
+    auto longest = std::chrono::steady_clock::duration::zero();
+    for (int i = 0; i < 20; i++) {
+        const auto start = std::chrono::steady_clock::now();
+        ASSERT_NIL(forwarder.write(frame(0)));
+        longest = std::max(longest, std::chrono::steady_clock::now() - start);
+    }
+    // Without the bound, each write would wait for the hundreds of frames ahead of it.
+    EXPECT_LT(longest, std::chrono::milliseconds(100));
+    server->delay = std::chrono::milliseconds(0);
     ASSERT_NIL(forwarder.close());
 }
 

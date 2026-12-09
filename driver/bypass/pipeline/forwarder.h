@@ -117,13 +117,13 @@ struct ForwarderConfig {
 
 /// @brief delivers a task's frames and authority changes to the Core in order, on its
 /// own thread. While the Core writer is open, a task waits on the Core as it would on
-/// a direct Core writer: when the queue is full, and when the Core would take longer
-/// than LATE to send what the queue holds. A task does not wait on a Core that takes
-/// no op for STALL. It opens and reopens the Core
-/// writer after a transient Core error, and for up to ForwarderConfig::subject_wait
-/// while the Core refuses it for its control subject. Any other Core error stops it,
-/// drops and counts what it holds, and its next write returns that error. All methods
-/// are safe to call from one task thread.
+/// a direct Core writer: when the queue is full, and while the Core has paced ops to
+/// send. A write waits at most stall() in all, and not at all on a Core that takes no
+/// op for stall(). It opens and reopens the Core writer after a transient Core error,
+/// and for up to ForwarderConfig::subject_wait while the Core refuses it for its
+/// control subject. Any other Core error stops it, drops and counts what it holds, and
+/// its next write returns that error. All methods are safe to call from one task
+/// thread.
 class Forwarder {
     using Op = std::variant<x::telem::Frame, ::driver::pipeline::Authorities>;
 
@@ -132,12 +132,18 @@ class Forwarder {
     /// @brief how long the forwarder thread polls for an op before it sleeps. It polls
     /// only while ops come closer together than this.
     static constexpr std::chrono::nanoseconds SPIN = std::chrono::microseconds(50);
-    /// @brief the longest time the Core may take to send what the queue holds before a
-    /// write waits.
-    static constexpr std::chrono::nanoseconds LATE = std::chrono::milliseconds(5);
-    /// @brief how long the Core takes no op before it counts as stalled, so writes
-    /// stop waiting for it.
-    static constexpr std::chrono::nanoseconds STALL = std::chrono::milliseconds(50);
+    /// @brief the least time that stall() returns once the Core has sent an op.
+    static constexpr std::chrono::nanoseconds STALL_FLOOR = std::chrono::milliseconds(
+        2
+    );
+    /// @brief what stall() returns before the Core sends its first op, which can take
+    /// much longer than the ops after it.
+    static constexpr std::chrono::nanoseconds FIRST_STALL = std::chrono::milliseconds(
+        50
+    );
+    /// @brief how many times the average op cost stall() returns, when that is more
+    /// than STALL_FLOOR.
+    static constexpr int64_t STALL_COSTS = 8;
     /// @brief how long a task shows that it lags after a write waits for the queue to
     /// drain.
     static constexpr std::chrono::nanoseconds PACED_LAG = std::chrono::seconds(1);
@@ -221,7 +227,7 @@ class Forwarder {
     std::atomic<bool> reachable = false;
     /// @brief true once interrupt() ends the writes that wait for space.
     std::atomic<bool> interrupted = false;
-    /// @brief true while a write waits for the queue to drain below LATE.
+    /// @brief true while a write waits for the queue to drain.
     std::atomic<bool> pacing = false;
     /// @brief the steady clock time at which a write last waited for the queue to
     /// drain, in nanoseconds.
@@ -230,9 +236,6 @@ class Forwarder {
     std::condition_variable paced;
     /// @brief the steady clock time of the last op the Core took, in nanoseconds.
     std::atomic<int64_t> progressed{0};
-    /// @brief the steady clock time at which the op in flight started, in nanoseconds,
-    /// or 0 when none is in flight.
-    std::atomic<int64_t> sending_since{0};
     /// @brief the average time the Core takes to send one op, in nanoseconds.
     std::atomic<int64_t> op_cost{0};
     /// @brief how many ops op_cost averages over, about, so one slow op moves it
@@ -345,9 +348,10 @@ class Forwarder {
         if (!this->warn) return;
         const auto bytes = this->budget->used();
         const auto queued = this->queue_bytes.load(std::memory_order_relaxed);
-        // A pace lags only while the queue holds ops, so it clears once the queue
-        // empties.
-        const auto paced = queued > 0 &&
+        // A pace lags only while the queue holds ops or a write waits, so it clears
+        // once the queue empties.
+        const auto paced = (queued > 0 ||
+                            this->pacing.load(std::memory_order_relaxed)) &&
                            std::chrono::steady_clock::now().time_since_epoch().count() -
                                    this->paced_at.load(std::memory_order_relaxed) <
                                PACED_LAG.count();
@@ -436,10 +440,17 @@ class Forwarder {
     }
 
     /// @brief marks the queue as backlog once the Core is lost, which strands its
-    /// bytes in the budget and wakes a write that waits. Requires mu.
+    /// bytes in the budget and wakes a write that waits. Once a Core writer opens, the
+    /// stall clock starts from the open. Requires mu.
     void set_reachable(const bool value) {
         this->reachable = value;
-        if (value) return;
+        if (value) {
+            this->progressed.store(
+                std::chrono::steady_clock::now().time_since_epoch().count(),
+                std::memory_order_relaxed
+            );
+            return;
+        }
         const auto bytes = this->queue_bytes.load();
         this->budget->strand(bytes - this->backlog_bytes.load());
         this->backlog_bytes = bytes;
@@ -533,12 +544,7 @@ class Forwarder {
     x::errors::Error send(::driver::pipeline::Writer &writer) {
         while (!this->batch.empty() && !this->expired()) {
             const auto start = std::chrono::steady_clock::now();
-            this->sending_since.store(
-                start.time_since_epoch().count(),
-                std::memory_order_relaxed
-            );
             const auto err = this->apply(writer, this->batch.front().op);
-            this->sending_since.store(0, std::memory_order_relaxed);
             if (err) return err;
             const auto end = std::chrono::steady_clock::now();
             this->progressed.store(
@@ -546,11 +552,14 @@ class Forwarder {
                 std::memory_order_relaxed
             );
             const auto cost = this->op_cost.load(std::memory_order_relaxed);
-            const auto took = (end - start).count();
-            this->op_cost.store(
-                cost == 0 ? took : cost + (took - cost) / COST_WEIGHT,
-                std::memory_order_relaxed
-            );
+            // A stalled op stays out of the average, so the stall bound does not grow
+            // with each stall.
+            if (const auto took = (end - start).count();
+                cost == 0 || took < this->stall().count())
+                this->op_cost.store(
+                    cost == 0 ? took : cost + (took - cost) / COST_WEIGHT,
+                    std::memory_order_relaxed
+                );
             auto &entry = this->batch.front();
             this->queue_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
             this->queue_ops.fetch_sub(1, std::memory_order_relaxed);
@@ -574,42 +583,52 @@ class Forwarder {
         return x::errors::NIL;
     }
 
-    /// @brief returns true when the Core would take longer than LATE to send the ops
-    /// that the queue holds past its unpaced ops. Before the Core sends its first op,
-    /// the time the op in flight has taken stands in for the average.
+    /// @brief returns how long the Core takes no op, or a write waits, before the
+    /// Core counts as stalled.
+    [[nodiscard]] std::chrono::nanoseconds stall() const {
+        const auto cost = this->op_cost.load(std::memory_order_relaxed);
+        if (cost == 0) return FIRST_STALL;
+        return std::max(STALL_FLOOR, std::chrono::nanoseconds(STALL_COSTS * cost));
+    }
+
+    /// @brief returns true when the queue holds ops past its unpaced ops.
     [[nodiscard]] bool late() const {
-        auto cost = this->op_cost.load(std::memory_order_relaxed);
-        if (const auto since = this->sending_since.load(std::memory_order_relaxed);
-            cost == 0 && since != 0)
-            cost = std::chrono::steady_clock::now().time_since_epoch().count() - since;
-        const auto ops = static_cast<int64_t>(
-            this->queue_ops.load(std::memory_order_relaxed) -
-            this->unpaced_ops.load(std::memory_order_relaxed)
-        );
-        return ops * cost > LATE.count();
+        return this->queue_ops.load(std::memory_order_relaxed) >
+               this->unpaced_ops.load(std::memory_order_relaxed);
     }
 
     /// @brief waits while the queue is late, as a write to a direct Core writer waits
-    /// for the Core. It does not wait once the Core takes no op for STALL, loses the
-    /// writer, or interrupt() runs.
+    /// for the Core. It polls for SPIN before it sleeps. It does not wait once the Core
+    /// takes no op for stall(), loses the writer, or interrupt() runs. After stall() in
+    /// all, it stops waiting and unpaces the queue, so no later write waits on it.
     void wait_for_pace() {
+        if (!this->late()) return;
+        const auto began = std::chrono::steady_clock::now();
+        while (this->late() && std::chrono::steady_clock::now() - began < SPIN)
+            std::this_thread::yield();
         if (!this->late()) return;
         std::unique_lock lock(this->mu);
         this->pacing = true;
         x::defer::defer done([this] { this->pacing = false; });
         while (this->late() && this->reachable && !this->interrupted &&
                !this->closing && !this->err) {
+            const auto now = std::chrono::steady_clock::now();
+            const auto stall = this->stall();
+            if (now - began >= stall) {
+                this->unpaced_ops = this->queue_ops.load();
+                return;
+            }
             const auto last = std::chrono::steady_clock::time_point(
                 std::chrono::steady_clock::duration(
                     this->progressed.load(std::memory_order_relaxed)
                 )
             );
-            if (std::chrono::steady_clock::now() - last >= STALL) return;
+            if (now - last >= stall) return;
             this->paced_at.store(
-                std::chrono::steady_clock::now().time_since_epoch().count(),
+                now.time_since_epoch().count(),
                 std::memory_order_relaxed
             );
-            this->paced.wait_until(lock, last + STALL);
+            this->paced.wait_until(lock, std::min(last, began) + stall);
         }
     }
 
