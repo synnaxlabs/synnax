@@ -16,6 +16,8 @@ import {
   TimeStamp,
 } from "@synnaxlabs/x";
 
+import { clocksPair } from "@/vis/line/aether/pair/pair";
+
 // The number of x's last intervals that set its hold limit.
 const LAST_INTERVALS = 16;
 
@@ -168,16 +170,11 @@ class Intervals {
   }
 }
 
-// Returns true when the series of two clocks never pair by alignment: x and y each have
-// a clock, and the clocks differ.
-const apart = (x: Series, y: Series): boolean =>
-  x.clock !== y.clock && x.clock !== 0 && y.clock !== 0;
-
 // Returns true when y takes held samples of x: y has a clock, and no series of x pairs
 // with it.
 const holds = (xs: Series[], y: Series): boolean => {
   if (y.clock === 0) return false;
-  for (let i = 0; i < xs.length; i++) if (!apart(xs[i], y)) return false;
+  for (let i = 0; i < xs.length; i++) if (clocksPair(xs[i], y)) return false;
   return true;
 };
 
@@ -414,19 +411,15 @@ export class Hold {
     const ys = y.series;
     let anyHolds = false;
     for (let i = 0; i < ys.length && !anyHolds; i++) anyHolds = holds(xs, ys[i]);
+    if (anyHolds && xs.some((s) => s.dataType.isVariable))
+      throw new Error("cannot hold x of a variable length data type");
     const boundary = xTime == null ? null : lastStamp(xTime.series);
-    if (
-      !anyHolds ||
-      xTime == null ||
-      yTime == null ||
-      boundary == null ||
-      xs.some((s) => s.dataType.isVariable)
-    ) {
+    if (!anyHolds || xTime == null || yTime == null || boundary == null) {
       this.release();
       return x;
     }
     const helds = new Map<Series, Held>();
-    const out = xs.filter((s) => ys.some((t) => !apart(s, t)));
+    const out = xs.filter((s) => ys.some((t) => clocksPair(s, t)));
     ys.forEach((s, i) => {
       const time = yTime.series[i];
       if (!holds(xs, s) || s.length === 0) return;
@@ -448,6 +441,30 @@ export class Hold {
     this.helds.clear();
   }
 }
+
+/**
+ * @param x - the x series of a line whose x is a time, so its value at a stamp is the
+ * stamp.
+ * @param y - the y series of the line.
+ * @param yTime - the time of each series of y, or undefined when unknown.
+ * @returns the x series that pair with the series of y by alignment: those of x on a
+ * clock of y, and the time of each other y series. It returns x when every y series has
+ * a series of x to pair with, or the time of y is unknown.
+ */
+export const stamps = (
+  x: MultiSeries,
+  y: MultiSeries,
+  yTime: MultiSeries | undefined,
+): MultiSeries => {
+  const xs = x.series;
+  const ys = y.series;
+  if (yTime == null || !ys.some((s) => holds(xs, s))) return x;
+  const out = xs.filter((s) => ys.some((t) => clocksPair(s, t)));
+  ys.forEach((s, i) => {
+    if (holds(xs, s)) out.push(yTime.series[i]);
+  });
+  return new MultiSeries(out);
+};
 
 // Returns the held values of y's samples [start, end), relative to offset.
 const compute = (

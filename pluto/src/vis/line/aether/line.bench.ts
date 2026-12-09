@@ -425,13 +425,22 @@ interface LiveCase {
   perFrame: () => { bytes: number; draws: number };
 }
 
+interface LiveOptions {
+  // The frames between two flushes of the live series, or 0 for none.
+  flushEvery?: number;
+  // The samples that each frame adds to y.
+  step?: number;
+}
+
 /**
  * @param clocks - the clocks of x and y. On two clocks, x samples at half y's rate.
- * @param flushEvery - the frames between two flushes of the live series, or 0 for none.
- * @returns a function that adds LIVE_STEP samples to y, and as many as x takes in that
- * time, then renders one frame of the line.
+ * @returns a function that adds step samples to y, and as many as x takes in that time,
+ * then renders one frame of the line.
  */
-const mountLive = (clocks: 1 | 2, flushEvery = 0): LiveCase => {
+const mountLive = (
+  clocks: 1 | 2,
+  { flushEvery = 0, step = LIVE_STEP }: LiveOptions = {},
+): LiveCase => {
   const y = createLive(1, 1, LIVE_PREFILL);
   const xPeriod = clocks === 1 ? 1 : 2;
   const x = createLive(clocks, xPeriod, LIVE_PREFILL / xPeriod);
@@ -460,8 +469,8 @@ const mountLive = (clocks: 1 | 2, flushEvery = 0): LiveCase => {
       flush(y);
       flush(x);
     }
-    append(y, LIVE_STEP);
-    append(x, LIVE_STEP / xPeriod);
+    append(y, step);
+    append(x, step / xPeriod);
     component.render(RENDER_PROPS);
     bytes += uploaded(calls);
     draws += calls.filter((c) => c.op === "drawArraysInstanced").length;
@@ -479,8 +488,9 @@ const mountLive = (clocks: 1 | 2, flushEvery = 0): LiveCase => {
 test("render a live XY line", async ({ bench }) => {
   const cases = {
     "one clock": mountLive(1),
-    "one clock, flush every 50 frames": mountLive(1, 50),
+    "one clock, flush every 50 frames": mountLive(1, { flushEvery: 50 }),
     "two clocks": mountLive(2),
+    "two clocks, no new samples": mountLive(2, { step: 0 }),
   };
   await bench.compare(
     bench("one clock", cases["one clock"].frame),
@@ -489,6 +499,7 @@ test("render a live XY line", async ({ bench }) => {
       cases["one clock, flush every 50 frames"].frame,
     ),
     bench("two clocks", cases["two clocks"].frame),
+    bench("two clocks, no new samples", cases["two clocks, no new samples"].frame),
     LIVE_OPTS,
   );
   Object.entries(cases).forEach(([name, c]) => {

@@ -34,7 +34,6 @@ import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
 import { line } from "@/vis/line/aether";
-import { pair } from "@/vis/line/aether/pair";
 import { lineTest } from "@/vis/line/aether/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 
@@ -602,6 +601,115 @@ describe("line", () => {
           m.ySource.time = stamps([1, 2], 2);
           m.line.render(PROPS);
           expect(m.strips()).toEqual([]);
+        });
+
+        describe("an XY line", () => {
+          // x holds 10, 20, and 30 at 1, 2, and 3 s, and y's samples come half a second
+          // after each.
+          const mountXY = () => {
+            const m = mount([onClock([10, 20, 30], 1)], [onClock([1, 2, 3], 2)]);
+            m.xSource.time = stamps([1, 2, 3], 1);
+            m.ySource.time = stamps([1.5, 2.5, 3.5], 2);
+            return m;
+          };
+
+          it("should find the y sample under the target by its held x", () => {
+            expect(mountXY().line.findByXValue(PROPS, 20).value).toEqual({
+              x: 20,
+              y: 2,
+            });
+          });
+
+          it("should bound the y samples whose held x is in the window", () => {
+            expect(mountXY().line.yBounds({ lower: 15, upper: 25 }).bounds).toEqual({
+              lower: 2,
+              upper: 2,
+            });
+          });
+
+          it("should not build its held series again after yBounds reads other series", () => {
+            const m = mountXY();
+            const read = m.ySource.value.bind(m.ySource);
+            const other = new MultiSeries([onClock([1, 2, 3], 2)]);
+            vi.spyOn(m.ySource, "value").mockImplementation((props) => {
+              const result = read(props);
+              if (props?.extremesKept !== true) return result;
+              return { ...result, data: [result.data[0], other] };
+            });
+            // Returns the count of buffers that one render uploads.
+            const uploads = () => {
+              const before = m.calls.filter((c) => c.op === "bufferData").length;
+              m.line.render(PROPS);
+              return m.calls.filter((c) => c.op === "bufferData").length - before;
+            };
+            uploads();
+            const steady = uploads();
+            m.line.yBounds({ lower: 0, upper: 100 });
+            expect(uploads()).toBe(steady);
+          });
+
+          it("should delete the buffers of its held series when removed", () => {
+            const m = mountXY();
+            m.line.render(PROPS);
+            const deletes = () => m.calls.filter((c) => c.op === "deleteBuffer").length;
+            expect(deletes()).toBe(0);
+            m.remove();
+            expect(deletes()).toBe(2);
+          });
+        });
+
+        describe("an x that is a time", () => {
+          const SECONDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+          const ns = (seconds: number): number =>
+            Number(TimeStamp.seconds(seconds).valueOf());
+          const showing = (lower: number, upper: number): line.LineProps => ({
+            ...PROPS,
+            dataToDecimalScale: new scale.XY(
+              scale.Transform.scale<number>(ns(lower), ns(upper)).scale(0, 1),
+            ),
+          });
+          // Mounts x as the index of clock 1, and y on clock 2 at SECONDS.
+          const mountTime = (xSeconds: number[]) => {
+            const x = stamps(xSeconds, 1);
+            const m = mount(x.series, [
+              onClock(
+                SECONDS.map((s) => s * 10),
+                2,
+              ),
+            ]);
+            m.xSource.sorted = true;
+            m.xSource.time = x;
+            m.ySource.time = stamps(SECONDS, 2);
+            return m;
+          };
+
+          it("should draw y at its own stamps before the first stamp of x", () => {
+            const m = mountTime([6, 7, 8, 9, 10]);
+            m.line.render(showing(0, 11));
+            expect(m.strips()).toEqual([[0, 10]]);
+          });
+
+          it("should draw y across a pause of x past its hold limit", () => {
+            const m = mountTime([1, 2, 3, 8, 9, 10]);
+            m.line.render(showing(0, 11));
+            expect(m.strips()).toEqual([[0, 10]]);
+          });
+
+          it("should find the y sample at its own stamp", () => {
+            const m = mountTime([6, 7, 8, 9, 10]);
+            expect(m.line.findByXValue(showing(0, 11), ns(2)).value).toEqual({
+              x: ns(2),
+              y: 20,
+            });
+          });
+
+          it("should bound the y samples whose stamps are in the window", () => {
+            const m = mountTime([6, 7, 8, 9, 10]);
+            expect(m.line.yBounds({ lower: ns(1.5), upper: ns(3.5) }).bounds).toEqual({
+              lower: 20,
+              upper: 30,
+            });
+          });
         });
       });
 
@@ -1290,31 +1398,59 @@ describe("line", () => {
       const window = staticWindow(
         new TimeRange(start, start.add(TimeSpan.seconds(10))),
       );
-      const x = create({ channel: xKeys.data, xChannel: xKeys.data, window });
-      const y = create({ channel: yKeys.data, xChannel: xKeys.data, window });
-      await until(
-        [x, y],
-        () =>
-          x.value().time?.length === 10 &&
-          y.value().time?.length === 20 &&
-          x.value().status.variant !== "loading" &&
-          y.value().status.variant !== "loading",
-      );
-      const xr = x.value();
-      const yr = y.value();
-      const held = new pair.Hold().x(xr.data[1], xr.time, yr.data[1], yr.time);
-      const points = drawn(held, yr.data[1]).flatMap((op) =>
-        Array.from({ length: op.count }, (_, i) => [
-          Number(op.x.at(op.xOffset + i, true)),
-          Number(op.y.at(op.yOffset + i, true)),
-        ]),
+      const { gl, calls } = canvasTest.createGL();
+      const recorder = canvasTest.record();
+      (recorder as { gl: unknown }).gl = gl;
+      const props: line.LineProps = {
+        region: box.construct(0, 0, 800, 600),
+        dataToDecimalScale: new scale.XY(
+          scale.Transform.scale<number>(0, 10).scale(0, 1),
+        ),
+      };
+      recorder.resize(props.region, 1);
+      const h = renderAether(lineTest.Host, {
+        state: {},
+        render: recorder,
+        telem: { factories: [telem.createFactory(client)] },
+        registry: { [line.Line.TYPE]: line.Line },
+        children: {
+          line: {
+            type: line.Line.TYPE,
+            state: {
+              x: telem.channelData({
+                channel: xKeys.data,
+                xChannel: xKeys.data,
+                window,
+              }),
+              y: telem.channelData({
+                channel: yKeys.data,
+                xChannel: xKeys.data,
+                window,
+              }),
+              color: color.construct("#ff0000"),
+            },
+          },
+        },
+      });
+      const plotted = h.child<line.Line>("line");
+      // The y samples up to x's last stamp draw in strips, and a bridge joins the last.
+      await vi.waitFor(
+        () => {
+          calls.length = 0;
+          plotted.render(props);
+          const strips = calls.filter(
+            (c) =>
+              c.op === "drawArraysInstanced" &&
+              c.args[0] === canvasTest.GL_ENUMS.LINE_STRIP,
+          );
+          expect(math.sum(strips.map((c) => Number(c.args[2])))).toBe(19);
+        },
+        { timeout: 10_000 },
       );
       // y samples every 0.5 s hold the x sample of each whole second.
-      expect(points).toEqual(
-        Array.from({ length: 20 }, (_, k) => [Math.floor(k / 2), k]),
-      );
-      x.cleanup();
-      y.cleanup();
+      expect(
+        Array.from({ length: 10 }, (_, k) => plotted.findByXValue(props, k).value),
+      ).toEqual(Array.from({ length: 10 }, (_, k) => ({ x: k, y: 2 * k })));
     });
 
     it("should pair every reduced x sample with a y sample", async () => {

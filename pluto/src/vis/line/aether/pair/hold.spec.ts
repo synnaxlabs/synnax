@@ -278,6 +278,24 @@ describe("Hold", () => {
       expect(out.series[0]).toBe(xs.series.series[0]);
       expect(out.series[1].clock).toEqual(Y_CLOCK);
     });
+
+    it("should throw for an x of a variable length data type that y holds", () => {
+      const x = new Series({
+        data: ["a"],
+        dataType: DataType.STRING,
+        timeRange: RANGE,
+        clock: X_CLOCK,
+      });
+      const ys = multi([[[0], [1]]], Y_CLOCK);
+      expect(() =>
+        new pair.Hold().x(
+          new MultiSeries([x]),
+          new MultiSeries([stamps([1], X_CLOCK)]),
+          ys.series,
+          ys.time,
+        ),
+      ).toThrow("cannot hold x of a variable length data type");
+    });
   });
 
   describe("incremental build", () => {
@@ -471,5 +489,43 @@ describe("Hold", () => {
       hold.release();
       expect(second.map((s) => s.refCount)).toEqual([0, 0]);
     });
+  });
+});
+
+describe("stamps", () => {
+  const X = new MultiSeries([stamps([1, 2], X_CLOCK)]);
+
+  it("should give each y series on another clock its own time", () => {
+    const ys = multi(
+      [
+        [
+          [0, 0, 0],
+          [0.5, 1, 1.5],
+        ],
+      ],
+      Y_CLOCK,
+    );
+    const out = pair.stamps(X, ys.series, ys.time);
+    expect(out.series).toHaveLength(1);
+    expect(out.series[0]).toBe(ys.time.series[0]);
+  });
+
+  it("should keep the x series on the clock of another y series", () => {
+    const y = new MultiSeries([values([0], X_CLOCK), values([0], Y_CLOCK)]);
+    const yTime = new MultiSeries([stamps([1], X_CLOCK), stamps([1], Y_CLOCK)]);
+    const out = pair.stamps(X, y, yTime);
+    expect(out.series).toHaveLength(2);
+    expect(out.series[0]).toBe(X.series[0]);
+    expect(out.series[1]).toBe(yTime.series[1]);
+  });
+
+  it("should return x when every y series is on a clock of x", () => {
+    const ys = multi([[[0], [1]]], X_CLOCK);
+    expect(pair.stamps(X, ys.series, ys.time)).toBe(X);
+  });
+
+  it("should return x while the time of y is unknown", () => {
+    const ys = multi([[[0], [1]]], Y_CLOCK);
+    expect(pair.stamps(X, ys.series, undefined)).toBe(X);
   });
 });

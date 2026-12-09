@@ -96,6 +96,13 @@ type Result = telem.Result<[bounds.Bounds, MultiSeries]>;
 
 const isLoading = ({ status }: Result): boolean => status.variant === "loading";
 
+// Returns the x series that pair with the series of y by alignment. A sorted x is an
+// index or the time of y, so its value at a stamp is the stamp, and it still ascends.
+const pairedX = (hold: pair.Hold, x: Result, y: Result): MultiSeries =>
+  x.sorted === true
+    ? pair.stamps(x.data[1], y.data[1], y.time)
+    : hold.x(x.data[1], x.time, y.data[1], y.time);
+
 type LoadingState = "none" | "loading" | "fetching";
 
 const loadingState = (
@@ -359,7 +366,11 @@ interface InternalState {
   stopListeningYTelem?: destructor.Destructor;
   requestRender: render.Requestor;
   reducer: reduce.Reducer;
+  // Each of render, yBounds, and findByXValue reads its own series of x and y, so each
+  // keeps its own hold.
   hold: pair.Hold;
+  boundsHold: pair.Hold;
+  findHold: pair.Hold;
   // zoom is the log2 span of the last bounds drawn, and settleTimer runs until that
   // zoom has held for ZOOM_SETTLE.
   zoom?: number;
@@ -405,6 +416,8 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     i.background = theming.use(ctx).colors.gray.l0;
     i.reducer ??= new reduce.Reducer();
     i.hold ??= new pair.Hold();
+    i.boundsHold ??= new pair.Hold();
+    i.findHold ??= new pair.Hold();
     i.drawn ??= [];
     i.xBounds ??= bounds.INVALID;
     i.groupSize ??= 1;
@@ -422,6 +435,8 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     i.yTelem.cleanup?.();
     i.reducer.release();
     i.hold.release();
+    i.boundsHold.release();
+    i.findHold.release();
     i.requestRender("layout");
   }
 
@@ -478,7 +493,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
    * @returns the y bounds of this line's samples inside the window.
    */
   yBounds(axisWindow: bounds.Bounds): DataBounds {
-    const { xTelem, yTelem, hold } = this.internal;
+    const { xTelem, yTelem, boundsHold } = this.internal;
     const { shift } = this;
     const xWindow = {
       lower: axisWindow.lower + shift,
@@ -491,7 +506,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     const x = xTelem.value(valueProps);
     return {
       bounds: pair.windowBounds(
-        hold.x(x.data[1], x.time, yData, y.time),
+        pairedX(boundsHold, x, y),
         yData,
         xWindow,
         DEFAULT_OVERLAP_THRESHOLD,
@@ -502,7 +517,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
   }
 
   findByXValue(props: LineProps, axisTarget: number): FindResult {
-    const { xTelem, yTelem, hold } = this.internal;
+    const { xTelem, yTelem, findHold } = this.internal;
     const { shift } = this;
     const target = axisTarget + shift;
     const absolute = this.absolute(props);
@@ -512,7 +527,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     const yResult = yTelem.value(valueProps);
     const [xBounds] = xResult.data;
     const [, yData] = yResult.data;
-    const xData = hold.x(xResult.data[1], xResult.time, yData, yResult.time);
+    const xData = pairedX(findHold, xResult, yResult);
     let [index, series] = [-1, -1];
     xData.series.find((x, i) => {
       const v = x.binarySearch(target);
@@ -666,7 +681,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     // A gap in a source that has not loaded can hold samples not yet read.
     const complete = x.status.variant === "success" && y.status.variant === "success";
     const full = buildDrawOperations(
-      hold.x(x.data[1], x.time, y.data[1], y.time),
+      pairedX(hold, x, y),
       y.data[1],
       DEFAULT_OVERLAP_THRESHOLD,
       complete ? y.stretches : undefined,

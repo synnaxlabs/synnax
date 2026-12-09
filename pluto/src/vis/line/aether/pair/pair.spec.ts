@@ -319,7 +319,7 @@ describe("pair.forEach", () => {
     expect(pairsOf(xs, ys)).toEqual([{ x: 0, y: 0, start: 4n, end: 10n }]);
   });
 
-  it("should not pair series that only touch", () => {
+  it("should not pair series whose alignments only touch", () => {
     expect(pairsOf([xOf(shape(0n, 10))], [yOf(shape(10n, 10))])).toEqual([]);
   });
 
