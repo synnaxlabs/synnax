@@ -412,6 +412,18 @@ TEST(ScannerTest, testSearchesOnlyDaqmxExpert) {
     EXPECT_EQ(api->searched_experts, "daqmx");
 }
 
+/// @brief it should also search the PXI Platform Services expert where it is
+/// installed.
+TEST(ScannerTest, testSearchesPxiExpertWhereInstalled) {
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {unique_serial(), "NI PXIe-4303"},
+    });
+    api->experts = {"ni-pxi", "nisyscfg", "daqmx", "network"};
+    CoreScanner s(api);
+    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{}));
+    EXPECT_EQ(api->searched_experts, "daqmx,ni-pxi");
+}
+
 /// @brief it should fail with the missing NI-DAQmx error, and store no devices, when
 /// the NI-DAQmx expert is not installed.
 TEST(ScannerTest, testFailsWithoutDaqmxExpert) {
@@ -420,15 +432,29 @@ TEST(ScannerTest, testFailsWithoutDaqmxExpert) {
     });
     api->experts = {"nisyscfg", "network"};
     CoreScanner s(api);
-    const auto [found, err] = s.scanner.scan(common::ScannerContext{});
+    const auto err = s.scanner.scan(common::ScannerContext{}).second;
     ASSERT_OCCURRED_AS(err, x::lib::LOAD_ERROR);
     EXPECT_EQ(
         err.message(),
         driver::errors::missing_lib(daqmx::LIBRARY_INFO).message()
     );
-    EXPECT_TRUE(found.empty());
     EXPECT_TRUE(api->searched_experts.empty());
     EXPECT_TRUE(s.devices().empty());
+}
+
+/// @brief it should store the devices on the first scan after NI-DAQmx installs its
+/// expert, wherever the expert is in the list.
+TEST(ScannerTest, testFindsDevicesOnceDaqmxExpertInstalls) {
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {unique_serial(), "NI 9485"},
+    });
+    api->experts = {"nisyscfg", "network"};
+    CoreScanner s(api);
+    ASSERT_OCCURRED_AS_P(s.scanner.scan(common::ScannerContext{}), x::lib::LOAD_ERROR);
+    api->experts = {"nisyscfg", "network", "daqmx"};
+    ASSERT_NIL_P(s.scanner.scan(common::ScannerContext{.count = 1}));
+    EXPECT_EQ(api->searched_experts, "daqmx");
+    EXPECT_EQ(s.devices().size(), 1);
 }
 
 /// @brief it should read the link a chassis provides and the link a module connects

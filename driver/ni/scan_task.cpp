@@ -51,10 +51,14 @@ const std::size_t NO_DEVICES_LOG_MULTIPLIER = 12;
 const std::string MODEL_PREFIX = MAKE + " ";
 const std::regex IGNORED_MODEL("(cRIO|Unknown).*");
 /// @brief the NI System Configuration expert that lists NI-DAQmx devices. Tasks address
-/// a device by its NI-DAQmx name, so no other expert finds a device that a task can
-/// use. On NI Linux Real-Time, the searches of other experts delay hardware-timed
+/// a device by its NI-DAQmx name, so a task can use only the devices that this expert
+/// lists. On NI Linux Real-Time, the searches of other experts delay hardware-timed
 /// writes.
 const std::string DAQMX_EXPERT = "daqmx";
+/// @brief the System Configuration expert of PXI Platform Services. A host that has it
+/// also searches it, so that the scan keeps the PXI hardware that NI-DAQmx does not
+/// list. NI Linux Real-Time controllers do not have it.
+const std::string PXI_EXPERT = "ni-pxi";
 
 std::pair<Device, x::errors::Error>
 Scanner::parse_device(NISysCfgResourceHandle resource) {
@@ -182,7 +186,7 @@ Scanner::find(const common::ScannerContext &ctx) {
             this->session,
             NISysCfgFilterModeAll,
             this->filter,
-            DAQMX_EXPERT.c_str(),
+            this->experts.c_str(),
             &handles
         )) {
         // No hardware is a valid result: the stored hardware is then disconnected.
@@ -276,6 +280,8 @@ x::errors::Error Scanner::open() {
     char name[NISYSCFG_SIMPLE_STRING_LENGTH];
     char display_name[NISYSCFG_SIMPLE_STRING_LENGTH];
     char version[NISYSCFG_SIMPLE_STRING_LENGTH];
+    bool has_daqmx = false;
+    bool has_pxi = false;
     while (true) {
         if (const auto err = this->syscfg->NextExpertInfo(
                 expert_handles,
@@ -283,13 +289,15 @@ x::errors::Error Scanner::open() {
                 display_name,
                 version
             )) {
-            // NI-DAQmx installs its expert.
-            if (err.matches(errors::END_OF_ENUM))
-                return driver::errors::missing_lib(daqmx::LIBRARY_INFO);
-            return err;
+            if (!err.matches(errors::END_OF_ENUM)) return err;
+            break;
         }
-        if (name == DAQMX_EXPERT) break;
+        if (name == DAQMX_EXPERT) has_daqmx = true;
+        if (name == PXI_EXPERT) has_pxi = true;
     }
+    // NI-DAQmx installs its expert.
+    if (!has_daqmx) return driver::errors::missing_lib(daqmx::LIBRARY_INFO);
+    this->experts = has_pxi ? DAQMX_EXPERT + "," + PXI_EXPERT : DAQMX_EXPERT;
 
     if (const auto err = this->syscfg->CreateFilter(this->session, &this->filter))
         return err;
