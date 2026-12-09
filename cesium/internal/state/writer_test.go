@@ -1310,8 +1310,8 @@ var _ = Describe("Writer", func() {
 			Entry("one step after", int64(130), int64(130), true),
 			Entry("3 steps after", int64(150), int64(150), true),
 			Entry("more than 3 steps after", int64(151), int64(151), false),
-			Entry("at the last stamp", int64(90), int64(120), false),
-			Entry("before the last stamp", int64(90), int64(110), false),
+			Entry("at the last stamp", int64(125), int64(120), false),
+			Entry("before the last stamp", int64(125), int64(110), false),
 		)
 
 		It("Should never go on with a kept stretch whose end no stored pointer holds",
