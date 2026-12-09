@@ -46,7 +46,7 @@ class Hook:
             input=json.dumps(event),
             capture_output=True,
             text=True,
-            env={"PATH": f"{self.gh.bin_dir}:/usr/bin:/bin"},
+            env={"PATH": f"{self.gh.bin_dir}:/usr/bin:/bin", "GITHUB_TOKEN": "x"},
             check=True,
         ).stdout
         if not out:
@@ -79,6 +79,10 @@ class TestForcePush:
             "echo $(git push -f)",
             "bash -c 'git push --force'",
             "for b in a b; do git push -f origin $b; done",
+            "git push origin x \\\n  --force-with-lease",
+            "bash <<'EOF'\ngit push --force\nEOF",
+            "ssh host bash -s <<EOF\ngit push -f\nEOF",
+            "jq . <<< '{}'\ngit push -f\nfoo",
         ],
     )
     def test_should_deny_a_force_push(self, hook: Hook, command: str) -> None:
@@ -97,6 +101,9 @@ class TestForcePush:
             "git rebase origin/main",
             'git commit -m "never use git push --force"',
             "grep -- --force file",
+            "gh stack push",
+            "gh stack sync",
+            "gh stack rebase",
         ],
     )
     def test_should_allow_a_plain_push(self, hook: Hook, command: str) -> None:
@@ -115,6 +122,7 @@ class TestStash:
             "git stash clear",
             "git stash apply",
             "git stash apply stash@{0}",
+            "git stash drop",
         ],
     )
     def test_should_deny_a_shared_stack_change(self, hook: Hook, command: str) -> None:
@@ -153,6 +161,8 @@ class TestSlots:
             "vitest run",
             "eslint src",
             "tsc --noEmit",
+            "pnpm build:vite-plugin",
+            "pnpm dlx --package typescript@7 tsc --noEmit",
             "bazel build //driver/...",
             "bazel test //x:y",
         ],
@@ -177,6 +187,10 @@ class TestSlots:
             "tsc --version",
             "bazel info",
             "golangci-lint fmt ./x.go",
+            "pnpm add -D vitest",
+            "pnpm why eslint",
+            "pnpm -F console update turbo",
+            "env \\\n  GOOS=linux go version",
         ],
     )
     def test_should_allow_a_wrapped_or_light_command(
@@ -204,6 +218,15 @@ class TestMaintainerActions:
             "gh pr edit 1 --add-label x; gh pr edit 2 --add-label x; "
             "gh pr edit 3 --add-label x; gh pr edit 4 --add-label x",
             "for n in 1 2; do gh pr edit $n --add-label review/bot; done",
+            "gh pr edit --add-label b 1; gh pr edit --add-label b 2; "
+            "gh pr edit --add-label b 3; gh pr edit --add-label b 4",
+            "gh issue edit 1 2 3 4 --add-label x",
+            "gh api -X POST repos/o/r/pulls/5/reviews -f event=APPROVE",
+            "gh api graphql -f query='mutation { submitPullRequestReview(input: "
+            "{event: APPROVE}) }'",
+            "gh api -X PUT repos/o/r/pulls/5/reviews/1/dismissals -f message=x",
+            "gh api -X PUT repos/o/r/pulls/5/merge",
+            "gh api \\\n  -X PUT repos/o/r/branches/main/protection --input p.json",
         ],
     )
     def test_should_ask(self, hook: Hook, command: str) -> None:
@@ -222,6 +245,8 @@ class TestMaintainerActions:
             "gh api repos/o/r/rulesets",
             "gh api graphql -f query='{ repository { mergeQueue { entries } } }'",
             "gh pr edit 1 --add-label x && gh pr edit 2 --add-label x",
+            "gh pr edit 1 --add-label a --add-label b --remove-label c --add-label d",
+            "gh api -X POST repos/o/r/pulls/5/reviews -f event=COMMENT -f body=x",
             "gh pr comment 5 --body '@sedosaur explain'",
         ],
     )
@@ -239,6 +264,52 @@ class TestBodyEdit:
 
     def test_should_deny_a_rest_body_patch(self, hook: Hook) -> None:
         assert hook.run("gh api -X PATCH repos/o/r/pulls/5 -f body=x") == "deny"
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "gh api -X PATCH repos/o/r/pulls/5 --input - <<'EOF'\n{}\nEOF",
+            "gh api -X PATCH repos/o/r/issues/5 -f body=x",
+            "gh api graphql -f query='mutation { updatePullRequest(input: "
+            '{body: "x"}) }\'',
+            'gh pr edit 5 --body "New" && gh pr view 5 --json body --jq .body',
+            "gh pr view 5 --json title,body; gh pr edit 5 --body x",
+            'gh pr edit --body "New" 5',
+        ],
+    )
+    def test_should_deny_another_body_replacement(
+        self, hook: Hook, command: str
+    ) -> None:
+        assert hook.run(command) == "deny"
+
+    def test_should_look_up_the_named_repository(self, hook: Hook) -> None:
+        hook.run("gh pr edit 5 -R other/repo --body x")
+        call = hook.gh.calls()[-1]
+        assert call[:3] == ["pr", "view", "5"]
+        assert call[-2:] == ["--repo", "other/repo"]
+
+    def test_should_allow_the_edit_when_the_body_cannot_be_read(
+        self, hook: Hook
+    ) -> None:
+        hook.gh.fail("pr view", "no network")
+        assert hook.run('gh pr edit 5 --body "New text"') is None
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "gh pr edit 5 --body-file=b.md",
+            "gh pr edit 5 --body-file - < b.md",
+            "cat b.md | gh pr edit 5 --body-file -",
+            "cd sub && gh pr edit 5 --body-file c.md",
+        ],
+    )
+    def test_should_see_the_block_in_every_file_form(
+        self, hook: Hook, command: str
+    ) -> None:
+        (hook.path / "b.md").write_text(f"New\n\n{BLOCK}")
+        (hook.path / "sub").mkdir()
+        (hook.path / "sub" / "c.md").write_text(f"New\n\n{BLOCK}")
+        assert hook.run(command) is None
 
     def test_should_allow_a_body_file_with_the_block(self, hook: Hook) -> None:
         (hook.path / "b.md").write_text(f"New text\n\n{BLOCK}")
@@ -282,6 +353,13 @@ class TestSecrets:
             "printenv",
             "env | sort",
             "printenv | grep -i token",
+            "env | grep GITHUB",
+            "env | grep -v PATH",
+            "cat .env | head",
+            "cat ~/.aws/credentials | grep -v '^#'",
+            "gh auth token | tee /dev/stderr",
+            "gh auth token | cat",
+            "echo $GH_TOKEN | tee x",
             "export",
             "printenv GITHUB_TOKEN",
             'echo "$GITHUB_TOKEN"',
@@ -303,8 +381,13 @@ class TestSecrets:
     @pytest.mark.parametrize(
         "command",
         [
-            "env | grep PATH",
             "env | cut -d= -f1",
+            "env | grep -c GITHUB",
+            "env | sed 's/=.*//'",
+            "env | grep -i '^UV_\\|PYTHON' | sed 's/=.*/=x/'",
+            "cd x; cat > shapes.py <<'EOF'\nprint(env)\nEOF",
+            "security find-generic-password -s x -w | jq -r .app_id",
+            "cut -d= -f1 .env",
             "env GOOS=linux go version",
             "printenv HOME",
             "export FOO=1",

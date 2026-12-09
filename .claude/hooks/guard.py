@@ -32,6 +32,11 @@ _VARIABLE = re.compile(
     r"(?:^|[\s;&|(])([A-Za-z_]\w*)=(\"[^\"$`]*\"|'[^']*'|[^\s;&|$`(]+)"
 )
 _SHELLS = {"bash", "sh", "zsh"}
+_HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)\s*(['\"]?)([A-Za-z_][\w-]*)\2")
+# A shell with no `-c` before a heredoc runs the heredoc as its script.
+_SHELL_READS = re.compile(
+    r"(^|[\s;&|(/])(bash|sh|zsh)((?!\s+-\w*c\b)\s+[^;&|\s]+)*\s*$"
+)
 _KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "}"}
 _PREFIXES = {"sudo", "command", "exec", "time", "nohup", "builtin"}
 _SLOTS = {"go-slot", "node-slot", "bazel-slot"}
@@ -48,7 +53,7 @@ _KEY_FILES = re.compile(
 _TEST_PATH = re.compile(r"(^|/)(testutil|testdata|fixtures)/|(^|/)test_[^/]*$")
 
 
-@dataclass
+@dataclass(eq=False)
 class Segment:
     """One simple command of a shell line, with how its standard output leaves."""
 
@@ -58,11 +63,9 @@ class Segment:
     redirected: bool = False
     slots: set[str] = field(default_factory=set)
     next: "Segment | None" = None
-
-    @property
-    def printed(self) -> bool:
-        """The standard output reaches the transcript."""
-        return not (self.piped or self.captured or self.redirected)
+    prev: "Segment | None" = None
+    stdin: str | None = None
+    cwd: Path = Path()
 
 
 @dataclass
@@ -74,6 +77,7 @@ class Line:
     segments: list[Segment] = field(default_factory=list)
     heredocs: list[str] = field(default_factory=list)
     looped: bool = False
+    dir: Path = Path()
 
     @property
     def variables(self) -> dict[str, str]:
@@ -84,19 +88,22 @@ class Line:
         return found
 
 
-def _strip_heredocs(text: str, docs: list[str]) -> str:
+def _strip_heredocs(text: str, docs: list[str], scripts: list[str]) -> str:
     out: list[str] = []
     lines = text.split("\n")
     i = 0
     while i < len(lines):
         out.append(lines[i])
-        for m in re.finditer(r"<<(-?)\s*(['\"]?)([A-Za-z_][\w-]*)\2", lines[i]):
+        line = lines[i]
+        for m in _HEREDOC.finditer(line):
             body: list[str] = []
             i += 1
             while i < len(lines) and lines[i].strip() != m[3]:
                 body.append(lines[i])
                 i += 1
             docs.append("\n".join(body))
+            if _SHELL_READS.search(line[: m.start()]):
+                scripts.append(docs[-1])
         i += 1
     return "\n".join(out)
 
@@ -137,8 +144,12 @@ def _substitutions(word: str) -> list[str]:
 
 def parse(text: str, cwd: Path) -> Line:
     """Splits a shell line into simple commands."""
-    line = Line(text=text, cwd=cwd)
-    _parse_into(line, _strip_heredocs(text, line.heredocs), set(), False)
+    line = Line(text=text, cwd=cwd, dir=cwd)
+    scripts: list[str] = []
+    body = _strip_heredocs(text, line.heredocs, scripts).replace("\\\n", " ")
+    _parse_into(line, body, set(), False)
+    for script in scripts:
+        _parse_into(line, script, set(), False)
     return line
 
 
@@ -155,7 +166,7 @@ def _parse_into(line: Line, text: str, slots: set[str], captured: bool) -> None:
         seg.piped = seg.piped or piped
         if _finish(line, seg, slots):
             if prev is not None and prev.piped:
-                prev.next = seg
+                prev.next, seg.prev = seg, prev
             prev = seg
         seg = Segment(argv=[], captured=seg.captured)
 
@@ -197,6 +208,8 @@ def _parse_into(line: Line, text: str, slots: set[str], captured: bool) -> None:
                 i += 1
                 continue
             fd = argv.pop() if argv and argv[-1].isdigit() else ""
+            if tok == "<" and fd == "":
+                seg.stdin = target
             if ">" in tok and fd in ("", "1") and target not in ("2", "&2"):
                 seg.redirected = True
             if "&" in tok and fd == "" and tok.startswith("&"):
@@ -253,8 +266,25 @@ def _finish(line: Line, seg: Segment, slots: set[str]) -> bool:
     if not argv:
         return False
     argv[0] = os.path.basename(argv[0])
+    seg.cwd = line.dir
+    if argv[0] == "cd" and len(argv) > 1:
+        line.dir = line.dir / Path(_expand(line, argv[1])).expanduser()
     line.segments.append(seg)
     return True
+
+
+def _positionals(args: list[str], valued: set[str]) -> list[str]:
+    """Returns the arguments that are not flags or the values of flags."""
+    out: list[str] = []
+    skip = False
+    for arg in args:
+        if skip:
+            skip = False
+        elif arg in valued:
+            skip = True
+        elif not arg.startswith("-"):
+            out.append(arg)
+    return out
 
 
 def _value(argv: list[str], *names: str) -> str | None:
@@ -276,10 +306,10 @@ def _expand(line: Line, path: str) -> str:
     return re.sub(r"\$\{(\w+)\}|\$(\w+)", var, path)
 
 
-def _read(line: Line, path: str) -> str:
+def _read(line: Line, seg: Segment, path: str) -> str:
     try:
         p = Path(_expand(line, path)).expanduser()
-        p = p if p.is_absolute() else line.cwd / p
+        p = p if p.is_absolute() else seg.cwd / p
         return p.read_text()[:200_000] if p.stat().st_size < 200_000 else ""
     except (OSError, UnicodeDecodeError):
         return ""
@@ -289,12 +319,22 @@ def _texts(line: Line, seg: Segment) -> str:
     """Returns the text a gh command sends: inline values, heredocs, and files."""
     parts = [line.text, *line.heredocs]
     argv = seg.argv
-    for i, arg in enumerate(argv[:-1]):
-        val = argv[i + 1]
-        if arg in ("--body-file", "--input") or (arg == "-F" and "=" not in val):
-            parts.append(_read(line, val) if val != "-" else "")
+    files: list[str] = []
+    for i, arg in enumerate(argv):
+        val = argv[i + 1] if i + 1 < len(argv) else ""
+        if arg.startswith(("--body-file=", "--input=")):
+            files.append(arg.split("=", 1)[1])
+        elif arg in ("--body-file", "--input") or (arg == "-F" and "=" not in val):
+            files.append(val)
         elif arg in _FIELDS and "=@" in val:
-            parts.append(_read(line, val.split("=@", 1)[1]))
+            files.append(val.split("=@", 1)[1])
+    for path in files:
+        if path != "-":
+            parts.append(_read(line, seg, path))
+        elif seg.stdin:
+            parts.append(_read(line, seg, seg.stdin))
+        elif seg.prev is not None and seg.prev.argv[0] == "cat":
+            parts.extend(_read(line, seg.prev, f) for f in seg.prev.argv[1:])
     return "\n".join(parts)
 
 
@@ -335,7 +375,7 @@ def check_stash(line: Line, seg: Segment) -> str | None:
         return None
     sub = args[1] if len(args) > 1 else ""
     rest = args[2:] if not sub.startswith("-") else args[1:]
-    if sub in ("list", "show", "drop"):
+    if sub in ("list", "show") or (sub == "drop" and rest):
         return None
     message = any(
         a in ("-m", "--message")
@@ -352,7 +392,8 @@ def check_stash(line: Line, seg: Segment) -> str | None:
         "another session's changes. Prefer a WIP commit. If you must stash: "
         "`git stash push -u -m <unique-tag>`, find its SHA with "
         "`git stash list --format='%H %gs'`, restore with `git stash apply <sha>` "
-        "(never pop), then `git stash drop` the entry you found again by its tag."
+        "(never pop), then find the entry again by its tag and run "
+        "`git stash drop stash@{n}` with its current index."
     )
 
 
@@ -361,6 +402,14 @@ def check_stash(line: Line, seg: Segment) -> str | None:
 _HEAVY_NODE = {"test", "build", "lint", "check-types", "typecheck", "vitest", "tsc"}
 _HEAVY_NODE |= {"eslint", "turbo", "coverage"}
 _QUIET = {"version", "--version", "-v", "help", "--help", "-h"}
+
+
+def _pnpm_script(args: list[str]) -> str:
+    """Returns the script or binary a pnpm call runs, or its command."""
+    pos = _positionals(args, {"-F", "--filter", "-C", "--dir", "--package"})
+    while pos and pos[0] in ("exec", "run", "dlx"):
+        pos = pos[1:]
+    return pos[0] if pos else ""
 
 
 def _slot_family(argv: list[str]) -> str | None:
@@ -373,7 +422,7 @@ def _slot_family(argv: list[str]) -> str | None:
         return "go-slot"
     if head in ("vitest", "eslint", "tsc", "turbo"):
         return "node-slot"
-    if head == "pnpm" and _HEAVY_NODE & set(args):
+    if head == "pnpm" and _pnpm_script(args).split(":")[0] in _HEAVY_NODE:
         return "node-slot"
     if head in ("bazel", "bazelisk") and args[:1] in (["build"], ["test"], ["run"]):
         return "bazel-slot"
@@ -415,6 +464,16 @@ def _gh(seg: Segment) -> list[str] | None:
     return out
 
 
+def _repo(seg: Segment) -> str | None:
+    return _value(seg.argv, "-R", "--repo")
+
+
+_EDIT_VALUED = {"-t", "--title", "-b", "--body", "-F", "--body-file", "-B", "--base"}
+_EDIT_VALUED |= {"-m", "--milestone", "--add-label", "--remove-label"}
+_EDIT_VALUED |= {"--add-assignee", "--remove-assignee", "--add-reviewer"}
+_EDIT_VALUED |= {"--remove-reviewer", "--add-project", "--remove-project"}
+
+
 def _api(args: list[str]) -> tuple[str, str]:
     """Returns the method and path of a `gh api` call."""
     method = (_value(args, "-X", "--method") or "").upper()
@@ -440,13 +499,14 @@ def _api(args: list[str]) -> tuple[str, str]:
     return method, path
 
 
-def _current_body(line: Line, pr: str | None) -> str | None:
+def _current_body(seg: Segment, pr: str | None, repo: str | None) -> str | None:
     import subprocess  # Only this rare check needs it: it is slow to import.
 
     cmd = ["gh", "pr", "view", *([pr] if pr else []), "--json", "body", "--jq", ".body"]
+    cmd += ["--repo", repo] if repo else []
     try:
         out = subprocess.run(
-            cmd, cwd=line.cwd, capture_output=True, text=True, timeout=15, check=True
+            cmd, cwd=seg.cwd, capture_output=True, text=True, timeout=15, check=True
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -464,29 +524,38 @@ def check_body(line: Line, seg: Segment) -> str | None:
     args = _gh(seg)
     if not args:
         return None
-    pr: str | None = None
+    pr, repo, graphql = None, _repo(seg), False
     if args[:2] == ["pr", "edit"]:
         flags = ("-b", "--body", "-F", "--body-file")
         if not any(
             a in flags or a.startswith(("--body=", "--body-file=")) for a in args
         ):
             return None
-        pr = next((a for a in args[2:] if not a.startswith("-")), None)
+        pr = next(iter(_positionals(args[2:], _EDIT_VALUED)), None)
     elif args[0] == "api":
         method, path = _api(args)
-        m = re.search(r"pulls/(\d+)$", path)
-        if not (m and method == "PATCH" and any(a.startswith("body=") for a in args)):
-            return None
-        pr = m[1]
+        if path == "graphql":
+            text = _texts(line, seg)
+            graphql = bool(re.search(r"updatePullRequest[\s\S]*body", text))
+            if not graphql:
+                return None
+        else:
+            m = re.search(r"repos/([^/]+/[^/]+)/(?:pulls|issues)/(\d+)$", path)
+            sends = any(a.startswith(("body=", "--input")) for a in args)
+            if not (m and method == "PATCH" and sends):
+                return None
+            repo, pr = m[1], m[2]
     else:
         return None
     if SEDOSAUR_START in _texts(line, seg):
         return None
-    if any(_fetches_body(s) for s in line.segments):
+    before = line.segments[: next(i for i, s in enumerate(line.segments) if s is seg)]
+    if any(_fetches_body(s) and not _leaks(s) for s in before):
         return None
-    current = _current_body(line, pr)
-    if current is not None and SEDOSAUR_START not in current:
-        return None
+    if not graphql:
+        current = _current_body(seg, pr, repo)
+        if current is None or SEDOSAUR_START not in current:
+            return None
     return (
         "This replaces the PR body, and the new body has no Sedosaur block "
         f"(`{SEDOSAUR_START}` to `<!-- /sedosaur_comment -->`), so it would drop the "
@@ -499,6 +568,7 @@ def check_body(line: Line, seg: Segment) -> str | None:
 
 # Actions for a maintainer
 
+_APPROVE = re.compile(r"(add|submit)PullRequestReview[\s\S]*APPROVE")
 _QUEUE = re.compile(r"dequeuePullRequest|enqueuePullRequest[\s\S]*\bjump\b")
 _PROTECTION = re.compile(
     r"(create|update|delete)(BranchProtectionRule|RepositoryRuleset)"
@@ -523,6 +593,12 @@ def check_maintainer(line: Line, seg: Segment) -> str | None:
         return None
     if path == "graphql":
         text = _texts(line, seg)
+        if _APPROVE.search(text):
+            return "Approving a PR is a maintainer's review."
+        if "dismissPullRequestReview" in text:
+            return "This dismisses a review."
+        if "mergePullRequest" in text:
+            return "This merges a PR outside the merge queue."
         if _QUEUE.search(text):
             return "Removing a PR from the merge queue or jumping it is a queue call."
         if _PROTECTION.search(text):
@@ -530,6 +606,12 @@ def check_maintainer(line: Line, seg: Segment) -> str | None:
         return None
     if method not in _MUTATING:
         return None
+    if re.search(r"pulls/\d+/reviews$", path) and "event=APPROVE" in args:
+        return "Approving a PR is a maintainer's review."
+    if re.search(r"pulls/\d+/reviews/\d+/dismissals$", path):
+        return "This dismisses a review."
+    if re.search(r"pulls/\d+/merge$", path):
+        return "This merges a PR outside the merge queue."
     if "pending_deployments" in path:
         return "This approves or rejects a deployment gate."
     if "/rulesets" in path or re.search(r"/branches/[^/]+/protection", path):
@@ -547,7 +629,8 @@ def check_labels(line: Line) -> str | None:
         if args[1:2] == ["edit"] and args[0] in ("pr", "issue"):
             if not any(a.startswith(("--add-label", "--remove-label")) for a in args):
                 continue
-            nums = [a for a in args[2:] if not a.startswith("-")][:1]
+            nums = _positionals(args[2:], _EDIT_VALUED)
+            nums = nums if args[0] == "issue" else nums[:1]
         elif args[0] == "api" and _api(args)[0] in _MUTATING:
             nums = re.findall(r"issues/(\S+?)/labels", _api(args)[1])
         else:
@@ -562,16 +645,54 @@ def check_labels(line: Line) -> str | None:
 # Secrets
 
 
-def _env_filtered(seg: Segment) -> bool:
-    nxt = seg.next
-    if nxt is None:
-        return seg.captured or seg.redirected
-    head, args = nxt.argv[0], nxt.argv[1:]
-    if head in ("grep", "rg"):
-        return not any(_SECRET_NAME.search(a.upper()) for a in args)
+_PASS = {"cat", "head", "tail", "grep", "rg", "sed", "awk", "sort", "uniq", "tee"}
+_PASS |= {"less", "more", "tr", "column", "nl", "base64", "xxd", "od", "strings"}
+
+
+def _hides(seg: Segment) -> bool:
+    """The command drops the values it reads and keeps at most the names."""
+    head, args = seg.argv[0], seg.argv[1:]
     if head == "wc":
         return True
-    return head == "cut" and ("-f1" in args or _value(args, "-f") == "1")
+    if head == "cut":
+        return "-f1" in args or _value(args, "-f") == "1"
+    if head == "sed":
+        return any(re.fullmatch(r"s(.)=\.\*\1[^&\\]*\1g?", a) for a in args)
+    return head in ("grep", "rg") and any(
+        re.fullmatch(r"-\w*[qclL]\w*", a) for a in args
+    )
+
+
+def _leaks(seg: Segment) -> bool:
+    """The standard output of the segment reaches the transcript."""
+    cur = seg
+    while cur.piped:
+        nxt = cur.next
+        if nxt is None or _hides(nxt) or nxt.argv[0] not in _PASS:
+            return False
+        cur = nxt
+    return not (cur.captured or cur.redirected)
+
+
+def _env_grep_safe(seg: Segment) -> bool:
+    """`env | grep PATTERN` matches no line of a secret in this environment. The hook
+    runs in the same environment as the agent's shell."""
+    nxt = seg.next
+    if nxt is None or nxt.argv[0] != "grep" or nxt.next is not None:
+        return False
+    flags = "".join(a[1:] for a in nxt.argv[1:] if re.fullmatch(r"-[a-zA-Z]+", a))
+    pos = [a for a in nxt.argv[1:] if not a.startswith("-")]
+    if "v" in flags or len(pos) != 1:
+        return False
+    pattern = pos[0] if "E" in flags else pos[0].replace("\\|", "|")
+    try:
+        found = re.compile(pattern, re.IGNORECASE if "i" in flags else 0)
+    except re.error:
+        return False
+    return not any(
+        found.search(f"{k}={v}") and _SECRET_NAME.search(k.upper())
+        for k, v in os.environ.items()
+    )
 
 
 def check_secrets(line: Line, seg: Segment) -> str | None:
@@ -585,17 +706,18 @@ def check_secrets(line: Line, seg: Segment) -> str | None:
     if head in ("printenv", "env", "export", "set") and not [
         a for a in args if not a.startswith("-")
     ]:
-        if head in ("export", "set") and not args and seg.printed:
+        if head in ("export", "set") and not args and _leaks(seg):
             return f"`{head}` with no arguments prints every secret in the environment."
-        if head in ("printenv", "env") and not _env_filtered(seg):
+        if head in ("printenv", "env") and _leaks(seg) and not _env_grep_safe(seg):
             return (
-                f"`{head}` with no filter prints every secret in the environment. "
-                f"Print one variable that is not a secret, or filter by name: `{head} "
-                "| cut -d= -f1`."
+                f"`{head}` prints every secret in the environment, and a filter such "
+                "as grep prints whole `NAME=value` lines. Print one variable that is "
+                f"not a secret with `printenv NAME`, or list names: `{head} | cut "
+                "-d= -f1`."
             )
-    if head == "printenv" and seg.printed and any(_SECRET_NAME.search(a) for a in args):
+    if head == "printenv" and _leaks(seg) and any(_SECRET_NAME.search(a) for a in args):
         return f"This prints a secret into the transcript. {safe}"
-    if head in ("echo", "printf") and seg.printed:
+    if head in ("echo", "printf") and _leaks(seg):
         for a in args:
             for name in re.findall(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)", a):
                 if _SECRET_NAME.search(name.upper()):
@@ -615,14 +737,14 @@ def check_secrets(line: Line, seg: Segment) -> str | None:
                 continue
             if head == "sed" and any(x.startswith("-i") for x in args):
                 continue
-            if not quiet and seg.printed:
+            if not quiet and _leaks(seg):
                 return (
                     f"`{a}` holds secrets, and `{head}` prints them into the "
-                    f"transcript. Read only the names you need, such as `grep -o "
-                    f"'^[A-Z_]*=' {a}`. {safe}"
+                    "transcript. Read only the names you need, such as `cut -d= -f1 "
+                    f"{a}`. {safe}"
                 )
     gh = _gh(seg) or []
-    if gh[:2] == ["auth", "token"] and seg.printed:
+    if gh[:2] == ["auth", "token"] and _leaks(seg):
         return f"`gh auth token` prints a live token. {safe}"
     if gh[:2] == ["auth", "status"] and "--show-token" in gh:
         return f"`--show-token` prints a live token. {safe}"
@@ -637,7 +759,7 @@ def check_secrets(line: Line, seg: Segment) -> str | None:
         ["find-generic-password"],
         ["find-internet-password"],
     )
-    if password and ("-w" in args or "-g" in args) and seg.printed:
+    if password and ("-w" in args or "-g" in args) and _leaks(seg):
         return f"`security {args[0]} -w` prints the password. {safe}"
     return None
 

@@ -136,7 +136,9 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
   approval, `@sedosaur dismiss`, a deploy gate, `--admin`, a merge queue change, branch
   protection, or labels on more than 3 PRs. The reason it gives names the right command.
   To add a check, write a function, add it to `SEGMENT_DENY` or `decide`, and add specs
-  to `tests/test_guard.py`. A check that fails lets the command run.
+  to `tests/test_guard.py`. A check that fails lets the command run. Git tracks
+  `.claude/settings.json`, and a pull overwrites an untracked copy with no warning: keep
+  personal settings in `.claude/settings.local.json`.
 
 ## Toolchain bootstrap
 
