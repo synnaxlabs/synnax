@@ -40,6 +40,7 @@ describe("createTestClient", () => {
 
   it("should retry a request without writing to the console", async () => {
     const client = createTestClient();
+    await client.connect();
     const realFetch = globalThis.fetch;
     let failures = 0;
     const fetchSpy = vi
