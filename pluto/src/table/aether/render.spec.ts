@@ -24,7 +24,7 @@ const REGION = box.construct(0, 0, COLUMNS * CELL_WIDTH, ROWS * CELL_HEIGHT);
 const KEY = `${table.Table.TYPE}-table`;
 
 // mount draws a table of 20 value cells on the real canvas and loop, then clears the
-// stats of its first frame. The table keeps its default render interval of 1 s.
+// stats of its first frame.
 const mount = () => {
   const m = mountCanvas({
     region: REGION,
@@ -77,11 +77,11 @@ describe("table render counts", () => {
     expect(countGlyphs(m.recorder.upper2d.calls)).toBe(CELLS);
   });
 
-  it("should draw one frame each second while nothing changes", () => {
+  it("should draw no frame and ask for none while nothing changes", () => {
     const m = mount();
     vi.advanceTimersByTime(TimeSpan.seconds(2).milliseconds);
-    const { frames, requests } = m.stats();
-    expect(frames).toHaveLength(2);
-    expect(requests[KEY]).toMatchObject({ renders: 2, text: 2 * CELLS });
+    const { frames, idleFrames } = m.stats();
+    expect(frames).toHaveLength(0);
+    expect(idleFrames).toBe(0);
   });
 });

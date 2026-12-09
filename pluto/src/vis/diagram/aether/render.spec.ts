@@ -17,8 +17,6 @@ import { value } from "@/vis/value/aether";
 
 const VALUES = 100;
 const REGION = box.construct(0, 0, 1000, 1000);
-// The interval that the schematic gives its diagram.
-const AUTO_RENDER_INTERVAL = TimeSpan.seconds(1);
 const KEY = `${diagram.Diagram.TYPE}-diagram`;
 
 // mount draws a diagram of 100 values on the real canvas and loop, then clears the
@@ -34,7 +32,6 @@ const mount = () => {
     zoom: 1,
     region: REGION,
     visible: true,
-    autoRenderInterval: AUTO_RENDER_INTERVAL.milliseconds,
   });
   const sources = Array.from({ length: VALUES }, (_, i) => {
     const source = telemTest.source<string>("0");
@@ -75,11 +72,11 @@ describe("diagram render counts", () => {
     expect(countGlyphs(m.recorder.upper2d.calls)).toBe(VALUES);
   });
 
-  it("should draw one frame each second while nothing changes", () => {
+  it("should draw no frame and ask for none while nothing changes", () => {
     const m = mount();
     vi.advanceTimersByTime(TimeSpan.seconds(2).milliseconds);
-    const { frames, requests } = m.stats();
-    expect(frames).toHaveLength(2);
-    expect(requests[KEY]).toMatchObject({ renders: 2, text: 2 * VALUES });
+    const { frames, idleFrames } = m.stats();
+    expect(frames).toHaveLength(0);
+    expect(idleFrames).toBe(0);
   });
 });
