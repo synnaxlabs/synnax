@@ -623,6 +623,7 @@ sequence computed_late {
     stage computed_late_second {
         late_visits = late_visits + 1
         late_visits -> computed_late_second_ready
+        0 -> computed_late_out
         computed_late_to_first => late_first
     }
 }
@@ -976,10 +977,11 @@ class Variables(ArcCase):
         self.wait_for_eq("i64_final", 6)
         self.wait_for_eq("str_final", "x?")
 
-        self.writer.write("channel_read_bool", 0)
-        self.wait_for_eq("bool_initial", 1)
+        # The literal section left both bool outputs at 1, so expect 0 from each.
         self.writer.write("channel_read_bool", 1)
-        self.wait_for_eq("bool_final", 1)
+        self.wait_for_eq("bool_initial", 0)
+        self.writer.write("channel_read_bool", 0)
+        self.wait_for_eq("bool_final", 0)
 
     def _verify_inline_inheritance(self) -> None:
         self.log("=== inherited into inline stage/sequence ===")
@@ -1186,11 +1188,13 @@ class Variables(ArcCase):
 
         # A stage stateful initializes on the first entry from a sequence variable,
         # keeps that value across re-entry, and keeps a written value the same way.
+        # The second stage clears the output, so each value after re-entry is new.
         self.writer.write("computed_late_start", 1)
         self.writer.write("computed_late_fire", 1)
         self.wait_for_eq("computed_late_out", 21)
         self.writer.write("computed_late_to_second", 1)
         self.wait_for_eq("computed_late_second_ready", 1)
+        self.wait_for_eq("computed_late_out", 0)
         self.writer.write("computed_late_to_first", 1)
         self.writer.write("computed_late_fire", 1)
         self.wait_for_eq("computed_late_out", 21)
@@ -1199,6 +1203,7 @@ class Variables(ArcCase):
         self.wait_for_eq("computed_late_out", 7)
         self.writer.write("computed_late_to_second", 1)
         self.wait_for_eq("computed_late_second_ready", 2)
+        self.wait_for_eq("computed_late_out", 0)
         self.writer.write("computed_late_to_first", 1)
         self.writer.write("computed_late_fire", 1)
         self.wait_for_eq("computed_late_out", 7)
