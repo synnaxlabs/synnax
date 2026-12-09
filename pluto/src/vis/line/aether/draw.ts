@@ -35,8 +35,8 @@ export interface DrawOperation {
   /** The stretch of the op's y series, or undefined when it is unknown. */
   stretch?: bigint;
   /**
-   * True when the op starts at the last sample of the op before it in time, as the tail
-   * of a reduced op does. The two hold the same span, so only this joins them.
+   * True when the op goes on from the last sample of the op before it in time, as the
+   * tail of a reduced op does. The two hold the same span, so only this joins them.
    */
   continues?: boolean;
 }

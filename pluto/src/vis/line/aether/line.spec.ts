@@ -663,6 +663,37 @@ describe("line", () => {
         ]);
       });
 
+      // The shader compares each segment with its neighbors by distance, so the samples
+      // that a run and its edge segments share must hold the same values.
+      it.each([
+        { beside: "distinct", x: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], head: 3, tail: 3 },
+        { beside: "equal", x: [0, 1, 2, 2, 4, 5, 6, 6, 8, 9], head: 4, tail: 4 },
+      ])(
+        "should place the samples at each end of a run as its edge segments do, with $beside samples beside them",
+        ({ x, head, tail }) => {
+          const time = { start: 0, end: 100 };
+          const y = x.map((v) => 10 * v + 10);
+          const m = mount([series(x, 0n, time)], [series(y, 0n, time)]);
+          m.line.render(PROPS);
+          const set = (name: string): unknown[] =>
+            m.calls
+              .filter((c) => (c.args[0] as { name?: string } | null)?.name === name)
+              .map((c) => c.args[1]);
+          // The edge segments place their samples in clip space themselves.
+          expect(set("u_count")).toEqual([x.length, 0]);
+          expect(set("u_head")).toEqual([head]);
+          expect(set("u_tail")).toEqual([tail]);
+          const ends = Array.from(set("u_ends")[0] as Float32Array);
+          const upload = m.calls.filter((c) => c.op === "bufferData").at(-1);
+          const edges = Array.from(upload?.args[1] as Float32Array);
+          // The first edge segment holds samples 0 to 2 from its start, and the last
+          // holds samples 7 to 9 from the sample before it.
+          expect(ends.slice(0, 6)).toEqual(edges.slice(2, 8));
+          expect(ends.slice(10)).toEqual(edges.slice(10, 16));
+          expect(ends.slice(6, 10)).toEqual([x[3], y[3], x[6], y[6]]);
+        },
+      );
+
       it("should blend premultiplied color only while it draws", () => {
         const m = mount([X1, X2], [Y1, Y2]);
         const from = m.calls.length;
