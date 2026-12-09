@@ -85,6 +85,9 @@ type scanner struct {
 	brokers brokers
 	// rack is the rack of the scan task. A command names a broker on this rack.
 	rack rack.Key
+	// operationTimeout bounds one connect, subscribe, or publish of a probe, a test, or
+	// a browse.
+	operationTimeout time.Duration
 }
 
 var _ driver.Scanner[broker.Broker] = (*scanner)(nil)
@@ -138,7 +141,7 @@ func (s *scanner) Check(ctx context.Context, b broker.Broker) error {
 	// A task can connect while the probe runs, and a broker drops the older of two
 	// sessions with one client ID.
 	cfg.clientID = deriveClientID(b.Key.String() + "/probe")
-	return probe(ctx, s.ins, cfg)
+	return probe(ctx, s.ins, cfg, s.operationTimeout)
 }
 
 // Exec implements driver.Scanner.
@@ -187,8 +190,15 @@ func unmarshalArgs(cmd task.Command, args any) error {
 
 // probe reports whether a client can connect to the broker of cfg. Its error is a
 // driver.Failure that says why the broker is not reachable or refused the client.
-func probe(ctx context.Context, ins alamos.Instrumentation, cfg clientConfig) error {
-	_, disconnect, err := connect(ctx, ins, cfg, newClientOptions(cfg))
+func probe(
+	ctx context.Context,
+	ins alamos.Instrumentation,
+	cfg clientConfig,
+	operationTimeout time.Duration,
+) error {
+	_, disconnect, err := connect(
+		ctx, ins, cfg, newClientOptions(cfg, operationTimeout), operationTimeout,
+	)
 	if err != nil {
 		return err
 	}

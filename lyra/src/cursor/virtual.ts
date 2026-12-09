@@ -49,7 +49,9 @@ const INITIAL_STATE: RefState = {
 /**
  * A variant of {@link useDrag} that attaches its own `pointerdown` listener to a ref'd
  * element, for cases where the gesture initiator cannot receive an `onPointerDown` prop
- * directly. Activates immediately on press (no movement threshold). Tells the nearest
+ * directly. Activates immediately on press (no movement threshold). Like
+ * {@link useDrag}, it calls `onMove` at most once per animation frame, with the latest
+ * move, and calls it with any pending move before `onEnd`. Tells the nearest
  * {@link DragScope} when each press starts and ends.
  */
 export const useVirtualDrag = ({
@@ -76,13 +78,25 @@ export const useVirtualDrag = ({
     const { current: el } = ref;
     // The scope that heard the active gesture start also hears it end.
     let heard: typeof listener = null;
+    let frame: number | null = null;
+    let latest: PointerEvent | null = null;
+
+    const flush = (): void => {
+      frame = null;
+      if (latest == null) return;
+      const e = latest;
+      latest = null;
+      callbacksRef.current.onMove?.(
+        box.construct(stateRef.current.start, xy.construct(e)),
+        e,
+      );
+    };
 
     const handleMove = (e: PointerEvent): void => {
-      const { start, pointerId } = stateRef.current;
-      if (e.pointerId !== pointerId) return;
-      const last = xy.construct(e);
-      setRef((prev) => ({ ...prev, last }));
-      callbacksRef.current.onMove?.(box.construct(start, last), e);
+      if (e.pointerId !== stateRef.current.pointerId) return;
+      setRef((prev) => ({ ...prev, last: xy.construct(e) }));
+      latest = e;
+      if (frame == null) frame = requestAnimationFrame(flush);
     };
 
     const handleDown = (e: PointerEvent): void => {
@@ -107,6 +121,10 @@ export const useVirtualDrag = ({
       el.removeEventListener("pointercancel", handleEnd);
       el.onpointermove = null;
       el.releasePointerCapture(e.pointerId);
+      if (frame != null) {
+        cancelAnimationFrame(frame);
+        flush();
+      }
       const { start, last } = stateRef.current;
       setRef((prev) => ({ ...prev, pointerId: null }));
       const end = e.type === "pointercancel" ? last : xy.construct(e);
@@ -116,6 +134,7 @@ export const useVirtualDrag = ({
     };
 
     return () => {
+      if (frame != null) cancelAnimationFrame(frame);
       heard?.onEnd();
       el.removeEventListener("pointerdown", handleDown);
       el.removeEventListener("pointerup", handleEnd);

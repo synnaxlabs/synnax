@@ -35,7 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	statusversions "github.com/synnaxlabs/synnax/pkg/service/status/versions"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
@@ -51,7 +51,7 @@ var _ = Describe("Legacy device drop", func() {
 		node    testutil.Node
 		rackKey = func(ctx context.Context) rack.Key {
 			probe := testutil.NewNode(ctx)
-			return MustOpenContext(svctestutil.OpenLayer(ctx, probe)).Rack.EmbeddedKey
+			return MustOpenContext(svclayer.Open(ctx, probe)).Rack.EmbeddedKey
 		}
 		unknown device.Device
 		badNI   device.Device
@@ -180,7 +180,7 @@ var _ = Describe("Legacy device drop", func() {
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 			ZapLogger: zap.New(core),
 		}))
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+		layer := MustOpenContext(svclayer.Open(ctx, node, service.LayerConfig{
 			Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
 		}))
 		return layer, logs

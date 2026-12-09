@@ -19,9 +19,13 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/device/device.h"
 #include "client/cpp/labjack/device/device.h"
 #include "client/cpp/labjack/json.gen.h"
-#include "client/cpp/synnax.h"
+#include "client/cpp/labjack/types.gen.h"
+#include "client/cpp/task/task.h"
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/lib/lazy.h"
 
 #include "driver/common/scan_task.h"

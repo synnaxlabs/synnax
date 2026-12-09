@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type connection, label } from "@synnaxlabs/client";
+import { type connection, label, type Synnax as Client } from "@synnaxlabs/client";
 import {
   createProxiedTestClient,
   createTestClient,
@@ -49,6 +49,51 @@ const createGatedEntries = (calls: string[], gate: Promise<void>) => [
     }),
   },
 ];
+
+// Renders a synchronizer with one listener, and waits for it to listen. ended reads
+// whether the listener ended.
+const renderListener = async (client: Client) => {
+  let ended: (() => boolean) | undefined;
+  const { wrapper } = await createConsoleWrapper({ client });
+  const { unmount } = renderHook(
+    () =>
+      Synchronizer.use([
+        {
+          name: "listener",
+          use: () => ({
+            listen: (params) => {
+              ended = params.ended;
+              return () => {};
+            },
+          }),
+        },
+      ]),
+    { wrapper },
+  );
+  await waitFor(() => expect(ended?.()).toBe(false));
+  return { ended: () => ended?.(), unmount };
+};
+
+// Renders a synchronizer with one reconciler. reconciles reads how many times it ran.
+const renderCounter = async (client: Client) => {
+  let count = 0;
+  const { wrapper } = await createConsoleWrapper({ client });
+  const { result } = renderHook(
+    () =>
+      Synchronizer.use([
+        {
+          name: "counter",
+          use: () => ({
+            reconcile: () => {
+              count++;
+            },
+          }),
+        },
+      ]),
+    { wrapper },
+  );
+  return { result, reconciles: () => count };
+};
 
 describe("Synchronizer.use", () => {
   it("should run reconciles sequentially in declaration order", async () => {
@@ -214,49 +259,15 @@ describe("Synchronizer.use", () => {
 
   it("should tell a listener that its client closed", async () => {
     const closing = createTestClient();
-    let ended: (() => boolean) | undefined;
-    const { wrapper } = await createConsoleWrapper({ client: closing });
-    renderHook(
-      () =>
-        Synchronizer.use([
-          {
-            name: "listener",
-            use: () => ({
-              listen: (params) => {
-                ended = params.ended;
-                return () => {};
-              },
-            }),
-          },
-        ]),
-      { wrapper },
-    );
-    await waitFor(() => expect(ended?.()).toBe(false));
+    const { ended } = await renderListener(closing);
     await closing.close();
-    expect(ended?.()).toBe(true);
+    expect(ended()).toBe(true);
   });
 
   it("should tell a listener that it was torn down", async () => {
-    let ended: (() => boolean) | undefined;
-    const { wrapper } = await createConsoleWrapper({ client });
-    const { unmount } = renderHook(
-      () =>
-        Synchronizer.use([
-          {
-            name: "listener",
-            use: () => ({
-              listen: (params) => {
-                ended = params.ended;
-                return () => {};
-              },
-            }),
-          },
-        ]),
-      { wrapper },
-    );
-    await waitFor(() => expect(ended?.()).toBe(false));
+    const { ended, unmount } = await renderListener(client);
     unmount();
-    expect(ended?.()).toBe(true);
+    expect(ended()).toBe(true);
   });
 
   it("should report verified only after a full pass completes", async () => {
@@ -291,28 +302,13 @@ describe("Synchronizer.use", () => {
       retry,
       onRetry: quiet,
     });
-    let reconciles = 0;
-    const { wrapper } = await createConsoleWrapper({ client: local });
-    const { result } = renderHook(
-      () =>
-        Synchronizer.use([
-          {
-            name: "counter",
-            use: () => ({
-              reconcile: () => {
-                reconciles++;
-              },
-            }),
-          },
-        ]),
-      { wrapper },
-    );
+    const { result, reconciles } = await renderCounter(local);
     await waitFor(() => expect(result.current).toBe(true));
-    const settled = reconciles;
+    const settled = reconciles();
     await proxy.sever();
     await proxy.restore();
     // The reopened stream may have missed changes, so the host re-verifies.
-    await waitFor(() => expect(reconciles).toBeGreaterThan(settled));
+    await waitFor(() => expect(reconciles()).toBeGreaterThan(settled));
     await waitFor(() => expect(result.current).toBe(true));
   });
 
@@ -322,26 +318,11 @@ describe("Synchronizer.use", () => {
       objects: [label.resourceID("")],
       actions: ["retrieve"],
     });
-    let reconciles = 0;
-    const { wrapper } = await createConsoleWrapper({ client: denied });
-    const { result } = renderHook(
-      () =>
-        Synchronizer.use([
-          {
-            name: "counter",
-            use: () => ({
-              reconcile: () => {
-                reconciles++;
-              },
-            }),
-          },
-        ]),
-      { wrapper },
-    );
+    const { result, reconciles } = await renderCounter(denied);
     await waitFor(() => expect(result.current).toBe(true));
     expect(denied.connection.status.details.streamDenied).toBe(true);
     expect(denied.connection.status.details.epoch).toEqual(0);
-    expect(reconciles).toEqual(1);
+    expect(reconciles()).toEqual(1);
     await denied.close();
   });
 
