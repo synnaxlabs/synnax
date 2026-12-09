@@ -38,7 +38,7 @@ export const COMMANDS: Command.Command[] = [
   ...Modbus.Server.COMMANDS,
   MQTT.Broker.CONNECT_COMMAND,
   ...OPCUA.Server.COMMANDS,
-  ...Sift.Device.COMMANDS,
+  Sift.Environment.CONNECT_COMMAND,
   ...(FLAGS.typedSerialPorts ? Serial.Port.COMMANDS : Serial.Device.COMMANDS),
   ...(FLAGS.typedTCPServers ? TCP.Server.COMMANDS : TCP.Device.COMMANDS),
   ...(FLAGS.typedUDPSockets ? UDP.Socket.COMMANDS : UDP.Device.COMMANDS),

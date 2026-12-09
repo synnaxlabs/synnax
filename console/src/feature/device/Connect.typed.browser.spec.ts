@@ -101,3 +101,15 @@ describe("Device.useConnectModal for MQTT", () => {
     expect(await screen.findAllByText("Transport")).not.toHaveLength(0);
   });
 });
+
+describe("Device.useConnectModal for Sift", () => {
+  it("should open the typed environment form from the picker", async () => {
+    const rack = await createRunningRack(client, "sift");
+    await renderModalOpener(
+      Device.useConnectModal,
+      [{ integration: "sift", rack: rack.key }],
+      { client },
+    );
+    expect(await screen.findByPlaceholderText("Environment name")).toBeTruthy();
+  });
+});
