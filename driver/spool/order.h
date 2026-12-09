@@ -171,19 +171,19 @@ private:
         return position;
     }
 
-    /// @returns true when each other forwarder with marks waits for its turn, at an op
-    /// later than at. None of them can then send until owner does, so owner goes
-    /// first. Requires mu.
-    [[nodiscard]] bool stuck(const Owner owner, const x::telem::TimeStamp at) const {
-        for (const auto &[ch, list]: this->marks)
-            for (const auto &m: list) {
-                if (m.owner == owner || m.owner == DRAINER) continue;
-                const auto it = this->waiting.find(m.owner);
-                if (it == this->waiting.end()) return false;
-                if (it->second < at || (it->second == at && m.owner < owner))
-                    return false;
-            }
-        return true;
+    /// @returns true when each owner in blockers waits for its turn at an op later than
+    /// at. None of them can then send on the channels of owner until owner does, so
+    /// owner goes first. Requires mu.
+    [[nodiscard]] bool stuck(
+        const Owner owner,
+        const std::unordered_set<Owner> &blockers,
+        const x::telem::TimeStamp at
+    ) const {
+        return std::ranges::all_of(blockers, [&](const Owner blocker) {
+            const auto it = this->waiting.find(blocker);
+            return it != this->waiting.end() &&
+                   (at < it->second || (it->second == at && owner < blocker));
+        });
     }
 
 public:
@@ -378,9 +378,9 @@ public:
     /// mark of owner on that channel. On a channel without a mark of owner, a mark of
     /// another forwarder compares with the earliest mark of owner, since owner sends
     /// nothing before it, and a mark of the drainer compares with now. When only marks
-    /// of forwarders block owner, and each of them waits for its turn at an op later
-    /// than the earliest mark of owner, owner is not blocked, so crossed marks on
-    /// shared channels cannot stop all of them.
+    /// of forwarders block owner, and each of those forwarders waits for its turn at an
+    /// op later than the earliest mark of owner, owner is not blocked, so crossed marks
+    /// on shared channels cannot stop all of them.
     [[nodiscard]] bool blocked_open(
         const Owner owner,
         const std::vector<std::uint32_t> &channels,
@@ -389,7 +389,7 @@ public:
         if (this->empty()) return false;
         std::lock_guard lock(this->mu);
         const auto position = this->position(owner, now);
-        bool forwarder = false;
+        std::unordered_set<Owner> blockers;
         for (const auto ch: channels) {
             const auto own = this->first(owner, ch);
             const bool drainer = this->any_mark(ch, [&](const Mark &m) {
@@ -397,12 +397,14 @@ public:
                        this->drains(owner, m);
             });
             if (drainer) return true;
-            forwarder = forwarder || this->any_mark(ch, [&](const Mark &m) {
-                return m.owner != owner && m.owner != DRAINER &&
-                       m.time < (own ? *own : position);
-            });
+            const auto it = this->marks.find(ch);
+            if (it == this->marks.end()) continue;
+            for (const auto &m: it->second)
+                if (m.owner != owner && m.owner != DRAINER &&
+                    m.time < (own ? *own : position))
+                    blockers.insert(m.owner);
         }
-        return forwarder && !this->stuck(owner, position);
+        return !blockers.empty() && !this->stuck(owner, blockers, position);
     }
 
     /// @brief waits while blocked returns true, or until stop returns true. Checks stop
