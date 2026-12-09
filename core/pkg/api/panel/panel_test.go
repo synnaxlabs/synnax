@@ -71,6 +71,28 @@ var _ = Describe("Service", func() {
 				Expect(second.Panels[0].Key).To(Equal(first.Panels[0].Key))
 			})
 
+			It("Should replay a draft for a user with no create on panels", func(
+				ctx SpecContext,
+			) {
+				u = newUser(ctx)
+				grant(ctx, u.ResourceID(), access.ActionRetrieve, proj.ResourceID())
+				grant(ctx, u.ResourceID(), access.ActionRetrieve, u.ResourceID())
+				draft := panel.Panel{
+					Key:     uuid.New(),
+					Name:    "draft",
+					Project: &proj.Key,
+					Owner:   &u.Key,
+				}
+				req := func() apipanel.CreateRequest {
+					return apipanel.CreateRequest{Panels: []panel.Panel{draft}}
+				}
+				keyed := KeyedCtx(AuthedCtx(ctx, u), key)
+				MustSucceed(create(keyed, req()))
+				second := MustSucceed(create(keyed, req()))
+				Expect(second.Panels).To(HaveLen(1))
+				Expect(second.Panels[0].Key).To(Equal(draft.Key))
+			})
+
 			It("Should send no broadcast for a retry", func(ctx SpecContext) {
 				MustSucceed(send(ctx, key))
 				rec := &Recorder[panel.Key, panel.Action]{}

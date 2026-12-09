@@ -26,6 +26,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/panel"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/address"
@@ -456,4 +458,81 @@ var _ = Describe("Create", func() {
 		Entry("the caller", false),
 		Entry("another subject", true),
 	)
+})
+
+type panelsRequest struct {
+	Panels []panel.Panel `json:"panels"`
+}
+
+type panelsResponse struct {
+	Panels []panel.Panel `json:"panels"`
+}
+
+var _ bind.Returns = panelsResponse{}
+
+func (r panelsResponse) Returned() []resource.ID {
+	return panel.ResourceIDsFromPanels(r.Panels)
+}
+
+var _ = Describe("Create of an owned record", func() {
+	It("Should replay a draft that the subject owns with no access on it", func(
+		ctx SpecContext,
+	) {
+		u := newUser(ctx)
+		proj := project.Project{Name: "drafts-" + uuid.New().String()}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Project.NewWriter(tx).Create(ctx, &proj)
+		})).To(Succeed())
+		grant(ctx, u, access.ActionRetrieve, proj.ResourceID(), u.ResourceID())
+		network := fmock.NewNetwork[panelsRequest, panelsResponse]()
+		server := network.UnaryServer("")
+		client := network.UnaryClient()
+		key := `"` + uuid.New().String() + `"`
+		client.Use(freighter.MiddlewareFunc(func(
+			ctx freighter.Context,
+			next freighter.Next,
+		) (freighter.Context, error) {
+			ctx.Set("Subject", u.ResourceID())
+			ctx.Set(idempotency.Header, key)
+			return next(ctx)
+		}))
+		bind.Create(
+			binder,
+			server,
+			func(ctx context.Context, tx gorp.Tx, req panelsRequest) (panelsResponse, error) {
+				err := svc.Panel.NewWriter(tx).CreateMany(ctx, &req.Panels)
+				return panelsResponse{Panels: req.Panels}, err
+			},
+			bind.Replay[panelsResponse, panel.Key]{
+				Index: svc.Panel.Idempotency(),
+				Keys: func(res panelsResponse) []panel.Key {
+					return lo.Map(res.Panels, func(p panel.Panel, _ int) panel.Key {
+						return p.Key
+					})
+				},
+				Retrieve: func(
+					ctx context.Context,
+					tx gorp.Tx,
+					rec gorp.IdempotencyRecord[panel.Key],
+				) (panelsResponse, error) {
+					var res panelsResponse
+					err := svc.Panel.NewRetrieve().
+						Where(panel.MatchKeys(rec.Keys...)).
+						Entries(&res.Panels).
+						Exec(ctx, tx)
+					return res, err
+				},
+			},
+		)
+		req := panelsRequest{Panels: []panel.Panel{{
+			Key:     uuid.New(),
+			Name:    "draft",
+			Project: &proj.Key,
+			Owner:   &u.Key,
+		}}}
+		first := MustSucceed(client.Send(ctx, server.Address(), req))
+		second := MustSucceed(client.Send(ctx, server.Address(), req))
+		Expect(second.Panels).To(HaveLen(1))
+		Expect(second.Panels[0].Key).To(Equal(first.Panels[0].Key))
+	})
 })
