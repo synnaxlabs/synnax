@@ -617,7 +617,7 @@ describe("auth guard", () => {
     if (sessionShown)
       expect(await screen.findByText("authenticated content")).toBeTruthy();
     else {
-      expect(await screen.findByLabelText("Username")).toBeTruthy();
+      expect(await screen.findByLabelText("Invite code")).toBeTruthy();
       expect(screen.queryByText("authenticated content")).toBeNull();
     }
   });
@@ -648,7 +648,7 @@ describe("auth guard", () => {
       );
       if (kept) expect(await screen.findByText("authenticated content")).toBeTruthy();
       else {
-        expect(await screen.findByLabelText("Username")).toBeTruthy();
+        expect(await screen.findByLabelText("Invite code")).toBeTruthy();
         expect(screen.queryByText("authenticated content")).toBeNull();
       }
     },
