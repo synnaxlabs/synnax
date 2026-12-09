@@ -12,11 +12,9 @@ from synnax.ni.client import Client
 from synnax.ni.device import TerminalConfig
 from synnax.ni.range import MinMaxVal
 from synnax.ni.types import (
-    MAKE,
     AnalogReadTask,
     AnalogWriteTask,
     CounterReadTask,
-    Device,
     DigitalReadTask,
     DigitalWriteTask,
 )
@@ -129,7 +127,6 @@ BuiltInCJC = BuiltinCJC
 
 __all__ = [
     "CJC",
-    "MAKE",
     "AIAccel4WireDCVoltageChannel",
     "AIAccelChannel",
     "AIAccelChargeChannel",
@@ -208,7 +205,6 @@ __all__ = [
     "CounterReadTask",
     "DIChannel",
     "DOChannel",
-    "Device",
     "DigitalReadConfig",
     "DigitalReadTask",
     "DigitalWriteConfig",

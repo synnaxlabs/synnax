@@ -33,7 +33,6 @@ from synnax import (
     color,
     connection,
     control as control_,
-    device,
     enumeration,
     ethercat as ethercat_,
     exceptions,
@@ -411,10 +410,6 @@ class Synnax(framer.Client):
         return rack.Client(client=self._transport.unary)
 
     @_Lazy
-    def devices(self) -> device.Client:
-        return device.Client(client=self._transport.unary)
-
-    @_Lazy
     def ethercat(self) -> ethercat_.Client:
         """The clients of the EtherCAT resources in the Core."""
         return ethercat_.Client(client=self._transport.unary)
@@ -445,7 +440,6 @@ class Synnax(framer.Client):
             client=self._transport.unary,
             frame_client=self,
             rack_client=self.racks,
-            device_client=self.devices,
         )
 
     @_Lazy

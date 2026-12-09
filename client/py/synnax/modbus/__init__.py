@@ -10,9 +10,6 @@
 from synnax.modbus import server
 from synnax.modbus.client import Client
 from synnax.modbus.types import (
-    MAKE,
-    MODEL,
-    Device,
     ReadTask,
     WriteTask,
 )
@@ -41,14 +38,11 @@ from synnax.modbus.types_gen import (
 )
 
 __all__ = [
-    "MAKE",
-    "MODEL",
     "BaseReadChannel",
     "BaseWriteChannel",
     "Client",
     "CoilReadChannel",
     "CoilWriteChannel",
-    "Device",
     "DiscreteInputReadChannel",
     "HoldingRegisterBitReadChannel",
     "HoldingRegisterBitWriteChannel",

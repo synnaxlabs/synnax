@@ -11,7 +11,6 @@ from synnax.sift import environment
 from synnax.sift.client import Client
 from synnax.sift.types import (
     INTEGRATION,
-    MAKE,
     SCAN_TYPE,
     UPLOAD_COMMAND_TYPE,
     StreamTask,
@@ -29,7 +28,6 @@ from synnax.sift.types_gen import (
 
 __all__ = [
     "INTEGRATION",
-    "MAKE",
     "SCAN_TYPE",
     "UPLOAD_COMMAND_TYPE",
     "ChannelPosition",

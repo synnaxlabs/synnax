@@ -8,9 +8,8 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Sequence
-from uuid import uuid4
 
-from synnax import device, rack as rack_, task
+from synnax import task
 from synnax.exceptions import ValidationError
 from synnax.ni.types_gen import (
     AIChannel,
@@ -27,7 +26,6 @@ from synnax.ni.types_gen import (
 from synnax.telem import CrudeRate, Rate
 
 # Device identifiers - must match Console expectations
-MAKE = "NI"
 
 
 def _refuse_task_device(device_key: object) -> None:
@@ -276,40 +274,3 @@ class DigitalWriteTask(
             channels=list(channels) if channels is not None else [],
         )
         task.assign_keys(self.config.channels)
-
-
-class Device(device.Device):
-    """A National Instruments device.
-
-    :param identifier: Channel name prefix for all channels on this device.
-    :param name: Human-readable name for the device.
-    :param model: Device model (e.g. "NI 9205", "NI 9263").
-    :param location: Physical location or description.
-    :param rack: Rack key this device belongs to.
-    :param key: Unique key for the device. Auto-generated if empty.
-    :param configured: Whether the device has been configured.
-    """
-
-    def __init__(
-        self,
-        *,
-        identifier: str,
-        name: str = "",
-        model: str = "",
-        location: str = "",
-        rack: rack_.Key = 0,
-        key: device.Key = "",
-        configured: bool = False,
-    ):
-        if not key:
-            key = str(uuid4())
-        super().__init__(
-            key=key,
-            location=location,
-            rack=rack,
-            name=name,
-            make=MAKE,
-            model=model,
-            configured=configured,
-            properties={"identifier": identifier},
-        )

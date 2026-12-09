@@ -111,20 +111,23 @@ class TestRackClient:
             client.racks.retrieve(key=rack.key)
 
     def test_delete_rack_attached(self, client: sy.Synnax) -> None:
-        """Should raise a validation error if devices are attached to the rack"""
+        """Should raise a validation error if a server is attached to the rack"""
         rack = client.racks.create(name="test")
-        client.devices.create(
-            key=str(uuid4()),
-            name="test",
-            make="ni",
-            model="pxi",
-            rack=rack.key,
-            location="dev1",
-            properties={"foo": "bar"},
+        client.opcua.servers.create(
+            sy.opcua.server.Server(
+                rack=rack.key,
+                name="test",
+                connection=sy.opcua.server.Connection(
+                    endpoint="opc.tcp://localhost:4840"
+                ),
+            )
         )
         with pytest.raises(
             sy.ValidationError,
-            match=r"^cannot delete rack test because device test uses it as its rack$",
+            match=(
+                r"^cannot delete rack test because opcua_server test uses it as its "
+                r"rack$"
+            ),
         ):
             client.racks.delete([rack.key])
 

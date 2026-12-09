@@ -8,14 +8,11 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Sequence
-from typing import Literal, get_args, override
-from uuid import uuid4
-
-from pydantic import JsonValue
+from typing import override
 
 from freighter import UnaryClient
-from synnax import device, rack as rack_, task
-from synnax.exceptions import PathError, ValidationError
+from synnax import task
+from synnax.exceptions import ValidationError
 from synnax.modbus import bindings, server
 from synnax.modbus.types_gen import (
     ReadChannel,
@@ -26,13 +23,9 @@ from synnax.modbus.types_gen import (
 from synnax.telem import CrudeRate, Rate
 
 # Device identifiers - must match Console expectations
-MAKE = "Modbus"
-MODEL = "Modbus"
 
 # The rates libmodbus sets on Linux, macOS, and Windows. The Driver and the Console
 # accept the same list.
-_BaudRate = Literal[1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400]
-_BAUD_RATES: tuple[int, ...] = get_args(_BaudRate)
 
 
 class ReadTask(
@@ -146,130 +139,3 @@ class WriteTask(
         if self.config.device is None:
             raise ValidationError("Select a server for the task")
         bindings.write(client, self.config.device, writes=self.config.channels)
-
-
-class Device(device.Device):
-    """A unit on a Modbus TCP server or a Modbus RTU serial line. Devices with the
-    same host and port, or the same serial port, share one connection.
-
-    :param transport: "tcp" for Modbus TCP, or "rtu" for Modbus RTU on a serial port.
-    :param host: The IP address or hostname of the Modbus server. Required for TCP.
-    :param port: The TCP port number, typically 502. Required for TCP.
-    :param serial_port: The serial port, such as /dev/ttyUSB0 or COM3. Required for
-        RTU.
-    :param baud_rate: The baud rate of the serial line: 1200, 2400, 4800, 9600, 19200,
-        38400, 57600, 115200, or 230400.
-    :param parity: The parity of the serial line.
-    :param stop_bits: The stop bits of each character on the serial line.
-    :param swap_bytes: Whether register channels swap the byte order within each
-        16-bit word. A channel's bytes_swapped overrides it.
-    :param swap_words: Whether register channels swap the word order of 32-bit and
-        larger values. A channel's words_swapped overrides it.
-    :param unit_id: The unit the device addresses. For TCP, from 0 to 255, and 255 by
-        default: 255 addresses the server itself, and a gateway needs the unit behind
-        it. For RTU, from 1 to 247, and 1 by default.
-    :param timeout_ms: The connect and response timeout in milliseconds.
-    :param retries: The immediate retries of a request after a timeout or another
-        temporary fault, from 0 to 10.
-    :param max_registers: The most registers one read covers, from 1 to 125.
-    :param max_gap: The most unused addresses one read can span between two channels.
-        0 reads only addresses that channels cover.
-    :param write_codes: "multiple" writes with function codes 15 and 16. "single" writes
-        each coil with 05 and each register with 06.
-    :param mask_write_supported: Whether the server takes function code 22, so a
-        register bit write is one request. Otherwise the Driver reads the register and
-        writes it back.
-    :param delay_ms: The wait in milliseconds between requests on the connection,
-        from 0 to 5000.
-    :param name: Human-readable name for the device.
-    :param location: Physical location or description.
-    :param rack: Rack key this device belongs to.
-    :param key: Unique key for the device. Auto-generated if empty.
-    :param configured: Whether the device has been configured.
-    :raises ValueError: If a field of the other transport is set, or a required field
-        of this one is missing.
-    :raises PathError: If baud_rate is not one of the supported rates.
-    """
-
-    def __init__(
-        self,
-        *,
-        transport: Literal["tcp", "rtu"] = "tcp",
-        host: str | None = None,
-        port: int | None = None,
-        serial_port: str | None = None,
-        baud_rate: _BaudRate = 19200,
-        parity: Literal["none", "even", "odd"] = "even",
-        stop_bits: Literal[1, 2] = 1,
-        swap_bytes: bool = False,
-        swap_words: bool = False,
-        unit_id: int | None = None,
-        timeout_ms: int = 1000,
-        retries: int = 1,
-        max_registers: int = 125,
-        max_gap: int = 125,
-        write_codes: Literal["multiple", "single"] = "multiple",
-        mask_write_supported: bool = False,
-        delay_ms: int = 0,
-        name: str = "",
-        location: str = "",
-        rack: rack_.Key = 0,
-        key: device.Key = "",
-        configured: bool = False,
-    ):
-        if not key:
-            key = str(uuid4())
-        connection: dict[str, JsonValue] = {"transport": transport}
-        if transport == "tcp":
-            if host is None or port is None:
-                raise ValueError("a TCP device needs a host and a port")
-            if serial_port is not None:
-                raise ValueError("a TCP device has no serial port")
-            connection.update(host=host, port=port)
-            if unit_id is None:
-                unit_id = 255
-        else:
-            if serial_port is None:
-                raise ValueError("an RTU device needs a serial port")
-            if host is not None or port is not None:
-                raise ValueError("an RTU device has no host or port")
-            if baud_rate not in _BAUD_RATES:
-                rates = ", ".join(str(rate) for rate in _BAUD_RATES)
-                raise PathError("baud_rate", ValidationError(f"must be one of {rates}"))
-            connection.update(
-                serial_port=serial_port,
-                baud_rate=baud_rate,
-                parity=parity,
-                stop_bits=stop_bits,
-            )
-            if unit_id is None:
-                unit_id = 1
-        connection.update(
-            swap_bytes=swap_bytes,
-            swap_words=swap_words,
-            unit_id=unit_id,
-            timeout_ms=timeout_ms,
-            retries=retries,
-        )
-        props: dict[str, JsonValue] = {
-            "connection": connection,
-            "requests": {
-                "max_registers": max_registers,
-                "max_gap": max_gap,
-                "write_codes": write_codes,
-                "mask_write_supported": mask_write_supported,
-                "delay_ms": delay_ms,
-            },
-            "read": {"index": 0, "channels": {}},
-            "write": {"channels": {}},
-        }
-        super().__init__(
-            key=key,
-            location=location,
-            rack=rack,
-            name=name,
-            make=MAKE,
-            model=MODEL,
-            configured=configured,
-            properties=props,
-        )

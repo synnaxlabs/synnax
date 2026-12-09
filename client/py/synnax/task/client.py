@@ -27,7 +27,7 @@ from pydantic_core import to_jsonable_python
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
-from synnax import device as device_, framer, rack as rack_
+from synnax import framer, rack as rack_
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
 from synnax.task import actions_gen
@@ -155,19 +155,6 @@ class Task:
     @property
     def resource_id(self) -> ID:
         return resource_id(self.key)
-
-    def update_device_properties(
-        self, device_client: device_.Client
-    ) -> device_.Device | None:
-        """Update device properties before task configuration.
-
-        Default implementation for base Task class does nothing and returns None.
-        Tasks that need to update device properties (LabJack, Modbus)
-        should override this method in their respective classes.
-
-        :returns: None - base implementation performs no updates.
-        """
-        return None
 
     def write_bindings(self, client: UnaryClient) -> None:
         """Binds the channels of the task to the resources of its device before task
@@ -309,20 +296,6 @@ class Protocol(BaseProtocol):
 
     def set_internal(self, task: Task) -> None: ...
 
-    def update_device_properties(
-        self, device_client: device_.Client
-    ) -> device_.Device | None:
-        """Update device properties before task configuration.
-
-        This method can be overridden by tasks that need to synchronize
-        their configuration with device properties (e.g., Modbus, LabJack).
-        The default implementation does nothing.
-
-        :param device_client: Client for accessing device operations
-        :returns: The updated device, or None if no update was performed.
-        """
-        return None
-
     def write_bindings(self, client: UnaryClient) -> None:
         """Binds the channels of the task to the resources of its device before task
         configuration. The default binds nothing.
@@ -414,7 +387,6 @@ class Client:
     _client: UnaryClient
     _frame_client: framer.Client
     _racks: rack_.Client
-    _device_client: device_.Client
     instrumentation: Instrumentation = NOOP
 
     def __init__(
@@ -423,13 +395,11 @@ class Client:
         client: UnaryClient,
         frame_client: framer.Client,
         rack_client: rack_.Client,
-        device_client: device_.Client,
         instrumentation: Instrumentation = NOOP,
     ) -> None:
         self._client = client
         self._frame_client = frame_client
         self._racks = rack_client
-        self._device_client = device_client
         self.instrumentation = instrumentation
 
     @overload
@@ -508,14 +478,12 @@ class Client:
 
         :param task: The task to save.
         :returns: The saved task with its key and rack populated.
-        :raises NotFoundError: If a task that updates device properties names a device
-            that does not exist, or if the task needs an embedded rack and none runs
-            its integration.
-        :raises ValidationError: If any other config names a device that does not
-            exist, if the devices are on different racks, or if the task exists and
-            the config has a field that its type does not declare.
+        :raises NotFoundError: If the task needs an embedded rack and none runs its
+            integration.
+        :raises ValidationError: If the config names a device that does not exist, if
+            the devices are on different racks, or if the task exists and the config
+            has a field that its type does not declare.
         """
-        task.update_device_properties(self._device_client)
         task.write_bindings(self._client)
         pld = task.to_payload()
         stored = self.retrieve(keys=[pld.key])

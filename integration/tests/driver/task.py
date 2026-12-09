@@ -65,10 +65,6 @@ class DriverTask[ConfigT: sy.task.StartConfig](Protocol):
 
     def set_internal(self, task: sy.Task) -> None: ...
 
-    def update_device_properties(
-        self, device_client: sy.device.Client
-    ) -> sy.Device | None: ...
-
     def write_bindings(self, client: UnaryClient) -> None: ...
 
 
