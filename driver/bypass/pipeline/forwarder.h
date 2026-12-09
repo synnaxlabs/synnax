@@ -98,12 +98,6 @@ struct ForwarderConfig {
     /// @brief the longest time that close() sends queued ops to the Core. It drops and
     /// counts what is left after it, and ends a write or close that blocks on the Core.
     x::telem::TimeSpan drain_timeout = OutageConfig{}.drain_timeout;
-    /// @brief the longest time that a frame waits in the queue for others to go to the
-    /// Core with it.
-    x::telem::TimeSpan forward_interval = OutageConfig{}.forward_interval;
-    /// @brief the bytes of queued frames that go to the Core before forward_interval
-    /// passes.
-    size_t forward_size = OutageConfig{}.forward_size;
     /// @brief warns while the queue lags, as report() says. Once a frame drops, it
     /// reports the drop count instead, and leaves the final count when the forwarder
     /// closes. Called from the forwarder thread only.
@@ -131,6 +125,9 @@ struct ForwarderConfig {
 class Forwarder {
     using Op = std::variant<x::telem::Frame, ::driver::pipeline::Authorities>;
 
+    /// @brief the most bytes of sent frames that wait for the task thread to reuse.
+    static constexpr size_t MAX_SPENT_BYTES = size_t{512} * 1024;
+
     struct Entry {
         Op op;
         size_t bytes;
@@ -141,8 +138,6 @@ class Forwarder {
     const std::shared_ptr<Budget> budget;
     const std::chrono::nanoseconds drop_report_interval;
     const std::chrono::nanoseconds drain_timeout;
-    const std::chrono::nanoseconds forward_interval;
-    const size_t forward_size;
     const Warn warn;
     /// @brief the description of the warning that the queue lags.
     const std::string lag_description;
@@ -156,9 +151,6 @@ class Forwarder {
     std::string shown_message;
     std::string shown_description;
     std::chrono::steady_clock::time_point drops_shown_at;
-    /// @brief the time until which the forwarder waits for more ops after it takes a
-    /// batch, so a steady stream of writes need not wake it.
-    std::chrono::steady_clock::time_point linger_until;
 
     /// @brief the entries that the forwarder thread took from the queue and sends.
     std::deque<Entry> batch;
@@ -175,23 +167,15 @@ class Forwarder {
     /// thread then allocates and frees its frames, and it alone counts the references
     /// to the series buffers it shares with its caller.
     std::vector<Entry> spent;
-    /// @brief the bytes that spent holds, at most twice forward_size.
+    /// @brief the bytes that spent holds, at most MAX_SPENT_BYTES.
     size_t spent_bytes = 0;
     /// @brief the bytes that queue and batch hold, which budget also counts. Changed
     /// only under mu, except that the forwarder thread subtracts each op it sends.
     std::atomic<size_t> queue_bytes = 0;
     /// @brief true once a write waits for space in the budget, until report() reads it.
     std::atomic<bool> waited = false;
-    /// @brief true while the forwarder thread waits for an op with no time limit.
+    /// @brief true while the forwarder thread waits for an op.
     bool idle = false;
-    /// @brief true while the forwarder thread waits for more ops until a time.
-    bool waiting = false;
-    /// @brief the bytes that queue holds, without batch.
-    size_t pending_bytes = 0;
-    /// @brief when the oldest op in queue came.
-    std::chrono::steady_clock::time_point first_queued;
-    /// @brief true while queue holds an authority change, which goes at once.
-    bool urgent = false;
     /// @brief the open Core writer, which close() cancels at the drain deadline.
     ::driver::pipeline::Writer *current = nullptr;
     /// @brief ends the Core open in progress, which close() cancels at the drain
@@ -244,17 +228,12 @@ class Forwarder {
     }
 
     /// @brief queues entry, whose bytes the budget holds. Requires mu. Returns true
-    /// when the forwarder thread must wake for it: it waits with no time limit, or the
-    /// queue just passed forward_size.
+    /// when the forwarder thread waits for an op and must wake for it.
     bool push_locked(Entry entry) {
-        if (this->queue.empty()) this->first_queued = std::chrono::steady_clock::now();
-        const bool below = this->pending_bytes < this->forward_size;
         if (!this->reachable) this->budget->strand(entry.bytes);
-        this->pending_bytes += entry.bytes;
         this->queue_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
         this->queue.push_back(std::move(entry));
-        return this->idle ||
-               (this->waiting && below && this->pending_bytes >= this->forward_size);
+        return this->idle;
     }
 
     [[nodiscard]] std::chrono::steady_clock::time_point deadline() const {
@@ -337,43 +316,19 @@ class Forwarder {
     }
 
     /// @brief waits for ops and moves all of them into batch, so the forwarder thread
-    /// sends them without the lock. It waits up to forward_interval for more ops, but
-    /// takes an authority change, forward_size bytes, or a closing queue at once.
+    /// sends them without the lock. Ops that come during a send go in the next batch.
     /// Returns false once closing leaves none, or once the drain timeout passes.
     bool take() {
         std::unique_lock lock(this->mu);
-        const auto ready = [this] {
-            return this->closing || this->urgent ||
-                   this->pending_bytes >= this->forward_size;
-        };
-        bool lingered = false;
-        while (!ready()) {
-            const auto now = std::chrono::steady_clock::now();
-            if (!this->queue.empty()) {
-                const auto due = this->first_queued + this->forward_interval;
-                if (lingered || now >= due) break;
-                this->waiting = true;
-                this->cv.wait_until(lock, due, ready);
-                this->waiting = false;
-                continue;
-            }
-            if (now < this->linger_until) {
-                this->waiting = true;
-                this->cv.wait_until(lock, this->linger_until, ready);
-                this->waiting = false;
-                lingered = true;
-                continue;
-            }
-            lingered = false;
+        if (this->queue.empty() && !this->closing) {
             this->idle = true;
-            this->cv.wait(lock, [&] { return ready() || !this->queue.empty(); });
+            this->cv.wait(lock, [this] {
+                return this->closing || !this->queue.empty();
+            });
             this->idle = false;
         }
-        this->linger_until = std::chrono::steady_clock::now() + this->forward_interval;
         if (this->queue.empty() || this->expired()) return false;
         this->batch.swap(this->queue);
-        this->pending_bytes = 0;
-        this->urgent = false;
         return true;
     }
 
@@ -410,8 +365,6 @@ class Forwarder {
                 ++(this->drops.*cause);
         this->dropped_total = this->drops.total();
         this->queue.clear();
-        this->pending_bytes = 0;
-        this->urgent = false;
         const auto bytes = this->queue_bytes.exchange(0);
         if (!this->reachable) this->budget->unstrand(bytes);
         this->budget->release(bytes);
@@ -496,14 +449,14 @@ class Forwarder {
         return x::errors::NIL;
     }
 
-    /// @brief moves sent frames into spent while it holds at most twice forward_size
-    /// bytes, and destroys the rest.
+    /// @brief moves sent frames into spent while it holds at most MAX_SPENT_BYTES, and
+    /// destroys the rest.
     void recycle() {
         if (this->sent.empty()) return;
         {
             std::lock_guard lock(this->mu);
             for (auto &entry: this->sent) {
-                if (this->spent_bytes + entry.bytes > 2 * this->forward_size) break;
+                if (this->spent_bytes + entry.bytes > MAX_SPENT_BYTES) break;
                 this->spent_bytes += entry.bytes;
                 this->spent.push_back(std::move(entry));
             }
@@ -652,8 +605,6 @@ public:
         budget(cfg.budget),
         drop_report_interval(cfg.drop_report_interval.chrono()),
         drain_timeout(cfg.drain_timeout.chrono()),
-        forward_interval(cfg.forward_interval.chrono()),
-        forward_size(cfg.forward_size),
         warn(cfg.warn),
         lag_description(
             "More than " + format_size(this->budget->size() / 2) +
@@ -734,8 +685,7 @@ public:
             std::lock_guard lock(this->mu);
             if (this->err) return this->err;
             this->budget->reserve(entry.bytes, true);
-            this->urgent = true;
-            wake = this->push_locked(std::move(entry)) || this->waiting;
+            wake = this->push_locked(std::move(entry));
         }
         if (wake) this->cv.notify_one();
         return x::errors::NIL;

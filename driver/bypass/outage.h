@@ -41,11 +41,6 @@ struct OutageConfig {
     x::telem::TimeSpan reopen_interval = x::telem::SECOND;
     /// @brief the longest wait between two tries to reach an unreachable Core.
     x::telem::TimeSpan max_reopen_interval = x::telem::MINUTE;
-    /// @brief the longest time that a frame waits for others to go to the Core with it.
-    x::telem::TimeSpan forward_interval = 2 * x::telem::MILLISECOND;
-    /// @brief the bytes of waiting frames that go to the Core before forward_interval
-    /// passes.
-    size_t forward_size = size_t{256} * 1024;
 
     /// @brief reads the fields that p sets. An interval is a number of seconds or text
     /// such as "500ms". Binds a field error to a size or interval of 0 or less, to a
@@ -62,7 +57,6 @@ struct OutageConfig {
             value = v;
         };
         bytes("queue_size", this->queue_size);
-        bytes("forward_size", this->forward_size);
         const auto span = [&p](
                               const std::string &name,
                               x::telem::TimeSpan &value,
@@ -82,7 +76,6 @@ struct OutageConfig {
         span("drop_report_interval", this->drop_report_interval, false);
         span("reopen_interval", this->reopen_interval, false);
         span("max_reopen_interval", this->max_reopen_interval, false);
-        span("forward_interval", this->forward_interval, false);
     }
 
     friend std::ostream &operator<<(std::ostream &os, const OutageConfig &cfg) {
@@ -93,9 +86,7 @@ struct OutageConfig {
         field("drain timeout") << cfg.drain_timeout.seconds() << "s\n";
         field("drop report interval") << cfg.drop_report_interval.seconds() << "s\n";
         field("reopen interval") << cfg.reopen_interval.seconds() << "s\n";
-        field("max reopen interval") << cfg.max_reopen_interval.seconds() << "s\n";
-        field("forward interval") << cfg.forward_interval.milliseconds() << "ms\n";
-        field("forward size") << cfg.forward_size / 1024 << " KB";
+        field("max reopen interval") << cfg.max_reopen_interval.seconds() << "s";
         return os;
     }
 };
