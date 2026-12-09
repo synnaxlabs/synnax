@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cstring>
 #include <memory>
 #include <string>
 #include <utility>
@@ -508,19 +507,10 @@ const std::string AO_RANGE_ERROR = "Requested value is not a supported value for
                                    "10.0\n";
 
 /// @brief a DAQmx API that fails Verify with DAQmx error text.
-class RejectingAPI final : public daqmx::MockAPI {
+class RejectingAPI final : public testutil::ErrorTextAPI {
 public:
-    /// @brief the error text for Verify.
-    std::string verify_error;
-
     int32 TaskControl(TaskHandle, int32) override {
         return DAQmxErrorInvalidAttributeValue;
-    }
-
-    int32 GetExtendedErrorInfo(char buf[], const uInt32 size) override {
-        if (buf == nullptr) return static_cast<int32>(this->verify_error.size() + 1);
-        std::strncpy(buf, this->verify_error.c_str(), size);
-        return 0;
     }
 };
 }
@@ -529,7 +519,7 @@ public:
 /// names, though DAQmx holds the commanded output first.
 TEST_F(GeneratorWriteTest, testApplyPutsVerifyErrorAtConfigIndex) {
     auto api = std::make_shared<RejectingAPI>();
-    api->verify_error = AO_RANGE_ERROR + "Channel Name: channels_1\n";
+    api->error_text = AO_RANGE_ERROR + "Channel Name: channels_1\n";
     const auto err = cfg->apply(
         std::make_shared<daqmx::SugaredAPI>(api),
         nullptr,
@@ -546,14 +536,14 @@ TEST_F(GeneratorWriteTest, testApplyPutsVerifyErrorAtConfigIndex) {
 /// name, since a generator has no range field.
 TEST_F(GeneratorWriteTest, testApplyPrefixesGeneratorRangeError) {
     auto api = std::make_shared<RejectingAPI>();
-    api->verify_error = AO_RANGE_ERROR + "Channel Name: channels_0\n";
+    api->error_text = AO_RANGE_ERROR + "Channel Name: channels_0\n";
     const auto err = cfg->apply(
         std::make_shared<daqmx::SugaredAPI>(api),
         nullptr,
         {0, 1}
     );
     EXPECT_FALSE(err.matches(x::errors::VALIDATION));
-    EXPECT_EQ(err.data(), "channels_0: " + api->verify_error);
+    EXPECT_EQ(err.data(), "channels_0: " + api->error_text);
 }
 
 /// @brief Test that an invalid channel type in the configuration is properly detected

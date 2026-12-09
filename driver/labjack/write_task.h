@@ -47,10 +47,13 @@ struct OutputChan {
 struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
     /// @brief configurations for the enabled channels, keyed by command channel.
     std::map<synnax::channel::Key, std::unique_ptr<OutputChan>> outputs;
+    /// @brief the serial number that the task opens the device by.
+    std::string serial;
 
     WriteTaskConfig(WriteTaskConfig &&other) noexcept:
         ::synnax::labjack::WriteConfig(std::move(other)),
-        outputs(std::move(other.outputs)) {}
+        outputs(std::move(other.outputs)),
+        serial(std::move(other.serial)) {}
 
     WriteTaskConfig(const WriteTaskConfig &) = delete;
 
@@ -82,10 +85,16 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
             parser.field_err("channels", "task must have at least one enabled channel");
             return;
         }
-        if (const auto err = client->devices.retrieve(this->device).second) {
-            parser.field_err("device", "failed to retrieve device: " + err.data());
+        if (!this->device.has_value()) {
+            parser.field_err("device", "task must have a device");
             return;
         }
+        const auto [dev, dev_err] = client->labjack.devices.retrieve(*this->device);
+        if (dev_err) {
+            parser.field_err("device", "failed to retrieve device: " + dev_err.data());
+            return;
+        }
+        this->serial = std::to_string(dev.serial);
         std::vector<synnax::channel::Key> keys;
         keys.reserve(2 * this->outputs.size());
         for (const auto &[_, ch]: this->outputs) {
@@ -152,7 +161,7 @@ class WriteSink final : public common::Sink {
     /// @brief acquires the device and writes the current state of every output. A
     /// device that lost power also lost its outputs, so every connect writes them.
     x::errors::Error connect() {
-        auto [d, err] = this->devs->acquire(this->cfg.device);
+        auto [d, err] = this->devs->acquire(this->cfg.serial);
         if (err) return err;
         this->dev = std::move(d);
         if (const auto write_err = this->write_curr_state_to_dev()) {

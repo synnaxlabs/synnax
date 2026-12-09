@@ -55,6 +55,7 @@ cc_binary(
     srcs = ["write_task_bench.cpp"],
     deps = [
         "//driver/common",
+        "//x/cpp/bench:latency",
         "@google_benchmark//:benchmark_main",
     ],
 )

@@ -26,7 +26,7 @@
 
 namespace driver::ni::channel {
 /// @brief the channel config field that each DAQmx channel property sets.
-const std::unordered_map<std::string, std::string> CHANNEL_FIELDS = {
+inline const std::unordered_map<std::string, std::string> CHANNEL_FIELDS = {
     {"DAQmx_AI_Min", "range.lower"},
     {"DAQmx_AI_Max", "range.upper"},
     {"DAQmx_AO_Min", "range.lower"},
@@ -39,7 +39,7 @@ const std::unordered_map<std::string, std::string> CHANNEL_FIELDS = {
 };
 
 /// @brief the task config field that each DAQmx timing property sets.
-const std::unordered_map<std::string, std::string> TASK_FIELDS = {
+inline const std::unordered_map<std::string, std::string> TASK_FIELDS = {
     {"DAQmx_SampClk_Rate", "sample_rate"},
     {"DAQmx_SampClk_Src", "timing_source"},
 };
@@ -74,7 +74,7 @@ inline std::string format_number(const std::string &value) {
 
 /// @brief the config value of each DAQmx value that differs from its DAQmx name. A
 /// terminal configuration such as "RSE" has its DAQmx name.
-const std::unordered_map<std::string, std::string> CONFIG_VALUES = {
+inline const std::unordered_map<std::string, std::string> CONFIG_VALUES = {
     {"BuiltIn", "builtin"},
     {"ConstVal", "const_val"},
     {"Chan", "chan"},
@@ -119,14 +119,14 @@ inline std::string field_message(const std::string &text) {
 
 /// @brief returns a validation error that puts message on the config field at path.
 inline x::errors::Error field_err(const std::string &path, const std::string &message) {
-    x::json::json field = {{"path", path}, {"message", message}};
-    const x::json::json data = {{"errors", x::json::json::array({field})}};
-    return {x::errors::VALIDATION, data.dump()};
+    const x::json::Parser parser(false);
+    parser.field_err(path, message);
+    return parser.error();
 }
 
 /// @brief returns a validation error that puts err on the config field at path.
 inline x::errors::Error
-field_err(const x::errors::Error &err, const std::string &path) {
+field_err(const std::string &path, const x::errors::Error &err) {
     return field_err(path, field_message(err.data()));
 }
 
@@ -155,8 +155,8 @@ template<typename Channel>
 x::errors::Error at_channel(const x::errors::Error &err, const Channel &ch) {
     if (!err) return err;
     const auto field = channel_field(err.data(), ch);
-    if (field.empty()) return {err, ch.cfg_path + ": " + err.data()};
-    return field_err(err, ch.path + "." + field);
+    if (field.empty()) return {err, ch.daqmx_name + ": " + err.data()};
+    return field_err(ch.path + "." + field, err);
 }
 
 /// @brief returns err as a field error when its DAQmx property is a task field.
@@ -164,7 +164,7 @@ inline x::errors::Error at_task(const x::errors::Error &err) {
     if (!err) return err;
     const auto it = TASK_FIELDS.find(line_value(err.data(), "Property"));
     if (it == TASK_FIELDS.end()) return err;
-    return field_err(err, it->second);
+    return field_err(it->second, err);
 }
 
 /// @brief applies ch to a scratch task and runs DAQmx Verify on it.
@@ -198,7 +198,7 @@ x::errors::Error verify(
     if (!CHANNEL_FIELDS.contains(property)) return err;
     const auto name = line_value(err.data(), "Channel Name");
     for (const auto &ch: channels)
-        if (!name.empty() && ch->cfg_path == name) return at_channel(err, *ch);
+        if (!name.empty() && ch->daqmx_name == name) return at_channel(err, *ch);
     for (const auto &ch: channels) {
         const auto [alone, scratch_err] = verify_alone(dmx, *ch);
         if (scratch_err)
