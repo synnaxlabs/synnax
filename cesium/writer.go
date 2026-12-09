@@ -70,17 +70,28 @@ func (w *Writer) fail(err error) error {
 	return err
 }
 
-// Sync makes the commits of the writer durable. On the old layout, it persists the
+// Sync makes the commits of the writer durable. It is SyncContext with a context that
+// never ends.
+func (w *Writer) Sync() error { return w.SyncContext(context.Background()) }
+
+// SyncContext makes the commits of the writer durable. On the pointer log layout, a
+// writer that does not write its clock first waits until the stamps of its commits are
+// durable, and ends with an error that wraps ctx.Err() when ctx ends first: its commits
+// then stay visible, and a later call syncs them. On the old layout, it persists the
 // index of each channel that the writer stores, and syncs no file.
-func (w *Writer) Sync() error {
+func (w *Writer) SyncContext(ctx context.Context) error {
 	w.guard.check()
 	if err := w.check(); err != nil {
 		return err
 	}
-	if w.log != nil {
-		return w.fail(w.log.sync(context.Background()))
+	if w.log == nil {
+		return w.fail(w.idx.persist())
 	}
-	return w.fail(w.idx.persist())
+	err := w.log.sync(ctx)
+	if err != nil && ctx.Err() != nil {
+		return err
+	}
+	return w.fail(err)
 }
 
 // persist persists the clock before the data channels it times, as Commit commits them,

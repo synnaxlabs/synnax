@@ -1,0 +1,269 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package state
+
+import (
+	"context"
+	"sync/atomic"
+
+	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
+)
+
+// stampNeed is the samples of one commit of a writer that does not write its clock,
+// whose stamps the clock must hold.
+type stampNeed struct {
+	alignment   telem.Alignment
+	samples     uint32
+	first, last telem.TimeStamp
+}
+
+// stampWaitRequest waits until the durable pointers of the clock of w hold the stamps
+// of each need. It answers on done, which only it writes, so an abandoned wait answers
+// no other call.
+type stampWaitRequest struct {
+	w     *Writer
+	needs []stampNeed
+	park  bool
+	done  chan error
+	// abandoned is true once the caller stopped waiting, and the owner then drops it.
+	abandoned atomic.Bool
+}
+
+func (r *stampWaitRequest) fail(err error) { r.done <- err }
+
+func (r *stampWaitRequest) run(s *State) {
+	done, err := s.stampsDurable(r)
+	switch {
+	case done:
+		r.done <- err
+	case !r.park:
+		r.done <- r.undurable(nil)
+	default:
+		s.stampWaits = append(s.stampWaits, r)
+	}
+}
+
+// undurable returns the error of a wait that ends before the stamps of r are durable,
+// which wraps cause when it is not nil.
+func (r *stampWaitRequest) undurable(cause error) error {
+	first, last := r.needs[0].first, r.needs[len(r.needs)-1].last
+	msg := "clock %d has not made the stamps from %d to %d durable"
+	if cause == nil {
+		return errors.Wrapf(errConflict, msg, r.w.cfg.Clock, first, last)
+	}
+	return errors.Wrapf(cause, msg, r.w.cfg.Clock, first, last)
+}
+
+// stampsDurable returns true and nil when the durable pointers of the clock of r hold
+// the stamps of each need, and true and an error when the visible pointers lack one,
+// since no later entry can make it durable. It returns false otherwise.
+func (s *State) stampsDurable(r *stampWaitRequest) (bool, error) {
+	clock := r.w.cfg.Clock
+	ch := s.core.channels[clock]
+	for _, n := range r.needs {
+		if ch != nil && ch.holds(n.alignment, n.samples, n.first, n.last, true) {
+			continue
+		}
+		if ch != nil && ch.holds(n.alignment, n.samples, n.first, n.last, false) {
+			return false, nil
+		}
+		return true, errors.Wrapf(
+			errConflict,
+			"clock %d took back the stamps from %d to %d",
+			clock,
+			n.first,
+			n.last,
+		)
+	}
+	return true, nil
+}
+
+// checkStampWaits answers each parked wait whose stamps are durable or gone, and drops
+// the abandoned ones.
+func (s *State) checkStampWaits() {
+	waits := s.stampWaits[:0]
+	for _, r := range s.stampWaits {
+		if r.abandoned.Load() {
+			continue
+		}
+		if done, err := s.stampsDurable(r); done {
+			r.done <- err
+			continue
+		}
+		waits = append(waits, r)
+	}
+	clear(s.stampWaits[len(waits):])
+	s.stampWaits = waits
+}
+
+// WaitStamps waits until the durable pointers of the clock of w, which w does not
+// write, hold the stamps of the samples of each of commits. It returns an error that
+// wraps ctx.Err() when ctx ends first, and the commits then stay visible. It returns an
+// error when the clock took back a stamp that commits need, after the owner took back
+// in the same step the visible data of w that needed it.
+func (w *Writer) WaitStamps(ctx context.Context, commits ...*log.Commit) error {
+	return w.waitStamps(ctx, true, commits)
+}
+
+// StampsDurable returns nil when the durable pointers of the clock of w hold the stamps
+// of the samples of each of commits, and otherwise the error that WaitStamps returns at
+// the end of its context, or when the clock took them back. It does not wait.
+func (w *Writer) StampsDurable(commits ...*log.Commit) error {
+	return w.waitStamps(context.Background(), false, commits)
+}
+
+func (w *Writer) waitStamps(
+	ctx context.Context,
+	park bool,
+	commits []*log.Commit,
+) error {
+	if len(commits) == 0 {
+		return nil
+	}
+	r := &stampWaitRequest{
+		w:     w,
+		needs: make([]stampNeed, len(commits)),
+		park:  park,
+		done:  make(chan error, 1),
+	}
+	for i, c := range commits {
+		r.needs[i] = stampNeed{
+			alignment: telem.Alignment(c.Alignment),
+			samples:   c.Samples,
+			first:     telem.TimeStamp(c.First),
+			last:      telem.TimeStamp(c.Last),
+		}
+	}
+	if err := w.s.enqueue(r); err != nil {
+		return err
+	}
+	select {
+	case err := <-r.done:
+		return err
+	case <-w.s.exit:
+		return wait(w.s, r.done)
+	case <-ctx.Done():
+		r.abandoned.Store(true)
+		return r.undurable(ctx.Err())
+	}
+}
+
+// pullBack cuts back to its durable view the visible data of each writer that pins the
+// clock of w, the stamps of which w took back in taken, so no reader finds data without
+// its stamps. It then fails the waits that need those stamps.
+func (s *State) pullBack(w *Writer, taken []Taken) {
+	clock := w.cfg.Clock
+	if _, written := w.types[clock]; !written {
+		return
+	}
+	var tr telem.TimeRange
+	for _, t := range taken {
+		if t.Key == clock {
+			tr = t.TimeRange
+		}
+	}
+	ch := s.core.channels[clock]
+	if tr.IsZero() || ch == nil {
+		return
+	}
+	for _, cl := range ch.claims {
+		if !cl.pinned || cl.w == nil || cl.w == w {
+			continue
+		}
+		for _, seg := range cl.w.held {
+			if t, ok := undurable(seg); ok && t.OverlapsWith(tr) {
+				s.cutToDurable(seg)
+			}
+		}
+	}
+	s.checkStampWaits()
+}
+
+// cutToDurable takes the visible view of seg back to its durable view, and keeps it
+// open for its holder, which takes it back at its next sync.
+func (s *State) cutToDurable(seg *segEntry) {
+	ch := s.core.channels[seg.key]
+	gone := seg.vis.Length > seg.dur.length
+	ch.cut(seg, seg.dur.pointers.Len())
+	seg.vis.Pointers, seg.visSpan = seg.dur.pointers.clip(), seg.dur.span
+	seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
+	ch.respan()
+	ch.checkViews()
+	if gone {
+		ch.publishCut()
+	} else {
+		ch.publish()
+	}
+}
+
+// holds reports whether the pointers of c, a clock, in the durable view or the visible
+// one, hold a stamp for each of the n samples from alignment a, with first and last as
+// the stamps of the first and last.
+func (c *keyEntry) holds(
+	a telem.Alignment,
+	n uint32,
+	first, last telem.TimeStamp,
+	durableView bool,
+) bool {
+	lo, hi := a.SampleIndex(), a.SampleIndex()+n-1
+	for i := lo; ; i++ {
+		p, ok := c.pointerAt(a.DomainIndex(), i, first, last, durableView)
+		if !ok || (i == lo && !stampAt(p, lo, first)) {
+			return false
+		}
+		if hi <= p.end() {
+			return stampAt(p, hi, last)
+		}
+		i = p.end()
+	}
+}
+
+// pointerAt returns the pointer of c in a view whose alignment number is number and
+// that holds sample index i, among the segments whose span reaches [first, last], and
+// false when there is none.
+func (c *keyEntry) pointerAt(
+	number, i uint32,
+	first, last telem.TimeStamp,
+	durableView bool,
+) (Pointer, bool) {
+	for _, seg := range c.segs {
+		ptrs, sp := seg.vis.Pointers, seg.visSpan
+		if durableView {
+			ptrs, sp = seg.dur.pointers, seg.dur.span
+		}
+		if !sp.overlaps(first, last) {
+			continue
+		}
+		for _, p := range ptrs.All() {
+			if p.Alignment.DomainIndex() == number && p.Alignment.SampleIndex() <= i &&
+				i <= p.end() {
+				return p, true
+			}
+		}
+	}
+	return Pointer{}, false
+}
+
+// end returns the sample index of the last sample of p.
+func (p Pointer) end() uint32 { return p.Alignment.SampleIndex() + p.Samples - 1 }
+
+// stampAt reports whether stamp can be the stamp of sample index i of p: its first or
+// last stamp at an end, and strictly between them inside.
+func stampAt(p Pointer, i uint32, stamp telem.TimeStamp) bool {
+	switch i {
+	case p.Alignment.SampleIndex():
+		return stamp == p.First
+	case p.end():
+		return stamp == p.Last
+	}
+	return p.First < stamp && stamp < p.Last
+}

@@ -434,10 +434,15 @@ func (c *clockWriter) commit(
 
 // Sync syncs the writer of the clock when the session holds it. It also syncs the
 // entry's writer when a transfer committed samples of the session that no sync made
-// durable, as the session's commit reported them committed.
+// durable, as the session's commit reported them committed. A session whose own writer
+// does not write the clock syncs the entry's writer first, since the sync of its own
+// writer waits until the stamps of its commits are durable.
 func (c *clockWriter) Sync() error {
 	if c.shares && c.unsynced() {
 		return c.syncEntry()
+	}
+	if c.own != nil && c.entry != nil && !slices.Contains(c.member.keys, c.clock) {
+		c.syncClock()
 	}
 	c.lock()
 	defer c.unlock()
@@ -462,6 +467,17 @@ func (c *clockWriter) unsynced() bool {
 // syncEntry syncs the entry's writer for the samples of the session that a transfer
 // committed. It holds the entry's lock to write, so no holder writes through the writer
 // during the sync.
+// syncClock syncs the writer of the entry, when there is one. Its holder sees a failed
+// sync at its next call, so syncClock only logs it.
+func (c *clockWriter) syncClock() {
+	e := c.entry
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.w != nil {
+		e.warn(e.sync(), "failed to sync the clock before a writer of data against it")
+	}
+}
+
 func (c *clockWriter) syncEntry() error {
 	e := c.entry
 	e.mu.Lock()
