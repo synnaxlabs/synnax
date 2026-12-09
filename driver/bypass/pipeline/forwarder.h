@@ -14,6 +14,10 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
+#ifdef __linux__
+#include <pthread.h>
+#include <sched.h>
+#endif
 #include <deque>
 #include <functional>
 #include <iterator>
@@ -620,6 +624,17 @@ class Forwarder {
     }
 
     /// @brief returns true when the queue holds ops past its unpaced ops.
+    /// @brief pins the calling thread to the CPU that env names, for the bench only.
+    static void bench_pin(const char *env) {
+#ifdef __linux__
+        const char *v = std::getenv(env);
+        if (v == nullptr || *v == '\0') return;
+        cpu_set_t set;
+        CPU_ZERO(&set);
+        CPU_SET(std::atoi(v), &set);
+        pthread_setaffinity_np(pthread_self(), sizeof(set), &set);
+#endif
+    }
     static inline const int64_t LATE_NS = [] {
         const char *v = std::getenv("SYNNAX_BYPASS_LATE_US");
         return v == nullptr ? int64_t{0} : std::atoll(v) * 1000;
@@ -825,7 +840,11 @@ public:
         subject_wait(cfg.subject_wait),
         stall_floor(cfg.stall_floor.chrono()),
         open_canceler(std::move(open_canceler)) {
-        this->thread = std::thread([this] { this->run(); });
+        bench_pin("SYNNAX_BYPASS_PIN_TASK");
+        this->thread = std::thread([this] {
+            bench_pin("SYNNAX_BYPASS_PIN_FWD");
+            this->run();
+        });
     }
 
     Forwarder(const Forwarder &) = delete;
