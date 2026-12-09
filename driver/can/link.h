@@ -13,7 +13,7 @@
 #include <optional>
 #include <string>
 
-#include "client/cpp/can/types.gen.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "x/cpp/errors/errors.h"
 
 namespace driver::can {
@@ -54,9 +54,9 @@ struct Link {
 /// support, bitrates, or listen-only mode differ from props. The message names the
 /// interface and the command or the device change that fixes it.
 x::errors::Error
-check(const std::optional<Link> &link, const synnax::can::Properties &props);
+check(const std::optional<Link> &link, const synnax::can::bus::Bus &props);
 
 /// @returns the error of the interface of props when it goes bus-off, as check returns
 /// it.
-x::errors::Error bus_off(const synnax::can::Properties &props);
+x::errors::Error bus_off(const synnax::can::bus::Bus &props);
 }
