@@ -1047,9 +1047,9 @@ TEST(WriteTaskSinkTest, testClockedWriteErrorShowsAtOnce) {
     EXPECT_EQ(written->at(2), (std::vector<double>{4, 0}));
 }
 
-/// @brief it should return from stop the error of a clocked write that no later
+/// @brief it should return from flush the error of a clocked write that no later
 /// write returned, such as a safe-state command sent right before the stop.
-TEST(WriteTaskSinkTest, testClockedStopReturnsErrorOfLastWrite) {
+TEST(WriteTaskSinkTest, testClockedFlushReturnsErrorOfLastWrite) {
     const auto written = std::make_shared<std::vector<std::vector<double>>>();
     const auto hw = std::make_shared<hardware::mock::Writer<double>>(
         written,
@@ -1063,8 +1063,31 @@ TEST(WriteTaskSinkTest, testClockedStopReturnsErrorOfLastWrite) {
     ASSERT_NIL(s.start("", cancel));
     auto safe = command(1, 0);
     ASSERT_NIL(s.write(safe));
-    ASSERT_OCCURRED_AS(s.stop(), daqmx::TEMPORARILY_UNREACHABLE);
+    ASSERT_OCCURRED_AS(s.flush(), daqmx::TEMPORARILY_UNREACHABLE);
     EXPECT_TRUE(s.held_warning().empty());
+    ASSERT_NIL(s.stop());
+}
+
+/// @brief it should clear the error of a failed clocked write once a later write
+/// succeeds, so that flush does not return an error the outputs no longer have.
+TEST(WriteTaskSinkTest, testClockedWriteAfterFailedWriteClearsError) {
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>();
+    hw->wait_responses = {{.error = daqmx::DEVICE_DISCONNECTED, .blocks = true}, {}};
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto first = command(1, 1);
+    ASSERT_NIL(s.write(first));
+    ASSERT_TRUE(hw->wait_until_waiting(std::chrono::seconds(5)));
+    auto second = command(1, 2);
+    ASSERT_NIL(s.write(second));
+    hw->tick();
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 2);
+    ASSERT_EVENTUALLY_TRUE(s.held_warning().empty());
+    ASSERT_NIL(s.flush());
+    ASSERT_NIL(s.stop());
+    EXPECT_EQ(state_of(s, 11), 2);
 }
 
 /// @brief it should put back the value and state of an output that a clocked write
