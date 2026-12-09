@@ -442,15 +442,12 @@ func generateRetrieveFile(
 	content, conflicts, err = renderRetrieveFile(
 		outputPath, structs, roots, table, rt, repoRoot, overrides,
 	)
-	if err != nil {
-		return nil, err
-	}
-	if len(conflicts) > 0 {
-		return nil, errors.Newf(
+	if err == nil && len(conflicts) > 0 {
+		err = errors.Newf(
 			"unresolvable import alias conflicts in %s: %v", outputPath, conflicts,
 		)
 	}
-	return content, nil
+	return content, err
 }
 
 // renderRetrieveFile renders the retrieve file of outputPath, binding each import path
@@ -526,6 +523,30 @@ func renderRetrieveFile(
 		return nil, nil, nil
 	}
 
+	addImports(imps, infos, refRoots, repoRoot)
+
+	data := &templateData{
+		Package:    pkg,
+		Retrieves:  infos,
+		References: refRoots,
+		Manager:    imps,
+	}
+
+	var buf bytes.Buffer
+	if err := retrieveTemplate.Execute(&buf, data); err != nil {
+		return nil, nil, err
+	}
+	return buf.Bytes(), imps.Conflicts(), nil
+}
+
+// addImports adds to imps the packages that the retrieves of infos and the references
+// of refRoots call.
+func addImports(
+	imps *imports.Manager,
+	infos []retrieveInfo,
+	refRoots []referencesInfo,
+	repoRoot string,
+) {
 	// Every reference has a Retarget, which takes a context.
 	if lo.SomeBy(infos, func(i retrieveInfo) bool {
 		return !i.IndexesOnly || i.HasRefs()
@@ -571,19 +592,6 @@ func renderRetrieveFile(
 			gomod.ResolveImportPath("x/go/set", repoRoot, gomod.DefaultModulePrefix),
 		)
 	}
-
-	data := &templateData{
-		Package:    pkg,
-		Retrieves:  infos,
-		References: refRoots,
-		Manager:    imps,
-	}
-
-	var buf bytes.Buffer
-	if err := retrieveTemplate.Execute(&buf, data); err != nil {
-		return nil, nil, err
-	}
-	return buf.Bytes(), imps.Conflicts(), nil
 }
 
 // checkNamespacedRetrieves returns an error when the record of a @group namespaced
