@@ -138,6 +138,20 @@ describe("zod.parse", () => {
       );
     });
 
+    it("should render every issue on a field that fails more than one check", () => {
+      expect(
+        parseExpectingError(z.object({ name: z.string().min(3).regex(/x/) }), {
+          name: "ab",
+        }).message,
+      ).toBe(
+        `Failed to parse value (2 issues)
+
+  {
+  ✗ "name": "ab"  × string too small: expected >=3; expected regex format
+  }`,
+      );
+    });
+
     it("should group siblings under a shared nested parent with context keys", () => {
       expect(
         parseExpectingError(

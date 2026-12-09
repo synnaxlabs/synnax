@@ -416,7 +416,7 @@ export const createErrorsMiddleware =
       ) {
         const trust = caCertUnsupported
           ? "Start Deno with --cert, or set DENO_CERT,"
-          : "Set caCert or SYNNAX_CA_CERT";
+          : "Set caCert or SYNNAX_CLIENT_CA_CERT";
         throw new UntrustedCertificate(
           `The certificate of the Core at ${core} is not trusted. ${trust} to the CA ` +
             "certificate that signed it.",

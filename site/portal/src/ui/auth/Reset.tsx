@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Button } from "@synnaxlabs/lyra/button";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -16,7 +15,7 @@ import { type ReactElement, useState } from "react";
 import * as z from "zod";
 
 import { Card } from "@/ui/auth/Card";
-import { Fields } from "@/ui/auth/Fields";
+import { Fields, Submit } from "@/ui/auth/Fields";
 import { withTarget } from "@/ui/auth/redirect";
 import { start } from "@/ui/auth/session";
 import { useClerk } from "@/ui/clerk";
@@ -109,16 +108,7 @@ export const Reset = ({ target }: ResetProps): ReactElement => {
               padHelpText={false}
               inputProps={{ type: "password", autoComplete: "new-password" }}
             />
-            <Button.Button
-              type="submit"
-              variant="filled"
-              size="large"
-              full="x"
-              justify="center"
-              status={reset.loading ? "loading" : undefined}
-            >
-              Set password and log in
-            </Button.Button>
+            <Submit loading={reset.loading}>Set password and log in</Submit>
           </Fields>
         </Form.Form>
       </Card>
@@ -140,18 +130,10 @@ export const Reset = ({ target }: ResetProps): ReactElement => {
             padHelpText={false}
             inputProps={{ type: "email", autoComplete: "email", autoFocus: true }}
           />
-          <Button.Button
-            type="submit"
-            variant="filled"
-            size="large"
-            full="x"
-            justify="center"
-            disabled={clerk == null}
-            status={send.loading ? "loading" : undefined}
-          >
+          <Submit loading={send.loading} disabled={clerk == null}>
             Send code
             <Icon.Arrow.Right />
-          </Button.Button>
+          </Submit>
         </Fields>
       </Form.Form>
     </Card>

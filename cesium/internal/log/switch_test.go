@@ -228,6 +228,54 @@ var _ = Describe("Switch", func() {
 				},
 			)
 
+			// openReady opens the log, and waits until the file of the next log is
+			// ready.
+			openReady := func() {
+				GinkgoHelper()
+				prepared := make(chan struct{})
+				open(func(next uint64) {
+					ready(next)
+					if next == generation+1 {
+						close(prepared)
+					}
+				})
+				Eventually(prepared, zeroFill).Should(BeClosed())
+			}
+			switchedTo := func() []uint64 {
+				_, s := calls.get()
+				return s
+			}
+
+			It("Should switch at a Switch when the live log holds an entry", func() {
+				openReady()
+				MustSucceed(l.Append(commitEntry(64)).Wait())
+				Expect(switchedTo()).To(BeEmpty())
+				l.Switch()
+				Eventually(switchedTo).Should(Equal([]uint64{generation + 1}))
+			})
+
+			It("Should keep an empty log at a Switch, and switch after its next entry",
+				func() {
+					openReady()
+					l.Switch()
+					Consistently(switchedTo).Should(BeEmpty())
+					MustSucceed(l.Append(commitEntry(64)).Wait())
+					Eventually(switchedTo).Should(Equal([]uint64{generation + 1}))
+				})
+
+			It("Should switch at a Switch once the file of the next log is ready, "+
+				"with no later entry", func() {
+				asked := make(chan uint64, 2)
+				open(func(next uint64) { asked <- next })
+				MustSucceed(l.Append(commitEntry(64)).Wait())
+				l.Switch()
+				var next uint64
+				Eventually(asked).Should(Receive(&next))
+				Consistently(switchedTo).Should(BeEmpty())
+				ready(next)
+				Eventually(switchedTo).Should(Equal([]uint64{generation + 1}))
+			})
+
 			// failing answers each Prepare with an error, and sends its generation on
 			// failed once the log has the answer.
 			failing := func(failed chan<- uint64) func(next uint64) {
