@@ -281,39 +281,4 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 		))
 		Expect(reported).ToNot(Receive())
 	})
-
-	It("Should open and report as corrupt an open segment whose file is missing after "+
-		"an unclean stop", func(ctx SpecContext) {
-		image, synced := crashImage(ctx, true)
-		dir := MustSucceed(image.Sub(path.Dir(synced)))
-		Expect(dir.Remove(path.Base(synced))).To(Succeed())
-		reported := make(chan error, 4)
-		re := MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(image),
-			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithErrorHandler(func(err error) { reported <- err }),
-		))
-		DeferClose(re)
-		id := MustSucceed(strconv.ParseUint(
-			strings.TrimSuffix(path.Base(synced), ".seg"),
-			16,
-			64,
-		))
-		named := fmt.Sprintf(
-			"segment %d of channel %s",
-			id,
-			path.Base(path.Dir(synced)),
-		)
-		var err error
-		Expect(reported).To(Receive(&err))
-		Expect(err).To(SatisfyAll(
-			beMarked(place.ErrCorrupt),
-			MatchError(os.ErrNotExist),
-			MatchError(ContainSubstring(named)),
-		))
-		Expect(reported).ToNot(Receive())
-	})
 })

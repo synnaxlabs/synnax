@@ -289,14 +289,11 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			"open segments that a tail check after a crash cannot read",
 			tailsMissing,
 			SatisfyAll(
-				MatchError(place.ErrCorrupt),
-				MatchError(ContainSubstring(
-					"the tails of open segments fail their check after an unclean "+
-						"stop: ",
-				)),
+				beMarked(place.ErrCorrupt),
+				MatchError(os.ErrNotExist),
 				MatchError(MatchRegexp(
-					`segment \d+ of channel \d+ \([^)]*file does not exist\), `+
-						`segment \d+ of channel \d+ \([^)]*file does not exist\)`,
+					`(?s)(the tail of segment \d+ of channel \d+ cannot be read after `+
+						`an unclean stop: segment file \S+ is missing.*){2}`,
 				)),
 			),
 			Succeed(),
