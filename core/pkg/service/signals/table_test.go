@@ -17,9 +17,46 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	policyversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions"
+	roleversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions"
+	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	canbusversions "github.com/synnaxlabs/synnax/pkg/service/can/bus/versions"
+	certificateversions "github.com/synnaxlabs/synnax/pkg/service/certificate/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions"
+	ethercatmasterversions "github.com/synnaxlabs/synnax/pkg/service/ethercat/master/versions"
+	ethercatslaveversions "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	groupversions "github.com/synnaxlabs/synnax/pkg/service/group/versions"
+	httpserverversions "github.com/synnaxlabs/synnax/pkg/service/http/server/versions"
+	icdversions "github.com/synnaxlabs/synnax/pkg/service/icd/versions"
+	kafkaclusterversions "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster/versions"
+	labelversions "github.com/synnaxlabs/synnax/pkg/service/label/versions"
+	labjackdeviceversions "github.com/synnaxlabs/synnax/pkg/service/labjack/device/versions"
+	legacydeviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
+	lineplotversions "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions"
+	logversions "github.com/synnaxlabs/synnax/pkg/service/log/versions"
+	modbusserverversions "github.com/synnaxlabs/synnax/pkg/service/modbus/server/versions"
+	mqttbrokerversions "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions"
+	nichassisversions "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions"
+	nideviceversions "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
+	opcuaserverversions "github.com/synnaxlabs/synnax/pkg/service/opcua/server/versions"
+	panelversions "github.com/synnaxlabs/synnax/pkg/service/panel/versions"
+	projectversions "github.com/synnaxlabs/synnax/pkg/service/project/versions"
+	rackversions "github.com/synnaxlabs/synnax/pkg/service/rack/versions"
+	rangerversions "github.com/synnaxlabs/synnax/pkg/service/ranger/versions"
+	schematicversions "github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
+	secretversions "github.com/synnaxlabs/synnax/pkg/service/secret/versions"
+	serialportversions "github.com/synnaxlabs/synnax/pkg/service/serial/port/versions"
+	siftenvironmentversions "github.com/synnaxlabs/synnax/pkg/service/sift/environment/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	statusversions "github.com/synnaxlabs/synnax/pkg/service/status/versions"
+	tableversions "github.com/synnaxlabs/synnax/pkg/service/table/versions"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
+	tcpserverversions "github.com/synnaxlabs/synnax/pkg/service/tcp/server/versions"
+	udpsocketversions "github.com/synnaxlabs/synnax/pkg/service/udp/socket/versions"
+	userversions "github.com/synnaxlabs/synnax/pkg/service/user/versions"
+	viewversions "github.com/synnaxlabs/synnax/pkg/service/view/versions"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -35,6 +72,13 @@ func receiveSamples(responses confluence.Outlet[framer.StreamerResponse]) [][]by
 		samples = append(samples, s)
 	}
 	return samples
+}
+
+// defaultChannelNames returns the default set and delete channel names of the table of
+// E.
+func defaultChannelNames[K gorp.Key, E gorp.Entry[K]]() []string {
+	cfg := signals.DefaultTableConfig[K, E]()
+	return []string{cfg.SetName, cfg.DeleteName}
 }
 
 var _ = Describe("Table", func() {
@@ -103,6 +147,234 @@ var _ = Describe("Table", func() {
 			cfg.SetName = ""
 			Expect(cfg.Validate()).To(Succeed())
 		})
+
+		DescribeTable("Should keep the stored channel names of each table",
+			func(names []string, set, del string) {
+				Expect(names).To(Equal([]string{set, del}))
+			},
+			Entry(
+				"arc.Arc",
+				defaultChannelNames[arcversions.Key, arcversions.Arc](),
+				"sy_arc_set",
+				"sy_arc_delete",
+			),
+			Entry(
+				"certificate.Certificate",
+				defaultChannelNames[certificateversions.Key, certificateversions.Certificate](),
+				"sy_certificate_set",
+				"sy_certificate_delete",
+			),
+			Entry(
+				"channel.Channel",
+				defaultChannelNames[channelversions.Key, channelversions.Channel](),
+				"sy_channel_set",
+				"sy_channel_delete",
+			),
+			Entry(
+				"group.Group",
+				defaultChannelNames[groupversions.Key, groupversions.Group](),
+				"sy_group_set",
+				"sy_group_delete",
+			),
+			Entry(
+				"httpserver.Server",
+				defaultChannelNames[httpserverversions.Key, httpserverversions.Server](),
+				"sy_http_server_set",
+				"sy_http_server_delete",
+			),
+			Entry(
+				"icd.ICD",
+				defaultChannelNames[icdversions.Key, icdversions.ICD](),
+				"sy_icd_set",
+				"sy_icd_delete",
+			),
+			Entry(
+				"labjackdevice.Device",
+				defaultChannelNames[labjackdeviceversions.Key, labjackdeviceversions.Device](),
+				"sy_labjack_device_set",
+				"sy_labjack_device_delete",
+			),
+			Entry(
+				"label.Label",
+				defaultChannelNames[labelversions.Key, labelversions.Label](),
+				"sy_label_set",
+				"sy_label_delete",
+			),
+			Entry(
+				"legacydevice.Device",
+				defaultChannelNames[legacydeviceversions.Key, legacydeviceversions.Device](),
+				"sy_device_set",
+				"sy_device_delete",
+			),
+			Entry(
+				"lineplot.LinePlot",
+				defaultChannelNames[lineplotversions.Key, lineplotversions.LinePlot](),
+				"sy_lineplot_set",
+				"sy_lineplot_delete",
+			),
+			Entry(
+				"log.Log",
+				defaultChannelNames[logversions.Key, logversions.Log](),
+				"sy_log_set",
+				"sy_log_delete",
+			),
+			Entry(
+				"mqttbroker.Broker",
+				defaultChannelNames[mqttbrokerversions.Key, mqttbrokerversions.Broker](),
+				"sy_mqtt_broker_set",
+				"sy_mqtt_broker_delete",
+			),
+			Entry(
+				"panel.Panel",
+				defaultChannelNames[panelversions.Key, panelversions.Panel](),
+				"sy_panel_set",
+				"sy_panel_delete",
+			),
+			Entry(
+				"policy.Policy",
+				defaultChannelNames[policyversions.Key, policyversions.Policy](),
+				"sy_policy_set",
+				"sy_policy_delete",
+			),
+			Entry(
+				"project.Project",
+				defaultChannelNames[projectversions.Key, projectversions.Project](),
+				"sy_project_set",
+				"sy_project_delete",
+			),
+			Entry(
+				"rack.Rack",
+				defaultChannelNames[rackversions.Key, rackversions.Rack](),
+				"sy_rack_set",
+				"sy_rack_delete",
+			),
+			Entry(
+				"ranger.Range",
+				defaultChannelNames[rangerversions.Key, rangerversions.Range](),
+				"sy_range_set",
+				"sy_range_delete",
+			),
+			Entry(
+				"role.Role",
+				defaultChannelNames[roleversions.Key, roleversions.Role](),
+				"sy_role_set",
+				"sy_role_delete",
+			),
+			Entry(
+				"schematic.Schematic",
+				defaultChannelNames[schematicversions.Key, schematicversions.Schematic](),
+				"sy_schematic_set",
+				"sy_schematic_delete",
+			),
+			Entry(
+				"secret.Secret",
+				defaultChannelNames[secretversions.Key, secretversions.Secret](),
+				"sy_secret_set",
+				"sy_secret_delete",
+			),
+			Entry(
+				"status.Status[any]",
+				defaultChannelNames[statusversions.Key, statusversions.Status[any]](),
+				"sy_status_set",
+				"sy_status_delete",
+			),
+			Entry(
+				"table.Table",
+				defaultChannelNames[tableversions.Key, tableversions.Table](),
+				"sy_table_set",
+				"sy_table_delete",
+			),
+			Entry(
+				"task.Task",
+				defaultChannelNames[taskversions.Key, taskversions.Task](),
+				"sy_task_set",
+				"sy_task_delete",
+			),
+			Entry(
+				"user.User",
+				defaultChannelNames[userversions.Key, userversions.User](),
+				"sy_user_set",
+				"sy_user_delete",
+			),
+			Entry(
+				"view.View",
+				defaultChannelNames[viewversions.Key, viewversions.View](),
+				"sy_view_set",
+				"sy_view_delete",
+			),
+			Entry(
+				"canbus.Bus",
+				defaultChannelNames[canbusversions.Key, canbusversions.Bus](),
+				"sy_can_bus_set",
+				"sy_can_bus_delete",
+			),
+			Entry(
+				"ethercatmaster.Master",
+				defaultChannelNames[ethercatmasterversions.Key, ethercatmasterversions.Master](),
+				"sy_ethercat_master_set",
+				"sy_ethercat_master_delete",
+			),
+			Entry(
+				"ethercatslave.Slave",
+				defaultChannelNames[ethercatslaveversions.Key, ethercatslaveversions.Slave](),
+				"sy_ethercat_slave_set",
+				"sy_ethercat_slave_delete",
+			),
+			Entry(
+				"kafkacluster.Cluster",
+				defaultChannelNames[kafkaclusterversions.Key, kafkaclusterversions.Cluster](),
+				"sy_kafka_cluster_set",
+				"sy_kafka_cluster_delete",
+			),
+			Entry(
+				"modbusserver.Server",
+				defaultChannelNames[modbusserverversions.Key, modbusserverversions.Server](),
+				"sy_modbus_server_set",
+				"sy_modbus_server_delete",
+			),
+			Entry(
+				"nichassis.Chassis",
+				defaultChannelNames[nichassisversions.Key, nichassisversions.Chassis](),
+				"sy_ni_chassis_set",
+				"sy_ni_chassis_delete",
+			),
+			Entry(
+				"nidevice.Device",
+				defaultChannelNames[nideviceversions.Key, nideviceversions.Device](),
+				"sy_ni_device_set",
+				"sy_ni_device_delete",
+			),
+			Entry(
+				"opcuaserver.Server",
+				defaultChannelNames[opcuaserverversions.Key, opcuaserverversions.Server](),
+				"sy_opcua_server_set",
+				"sy_opcua_server_delete",
+			),
+			Entry(
+				"serialport.Port",
+				defaultChannelNames[serialportversions.Key, serialportversions.Port](),
+				"sy_serial_port_set",
+				"sy_serial_port_delete",
+			),
+			Entry(
+				"siftenvironment.Environment",
+				defaultChannelNames[siftenvironmentversions.Key, siftenvironmentversions.Environment](),
+				"sy_sift_environment_set",
+				"sy_sift_environment_delete",
+			),
+			Entry(
+				"tcpserver.Server",
+				defaultChannelNames[tcpserverversions.Key, tcpserverversions.Server](),
+				"sy_tcp_server_set",
+				"sy_tcp_server_delete",
+			),
+			Entry(
+				"udpsocket.Socket",
+				defaultChannelNames[udpsocketversions.Key, udpsocketversions.Socket](),
+				"sy_udp_socket_set",
+				"sy_udp_socket_delete",
+			),
+		)
 	})
 
 	Describe("PublishTable", func() {

@@ -27,7 +27,7 @@ concurrency:
 jobs:
   requeue:
     name: Requeue stalled merge groups
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 10
     steps:
       # A queue add by GITHUB_TOKEN starts no workflow for the new merge group.

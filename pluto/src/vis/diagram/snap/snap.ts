@@ -153,8 +153,8 @@ const matchPartners = (
 /**
  * @returns the shift that snaps the grabbed node of a drag, and the guides to show.
  * The same shift applies to every moving node, so the selection keeps its shape. In
- * partner mode, a handle within one grid step of the line through its partner snaps
- * to that line, and the grid applies only on an axis with no such partner.
+ * partner mode, a handle within one grid step of the line through its partner snaps to
+ * that line, and the grid applies only on an axis with no such partner.
  */
 export const drag = ({
   mode,
