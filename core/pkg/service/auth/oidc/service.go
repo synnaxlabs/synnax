@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
@@ -122,13 +123,23 @@ type Service struct {
 	indexes   indexes
 	providers map[string]*provider
 	issuers   set.Set[string]
-	shutdown  context.CancelFunc
-	reads     sync.WaitGroup
+	// reads holds the providers whose discovery documents Run reads next.
+	reads chan *provider
+	mu    struct {
+		sync.Mutex
+		// stopped is true once Run returns, so a new read fails.
+		stopped bool
+	}
+	// guard orders Run against Close.
+	guard lifetime.Guard
 	// transport carries the discovery reads, so Close can drop their connections.
 	transport *http.Transport
 }
 
 var _ auth.Authenticator = (*Service)(nil)
+
+// errStopped is the error of a discovery read that Run did not start.
+var errStopped = errors.New("OIDC service stopped")
 
 // requestTimeout bounds one request to a provider.
 const requestTimeout = 10 * time.Second
@@ -137,18 +148,13 @@ const requestTimeout = 10 * time.Second
 // before the next read.
 const retryAfter = 30 * time.Second
 
-// provider reads its discovery document in the background, so a provider that is down
-// when the Core starts does not stop the Core. Concurrent reads share one request, and
-// a failed read is kept for retryAfter.
+// provider holds the discovery state of one provider. The Run of the Service reads its
+// discovery document, so a provider that is down when the Core starts does not stop
+// the Core. Concurrent reads share one request, and a failed read is kept for
+// retryAfter.
 type provider struct {
 	Provider
-	timeout   time.Duration
-	transport http.RoundTripper
-	// ctx ends the reads when the service closes.
-	ctx context.Context
-	L   *alamos.Logger
-	wg  *sync.WaitGroup
-	mu  struct {
+	mu struct {
 		sync.Mutex
 		discovered *gooidc.Provider
 		err        error
@@ -172,42 +178,71 @@ func (p *provider) state() (*gooidc.Provider, error) {
 	return nil, p.mu.err
 }
 
-// read starts a read of the discovery document, or joins the one in flight. The
-// returned channel closes when the read ends.
-func (p *provider) read() <-chan struct{} {
+// read asks Run to read the discovery document of p, or joins the read in flight. The
+// returned channel closes when the read ends. After Run returns, the read fails.
+func (s *Service) read(p *provider) <-chan struct{} {
+	p.mu.Lock()
+	reading := p.mu.reading
+	if reading != nil {
+		p.mu.Unlock()
+		return reading
+	}
+	reading = make(chan struct{})
+	p.mu.reading = reading
+	p.mu.Unlock()
+	s.mu.Lock()
+	stopped := s.mu.stopped
+	if !stopped {
+		// Each provider has at most one read queued or in flight, so the send never
+		// blocks.
+		s.reads <- p
+	}
+	s.mu.Unlock()
+	if stopped {
+		p.end(nil, errStopped)
+	}
+	return reading
+}
+
+// runRead reads the discovery document of p and ends its read.
+func (s *Service) runRead(ctx context.Context, p *provider) {
+	ctx, cancel := context.WithTimeoutCause(
+		ctx,
+		s.cfg.DiscoveryTimeout,
+		errors.Newf("discovery of provider %q timed out", p.Name),
+	)
+	defer cancel()
+	ctx = gooidc.ClientContext(
+		ctx,
+		&http.Client{Timeout: s.cfg.DiscoveryTimeout, Transport: s.transport},
+	)
+	d, err := gooidc.NewProvider(ctx, p.Issuer)
+	if err != nil {
+		err = errors.Wrapf(err, "discover provider %q", p.Name)
+		s.cfg.L.Warn("OIDC provider unavailable", zap.Error(err))
+	}
+	p.end(d, err)
+}
+
+// end ends the read in flight of p with its result.
+func (p *provider) end(d *gooidc.Provider, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.mu.reading != nil {
-		return p.mu.reading
+	close(p.mu.reading)
+	p.mu.reading = nil
+	if err != nil {
+		p.mu.err, p.mu.failed = err, time.Now()
+		return
 	}
-	reading := make(chan struct{})
-	p.mu.reading = reading
-	p.wg.Go(func() {
-		ctx, cancel := context.WithTimeout(p.ctx, p.timeout)
-		defer cancel()
-		ctx = gooidc.ClientContext(
-			ctx,
-			&http.Client{Timeout: p.timeout, Transport: p.transport},
-		)
-		d, err := gooidc.NewProvider(ctx, p.Issuer)
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		defer close(reading)
-		p.mu.reading = nil
-		if err != nil {
-			p.mu.err = errors.Wrapf(err, "discover provider %q", p.Name)
-			p.mu.failed = time.Now()
-			p.L.Warn("OIDC provider unavailable", zap.Error(p.mu.err))
-			return
-		}
-		p.mu.discovered, p.mu.err = d, nil
-	})
-	return reading
+	p.mu.discovered, p.mu.err = d, nil
 }
 
 // discover returns the discovered provider, waiting for a read when it has none. It
 // returns the error of a read that failed less than retryAfter ago without a new read.
-func (p *provider) discover(ctx context.Context) (*gooidc.Provider, error) {
+func (s *Service) discover(
+	ctx context.Context,
+	p *provider,
+) (*gooidc.Provider, error) {
 	d, err := p.state()
 	if err != nil {
 		return nil, err
@@ -218,7 +253,7 @@ func (p *provider) discover(ctx context.Context) (*gooidc.Provider, error) {
 	select {
 	case <-ctx.Done():
 		return nil, errors.Wrapf(ctx.Err(), "discover provider %q", p.Name)
-	case <-p.read():
+	case <-s.read(p):
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		if p.mu.err != nil {
@@ -249,28 +284,57 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	}); err != nil {
 		return nil, err
 	}
-	readCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	s.shutdown = cancel
+	s.reads = make(chan *provider, len(cfg.Providers))
 	for _, p := range cfg.Providers {
 		s.issuers.Add(p.Issuer)
-		pr := &provider{
-			Provider:  p,
-			timeout:   cfg.DiscoveryTimeout,
-			transport: s.transport,
-			ctx:       readCtx,
-			L:         cfg.L,
-			wg:        &s.reads,
-		}
+		pr := &provider{Provider: p}
 		s.providers[p.Name] = pr
-		pr.read()
+		s.read(pr)
 	}
 	return s, nil
 }
 
-// Close stops the discovery reads in flight and closes the service.
+// Run reads the discovery documents of the providers until ctx ends, then waits for
+// the reads in flight. A read that Run did not start then fails. A second Run, or a
+// Run after Close, returns an error.
+func (s *Service) Run(ctx context.Context) error {
+	if err := s.guard.Begin(); err != nil {
+		return err
+	}
+	defer s.guard.End()
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	for {
+		select {
+		case <-ctx.Done():
+			s.failQueued()
+			return nil
+		case p := <-s.reads:
+			wg.Go(func() { s.runRead(ctx, p) })
+		}
+	}
+}
+
+// failQueued fails each queued read, and each later one.
+func (s *Service) failQueued() {
+	s.mu.Lock()
+	s.mu.stopped = true
+	var queued []*provider
+	for len(s.reads) > 0 {
+		queued = append(queued, <-s.reads)
+	}
+	s.mu.Unlock()
+	for _, p := range queued {
+		p.end(nil, errStopped)
+	}
+}
+
+// Close closes the service. Call it after Run returns: while Run runs, Close returns
+// an error and closes nothing.
 func (s *Service) Close() error {
-	s.shutdown()
-	s.reads.Wait()
+	if first, err := s.guard.Close(); !first || err != nil {
+		return err
+	}
 	s.transport.CloseIdleConnections()
 	return s.table.Close()
 }
@@ -308,7 +372,7 @@ func (s *Service) Logins() []Login {
 		d, err := p.state()
 		if d == nil {
 			if err == nil {
-				p.read()
+				s.read(p)
 			}
 			continue
 		}
@@ -356,7 +420,7 @@ func (s *Service) Verify(
 			creds.Provider,
 		)
 	}
-	discovered, err := p.discover(ctx)
+	discovered, err := s.discover(ctx, p)
 	if err != nil {
 		return Account{}, err
 	}
