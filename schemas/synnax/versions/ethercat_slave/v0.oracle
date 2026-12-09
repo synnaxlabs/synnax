@@ -9,7 +9,6 @@
 
 import "schemas/synnax/versions/channel/v1"
 import "schemas/synnax/versions/ethercat_master/v0"
-import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/status/v2"
 import "schemas/x/versions/telem/v0"
@@ -578,9 +577,6 @@ Slave struct {
     status             Status?             {
         @doc value  "is the current operational status of the slave."
         @go marshal omit
-    }
-    group              group.Key?          {
-        @doc value "is the group the slave sits in, if any."
     }
 
     @doc value     "is an EtherCAT slave: one module on the bus of a master."
