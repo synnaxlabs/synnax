@@ -82,11 +82,12 @@ Driver pings the Core every 10 s and closes a connection whose ping goes 20 s wi
 answer. That fails every call on the connection, the forwarder's included, in about 30
 s. The Core accepts pings as often as every 5 s. The 256 MB budget covers that time at
 up to about 8 MB/s for all tasks together. A reachable Core too slow for a task makes
-`write` wait, as a direct Core writer does, so no frame drops. It waits once a frame of
-the task stays in the queue for more than 5 ms, until a frame goes through in less than
-5 ms or the queue empties. It also waits for space when the budget is full. A Core that
-takes no frame for 50 ms counts as stalled, and `write` does not wait on it. A stop ends
-the wait. While the Core is unreachable, `write` drops the frame and counts it.
+`write` wait, as a direct Core writer does, so no frame drops. It waits while the task's
+queued frames, times the average time the Core takes per frame, pass 5 ms. Frames that
+queued during an outage do not count, so a task does not wait for the backlog to drain.
+It also waits for space when the budget is full. A Core that takes no frame for 50 ms
+counts as stalled, and `write` does not wait on it. A stop ends the wait. While the Core
+is unreachable, `write` drops the frame and counts it.
 
 After a short network loss, the Core can still hold the old writer's control subject and
 refuse the reopened one with `sy.control.subject_taken`. The forwarder keeps its queue

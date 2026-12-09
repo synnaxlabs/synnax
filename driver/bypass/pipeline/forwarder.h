@@ -141,6 +141,10 @@ class Forwarder {
     /// @brief how long a task shows that it lags after a write waits for the queue to
     /// drain.
     static constexpr std::chrono::nanoseconds PACED_LAG = std::chrono::seconds(1);
+    /// @brief the description of a lag from a write that waits for the queue to drain.
+    static constexpr auto PACED_DESCRIPTION =
+        "The Core takes frames more slowly than this task writes them, so the task "
+        "waits for the Core.";
 
     struct Entry {
         Op op;
@@ -188,6 +192,15 @@ class Forwarder {
     std::atomic<size_t> queue_bytes = 0;
     /// @brief the ops that queue and batch hold, which change with queue_bytes.
     std::atomic<size_t> queue_ops = 0;
+    /// @brief the ops at the front of the queue that came while the Core was
+    /// unreachable. Their bytes stay stranded in the budget until they are sent, and
+    /// writes do not wait for them to drain.
+    std::atomic<size_t> backlog_ops = 0;
+    /// @brief the bytes of the backlog ops.
+    std::atomic<size_t> backlog_bytes = 0;
+    /// @brief the ops at the front of the queue that writes do not wait for: the
+    /// backlog, and the ops that queue behind it until it drains.
+    std::atomic<size_t> unpaced_ops = 0;
     /// @brief true once a write waits for space in the budget, until report() reads it.
     std::atomic<bool> waited = false;
     /// @brief true while the forwarder thread waits for an op.
@@ -220,6 +233,9 @@ class Forwarder {
     std::atomic<int64_t> sending_since{0};
     /// @brief the average time the Core takes to send one op, in nanoseconds.
     std::atomic<int64_t> op_cost{0};
+    /// @brief how many ops op_cost averages over, about, so one slow op moves it
+    /// little.
+    static constexpr int64_t COST_WEIGHT = 64;
     /// @brief the time between the last two ops that entered the queue, in nanoseconds.
     std::atomic<int64_t> gap{std::numeric_limits<int64_t>::max()};
     /// @brief when the last op entered the queue. Changed only under mu.
@@ -267,7 +283,13 @@ class Forwarder {
         const auto now = std::chrono::steady_clock::now();
         this->gap.store((now - this->last_queued).count(), std::memory_order_relaxed);
         this->last_queued = now;
-        if (!this->reachable) this->budget->strand(entry.bytes);
+        if (!this->reachable) {
+            this->budget->strand(entry.bytes);
+            this->backlog_ops.fetch_add(1, std::memory_order_relaxed);
+            this->backlog_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
+        }
+        if (!this->reachable || this->unpaced_ops.load(std::memory_order_relaxed) > 0)
+            this->unpaced_ops.fetch_add(1, std::memory_order_relaxed);
         this->queue_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
         this->queue_ops.fetch_add(1, std::memory_order_relaxed);
         this->queue.push_back(std::move(entry));
@@ -321,9 +343,12 @@ class Forwarder {
         if (!this->warn) return;
         const auto bytes = this->budget->used();
         const auto queued = this->queue_bytes.load(std::memory_order_relaxed);
-        const auto paced = std::chrono::steady_clock::now().time_since_epoch().count() -
-                               this->paced_at.load(std::memory_order_relaxed) <
-                           PACED_LAG.count();
+        // A pace lags only while the queue holds ops, so it clears once the queue
+        // empties.
+        const auto paced = queued > 0 &&
+                           std::chrono::steady_clock::now().time_since_epoch().count() -
+                                   this->paced_at.load(std::memory_order_relaxed) <
+                               PACED_LAG.count();
         if (!paced && (queued == 0 || bytes * 4 < this->budget->size()))
             this->lagging = false;
         else if (
@@ -342,7 +367,10 @@ class Forwarder {
             this->show("", "");
             return;
         }
-        this->show("Falling behind the Core", this->lag_description);
+        this->show(
+            "Falling behind the Core",
+            paced ? PACED_DESCRIPTION : this->lag_description
+        );
     }
 
     /// @brief leaves the final drop count on the task status, which shows it in the
@@ -392,18 +420,18 @@ class Forwarder {
         this->batch.clear();
     }
 
-    /// @brief moves the bytes of the queue in or out of the stranded bytes of the
-    /// budget, which wakes a write that waits for space. Requires mu.
+    /// @brief marks the queue as backlog once the Core is lost, which strands its
+    /// bytes in the budget and wakes a write that waits. Requires mu.
     void set_reachable(const bool value) {
         this->reachable = value;
-        if (!value) this->paced.notify_all();
+        if (value) return;
         const auto bytes = this->queue_bytes.load();
-        if (value)
-            this->budget->unstrand(bytes);
-        else {
-            this->budget->strand(bytes);
-            this->budget->wake();
-        }
+        this->budget->strand(bytes - this->backlog_bytes.load());
+        this->backlog_bytes = bytes;
+        this->backlog_ops = this->queue_ops.load();
+        this->unpaced_ops = this->queue_ops.load();
+        this->paced.notify_all();
+        this->budget->wake();
     }
 
     /// @brief drops every waiting frame and counts it under cause.
@@ -416,7 +444,9 @@ class Forwarder {
         this->queue.clear();
         const auto bytes = this->queue_bytes.exchange(0);
         this->queue_ops = 0;
-        if (!this->reachable) this->budget->unstrand(bytes);
+        this->backlog_ops = 0;
+        this->unpaced_ops = 0;
+        this->budget->unstrand(this->backlog_bytes.exchange(0));
         this->budget->release(bytes);
     }
 
@@ -501,13 +531,21 @@ class Forwarder {
                 std::memory_order_relaxed
             );
             const auto cost = this->op_cost.load(std::memory_order_relaxed);
+            const auto took = (end - start).count();
             this->op_cost.store(
-                cost + ((end - start).count() - cost) / 8,
+                cost == 0 ? took : cost + (took - cost) / COST_WEIGHT,
                 std::memory_order_relaxed
             );
             auto &entry = this->batch.front();
             this->queue_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
             this->queue_ops.fetch_sub(1, std::memory_order_relaxed);
+            if (this->unpaced_ops.load(std::memory_order_relaxed) > 0)
+                this->unpaced_ops.fetch_sub(1, std::memory_order_relaxed);
+            if (this->backlog_ops.load(std::memory_order_relaxed) > 0) {
+                this->backlog_ops.fetch_sub(1, std::memory_order_relaxed);
+                this->backlog_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
+                this->budget->unstrand(entry.bytes);
+            }
             if (this->pacing.load(std::memory_order_relaxed) && !this->late()) {
                 { std::lock_guard lock(this->mu); }
                 this->paced.notify_all();
@@ -521,18 +559,17 @@ class Forwarder {
         return x::errors::NIL;
     }
 
-    /// @brief returns true when the Core would take longer than LATE to send what the
-    /// queue holds. Before the Core sends an op, the time the op in flight has taken
-    /// stands in for the average.
+    /// @brief returns true when the Core would take longer than LATE to send the ops
+    /// that the queue holds past its unpaced ops. Before the Core sends its first op,
+    /// the time the op in flight has taken stands in for the average.
     [[nodiscard]] bool late() const {
         auto cost = this->op_cost.load(std::memory_order_relaxed);
-        if (const auto since = this->sending_since.load(std::memory_order_relaxed))
-            cost = std::max(
-                cost,
-                std::chrono::steady_clock::now().time_since_epoch().count() - since
-            );
+        if (const auto since = this->sending_since.load(std::memory_order_relaxed);
+            cost == 0 && since != 0)
+            cost = std::chrono::steady_clock::now().time_since_epoch().count() - since;
         const auto ops = static_cast<int64_t>(
-            this->queue_ops.load(std::memory_order_relaxed)
+            this->queue_ops.load(std::memory_order_relaxed) -
+            this->unpaced_ops.load(std::memory_order_relaxed)
         );
         return ops * cost > LATE.count();
     }
