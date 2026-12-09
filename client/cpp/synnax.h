@@ -20,6 +20,7 @@
 #include "client/cpp/certificate/certificate.h"
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/connection/checker.h"
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/control/control.h"
 #include "client/cpp/device/device.h"
 #include "client/cpp/enumeration/enumeration.h"
@@ -215,6 +216,9 @@ class Synnax {
     details::Transport t;
 
 public:
+    /// @brief the version of this client and the last version the Core reported, which
+    /// the sub-clients add to the errors of replies that do not decode.
+    std::shared_ptr<connection::Versions> versions;
     /// @brief Client for creating and retrieving channels from the Core.
     channel::Client channels;
     std::shared_ptr<auth::Middleware> auth;
@@ -270,13 +274,15 @@ public:
     /// SYNNAX_CLIENT_CA_CERT.
     explicit Synnax(const Config &cfg):
         t(cfg.port, cfg.host, details::new_pool(cfg)),
-        channels(this->t.chan_retrieve, this->t.chan_create),
+        versions(std::make_shared<connection::Versions>(SYNNAX_CLIENT_VERSION)),
+        channels(this->t.chan_retrieve, this->t.chan_create, this->versions),
         auth([&]() -> std::shared_ptr<auth::Middleware> {
             auto mw = std::make_shared<auth::Middleware>(
                 std::move(this->t.auth_session_create),
                 std::move(this->t.auth_session_delete),
                 cfg.api_key.empty() ? auth::password_proof(cfg.username, cfg.password)
-                                    : auth::api_key_proof(cfg.api_key)
+                                    : auth::api_key_proof(cfg.api_key),
+                this->versions
             );
             this->t.use(mw);
             return mw;
@@ -284,13 +290,14 @@ public:
         api_keys(
             std::move(this->t.auth_api_key_create),
             std::move(this->t.auth_api_key_retrieve),
-            std::move(this->t.auth_api_key_delete)
+            std::move(this->t.auth_api_key_delete),
+            this->versions
         ),
         connectivity(
             std::make_shared<connection::Checker>(
                 std::move(this->t.connectivity_check),
                 30 * x::telem::SECOND,
-                SYNNAX_CLIENT_VERSION,
+                this->versions,
                 cfg.host,
                 cfg.clock_skew_threshold
             )
@@ -298,38 +305,44 @@ public:
         ranges(
             std::move(this->t.range_retrieve),
             std::move(this->t.range_create),
-            std::move(this->t.range_dispatch)
+            std::move(this->t.range_dispatch),
+            this->versions
         ),
         tasks(
             this->t.task_create,
             this->t.task_retrieve,
             this->t.task_delete,
-            this->t.task_dispatch
+            this->t.task_dispatch,
+            this->versions
         ),
         telem(
             std::move(this->t.frame_stream),
             std::move(this->t.frame_write),
-            channel::Client(this->t.chan_retrieve, this->t.chan_create)
+            channel::Client(this->t.chan_retrieve, this->t.chan_create, this->versions),
+            this->versions
         ),
         racks(
             std::move(this->t.rack_create_client),
             std::move(this->t.rack_retrieve),
             std::move(this->t.rack_delete),
             std::move(this->t.rack_dispatch),
-            this->tasks
+            this->tasks,
+            this->versions
         ),
         devices(
             std::move(this->t.device_create),
             std::move(this->t.device_retrieve),
             std::move(this->t.device_delete),
-            std::move(this->t.device_dispatch)
+            std::move(this->t.device_dispatch),
+            this->versions
         ),
         labjack{
             .devices = ::synnax::labjack::device::Client(
                 std::move(this->t.labjack_device_create),
                 std::move(this->t.labjack_device_retrieve),
                 std::move(this->t.labjack_device_dispatch),
-                std::move(this->t.labjack_device_delete)
+                std::move(this->t.labjack_device_delete),
+                this->versions
             ),
         },
         ni{
@@ -337,13 +350,15 @@ public:
                 std::move(this->t.ni_device_create),
                 std::move(this->t.ni_device_retrieve),
                 std::move(this->t.ni_device_dispatch),
-                std::move(this->t.ni_device_delete)
+                std::move(this->t.ni_device_delete),
+                this->versions
             ),
             .chassis = ::synnax::ni::chassis::Client(
                 std::move(this->t.ni_chassis_create),
                 std::move(this->t.ni_chassis_retrieve),
                 std::move(this->t.ni_chassis_dispatch),
-                std::move(this->t.ni_chassis_delete)
+                std::move(this->t.ni_chassis_delete),
+                this->versions
             ),
         },
         ethercat{
@@ -351,13 +366,15 @@ public:
                 std::move(this->t.ethercat_master_create),
                 std::move(this->t.ethercat_master_retrieve),
                 std::move(this->t.ethercat_master_dispatch),
-                std::move(this->t.ethercat_master_delete)
+                std::move(this->t.ethercat_master_delete),
+                this->versions
             ),
             .slaves = ::synnax::ethercat::slave::Client(
                 std::move(this->t.ethercat_slave_create),
                 std::move(this->t.ethercat_slave_retrieve),
                 std::move(this->t.ethercat_slave_dispatch),
-                std::move(this->t.ethercat_slave_delete)
+                std::move(this->t.ethercat_slave_delete),
+                this->versions
             ),
         },
         opcua{
@@ -365,57 +382,75 @@ public:
                 std::move(this->t.opcua_server_create),
                 std::move(this->t.opcua_server_retrieve),
                 std::move(this->t.opcua_server_dispatch),
-                std::move(this->t.opcua_server_delete)
+                std::move(this->t.opcua_server_delete),
+                this->versions
             ),
         },
         http{
             .servers = ::synnax::http::server::Client(
                 std::move(this->t.http_server_create),
-                std::move(this->t.http_server_retrieve)
+                std::move(this->t.http_server_retrieve),
+                this->versions
             ),
         },
         modbus{
             .servers = ::synnax::modbus::server::Client(
                 std::move(this->t.modbus_server_create),
-                std::move(this->t.modbus_server_retrieve)
+                std::move(this->t.modbus_server_retrieve),
+                this->versions
             ),
         },
         tcp{
             .servers = ::synnax::tcp::server::Client(
                 std::move(this->t.tcp_server_create),
-                std::move(this->t.tcp_server_retrieve)
+                std::move(this->t.tcp_server_retrieve),
+                this->versions
             ),
         },
         serial{
             .ports = ::synnax::serial::port::Client(
                 std::move(this->t.serial_port_create),
-                std::move(this->t.serial_port_retrieve)
+                std::move(this->t.serial_port_retrieve),
+                this->versions
             ),
         },
         udp{
             .sockets = ::synnax::udp::socket::Client(
                 std::move(this->t.udp_socket_create),
-                std::move(this->t.udp_socket_retrieve)
+                std::move(this->t.udp_socket_retrieve),
+                this->versions
             ),
         },
         statuses(
             this->t.status_retrieve,
             this->t.status_set,
             this->t.status_delete,
-            this->t.status_set_by_key_or_name
+            this->t.status_set_by_key_or_name,
+            this->versions
         ),
-        secrets(this->t.secret_retrieve, this->t.secret_resolve),
+        secrets(this->t.secret_retrieve, this->t.secret_resolve, this->versions),
         certificates(
             this->t.certificate_retrieve,
             this->t.certificate_create,
             this->t.certificate_refresh,
             this->t.certificate_dispatch,
-            this->t.certificate_delete
+            this->t.certificate_delete,
+            this->versions
         ),
-        arcs(this->t.arc_retrieve, this->t.arc_create, this->t.arc_calculations),
-        control(this->t.control_retrieve),
-        icds(this->t.icd_create, this->t.icd_retrieve, this->t.icd_shapes),
-        enumerations(this->t.enumeration_retrieve) {
+        arcs(
+            this->t.arc_retrieve,
+            this->t.arc_create,
+            this->t.arc_calculations,
+            this->versions
+        ),
+        control(this->t.control_retrieve, this->versions),
+        icds(
+            this->t.icd_create,
+            this->t.icd_retrieve,
+            this->t.icd_shapes,
+            this->versions
+        ),
+        enumerations(this->t.enumeration_retrieve, this->versions) {
         details::check_little_endian();
     }
 

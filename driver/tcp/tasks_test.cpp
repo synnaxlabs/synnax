@@ -266,7 +266,13 @@ TEST_F(TCPTasks, ReconnectsAfterServerCloses) {
 /// for the Core.
 TEST_F(TCPTasks, ReadsWhileDeviceStatusWriteBlocks) {
     const auto transport = std::make_shared<HeldDeviceStatuses>();
-    const synnax::status::Client statuses(nullptr, transport, nullptr, nullptr);
+    const synnax::status::Client statuses(
+        nullptr,
+        transport,
+        nullptr,
+        nullptr,
+        std::make_shared<synnax::connection::Versions>("0.0.0")
+    );
     const auto ctx = std::make_shared<task::SynnaxContext>(
         nullptr,
         std::make_shared<task::StatusCache>(statuses),

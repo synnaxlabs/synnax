@@ -54,13 +54,15 @@ Client::Client(
     std::shared_ptr<CreateClient> create_client,
     std::shared_ptr<RefreshClient> refresh_client,
     std::shared_ptr<DispatchClient> dispatch_client,
-    std::shared_ptr<DeleteClient> delete_client
+    std::shared_ptr<DeleteClient> delete_client,
+    std::shared_ptr<const connection::Versions> versions
 ):
     retrieve_client(std::move(retrieve_client)),
     create_client(std::move(create_client)),
     refresh_client(std::move(refresh_client)),
     dispatch_client(std::move(dispatch_client)),
-    delete_client(std::move(delete_client)) {}
+    delete_client(std::move(delete_client)),
+    versions(std::move(versions)) {}
 
 std::pair<Certificate, x::errors::Error> Client::retrieve(const Key &key) const {
     auto [certificates, err] = this->retrieve(Where{.key = key});
@@ -82,7 +84,7 @@ Client::retrieve(const Where &where, const RetrieveOptions &options) const {
     auto [res, err] = this->retrieve_client->send("/certificate/retrieve", req);
     if (err) return {{}, err};
     auto [decoded, decode_err] = RetrieveResponse::from_proto(res);
-    if (decode_err) return {{}, decode_err};
+    if (decode_err) return {{}, this->versions->decode_error(decode_err)};
     return {std::move(decoded.certificates), x::errors::NIL};
 }
 
@@ -97,7 +99,7 @@ Client::create(Certificate &certificate, const std::string &private_key_pem) con
     if (res.certificates_size() == 0)
         return errors::unexpected_missing_error("certificate");
     auto [saved, decode_err] = certificate_from_proto(res.certificates(0));
-    if (decode_err) return decode_err;
+    if (decode_err) return this->versions->decode_error(decode_err);
     certificate = std::move(saved);
     return x::errors::NIL;
 }

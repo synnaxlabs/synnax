@@ -56,7 +56,8 @@ public:
                 nullptr,
                 nullptr,
                 nullptr,
-                std::make_shared<Unreachable<SetRequest, SetResponse>>()
+                std::make_shared<Unreachable<SetRequest, SetResponse>>(),
+                std::make_shared<synnax::connection::Versions>("0.0.0")
             ),
             .ranges = synnax::ranger::Client(
                 nullptr,
@@ -65,7 +66,8 @@ public:
                     ::grpc::ranger::CreateResponse>>(),
                 std::make_shared<Unreachable<
                     ::grpc::ranger::DispatchRequest,
-                    google::protobuf::Empty>>()
+                    google::protobuf::Empty>>(),
+                std::make_shared<synnax::connection::Versions>("0.0.0")
             ),
             .max_bytes = std::uint64_t{16} * 1024 * 1024 * 1024,
             .max_calls = std::size_t{1} << 30,

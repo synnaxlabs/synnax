@@ -238,7 +238,7 @@ Codec::Codec(
     const std::vector<channel::Key> &channels,
     const std::vector<x::telem::DataType> &data_types
 ):
-    seq_num(1), channel_client(nullptr, nullptr) {
+    seq_num(1), channel_client(nullptr, nullptr, nullptr) {
     this->states[this->seq_num] = State(channels, data_types);
 }
 

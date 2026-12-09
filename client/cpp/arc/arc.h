@@ -15,6 +15,7 @@
 
 #include "client/cpp/arc/json.gen.h"
 #include "client/cpp/arc/types.gen.h"
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/status/json.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/filter/field.h"
@@ -70,7 +71,8 @@ public:
     Client(
         std::shared_ptr<RetrieveClient> retrieve_client,
         std::shared_ptr<CreateClient> create_client,
-        std::shared_ptr<CalculationsClient> calculations_client
+        std::shared_ptr<CalculationsClient> calculations_client,
+        std::shared_ptr<const connection::Versions> versions
     );
 
     /// @brief Creates a new Arc program in the Synnax cluster.
@@ -176,6 +178,7 @@ private:
 
     /// @brief Client for compiling calculations.
     std::shared_ptr<CalculationsClient> calculations_client;
+    std::shared_ptr<const connection::Versions> versions;
 };
 
 }

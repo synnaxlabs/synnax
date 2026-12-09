@@ -12,6 +12,7 @@
 #include <string>
 
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/connection/versions.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
@@ -65,10 +66,12 @@ public:
 
     Client(
         std::shared_ptr<RetrieveClient> retrieve_client,
-        std::shared_ptr<CreateClient> create_client
+        std::shared_ptr<CreateClient> create_client,
+        std::shared_ptr<const connection::Versions> versions
     ):
         retrieve_client(std::move(retrieve_client)),
-        create_client(std::move(create_client)) {}
+        create_client(std::move(create_client)),
+        versions(std::move(versions)) {}
 
     /// @brief Creates the given channel in the Synnax cluster.
     /// @param channel The channel to create.
@@ -179,5 +182,6 @@ private:
     std::shared_ptr<RetrieveClient> retrieve_client;
     /// @brief transport for creating channels.
     std::shared_ptr<CreateClient> create_client;
+    std::shared_ptr<const connection::Versions> versions;
 };
 }

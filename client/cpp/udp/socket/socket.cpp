@@ -18,10 +18,12 @@
 namespace synnax::udp::socket {
 Client::Client(
     std::unique_ptr<CreateClient> create_client,
-    std::unique_ptr<RetrieveClient> retrieve_client
+    std::unique_ptr<RetrieveClient> retrieve_client,
+    std::shared_ptr<const connection::Versions> versions
 ):
     create_client(std::move(create_client)),
-    retrieve_client(std::move(retrieve_client)) {}
+    retrieve_client(std::move(retrieve_client)),
+    versions(std::move(versions)) {}
 
 x::errors::Error Client::create(Socket &socket) const {
     ::grpc::udp_socket::CreateRequest req;
@@ -32,7 +34,7 @@ x::errors::Error Client::create(Socket &socket) const {
     if (err) return err;
     if (res.sockets_size() != 1) return errors::unexpected_missing_error("UDP socket");
     auto [created, created_err] = Socket::from_proto(res.sockets(0));
-    if (created_err) return created_err;
+    if (created_err) return this->versions->decode_error(created_err);
     socket = std::move(created);
     return x::errors::NIL;
 }
@@ -49,7 +51,7 @@ Client::retrieve(const Where &where, const RetrieveOptions &options) const {
     auto [res, err] = this->retrieve_client->send("/udp/socket/retrieve", req);
     if (err) return {{}, err};
     auto [decoded, decode_err] = RetrieveResponse::from_proto(res);
-    if (decode_err) return {{}, decode_err};
+    if (decode_err) return {{}, this->versions->decode_error(decode_err)};
     return {std::move(decoded.sockets), x::errors::NIL};
 }
 

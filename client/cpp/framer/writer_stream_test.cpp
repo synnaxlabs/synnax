@@ -64,7 +64,12 @@ public:
 
 /// @brief a client whose writers end with the given status after they open.
 Client ended_client(const x::errors::Error &status) {
-    return {nullptr, std::make_unique<EndedStreamClient>(status), channel::Client()};
+    return {
+        nullptr,
+        std::make_unique<EndedStreamClient>(status),
+        channel::Client(),
+        std::make_shared<connection::Versions>("0.0.0")
+    };
 }
 }
 

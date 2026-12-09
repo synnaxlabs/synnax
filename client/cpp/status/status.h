@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/json.gen.h"
@@ -68,12 +69,14 @@ public:
         std::shared_ptr<RetrieveClient> retrieve_client,
         std::shared_ptr<SetClient> set_client,
         std::shared_ptr<DeleteClient> delete_client,
-        std::shared_ptr<SetByKeyOrNameClient> set_by_key_or_name_client
+        std::shared_ptr<SetByKeyOrNameClient> set_by_key_or_name_client,
+        std::shared_ptr<const connection::Versions> versions
     ):
         retrieve_client(std::move(retrieve_client)),
         set_client(std::move(set_client)),
         delete_client(std::move(delete_client)),
-        set_by_key_or_name_client(std::move(set_by_key_or_name_client)) {}
+        set_by_key_or_name_client(std::move(set_by_key_or_name_client)),
+        versions(std::move(versions)) {}
 
     /// @brief Creates or updates the given status in the Synnax cluster.
     /// @tparam Details The type of custom details for the status.
@@ -93,7 +96,7 @@ public:
         auto [decoded, decode_err] = synnax::status::Status<Details>::from_proto(
             res.statuses(0)
         );
-        if (decode_err) return decode_err;
+        if (decode_err) return this->versions->decode_error(decode_err);
         status = decoded;
         return x::errors::NIL;
     }
@@ -123,7 +126,7 @@ public:
             auto [decoded, decode_err] = synnax::status::Status<Details>::from_proto(
                 res.statuses(i)
             );
-            if (decode_err) return decode_err;
+            if (decode_err) return this->versions->decode_error(decode_err);
             statuses[i] = decoded;
         }
         return x::errors::NIL;
@@ -178,7 +181,10 @@ public:
                 pb_status
             );
             if (decode_err)
-                return {std::vector<synnax::status::Status<Details>>(), decode_err};
+                return {
+                    std::vector<synnax::status::Status<Details>>(),
+                    this->versions->decode_error(decode_err)
+                };
             statuses.push_back(decoded);
         }
         return {statuses, x::errors::NIL};
@@ -287,6 +293,7 @@ private:
     std::shared_ptr<SetClient> set_client;
     std::shared_ptr<DeleteClient> delete_client;
     std::shared_ptr<SetByKeyOrNameClient> set_by_key_or_name_client;
+    std::shared_ptr<const connection::Versions> versions;
 };
 
 }

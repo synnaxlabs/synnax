@@ -539,7 +539,12 @@ struct Fakes {
     }
 
     [[nodiscard]] Client client() const {
-        return {this->retrieves, this->creates, this->dispatches};
+        return {
+            this->retrieves,
+            this->creates,
+            this->dispatches,
+            std::make_shared<connection::Versions>("0.0.0")
+        };
     }
 };
 

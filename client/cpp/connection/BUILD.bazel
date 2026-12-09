@@ -11,11 +11,20 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
+    name = "versions",
+    srcs = ["versions.cpp"],
+    hdrs = ["versions.h"],
+    visibility = ["//visibility:public"],
+    deps = ["//x/cpp/errors"],
+)
+
+cc_library(
     name = "connection",
     srcs = ["checker.cpp"],
     hdrs = ["checker.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":versions",
         "//core/pkg/transport/grpc:api_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
@@ -27,7 +36,10 @@ cc_library(
 
 cc_test(
     name = "connection_test",
-    srcs = ["checker_test.cpp"],
+    srcs = [
+        "checker_test.cpp",
+        "versions_test.cpp",
+    ],
     deps = [
         ":connection",
         "//freighter/cpp/testutil",

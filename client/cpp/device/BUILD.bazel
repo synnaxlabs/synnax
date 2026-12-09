@@ -27,6 +27,7 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//client/cpp/connection:versions",
         ":key",
         "//client/cpp/errors",
         "//client/cpp/rack",

@@ -16,12 +16,14 @@ Client::Client(
     std::unique_ptr<CreateClient> create_client,
     std::unique_ptr<RetrieveClient> retrieve_client,
     std::unique_ptr<DispatchClient> dispatch_client,
-    std::unique_ptr<DeleteClient> delete_client
+    std::unique_ptr<DeleteClient> delete_client,
+    std::shared_ptr<const connection::Versions> versions
 ):
     create_client(std::move(create_client)),
     retrieve_client(std::move(retrieve_client)),
     dispatch_client(std::move(dispatch_client)),
-    delete_client(std::move(delete_client)) {}
+    delete_client(std::move(delete_client)),
+    versions(std::move(versions)) {}
 
 x::errors::Error Client::create(Server &server) const {
     ::grpc::opcua_server::CreateRequest req;
@@ -68,7 +70,7 @@ Client::retrieve(const Where &where, const RetrieveOptions &options) const {
     auto [res, err] = this->retrieve_client->send("/opcua/server/retrieve", req);
     if (err) return {{}, err};
     auto [decoded, decode_err] = RetrieveResponse::from_proto(res);
-    if (decode_err) return {{}, decode_err};
+    if (decode_err) return {{}, this->versions->decode_error(decode_err)};
     return {std::move(decoded.servers), x::errors::NIL};
 }
 

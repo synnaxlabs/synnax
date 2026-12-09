@@ -38,13 +38,17 @@ std::pair<Streamer, x::errors::Error> Client::open_streamer(
     if (const auto codec_err = codec.update(config.channels, canceler))
         return {Streamer(), codec_err};
     auto [_, res_err] = net_stream->receive();
-    auto streamer = Streamer(std::move(net_stream), config);
+    auto streamer = Streamer(std::move(net_stream), config, this->versions);
     streamer.codec = std::move(codec);
     return {std::move(streamer), res_err};
 }
 
-Streamer::Streamer(std::unique_ptr<StreamerStream> stream, StreamerConfig config):
-    cfg(std::move(config)), stream(std::move(stream)) {}
+Streamer::Streamer(
+    std::unique_ptr<StreamerStream> stream,
+    StreamerConfig config,
+    std::shared_ptr<const connection::Versions> versions
+):
+    cfg(std::move(config)), stream(std::move(stream)), versions(std::move(versions)) {}
 
 std::pair<x::telem::Frame, x::errors::Error> Streamer::read() {
     this->assert_open();
@@ -53,14 +57,18 @@ std::pair<x::telem::Frame, x::errors::Error> Streamer::read() {
         if (this->cfg.on_missed) this->cfg.on_missed();
         return {x::telem::Frame(), x::errors::NIL};
     }
-    if (!fr.buffer().empty())
-        return this->codec.decode(
+    if (!fr.buffer().empty()) {
+        auto decoded = this->codec.decode(
             reinterpret_cast<const std::uint8_t *>(fr.buffer().data()),
             fr.buffer().size()
         );
+        if (decoded.second)
+            decoded.second = this->versions->decode_error(decoded.second);
+        return decoded;
+    }
     if (exc) return {x::telem::Frame(), exc};
     auto [frame, proto_err] = x::telem::Frame::from_proto(fr.frame());
-    if (proto_err) return {x::telem::Frame(), proto_err};
+    if (proto_err) return {x::telem::Frame(), this->versions->decode_error(proto_err)};
     return {std::move(frame), x::errors::NIL};
 }
 

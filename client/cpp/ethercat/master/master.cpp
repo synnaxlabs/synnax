@@ -16,12 +16,14 @@ Client::Client(
     std::unique_ptr<CreateClient> create_client,
     std::unique_ptr<RetrieveClient> retrieve_client,
     std::unique_ptr<DispatchClient> dispatch_client,
-    std::unique_ptr<DeleteClient> delete_client
+    std::unique_ptr<DeleteClient> delete_client,
+    std::shared_ptr<const connection::Versions> versions
 ):
     create_client(std::move(create_client)),
     retrieve_client(std::move(retrieve_client)),
     dispatch_client(std::move(dispatch_client)),
-    delete_client(std::move(delete_client)) {}
+    delete_client(std::move(delete_client)),
+    versions(std::move(versions)) {}
 
 x::errors::Error Client::create(std::vector<Master> &masters) const {
     grpc::ethercat_master::CreateRequest req;
@@ -61,7 +63,7 @@ Client::retrieve(const Where &where, const RetrieveOptions &options) const {
     auto [res, err] = this->retrieve_client->send("/ethercat/master/retrieve", req);
     if (err) return {{}, err};
     auto [decoded, decode_err] = RetrieveResponse::from_proto(res);
-    if (decode_err) return {{}, decode_err};
+    if (decode_err) return {{}, this->versions->decode_error(decode_err)};
     return {std::move(decoded.masters), x::errors::NIL};
 }
 

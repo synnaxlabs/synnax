@@ -19,6 +19,7 @@
 #include "client/cpp/auth/apikey/json.gen.h"
 #include "client/cpp/auth/apikey/types.gen.h"
 #include "client/cpp/auth/auth.h"
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/resource/id.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
@@ -67,16 +68,19 @@ class Client {
     std::unique_ptr<CreateClient> create_client;
     std::unique_ptr<RetrieveClient> retrieve_client;
     std::unique_ptr<DeleteClient> delete_client;
+    std::shared_ptr<const connection::Versions> versions;
 
 public:
     Client(
         std::unique_ptr<CreateClient> create_client,
         std::unique_ptr<RetrieveClient> retrieve_client,
-        std::unique_ptr<DeleteClient> delete_client
+        std::unique_ptr<DeleteClient> delete_client,
+        std::shared_ptr<const connection::Versions> versions
     ):
         create_client(std::move(create_client)),
         retrieve_client(std::move(retrieve_client)),
-        delete_client(std::move(delete_client)) {}
+        delete_client(std::move(delete_client)),
+        versions(std::move(versions)) {}
 
     /// @brief creates an API key for the subject, or for the caller when the subject
     /// is empty. The key never expires when expires is TIME_STAMP_MAX, the default.
@@ -94,7 +98,7 @@ public:
         auto [res, err] = this->create_client->send("/auth/api-key/create", req);
         if (err) return {{}, err};
         auto [key, key_err] = from_pb(res.key());
-        if (key_err) return {{}, key_err};
+        if (key_err) return {{}, this->versions->decode_error(key_err)};
         return {New{res.token(), key}, x::errors::NIL};
     }
 
@@ -111,7 +115,7 @@ public:
         keys.reserve(res.keys_size());
         for (const auto &k: res.keys()) {
             auto [key, key_err] = from_pb(k);
-            if (key_err) return {{}, key_err};
+            if (key_err) return {{}, this->versions->decode_error(key_err)};
             keys.push_back(key);
         }
         return {keys, x::errors::NIL};

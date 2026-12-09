@@ -37,7 +37,8 @@ Client::retrieve(const Where &where) const {
     auto [res, err] = this->retrieve_client->send("/icd/retrieve", req);
     if (err) return {std::vector<ICD>(), err};
     auto [decoded, decode_err] = RetrieveResponse::from_proto(res);
-    if (decode_err) return {std::vector<ICD>(), decode_err};
+    if (decode_err)
+        return {std::vector<ICD>(), this->versions->decode_error(decode_err)};
     return {std::move(decoded.icds), x::errors::NIL};
 }
 
@@ -50,7 +51,7 @@ x::errors::Error Client::create(ICD &ic) const {
     if (err) return err;
     if (res.icds_size() == 0) return errors::unexpected_missing_error("ICD");
     auto [created, created_err] = ICD::from_proto(res.icds(0));
-    if (created_err) return created_err;
+    if (created_err) return this->versions->decode_error(created_err);
     ic = std::move(created);
     return x::errors::NIL;
 }
@@ -61,6 +62,8 @@ Client::shapes(const ShapesRequest &req) const {
     if (pb_err) return {ShapesResponse{}, pb_err};
     auto [res, err] = this->shapes_client->send("/icd/shapes", pb);
     if (err) return {ShapesResponse{}, err};
-    return ShapesResponse::from_proto(res);
+    auto [decoded, decode_err] = ShapesResponse::from_proto(res);
+    if (decode_err) return {ShapesResponse{}, this->versions->decode_error(decode_err)};
+    return {decoded, x::errors::NIL};
 }
 }

@@ -119,7 +119,15 @@ TEST(StatusCacheTest, WriteDoesNotWaitOnAnotherTask) {
     const auto transport = std::make_shared<HoldingSetClient>(
         synnax::task::resource_id(held.key)
     );
-    StatusCache cache(synnax::status::Client(nullptr, transport, nullptr, nullptr));
+    StatusCache cache(
+        synnax::status::Client(
+            nullptr,
+            transport,
+            nullptr,
+            nullptr,
+            std::make_shared<synnax::connection::Versions>("0.0.0")
+        )
+    );
     synnax::task::Status held_status{
         .variant = synnax::status::VARIANT_SUCCESS,
         .owner = synnax::task::resource_id(held.key),
@@ -151,7 +159,15 @@ TEST(StatusCacheTest, ResendRepairsAWriteInProgress) {
     const auto transport = std::make_shared<HoldingSetClient>(
         synnax::task::resource_id(held.key)
     );
-    StatusCache cache(synnax::status::Client(nullptr, transport, nullptr, nullptr));
+    StatusCache cache(
+        synnax::status::Client(
+            nullptr,
+            transport,
+            nullptr,
+            nullptr,
+            std::make_shared<synnax::connection::Versions>("0.0.0")
+        )
+    );
     synnax::task::Status free_status{
         .variant = synnax::status::VARIANT_SUCCESS,
         .owner = synnax::task::resource_id(free.key),
@@ -189,7 +205,15 @@ TEST(StatusCacheTest, FailedWriteIsStaleUntilResend) {
     const auto transport = std::make_shared<HoldingSetClient>(
         synnax::task::resource_id(task.key)
     );
-    StatusCache cache(synnax::status::Client(nullptr, transport, nullptr, nullptr));
+    StatusCache cache(
+        synnax::status::Client(
+            nullptr,
+            transport,
+            nullptr,
+            nullptr,
+            std::make_shared<synnax::connection::Versions>("0.0.0")
+        )
+    );
     synnax::task::Status status{
         .variant = synnax::status::VARIANT_WARNING,
         .owner = synnax::task::resource_id(task.key),
@@ -209,7 +233,15 @@ TEST(StatusCacheTest, FailedResendStaysStale) {
     const auto transport = std::make_shared<HoldingSetClient>(
         synnax::task::resource_id(task.key)
     );
-    StatusCache cache(synnax::status::Client(nullptr, transport, nullptr, nullptr));
+    StatusCache cache(
+        synnax::status::Client(
+            nullptr,
+            transport,
+            nullptr,
+            nullptr,
+            std::make_shared<synnax::connection::Versions>("0.0.0")
+        )
+    );
     synnax::task::Status status{
         .variant = synnax::status::VARIANT_WARNING,
         .owner = synnax::task::resource_id(task.key),
@@ -233,7 +265,15 @@ TEST(StatusCacheTest, WriteDoesNotWaitOnResendOfAnotherTask) {
         synnax::task::resource_id(held.key),
         1
     );
-    StatusCache cache(synnax::status::Client(nullptr, transport, nullptr, nullptr));
+    StatusCache cache(
+        synnax::status::Client(
+            nullptr,
+            transport,
+            nullptr,
+            nullptr,
+            std::make_shared<synnax::connection::Versions>("0.0.0")
+        )
+    );
     synnax::task::Status held_status{
         .variant = synnax::status::VARIANT_SUCCESS,
         .owner = synnax::task::resource_id(held.key),
@@ -263,7 +303,15 @@ TEST(StatusCacheTest, WriteDoesNotWaitOnResendOfAnotherTask) {
 TEST(StatusCacheTest, DropDiscardsLaterStatuses) {
     const auto task = synnax::task::Task{.key = x::uuid::create(), .name = "released"};
     const auto transport = std::make_shared<HoldingSetClient>(synnax::resource::ID{});
-    StatusCache cache(synnax::status::Client(nullptr, transport, nullptr, nullptr));
+    StatusCache cache(
+        synnax::status::Client(
+            nullptr,
+            transport,
+            nullptr,
+            nullptr,
+            std::make_shared<synnax::connection::Versions>("0.0.0")
+        )
+    );
     synnax::task::Status late{
         .variant = synnax::status::VARIANT_ERROR,
         .message = "Failed to complete task operation",
@@ -281,7 +329,15 @@ TEST(StatusCacheTest, DropWaitsForAResendWriteInProgress) {
     const auto task = synnax::task::Task{.key = x::uuid::create(), .name = "held"};
     const auto owner = synnax::task::resource_id(task.key);
     const auto transport = std::make_shared<HoldingSetClient>(owner, 1);
-    StatusCache cache(synnax::status::Client(nullptr, transport, nullptr, nullptr));
+    StatusCache cache(
+        synnax::status::Client(
+            nullptr,
+            transport,
+            nullptr,
+            nullptr,
+            std::make_shared<synnax::connection::Versions>("0.0.0")
+        )
+    );
     synnax::task::Status status{
         .variant = synnax::status::VARIANT_SUCCESS,
         .owner = owner,
@@ -311,7 +367,15 @@ TEST(StatusCacheTest, DropWaitsForAResendWriteInProgress) {
 TEST(StatusCacheTest, ClaimWritesStatusesAgain) {
     const auto task = synnax::task::Task{.key = x::uuid::create(), .name = "returned"};
     const auto transport = std::make_shared<HoldingSetClient>(synnax::resource::ID{});
-    StatusCache cache(synnax::status::Client(nullptr, transport, nullptr, nullptr));
+    StatusCache cache(
+        synnax::status::Client(
+            nullptr,
+            transport,
+            nullptr,
+            nullptr,
+            std::make_shared<synnax::connection::Versions>("0.0.0")
+        )
+    );
     synnax::task::Status configured{
         .variant = synnax::status::VARIANT_SUCCESS,
         .message = "Task configured",
@@ -329,7 +393,15 @@ TEST(StatusCacheTest, ClaimWritesStatusesAgain) {
 TEST(StatusCacheTest, ResendSendsLatestStatusOfOwner) {
     const auto task = synnax::task::Task{.key = x::uuid::create(), .name = "task"};
     const auto transport = std::make_shared<HoldingSetClient>(synnax::resource::ID{});
-    StatusCache cache(synnax::status::Client(nullptr, transport, nullptr, nullptr));
+    StatusCache cache(
+        synnax::status::Client(
+            nullptr,
+            transport,
+            nullptr,
+            nullptr,
+            std::make_shared<synnax::connection::Versions>("0.0.0")
+        )
+    );
     synnax::task::Status first{
         .variant = synnax::status::VARIANT_SUCCESS,
         .message = "Task configured",
@@ -353,7 +425,15 @@ TEST(StatusCacheTest, ResendSendsLatestStatusOfOwner) {
 /// @brief it should refuse a status that names no owner.
 TEST(StatusCacheTest, SetRequiresOwner) {
     const auto transport = std::make_shared<HoldingSetClient>(synnax::resource::ID{});
-    StatusCache cache(synnax::status::Client(nullptr, transport, nullptr, nullptr));
+    StatusCache cache(
+        synnax::status::Client(
+            nullptr,
+            transport,
+            nullptr,
+            nullptr,
+            std::make_shared<synnax::connection::Versions>("0.0.0")
+        )
+    );
     synnax::task::Status ownerless{.variant = synnax::status::VARIANT_SUCCESS};
     EXPECT_THROW((void) cache.set(ownerless), std::bad_optional_access);
     EXPECT_TRUE(transport->sent().empty());
@@ -363,7 +443,15 @@ TEST(StatusCacheTest, SetRequiresOwner) {
 TEST(StatusCacheTest, LatestReturnsTheLatestStatusWithNoCommandKey) {
     const auto task = synnax::task::Task{.key = x::uuid::create(), .name = "failed"};
     const auto transport = std::make_shared<HoldingSetClient>(synnax::resource::ID{});
-    StatusCache cache(synnax::status::Client(nullptr, transport, nullptr, nullptr));
+    StatusCache cache(
+        synnax::status::Client(
+            nullptr,
+            transport,
+            nullptr,
+            nullptr,
+            std::make_shared<synnax::connection::Versions>("0.0.0")
+        )
+    );
     synnax::task::Status configured{
         .variant = synnax::status::VARIANT_SUCCESS,
         .message = "Task configured",
@@ -387,7 +475,15 @@ TEST(StatusCacheTest, LatestReturnsTheLatestStatusWithNoCommandKey) {
 TEST(StatusCacheTest, LatestReturnsNothingForADroppedOrUnknownTask) {
     const auto task = synnax::task::Task{.key = x::uuid::create(), .name = "released"};
     const auto transport = std::make_shared<HoldingSetClient>(synnax::resource::ID{});
-    StatusCache cache(synnax::status::Client(nullptr, transport, nullptr, nullptr));
+    StatusCache cache(
+        synnax::status::Client(
+            nullptr,
+            transport,
+            nullptr,
+            nullptr,
+            std::make_shared<synnax::connection::Versions>("0.0.0")
+        )
+    );
     synnax::task::Status configured{
         .variant = synnax::status::VARIANT_SUCCESS,
         .message = "Task configured",
@@ -537,7 +633,13 @@ protected:
         this->devices->put(held_device("a"));
         this->devices->put(held_device("b"));
         this->cache = std::make_unique<DeviceStatusCache>(
-            synnax::status::Client(nullptr, this->transport, nullptr, nullptr),
+            synnax::status::Client(
+                nullptr,
+                this->transport,
+                nullptr,
+                nullptr,
+                std::make_shared<synnax::connection::Versions>("0.0.0")
+            ),
             std::make_shared<const synnax::device::Client>(
                 nullptr,
                 std::move(retrieve),
@@ -699,7 +801,13 @@ protected:
             nullptr
         );
         this->cache = std::make_unique<DeviceStatusCache>(
-            synnax::status::Client(nullptr, this->transport, nullptr, nullptr),
+            synnax::status::Client(
+                nullptr,
+                this->transport,
+                nullptr,
+                nullptr,
+                std::make_shared<synnax::connection::Versions>("0.0.0")
+            ),
             std::unordered_map<std::string, StatusOwnerLookup>{
                 {"device",
                  [device_client](const std::vector<std::string> &keys) {

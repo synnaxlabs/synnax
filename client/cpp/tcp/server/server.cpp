@@ -18,10 +18,12 @@
 namespace synnax::tcp::server {
 Client::Client(
     std::unique_ptr<CreateClient> create_client,
-    std::unique_ptr<RetrieveClient> retrieve_client
+    std::unique_ptr<RetrieveClient> retrieve_client,
+    std::shared_ptr<const connection::Versions> versions
 ):
     create_client(std::move(create_client)),
-    retrieve_client(std::move(retrieve_client)) {}
+    retrieve_client(std::move(retrieve_client)),
+    versions(std::move(versions)) {}
 
 x::errors::Error Client::create(Server &server) const {
     ::grpc::tcp_server::CreateRequest req;
@@ -32,7 +34,7 @@ x::errors::Error Client::create(Server &server) const {
     if (err) return err;
     if (res.servers_size() != 1) return errors::unexpected_missing_error("TCP server");
     auto [created, created_err] = Server::from_proto(res.servers(0));
-    if (created_err) return created_err;
+    if (created_err) return this->versions->decode_error(created_err);
     server = std::move(created);
     return x::errors::NIL;
 }
@@ -49,7 +51,7 @@ Client::retrieve(const Where &where, const RetrieveOptions &options) const {
     auto [res, err] = this->retrieve_client->send("/tcp/server/retrieve", req);
     if (err) return {{}, err};
     auto [decoded, decode_err] = RetrieveResponse::from_proto(res);
-    if (decode_err) return {{}, decode_err};
+    if (decode_err) return {{}, this->versions->decode_error(decode_err)};
     return {std::move(decoded.servers), x::errors::NIL};
 }
 

@@ -28,7 +28,7 @@ x::errors::Error Client::create(Channel &channel) const {
     if (err) return err;
     if (res.channels_size() == 0) return errors::unexpected_missing_error("channel");
     auto [ch, parse_err] = Channel::from_proto(res.channels(0));
-    if (parse_err) return parse_err;
+    if (parse_err) return this->versions->decode_error(parse_err);
     channel = ch;
     return x::errors::NIL;
 }
@@ -75,7 +75,7 @@ x::errors::Error Client::create(std::vector<Channel> &channels) const {
     if (exc) return exc;
     for (auto i = 0; i < res.channels_size(); i++) {
         auto [ch, err] = Channel::from_proto(res.channels(i));
-        if (err) return err;
+        if (err) return this->versions->decode_error(err);
         channels[i] = ch;
     }
     return x::errors::NIL;
@@ -139,7 +139,7 @@ std::pair<std::vector<Channel>, x::errors::Error> Client::retrieve(
                           ->send_cancellable("/channel/retrieve", grpc_req, canceler);
     if (err) return {{}, err};
     auto [decoded, proto_err] = RetrieveResponse::from_proto(res);
-    if (proto_err) return {{}, proto_err};
+    if (proto_err) return {{}, this->versions->decode_error(proto_err)};
     return {std::move(decoded.channels), x::errors::NIL};
 }
 

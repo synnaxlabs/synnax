@@ -18,10 +18,12 @@
 namespace synnax::serial::port {
 Client::Client(
     std::unique_ptr<CreateClient> create_client,
-    std::unique_ptr<RetrieveClient> retrieve_client
+    std::unique_ptr<RetrieveClient> retrieve_client,
+    std::shared_ptr<const connection::Versions> versions
 ):
     create_client(std::move(create_client)),
-    retrieve_client(std::move(retrieve_client)) {}
+    retrieve_client(std::move(retrieve_client)),
+    versions(std::move(versions)) {}
 
 x::errors::Error Client::create(Port &port) const {
     ::grpc::serial_port::CreateRequest req;
@@ -32,7 +34,7 @@ x::errors::Error Client::create(Port &port) const {
     if (err) return err;
     if (res.ports_size() != 1) return errors::unexpected_missing_error("serial port");
     auto [created, created_err] = Port::from_proto(res.ports(0));
-    if (created_err) return created_err;
+    if (created_err) return this->versions->decode_error(created_err);
     port = std::move(created);
     return x::errors::NIL;
 }
@@ -49,7 +51,7 @@ Client::retrieve(const Where &where, const RetrieveOptions &options) const {
     auto [res, err] = this->retrieve_client->send("/serial/port/retrieve", req);
     if (err) return {{}, err};
     auto [decoded, decode_err] = RetrieveResponse::from_proto(res);
-    if (decode_err) return {{}, decode_err};
+    if (decode_err) return {{}, this->versions->decode_error(decode_err)};
     return {std::move(decoded.ports), x::errors::NIL};
 }
 

@@ -42,7 +42,8 @@ Client::retrieve(const Where &where) const {
     auto [res, err] = this->retrieve_client->send("/enumeration/retrieve", req);
     if (err) return {std::vector<Enumeration>(), err};
     auto [decoded, decode_err] = RetrieveResponse::from_proto(res);
-    if (decode_err) return {std::vector<Enumeration>(), decode_err};
+    if (decode_err)
+        return {std::vector<Enumeration>(), this->versions->decode_error(decode_err)};
     return {std::move(decoded.enumerations), x::errors::NIL};
 }
 }

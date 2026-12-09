@@ -15,6 +15,7 @@
 
 #include "google/protobuf/empty.pb.h"
 
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/opcua/server/actions.gen.h"
 #include "client/cpp/opcua/server/json.gen.h"
 #include "client/cpp/opcua/server/types.gen.h"
@@ -54,7 +55,8 @@ public:
         std::unique_ptr<CreateClient> create_client,
         std::unique_ptr<RetrieveClient> retrieve_client,
         std::unique_ptr<DispatchClient> dispatch_client,
-        std::unique_ptr<DeleteClient> delete_client
+        std::unique_ptr<DeleteClient> delete_client,
+        std::shared_ptr<const connection::Versions> versions
     );
 
     /// @brief creates the server, and sets the key that the Core assigns to it.
@@ -110,5 +112,6 @@ private:
     std::unique_ptr<RetrieveClient> retrieve_client;
     std::unique_ptr<DispatchClient> dispatch_client;
     std::unique_ptr<DeleteClient> delete_client;
+    std::shared_ptr<const connection::Versions> versions;
 };
 }

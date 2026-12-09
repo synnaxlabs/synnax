@@ -19,13 +19,15 @@ Client::Client(
     std::unique_ptr<RetrieveClient> rack_retrieve_client,
     std::unique_ptr<DeleteClient> rack_delete_client,
     std::unique_ptr<DispatchClient> rack_dispatch_client,
-    task::Client tasks
+    task::Client tasks,
+    std::shared_ptr<const connection::Versions> versions
 ):
     rack_create_client(std::move(rack_create_client)),
     rack_retrieve_client(std::move(rack_retrieve_client)),
     rack_delete_client(std::move(rack_delete_client)),
     rack_dispatch_client(std::move(rack_dispatch_client)),
-    tasks(std::move(tasks)) {}
+    tasks(std::move(tasks)),
+    versions(std::move(versions)) {}
 
 std::pair<Rack, x::errors::Error>
 Client::retrieve(const Key key, const RetrieveOptions &options) const {
@@ -46,7 +48,8 @@ Client::retrieve(const Where &where, const RetrieveOptions &options) const {
     auto [res, err] = rack_retrieve_client->send("/rack/retrieve", grpc_req);
     if (err) return {std::vector<Rack>(), err};
     auto [decoded, proto_err] = RetrieveResponse::from_proto(res);
-    if (proto_err) return {std::vector<Rack>(), proto_err};
+    if (proto_err)
+        return {std::vector<Rack>(), this->versions->decode_error(proto_err)};
     for (auto &rack: decoded.racks)
         rack.tasks = this->tasks.scope_to_rack(rack.key);
     return {std::move(decoded.racks), x::errors::NIL};

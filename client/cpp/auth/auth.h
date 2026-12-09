@@ -24,6 +24,7 @@
 
 #include "client/cpp/auth/json.gen.h"
 #include "client/cpp/auth/types.gen.h"
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/resource/id.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
@@ -152,6 +153,7 @@ class Middleware final : public freighter::PassthroughMiddleware {
     std::unique_ptr<SessionCreateClient> create_client;
     std::unique_ptr<SessionDeleteClient> delete_client;
     grpc::auth::Proof proof;
+    std::shared_ptr<const connection::Versions> versions;
     /// Guards token and session.
     std::mutex mu;
     /// Guards logging_in, so that one thread logs in at a time.
@@ -193,7 +195,7 @@ class Middleware final : public freighter::PassthroughMiddleware {
             std::tie(res, err) = create_client->send(target, req);
         if (err) return err;
         auto [session, session_err] = session_from_pb(res.session());
-        if (session_err) return session_err;
+        if (session_err) return this->versions->decode_error(session_err);
         std::lock_guard lock(this->mu);
         this->token = res.token();
         this->session = session;
@@ -205,11 +207,13 @@ public:
     Middleware(
         std::unique_ptr<SessionCreateClient> create_client,
         std::unique_ptr<SessionDeleteClient> delete_client,
-        grpc::auth::Proof proof
+        grpc::auth::Proof proof,
+        std::shared_ptr<const connection::Versions> versions
     ):
         create_client(std::move(create_client)),
         delete_client(std::move(delete_client)),
-        proof(std::move(proof)) {
+        proof(std::move(proof)),
+        versions(std::move(versions)) {
         const auto header = std::make_shared<TokenHeader>([this] {
             return this->current_token();
         });

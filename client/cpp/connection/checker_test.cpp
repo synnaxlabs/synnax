@@ -69,7 +69,11 @@ TEST(TestVersionsCompatible, DevBuild) {
 TEST(TestChecker, ConnectedOnValidResponse) {
     auto res = make_response();
     auto mock = mock_client(res);
-    auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, "0.54.0");
+    auto checker = Checker(
+        std::move(mock),
+        30 * x::telem::SECOND,
+        std::make_shared<Versions>("0.54.0")
+    );
     auto s = checker.state();
     EXPECT_EQ(s.status, Status::CONNECTED);
     EXPECT_EQ(s.cluster_key, "test-cluster");
@@ -79,7 +83,11 @@ TEST(TestChecker, ConnectedOnValidResponse) {
 TEST(TestChecker, FailedOnError) {
     auto res = make_response();
     auto mock = mock_client(res, {freighter::UNREACHABLE});
-    auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, "0.54.0");
+    auto checker = Checker(
+        std::move(mock),
+        30 * x::telem::SECOND,
+        std::make_shared<Versions>("0.54.0")
+    );
     auto s = checker.state();
     EXPECT_EQ(s.status, Status::FAILED);
     checker.stop();
@@ -92,7 +100,7 @@ TEST(TestChecker, ClockSkewExceeded) {
     auto checker = Checker(
         std::move(mock),
         30 * x::telem::SECOND,
-        "0.54.0",
+        std::make_shared<Versions>("0.54.0"),
         "",
         x::telem::SECOND
     );
@@ -107,14 +115,22 @@ TEST(TestChecker, StopHaltsThread) {
         res,
         {x::errors::NIL, x::errors::NIL, x::errors::NIL, x::errors::NIL, x::errors::NIL}
     );
-    auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, "0.54.0");
+    auto checker = Checker(
+        std::move(mock),
+        30 * x::telem::SECOND,
+        std::make_shared<Versions>("0.54.0")
+    );
     checker.stop();
 }
 
 TEST(TestChecker, VersionIncompatible) {
     auto res = make_response("test-cluster", "99.0.0");
     auto mock = mock_client(res);
-    auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, "0.54.0");
+    auto checker = Checker(
+        std::move(mock),
+        30 * x::telem::SECOND,
+        std::make_shared<Versions>("0.54.0")
+    );
     auto s = checker.state();
     EXPECT_FALSE(s.client_server_compatible);
     checker.stop();
@@ -123,7 +139,11 @@ TEST(TestChecker, VersionIncompatible) {
 TEST(TestChecker, VersionCompatible) {
     auto res = make_response("test-cluster", "0.54.1");
     auto mock = mock_client(res);
-    auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, "0.54.0");
+    auto checker = Checker(
+        std::move(mock),
+        30 * x::telem::SECOND,
+        std::make_shared<Versions>("0.54.0")
+    );
     auto s = checker.state();
     EXPECT_TRUE(s.client_server_compatible);
     checker.stop();
@@ -133,7 +153,11 @@ TEST(TestChecker, VersionCompatible) {
 TEST(TestChecker, ClearsErrorOnReconnect) {
     auto res = make_response();
     auto mock = mock_client(res, {freighter::UNREACHABLE, x::errors::NIL});
-    auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, "0.54.0");
+    auto checker = Checker(
+        std::move(mock),
+        30 * x::telem::SECOND,
+        std::make_shared<Versions>("0.54.0")
+    );
     ASSERT_EQ(checker.state().status, Status::FAILED);
     const auto s = checker.check();
     EXPECT_EQ(s.status, Status::CONNECTED);
@@ -190,7 +214,7 @@ TEST(TestChecker, ConcurrentChecksMeasureTheirOwnSkew) {
     auto checker = Checker(
         std::move(client),
         30 * x::telem::SECOND,
-        "0.54.0",
+        std::make_shared<Versions>("0.54.0"),
         "",
         100 * x::telem::MILLISECOND
     );
@@ -203,6 +227,17 @@ TEST(TestChecker, ConcurrentChecksMeasureTheirOwnSkew) {
     EXPECT_LT(fast.clock_skew.abs(), 50 * x::telem::MILLISECOND);
     EXPECT_LT(slow.clock_skew.abs(), 50 * x::telem::MILLISECOND);
     EXPECT_FALSE(slow.clock_skew_exceeded);
+    checker.stop();
+}
+
+/// @brief it should set the version of the Core in its versions on each check.
+TEST(TestChecker, SetsTheCoreVersion) {
+    auto res = make_response("test-cluster", "0.61.2");
+    auto mock = mock_client(res);
+    const auto versions = std::make_shared<Versions>("0.63.0");
+    auto checker = Checker(std::move(mock), 30 * x::telem::SECOND, versions);
+    const auto err = versions->decode_error(x::errors::VALIDATION);
+    EXPECT_EQ(err.data(), "the Core is at 0.61.2 and this client is at 0.63.0");
     checker.stop();
 }
 }

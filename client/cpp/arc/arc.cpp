@@ -37,11 +37,13 @@ std::pair<::service::arc::pb::Arc, x::errors::Error> create_proto(const Arc &arc
 Client::Client(
     std::shared_ptr<RetrieveClient> retrieve_client,
     std::shared_ptr<CreateClient> create_client,
-    std::shared_ptr<CalculationsClient> calculations_client
+    std::shared_ptr<CalculationsClient> calculations_client,
+    std::shared_ptr<const connection::Versions> versions
 ):
     retrieve_client(std::move(retrieve_client)),
     create_client(std::move(create_client)),
-    calculations_client(std::move(calculations_client)) {}
+    calculations_client(std::move(calculations_client)),
+    versions(std::move(versions)) {}
 
 x::errors::Error Client::create(Arc &arc) const {
     auto req = grpc::arc::CreateRequest();
@@ -53,7 +55,7 @@ x::errors::Error Client::create(Arc &arc) const {
     if (res.arcs_size() == 0) return errors::unexpected_missing_error("arc");
 
     auto [updated_arc, from_err] = arc_from_proto(res.arcs(0));
-    if (from_err) return from_err;
+    if (from_err) return this->versions->decode_error(from_err);
     arc = updated_arc;
 
     return x::errors::NIL;
@@ -73,7 +75,7 @@ x::errors::Error Client::create(std::vector<Arc> &arcs) const {
 
     for (int i = 0; i < res.arcs_size(); i++) {
         auto [updated_arc, from_err] = arc_from_proto(res.arcs(i));
-        if (from_err) return from_err;
+        if (from_err) return this->versions->decode_error(from_err);
         arcs[i] = updated_arc;
     }
 
@@ -124,7 +126,7 @@ std::pair<std::vector<Arc>, x::errors::Error> Client::retrieve(
                           ->send_cancellable(RETRIEVE_ENDPOINT, grpc_req, canceler);
     if (err) return {std::vector<Arc>(), err};
     auto [decoded, proto_err] = RetrieveResponse::from_proto(res);
-    if (proto_err) return {std::vector<Arc>(), proto_err};
+    if (proto_err) return {std::vector<Arc>(), this->versions->decode_error(proto_err)};
     return {std::move(decoded.arcs), x::errors::NIL};
 }
 
@@ -150,7 +152,7 @@ Client::calculations(const std::vector<channel::Key> &channels) const {
     calcs.omitted.assign(res.omitted().begin(), res.omitted().end());
     for (const auto &pb: res.calculations()) {
         auto [calc, calc_err] = Calculation::from_proto(pb);
-        if (calc_err) return {{}, calc_err};
+        if (calc_err) return {{}, this->versions->decode_error(calc_err)};
         calcs.calculations.push_back(std::move(calc));
     }
     return {std::move(calcs), x::errors::NIL};

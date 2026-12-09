@@ -239,7 +239,13 @@ template<typename T, typename... Args>
 std::shared_ptr<T>
 route_statuses(synnax::Synnax &client, const synnax::rack::Key rack, Args... args) {
     auto transport = std::make_shared<T>(synnax::rack::resource_id(rack), args...);
-    client.statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
+    client.statuses = synnax::status::Client(
+        nullptr,
+        transport,
+        nullptr,
+        nullptr,
+        std::make_shared<synnax::connection::Versions>("0.0.0")
+    );
     return transport;
 }
 
@@ -499,7 +505,13 @@ TEST(stateTests, WritesDeviceStatusOnTheNextHeartbeat) {
     ASSERT_NIL(client->devices.create(dev));
     const auto device = synnax::device::resource_id(dev.key);
     const auto transport = std::make_shared<OwnerWriteCounter>(device);
-    client->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
+    client->statuses = synnax::status::Client(
+        nullptr,
+        transport,
+        nullptr,
+        nullptr,
+        std::make_shared<synnax::connection::Versions>("0.0.0")
+    );
     const auto ctx = create_context(client, rack.key);
     ctx->set_device_status(
         synnax::device::Status{
@@ -617,7 +629,7 @@ TEST(stateTests, WarnsOnClockSkew) {
     client->connectivity = std::make_shared<synnax::connection::Checker>(
         std::move(check_transport),
         x::telem::HOUR,
-        "0.0.0",
+        std::make_shared<synnax::connection::Versions>("0.0.0"),
         "",
         x::telem::SECOND
     );

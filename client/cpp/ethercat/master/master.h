@@ -16,6 +16,7 @@
 
 #include "google/protobuf/empty.pb.h"
 
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/ethercat/master/actions.gen.h"
 #include "client/cpp/ethercat/master/json.gen.h"
 #include "client/cpp/ethercat/master/types.gen.h"
@@ -62,7 +63,8 @@ public:
         std::unique_ptr<CreateClient> create_client,
         std::unique_ptr<RetrieveClient> retrieve_client,
         std::unique_ptr<DispatchClient> dispatch_client,
-        std::unique_ptr<DeleteClient> delete_client
+        std::unique_ptr<DeleteClient> delete_client,
+        std::shared_ptr<const connection::Versions> versions
     );
 
     /// @brief creates the masters, and sets the key the Core assigns to each one.
@@ -122,5 +124,6 @@ private:
     std::unique_ptr<RetrieveClient> retrieve_client;
     std::unique_ptr<DispatchClient> dispatch_client;
     std::unique_ptr<DeleteClient> delete_client;
+    std::shared_ptr<const connection::Versions> versions;
 };
 }

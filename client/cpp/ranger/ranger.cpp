@@ -102,7 +102,8 @@ std::pair<std::vector<Range>, x::errors::Error> Client::retrieve(
     );
     if (err) return {std::vector<Range>(), err};
     auto [decoded, proto_err] = RetrieveResponse::from_proto(res);
-    if (proto_err) return {std::vector<Range>(), proto_err};
+    if (proto_err)
+        return {std::vector<Range>(), this->versions->decode_error(proto_err)};
     return {std::move(decoded.ranges), x::errors::NIL};
 }
 
@@ -138,7 +139,7 @@ x::errors::Error Client::create(std::vector<Range> &ranges) const {
     if (err) return err;
     for (auto i = 0; i < res.ranges_size(); i++) {
         auto [rng, proto_err] = Range::from_proto(res.ranges(i));
-        if (proto_err) return proto_err;
+        if (proto_err) return this->versions->decode_error(proto_err);
         ranges[i].key = rng.key;
     }
     return x::errors::NIL;
@@ -154,7 +155,7 @@ Client::create(Range &range, const std::optional<x::telem::TimeSpan> timeout) co
     if (err) return err;
     if (res.ranges_size() == 0) return errors::unexpected_missing_error("range");
     auto [rng, proto_err] = Range::from_proto(res.ranges(0));
-    if (proto_err) return proto_err;
+    if (proto_err) return this->versions->decode_error(proto_err);
     range.key = rng.key;
     return x::errors::NIL;
 }

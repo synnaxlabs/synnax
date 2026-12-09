@@ -1877,7 +1877,13 @@ TEST(ArcStatusVerification, LateSetResultKeepsStoppedStatus) {
     x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
     outbox::Config outbox_cfg{
         .dir = dir,
-        .statuses = synnax::status::Client(nullptr, nullptr, nullptr, sets),
+        .statuses = synnax::status::Client(
+            nullptr,
+            nullptr,
+            nullptr,
+            sets,
+            std::make_shared<synnax::connection::Versions>("0.0.0")
+        ),
     };
     outbox_cfg.retry.base_interval = 500 * x::telem::MILLISECOND;
     outbox_cfg.retry.max_interval = 500 * x::telem::MILLISECOND;

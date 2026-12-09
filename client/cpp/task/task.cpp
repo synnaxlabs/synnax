@@ -43,7 +43,8 @@ Client::retrieve(const Where &where, const RetrieveOptions &options) const {
     auto [res, err] = task_retrieve_client->send("/task/retrieve", grpc_req);
     if (err) return {std::vector<Task>(), err};
     auto [decoded, proto_err] = RetrieveResponse::from_proto(res);
-    if (proto_err) return {std::vector<Task>(), proto_err};
+    if (proto_err)
+        return {std::vector<Task>(), this->versions->decode_error(proto_err)};
     return {std::move(decoded.tasks), x::errors::NIL};
 }
 

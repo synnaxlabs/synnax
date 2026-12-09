@@ -19,12 +19,14 @@ Client::Client(
     std::unique_ptr<CreateClient> device_create_client,
     std::unique_ptr<RetrieveClient> device_retrieve_client,
     std::unique_ptr<DeleteClient> device_delete_client,
-    std::unique_ptr<DispatchClient> device_dispatch_client
+    std::unique_ptr<DispatchClient> device_dispatch_client,
+    std::shared_ptr<const connection::Versions> versions
 ):
     device_create_client(std::move(device_create_client)),
     device_retrieve_client(std::move(device_retrieve_client)),
     device_delete_client(std::move(device_delete_client)),
-    device_dispatch_client(std::move(device_dispatch_client)) {}
+    device_dispatch_client(std::move(device_dispatch_client)),
+    versions(std::move(versions)) {}
 
 std::pair<Device, x::errors::Error>
 Client::retrieve(const std::string &key, const RetrieveOptions &options) const {
@@ -48,7 +50,8 @@ Client::retrieve(const Where &where, const RetrieveOptions &options) const {
     auto [res, err] = device_retrieve_client->send("/device/retrieve", grpc_req);
     if (err) return {std::vector<Device>(), err};
     auto [decoded, proto_err] = RetrieveResponse::from_proto(res);
-    if (proto_err) return {std::vector<Device>(), proto_err};
+    if (proto_err)
+        return {std::vector<Device>(), this->versions->decode_error(proto_err)};
     return {std::move(decoded.devices), x::errors::NIL};
 }
 

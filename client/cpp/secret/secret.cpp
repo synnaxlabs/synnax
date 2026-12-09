@@ -34,10 +34,12 @@ to_values(const grpc::secret::ResolveResponse &res) {
 
 Client::Client(
     std::shared_ptr<RetrieveClient> retrieve_client,
-    std::shared_ptr<ResolveClient> resolve_client
+    std::shared_ptr<ResolveClient> resolve_client,
+    std::shared_ptr<const connection::Versions> versions
 ):
     retrieve_client(std::move(retrieve_client)),
-    resolve_client(std::move(resolve_client)) {}
+    resolve_client(std::move(resolve_client)),
+    versions(std::move(versions)) {}
 
 std::pair<Secret, x::errors::Error> Client::retrieve(const Key &key) const {
     auto [secrets, err] = this->retrieve(std::vector{key});
@@ -59,7 +61,7 @@ Client::retrieve(const std::vector<Key> &keys) const {
     auto [res, err] = this->retrieve_client->send("/secret/retrieve", req);
     if (err) return {{}, err};
     auto [decoded, decode_err] = RetrieveResponse::from_proto(res);
-    if (decode_err) return {{}, decode_err};
+    if (decode_err) return {{}, this->versions->decode_error(decode_err)};
     return {std::move(decoded.secrets), x::errors::NIL};
 }
 
@@ -71,7 +73,7 @@ Client::resolve(const x::uuid::UUID &grant, const synnax::task::Key &task) const
     auto [res, err] = this->resolve_client->send("/secret/resolve", req);
     if (err) return {Grant{}, err};
     auto [cmd, cmd_err] = synnax::task::Command::from_proto(res.command());
-    if (cmd_err) return {Grant{}, cmd_err};
+    if (cmd_err) return {Grant{}, this->versions->decode_error(cmd_err)};
     Grant out{.command = std::move(cmd)};
     for (const auto &k: res.secrets()) {
         auto [key, key_err] = x::uuid::UUID::parse(k);

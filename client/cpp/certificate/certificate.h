@@ -18,6 +18,7 @@
 
 #include "client/cpp/certificate/json.gen.h"
 #include "client/cpp/certificate/types.gen.h"
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/secret/json.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
@@ -58,7 +59,8 @@ public:
         std::shared_ptr<CreateClient> create_client,
         std::shared_ptr<RefreshClient> refresh_client,
         std::shared_ptr<DispatchClient> dispatch_client,
-        std::shared_ptr<DeleteClient> delete_client
+        std::shared_ptr<DeleteClient> delete_client,
+        std::shared_ptr<const connection::Versions> versions
     );
 
     /// @brief retrieves the certificate with the given key.
@@ -108,5 +110,6 @@ private:
     std::shared_ptr<RefreshClient> refresh_client;
     std::shared_ptr<DispatchClient> dispatch_client;
     std::shared_ptr<DeleteClient> delete_client;
+    std::shared_ptr<const connection::Versions> versions;
 };
 }

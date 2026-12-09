@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/icd/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "freighter/cpp/freighter.h"
@@ -46,11 +47,13 @@ public:
     Client(
         std::shared_ptr<CreateClient> create_client,
         std::shared_ptr<RetrieveClient> retrieve_client,
-        std::shared_ptr<ShapesClient> shapes_client
+        std::shared_ptr<ShapesClient> shapes_client,
+        std::shared_ptr<const connection::Versions> versions
     ):
         create_client(std::move(create_client)),
         retrieve_client(std::move(retrieve_client)),
-        shapes_client(std::move(shapes_client)) {}
+        shapes_client(std::move(shapes_client)),
+        versions(std::move(versions)) {}
 
     /// @brief retrieves the ICD with the given key.
     /// @param key the key of the ICD to retrieve.
@@ -79,6 +82,7 @@ private:
     std::shared_ptr<CreateClient> create_client;
     std::shared_ptr<RetrieveClient> retrieve_client;
     std::shared_ptr<ShapesClient> shapes_client;
+    std::shared_ptr<const connection::Versions> versions;
 
     [[nodiscard]] std::pair<std::vector<ICD>, x::errors::Error>
     retrieve(const Where &where) const;

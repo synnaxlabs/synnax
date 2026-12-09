@@ -90,7 +90,8 @@ std::shared_ptr<Middleware> middleware_with(
     return std::make_shared<Middleware>(
         std::move(create),
         std::move(del),
-        password_proof("synnax", "seldon")
+        password_proof("synnax", "seldon"),
+        std::make_shared<connection::Versions>("0.0.0")
     );
 }
 }
@@ -180,7 +181,8 @@ TEST(TestAuth, LoginSendsAPIKeyProof) {
     const auto mw = std::make_shared<Middleware>(
         std::move(mock_create_client),
         nullptr,
-        api_key_proof("syk_key")
+        api_key_proof("syk_key"),
+        std::make_shared<connection::Versions>("0.0.0")
     );
     ASSERT_NIL(mw->authenticate());
     ASSERT_EQ(create->requests.size(), 1);
@@ -380,7 +382,8 @@ TEST(TestAuth, AuthenticateRejectsNonUUIDCredential) {
     const auto mw = std::make_shared<Middleware>(
         std::move(mock_create_client),
         nullptr,
-        api_key_proof("syk_key")
+        api_key_proof("syk_key"),
+        std::make_shared<connection::Versions>("0.0.0")
     );
     ASSERT_OCCURRED_AS(mw->authenticate(), x::uuid::INVALID);
     ASSERT_TRUE(mw->current_session().key.is_nil());

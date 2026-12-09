@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/serial/port/json.gen.h"
 #include "client/cpp/serial/port/types.gen.h"
 #include "client/cpp/status/json.gen.h"
@@ -40,7 +41,8 @@ class Client {
 public:
     Client(
         std::unique_ptr<CreateClient> create_client,
-        std::unique_ptr<RetrieveClient> retrieve_client
+        std::unique_ptr<RetrieveClient> retrieve_client,
+        std::shared_ptr<const connection::Versions> versions
     );
 
     /// @brief creates the port, and sets it to the port that the Core stores.
@@ -78,5 +80,6 @@ public:
 private:
     std::unique_ptr<CreateClient> create_client;
     std::unique_ptr<RetrieveClient> retrieve_client;
+    std::shared_ptr<const connection::Versions> versions;
 };
 }

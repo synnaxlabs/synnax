@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "client/cpp/channel/channel.h"
+#include "client/cpp/connection/versions.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/control/control.h"
 #include "x/cpp/errors/errors.h"
@@ -38,8 +39,11 @@ class Client {
 public:
     Client() = default;
 
-    explicit Client(std::shared_ptr<RetrieveClient> retrieve_client):
-        retrieve_client(std::move(retrieve_client)) {}
+    Client(
+        std::shared_ptr<RetrieveClient> retrieve_client,
+        std::shared_ptr<const connection::Versions> versions
+    ):
+        retrieve_client(std::move(retrieve_client)), versions(std::move(versions)) {}
 
     /// @brief Retrieves the control state of the given channels.
     /// @param keys The channels to read the state of. An empty set reads every
@@ -58,7 +62,7 @@ public:
         states.reserve(res.states_size());
         for (const auto &pb: res.states()) {
             auto [subject, subject_err] = x::control::Subject::from_proto(pb.subject());
-            if (subject_err) return {{}, subject_err};
+            if (subject_err) return {{}, this->versions->decode_error(subject_err)};
             states.push_back(
                 State{
                     .subject = subject,
@@ -72,6 +76,7 @@ public:
 
 private:
     std::shared_ptr<RetrieveClient> retrieve_client;
+    std::shared_ptr<const connection::Versions> versions;
 };
 
 }

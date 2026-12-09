@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/status/json.gen.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/task/actions.gen.h"
@@ -86,12 +87,14 @@ public:
         std::shared_ptr<CreateClient> task_create_client,
         std::shared_ptr<RetrieveClient> task_retrieve_client,
         std::shared_ptr<DeleteClient> task_delete_client,
-        std::shared_ptr<DispatchClient> task_dispatch_client
+        std::shared_ptr<DispatchClient> task_dispatch_client,
+        std::shared_ptr<const connection::Versions> versions
     ):
         task_create_client(std::move(task_create_client)),
         task_retrieve_client(std::move(task_retrieve_client)),
         task_delete_client(std::move(task_delete_client)),
-        task_dispatch_client(std::move(task_dispatch_client)) {}
+        task_dispatch_client(std::move(task_dispatch_client)),
+        versions(std::move(versions)) {}
 
     /// @brief Creates a task on its rack, or on the rack of the client when the task
     /// has none.
@@ -180,5 +183,6 @@ private:
     std::shared_ptr<DeleteClient> task_delete_client;
     /// @brief Task dispatch transport.
     std::shared_ptr<DispatchClient> task_dispatch_client;
+    std::shared_ptr<const connection::Versions> versions;
 };
 }

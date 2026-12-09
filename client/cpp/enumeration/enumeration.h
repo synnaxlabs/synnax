@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "client/cpp/color/json.gen.h"
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/enumeration/json.gen.h"
 #include "client/cpp/enumeration/types.gen.h"
 #include "freighter/cpp/freighter.h"
@@ -33,8 +34,11 @@ class Client {
 public:
     /// @brief constructs a client that sends its requests on the given transport.
     /// @param retrieve_client the transport that retrieves enumerations.
-    explicit Client(std::shared_ptr<RetrieveClient> retrieve_client):
-        retrieve_client(std::move(retrieve_client)) {}
+    Client(
+        std::shared_ptr<RetrieveClient> retrieve_client,
+        std::shared_ptr<const connection::Versions> versions
+    ):
+        retrieve_client(std::move(retrieve_client)), versions(std::move(versions)) {}
 
     /// @brief retrieves the enumeration with the given key.
     /// @param key the key of the enumeration to retrieve.
@@ -51,6 +55,7 @@ public:
 
 private:
     std::shared_ptr<RetrieveClient> retrieve_client;
+    std::shared_ptr<const connection::Versions> versions;
 
     [[nodiscard]] std::pair<std::vector<Enumeration>, x::errors::Error>
     retrieve(const Where &where) const;

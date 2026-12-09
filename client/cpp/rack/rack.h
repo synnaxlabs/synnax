@@ -16,6 +16,7 @@
 
 #include "google/protobuf/empty.pb.h"
 
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/rack/actions.gen.h"
 #include "client/cpp/rack/json.gen.h"
 #include "client/cpp/rack/types.gen.h"
@@ -72,7 +73,8 @@ public:
         std::unique_ptr<RetrieveClient> rack_retrieve_client,
         std::unique_ptr<DeleteClient> rack_delete_client,
         std::unique_ptr<DispatchClient> rack_dispatch_client,
-        task::Client tasks
+        task::Client tasks,
+        std::shared_ptr<const connection::Versions> versions
     );
 
     /// @brief Creates a rack in the cluster.
@@ -150,6 +152,7 @@ private:
     /// @brief Rack dispatch transport.
     std::unique_ptr<DispatchClient> rack_dispatch_client;
     task::Client tasks;
+    std::shared_ptr<const connection::Versions> versions;
 };
 
 inline std::ostream &operator<<(std::ostream &os, const Rack &rack) {

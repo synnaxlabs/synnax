@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "client/cpp/color/json.gen.h"
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/ranger/actions.gen.h"
 #include "client/cpp/ranger/json.gen.h"
 #include "client/cpp/ranger/types.gen.h"
@@ -48,11 +49,13 @@ public:
     Client(
         std::shared_ptr<RetrieveClient> retrieve_client,
         std::shared_ptr<CreateClient> create_client,
-        std::shared_ptr<DispatchClient> dispatch_client
+        std::shared_ptr<DispatchClient> dispatch_client,
+        std::shared_ptr<const connection::Versions> versions
     ):
         retrieve_client(std::move(retrieve_client)),
         create_client(std::move(create_client)),
-        dispatch_client(std::move(dispatch_client)) {}
+        dispatch_client(std::move(dispatch_client)),
+        versions(std::move(versions)) {}
 
     /// @brief retrieves the range with the given key.
     /// @param key the key of the range.
@@ -163,5 +166,6 @@ private:
     std::shared_ptr<CreateClient> create_client;
     /// @brief range dispatch transport.
     std::shared_ptr<DispatchClient> dispatch_client;
+    std::shared_ptr<const connection::Versions> versions;
 };
 }

@@ -17,6 +17,7 @@
 
 #include "google/protobuf/empty.pb.h"
 
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/device/actions.gen.h"
 #include "client/cpp/device/json.gen.h"
 #include "client/cpp/device/types.gen.h"
@@ -76,7 +77,8 @@ public:
         std::unique_ptr<CreateClient> device_create_client,
         std::unique_ptr<RetrieveClient> device_retrieve_client,
         std::unique_ptr<DeleteClient> device_delete_client,
-        std::unique_ptr<DispatchClient> device_dispatch_client
+        std::unique_ptr<DispatchClient> device_dispatch_client,
+        std::shared_ptr<const connection::Versions> versions
     );
 
     /// @brief retrieves the device with the given key.
@@ -161,6 +163,7 @@ private:
     std::unique_ptr<DeleteClient> device_delete_client;
     /// @brief Device dispatch transport.
     std::unique_ptr<DispatchClient> device_dispatch_client;
+    std::shared_ptr<const connection::Versions> versions;
 };
 
 }

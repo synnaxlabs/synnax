@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/secret/json.gen.h"
 #include "client/cpp/secret/types.gen.h"
 #include "client/cpp/status/json.gen.h"
@@ -61,7 +62,8 @@ public:
 
     Client(
         std::shared_ptr<RetrieveClient> retrieve_client,
-        std::shared_ptr<ResolveClient> resolve_client
+        std::shared_ptr<ResolveClient> resolve_client,
+        std::shared_ptr<const connection::Versions> versions
     );
 
     /// @brief retrieves the secret with the given key, never with its value.
@@ -90,5 +92,6 @@ public:
 private:
     std::shared_ptr<RetrieveClient> retrieve_client;
     std::shared_ptr<ResolveClient> resolve_client;
+    std::shared_ptr<const connection::Versions> versions;
 };
 }
