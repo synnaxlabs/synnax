@@ -559,6 +559,23 @@ describe("remote", () => {
       expect(y.value(zoomed).data[1].series.every((s) => s.refCount === 1)).toBe(true);
     });
 
+    it("should hold the time of the series it draws until a new view replaces it", async () => {
+      const core = createCore();
+      const y = create(connect(core), { channel: core.data[0].key });
+      await settle(y);
+      const home = y.value().time!.series;
+      expect(home.every((s) => s.refCount === 1)).toBe(true);
+      const zoomed = view(TimeSpan.seconds(60), TimeSpan.seconds(65));
+      await expect
+        .poll(() => y.value(zoomed).time!.series.some((s) => home.includes(s)), POLL)
+        .toBe(false);
+      expect(home.every((s) => s.refCount === 0)).toBe(true);
+      const drawn = y.value(zoomed).time!.series;
+      expect(drawn.every((s) => s.refCount === 1)).toBe(true);
+      y.cleanup();
+      expect(drawn.every((s) => s.refCount === 0)).toBe(true);
+    });
+
     it("should bound an average line by min_max samples of its home view", async () => {
       const core = createCore();
       const y = create(connect(core), {
@@ -686,9 +703,15 @@ describe("remote", () => {
       const firstOf = (source: telem.ChannelData): bigint =>
         source.value().time!.series[0].data[0] as bigint;
 
-      // Returns the source's look-back once it serves one.
+      // Returns the source's look-back once it serves the one for its settled draw.
       const lookBackOf = async (source: telem.ChannelData): Promise<telem.LookBack> => {
-        await expect.poll(() => source.value(DRAW).lookBack, POLL).toBeDefined();
+        await settle(source, DRAW);
+        await expect
+          .poll(
+            () => source.value(DRAW).lookBack?.end.valueOf() === firstOf(source),
+            POLL,
+          )
+          .toBe(true);
         return source.value(DRAW).lookBack!;
       };
 
@@ -705,11 +728,12 @@ describe("remote", () => {
           channel: core.data[0].key,
           window: staticWindow(new TimeRange(at(5), at(10))),
         });
-        const { data, time } = await lookBackOf(source);
+        const { data, time, end } = await lookBackOf(source);
         const first = firstOf(source);
         expect(Array.from(data, Number)).toEqual(storedBefore(core, first));
         expect(time.length).toBe(17);
         expect(time.at(-1, true)).toBeLessThan(first);
+        expect(end.valueOf()).toBe(first);
       });
 
       it("should read the look-back again when the draw's first sample moves", async () => {
@@ -731,6 +755,37 @@ describe("remote", () => {
         expect(Array.from(data, Number)).toEqual(storedBefore(core, firstOf(source)));
       });
 
+      it("should keep the last look-back until the read for a moved first sample lands", async () => {
+        const core = createCore();
+        let held = false;
+        const { promise: released, resolve: release } = Promise.withResolvers<void>();
+        const client = connect(core, {
+          readLatest: async (keys, count, tr) => {
+            if (held) await released;
+            return core.readLatest(keys, count, tr);
+          },
+        });
+        const props = { channel: core.data[0].key };
+        const source = create(client, {
+          ...props,
+          window: staticWindow(new TimeRange(at(5), at(10))),
+        });
+        const before = await lookBackOf(source);
+        const beforeSeries = [...before.data.series, ...before.time.series];
+        held = true;
+        source.update({
+          ...props,
+          window: staticWindow(new TimeRange(at(20), at(25))),
+        });
+        await settle(source, DRAW);
+        expect(firstOf(source)).toBeGreaterThanOrEqual(at(20).valueOf());
+        expect(source.value(DRAW).lookBack).toBe(before);
+        release();
+        const { data } = await lookBackOf(source);
+        expect(Array.from(data, Number)).toEqual(storedBefore(core, firstOf(source)));
+        expect(beforeSeries.every((s) => s.refCount === 0)).toBe(true);
+      });
+
       it("should close the look-back at a draw that does not ask for it", async () => {
         const core = createCore();
         const client = connect(core);
@@ -739,15 +794,18 @@ describe("remote", () => {
           channel: core.data[0].key,
           window: staticWindow(new TimeRange(at(5), at(10))),
         });
-        await lookBackOf(source);
+        const { data, time } = await lookBackOf(source);
+        const held = [...data.series, ...time.series];
         const index = subscribe.mock.calls.findIndex(
           ([request]) => request.limit.variant === "latest",
         );
         const close = vi.spyOn(subscribe.mock.results[index].value, "close");
         source.value(DRAW);
         expect(close).not.toHaveBeenCalled();
+        expect(held.every((s) => s.refCount === 1)).toBe(true);
         source.value({ points: 100 });
         expect(close).toHaveBeenCalledOnce();
+        expect(held.every((s) => s.refCount === 0)).toBe(true);
       });
     });
 

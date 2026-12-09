@@ -135,6 +135,8 @@ arc_go_module: &arc_go_module
 arc_go:
   - *arc_go_module
   - "**/*.arc"
+  # The join specs read the hold vectors that pluto shares.
+  - x/testdata/hold/**
 
 freighter_integration: &freighter_integration
   - *alamos_go
@@ -210,6 +212,8 @@ pluto: &pluto
   - *ts
   - *x_ts
   - pluto/**
+  # The hold specs read the hold vectors that arc_go shares.
+  - x/testdata/hold/**
 
 portal:
   - *client_ts

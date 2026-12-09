@@ -1,0 +1,102 @@
+{
+  "cases": [
+    {
+      "name": "hold the last value of x at or before each stamp",
+      "x": { "values": [10, 20], "seconds": [1, 2] },
+      "y": [1, 1.5, 2, 2.5],
+      "held": [10, 10, 20, 20]
+    },
+    {
+      "name": "give no point before x has a sample",
+      "x": { "values": [20], "seconds": [2] },
+      "y": [1, 2],
+      "held": [null, 20]
+    },
+    {
+      "name": "hold the samples of x that start after the first stamp of y",
+      "x": { "values": [7, 8], "seconds": [2, 3] },
+      "y": [1, 2, 3, 4],
+      "held": [null, 7, 8, 8]
+    },
+    {
+      "name": "give no point past 3 median intervals, and hold again after",
+      "x": { "values": [1, 2, 3, 80], "seconds": [1, 2, 3, 8] },
+      "y": [3, 5, 6.5, 8],
+      "held": [3, 3, null, 80]
+    },
+    {
+      "name": "hold x with one sample with no limit",
+      "x": { "values": [10], "seconds": [1] },
+      "y": [1, 1000],
+      "held": [10, 10]
+    },
+    {
+      "name": "take the median of the last 16 intervals",
+      "x": {
+        "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "seconds": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20]
+      },
+      "y": [20, 24],
+      "held": [0, null]
+    },
+    {
+      "name": "take the median of no more than the last 16 intervals",
+      "x": {
+        "values": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+        "seconds": [
+          0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 18, 21, 24, 27, 30, 33, 36
+        ]
+      },
+      "y": [42, 43],
+      "held": [1, null]
+    },
+    {
+      "name": "average the two middle intervals of an even count",
+      "x": { "values": [0, 0, 0], "seconds": [0, 1, 4] },
+      "y": [10, 10.5],
+      "held": [0, null]
+    },
+    {
+      "name": "hold an unsteady x with no limit",
+      "x": { "values": [5, 5, 5, 5, 5], "seconds": [0, 1, 11, 12, 22] },
+      "y": [1000],
+      "held": [5]
+    },
+    {
+      "name": "count an interval at twice the median as near it",
+      "x": {
+        "values": [1, 1, 1, 1, 1, 1, 1, 1, 1],
+        "seconds": [0, 2, 4, 6, 8, 10, 14, 18, 22]
+      },
+      "y": [32],
+      "held": [null]
+    },
+    {
+      "name": "count an interval at half the median as near it",
+      "x": {
+        "values": [1, 1, 1, 1, 1, 1, 1, 1, 1],
+        "seconds": [0, 1, 2, 3, 5, 7, 9, 11, 13]
+      },
+      "y": [23],
+      "held": [null]
+    },
+    {
+      "name": "not count an interval under half the median as near it",
+      "x": {
+        "values": [1, 1, 1, 1, 1, 1, 1, 1, 1],
+        "seconds": [0, 1, 2, 3, 7, 11, 15, 19, 23]
+      },
+      "y": [1000],
+      "held": [1]
+    },
+    {
+      "name": "not count an interval over twice the median as near it",
+      "x": {
+        "values": [1, 1, 1, 1, 1, 1, 1, 1, 1],
+        "seconds": [0, 1, 2, 3, 4, 5, 8, 11, 14]
+      },
+      "y": [1000],
+      "held": [1]
+    }
+  ]
+}

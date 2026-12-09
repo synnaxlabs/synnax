@@ -19,6 +19,7 @@ import {
 } from "@synnaxlabs/x";
 
 import { type DrawOperation, touching } from "@/vis/line/aether/draw";
+import { grow } from "@/vis/line/aether/grow";
 
 interface Points {
   xs: number[];
@@ -259,8 +260,8 @@ const releaseReduced = (r: Reduced | null): void => {
 // that grow, so only new groups upload. A trailing partial group reduces again into a
 // separate tail, which starts at the last complete point so the two draw as one line.
 // When an op past the op is replaced with other samples where a complete group read
-// them, as a held series that changes samples is, the pair reduces again, and from then
-// on completes only the groups inside its op.
+// them, the pair reduces again, and from then on completes only the groups inside its
+// op.
 class Pair {
   private readonly x: Series;
   private readonly y: Series;
@@ -450,22 +451,14 @@ class Pair {
     }
   }
 
-  // Appends values to the complete series s, moving its points to a series with twice
-  // the room when s is full.
+  // Appends values to the complete series s.
   private append(s: Series | undefined, source: Series, values: number[]): Series {
-    const length = (s?.length ?? 0) + values.length;
-    if (s == null || length > s.capacity) {
-      const capacity = Math.max(2 ** Math.ceil(Math.log2(length)), MIN_CAPACITY);
-      const grown = Series.alloc({ capacity, ...this.props(source, this.origin) });
-      grown.acquire();
-      if (s != null) {
-        grown.write(s);
-        s.release();
-      }
-      s = grown;
-    }
-    s.write(new Series({ data: values, dataType: source.glDataType }));
-    return s;
+    return grow(
+      s,
+      new Series({ data: values, dataType: source.glDataType }),
+      MIN_CAPACITY,
+      this.props(source, this.origin),
+    );
   }
 
   private series(source: Series, values: number[]): Series {

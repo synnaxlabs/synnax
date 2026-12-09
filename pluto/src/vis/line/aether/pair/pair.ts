@@ -25,7 +25,7 @@ const timesOverlap = (x: Series, y: Series, overlapThreshold: TimeSpan): boolean
   x.timeRange.overlapsWith(y.timeRange, overlapThreshold);
 
 // Alignments of two clocks have no shared meaning. Clock 0 is no clock, as from a Core
-// with no clock keys, so its alignments pair as they did before clocks.
+// with no clock keys, so its alignments pair with those of every clock.
 export const clocksMatch = (x: Series, y: Series): boolean =>
   x.clock === y.clock || x.clock === 0 || y.clock === 0;
 

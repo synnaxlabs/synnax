@@ -97,10 +97,12 @@ type Result = telem.Result<[bounds.Bounds, MultiSeries]>;
 const isLoading = ({ status }: Result): boolean => status.variant === "loading";
 
 // Returns the x series that pair with the series of y by alignment.
-const pairedX = (hold: pair.Hold, x: Result, y: Result): MultiSeries =>
-  x.stamps === true
-    ? hold.stamps(x.data[1], y.data[1], y.time)
-    : hold.x(x.data[1], x.time, y.data[1], y.time, x.lookBack);
+const pairedX = (hold: pair.Hold, x: Result, y: Result): MultiSeries => {
+  if (x.stamps !== true)
+    return hold.x(x.data[1], x.time, y.data[1], y.time, x.lookBack);
+  hold.release();
+  return pair.stamps(x.data[1], y.data[1], y.time);
+};
 
 type LoadingState = "none" | "loading" | "fetching";
 

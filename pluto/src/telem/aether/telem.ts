@@ -79,8 +79,8 @@ export interface ValueProps {
    */
   span?: bounds.Bounds;
   /**
-   * How many samples before its first sample a channel source also returns, as
-   * lookBack in its result. Each value call that wants them asks again.
+   * How many samples before its first sample a channel source also returns, as lookBack
+   * in its result. Each value call that wants them asks again.
    */
   lookBack?: number;
 }
@@ -89,6 +89,12 @@ export interface ValueProps {
 export interface LookBack {
   data: MultiSeries;
   time: MultiSeries;
+  /**
+   * The stamp the samples were read up to: that of the first sample in data at the
+   * read. The channel can have samples between end and the first sample in data now, so
+   * the look-back gives no value at or after end.
+   */
+  end: TimeStamp;
 }
 
 export interface Telem {

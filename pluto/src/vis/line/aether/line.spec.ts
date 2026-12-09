@@ -28,7 +28,16 @@ import {
   type Window,
   xy,
 } from "@synnaxlabs/x";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
@@ -658,6 +667,7 @@ describe("line", () => {
             m.xSource.lookBack = {
               data: new MultiSeries([onClock([7, 8, 9], 1)]),
               time: stamps(backSeconds, 1),
+              end: TimeStamp.seconds(2),
             };
             return m;
           };
@@ -802,6 +812,20 @@ describe("line", () => {
             return m;
           };
 
+          it("should release the series it held for x when x becomes a time", () => {
+            const m = mount([onClock([10, 20, 30], 1)], [onClock([1, 2, 3], 2)]);
+            m.xSource.time = stamps([1, 2, 3], 1);
+            m.ySource.time = stamps([1.5, 2.5, 3.5], 2);
+            const x = vi.spyOn(pair.Hold.prototype, "x");
+            onTestFinished(() => x.mockRestore());
+            m.line.render(PROPS);
+            const built = (x.mock.results[0].value as MultiSeries).series;
+            expect(built.map((s) => s.refCount)).toEqual([1, 1]);
+            m.xSource.stamps = true;
+            m.line.render(PROPS);
+            expect(built.map((s) => s.refCount)).toEqual([0, 0]);
+          });
+
           it("should draw y at its own stamps before the first stamp of x", () => {
             const m = mountTime([6, 7, 8, 9, 10]);
             m.line.render(showing(0, 11));
@@ -830,11 +854,16 @@ describe("line", () => {
             });
           });
 
-          it("should delete the buffer of y's time when removed", () => {
+          it("should leave the buffer of y's time to the source that holds it", () => {
             const m = mountTime([6, 7, 8, 9, 10]);
+            const time = m.ySource.time!.series[0];
+            time.acquire();
             m.line.render(showing(0, 11));
             m.remove();
-            expect(m.calls.filter((c) => c.op === "deleteBuffer")).toHaveLength(1);
+            const deletes = () => m.calls.filter((c) => c.op === "deleteBuffer");
+            expect(deletes()).toHaveLength(0);
+            time.release();
+            expect(deletes()).toHaveLength(1);
           });
         });
       });

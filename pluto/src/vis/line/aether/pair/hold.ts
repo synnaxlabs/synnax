@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  array,
   DataType,
   MultiSeries,
   type NumberArray,
@@ -17,6 +18,7 @@ import {
 } from "@synnaxlabs/x";
 
 import type { telem } from "@/telem/aether";
+import { grow } from "@/vis/line/aether/grow";
 import { clocksMatch } from "@/vis/line/aether/pair/pair";
 
 // The number of x's last intervals that set its hold limit.
@@ -96,14 +98,8 @@ const lastAtOrBefore = (times: BigInt64Array[], stamp: bigint): Cursor | null =>
     if (data.length === 0) continue;
     first = s;
     if (data[0] > stamp) continue;
-    let lo = 0;
-    let hi = data.length;
-    while (hi - lo > 1) {
-      const mid = (lo + hi) >>> 1;
-      if (data[mid] <= stamp) lo = mid;
-      else hi = mid;
-    }
-    return new Cursor(times, s, lo);
+    const sample = array.partitionPoint(data.length, (i) => data[i] > stamp) - 1;
+    return new Cursor(times, s, sample);
   }
   return first === -1 ? null : new Cursor(times, first, -1);
 };
@@ -181,13 +177,15 @@ class Intervals {
   }
 }
 
-// The samples of x's look-back, oldest first, as values relative to the GL offset, with
-// the hold limit at each from the intervals up to it. edge is the limit at x's first
-// sample, with the interval to it from the look-back's last.
+// The samples of x's look-back before x's first sample, oldest first, as values
+// relative to the GL offset, with the hold limit at each from the intervals up to it.
+// end is the look-back's end. edge is the limit at the earlier of end and x's first
+// sample, with the interval to it from the look-back's last sample.
 interface Back {
   stamps: bigint[];
   values: number[];
   limits: number[];
+  end: bigint;
   edge: number;
 }
 
@@ -197,12 +195,15 @@ const backOf = (
   offset: number,
 ): Back | null => {
   if (lookBack == null) return null;
-  const back: Back = { stamps: [], values: [], limits: [], edge: 0 };
+  const end = lookBack.end.valueOf();
+  const back: Back = { stamps: [], values: [], limits: [], end, edge: 0 };
   const intervals = new Intervals();
   lookBack.data.series.forEach((s, i) => {
     const times = lookBack.time.series[i].data as BigInt64Array;
     const read = reader(s, offset);
-    for (let j = 0; j < s.length; j++) {
+    // x holds its own samples from its first, which a look-back read before x's first
+    // sample moved left can also hold.
+    for (let j = 0; j < s.length && times[j] < first; j++) {
       const prev = back.stamps.at(-1);
       if (prev != null) intervals.add(Number(times[j] - prev));
       back.stamps.push(times[j]);
@@ -212,22 +213,17 @@ const backOf = (
   });
   const last = back.stamps.at(-1);
   if (last == null) return null;
-  intervals.add(Number(first - last));
+  intervals.add(Number((first < end ? first : end) - last));
   back.edge = intervals.limit();
   return back;
 };
 
 // Returns the held value of the look-back at stamp: its last sample at or before stamp,
-// or NaN when there is none or the stamp is past that sample's limit.
-const backAt = ({ stamps, values, limits }: Back, stamp: bigint): number => {
-  let lo = 0;
-  let hi = stamps.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (stamps[mid] <= stamp) lo = mid + 1;
-    else hi = mid;
-  }
-  const k = lo - 1;
+// or NaN when there is none, the stamp is at or past the look-back's end, or past that
+// sample's limit.
+const backAt = ({ stamps, values, limits, end }: Back, stamp: bigint): number => {
+  if (stamp >= end) return NaN;
+  const k = array.partitionPoint(stamps.length, (i) => stamps[i] > stamp) - 1;
   if (k < 0) return NaN;
   const limit = limits[k];
   return limit === 0 || Number(stamp - stamps[k]) <= limit ? values[k] : NaN;
@@ -244,43 +240,8 @@ const holds = (xs: Series[], y: Series): boolean => {
 // The smallest capacity of a pending series.
 const MIN_PENDING = 64;
 
-// The fields of a held series other than its values.
-interface Props {
-  timeRange: TimeRange;
-  alignment: bigint;
-  alignmentMultiple: bigint;
-  clock: number;
-  sampleOffset: number;
-}
-
-// Returns s with values written at its end. s keeps its identity while it has room;
-// else the values go to a new series of at least twice the size, which is acquired, and
-// s is released.
-const grow = (
-  s: Series | null,
-  values: Float64Array<ArrayBuffer>,
-  capacity: number,
-  props: Props,
-): Series => {
-  const length = (s?.length ?? 0) + values.length;
-  if (s == null || length > s.capacity) {
-    const grown = Series.alloc({
-      capacity: Math.max(capacity, length, 2 * (s?.capacity ?? 0)),
-      dataType: DataType.FLOAT64,
-      ...props,
-      // Held.fit sets the range of each series.
-      timeRange: new TimeRange(props.timeRange),
-    });
-    grown.acquire();
-    if (s != null) {
-      grown.write(s);
-      s.release();
-    }
-    s = grown;
-  }
-  s.write(new Series({ data: values, dataType: DataType.FLOAT64 }));
-  return s;
-};
+const float64 = (data: Float64Array<ArrayBuffer>): Series =>
+  new Series({ data, dataType: DataType.FLOAT64 });
 
 // How x changed since a held series was built.
 type Change = "none" | "appended" | "changed";
@@ -346,31 +307,34 @@ class Held {
       this.back = backOf(lookBack, firstOf(times), this.offset);
     }
     const finals = this.final?.length ?? 0;
-    // The pending series keeps its samples while x got no sample.
-    const keep = change === "none" && this.pending != null;
+    // The pending series stays intact while x got no sample.
+    const intact = change === "none" && this.pending != null;
     const start = change === "none" ? this.length : finals;
     const values = compute(xs, times, stamps, start, n, this.offset, this.back);
-    const split = keep ? 0 : firstAfter(stamps, start, n, boundary) - start;
-    if (!keep) {
+    const split = intact ? 0 : firstAfter(stamps, start, n, boundary) - start;
+    if (!intact) {
       this.pending?.release();
       this.pending = null;
     }
-    const props: Omit<Props, "alignment"> = {
-      timeRange: y.timeRange,
+    const props = {
+      dataType: DataType.FLOAT64,
       alignmentMultiple: y.alignmentMultiple,
       clock: y.clock,
       sampleOffset: this.offset,
     };
+    // fit sets the time range of each held series, so each gets its own.
     if (split > 0)
-      this.final = grow(this.final, values.slice(0, split), y.capacity, {
+      this.final = grow(this.final, float64(values.slice(0, split)), y.capacity, {
         ...props,
+        timeRange: new TimeRange(y.timeRange),
         alignment: y.alignment,
       });
     if (split < values.length) {
       const alignment =
         y.alignment + BigInt(this.final?.length ?? 0) * y.alignmentMultiple;
-      this.pending = grow(this.pending, values.slice(split), MIN_PENDING, {
+      this.pending = grow(this.pending, float64(values.slice(split)), MIN_PENDING, {
         ...props,
+        timeRange: new TimeRange(y.timeRange),
         alignment,
       });
     }
@@ -432,25 +396,13 @@ const firstAfter = (
   start: number,
   end: number,
   boundary: bigint,
-): number => {
-  let lo = start;
-  let hi = end;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (stamps[mid] <= boundary) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-};
+): number =>
+  start + array.partitionPoint(end - start, (i) => stamps[start + i] > boundary);
 
 // Returns the GL offset of the series of x that holds for the stamp, or of x's first
-// series with a sample when none does.
-const offsetOf = (xs: Series[], xTimes: BigInt64Array[], stamp: bigint): number => {
-  const cur = lastAtOrBefore(xTimes, stamp);
-  return cur == null ? 0 : Number(xs[cur.series].glOffset);
-};
-
-const EMPTY: readonly Series[] = [];
+// series with a sample when none does. x has a sample.
+const offsetOf = (xs: Series[], xTimes: BigInt64Array[], stamp: bigint): number =>
+  Number(xs[lastAtOrBefore(xTimes, stamp)!.series].glOffset);
 
 /**
  * Hold pairs the samples of y with the samples of x by time when no series of x is on
@@ -460,17 +412,15 @@ const EMPTY: readonly Series[] = [];
  * those intervals lie within a factor of 2 of their median, x holds with no limit. With
  * one sample of x at or before the y stamp, x holds with the limit of its look-back,
  * the samples before its first, or with no limit when it has none. A y sample before
- * x's first sample holds the look-back, at the look-back's own limit. A y sample with
- * no sample of x at or before it, or past the limit, takes NaN, so it draws no point.
+ * x's first sample and before the look-back's end holds the look-back, at the
+ * look-back's own limit. A y sample with no sample of x at or before it, or past the
+ * limit, takes NaN, so it draws no point.
  *
- * Hold keeps each series it builds, and each time series of y that stamps gives as x,
- * until its y series leaves the line's data, and owns their GPU buffers. Call release
- * when the line stops drawing.
+ * Hold keeps each series it builds until its y series leaves the line's data, and owns
+ * their GPU buffers. Call release when the line stops drawing.
  */
 export class Hold {
   private helds = new Map<Series, Held>();
-  // The time series of y that the last call to stamps gave as x.
-  private stamped = EMPTY;
 
   /** True when the last call to x gave a held series. */
   get holding(): boolean {
@@ -483,8 +433,8 @@ export class Hold {
    * @param y - the y series of the line.
    * @param yTime - the time of each series of y, or undefined when unknown.
    * @param lookBack - x's samples before its first sample. A y sample before x's first
-   * sample holds them, and so does the limit of a y sample with one sample of x at or
-   * before it.
+   * sample and the look-back's end holds them, and so does the limit of a y sample with
+   * one sample of x at or before it.
    * @returns the x series that pair with the series of y by alignment: those of x on a
    * clock of y, and held series for each y series that no x series pairs with. It
    * returns x when every y series has a series of x to pair with, or a time is unknown.
@@ -497,7 +447,6 @@ export class Hold {
     yTime: MultiSeries | undefined,
     lookBack?: telem.LookBack,
   ): MultiSeries {
-    this.keep(EMPTY);
     const xs = x.series;
     const ys = y.series;
     let anyHolds = false;
@@ -526,52 +475,37 @@ export class Hold {
     return new MultiSeries(out);
   }
 
-  /**
-   * @param x - the x series of a line whose x is a time, so its value at a stamp is the
-   * stamp.
-   * @param y - the y series of the line.
-   * @param yTime - the time of each series of y, or undefined when unknown.
-   * @returns the x series that pair with the series of y by alignment: those of x on a
-   * clock of y, and the time of each other y series. It returns x when every y series
-   * has a series of x to pair with, or the time of y is unknown.
-   */
-  stamps(x: MultiSeries, y: MultiSeries, yTime: MultiSeries | undefined): MultiSeries {
-    const xs = x.series;
-    const ys = y.series;
-    if (yTime == null || !ys.some((s) => holds(xs, s))) {
-      this.release();
-      return x;
-    }
-    this.releaseHelds();
-    const out = xs.filter((s) => ys.some((t) => clocksMatch(s, t)));
-    const times: Series[] = [];
-    ys.forEach((s, i) => {
-      if (holds(xs, s)) times.push(yTime.series[i]);
-    });
-    this.keep(times);
-    out.push(...times);
-    return new MultiSeries(out);
-  }
-
-  /** Releases every series that the hold built or kept. */
+  /** Releases every series that the hold built. */
   release(): void {
-    this.releaseHelds();
-    this.keep(EMPTY);
-  }
-
-  private releaseHelds(): void {
     this.helds.forEach((h) => h.release());
     this.helds.clear();
   }
-
-  // Acquires times, then releases the time series that stamps gave before.
-  private keep(times: readonly Series[]): void {
-    if (times === this.stamped) return;
-    times.forEach((s) => s.acquire());
-    this.stamped.forEach((s) => s.release());
-    this.stamped = times;
-  }
 }
+
+/**
+ * @param x - the x series of a line whose x is a time, so its value at a stamp is the
+ * stamp.
+ * @param y - the y series of the line.
+ * @param yTime - the time of each series of y, or undefined when unknown.
+ * @returns the x series that pair with the series of y by alignment: those of x on a
+ * clock of y, and the time of each other y series, which stays the source's to hold. It
+ * returns x when every y series has a series of x to pair with, or the time of y is
+ * unknown.
+ */
+export const stamps = (
+  x: MultiSeries,
+  y: MultiSeries,
+  yTime: MultiSeries | undefined,
+): MultiSeries => {
+  const xs = x.series;
+  const ys = y.series;
+  if (yTime == null || !ys.some((s) => holds(xs, s))) return x;
+  const out = xs.filter((s) => ys.some((t) => clocksMatch(s, t)));
+  ys.forEach((s, i) => {
+    if (holds(xs, s)) out.push(yTime.series[i]);
+  });
+  return new MultiSeries(out);
+};
 
 // Returns the held values of y's samples [start, end), relative to offset.
 const compute = (
@@ -584,8 +518,7 @@ const compute = (
   back: Back | null,
 ): Float64Array<ArrayBuffer> => {
   const data = new Float64Array(end - start);
-  const cur = lastAtOrBefore(xTimes, stamps[start]);
-  if (cur == null) return data.fill(NaN);
+  const cur = lastAtOrBefore(xTimes, stamps[start])!;
   const intervals = new Intervals();
   let curStamp = 0n;
   if (cur.valid) {

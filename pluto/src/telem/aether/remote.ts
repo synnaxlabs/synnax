@@ -327,6 +327,16 @@ const spanRange = (span: bounds.Bounds): TimeRange | undefined => {
   );
 };
 
+// Acquires each series of next, then releases each series of prev, so a series in both
+// keeps its GPU buffer.
+const swap = (
+  next: (MultiSeries | undefined)[],
+  prev: (MultiSeries | undefined)[],
+): void => {
+  next.forEach((m) => m?.series.forEach((s) => s.acquire()));
+  prev.forEach((m) => m?.series.forEach((s) => s.release()));
+};
+
 /**
  * A series source that draws a channel across the view passed to value(), or across
  * the home view when none is passed. A live line draws its newest samples at full
@@ -364,7 +374,8 @@ export class ChannelData
   // boundsRead is true when a bounds read ran since the last draw.
   private boundsRead = false;
   // back serves the samples before the draw's first sample, read up to its stamp, and
-  // backAsked is true when a value call asked for them since the last draw.
+  // backAsked is true when a value call asked for them since the last draw. lookBack is
+  // the last look-back that back served, and the source holds its series.
   private back: framer.Subscription | null = null;
   private backFirst: bigint | null = null;
   private backCount = 0;
@@ -372,9 +383,11 @@ export class ChannelData
   private lookBack: LookBack | undefined = undefined;
   // streaming is true when the last snapshot said the window takes streamed samples.
   private streaming = false;
-  // drawn holds the series of the last draw snapshot. The line buffers them to the GPU,
-  // and releasing a series' last reference frees its buffer.
+  // drawn holds the series that the last draw snapshot serves, and drawnTime holds
+  // their time. The line buffers them to the GPU, and releasing a series' last
+  // reference frees its buffer.
   private drawn = new MultiSeries();
+  private drawnTime: MultiSeries | undefined = undefined;
   // loading is true until the channel resolves or its retrieval fails.
   private loading = true;
   private readonly failures: FailureReporter;
@@ -497,7 +510,7 @@ export class ChannelData
     }
     const snapshot = this.draw.value(key);
     this.drawStatus = snapshot.status;
-    this.hold(this.served(snapshot));
+    this.hold(this.served(snapshot), snapshot.time);
     return snapshot;
   }
 
@@ -596,7 +609,8 @@ export class ChannelData
   }
 
   // Reads the count samples before the draw's first sample, up to its stamp, so they
-  // never hold a sample the draw holds. It reads again when that sample changes.
+  // never hold a sample the draw holds. It reads again when that sample changes, and
+  // serves the last look-back until that read lands.
   private readLookBack(
     client: Client,
     key: channel.Key,
@@ -617,9 +631,12 @@ export class ChannelData
       [this.backFirst, this.backCount] = [stamp, count];
     }
     const { series, time: backTime, status } = this.back.value(key);
-    if (status.variant !== "success" || backTime == null) this.lookBack = undefined;
-    else if (this.lookBack?.data !== series || this.lookBack.time !== backTime)
-      this.lookBack = { data: series, time: backTime };
+    if (
+      status.variant === "success" &&
+      backTime != null &&
+      (this.lookBack?.data !== series || this.lookBack.time !== backTime)
+    )
+      this.holdBack({ data: series, time: backTime, end: new TimeStamp(stamp) });
     return this.lookBack;
   }
 
@@ -627,7 +644,7 @@ export class ChannelData
     this.back?.close();
     this.back = null;
     this.backFirst = null;
-    this.lookBack = undefined;
+    this.holdBack(undefined);
   }
 
   private closeBounds(): void {
@@ -645,11 +662,15 @@ export class ChannelData
     return subscription;
   }
 
-  private hold(series: MultiSeries): void {
-    if (series === this.drawn) return;
-    series.series.forEach((s) => s.acquire());
-    this.drawn.series.forEach((s) => s.release());
-    this.drawn = series;
+  private hold(series: MultiSeries, time: MultiSeries | undefined): void {
+    if (series === this.drawn && time === this.drawnTime) return;
+    swap([series, time], [this.drawn, this.drawnTime]);
+    [this.drawn, this.drawnTime] = [series, time];
+  }
+
+  private holdBack(lookBack: LookBack | undefined): void {
+    swap([lookBack?.data, lookBack?.time], [this.lookBack?.data, this.lookBack?.time]);
+    this.lookBack = lookBack;
   }
 
   private status(): cstatus.Status {
@@ -729,7 +750,7 @@ export class ChannelData
     this.closeLookBack();
     this.backAsked = false;
     this.streaming = false;
-    this.hold(new MultiSeries());
+    this.hold(new MultiSeries(), undefined);
     this.valid = false;
     this.channel = null;
     this.loading = true;

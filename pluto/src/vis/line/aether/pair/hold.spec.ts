@@ -58,42 +58,27 @@ const held = (x: Channel, ySeconds: number[]): number[] => {
   return heldValues(out);
 };
 
-// Returns the held x value of each y stamp, from a new hold given x's look-back.
-const heldBack = (x: Channel, back: Channel, ySeconds: number[]): number[] => {
+// Returns the held x value of each y stamp, from a new hold given x's look-back, which
+// ends at endSeconds.
+const heldBack = (
+  x: Channel,
+  back: Channel,
+  ySeconds: number[],
+  endSeconds = x[0][1][0],
+): number[] => {
   const xs = multi(x, X_CLOCK);
   const ys = multi([[ySeconds.map(() => 0), ySeconds]], Y_CLOCK);
   const lookBack = multi(back, X_CLOCK);
   const out = new pair.Hold().x(xs.series, xs.time, ys.series, ys.time, {
     data: lookBack.series,
     time: lookBack.time,
+    end: TimeStamp.seconds(endSeconds),
   });
   return heldValues(out);
 };
 
-// Returns n stamps in seconds that start at 0 and step by the intervals in turn.
-const steps = (intervals: number[]): number[] =>
-  intervals.reduce<number[]>((s, iv) => [...s, s[s.length - 1] + iv], [0]);
-
 describe("Hold", () => {
   describe("x", () => {
-    it("should hold the last value of x at or before each stamp", () => {
-      expect(
-        held(
-          [
-            [
-              [10, 20],
-              [1, 2],
-            ],
-          ],
-          [1, 1.5, 2, 2.5],
-        ),
-      ).toEqual([10, 10, 20, 20]);
-    });
-
-    it("should give no point before x has a sample", () => {
-      expect(held([[[20], [2]]], [1, 2])).toEqual([NaN, 20]);
-    });
-
     it("should hold across the series of x", () => {
       expect(
         held(
@@ -112,18 +97,20 @@ describe("Hold", () => {
       ).toEqual([3, 4, 5]);
     });
 
-    it("should hold samples of x that start after the first y stamp", () => {
+    it("should take the intervals of earlier series at the first sample of a series", () => {
+      // The intervals are 1 s, so 8 is past the limit of 3 s after 4.
       expect(
         held(
           [
             [
-              [7, 8],
-              [2, 3],
+              [1, 2, 3],
+              [1, 2, 3],
             ],
+            [[4], [4]],
           ],
-          [1, 2, 3, 4],
+          [4, 8],
         ),
-      ).toEqual([NaN, 7, 8, 8]);
+      ).toEqual([4, NaN]);
     });
 
     it("should take the value of a bigint x relative to its own first sample", () => {
@@ -143,81 +130,6 @@ describe("Hold", () => {
       expect(Number(out.series[0].at(0, true))).toEqual(
         Number(TimeStamp.seconds(1000).valueOf()),
       );
-    });
-
-    describe("Hold limit", () => {
-      it("should give no point past 3 median intervals, and hold again after", () => {
-        // The interval is 1 s, so the limit is 3 s: 3 holds 3, 5 holds 3 for 2 s, 6.5
-        // holds 3 for 3.5 s and gives no point, and 8 has its own sample.
-        expect(
-          held(
-            [
-              [
-                [1, 2, 3, 80],
-                [1, 2, 3, 8],
-              ],
-            ],
-            [3, 5, 6.5, 8],
-          ),
-        ).toEqual([3, 3, NaN, 80]);
-      });
-
-      it("should hold x with one sample with no limit", () => {
-        expect(held([[[10], [1]]], [1, 1000])).toEqual([10, 10]);
-      });
-
-      it("should take the median of the last 16 intervals", () => {
-        // 16 intervals of 1 s, then 2 of 2 s: the median of the last 16 is still 1 s,
-        // so a stamp 4 s after the last sample gives no point.
-        const t = [...steps(Array(16).fill(1)), 18, 20];
-        expect(held([[t.map(() => 0), t]], [20, 24])).toEqual([0, NaN]);
-      });
-
-      it("should take the median of no more than the last 16 intervals", () => {
-        // The last 16 intervals are 8 of 1 s and 8 of 3 s, so the limit is 6 s. One
-        // interval more or less would leave x with no steady rate.
-        const t = steps([...Array(12).fill(1), ...Array(8).fill(3)]);
-        expect(held([[t.map(() => 1), t]], [42, 43])).toEqual([1, NaN]);
-      });
-
-      it("should average the two middle intervals of an even count", () => {
-        // Intervals of 1 s and 3 s: the median is 2 s, so the limit is 6 s.
-        expect(
-          held(
-            [
-              [
-                [0, 0, 0],
-                [0, 1, 4],
-              ],
-            ],
-            [10, 10.5],
-          ),
-        ).toEqual([0, NaN]);
-      });
-
-      it("should hold an unsteady x with no limit", () => {
-        // Half the intervals lie past a factor of 2 of their median.
-        const t = steps([1, 10, 1, 10]);
-        expect(held([[t.map(() => 5), t]], [1000])).toEqual([5]);
-      });
-
-      it.each([
-        ["twice the median", [2, 2, 2, 2, 2, 4, 4, 4]],
-        ["half the median", [1, 1, 1, 2, 2, 2, 2, 2]],
-      ])("should count an interval at %s as near it", (_, intervals) => {
-        // Steady, so 10 s past the last sample is past the limit of 6 s.
-        const t = steps(intervals);
-        expect(held([[t.map(() => 1), t]], [t[t.length - 1] + 10])).toEqual([NaN]);
-      });
-
-      it.each([
-        ["under half the median", [1, 1, 1, 4, 4, 4, 4, 4]],
-        ["over twice the median", [1, 1, 1, 1, 1, 3, 3, 3]],
-      ])("should not count an interval %s as near it", (_, intervals) => {
-        // 3 in 8 intervals are not near, so x has no steady rate and no limit.
-        const t = steps(intervals);
-        expect(held([[t.map(() => 1), t]], [1000])).toEqual([1]);
-      });
     });
 
     it("should return x when every y series has a series of x on its clock", () => {
@@ -319,7 +231,7 @@ describe("Hold", () => {
     ];
 
     it("should hold the look-back for the y samples before x's first sample", () => {
-      expect(heldBack([[[10], [4]]], BACK, [0.5, 3.5, 4])).toEqual([NaN, 3, 10]);
+      expect(heldBack([[[10], [4]]], BACK, [0.5, 2, 3.5, 4])).toEqual([NaN, 2, 3, 10]);
     });
 
     it("should give no point past the limit of the look-back's last sample", () => {
@@ -369,8 +281,63 @@ describe("Hold", () => {
       const out = hold.x(xs.series, xs.time, ys.series, ys.time, {
         data: back.series,
         time: back.time,
+        end: TimeStamp.seconds(4),
       });
       expect(heldValues(out)).toEqual([3, 10]);
+    });
+
+    it("should give no point at or past the end of a look-back before x's first sample", () => {
+      const x: Channel = [
+        [
+          [50, 60, 70],
+          [5, 6, 7],
+        ],
+      ];
+      expect(heldBack(x, BACK, [3.5, 4.5, 5.5], 4)).toEqual([3, NaN, 50]);
+    });
+
+    it("should take the interval to the look-back's end when x's first sample is after it", () => {
+      // The intervals to the end are 1 s, so x's first sample holds for 3 s.
+      const x: Channel = [
+        [
+          [50, 60],
+          [10, 100],
+        ],
+      ];
+      expect(heldBack(x, BACK, [12, 14], 4)).toEqual([50, NaN]);
+    });
+
+    it("should take the interval to x's first sample when the look-back ends after it", () => {
+      // The intervals to x's first sample are 1, 1, 3, and 1 s, so it holds for 3 s.
+      const x: Channel = [
+        [
+          [1, 2],
+          [6, 100],
+        ],
+      ];
+      const back: Channel = [
+        [
+          [10, 11, 12, 13],
+          [0, 1, 2, 5],
+        ],
+      ];
+      expect(heldBack(x, back, [8, 10], 15)).toEqual([1, NaN]);
+    });
+
+    it("should leave out the look-back's samples at or after x's first sample", () => {
+      const x: Channel = [
+        [
+          [1, 2],
+          [1.5, 100],
+        ],
+      ];
+      const back: Channel = [
+        [
+          [10, 11, 12, 13, 14, 15, 16, 17],
+          [-2, -1, 0, 1, 1.6, 1.7, 1.8, 1.9],
+        ],
+      ];
+      expect(heldBack(x, back, [0.5, 4, 6], 2)).toEqual([12, 1, NaN]);
     });
   });
 
@@ -566,68 +533,43 @@ describe("Hold", () => {
       expect(second.map((s) => s.refCount)).toEqual([0, 0]);
     });
   });
+});
 
-  describe("stamps", () => {
-    const X = new MultiSeries([stamps([1, 2], X_CLOCK)]);
+describe("stamps", () => {
+  const X = new MultiSeries([stamps([1, 2], X_CLOCK)]);
 
-    it("should give each y series on another clock its own time", () => {
-      const ys = multi(
+  it("should give each y series on another clock its own time, and acquire none", () => {
+    const ys = multi(
+      [
         [
-          [
-            [0, 0, 0],
-            [0.5, 1, 1.5],
-          ],
+          [0, 0, 0],
+          [0.5, 1, 1.5],
         ],
-        Y_CLOCK,
-      );
-      const out = new pair.Hold().stamps(X, ys.series, ys.time);
-      expect(out.series).toHaveLength(1);
-      expect(out.series[0]).toBe(ys.time.series[0]);
-    });
+      ],
+      Y_CLOCK,
+    );
+    const out = pair.stamps(X, ys.series, ys.time);
+    expect(out.series).toHaveLength(1);
+    expect(out.series[0]).toBe(ys.time.series[0]);
+    expect(out.series[0].refCount).toBe(0);
+  });
 
-    it("should keep the x series on the clock of another y series", () => {
-      const y = new MultiSeries([values([0], X_CLOCK), values([0], Y_CLOCK)]);
-      const yTime = new MultiSeries([stamps([1], X_CLOCK), stamps([1], Y_CLOCK)]);
-      const out = new pair.Hold().stamps(X, y, yTime);
-      expect(out.series).toHaveLength(2);
-      expect(out.series[0]).toBe(X.series[0]);
-      expect(out.series[1]).toBe(yTime.series[1]);
-    });
+  it("should keep the x series on the clock of another y series", () => {
+    const y = new MultiSeries([values([0], X_CLOCK), values([0], Y_CLOCK)]);
+    const yTime = new MultiSeries([stamps([1], X_CLOCK), stamps([1], Y_CLOCK)]);
+    const out = pair.stamps(X, y, yTime);
+    expect(out.series).toHaveLength(2);
+    expect(out.series[0]).toBe(X.series[0]);
+    expect(out.series[1]).toBe(yTime.series[1]);
+  });
 
-    it("should return x when every y series is on a clock of x", () => {
-      const ys = multi([[[0], [1]]], X_CLOCK);
-      expect(new pair.Hold().stamps(X, ys.series, ys.time)).toBe(X);
-    });
+  it("should return x when every y series is on a clock of x", () => {
+    const ys = multi([[[0], [1]]], X_CLOCK);
+    expect(pair.stamps(X, ys.series, ys.time)).toBe(X);
+  });
 
-    it("should return x while the time of y is unknown", () => {
-      const ys = multi([[[0], [1]]], Y_CLOCK);
-      expect(new pair.Hold().stamps(X, ys.series, undefined)).toBe(X);
-    });
-
-    it("should keep each time it gives until it leaves y, and on release", () => {
-      const a = multi([[[0], [1]]], Y_CLOCK);
-      const b = multi([[[0], [2]]], Y_CLOCK);
-      const hold = new pair.Hold();
-      hold.stamps(X, a.series, a.time);
-      expect(a.time.series[0].refCount).toEqual(1);
-      hold.stamps(X, b.series, b.time);
-      expect(a.time.series[0].refCount).toEqual(0);
-      expect(b.time.series[0].refCount).toEqual(1);
-      hold.release();
-      expect(b.time.series[0].refCount).toEqual(0);
-    });
-
-    it("should release the series that x built when x becomes a time", () => {
-      const xs = multi([[[10], [1]]], X_CLOCK);
-      const ys = multi([[[0], [1]]], Y_CLOCK);
-      const hold = new pair.Hold();
-      const built = hold.x(xs.series, xs.time, ys.series, ys.time).series;
-      expect(built.map((s) => s.refCount)).toEqual([1]);
-      hold.stamps(xs.time, ys.series, ys.time);
-      expect(built.map((s) => s.refCount)).toEqual([0]);
-      expect(ys.time.series[0].refCount).toEqual(1);
-      hold.x(xs.series, xs.time, ys.series, ys.time);
-      expect(ys.time.series[0].refCount).toEqual(0);
-    });
+  it("should return x while the time of y is unknown", () => {
+    const ys = multi([[[0], [1]]], Y_CLOCK);
+    expect(pair.stamps(X, ys.series, undefined)).toBe(X);
   });
 });
