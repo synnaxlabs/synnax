@@ -172,8 +172,8 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 			stop = StartRun(db.Run)
 			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 			writeSamples(ctx, db, 30, keys...)
-			var values []float64
 			read := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
+			values := make([]float64, 0, 3)
 			for _, s := range read.Get(metaDataCh.Key).Series {
 				values = append(values, s.Unmarshal[float64]()...)
 			}
