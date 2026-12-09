@@ -66,8 +66,8 @@ Hard rules:
   of at most 10 minutes. To wait for a condition, use Monitor with an until-loop.
 - Do not end your turn while a background command that you need still runs. Your last
   message is your report, not a status line.
-- go-slot, node-slot, and bazel-slot around heavy commands. Run only the tests for what
-  you changed.
+- Run one heavy build or test command at a time, and only the tests for what you
+  changed.
 - <the commit, prose, and tier rules from AGENTS.md that matter here>.
 Worktree: <the isolated-worktree rules below, or the path to use>.
 Report: <the format below>.
