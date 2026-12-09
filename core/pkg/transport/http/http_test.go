@@ -1100,6 +1100,7 @@ var _ = Describe("HTTP", func() {
 				bind.Route{Path: "/label/create", Keyed: true},
 				bind.Route{Path: "/label/retrieve"},
 				bind.Route{Path: "/channel/retrieve"},
+				bind.Route{Path: "/can/bus/retrieve"},
 				bind.Route{Path: "/rack/create", Keyed: true},
 			))
 			paths := lo.Map(res.ReplayableRoutes, func(r bind.Route, _ int) string {
