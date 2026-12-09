@@ -15,8 +15,8 @@
 #include <string>
 #include <vector>
 
+#include "client/cpp/bus/json.gen.h"
 #include "client/cpp/device/key.h"
-#include "client/cpp/icd/json.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "client/cpp/udp/types.gen.h"
 #include "x/cpp/json/json.h"
@@ -64,9 +64,9 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         result
     ) = ::synnax::task::PersistConfig::parse(parser);
     result.device = parser.field<::synnax::device::Key>("device", "");
-    result.entries = parser.field<std::vector<::synnax::icd::ReadEntry>>(
+    result.entries = parser.field<std::vector<::synnax::bus::ReadEntry>>(
         "entries",
-        std::vector<::synnax::icd::ReadEntry>{}
+        std::vector<::synnax::bus::ReadEntry>{}
     );
     return result;
 }
@@ -87,9 +87,9 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
         result
     ) = ::synnax::task::StartConfig::parse(parser);
     result.device = parser.field<::synnax::device::Key>("device", "");
-    result.targets = parser.field<std::vector<::synnax::icd::WriteTarget>>(
+    result.targets = parser.field<std::vector<::synnax::bus::WriteTarget>>(
         "targets",
-        std::vector<::synnax::icd::WriteTarget>{}
+        std::vector<::synnax::bus::WriteTarget>{}
     );
     return result;
 }

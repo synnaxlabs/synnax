@@ -68,6 +68,21 @@ const client = createTestClient();
 const ALPHA = createCore("alpha", { name: "Alpha", port: 9098, username: "ada" });
 const BETA = createCore("beta", { name: "Beta", port: 9099, username: "grace" });
 
+const TWO_CORES = {
+  [Session.Core.SLICE_NAME]: {
+    ...Session.Core.ZERO_SLICE_STATE,
+    cores: { [ALPHA.key]: ALPHA, [BETA.key]: BETA },
+    order: [ALPHA.key, BETA.key],
+    selected: ALPHA.key,
+  },
+};
+
+const GUARDED = (
+  <Auth.ConnectionGuard>
+    <span>workspace</span>
+  </Auth.ConnectionGuard>
+);
+
 // No test Core turns passwords off or accepts a provider, so a local server answers the
 // methods request. The Console asks once for the methods and again for the providers;
 // null providers fail that second request, and null methods fail both, as a Core older
@@ -274,7 +289,7 @@ describe("Auth login", () => {
     const client = auth.createTokenlessClient({
       host: "127.0.0.1",
       port,
-      secure: false,
+      insecure: true,
     });
     expect(await auth.retrieveMethods(client)).toEqual(["api_key"]);
   });
@@ -471,12 +486,7 @@ describe("Auth login", () => {
         },
       },
     });
-    const { container } = render(
-      <Auth.ConnectionGuard>
-        <span>workspace</span>
-      </Auth.ConnectionGuard>,
-      { wrapper },
-    );
+    const { container } = render(GUARDED, { wrapper });
     await screen.findByLabelText(USERNAME_LABEL);
     return container;
   };
@@ -512,9 +522,8 @@ describe("Auth login", () => {
     const note = getBySelector(container, ERROR);
     expect(note.textContent).toBe(message);
     expect(note.classList).not.toContain(GHOST);
-    expect(screen.getByRole("button", { name: /Log in/ }).nextElementSibling).toBe(
-      note,
-    );
+    const form = screen.getByRole("button", { name: /Log in/ }).closest("form");
+    expect(form?.nextElementSibling).toBe(note);
   });
 
   it("should explain a rejected provider login on a passwordless Core", async () => {
@@ -531,34 +540,17 @@ describe("Auth login", () => {
         },
       },
     });
-    render(
-      <Auth.ConnectionGuard>
-        <span>workspace</span>
-      </Auth.ConnectionGuard>,
-      { wrapper },
-    );
+    render(GUARDED, { wrapper });
     expect(await screen.findByText("Log in with company-sso")).toBeTruthy();
     expect(screen.getByText("invalid client secret")).toBeTruthy();
   });
 
   it("should show a Core's login error only on that Core's form", async () => {
-    const { store, setStatus } = await renderWithStatus(
-      <Auth.ConnectionGuard>
-        <span>workspace</span>
-      </Auth.ConnectionGuard>,
-      {
-        client,
-        status: rejected(new InvalidCredentialsError("invalid credentials")),
-        preloadedState: {
-          [Session.Core.SLICE_NAME]: {
-            ...Session.Core.ZERO_SLICE_STATE,
-            cores: { [ALPHA.key]: ALPHA, [BETA.key]: BETA },
-            order: [ALPHA.key, BETA.key],
-            selected: ALPHA.key,
-          },
-        },
-      },
-    );
+    const { store, setStatus } = await renderWithStatus(GUARDED, {
+      client,
+      status: rejected(new InvalidCredentialsError("invalid credentials")),
+      preloadedState: TWO_CORES,
+    });
     const note = () => getBySelector(document.body, ERROR);
     await screen.findByLabelText(USERNAME_LABEL);
     expect(note().textContent).toBe("Incorrect username or password.");
@@ -577,23 +569,11 @@ describe("Auth login", () => {
   });
 
   it("should clear a login error when the user leaves the form", async () => {
-    await renderWithStatus(
-      <Auth.ConnectionGuard>
-        <span>workspace</span>
-      </Auth.ConnectionGuard>,
-      {
-        client,
-        status: rejected(new InvalidCredentialsError("invalid credentials")),
-        preloadedState: {
-          [Session.Core.SLICE_NAME]: {
-            ...Session.Core.ZERO_SLICE_STATE,
-            cores: { [ALPHA.key]: ALPHA, [BETA.key]: BETA },
-            order: [ALPHA.key, BETA.key],
-            selected: ALPHA.key,
-          },
-        },
-      },
-    );
+    await renderWithStatus(GUARDED, {
+      client,
+      status: rejected(new InvalidCredentialsError("invalid credentials")),
+      preloadedState: TWO_CORES,
+    });
     const note = () => getBySelector(document.body, ERROR);
     await screen.findByLabelText(USERNAME_LABEL);
     expect(note().textContent).toBe("Incorrect username or password.");
@@ -681,23 +661,18 @@ describe("Auth login", () => {
       };
       let waited = false;
       fakeDesktop(() => (waited = true), "error=access_denied");
-      await renderWithStatus(
-        <Auth.ConnectionGuard>
-          <span>workspace</span>
-        </Auth.ConnectionGuard>,
-        {
-          client,
-          status: rejected(new InvalidCredentialsError("invalid credentials")),
-          preloadedState: {
-            [Session.Core.SLICE_NAME]: {
-              ...Session.Core.ZERO_SLICE_STATE,
-              cores: { [ALPHA.key]: ALPHA, [beta.key]: beta },
-              order: [ALPHA.key, beta.key],
-              selected: ALPHA.key,
-            },
+      await renderWithStatus(GUARDED, {
+        client,
+        status: rejected(new InvalidCredentialsError("invalid credentials")),
+        preloadedState: {
+          [Session.Core.SLICE_NAME]: {
+            ...Session.Core.ZERO_SLICE_STATE,
+            cores: { [ALPHA.key]: ALPHA, [beta.key]: beta },
+            order: [ALPHA.key, beta.key],
+            selected: ALPHA.key,
           },
         },
-      );
+      });
       await screen.findByLabelText(USERNAME_LABEL);
       fireEvent.click(getBySelector(document.body, BACK));
       fireEvent.click(await screen.findByText(BETA.name));

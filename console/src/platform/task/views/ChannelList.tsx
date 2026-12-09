@@ -112,8 +112,8 @@ export interface ChannelListProps<C extends Channel> extends Omit<
 }
 
 /**
- * Lists the channels of a task, or other items such as endpoints, at path. An add or a
- * duplicate selects what it adds.
+ * Lists the channels of a task, or other items such as endpoints, at path. A duplicate
+ * selects what it adds, and so does an add, except in a checkable list.
  */
 export const ChannelList = <C extends Channel>({
   createChannel,

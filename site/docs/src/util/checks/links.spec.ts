@@ -74,6 +74,28 @@ describe("links", () => {
     });
   });
 
+  describe("malformed anchors", () => {
+    it("should report a percent sign that is not an escape", async () => {
+      const href = `${TARGET}#100%`;
+      const { failures } = await run(href);
+      expect(failures).toEqual([`${SOURCE} - malformed anchor ${href}`]);
+    });
+
+    it("should warn on a malformed anchor of an external link when not strict", async () => {
+      const href = "https://example.com/page#100%";
+      const { failures, warnings, fetched } = await run(href);
+      expect(failures).toEqual([]);
+      expect(warnings).toEqual([`${SOURCE} - malformed anchor ${href}`]);
+      expect(fetched).not.toContain(href);
+    });
+
+    it("should skip a malformed anchor on an ignored host", async () => {
+      const { failures, warnings } = await run("https://synnaxlabs.com/pricing#100%");
+      expect(failures).toEqual([]);
+      expect(warnings).toEqual([]);
+    });
+  });
+
   describe("broken internal links", () => {
     it("should fail a dead link when not strict", async () => {
       const href = "/spec/links/missing";

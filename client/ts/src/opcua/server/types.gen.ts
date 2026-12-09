@@ -75,12 +75,7 @@ export const writeZ = z.object({
 export interface Write extends z.infer<typeof writeZ> {}
 
 /** Order is a sort of servers. */
-export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
-  field: orderFieldZ,
-  /** descending sorts from the greatest value to the least. */
-  descending: z.boolean().default(false),
-});
+export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
@@ -139,16 +134,16 @@ export const AUTH_SCHEMAS: {
 };
 
 /**
- * FirstUseServerTrust trusts the first certificate that the server presents, which the
+ * FirstUseTrust trusts the first certificate that the server presents, which the
  * scanner then pins.
  */
-export const firstUseServerTrustZ = z.object({
+export const firstUseTrustZ = z.object({
   type: z.literal("first_use"),
 });
-export interface FirstUseServerTrust extends z.infer<typeof firstUseServerTrustZ> {}
+export interface FirstUseTrust extends z.infer<typeof firstUseTrustZ> {}
 
-/** PinnedServerTrust trusts one stored server certificate. */
-export const pinnedServerTrustZ = z.object({
+/** PinnedTrust trusts one stored server certificate. */
+export const pinnedTrustZ = z.object({
   type: z.literal("pinned"),
   /** certificate is the only server certificate that the Driver trusts. */
   certificate: certificate.keyZ
@@ -158,39 +153,34 @@ export const pinnedServerTrustZ = z.object({
       "Certificate is required",
     ),
 });
-export interface PinnedServerTrust extends z.infer<typeof pinnedServerTrustZ> {}
+export interface PinnedTrust extends z.infer<typeof pinnedTrustZ> {}
 
-/** ValidationDisabledServerTrust accepts any server certificate. */
-export const validationDisabledServerTrustZ = z.object({
+/** ValidationDisabledTrust accepts any server certificate. */
+export const validationDisabledTrustZ = z.object({
   type: z.literal("validation_disabled"),
 });
-export interface ValidationDisabledServerTrust extends z.infer<
-  typeof validationDisabledServerTrustZ
+export interface ValidationDisabledTrust extends z.infer<
+  typeof validationDisabledTrustZ
 > {}
 
-export const SERVER_TRUST_TYPES = [
-  "first_use",
-  "pinned",
-  "validation_disabled",
-] as const;
-export const serverTrustTypeZ = z.enum(SERVER_TRUST_TYPES);
-export type ServerTrustType = z.infer<typeof serverTrustTypeZ>;
+export const TRUST_TYPES = ["first_use", "pinned", "validation_disabled"] as const;
+export const trustTypeZ = z.enum(TRUST_TYPES);
+export type TrustType = z.infer<typeof trustTypeZ>;
 
-/** ServerTrust is which server certificates the Driver trusts. */
-export const serverTrustZ = z.discriminatedUnion("type", [
-  firstUseServerTrustZ,
-  pinnedServerTrustZ,
-  validationDisabledServerTrustZ,
+/** Trust is which server certificates the Driver trusts. */
+export const trustZ = z.discriminatedUnion("type", [
+  firstUseTrustZ,
+  pinnedTrustZ,
+  validationDisabledTrustZ,
 ]);
-export type ServerTrust =
-  FirstUseServerTrust | PinnedServerTrust | ValidationDisabledServerTrust;
+export type Trust = FirstUseTrust | PinnedTrust | ValidationDisabledTrust;
 
-export const SERVER_TRUST_SCHEMAS: {
-  [K in ServerTrustType]: z.ZodType<Extract<ServerTrust, { type: K }>>;
+export const TRUST_SCHEMAS: {
+  [K in TrustType]: z.ZodType<Extract<Trust, { type: K }>>;
 } = {
-  first_use: firstUseServerTrustZ,
-  pinned: pinnedServerTrustZ,
-  validation_disabled: validationDisabledServerTrustZ,
+  first_use: firstUseTrustZ,
+  pinned: pinnedTrustZ,
+  validation_disabled: validationDisabledTrustZ,
 };
 
 /** ReadUnresolved is a read binding. */
@@ -247,26 +237,17 @@ export type Where = {
   name?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
 };
-export const whereZ: z.ZodType<Where> = z.strictObject({
-  /** and matches when every child matches. */
-  get and() {
-    return zod.nullToUndefined(whereZ.array());
+export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
+  {
+    /** key selects by key. */
+    key: filter.setZ(keyZ).optional(),
+    /** name selects by name. */
+    name: filter.stringZ.optional(),
+    /** rack selects by rack. */
+    rack: filter.setZ(rack.keyZ).optional(),
   },
-  /** or matches when any child matches. */
-  get or() {
-    return zod.nullToUndefined(whereZ.array());
-  },
-  /** not matches when the child does not match. */
-  get not() {
-    return whereZ.optional();
-  },
-  /** key selects by key. */
-  key: filter.setZ(keyZ).optional(),
-  /** name selects by name. */
-  name: filter.stringZ.optional(),
-  /** rack selects by rack. */
-  rack: filter.setZ(rack.keyZ).optional(),
-});
+  () => whereZ,
+);
 
 /**
  * Cursor is a position in an order of servers: the sort value and the key of a server.
@@ -289,7 +270,7 @@ export const securedChannelZ = z.object({
    */
   clientCertificate: certificate.keyZ.optional(),
   /** serverTrust is which server certificates the Driver trusts. */
-  serverTrust: serverTrustZ.prefault({ type: "first_use" }),
+  serverTrust: trustZ.prefault({ type: "first_use" }),
 });
 export interface SecuredChannel extends z.infer<typeof securedChannelZ> {}
 
@@ -297,17 +278,13 @@ export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
 
 /** RetrieveRequest is a request to retrieve servers. */
-export const retrieveRequestZ = z.strictObject({
-  /** where selects the servers to retrieve. An absent where selects all of them. */
-  where: whereZ.optional(),
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the servers that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the servers. An absent order sorts them by key. */
+  /** order sorts the servers. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the servers strictly past this position in their order. */
   after: cursorZ.optional(),
-  /** limit is the most servers to return. */
-  limit: z.uint32().optional(),
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
@@ -414,7 +391,7 @@ export interface Server extends z.infer<typeof serverZ> {}
 export interface New extends z.input<typeof serverZ> {}
 
 /** RetrieveResponse holds the servers a RetrieveRequest selects. */
-export const retrieveResponseZ = z.object({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** servers are the servers the request selects. */
   servers: serverZ.array().default(() => []),
 });

@@ -13,7 +13,6 @@ import { id, spatial, telem, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { channel } from "@/channel";
-import { device } from "@/device";
 import { niDevice } from "@/ni/device";
 import { minMaxValZ } from "@/ni/range";
 import { task } from "@/task";
@@ -338,8 +337,8 @@ export const baseAIChannelZ = z.object({
   channel: channel.keyZ.default(0),
   /** port is the physical port the channel reads from. */
   port: zod.uint16.default(0),
-  /** device is the key of the device the channel belongs to. */
-  device: device.keyZ.default(""),
+  /** device is the key of the device the channel belongs to, if any. */
+  device: niDevice.keyZ.optional(),
 });
 export interface BaseAIChannel extends z.infer<typeof baseAIChannelZ> {}
 
@@ -368,8 +367,8 @@ export const baseCIChannelZ = z.object({
   channel: channel.keyZ.default(0),
   /** port is the physical counter the channel uses. */
   port: zod.uint16.default(0),
-  /** device is the key of the device the counter belongs to. */
-  device: device.keyZ.default(""),
+  /** device is the key of the device the counter belongs to, if any. */
+  device: niDevice.keyZ.optional(),
 });
 export interface BaseCIChannel extends z.infer<typeof baseCIChannelZ> {}
 
@@ -381,6 +380,8 @@ export const baseAOChannelZ = z.object({
   disabled: z.boolean().default(false),
   /** port is the physical port the channel writes to. */
   port: zod.uint16.default(0),
+  /** device is the key of the device the channel belongs to, if any. */
+  device: niDevice.keyZ.optional(),
 });
 export interface BaseAOChannel extends z.infer<typeof baseAOChannelZ> {}
 
@@ -396,6 +397,8 @@ export const diChannelZ = z.object({
   channel: channel.keyZ.default(0),
   /** port is the physical port the channel reads from. */
   port: zod.uint16.default(0),
+  /** device is the key of the device the channel belongs to, if any. */
+  device: niDevice.keyZ.optional(),
   /** line is the digital line within the port the channel reads from. */
   line: zod.uint8.max(31).default(0),
 });
@@ -417,12 +420,14 @@ export const doChannelZ = z.object({
   stateChannelName: z.string().default(""),
   /** port is the physical port the channel writes to. */
   port: zod.uint16.default(0),
+  /** device is the key of the device the channel belongs to, if any. */
+  device: niDevice.keyZ.optional(),
   /** line is the digital line within the port the channel writes to. */
   line: zod.uint8.max(31).default(0),
 });
 export interface DOChannel extends z.infer<typeof doChannelZ> {}
 
-export const writeConfigZ = task.writeConfigZ.extend({
+export const writeConfigZ = task.persistConfigZ.extend({
   stateRate: z.number().gt(0).default(10),
 });
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
@@ -446,11 +451,11 @@ export const commandedAOChannelZ = z.object({
 });
 export interface CommandedAOChannel extends z.infer<typeof commandedAOChannelZ> {}
 
-/** BuiltInCJC reads the reference temperature from the device's own sensor. */
-export const builtInCJCZ = z.object({
-  source: z.literal("built_in"),
+/** BuiltinCJC reads the reference temperature from the device's own sensor. */
+export const builtinCJCZ = z.object({
+  source: z.literal("builtin"),
 });
-export interface BuiltInCJC extends z.infer<typeof builtInCJCZ> {}
+export interface BuiltinCJC extends z.infer<typeof builtinCJCZ> {}
 
 /** ConstValCJC uses a fixed reference temperature. */
 export const constValCJCZ = z.object({
@@ -468,7 +473,7 @@ export const chanCJCZ = z.object({
 });
 export interface ChanCJC extends z.infer<typeof chanCJCZ> {}
 
-export const CJC_TYPES = ["built_in", "const_val", "chan"] as const;
+export const CJC_TYPES = ["builtin", "const_val", "chan"] as const;
 export const cjcTypeZ = z.enum(CJC_TYPES);
 export type CJCType = z.infer<typeof cjcTypeZ>;
 
@@ -477,16 +482,16 @@ export type CJCType = z.infer<typeof cjcTypeZ>;
  * the reference temperature comes from.
  */
 export const cjcZ = z.discriminatedUnion("source", [
-  builtInCJCZ,
+  builtinCJCZ,
   constValCJCZ,
   chanCJCZ,
 ]);
-export type CJC = BuiltInCJC | ConstValCJC | ChanCJC;
+export type CJC = BuiltinCJC | ConstValCJC | ChanCJC;
 
 export const CJC_SCHEMAS: {
   [K in CJCType]: z.ZodType<Extract<CJC, { source: K }>>;
 } = {
-  built_in: builtInCJCZ,
+  builtin: builtinCJCZ,
   const_val: constValCJCZ,
   chan: chanCJCZ,
 };
@@ -594,7 +599,6 @@ export const SCALE_SCHEMAS: {
 };
 
 export const digitalReadConfigZ = task.readConfigZ.extend({
-  device: device.keyZ.default(""),
   channels: diChannelZ.array().default(() => []),
 });
 export interface DigitalReadConfig extends z.infer<typeof digitalReadConfigZ> {}
@@ -839,7 +843,7 @@ export const aiThermocoupleChannelZ = baseAIChannelZ.extend(minMaxValZ.shape).ex
   /** thermocoupleType selects the thermocouple alloy type. */
   thermocoupleType: thermocoupleTypeZ.default("J"),
   /** cjc is the cold-junction compensation applied to the reading. */
-  cjc: cjcZ.prefault({ source: "built_in" }),
+  cjc: cjcZ.prefault({ source: "builtin" }),
 });
 export interface AIThermocoupleChannel extends z.infer<typeof aiThermocoupleChannelZ> {}
 

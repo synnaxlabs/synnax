@@ -232,11 +232,7 @@ func NewHost(
 	if err := v.Error(); err != nil {
 		return nil, err
 	}
-	zones, err := tz.Open()
-	if err != nil {
-		return nil, err
-	}
-	h.zones = zones
+	h.zones = tz.Open()
 	builder := rt.NewHostModuleBuilder(name)
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context) uint64 {
@@ -272,6 +268,14 @@ func formatTimeStamp(ts telem.TimeStamp, format string, loc *stdtime.Location) s
 		return ts.Time().In(loc).Format(iso8601Layout)
 	}
 	return strftime(ts, format, loc)
+}
+
+// ModuleName implements the node module lookup.
+func (*Host) ModuleName() string { return name }
+
+// BareNames returns the deprecated bare names that the Host still creates nodes for.
+func (*Host) BareNames() []string {
+	return []string{intervalSymbolName, waitSymbolName, nowSymbolName}
 }
 
 func (h *Host) Create(cfg node.Config) (node.Node, error) {

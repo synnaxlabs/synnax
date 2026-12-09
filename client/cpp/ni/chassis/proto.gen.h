@@ -12,10 +12,8 @@
 #pragma once
 
 #include <string>
-#include <type_traits>
 #include <unordered_map>
 #include <utility>
-#include <variant>
 
 #include "client/cpp/ni/chassis/json.gen.h"
 #include "client/cpp/ni/chassis/types.gen.h"
@@ -305,20 +303,6 @@ Identity::from_proto(const ::service::ni_chassis::pb::Identity &pb) {
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::ni_chassis::pb::Configuration, x::errors::Error>
-Configuration::to_proto() const {
-    ::service::ni_chassis::pb::Configuration pb;
-    pb.set_name(this->name);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<Configuration, x::errors::Error>
-Configuration::from_proto(const ::service::ni_chassis::pb::Configuration &pb) {
-    Configuration cpp;
-    cpp.name = pb.name();
-    return {cpp, x::errors::NIL};
-}
-
 inline std::pair<::api::ni_chassis::pb::Cursor, x::errors::Error>
 Cursor::to_proto() const {
     ::api::ni_chassis::pb::Cursor pb;
@@ -419,6 +403,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_chassis() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -427,81 +412,8 @@ RetrieveResponse::from_proto(const ::api::ni_chassis::pb::RetrieveResponse &pb) 
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<Chassis>(cpp.chassis, pb.chassis()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::ni_chassis::pb::Identity, x::errors::Error>
-IdentityUpdate::to_proto() const {
-    ::service::ni_chassis::pb::Identity pb;
-    pb.set_rack(this->rack);
-    pb.set_serial(this->serial);
-    pb.set_resource_name(this->resource_name);
-    pb.set_model(this->model);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<IdentityUpdate, x::errors::Error>
-IdentityUpdate::from_proto(const ::service::ni_chassis::pb::Identity &pb) {
-    IdentityUpdate cpp;
-    cpp.rack = pb.rack();
-    cpp.serial = pb.serial();
-    cpp.resource_name = pb.resource_name();
-    cpp.model = pb.model();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::ni_chassis::pb::Configuration, x::errors::Error>
-ConfigurationUpdate::to_proto() const {
-    ::service::ni_chassis::pb::Configuration pb;
-    pb.set_name(this->name);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<ConfigurationUpdate, x::errors::Error>
-ConfigurationUpdate::from_proto(const ::service::ni_chassis::pb::Configuration &pb) {
-    ConfigurationUpdate cpp;
-    cpp.name = pb.name();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::ni_chassis::pb::Update, x::errors::Error>
-to_proto(const Update &value) {
-    ::service::ni_chassis::pb::Update pb;
-    const auto visit_err = std::visit(
-        [&pb](const auto &v) -> x::errors::Error {
-            using V = std::decay_t<decltype(v)>;
-            auto [inner, err] = v.to_proto();
-            if (err) return err;
-            if constexpr (std::is_same_v<V, IdentityUpdate>)
-                *pb.mutable_identity() = inner;
-            else if constexpr (std::is_same_v<V, ConfigurationUpdate>)
-                *pb.mutable_configuration() = inner;
-            return x::errors::NIL;
-        },
-        value
-    );
-    return {pb, visit_err};
-}
-
-inline std::pair<Update, x::errors::Error>
-update_from_proto(const ::service::ni_chassis::pb::Update &pb) {
-    switch (pb.variant_case()) {
-        case ::service::ni_chassis::pb::Update::kIdentity: {
-            auto [v, err] = IdentityUpdate::from_proto(pb.identity());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        case ::service::ni_chassis::pb::Update::kConfiguration: {
-            auto [v, err] = ConfigurationUpdate::from_proto(pb.configuration());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Update: no variant set")
-            };
-    }
 }
 
 }

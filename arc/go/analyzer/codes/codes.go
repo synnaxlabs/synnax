@@ -347,10 +347,16 @@ time.interval(period=0ms) -> valve_cmd`,
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "invalid assignment",
 		Problem: "An assignment has a target that does not accept it, such as a " +
-			"loop variable or a slice.",
+			"loop variable, a slice, or a channel in a sequence or a stage.",
 		Example: `func f() {
     for i := range(3) {
         i = 1
+    }
+}
+
+sequence main {
+    stage run {
+        count += 1
     }
 }`,
 	}
@@ -477,6 +483,26 @@ func f() {
     }
 }`,
 	}
+	// PathClash is a dotted name that is both a member of an imported module and the
+	// path of a channel.
+	PathClash = diagnostics.Kind{
+		Code:     "E4010",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "module member and channel share a name",
+		Problem: "A dotted name is both a member of an imported module and the path " +
+			"of a channel.",
+		Example: `import math
+
+math.inf -> sensor_avg`,
+	}
+	// ChannelUndefined is a channel name that no channel holds.
+	ChannelUndefined = diagnostics.Kind{
+		Code:     "E4011",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "does not exist",
+		Problem:  "The code names a channel by a path that no channel has.",
+		Example:  `sensor -> stand.valve_cmd`,
+	}
 	// UnusedImport is an imported module that nothing references.
 	UnusedImport = diagnostics.Kind{
 		Code:     "W4000",
@@ -551,7 +577,7 @@ source() -> sink()`,
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "invalid transition target",
 		Problem: "A transition has a target that the code cannot reach from there, " +
-			"such as `next` outside a sequence or in the last stage.",
+			"such as `next` outside a sequence.",
 		Example: `sensor > 10 => next`,
 	}
 	// FlowOperator is a => where the flow needs a ->.
@@ -659,13 +685,14 @@ sensor -> split() -> {
     middle: 1.0 -> sensor_avg
 }`,
 	}
-	// DataflowCycle is a set of flows that feed each other in a loop.
-	DataflowCycle = diagnostics.Kind{
+	// FlowLoop is a set of flows that feed each other in a loop.
+	FlowLoop = diagnostics.Kind{
 		Code:     "E5014",
 		Severity: protocol.DiagnosticSeverityError,
-		Message:  "dataflow cycle",
-		Problem: "A set of flows feed each other in a loop, so no flow can run " +
-			"first.",
+		Message:  "flow loop",
+		Problem: "A flow triggers itself, directly or through other flows, so it " +
+			"runs with no end.",
+		Example: `count_ch + 1 -> count_ch`,
 	}
 	// ChannelLimit is a program with more local channels than Arc allows.
 	ChannelLimit = diagnostics.Kind{
@@ -673,6 +700,16 @@ sensor -> split() -> {
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "channel limit exceeded",
 		Problem:  "A program has more top-level variables than Arc allows.",
+	}
+	// UnsupportedChannel is a read or a write of a channel whose data type has no Arc
+	// type.
+	UnsupportedChannel = diagnostics.Kind{
+		Code:     "E5016",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "unsupported channel",
+		Problem: "The code reads or writes a channel whose data type Arc has no " +
+			"type for, such as bytes.",
+		Example: `frame -> sensor`,
 	}
 	// DeclarationAfterStep is a variable declared after a step of its scope.
 	DeclarationAfterStep = diagnostics.Kind{
@@ -694,6 +731,21 @@ sequence main {
 }
 
 true => main`,
+	}
+	// PossibleFlowLoop is a set of flows that trigger each other if they run together.
+	PossibleFlowLoop = diagnostics.Kind{
+		Code:     "W5001",
+		Severity: protocol.DiagnosticSeverityWarning,
+		Message:  "possible flow loop",
+		Problem: "A flow triggers itself through flows in other stages or steps. " +
+			"If they run at the same time, it runs with no end.",
+		Example: `stage fill {
+    sensor -> sensor_avg
+}
+
+stage drain {
+    sensor_avg -> sensor
+}`,
 	}
 )
 
@@ -742,6 +794,8 @@ var All = []diagnostics.Kind{
 	ModuleFlow,
 	ExportOutsideModule,
 	UnnamedExport,
+	PathClash,
+	ChannelUndefined,
 	UnusedImport,
 	DeprecatedSymbol,
 	AuthorityPlacement,
@@ -758,7 +812,9 @@ var All = []diagnostics.Kind{
 	ReadOnlyWrite,
 	RoutingTable,
 	RoutingName,
-	DataflowCycle,
+	FlowLoop,
 	ChannelLimit,
+	UnsupportedChannel,
 	DeclarationAfterStep,
+	PossibleFlowLoop,
 }

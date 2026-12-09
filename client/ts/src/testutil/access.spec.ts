@@ -46,7 +46,7 @@ describe("createTestClientWithPolicy", () => {
     const retrieving = restricted.access.policies
       .retrieve({ subjects: [user.resourceID(me.key)] })
       .finally(() => (settled = true));
-    await expect(restricted.users.current.retrieve()).resolves.toBeDefined();
+    await expect(restricted.users.current.retrieve()).resolves.toEqual(me);
     expect(settled).toBe(false);
     hold.release();
     await expect(retrieving).resolves.toBeDefined();

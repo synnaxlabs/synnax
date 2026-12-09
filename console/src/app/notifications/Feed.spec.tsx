@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, labjack, task } from "@synnaxlabs/client";
+import { device, labjack, serial, task, udp } from "@synnaxlabs/client";
 import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -20,6 +20,7 @@ import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
 import { MQTT } from "@/feature/mqtt";
+import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { Sift } from "@/feature/sift";
 import { createTestDevice } from "@/platform/device/testutil";
 import { createFileRack } from "@/platform/file-browser/testutil";
@@ -144,8 +145,8 @@ describe("Notifications.useForward", () => {
   // Each dialog that sends a command to these scanners shows the reply in place.
   it.each([
     ["HTTP", HTTP.Device.MAKE, HTTP.Device.SCAN_TYPE],
-    ["Kafka", Kafka.Device.MAKE, Kafka.Device.SCAN_TYPE],
-    ["MQTT", MQTT.Device.MAKE, MQTT.Device.SCAN_TYPE],
+    ["Kafka", Kafka.Cluster.MAKE, Kafka.Cluster.SCAN_TYPE],
+    ["MQTT", "mqtt", MQTT.Broker.SCAN_TYPE],
   ])("should not notify a reply of the %s scanner", async (_, make, scanType) => {
     const r = await client.racks.create({ name: uniqueName("rack") });
     await createTestDevice(client, { make, rack: r.key });
@@ -173,7 +174,28 @@ describe("Notifications.useForward", () => {
     expect(await screen.findByText(message)).toBeTruthy();
   });
 
-  it("should notify a LabJack device warning only after 5 s", async () => {
+  it("should notify a UDP socket warning only after 5 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const s = await client.udp.sockets.create({
+      rack: r.key,
+      name: uniqueName("socket"),
+      local: { port: 5032 },
+    });
+    await settleWrites(client);
+    expect(screen.queryByText("Connection not monitored")).toBeNull();
+    const message = await writeStatus(client, udp.socket.resourceID(s.key), "warning");
+    await settleWrites(client);
+    expect(screen.queryByText(message)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+
+  it("should notify a configured LabJack device warning only after 5 s", async () => {
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout"],
       shouldAdvanceTime: true,
@@ -187,10 +209,27 @@ describe("Notifications.useForward", () => {
       connection: "LJM_ctUSB",
       model: "t7",
       ports: { model: "t7" },
+      identifier: "dev1",
     });
     await settleWrites(client);
     expect(screen.queryByText("Waiting for the Driver")).toBeNull();
     const owner = labjack.device.resourceID(dev.key);
+    const message = await writeStatus(client, owner, "warning");
+    await settleWrites(client);
+    expect(screen.queryByText(message)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+
+  it("should notify a serial port warning only after 5 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    const r = await createPortRack(client);
+    const port = await createPort(client, r.key);
+    await renderForward();
+    const owner = serial.port.resourceID(port.key);
     const message = await writeStatus(client, owner, "warning");
     await settleWrites(client);
     expect(screen.queryByText(message)).toBeNull();
@@ -241,10 +280,17 @@ describe("Notifications.useForward", () => {
       toFake: ["setTimeout", "clearTimeout"],
       shouldAdvanceTime: true,
     });
+    // The Core deletes a progress status that no stream task has.
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const tsk = await r.createTask({
+      name: uniqueName("task"),
+      type: Sift.Task.STREAM_TYPE,
+      config: {},
+    });
     await renderForward();
     const { message } = await client.statuses.set({
-      key: `${Sift.Task.PROGRESS_KEY_PREFIX}${uniqueName("task")}`,
-      name: "",
+      key: `${Sift.Task.PROGRESS_KEY_PREFIX}${tsk.key}`,
+      name: tsk.name,
       variant: "warning",
       message: uniqueName("retrying"),
       time: TimeStamp.now(),

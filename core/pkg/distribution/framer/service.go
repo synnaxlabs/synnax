@@ -49,6 +49,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	TS *cesium.DB
+	// PointerLogEnabled is true when TS is on its pointer log layout.
+	//
+	// [OPTIONAL] - Defaults to false.
+	PointerLogEnabled *bool
 	// Instrumentation is used for logging, tracing, etc.
 	//
 	// [OPTIONAL]
@@ -68,6 +72,7 @@ func (c ServiceConfig) Validate() error {
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.TS = override.Nil(c.TS, other.TS)
+	c.PointerLogEnabled = override.Nil(c.PointerLogEnabled, other.PointerLogEnabled)
 	return c
 }
 
@@ -99,10 +104,11 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	if s.writer, err = writer.NewService(writer.ServiceConfig{
-		Instrumentation: cfg.Child("writer"),
-		TS:              cfg.TS,
-		Writes:          writes,
-		RelayStopped:    s.relay.Stopped(),
+		Instrumentation:   cfg.Child("writer"),
+		TS:                cfg.TS,
+		PointerLogEnabled: cfg.PointerLogEnabled,
+		Writes:            writes,
+		RelayStopped:      s.relay.Stopped(),
 	}); err != nil {
 		return nil, err
 	}
@@ -174,11 +180,21 @@ func (s *Service) NewStreamer(cfg StreamerConfig) (Streamer, error) {
 	return s.relay.NewStreamer(cfg)
 }
 
-// SetFreeIndexResolver injects the resolver the writer service uses to look up free
-// channel indexes at open time. It must be called before opening writers on free
-// channels; the service layer registers its channel service here at startup.
-func (s *Service) SetFreeIndexResolver(resolver writer.FreeIndexResolver) {
-	s.writer.SetFreeIndexResolver(resolver)
+// SetChannelResolver injects the resolver that the writer and deleter services use to
+// look up the records of channels that Cesium does not store. It must be called before
+// opening writers on such channels or deleting time ranges of channels that are not
+// free.
+func (s *Service) SetChannelResolver(resolver channel.Resolver) {
+	s.writer.SetChannelResolver(resolver)
+	s.deleter.SetChannelResolver(resolver)
+}
+
+// ClaimDelete claims keys, the stored and leased virtual channels of a delete, and
+// returns the function that releases the claim, which the caller calls once. While the
+// claim holds, a writer open on one of keys waits. ClaimDelete fails with an error that
+// wraps cesium.ErrOpen when a writer holds one of keys.
+func (s *Service) ClaimDelete(keys channel.Keys) (release func(), err error) {
+	return s.writer.ClaimDelete(keys)
 }
 
 // ControlStates returns the state of control over each channel that a writer controls.
@@ -200,5 +216,5 @@ func (s *Service) DeleteTimeRange(
 	keys channel.Keys,
 	tr telem.TimeRange,
 ) error {
-	return s.writer.NameHolder(s.deleter.DeleteTimeRange(ctx, keys, tr), tr)
+	return s.writer.NameHolder(s.deleter.DeleteTimeRange(ctx, keys, tr))
 }

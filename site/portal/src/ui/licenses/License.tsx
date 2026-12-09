@@ -32,7 +32,11 @@ import { useClock } from "@/ui/useClock";
 
 export interface LicenseProps {
   license: schema.License;
-  organization: schema.Organization;
+  /**
+   * organization holds only what the page shows, because props reach the browser and
+   * the record carries fields only staff may read.
+   */
+  organization: Pick<schema.Organization, "key" | "name" | "kind">;
   activations: schema.Activation[];
   events: schema.Event[];
   /** actors is the name each Clerk user id in `events` reads as. */

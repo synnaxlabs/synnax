@@ -414,7 +414,7 @@ func StoredSecretsFromPB(pbs []*SecretStoredPayload) ([]secret.StoredSecret, err
 // FileSecretToPB converts FileSecret to SecretFilePayload.
 func FileSecretToPB(r secret.FileSecret) (*SecretFilePayload, error) {
 	pb := &SecretFilePayload{
-		FileName: r.FileName,
+		Filename: r.Filename,
 		Rack:     uint32(r.Rack),
 	}
 	return pb, nil
@@ -426,7 +426,7 @@ func FileSecretFromPB(pb *SecretFilePayload) (secret.FileSecret, error) {
 	if pb == nil {
 		return r, nil
 	}
-	r.FileName = pb.FileName
+	r.Filename = pb.Filename
 	r.Rack = rack.Key(pb.Rack)
 	return r, nil
 }

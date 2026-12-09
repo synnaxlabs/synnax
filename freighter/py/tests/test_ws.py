@@ -17,7 +17,7 @@ from uuid import uuid4
 import pytest
 from pydantic import BaseModel
 from websockets.protocol import State
-from websockets.sync.server import ServerConnection, serve
+from websockets.sync.server import ServerConnection
 
 import freighter.exceptions
 from freighter.context import Context
@@ -33,6 +33,7 @@ from freighter.websocket import (
 from x.codec import Codec, JSONCodec
 
 from .interface import Error, Message, create_registry
+from .ws_server import serve_in_thread
 
 
 class MyVerySpecialCustomCodec(Codec):
@@ -89,12 +90,8 @@ def errorless_close_endpoint(host: str) -> Iterator[URL]:
         for _ in ws:
             pass
 
-    with serve(handler, host, 0) as server:
-        thread = threading.Thread(target=server.serve_forever)
-        thread.start()
-        yield URL(host=host, port=server.socket.getsockname()[1])
-        server.shutdown()
-        thread.join()
+    with serve_in_thread(handler, host) as url:
+        yield url
 
 
 class TestServerCloseWithoutError:
@@ -138,12 +135,8 @@ def server_close_endpoint(host: str) -> Iterator[tuple[URL, threading.Event]]:
         ws.close()
         closed.set()
 
-    with serve(handler, host, 0) as server:
-        thread = threading.Thread(target=server.serve_forever)
-        thread.start()
-        yield URL(host=host, port=server.socket.getsockname()[1]), closed
-        server.shutdown()
-        thread.join()
+    with serve_in_thread(handler, host) as url:
+        yield url, closed
 
 
 @pytest.mark.asyncio
@@ -188,12 +181,8 @@ def failed_open_endpoint(host: str) -> Iterator[tuple[URL, threading.Event]]:
             pass
         closed.set()
 
-    with serve(handler, host, 0) as server:
-        thread = threading.Thread(target=server.serve_forever)
-        thread.start()
-        yield URL(host=host, port=server.socket.getsockname()[1]), closed
-        server.shutdown()
-        thread.join()
+    with serve_in_thread(handler, host) as url:
+        yield url, closed
 
 
 class TestFailedOpen:
@@ -274,13 +263,9 @@ def parts_endpoint(host: str) -> Iterator[tuple[URL, threading.Event]]:
         for _ in ws:
             pass
 
-    with serve(handler, host, 0) as server:
-        thread = threading.Thread(target=server.serve_forever)
-        thread.start()
-        yield URL(host=host, port=server.socket.getsockname()[1]), resume
+    with serve_in_thread(handler, host) as url:
+        yield url, resume
         resume.set()
-        server.shutdown()
-        thread.join()
 
 
 class TestParts:

@@ -75,18 +75,21 @@ func Extract(
 func baseKeys(form resolution.UnionForm, table *resolution.Table) []key.Field {
 	var result []key.Field
 	for _, ext := range form.Extends {
-		base, _, ok := resolution.Dealias(ext, table)
+		base, ref, ok := resolution.Dealias(ext, table)
 		if !ok {
 			continue
 		}
+		args := resolution.TypeArgMap(resolution.TypeParams(base.Form), ref.TypeArgs)
 		for _, f := range resolution.UnifiedFields(base, table) {
-			if key.HasKey(f) {
-				result = append(result, key.Field{
-					Name:      f.Name,
-					Primitive: key.ResolvePrimitive(f.Type, table),
-					Type:      f.Type,
-				})
+			if !key.HasKey(f) {
+				continue
 			}
+			typ := resolution.SubstituteTypeRef(f.Type, args)
+			result = append(result, key.Field{
+				Name:      f.Name,
+				Primitive: key.ResolvePrimitive(typ, table),
+				Type:      typ,
+			})
 		}
 	}
 	return result

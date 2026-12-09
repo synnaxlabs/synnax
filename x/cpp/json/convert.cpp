@@ -20,6 +20,7 @@
 #include "x/cpp/date/date.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/convert.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 

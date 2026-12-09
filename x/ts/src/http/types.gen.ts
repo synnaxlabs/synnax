@@ -41,3 +41,6 @@ export const queryParamZ = z.object({
   value: z.string().default(""),
 });
 export interface QueryParam extends z.infer<typeof queryParamZ> {}
+
+export const pathZ = z.string();
+export type Path = z.infer<typeof pathZ>;

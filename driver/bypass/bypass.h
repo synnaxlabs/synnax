@@ -34,11 +34,20 @@ constexpr size_t QUEUE_CAP = 2048;
 
 /// @brief a subscription to frames on a set of channel keys.
 class Subscription {
+    struct Keys {
+        std::vector<synnax::channel::Key> list;
+        std::unordered_set<synnax::channel::Key> set;
+
+        explicit Keys(std::vector<synnax::channel::Key> list):
+            list(std::move(list)), set(this->list.begin(), this->list.end()) {}
+    };
+
     mutable std::mutex mu;
     std::condition_variable cv;
     std::deque<x::telem::Frame> queue;
-    std::vector<synnax::channel::Key> keys;
-    std::unordered_set<synnax::channel::Key> key_set;
+    /// Guards only the keys pointer, so a publisher never waits on the queue to filter.
+    mutable std::mutex keys_mu;
+    std::shared_ptr<const Keys> keys;
     std::atomic<bool> closed{false};
     std::function<void()> on_push;
     size_t cap;
@@ -48,7 +57,7 @@ public:
         std::vector<synnax::channel::Key> keys,
         size_t cap = QUEUE_CAP
     ):
-        keys(keys), key_set(keys.begin(), keys.end()), cap(cap) {}
+        keys(std::make_shared<const Keys>(std::move(keys))), cap(cap) {}
 
     Subscription(const Subscription &) = delete;
     Subscription &operator=(const Subscription &) = delete;
@@ -75,12 +84,23 @@ public:
     }
 
     void close() {
-        this->closed.store(true);
+        {
+            std::lock_guard lock(this->mu);
+            this->closed.store(true);
+        }
         this->cv.notify_all();
     }
 
-    const std::vector<synnax::channel::Key> &subscribed_keys() const {
-        return this->keys;
+    std::vector<synnax::channel::Key> subscribed_keys() const {
+        return this->current_keys()->list;
+    }
+
+    /// @brief replaces the channels of the subscription. A frame published after the
+    /// call is filtered by the new channels, with no gap for a channel in both sets.
+    void set_keys(std::vector<synnax::channel::Key> keys) {
+        auto next = std::make_shared<const Keys>(std::move(keys));
+        std::lock_guard lock(this->keys_mu);
+        this->keys = std::move(next);
     }
 
     /// @brief returns true if the queue has no pending frames.
@@ -101,9 +121,10 @@ public:
         const std::vector<x::telem::Alignment> &alignments,
         const std::vector<std::uint32_t> &clocks
     ) {
+        const auto keys = this->current_keys();
         bool all_match = true;
         for (const auto &[key, _]: frame) {
-            if (!this->key_set.contains(key)) {
+            if (!keys->set.contains(key)) {
                 all_match = false;
                 break;
             }
@@ -121,7 +142,7 @@ public:
         bool any_match = false;
         for (size_t i = 0; i < frame.size(); i++) {
             auto key = frame.channels->at(i);
-            if (this->key_set.contains(key)) {
+            if (keys->set.contains(key)) {
                 auto s = frame.series->at(i).shallow_copy();
                 s.alignment = alignments[i];
                 s.clock = clocks[i];
@@ -135,22 +156,26 @@ public:
     }
 
     void push(x::telem::Frame frame) {
-        {
-            std::lock_guard lock(this->mu);
-            while (this->queue.size() >= this->cap) {
-                const auto &oldest = this->queue.front();
-                LOG_FIRST_N(WARNING, 10)
-                    << "[bus] subscription to " << this->keys.size()
-                    << " channels is full at " << this->cap
-                    << " frames: dropped oldest frame with " << oldest.size()
-                    << " channels, first channel "
-                    << (oldest.empty() ? 0 : oldest.channels->front());
-                this->queue.pop_front();
-            }
-            this->queue.push_back(std::move(frame));
-            this->cv.notify_one();
-            if (this->on_push) this->on_push();
+        std::lock_guard lock(this->mu);
+        while (this->queue.size() >= this->cap) {
+            const auto &oldest = this->queue.front();
+            LOG_FIRST_N(WARNING, 10)
+                << "[bus] subscription to " << this->current_keys()->list.size()
+                << " channels is full at " << this->cap
+                << " frames: dropped oldest frame with " << oldest.size()
+                << " channels, first channel "
+                << (oldest.empty() ? 0 : oldest.channels->front());
+            this->queue.pop_front();
         }
+        this->queue.push_back(std::move(frame));
+        this->cv.notify_one();
+        if (this->on_push) this->on_push();
+    }
+
+private:
+    std::shared_ptr<const Keys> current_keys() const {
+        std::lock_guard lock(this->keys_mu);
+        return this->keys;
     }
 };
 

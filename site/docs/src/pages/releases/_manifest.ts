@@ -18,16 +18,16 @@ import {
 // function and the GitHub API at most once per window per region.
 const CACHE_CONTROL = "public, s-maxage=300, stale-while-revalidate=60";
 
+const TRAIN = /^\d+\.\d+$/;
+
 type Respond = (version: string) => Response;
 
 const lookup = async (
-  releases: Releases,
-  product: Product,
-  channel: Channel,
+  find: () => Promise<string>,
   respond: Respond,
 ): Promise<Response> => {
   try {
-    return respond(await releases.latest(product, channel));
+    return respond(await find());
   } catch (e) {
     const message = e instanceof Error ? e.message : "release lookup failed";
     return new Response(message, {
@@ -41,16 +41,20 @@ const lookup = async (
  * Redirects to the manifest of the highest release of an app on the channel, or answers
  * 503 with the lookup failure so the updater retries on its next poll.
  * @param product - The app being polled.
+ * @param train - Keeps to one train, such as `0.58`. A malformed train answers 404.
  */
 export const manifest = async (
   releases: Releases,
   product: Product,
   channel: Channel,
-): Promise<Response> =>
-  await lookup(
-    releases,
-    product,
-    channel,
+  train?: string,
+): Promise<Response> => {
+  if (train != null && !TRAIN.test(train)) return new Response(null, { status: 404 });
+  return await lookup(
+    async () =>
+      train == null
+        ? await releases.latest(product, channel)
+        : await releases.onTrain(product, train, channel),
     (version) =>
       new Response(null, {
         status: 302,
@@ -60,6 +64,7 @@ export const manifest = async (
         },
       }),
   );
+};
 
 /**
  * Answers the highest release version of a product on the channel as JSON, such as
@@ -71,14 +76,16 @@ export const version = async (
   product: Product,
   channel: Channel,
 ): Promise<Response> =>
-  await lookup(releases, product, channel, (found) =>
-    Response.json(
-      { version: found },
-      {
-        headers: {
-          "Cache-Control": CACHE_CONTROL,
-          "Access-Control-Allow-Origin": "*",
+  await lookup(
+    async () => await releases.latest(product, channel),
+    (found) =>
+      Response.json(
+        { version: found },
+        {
+          headers: {
+            "Cache-Control": CACHE_CONTROL,
+            "Access-Control-Allow-Origin": "*",
+          },
         },
-      },
-    ),
+      ),
   );

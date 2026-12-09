@@ -16,7 +16,6 @@ import {
   type Cursor,
   keyZ,
   type Order,
-  type OrderField,
   type Symbol,
   type Where,
 } from "@/schematic/symbol/types.gen";
@@ -25,45 +24,27 @@ import {
  * Lines checks the typed lines of a Where against a record. A null entry marks a line
  * that only the Core can check.
  */
-export interface Lines {
-  groups: ((record: Symbol, value: NonNullable<Where["groups"]>) => boolean) | null;
-  grouped: ((record: Symbol, value: NonNullable<Where["grouped"]>) => boolean) | null;
-}
+export type Lines = filter.Lines<Symbol, Where, "groups" | "grouped">;
+
+const matcher = /* @__PURE__ */ filter.createMatcher<Symbol, Where, "key", keyof Lines>(
+  {
+    key: filter.matchesSet,
+  },
+);
 
 /**
  * @returns whether the record matches where. An absent where matches every record.
  * @throws {Error} if where is server-computed, since only the Core can check it.
  */
-export const matches = (lines: Lines, record: Symbol, where?: Where): boolean => {
-  if (where == null) return true;
-  if (where.and != null && !where.and.every((w) => matches(lines, record, w)))
-    return false;
-  if (where.or != null && !where.or.some((w) => matches(lines, record, w)))
-    return false;
-  if (where.not != null && matches(lines, record, where.not)) return false;
-  if (where.key != null && !filter.matchesSet(where.key, record.key)) return false;
-  if (where.groups != null) {
-    if (lines.groups == null) throw new Error("only the Core can check groups");
-    if (!lines.groups(record, where.groups)) return false;
-  }
-  if (where.grouped != null) {
-    if (lines.grouped == null) throw new Error("only the Core can check grouped");
-    if (!lines.grouped(record, where.grouped)) return false;
-  }
-  return true;
-};
+export const matches: (lines: Lines, record: Symbol, where?: Where) => boolean =
+  matcher.matches;
 
 /**
  * @returns whether only the Core can check where, because it holds a regex or a line
  * whose entry in lines is null. An absent where is not server-computed.
  */
-export const serverComputed = (lines: Lines, where?: Where): boolean =>
-  where != null &&
-  (where.and?.some((w) => serverComputed(lines, w)) === true ||
-    where.or?.some((w) => serverComputed(lines, w)) === true ||
-    (where.not != null && serverComputed(lines, where.not)) ||
-    (where.groups != null && lines.groups == null) ||
-    (where.grouped != null && lines.grouped == null));
+export const serverComputed: (lines: Lines, where?: Where) => boolean =
+  matcher.serverComputed;
 
 const inputs = {
   /** key selects by key. */
@@ -81,18 +62,10 @@ export type WhereInput = filter.Input<typeof inputs> & {
   not?: WhereInput;
 };
 
-const whereInputZ: z.ZodType<Where, WhereInput> = z.strictObject({
-  get and() {
-    return whereInputZ.array().exactOptional();
-  },
-  get or() {
-    return whereInputZ.array().exactOptional();
-  },
-  get not() {
-    return whereInputZ.exactOptional();
-  },
-  ...inputs,
-});
+const whereInputZ: z.ZodType<Where, WhereInput> = /* @__PURE__ */ filter.whereInputZ(
+  inputs,
+  () => whereInputZ,
+);
 
 /**
  * retrieveInputZ reads the fields of a WhereInput and the given options, side by side,
@@ -101,13 +74,7 @@ const whereInputZ: z.ZodType<Where, WhereInput> = z.strictObject({
  */
 export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
   z
-    .strictObject({
-      and: whereInputZ.array().exactOptional(),
-      or: whereInputZ.array().exactOptional(),
-      not: whereInputZ.exactOptional(),
-      ...inputs,
-      ...options,
-    })
+    .strictObject({ ...filter.treeInputShape(whereInputZ), ...inputs, ...options })
     .transform((input) =>
       filter.split(input, ["and", "or", "not", "key", "groups", "grouped"]),
     );
@@ -115,33 +82,30 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
 export const LIST_FIELDS: readonly string[] = ["key", "name", "group"];
 
-/** @returns the position of record in order, or in key order when order is absent. */
-export const cursor = (record: Symbol, order?: Order): Cursor => {
-  if (order == null) return { key: record.key };
-  switch (order.field) {
-    case "name":
-      return { key: record.key, name: record.name };
-  }
-};
-
-const compareValues = (field: OrderField, a: Cursor, b: Cursor): number => {
-  switch (field) {
-    case "name":
-      if (a.name == null || b.name == null) throw new Error("a cursor has no name");
-      return compare.text(a.name, b.name);
-  }
-};
+const orderer = /* @__PURE__ */ filter.createOrderer(
+  (record: Symbol): Cursor => ({ key: record.key }),
+  compare.uuids,
+  {
+    name: /* @__PURE__ */ filter.orderBy(
+      (record: Symbol): Cursor => ({ key: record.key, name: record.name }),
+      (cursor: Cursor) => cursor.name,
+      compare.text,
+    ),
+  },
+);
 
 /**
- * Orders two positions as the Core walks them: by the order's field, then by key, or
- * by key alone when order is absent.
+ * @returns the position of record in order, or in storage order when order is absent.
+ */
+export const cursor: (record: Symbol, order?: Order) => Cursor = orderer.cursor;
+
+/**
+ * Orders two positions as the Core walks them: by the order's field, then in storage
+ * order, or in storage order alone when order is absent.
  *
  * @returns a negative number if a comes before b, a positive number if after, and 0 if
  * they are the same position.
  * @throws {Error} if a or b holds no value for the order's field.
  */
-export const compareCursors = (a: Cursor, b: Cursor, order?: Order): number => {
-  if (order == null) return compare.uuids(a.key, b.key);
-  const c = compareValues(order.field, a, b) || compare.uuids(a.key, b.key);
-  return order.descending ? -c : c;
-};
+export const compareCursors: (a: Cursor, b: Cursor, order?: Order) => number =
+  orderer.compareCursors;

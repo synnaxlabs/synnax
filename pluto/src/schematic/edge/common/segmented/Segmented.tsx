@@ -23,6 +23,7 @@ import {
 import {
   Fragment,
   type MouseEvent,
+  type PointerEvent,
   type ReactElement,
   useEffect,
   useId,
@@ -44,8 +45,14 @@ import { Form } from "@/schematic/edge/common/segmented/Form";
 import type { Draw, Edge, Spec } from "@/schematic/edge/spec";
 import { Diagram } from "@/vis/diagram";
 
-/** INTERACTION_WIDTH is the width of the band around a line that selects it. */
-const INTERACTION_WIDTH = 30;
+/** ZONE is the press zone of a line, from its width. Segmented.css keeps the zone at
+ * least the size of the tee grip, so near a junction the grip takes the press, not the
+ * zone of a line that crosses there. */
+const ZONE = CSS.variable("diagram-edge-zone");
+
+/** SET_BACK is how far, in screen pixels, the end grip of a line at a tee sits back
+ * from the tee, so the tee's own grip shows beside it. */
+const SET_BACK = 16;
 
 /** PULL is how far, in screen pixels, a dragged part snaps onto a target. */
 const PULL = 8;
@@ -67,6 +74,9 @@ interface Dragging {
   index: number;
   /** corner is true when the drag moves points[index], not the part after it. */
   corner: boolean;
+  /** select is true when the drag started on the body of a line that is not
+   * selected. */
+  select: boolean;
 }
 
 interface Slid {
@@ -154,13 +164,18 @@ const Edge: Edge = ({
   edgeKey,
   config,
   selected = false,
+  highlighted = false,
+  sourceNode,
+  targetNode,
   onChange,
 }): ReactElement | null => {
   const lines = Lines.useStore("Segmented.Edge");
   const line = Lines.useLine(edgeKey);
   const flow = useReactFlow();
-  const { nodesStore } = useReactFlowStoreApi();
+  const { nodesStore, optionsStore } = useReactFlowStoreApi();
   const { editable } = Diagram.useContext();
+  const sourceHot = Lines.useHot(sourceNode);
+  const targetHot = Lines.useHot(targetNode);
   const dragRef = useRef<Dragging | null>(null);
   const slideRef = useRef<Sliding | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
@@ -185,7 +200,7 @@ const Edge: Edge = ({
   };
 
   const slideStart = Cursor.useDrag({
-    onStart: (start: xy.XY, _: unknown, el: HTMLElement) => {
+    onStart: (start: xy.XY, el: HTMLElement) => {
       const copy = line?.labels[Number(el.getAttribute(LABEL_ATTRIBUTE))];
       if (line == null || copy == null) return;
       const from = flow.screenToFlowPosition(start);
@@ -275,13 +290,21 @@ const Edge: Edge = ({
   };
 
   const dragStart = Cursor.useDrag({
-    onStart: (_: xy.XY, __: unknown, el: HTMLElement) => {
+    onStart: (start: xy.XY, el: HTMLElement) => {
       if (line == null) return;
       const corner = el.getAttribute(CORNER_ATTRIBUTE);
+      const part = el.getAttribute(PART_ATTRIBUTE);
+      // A press on the body slides the part nearest it.
+      const index =
+        corner ??
+        part ??
+        Path.nearest(line.points, flow.screenToFlowPosition(start))?.part;
+      if (index == null) return;
       dragRef.current = {
-        index: Number(corner ?? el.getAttribute(PART_ATTRIBUTE)),
+        index: Number(index),
         points: line.points,
         corner: corner != null,
+        select: corner == null && part == null && !selected,
       };
     },
     onMove: (b: box.Box) => {
@@ -294,16 +317,26 @@ const Edge: Edge = ({
     // the end run in one task, so the move's state has not rendered yet.
     onEnd: (b: box.Box) => {
       const next = move(b);
+      const select = dragRef.current?.select === true;
       dragRef.current = null;
       lines.setGuides([]);
       if (next == null) return;
       onChange({ bends: next.bends, segments: [] });
       lines.release(edgeKey);
+      // A selected line draws in another layer, which would drop the pointer, so the
+      // drag selects the line only on release.
+      if (select) optionsStore.getState().addSelectedEdges([edgeKey]);
     },
   });
 
   if (line == null || line.points.length < 2) return null;
   const { points } = line;
+  // A drag on the body slides the part under the pointer. A press that stays still is a
+  // click, and an ⌥-press draws a branch through the pen.
+  const handleBodyPointerDown = (e: PointerEvent<SVGGElement>): void => {
+    if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+    dragStart(e);
+  };
   const handleCornerDoubleClick = (e: MouseEvent, i: number): void => {
     e.stopPropagation();
     const toggled = Pen.toggleCorner(points, i, Route.DEFAULT_OPTIONS.stub);
@@ -311,12 +344,25 @@ const Edge: Edge = ({
   };
   return (
     <>
-      <BaseEdge
-        path={Path.rounded(points, Lines.cornerRadius(line.width))}
-        className={CSS.BE("diagram-edge", "band")}
-        style={{ strokeWidth: line.width + 2 * HALO }}
-        interactionWidth={Math.max(INTERACTION_WIDTH, line.width + 10)}
-      />
+      <g
+        className={CSS.cls(
+          CSS.BE("diagram-edge", "body"),
+          editable && Cursor.DRAG_CLASS,
+        )}
+        style={{ [ZONE]: `${line.width + 4}px` }}
+        onPointerDown={editable ? handleBodyPointerDown : undefined}
+      >
+        <BaseEdge
+          path={Path.rounded(points, Lines.cornerRadius(line.width))}
+          className={CSS.cls(
+            CSS.BE("diagram-edge", "band"),
+            (sourceHot || targetHot) && CSS.BEM("diagram-edge", "band", "follows"),
+            highlighted && CSS.BEM("diagram-edge", "band", "highlighted"),
+          )}
+          style={{ strokeWidth: line.width + 2 * HALO }}
+          interactionWidth={line.width + 4}
+        />
+      </g>
       {editable &&
         line.labels.map((copy, i) => (
           <text
@@ -358,23 +404,53 @@ const Edge: Edge = ({
         />
       )}
       {selected && (
-        <EdgeLabelRenderer>
-          {(
-            [
-              ["source", points[0]],
-              ["target", points[points.length - 1]],
-            ] as const
-          ).map(([end, p]) => (
-            <div
-              key={end}
-              className={CSS.BE("diagram-edge", "end")}
-              {...{ [END_ATTRIBUTE]: end, [PIPE_ATTRIBUTE]: edgeKey }}
-              style={{ left: p.x, top: p.y }}
-            />
-          ))}
-        </EdgeLabelRenderer>
+        <Ends
+          edgeKey={edgeKey}
+          points={points}
+          sourceNode={sourceNode}
+          targetNode={targetNode}
+        />
       )}
     </>
+  );
+};
+
+interface EndsProps {
+  edgeKey: string;
+  points: xy.XY[];
+  sourceNode: string;
+  targetNode: string;
+}
+
+/** Ends draws the end grips of a selected line. A grip at a tee sits SET_BACK back
+ * along the line, at most half its first part. */
+const Ends = ({ edgeKey, points, sourceNode, targetNode }: EndsProps): ReactElement => {
+  const k = 1 / useViewportStore(Diagram.selectZoom);
+  const atTee = {
+    source: Lines.useMeet(sourceNode) != null,
+    target: Lines.useMeet(targetNode) != null,
+  };
+  return (
+    <EdgeLabelRenderer>
+      {(
+        [
+          ["source", points],
+          ["target", points.toReversed()],
+        ] as const
+      ).map(([end, [p, next]]) => {
+        const at = atTee[end]
+          ? Path.pointAt([p, next], Math.min(SET_BACK * k, xy.distance(p, next) / 2))
+          : p;
+        return (
+          <div
+            key={end}
+            className={CSS.BE("diagram-edge", "end")}
+            {...{ [END_ATTRIBUTE]: end, [PIPE_ATTRIBUTE]: edgeKey }}
+            style={{ left: at.x, top: at.y }}
+          />
+        );
+      })}
+    </EdgeLabelRenderer>
   );
 };
 

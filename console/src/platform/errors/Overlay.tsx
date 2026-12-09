@@ -32,9 +32,7 @@ interface ExtraErrorInfo extends record.Unknown {
 }
 
 const useExtraErrorInfo = (): ExtraErrorInfo => {
-  // These hooks must be called unconditionally per React rules.
-  // If they throw, the error bubbles to OverlayWithoutStore which is fine.
-  // We use optional chaining when building extraInfo to handle undefined values.
+  // A throw from these hooks bubbles to OverlayWithoutStore.
   const consoleVersion = Session.Version.use();
   const connectionStatus = Synnax.useConnectionStatus();
   const extraInfo: ExtraErrorInfo = {

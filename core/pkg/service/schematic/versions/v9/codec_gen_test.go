@@ -23,11 +23,13 @@ import (
 	border "github.com/synnaxlabs/x/border/versions/v0"
 	colorv0 "github.com/synnaxlabs/x/color/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v1"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 	text "github.com/synnaxlabs/x/text/versions/v0"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -79,7 +81,7 @@ var (
 		StateChannel:   new(channel.Key(17)),
 		CommandChannel: new(channel.Key(18)),
 		Control: new(v9.ControlStateConfig{
-			Authority:       new(uint8(20)),
+			Authority:       new(control.Authority(20)),
 			Hidden:          false,
 			ChipHidden:      true,
 			IndicatorHidden: false,
@@ -200,7 +202,7 @@ var (
 		StateChannel:   new(channel.Key(17)),
 		CommandChannel: new(channel.Key(18)),
 		Control: new(v9.ControlStateConfig{
-			Authority:       new(uint8(20)),
+			Authority:       new(control.Authority(20)),
 			Hidden:          false,
 			ChipHidden:      true,
 			IndicatorHidden: false,
@@ -223,7 +225,7 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v9.ControlStateConfig{
-				Authority:       new(uint8(2)),
+				Authority:       new(control.Authority(2)),
 				Hidden:          false,
 				ChipHidden:      true,
 				IndicatorHidden: false,
@@ -387,7 +389,7 @@ var _ = Describe("Codec", func() {
 					A: 10.5,
 				}),
 				Control: new(v9.ControlStateConfig{
-					Authority:       new(uint8(13)),
+					Authority:       new(control.Authority(13)),
 					Hidden:          true,
 					ChipHidden:      false,
 					IndicatorHidden: true,
@@ -445,7 +447,7 @@ var _ = Describe("Codec", func() {
 				Disabled:     true,
 				OnClickDelay: 12.5,
 				Control: new(v9.ControlStateConfig{
-					Authority:       new(uint8(15)),
+					Authority:       new(control.Authority(15)),
 					Hidden:          true,
 					ChipHidden:      false,
 					IndicatorHidden: true,
@@ -540,7 +542,7 @@ var _ = Describe("Codec", func() {
 				Disabled:     false,
 				OnClickDelay: 19.5,
 				Control: new(v9.ControlStateConfig{
-					Authority:       new(uint8(22)),
+					Authority:       new(control.Authority(22)),
 					Hidden:          false,
 					ChipHidden:      true,
 					IndicatorHidden: false,
@@ -568,7 +570,7 @@ var _ = Describe("Codec", func() {
 				Disabled:     false,
 				OnClickDelay: 13.5,
 				Control: new(v9.ControlStateConfig{
-					Authority:       new(uint8(16)),
+					Authority:       new(control.Authority(16)),
 					Hidden:          false,
 					ChipHidden:      true,
 					IndicatorHidden: false,
@@ -1109,7 +1111,7 @@ var _ = Describe("Codec", func() {
 					A: 10.5,
 				}),
 				Control: new(v9.ControlStateConfig{
-					Authority:       new(uint8(13)),
+					Authority:       new(control.Authority(13)),
 					Hidden:          true,
 					ChipHidden:      false,
 					IndicatorHidden: true,
@@ -1167,7 +1169,7 @@ var _ = Describe("Codec", func() {
 				Disabled:     true,
 				OnClickDelay: 12.5,
 				Control: new(v9.ControlStateConfig{
-					Authority:       new(uint8(15)),
+					Authority:       new(control.Authority(15)),
 					Hidden:          true,
 					ChipHidden:      false,
 					IndicatorHidden: true,
@@ -1262,7 +1264,7 @@ var _ = Describe("Codec", func() {
 				Disabled:     false,
 				OnClickDelay: 19.5,
 				Control: new(v9.ControlStateConfig{
-					Authority:       new(uint8(22)),
+					Authority:       new(control.Authority(22)),
 					Hidden:          false,
 					ChipHidden:      true,
 					IndicatorHidden: false,
@@ -1290,7 +1292,7 @@ var _ = Describe("Codec", func() {
 				Disabled:     false,
 				OnClickDelay: 13.5,
 				Control: new(v9.ControlStateConfig{
-					Authority:       new(uint8(16)),
+					Authority:       new(control.Authority(16)),
 					Hidden:          false,
 					ChipHidden:      true,
 					IndicatorHidden: false,
@@ -1779,6 +1781,9 @@ var _ = Describe("Codec", func() {
 				Configs:  map[string]v9.ElementConfig{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v9.Schematic]()).To(Equal("Schematic"))
+		})
 	})
 	Describe("Segment", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -1960,7 +1965,7 @@ var _ = Describe("Codec", func() {
 
 func BenchmarkEncodeDecodeControlStateConfig(b *testing.B) {
 	seed := v9.ControlStateConfig{
-		Authority:       new(uint8(2)),
+		Authority:       new(control.Authority(2)),
 		Hidden:          false,
 		ChipHidden:      true,
 		IndicatorHidden: false,
@@ -2326,7 +2331,7 @@ func BenchmarkEncodeDecodeToggleSymbolConfig(b *testing.B) {
 func FuzzDecodeControlStateConfig(f *testing.F) {
 	{
 		seed := v9.ControlStateConfig{
-			Authority:       new(uint8(2)),
+			Authority:       new(control.Authority(2)),
 			Hidden:          false,
 			ChipHidden:      true,
 			IndicatorHidden: false,
@@ -2779,7 +2784,7 @@ func FuzzDecodeElementConfig(f *testing.F) {
 				A: 10.5,
 			}),
 			Control: new(v9.ControlStateConfig{
-				Authority:       new(uint8(13)),
+				Authority:       new(control.Authority(13)),
 				Hidden:          true,
 				ChipHidden:      false,
 				IndicatorHidden: true,
@@ -2858,7 +2863,7 @@ func FuzzDecodeElementConfig(f *testing.F) {
 			Disabled:     true,
 			OnClickDelay: 12.5,
 			Control: new(v9.ControlStateConfig{
-				Authority:       new(uint8(15)),
+				Authority:       new(control.Authority(15)),
 				Hidden:          true,
 				ChipHidden:      false,
 				IndicatorHidden: true,
@@ -2988,7 +2993,7 @@ func FuzzDecodeElementConfig(f *testing.F) {
 			Disabled:     false,
 			OnClickDelay: 19.5,
 			Control: new(v9.ControlStateConfig{
-				Authority:       new(uint8(22)),
+				Authority:       new(control.Authority(22)),
 				Hidden:          false,
 				ChipHidden:      true,
 				IndicatorHidden: false,
@@ -3030,7 +3035,7 @@ func FuzzDecodeElementConfig(f *testing.F) {
 			Disabled:     false,
 			OnClickDelay: 13.5,
 			Control: new(v9.ControlStateConfig{
-				Authority:       new(uint8(16)),
+				Authority:       new(control.Authority(16)),
 				Hidden:          false,
 				ChipHidden:      true,
 				IndicatorHidden: false,
@@ -4336,7 +4341,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 				A: 10.5,
 			}),
 			Control: new(v9.ControlStateConfig{
-				Authority:       new(uint8(13)),
+				Authority:       new(control.Authority(13)),
 				Hidden:          true,
 				ChipHidden:      false,
 				IndicatorHidden: true,
@@ -4415,7 +4420,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			Disabled:     true,
 			OnClickDelay: 12.5,
 			Control: new(v9.ControlStateConfig{
-				Authority:       new(uint8(15)),
+				Authority:       new(control.Authority(15)),
 				Hidden:          true,
 				ChipHidden:      false,
 				IndicatorHidden: true,
@@ -4545,7 +4550,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			Disabled:     false,
 			OnClickDelay: 19.5,
 			Control: new(v9.ControlStateConfig{
-				Authority:       new(uint8(22)),
+				Authority:       new(control.Authority(22)),
 				Hidden:          false,
 				ChipHidden:      true,
 				IndicatorHidden: false,
@@ -4587,7 +4592,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			Disabled:     false,
 			OnClickDelay: 13.5,
 			Control: new(v9.ControlStateConfig{
-				Authority:       new(uint8(16)),
+				Authority:       new(control.Authority(16)),
 				Hidden:          false,
 				ChipHidden:      true,
 				IndicatorHidden: false,

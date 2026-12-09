@@ -176,38 +176,40 @@ func Compatible(ch telem.DataType, t DataType) bool {
 	}
 }
 
-// ValueAt returns sample i of series as a Value. It panics for a data type that
-// Compatible matches to no tag.
-func ValueAt(series telem.Series, i int) Value {
+// ValueAt returns sample i of series as a Value. It returns an error that wraps
+// validate.ErrValidation for a data type that Compatible matches to no tag.
+func ValueAt(series telem.Series, i int) (Value, error) {
 	switch series.DataType {
 	case telem.Int8T:
-		return IntValue(series.ValueAt[int8](i))
+		return IntValue(series.ValueAt[int8](i)), nil
 	case telem.Int16T:
-		return IntValue(series.ValueAt[int16](i))
+		return IntValue(series.ValueAt[int16](i)), nil
 	case telem.Int32T:
-		return IntValue(series.ValueAt[int32](i))
+		return IntValue(series.ValueAt[int32](i)), nil
 	case telem.Int64T:
-		return IntValue(series.ValueAt[int64](i))
+		return IntValue(series.ValueAt[int64](i)), nil
 	case telem.Uint8T:
-		return UintValue(series.ValueAt[uint8](i))
+		return UintValue(series.ValueAt[uint8](i)), nil
 	case telem.Uint16T:
-		return UintValue(series.ValueAt[uint16](i))
+		return UintValue(series.ValueAt[uint16](i)), nil
 	case telem.Uint32T:
-		return UintValue(series.ValueAt[uint32](i))
+		return UintValue(series.ValueAt[uint32](i)), nil
 	case telem.Uint64T:
-		return UintValue(series.ValueAt[uint64](i))
+		return UintValue(series.ValueAt[uint64](i)), nil
 	case telem.Float32T:
-		return FloatValue(series.ValueAt[float32](i))
+		return FloatValue(series.ValueAt[float32](i)), nil
 	case telem.Float64T:
-		return FloatValue(series.ValueAt[float64](i))
+		return FloatValue(series.ValueAt[float64](i)), nil
 	case telem.StringT:
-		return StringValue(series.At(i))
+		return StringValue(series.At(i)), nil
 	case telem.TimestampT:
-		return DateTimeValue(series.ValueAt[telem.TimeStamp](i))
+		return DateTimeValue(series.ValueAt[telem.TimeStamp](i)), nil
 	case telem.UUIDT, telem.BytesT, telem.JSONT, telem.BooleanT:
 		fallthrough
 	default:
-		panic("sparkplug: no tag takes samples of " + series.DataType)
+		return nil, errors.Wrapf(
+			validate.ErrValidation, "no tag takes samples of %s", series.DataType,
+		)
 	}
 }
 

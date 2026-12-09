@@ -1,0 +1,99 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+
+from collections.abc import Sequence
+from typing import Any, Protocol
+
+import synnax as sy
+from tests.driver.task import ReadTaskCase, Task, delete_channels
+
+LEVEL_TIMEOUT = 5 * sy.TimeSpan.SECOND
+
+
+class WriteChannel(Protocol):
+    @property
+    def cmd_channel(self) -> int: ...
+
+    @property
+    def state_channel(self) -> int: ...
+
+
+def run_loopback(
+    case: ReadTaskCase[Any],
+    write: Task,
+    channels: Sequence[WriteChannel],
+    *,
+    inputs: list[int],
+    levels: Sequence[Sequence[float]],
+    tolerance: float,
+    input_name: str,
+    output_name: str,
+) -> None:
+    """Run the read task of case beside write, write each of levels to the outputs of
+    write, and fail case unless one frame of each of inputs averages to its level.
+
+    :param channels: The channels of write.
+    :param inputs: The channel that reads each of channels, in the same order.
+    :param tolerance: The largest difference from a level that still matches it.
+    :param input_name: Names inputs in the log, such as "AI0 and AI1".
+    :param output_name: Names the outputs of write in the log.
+    """
+    assert case.tsk is not None
+    case.client.tasks.configure(write)
+    commands = [ch.cmd_channel for ch in channels]
+    cmd_index = case.client.channels.retrieve(commands[0]).index
+    try:
+        with (
+            case.tsk.run(timeout=case.COMMAND_TIMEOUT),
+            write.run(timeout=case.COMMAND_TIMEOUT),
+            case.client.open_streamer(inputs) as streamer,
+            case.client.open_writer(
+                sy.Timestamp.now(), [*commands, cmd_index], enable_auto_commit=True
+            ) as writer,
+        ):
+            for level in levels:
+                case.log(f"Testing: {output_name} at {level}")
+                writer.write(
+                    {
+                        **dict(zip(commands, level, strict=True)),
+                        cmd_index: sy.Timestamp.now(),
+                    }
+                )
+                means = _read_level(streamer, inputs, level, tolerance)
+                if means is not None:
+                    case.fail(f"{input_name} read {means}, not {list(level)}")
+    finally:
+        # The Core refuses to delete a channel that a task uses.
+        case.client.tasks.delete(write.key)
+        delete_channels(case.client, commands + [ch.state_channel for ch in channels])
+
+
+def _read_level(
+    streamer: sy.Streamer,
+    inputs: list[int],
+    level: Sequence[float],
+    tolerance: float,
+) -> list[float] | None:
+    """Read streamer until one frame of each input averages to its level, and return
+    None. A frame that spans a change of level averages between the two, so it never
+    matches. Return the last means read when LEVEL_TIMEOUT passes first."""
+    means: list[float] = []
+    timer = sy.Timer()
+    while timer.elapsed() < LEVEL_TIMEOUT:
+        frame = streamer.read(timeout=LEVEL_TIMEOUT)
+        if frame is None or any(len(frame[k]) == 0 for k in inputs):
+            continue
+        means = [float(frame[k].to_numpy().mean()) for k in inputs]
+        if all(
+            abs(mean - expected) < tolerance
+            for mean, expected in zip(means, level, strict=True)
+        ):
+            return None
+    return means

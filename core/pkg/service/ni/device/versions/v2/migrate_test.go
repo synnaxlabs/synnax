@@ -15,7 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	. "github.com/synnaxlabs/x/testutil"
@@ -44,7 +44,7 @@ var _ = Describe("Migration", func() {
 		Expect(got.Identifier).To(BeNil())
 	})
 
-	It("Should keep each field, leave unset channels and the hardware absent", func(
+	It("Should leave unset channels absent and drop commandless lines", func(
 		ctx SpecContext,
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
@@ -75,6 +75,8 @@ var _ = Describe("Migration", func() {
 					Lines: map[uint8]v1.CommandStatePair{
 						2: {Command: 8},
 						3: {},
+						4: {State: 9},
+						5: {Command: 10, State: 11},
 					},
 				},
 			},
@@ -109,9 +111,9 @@ var _ = Describe("Migration", func() {
 		Expect(got.DigitalInput[0].Index).To(BeNil())
 		Expect(got.DigitalInput[0].Lines).To(Equal(map[uint8]channel.Key{1: 6}))
 		Expect(got.DigitalOutput[0].StateIndex).To(Equal(new(channel.Key(7))))
-		Expect(got.DigitalOutput[0].Lines).To(Equal(map[uint8]v2.CommandStatePair{
-			2: {Command: new(channel.Key(8))},
-			3: {},
+		Expect(got.DigitalOutput[0].Lines).To(Equal(map[uint8]channel.CommandStatePair{
+			2: {Command: 8},
+			5: {Command: 10, State: new(channel.Key(11))},
 		}))
 	})
 

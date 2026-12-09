@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { channel, NotFoundError, type Synnax as Client } from "@synnaxlabs/client";
-import { caseconv, DataType, deep, errors, primitive } from "@synnaxlabs/x";
-import { z } from "zod";
+import { DataType, deep, errors, primitive } from "@synnaxlabs/x";
 
 /** @returns the channel with the given key, or null when it does not exist or is 0. */
 const retrieveChannel = async (
@@ -44,25 +43,11 @@ const createChannelWithIndex = async (
   return await client.channels.create({ name, dataType, index: index.key });
 };
 
-// Anything that is not a channel key reads as no index.
-const storedIndexZ = z.preprocess(
-  (v) => (channel.keyZ.safeParse(v).success ? v : 0),
-  channel.keyZ,
-);
-
-// Pointers and source keys are values, not property names, so they keep their case.
-const readChannelPropsZ = z.object({
-  index: storedIndexZ,
-  channels: caseconv.preserveCase(z.record(z.string(), channel.keyZ)),
-});
-
 /** The channels of one read source, as the properties of a device store them. */
-export interface ReadChannelProps extends z.infer<typeof readChannelPropsZ> {}
-
-/** The channels that the read sources of a device made, by source key. */
-export const readPropertiesZ = caseconv.preserveKeys(
-  z.record(z.string(), readChannelPropsZ).default({}),
-);
+export interface ReadChannelProps {
+  index: channel.Key;
+  channels: Record<string, channel.Key>;
+}
 
 /** A field of a read source that gets a channel. */
 export interface ReadChannelField {
@@ -368,8 +353,8 @@ export const planReadChannels = <F extends ReadChannelField>({
 
 /**
  * Renames and creates the channels of plan, gives each enabled field its channel, and
- * stores the props of plan in stored. Stores each new channel as it creates it, so a
- * failure keeps the channels created before it.
+ * stores the props of plan in stored. Gives and stores each new channel as it creates
+ * it, so a failure keeps the channels created before it.
  *
  * @param fields - The fields that plan was made for. Each enabled one gets its channel
  * in place.
@@ -394,7 +379,10 @@ export const applyReadChannels = async (
     });
     props.index = index.key;
   }
-  const created = new Map<string, channel.Key>();
+  for (const field of fields) {
+    const ch = field.key === plan.indexField ? props.index : plan.channels[field.key];
+    if (ch != null) field.channel = ch;
+  }
   for (const { key, name, indexed } of plan.creates) {
     const field = fields.find((f) => f.key === key);
     if (field == null) throw new Error(`no field has the key ${key}`);
@@ -403,16 +391,9 @@ export const applyReadChannels = async (
       dataType: field.dataType,
       ...(indexed ? { index: props.index } : { virtual: true }),
     });
-    created.set(key, ch.key);
+    field.channel = ch.key;
     props.channels[field.pointer] = ch.key;
     save();
-  }
-  for (const field of fields) {
-    const ch =
-      field.key === plan.indexField
-        ? props.index
-        : (plan.channels[field.key] ?? created.get(field.key));
-    if (ch != null) field.channel = ch;
   }
 };
 
@@ -457,6 +438,12 @@ export interface CommandChannelSpec {
    * channel can.
    */
   dataTypes?: string[];
+  /**
+   * The channels that the device stores for entries that no target has. With no channel
+   * that suits, the target keeps the one that has name and suits, unless an earlier
+   * target keeps it.
+   */
+  former?: channel.Key[];
 }
 
 /**
@@ -470,16 +457,21 @@ export type CommandChannelPlan =
 const planCommandChannel = (
   planner: Planner,
   write: Record<string, channel.Key>,
-  { propertiesKey, channel: current, name, dataTypes }: CommandChannelSpec,
+  { propertiesKey, channel: current, name, dataTypes, former = [] }: CommandChannelSpec,
+  kept: ReadonlySet<channel.Key>,
 ): CommandChannelPlan => {
-  if (dataTypes == null && primitive.isNonZero(current)) return { keeps: current };
   const suits = (ch: channel.Channel) =>
     dataTypes == null || dataTypes.includes(ch.dataType.toString());
   const ch = planner.retrieve(current);
   const stored = planner.retrieve(write[propertiesKey]);
+  const formers = former
+    .filter((key) => !kept.has(key))
+    .map((key) => planner.retrieve(key));
   planner.readNames([name]);
   if (ch != null && suits(ch)) return { keeps: current };
   if (stored != null && suits(stored)) return { keeps: stored.key };
+  const reused = formers.find((c) => c?.name === name && suits(c));
+  if (reused != null) return { keeps: reused.key };
   const holder = [ch, stored].find((c) => c?.name === name);
   const moves =
     holder == null ? undefined : { channel: holder, name: planner.move(holder) };
@@ -493,7 +485,7 @@ export const newCommandChannelName = (
 
 /**
  * Plans the command channels of the write targets of a task, in deploy order, as
- * configureCommandChannel gives them. Changes nothing.
+ * configureCommandChannels gives them. Changes nothing.
  *
  * @returns the plan of the first target of each properties key, by that key. A later
  * target of the key with no channel gets the same channel.
@@ -504,30 +496,25 @@ export const planCommandChannels = (
   specs: CommandChannelSpec[],
 ): Map<string, CommandChannelPlan> => {
   const plans = new Map<string, CommandChannelPlan>();
+  const kept = new Set<channel.Key>();
   for (const spec of specs) {
     // Deploying stores the channel of the first target, so a later one adopts it.
     if (plans.has(spec.propertiesKey)) continue;
-    plans.set(spec.propertiesKey, planCommandChannel(planner, write, spec));
+    const plan = planCommandChannel(planner, write, spec, kept);
+    if ("keeps" in plan) kept.add(plan.keeps);
+    plans.set(spec.propertiesKey, plan);
   }
   return plans;
 };
 
-/**
- * Gives a write target a command channel: the one it has, the one the device stores for
- * its key, or a new one. A replaced channel that holds the name of the new one moves to
- * a numbered name first. Another channel that holds it gives the new one the first free
- * number, such as `_2`.
- *
- * @param write - The write properties of the device. Updated in place.
- * @returns the command channel.
- */
-export const configureCommandChannel = async (
+const configure = async (
   client: Client,
   write: Record<string, channel.Key>,
   spec: CommandChannelSpec,
+  kept: ReadonlySet<channel.Key>,
 ): Promise<channel.Key> => {
   const plan = await planChannels(client, (planner) =>
-    planCommandChannel(planner, write, spec),
+    planCommandChannel(planner, write, spec, kept),
   );
   if ("keeps" in plan) {
     write[spec.propertiesKey] = plan.keeps;
@@ -544,4 +531,45 @@ export const configureCommandChannel = async (
   const cmdCh = await createChannelWithIndex(client, plan.creates, spec.dataType);
   write[spec.propertiesKey] = cmdCh.key;
   return cmdCh.key;
+};
+
+/**
+ * Gives a write target a command channel: the one it has, the one the device stores for
+ * its key, the former channel that has the name of a new one, or a new one. A replaced
+ * channel that holds the name of the new one moves to a numbered name first. Another
+ * channel that holds it gives the new one the first free number, such as `_2`.
+ *
+ * @param write - The write properties of the device. Updated in place.
+ * @returns the command channel.
+ */
+export const configureCommandChannel = async (
+  client: Client,
+  write: Record<string, channel.Key>,
+  spec: CommandChannelSpec,
+): Promise<channel.Key> => await configure(client, write, spec, new Set());
+
+/**
+ * Gives each write target a command channel, in order, as configureCommandChannel does.
+ * A former channel that an earlier target keeps is not free for a later one.
+ *
+ * @param write - The write properties of the device. Updated in place.
+ * @param onConfigured - Called with the index and channel of each target as it gets
+ * the channel, so a failure keeps the channels of the targets before it.
+ * @returns the command channel of each target.
+ */
+export const configureCommandChannels = async (
+  client: Client,
+  write: Record<string, channel.Key>,
+  specs: CommandChannelSpec[],
+  onConfigured?: (i: number, key: channel.Key) => void,
+): Promise<channel.Key[]> => {
+  const kept = new Set<channel.Key>();
+  const keys: channel.Key[] = [];
+  for (const [i, spec] of specs.entries()) {
+    const key = await configure(client, write, spec, kept);
+    kept.add(key);
+    keys.push(key);
+    onConfigured?.(i, key);
+  }
+  return keys;
 };

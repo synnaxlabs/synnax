@@ -78,12 +78,13 @@ type RemoveEdgePayload struct {
 }
 
 // SetPayload replaces the value at a path in the schematic's name, group, or project,
-// or in the config of a node or edge. No-op when no node or edge has the key.
+// in the config, parent, lock, or stacking order of a node, or in the config or
+// stacking order of an edge. No-op when no node or edge has the key.
 type SetPayload patch.Set
 
 // RemovePayload removes an entry from a list or a field from an object in the
-// schematic's group or project, or in the config of a node or edge. No-op when no node
-// or edge has the key.
+// schematic's group or project, or in the config of a node or edge, or removes the
+// parent of a node. No-op when no node or edge has the key.
 type RemovePayload patch.Remove
 
 // InsertPayload adds an entry to a list in the config of a node or edge. No-op when no

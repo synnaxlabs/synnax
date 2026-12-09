@@ -169,6 +169,7 @@ runtime::node::Context bench_context() {
         .mark_self_changed = [] {},
         .set_deadline = [](x::telem::TimeSpan, x::telem::TimeSpan) {},
         .report_error = [](const x::errors::Error &) {},
+        .reserve_stamps = [](size_t) { return x::telem::TimeStamp(0); },
     };
 }
 

@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -46,7 +46,7 @@ func qosLevel(q QoS) (byte, error) {
 	case QoSExactlyOnce:
 		return 2, nil
 	default:
-		return 0, errors.Wrapf(validate.ErrValidation, "qos: unknown value %q", q)
+		return 0, validate.Errorf("unknown QoS %q", q)
 	}
 }
 
@@ -54,7 +54,7 @@ func qosLevel(q QoS) (byte, error) {
 // one topic, so that a message maps to one set of channels.
 func validateTopic(topic string) error {
 	if topic == "" {
-		return errors.Wrap(validate.ErrValidation, "topic: required")
+		return validate.Errorf("the topic is empty")
 	}
 	if strings.ContainsAny(topic, "+#") {
 		return errors.Wrapf(
@@ -201,11 +201,13 @@ type readSource struct {
 	// subject identifies the task to the writers of its historical values.
 	subject control.Subject
 	ins     alamos.Instrumentation
-	// broker is the key of the broker device.
-	broker    device.Key
+	// broker is the key of the broker.
+	broker    broker.Key
 	queueSize int
 	// birthGrace is how long an edge node has to publish a birth before it is offline.
 	birthGrace time.Duration
+	// skipHold is how long the task warns after it last skips a message.
+	skipHold time.Duration
 }
 
 var _ driver.Source = (*readSource)(nil)
@@ -222,7 +224,7 @@ func (s *readSource) Open(ctx context.Context) (driver.Reader, error) {
 	r := &reader{
 		readSource: s,
 		attachment: a,
-		skips:      driver.NewSkips("message", driver.SkipHold),
+		skips:      driver.NewSkips("message", s.skipHold),
 		awaited:    make(map[tagScope]time.Time),
 		offline:    make(set.Set[tagScope]),
 	}

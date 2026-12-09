@@ -13,8 +13,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"os"
-	"path/filepath"
 	"slices"
 	"time"
 	"uuid"
@@ -22,18 +20,18 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -54,7 +52,7 @@ func edgeTag(name string, ch channel.Channel, tagType string) map[string]any {
 
 // edgeConfig returns the config of an edge node task for plant/line1 whose commands
 // write with authority 200.
-func edgeConfig(dev device.Device, tags ...map[string]any) msgpack.EncodedJSON {
+func edgeConfig(dev mqttbroker.Broker, tags ...map[string]any) msgpack.EncodedJSON {
 	list := make([]any, len(tags))
 	for i, t := range tags {
 		list[i] = t
@@ -74,7 +72,7 @@ var _ = Describe("Edge task", func() {
 	var (
 		broker  *testBroker
 		rackKey rack.Key
-		dev     device.Device
+		dev     mqttbroker.Broker
 		factory driver.Factory
 		host    *testHost
 	)
@@ -82,7 +80,7 @@ var _ = Describe("Edge task", func() {
 	BeforeEach(func(ctx SpecContext) {
 		broker = startBroker(0)
 		rackKey = createRack(ctx)
-		dev = createBrokerDevice(ctx, rackKey, broker.port, nil)
+		dev = createBroker(ctx, rackKey, broker.port)
 		factory = newFactory(64)
 		host = startHost(broker)
 	})
@@ -221,6 +219,8 @@ var _ = Describe("Edge task", func() {
 					g.Expect(stall.stalled.Load()).To(BeTrue())
 				},
 			)
+			// The broker refuses the reconnect, so the warning holds until the check.
+			broker.refusing.Store(true)
 			broker.dropClients()
 			Eventually(func(g Gomega) {
 				stat := taskStatus(ctx, t)
@@ -228,6 +228,7 @@ var _ = Describe("Edge task", func() {
 				g.Expect(stat.Description).To(ContainSubstring("not connected"))
 				g.Expect(stat.Details.Running).To(BeTrue())
 			}, 3*time.Second).Should(Succeed())
+			broker.refusing.Store(false)
 			stall.release()
 			Eventually(host.births, 10*time.Second).Should(HaveLen(2))
 			expectStatus(ctx, t, status.VariantSuccess, "")
@@ -239,6 +240,9 @@ var _ = Describe("Edge task", func() {
 	It("Should release a publish that the broker never answers",
 		func(ctx SpecContext) {
 			stall := newPublishStall(false)
+			// The publish watcher must outlive the stream call below, which ends after
+			// the stall.
+			stall.operationTimeout = 3 * time.Second
 			factory = stall.factory()
 			ch := createVirtual(ctx, telem.Float64T)
 			start(ctx, edgeConfig(dev, edgeTag("temp", ch, "double")))
@@ -254,7 +258,8 @@ var _ = Describe("Edge task", func() {
 				},
 			)
 			Expect(publishWatchers()).To(BeNumerically(">", 0))
-			Eventually(publishWatchers, 15*time.Second).Should(BeZero())
+			// Twice the timeout: a session with the default 10 s timeout fails it.
+			Eventually(publishWatchers, 6*time.Second).Should(BeZero())
 		},
 		SpecTimeout(30*time.Second),
 	)
@@ -570,13 +575,15 @@ var _ = Describe("Edge task", func() {
 			func(ctx SpecContext) {
 				stamp := telem.Now()
 				factory = MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
-					Device:  deviceSvc,
-					Channel: channelSvc,
-					Framer:  framerSvc,
-					DB:      db,
-					Status:  statusSvc,
-					ICD:     icdSvc,
-					Now:     func() telem.TimeStamp { return stamp },
+					Brokers:     mqttSvc.Brokers,
+					Secret:      secretSvc,
+					Certificate: certSvc,
+					Channel:     channelSvc,
+					Framer:      framerSvc,
+					DB:          db,
+					Status:      statusSvc,
+					ICD:         icdSvc,
+					Now:         func() telem.TimeStamp { return stamp },
 				}))
 				_, cmdData := createIndexed(ctx, telem.Float64T)
 				start(ctx, edgeConfig(dev, commandTag(
@@ -592,7 +599,7 @@ var _ = Describe("Edge task", func() {
 		It("Should write the commands that it holds when the connection drops",
 			func(ctx SpecContext) {
 				_, cmdData := createIndexed(ctx, telem.Float64T)
-				start(ctx, edgeConfig(dev, commandTag(
+				_, t := start(ctx, edgeConfig(dev, commandTag(
 					createVirtual(ctx, telem.Float64T), cmdData[0],
 				)))
 				values := make([]float64, 16)
@@ -608,6 +615,10 @@ var _ = Describe("Edge task", func() {
 				broker.stop()
 				Eventually(func() telem.Series { return stored(ctx, cmdData[0]) }).
 					Should(MatchSeriesData(telem.NewSeriesV(values...)))
+				// A stop that comes before the task sees the drop publishes an NDEATH
+				// on the dropped connection, which can hold the stop for the write
+				// timeout of the client.
+				expectStatus(ctx, t, status.VariantWarning, "broker is not connected")
 			},
 		)
 
@@ -843,6 +854,20 @@ var _ = Describe("Edge task", func() {
 	})
 
 	Describe("Session", func() {
+		It("Should connect again at the reconnect interval of the factory",
+			func(ctx SpecContext) {
+				_, data := createIndexed(ctx, telem.Float64T)
+				start(ctx, edgeConfig(dev, edgeTag("temp", data[0], "double")))
+				// Each attempt waits twice as long as the one before it. The attempts
+				// of the test interval come 0.2, 0.6, and 1.4 s after the drop. With
+				// the default of 1 s, only one attempt comes in the first 2 s.
+				broker.refusing.Store(true)
+				broker.dropClients()
+				Eventually(broker.refused.Load, 2*time.Second).
+					Should(BeNumerically(">=", 3))
+			},
+		)
+
 		It("Should publish an NDEATH with the bdSeq of the session on a clean stop",
 			func(ctx SpecContext) {
 				ch := createVirtual(ctx, telem.Float64T)
@@ -941,7 +966,7 @@ var _ = Describe("Edge task", func() {
 				start(ctx, edgeConfig(dev, edgeTag("temp", ch, "double")))
 				moved := startBroker(0)
 				movedHost := startHost(moved)
-				editDevice(ctx, dev, msgpack.EncodedJSON{"port": moved.port})
+				movePort(ctx, dev, moved.port)
 				Eventually(host.deaths).Should(HaveLen(1))
 				Expect(host.deaths()[0].bdSeq()).To(Equal(uint64(0)))
 				Eventually(movedHost.births, 10*time.Second).Should(HaveLen(1))
@@ -950,7 +975,60 @@ var _ = Describe("Edge task", func() {
 			},
 		)
 
-		It("Should start with the properties of an edit after its configure",
+		It("Should reconnect with a death when its password secret changes",
+			func(ctx SpecContext) {
+				broker = startBrokerWith(brokerOptions{
+					username: "operator", password: "valve-7",
+				})
+				host = startHost(broker)
+				key := createPassword(ctx, "valve-7")
+				dev = createBroker(
+					ctx, rackKey, broker.port, withPassword("operator", key),
+				)
+				start(ctx, edgeConfig(
+					dev, edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
+				))
+				replacePassword(ctx, key, "wrong")
+				Eventually(host.deaths).Should(HaveLen(1))
+				Eventually(broker.clientCount).Should(BeZero())
+				Consistently(host.births, 300*time.Millisecond).Should(HaveLen(1))
+			},
+		)
+
+		It("Should reconnect with a death when its CA is replaced",
+			func(ctx SpecContext) {
+				tlsCfg, caFile := createCerts()
+				_, otherCA := createCerts()
+				broker = startBrokerWith(brokerOptions{tls: tlsCfg})
+				host = startHost(broker)
+				ca := createCA(ctx, caFile)
+				dev = createBroker(
+					ctx,
+					rackKey,
+					broker.port,
+					withTLS(tls.CertificateAuthorityServerTrust{Certificate: ca}),
+				)
+				start(ctx, edgeConfig(
+					dev, edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
+				))
+				replaceCA(ctx, ca, otherCA)
+				Eventually(host.deaths).Should(HaveLen(1))
+				Eventually(broker.clientCount).Should(BeZero())
+			},
+		)
+
+		It("Should keep its session through a change to another secret",
+			func(ctx SpecContext) {
+				start(ctx, edgeConfig(
+					dev, edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
+				))
+				replacePassword(ctx, createPassword(ctx, "a"), "b")
+				Consistently(host.deaths, 300*time.Millisecond).Should(BeEmpty())
+				Expect(broker.clientCount()).To(Equal(1))
+			},
+		)
+
+		It("Should start with the settings of an edit after its configure",
 			func(ctx SpecContext) {
 				moved := startBroker(0)
 				movedHost := startHost(moved)
@@ -958,7 +1036,7 @@ var _ = Describe("Edge task", func() {
 					dev, edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
 				))
 				configured := configure(ctx, factory, t)
-				editDevice(ctx, dev, msgpack.EncodedJSON{"port": moved.port})
+				movePort(ctx, dev, moved.port)
 				Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "start"})).
 					To(Succeed())
 				Eventually(movedHost.births).Should(HaveLen(1))
@@ -967,19 +1045,18 @@ var _ = Describe("Edge task", func() {
 		)
 
 		DescribeTable("Should keep its session through an edit",
-			func(ctx SpecContext, props func() msgpack.EncodedJSON) {
+			func(ctx SpecContext, edit func(context.Context)) {
 				ch := createVirtual(ctx, telem.Float64T)
 				start(ctx, edgeConfig(dev, edgeTag("temp", ch, "double")))
-				dev.Name = "Renamed Broker"
-				editDevice(ctx, dev, props())
+				edit(ctx)
 				Consistently(host.deaths, 300*time.Millisecond).Should(BeEmpty())
 				Expect(host.births()).To(HaveLen(1))
 			},
-			Entry("that leaves its properties the same", func() msgpack.EncodedJSON {
-				return msgpack.EncodedJSON{"port": broker.port}
+			Entry("that leaves its settings the same", func(ctx context.Context) {
+				movePort(ctx, dev, broker.port)
 			}),
-			Entry("that it cannot take", func() msgpack.EncodedJSON {
-				return msgpack.EncodedJSON{"port": 0}
+			Entry("of its name", func(ctx context.Context) {
+				editBroker(ctx, dev, "name", "Renamed Broker")
 			}),
 		)
 
@@ -1030,7 +1107,7 @@ var _ = Describe("Edge task", func() {
 			stat := taskStatus(ctx, t)
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to configure task"))
-			Expect(stat.Description).To(ContainSubstring(message))
+			Expect(stat.Description).To(containSubstringFold(message))
 			Expect(stat.Details.Cmd).To(Equal("configure"))
 			Expect(broker.clientCount()).To(BeZero())
 		}
@@ -1044,92 +1121,70 @@ var _ = Describe("Edge task", func() {
 				cfg, message := build(ctx)
 				expectRejected(ctx, cfg, message)
 			},
-			Entry("no device", func(ctx context.Context) (msgpack.EncodedJSON, string) {
+			Entry("no broker", func(ctx context.Context) (msgpack.EncodedJSON, string) {
 				cfg := valid(ctx)
-				cfg["device"] = ""
+				delete(cfg, "device")
 				return cfg, "device: a broker is required"
 			}),
-			Entry("a device that does not exist",
+			Entry("a broker that does not exist",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+					missing := uuid.New()
 					cfg := valid(ctx)
-					cfg["device"] = "missing"
-					return cfg, "device: broker missing does not exist"
+					cfg["device"] = missing
+					return cfg, "device: broker " + missing.String() + " does not exist"
 				},
 			),
-			Entry("a device that is not an MQTT broker",
+			Entry("a broker on another rack",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					other := device.Device{
-						Key:        uuid.New().String(),
-						Rack:       rackKey,
-						Location:   "Dev1",
-						Name:       "DAQ",
-						Make:       "ni",
-						Model:      "daq",
-						Properties: msgpack.EncodedJSON{},
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return deviceSvc.NewWriter(tx).Create(ctx, &other)
-					})).To(Succeed())
 					cfg := valid(ctx)
-					cfg["device"] = other.Key
-					return cfg, "device: DAQ is not an MQTT broker"
-				},
-			),
-			Entry("a broker whose CA file holds no PEM certificates",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					caFile := filepath.Join(GinkgoT().TempDir(), "ca.crt")
-					Expect(os.WriteFile(caFile, []byte("not a certificate"), 0o600)).
-						To(Succeed())
-					secured := createBrokerDevice(
-						ctx, rackKey, broker.port,
-						msgpack.EncodedJSON{"secure": true, "ca_file": caFile},
-					)
-					cfg := valid(ctx)
-					cfg["device"] = secured.Key
-					return cfg, "CA file " + caFile + " holds no PEM certificates"
+					cfg["device"] = createBroker(ctx, createRack(ctx), broker.port).Key
+					return cfg, "device: broker Test Broker is on another rack"
 				},
 			),
 			Entry("no group", func(ctx context.Context) (msgpack.EncodedJSON, string) {
 				cfg := valid(ctx)
 				cfg["group"] = ""
-				return cfg, "group: required"
+				return cfg, "the group ID is empty"
 			}),
 			Entry(
 				"no edge node",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					cfg := valid(ctx)
 					cfg["edge_node"] = ""
-					return cfg, "edge_node: required"
+					return cfg, "the edge node ID is empty"
 				},
 			),
 			Entry("a group with a topic separator",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					cfg := valid(ctx)
 					cfg["group"] = "plant/a"
-					return cfg, "group: plant/a must not hold /, +, or #"
+					return cfg, "group ID plant/a must not hold /, +, or #"
 				},
 			),
 			Entry("an edge node with a wildcard",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					cfg := valid(ctx)
 					cfg["edge_node"] = "line+1"
-					return cfg, "edge_node: line+1 must not hold /, +, or #"
+					return cfg, "edge node ID line+1 must not hold /, +, or #"
 				},
 			),
 			Entry("no tags", func(context.Context) (msgpack.EncodedJSON, string) {
-				return edgeConfig(dev), "tags: the task has no enabled tags"
+				return edgeConfig(dev), "the task has no enabled tags"
 			}),
 			Entry("only disabled tags",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					tag := edgeTag("temp", createVirtual(ctx, telem.Float64T), "double")
 					tag["disabled"] = true
-					return edgeConfig(dev, tag), "tags: the task has no enabled tags"
+					return edgeConfig(dev, tag), "the task has no enabled tags"
 				},
 			),
 			Entry("a tag with no name",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					ch := createVirtual(ctx, telem.Float64T)
-					return edgeConfig(dev, edgeTag("", ch, "double")), "tag: required"
+					return edgeConfig(
+						dev,
+						edgeTag("", ch, "double"),
+					), "the tag name is empty"
 				},
 			),
 			Entry("a channel that does not exist",
@@ -1179,7 +1234,7 @@ var _ = Describe("Edge task", func() {
 					again := edgeTag("temp", ch, "double")
 					again["key"] = "again"
 					return edgeConfig(dev, edgeTag("temp", ch, "double"), again),
-						"tags: tag temp appears more than once"
+						"tag temp appears more than once"
 				},
 			),
 			Entry("a tag named bdSeq",
@@ -1206,7 +1261,7 @@ var _ = Describe("Edge task", func() {
 					flow := edgeTag("flow", ch, "double")
 					flow["command_channel"] = cmd.Key()
 					return edgeConfig(dev, temp, flow), fmt.Sprintf(
-						"tags: tag temp and tag flow write to the same command "+
+						"tag temp and tag flow write to the same command "+
 							"channel %d",
 						cmd.Key(),
 					)

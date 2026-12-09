@@ -197,27 +197,27 @@ func (s *Service) Delete(
 	tx gorp.Tx,
 	req DeleteRequest,
 ) (struct{}, error) {
-	var (
-		resChannels []channel.Channel
-		q           = s.channel.NewRetrieve().Entries(&resChannels)
-		hasKeys     = len(req.Keys) > 0
-		hasNames    = len(req.Names) > 0
+	named, err := apichannel.LookUpToAct(
+		ctx,
+		tx,
+		s.access,
+		s.channel,
+		access.ActionDelete,
+		resource.TypeFramer,
+		req.Names,
 	)
-	// Early return for safety if a caller passes nothing, that way there is no
-	// accidental deletion of all data.
-	if !hasKeys && !hasNames {
-		return struct{}{}, nil
-	}
-	if hasKeys {
-		q = q.Where(channel.MatchKeys(req.Keys...))
-	}
-	if hasNames {
-		q = q.Where(channel.MatchNames(channel.NormalizeNames(req.Names)...))
-	}
-	if err := q.Exec(ctx, tx); err != nil {
+	if err != nil {
 		return struct{}{}, err
 	}
-	keys := channel.KeysFromChannels(resChannels)
+	keys := slices.Concat(req.Keys, named)
+	var resChannels []channel.Channel
+	if err := s.channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		Entries(&resChannels).
+		Exec(ctx, tx); err != nil {
+		return struct{}{}, err
+	}
+	keys = channel.KeysFromChannels(resChannels)
 	if err := s.access.NewEnforcer(tx).Enforce(ctx, access.Request{
 		Subject: auth.GetSubject(ctx),
 		Action:  access.ActionDelete,
@@ -249,12 +249,12 @@ type ReadRequest struct {
 	// leaves them out. A CSV read fails without it unless Keys holds every index.
 	TimestampsIncluded bool `json:"timestamps_included"`
 	// Latest reads only the newest Latest samples of each channel, when it is above 0.
-	// A CSV or TDMS read takes the newest Latest rows of each index instead. A read
-	// cannot combine it with Earliest, Reduction, or more than one range.
+	// A CSV or TDMS read takes the newest Latest rows of its time column instead. A
+	// read cannot combine it with Earliest, Reduction, or more than one range.
 	Latest uint32 `json:"latest"`
 	// Earliest reads only the oldest Earliest samples of each channel, when it is above
-	// 0. A CSV or TDMS read takes the oldest Earliest rows of each index instead. A
-	// read cannot combine it with Latest, Reduction, or more than one range.
+	// 0. A CSV or TDMS read takes the oldest Earliest rows of its time column instead.
+	// A read cannot combine it with Latest, Reduction, or more than one range.
 	Earliest uint32 `json:"earliest"`
 }
 
@@ -434,10 +434,20 @@ func (s *Service) retrieveReadChannels(
 		}
 		// An encoder writes every index it receives, so an index the caller never named
 		// still needs its own check.
-		if indexKeys := channel.KeysFromChannels(indexes); len(indexKeys) > 0 {
-			return s.enforceRetrieve(ctx, snap, subject, indexKeys)
+		indexKeys := channel.KeysFromChannels(indexes)
+		if len(indexKeys) == 0 {
+			return nil
 		}
-		return nil
+		if err = apichannel.EnforceData(
+			ctx,
+			snap,
+			s.access,
+			subject,
+			indexKeys,
+		); err != nil {
+			return err
+		}
+		return s.enforceInputs(ctx, snap, subject, indexKeys)
 	}); err != nil {
 		return nil, nil, nil, err
 	}
@@ -531,6 +541,25 @@ func (s *Service) enforceRetrieve(
 	subject resource.ID,
 	keys channel.Keys,
 ) error {
+	if err := s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+		Subject: subject,
+		Action:  access.ActionRetrieve,
+		Objects: framer.ResourceIDs(keys),
+	}); err != nil {
+		return err
+	}
+	return s.enforceInputs(ctx, snap, subject, keys)
+}
+
+// enforceInputs reports whether subject may retrieve every channel that the calculated
+// channels among keys read. It reads through snap. A denial names a read channel only
+// when subject can retrieve the channel.
+func (s *Service) enforceInputs(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	subject resource.ID,
+	keys channel.Keys,
+) error {
 	var calculated []channel.Channel
 	if err := s.channel.NewRetrieve().
 		Where(channel.MatchKeys(keys...)).
@@ -543,11 +572,7 @@ func (s *Service) enforceRetrieve(
 	if err != nil {
 		return err
 	}
-	return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
-		Subject: subject,
-		Action:  access.ActionRetrieve,
-		Objects: framer.ResourceIDs(append(slices.Clone(keys), inputs...)),
-	})
+	return apichannel.EnforceData(ctx, snap, s.access, subject, inputs)
 }
 
 // retrieveMissingIndexes returns the records of every index channel the given channels
@@ -716,7 +741,7 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	if err != nil {
 		return err
 	}
-	records, err := s.newRecordSender(sCtx, subject, stream)
+	records, err := s.newRecordSender(sCtx, subject, req.MissedRequested, stream)
 	if err != nil {
 		return err
 	}
@@ -822,10 +847,8 @@ type WriterConfig struct {
 	// a uint32 and not control.Authorities because MessagePack has a tough time
 	// decoding lists of uint8.
 	Authorities []uint32 `json:"authorities"`
-	// Keys is keys to write to. At least one key must be provided. All keys must have
-	// the same data rate OR the same index. All Frames written to the Writer must have
-	// an array specified for each key, and all series must be the same length (i.e.
-	// calls to Frame.Even must return true).
+	// Keys is keys to write to. At least one key must be provided. The series of the
+	// channels of one index must have the same length.
 	//
 	// [REQUIRED]
 	Keys channel.Keys `json:"keys"`
@@ -837,15 +860,14 @@ type WriterConfig struct {
 	Start telem.TimeStamp `json:"start"`
 	// AutoIndexPersistInterval is the interval at which commits to the index will be
 	// persisted. To persist every commit to guarantee minimal loss of data, set
-	// AutoIndexPersistInterval to AlwaysAutoPersist.
+	// AutoIndexPersistInterval to writer.AlwaysIndexPersistOnAutoCommit.
 	AutoIndexPersistInterval telem.TimeSpan `json:"auto_index_persist_interval"`
 	// Mode sets the persistence and streaming mode for the writer. The default mode is
-	// WriterModePersistStream.
+	// writer.ModePersistStream.
 	Mode framer.WriterMode `json:"mode"`
-	// ErrOnUnauthorized controls whether the writer will return an error when
-	// attempting to write to a channel that it does not have authority over. In
-	// non-control scenarios, this value should be set to true. In scenarios that
-	// require control handoff, this value should be set to false.
+	// ErrOnUnauthorized sets whether the writer fails to open when another writer
+	// controls one of its channels. If false, the writer opens, and its writes to the
+	// channels that it does not control are dropped.
 	ErrOnUnauthorized bool `json:"err_on_unauthorized"`
 	// EnableAutoCommit determines whether the writer will automatically commit after
 	// each write. If EnableAutoCommit is true, then the writer will commit after each
@@ -854,10 +876,10 @@ type WriterConfig struct {
 	EnableAutoCommit bool `json:"enable_auto_commit"`
 	// AutoIndex causes the server to generate timestamps for any index channel in the
 	// writer's Keys that is not provided in a given Write frame. The first sample in
-	// each Write call is stamped with the Core's current time, and the remaining N-1
-	// samples are spaced 1ns apart. A per-writer high-water mark guarantees the
-	// generated timestamps are strictly monotonic across Write calls and across
-	// user-provided timestamps for other index channels in the writer.
+	// each Write call is stamped with the Core's current time, or 1ns after Start or
+	// the last generated stamp of its index when either is later. The remaining
+	// samples are spaced 1ns apart, so the stamps of each index rise across Write
+	// calls.
 	AutoIndex bool `json:"auto_index"`
 }
 
@@ -884,12 +906,14 @@ const (
 
 // Write exposes a high-level API for writing segmented telemetry to a Core. The client
 // is expected to send an initial request containing the keys of the channels to write
-// to. The server will acquire an exclusive lock on these channels. If the channels are
-// already locked, Write will return with an error. After sending the initial request,
-// the client is free to send segments. The server will persist the segments to disk.
+// to. The server opens the writer with the given control authorities. Unless
+// ErrOnUnauthorized is set, a writer that lacks control of a channel opens, and its
+// writes to that channel are not authorized. After sending the initial request, the
+// client is free to send segments.
+// The server will persist the segments to disk.
 //
 // If the client cancels the provided context, the server will immediately abort all
-// pending writes, release the locks, and return errors.Canceled.
+// pending writes and return errors.Canceled.
 //
 // To ensure writes are durable, the client can issue a Close request (i.e. calling
 // freighter.ClientStream.CloseSend()) after sending all segments, and then wait for the
@@ -900,7 +924,7 @@ const (
 // freighter.StreamServer interface.
 //
 // When Write returns an error that is not errors.Canceled, the API implementation is
-// expected to return a WriterResponse.CloseMsg with the error, and then wait for a
+// expected to return a WriterResponse whose Err holds the error, and then wait for a
 // reasonable amount of time for the client to close the connection before forcibly
 // terminating the connection.
 func (s *Service) Write(ctx context.Context, stream WriterStream) error {

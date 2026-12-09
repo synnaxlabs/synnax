@@ -33,6 +33,12 @@ describe("Codec", () => {
       expect(binary.JSON_CODEC.decode(encoded, sampleSchema)).toEqual(sample);
     });
 
+    it("should keep the text of a string value", () => {
+      const encoded = binary.JSON_CODEC.encode("fooBar", z.string());
+      expect(new TextDecoder().decode(encoded)).toBe('"fooBar"');
+      expect(binary.JSON_CODEC.decodeString('"foo_bar"', z.string())).toBe("foo_bar");
+    });
+
     it("should decode a wire color to a tuple", () => {
       const schema = z.object({ fillColor: color.colorZ });
       const decoded = new binary.JSONCodec().decodeString(
@@ -154,6 +160,34 @@ describe("Codec", () => {
       });
       expect(JSON.parse(encoded)).toEqual({
         values: ["NaN", "Infinity", "-Infinity", 1.5],
+      });
+    });
+
+    it("should encode a typed array other than bytes as a JSON array", () => {
+      const encoded = binary.JSON_CODEC.encodeString({
+        floatValues: new Float32Array([1.5, 2]),
+        stamps: new BigInt64Array([3n]),
+      });
+      expect(JSON.parse(encoded)).toEqual({ float_values: [1.5, 2], stamps: ["3"] });
+    });
+
+    it("should encode a top-level typed array as a JSON array", () => {
+      expect(binary.JSON_CODEC.encodeString(new Float32Array([1.5]))).toEqual("[1.5]");
+    });
+
+    it("should encode an array of typed arrays as nested JSON arrays", () => {
+      expect(binary.JSON_CODEC.encodeString([new Float32Array([1.5])])).toEqual(
+        "[[1.5]]",
+      );
+    });
+
+    it("should encode the bytes of a DataView as base64", () => {
+      const bytes = new Uint8Array([0, 1, 2, 3, 4, 5]);
+      const encoded = binary.JSON_CODEC.encodeString({
+        buf: new DataView(bytes.buffer, 1, 3),
+      });
+      expect(JSON.parse(encoded)).toEqual({
+        buf: binary.encodeBase64(bytes.subarray(1, 4)),
       });
     });
 

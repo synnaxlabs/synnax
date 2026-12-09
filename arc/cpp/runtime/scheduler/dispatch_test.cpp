@@ -43,14 +43,12 @@ TEST_F(SchedulerTest, ReRunsAnAlreadyVisitedNodeWhenALaterNodeWritesBackToIt) {
     const auto s = build(std::move(program));
     // B's backward write lands on already-visited A, forcing a second pass
     // within the same cycle.
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(a.next_called, 2);
     // B's pass-1 run consumed its flag; no fresh mark, no re-run.
     EXPECT_EQ(b.next_called, 1);
     // The re-pass does not leak into the next cycle.
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(a.next_called, 3);
     EXPECT_EQ(b.next_called, 1);
 }
@@ -71,12 +69,10 @@ TEST_F(SchedulerTest, DoesNotRePassWhenAConditionalBackwardEdgeStaysFalsy) {
     const auto s = build(std::move(program));
     // B marks its falsy output each run; the gated backward edge never lands
     // the change, so each cycle stays a single pass.
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(a.next_called, 1);
     EXPECT_EQ(b.next_called, 1);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(a.next_called, 2);
     EXPECT_EQ(b.next_called, 2);
 }
@@ -90,11 +86,9 @@ TEST_F(SchedulerTest, DoesNotRePassWhenANodeMarksItselfThroughASelfLoop) {
         root_scope({ir::node_member("A")})
     );
     const auto s = build(std::move(program));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(a.next_called, 1);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(a.next_called, 2);
 }
 
@@ -112,7 +106,7 @@ TEST_F(SchedulerTest, BoundsSettlePassesForAMutuallyMarkingCycle) {
         )
     );
     const auto s = build(std::move(program));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     // Every pass unsettles, so the cycle runs to the bound of node-count + 1
     // passes and stops.
     EXPECT_EQ(a.next_called, 3);
@@ -159,7 +153,7 @@ TEST_F(SchedulerTest, RunsTheNextSequentialStepOnTheSettlePassSoItObservesPriorW
         )
     );
     const auto s = build(std::move(program));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     // The transition fires on pass 1, but second_node waits for the settle pass and
     // runs after V has absorbed first_node's write. The entry trigger does not re-run
     // on the settle pass.
@@ -175,13 +169,9 @@ TEST_F(SchedulerTest, RunsAnEntryNodeOncePerActivationAcrossCycles) {
     auto &a = mock("A");
     auto ir = program_of({ir_node("A")}, {}, root_scope({ir::node_member("A")}));
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
-    s->next(
-        {.elapsed = 3 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(x::telem::MICROSECOND));
+    s->next(tick(2 * x::telem::MICROSECOND));
+    s->next(tick(3 * x::telem::MICROSECOND));
     EXPECT_EQ(a.next_called, 1);
 }
 
@@ -192,13 +182,9 @@ TEST_F(SchedulerTest, KeepsDispatchingANonEntryStratumZeroNodeEveryCycle) {
     n.channels.read[1] = "ch";
     auto ir = program_of({n}, {}, root_scope({ir::node_member("reader")}));
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
-    s->next(
-        {.elapsed = 3 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(x::telem::MICROSECOND));
+    s->next(tick(2 * x::telem::MICROSECOND));
+    s->next(tick(3 * x::telem::MICROSECOND));
     EXPECT_EQ(reader.next_called, 3);
 }
 
@@ -207,60 +193,36 @@ TEST_F(SchedulerTest, ReplaysAnEntryNodeThatMarksItself) {
     a.on_next = [](node::Context &ctx) { ctx.mark_self_changed(); };
     auto ir = program_of({ir_node("A")}, {}, root_scope({ir::node_member("A")}));
     const auto s = build(std::move(ir));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
-    s->next(
-        {.elapsed = 3 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(x::telem::MICROSECOND));
+    s->next(tick(2 * x::telem::MICROSECOND));
+    s->next(tick(3 * x::telem::MICROSECOND));
     EXPECT_EQ(a.next_called, 3);
 }
 
 TEST_F(SchedulerTest, ReFiresAnEntryNodeWhenItsScopeReActivates) {
     auto &trigger = mock("trigger", {true});
-    trigger.suppress_auto_mark = true;
-    // Marks on cycles 1 and 3; self-marks keep the trigger running.
-    trigger.on_next = [&trigger](node::Context &ctx) {
-        ctx.mark_self_changed();
-        if (trigger.next_called == 1 || trigger.next_called == 3) ctx.mark_changed(0);
-    };
+    fire_on_cycles(trigger, {1, 3});
     auto &entry_node = mock("A", {true});
     auto first = parallel_scope("first", {stratum_of({ir::node_member("A")})});
     ir::Transition t;
     t.on = ir::Handle{"A", "output"};
     t.target = exit_target();
     auto main = sequential_scope("main", {ir::scope_member(std::move(first))}, {t});
-    main.activations = {
-        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
-    };
-    auto program = program_of(
-        {ir_node("trigger", {"output"}), ir_node("A", {"output"})},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
+    const auto s = build(
+        triggered_program({ir_node("A", {"output"})}, std::move(main))
     );
-    const auto s = build(std::move(program));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(entry_node.next_called, 1);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(entry_node.next_called, 1);
-    s->next(
-        {.elapsed = 3 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(3 * x::telem::MICROSECOND));
     EXPECT_EQ(entry_node.next_called, 2);
 }
 
 /// @brief it should not re-fire a once entry node when its scope re-activates.
 TEST_F(SchedulerTest, DoesNotReFireAOnceEntryNodeWhenItsScopeReActivates) {
     auto &trigger = mock("trigger", {true});
-    trigger.suppress_auto_mark = true;
-    // Trigger marks on cycles 1 and 3; each mark activates main.
-    trigger.on_next = [&trigger](node::Context &ctx) {
-        ctx.mark_self_changed();
-        if (trigger.next_called == 1 || trigger.next_called == 3) ctx.mark_changed(0);
-    };
+    fire_on_cycles(trigger, {1, 3});
     auto &once = mock("once_node", {true});
     auto first = parallel_scope("first", {stratum_of({ir::node_member("once_node")})});
     ir::Transition t;
@@ -282,9 +244,7 @@ TEST_F(SchedulerTest, DoesNotReFireAOnceEntryNodeWhenItsScopeReActivates) {
     );
     const auto s = build(std::move(program));
     for (int i = 1; i <= 3; ++i)
-        s->next(
-            {.elapsed = i * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-        );
+        s->next(tick(i * x::telem::MICROSECOND));
     EXPECT_EQ(once.reset_called, 2) << "main activated twice";
     EXPECT_EQ(once.next_called, 1) << "a once node never re-fires";
 }
@@ -293,32 +253,16 @@ TEST_F(SchedulerTest, RunsAnEntrySequentialFlowStepOnceWhileTheStepStaysActive) 
     mock("trigger", {true});
     auto &step = mock("step");
     auto main = sequential_scope("main", {ir::node_member("step")});
-    main.activations = {
-        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
-    };
-    auto program = program_of(
-        {ir_node("trigger", {"output"}), ir_node("step")},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
-    );
-    const auto s = build(std::move(program));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
-    s->next(
-        {.elapsed = 3 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    const auto s = build(triggered_program({ir_node("step")}, std::move(main)));
+    s->next(tick(x::telem::MICROSECOND));
+    s->next(tick(2 * x::telem::MICROSECOND));
+    s->next(tick(3 * x::telem::MICROSECOND));
     EXPECT_EQ(step.next_called, 1);
 }
 
 TEST_F(SchedulerTest, CompletesAStepWithoutOutputsOncePerActivation) {
     auto &trigger = mock("trigger", {true});
-    trigger.suppress_auto_mark = true;
-    trigger.on_next = [&trigger](node::Context &ctx) {
-        ctx.mark_self_changed();
-        if (trigger.next_called == 1 || trigger.next_called == 3) ctx.mark_changed(0);
-    };
+    fire_on_cycles(trigger, {1, 3});
     auto &only = mock("only_node");
     auto only_scope = parallel_scope(
         "only",
@@ -329,28 +273,16 @@ TEST_F(SchedulerTest, CompletesAStepWithoutOutputsOncePerActivation) {
         {ir::scope_member(std::move(only_scope))},
         {done_transition("only_node", exit_target())}
     );
-    main.activations = {
-        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
-    };
-    auto program = program_of(
-        {ir_node("trigger", {"output"}), reader_node("only_node")},
-        {},
-        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
+    const auto s = build(
+        triggered_program({reader_node("only_node")}, std::move(main))
     );
-    const auto s = build(std::move(program));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(only.next_called, 1);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(only.next_called, 1);
-    s->next(
-        {.elapsed = 3 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(3 * x::telem::MICROSECOND));
     EXPECT_EQ(only.next_called, 2);
-    s->next(
-        {.elapsed = 4 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(4 * x::telem::MICROSECOND));
     EXPECT_EQ(only.next_called, 2);
 }
 
@@ -390,13 +322,11 @@ TEST_F(SchedulerTest, HoldsTheStepUntilItsNodeWithoutOutputsRuns) {
         root_scope({ir::node_member("trigger"), ir::scope_member(std::move(main))})
     );
     const auto s = build(std::move(program));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(sink.next_called, 0);
     EXPECT_EQ(second.next_called, 0);
     src.set_truthy(0);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(sink.next_called, 1);
     EXPECT_EQ(second.next_called, 1);
 }
@@ -433,7 +363,7 @@ TEST_F(SchedulerTest, DispatchesAMarkedNodeOnceDespiteAnUnrelatedRePass) {
         )
     );
     const auto s = build(std::move(program));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     // A's re-run proves a second pass happened.
     EXPECT_EQ(a.next_called, 2);
     EXPECT_EQ(worker.next_called, 1);
@@ -458,7 +388,7 @@ TEST_F(SchedulerTest, DispatchesChainNodesOncePerMarkAcrossSettlePasses) {
         )
     );
     const auto s = build(std::move(program));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(a.next_called, 2);
     EXPECT_EQ(b.next_called, 1);
     EXPECT_EQ(c.next_called, 1);
@@ -497,7 +427,7 @@ TEST_F(SchedulerTest, FiresAStagesOneShotTriggeredNodeOncePerActivation) {
         )
     );
     const auto s = build(std::move(program));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     // The entry node fires once per activation; the creator must dispatch exactly
     // once, like a range create in a stage.
     EXPECT_EQ(entry.next_called, 1);
@@ -522,7 +452,7 @@ TEST_F(SchedulerTest, ReDispatchesANodeMarkedAgainAfterItAlreadyRan) {
         )
     );
     const auto s = build(std::move(program));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     // C's write marked B after B ran; the fresh mark re-dispatches it.
     EXPECT_EQ(b.next_called, 2);
     EXPECT_EQ(c.next_called, 1);
@@ -549,7 +479,7 @@ TEST_F(SchedulerTest, NeverDispatchesAnUnmarkedNodeAcrossSettlePasses) {
         )
     );
     const auto s = build(std::move(program));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(a.next_called, 2);
     EXPECT_EQ(silent.next_called, 0);
 }
@@ -578,7 +508,7 @@ TEST_F(SchedulerTest, PreservesAMarkANodeSetsOnItselfWhileItRuns) {
         )
     );
     const auto s = build(std::move(program));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     // The self-mark lands after consumption, so the re-pass delivers it.
     EXPECT_EQ(looper.next_called, 2);
 }
@@ -599,11 +529,9 @@ TEST_F(SchedulerTest, DispatchesAgainOnAFreshMarkInTheNextCycle) {
         )
     );
     const auto s = build(std::move(program));
-    s->next({.elapsed = x::telem::MICROSECOND, .reason = node::RunReason::TimerTick});
+    s->next(tick(x::telem::MICROSECOND));
     EXPECT_EQ(worker.next_called, 1);
-    s->next(
-        {.elapsed = 2 * x::telem::MICROSECOND, .reason = node::RunReason::TimerTick}
-    );
+    s->next(tick(2 * x::telem::MICROSECOND));
     EXPECT_EQ(worker.next_called, 2);
 }
 }

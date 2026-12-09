@@ -22,12 +22,25 @@ export interface Holders {
   searching: boolean;
 }
 
+/** The number of ICDs in the first read. It runs with no message to find too. */
+const FIRST_PAGE_SIZE = 50;
+
+/**
+ * The number of ICDs in each later read. A search reads on until it finds each message,
+ * so a Core with thousands of ICDs needs few reads.
+ */
+const PAGE_SIZE = 500;
+
 /**
  * @returns the listed ICDs that hold messages. Reads on through the ICDs, one page at a
  * time, until it finds each message, reads every ICD, or a read fails.
  */
 export const useHolders = (messages: icd.MessageKey[]): Holders => {
-  const icds = PICD.useList({ eager: true });
+  const icds = PICD.useList({
+    eager: true,
+    initialSize: FIRST_PAGE_SIZE,
+    pageSize: PAGE_SIZE,
+  });
   const listed = Store.useItems({
     keys: icds.data,
     subscribe: icds.subscribe,

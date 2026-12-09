@@ -42,9 +42,9 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Signals is used to propagate changes to tables throughout the cluster. When nil,
-	// the service does not broadcast action sequences and Gorp delete events are not
-	// published. Dispatch still applies actions to local state.
+	// Signals propagates table changes through the cluster. When nil, the service does
+	// not broadcast action sequences and Gorp delete events are not published. Dispatch
+	// still applies actions to local state.
 	//
 	// [OPTIONAL] - Defaults to nil, which disables signal broadcasting.
 	Signals *signals.Provider
@@ -85,7 +85,7 @@ type Service struct {
 
 // OpenService instantiates a new table service using the provided configurations. Each
 // configuration will be used as an override for the previous configuration in the list.
-// See the Config struct for information on which fields should be set.
+// See ServiceConfig for the fields to set.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {

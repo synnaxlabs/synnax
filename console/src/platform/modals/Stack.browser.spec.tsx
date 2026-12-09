@@ -10,13 +10,13 @@
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Modal } from "@synnaxlabs/lyra/modal";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { act, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import { lazy, type PropsWithChildren, type ReactElement, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Modals } from "@/platform/modals";
-import { renderWithModals, Wrapper } from "@/platform/modals/testutil";
+import { createModalWrapper, renderWithModals } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 
 interface OpenerProps {
@@ -160,59 +160,61 @@ describe("Stack", () => {
     errorSpy.mockRestore();
   });
 
-  describe("triggers", () => {
+  describe("keys", () => {
     const Noop: Modals.Content = () => null;
 
+    const PAGE_COMMAND = "page";
+    const LISTEN_COMMAND = "listen";
+
     interface ListenerProps {
-      onTrigger?: () => void;
-      // Closes its modal on the trigger, ahead of every listener below it.
+      onRun?: () => void;
+      // Closes its modal on the key.
       selfClosing?: boolean;
     }
 
     const Listener: Modals.Content<ListenerProps, void> = ({
-      onTrigger,
+      onRun,
       selfClosing = false,
       close,
     }) => {
-      Triggers.use({
-        triggers: [["Control", "Enter"]],
-        loose: true,
-        priority: selfClosing ? 1 : 0,
-        callback: ({ stage }) => {
-          if (stage !== "start") return;
-          onTrigger?.();
-          if (selfClosing) close();
-        },
+      Shortcut.useCommand(LISTEN_COMMAND, () => {
+        onRun?.();
+        if (selfClosing) close();
       });
       return null;
+    };
+
+    const KEYS: Record<string, string> = {
+      ControlLeft: "Control",
+      Enter: "Enter",
+      Escape: "Escape",
+      KeyT: "t",
+      KeyW: "w",
     };
 
     // A browser sends a key to the focused element, which a modal holds while open.
     const press = (...codes: string[]): void => {
       const target = document.activeElement ?? document.body;
-      codes.forEach((code) => fireEvent.keyDown(target, { code }));
-      [...codes].reverse().forEach((code) => fireEvent.keyUp(target, { code }));
+      const ctrlKey = codes.includes("ControlLeft");
+      const init = (code: string) => ({ code, key: KEYS[code], ctrlKey });
+      codes.forEach((code) => fireEvent.keyDown(target, init(code)));
+      [...codes].reverse().forEach((code) => fireEvent.keyUp(target, init(code)));
     };
 
-    /** Renders a page trigger inside the stack, as the window renders its page. */
-    const renderPage = (trigger: Triggers.Trigger) => {
+    /** Renders a page command inside the stack, as the window renders its page. */
+    const renderPage = (key: string) => {
       const callback = vi.fn();
+      const KeysWrapper = createModalWrapper({
+        bindings: { [PAGE_COMMAND]: [key], [LISTEN_COMMAND]: ["Control+Enter"] },
+      });
       const StackWrapper = ({ children }: PropsWithChildren): ReactElement => (
-        <Wrapper>
-          <Triggers.Provider>
-            <Modals.Stack>{children}</Modals.Stack>
-          </Triggers.Provider>
-        </Wrapper>
+        <KeysWrapper>
+          <Modals.Stack>{children}</Modals.Stack>
+        </KeysWrapper>
       );
       const { result } = renderHook(
         () => {
-          Triggers.use({
-            triggers: [trigger],
-            loose: true,
-            callback: ({ stage }) => {
-              if (stage === "start") callback();
-            },
-          });
+          Shortcut.useCommand(PAGE_COMMAND, callback);
           return Session.Modals.useStore("Stack.spec");
         },
         { wrapper: StackWrapper },
@@ -220,8 +222,8 @@ describe("Stack", () => {
       return { callback, modals: result.current };
     };
 
-    it("should withhold page triggers while a modal is open", () => {
-      const { callback, modals } = renderPage(["Control", "T"]);
+    it("should withhold page keys while a modal is open", () => {
+      const { callback, modals } = renderPage("Control+T");
       act(() => modals.push(Noop, {}, () => {}));
       press("ControlLeft", "KeyT");
       expect(callback).not.toHaveBeenCalled();
@@ -230,13 +232,13 @@ describe("Stack", () => {
       expect(callback).toHaveBeenCalledOnce();
     });
 
-    it("should let only the top modal hear its triggers", () => {
-      const { modals } = renderPage(["Control", "T"]);
+    it("should let only the top modal hear its keys", () => {
+      const { modals } = renderPage("Control+T");
       const below = vi.fn();
       const above = vi.fn();
       act(() => {
-        modals.push(Listener, { onTrigger: below }, () => {});
-        modals.push(Listener, { onTrigger: above }, () => {});
+        modals.push(Listener, { onRun: below }, () => {});
+        modals.push(Listener, { onRun: above }, () => {});
       });
       press("ControlLeft", "Enter");
       expect(above).toHaveBeenCalledOnce();
@@ -247,10 +249,10 @@ describe("Stack", () => {
     });
 
     it("should not pass a press below when the top modal closes on it", () => {
-      const { modals } = renderPage(["Control", "T"]);
+      const { modals } = renderPage("Control+T");
       const below = vi.fn();
       act(() => {
-        modals.push(Listener, { onTrigger: below }, () => {});
+        modals.push(Listener, { onRun: below }, () => {});
         modals.push(Listener, { selfClosing: true }, () => {});
       });
       act(() => press("ControlLeft", "Enter"));
@@ -259,7 +261,7 @@ describe("Stack", () => {
     });
 
     it("should not pass a press to the page when the last modal closes on it", () => {
-      const { callback, modals } = renderPage(["Control", "Enter"]);
+      const { callback, modals } = renderPage("Control+Enter");
       act(() => modals.push(Listener, { selfClosing: true }, () => {}));
       act(() => press("ControlLeft", "Enter"));
       expect(modals.isAnyOpen()).toBe(false);
@@ -277,7 +279,7 @@ describe("Stack", () => {
     };
 
     it("should keep a busy modal open on Escape until it is idle", () => {
-      const { modals } = renderPage(["Control", "T"]);
+      const { modals } = renderPage("Control+T");
       act(() => modals.push(Saving, {}, () => {}));
       act(() => press("Escape"));
       expect(modals.isAnyOpen()).toBe(true);
@@ -295,8 +297,8 @@ describe("Stack", () => {
       );
     };
 
-    it("should ask before the close trigger closes an unsaved modal", async () => {
-      const { modals } = renderPage(["Control", "T"]);
+    it("should ask before the close key closes an unsaved modal", async () => {
+      const { modals } = renderPage("Control+T");
       act(() => modals.push(Unsaved, {}, () => {}));
       act(() => press("ControlLeft", "KeyW"));
       expect(await screen.findByText("Discard unsaved edits?")).toBeDefined();
@@ -308,16 +310,16 @@ describe("Stack", () => {
       await waitFor(() => expect(modals.isAnyOpen()).toBe(false));
     });
 
-    it("should keep a busy modal open on the close trigger", () => {
-      const { callback, modals } = renderPage(["Control", "W"]);
+    it("should keep a busy modal open on the close key", () => {
+      const { callback, modals } = renderPage("Control+W");
       act(() => modals.push(Saving, {}, () => {}));
       act(() => press("ControlLeft", "KeyW"));
       expect(modals.isAnyOpen()).toBe(true);
       expect(callback).not.toHaveBeenCalled();
     });
 
-    it("should close the top modal on the close trigger, out of the page's hearing", () => {
-      const { callback, modals } = renderPage(["Control", "W"]);
+    it("should close the top modal on the close key, out of the page's hearing", () => {
+      const { callback, modals } = renderPage("Control+W");
       act(() => {
         modals.push(Noop, {}, () => {});
         modals.push(Noop, {}, () => {});

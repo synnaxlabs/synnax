@@ -197,9 +197,9 @@ var _ = Describe("Dispatch", func() {
 	It("Should broadcast a create with the certificate", func(ctx SpecContext) {
 		rec := record()
 		created := certificate.Certificate{Variant: certificate.FileCertificate{
-			Base:            certificate.Base{Name: "Created"},
-			CertificatePath: "/etc/plant.pem",
-			Rack:            coreRack,
+			Base: certificate.Base{Name: "Created"},
+			Path: "/etc/plant.pem",
+			Rack: coreRack,
 		}}
 		Expect(write(ctx, func(w certificate.Writer) error {
 			return w.Create(ctx, &created, nil)

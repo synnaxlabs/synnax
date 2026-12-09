@@ -132,7 +132,9 @@ const file_core_pkg_transport_grpc_icd_icd_proto_rawDesc = "" +
 	"\x10ICDCreateService\x129\n" +
 	"\x04Exec\x12\x17.grpc.icd.CreateRequest\x1a\x18.grpc.icd.CreateResponse2W\n" +
 	"\x12ICDRetrieveService\x12A\n" +
-	"\x04Exec\x12\x1b.api.icd.pb.RetrieveRequest\x1a\x1c.api.icd.pb.RetrieveResponseB\x8e\x01\n" +
+	"\x04Exec\x12\x1b.api.icd.pb.RetrieveRequest\x1a\x1c.api.icd.pb.RetrieveResponse2Q\n" +
+	"\x10ICDShapesService\x12=\n" +
+	"\x04Exec\x12\x19.api.icd.pb.ShapesRequest\x1a\x1a.api.icd.pb.ShapesResponseB\x8e\x01\n" +
 	"\fcom.grpc.icdB\bIcdProtoP\x01Z3github.com/synnaxlabs/synnax/pkg/transport/grpc/icd\xa2\x02\x03GIX\xaa\x02\bGrpc.Icd\xca\x02\bGrpc\\Icd\xe2\x02\x14Grpc\\Icd\\GPBMetadata\xea\x02\tGrpc::Icdb\x06proto3"
 
 var (
@@ -153,17 +155,21 @@ var file_core_pkg_transport_grpc_icd_icd_proto_goTypes = []any{
 	(*CreateResponse)(nil),       // 1: grpc.icd.CreateResponse
 	(*pb.ICD)(nil),               // 2: service.icd.pb.ICD
 	(*pb1.RetrieveRequest)(nil),  // 3: api.icd.pb.RetrieveRequest
-	(*pb1.RetrieveResponse)(nil), // 4: api.icd.pb.RetrieveResponse
+	(*pb1.ShapesRequest)(nil),    // 4: api.icd.pb.ShapesRequest
+	(*pb1.RetrieveResponse)(nil), // 5: api.icd.pb.RetrieveResponse
+	(*pb1.ShapesResponse)(nil),   // 6: api.icd.pb.ShapesResponse
 }
 var file_core_pkg_transport_grpc_icd_icd_proto_depIdxs = []int32{
 	2, // 0: grpc.icd.CreateRequest.icds:type_name -> service.icd.pb.ICD
 	2, // 1: grpc.icd.CreateResponse.icds:type_name -> service.icd.pb.ICD
 	0, // 2: grpc.icd.ICDCreateService.Exec:input_type -> grpc.icd.CreateRequest
 	3, // 3: grpc.icd.ICDRetrieveService.Exec:input_type -> api.icd.pb.RetrieveRequest
-	1, // 4: grpc.icd.ICDCreateService.Exec:output_type -> grpc.icd.CreateResponse
-	4, // 5: grpc.icd.ICDRetrieveService.Exec:output_type -> api.icd.pb.RetrieveResponse
-	4, // [4:6] is the sub-list for method output_type
-	2, // [2:4] is the sub-list for method input_type
+	4, // 4: grpc.icd.ICDShapesService.Exec:input_type -> api.icd.pb.ShapesRequest
+	1, // 5: grpc.icd.ICDCreateService.Exec:output_type -> grpc.icd.CreateResponse
+	5, // 6: grpc.icd.ICDRetrieveService.Exec:output_type -> api.icd.pb.RetrieveResponse
+	6, // 7: grpc.icd.ICDShapesService.Exec:output_type -> api.icd.pb.ShapesResponse
+	5, // [5:8] is the sub-list for method output_type
+	2, // [2:5] is the sub-list for method input_type
 	2, // [2:2] is the sub-list for extension type_name
 	2, // [2:2] is the sub-list for extension extendee
 	0, // [0:2] is the sub-list for field type_name
@@ -182,7 +188,7 @@ func file_core_pkg_transport_grpc_icd_icd_proto_init() {
 			NumEnums:      0,
 			NumMessages:   2,
 			NumExtensions: 0,
-			NumServices:   2,
+			NumServices:   3,
 		},
 		GoTypes:           file_core_pkg_transport_grpc_icd_icd_proto_goTypes,
 		DependencyIndexes: file_core_pkg_transport_grpc_icd_icd_proto_depIdxs,

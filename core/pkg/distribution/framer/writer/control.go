@@ -14,8 +14,10 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer/controller"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -37,6 +39,7 @@ type (
 // controls holds the controller of each channel that a session writes, and notifies
 // handlers of every control transfer.
 type controls struct {
+	ins     alamos.Instrumentation
 	updates observe.Observer[ControlUpdate]
 	byKey   map[channel.Key]*controlled
 	mu      sync.Mutex
@@ -48,10 +51,43 @@ type controlled struct {
 	// index is the index of the channel, or zero.
 	index channel.Key
 	gates int
+	// clock is the entry of an index, or nil.
+	clock *clockEntry
 }
 
-func newControls() *controls {
+// clockEntry returns the entry of the clock ch, creating it with the controller of ch.
+// It holds the controller as a gate does, until releaseClocks.
+func (cs *controls) clockEntry(ch cesium.Channel) (*clockEntry, error) {
+	ctl, err := cs.acquire(ch)
+	if err != nil {
+		return nil, err
+	}
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	if ctl.clock == nil {
+		ctl.clock = &clockEntry{
+			clock:   ch.Key,
+			ctl:     ctl,
+			members: make(map[string]*clockMember),
+			ins:     cs.ins,
+		}
+	}
+	return ctl.clock, nil
+}
+
+// releaseClocks drops the hold of each handle of ws on the controller of its clock,
+// which clockEntry takes.
+func (cs *controls) releaseClocks(ws []*clockWriter) {
+	for _, c := range ws {
+		if c.entry != nil {
+			cs.release(channel.Key(c.clock))
+		}
+	}
+}
+
+func newControls(ins alamos.Instrumentation) *controls {
 	return &controls{
+		ins:     ins,
 		updates: observe.New[ControlUpdate](),
 		byKey:   make(map[channel.Key]*controlled),
 	}
@@ -120,7 +156,6 @@ func (cs *controls) heldIndexed(index channel.Key, written set.Set[channel.Key])
 	return false
 }
 
-// notify notifies handlers of the transfers that occurred.
 func (cs *controls) notify(transfers []transfer) {
 	transfers = slices.DeleteFunc(
 		transfers,
@@ -137,8 +172,15 @@ type gates struct {
 	controls *controls
 	byKey    map[channel.Key]*gate
 	groups   map[channel.Key]*group
-	// written holds the channels of the Cesium writer of the session.
+	// written holds the channels that the session writes.
 	written set.Set[channel.Key]
+	// flight is the running write, which marks each gate whose control it reads.
+	flight *controller.Flight
+	// dropped holds the leased channels of the running write that lost control while it
+	// waited, and that it no longer sends.
+	dropped channel.Keys
+	// sent holds the keys of each clock whose call the running write has begun.
+	sent [][]cesium.ChannelKey
 }
 
 // group is the index of the session and the data channels it indexes.
@@ -162,6 +204,7 @@ func (cs *controls) openGates(
 		byKey:    make(map[channel.Key]*gate, len(channels)),
 		groups:   make(map[channel.Key]*group),
 		written:  set.New[channel.Key](),
+		flight:   controller.NewFlight(),
 	}
 	defer func() {
 		if err != nil {
@@ -229,10 +272,11 @@ func (g *gates) open(
 		Subject:               cfg.ControlSubject,
 		Authority:             cfg.Authorities[i],
 		ErrOnUnauthorizedOpen: cfg.ErrOnUnauthorized,
+		Flight:                g.flight,
 	})
 	if err != nil {
 		g.controls.release(key)
-		return transfers, cesium.ChannelError{Key: ch.Key, Err: err}
+		return transfers, channel.Error{Key: key, Err: err}
 	}
 	g.byKey[key] = gt
 	return append(transfers, t), nil
@@ -253,6 +297,89 @@ func (g *gates) group(index channel.Key) *group {
 func (g *gates) lacks(key cesium.ChannelKey) bool {
 	gt, ok := g.byKey[channel.Key(key)]
 	return ok && !gt.Authorized()
+}
+
+// skipWrite reports whether a write skips key because the session lacks control of it.
+// When the session has control, skipWrite marks the write of key in flight until end.
+// Like lacks, it takes only the read lock of the channel's region.
+func (g *gates) skipWrite(key cesium.ChannelKey) bool {
+	gt, ok := g.byKey[channel.Key(key)]
+	return ok && !gt.Enter()
+}
+
+// exclude returns fr without the channels that the write lacks control of, and true
+// when it left one out. It marks the channels it keeps, as skipWrite does.
+func (g *gates) exclude(fr frame.Frame) (frame.Frame, bool) {
+	var refused channel.Keys
+	for rawI, key := range fr.RawKeys() {
+		if !fr.ShouldExcludeRaw(rawI) && g.skipWrite(uint32(key)) {
+			refused = append(refused, key)
+		}
+	}
+	return fr.ExcludeKeys(refused), len(refused) > 0
+}
+
+// drain waits until the writes that lost control to the running write end. The caller
+// holds no lock. Before each wait, drain drops the channels that the running write lost
+// and has not sent to Cesium, and keeps the others until the write ends. When a dropped
+// channel is in unwritten, the keys of the clock that the write calls Cesium for next,
+// drain returns true at once, and the caller reads control of that clock again. drain
+// adds each other dropped channel, which is leased, to dropped. When drain returns
+// false, the write begins the call of unwritten.
+func (g *gates) drain(
+	ctx context.Context,
+	unwritten []cesium.ChannelKey,
+) (bool, error) {
+	for {
+		pending := g.flight.Pending()
+		if pending == nil {
+			if unwritten != nil {
+				g.sent = append(g.sent, unwritten)
+			}
+			return false, nil
+		}
+		start := len(g.dropped)
+		g.dropped = g.flight.Drop(g.dropped, g.isSent)
+		others := slices.DeleteFunc(g.dropped[start:], func(key channel.Key) bool {
+			return slices.Contains(unwritten, uint32(key))
+		})
+		reread := start+len(others) < len(g.dropped)
+		g.dropped = g.dropped[:start+len(others)]
+		if reread {
+			return true, nil
+		}
+		select {
+		case <-pending:
+		case <-g.flight.Lost():
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+	}
+}
+
+// discard returns fr without the channels that the running write dropped.
+func (g *gates) discard(fr frame.Frame) frame.Frame {
+	if len(g.dropped) == 0 {
+		return fr
+	}
+	return fr.ExcludeKeys(g.dropped)
+}
+
+// isSent reports whether the running write has begun the call of the clock of key.
+func (g *gates) isSent(key channel.Key) bool {
+	for _, keys := range g.sent {
+		if slices.Contains(keys, uint32(key)) {
+			return true
+		}
+	}
+	return false
+}
+
+// end ends the running write, so that no other write waits for it.
+func (g *gates) end() {
+	g.flight.End()
+	g.dropped = g.dropped[:0]
+	g.sent = g.sent[:0]
 }
 
 // setAuthority sets the authority of the session over its channels. Naming a data
@@ -324,21 +451,17 @@ func (g *gates) authorities(cfg Config) map[channel.Key]control.Authority {
 	return auths
 }
 
-// endDomain returns the indexes of indexes whose domains the session may end, and the
-// indexes it refuses because another session controls a channel that the index indexes.
-func (g *gates) endDomain(indexes channel.Keys) (ended, refused []cesium.ChannelKey) {
-	for _, index := range indexes {
-		grp, ok := g.groups[index]
-		if !ok || !grp.written {
-			continue
-		}
-		if g.controls.heldIndexed(index, g.written) {
-			refused = append(refused, uint32(index))
-			continue
-		}
-		ended = append(ended, uint32(index))
+// endsDomain reports whether the session writes the index clock, and whether it refuses
+// to end the domain of clock because another session controls a channel that clock
+// indexes. A caller with an entry on clock holds its read lock, so that no transfer on
+// the clock lands before the end.
+func (g *gates) endsDomain(clock cesium.ChannelKey) (writes, refused bool) {
+	index := channel.Key(clock)
+	grp, ok := g.groups[index]
+	if !ok || !grp.written {
+		return false, false
 	}
-	return ended, refused
+	return true, g.controls.heldIndexed(index, g.written)
 }
 
 // release releases every gate of the session and returns the transfers.
@@ -353,31 +476,40 @@ func (g *gates) release() []transfer {
 	return transfers
 }
 
-// nameHolder names, in a cesium.HeldError refusal of a call on tr, the writer that
-// holds part of tr and that part. It names the holder that controls the channel, or
-// else the only holder, and otherwise "a writer". A refused write or commit stays a
-// validation error, and a refused open or delete wraps control.ErrUnauthorized. It
-// returns any other error unchanged.
-func (cs *controls) nameHolder(err error, tr telem.TimeRange) error {
+// nameHolder names, in a cesium.HeldError refusal, the writer that holds the part of
+// the refused time range that the call reached, and that part. An open reaches the
+// nanosecond at its start when it persists only, and otherwise its start to the end of
+// time. It names the holder that controls the channel, or else the only holder, and
+// otherwise "a writer". A refused write or commit stays a validation error, and a
+// refused open or delete wraps control.ErrUnauthorized. It returns any other error
+// unchanged.
+func (cs *controls) nameHolder(err error) error {
 	held, ok := errors.AsType[cesium.HeldError](err)
-	var chErr cesium.ChannelError
-	if !ok || !errors.As(err, &chErr) {
+	if !ok {
 		return err
 	}
-	tr = tr.Intersection(held.TimeRange)
+	return cs.name(err, held, held.Reached)
+}
+
+// name names the holder of held, the refusal in err, as the holder of tr.
+func (cs *controls) name(err error, held cesium.HeldError, tr telem.TimeRange) error {
+	var chErr cesium.ChannelError
+	if !errors.As(err, &chErr) {
+		return err
+	}
 	holder := "a writer"
 	if subject, ok := cs.holder(channel.Key(chErr.Key), held.Holders); ok {
 		holder = "writer " + subject.String()
 	}
 	if errors.Is(err, validate.ErrValidation) {
-		return cesium.ChannelError{Key: chErr.Key, Err: errors.Wrapf(
+		return channel.Error{Key: channel.Key(chErr.Key), Err: errors.Wrapf(
 			validate.ErrValidation,
 			"cannot write to time range %v because %s holds it",
 			tr,
 			holder,
 		)}
 	}
-	return cesium.ChannelError{Key: chErr.Key, Err: errors.Wrapf(
+	return channel.Error{Key: channel.Key(chErr.Key), Err: errors.Wrapf(
 		control.ErrUnauthorized,
 		"cannot access time range %v because %s holds it",
 		tr,

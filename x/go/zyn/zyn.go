@@ -122,7 +122,6 @@ type Shape interface {
 	ReflectType() reflect.Type
 }
 
-// baseZ provides the base implementation for all schema types.
 type baseZ struct {
 	expectedType reflect.Type
 	wrapper      Schema

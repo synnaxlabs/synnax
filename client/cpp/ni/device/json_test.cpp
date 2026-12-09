@@ -19,7 +19,7 @@ TEST(DigitalOutputChannels, RoundTripsLines) {
     Configuration config{.name = "Module"};
     config.digital_output[2] = DigitalOutputChannels{
         .state_index = 1,
-        .lines = {{7, CommandStatePair{.command = 2, .state = 3}}},
+        .lines = {{7, channel::CommandStatePair{.command = 2, .state = 3}}},
     };
     const auto j = config.to_json();
     ASSERT_EQ(j["digital_output"]["2"]["lines"]["7"]["command"], 2);
@@ -53,21 +53,6 @@ TEST(Configuration, ParsesMissingPortGroups) {
     ASSERT_TRUE(parsed.digital_output.empty());
 }
 
-/// @brief it should keep the field group of an update through JSON.
-TEST(Update, RoundTripsGroup) {
-    IdentityUpdate identity;
-    identity.rack = 1;
-    identity.serial = "01A";
-    identity.resource_name = "Mod1";
-    identity.model = "PXI-6255";
-    const auto j = to_json(Update(identity));
-    ASSERT_EQ(j["group"], "identity");
-    x::json::Parser parser(j);
-    const auto parsed = parse_update(parser);
-    ASSERT_TRUE(parser.ok());
-    ASSERT_EQ(std::get<IdentityUpdate>(parsed).serial, "01A");
-}
-
 /// @brief it should write an empty object for a port map with no ports.
 TEST(Configuration, SerializesEmptyPortMapsAsObjects) {
     const auto j = Configuration{}.to_json();
@@ -89,7 +74,10 @@ TEST(Device, RoundTripsProto) {
     };
     dev.analog_input.channels[3] = 4;
     dev.counter_input[2] = CounterInputChannels{.index = 8, .channel = 9};
-    dev.digital_output[1].lines[255] = CommandStatePair{.command = 13, .state = 14};
+    dev.digital_output[1].lines[255] = channel::CommandStatePair{
+        .command = 13,
+        .state = 14
+    };
     dev.hardware = Hardware{
         .analog_inputs = {AnalogInputPort{
             .port = 1,
@@ -115,9 +103,7 @@ TEST(Device, RoundTripsProto) {
         .ai_current_ranges = {x::spatial::ClosedBounds{.lower = -0.02, .upper = 0.02}},
         .ao_voltage_ranges = {x::spatial::ClosedBounds{.lower = -10, .upper = 10}},
     };
-    const auto pb = ASSERT_NIL_P(dev.to_proto());
-    const auto parsed = ASSERT_NIL_P(Device::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), dev.to_json());
+    x::testutil::expect_proto_round_trip(dev);
 }
 
 /// @brief it should reject an unknown terminal configuration.

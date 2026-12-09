@@ -149,25 +149,47 @@ var _ = Describe("Framer", func() {
 		)
 		return subjectCtx(ctx, u.ResourceID())
 	}
+	// calcReader returns a user that may retrieve only the data of calc.
+	calcReader := func(ctx SpecContext, calc channel.Channel) user.User {
+		GinkgoHelper()
+		return createUserGranted(
+			ctx,
+			svcframer.ResourceIDs(channel.Keys{calc.Key()})...,
+		)
+	}
+	// hidden matches a denial that names no record to subject.
+	hidden := func(subject resource.ID) types.GomegaMatcher {
+		return SatisfyAll(
+			MatchError(access.ErrDenied),
+			MatchError(fmt.Sprintf(
+				"%s cannot retrieve a record that it cannot retrieve: %s",
+				subject,
+				access.ErrDenied,
+			)),
+		)
+	}
 
 	Describe("Iterate", func() {
 		It(
 			"Should deny a calculated channel whose input the subject cannot read",
 			func(ctx SpecContext) {
 				calc := createCalculated(ctx, createVirtual(ctx))
+				u := calcReader(ctx, calc)
 				client, server := freightertestutil.NewStreams[
 					apiframer.IteratorRequest,
 					apiframer.IteratorResponse,
 				](ctx)
 				DeferCleanup(client.CloseSend)
 				done := make(chan error, 1)
-				go func() { done <- apiSvc.Iterate(readerCtx(ctx, calc), server) }()
+				go func() {
+					done <- apiSvc.Iterate(subjectCtx(ctx, u.ResourceID()), server)
+				}()
 				Expect(client.Send(apiframer.IteratorRequest{
 					Keys:   channel.Keys{calc.Key()},
 					Bounds: telem.TimeRangeMax,
 				})).To(Succeed())
 				Eventually(done).WithTimeout(5 * time.Second).
-					Should(Receive(MatchError(access.ErrDenied)))
+					Should(Receive(hidden(u.ResourceID())))
 			},
 		)
 
@@ -624,8 +646,31 @@ var _ = Describe("Framer", func() {
 						TimeRanges:         []telem.TimeRange{telem.TimeRangeMax},
 						TimestampsIncluded: true,
 					},
-				)).Error().To(MatchError(access.ErrDenied))
+				)).Error().To(hidden(u.ResourceID()))
 			})
+
+			It(
+				"Should name a pulled-in index's data when the subject can retrieve it",
+				func(ctx SpecContext) {
+					u := createUserGranted(
+						ctx,
+						svcframer.ResourceIDs(channel.Keys{data.Key()})[0],
+						channel.ResourceID(index.Key()),
+					)
+					Expect(apiSvc.Read(
+						subjectCtx(ctx, u.ResourceID()),
+						apiframer.ReadRequest{
+							Keys:               channel.Keys{data.Key()},
+							TimeRanges:         []telem.TimeRange{telem.TimeRangeMax},
+							TimestampsIncluded: true,
+						},
+					)).Error().To(MatchError(access.Denied(
+						u.ResourceID(),
+						access.ActionRetrieve,
+						svcframer.ResourceIDs(channel.Keys{index.Key()})[0],
+					)))
+				},
+			)
 
 			It(
 				"Should allow a subject granted only the channel when indexes are left out",
@@ -667,10 +712,37 @@ var _ = Describe("Framer", func() {
 				"Should deny a calculated channel whose input the subject cannot read",
 				func(ctx SpecContext) {
 					calc := createCalculated(ctx, data)
-					Expect(apiSvc.Read(readerCtx(ctx, calc), apiframer.ReadRequest{
-						Keys:       channel.Keys{calc.Key()},
-						TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
-					})).Error().To(MatchError(access.ErrDenied))
+					u := calcReader(ctx, calc)
+					Expect(apiSvc.Read(
+						subjectCtx(ctx, u.ResourceID()),
+						apiframer.ReadRequest{
+							Keys:       channel.Keys{calc.Key()},
+							TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
+						},
+					)).Error().To(hidden(u.ResourceID()))
+				},
+			)
+
+			It(
+				"Should name an input's data when the subject can retrieve its channel",
+				func(ctx SpecContext) {
+					calc := createCalculated(ctx, data)
+					u := createUserGranted(
+						ctx,
+						svcframer.ResourceIDs(channel.Keys{calc.Key()})[0],
+						channel.ResourceID(data.Key()),
+					)
+					Expect(apiSvc.Read(
+						subjectCtx(ctx, u.ResourceID()),
+						apiframer.ReadRequest{
+							Keys:       channel.Keys{calc.Key()},
+							TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
+						},
+					)).Error().To(MatchError(access.Denied(
+						u.ResourceID(),
+						access.ActionRetrieve,
+						svcframer.ResourceIDs(channel.Keys{data.Key()})[0],
+					)))
 				},
 			)
 		})
@@ -1080,10 +1152,11 @@ var _ = Describe("Framer", func() {
 				Expect(iter.Close()).To(Succeed())
 				return found
 			}
+			// Each name is a path, so ".*" names a channel "*" in a folder.
 			Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
 				Names:  []string{index.Name + ".*", data.Name + ".*"},
 				Bounds: telem.TimeRangeMax,
-			})).Error().ToNot(HaveOccurred())
+			})).Error().To(MatchError(query.ErrNotFound))
 			Expect(hasData()).To(BeTrue())
 			Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
 				Names:  []string{index.Name, data.Name},
@@ -1315,9 +1388,13 @@ var _ = Describe("Framer", func() {
 				"Should deny a calculated channel whose input the subject cannot read",
 				func(ctx SpecContext) {
 					calc := createCalculated(ctx, createVirtual(ctx))
-					_, done := stream(readerCtx(ctx, calc), channel.Keys{calc.Key()})
+					u := calcReader(ctx, calc)
+					_, done := stream(
+						subjectCtx(ctx, u.ResourceID()),
+						channel.Keys{calc.Key()},
+					)
 					Eventually(done).WithTimeout(5 * time.Second).
-						Should(Receive(MatchError(access.ErrDenied)))
+						Should(Receive(hidden(u.ResourceID())))
 				},
 			)
 

@@ -14,11 +14,11 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming as Base } from "@synnaxlabs/lyra/theming";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { Schematic, Theming } from "@synnaxlabs/pluto";
-import { bounds, type color, deep, dimensions, TimeSpan, type xy } from "@synnaxlabs/x";
+import { Diagram, Schematic, Theming } from "@synnaxlabs/pluto";
+import { bounds, type color, deep, dimensions, type xy } from "@synnaxlabs/x";
 import {
   type CSSProperties,
   type ReactElement,
@@ -29,10 +29,6 @@ import {
 
 import { FileDrop } from "@/feature/schematic/symbol/edit/FileDrop";
 import { HandleOverlay } from "@/feature/schematic/symbol/edit/Handles";
-import {
-  FLATTENED_ZOOM_TRIGGERS,
-  ZOOM_TRIGGERS,
-} from "@/feature/schematic/symbol/edit/triggers";
 import { useHitBoxes } from "@/feature/schematic/symbol/edit/useHitBoxes";
 import { Spec } from "@/feature/schematic/symbol/spec";
 import { CSS } from "@/platform/css";
@@ -40,21 +36,21 @@ import { CSS } from "@/platform/css";
 const path = Schematic.Symbol.formPath;
 
 const ZOOM_OUT_TOOLTIP = (
-  <Triggers.Text trigger={ZOOM_TRIGGERS.modes.out[0]} level="small">
+  <Shortcut.Text command={Diagram.ZOOM_COMMANDS.out} level="small">
     Zoom out
-  </Triggers.Text>
+  </Shortcut.Text>
 );
 
 const ZOOM_IN_TOOLTIP = (
-  <Triggers.Text trigger={ZOOM_TRIGGERS.modes.in[0]} level="small">
+  <Shortcut.Text command={Diagram.ZOOM_COMMANDS.in} level="small">
     Zoom in
-  </Triggers.Text>
+  </Shortcut.Text>
 );
 
 const FIT_TOOLTIP = (
-  <Triggers.Text trigger={ZOOM_TRIGGERS.modes.reset[0]} level="small">
+  <Shortcut.Text command={Diagram.ZOOM_COMMANDS.fit} level="small">
     Fit drawing
-  </Triggers.Text>
+  </Shortcut.Text>
 );
 
 // The share of the preview that a fit drawing fills.
@@ -63,7 +59,6 @@ const FIT_SHARE = 0.6;
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 5;
 const ZOOM_STEP = 1.2;
-const ZOOM_REPEAT = TimeSpan.milliseconds(70);
 
 // gridSize returns the spacing of the canvas dots: five units of the drawing, doubled
 // or halved until the dots sit 12 to 48 pixels apart.
@@ -205,8 +200,8 @@ export const Preview = ({
   const [svg, setSVG] = useState<SVGSVGElement | null>(null);
   const form = Form.useContext();
 
-  // A held chord steps on an interval, so a change reads the live viewport from the
-  // form rather than the one captured when the hold started.
+  // A held key steps on each repeat, which can come before a render, so a change reads
+  // the live viewport from the form rather than the one of the last render.
   const setViewport = (change: (current: Viewport) => Partial<Viewport>) => {
     const current =
       form.get(path.data.previewViewport, { optional: true })?.value ??
@@ -317,31 +312,6 @@ export const Preview = ({
     setIsDragging(false);
     point(null);
   };
-
-  const repeat = useRef<ReturnType<typeof setInterval>>(null);
-  const stopRepeat = () => {
-    if (repeat.current == null) return;
-    clearInterval(repeat.current);
-    repeat.current = null;
-  };
-  useEffect(() => stopRepeat, [stopRepeat]);
-
-  Triggers.use({
-    triggers: FLATTENED_ZOOM_TRIGGERS,
-    enabled: spec.drawing.markup.length > 0,
-    callback: ({ triggers, stage }: Triggers.UseEvent) => {
-      if (stage === "end") return stopRepeat();
-      if (stage !== "start") return;
-      const mode = Triggers.determineMode(ZOOM_TRIGGERS, triggers);
-      if (mode === "reset") return handleFit();
-      if (mode !== "in" && mode !== "out") return;
-      const step = mode === "in" ? handleZoomIn : handleZoomOut;
-      step();
-      // A held chord keeps zooming, the way a held arrow key keeps scrolling.
-      stopRepeat();
-      repeat.current = setInterval(step, ZOOM_REPEAT.milliseconds);
-    },
-  });
 
   const onMount = (drawing: SVGGElement) => {
     setDrawingEl(drawing);
@@ -489,6 +459,17 @@ export const Preview = ({
               >
                 {isDarkMode ? <Icon.DarkMode /> : <Icon.LightMode />}
               </Button.Button>
+              <Shortcut.Handler
+                command={Diagram.ZOOM_COMMANDS.out}
+                onRun={handleZoomOut}
+                repeat
+              />
+              <Shortcut.Handler
+                command={Diagram.ZOOM_COMMANDS.in}
+                onRun={handleZoomIn}
+                repeat
+              />
+              <Shortcut.Handler command={Diagram.ZOOM_COMMANDS.fit} onRun={handleFit} />
               <Flex.Box pack x>
                 <Button.Button
                   onClick={handleZoomOut}

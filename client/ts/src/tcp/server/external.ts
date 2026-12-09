@@ -8,5 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/tcp/server/actions.gen";
+export * from "@/tcp/server/client";
 export * from "@/tcp/server/types.gen";
-export type { WhereInput } from "@/tcp/server/where.gen";
+export * from "@/tcp/server/where.gen";
