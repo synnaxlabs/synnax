@@ -173,8 +173,8 @@ describe("Canvas", () => {
       const recorder = canvasTest.record();
       canvasTest.stubHandoff([
         canvasTest.createGL().gl,
-        recorder.lower2d,
-        recorder.upper2d,
+        recorder.lower2d.raw,
+        recorder.upper2d.raw,
       ]);
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
         new DOMRect(0, 0, 200, 100),
