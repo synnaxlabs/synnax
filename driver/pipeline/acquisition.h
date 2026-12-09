@@ -192,8 +192,8 @@ class Acquisition final : public Base {
     const std::shared_ptr<Source> source;
     /// @brief the configuration for the Synnax writer.
     synnax::framer::WriterConfig writer_config;
-    /// @brief whether to reject writes when the writer does not have sufficient
-    /// authority over a channel. Defaults to true, which is correct for hardware
+    /// @brief whether the writer fails to open when another writer controls one of
+    /// its channels. Defaults to true, which is correct for hardware
     /// acquisition tasks where two tasks should never write to the same channels.
     /// Set to false for control-oriented tasks (e.g. Arc) where multiple writers
     /// may compete for the same channels at different authority levels and need
