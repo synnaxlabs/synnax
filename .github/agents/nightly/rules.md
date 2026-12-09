@@ -51,23 +51,27 @@ range:
 
 ## Batches
 
-Each PR is one batch: the fixes of your theme in one package, or in one top-level
-directory (such as `console/` or `site/`) when its packages are small, or mechanical
-fixes of one kind from several packages (below). Each PR costs a CI run, a review, and a
-merge queue slot, so a PR of a few lines wastes them.
+Each PR is one batch: the fixes of your theme in one area. An area is one package, or
+one top-level directory (such as `console/` or `site/`) when its packages are small.
+Each PR costs a CI run, a review, and about three merge queue runs, so a PR of a few
+lines wastes them.
 
+- **Open at most one PR per area a run.** Before you start a batch, list the files of
+  the PRs of this run and theme (`gh pr view <n> --json files`). When one of them
+  already changes the area, put the area's candidates in `not_reached` for the next run.
 - Keep one batch open at a time, and never start a batch while another has no PR. Add
   each fix to the open batch, commit it there, and push the branch, so a stop loses
   nothing. Then start the next batch from `main`.
 - Open the PR when the batch passes about 200 changed lines
-  (`git diff --shortstat main`), or when no candidate is left. Open it also when the
-  next fix is outside the batch's package or directory, unless the batch holds only
-  mechanical fixes of one kind, such as comment cuts or docs updates. Such a batch takes
-  the next fix of its kind from any package, since a PR of a few mechanical lines wastes
-  a review. A PR of a few lines is correct only for a fix that cannot wait, such as a
-  fault that fails CI on `main`.
-- Work the candidates of one package or directory together, so that each batch fills
-  before you move on.
+  (`git diff --shortstat main`), or when the area has no candidate left. Never let a
+  batch pass 400 changed lines: put a fix that would pass it in `not_reached`. A single
+  fix of over 400 lines opens no PR; name it in the report for a person to plan.
+- A batch of mechanical fixes of one kind, such as comment cuts or docs updates, takes
+  fixes from several areas until it passes about 200 lines. It is then the one PR of
+  each area it changes.
+- A PR of a few lines is correct only for a fix that cannot wait, such as a fault that
+  fails CI on `main`.
+- Work the candidates of one area together, so that each batch fills before you move on.
 - **The PR cap is 6 PRs a theme a run**, resumed sessions and earlier attempts of this
   run included. Before each PR, count the PRs you opened and the PRs whose body has the
   `Nightly run` line of this run and theme
@@ -102,8 +106,8 @@ theme starts with `not_reached`, under "Start here".
    fix only when the code you read shows it is wrong or unsafe, and say what showed it.
 3. Each PR holds one batch (see "Batches") and branches from `main`, or stacks on an
    open PR the change needs (root `AGENTS.md`, "PR shape"). Aim for about 200 changed
-   lines. Auto-merge skips every PR in a stack, the parent included, so name each PR of
-   a stack in the report for a person to queue.
+   lines, and never more than 400. Auto-merge skips every PR in a stack, the parent
+   included, so name each PR of a stack in the report for a person to queue.
 4. Keep each change mechanical. Change behavior only to remove the fault the theme
    names, such as a race. Never change stored shapes or wire formats, never bump
    versions, and never hand-edit generated code.

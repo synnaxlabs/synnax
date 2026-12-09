@@ -32,5 +32,6 @@ For each clone group:
 
 Batch the clone groups of one package in one PR ("Batches" above), and list each group
 in the body. Put the line count in the description, as in
-`Removes 240 lines (312 deleted, 72 added)`. Split a group of over about 200 changed
-lines by package into several PRs.
+`Removes 240 lines (312 deleted, 72 added)`. A group that spans packages goes into the
+batch of each package it changes. A group of over 400 changed lines in one package opens
+no PR ("Batches" above).
