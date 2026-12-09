@@ -120,13 +120,13 @@ func (m *move) run(ctx context.Context) error {
 	}
 	var p legacyProperties
 	if err = m.d.Properties.Unmarshal(&p); err != nil {
-		m.drop(errors.Wrap(err, "properties do not decode"))
+		m.dropDevice(errors.Wrap(err, "properties do not decode"))
 		return nil
 	}
 	next := cluster.Cluster{Key: key, Rack: m.d.Rack, Name: m.d.Name}
 	next.SetDefaults()
 	if next.Brokers, err = parseBrokers(p.Brokers); err != nil {
-		m.drop(err)
+		m.dropDevice(err)
 		return nil
 	}
 	if next.Reads, err = m.readsOf(ctx, key); err != nil {
@@ -149,7 +149,7 @@ func (m *move) run(ctx context.Context) error {
 			Delete(ctx, m.secrets...); dErr != nil {
 			return dErr
 		}
-		m.drop(err)
+		m.dropDevice(err)
 		return nil
 	}
 	if m.d.Group != nil {
@@ -164,7 +164,7 @@ func (m *move) run(ctx context.Context) error {
 	)
 }
 
-func (m *move) drop(reason error) { device.Drop(m.ins, m.d, reason.Error()) }
+func (m *move) dropDevice(reason error) { device.Drop(m.ins, m.d, reason.Error()) }
 
 // parseBrokers splits each host:port at its last colon and drops repeats. An IPv6
 // address with no brackets is a host with no port.

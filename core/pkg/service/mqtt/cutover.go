@@ -248,7 +248,7 @@ func (m *move) run(ctx context.Context) error {
 	}
 	p, err := parseLegacy(m.d)
 	if err != nil {
-		m.drop(err)
+		m.dropDevice(err)
 		return nil
 	}
 	next := m.newBroker(key, p)
@@ -318,11 +318,11 @@ func (m *move) discard(ctx context.Context, err error) error {
 		Delete(ctx, m.secrets...); dErr != nil {
 		return dErr
 	}
-	m.drop(err)
+	m.dropDevice(err)
 	return nil
 }
 
-func (m *move) drop(reason error) { device.Drop(m.ins, m.d, reason.Error()) }
+func (m *move) dropDevice(reason error) { device.Drop(m.ins, m.d, reason.Error()) }
 
 // readFile reads the file at path, with an error that wraps validate.ErrValidation, as
 // an unreadable file drops its device.

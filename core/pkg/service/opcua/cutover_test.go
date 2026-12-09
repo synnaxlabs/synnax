@@ -294,7 +294,7 @@ var _ = Describe("Cutover", func() {
 	It("Should drop a device whose endpoint is not OPC UA", func(
 		ctx SpecContext,
 	) {
-		dev := e.create(ctx, opcMake, map[string]any{
+		e.create(ctx, opcMake, map[string]any{
 			"endpoint": "http://localhost:4840",
 			"username": "operator",
 			"password": "hunter2",
@@ -309,7 +309,7 @@ var _ = Describe("Cutover", func() {
 		ctx SpecContext,
 	) {
 		pem, _ := certtestutil.NewPair()
-		dev := e.create(ctx, opcMake, map[string]any{
+		e.create(ctx, opcMake, map[string]any{
 			"endpoint":           "http://localhost:4840",
 			"security_mode":      "Sign",
 			"security_policy":    "Basic256Sha256",

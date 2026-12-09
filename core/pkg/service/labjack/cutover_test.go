@@ -544,7 +544,7 @@ var _ = Describe("Cutover", func() {
 		ctx SpecContext,
 	) {
 		keys := createChannels(ctx, 1)
-		d := createLegacy(ctx, legacy.Device{
+		createLegacy(ctx, legacy.Device{
 			Key:   "440010001",
 			Model: "LJM_dtT4",
 			Properties: msgpack.EncodedJSON{

@@ -163,13 +163,13 @@ func (m *move) run(ctx context.Context) error {
 		err = json.Unmarshal(b, &p)
 	}
 	if err != nil {
-		m.drop(errors.Wrap(err, "properties do not decode"))
+		m.dropDevice(errors.Wrap(err, "properties do not decode"))
 		return nil
 	}
 	next := server.Server{Key: key, Rack: m.d.Rack, Name: m.d.Name}
 	next.SetDefaults()
 	if next.Address, next.BasePath, err = parseLocation(m.d.Location); err != nil {
-		m.drop(err)
+		m.dropDevice(err)
 		return nil
 	}
 	next.Transport = transport(p)
@@ -197,7 +197,7 @@ func (m *move) run(ctx context.Context) error {
 			Delete(ctx, m.secrets...); err != nil {
 			return err
 		}
-		m.drop(err)
+		m.dropDevice(err)
 		return nil
 	}
 	if m.d.Group != nil {
@@ -215,7 +215,7 @@ func (m *move) run(ctx context.Context) error {
 	return m.bind(ctx, next.Key)
 }
 
-func (m *move) drop(reason error) { device.Drop(m.ins, m.d, reason.Error()) }
+func (m *move) dropDevice(reason error) { device.Drop(m.ins, m.d, reason.Error()) }
 
 func (m *move) warn(msg string) {
 	m.ins.L.Warn(msg, zap.String("key", m.d.Key), zap.String("name", m.d.Name))

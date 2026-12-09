@@ -165,7 +165,7 @@ var _ = Describe("Cutover", func() {
 
 	dropped := func(ctx SpecContext, props map[string]any) {
 		GinkgoHelper()
-		dev := create(ctx, "Modbus", props)
+		create(ctx, "Modbus", props)
 		svc := open(ctx)
 		Expect(svc.Servers.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 	}
