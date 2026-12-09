@@ -49,7 +49,18 @@ const mount = () => {
   m.frame();
   m.stats();
   m.recorder.clear();
-  return { ...m, sources };
+  return {
+    ...m,
+    sources,
+    hide: () =>
+      m.stack.driver.update(path, table.Table.TYPE, { region: REGION, visible: false }),
+    remove: () => m.stack.driver.delete(path),
+    // A WebGL restore rebuilds the 2D canvases, which wipes them.
+    restore: () => {
+      m.glCanvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
+      m.glCanvas.dispatchEvent(new Event("webglcontextrestored"));
+    },
+  };
 };
 
 const countGlyphs = (calls: { op: string }[]): number =>
@@ -74,6 +85,46 @@ describe("table render counts", () => {
     expect(frames).toHaveLength(1);
     expect(requests[KEY]).toMatchObject({ renders: 1, text: CELLS });
     // Each value is one glyph, which the text atlas copies onto the canvas.
+    expect(countGlyphs(m.recorder.upper2d.calls)).toBe(CELLS);
+  });
+
+  it("should draw every cell again when the 2D canvases restore", () => {
+    const m = mount();
+    m.restore();
+    m.recorder.clear();
+    m.frame();
+    const { requests } = m.stats();
+    expect(requests[KEY]).toMatchObject({ renders: 1, text: CELLS });
+    expect(countGlyphs(m.recorder.upper2d.calls)).toBe(CELLS);
+  });
+
+  it("should ask for no render when the 2D canvases restore while hidden", () => {
+    const m = mount();
+    m.hide();
+    m.frame();
+    m.stats();
+    m.restore();
+    m.frame();
+    expect(m.stats().requests[KEY]).toBeUndefined();
+  });
+
+  it("should ask for no render when the 2D canvases restore after a delete", () => {
+    const m = mount();
+    m.remove();
+    m.frame();
+    m.stats();
+    m.restore();
+    m.frame();
+    expect(m.stats().requests[KEY]).toBeUndefined();
+  });
+
+  it("should draw every cell once when the canvas resizes", () => {
+    const m = mount();
+    m.resize(box.construct(0, 0, 400, 600));
+    m.frame();
+    const { frames, requests } = m.stats();
+    expect(frames).toHaveLength(1);
+    expect(requests[KEY]).toMatchObject({ renders: 1, text: CELLS });
     expect(countGlyphs(m.recorder.upper2d.calls)).toBe(CELLS);
   });
 
