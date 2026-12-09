@@ -33,10 +33,12 @@ _VARIABLE = re.compile(
 )
 _SHELLS = {"bash", "sh", "zsh"}
 _HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)\s*(['\"]?)([A-Za-z_][\w-]*)\2")
-# A shell with no `-c` before a heredoc runs the heredoc as its script.
-_SHELL_READS = re.compile(
-    r"(^|[\s;&|(/])(bash|sh|zsh)((?!\s+-\w*c\b)\s+[^;&|\s]+)*\s*$"
-)
+# A shell with no `-c` and no script file runs a heredoc it reads as its script.
+_SHELL = r"(bash|sh|zsh)(\s+-(?![a-zA-Z]*c)[a-zA-Z]+)*"
+_SHELL_READS = re.compile(rf"(^|[\s;&|(/'\"]){_SHELL}\s*['\"]?\s*$")
+_PIPES_TO_SHELL = re.compile(rf"^[^;&]*\|\s*(\S*/)?{_SHELL}\s*($|[;&|)])")
+_GQL_BODY = re.compile(r"updatePullRequest\s*\(\s*input\s*:\s*\{[^}]*\bbody\s*:")
+_GQL_ID = re.compile(r"pullRequestId\s*:\s*(?:\"([^\"]+)\"|\$(\w+))")
 _KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "}"}
 _PREFIXES = {"sudo", "command", "exec", "time", "nohup", "builtin"}
 _SLOTS = {"go-slot", "node-slot", "bazel-slot"}
@@ -102,7 +104,8 @@ def _strip_heredocs(text: str, docs: list[str], scripts: list[str]) -> str:
                 body.append(lines[i])
                 i += 1
             docs.append("\n".join(body))
-            if _SHELL_READS.search(line[: m.start()]):
+            before, after = line[: m.start()], line[m.end() :]
+            if _SHELL_READS.search(before) or _PIPES_TO_SHELL.search(after):
                 scripts.append(docs[-1])
         i += 1
     return "\n".join(out)
@@ -317,7 +320,12 @@ def _read(line: Line, seg: Segment, path: str) -> str:
 
 def _texts(line: Line, seg: Segment) -> str:
     """Returns the text a gh command sends: inline values, heredocs, and files."""
-    parts = [line.text, *line.heredocs]
+    return f"{line.text}\n{_payload(line, seg)}"
+
+
+def _payload(line: Line, seg: Segment) -> str:
+    """Returns the heredocs of the line and the files a gh command reads."""
+    parts = list(line.heredocs)
     argv = seg.argv
     files: list[str] = []
     for i, arg in enumerate(argv):
@@ -499,11 +507,11 @@ def _api(args: list[str]) -> tuple[str, str]:
     return method, path
 
 
-def _current_body(seg: Segment, pr: str | None, repo: str | None) -> str | None:
+def _current_body(seg: Segment, args: list[str]) -> str | None:
+    """Returns the output of a gh call that prints a PR body, or None if it fails."""
     import subprocess  # Only this rare check needs it: it is slow to import.
 
-    cmd = ["gh", "pr", "view", *([pr] if pr else []), "--json", "body", "--jq", ".body"]
-    cmd += ["--repo", repo] if repo else []
+    cmd = ["gh", *args]
     try:
         out = subprocess.run(
             cmd, cwd=seg.cwd, capture_output=True, text=True, timeout=15, check=True
@@ -520,31 +528,53 @@ def _fetches_body(seg: Segment) -> bool:
     return args[0] == "api" and ".body" in (_value(args, "-q", "--jq") or "")
 
 
+def _node_lookup(seg: Segment, sent: str) -> list[str] | None:
+    """Returns the gh call that prints the body of the PR a mutation names."""
+    m = _GQL_ID.search(sent)
+    if m is None:
+        return None
+    node = m[1] or next(
+        (a.split("=", 1)[1] for a in seg.argv if a.startswith(f"{m[2]}=")), None
+    )
+    if node is None or "$" in node:
+        return None
+    query = f'query={{node(id:"{node}"){{... on PullRequest{{body}}}}}}'
+    return ["api", "graphql", "-f", query, "--jq", ".data.node.body"]
+
+
 def check_body(line: Line, seg: Segment) -> str | None:
     args = _gh(seg)
     if not args:
         return None
-    pr, repo, graphql = None, _repo(seg), False
+    lookup: list[str] | None
     if args[:2] == ["pr", "edit"]:
         flags = ("-b", "--body", "-F", "--body-file")
         if not any(
             a in flags or a.startswith(("--body=", "--body-file=")) for a in args
         ):
             return None
-        pr = next(iter(_positionals(args[2:], _EDIT_VALUED)), None)
+        pr = _positionals(args[2:], _EDIT_VALUED)[:1]
+        repo = _repo(seg)
+        lookup = ["pr", "view", *pr, "--json", "body", "--jq", ".body"]
+        lookup += ["--repo", repo] if repo else []
     elif args[0] == "api":
         method, path = _api(args)
+        sent = f"{' '.join(seg.argv)}\n{_payload(line, seg)}"
         if path == "graphql":
-            text = _texts(line, seg)
-            graphql = bool(re.search(r"updatePullRequest[\s\S]*body", text))
-            if not graphql:
+            if not _GQL_BODY.search(sent):
                 return None
+            lookup = _node_lookup(seg, sent)
         else:
-            m = re.search(r"repos/([^/]+/[^/]+)/(?:pulls|issues)/(\d+)$", path)
-            sends = any(a.startswith(("body=", "--input")) for a in args)
+            m = re.search(r"repos/(.+)/(?:pulls|issues)/(\d+)$", _expand(line, path))
+            inputs = any(a.startswith("--input") for a in args)
+            sends = any(a.startswith("body=") for a in args) or (
+                inputs and '"body"' in _payload(line, seg)
+            )
             if not (m and method == "PATCH" and sends):
                 return None
-            repo, pr = m[1], m[2]
+            repo = m[1] if re.fullmatch(r"[\w.-]+/[\w.-]+", m[1]) else _repo(seg)
+            lookup = ["pr", "view", m[2], "--json", "body", "--jq", ".body"]
+            lookup += ["--repo", repo] if repo else []
     else:
         return None
     if SEDOSAUR_START in _texts(line, seg):
@@ -552,10 +582,9 @@ def check_body(line: Line, seg: Segment) -> str | None:
     before = line.segments[: next(i for i, s in enumerate(line.segments) if s is seg)]
     if any(_fetches_body(s) and not _leaks(s) for s in before):
         return None
-    if not graphql:
-        current = _current_body(seg, pr, repo)
-        if current is None or SEDOSAUR_START not in current:
-            return None
+    current = _current_body(seg, lookup) if lookup else None
+    if current is None or SEDOSAUR_START not in current:
+        return None
     return (
         "This replaces the PR body, and the new body has no Sedosaur block "
         f"(`{SEDOSAUR_START}` to `<!-- /sedosaur_comment -->`), so it would drop the "

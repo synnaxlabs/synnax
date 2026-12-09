@@ -83,6 +83,8 @@ class TestForcePush:
             "bash <<'EOF'\ngit push --force\nEOF",
             "ssh host bash -s <<EOF\ngit push -f\nEOF",
             "jq . <<< '{}'\ngit push -f\nfoo",
+            "cat <<'EOF' | bash\ngit push --force\nEOF",
+            "ssh host 'bash -s' <<EOF\ngit push -f\nEOF",
         ],
     )
     def test_should_deny_a_force_push(self, hook: Hook, command: str) -> None:
@@ -101,6 +103,8 @@ class TestForcePush:
             "git rebase origin/main",
             'git commit -m "never use git push --force"',
             "grep -- --force file",
+            "bash script.sh <<'EOF'\ngit push -f\nEOF",
+            "cat <<'EOF' | bash -c 'cat'\ngit push -f\nEOF",
             "gh stack push",
             "gh stack sync",
             "gh stack rebase",
@@ -268,10 +272,11 @@ class TestBodyEdit:
     @pytest.mark.parametrize(
         "command",
         [
-            "gh api -X PATCH repos/o/r/pulls/5 --input - <<'EOF'\n{}\nEOF",
+            'gh api -X PATCH repos/o/r/pulls/5 --input - <<\'EOF\'\n{"body": "x"}\nEOF',
             "gh api -X PATCH repos/o/r/issues/5 -f body=x",
-            "gh api graphql -f query='mutation { updatePullRequest(input: "
-            '{body: "x"}) }\'',
+            "gh api -X PATCH repos/{owner}/{repo}/pulls/5 -f body=x",
+            "gh api -X PATCH repos/$REPO/pulls/5 -f body=x",
+            "R=o/r; gh api -X PATCH repos/$R/pulls/5 -f body=x",
             'gh pr edit 5 --body "New" && gh pr view 5 --json body --jq .body',
             "gh pr view 5 --json title,body; gh pr edit 5 --body x",
             'gh pr edit --body "New" 5',
@@ -281,6 +286,50 @@ class TestBodyEdit:
         self, hook: Hook, command: str
     ) -> None:
         assert hook.run(command) == "deny"
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "gh api graphql -f query='mutation { updatePullRequest(input: "
+            '{pullRequestId: "PR_1", body: "x"}) { pullRequest { id } } }\'',
+            "gh api graphql -f query='mutation($id: ID!) { updatePullRequest("
+            'input: {pullRequestId: $id, body: "x"}) { clientMutationId } }\' '
+            "-f id=PR_1",
+        ],
+    )
+    def test_should_deny_a_graphql_body_on_a_pr_with_a_block(
+        self, hook: Hook, command: str
+    ) -> None:
+        hook.gh.serve("api graphql", {"data": {"node": {"body": BLOCK}}})
+        assert hook.run(command) == "deny"
+        assert 'node(id:"PR_1")' in " ".join(hook.gh.calls()[-1])
+
+    def test_should_allow_a_graphql_body_on_a_pr_with_no_block(
+        self, hook: Hook
+    ) -> None:
+        hook.gh.serve("api graphql", {"data": {"node": {"body": "Fixes A."}}})
+        command = (
+            "gh api graphql -f query='mutation { updatePullRequest(input: "
+            '{pullRequestId: "PR_1", body: "x"}) { clientMutationId } }\''
+        )
+        assert hook.run(command) is None
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "gh api graphql -f query='mutation { updatePullRequest(input: "
+            '{pullRequestId: "PR_1", title: "x"}) { pullRequest { body } } }\'',
+            "gh api -X PATCH repos/o/r/pulls/5 --input - <<'EOF'\n"
+            '{"state": "closed"}\nEOF',
+            "gh api -X PATCH repos/o/r/pulls/5 --input - <<'EOF'\n"
+            '{"title": "x"}\nEOF',
+        ],
+    )
+    def test_should_allow_a_patch_that_keeps_the_body(
+        self, hook: Hook, command: str
+    ) -> None:
+        hook.gh.serve("api graphql", {"data": {"node": {"body": BLOCK}}})
+        assert hook.run(command) is None
 
     def test_should_look_up_the_named_repository(self, hook: Hook) -> None:
         hook.run("gh pr edit 5 -R other/repo --body x")
