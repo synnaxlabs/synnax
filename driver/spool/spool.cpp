@@ -638,10 +638,10 @@ void Writer::mark(const x::telem::Frame &frame) {
     const auto time = first_timestamp(this->header, frame);
     if (!time) return;
     if (this->marked.empty())
-        this->spool.order_.set_channels(this->key, this->header.channels);
+        this->spool.segment_order.set_channels(this->key, this->header.channels);
     for (const auto ch: channels)
         if (this->marked.insert(ch).second)
-            this->spool.order_.mark_segment(this->key, this->owner, ch, *time);
+            this->spool.segment_order.mark_segment(this->key, this->owner, ch, *time);
 }
 
 Writer::~Writer() {
@@ -666,7 +666,7 @@ x::errors::Error Writer::end_segment() {
         this->drop_unflushed();
         if (this->size == 0) {
             this->file.reset();
-            this->spool.order_.remove_segment(this->key);
+            this->spool.segment_order.remove_segment(this->key);
             if (const auto rm_err = x::fs::remove(this->spool.segment_path(this->key)))
                 err = x::errors::Error(
                     err,
@@ -842,7 +842,7 @@ x::errors::Error Writer::fail(
 x::errors::Error Writer::remove_segment() {
     // A segment without frames is useless to readers.
     this->file.reset();
-    this->spool.order_.remove_segment(this->key);
+    this->spool.segment_order.remove_segment(this->key);
     if (const auto rm_err = x::fs::remove(this->spool.segment_path(this->key)))
         this->failed = x::errors::Error(
             rm_err,
@@ -1080,7 +1080,7 @@ void Spool::share(const std::uint64_t key) {
         std::lock_guard lock(this->mu);
         this->held.erase(key);
     }
-    this->order_.give(key, Order::DRAINER);
+    this->segment_order.give(key, Order::DRAINER);
 }
 
 std::vector<std::uint64_t> Spool::claim(
@@ -1100,7 +1100,7 @@ std::vector<std::uint64_t> Spool::claim(
         claimed.push_back(key);
     }
     for (const auto key: claimed)
-        this->order_.give(key, owner);
+        this->segment_order.give(key, owner);
     return claimed;
 }
 
@@ -1294,7 +1294,7 @@ x::errors::Error Spool::remove(const std::uint64_t key) {
         );
     // The Core holds the frames of the segment, so they no longer hold back other
     // writers, also when the removal fails.
-    this->order_.remove_segment(key);
+    this->segment_order.remove_segment(key);
     // Windows removes the name of a file only once every handle to it closes.
     this->offsets.erase(key);
     if (const auto err = this->remove_files(key)) return err;
@@ -1303,7 +1303,7 @@ x::errors::Error Spool::remove(const std::uint64_t key) {
 }
 
 void Spool::forget(const std::uint64_t key) {
-    this->order_.remove_segment(key);
+    this->segment_order.remove_segment(key);
     std::lock_guard lock(this->mu);
     const auto it = this->closed.find(key);
     if (it == this->closed.end()) return;

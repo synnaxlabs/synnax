@@ -361,7 +361,7 @@ void live_latency(benchmark::State &state) {
             );
             if (const auto w_err = forwarder.write(fr))
                 throw std::runtime_error(w_err.message());
-            std::int64_t latency;
+            std::int64_t latency = -1;
             while ((latency = server->latency.load(std::memory_order_acquire)) < 0)
                 std::this_thread::yield();
             latencies.push_back(latency);

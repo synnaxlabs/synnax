@@ -3738,6 +3738,12 @@ TEST_F(ForwarderSpoolTest, DropsTheChannelsAWriterDidNotHoldDuringAnOutage) {
         ));
     ASSERT_NIL(high.set_authority({.keys = {}, .authorities = {0}}));
     *high_holds = false;
+    // Only the spooled frames of high mark channel 1 before low's later frames.
+    auto &order = this->spool->order();
+    const auto probe = order.owner();
+    ASSERT_EVENTUALLY_TRUE(
+        order.blocked(probe, {1}, base + x::telem::MILLISECOND * 12)
+    );
     const auto later = x::telem::TimeStamp::now();
     for (int i = 6; i <= 8; i++)
         ASSERT_NIL(
