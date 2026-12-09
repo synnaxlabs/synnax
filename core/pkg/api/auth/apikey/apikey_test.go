@@ -172,10 +172,16 @@ var _ = Describe("API key replay", func() {
 			APIKey: keys,
 			Seal:   seal,
 		}))
+		users := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[user.Key, user.User]{
+			DB:   other,
+			Name: string(resource.TypeUser),
+		}))
+		dave := user.User{Key: uuid.New(), Name: "dave"}
+		Expect(users.NewCreate().Entry(&dave).Exec(ctx, other)).To(Succeed())
 		Expect(other.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			k, _, err = keys.NewWriter(tx).Create(
 				ctx,
-				createUser(ctx, "dave-"+uuid.New().String(), "p").ResourceID(),
+				dave.ResourceID(),
 				"driver",
 				telem.NewTimeStamp(clock.Now().Add(time.Hour)),
 			)
