@@ -17,27 +17,34 @@ plans 10 PRs, and none may regress a benchmark under the gate of §4.1.
 
 ## 1 Motivation
 
-- **Each table compiles its own Gorp**: Go stencils generic code once per GC shape. Each
-  struct type is its own shape, and all pointer types share one. On `main` the Core
-  names 782 (package, entry type) pairs in Gorp type arguments (248 in packages, 534 in
-  specs, across 214 directories), plus 148 typed migrations. Each pair compiles its own
-  copy.
-- **The cost per pair is large**: the probe on `spike/sy-7431-pointer-decode`
-  (`gorp/zzproto`, `-race`, 3 runs, median) compiles 1 and 40 tables:
+- **Each package compiles its own Gorp**: Go stencils generic code once per GC shape and
+  compiles each instance again in every package that needs it. Each struct type is its
+  own shape, and all pointer types share one. A package that names `*service.Layer`
+  compiles every Gorp instance of the service layer. Measured on `main` with
+  `go tool nm` on the package archives (`gorp/zzproto/scripts` on
+  `spike/sy-7431-pointer-decode`):
 
-  | Use per table                | Value: 1 / 40 tables | Pointer: 1 / 40 tables | Saved per table |
-  | ---------------------------- | -------------------- | ---------------------- | --------------- |
-  | Index, filter, CRUD (broad)  | 0.81 s / 14.12 s     | 0.79 s / 6.83 s        | 0.19 s, 396 fn  |
-  | One retrieve by key (narrow) | 0.51 s / 4.89 s      | 0.45 s / 1.65 s        | 0.08 s, 147 fn  |
+  | Package build                  | Functions | Shaped Gorp bodies | Removed by pointers |
+  | ------------------------------ | --------- | ------------------ | ------------------- |
+  | `pkg/api/config`               | 66,482    | 32,532             | 17,147              |
+  | `pkg/api/label` external specs | 66,805    | 32,663             | 17,147              |
+  | `pkg/service` external specs   | 82,557    | 40,727             | 23,234              |
+  | `pkg/service/schematic` specs  | 14,841    | 6,412              | 3,539               |
+  | 436 sampled builds, in total   | 1,632,232 | 662,879            | 228,703             |
 
-  One table costs the same in both forms, because the pointer form still compiles one
-  shared copy per package build and key shape. So the gain comes only from the pairs
-  after the first in each package build: 150 to 470 of the 782, by how many key shapes a
-  build uses. At 0.08 to 0.19 s each, that is 12 to 90 s of compile CPU time, summed
-  over the parallel package builds of one `-race` build of the Core and its specs. It is
-  not wall time. `gorp.BindValues` (§3.2) adds a small copy per `T` back. Phase 1
-  measures the real figure on CI, and Phase 7 measures it again. The 40-table numbers in
-  the issue came from a spike package that does not build; these replace them.
+  "Removed" counts the bodies that differ only in a struct shape argument; with pointer
+  entries they become one body. Per-type wrappers and the other bodies stay.
+
+- **The removed bodies cost 13 to 17 CPU minutes per build**: the probe in
+  `gorp/zzproto` (`-race`) compiles one removed body in 0.48 ms (each added table: 0.19
+  s for 396 bodies). The Core test build has 79 test builds that import the service
+  layer or its test helpers (about 17,100 removed bodies each, 1.35 million in total),
+  417 other test builds (0.1 to 0.56 million, from the sampled specs), and about 180,000
+  in the 430 sampled non-test packages. That is 1.65 to 2.1 million bodies, or 13 to 17
+  minutes of compile CPU, summed over parallel package builds, not wall time. For scale,
+  SY-7423 measured 100 to 178 CPU minutes of Core compile per CI shard.
+  `gorp.BindValues` (§3.2) adds a small copy per `T` back. Phase 1 measures the real
+  figure on CI, and Phase 7 measures it again.
 
 - **Four faults block a switch**, each seen on `main`:
   - `types.Name[*T]` returns `*pkg.T` (`x/go/types/name.go:30`), so a pointer table
@@ -211,7 +218,7 @@ change.
 
 | Gain                                                     | Expected                                          | Phase |
 | -------------------------------------------------------- | ------------------------------------------------- | ----- |
-| One shared copy of Gorp code per key shape               | 12 to 90 s compile CPU per `-race` build          | 7     |
+| One shared copy of Gorp code per key shape               | 13 to 17 CPU minutes per `-race` Core test build  | 7     |
 | Value binds decode into the caller's elements            | one entry copy less per read entry                | 4, 7  |
 | A one-key read decodes into the caller's variable        | one allocation less per one-key read              | 4, 7  |
 | No boxing in the writer                                  | one allocation less per entry in a batch write    | 4, 7  |
