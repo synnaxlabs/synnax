@@ -1,0 +1,391 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+import json
+import re
+import subprocess
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from triage_failures import (
+    MAX_TESTS,
+    Result,
+    Sweep,
+    digest,
+    failed_jobs,
+    summary,
+    sweep,
+    watched,
+    window,
+)
+
+ROOT = Path(__file__).resolve().parents[3]
+FLAKES = json.loads((ROOT / ".github" / "flakes.json").read_text())
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "failure_log"
+REPO = "synnaxlabs/synnax"
+URL = f"https://github.com/{REPO}"
+SINCE = datetime.fromisoformat("2026-12-09T15:00:00+00:00")
+UNTIL = SINCE + timedelta(minutes=30)
+QUEUE = "gh-readonly-queue/main/pr-10735-39bcfc903e943677ac9038f32a44c3d96e23a07f"
+LOST = "The self-hosted runner: bot-3 lost communication with the server."
+BAZEL = "//driver/modbus/device:device_test                FAILED in 7.1s\n"
+
+
+def fixture(name: str) -> str:
+    return (FIXTURES / f"{name}.txt").read_text()
+
+
+def run(id: int = 1, **fields: Any) -> dict[str, Any]:
+    return {
+        "id": id,
+        "name": "CI",
+        "path": ".github/workflows/ci.yaml",
+        "event": "merge_group",
+        "status": "completed",
+        "conclusion": "cancelled",
+        "run_attempt": 1,
+        "head_branch": QUEUE,
+        "head_sha": "39bcfc9",
+        "updated_at": "2026-12-09T15:10:00Z",
+        "html_url": f"{URL}/actions/runs/{id}",
+        "workflow_id": 7,
+        "display_title": "Merge group",
+        **fields,
+    }
+
+
+def job(
+    id: int, name: str, conclusion: str = "failure", runner: int = 9
+) -> dict[str, Any]:
+    return {
+        "id": id,
+        "name": name,
+        "conclusion": conclusion,
+        "runner_id": runner,
+        "html_url": f"{URL}/actions/runs/1/job/{id}",
+    }
+
+
+def lines(*rows: dict[str, Any]) -> str:
+    return "".join(json.dumps(r) + "\n" for r in rows)
+
+
+class Api:
+    """Answers `gh api` calls from routes: a pattern of the path and its output, or an
+    exception to raise. It keeps the calls."""
+
+    def __init__(self, routes: dict[str, str | Exception]) -> None:
+        self.routes = routes
+        self.calls: list[tuple[str, ...]] = []
+
+    def __call__(self, *args: str) -> str:
+        self.calls.append(args)
+        for pattern, out in self.routes.items():
+            if re.search(pattern, args[0]):
+                if isinstance(out, Exception):
+                    raise out
+                return out
+        raise AssertionError(f"unexpected request {args}")
+
+    def posted(self, pattern: str) -> list[tuple[str, ...]]:
+        return [c for c in self.calls if "POST" in c and re.search(pattern, c[0])]
+
+
+MISSING = subprocess.CalledProcessError(1, "gh")
+EMPTY = {
+    r"issues\?labels=flake": "",
+    r"^search/issues": "",
+    r"rerun-failed-jobs$": "",
+    r"annotations$": "",
+}
+
+
+def api(
+    runs: list[dict[str, Any]], jobs: list[dict[str, Any]], log: str, **more: Any
+) -> Api:
+    routes: dict[str, str | Exception] = {
+        r"workflows/ci\.yaml/runs\?event=merge_group": lines(*runs),
+        r"workflows/nightly\.yaml/runs\?event=schedule": "",
+        r"actions/runs\?event=push": "",
+        r"runs/1/jobs": lines(*jobs),
+        r"jobs/\d+/logs$": log,
+        **EMPTY,
+        **more,
+    }
+    return Api(routes)
+
+
+def run_sweep(fake: Api, dry_run: bool = False) -> tuple[Sweep, Result]:
+    sweeper = Sweep(fake, REPO, FLAKES, dry_run)
+    return sweeper, sweep(sweeper, SINCE, UNTIL)
+
+
+class TestWindow:
+    def test_should_start_at_the_last_successful_sweep(self) -> None:
+        fake = Api(
+            {
+                r"runs/42$": "2026-12-09T15:30:00Z",
+                r"report\.ci-failures\.yaml/runs": "2026-12-09T15:00:00Z\n",
+            }
+        )
+        assert window(fake, REPO, 42) == (SINCE, UNTIL)
+
+    def test_should_look_back_30_minutes_on_the_first_sweep(self) -> None:
+        fake = Api({r"runs/42$": "2026-12-09T15:30:00Z", r"report\.": ""})
+        assert window(fake, REPO, 42) == (SINCE, UNTIL)
+
+    def test_should_look_back_at_most_6_hours(self) -> None:
+        fake = Api(
+            {r"runs/42$": "2026-12-09T15:30:00Z", r"report\.": "2026-12-01T00:00:00Z"}
+        )
+        assert window(fake, REPO, 42)[0] == UNTIL - timedelta(hours=6)
+
+
+class TestWatched:
+    def test_should_keep_a_cancelled_merge_queue_run_in_the_window(self) -> None:
+        assert watched(run(), SINCE, UNTIL)
+
+    def test_should_drop_a_run_that_ended_after_the_window(self) -> None:
+        assert not watched(run(updated_at="2026-12-09T15:30:00Z"), SINCE, UNTIL)
+
+    def test_should_drop_a_cancelled_scheduled_run(self) -> None:
+        assert not watched(run(event="schedule"), SINCE, UNTIL)
+
+    def test_should_keep_a_startup_failure(self) -> None:
+        assert watched(
+            run(event="schedule", conclusion="startup_failure"), SINCE, UNTIL
+        )
+
+    def test_should_drop_an_agent_workflow(self) -> None:
+        agent = run(
+            event="push",
+            conclusion="failure",
+            path=".github/workflows/agent.shepherd.yaml",
+        )
+        assert not watched(agent, SINCE, UNTIL)
+
+
+class TestFailedJobs:
+    def test_should_skip_the_gate_jobs(self) -> None:
+        jobs = [job(1, "OK"), job(2, "Fail fast"), job(3, "CI / OK")]
+        assert failed_jobs(run(conclusion="failure", event="schedule"), jobs) == []
+
+    def test_should_skip_jobs_that_fail_fast_cancelled(self) -> None:
+        jobs = [job(1, "console / Test", "cancelled"), job(2, "core / Test")]
+        assert [j["id"] for j in failed_jobs(run(), jobs)] == [2]
+
+    def test_should_keep_a_nightly_job_that_reached_its_timeout(self) -> None:
+        nightly = run(event="schedule", conclusion="failure")
+        jobs = [job(1, "core / Test", "cancelled"), job(2, "x", "cancelled", runner=0)]
+        assert [j["id"] for j in failed_jobs(nightly, jobs)] == [1]
+
+
+class TestSweep:
+    def test_should_rerun_a_merge_group_that_only_lost_a_runner(self) -> None:
+        fake = api(
+            [run()],
+            [job(5, "core / Test (ubuntu-latest, 1/3)")],
+            "",
+            **{r"annotations$": LOST, r"git/ref/heads/gh-readonly-queue": "{}"},
+        )
+        _, result = run_sweep(fake)
+        assert [f.category for f in result.failures] == ["infra"]
+        assert result.reruns == {1: "rerun"}
+        assert len(fake.posted(r"runs/1/rerun-failed-jobs$")) == 1
+        assert digest(result, SINCE, URL) is None
+
+    def test_should_not_rerun_when_the_merge_group_is_gone(self) -> None:
+        fake = api(
+            [run()],
+            [job(5, "core / Test")],
+            fixture("disk_full"),
+            **{r"git/ref/heads/": MISSING},
+        )
+        _, result = run_sweep(fake)
+        assert result.reruns == {1: "not rerun: the merge group is gone"}
+        assert fake.posted("rerun") == []
+        text = digest(result, SINCE, URL)
+        assert text is not None
+        assert "*Infra*" in text
+        assert "disk full" in text
+
+    def test_should_not_rerun_a_second_attempt(self) -> None:
+        fake = api([run(run_attempt=2)], [job(5, "core / Test")], fixture("disk_full"))
+        _, result = run_sweep(fake)
+        assert result.reruns == {1: "not rerun: it was rerun before"}
+
+    def test_should_not_rerun_an_old_nightly(self) -> None:
+        nightly = run(event="schedule", conclusion="failure", head_branch="main")
+        fake = api(
+            [],
+            [job(5, "Build (windows-build-bot)")],
+            fixture("action_timeout"),
+            **{
+                r"workflows/nightly\.yaml/runs\?event=schedule": lines(nightly),
+                r"workflows/7/runs\?branch=main&event=schedule": "99\n",
+            },
+        )
+        _, result = run_sweep(fake)
+        assert result.reruns == {1: "not rerun: a newer run exists"}
+
+    def test_should_skip_a_job_that_failed_on_its_own_pull_request(self) -> None:
+        name = "Integration / Test (ubuntu) / console-2"
+        fake = api(
+            [run()],
+            [job(5, name)],
+            fixture("integration"),
+            **{
+                r"pulls/10735$": "abc\n",
+                r"ci\.yaml/runs\?head_sha=abc": "2\n",
+                r"runs/2/jobs": lines(job(8, name)),
+            },
+        )
+        _, result = run_sweep(fake)
+        assert [(f.category, f.note) for f in result.failures] == [
+            ("own", "also failed on #10735")
+        ]
+        assert fake.posted("issues") == []
+        assert digest(result, SINCE, URL) is None
+
+    def test_should_drop_a_job_whose_group_left_the_queue(self) -> None:
+        fake = api(
+            [run()], [job(5, "Integration / Wait for turn")], fixture("wait_for_turn")
+        )
+        _, result = run_sweep(fake)
+        assert result.failures == []
+        assert result.reruns == {}
+
+    def test_should_file_one_issue_for_a_new_test(self) -> None:
+        nightly = run(event="schedule", conclusion="failure", head_branch="main")
+        jobs = [
+            job(5, "Cesium / Test (windows-latest)"),
+            job(6, "Cesium / Test (macos)"),
+        ]
+        fake = api(
+            [],
+            jobs,
+            fixture("ginkgo"),
+            **{
+                r"workflows/nightly\.yaml/runs\?event=schedule": lines(nightly),
+                r"^repos/synnaxlabs/synnax/issues$": "77\n",
+                r"issues/77/comments$": "{}",
+            },
+        )
+        sweeper, result = run_sweep(fake)
+        key = (
+            "cesium/internal/segment/read_test.go: Reader osFS Should read with no"
+            " allocation"
+        )
+        assert [(f.category, f.issue) for f in result.failures] == [
+            ("new", 77),
+            ("new", 77),
+        ]
+        [create] = fake.posted(r"issues$")
+        assert f"title=Flaky test: {key}" in create
+        assert "labels[]=flake" in create
+        body = next(a for a in create if a.startswith("body="))
+        assert f"<!-- flake-key: {key} -->" in body
+        assert "Should read with no allocation" in body
+        assert len(fake.posted(r"issues/77/comments$")) == 1
+        assert sweeper.touched == [
+            {"number": 77, "key": key, "new": True},
+            {"number": 77, "key": key, "new": False},
+        ]
+        text = digest(result, SINCE, URL)
+        assert text is not None
+        assert text.startswith("*CI failures since 15:00 UTC*\n*New*\n")
+        assert f"<{URL}/issues/77|#77>" in text
+
+    def test_should_comment_on_the_open_issue_of_a_known_flake(self) -> None:
+        key = "integration task/ni_counter_read_forms"
+        issue = {"number": 12, "body": f"<!-- flake-key: {key} -->\nOld."}
+        fake = api(
+            [run()],
+            [job(5, "Integration / Test (ubuntu) / driver")],
+            fixture("integration"),
+            **{
+                r"issues\?labels=flake": lines(issue),
+                r"pulls/10735$": "abc\n",
+                r"ci\.yaml/runs\?head_sha=abc": "\n",
+                r"issues/12/comments$": "{}",
+            },
+        )
+        _, result = run_sweep(fake)
+        assert [(f.category, f.note, f.issue) for f in result.failures] == [
+            ("known", "issue #12", 12)
+        ]
+        assert fake.posted(r"issues$") == []
+
+    def test_should_call_a_test_in_the_flake_list_known(self) -> None:
+        nightly = run(event="schedule", conclusion="failure", head_branch="main")
+        fake = api(
+            [],
+            [job(5, "driver / Test")],
+            BAZEL,
+            **{
+                r"workflows/nightly\.yaml/runs\?event=schedule": lines(nightly),
+                r"^search/issues": lines({"number": 8964, "title": "Fix device_test"}),
+                r"^repos/synnaxlabs/synnax/issues$": "78\n",
+            },
+        )
+        _, result = run_sweep(fake)
+        [failure] = result.failures
+        assert failure.category == "known"
+        assert failure.note.startswith("fix open in #8964; fixed 4 times before (#4046")
+
+    def test_should_file_no_issues_when_many_tests_failed(self) -> None:
+        nightly = run(event="schedule", conclusion="failure", head_branch="main")
+        fake = api(
+            [],
+            [job(5, "TypeScript client / Test")],
+            fixture("vitest_many"),
+            **{r"workflows/nightly\.yaml/runs\?event=schedule": lines(nightly)},
+        )
+        _, result = run_sweep(fake)
+        assert [(f.category, f.note) for f in result.failures] == [
+            ("new", f"{MAX_TESTS + 3} tests failed")
+        ]
+        assert fake.posted("issues") == []
+
+    def test_should_report_a_startup_failure(self) -> None:
+        nightly = run(event="schedule", conclusion="startup_failure", name="Nightly")
+        fake = api(
+            [],
+            [],
+            "",
+            **{r"workflows/nightly\.yaml/runs\?event=schedule": lines(nightly)},
+        )
+        _, result = run_sweep(fake)
+        assert [(f.category, f.what()) for f in result.failures] == [
+            ("new", "startup failure")
+        ]
+
+    def test_should_change_nothing_in_a_dry_run(self) -> None:
+        nightly = run(event="schedule", conclusion="failure", head_branch="main")
+        fake = api(
+            [],
+            [job(5, "Cesium / Test")],
+            fixture("ginkgo"),
+            **{r"workflows/nightly\.yaml/runs\?event=schedule": lines(nightly)},
+        )
+        run_sweep(fake, dry_run=True)
+        assert [c for c in fake.calls if "POST" in c] == []
+
+    def test_should_go_on_after_a_failed_request(self) -> None:
+        fake = api([run(1), run(3)], [job(5, "core / Test")], fixture("disk_full"))
+        fake.routes = {r"runs/3/jobs": MISSING, r"git/ref": "{}", **fake.routes}
+        _, result = run_sweep(fake)
+        assert result.errors == [3]
+        assert result.reruns == {1: "rerun"}
+
+
+class TestSummary:
+    def test_should_say_when_nothing_failed(self) -> None:
+        assert summary(Result()) == "No failed jobs.\n"
