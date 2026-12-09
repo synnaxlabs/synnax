@@ -267,13 +267,6 @@ const reduceCreateWindow = (
 
   group(s.config.debug, "reducer create window");
 
-  const mainWin = s.windows.main;
-  payload.position = maybePositionInCenter(
-    mainWin,
-    payload.position,
-    payload.size ?? s.config.defaultWindowProps.size,
-  );
-
   if (key in s.keyLabels) {
     log(s.config.debug, "window already exists, un-minimize and focus it");
     const existingLabel = s.keyLabels[payload.key];
@@ -284,6 +277,13 @@ const reduceCreateWindow = (
     groupEnd(s.config.debug);
     return;
   }
+
+  const mainWin = s.windows.main;
+  payload.position = maybePositionInCenter(
+    mainWin,
+    payload.position,
+    payload.size ?? s.config.defaultWindowProps.size,
+  );
 
   const [availableLabel, available] = Object.entries(s.windows).find(
     ([, w]) => !w.reserved,
