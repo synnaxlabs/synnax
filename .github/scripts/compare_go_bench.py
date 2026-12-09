@@ -244,8 +244,8 @@ def table(results: dict[str, dict[str, dict[str, Measure]]]) -> str:
             rows.append((not bad, pkg_id, name, f"| `{pkg_id}` | `{name}` | {cells} |"))
     return "\n".join(
         [
-            "Medians of base → head. Bold regresses: more allocations, or time or bytes "
-            "over 2% and 20 ns or 16 B with p < 0.05.",
+            "Medians of base → head. Bold regresses: more allocations, or time or "
+            "bytes over 2% and 20 ns or 16 B with p < 0.05.",
             "",
             "| Package | Benchmark | Time | Bytes | Allocations |",
             "| --- | --- | --- | --- | --- |",

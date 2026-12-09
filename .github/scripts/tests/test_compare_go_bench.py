@@ -53,7 +53,7 @@ class TestRegressed:
     """Tests for the gate of each unit."""
 
     @pytest.mark.parametrize(
-        "unit, measure, expected",
+        ("unit", "measure", "expected"),
         [
             ("allocs/op", Measure(5, 6, 1.0), True),
             ("allocs/op", Measure(5, 5, 0.0), False),
@@ -108,5 +108,6 @@ class TestTable:
             }
         )
         rows = [line for line in report.splitlines() if line.startswith("| `")]
-        assert "`B`" in rows[0] and "**5 → 6 (+20.0%)**" in rows[0]
+        assert "`B`" in rows[0]
+        assert "**5 → 6 (+20.0%)**" in rows[0]
         assert "`A`" in rows[1]
