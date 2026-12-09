@@ -970,6 +970,72 @@ export sequence s {
 			Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{3}))
 		})
 
+		DescribeTable(
+			"Should start the sequence that a call passes to an exported stage",
+			func(ctx SpecContext, source string, value int64) {
+				modules := map[string]string{"m": `
+offset i64 := 5
+
+export sequence fill(out chan i64, value i64) {
+    stage open {
+        value + offset -> out
+    }
+    stage close {
+        value + offset + 10 -> out
+    }
+}
+
+export stage monitor(run sequence) {
+    trig2 == 1 => run.close
+}
+
+export a := fill(fn_out, 1)
+`}
+				h := newModuleRuntimeHarness(
+					ctx, "import m\n"+source, modules, resolver, digests...,
+				)
+				defer h.Close(ctx)
+				out := send(ctx, h, trig, 1)
+				Expect(written(out, fnOut)).To(BeFalse())
+				out = send(ctx, h, trig2, 1)
+				Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{value}))
+			},
+			Entry("as a variable that the module exports",
+				"trig == 1 => m.monitor(m.a)", int64(16)),
+			Entry("as a variable of the program",
+				"b := m.fill(fn_out, 2)\ntrig == 1 => m.monitor(b)", int64(17)),
+			Entry("as a call of a sequence that the module exports",
+				"trig == 1 => m.monitor(m.fill(fn_out, 3))", int64(18)),
+		)
+
+		It("Should go to the step an exported stage gets from an inline call", func(
+			ctx SpecContext,
+		) {
+			h := newModuleRuntimeHarness(ctx, `
+import m
+
+sequence main {
+    stage press {
+        inline m.watch(vent)
+    }
+    stage vent {
+        9 -> fn_out
+    }
+}
+
+trig == 1 => main
+`, map[string]string{"m": `
+export stage watch(target stage) {
+    trig2 == 1 => target
+}
+`}, resolver, digests...)
+			defer h.Close(ctx)
+			out := send(ctx, h, trig, 1)
+			Expect(written(out, fnOut)).To(BeFalse())
+			out = send(ctx, h, trig2, 1)
+			Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{9}))
+		})
+
 		Describe("An exported variable that names a copy of a body", func() {
 			modules := map[string]string{"m": `
 offset i64 := 5

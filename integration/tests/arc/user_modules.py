@@ -65,6 +65,14 @@ export sequence restart {
 }
 
 export restart_copy := restart
+
+export stage skip(run sequence) {
+    um_param_skip => run.second
+}
+
+export stage follow(target stage) {
+    um_param_next => target
+}
 """
 
 # A flow of the variable of this module starts a variable that the library exports.
@@ -135,6 +143,20 @@ stage um_copy_holder {
 }
 
 um_copy_inline_go == 1 => um_copy_holder
+
+um_start == 1 => $library.skip($library.scaled(um_param_scaled, 3))
+
+sequence um_param_main {
+    stage first {
+        1 -> um_param_at
+        inline $library.follow(second)
+    }
+    stage second {
+        2 -> um_param_at
+    }
+}
+
+um_start == 1 => um_param_main
 """)
 
 
@@ -170,6 +192,11 @@ class UserModules(ArcCase):
     10. A variable of the library and a variable of a module that imports the
         library each hold a flow that starts an exported variable. A third trigger
         starts each copy again from its ``first`` stage.
+    11. The library exports a stage with a sequence parameter and a stage with a
+        stage parameter. A call passes a call of an exported sequence to the first,
+        and a trigger starts that copy of the sequence at its ``second`` stage. An
+        inline call passes a stage of a sequence of the automation to the second,
+        and a trigger sends that sequence to the stage.
     """
 
     arc_source = AUTOMATION_SOURCE.template
@@ -186,6 +213,8 @@ class UserModules(ArcCase):
         "um_copy_scaled",
         "um_copy_quiet",
         "um_copy_inline",
+        "um_param_scaled",
+        "um_param_at",
     ]
 
     def setup(self) -> None:
@@ -204,6 +233,12 @@ class UserModules(ArcCase):
             create_virtual_channel(self.client, name, data_type=sy.DataType.INT64)
         for name in ("um_copy_skip", "um_copy_inline_go", "um_copy_restart"):
             create_virtual_channel(self.client, name, data_type=sy.DataType.UINT8)
+        for name in ("um_param_skip", "um_param_next"):
+            create_virtual_channel(self.client, name, data_type=sy.DataType.BOOLEAN)
+        create_virtual_channel(self.client, "um_param_at", data_type=sy.DataType.UINT8)
+        create_virtual_channel(
+            self.client, "um_param_scaled", data_type=sy.DataType.INT64
+        )
         super().setup()
         self.set_manual_timeout(60)
 
@@ -317,6 +352,7 @@ class UserModules(ArcCase):
         self.log("Waiting for the chain stage to double it and add one")
         self.wait_for_eq("um_var_out", 85, timeout=5 * sy.TimeSpan.SECOND)
         self._verify_exported_copies()
+        self._verify_exported_parameters()
 
     def _verify_exported_copies(self) -> None:
         timeout = 5 * sy.TimeSpan.SECOND
@@ -335,3 +371,15 @@ class UserModules(ArcCase):
         self.writer.write("um_copy_restart", 1)
         self.wait_for_eq("um_copy_plain", 1, timeout=timeout)
         self.wait_for_eq("um_copy_scaled", 5, timeout=timeout)
+
+    def _verify_exported_parameters(self) -> None:
+        timeout = 5 * sy.TimeSpan.SECOND
+        if self.read_tlm("um_param_scaled") is not None:
+            self.fail("The copy of scaled started before um_param_skip")
+        self.log("Starting the copy of scaled that the call passes at its second stage")
+        self.writer.write("um_param_skip", 1)
+        self.wait_for_eq("um_param_scaled", 6, timeout=timeout)
+        self.log("Sending um_param_main to the stage that its inline call passes")
+        self.wait_for_eq("um_param_at", 1, timeout=timeout)
+        self.writer.write("um_param_next", 1)
+        self.wait_for_eq("um_param_at", 2, timeout=timeout)

@@ -104,6 +104,7 @@ func extractSemanticTokens(
 	importIdents := importContextIdents(allTokens)
 	channels := pathChannelIdents(ctx, allTokens, importIdents, docIR)
 	members := pathMemberIdents(ctx, allTokens, importIdents, docIR.Symbols)
+	parameterMembers := parameterMemberIdents(allTokens, importIdents, docIR)
 	var tokens []lsp.Token
 	// Track prev/next token types so classifyToken can handle qualified names (e.g.,
 	// control.set_authority).
@@ -125,6 +126,11 @@ func extractSemanticTokens(
 		}
 		if member, ok := members[i]; ok {
 			tokens = appendTokenPerLine(tokens, t, *mapSymbolKind(member.Kind))
+			continue
+		}
+		// A member of a stage or sequence parameter is a stage or a sequence.
+		if parameterMembers.Contains(i) {
+			tokens = appendTokenPerLine(tokens, t, SemanticTokenTypeFunction)
 			continue
 		}
 		var prevType, nextType int
@@ -179,6 +185,31 @@ func pathChannelIdents(
 			out = make(set.Set[int])
 		}
 		out.Add(p.idents...)
+	}
+	return out
+}
+
+// parameterMemberIdents returns the index of each identifier in tokens that names a
+// member of a stage or sequence parameter.
+func parameterMemberIdents(
+	tokens []antlr.Token,
+	imports set.Set[int],
+	docIR ir.IR,
+) set.Set[int] {
+	if docIR.Symbols == nil {
+		return nil
+	}
+	var out set.Set[int]
+	for _, p := range barePaths(tokens, imports) {
+		first := tokens[p.idents[0]]
+		scope := symbol.ScopeAt(docIR.Symbols, first.GetLine(), first.GetColumn())
+		if scope.BodyInput(p.name.Head) == nil {
+			continue
+		}
+		if out == nil {
+			out = make(set.Set[int])
+		}
+		out.Add(p.idents[1:]...)
 	}
 	return out
 }

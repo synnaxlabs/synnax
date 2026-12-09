@@ -794,6 +794,89 @@ sequence pong {
     }
 }
 pb_start => ping_var
+
+// ──── a stage of the caller as an argument ────
+stage arg_watch(level chan f32, target stage) {
+    level > 10 => target
+}
+sequence arg_main {
+    stage press {
+        1 -> pb_arg_step_at
+        inline arg_watch(pb_arg_step_level, vent)
+    }
+    stage vent {
+        2 -> pb_arg_step_at
+    }
+}
+pb_start => arg_main
+
+// ──── a call of a sequence as an argument ────
+sequence arg_cycle(at chan f32, level chan f32, echo chan f32) {
+    stage low {
+        1 -> at
+        level -> echo
+        level > 10 => next
+    }
+    stage high {
+        2 -> at
+    }
+}
+stage arg_skip(go chan bool, alive chan f32, run sequence) {
+    pb_arg_probe -> alive
+    go => run.high
+}
+pb_start => arg_skip(
+    pb_arg_own_go_a,
+    pb_arg_own_alive_a,
+    arg_cycle(pb_arg_own_at_a, pb_arg_own_level, pb_arg_own_echo_a)
+)
+pb_start => arg_skip(
+    pb_arg_own_go_b,
+    pb_arg_own_alive_b,
+    arg_cycle(pb_arg_own_at_b, pb_arg_own_level, pb_arg_own_echo_b)
+)
+
+// ──── a variable as an argument ────
+arg_var := arg_cycle(pb_arg_var_at, pb_arg_var_level, pb_arg_var_echo)
+pb_start => arg_var
+pb_start => arg_skip(pb_arg_var_go, pb_arg_var_alive, arg_var)
+
+// ──── a sequence by its name as an argument ────
+sequence arg_named {
+    stage low {
+        1 -> pb_arg_named_at
+        pb_arg_named_level > 10 => next
+    }
+    stage high {
+        2 -> pb_arg_named_at
+    }
+}
+stage arg_start(go chan bool, run sequence) {
+    go => run
+}
+pb_start => arg_start(pb_arg_named_go, arg_named)
+
+// ──── inline of a parameter ────
+stage arg_inline(run sequence) {
+    inline run
+}
+stage arg_inline_high(run sequence) {
+    inline run.high
+}
+arg_inl := arg_cycle(pb_arg_inl_top_at, pb_arg_inl_level, pb_arg_inl_top_echo)
+pb_arg_inl_go => arg_inline(arg_inl)
+pb_arg_inl_go => arg_inline_high(
+    arg_cycle(pb_arg_inl_end_at, pb_arg_inl_level, pb_arg_inl_end_echo)
+)
+
+// ──── a parameter as an argument ────
+stage arg_outer(go chan bool, run sequence) {
+    inline arg_start(go, run)
+}
+pb_start => arg_outer(
+    pb_arg_pass_go,
+    arg_cycle(pb_arg_pass_at, pb_arg_pass_level, pb_arg_pass_echo)
+)
 """)
 
 BOOL = sy.DataType.BOOLEAN
@@ -864,6 +947,19 @@ INPUTS: dict[str, sy.DataType] = {
     "pb_away_next": BOOL,
     "pb_ping_go": BOOL,
     "pb_pong_go": BOOL,
+    "pb_arg_step_level": F32,
+    "pb_arg_probe": F32,
+    "pb_arg_own_go_a": BOOL,
+    "pb_arg_own_go_b": BOOL,
+    "pb_arg_own_level": F32,
+    "pb_arg_var_go": BOOL,
+    "pb_arg_var_level": F32,
+    "pb_arg_named_go": BOOL,
+    "pb_arg_named_level": F32,
+    "pb_arg_inl_go": BOOL,
+    "pb_arg_inl_level": F32,
+    "pb_arg_pass_go": BOOL,
+    "pb_arg_pass_level": F32,
 }
 
 # The automation writes these channels, and the case reads them.
@@ -976,6 +1072,23 @@ OUTPUTS: dict[str, sy.DataType] = {
     "pb_back_at": F32,
     "pb_away_at": F32,
     "pb_ping_at": F32,
+    "pb_arg_step_at": F32,
+    "pb_arg_own_alive_a": F32,
+    "pb_arg_own_alive_b": F32,
+    "pb_arg_own_at_a": F32,
+    "pb_arg_own_at_b": F32,
+    "pb_arg_own_echo_a": F32,
+    "pb_arg_own_echo_b": F32,
+    "pb_arg_var_alive": F32,
+    "pb_arg_var_at": F32,
+    "pb_arg_var_echo": F32,
+    "pb_arg_named_at": F32,
+    "pb_arg_inl_top_at": F32,
+    "pb_arg_inl_top_echo": F32,
+    "pb_arg_inl_end_at": F32,
+    "pb_arg_inl_end_echo": F32,
+    "pb_arg_pass_at": F32,
+    "pb_arg_pass_echo": F32,
 }
 OUTPUTS |= {line.channel: BOOL for line in EXITS}
 OUTPUTS |= {line.alive: F32 for line in EXITS}
@@ -1094,6 +1207,23 @@ class ParameterizedBodies(ArcCase):
         the second sequence starts a stage of the first through the variable.
     38. Two variables name two sequences, and a line in each sequence starts the
         other variable. Each line starts the copy of the other sequence.
+    39. An inline call passes a stage of its sequence to a stage parameter. A line
+        of the called stage names the parameter, and the sequence goes to that
+        stage.
+    40. Two calls of one stage each pass a call of one sequence to a sequence
+        parameter. Each call has its own copy of the sequence. A line that names a
+        stage of the parameter starts that copy of the sequence at the stage, and
+        the stage that holds the line ends.
+    41. A call passes a variable to a sequence parameter. A line that names a stage
+        of the parameter moves the copy of the sequence of the variable to that
+        stage.
+    42. A call passes a sequence with no parameters by its name. A line that names
+        the parameter starts the copy of the sequence from its first stage.
+    43. An inline names a sequence parameter. It runs a new copy of the sequence in
+        place. With a stage after the parameter, the new copy of the sequence
+        starts at that stage.
+    44. An inline call passes its sequence parameter to a second stage. A line of
+        the second stage starts the copy of the sequence that the first call got.
     """
 
     arc_source = AUTOMATION_SOURCE.template
@@ -1164,6 +1294,12 @@ class ParameterizedBodies(ArcCase):
         self._verify_start_in_an_earlier_stage()
         self._verify_start_from_an_exit()
         self._verify_two_variables_that_start_each_other()
+        self._verify_step_as_an_argument()
+        self._verify_call_as_an_argument()
+        self._verify_variable_as_an_argument()
+        self._verify_name_as_an_argument()
+        self._verify_inline_of_a_parameter()
+        self._verify_parameter_as_an_argument()
 
     def _wait_for_ready(self, *channels: str) -> None:
         for channel in channels:
@@ -1679,3 +1815,78 @@ class ParameterizedBodies(ArcCase):
         self.log("Writing pb_pong_go=1 for pong_var to start ping_var")
         self.writer.write("pb_pong_go", 1)
         self.wait_for_eq("pb_ping_at", 1)
+
+    def _verify_step_as_an_argument(self) -> None:
+        self.wait_for_eq("pb_arg_step_at", 1)
+        self.log("Driving the level above 10 for arg_watch to send arg_main to vent")
+        self.writer.write("pb_arg_step_level", 15.0)
+        self.wait_for_eq("pb_arg_step_at", 2)
+
+    def _verify_call_as_an_argument(self) -> None:
+        self.log("Writing pb_arg_probe=1 for each copy of arg_skip to show it runs")
+        self.writer.write("pb_arg_probe", 1.0)
+        for call in ("a", "b"):
+            self.wait_for_eq(f"pb_arg_own_alive_{call}", 1)
+            if self.read_tlm(f"pb_arg_own_at_{call}") is not None:
+                self.fail(f"The copy of arg_cycle of call {call} started with the call")
+        self.log("Writing pb_arg_own_go_a=1 to start the copy of call a at high")
+        self.writer.write("pb_arg_own_go_a", 1)
+        self.wait_for_eq("pb_arg_own_at_a", 2)
+        if self.read_tlm("pb_arg_own_at_b") is not None:
+            self.fail("The trigger of call a started the copy of arg_cycle of call b")
+        self.log("The copy of arg_skip of call a must end, and call b must run on")
+        self.writer.write("pb_arg_probe", 2.0)
+        self.wait_for_eq("pb_arg_own_alive_b", 2)
+        if self.read_tlm("pb_arg_own_alive_a") != 1:
+            self.fail("The copy of arg_skip of call a ran on after its line fired")
+        self.log("Writing pb_arg_own_go_b=1 to start the copy of call b at high")
+        self.writer.write("pb_arg_own_go_b", 1)
+        self.wait_for_eq("pb_arg_own_at_b", 2)
+
+    def _verify_variable_as_an_argument(self) -> None:
+        self.wait_for_eq("pb_arg_var_at", 1)
+        self.log("Writing pb_arg_var_level=5 for the stage low of arg_var to echo it")
+        self.writer.write("pb_arg_var_level", 5.0)
+        self.wait_for_eq("pb_arg_var_echo", 5)
+        self.log("Writing pb_arg_var_go=1 for arg_skip to move arg_var to high")
+        self.writer.write("pb_arg_var_go", 1)
+        self.wait_for_eq("pb_arg_var_at", 2)
+        self.log("arg_var must not run its stage low after it went to high")
+        self.writer.write("pb_arg_var_level", 6.0)
+        hold(0.5, reason="nothing may change")
+        if self.read_tlm("pb_arg_var_echo") != 5:
+            self.fail("arg_var stayed at low, so arg_skip started a second copy")
+
+    def _verify_name_as_an_argument(self) -> None:
+        if self.read_tlm("pb_arg_named_at") is not None:
+            self.fail("The copy of arg_named started before pb_arg_named_go")
+        self.log("Writing pb_arg_named_go=1 for arg_start to start arg_named")
+        self.writer.write("pb_arg_named_go", 1)
+        self.wait_for_eq("pb_arg_named_at", 1)
+        self.log("Driving the level above 10 for the copy of arg_named to go to high")
+        self.writer.write("pb_arg_named_level", 15.0)
+        self.wait_for_eq("pb_arg_named_at", 2)
+
+    def _verify_inline_of_a_parameter(self) -> None:
+        for name in ("pb_arg_inl_top_at", "pb_arg_inl_end_at"):
+            if self.read_tlm(name) is not None:
+                self.fail(f"{name} has a value before pb_arg_inl_go")
+        self.log("Writing pb_arg_inl_go=1 for each stage to run its parameter in place")
+        self.writer.write("pb_arg_inl_go", 1)
+        self.wait_for_eq("pb_arg_inl_top_at", 1)
+        self.wait_for_eq("pb_arg_inl_end_at", 2)
+        self.log("Writing pb_arg_inl_level=5 for the copy from the top to echo it")
+        self.writer.write("pb_arg_inl_level", 5.0)
+        self.wait_for_eq("pb_arg_inl_top_echo", 5)
+        if self.read_tlm("pb_arg_inl_end_echo") is not None:
+            self.fail("The inline copy that starts at high ran its stage low")
+        self.log("Driving the level above 10 for the copy from the top to go to high")
+        self.writer.write("pb_arg_inl_level", 15.0)
+        self.wait_for_eq("pb_arg_inl_top_at", 2)
+
+    def _verify_parameter_as_an_argument(self) -> None:
+        if self.read_tlm("pb_arg_pass_at") is not None:
+            self.fail("The copy of arg_cycle started before pb_arg_pass_go")
+        self.log("Writing pb_arg_pass_go=1 for arg_start to start what arg_outer got")
+        self.writer.write("pb_arg_pass_go", 1)
+        self.wait_for_eq("pb_arg_pass_at", 1)

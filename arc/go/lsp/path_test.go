@@ -302,3 +302,112 @@ vent_cmd == 1 => lib.tank_a.vent
 		})).To(BeNil())
 	})
 })
+
+var _ = Describe("A stage or sequence as a parameter in the LSP", func() {
+	const content = `stage watch(target stage) {
+    tank_pt > 50 => target
+}
+stage monitor(hf sequence) {
+    skip_cmd => hf.s1
+    inline hf.s2
+}
+sequence hotfire {
+    stage s1 {
+        inline watch(s2)
+    }
+    stage s2 {
+        1 -> vent_cmd
+    }
+}
+start_cmd => monitor(hotfire)
+`
+	var (
+		server *lsp.Server
+		docURI uri.URI
+		client *MockClient
+	)
+	BeforeEach(func() {
+		channel := func(id int, name string, t types.Type) symbol.Symbol {
+			return symbol.Symbol{
+				Name: name, Kind: symbol.KindChannel, Type: types.Chan(t), ID: id,
+			}
+		}
+		channels := StaticResolver{
+			channel(1, "tank_pt", types.U8()),
+			channel(2, "vent_cmd", types.U8()),
+			channel(3, "skip_cmd", types.Bool()),
+			channel(4, "start_cmd", types.Bool()),
+		}
+		server, docURI, client = SetupTestServerWithClient(lsp.Config{
+			NewRoot: func() *symbol.Symbol {
+				return symbol.NewRoot(channels, stl.NewSymbols())
+			},
+		})
+	})
+	position := func(line, char uint32) protocol.TextDocumentPositionParams {
+		return protocol.TextDocumentPositionParams{
+			TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+			Position:     protocol.Position{Line: line, Character: char},
+		}
+	}
+
+	It("Should publish no diagnostic", func(ctx SpecContext) {
+		OpenArcDocument(server, ctx, docURI, content)
+		Expect(client.Diagnostics()).To(BeEmpty())
+	})
+
+	DescribeTable("Should hover the parameter with its type",
+		func(ctx SpecContext, line, char uint32, name, typ string) {
+			OpenArcDocument(server, ctx, docURI, content)
+			h := MustSucceed(server.Hover(ctx, &protocol.HoverParams{
+				TextDocumentPositionParams: position(line, char),
+			}))
+			Expect(h).ToNot(BeNil())
+			Expect(HoverContents(h)).To(ContainSubstring("#### " + name + "\n"))
+			Expect(HoverContents(h)).To(ContainSubstring("Type: `" + typ + "`"))
+		},
+		Entry("in the parameter list", uint32(0), uint32(13), "target", "stage"),
+		Entry("after an arrow", uint32(1), uint32(21), "target", "stage"),
+		Entry("before a member", uint32(4), uint32(16), "hf", "sequence"),
+		Entry("on a member", uint32(4), uint32(19), "hf", "sequence"),
+		Entry("after inline", uint32(5), uint32(11), "hf", "sequence"),
+	)
+
+	DescribeTable("Should color a member of the parameter as a stage",
+		func(ctx SpecContext, line, char uint32) {
+			OpenArcDocument(server, ctx, docURI, content)
+			tokens := decodeSemanticTokens(SemanticTokens(server, ctx, docURI).Data)
+			Expect(tokens).To(ContainElement(decodedToken{
+				Line:      line,
+				StartChar: char,
+				Length:    2,
+				TokenType: lsp.SemanticTokenTypeFunction,
+			}))
+		},
+		Entry("after a flow", uint32(4), uint32(19)),
+		Entry("after inline", uint32(5), uint32(14)),
+	)
+
+	DescribeTable("Should rename the parameter in its declaration and in each use",
+		func(ctx SpecContext, line, char uint32) {
+			OpenArcDocument(server, ctx, docURI, content)
+			edit := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
+				TextDocumentPositionParams: position(line, char),
+				NewName:                    "run",
+			}))
+			Expect(edit).ToNot(BeNil())
+			starts := make([]protocol.Position, 0, 3)
+			for _, e := range edit.Changes[docURI] {
+				Expect(e.NewText).To(Equal("run"))
+				starts = append(starts, e.Range.Start)
+			}
+			Expect(starts).To(Equal([]protocol.Position{
+				{Line: 3, Character: 14},
+				{Line: 4, Character: 16},
+				{Line: 5, Character: 11},
+			}))
+		},
+		Entry("from the declaration", uint32(3), uint32(14)),
+		Entry("from the name before a member", uint32(4), uint32(16)),
+	)
+})
