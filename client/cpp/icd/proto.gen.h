@@ -875,7 +875,7 @@ ConstantTimestampDefault::from_proto(
     const ::service::icd::pb::TimestampDefaultConstantPayload &pb
 ) {
     ConstantTimestampDefault cpp;
-    cpp.value = ::x::telem::TimeStamp::from_proto(pb.value());
+    cpp.value = ::x::telem::Timestamp::from_proto(pb.value());
     return {cpp, x::errors::NIL};
 }
 

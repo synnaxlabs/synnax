@@ -265,7 +265,7 @@ TEST(ArcTests, testCalcDoubling) {
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame input_fr(2);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     auto input_idx_series = x::telem::Series(now);
     input_idx_series.alignment = x::telem::Alignment(1, 0);
     auto input_val_series = x::telem::Series(5.0f);
@@ -456,7 +456,7 @@ TEST(ArcTests, testBasicSequence) {
     // Setup mock streamer to send trigger frame
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame trigger_fr(2);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     auto trigger_idx_series = x::telem::Series(now);
     trigger_idx_series.alignment = x::telem::Alignment(1, 0);
     auto trigger_val_series = x::telem::Series(static_cast<uint8_t>(1));
@@ -567,7 +567,7 @@ TEST(ArcTests, testComputedRangeKeyWrite) {
     auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame trigger_fr(2);
-    auto trigger_idx_series = x::telem::Series(x::telem::TimeStamp::now());
+    auto trigger_idx_series = x::telem::Series(x::telem::Timestamp::now());
     trigger_idx_series.alignment = x::telem::Alignment(1, 0);
     auto trigger_val_series = x::telem::Series(static_cast<uint8_t>(1));
     trigger_val_series.alignment = x::telem::Alignment(1, 0);
@@ -689,7 +689,7 @@ TEST(ArcTests, testOneShotTruthiness) {
 
     // Frame 1: falsy trigger (0) - should NOT trigger the sequence
     x::telem::Frame falsy_trigger_fr(2);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     auto falsy_idx_series = x::telem::Series(now);
     falsy_idx_series.alignment = x::telem::Alignment(1, 0);
     auto falsy_val_series = x::telem::Series(static_cast<uint8_t>(0));
@@ -700,7 +700,7 @@ TEST(ArcTests, testOneShotTruthiness) {
 
     // Frame 2: truthy trigger (1) - should trigger the sequence
     x::telem::Frame truthy_trigger_fr(2);
-    auto later = x::telem::TimeStamp::now() + x::telem::SECOND;
+    auto later = x::telem::Timestamp::now() + x::telem::SECOND;
     auto truthy_idx_series = x::telem::Series(later);
     truthy_idx_series.alignment = x::telem::Alignment(1, 1);
     auto truthy_val_series = x::telem::Series(static_cast<uint8_t>(1));
@@ -871,7 +871,7 @@ TEST(ArcTests, testTwoStageSequenceWithTransition) {
 
     // Frame 1: Trigger the sequence
     x::telem::Frame trigger_fr(4);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     auto sequence_trigger_idx = x::telem::Series(now);
     sequence_trigger_idx.alignment = x::telem::Alignment(1, 0);
     trigger_fr.emplace(start_cmd_idx.key, std::move(sequence_trigger_idx));
@@ -1032,7 +1032,7 @@ TEST(ArcErrorHandling, WasmTrapSendsWarning) {
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame trigger_fr(2);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     auto trigger_idx_series = x::telem::Series(now);
     trigger_idx_series.alignment = x::telem::Alignment(1, 0);
     auto trigger_val_series = x::telem::Series(static_cast<int32_t>(42));
@@ -1147,7 +1147,7 @@ public:
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
         if (this->closed) return {x::telem::Frame{}, freighter::STREAM_CLOSED};
         x::telem::Frame fr(2);
-        fr.emplace(this->idx, x::telem::Series(x::telem::TimeStamp::now()));
+        fr.emplace(this->idx, x::telem::Series(x::telem::Timestamp::now()));
         fr.emplace(this->ch, x::telem::Series(static_cast<int32_t>(1)));
         return {std::move(fr), x::errors::NIL};
     }
@@ -1304,7 +1304,7 @@ TEST(ArcErrorHandling, StopInterruptsInfiniteLoop) {
     task_cfg.loop_budget = std::numeric_limits<std::int64_t>::max();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame trigger_fr(2);
-    auto idx_series = x::telem::Series(x::telem::TimeStamp::now());
+    auto idx_series = x::telem::Series(x::telem::Timestamp::now());
     idx_series.alignment = x::telem::Alignment(1, 0);
     auto val_series = x::telem::Series(static_cast<int32_t>(1));
     val_series.alignment = x::telem::Alignment(1, 0);
@@ -1413,7 +1413,7 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame trigger_fr(2);
-    auto idx_series = x::telem::Series(x::telem::TimeStamp::now());
+    auto idx_series = x::telem::Series(x::telem::Timestamp::now());
     idx_series.alignment = x::telem::Alignment(1, 0);
     auto val_series = x::telem::Series(static_cast<uint8_t>(1));
     val_series.alignment = x::telem::Alignment(1, 0);
@@ -1456,7 +1456,7 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
 /// input channel, both at alignment.
 x::telem::Frame stamped(
     const IOChannels &io,
-    const x::telem::TimeStamp stamp,
+    const x::telem::Timestamp stamp,
     x::telem::Series value,
     const std::uint32_t alignment
 ) {
@@ -1499,7 +1499,7 @@ TEST(ArcErrorHandling, ReadsChannelThatChangedType) {
         .type = "arc_runtime",
     };
     auto task_cfg = configure_task(client, task_meta, arc_prog);
-    const auto now = x::telem::TimeStamp::now();
+    const auto now = x::telem::Timestamp::now();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     input_frames->push_back(
         stamped(io, now, x::telem::Series(static_cast<std::uint8_t>(5)), 0)
@@ -1605,7 +1605,7 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
 
     x::telem::Frame trap_trigger(2);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     auto trap_idx = x::telem::Series(now);
     trap_idx.alignment = x::telem::Alignment(1, 0);
     auto trap_val = x::telem::Series(static_cast<int32_t>(0));
@@ -1648,7 +1648,7 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
     input_frames->clear();
 
     x::telem::Frame normal_trigger(2);
-    auto now2 = x::telem::TimeStamp::now();
+    auto now2 = x::telem::Timestamp::now();
     auto normal_idx = x::telem::Series(now2);
     normal_idx.alignment = x::telem::Alignment(2, 0);
     auto normal_val = x::telem::Series(static_cast<int32_t>(5));
@@ -1733,7 +1733,7 @@ TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
         input_frames->clear();
 
         x::telem::Frame input_fr(2);
-        auto now = x::telem::TimeStamp::now();
+        auto now = x::telem::Timestamp::now();
         auto idx_series = x::telem::Series(now);
         idx_series.alignment = x::telem::Alignment(cycle + 1, 0);
         auto val_series = x::telem::Series(static_cast<float>(cycle + 1));
@@ -1793,7 +1793,7 @@ TEST(ArcStatusVerification, StartStatusHasCorrectVariantAndRunning) {
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
 
     x::telem::Frame input_fr(2);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     auto idx_series = x::telem::Series(now);
     idx_series.alignment = x::telem::Alignment(1, 0);
     auto val_series = x::telem::Series(1.0f);
@@ -2418,7 +2418,7 @@ TEST(ArcTests, testChannelConfigParam) {
     // Build input frames: trigger + data channel values in same frame
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame input_fr(6);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
 
     auto trigger_idx_series = x::telem::Series(now);
     trigger_idx_series.alignment = x::telem::Alignment(1, 0);
@@ -2577,7 +2577,7 @@ TEST(ArcTests, testChannelConfigParamReadWrite) {
     // Frame: trigger=1 (rising edge from 0), max_ch=100.0
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame input_fr(6);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
 
     auto in_idx_s = x::telem::Series(now);
     in_idx_s.alignment = x::telem::Alignment(1, 0);
@@ -2669,7 +2669,7 @@ TEST(ArcEdgeCases, DoubleStart) {
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
 
     x::telem::Frame fr(2);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     auto idx = x::telem::Series(now);
     idx.alignment = x::telem::Alignment(1, 0);
     auto val = x::telem::Series(5.0f);
@@ -2745,7 +2745,7 @@ TEST(ArcTests, testRestartResetsState) {
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame input_fr(2);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     auto input_idx_series = x::telem::Series(now);
     input_idx_series.alignment = x::telem::Alignment(1, 0);
     auto input_val_series = x::telem::Series(static_cast<int64_t>(1));
@@ -2791,7 +2791,7 @@ TEST(ArcTests, testRestartResetsState) {
 
     input_frames->clear();
     x::telem::Frame input_fr_2(2);
-    auto now_2 = x::telem::TimeStamp::now();
+    auto now_2 = x::telem::Timestamp::now();
     auto input_idx_series_2 = x::telem::Series(now_2);
     input_idx_series_2.alignment = x::telem::Alignment(2, 0);
     auto input_val_series_2 = x::telem::Series(static_cast<int64_t>(1));
@@ -2850,7 +2850,7 @@ TEST(ArcTests, testStaticAuthorityConfig) {
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame input_fr(2);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     auto input_idx_series = x::telem::Series(now);
     input_idx_series.alignment = x::telem::Alignment(1, 0);
     auto input_val_series = x::telem::Series(5.0f);
@@ -2978,7 +2978,7 @@ TEST(ArcTests, testPerChannelAuthorityConfig) {
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame input_fr(2);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     auto input_idx_series = x::telem::Series(now);
     input_idx_series.alignment = x::telem::Alignment(1, 0);
     auto input_val_series = x::telem::Series(5.0f);
@@ -3094,7 +3094,7 @@ TEST(ArcTests, testDynamicSetAuthorityInSequence) {
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame trigger_fr(2);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     auto trigger_idx_series = x::telem::Series(now);
     trigger_idx_series.alignment = x::telem::Alignment(1, 0);
     auto trigger_val_series = x::telem::Series(static_cast<uint8_t>(1));
@@ -3209,7 +3209,7 @@ TEST(ArcTests, testDynamicPerChannelSetAuthority) {
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame trigger_fr(2);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     auto trigger_idx_series = x::telem::Series(now);
     trigger_idx_series.alignment = x::telem::Alignment(1, 0);
     auto trigger_val_series = x::telem::Series(static_cast<uint8_t>(1));
@@ -3314,7 +3314,7 @@ TEST(ArcTests, testGlobalAndPerChannelSetAuthorityInOneCycle) {
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame trigger_fr(2);
-    auto trigger_idx_series = x::telem::Series(x::telem::TimeStamp::now());
+    auto trigger_idx_series = x::telem::Series(x::telem::Timestamp::now());
     trigger_idx_series.alignment = x::telem::Alignment(1, 0);
     auto trigger_val_series = x::telem::Series(static_cast<uint8_t>(1));
     trigger_val_series.alignment = x::telem::Alignment(1, 0);
@@ -3398,7 +3398,7 @@ TEST(ArcTests, testSetAuthorityWithCalcInTopLevelFlow) {
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame input_fr(2);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     auto input_idx_series = x::telem::Series(now);
     input_idx_series.alignment = x::telem::Alignment(1, 0);
     auto input_val_series = x::telem::Series(static_cast<uint8_t>(5));
@@ -3488,7 +3488,7 @@ TEST(ArcTests, testWriterOpensWithErrOnUnauthorizedFalse) {
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame input_fr(2);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     auto input_idx_series = x::telem::Series(now);
     input_idx_series.alignment = x::telem::Alignment(1, 0);
     auto input_val_series = x::telem::Series(5.0f);
@@ -3566,7 +3566,7 @@ TEST(ArcErrorHandling, WriterFailurePropagatesErrorStatus) {
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame trigger_fr(2);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     auto trigger_idx_series = x::telem::Series(now);
     trigger_idx_series.alignment = x::telem::Alignment(1, 0);
     auto trigger_val_series = x::telem::Series(static_cast<int32_t>(42));
@@ -3726,7 +3726,7 @@ TEST(ArcTests, ForwardsStampFromBeforeStart) {
     auto parser = x::json::Parser(task_meta.config);
     auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
 
-    const auto early = x::telem::TimeStamp::now() - x::telem::MINUTE;
+    const auto early = x::telem::Timestamp::now() - x::telem::MINUTE;
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame input_fr(2);
     auto input_idx_series = x::telem::Series(early);
@@ -3760,7 +3760,7 @@ TEST(ArcTests, ForwardsStampFromBeforeStart) {
     );
     task->start("test_start");
     auto output_fr = ASSERT_NIL_P(streamer.read());
-    EXPECT_EQ(output_fr.at<x::telem::TimeStamp>(output_idx.key, 0), early);
+    EXPECT_EQ(output_fr.at<x::telem::Timestamp>(output_idx.key, 0), early);
     EXPECT_FLOAT_EQ(output_fr.at<float>(output_ch.key, 0), 10.0f);
     task->stop("test_stop", true);
     EXPECT_EQ(
@@ -3842,7 +3842,7 @@ TEST(ArcTests, testReadOnlyNoWriteChannels) {
 
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame input_fr(2);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     auto input_idx_series = x::telem::Series(now);
     input_idx_series.alignment = x::telem::Alignment(1, 0);
     auto input_val_series = x::telem::Series(305.0f);
@@ -4557,7 +4557,7 @@ TEST_F(ArcExit, DeliversWritesThenReleasesControl) {
     auto writer = ASSERT_NIL_P(this->client->telem.open_writer(
         synnax::framer::WriterConfig{
             .channels = {this->out.key},
-            .start = x::telem::TimeStamp::now(),
+            .start = x::telem::Timestamp::now(),
             .authorities = {x::control::AUTHORITY_ABSOLUTE},
             .subject = x::control::Subject{"exit_test_writer"},
             .err_on_unauthorized = true,
@@ -5607,7 +5607,7 @@ TEST_F(OutageTest, StreamsCalculationOfDeletedChannel) {
     this->post("/channel/delete", {{"keys", nlohmann::json::array({inner.key})}});
     ASSERT_EVENTUALLY_TRUE([&] {
         x::telem::Frame frame(2);
-        frame.emplace(outer.index, x::telem::Series(x::telem::TimeStamp::now()));
+        frame.emplace(outer.index, x::telem::Series(x::telem::Timestamp::now()));
         frame.emplace(outer.key, x::telem::Series(42.0f));
         this->bus->publish(frame);
         return this->wrote(out.key, 42.0f);

@@ -97,7 +97,7 @@ create_indexed_pair(synnax::Synnax &client) {
 
 synnax::framer::WriterConfig absolute_writer_config(
     const std::vector<synnax::channel::Key> &keys,
-    const x::telem::TimeStamp start,
+    const x::telem::Timestamp start,
     const std::string &subject
 ) {
     return synnax::framer::WriterConfig{
