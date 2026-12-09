@@ -11,7 +11,7 @@ import { id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { labjack } from "@/labjack";
-import { createTestClient, waitForStreamLive } from "@/testutil";
+import { namesInOrder } from "@/testutil";
 import { vectors } from "@/testutil/vectors";
 
 describe("whereZ", () => {
@@ -32,43 +32,30 @@ describe("whereZ", () => {
 });
 
 describe("live list order", () => {
-  const namesInOrder = async (
+  const listOrder = async (
     order: labjack.device.Order | undefined,
-  ): Promise<string[]> => {
-    const client = createTestClient();
-    await client.connect();
-    await waitForStreamLive(client.connection);
-    const rack = await client.racks.create({ name: `where-order-${id.create()}` });
-    const prefix = id.create();
-    const names = ["Beta", "alpha", "gamma"].map((n) => `${prefix}${n}`);
-    const list = client.labjack.devices.watch({
-      where: { name: { in: names } },
+  ): Promise<string[]> =>
+    await namesInOrder(
+      (client) => client.labjack.devices,
+      async (client, names) => {
+        const rack = await client.racks.create({ name: `where-order-${id.create()}` });
+        await client.labjack.devices.create(
+          names.map((name) => ({
+            name,
+            rack: rack.key,
+            serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+            connection: "LJM_ctUSB" as const,
+            model: "t7" as const,
+            ports: { model: "t7" as const },
+          })),
+        );
+      },
+      ["Beta", "alpha", "gamma"],
       order,
-    });
-    const close = list.onChange(() => {});
-    try {
-      await list.retrieve();
-      await client.labjack.devices.create(
-        names.map((name) => ({
-          name,
-          rack: rack.key,
-          serial: Math.floor(Math.random() * 0xfffffffe) + 1,
-          connection: "LJM_ctUSB" as const,
-          model: "t7" as const,
-          ports: { model: "t7" as const },
-        })),
-      );
-      const held = () =>
-        list.getCached()?.records.map(({ name }) => name.slice(prefix.length)) ?? [];
-      await expect.poll(() => held().length).toBe(names.length);
-      return held();
-    } finally {
-      close();
-    }
-  };
+    );
 
   it("should order names by lower case", async () => {
-    expect(await namesInOrder({ field: "name", descending: false })).toEqual([
+    expect(await listOrder({ field: "name", descending: false })).toEqual([
       "alpha",
       "Beta",
       "gamma",
@@ -76,7 +63,7 @@ describe("live list order", () => {
   });
 
   it("should reverse the order when descending", async () => {
-    expect(await namesInOrder({ field: "name", descending: true })).toEqual([
+    expect(await listOrder({ field: "name", descending: true })).toEqual([
       "gamma",
       "Beta",
       "alpha",

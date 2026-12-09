@@ -71,10 +71,11 @@ func owners(fs xfs.FS, exec func(func())) (*log.Log, *state.State) {
 		OnRefused: func(records []log.Record, err error) {
 			errs.add(st.Refused(records, err))
 		},
-		OnSwitched: func(g uint64) { errs.add(st.Switch(g)) },
-		DB:         db,
-		Generation: 1,
-		Sequence:   1,
+		OnSwitched:    func(g uint64) { errs.add(st.Switch(g)) },
+		DB:            db,
+		Generation:    1,
+		Sequence:      1,
+		DeleteReserve: reserve,
 	}))
 	// The owners stop, and the spec waits for them, before the leak check.
 	runOwners(errs, st.Run, l.Run, cp.Run)
@@ -83,15 +84,14 @@ func owners(fs xfs.FS, exec func(func())) (*log.Log, *state.State) {
 	return l, st
 }
 
-// fill appends entries of 10,000 intents to l, of 160 KB each, until they pass three
-// quarters of a log of logSize.
+// fill appends filler entries to l until they pass three quarters of a log of logSize.
 func fill(l *log.Log) chan error {
 	done := make(chan error, 1)
 	go func() {
-		for i := range uint32(logSize/4*3/(16*10_000) + 2) {
+		for i := range uint32(logSize/4*3/(16*intents) + 2) {
 			var e log.Entry
-			for k := range uint32(10_000) {
-				e.Add(&log.Intent{Key: 1_000_000 + i*10_000 + k})
+			for k := range uint32(intents) {
+				e.Add(&log.Intent{Key: 1_000_000 + i*intents + k})
 			}
 			if _, err := l.Append(&e).Wait(); err != nil {
 				done <- err

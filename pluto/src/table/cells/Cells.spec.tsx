@@ -45,7 +45,7 @@ const renderValue = (config: Partial<table.ValueCellConfig>): void => {
     registry: { [CapturingValue.TYPE]: CapturingValue },
   });
   render(
-    <Aether.Provider worker={mainSide}>
+    <Aether.Provider worker={mainSide} strictWriters>
       <table>
         <tbody>
           <tr>

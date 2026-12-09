@@ -40,7 +40,7 @@
 #include "client/cpp/transport.h"
 #include "client/cpp/udp/client.h"
 #include "client/cpp/version/version.h"
-#include "freighter/cpp/grpc/grpc.h"
+#include "freighter/cpp/grpc/keepalive.h"
 #include "x/cpp/env/env.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
@@ -207,19 +207,7 @@ namespace details {
 /// @brief returns the connection pool for cfg, with SYNNAX_CLIENT_CA_CERT applied as
 /// the lowest source of the TLS pair. A pool for an invalid TLS configuration fails
 /// every call with the reason.
-inline std::shared_ptr<freighter::grpc::Pool> new_pool(Config cfg) {
-    cfg.override_tls_default();
-    const auto [tls, tls_err] = cfg.tls();
-    if (tls_err) return std::make_shared<freighter::grpc::Pool>(tls_err);
-    if (!tls.enabled)
-        return std::make_shared<freighter::grpc::Pool>(
-            ::grpc::InsecureChannelCredentials(),
-            cfg.keepalive
-        );
-    auto [creds, err] = freighter::grpc::ssl_credentials(tls.ca_cert);
-    if (err) return std::make_shared<freighter::grpc::Pool>(err);
-    return std::make_shared<freighter::grpc::Pool>(creds, cfg.keepalive);
-}
+std::shared_ptr<freighter::grpc::Pool> new_pool(Config cfg);
 }
 
 /// @brief Client to perform operations against a Synnax Core.

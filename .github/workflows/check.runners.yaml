@@ -9,7 +9,8 @@
 
 # Fails when the runner scaler's workflow_job webhook stops getting through. Without it,
 # the scaler misses queued jobs and they get cancelled. Also fails when an agent seat's
-# CLI is signed out, so its jobs fail, and when a shared Claude login needs a new token.
+# CLI is signed out, so its jobs fail, when a shared Claude login needs a new token, and
+# when most control runners are offline.
 
 name: Check - Runners
 
@@ -117,6 +118,65 @@ jobs:
           # The check prints signed-out seats only when it could read them.
           if [ -z "$out" ]; then
             text="Agent seat sign-in check could not run. $RUN_URL"
+          fi
+          jq --null-input --arg text "$text" '{text: $text}' |
+            curl --fail --silent --show-error \
+              --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"
+
+  control:
+    name: Check the control runners
+    if: github.event.schedule != '5 15 * * *'
+    # GitHub-hosted, so it still runs when the control host is down.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      # GITHUB_TOKEN cannot read the organization's runners.
+      - name: Create an App token
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RUNNERS_GH_CLIENT_ID }}
+          private-key: ${{ secrets.RUNNERS_GH_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-organization-self-hosted-runners: read
+
+      # A runner is offline for a moment while it updates, so the check fails only when
+      # fewer than half are online.
+      - name: Count the online runners
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          ORG: ${{ github.repository_owner }}
+        run: |
+          api=orgs/$ORG/actions/runner-groups
+          group=$(gh api "$api?per_page=100" --paginate \
+            --jq '.runner_groups[] | select(.name == "control-runners") | .id')
+          if [ -z "$group" ]; then
+            echo "no control-runners group" | tee "$RUNNER_TEMP/control.txt"
+            exit 1
+          fi
+          statuses=$(gh api "$api/$group/runners?per_page=100" --paginate \
+            --jq '.runners[].status')
+          total=$(grep -c . <<< "$statuses" || true)
+          online=$(grep -cx online <<< "$statuses" || true)
+          echo "$online of $total online" | tee "$RUNNER_TEMP/control.txt"
+          [ "$total" -gt 0 ] && [ $((online * 2)) -ge "$total" ]
+
+      - name: Post the failure to Slack
+        if: failure() && github.event_name == 'schedule'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          summary=$(cat "$RUNNER_TEMP/control.txt" 2> /dev/null || true)
+          text="Control runners down: $summary. Relay, gate, and label jobs wait."
+          text+=" $RUN_URL"
+          # The check writes a summary only when it could read the runners.
+          if [ -z "$summary" ]; then
+            text="Control runner check could not run. $RUN_URL"
           fi
           jq --null-input --arg text "$text" '{text: $text}' |
             curl --fail --silent --show-error \
