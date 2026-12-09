@@ -27,7 +27,7 @@ Start again when this much time has passed, measured on trigger timestamps.
 
 <Field.Item name="count" type="i64" default="0">
 
-Start again on the next trigger after this many values.
+Start again after this many values, also inside one trigger batch.
 
 </Field.Item>
 
@@ -40,7 +40,8 @@ Has no effect. No flow syntax can wire a trigger to it.
 </Field.List>
 
 With `duration` and `count` at 0, the value covers every trigger since the stage
-started. A window starts again with the trigger that ends the old window. Synnax reads
+started. A window ends at the first value that is `duration` or more after its start,
+and the next window starts at that value, also inside one trigger batch. Synnax reads
 `duration` and `count` on each trigger, so a change takes effect on the next trigger.
 
 <Divider.Divider x />

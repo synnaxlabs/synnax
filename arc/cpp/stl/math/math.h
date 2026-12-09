@@ -126,7 +126,9 @@ public:
         for (int64_t first = 0; first < n;) {
             auto end = n;
             if (windowed) {
-                const auto stamp = x::telem::TimeStamp(input_time->at<int64_t>(first));
+                const auto stamp = x::telem::TimeStamp(
+                    input_time->at<int64_t>(static_cast<int>(first))
+                );
                 // A window that starts at the first stamp ends at the first sample a
                 // duration or more after its start, and the next window starts there.
                 if (x::telem::TimeSpan(stamp - this->start_time) >= duration) {
@@ -135,8 +137,9 @@ public:
                 }
                 const auto boundary = this->start_time + duration;
                 end = first + 1;
-                while (end < n &&
-                       x::telem::TimeStamp(input_time->at<int64_t>(end)) < boundary)
+                while (end < n && x::telem::TimeStamp(
+                                      input_time->at<int64_t>(static_cast<int>(end))
+                                  ) < boundary)
                     end++;
             }
             if (count > 0) {
@@ -381,19 +384,22 @@ private:
         output_time->resize(n);
         for (int64_t i = 0; i < n; i++) {
             const auto current_val = static_cast<double>(input_data->at<T>(i));
-            const auto current_ts = input_time->at<int64_t>(i);
-            output_time->set(i, current_ts);
+            const auto current_ts = input_time->at<int64_t>(static_cast<int>(i));
+            output_time->set(static_cast<int>(i), current_ts);
             if (!this->has_prev) {
-                output->set(i, 0.0);
+                output->set(static_cast<int>(i), 0.0);
             } else {
                 const double dt_seconds = static_cast<double>(
                                               current_ts - this->prev_timestamp_ns
                                           ) /
                                           1e9;
                 if (dt_seconds <= 0)
-                    output->set(i, 0.0);
+                    output->set(static_cast<int>(i), 0.0);
                 else
-                    output->set(i, (current_val - this->prev_value) / dt_seconds);
+                    output->set(
+                        static_cast<int>(i),
+                        (current_val - this->prev_value) / dt_seconds
+                    );
             }
             this->prev_value = current_val;
             this->prev_timestamp_ns = current_ts;
@@ -511,7 +517,7 @@ private:
         if constexpr (std::is_integral_v<T>)
             if (this->op == Op::Divide || this->op == Op::Mod)
                 for (size_t i = 0; i < rhs->size(); i++)
-                    if (rhs->at<T>(i) == 0)
+                    if (rhs->at<T>(static_cast<int>(i)) == 0)
                         return x::errors::Error(
                             runtime::errors::DIVIDE_BY_ZERO,
                             "The node divided an integer by zero."
@@ -540,7 +546,7 @@ private:
                     result = mod_impl(a, b);
                     break;
             }
-            output->set(i, result);
+            output->set(static_cast<int>(i), result);
         }
         return x::errors::NIL;
     }
@@ -630,7 +636,7 @@ private:
         auto &output = this->state.output(0);
         output->resize(n);
         for (size_t i = 0; i < n; i++)
-            output->set(i, -input->at<T>(i));
+            output->set(static_cast<int>(i), -input->at<T>(i));
     }
 };
 

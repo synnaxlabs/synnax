@@ -527,7 +527,6 @@ func (r *avgNode) Next(ctx node.Context) {
 		r.startTime = inputTime.ValueAt[telem.TimeStamp](0)
 	}
 	r.takeResets(ctx)
-	out := r.Output(0)
 	timed := r.HasTime(r.inputIdx)
 	// By sample time, a reset waits for a new sample at or after its stamp, so a pass
 	// that brings only a reset folds nothing. Arc flows apply it on arrival instead.
@@ -537,13 +536,10 @@ func (r *avgNode) Next(ctx node.Context) {
 	}
 	inputData := r.Input(r.inputIdx)
 	if inputData.Len() == 0 {
-		if !byStamp && r.resetAt(telem.TimeStampMax) {
-			r.sampleCount, *out = 0, out.Resized(0)
-		}
 		return
 	}
 	r.reduceRunning(inputData, inputTime, duration, byStamp)
-	if r.HasTime(r.inputIdx) {
+	if timed {
 		*r.OutputTime(0) = telem.NewSeriesV(inputTime.ValueAt[telem.TimeStamp](-1))
 	} else {
 		r.StampCycle(ctx, 0)
@@ -692,7 +688,7 @@ func (r *avgNode) takeResets(ctx node.Context) {
 			mostResets,
 			over,
 		))
-		r.resets = r.resets[:copy(r.resets, r.resets[over:])]
+		r.resets = r.resets[over:]
 	}
 }
 
@@ -704,7 +700,13 @@ func (r *avgNode) resetAt(stamp telem.TimeStamp) bool {
 	for n < len(r.resets) && r.resets[n] <= stamp {
 		n++
 	}
-	r.resets = r.resets[:copy(r.resets, r.resets[n:])]
+	// Slicing past the applied resets copies nothing, and an empty queue keeps its
+	// buffer for the next append.
+	if n == len(r.resets) {
+		r.resets = r.resets[:0]
+	} else {
+		r.resets = r.resets[n:]
+	}
 	return n > 0
 }
 

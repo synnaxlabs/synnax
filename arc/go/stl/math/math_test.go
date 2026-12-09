@@ -884,6 +884,29 @@ var _ = Describe("Avg", func() {
 		)
 
 		It(
+			"Should apply each of several resets at its own stamp inside one series",
+			func(ctx SpecContext) {
+				s := openMathWithReset(
+					ctx,
+					"avg",
+					types.F64(),
+					fiveSeconds,
+					stlmath.WithSampleTime(),
+				)
+				reset := s.state.Node("reset_signal")
+				*reset.Output(0) = telem.NewSeriesV(true, true)
+				*reset.OutputTime(0) = telem.NewSeriesSecondsTSV(2, 4)
+				reset.MarkFresh(0)
+				push(s, []float64{10, 20, 30, 40}, 1, 2, 3, 4)
+				Expect(drain(ctx, s)).To(Equal([]emitted{
+					{value: 10, stamp: 1 * telem.SecondTS},
+					{value: 25, stamp: 3 * telem.SecondTS},
+					{value: 40, stamp: 4 * telem.SecondTS},
+				}))
+			},
+		)
+
+		It(
 			"Should restart a count inside a series that crosses it",
 			func(ctx SpecContext) {
 				s := openMath(
