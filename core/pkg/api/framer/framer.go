@@ -786,7 +786,7 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 		recordFilterAddr,
 		streamingResponseBufferSize,
 	)
-	// The streamer link holds the buffer, so the filter adds no capacity.
+	// The streamer link holds the buffer. The filter adds at most two responses.
 	pipe.MustConnect[StreamerResponse](recordFilterAddr, frameSenderAddr, 1)
 	pipe.Flow(sCtx, confluence.CloseOutputInletsOnExit(), confluence.CancelOnFail())
 	return sCtx.Wait()

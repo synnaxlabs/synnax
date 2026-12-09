@@ -66,14 +66,13 @@ func (s *recordFilter) Flow(ctx signal.Context, opts ...confluence.Option) {
 	s.GoRange(ctx, s.filter, o.Signal...)
 }
 
-// filter passes res on. It reads the policies of the subject again
-// for each frame that holds record samples, so a policy change applies from the next
-// such frame. The delete of a policy that the subject's roles held at any such check is
-// also sent, because the delete removes what let the subject read it. A frame left with
-// no samples is not sent. When the policies grant other access than at the last check,
-// filter then passes a missed marker to a stream that asked for one, since the stream
-// did
-// not carry the changes to records that the subject could not read.
+// filter passes res on. It reads the policies of the subject again for each frame that
+// holds record samples, so a policy change applies from the next such frame. The delete
+// of a policy that the subject's roles held at any such check is also sent, because the
+// delete removes what let the subject read it. A frame left with no samples is not
+// sent. When the policies grant other access than at the last check, filter then passes
+// a missed marker to a stream that asked for one, since the stream did not carry the
+// changes to records that the subject could not read.
 func (s *recordFilter) filter(ctx context.Context, res StreamerResponse) error {
 	if !s.carriesRecords(res.Frame) {
 		return signal.SendUnderContext(ctx, s.Out.Inlet(), res)
