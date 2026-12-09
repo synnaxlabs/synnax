@@ -13,7 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -42,7 +42,7 @@ var _ = Describe("Core channels at start (check)", func() {
 				},
 				rigs,
 			)
-			MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(layer.Open(ctx, n))
 		},
 		Entry("the task command channel", "sy_task_cmd", telem.JSONT),
 		Entry("a signals channel", "sy_channel_action_set", telem.JSONT),
