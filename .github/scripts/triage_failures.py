@@ -31,10 +31,10 @@ when a job in it failed or timed out. It sorts each failed job into one category
 It files one issue with the `flake` label for each failed test that is known or new,
 and comments on that issue when the test fails again. The issue body holds the test's
 key, so a test gets one issue. A job that the issue already links gets no second
-comment and no second Slack line, so a sweep that reads a run again repeats nothing
-for it. A job with more than MAX_TESTS failed tests gets no issues, since one cause
-such as a lost Core failed them all. Reads go through the retrying gh_api.sh, and each
-write is sent one time.
+comment. It keeps its Slack line, since only a sweep that failed before its Slack
+post reads a run again. A job with more than MAX_TESTS failed tests gets no issues,
+since one cause such as a lost Core failed them all. Reads go through the retrying
+gh_api.sh, and each write is sent one time.
 
 It writes to <out>:
 
