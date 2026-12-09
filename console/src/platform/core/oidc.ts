@@ -10,7 +10,7 @@
 import { auth, AuthError } from "@synnaxlabs/client";
 import { binary, errors } from "@synnaxlabs/x";
 import { invoke } from "@tauri-apps/api/core";
-import { z } from "zod";
+import * as z from "zod";
 
 import { writeToken } from "@/platform/core/token";
 import { Runtime } from "@/platform/runtime";
@@ -170,7 +170,7 @@ export const redeemInvite = async (
  * returns another error, or the Core rejects the code.
  */
 export const logInDesktop = async (
-  core: Pick<Session.Core.Core, "key" | "host" | "port" | "secure">,
+  core: Pick<Session.Core.Core, "key" | "host" | "port" | "insecure">,
   login: auth.OIDCLogin,
   invite?: string,
   signal?: AbortSignal,

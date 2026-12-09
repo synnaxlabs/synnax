@@ -118,7 +118,7 @@ func (c Channel) Index() Key {
 	return NewKey(c.Leaseholder, c.LocalIndex)
 }
 
-// Lease implements the proxy.UnaryServer interface.
+// Lease returns the key of the node that leases the channel.
 func (c Channel) Lease() node.Key { return c.Leaseholder }
 
 // String implements fmt.Stringer. It returns a readable form of the Channel.

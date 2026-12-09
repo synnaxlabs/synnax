@@ -9,9 +9,10 @@
 
 import { UnexpectedError } from "@synnaxlabs/client";
 import { box, runtime } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
+import { Pointer, PointerContext } from "@/vis/canvas/aether/pointer";
 import { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
 
@@ -36,14 +37,65 @@ const createCanvases = () => ({
   upper2dCanvas: new OffscreenCanvas(0, 0),
 });
 
-export class Canvas extends aether.Composite<typeof canvasStateZ> {
+export const canvasMethodsZ = {
+  /**
+   * Turns render stats on or off, and returns what they recorded. Stats stay off until
+   * a call turns them on. Returns null before the canvas has a render context.
+   */
+  renderStats: z.function({
+    input: z.tuple([
+      z.object({
+        enabled: z.boolean().optional(),
+        /** Clears the stats after the read. */
+        reset: z.boolean().optional(),
+      }),
+    ]),
+    output: render.statsReportZ.nullable(),
+  }),
+  /** Draws each component on the canvas again. */
+  wake: z.function({ input: z.tuple([]), output: z.void() }),
+};
+
+export class Canvas
+  extends aether.Composite<
+    typeof canvasStateZ,
+    {},
+    aether.Component,
+    typeof canvasMethodsZ
+  >
+  implements aether.HandlersFromSchema<typeof canvasMethodsZ>
+{
   static readonly TYPE = "Canvas";
 
   override schema = canvasStateZ;
+  override methods = canvasMethodsZ;
   renderCtx: render.Context | null = null;
+  private pointer: PointerContext | null = null;
+
+  renderStats({
+    enabled,
+    reset,
+  }: {
+    enabled?: boolean;
+    reset?: boolean;
+  }): render.StatsReport | null {
+    const { renderCtx } = this;
+    if (renderCtx == null) return null;
+    if (enabled != null) renderCtx.enableStats(enabled);
+    return renderCtx.stats.read(reset);
+  }
+
+  wake(): void {
+    // Publishing the render context again re-runs each component that reads it.
+    this.runAfterUpdate();
+    this.propagate();
+  }
 
   override afterUpdate(ctx: aether.Context): void {
-    if (this.renderCtx == null) {
+    // A store that attaches again builds the canvas with bootstrapped set, so the
+    // pointer must not wait for the bootstrap.
+    if (this.pointer == null) this.pointer = PointerContext.create(ctx);
+    if (!this.state.bootstrapped) {
       if (!this.state.bootstrap) return;
       const { os, framePort } = this.state;
       const { glCanvas, lower2dCanvas, upper2dCanvas } =
@@ -65,13 +117,8 @@ export class Canvas extends aether.Composite<typeof canvasStateZ> {
       else framePort?.close();
       this.setState((p) => ({
         ...p,
-        bootstrap: false,
         bootstrapped: true,
         gpuMissing: this.renderCtx == null,
-        glCanvas: undefined,
-        lower2dCanvas: undefined,
-        upper2dCanvas: undefined,
-        framePort: undefined,
       }));
     }
     this.renderCtx?.update(ctx);
@@ -85,4 +132,5 @@ export class Canvas extends aether.Composite<typeof canvasStateZ> {
 
 export const REGISTRY: aether.ComponentRegistry = {
   [Canvas.TYPE]: Canvas,
+  [Pointer.TYPE]: Pointer,
 };

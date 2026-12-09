@@ -49,7 +49,7 @@ read_while_writing(Streamer &streamer, Writer &writer, const x::telem::Frame &fr
 TEST(StreamerTests, testStreamBasic) {
     auto client = new_test_client();
     auto data = create_virtual_channel(client);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
 
     auto streamer = ASSERT_NIL_P(client.telem.open_streamer(
         synnax::framer::StreamerConfig{
@@ -77,7 +77,7 @@ TEST(StreamerTests, testStreamBasic) {
 TEST(StreamerTests, testStreamSetChannels) {
     auto client = new_test_client();
     auto data = create_virtual_channel(client);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
 
     auto streamer = ASSERT_NIL_P(
         client.telem.open_streamer(synnax::framer::StreamerConfig{})
@@ -115,7 +115,7 @@ TEST(StreamerTests, StreamSetSameChannels) {
     );
     ASSERT_NIL(streamer.set_channels({data.key}));
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        absolute_writer_config({data.key}, x::telem::TimeStamp::now())
+        absolute_writer_config({data.key}, x::telem::Timestamp::now())
     ));
     const auto frame = x::telem::Frame(data.key, x::telem::Series(1.0f));
     auto res_frame = ASSERT_NIL_P(read_while_writing(streamer, writer, frame));
@@ -135,7 +135,7 @@ TEST(StreamerTests, StreamSetChannelsAfterNone) {
     ASSERT_NIL(streamer.set_channels({}));
     ASSERT_NIL(streamer.set_channels({data.key}));
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
-        absolute_writer_config({data.key}, x::telem::TimeStamp::now())
+        absolute_writer_config({data.key}, x::telem::Timestamp::now())
     ));
     const auto frame = x::telem::Frame(data.key, x::telem::Series(1.0f));
     auto res_frame = ASSERT_NIL_P(read_while_writing(streamer, writer, frame));
@@ -189,7 +189,7 @@ TEST(StreamerTests, TestStreamVariableChannel) {
         x::telem::STRING_T,
         true
     ));
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     std::vector channels = {data.key};
     auto streamer = ASSERT_NIL_P(client.telem.open_streamer(
         synnax::framer::StreamerConfig{
@@ -219,7 +219,7 @@ void test_downsample(
 ) {
     auto client = new_test_client();
     auto data = create_virtual_channel(client, x::telem::INT32_T);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     std::vector channels = {data.key};
     auto writer = ASSERT_NIL_P(
         client.telem.open_writer(absolute_writer_config(channels, now))
@@ -236,6 +236,10 @@ void test_downsample(
 
     for (size_t i = 0; i < expected.size(); i++)
         ASSERT_EQ(res_frame.series->at(0).values<int>()[i], expected[i]);
+    ASSERT_EQ(
+        res_frame.series->at(0).alignment_multiple,
+        downsample_factor > 1 ? downsample_factor : 0
+    );
 
     ASSERT_NIL(writer.close());
     ASSERT_NIL(streamer.close());
@@ -246,7 +250,7 @@ void test_downsample(
 TEST(StreamerTests, testExcludeGroupsFiltersMatchingGroup) {
     auto client = new_test_client();
     auto data = create_virtual_channel(client);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     std::vector channels = {data.key};
 
     auto streamer = ASSERT_NIL_P(client.telem.open_streamer(
@@ -299,7 +303,7 @@ TEST(StreamerTests, testExcludeGroupsFiltersMatchingGroup) {
 TEST(StreamerTests, testExcludeGroupsPassesZeroGroup) {
     auto client = new_test_client();
     auto data = create_virtual_channel(client);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     auto streamer = ASSERT_NIL_P(client.telem.open_streamer(
         synnax::framer::StreamerConfig{
             .channels = {data.key},
@@ -338,7 +342,7 @@ void test_downsample_string(
     };
     ASSERT_NIL(client.channels.create(virtual_channel));
 
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     std::vector channels = {virtual_channel.key};
     auto writer = ASSERT_NIL_P(
         client.telem.open_writer(absolute_writer_config(channels, now))

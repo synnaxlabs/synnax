@@ -27,7 +27,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
@@ -150,16 +149,14 @@ var _ = Describe("Delete on the pointer log", func() {
 		// once.
 		changesMu sync.Mutex
 	)
-	open := func(ctx context.Context) {
+	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(
-			ctx,
-			"",
+		db = MustOpen(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
-			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
-		))
+			cesium.WithLogFileSize(minLogFileSize),
+		}, opts...)...))
 		stop = StartRun(db.Run)
 		db.OnHistoryChange(func(_ context.Context, c cesium.HistoryChange) {
 			changesMu.Lock()
@@ -784,6 +781,14 @@ var _ = Describe("Delete on the pointer log", func() {
 		}
 		return n
 	}
+	// reopenCapped reopens db with a segment cap of two samples, so that each
+	// two-sample session writes its own segment instead of taking over the last one.
+	reopenCapped := func(ctx context.Context) {
+		GinkgoHelper()
+		stop()
+		Expect(db.Close()).To(Succeed())
+		open(ctx, cesium.WithFileSizeCap(16*telem.Byte))
+	}
 
 	Describe("An open read across a delete of one key", func() {
 		var iter *cesium.Iterator
@@ -825,6 +830,7 @@ var _ = Describe("Delete on the pointer log", func() {
 
 	It("Should unlink a segment that a delete leaves empty once no read may use it",
 		func(ctx SpecContext) {
+			reopenCapped(ctx)
 			write(ctx, 10, 11)
 			write(ctx, 20, 21)
 			Expect(segments()).To(Equal(2))
@@ -844,6 +850,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		"its last seek, and unlink it once the read seeks again", func(
 		ctx SpecContext,
 	) {
+		reopenCapped(ctx)
 		write(ctx, 10, 11)
 		write(ctx, 20, 21)
 		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{

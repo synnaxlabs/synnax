@@ -31,7 +31,7 @@ import (
 // behind a cmux multiplexer.
 //
 // It's also important to note that MuxCredentials should only be used for server
-// connections. Exec connections should use the standard TLS credentials.
+// connections. Client connections should use the standard TLS credentials.
 type MuxCredentials struct {
 	alamos.Instrumentation
 }

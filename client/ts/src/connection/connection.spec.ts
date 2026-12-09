@@ -14,8 +14,8 @@ import {
   Unreachable,
 } from "@synnaxlabs/freighter";
 import { type breaker, observe, sleep, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
-import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import * as z from "zod";
 
 import { auth } from "@/auth";
 import { connection } from "@/connection";
@@ -30,6 +30,7 @@ import {
   MissingCredentialsError,
   MissingLicenseError,
   SessionEndedError,
+  ValidationError,
 } from "@/index";
 import { license } from "@/license";
 import { query } from "@/query";
@@ -42,7 +43,7 @@ const liveUnary = (): UnaryClient => {
       host: testClientParams().host,
       port: Number(testClientParams().port),
     }),
-    secure: false,
+    insecure: true,
   });
   const client = new auth.Client(transport.unary, { credentials: TEST_CREDENTIALS });
   transport.use(client.middleware());
@@ -242,6 +243,26 @@ describe("connection", () => {
       expect(status.details.clientServerCompatible).toBe(false);
     });
 
+    it("should send one warning about an incompatible Core to onWarning", async () => {
+      const onWarning = vi.fn();
+      const unary: UnaryClient = {
+        send: vi.fn().mockImplementation(async () => ({
+          clusterKey: "test-cluster",
+          nodeVersion: "1.0.0",
+          nodeTime: TimeStamp.now(),
+          license: "ok",
+        })),
+        use: vi.fn(),
+      };
+      const client = createClient(unary, { clientVersion: "50000.0.0", onWarning });
+      await expect
+        .poll(() => client.status.details.clientServerCompatible, POLL)
+        .toBe(false);
+      await client.close();
+      expect(onWarning).toHaveBeenCalledOnce();
+      expect(onWarning).toHaveBeenCalledWith(expect.stringContaining("is too old"));
+    });
+
     it("should treat a Core on another patch as compatible", () => {
       const config = createConfig({ clientVersion: "1.2.0" });
       const info = createInfo({ nodeVersion: "1.2.3" });
@@ -267,7 +288,7 @@ describe("connection", () => {
       const status = await connection.check({
         host: testClientParams().host,
         port: testClientParams().port,
-        secure: false,
+        insecure: true,
         name: "test-cluster",
       });
       expect(status.variant).toEqual("success");
@@ -279,7 +300,7 @@ describe("connection", () => {
       const status = await connection.check({
         host: testClientParams().host,
         port: testClientParams().port,
-        secure: false,
+        insecure: true,
       });
       expect(status.details.clientVersion).toBe(__VERSION__);
       expect(status.details.clientServerCompatible).toBe(true);
@@ -298,39 +319,124 @@ describe("connection", () => {
       const status = await connection.check({
         host: testClientParams().host,
         port: 9999,
-        secure: false,
+        insecure: true,
       });
       expect(status.variant).toEqual("error");
     });
 
-    it("should use TLS when secure is left out", async () => {
+    it("should use TLS when insecure is left out", async () => {
       const { host, port } = testClientParams();
       const status = await connection.check({ host, port });
       expect(status.variant).toEqual("error");
+    });
+
+    it.each([
+      ["alone", { secure: false }],
+      ["next to an agreeing insecure", { insecure: true, secure: false }],
+    ])("should read the deprecated secure %s as its inverse", async (_, tls) => {
+      const { host, port } = testClientParams();
+      const status = await connection.check({ host, port, ...tls });
+      expect(status.variant).toEqual("success");
+    });
+
+    it("should not warn about the deprecated secure on repeated checks", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { host, port } = testClientParams();
+      const tls = { secure: false };
+      for (let i = 0; i < 3; i++)
+        expect((await connection.check({ host, port, ...tls })).variant).toEqual(
+          "success",
+        );
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it("should return an error status when insecure and the deprecated secure disagree", async () => {
+      const { host, port } = testClientParams();
+      const tls = { insecure: true, secure: true };
+      const status = await connection.check({ host, port, ...tls });
+      expect(status.variant).toEqual("error");
+      expect(status.description).toContain("insecure and secure disagree");
+      expect(ValidationError.matches(status.details.error)).toBe(true);
     });
   });
 
   describe("clock skew", () => {
     it("should detect and warn about clock skew exceeding threshold", async () => {
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const onWarning = vi.fn();
       const unary = mockUnary(() => TimeStamp.now().add(TimeSpan.hours(1)));
-      const client = createClient(unary, { clockSkewThreshold: TimeSpan.seconds(1) });
+      const client = createClient(unary, {
+        clockSkewThreshold: TimeSpan.seconds(1),
+        onWarning,
+      });
       const status = await client.connect(TimeSpan.seconds(5));
       expect(status.details.clockSkewExceeded).toBe(true);
       expect(status.details.clockSkew.valueOf()).not.toBe(0n);
       await client.close();
+      expect(onWarning).toHaveBeenCalledWith(
+        expect.stringContaining("excessive clock skew"),
+      );
+    });
+
+    it("should send warnings to console.warn by default", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
+      const unary = mockUnary(() => TimeStamp.now().add(TimeSpan.hours(1)));
+      const client = createClient(unary, { clockSkewThreshold: TimeSpan.seconds(1) });
+      await client.connect(TimeSpan.seconds(5));
+      await client.close();
       expect(warn).toHaveBeenCalledWith(
         expect.stringContaining("excessive clock skew"),
       );
-      warn.mockRestore();
+    });
+
+    it("should not log to the console when onWarning is set", async () => {
+      const warn = vi.spyOn(console, "warn");
+      const info = vi.spyOn(console, "info");
+      onTestFinished(() => {
+        warn.mockRestore();
+        info.mockRestore();
+      });
+      const unary = mockUnary(() => TimeStamp.now().add(TimeSpan.hours(1)));
+      const client = createClient(unary, {
+        clockSkewThreshold: TimeSpan.seconds(1),
+        onWarning: () => {},
+      });
+      await client.connect(TimeSpan.seconds(5));
+      await client.close();
+      expect(warn).not.toHaveBeenCalled();
+      expect(info).not.toHaveBeenCalled();
+    });
+
+    it("should send an error that onWarning throws to onInternalError", async () => {
+      const onInternalError = vi.fn();
+      const unary = mockUnary(() => TimeStamp.now().add(TimeSpan.hours(1)));
+      const client = createClient(unary, {
+        clockSkewThreshold: TimeSpan.seconds(1),
+        onWarning: () => {
+          throw new Error("logger closed");
+        },
+        onInternalError,
+      });
+      const variants: string[] = [];
+      client.onChange(({ variant }) => variants.push(variant));
+      await client.connect(TimeSpan.seconds(5));
+      await client.close();
+      expect(variants).not.toContain("error");
+      expect(onInternalError).toHaveBeenCalledWith(
+        new Error("onWarning failed", { cause: new Error("logger closed") }),
+      );
     });
 
     const createSkewed = () => {
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const info = vi.spyOn(console, "info").mockImplementation(() => {});
+      const onWarning = vi.fn<(message: string) => void>();
       const unary = createScriptedUnary();
       const send = vi.mocked(unary.send);
-      const client = createClient(unary);
+      const client = createClient(unary, { onWarning });
+      const warnings = (text: string): string[] =>
+        onWarning.mock.calls.map(([m]) => m).filter((m) => m.includes(text));
+      const skewWarnings = () => warnings("excessive clock skew").length;
+      const syncNotices = () => warnings("back in sync").length;
       // checks run in sequence, so the second check sent after a change starts only
       // once the first has finished
       const passChecks = async (skew?: TimeSpan): Promise<void> => {
@@ -340,53 +446,49 @@ describe("connection", () => {
           .poll(() => send.mock.calls.length, POLL)
           .toBeGreaterThanOrEqual(target);
       };
-      const close = async (): Promise<void> => {
-        await client.close();
-        warn.mockRestore();
-        info.mockRestore();
-      };
-      return { warn, info, unary, client, passChecks, close };
+      const close = async (): Promise<void> => await client.close();
+      return { skewWarnings, syncNotices, unary, client, passChecks, close };
     };
 
     it("should warn only when skew starts and log once when it ends", async () => {
-      const { warn, info, passChecks, close } = createSkewed();
+      const { skewWarnings, syncNotices, passChecks, close } = createSkewed();
       await passChecks(TimeSpan.hours(1));
       await passChecks(TimeSpan.hours(2));
       await passChecks(TimeSpan.hours(3));
-      expect(warn).toHaveBeenCalledOnce();
-      expect(info).not.toHaveBeenCalled();
+      expect(skewWarnings()).toBe(1);
+      expect(syncNotices()).toBe(0);
       await passChecks(TimeSpan.ZERO);
       await passChecks();
-      expect(info).toHaveBeenCalledOnce();
-      expect(info).toHaveBeenCalledWith(expect.stringContaining("back in sync"));
+      expect(syncNotices()).toBe(1);
       await passChecks(TimeSpan.hours(1));
-      expect(warn).toHaveBeenCalledTimes(2);
+      expect(skewWarnings()).toBe(2);
       await close();
     });
 
     it("should stay skewed until skew falls below half the threshold", async () => {
-      const { warn, info, passChecks, close } = createSkewed();
+      const { skewWarnings, syncNotices, passChecks, close } = createSkewed();
       for (const ms of [1500, 900, 1100, 800, 650, 1050, 600])
         await passChecks(TimeSpan.milliseconds(ms));
-      expect(warn).toHaveBeenCalledOnce();
-      expect(info).not.toHaveBeenCalled();
+      expect(skewWarnings()).toBe(1);
+      expect(syncNotices()).toBe(0);
       await passChecks(TimeSpan.milliseconds(300));
-      expect(info).toHaveBeenCalledOnce();
+      expect(syncNotices()).toBe(1);
       await close();
     });
 
     it("should warn again when a new Core answers with skew", async () => {
-      const { warn, unary, passChecks, close } = createSkewed();
+      const { skewWarnings, unary, passChecks, close } = createSkewed();
       await passChecks(TimeSpan.hours(1));
-      expect(warn).toHaveBeenCalledOnce();
+      expect(skewWarnings()).toBe(1);
       unary.setClusterKey("other");
       await passChecks();
-      expect(warn).toHaveBeenCalledTimes(2);
+      expect(skewWarnings()).toBe(2);
       await close();
     });
 
     it("should not warn again on a reconnect to the same Core", async () => {
-      const { warn, info, unary, client, passChecks, close } = createSkewed();
+      const { skewWarnings, syncNotices, unary, client, passChecks, close } =
+        createSkewed();
       await passChecks(TimeSpan.hours(1));
       unary.setFailing(true);
       await expect.poll(() => client.status.variant, POLL).toEqual("error");
@@ -394,8 +496,8 @@ describe("connection", () => {
       await expect.poll(() => client.status.variant, POLL).toEqual("success");
       await passChecks();
       expect(client.status.details.clockSkewExceeded).toBe(true);
-      expect(warn).toHaveBeenCalledOnce();
-      expect(info).not.toHaveBeenCalled();
+      expect(skewWarnings()).toBe(1);
+      expect(syncNotices()).toBe(0);
       await close();
     });
 
@@ -556,9 +658,11 @@ describe("connection", () => {
         { type: "stream.denied" },
       );
       expect(denied.variant).toEqual("warning");
-      expect(denied.message).toEqual("Connected");
+      expect(denied.message).toEqual("No live updates");
       expect(denied.description).toEqual(
-        "Live updates are unavailable. This user cannot read the change channels.",
+        "This user cannot receive live updates, so lists and statuses do not change " +
+          "on their own. Reload the window to see the latest data, and ask an Owner " +
+          "for access to live updates.",
       );
       expect(denied.details.streamDenied).toBe(true);
       expect(denied.details.streamLive).toBe(false);
@@ -1470,6 +1574,29 @@ describe("connection", () => {
       await closing;
     });
 
+    it("should stop checking when an auth failure discards the check", async () => {
+      let rejectCheck: ((error: Error) => void) | undefined;
+      const unary: UnaryClient = {
+        send: vi.fn().mockImplementation(
+          async () =>
+            await new Promise((_, reject) => {
+              rejectCheck = reject;
+            }),
+        ),
+        use: vi.fn(),
+      };
+      const client = createClient(unary);
+      await expect.poll(() => client.status.details.checking, POLL).toBe(true);
+      // the auth middleware reports the rejected login before the check rejects
+      const error = new AuthError("bad password");
+      client.notify({ type: "auth.failure", error });
+      rejectCheck?.(error);
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(client.status.variant).toEqual("error");
+      expect(client.status.details.checking).toBe(false);
+      await client.close();
+    });
+
     it("should reset then re-demand the stream on cluster replacement", async () => {
       const calls: string[] = [];
       const unary = createScriptedUnary({ clusterKey: "first" });
@@ -1609,7 +1736,7 @@ describe("connection", () => {
       await client.close();
     });
 
-    it("should probe a denied stream on a slow cadence and report it once", async () => {
+    it("should probe a denied stream on a slow cadence and report it in the status only", async () => {
       const internal: Error[] = [];
       let checks = 0;
       let probes = 0;
@@ -1640,8 +1767,8 @@ describe("connection", () => {
       const checksAtDenial = checks;
       await expect.poll(() => probes, POLL).toBeGreaterThanOrEqual(2);
       expect(checks - checksAtDenial).toBeGreaterThanOrEqual(3);
-      expect(internal).toHaveLength(1);
-      expect(AccessDeniedError.matches(internal[0])).toBe(true);
+      expect(client.status.description).not.toEqual("");
+      expect(internal).toEqual([]);
       await client.close();
     });
 
@@ -1734,12 +1861,68 @@ describe("connection", () => {
       );
       await expect.poll(() => internal.length, POLL).toBeGreaterThan(0);
       expect(internal[0].message).toEqual(
-        "failed to reset cache after cluster replacement",
+        "Failed to clear data from the previous Core",
       );
       const cause = internal[0].cause;
       if (!(cause instanceof Error)) throw new Error("cause is not an Error");
       expect(cause.message).toEqual("cache reset failed");
       await client.close();
+    });
+
+    // replaceThen replaces the cluster of a client whose stream opens until the
+    // replacement, then fails with failure, and returns its internal errors.
+    const replaceThen = async (failure: Error): Promise<Error[]> => {
+      const internal: Error[] = [];
+      let replaced = false;
+      const unary = createScriptedUnary({ clusterKey: "first" });
+      const client = createClient(
+        unary,
+        {
+          stream: {
+            reset: async () => {},
+            ensure: async () => {
+              if (replaced) throw failure;
+            },
+          },
+          onInternalError: (error) => internal.push(error),
+        },
+        FAST_RETRY,
+        TimeSpan.milliseconds(5),
+      );
+      await observe.until(
+        client,
+        () => client.status,
+        (s) => s.details.clusterKey === "first",
+      );
+      replaced = true;
+      unary.setClusterKey("second");
+      await observe.until(
+        client,
+        () => client.status,
+        (s) => s.details.clusterKey === "second",
+      );
+      await sleep.sleep(TimeSpan.milliseconds(100));
+      await client.close();
+      return internal;
+    };
+
+    it("should report a stream that fails to open after a cluster replacement", async () => {
+      const internal = await replaceThen(new Error("stream open failed"));
+      expect(internal).not.toHaveLength(0);
+      expect(internal.map(({ message }) => message)).not.toContain(
+        "Failed to clear data from the previous Core",
+      );
+      expect(internal[0].message).toEqual("Failed to start live updates");
+      const cause = internal[0].cause;
+      if (!(cause instanceof Error)) throw new Error("cause is not an Error");
+      expect(cause.message).toEqual("stream open failed");
+    });
+
+    it("should not report a denied stream after a cluster replacement", async () => {
+      const internal = await replaceThen(
+        new AccessDeniedError("no permission to stream"),
+      );
+      expect(internal).toEqual([]);
     });
   });
 

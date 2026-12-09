@@ -146,7 +146,6 @@ func (c heldChannels) reads(a *Arc) []channel.Key {
 	})
 }
 
-// writes returns the writes list of a.
 func (heldChannels) writes(a *Arc) []channel.Key { return a.Base().Writes }
 
 // writeInputs returns the channel of each node input of a graph Arc whose param can

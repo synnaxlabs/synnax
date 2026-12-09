@@ -115,5 +115,5 @@ export const useSettled = (): boolean => {
   // A disabled machine (no client, or a closed or test client) has nothing to
   // verify against; the guards above handle the no-intent case.
   if (variant === "disabled") return true;
-  return details.epoch >= 1 && !swapping && verified;
+  return Synchronizer.madeContact(details) && !swapping && verified;
 };

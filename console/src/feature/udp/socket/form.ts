@@ -10,7 +10,7 @@
 import { actions, rack, resource, udp } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { deep, net, primitive, uuid, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * The fields of the connect form of a socket. They keep the shape of the legacy UDP
@@ -20,7 +20,7 @@ import { z } from "zod";
 export const formSchema = z
   .object({
     key: udp.socket.keyZ.or(z.literal("")),
-    rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
+    rack: rack.keyZ.refine((v) => v !== 0, "Driver is required"),
     name: z.string().min(1, "Name is required"),
     localAddress: z.string(),
     localPort: zod.uint16,

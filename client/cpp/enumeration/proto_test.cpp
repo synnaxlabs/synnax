@@ -30,14 +30,6 @@ T parse(const x::json::json &j) {
     return v;
 }
 
-/// @brief expects v to come back from protobuf unchanged.
-template<typename T>
-void expect_round_trips(const T &v) {
-    const auto pb = ASSERT_NIL_P(v.to_proto());
-    const auto parsed = ASSERT_NIL_P(T::from_proto(pb));
-    EXPECT_EQ(parsed.to_json(), v.to_json());
-}
-
 const x::json::json BREAKER = {
     {"key", KEY},
     {"name", "Breaker"},
@@ -64,14 +56,14 @@ TEST(Enumeration, RoundTripsProto) {
     ASSERT_TRUE(std::holds_alternative<color::NamedRef>(e.entries[1].color.value()));
     ASSERT_TRUE(std::holds_alternative<color::FixedRef>(e.entries[2].color.value()));
     ASSERT_EQ(e.uses.value().size(), 1);
-    expect_round_trips(e);
+    x::testutil::expect_proto_round_trip(e);
 }
 
 /// @brief it should round trip a retrieve request that selects keys through protobuf.
 TEST(RetrieveRequest, RoundTripsProto) {
     const auto req = parse<RetrieveRequest>({{"where", {{"key", {{"in", {KEY}}}}}}});
     ASSERT_EQ(req.where.value().key.value().in.value().size(), 1);
-    expect_round_trips(req);
+    x::testutil::expect_proto_round_trip(req);
 }
 
 /// @brief it should round trip a retrieve request that filters, searches, orders, and
@@ -95,7 +87,7 @@ TEST(RetrieveRequest, RoundTripsEveryFieldProto) {
     ASSERT_EQ(req.after.value().name.value(), "Breaker");
     ASSERT_EQ(req.limit.value(), 10);
     ASSERT_TRUE(req.include_uses);
-    expect_round_trips(req);
+    x::testutil::expect_proto_round_trip(req);
 }
 
 /// @brief it should reject a cursor key that is not a UUID.
@@ -125,6 +117,6 @@ TEST(Order, RejectsUnknownFieldProto) {
 TEST(RetrieveResponse, RoundTripsProto) {
     const auto res = parse<RetrieveResponse>({{"enumerations", {BREAKER}}});
     ASSERT_EQ(res.enumerations.size(), 1);
-    expect_round_trips(res);
+    x::testutil::expect_proto_round_trip(res);
 }
 }

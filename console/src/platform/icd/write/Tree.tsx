@@ -98,7 +98,7 @@ export interface Groups<T extends Target> {
 export interface UseTreeArgs<T extends Target> {
   /** The targets of the task in its form. */
   path: deep.Target<T[]>;
-  /** @returns the message that a target sends, or null for a target with no fields. */
+  /** @returns the ICD message that a target sends, or null when it sends none. */
   messageOf: (target: T) => TargetMessage | null;
   /** Puts the targets in groups. Omitted, the targets are the roots of the tree. */
   groups?: Groups<T>;

@@ -64,12 +64,13 @@ func openLicensed(ctx SpecContext, creds auth.Credentials) *fiber.App {
 		Insecure: new(true),
 	}))
 	svc := MustOpenContext(service.OpenLayer(ctx, service.LayerConfig{
-		Distribution:    node.Layer,
-		Security:        sec,
-		Storage:         node.Storage,
-		RootCredentials: creds,
-		License:         license.ServiceConfig{Anchors: signer.Anchors},
-		SecretsKey:      secret.NewEncryptionKey(),
+		Distribution:       node.Layer,
+		Security:           sec,
+		Storage:            node.Storage,
+		RootCredentials:    creds,
+		License:            license.ServiceConfig{Anchors: signer.Anchors},
+		SecretsKey:         secret.NewEncryptionKey(),
+		WeakPasswordHashes: new(true),
 	}))
 	errs := api.NewErrorCodec()
 	layer := MustSucceed(api.NewLayer(api.LayerConfig{
@@ -350,6 +351,18 @@ var _ = Describe("HTTP", func() {
 				http.MethodPost,
 				"/api/v1/serial/port/delete",
 			),
+			Entry("unary CAN bus create", http.MethodPost, "/api/v1/can/bus/create"),
+			Entry(
+				"unary CAN bus retrieve",
+				http.MethodPost,
+				"/api/v1/can/bus/retrieve",
+			),
+			Entry(
+				"unary CAN bus dispatch",
+				http.MethodPost,
+				"/api/v1/can/bus/dispatch",
+			),
+			Entry("unary CAN bus delete", http.MethodPost, "/api/v1/can/bus/delete"),
 			Entry(
 				"unary MQTT broker dispatch",
 				http.MethodPost,
@@ -552,12 +565,13 @@ var _ = Describe("HTTP", func() {
 				Insecure: new(true),
 			}))
 			svc := MustOpenContext(service.OpenLayer(ctx, service.LayerConfig{
-				Distribution:    node.Layer,
-				Security:        sec,
-				Storage:         node.Storage,
-				RootCredentials: creds,
-				License:         license.ServiceConfig{Anchors: signer.Anchors},
-				SecretsKey:      secret.NewEncryptionKey(),
+				Distribution:       node.Layer,
+				Security:           sec,
+				Storage:            node.Storage,
+				RootCredentials:    creds,
+				License:            license.ServiceConfig{Anchors: signer.Anchors},
+				SecretsKey:         secret.NewEncryptionKey(),
+				WeakPasswordHashes: new(true),
 			}))
 			errs := api.NewErrorCodec()
 			layer := MustSucceed(api.NewLayer(api.LayerConfig{

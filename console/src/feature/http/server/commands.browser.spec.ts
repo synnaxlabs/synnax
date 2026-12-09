@@ -9,15 +9,12 @@
 
 import { http } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import { Access } from "@synnaxlabs/pluto";
-import { assertDefined } from "@synnaxlabs/x/testutil";
-import { screen, waitFor } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { renderPalette } from "@/feature/command/testutil";
 import { HTTP } from "@/feature/http";
-import { findCommand } from "@/platform/command/testutil";
-import { renderHookWithConsole } from "@/testutil";
+import { expectOffered, expectWithheld } from "@/platform/command/testutil";
 
 const client = createTestClient();
 const roles = new RoleClients(client);
@@ -35,25 +32,19 @@ describe("HTTP.Server Commands", () => {
   });
 
   it("should offer Connect HTTP server to an engineer", async () => {
-    const gate = findCommand(HTTP.Server.COMMANDS, "Connect HTTP server").useVisible;
-    assertDefined(gate);
-    const { result } = await renderHookWithConsole(gate, {
-      client: await roles.get("Engineer"),
-    });
-    await waitFor(() => expect(result.current).toBe(true));
+    await expectOffered(
+      HTTP.Server.COMMANDS,
+      "Connect HTTP server",
+      await roles.get("Engineer"),
+    );
   });
 
   it("should withhold Connect HTTP server from a viewer", async () => {
-    const gate = findCommand(HTTP.Server.COMMANDS, "Connect HTTP server").useVisible;
-    assertDefined(gate);
-    const { result } = await renderHookWithConsole(
-      () => ({
-        visible: gate(),
-        loaded: Access.useRetrieveGranted(http.server.TYPE_RESOURCE_ID),
-      }),
-      { client: await roles.get("Viewer") },
+    await expectWithheld(
+      HTTP.Server.COMMANDS,
+      "Connect HTTP server",
+      await roles.get("Viewer"),
+      http.server.TYPE_RESOURCE_ID,
     );
-    await waitFor(() => expect(result.current.loaded).toBe(true));
-    expect(result.current.visible).toBe(false);
   });
 });

@@ -23,7 +23,7 @@ import {
   timer,
   TimeSpan,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { DisconnectedError } from "@/errors";
@@ -170,7 +170,7 @@ export interface ExecuteCommandSyncParams<StatusData extends z.ZodType> extends 
 
 /**
  * A unit of work a rack runs against hardware: its config, its running status, and the
- * commands it accepts. Get one from `client.hardware.tasks` rather than building it.
+ * commands it accepts. Get one from `client.tasks` rather than building it.
  */
 export class Task<S extends Schemas = Schemas> {
   readonly key: Key;
@@ -383,7 +383,7 @@ interface Parsed {
 
 /**
  * Creates, reads, deletes, and commands tasks on a Core. Reach it through
- * `client.hardware.tasks`. Reads are served from a cache a change stream keeps current.
+ * `client.tasks`. Reads are served from a cache a change stream keeps current.
  */
 export class Client extends query.Retriever<
   typeof retrieveMultiParamsZ,
@@ -442,6 +442,7 @@ export class Client extends query.Retriever<
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     cache.listen({
       channel: COMMAND_CHANNEL_NAME,
+      records: store.name,
       schema: commandZ,
       onChange: (commands) =>
         statusStore.batch(() =>
@@ -482,7 +483,7 @@ export class Client extends query.Retriever<
       );
     });
     const composed = cache.derive<Key, Omit<Task, "status">, Task>({
-      name: "task.composed",
+      name: "tasks",
       source: store,
       compose: (record) => this.compose(record),
       equal: (a, b) => deep.equal(a.payload, b.payload),
@@ -1260,9 +1261,9 @@ const formatTimeoutError = async (
     const formattedName = strings.naturalLanguageJoin(names);
     return new Error(`Command to ${formattedName} timed out after ${formattedTimeout}`);
   } catch (e) {
-    console.error("Failed to retrieve task name for timeout error:", e);
     return new Error(
       `Command to task with key ${strings.naturalLanguageJoin(array.toArray(key).map((k) => k.toString()))} timed out after ${formattedTimeout}`,
+      { cause: e },
     );
   }
 };

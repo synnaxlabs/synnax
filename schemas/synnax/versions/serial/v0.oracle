@@ -8,14 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/bus/v0"
-import "schemas/synnax/versions/device/v1"
+import "schemas/synnax/versions/serial_port/v0"
 import "schemas/synnax/versions/task/v2"
 
 ReadConfig struct extends task.PersistConfig {
-    device  device.Key = "" {
-        @doc value "is the key of the serial device to read from."
+    device  serial_port.Key? {
+        @doc value "is the key of the serial port to read from, if any."
     }
-    entries bus.ReadEntry[] {
+    entries bus.ReadEntry[]  {
         @doc value "contains the devices on the port and the messages each one sends."
     }
 
@@ -30,8 +30,8 @@ ReadConfig struct extends task.PersistConfig {
 }
 
 WriteConfig struct extends task.StartConfig {
-    device  device.Key = "" {
-        @doc value "is the key of the serial device to write to."
+    device  serial_port.Key?  {
+        @doc value "is the key of the serial port to write to, if any."
     }
     targets bus.WriteTarget[] {
         @doc value "contains the messages the task sends on the port."

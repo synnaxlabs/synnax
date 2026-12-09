@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { HTTP, serverTaskScript } from "./common/server";
+import { fieldItem, setText } from "./common/task";
 
 export const driver = true;
 
@@ -30,11 +31,9 @@ export default serverTaskScript(HTTP, {
     await session.type("/api/v1/data");
     await session.hold(600);
     await session.click(form.getByRole("button", { name: "Add field" }).first());
-    const pointer = form.getByPlaceholder("/temperature").first();
-    await session.waitFor(pointer);
+    await session.waitFor(fieldItem(form, "Pointer"));
     await session.hold(500);
-    await session.click(pointer);
-    await session.type("/temperature");
-    await session.hold(300);
+    await setText(session, form, "Name", "temperature");
+    await setText(session, form, "Pointer", "/temperature");
   },
 });

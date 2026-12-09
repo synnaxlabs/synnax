@@ -138,8 +138,7 @@ func compileStatefulVariable(
 	}
 	varType := scope.Type
 
-	// Emit state load-or-initialize operation
-	// Push state key (variable ID)
+	// The variable ID is the state key.
 	ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](scope.ID))
 
 	// Compile the initialization expression (analyzer guarantees type correctness)
@@ -159,7 +158,6 @@ func compileStatefulVariable(
 	}
 
 	// Stack is now: [varID, initValue/initHandle]
-	// Call appropriate state load function based on type
 	if varType.Kind == types.KindSeries {
 		ctx.Resolver.EmitStateLoadSeries(ctx.Writer, ctx.WriterID, *varType.Elem)
 	} else {
@@ -167,7 +165,6 @@ func compileStatefulVariable(
 	}
 
 	// Stack is now: [value/handle]
-	// Store in local variable
 	ctx.Writer.WriteLocalSet(scope.ID)
 	return nil
 }
@@ -208,8 +205,8 @@ func compileIndexedAssignment(
 	return nil
 }
 
-// emitSetElementTarget pushes the series handle of an indexed write, after the state
-// ID when the series is stateful.
+// emitSetElementTarget pushes the series handle of an indexed write, after the state ID
+// when the series is stateful.
 func emitSetElementTarget(
 	ctx context.Context[parser.IAssignmentContext],
 	scope *symbol.Symbol,
@@ -372,7 +369,6 @@ func compileCompoundAssignment(
 	scope *symbol.Symbol,
 	compoundOp parser.ICompoundOpContext,
 ) error {
-	// Handle indexed compound assignment (arr[i] += value)
 	if indexOrSlice := ctx.AST.IndexOrSlice(); indexOrSlice != nil {
 		return compileIndexedCompoundAssignment(ctx, scope, indexOrSlice, compoundOp)
 	}
@@ -380,7 +376,6 @@ func compileCompoundAssignment(
 	sym := *scope
 	varType := sym.Type
 
-	// Handle whole-series compound assignment
 	if varType.Kind == types.KindSeries {
 		return compileSeriesCompoundAssignment(ctx, scope, compoundOp)
 	}
@@ -576,7 +571,6 @@ func compileOutputAssignment(
 	ctx.Writer.WriteLocalGet(scope.ID)
 	// Stack: [address, value]
 
-	// Write the appropriate store instruction based on type
 	if err := emitOutputStore(ctx.Writer, scope.Type); err != nil {
 		return err
 	}

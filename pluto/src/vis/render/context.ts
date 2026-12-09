@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Instrumentation } from "@synnaxlabs/alamos";
 import type { theme } from "@synnaxlabs/lyra/theme";
 import {
   box,
   color,
   type destructor,
   dimensions,
+  type GLBufferController,
   id,
   type runtime,
   scale,
@@ -21,14 +21,15 @@ import {
 } from "@synnaxlabs/x";
 
 import type { aether } from "@/aether/aether";
-import { alamos } from "@/alamos/aether";
 import { CSS } from "@/css";
 import { status } from "@/status/aether";
 import { text } from "@/text/aether";
 import { theming } from "@/theming/aether";
-import { applyOverScan, SugaredOffscreenCanvasRenderingContext2D } from "@/vis/draw2d";
+import { draw2d } from "@/vis/draw2d";
 import { clear } from "@/vis/render/clear";
+import { GPUTimer } from "@/vis/render/gpu";
 import { Loop } from "@/vis/render/loop";
+import { createBufferController, Stats } from "@/vis/render/stats";
 
 export type Canvas2DVariant = "upper2d" | "lower2d";
 export type CanvasGLVariant = "gl";
@@ -41,12 +42,10 @@ const CANVAS_VARIANTS: CanvasVariant[] = ["lower2d", "gl", "upper2d"];
 const CANVAS_2D_VARIANTS: Canvas2DVariant[] = ["lower2d", "upper2d"];
 const MAX_MSAA_SAMPLES = 4;
 
-const applyDefaultCanvasOpts = <T extends OffscreenCanvasRenderingContext2D>(
-  canvas: T,
-): T => {
-  canvas.textRendering = "optimizeSpeed";
-  canvas.imageSmoothingEnabled = false;
-  return canvas;
+const createMeasureContext = (): OffscreenCanvasRenderingContext2D => {
+  const ctx = new OffscreenCanvas(1, 1).getContext("2d");
+  if (ctx == null) throw new Error("Could not get 2D context");
+  return ctx;
 };
 
 const WEBGL_OPTS: WebGLContextAttributes = {
@@ -95,27 +94,31 @@ export class Context {
   /** The WebGL rendering context.  */
   readonly gl: WebGL2RenderingContext;
   /** A 2D canvas that sits below the WebGL canvas. */
-  lower2d: SugaredOffscreenCanvasRenderingContext2D;
+  readonly lower2d: draw2d.Canvas;
   /** A 2D canvas that sits above the WebGL canvas. */
-  upper2d: SugaredOffscreenCanvasRenderingContext2D;
+  readonly upper2d: draw2d.Canvas;
+  /** Measures text, and holds the glyph atlases that both 2D canvases draw with. */
+  readonly text = new text.Service(createMeasureContext);
   /** The region the canvas occupies in pixel space */
   region: box.Box;
   /** The device pixel ratio of the canvas */
   dpr: number;
   /** Runs render requests on each animation frame. */
   readonly loop: Loop;
+  /** Records what each frame draws while on. See {@link enableStats}. */
+  readonly stats = new Stats();
+  /** Buffers series data on the GL context, and counts each buffer in the stats. */
+  readonly buffers: GLBufferController;
   /** See the @link{clear.Program} for why this is necessary. */
   private clearProgram?: clear.Program;
   private readonly os: runtime.OS;
   private static readonly CONTEXT_KEY = CSS.B("render-context");
-  private readonly instrumentation: Instrumentation;
   private readonly addStatus: status.Adder;
   /** One key for the lost and restored statuses, so the restore replaces the loss. */
   private readonly statusKey = id.create();
   private _generation = 0;
   private readonly restoreHandlers = new Set<() => void>();
   private readonly restore2DHandlers = new Set<() => void>();
-  private readonly atlases = new text.AtlasRegistry();
   private theme?: theme.Theme;
   private frames?: Frames;
   // glScissors holds the box of each GL scissor in place, outermost first.
@@ -138,14 +141,12 @@ export class Context {
     const opts = framePort == null ? WEBGL_OPTS : BITMAP_WEBGL_OPTS;
     const gl = glCanvas.getContext("webgl2", opts);
     if (gl == null) return null;
-    const instrumentation = alamos.useInstrumentation(ctx, "render_context");
     const render = new Context(
       gl,
       glCanvas,
       lower2dCanvas,
       upper2dCanvas,
       os,
-      instrumentation,
       status.useAdder(ctx),
       status.useErrorHandler(ctx),
       framePort,
@@ -160,7 +161,6 @@ export class Context {
     lower2dCanvas: OffscreenCanvas,
     upper2dCanvas: OffscreenCanvas,
     os: runtime.OS,
-    instrumentation: Instrumentation,
     addStatus: status.Adder,
     handleError: status.ErrorHandler,
     framePort?: MessagePort,
@@ -169,23 +169,19 @@ export class Context {
     this.lower2dCanvas = lower2dCanvas;
     this.glCanvas = glCanvas;
     this.os = os;
-    this.instrumentation = instrumentation;
     this.addStatus = addStatus;
     this.dpr = 1;
 
+    const countText = (): void => this.stats.addText();
     const lowerCtx = this.lower2dCanvas.getContext("2d");
     if (lowerCtx == null) throw new Error("Could not get 2D context");
-    this.lower2d = applyDefaultCanvasOpts(
-      new SugaredOffscreenCanvasRenderingContext2D(lowerCtx, this.atlases, this.dpr),
-    );
-
+    this.lower2d = new draw2d.Canvas(lowerCtx, this.text, countText);
     const upperCtx = this.upper2dCanvas.getContext("2d");
     if (upperCtx == null) throw new Error("Could not get 2D context");
-    this.upper2d = applyDefaultCanvasOpts(
-      new SugaredOffscreenCanvasRenderingContext2D(upperCtx, this.atlases, this.dpr),
-    );
+    this.upper2d = new draw2d.Canvas(upperCtx, this.text, countText);
 
     this.gl = gl;
+    this.buffers = createBufferController(this.stats, gl, () => this._generation);
     this.configureGL();
     if (framePort != null) {
       const copy = new OffscreenCanvas(0, 0).getContext("2d");
@@ -200,6 +196,7 @@ export class Context {
       };
       framePort.onmessage = () => {
         frames.inFlight = false;
+        if (frames.dirty.size > 0) this.loop.wake();
       };
       this.frames = frames;
     }
@@ -212,7 +209,7 @@ export class Context {
     this.loop = new Loop({
       afterRender: () => this.gl.flush(),
       present: framePort == null ? undefined : (drawn) => this.present(drawn),
-      instrumentation: this.instrumentation,
+      stats: this.stats,
       handleError,
     });
 
@@ -232,7 +229,7 @@ export class Context {
   update(ctx: aether.Context): void {
     // A new theme can bring fonts that loaded after the atlases drew their glyphs.
     const next = theming.use(ctx);
-    if (next !== this.theme) this.atlases.clear();
+    if (next !== this.theme) this.text.clear();
     this.theme = next;
     ctx.set(Context.CONTEXT_KEY, this);
   }
@@ -269,6 +266,22 @@ export class Context {
     };
   }
 
+  /**
+   * Turns render stats on or off. While on, the context also times the GPU work of some
+   * frames, when the GL context can.
+   */
+  enableStats(enabled: boolean): void {
+    if (this.stats.enabled === enabled) return;
+    this.stats.enabled = enabled;
+    this.resetGPUTimer();
+  }
+
+  private resetGPUTimer(): void {
+    const { stats } = this;
+    stats.gpu?.delete();
+    stats.gpu = stats.enabled && !this.loop.glLost ? GPUTimer.create(this.gl) : null;
+  }
+
   private configureGL(): void {
     const { gl } = this;
     gl.disable(gl.DEPTH_TEST);
@@ -281,6 +294,7 @@ export class Context {
     // The browser restores only a context whose loss event was canceled.
     event.preventDefault();
     this.loop.glLost = true;
+    this.resetGPUTimer();
     this.addStatus({
       key: this.statusKey,
       variant: "error",
@@ -298,6 +312,7 @@ export class Context {
     if (this.os === "Windows") this.clearProgram = new clear.Program(this);
     this.restoreHandlers.forEach((f) => f());
     this.loop.glLost = false;
+    this.resetGPUTimer();
     this.addStatus({
       key: this.statusKey,
       variant: "success",
@@ -309,7 +324,7 @@ export class Context {
   // draw state are gone while getTransform still reports the old values. Only a new
   // bitmap repairs them, and WebKit keeps the bitmap unless the size really changes.
   private restore2D(): void {
-    this.atlases.clear();
+    this.text.clear();
     this.upper2dCanvas.width = 0;
     this.lower2dCanvas.width = 0;
     if (this.frames != null) this.frames.copy.canvas.width = 0;
@@ -321,11 +336,9 @@ export class Context {
   private reset2D(): void {
     this.resizeCanvas(this.upper2dCanvas);
     this.resizeCanvas(this.lower2dCanvas);
-    [this.lower2d, this.upper2d].forEach((canvas) => {
-      // A size change clears a canvas's state, but not the state its wrapper caches.
-      canvas.reset();
-      canvas.scale(this.dpr, this.dpr);
-    });
+    // A size change clears a canvas's state, but not the state its wrapper caches.
+    this.lower2d.reset(this.dpr);
+    this.upper2d.reset(this.dpr);
   }
 
   /**
@@ -344,7 +357,10 @@ export class Context {
   }
 
   private markDirty(canvases: CanvasVariant[]): void {
-    canvases.forEach((c) => this.frames?.dirty.add(c));
+    const { frames } = this;
+    if (frames == null) return;
+    canvases.forEach((c) => frames.dirty.add(c));
+    this.loop.wake();
   }
 
   private createBackBuffer(): BackBuffer {
@@ -480,7 +496,7 @@ export class Context {
   // back the box before it.
   private scissorGL(region: box.Box, overscan: xy.XY = xy.ZERO): destructor.Destructor {
     const outer = this.glScissors.at(-1);
-    const b = applyOverScan(region, overscan);
+    const b = draw2d.applyOverScan(region, overscan);
     const clipped = outer == null ? b : box.intersection(outer, b);
     this.glScissors.push(clipped);
     this.applyGLScissor(clipped);
@@ -523,7 +539,7 @@ export class Context {
 
   private eraseGL(box: box.Box, overscan: xy.XY = xy.ZERO): void {
     const { gl } = this;
-    const removeScissor = this.scissorGL(applyOverScan(box, overscan));
+    const removeScissor = this.scissorGL(draw2d.applyOverScan(box, overscan));
     gl.clearColor(...color.rgba1(color.TRANSPARENT));
     gl.clear(gl.COLOR_BUFFER_BIT);
     // See the documentation for the clear program for why this is necessary.
@@ -531,12 +547,8 @@ export class Context {
     removeScissor();
   }
 
-  private eraseCanvas(
-    c: OffscreenCanvasRenderingContext2D,
-    b: box.Box,
-    overscan: xy.XY = xy.ZERO,
-  ): void {
-    const os = applyOverScan(b, overscan);
+  private eraseCanvas(c: draw2d.Canvas, b: box.Box, overscan: xy.XY = xy.ZERO): void {
+    const os = draw2d.applyOverScan(b, overscan);
     c.clearRect(...xy.couple(box.topLeft(os)), ...dimensions.couple(box.dims(os)));
   }
 }

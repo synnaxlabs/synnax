@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/ranger/proto.gen.h"
 #include "client/cpp/ranger/ranger.h"
 
 namespace synnax::ranger {
@@ -181,7 +182,7 @@ x::errors::Error Client::dispatch(
 
 x::errors::Error Client::set_end(
     const Key &key,
-    const x::telem::TimeStamp end,
+    const x::telem::Timestamp end,
     const std::optional<x::telem::TimeSpan> timeout
 ) const {
     return this->dispatch(

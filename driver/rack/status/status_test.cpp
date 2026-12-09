@@ -16,6 +16,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/device/types.gen.h"
+#include "client/cpp/rack/proto.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
@@ -80,8 +81,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         // The first task write is the started status, and the second is a re-send.
         if (owns(this->rack, req.statuses(0))) {
             if (this->beats++ == 0) return {{}, freighter::UNREACHABLE};
@@ -108,8 +112,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         if (owns(this->rack, req.statuses(0)))
             this->beats++;
         else if (this->task_writes++ < this->lost)
@@ -133,8 +140,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         if (!owns(this->rack, req.statuses(0)))
             this->task_writes++;
         else if (this->beats++ == 1)
@@ -159,8 +169,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         if (owns(this->rack, req.statuses(0))) {
             auto [stat, err] = synnax::rack::Status::from_proto(req.statuses(0));
             if (err) return {{}, err};
@@ -191,8 +204,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         if (owns(this->owner, req.statuses(0))) this->writes++;
         grpc::status::SetResponse res;
         *res.mutable_statuses() = req.statuses();
@@ -208,11 +224,14 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::connectivity::CheckResponse, x::errors::Error>
-    send(const std::string &, google::protobuf::Empty &) override {
+    std::pair<grpc::connectivity::CheckResponse, x::errors::Error> send_with(
+        const std::string &,
+        google::protobuf::Empty &,
+        const freighter::SendOptions &
+    ) override {
         grpc::connectivity::CheckResponse res;
         res.set_node_version("0.0.0");
-        res.set_node_time((x::telem::TimeStamp::now() -
+        res.set_node_time((x::telem::Timestamp::now() -
                            x::telem::TimeSpan(this->skew.load()))
                               .nanoseconds());
         return {res, x::errors::NIL};
@@ -231,6 +250,20 @@ std::shared_ptr<driver::task::SynnaxContext> create_context(
         std::make_shared<driver::task::DeviceStatusCache>(client, rack),
         std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL}
     );
+}
+
+/// @brief returns a T that the status client of client writes through, as the rack.
+template<typename T, typename... Args>
+std::shared_ptr<T>
+route_statuses(synnax::Synnax &client, const synnax::rack::Key rack, Args... args) {
+    auto transport = std::make_shared<T>(synnax::rack::resource_id(rack), args...);
+    client.statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
+    return transport;
+}
+
+/// @brief returns the state task of a rack.
+synnax::task::Task state_task() {
+    return {.name = "state", .type = TASK_TYPE, .internal = true};
 }
 
 /// @brief it should report nominal driver status via state streamer.
@@ -393,16 +426,9 @@ TEST(stateTests, StartedBeforeConfigureReturns) {
 TEST(stateTests, ResendsTaskStatusesUntilTheyReachTheCore) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const synnax::rack::Rack rack{.key = 1, .name = "test_rack"};
-    const auto transport = std::make_shared<ScriptedSetClient>(
-        synnax::rack::resource_id(rack.key)
-    );
-    client->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
+    const auto transport = route_statuses<ScriptedSetClient>(*client, rack.key);
     const auto ctx = create_context(client, rack.key);
-    Task hb(
-        rack,
-        synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
-        ctx
-    );
+    Task hb(rack, state_task(), ctx);
     x::defer::defer stop([&hb]() { hb.stop(false); });
     // Beat 1 fails, the re-send after beat 2 fails, beat 3 re-sends, and beat 4 sends
     // nothing. Beat 5 starts once beat 4 is done.
@@ -420,16 +446,9 @@ TEST(stateTests, ResendsTaskStatusesUntilTheyReachTheCore) {
 TEST(stateTests, ResendsTaskStatusesAfterALateHeartbeat) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const synnax::rack::Rack rack{.key = 1, .name = "test_rack"};
-    const auto transport = std::make_shared<SlowSetClient>(
-        synnax::rack::resource_id(rack.key)
-    );
-    client->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
+    const auto transport = route_statuses<SlowSetClient>(*client, rack.key);
     const auto ctx = create_context(client, rack.key);
-    Task hb(
-        rack,
-        synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
-        ctx
-    );
+    Task hb(rack, state_task(), ctx);
     x::defer::defer stop([&hb]() { hb.stop(false); });
     // Beat 2 is late and re-sends, and beat 3 sends nothing. Beat 4 starts once beat 3
     // is done.
@@ -447,16 +466,9 @@ TEST(stateTests, ResendsTaskStatusesAfterALateHeartbeat) {
 TEST(stateTests, ResendsTaskStatusesAfterAFailedWrite) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const synnax::rack::Rack rack{.key = 1, .name = "test_rack"};
-    const auto transport = std::make_shared<LostTaskWriteSetClient>(
-        synnax::rack::resource_id(rack.key)
-    );
-    client->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
+    const auto transport = route_statuses<LostTaskWriteSetClient>(*client, rack.key);
     const auto ctx = create_context(client, rack.key);
-    Task hb(
-        rack,
-        synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
-        ctx
-    );
+    Task hb(rack, state_task(), ctx);
     x::defer::defer stop([&hb]() { hb.stop(false); });
     // Beat 1 re-sends the started status, and beat 2 sends nothing. Beat 3 starts once
     // beat 2 is done.
@@ -474,17 +486,9 @@ TEST(stateTests, ResendsTaskStatusesAfterAFailedWrite) {
 TEST(stateTests, RetriesAFailedResend) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const synnax::rack::Rack rack{.key = 1, .name = "test_rack"};
-    const auto transport = std::make_shared<LostTaskWriteSetClient>(
-        synnax::rack::resource_id(rack.key),
-        2
-    );
-    client->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
+    const auto transport = route_statuses<LostTaskWriteSetClient>(*client, rack.key, 2);
     const auto ctx = create_context(client, rack.key);
-    Task hb(
-        rack,
-        synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
-        ctx
-    );
+    Task hb(rack, state_task(), ctx);
     x::defer::defer stop([&hb]() { hb.stop(false); });
     // Beat 1 fails its re-send, beat 2 repairs it, and beat 3 sends nothing. Beat 4
     // starts once beat 3 is done.
@@ -523,11 +527,7 @@ TEST(stateTests, WritesDeviceStatusOnTheNextHeartbeat) {
             .owner = device,
         }
     );
-    Task hb(
-        rack,
-        synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
-        ctx
-    );
+    Task hb(rack, state_task(), ctx);
     x::defer::defer stop([&hb]() { hb.stop(false); });
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         transport->writes.load(),
@@ -544,14 +544,11 @@ TEST(stateTests, WritesDeviceStatusOnTheNextHeartbeat) {
 TEST(stateTests, ReportsHealth) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const synnax::rack::Rack rack{.key = 1, .name = "test_rack"};
-    const auto transport = std::make_shared<BeatRecorder>(
-        synnax::rack::resource_id(rack.key)
-    );
-    client->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
+    const auto transport = route_statuses<BeatRecorder>(*client, rack.key);
     const auto ctx = create_context(client, rack.key);
     Task hb(
         rack,
-        synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
+        state_task(),
         ctx,
         Health{
             .variant = synnax::status::VARIANT_ERROR,
@@ -579,10 +576,7 @@ TEST(stateTests, ReportsHealth) {
 TEST(stateTests, ReportsRaisedAlert) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const synnax::rack::Rack rack{.key = 1, .name = "test_rack"};
-    const auto transport = std::make_shared<BeatRecorder>(
-        synnax::rack::resource_id(rack.key)
-    );
-    client->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
+    const auto transport = route_statuses<BeatRecorder>(*client, rack.key);
     const auto ctx = create_context(client, rack.key);
     const auto alert = std::make_shared<Alert>();
     alert->raise(
@@ -592,13 +586,7 @@ TEST(stateTests, ReportsRaisedAlert) {
             .description = "The Core has not taken a set.",
         }
     );
-    Task hb(
-        rack,
-        synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
-        ctx,
-        Health{},
-        {alert}
-    );
+    Task hb(rack, state_task(), ctx, Health{}, {alert});
     x::defer::defer stop([&hb]() { hb.stop(false); });
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         transport->beats.load(),
@@ -652,16 +640,9 @@ TEST(stateTests, WarnsOnClockSkew) {
         x::telem::SECOND
     );
     const synnax::rack::Rack rack{.key = 1, .name = "test_rack"};
-    const auto transport = std::make_shared<BeatRecorder>(
-        synnax::rack::resource_id(rack.key)
-    );
-    client->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
+    const auto transport = route_statuses<BeatRecorder>(*client, rack.key);
     const auto ctx = create_context(client, rack.key);
-    Task hb(
-        rack,
-        synnax::task::Task{.name = "state", .type = TASK_TYPE, .internal = true},
-        ctx
-    );
+    Task hb(rack, state_task(), ctx);
     x::defer::defer stop([&hb]() { hb.stop(false); });
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         transport->beats.load(),
@@ -751,9 +732,9 @@ TEST(RackStatusHealth, KeepsErrorOverRackWarning) {
 TEST(RackStatusHealth, RackWarningClearsAtItsTime) {
     const task::RackWarning w{
         .message = "Failed to reach the Core",
-        .clears_at = x::telem::TimeStamp(x::telem::SECOND),
+        .clears_at = x::telem::Timestamp(x::telem::SECOND),
     };
-    ASSERT_FALSE(w.at(x::telem::TimeStamp(x::telem::MILLISECOND)).empty());
-    ASSERT_TRUE(w.at(x::telem::TimeStamp(x::telem::SECOND)).empty());
+    ASSERT_FALSE(w.at(x::telem::Timestamp(x::telem::MILLISECOND)).empty());
+    ASSERT_TRUE(w.at(x::telem::Timestamp(x::telem::SECOND)).empty());
 }
 }

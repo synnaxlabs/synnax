@@ -146,6 +146,17 @@ public:
     ):
         open_errors(std::move(open_errors)), configs(std::move(configs)) {}
 
+    /// @brief a factory whose streamers take configs in order, and whose opens return
+    /// open_errors in order.
+    explicit StreamerFactory(
+        std::vector<StreamerConfig> configs,
+        std::vector<x::errors::Error> open_errors = {}
+    ):
+        StreamerFactory(
+            std::move(open_errors),
+            std::make_shared<std::vector<StreamerConfig>>(std::move(configs))
+        ) {}
+
     std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
         const synnax::framer::StreamerConfig config,
         const std::shared_ptr<freighter::Canceler> &
@@ -172,14 +183,9 @@ inline std::shared_ptr<StreamerFactory> simple_streamer_factory(
     const std::vector<synnax::channel::Key> &keys,
     const std::shared_ptr<std::vector<x::telem::Frame>> &reads
 ) {
-    const auto cfg = synnax::framer::StreamerConfig{.channels = keys};
-    const auto factory = std::make_shared<StreamerFactory>(
-        std::vector<x::errors::Error>{},
-        std::make_shared<std::vector<StreamerConfig>>(
-            std::vector{StreamerConfig{reads, {}, x::errors::NIL}}
-        )
+    return std::make_shared<StreamerFactory>(
+        std::vector{StreamerConfig{reads, {}, x::errors::NIL}}
     );
-    return factory;
 }
 
 enum class OpType { Write, SetAuthority };
@@ -202,8 +208,8 @@ public:
     /// Error to return when set_authority() is called.
     x::errors::Error set_authority_err;
 
-    /// Index at which write() should return false to simulate failure.
-    /// -1 means never return false.
+    /// @brief the index of the write that returns x::errors::VALIDATION to simulate
+    /// a failure. -1 means no write fails.
     int return_false_ok_on;
 
     explicit Writer(
@@ -358,12 +364,12 @@ inline double measured_rate(
     const x::sync::List<x::telem::Frame> &writes,
     const synnax::channel::Key index_key
 ) {
-    std::vector<x::telem::TimeStamp> stamps;
+    std::vector<x::telem::Timestamp> stamps;
     for (const auto &fr: writes.snapshot()) {
         if (!fr.contains(index_key)) continue;
         for (size_t i = 0; i < fr.length(); i++)
             stamps.push_back(
-                fr.at<x::telem::TimeStamp>(index_key, static_cast<int>(i))
+                fr.at<x::telem::Timestamp>(index_key, static_cast<int>(i))
             );
     }
     if (stamps.size() < 2) return 0;

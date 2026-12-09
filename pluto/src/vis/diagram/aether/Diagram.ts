@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, primitive, scale, xy } from "@synnaxlabs/x";
-import { z } from "zod";
+import { box, type destructor, scale, xy } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { status } from "@/status/aether";
@@ -20,7 +20,6 @@ export const diagramStateZ = z.object({
   region: box.box,
   clearOverScan: xy.crudeZ.default(5),
   visible: z.boolean().default(true),
-  autoRenderInterval: z.number().optional(),
 });
 
 interface ElementProps {
@@ -35,7 +34,7 @@ interface InternalState {
   renderCtx: render.Context;
   viewportScale: scale.XY;
   handleError: status.ErrorHandler;
-  autoRenderInterval: ReturnType<typeof setInterval>;
+  stopListeningRestore?: destructor.Destructor;
 }
 
 const CANVASES: render.CanvasVariant[] = ["upper2d", "lower2d"];
@@ -50,27 +49,26 @@ export class Diagram extends aether.Composite<
   override schema = Diagram.stateZ;
 
   override afterUpdate(ctx: aether.Context): void {
-    this.internal.renderCtx = render.Context.use(ctx);
-    this.internal.handleError = status.useErrorHandler(ctx);
-    if (primitive.isNonZero(this.state.autoRenderInterval))
-      this.internal.autoRenderInterval ??= setInterval(() => {
-        if (this.state.visible) this.requestRender("low");
-      }, this.state.autoRenderInterval);
-
+    const { internal: i } = this;
+    i.renderCtx = render.Context.use(ctx);
+    i.handleError = status.useErrorHandler(ctx);
+    i.stopListeningRestore?.();
+    i.stopListeningRestore = i.renderCtx.on2DRestore(() => {
+      if (this.state.visible) this.requestRender("high");
+    });
     render.control(ctx, () => {
       if (!this.state.visible) return;
       this.requestRender("low");
     });
     if (!this.state.visible && !this.prevState.visible) return;
-    this.internal.viewportScale = scale.XY.magnify(xy.construct(this.state.zoom))
+    i.viewportScale = scale.XY.magnify(xy.construct(this.state.zoom))
       .translate(box.topLeft(this.state.region))
       .translate(this.state.position);
     this.requestRender("high");
   }
 
   override afterDelete(): void {
-    if (this.internal.autoRenderInterval != null)
-      clearInterval(this.internal.autoRenderInterval);
+    this.internal.stopListeningRestore?.();
     this.requestRender("high");
   }
 

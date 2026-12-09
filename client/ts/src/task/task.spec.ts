@@ -17,7 +17,7 @@ import {
   uuid,
 } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { framer } from "@/framer";
@@ -1018,18 +1018,18 @@ describe("Task", async () => {
         type: "pagerduty_alert",
       });
       await client.tasks.delete(t.key);
-      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-      onTestFinished(() => consoleError.mockRestore());
-      await expect(
-        client.tasks.executeCommandSync({
+      const err = await client.tasks
+        .executeCommandSync({
           task: t.key,
           type: "test",
           timeout: TimeSpan.milliseconds(1),
           statusDataZ: z.unknown(),
-        }),
-      ).rejects.toThrow(
+        })
+        .catch((e: unknown) => e);
+      expect(err).toEqual(
         new Error(`Command to task with key ${t.key} timed out after 1ms`),
       );
+      expect(err).toHaveProperty("cause", expect.any(Error));
     });
   });
 

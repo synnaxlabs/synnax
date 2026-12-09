@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { theme } from "@synnaxlabs/lyra/theme";
+import { theme } from "@synnaxlabs/lyra/theme";
 import {
   bounds,
   box,
@@ -18,12 +18,14 @@ import {
   TimeStamp,
   xy,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
+import { card } from "@/lineplot/card/aether";
 import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
-import { Draw2D } from "@/vis/draw2d";
+import { canvas } from "@/vis/canvas/aether";
+import type { draw2d } from "@/vis/draw2d";
 import type { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
 
@@ -33,7 +35,6 @@ export type Mode = z.infer<typeof modeZ>;
 export const measureStateZ = z.object({
   one: xy.xyZ.nullable(),
   two: xy.xyZ.nullable(),
-  hover: xy.xyZ.nullable(),
   mode: modeZ.default("one"),
   color: z
     .union([
@@ -53,8 +54,12 @@ export const measureStateZ = z.object({
 
 interface InternalState {
   renderCtx: render.Context;
+  pointer: canvas.PointerContext;
   theme: theme.Theme;
-  draw: Draw2D;
+  labelFont: string;
+  valueFont: string;
+  modeFont: string;
+  valueColor: color.Color;
   dataOne: xy.XY | null;
   dataTwo: xy.XY | null;
   clickOne: xy.XY | null;
@@ -72,6 +77,12 @@ interface PointLabelParams {
   toTop: boolean;
   viewRegion: box.Box;
   xDist: TimeSpan;
+}
+
+interface PointText {
+  point: string;
+  x: string;
+  y: string;
 }
 
 interface PointLabelRowParams {
@@ -103,8 +114,6 @@ const slopeLabelColor = (t: theme.Theme) => t.colors.gray.l9;
 
 const LABEL_CONTAINER_PADDING = 6;
 const LABEL_CONTAINER_HEIGHT = 14;
-const LABEL_CHAR_WIDTH = 8;
-const VALUE_CHAR_WIDTH = 8;
 const LABEL_VALUE_SPACING = 3;
 
 const HOVER_CIRCLE_OUTER_RADIUS = 9;
@@ -147,10 +156,17 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
   override schema = measureStateZ;
 
   override afterUpdate(ctx: aether.Context): void {
-    const renderCtx = render.Context.use(ctx);
-    this.internal.theme = theming.use(ctx);
-    this.internal.renderCtx = renderCtx;
-    this.internal.draw = new Draw2D(renderCtx.upper2d, this.internal.theme);
+    const t = theming.use(ctx);
+    this.internal.theme = t;
+    this.internal.renderCtx = render.Context.use(ctx);
+    this.internal.labelFont = theme.fontString(t, { level: "small", weight: 500 });
+    this.internal.valueFont = theme.fontString(t, {
+      level: "small",
+      variant: "numeric",
+    });
+    this.internal.modeFont = theme.fontString(t, { level: "small" });
+    this.internal.valueColor = t.colors.gray.l10;
+    this.internal.pointer = canvas.PointerContext.use(ctx);
     render.request(ctx, "tool");
     this.internal.dotColor = this.internal.theme.colors.text;
     this.internal.dotColorContrast = this.internal.theme.colors.textInverted;
@@ -236,41 +252,47 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     return [oneResult, twoResult];
   }
 
+  private get upper2d(): draw2d.Canvas {
+    return this.internal.renderCtx.upper2d;
+  }
+
+  // labelWidth is the width of the widest of labels.
+  private labelWidth(...labels: string[]): number {
+    const { renderCtx, labelFont } = this.internal;
+    return Math.max(...labels.map((l) => renderCtx.text.width(l, labelFont)));
+  }
+
+  // valueWidth is the width of the widest of values.
+  private valueWidth(...values: string[]): number {
+    const { renderCtx, valueFont } = this.internal;
+    return Math.max(...values.map((v) => renderCtx.text.width(v, valueFont)));
+  }
+
   private drawLabelValue(
     label: string,
     value: string,
     position: xy.XY,
     labelColor: (t: theme.Theme) => color.Color,
   ): void {
-    const { draw } = this.internal;
+    const { upper2d } = this;
     const padding = xy.construct(LABEL_CONTAINER_PADDING);
-    const approxLabelWidth = label.length * LABEL_CHAR_WIDTH;
-    const approxValueWidth = value.length * VALUE_CHAR_WIDTH;
-    const width = approxLabelWidth + approxValueWidth + padding.x * LABEL_VALUE_SPACING;
+    const width =
+      this.labelWidth(label) + this.valueWidth(value) + padding.x * LABEL_VALUE_SPACING;
     const height = LABEL_CONTAINER_HEIGHT + padding.y * 2;
-
     const region = box.construct(position, width, height);
-
-    draw.container({
-      region,
-      backgroundColor: (t) => t.colors.gray.l1,
-    });
-
-    draw.text({
+    card.draw(upper2d, this.internal.theme, region);
+    upper2d.text({
       text: label,
       position: xy.translate(box.topLeft(region), padding),
-      level: "small",
-      weight: 500,
+      font: this.internal.labelFont,
       color: labelColor(this.internal.theme),
     });
-
-    draw.text({
+    upper2d.text({
       text: value,
       position: xy.translate(box.topRight(region), [-padding.x - 1, padding.y - 1]),
-      level: "small",
+      font: this.internal.valueFont,
+      color: this.internal.valueColor,
       justify: "right",
-      variant: "numeric",
-      shade: 10,
     });
   }
 
@@ -282,17 +304,11 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     viewRegion: box.Box,
     centered: boolean,
   ): void {
-    const { draw, theme } = this.internal;
+    const { theme: t } = this.internal;
     const padding = xy.construct(LABEL_CONTAINER_PADDING);
-
-    const labelWidth = LABEL_CHAR_WIDTH * 5; // "Slope" is longest at 5 chars
-    const maxValueLength = Math.max(
-      xValue.length,
-      yValue.length,
-      slopeValue?.length ?? 0,
+    const width = this.deltaWidth(
+      slopeValue == null ? [xValue, yValue] : [xValue, yValue, slopeValue],
     );
-    const width =
-      labelWidth + maxValueLength * VALUE_CHAR_WIDTH + padding.x * LABEL_VALUE_SPACING;
     const lineHeight = LABEL_CONTAINER_HEIGHT;
     const rows = slopeValue == null ? 2 : 3;
     const height = lineHeight * rows + padding.y * 2;
@@ -314,16 +330,13 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       }
     }
 
-    draw.container({
-      region,
-      backgroundColor: (t) => t.colors.gray.l1,
-    });
+    card.draw(this.upper2d, t, region);
 
     this.drawPointLabelRow({
       region,
       label: "ΔX",
       value: xValue,
-      labelColor: theme.colors.error.z,
+      labelColor: t.colors.error.z,
       yOffset: 0,
       leftOffset: 0,
     });
@@ -332,7 +345,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       region,
       label: "ΔY",
       value: yValue,
-      labelColor: theme.colors.secondary.z,
+      labelColor: t.colors.secondary.z,
       yOffset: lineHeight,
       leftOffset: 0,
     });
@@ -342,7 +355,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       region,
       label: "Slope",
       value: slopeValue,
-      labelColor: theme.colors.gray.l9,
+      labelColor: t.colors.gray.l9,
       yOffset: lineHeight * 2,
       leftOffset: 0,
     });
@@ -350,54 +363,73 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
 
   private drawPointLabelRow(params: PointLabelRowParams): void {
     const { region, label, value, labelColor, yOffset, leftOffset } = params;
-    const { draw } = this.internal;
+    const { upper2d } = this;
     const padding = xy.construct(LABEL_CONTAINER_PADDING);
-
-    draw.text({
+    upper2d.text({
       text: label,
       position: xy.translate(box.topLeft(region), [
         padding.x + leftOffset,
         padding.y + yOffset,
       ]),
-      level: "small",
-      weight: 500,
+      font: this.internal.labelFont,
       color: labelColor,
     });
-    draw.text({
+    upper2d.text({
       text: value,
       position: xy.translate(box.topRight(region), [
         -padding.x - 1,
         padding.y + yOffset - 1,
       ]),
-      level: "small",
+      font: this.internal.valueFont,
+      color: this.internal.valueColor,
       justify: "right",
-      variant: "numeric",
-      shade: 10,
     });
   }
 
-  private drawPointLabel(params: PointLabelParams): void {
-    const { pointNumber, position, value, units, bounds, toTop, viewRegion, xDist } =
-      params;
-    const { draw, theme } = this.internal;
+  // deltaWidth is the width of the card that lists the deltas between the points.
+  private deltaWidth(values: string[]): number {
+    return (
+      this.labelWidth("ΔX", "ΔY", "Slope") +
+      this.valueWidth(...values) +
+      LABEL_CONTAINER_PADDING * LABEL_VALUE_SPACING
+    );
+  }
+
+  // pointText is the text of a point's card: its number, and its x and y values.
+  private pointText({
+    pointNumber,
+    value,
+    units,
+    bounds,
+    xDist,
+  }: PointLabelParams): PointText {
     const ts = new TimeStamp(value.x);
-    const xValue = this.state.relative
+    const x = this.state.relative
       ? axis.formatRelativeTime(value.x, Number(TimeSpan.MILLISECOND.valueOf()))
       : ts.toString(ts.formatBySpan(xDist), "local");
-    const yValue = `${math.smartRound(value.y, bounds)} ${units ?? ""}`;
+    const y = `${math.smartRound(value.y, bounds)} ${units ?? ""}`;
+    return { point: `${pointNumber}`, x, y };
+  }
 
-    const pointText = `${pointNumber}`;
-    const pointTextWidth = pointText.length * LABEL_CHAR_WIDTH;
-
-    const padding = xy.construct(LABEL_CONTAINER_PADDING);
-    const labelWidth = LABEL_CHAR_WIDTH;
-    const maxValueLength = Math.max(xValue.length, yValue.length);
-    const width =
-      pointTextWidth +
+  // pointWidth is the width of a point's card.
+  private pointWidth({ point, x, y }: PointText): number {
+    return (
+      this.labelWidth(point) +
       POINT_LABEL_SPACING +
-      labelWidth +
-      maxValueLength * VALUE_CHAR_WIDTH +
-      padding.x * LABEL_VALUE_SPACING;
+      this.labelWidth("X", "Y") +
+      this.valueWidth(x, y) +
+      LABEL_CONTAINER_PADDING * LABEL_VALUE_SPACING
+    );
+  }
+
+  private drawPointLabel(params: PointLabelParams): void {
+    const { position, toTop, viewRegion } = params;
+    const { theme: t } = this.internal;
+    const text = this.pointText(params);
+    const { point: pointText, x: xValue, y: yValue } = text;
+    const pointTextWidth = this.labelWidth(pointText);
+    const padding = xy.construct(LABEL_CONTAINER_PADDING);
+    const width = this.pointWidth(text);
     const lineHeight = LABEL_CONTAINER_HEIGHT;
     const height = lineHeight * 2 + padding.y * 2;
 
@@ -420,17 +452,12 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       );
     }
 
-    draw.container({
-      region,
-      backgroundColor: (t) => t.colors.gray.l1,
-    });
-
-    draw.text({
+    card.draw(this.upper2d, t, region);
+    this.upper2d.text({
       text: pointText,
       position: xy.translate(box.topLeft(region), [padding.x, padding.y]),
-      level: "small",
-      weight: 500,
-      color: theme.colors.gray.l9,
+      font: this.internal.labelFont,
+      color: t.colors.gray.l9,
     });
 
     const labelOffset = pointTextWidth + POINT_LABEL_SPACING;
@@ -438,7 +465,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       region,
       label: "X",
       value: xValue,
-      labelColor: theme.colors.error.z,
+      labelColor: t.colors.error.z,
       yOffset: 0,
       leftOffset: labelOffset,
     });
@@ -446,25 +473,25 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       region,
       label: "Y",
       value: yValue,
-      labelColor: theme.colors.secondary.z,
+      labelColor: t.colors.secondary.z,
       yOffset: lineHeight,
       leftOffset: labelOffset,
     });
   }
 
   private drawPointMarker(position: xy.XY, pointColor: color.Color): void {
-    const { draw } = this.internal;
-    draw.circle({
+    const { upper2d } = this;
+    upper2d.circle({
       fill: color.setOpacity(pointColor, POINT_CIRCLE_ALPHA_OUTER),
       radius: POINT_CIRCLE_RADIUS_OUTER,
       position,
     });
-    draw.circle({
+    upper2d.circle({
       fill: color.setOpacity(pointColor, POINT_CIRCLE_ALPHA_MID),
       radius: POINT_CIRCLE_RADIUS_MID,
       position,
     });
-    draw.circle({
+    upper2d.circle({
       fill: color.pickByContrast(
         pointColor,
         this.internal.dotColor,
@@ -513,8 +540,8 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
   }
 
   private renderHover(props: MeasureProps): void {
-    if (this.state.hover == null) return;
-    const hover: xy.XY = this.state.hover;
+    const hover = this.internal.pointer.at(this.path);
+    if (hover == null) return;
 
     const s = scale.XY.scale(props.region).scale(box.DECIMAL);
     const scaledPos = s.pos(hover);
@@ -523,25 +550,26 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     const v = res.sort(
       (a, b) => xy.distance(scaledPos, a.position) - xy.distance(scaledPos, b.position),
     )[0];
-    const { draw } = this.internal;
+    const { upper2d } = this;
 
     const position = s.reverse().pos(v.position);
-    draw.circle({
+    upper2d.circle({
       stroke: color.setOpacity(v.color, 1),
       strokeWidth: HOVER_CIRCLE_STROKE_WIDTH,
       lineDash: HOVER_CIRCLE_LINE_DASH,
       radius: HOVER_CIRCLE_OUTER_RADIUS,
       position,
     });
-    draw.circle({
+    upper2d.circle({
       fill: this.internal.theme.colors.gray.l3,
       radius: HOVER_CIRCLE_INNER_RADIUS,
       position,
     });
-    draw.text({
+    upper2d.text({
       text: measureModeText(this.state.mode),
       position,
-      level: "small",
+      font: this.internal.modeFont,
+      color: this.internal.theme.colors.text,
       align: "center",
       justify: "center",
     });
@@ -553,7 +581,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     const res = this.find(props);
     if (res == null) return;
     const [oneValue, twoValue] = res;
-    const { draw } = this.internal;
+    const { upper2d } = this;
     const { strokeDash, strokeWidth } = this.state;
     const s = scale.XY.scale(box.DECIMAL).scale(props.region);
     const onePos = s.pos(oneValue.position);
@@ -574,7 +602,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     const isVeryClose =
       xPixelDist < PROXIMITY_THRESHOLD || yPixelDist < PROXIMITY_THRESHOLD;
 
-    draw.line({
+    upper2d.line({
       start: xy.construct(onePos.x, onePos.y),
       end: xy.construct(onePos.x, twoPos.y),
       stroke: this.verticalLineColor,
@@ -582,7 +610,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       lineWidth: strokeWidth,
     });
 
-    draw.line({
+    upper2d.line({
       start: xy.construct(onePos.x, twoPos.y),
       end: xy.construct(twoPos.x, twoPos.y),
       stroke: this.horizontalLineColor,
@@ -593,7 +621,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     // No line joins data across a closed break, so neither does the oblique line.
     const broken = props.closedBetween(oneValue, twoValue);
     if (!broken)
-      draw.line({
+      upper2d.line({
         start: xy.construct(onePos.x, onePos.y),
         end: xy.construct(twoPos.x, twoPos.y),
         stroke: this.obliqueLineColor,
@@ -616,21 +644,38 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     if (slopeValue != null && oneValue.units != null && oneValue.units.length > 0)
       slopeValue += ` ${oneValue.units} / s`;
 
+    const oneIsTop = onePos.y < twoPos.y;
+    const onePoint: PointLabelParams = {
+      pointNumber: 1,
+      position: onePos,
+      value: oneValue.value,
+      units: oneValue.units ?? null,
+      bounds: oneValue.bounds,
+      toTop: oneIsTop,
+      viewRegion: props.region,
+      xDist,
+    };
+    const twoPoint: PointLabelParams = {
+      pointNumber: 2,
+      position: twoPos,
+      value: twoValue.value,
+      units: twoValue.units ?? null,
+      bounds: twoValue.bounds,
+      toTop: !oneIsTop,
+      viewRegion: props.region,
+      xDist,
+    };
+
     if (isVeryClose) {
       const centerPos = xy.construct(
         (onePos.x + twoPos.x) / 2,
         (onePos.y + twoPos.y) / 2,
       );
 
-      const labelWidth = LABEL_CHAR_WIDTH * 6; // "Slope" is longest at 6 chars, "ΔX" and "ΔY" are 2 chars each
-      const maxValueLength = Math.max(
-        xValue.length,
-        yValue.length,
-        slopeValue?.length ?? 0,
-      );
       const padding = LABEL_CONTAINER_PADDING;
-      const combinedWidth =
-        labelWidth + maxValueLength * VALUE_CHAR_WIDTH + padding * LABEL_VALUE_SPACING;
+      const combinedWidth = this.deltaWidth(
+        slopeValue == null ? [xValue, yValue] : [xValue, yValue, slopeValue],
+      );
       const combinedHeight =
         LABEL_CONTAINER_HEIGHT * (slopeValue == null ? 2 : 3) + padding * 2;
 
@@ -641,16 +686,16 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       );
 
       // The point label regions use the logic of drawPointLabel.
-      const oneIsTop = onePos.y < twoPos.y;
-      const pointLabelWidth = 150; // Approximate conservative estimate
+      const oneWidth = this.pointWidth(this.pointText(onePoint));
+      const twoWidth = this.pointWidth(this.pointText(twoPoint));
       const pointLabelHeight = LABEL_CONTAINER_HEIGHT * 2 + padding * 2;
 
       const oneYOffset = oneIsTop
         ? -(pointLabelHeight + POINT_LABEL_OFFSET)
         : POINT_LABEL_OFFSET;
       const oneLabelRegion = box.construct(
-        xy.translate(onePos, [-pointLabelWidth / 2, oneYOffset]),
-        pointLabelWidth,
+        xy.translate(onePos, [-oneWidth / 2, oneYOffset]),
+        oneWidth,
         pointLabelHeight,
       );
 
@@ -658,8 +703,8 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
         ? -(pointLabelHeight + POINT_LABEL_OFFSET)
         : POINT_LABEL_OFFSET;
       const twoLabelRegion = box.construct(
-        xy.translate(twoPos, [-pointLabelWidth / 2, twoYOffset]),
-        pointLabelWidth,
+        xy.translate(twoPos, [-twoWidth / 2, twoYOffset]),
+        twoWidth,
         pointLabelHeight,
       );
 
@@ -712,27 +757,8 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       }
     }
 
-    const oneIsTop = onePos.y < twoPos.y;
-    this.drawPointLabel({
-      pointNumber: 1,
-      position: onePos,
-      value: oneValue.value,
-      units: oneValue.units ?? null,
-      bounds: oneValue.bounds,
-      toTop: oneIsTop,
-      viewRegion: props.region,
-      xDist,
-    });
-    this.drawPointLabel({
-      pointNumber: 2,
-      position: twoPos,
-      value: twoValue.value,
-      units: twoValue.units ?? null,
-      bounds: twoValue.bounds,
-      toTop: !oneIsTop,
-      viewRegion: props.region,
-      xDist,
-    });
+    this.drawPointLabel(onePoint);
+    this.drawPointLabel(twoPoint);
   }
 }
 

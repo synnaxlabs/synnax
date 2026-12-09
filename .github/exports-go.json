@@ -75,6 +75,45 @@
       "caller": "https://linear.app/synnax/issue/SY-6396"
     },
     {
+      "module": "gorp",
+      "package": "github.com/synnaxlabs/gorp",
+      "name": "IdempotencyRecord",
+      "caller": "sy-7440-replay-keyed-creates"
+    },
+    {
+      "module": "gorp",
+      "package": "github.com/synnaxlabs/gorp",
+      "name": "IdempotencyIndex",
+      "caller": "sy-7440-replay-keyed-creates"
+    },
+    {
+      "module": "gorp",
+      "package": "github.com/synnaxlabs/gorp",
+      "receiver": "Table",
+      "name": "Idempotency",
+      "caller": "sy-7440-replay-keyed-creates"
+    },
+    {
+      "module": "gorp",
+      "package": "github.com/synnaxlabs/gorp",
+      "receiver": "IdempotencyIndex",
+      "name": "Get",
+      "caller": "sy-7440-replay-keyed-creates"
+    },
+    {
+      "module": "gorp",
+      "package": "github.com/synnaxlabs/gorp",
+      "receiver": "IdempotencyIndex",
+      "name": "Set",
+      "caller": "sy-7440-replay-keyed-creates"
+    },
+    {
+      "module": "gorp",
+      "package": "github.com/synnaxlabs/gorp",
+      "name": "SweepIdempotency",
+      "caller": "sy-7440-sweep-idempotency-records"
+    },
+    {
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/log",
       "name": "Check",
@@ -110,13 +149,6 @@
       "receiver": "State",
       "name": "Err",
       "caller": "sy-6571-18e2-compactor"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/http",
-      "receiver": "Service",
-      "name": "DeviceMigration",
-      "caller": "sy-5127-device-migration-cut"
     },
     {
       "module": "x/go",

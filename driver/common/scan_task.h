@@ -25,6 +25,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/device/device.h"
+#include "client/cpp/status/status.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/filter/types.gen.h"
@@ -76,6 +77,27 @@ struct ScanTaskConfig : ::synnax::task::ScanConfig {
 inline const x::errors::Error PARTIAL_SCAN_ERROR = driver::errors::BASE_ERROR.sub(
     "partial_scan"
 );
+
+/// @brief sets statuses, named after their servers. It drops each status whose server
+/// is not in current, as a server can move or go away during a slow probe.
+template<typename Server, typename Status>
+x::errors::Error set_server_statuses(
+    const synnax::status::Client &client,
+    const std::vector<Server> &current,
+    std::vector<Status> &statuses
+) {
+    std::unordered_map<std::string, const Server *> by_key;
+    for (const auto &server: current)
+        by_key[server.key.to_string()] = &server;
+    std::erase_if(statuses, [&by_key](Status &status) {
+        const auto it = by_key.find(status.details.server.to_string());
+        if (it == by_key.end()) return true;
+        status.name = it->second->name;
+        return false;
+    });
+    if (statuses.empty()) return x::errors::NIL;
+    return client.set(statuses);
+}
 
 struct ScannerContext {
     /// @brief the number of scans run before the current one.
@@ -294,7 +316,7 @@ class ScanTask final : public task::Task, public pipeline::Base {
 
     /// @brief implements send_status. Requires status_mu.
     void send_status_locked(const std::string &cmd_key) {
-        this->status.time = x::telem::TimeStamp::now();
+        this->status.time = x::telem::Timestamp::now();
         this->status.details.cmd = cmd_key;
         this->ctx->set_status(this->status);
         this->status.details.cmd = driver::task::NO_COMMAND;
@@ -387,13 +409,13 @@ class ScanTask final : public task::Task, public pipeline::Base {
     }
 
     [[nodiscard]] bool update_threshold_exceeded(const std::string &dev_key) {
-        auto last_updated = x::telem::TimeStamp(0);
+        auto last_updated = x::telem::Timestamp(0);
         if (const auto dev_state = this->dev_states.find(dev_key);
             dev_state != this->dev_states.end()) {
             if (const auto &status = dev_state->second.status; status.has_value())
                 last_updated = status->time;
         }
-        const auto delta = x::telem::TimeStamp::now() - last_updated;
+        const auto delta = x::telem::Timestamp::now() - last_updated;
         return delta > x::telem::SECOND * 30;
     }
 
@@ -561,7 +583,7 @@ class ScanTask final : public task::Task, public pipeline::Base {
 
     /// @brief Signal thread run loop - processes device set/delete events.
     void signal_thread_run() {
-        x::thread::set_name((this->task.name + ":sig").c_str());
+        x::thread::set_name(x::thread::suffixed_name(this->task.name, ":sig"));
         const auto rack_key = this->task.rack;
         const auto make = this->scanner->config().make.value_or("");
 
@@ -823,7 +845,7 @@ public:
 
             // Step 3: Find the devices to create and the changes to existing devices.
             std::set<std::string> present;
-            auto last_available = x::telem::TimeStamp::now();
+            auto last_available = x::telem::Timestamp::now();
             for (auto &dev: scanned_devs) {
                 present.insert(dev.key);
                 // Unless the device already exists on the remote, it should not
