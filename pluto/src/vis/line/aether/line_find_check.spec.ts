@@ -63,11 +63,35 @@ const source = (data: number[], seconds: number[], clock: number) => {
   return src;
 };
 
+// Returns a source of an index on the clock: its values are its stamps in seconds.
+const index = (seconds: number[], clock: number) => {
+  const time = new MultiSeries([
+    new Series({
+      data: new BigInt64Array(seconds.map((t) => TimeStamp.seconds(t).valueOf())),
+      dataType: DataType.TIMESTAMP,
+      timeRange: RANGE,
+      clock,
+    }),
+  ]);
+  const src = telemTest.source<Data>([time.bounds, time]);
+  src.time = time;
+  src.sorted = true;
+  return src;
+};
+
 // Mounts a line of x against y, each a source of values and their stamps in seconds,
 // and returns the value found at the x target.
 const find = (
   x: [number[], number[], number],
   y: [number[], number[], number],
+  target: number,
+): { x: number; y: number } => findIn(source(...x), source(...y), target);
+
+// Mounts a line of the x source against the y source, and returns the value found at
+// the x target.
+const findIn = (
+  x: telemTest.TestSource<Data>,
+  y: telemTest.TestSource<Data>,
   target: number,
 ): { x: number; y: number } => {
   const recorder = canvasTest.record();
@@ -81,8 +105,8 @@ const find = (
       line: {
         type: line.Line.TYPE,
         state: {
-          x: sourceSpec(source(...x)),
-          y: sourceSpec(source(...y)),
+          x: sourceSpec(x),
+          y: sourceSpec(y),
           color: color.construct("#ff0000"),
         },
       },
@@ -109,6 +133,25 @@ describe("Line on two clocks", () => {
     it("should find a point after y samples before the first sample of x", () => {
       expect(find([[20], [2], 1], [[1, 2, 3], [1, 2, 3], 2], 20)).toEqual({
         x: 20,
+        y: 2,
+      });
+    });
+
+    it("should find a point after a gap past the hold limit of an index x", () => {
+      const s = (t: number) => Number(TimeStamp.seconds(t).valueOf());
+      expect(
+        findIn(
+          index([1, 2, 3, 8, 9], 1),
+          source([1, 2, 3, 4, 5], [3, 5, 6.5, 8, 9], 2),
+          s(8),
+        ),
+      ).toEqual({ x: s(8), y: 4 });
+    });
+
+    it("should find a point after y samples before an index x starts", () => {
+      const s = (t: number) => Number(TimeStamp.seconds(t).valueOf());
+      expect(findIn(index([2], 1), source([1, 2, 3], [1, 2, 3], 2), s(2))).toEqual({
+        x: s(2),
         y: 2,
       });
     });
