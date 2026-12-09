@@ -1178,6 +1178,11 @@ class Forwarder {
     /// sent.
     x::errors::Error replay(::driver::pipeline::Writer &writer, Spill &run) {
         this->end_spill(run);
+        // A commit reports each write that the Core refused since the last commit, so
+        // this one keeps refused live writes out of the count of replayed frames.
+        if (const auto c_err = writer.commit();
+            c_err && !c_err.matches(x::errors::UNAUTHORIZED))
+            return c_err;
         while (!run.keys.empty()) {
             if (this->expired()) {
                 this->share(run);
