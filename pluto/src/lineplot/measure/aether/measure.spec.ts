@@ -9,7 +9,7 @@
 
 import { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, TimeSpan, type xy } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -52,8 +52,12 @@ const arcs = (recorder: canvasTest.Recorder): number =>
 // The pointer over the measure, over another component, or off the canvas.
 type Pointer = "measure" | "other" | null;
 
-const mount = (relative: boolean, broken = false, pointer: Pointer = null) => {
-  const recorder = canvasTest.record();
+const mount = (
+  relative: boolean,
+  broken = false,
+  pointer: Pointer = null,
+  recorder: canvasTest.Recorder = canvasTest.record(),
+) => {
   const h = renderAether(Requestor, {
     state: {},
     theming: { theme: theme.themeZ.parse(theme.SYNNAX_DARK), fontURLs: [] },
@@ -98,6 +102,24 @@ describe("Measure", () => {
 
   it("should draw values with tabular digits", () => {
     expect(canvasTest.fontOf(mount(false).recorder, "-1")).toContain("Inter Tabular");
+  });
+
+  it("should keep each label clear of its value whatever width the font gives", () => {
+    // Digits measure much wider than letters, as no single width a character can hold.
+    const width = (value: string, font: string): number =>
+      value.length * (font.includes("Tabular") ? 20 : 8);
+    const recorder = canvasTest.record();
+    vi.spyOn(recorder.text, "width").mockImplementation(width);
+    mount(false, false, null, recorder);
+    const rows = canvasTest.labeledValues(recorder);
+    expect(rows.map(({ label }) => label.text)).toEqual(
+      expect.arrayContaining(["ΔX", "ΔY", "Slope", "X", "Y"]),
+    );
+    rows.forEach(({ label, value }) =>
+      expect(label.x + width(label.text, label.font)).toBeLessThanOrEqual(
+        value.x - width(value.text, value.font),
+      ),
+    );
   });
 
   it("should label a point with its time from zero on a relative axis", () => {

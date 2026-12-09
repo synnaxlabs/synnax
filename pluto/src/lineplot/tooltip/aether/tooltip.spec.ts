@@ -9,7 +9,7 @@
 
 import { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, TimeSpan, TimeStamp, type xy } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -274,6 +274,26 @@ describe("Tooltip", () => {
     };
     expect(widthOf("x".repeat(100))).toBe(widthOf("x".repeat(200)));
     expect(widthOf("x".repeat(10))).toBeLessThan(widthOf("x".repeat(100)));
+  });
+
+  it("should keep each label clear of its value whatever width the font gives", () => {
+    // Digits measure much wider than letters, as no single width a character can hold.
+    const width = (value: string, font: string): number =>
+      value.length * (font.includes("Tabular") ? 20 : 8);
+    const { recorder, component } = mount();
+    vi.spyOn(recorder.text, "width").mockImplementation(width);
+    component.render({
+      hiddenAt: noBreak,
+      findByXDecimal: () => [found("pressure", 123456)],
+      region: REGION,
+    });
+    const rows = canvasTest.labeledValues(recorder);
+    expect(rows.map(({ value }) => value.text)).toContain("123456");
+    rows.forEach(({ label, value }) =>
+      expect(label.x + width(label.text, label.font)).toBeLessThanOrEqual(
+        value.x - width(value.text, value.font),
+      ),
+    );
   });
 
   it("should leave out a line with no sample under the cursor", () => {

@@ -220,7 +220,7 @@ export const Login = (): ReactElement => {
         if (
           current?.host !== core.host ||
           current.port !== core.port ||
-          current.secure !== core.secure
+          current.insecure !== core.insecure
         )
           throw new Error("The Core's address changed during the login. Log in again.");
         // a user who left the login surface has moved on
