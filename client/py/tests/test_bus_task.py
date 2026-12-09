@@ -8,14 +8,17 @@
 #  included in the file licenses/APL.txt.
 
 
+from typing import Any
+from uuid import uuid4
+
 import pytest
 
 import synnax as sy
 from tests.bus import create_read_entry, create_write_target
 from tests.task_targets import TaskTargets
 
-type ReadTask = sy.udp.ReadTask | sy.tcp.ReadTask | sy.serial.ReadTask
-type WriteTask = sy.udp.WriteTask | sy.tcp.WriteTask | sy.serial.WriteTask
+type ReadTask = sy.tcp.ReadTask | sy.serial.ReadTask
+type WriteTask = sy.tcp.WriteTask | sy.serial.WriteTask
 
 
 def _transports(kind: str) -> list[object]:
@@ -30,11 +33,19 @@ def _transports(kind: str) -> list[object]:
             marks=getattr(pytest.mark, name),
         )
         for name, module, framing in [
-            ("udp", sy.udp, None),
             ("tcp", sy.tcp, sy.icd.CobsFraming()),
             ("serial", sy.serial, sy.icd.CobsFraming()),
         ]
     ]
+
+
+def _device(transport: str, task_targets: TaskTargets) -> dict[str, Any]:
+    """Returns the device argument of a task of the transport. A serial task names a
+    serial port by its UUID key, which task_targets points at a new port. A TCP task
+    names a TCP server, which must exist."""
+    if transport == "serial":
+        return {"device": uuid4()}
+    return {"device": task_targets.tcp_server()}
 
 
 @pytest.mark.parametrize(("transport", "task_type", "framing"), _transports("ReadTask"))
@@ -48,7 +59,7 @@ class TestReadTask:
         framing: sy.icd.Framing | None,
     ) -> None:
         """Should create a task of the read type of the transport."""
-        task = task_type(device="device-1", name="Pump read")
+        task = task_type(name="Pump read")
         pld = task.to_payload()
         assert pld.type == f"{transport}_read"
         assert pld.name == "Pump read"
@@ -64,13 +75,14 @@ class TestReadTask:
         """Should store a read config that the task class parses again."""
         task = task_type(
             name="Read",
-            device="some-device",
+            **_device(transport, task_targets),
             data_saving_disabled=True,
             entries=[create_read_entry(client, framing)],
         )
         task_targets.attach(task.config)
         client.tasks.configure(task)
         parsed = task_type(client.tasks.retrieve(key=task.key))
+        assert parsed.config.device == task.config.device
         assert parsed.config.data_saving_disabled is True
         assert parsed.config.entries[0].poll == sy.bus.Poll(
             query=b"\x01", rate=sy.Rate(5)
@@ -91,7 +103,7 @@ class TestWriteTask:
         framing: sy.icd.Framing | None,
     ) -> None:
         """Should create a task of the write type of the transport."""
-        task = task_type(name="Write", device="device-1")
+        task = task_type(name="Write")
         assert task.to_payload().type == f"{transport}_write"
 
     def test_configure_and_retrieve_write_task(
@@ -107,7 +119,7 @@ class TestWriteTask:
         target = create_write_target(client, framing)
         task = task_type(
             name="Write",
-            device="some-device",
+            **_device(transport, task_targets),
             targets=[
                 target,
                 sy.bus.WriteTarget(
@@ -120,5 +132,6 @@ class TestWriteTask:
         task_targets.attach(task.config)
         client.tasks.configure(task)
         parsed = task_type(client.tasks.retrieve(key=task.key))
+        assert parsed.config.device == task.config.device
         assert parsed.config.targets[0].period == 100 * sy.TimeSpan.MILLISECOND
         assert parsed.config.targets == task.config.targets

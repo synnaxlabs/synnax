@@ -38,7 +38,8 @@ var typedKeyNamespace = uuid.MustParse("96d64bd2-0f13-4987-a09a-c58a258a8b6d")
 func TypedKey(key Key) uuid.UUID { return xuuid.NewV5(typedKeyNamespace, key) }
 
 // Quarantine stages the JSON encoding of d under the KV key
-// sy_device_quarantine/<key> and logs a warning with reason. It leaves d in place. A
+// sy_device_quarantine/<key> and logs a warning with reason that d is dropped. It
+// leaves d in place. DropMigration deletes the staged copy later in the same start. A
 // NaN or infinite float in the properties is staged as the string "NaN", "+Inf", or
 // "-Inf".
 func Quarantine(
@@ -57,7 +58,7 @@ func Quarantine(
 		return err
 	}
 	ins.L.Warn(
-		"quarantined device that cannot move to its typed table",
+		"dropped a legacy device that cannot move to its typed table",
 		zap.String("key", d.Key),
 		zap.String("name", d.Name),
 		zap.String("make", d.Make),

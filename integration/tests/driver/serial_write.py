@@ -31,7 +31,7 @@ class SerialWrite(BusWriteCase[serial.WriteTask]):
     def task(self, *, name: str, targets: list[sy.bus.WriteTarget]) -> serial.WriteTask:
         return serial.WriteTask(
             name=name,
-            device=self.retrieve_device().key,
+            device=self.client.serial.ports.retrieve(name=self.device_name).key,
             targets=targets,
         )
 

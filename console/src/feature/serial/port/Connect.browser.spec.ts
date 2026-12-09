@@ -32,7 +32,7 @@ const LINE: serial.port.Line = {
 
 describe("Serial.Port.useConnectModal", () => {
   const createPort = async (): Promise<serial.port.Port> => {
-    const rack = await createRunningRack(client, Serial.Device.INTEGRATION_KEY);
+    const rack = await createRunningRack(client, Serial.Port.INTEGRATION_KEY);
     return await client.serial.ports.create({
       rack: rack.key,
       name: uniqueName("serial_port"),
@@ -63,7 +63,7 @@ describe("Serial.Port.useConnectModal", () => {
   });
 
   it("should create a port with the trimmed path and line settings and report it", async () => {
-    const rack = await createRunningRack(client, Serial.Device.INTEGRATION_KEY);
+    const rack = await createRunningRack(client, Serial.Port.INTEGRATION_KEY);
     const analytics = createTestSink();
     const { result } = await renderModalOpener(
       Serial.Port.useConnectModal,
@@ -142,7 +142,7 @@ describe("Serial.Port.useConnectModal", () => {
   });
 
   it("should show the schema error of a blank port at its input", async () => {
-    const rack = await createRunningRack(client, Serial.Device.INTEGRATION_KEY);
+    const rack = await createRunningRack(client, Serial.Port.INTEGRATION_KEY);
     await renderModalOpener(Serial.Port.useConnectModal, [{ rack: rack.key }], {
       client,
     });
