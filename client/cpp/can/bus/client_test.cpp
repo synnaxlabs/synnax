@@ -48,7 +48,7 @@ TEST(Client, CreatesBus) {
     ASSERT_EQ(got.interface, "can0");
     ASSERT_EQ(got.bitrate, 250000);
     ASSERT_TRUE(got.fd.has_value());
-    ASSERT_EQ(got.fd->data_bitrate, 5000000);
+    ASSERT_EQ(got.fd.value_or(FD{}).data_bitrate, 5000000);
     const auto on_rack = ASSERT_NIL_P(client.can.buses.retrieve(Where{.rack = r.key}));
     ASSERT_EQ(on_rack.size(), 1);
     ASSERT_EQ(on_rack[0].key, b.key);

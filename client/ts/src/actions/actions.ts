@@ -174,7 +174,11 @@ export const applyField = <S extends object>(
   if (result.inverse.length === 0) return result;
   const draft = state as record.Unknown;
   const value = snapshotDraft(draft[field]);
-  const next: unknown = zod.parse(fieldZ, value, { label: field });
+  // The Core sends a cleared optional field, such as a nil pointer, as null.
+  const cleared = value === null && fieldZ.safeParse(undefined).success;
+  const next: unknown = cleared
+    ? undefined
+    : zod.parse(fieldZ, value, { label: field });
   if (next === undefined) delete draft[field];
   // The parse copies the field but shares its frozen values, so writing back an equal
   // copy would leave a later action in the batch unable to edit them.
