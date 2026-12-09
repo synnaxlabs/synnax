@@ -35,7 +35,8 @@ class Unreachable final : public freighter::UnaryClient<RQ, RS> {
 public:
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<RS, x::errors::Error> send(const std::string &, RQ &) override {
+    std::pair<RS, x::errors::Error>
+    send_with(const std::string &, RQ &, const freighter::SendOptions &) override {
         return {RS(), freighter::UNREACHABLE};
     }
 };

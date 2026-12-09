@@ -105,8 +105,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<grpc::status::SetResponse, x::errors::Error>
-    send(const std::string &, grpc::status::SetRequest &req) override {
+    std::pair<grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
         const auto [owner, err] = synnax::resource::ID::from_proto(
             req.statuses(0).owner()
         );
@@ -139,8 +142,11 @@ class KnownDevice final : public synnax::device::RetrieveClient {
 public:
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<::api::device::pb::RetrieveResponse, x::errors::Error>
-    send(const std::string &, grpc::device::RetrieveRequest &) override {
+    std::pair<::api::device::pb::RetrieveResponse, x::errors::Error> send_with(
+        const std::string &,
+        grpc::device::RetrieveRequest &,
+        const freighter::SendOptions &
+    ) override {
         return synnax::device::RetrieveResponse{
             .devices = {synnax::device::Device{
                 .key = "device",
