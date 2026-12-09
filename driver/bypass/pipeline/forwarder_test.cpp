@@ -44,6 +44,7 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
     size_t credits = 0;
     bool unreachable = false;
     bool canceled_writer = false;
+    bool refused_since_commit = false;
 
     class Writer final : public ::driver::pipeline::Writer {
         GatedFactory &factory;
@@ -59,6 +60,13 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
             });
             if (this->factory.unreachable) return freighter::UNREACHABLE;
             this->factory.credits--;
+            if (this->factory.refuse_writes) {
+                // As on the Core, the write returns no error, and the next commit
+                // reports it.
+                this->factory.refused_since_commit = true;
+                this->factory.refused++;
+                return x::errors::NIL;
+            }
             this->factory.values.push_back(fr.at<float>(1, 0));
             this->factory.written++;
             return x::errors::NIL;
@@ -80,7 +88,9 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
             std::lock_guard lock(this->factory.mu);
             if (this->factory.unreachable) return freighter::UNREACHABLE;
             this->factory.committed = this->factory.values.size();
-            if (this->factory.uncontrolled)
+            const bool refused = this->factory.refused_since_commit;
+            this->factory.refused_since_commit = false;
+            if (this->factory.uncontrolled || refused)
                 return x::errors::Error(x::errors::UNAUTHORIZED, "");
             return x::errors::NIL;
         }
@@ -99,6 +109,10 @@ public:
     std::atomic<size_t> committed = 0;
     /// @brief makes each commit report that the writer lacked control.
     std::atomic<bool> uncontrolled = false;
+    /// @brief makes each write leave out its frame for lack of control.
+    std::atomic<bool> refuse_writes = false;
+    /// @brief the writes that left out their frame for lack of control.
+    std::atomic<size_t> refused = 0;
 
     /// @returns the values of the written frames, in order.
     std::vector<float> written_values() {
@@ -2790,6 +2804,40 @@ TEST_F(ForwarderSpoolTest, CountsAnUncontrolledReplayCommitAsDropped) {
     EXPECT_GT(dropped.uncontrolled, 0);
     EXPECT_EQ(dropped.total(), dropped.uncontrolled);
     EXPECT_TRUE(this->spool->segments().empty());
+}
+
+/// @brief it should not count the frames of a replay as dropped for a live write that
+/// the Core refused before the spill.
+TEST_F(ForwarderSpoolTest, KeepsAnEarlierLiveRefusalOutOfAReplay) {
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .commit_interval = x::telem::HOUR,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    server->refuse_writes = true;
+    ASSERT_NIL(forwarder.write(frame(0)));
+    server->allow(1);
+    ASSERT_EVENTUALLY_EQ(server->refused.load(), 1);
+    server->refuse_writes = false;
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 2);
+    constexpr int frames = 20;
+    for (int i = 2; i < frames; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    server->allow(1000);
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        server->written.load(),
+        frames - 1,
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(5)
+    );
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
 /// @brief it should spill only the channels that its filter keeps.
