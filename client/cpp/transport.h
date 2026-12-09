@@ -17,7 +17,6 @@
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/connection/checker.h"
 #include "client/cpp/control/control.h"
-#include "client/cpp/device/device.h"
 #include "client/cpp/enumeration/enumeration.h"
 #include "client/cpp/ethercat/master/master.h"
 #include "client/cpp/ethercat/slave/slave.h"
@@ -72,10 +71,6 @@ struct Transport {
     std::shared_ptr<task::RetrieveClient> task_retrieve;
     std::shared_ptr<task::DeleteClient> task_delete;
     std::shared_ptr<task::DispatchClient> task_dispatch;
-    std::unique_ptr<device::CreateClient> device_create;
-    std::unique_ptr<device::RetrieveClient> device_retrieve;
-    std::unique_ptr<device::DeleteClient> device_delete;
-    std::unique_ptr<device::DispatchClient> device_dispatch;
     std::unique_ptr<labjack::device::CreateClient> labjack_device_create;
     std::unique_ptr<labjack::device::RetrieveClient> labjack_device_retrieve;
     std::unique_ptr<labjack::device::DispatchClient> labjack_device_dispatch;

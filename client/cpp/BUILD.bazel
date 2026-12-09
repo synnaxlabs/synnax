@@ -31,7 +31,6 @@ cc_library(
         "//client/cpp/channel",
         "//client/cpp/connection",
         "//client/cpp/control",
-        "//client/cpp/device",
         "//client/cpp/enumeration",
         "//client/cpp/ethercat:client",
         "//client/cpp/ethercat/master",
