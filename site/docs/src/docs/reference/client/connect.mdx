@@ -432,9 +432,10 @@ both `secure` and `insecure` with values that disagree, the client throws
 The client does not read `SYNNAX_CLIENT_API_KEY` when you give a username, a password,
 or a token. With no host from the argument or `SYNNAX_CLIENT_HOST`, the client fills the
 options that are still missing from [Synnax Desktop](#connect-to-synnax-desktop). When
-no source gives a host, when `SYNNAX_CLIENT_PORT` or `SYNNAX_CLIENT_INSECURE` has a
-value that is not valid, or when the file of `SYNNAX_CLIENT_CA_CERT` is missing, empty,
-or not PEM text, the constructor throws `ValidationError`.
+no source gives a host, when `SYNNAX_CLIENT_PORT`, `SYNNAX_CLIENT_INSECURE`, or an old
+name that the client reads in their place has a value that is not valid, or when the CA
+file that the client reads is missing, empty, or not PEM text, the constructor throws
+`ValidationError`.
 
 The client reads the variables in Node.js, Deno, and Bun. A browser has no environment
 variables. In Deno, run the script with `--allow-env` to read the variables. Without it,
