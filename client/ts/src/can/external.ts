@@ -8,4 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export { canBus as bus } from "@/can/bus";
+export * from "@/can/client";
 export * from "@/can/types.gen";

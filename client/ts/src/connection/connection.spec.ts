@@ -30,6 +30,7 @@ import {
   MissingCredentialsError,
   MissingLicenseError,
   SessionEndedError,
+  ValidationError,
 } from "@/index";
 import { license } from "@/license";
 import { query } from "@/query";
@@ -350,12 +351,13 @@ describe("connection", () => {
       warn.mockRestore();
     });
 
-    it("should reject insecure and the deprecated secure that disagree", async () => {
+    it("should return an error status when insecure and the deprecated secure disagree", async () => {
       const { host, port } = testClientParams();
       const tls = { insecure: true, secure: true };
-      await expect(connection.check({ host, port, ...tls })).rejects.toThrow(
-        "insecure and secure disagree",
-      );
+      const status = await connection.check({ host, port, ...tls });
+      expect(status.variant).toEqual("error");
+      expect(status.description).toContain("insecure and secure disagree");
+      expect(ValidationError.matches(status.details.error)).toBe(true);
     });
   });
 
@@ -1570,6 +1572,29 @@ describe("connection", () => {
       const closing = client.close();
       rejectCheck?.(new Unreachable({ message: "shutdown" }));
       await closing;
+    });
+
+    it("should stop checking when an auth failure discards the check", async () => {
+      let rejectCheck: ((error: Error) => void) | undefined;
+      const unary: UnaryClient = {
+        send: vi.fn().mockImplementation(
+          async () =>
+            await new Promise((_, reject) => {
+              rejectCheck = reject;
+            }),
+        ),
+        use: vi.fn(),
+      };
+      const client = createClient(unary);
+      await expect.poll(() => client.status.details.checking, POLL).toBe(true);
+      // the auth middleware reports the rejected login before the check rejects
+      const error = new AuthError("bad password");
+      client.notify({ type: "auth.failure", error });
+      rejectCheck?.(error);
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(client.status.variant).toEqual("error");
+      expect(client.status.details.checking).toBe(false);
+      await client.close();
     });
 
     it("should reset then re-demand the stream on cluster replacement", async () => {
