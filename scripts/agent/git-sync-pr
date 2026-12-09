@@ -48,12 +48,29 @@ if ! git diff --quiet HEAD || ! git diff --cached --quiet; then
     exit 1
 fi
 
-old=$(git rev-parse --verify --quiet "refs/remotes/origin/$head" || true)
 git fetch --quiet origin "+refs/heads/$head:refs/remotes/origin/$head" \
     "+refs/heads/$base:refs/remotes/origin/$base"
 fetched=$(git rev-parse "origin/$head")
-if [[ -n $old ]] && ! git merge-base --is-ancestor "$old" "$fetched"; then
-    echo "origin/$head was force-pushed (restacked) from $old to $fetched." >&2
+
+# The remote head was rewritten when the local branch holds an earlier remote head (from
+# the reflog of the tracking ref, which a fetch adds to but never trims) that the remote
+# no longer contains, or holds commits whose patches the remote has under other hashes.
+# Both read the local branch, so the check holds on every run until the branch drops the
+# old history.
+rewritten=false
+while read -r earlier; do
+    if git merge-base --is-ancestor "$earlier" HEAD 2> /dev/null \
+        && ! git merge-base --is-ancestor "$earlier" "$fetched"; then
+        rewritten=true
+        break
+    fi
+done < <(git reflog show -n 200 --format=%H "refs/remotes/origin/$head" -- \
+    2> /dev/null | sort -u)
+if grep -q '^-' <<< "$(git cherry "$fetched" HEAD)"; then
+    rewritten=true
+fi
+if [[ $rewritten == true ]]; then
+    echo "origin/$head was force-pushed (restacked) over commits this branch holds." >&2
     echo "Nothing is merged or pushed. Stop and report to the branch owner." >&2
     exit 1
 fi

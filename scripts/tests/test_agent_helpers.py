@@ -174,18 +174,53 @@ class TestGitSyncPR:
         assert "conflicts" in result.stderr
         assert repo.remote("feature") == before
 
-    def test_should_refuse_a_force_pushed_head(self, repo: Repo) -> None:
-        repo.git(repo.owner, "fetch", "-q", "origin")
+    def rewrite_feature(self, repo: Repo, *, same_patch: bool = False) -> str:
+        """Force-pushes `feature` as the owner's restack does: onto a new `main`,
+        with a copy of the agent's pushed commit or with other work."""
+        repo.owner_push("main", "m.txt", "m\n")
         repo.git(repo.owner, "switch", "-q", "-C", "feature", "origin/main")
-        repo.commit(repo.owner, "x.txt", "x\n")
+        if same_patch:
+            repo.commit(repo.owner, "b.txt", "b\n")
+        else:
+            repo.commit(repo.owner, "x.txt", "x\n")
         repo.git(repo.owner, "push", "-q", "--force", "origin", "feature")
-        rewritten = repo.remote("feature")
-        repo.commit(repo.work, "c.txt", "c\n")
+        return repo.remote("feature")
+
+    def assert_refused(self, repo: Repo, rewritten: str) -> None:
         result = repo.sync("7")
         assert result.returncode == 1
         assert "was force-pushed" in result.stderr
         assert repo.remote("feature") == rewritten
         assert not (repo.work / "x.txt").exists()
+
+    def test_should_refuse_a_force_pushed_head_on_every_run(self, repo: Repo) -> None:
+        rewritten = self.rewrite_feature(repo)
+        repo.commit(repo.work, "c.txt", "c\n")
+        self.assert_refused(repo, rewritten)
+        self.assert_refused(repo, rewritten)
+
+    def test_should_refuse_after_another_fetch_moved_the_ref(self, repo: Repo) -> None:
+        rewritten = self.rewrite_feature(repo)
+        repo.git(repo.work, "fetch", "-q", "origin")
+        self.assert_refused(repo, rewritten)
+
+    def test_should_refuse_a_rebased_copy_without_a_tracking_ref(
+        self, repo: Repo
+    ) -> None:
+        rewritten = self.rewrite_feature(repo, same_patch=True)
+        repo.git(repo.work, "update-ref", "-d", "refs/remotes/origin/feature")
+        self.assert_refused(repo, rewritten)
+
+    def test_should_sync_again_once_the_branch_drops_the_old_history(
+        self, repo: Repo
+    ) -> None:
+        rewritten = self.rewrite_feature(repo)
+        self.assert_refused(repo, rewritten)
+        repo.git(repo.work, "reset", "-q", "--hard", "origin/feature")
+        repo.commit(repo.work, "c.txt", "c\n")
+        result = repo.sync("7")
+        assert result.returncode == 0, result.stderr
+        assert repo.remote("feature") == repo.git(repo.work, "rev-parse", "HEAD")
 
     def test_should_refuse_when_the_remote_moves_after_fetch(self, repo: Repo) -> None:
         repo.owner_push("main", "m.txt", "m\n")
