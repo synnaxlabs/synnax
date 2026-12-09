@@ -186,12 +186,7 @@ jobs:
   e2e:
     name: End to end
     env:
-      HB_REFS: >-
-        main:3e845b61475 mainfresh:cfd40b0aac4:BENCH_FRESH base:80876fc7076
-        fresh:80876fc7076:BENCH_FRESH nocap:80876fc7076:BENCH_NOCAP
-        nocapfresh:80876fc7076:BENCH_NOCAP,BENCH_FRESH
-        nocapps:80876fc7076:BENCH_NOCAP,BENCH_PACESPIN=50
-        freshnocopy:80876fc7076:BENCH_FRESH,BENCH_NOCOPY
+      HB_REFS: ""
     if: ${{ inputs.e2e }}
     runs-on: ubuntu-build-bot
     timeout-minutes: 90
@@ -279,17 +274,19 @@ jobs:
           done
           export SYNNAX_TEST_HOST=localhost SYNNAX_TEST_PORT=9876
           out="$RUNNER_TEMP/e2e.jsonl"
-          # name:late_us:stall_us:stall_mult:stall_backlog:late_ops:spin_us:resume_div:end
+          # name:late_us:stall_us:stall_mult:stall_backlog:late_ops:spin_us:resume_div:end:cap
           variants=(
-            "stall-op:0:2000:8:1:0:50:1:0"
+            "stall-op:0:2000:8:1:0:50:1:0:0"
+            "cap:0:2000:8:1:0:50:1:0:1"
+            "cap-nostall:0:2000:8:0:0:50:1:0:1"
           )
           micro="$RUNNER_TEMP/micro.txt"
           for _ in $(seq "$ROUNDS"); do
             taskset -c 2-7 "$RUNNER_TEMP/e2e_bench" 1 direct | grep '^{' \
               | sed 's/^{/{"variant":"direct",/' >> "$out"
             for v in "${variants[@]}"; do
-              IFS=: read -r name late stall mult backlog ops spin div end <<< "$v"
-              export SYNNAX_BYPASS_STALL_END=$end
+              IFS=: read -r name late stall mult backlog ops spin div end cap <<< "$v"
+              export SYNNAX_BYPASS_STALL_END=$end SYNNAX_BYPASS_WAIT_CAP=$cap
               export SYNNAX_BYPASS_LATE_US=$late SYNNAX_BYPASS_STALL_US=$stall \
                 SYNNAX_BYPASS_STALL_COST_MULT=$mult \
                 SYNNAX_BYPASS_STALL_BACKLOG=$backlog SYNNAX_BYPASS_LATE_OPS=$ops \

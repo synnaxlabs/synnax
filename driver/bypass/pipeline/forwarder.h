@@ -170,6 +170,8 @@ class Forwarder {
     /// 0: a stall ends at the next finished op. 1: it ends once recent_cost is under
     /// the stall bound.
     static inline const int64_t STALL_END = bench_env("SYNNAX_BYPASS_STALL_END", 0);
+    /// 1: a write waits at most the stall bound in all, then unpaces the queue.
+    static inline const int64_t WAIT_CAP = bench_env("SYNNAX_BYPASS_WAIT_CAP", 0);
     static inline const bool STALL_BACKLOG = bench_env(
                                                  "SYNNAX_BYPASS_STALL_BACKLOG",
                                                  0
@@ -689,8 +691,13 @@ class Forwarder {
         this->pacing = true;
         x::defer::defer done([this] { this->pacing = false; });
         bool counted = false;
+        const auto began = std::chrono::steady_clock::now();
         while (this->late(resume()) && this->reachable && !this->interrupted &&
                !this->closing && !this->err) {
+            if (WAIT_CAP && std::chrono::steady_clock::now() - began >= this->stall()) {
+                this->unpaced_ops = this->queue_ops.load();
+                return;
+            }
             const auto last = std::chrono::steady_clock::time_point(
                 std::chrono::steady_clock::duration(
                     this->progressed.load(std::memory_order_relaxed)
@@ -713,7 +720,9 @@ class Forwarder {
                 std::chrono::steady_clock::now().time_since_epoch().count(),
                 std::memory_order_relaxed
             );
-            this->paced.wait_until(lock, last + stall);
+            auto until = last + stall;
+            if (WAIT_CAP) until = std::min(until, began + stall);
+            this->paced.wait_until(lock, until);
         }
     }
 
