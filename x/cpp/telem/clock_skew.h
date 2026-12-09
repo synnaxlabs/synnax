@@ -26,6 +26,8 @@ public:
     TimeStamp local_start_t = TimeStamp(0);
     /// @brief most recently measured clock skew
     TimeSpan last_skew = TimeSpan::ZERO();
+    /// @brief round trip time of the most recent measurement
+    TimeSpan last_rtt = TimeSpan::ZERO();
 
     /// @brief default constructor
     ClockSkewCalculator() = default;
@@ -46,7 +48,12 @@ public:
         const auto this_midpoint_t = this->local_start_t +
                                      (local_end_t - this->local_start_t) / 2;
         this->last_skew = this_midpoint_t - remote_midpoint_t;
+        this->last_rtt = local_end_t - this->local_start_t;
     }
+
+    /// @brief returns the round trip time of the most recent measurement. The skew is
+    /// off by up to half of it, as the remote time can come from any point in the trip.
+    [[nodiscard]] TimeSpan rtt() const { return this->last_rtt; }
 
     /// @brief returns the most recently measured clock skew
     /// @return TimeSpan representing the clock skew
