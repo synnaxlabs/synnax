@@ -154,26 +154,14 @@ func (e *clockEntry) config(leader *clockMember) cesium.WriterConfig {
 // for the holder. The caller holds e.mu.
 func (e *clockEntry) handOver(ctx context.Context, ts *cesium.DB) {
 	leader, owner := e.holder, e.owner
-	if e.member(owner) {
-		if owner.pending {
-			owner.pending = false
-			end, _, err := e.w.Commit(ctx, nil)
-			if err != nil {
-				owner.lose(errors.Wrapf(
-					err,
-					"failed to commit the samples of clock %d at its transfer",
-					e.clock,
-				))
-				owner.commitMark = 0
-			} else {
-				owner.end, owner.last = end, end
-				owner.commitMark = e.syncs.Load() + 1
-			}
+	if e.member(owner) && owner.pending {
+		if err := e.commitTransfer(ctx, owner); err != nil {
+			owner.lose(err)
 			e.warn(err, "failed to commit the samples of the last holder of a clock")
 		}
-		if owner.commitMark > e.syncs.Load() {
-			owner.syncMark = owner.commitMark
-		}
+	}
+	if e.member(owner) && owner.commitMark > e.syncs.Load() {
+		owner.syncMark = owner.commitMark
 	}
 	e.end = max(e.end, owner.last)
 	e.handTo(ctx, ts, leader, e.config(leader))
@@ -246,20 +234,28 @@ func (e *clockEntry) leave(ctx context.Context, m *clockMember) error {
 		return lost
 	}
 	if e.owner == m && !held && m.pending {
-		m.pending = false
-		end, _, err := e.w.Commit(ctx, nil)
-		if err != nil {
-			lost = errors.Join(lost, errors.Wrapf(
-				err,
-				"failed to commit the samples of clock %d at its transfer",
-				e.clock,
-			))
-		} else {
-			m.end, m.last = end, end
-			e.end = max(e.end, end)
-		}
+		lost = errors.Join(lost, e.commitTransfer(ctx, m))
+		e.end = max(e.end, m.last)
 	}
 	return errors.Join(lost, e.sync(m))
+}
+
+// commitTransfer commits the uncommitted samples of m, which owns the writer of e and
+// lost the clock, with no skip. A commit that fails breaks the writer, and
+// commitTransfer returns its error. The caller holds e.mu.
+func (e *clockEntry) commitTransfer(ctx context.Context, m *clockMember) error {
+	m.pending = false
+	end, _, err := e.w.Commit(ctx, nil)
+	if err != nil {
+		m.commitMark = 0
+		return errors.Wrapf(
+			err,
+			"failed to commit the samples of clock %d at its transfer",
+			e.clock,
+		)
+	}
+	m.end, m.last, m.commitMark = end, end, e.syncs.Load()+1
+	return nil
 }
 
 // sync syncs the writer of e for caller, a member, which gets the error of a failed
