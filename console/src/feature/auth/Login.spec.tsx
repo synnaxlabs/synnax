@@ -507,13 +507,17 @@ describe("Auth login", () => {
     await expectAlways(() => expect(screen.queryByText(INVITE_CONTROL)).toBeNull());
   });
 
-  it("should hide the invite code field until the person asks for it", async () => {
+  it("should show the invite code field above the providers once asked", async () => {
     const { core } = await serveInvites();
     await renderLogin(core);
     fireEvent.click(await screen.findByText(ALPHA.name));
     fireEvent.click(await screen.findByText(INVITE_CONTROL));
-    expect(await screen.findByLabelText(INVITE_LABEL)).toBeTruthy();
+    const field = await screen.findByLabelText(INVITE_LABEL);
     expect(screen.queryByText(INVITE_CONTROL)).toBeNull();
+    const provider = screen.getByText("Log in with company-sso");
+    expect(
+      field.compareDocumentPosition(provider) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("should keep the invite code off the address of a browser login", async () => {
