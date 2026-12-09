@@ -947,6 +947,12 @@ printf '{"type": "result", "is_error": false, "result": "%s"}\\n' \\
 """
 
 
+PRIVATE_FAILED_AGENT = """#!/bin/sh
+echo "### High: Partial" > "$AGENT_OUT_DIR/report.md"
+exit 1
+"""
+
+
 @pytest.fixture
 def gpg_key(tmp_path: Path) -> Iterator[tuple[list[str], Path]]:
     """The gpg command of a home with one key pair, and its public key file."""
@@ -1149,6 +1155,35 @@ class TestPrivateReport:
             [*gpg, "--decrypt"], input=armor, capture_output=True, text=True
         ).stdout
         assert plain == "No findings."
+
+    def test_should_deliver_the_report_file_of_a_failed_run(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        gpg_key: tuple[list[str], Path],
+    ) -> None:
+        gpg, key = gpg_key
+        agent = tmp_path / "private-agent"
+        agent.write_text(PRIVATE_FAILED_AGENT)
+        agent.chmod(0o755)
+        output = tmp_path / "github_output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+        runner_temp = tmp_path / "runner"
+        runner_temp.mkdir()
+        monkeypatch.setenv("RUNNER_TEMP", str(runner_temp))
+        login = tmp_path / "claude"
+        login.mkdir()
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(login))
+        argv = ["--prompt", "Audit", "--agent", "claude", "--bin", str(agent)]
+        with pytest.raises(subprocess.CalledProcessError):
+            main([*argv, "--output", "report", "--recipient", str(key)])
+        armor = output.read_text().split("\n", 1)[1].rsplit("\nEOF_", 1)[0]
+        plain = subprocess.run(
+            [*gpg, "--decrypt"], input=armor, capture_output=True, text=True
+        ).stdout
+        assert plain == "### High: Partial"
 
     def test_should_link_the_codex_login_to_the_seat(self, tmp_path: Path) -> None:
         seat = tmp_path / "seat"

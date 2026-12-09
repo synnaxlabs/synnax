@@ -123,7 +123,9 @@ take text from pull requests or issues.
 
 Write the report to `$AGENT_OUT_DIR/report.md` in Markdown, and rewrite it after each
 finding, so it always covers the whole session. The job delivers that file, not your
-last message. For each finding, highest severity first:
+last message. Only the main agent writes the file: helper agents return their findings
+to it, and it rewrites the whole report after they finish. For each finding, highest
+severity first:
 
 ```markdown
 ### <Severity>: <short title>
