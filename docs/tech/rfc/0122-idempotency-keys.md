@@ -43,10 +43,11 @@ covers the batch.
 
 Gorp gives every table an idempotency index, implemented once in `gorp`. An entry maps a
 scope and a key to the keys of the entities the create returns, in response order, a
-request hash, and a creation time. It lives under `gorp.idempotency.<table>`, outside
-every entity scan of the table, and is written in the create's transaction, so the two
-commit together. The Core passes the subject as the scope, so two users' equal keys do
-not collide.
+request hash, a creation time, and optional data that only a table which sets
+`IdempotencyData` stores (§1.4). An entry without data reads back the same, so the field
+needs no migration. It lives under `gorp.idempotency.<table>`, outside every entity scan
+of the table, and is written in the create's transaction, so the two commit together.
+The Core passes the subject as the scope, so two users' equal keys do not collide.
 
 ### 1.2 Create and replay
 
@@ -57,7 +58,7 @@ server without the mark, which rejects a request that carries the header with a
 validation error. The check lives in the Core's bind package, not in Freighter, so it
 does not depend on the HTTP server under Freighter. `bind.Create` hashes the request
 with HMAC-SHA256, under a key derived with HKDF from the persisted `SecretsKey`
-(`core/pkg/service/layer.go:164`), without `dispatch_key`. In the create's transaction:
+(`core/pkg/service/layer.go:174`), without `dispatch_key`. In the create's transaction:
 
 1. A miss: the create runs as today and writes the index entry.
 2. A hit with another hash: `idempotency.ErrMismatch`.
@@ -66,9 +67,9 @@ with HMAC-SHA256, under a key derived with HKDF from the persisted `SecretsKey`
 
 A replay runs the same access checks as the first call, against the caller's access at
 replay time: create access on the request, retrieve access on the response through
-`bind.Returns`, which each converted response implements, and create access on the owner
-of each held record the create made, unless the owner is the caller. A key never grants
-access.
+`bind.Returns`, which each converted response implements, and create access on each
+subject the create made a record for, such as an API key's subject, unless that subject
+is the caller. A key never grants access.
 
 A replay returns current state, not a stored response; AIP-155 allows this when the
 first response cannot be given again. The entities are already stored. The one part of a
@@ -103,10 +104,12 @@ token in the index entry, as Stripe and the IETF draft store a response. AES-GCM
 the token, with a random nonce and the API key as associated data, under a key derived
 with HKDF from `SecretsKey` apart from the hash key. A replay opens it and returns the
 same key and token, with no write, so two retries in flight cannot leave a token that
-does not log in. Deleting the API key removes the sealed token from its entry, so a
-replay then gets a not-found error. A replay needs create on the key's subject, unless
-the subject is the caller, so a caller who lost that access cannot read the token. API
-keys have no action broadcast, so it sends none.
+does not log in. The API key table sets `IdempotencyData`, so Gorp clears the sealed
+token on every delete of the key, a cascade from its user or rack included. Gorp finds
+the entries in the table's index that name the key, and a replay then gets a not-found
+error. A replay needs create on the key's subject, unless the subject is the caller, so
+a caller who lost that access cannot read the token. API keys have no action broadcast,
+so it sends none.
 
 ### 1.5 Expiry
 
@@ -145,7 +148,7 @@ secret.
 | ----- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | 1     | Add an idempotency index to every Gorp table                | `gorp`                                                                                                                                                                                                                                                                                                                                              | -             |
 | 2     | Send per-call params from C++ and Python unary clients      | `freighter/cpp`, `freighter/py`                                                                                                                                                                                                                                                                                                                     | -             |
-| 3     | Read the idempotency key and replay keyed creates in bind   | `core/pkg/api/bind`, `core/pkg/service`, `core/cmd`, `site/docs`                                                                                                                                                                                                                                                                                    | 1             |
+| 3     | Read the idempotency key and replay keyed creates in bind   | `core/pkg/api`, `core/pkg/api/bind`, `core/pkg/service`, `core/cmd`, `site/docs`                                                                                                                                                                                                                                                                    | 1             |
 | 4     | Make rack and API key creates idempotent                    | `gorp`, `core/pkg/service/rack`, `core/pkg/service/auth/apikey`, `core/pkg/api/rack`, `core/pkg/api/auth/apikey`                                                                                                                                                                                                                                    | 3             |
 | 5     | Make data and workspace creates idempotent                  | `core/pkg/api/channel`, `core/pkg/api/ranger`, `core/pkg/api/project`, `core/pkg/api/schematic`, `core/pkg/api/lineplot`, `core/pkg/api/panel`, `core/pkg/api/log`, `core/pkg/api/table`, `core/pkg/api/view`, `core/pkg/api/icd`, `core/pkg/api/label`, `core/pkg/api/group`, `core/pkg/api/color`, `core/pkg/api/enumeration`, `core/pkg/api/arc` | 3             |
 | 6     | Make device, task, and integration creates idempotent       | `core/pkg/api/device`, `core/pkg/api/task`, `core/pkg/api/ni`, `core/pkg/api/labjack`, `core/pkg/api/ethercat`, `core/pkg/api/opcua`, `core/pkg/api/modbus`, `core/pkg/api/http`, `core/pkg/api/kafka`, `core/pkg/api/mqtt`, `core/pkg/api/sift`                                                                                                    | 3             |
@@ -161,11 +164,11 @@ Phases 5 to 7 also touch the service writer of each create.
 MDN `Idempotency-Key`, the IETF draft, Stripe, Brandur Leach's "Implementing Stripe-like
 idempotency keys in Postgres", EC2 `ClientToken`, Google AIP-155, Adyen, and PayPal.
 
-| Decision        | Others                                                       | Ours                      |
-| --------------- | ------------------------------------------------------------ | ------------------------- |
-| Where           | Header: IETF, Stripe, Adyen. Body: EC2, AIP-155              | Header                    |
-| Scope           | Per user (Brandur), account (Adyen), region (EC2)            | Per subject               |
-| Mismatch        | IETF 422, AWS `IdempotentParameterMismatch`                  | `ErrMismatch`             |
-| Concurrent call | 409: IETF, Brandur, Adyen                                    | `ErrInProgress`           |
-| Replay returns  | Stored response: Stripe. Current state: PayPal, EC2, AIP-155 | Current state, read again |
-| Retention       | Stripe 24 h, Adyen 7 to 14 days, DynamoDB 10 min             | 14 days                   |
+| Decision        | Others                                                       | Ours                                |
+| --------------- | ------------------------------------------------------------ | ----------------------------------- |
+| Where           | Header: IETF, Stripe, Adyen. Body: EC2, AIP-155              | Header                              |
+| Scope           | Per user (Brandur), account (Adyen), region (EC2)            | Per subject                         |
+| Mismatch        | IETF 422, AWS `IdempotentParameterMismatch`                  | `ErrMismatch`                       |
+| Concurrent call | 409: IETF, Brandur, Adyen                                    | `ErrInProgress`                     |
+| Replay returns  | Stored response: Stripe. Current state: PayPal, EC2, AIP-155 | Current state; sealed API key token |
+| Retention       | Stripe 24 h, Adyen 7 to 14 days, DynamoDB 10 min             | 14 days                             |
