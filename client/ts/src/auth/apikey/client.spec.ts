@@ -7,12 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { sleep, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
+import { describe, expect, it, vi } from "vitest";
 
+import { auth } from "@/auth";
 import { apiKey } from "@/auth/apikey";
 import { InvalidCredentialsError, InvalidTokenError, ValidationError } from "@/index";
-import { createTestAuthClient, createTestClient } from "@/testutil";
+import { createTestAuthClient, createTestClient, testClientParams } from "@/testutil";
+import { Transport } from "@/transport";
 
 // The Core and the client read separate clocks, so allow a second between them.
 const expectLifetime = (expires: TimeStamp, before: TimeStamp, lifetime: TimeSpan) => {
@@ -205,6 +207,41 @@ describe("apiKey", () => {
       const { key } = await keyed.apiKeys.rotate();
       const kept = key.created.span(key.expires);
       expect(kept.sub(lifetime).abs().lessThan(TimeSpan.SECOND)).toBe(true);
+      await owner.apiKeys.delete(key.key);
+    });
+
+    it("should keep the old token when the new token cannot log in", async () => {
+      const owner = createTestClient().auth;
+      const { token, key } = await owner.apiKeys.create({ name: "raced" });
+      const connect = () => {
+        const { host, port } = testClientParams();
+        const transport = new Transport({
+          url: new url.URL({ host, port: Number(port) }),
+          secure: false,
+        });
+        const client = new auth.Client(transport.unary, { apiKey: token });
+        transport.use(client.middleware());
+        return { client, unary: transport.unary };
+      };
+      const keyed = connect();
+      await keyed.client.sessions.retrieve();
+      // A rotate with the old token replaces the new secret before keyed logs in.
+      const racer = new apiKey.Client(
+        connect().unary,
+        () => token,
+        async () => {},
+      );
+      const send = keyed.unary.send.bind(keyed.unary);
+      vi.spyOn(keyed.unary, "send").mockImplementation(async (...args) => {
+        const res = await send(...args);
+        if (args[0] === "/auth/api-key/rotate") await racer.rotate();
+        return res;
+      });
+      await expect(keyed.client.apiKeys.rotate()).rejects.toThrow(
+        InvalidCredentialsError,
+      );
+      await keyed.client.sessions.retrieve();
+      expect(keyed.client.session?.credential).toEqual(key.key);
       await owner.apiKeys.delete(key.key);
     });
 
