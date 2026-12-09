@@ -171,13 +171,6 @@ func (db *DB) readLogChannels(
 		if !ok {
 			return state.WriterConfig{}, channel.Wrap(key, channel.ErrNotFound)
 		}
-		if ch.Clock() != cfg.Clock {
-			return state.WriterConfig{}, channel.Wrap(key, errors.Wrapf(
-				validate.ErrValidation,
-				"channel is not timed by the writer clock <%d>",
-				cfg.Clock,
-			))
-		}
 		lk := &logKey{ch: ch, code: telem.CodeOf(ch.DataType)}
 		w.byKey[key] = lk
 		w.keys = append(w.keys, lk)
