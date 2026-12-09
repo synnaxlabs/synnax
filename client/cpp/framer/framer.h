@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <condition_variable>
 #include <functional>
 #include <memory>
@@ -519,6 +520,9 @@ private:
         std::optional<grpc::framer::WriterResponse> res;
         /// @brief true once wait() stops reading.
         bool done = false;
+        /// @brief true once wait() reads an error response. The Core then refuses
+        /// every later write without a response, so write returns the error.
+        std::atomic<bool> failed = false;
     };
     std::unique_ptr<Ack> pending = std::make_unique<Ack>();
     /// @brief the error that ended the stream, once read.
