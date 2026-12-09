@@ -242,9 +242,9 @@ var _ = Describe("Router", func() {
 	})
 
 	Describe("ServeHTTP", func() {
-		It(
-			"should serve a registered unary route with or without a trailing slash",
-			func(specCtx SpecContext) {
+		DescribeTable(
+			"should serve a registered unary route",
+			func(specCtx SpecContext, path string) {
 				router := MustSucceed(
 					fhttp.NewRouter(
 						GinkgoT().Context(),
@@ -261,18 +261,17 @@ var _ = Describe("Router", func() {
 				)
 				addr := serveRouter(router)
 
-				client := newUnaryClient()
-				for _, path := range []string{"/echo", "/echo/"} {
-					res := MustSucceed(
-						client.Send(
-							specCtx,
-							addr+address.Address(path),
-							testutil.Request{ID: 1, Message: "hi"},
-						),
-					)
-					Expect(res).To(Equal(testutil.Response{ID: 1, Message: "hi"}))
-				}
+				res := MustSucceed(
+					newUnaryClient().Send(
+						specCtx,
+						addr+address.Address(path),
+						testutil.Request{ID: 1, Message: "hi"},
+					),
+				)
+				Expect(res).To(Equal(testutil.Response{ID: 1, Message: "hi"}))
 			},
+			Entry("without a trailing slash", "/echo"),
+			Entry("with a trailing slash", "/echo/"),
 		)
 
 		It("should report the TLS state of the connection", func(ctx SpecContext) {
