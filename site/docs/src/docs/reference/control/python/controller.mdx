@@ -14,10 +14,12 @@ export const components = mdxOverrides;
 [write a control sequence in Python](/reference/control/python/write-sequences). For how
 writers share a channel, see [control authority](/reference/control/authority).
 
-A channel argument is a channel name or key. All exception classes are in the `synnax`
-module, and each one derives from `sy.Error`. Catch `sy.Error` to catch all of them. A
-method that writes raises a `ValidationError` when `write` is empty. A method that reads
-raises a `ValidationError` when `read` is empty.
+A channel argument is a channel name or key. The Synnax exception classes, such as
+`ValidationError`, are in the `synnax` module, and each one derives from `sy.Error`.
+Catch `sy.Error` to catch all of them. `AssertionError`, `TypeError`, `ValueError`, and
+`KeyError` are built-in Python errors that `sy.Error` does not catch. A method that
+writes raises a `ValidationError` when `write` is empty. A method that reads raises a
+`ValidationError` when `read` is empty.
 
 <Divider.Divider x />
 

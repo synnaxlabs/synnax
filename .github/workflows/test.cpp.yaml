@@ -191,6 +191,10 @@ jobs:
             scripts/check_clang_format.sh "$directory"
           done
 
+      - name: Check client includes
+        if: runner.os == 'Linux' && inputs.directories != ''
+        run: python3 scripts/check_client_includes_cpp.py
+
       - name: Choose the test tags
         id: tags
         shell: bash

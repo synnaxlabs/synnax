@@ -18,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	claims "github.com/synnaxlabs/cesium/internal/claim"
+	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -27,7 +28,7 @@ import (
 
 var (
 	// errConflict is the error of a writer open or a commit that reaches stored data.
-	errConflict = errors.Wrap(validate.ErrValidation, "write conflict")
+	errConflict = errors.Wrap(domain.ErrWriteConflict, "write conflict")
 	// ErrExhausted is returned by NewAlignment when every stored alignment number is
 	// given out.
 	ErrExhausted = errors.New("alignment numbers are exhausted")
