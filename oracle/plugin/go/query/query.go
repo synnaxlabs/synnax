@@ -463,18 +463,14 @@ func renderRetrieveFile(
 ) ([]byte, map[string][]string, error) {
 	pkg := naming.DerivePackageName(outputPath)
 	imps := imports.NewManager()
-
-	namespace := slices.Concat(structs, roots)[0].Namespace
-
 	ctx := &resolver.Context{
 		Table:                         table,
 		OutputPath:                    outputPath,
-		Namespace:                     namespace,
+		Namespace:                     slices.Concat(structs, roots)[0].Namespace,
 		RepoRoot:                      repoRoot,
 		DomainName:                    "go",
 		SubstituteDefaultedTypeParams: true,
 	}
-
 	r := &resolver.Resolver{
 		Formatter: types.GoFormatter(),
 		ImportResolver: &types.GoImportResolver{
@@ -485,7 +481,37 @@ func renderRetrieveFile(
 		ImportAdder:     imps,
 		PrimitiveMapper: goprimitives.Mapper(),
 	}
+	infos, refRoots, err := extractInfos(
+		structs, roots, table, rt, r, ctx, imps, aliasOverrides,
+	)
+	if err != nil || (len(infos) == 0 && len(refRoots) == 0) {
+		return nil, nil, err
+	}
+	addImports(imps, infos, refRoots, repoRoot)
+	data := &templateData{
+		Package:    pkg,
+		Retrieves:  infos,
+		References: refRoots,
+		Manager:    imps,
+	}
+	var buf bytes.Buffer
+	if err := retrieveTemplate.Execute(&buf, data); err != nil {
+		return nil, nil, err
+	}
+	return buf.Bytes(), imps.Conflicts(), nil
+}
 
+// extractInfos returns the retrieves of structs and the references of roots.
+func extractInfos(
+	structs []resolution.Type,
+	roots []resolution.Type,
+	table *resolution.Table,
+	rt resourceTypes,
+	r *resolver.Resolver,
+	ctx *resolver.Context,
+	imps *imports.Manager,
+	aliasOverrides map[string]string,
+) ([]retrieveInfo, []referencesInfo, error) {
 	groups, err := groupdomain.Extract(table)
 	if err != nil {
 		return nil, nil, err
@@ -500,8 +526,8 @@ func renderRetrieveFile(
 			info.Sibling = newSiblingInfo(
 				typ,
 				groups,
-				outputPath,
-				repoRoot,
+				ctx.OutputPath,
+				ctx.RepoRoot,
 				table,
 				imps,
 				aliasOverrides,
@@ -509,7 +535,6 @@ func renderRetrieveFile(
 			infos = append(infos, *info)
 		}
 	}
-
 	var refRoots []referencesInfo
 	for _, typ := range roots {
 		info, err := extractReferencesInfo(typ, table, rt, r, ctx)
@@ -518,25 +543,7 @@ func renderRetrieveFile(
 		}
 		refRoots = append(refRoots, info)
 	}
-
-	if len(infos) == 0 && len(refRoots) == 0 {
-		return nil, nil, nil
-	}
-
-	addImports(imps, infos, refRoots, repoRoot)
-
-	data := &templateData{
-		Package:    pkg,
-		Retrieves:  infos,
-		References: refRoots,
-		Manager:    imps,
-	}
-
-	var buf bytes.Buffer
-	if err := retrieveTemplate.Execute(&buf, data); err != nil {
-		return nil, nil, err
-	}
-	return buf.Bytes(), imps.Conflicts(), nil
+	return infos, refRoots, nil
 }
 
 // addImports adds to imps the packages that the retrieves of infos and the references
