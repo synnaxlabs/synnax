@@ -106,6 +106,19 @@ var _ = Describe("Writer", func() {
 			Expect(s.Base().Name).To(Equal("Plant private key"))
 			Expect(e.resolveKey(ctx, c)).To(Equal(encodeKey(key)))
 		})
+		It(
+			"Should save a private key PEM after a byte order mark without the mark",
+			func(ctx SpecContext) {
+				key := newKey()
+				bom := append([]byte("\uFEFF"), encodeKey(key)...)
+				c := e.create(
+					ctx,
+					stored("Plant", newCertificate(key, "a", time.Hour)),
+					bom,
+				)
+				Expect(e.resolveKey(ctx, c)).To(Equal(encodeKey(key)))
+			},
+		)
 		DescribeTable("Should accept each PEM private key form",
 			func(ctx SpecContext, encode func(*ecdsa.PrivateKey) []byte) {
 				key := newKey()
