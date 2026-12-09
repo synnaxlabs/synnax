@@ -36,17 +36,20 @@ class Scaler:
     still booting, and runners just commanded to start, count toward a pool's demand. An
     instance stops only after its runner is drained and offline: the agent holds a drain
     while a job runs, so a runner that takes a job after the decision keeps its
-    instance. The runner's GitHub registration is deleted before each drain and before
-    the stop, so GitHub cannot assign a job to a runner that is going down: a drain that
-    stops the runner between two jobs drops the second one. A runner GitHub still has a
-    job for is not drained, keeps its instance, and is enabled again to take the job.
-    The caller reports a runner GitHub does not list as offline, and its start registers
-    it again. A drain is sent again each RECOMMAND_DELAY while the runner stays online.
-    Once the instance is stopped, the runner is enabled again for its next start, unless
-    the gate is closed. While disabled, the writer is closed and no drain, start, stop,
-    or delete is sent, but idle time keeps accruing and each decision is logged once,
-    marked [DISABLED], so enabling clears whatever backlog built up. A runner this
-    scaler drained is enabled again while disabled, so no drain outlives the switch.
+    instance. A pool whose instances are all up starts the stopped instances of other
+    pools whose runners carry its label, and an idle runner stays up while a pool whose
+    label it carries has jobs. The runner's GitHub registration is deleted before each
+    drain and before the stop, so GitHub cannot assign a job to a runner that is going
+    down: a drain that stops the runner between two jobs drops the second one. A runner
+    GitHub still has a job for is not drained, keeps its instance, and is enabled again
+    to take the job. The caller reports a runner GitHub does not list as offline, and
+    its start registers it again. A drain is sent again each RECOMMAND_DELAY while the
+    runner stays online. Once the instance is stopped, the runner is enabled again for
+    its next start, unless the gate is closed. While disabled, the writer is closed and
+    no drain, start, stop, or delete is sent, but idle time keeps accruing and each
+    decision is logged once, marked [DISABLED], so enabling clears whatever backlog
+    built up. A runner this scaler drained is enabled again while disabled, so no drain
+    outlives the switch.
 
     :param gate: Sends the runner commands, and holds the last one of each runner.
     :param github: Deletes runner registrations.
@@ -155,6 +158,8 @@ class Scaler:
             ):
                 booting.setdefault(pool, []).append(r)
         commands: dict[str, bool] = {}
+        # The jobs of each pool that its instances cannot cover, all of them up.
+        short: dict[Pool, int] = {}
         for pool, n in queued.items():
             if not POOLS[pool].scaled:
                 continue
@@ -166,6 +171,26 @@ class Scaler:
                 pool, queued=n, covered=covered, spare=len(spare), starting=starting
             )
             commands.update(dict.fromkeys(starting, True))
+            if not spare and n > covered:
+                short[pool] = n - covered
+        for pool, n in short.items():
+            # The idle and booting runners of another pool that carry this pool's
+            # label cover its jobs once they cover the jobs of their own pool.
+            surplus = 0
+            for other in POOLS.keys() - {pool}:
+                up = idle.get(other, []) + booting.get(other, [])
+                carriers = sum(pool in labels.get(r, set()) for r in up)
+                surplus += min(carriers, max(len(up) - queued.get(other, 0), 0))
+            borrowed = [
+                r
+                for other in POOLS
+                if other != pool
+                for r in offline.get(other, [])
+                if r in ready and r not in commands and pool in labels.get(r, set())
+            ][: max(n - surplus, 0)]
+            if borrowed:
+                self.log(f"{POOLS[pool].title}: borrowing {', '.join(borrowed)}")
+                commands.update(dict.fromkeys(borrowed, True))
         # A closed gate hides the queue, which still waits.
         ended = [p for p in self.announced if p not in queued and self.gate.enabled]
         for pool in ended:
@@ -183,10 +208,11 @@ class Scaler:
                 if down and self.drained(r):
                     if r in ready:
                         commands[r] = False
-                # An online runner stays up to take a job of its pool's queue.
-                elif (down or not queued.get(pool, 0)) and (
-                    not self.drained(r) or r in runners_ready
-                ):
+                # An online runner stays up to take a queued job of a pool whose
+                # label it carries.
+                elif (
+                    down or not any(queued.get(p) for p in labels.get(r, set()))
+                ) and (not self.drained(r) or r in runners_ready):
                     drains[r] = False
         # Runners GitHub refused to delete because it bound a job to them.
         bound: set[str] = set()

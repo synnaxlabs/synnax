@@ -318,7 +318,7 @@ class TestInstallCommands:
         assert linux == [
             f"curl -fsSL -o /tmp/agent_install.sh {source}/scripts/runners/"
             f"agent_install.sh && bash /tmp/agent_install.sh {COMMIT} 203.0.113.7 Y2E= "
-            "ubuntu-build-bot self-hosted,linux,x64,ubuntu-build-bot"
+            "ubuntu-build-bot self-hosted,linux,x64,ubuntu-build-bot,ubuntu-cpp-bot"
         ]
         assert f"'{source}/scripts/runners/agent_install.ps1'" in windows[-1]
         assert f"-Commit '{COMMIT}' -CoreHost '203.0.113.7' -Ca 'Y2E='" in windows[-1]
