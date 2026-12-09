@@ -67,7 +67,7 @@ export interface RecordedContext {
 }
 
 /** @returns a context that records every call made on it. */
-export const recordContext = (width = 800, height = 600): RecordedContext => {
+const recordContext = (width = 800, height = 600): RecordedContext => {
   const calls: Call[] = [];
   const target: Record<string, unknown> = {
     canvas: { width, height },

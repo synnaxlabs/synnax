@@ -70,7 +70,7 @@ export interface DrawnText {
 }
 
 /** @returns each text drawn on the upper canvas, in the order it was drawn. */
-export const drawnTexts = (recorder: Recorder): DrawnText[] => {
+const drawnTexts = (recorder: Recorder): DrawnText[] => {
   let font = "";
   let align: CanvasTextAlign = "start";
   const drawn: DrawnText[] = [];
