@@ -27,6 +27,6 @@ export const inviteZ = z.object({
   /** user is the user a provider account links to when it redeems the invite. */
   user: user.keyZ,
   /** expiry is when the invite stops working. */
-  expiry: telem.timeStampZ,
+  expiry: telem.timestampZ,
 });
 export interface Invite extends z.infer<typeof inviteZ> {}
