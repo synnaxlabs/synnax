@@ -179,10 +179,16 @@ public:
 
 class SlowFactory final : public driver::pipeline::WriterFactory {
     std::shared_ptr<driver::pipeline::WriterFactory> inner;
+    std::chrono::milliseconds stall;
+    std::chrono::milliseconds period;
 
 public:
-    explicit SlowFactory(std::shared_ptr<driver::pipeline::WriterFactory> inner):
-        inner(std::move(inner)) {}
+    SlowFactory(
+        std::shared_ptr<driver::pipeline::WriterFactory> inner,
+        const std::chrono::milliseconds stall,
+        const std::chrono::milliseconds period
+    ):
+        inner(std::move(inner)), stall(stall), period(period) {}
 
     std::pair<std::unique_ptr<driver::pipeline::Writer>, x::errors::Error> open_writer(
         const synnax::framer::WriterConfig &config,
@@ -191,11 +197,7 @@ public:
         auto [writer, err] = this->inner->open_writer(config, canceler);
         if (err) return {nullptr, err};
         return {
-            std::make_unique<SlowWriter>(
-                std::move(writer),
-                std::chrono::milliseconds(200),
-                std::chrono::milliseconds(1000)
-            ),
+            std::make_unique<SlowWriter>(std::move(writer), this->stall, this->period),
             x::errors::NIL,
         };
     }
@@ -208,7 +210,9 @@ struct Case {
     /// @brief frames per second, or 0 to write as fast as possible.
     double rate;
     std::chrono::milliseconds duration;
-    bool slow = false;
+    /// @brief how long the Core stops taking frames once each period, or 0 for never.
+    std::chrono::milliseconds stall{0};
+    std::chrono::milliseconds period{0};
 };
 
 double percentile(std::vector<int64_t> &values, const double p) {
@@ -275,7 +279,8 @@ void run(
 
     std::shared_ptr<driver::pipeline::WriterFactory>
         server = std::make_shared<driver::pipeline::SynnaxWriterFactory>(client);
-    if (c.slow) server = std::make_shared<SlowFactory>(server);
+    if (c.stall.count() > 0)
+        server = std::make_shared<SlowFactory>(server, c.stall, c.period);
     const auto sends = std::make_shared<Sends>();
     server = std::make_shared<TimedFactory>(server, stamp.key, sends);
     driver::bypass::pipeline::WriterFactory factory(
@@ -378,7 +383,20 @@ int main(int argc, char **argv) {
             {"10x1@max", 10, 1, 0, std::chrono::seconds(2)},
             {"100x4@max", 100, 4, 0, std::chrono::seconds(2)},
             {"100x1000@max", 100, 1000, 0, std::chrono::seconds(2)},
-            {"100x4@1kHz slow Core", 100, 4, 1000, std::chrono::seconds(3), true},
+            {"100x4@1kHz slow Core",
+             100,
+             4,
+             1000,
+             std::chrono::seconds(3),
+             std::chrono::milliseconds(200),
+             std::chrono::milliseconds(1000)},
+            {"100x4@1kHz outage",
+             100,
+             4,
+             1000,
+             std::chrono::seconds(6),
+             std::chrono::milliseconds(2000),
+             std::chrono::milliseconds(2000)},
         };
         for (int r = 0; r < runs; r++)
             for (const auto &c: cases)

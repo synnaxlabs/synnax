@@ -56,6 +56,21 @@ on:
         required: false
         type: number
         default: 5
+      e2e:
+        description:
+          Whether to run the end-to-end latency bench against a Core built from
+          core_ref, instead of the comparison
+        required: false
+        type: boolean
+        default: false
+      core_ref:
+        description: The Git ref of the Core that the end-to-end bench writes to
+        required: false
+        type: string
+        default: main
+    secrets:
+      SYNNAX_LICENSE_TOKEN:
+        required: false
   workflow_dispatch:
     inputs: *inputs
 
@@ -71,6 +86,7 @@ permissions:
 jobs:
   bench:
     name: Bench
+    if: ${{ !inputs.e2e }}
     runs-on: ubuntu-build-bot
     timeout-minutes: 120
     steps:
@@ -162,3 +178,99 @@ jobs:
         run: |
           rm -rf "$RUNNER_TEMP/bench"
           integration/scripts/clean_build_caches.sh 25
+
+  # Writes frames through the bypass writer and through a direct Core writer, and
+  # reports the latency of each stage. The Core runs on CPUs 0-1 and the bench on 2-7,
+  # so they do not take time from each other.
+  e2e:
+    name: End to end
+    if: ${{ inputs.e2e }}
+    runs-on: ubuntu-build-bot
+    timeout-minutes: 90
+    steps:
+      - name: Checkout the head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: head
+          persist-credentials: false
+
+      - name: Checkout the Core
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: core
+          ref: ${{ inputs.core_ref }}
+          persist-credentials: false
+
+      # Before the build, so a bot whose last job ended before its clean has room.
+      - name: Clean build caches
+        working-directory: head
+        run: integration/scripts/clean_build_caches.sh 25
+
+      - name: Update submodules
+        run: cd head && .github/scripts/update_submodules.sh
+
+      - name: Setup Bazel
+        uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-cache: false
+          disk-cache: false
+          repository-cache: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/x/go/go.mod
+          cache: false
+
+      - name: Build
+        run: |
+          df -h / "$RUNNER_TEMP" /tmp || true
+          export GOTMPDIR="$GITHUB_WORKSPACE/gotmp" GOCACHE="$GITHUB_WORKSPACE/gocache"
+          mkdir -p "$GOTMPDIR"
+          (cd core/core && go build -o "$RUNNER_TEMP/synnax" .) || { df -h; exit 1; }
+          read -ra flags <<< "$BAZEL_REMOTE_CACHE_FLAGS"
+          flags+=(-c opt --copt=-falign-functions=64 --copt=-falign-loops=64)
+          cd head
+          bazel build --jobs=4 "${flags[@]}" //driver/bypass/pipeline:e2e_bench
+          cp -L bazel-bin/driver/bypass/pipeline/e2e_bench "$RUNNER_TEMP/e2e_bench"
+          bazel shutdown
+
+      - name: Run
+        env:
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+          ROUNDS: ${{ inputs.rounds }}
+        run: |
+          taskset -c 0-1 "$RUNNER_TEMP/synnax" start -mi -l localhost:9876 \
+            --no-driver > "$RUNNER_TEMP/core.log" 2>&1 &
+          core=$!
+          for _ in $(seq 60); do
+            if (exec 3<> /dev/tcp/localhost/9876) 2> /dev/null; then break; fi
+            sleep 1
+          done
+          export SYNNAX_TEST_HOST=localhost SYNNAX_TEST_PORT=9876
+          out="$RUNNER_TEMP/e2e.jsonl"
+          for _ in $(seq "$ROUNDS"); do
+            for mode in direct bypass; do
+              taskset -c 2-7 "$RUNNER_TEMP/e2e_bench" 1 "$mode" | grep '^{' >> "$out"
+            done
+          done
+          kill "$core"
+          {
+            echo '```'
+            cat "$out"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: e2e
+          path: |
+            ${{ runner.temp }}/e2e.jsonl
+            ${{ runner.temp }}/core.log
+
+      - name: Clean build caches
+        if: always()
+        working-directory: head
+        run: integration/scripts/clean_build_caches.sh 25
