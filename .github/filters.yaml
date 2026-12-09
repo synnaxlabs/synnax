@@ -48,7 +48,6 @@ go: &go
   - .github/scripts/go_mod_download.sh
   - .github/scripts/go_compile_cpu.py
   - .github/scripts/go_shard_suites.sh
-  - .github/scripts/pin_mtimes.py
   - .github/workflows/test.go.yaml
   - .golangci.yaml
   - scripts/check_go_generate.sh
