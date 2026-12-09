@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import math
+
 import numpy as np
 from examples.modbus import ModbusSim
 
@@ -15,6 +17,7 @@ from framework import resources, wait
 from framework.utils import create_time_index, create_virtual_channel
 from tests.driver.modbus_task import assert_sim_coils
 from tests.driver.outage_case import (
+    LEAD,
     Fault,
     Outage,
     OutageCase,
@@ -29,6 +32,7 @@ TRIGGER = "outage_high_start"
 # Above the coils that the simulator overwrites.
 COIL = 30
 
+LOW_PERIOD = 100 * sy.TimeSpan.MILLISECOND
 LOW_SOURCE = f"""
 authority 100
 
@@ -36,7 +40,7 @@ func low() {{
     {COMMAND} = 0
 }}
 
-interval(100ms) -> low()
+interval({LOW_PERIOD.milliseconds_int}ms) -> low()
 """
 
 
@@ -162,7 +166,13 @@ class _OutageControl(OutageCase):
         write.start()
         read.start()
         self._arc("outage_control_low", LOW_SOURCE)
-        wait.samples(self.core, COMMAND, 10, since=start, timeout=STATUS_TIMEOUT)
+        # A killed Core loses up to the lead of data before the outage, so the low Arc
+        # writes for longer than that before the take, and its first run of 0 stays.
+        lead = LEAD[self.fault] + SPACING
+        low_samples = 10 + math.ceil(int(lead) / int(LOW_PERIOD))
+        wait.samples(
+            self.core, COMMAND, low_samples, since=start, timeout=STATUS_TIMEOUT
+        )
 
         bound = gap_bound(self.fault)
         self._arc(
