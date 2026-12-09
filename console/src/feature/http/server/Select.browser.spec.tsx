@@ -46,15 +46,18 @@ const renderSelect = async (c: Synnax = client) =>
   );
 
 // Other specs share the Core, so the first page of the list can leave the server out.
+// The first page can also show the server, but the list empties while the search runs,
+// so a click on that first option selects nothing.
 const search = async (name: string): Promise<HTMLElement> => {
   fireEvent.click(await findDialogTrigger());
   const field = await screen.findByPlaceholderText("Search HTTP servers...");
   fireEvent.change(field, { target: { value: name } });
   return await waitFor(() => {
-    const option = within(screen.getByRole("listbox"))
-      .queryAllByRole("option")
-      .find((o) => o.textContent?.includes(name));
-    if (option == null) throw new Error(`the search for ${name} has not answered`);
+    const [option, ...rest] = within(screen.getByRole("listbox")).queryAllByRole(
+      "option",
+    );
+    if (option?.textContent?.includes(name) !== true || rest.length > 0)
+      throw new Error(`the search for ${name} has not answered`);
     return option;
   });
 };
