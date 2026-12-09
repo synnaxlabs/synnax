@@ -468,9 +468,8 @@ export const Login = (): ReactElement => {
         CSS.M(`step-${step}`),
         step === "login" &&
           passwordAccepted &&
-          providers.length > 0 &&
-          window.isSecureContext &&
-          CSS.M("providers"),
+          (providersShown || inviteRevealed) &&
+          CSS.M("tall"),
       )}
       connection={step === "login" ? target : undefined}
     >
