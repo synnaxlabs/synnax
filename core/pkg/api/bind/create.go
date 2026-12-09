@@ -145,31 +145,39 @@ func (c keyedCreate[RQ, RS, K]) run(
 	scope string,
 	hash []byte,
 	sources []resource.ID,
-) (res RS, err error) {
+) (RS, error) {
+	var zero, res RS
 	rec, err := c.replay.Index.Get(tx, scope, c.key)
 	if err == nil {
 		if !hmac.Equal(rec.Hash, hash) {
-			return res, idempotency.ErrMismatch
+			return zero, idempotency.ErrMismatch
 		}
 		if res, err = c.replay.Retrieve(ctx, tx, rec.Keys); err != nil {
-			return res, err
+			return zero, err
 		}
-		return res, c.s.checkReplay(ctx, tx, sources, res)
+		if err = c.s.checkReplay(ctx, tx, sources, res); err != nil {
+			return zero, err
+		}
+		return res, nil
 	}
 	if !errors.Is(err, query.ErrNotFound) {
-		return res, err
+		return zero, err
 	}
 	if res, err = c.create(ctx, tx, req); err != nil {
-		return res, err
+		return zero, err
 	}
 	if err = c.replay.Index.Set(ctx, tx, scope, c.key, gorp.IdempotencyRecord[K]{
 		Keys:      c.replay.Keys(res),
 		Hash:      hash,
 		CreatedAt: c.s.cfg.Now(),
 	}); err != nil {
-		return res, err
+		return zero, err
 	}
-	return res, c.s.check(ctx, tx, append(slices.Clip(sources), unchanged(tx, res)...))
+	sources = append(slices.Clip(sources), unchanged(tx, res)...)
+	if err = c.s.check(ctx, tx, sources); err != nil {
+		return zero, err
+	}
+	return res, nil
 }
 
 // checkReplay returns an error wrapping access.ErrDenied when the subject of ctx cannot
