@@ -8,13 +8,13 @@
 # included in the file licenses/APL.txt.
 
 # Runs the C++ benchmark binaries, each a cc_binary named *_bench under driver/,
-# client/cpp/, x/cpp/, or arc/cpp/, built from the head and from the base on one
-# runner. It fails when a case regresses past the budget, or the P99 or P100 of a
-# latency case past the tail budget, and writes the comparison to the job summary. A
-# binary with the same content in both builds does not run and shows as unchanged. A
-# benchmark tagged requires-core runs only when core_image names a Core, and both builds
-# run against that Core, on CPUs that no benchmark runs on. A fork gets no license, so it
-# skips them.
+# client/cpp/, freighter/cpp/, x/cpp/, or arc/cpp/, built from the head and from the
+# base on one runner. It fails when a case regresses past the budget, or the P99 or
+# P100 of a latency case past the tail budget, and writes the comparison to the job
+# summary. A binary with the same content in both builds does not run and shows as
+# unchanged. A benchmark tagged requires-core runs only when core_image names a Core,
+# and both builds run against that Core, on CPUs that no benchmark runs on. A fork gets
+# no license, so it skips them.
 
 name: Bench - C++
 
@@ -156,7 +156,8 @@ jobs:
           skip=manual
           if [ "$CORE" != true ]; then skip='manual|requires-core'; fi
           query="let b = attr(name, '_bench\$', kind(cc_binary,
-            //driver/... + //client/cpp/... + //x/cpp/... + //arc/cpp/...))
+            //driver/... + //client/cpp/... + //freighter/cpp/... + //x/cpp/...
+            + //arc/cpp/...))
             in \$b except attr(tags, '$skip', \$b)"
           read -ra flags <<< "$BAZEL_REMOTE_CACHE_FLAGS"
           flags+=(-c opt --copt=-falign-functions=64 --copt=-falign-loops=64)
