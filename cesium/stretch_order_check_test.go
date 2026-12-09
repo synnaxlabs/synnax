@@ -178,7 +178,7 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 				w := writer(ctx, start)
 				MustSucceed2(w.Write(ctx, frame(start, start+1), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Sync()).To(Succeed())
+				Expect(w.Sync(ctx)).To(Succeed())
 				Expect(w.Close()).To(Succeed())
 				want = append(want, start, start+1)
 			}
@@ -189,7 +189,7 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 			Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
 			Expect(chunk(iter)).To(Equal([]int64{50, 51}))
 			failing.Store(true)
-			Expect(w.Sync()).To(MatchError(errTakeBackSync))
+			Expect(w.Sync(ctx)).To(MatchError(errTakeBackSync))
 			Expect(rest(iter)).To(Equal(want))
 			Expect(iter.Close()).To(Succeed())
 			Expect(read(ctx)).To(Equal(want))

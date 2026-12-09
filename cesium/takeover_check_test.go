@@ -480,7 +480,7 @@ var _ = Describe("Takeover check", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		// The commits of the held segments are durable, so only their holder keeps them
 		// from a takeover.
-		Expect(w.Sync()).To(Succeed())
+		Expect(w.Sync(ctx)).To(Succeed())
 		start := telem.TimeStamp(bounded.ID) * telem.SecondTS
 		b := MustSucceed(e.db.OpenWriter(ctx, cesium.WriterConfig{
 			Start:    start,
@@ -668,7 +668,7 @@ var _ = Describe("Takeover check", func() {
 				}
 				if c == 0 {
 					MustSucceed2(w.Commit(ctx, nil))
-					Expect(w.Sync()).To(Succeed())
+					Expect(w.Sync(ctx)).To(Succeed())
 					continue
 				}
 				failing.Store(true)
@@ -723,7 +723,7 @@ var _ = Describe("Takeover check", func() {
 					}
 					MustSucceed2(w.Commit(ctx, nil))
 					if c < 2 {
-						Expect(w.Sync()).To(Succeed())
+						Expect(w.Sync(ctx)).To(Succeed())
 					}
 				}
 				failing.Store(true)
@@ -770,7 +770,7 @@ var _ = Describe("Takeover check", func() {
 			}))
 			MustSucceed2(w.Write(ctx, takeoverFrame(start, first.Payload), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Sync()).To(Succeed())
+			Expect(w.Sync(ctx)).To(Succeed())
 			after := start + telem.TimeStamp(len(first.Payload))
 			MustSucceed2(w.Write(ctx, takeoverFrame(after, []byte{9, 9, 9}), nil))
 			MustSucceed2(w.Commit(ctx, nil))

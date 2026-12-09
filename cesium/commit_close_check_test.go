@@ -102,7 +102,7 @@ var _ = Describe("Check: a writer commit that the closing state refuses", func()
 		mu.Unlock()
 		// The log hands the records of the entry to the state before it answers the
 		// Sync, and the executor holds the step of the state that applies them.
-		Expect(w.Sync()).To(Succeed())
+		Expect(w.Sync(ctx)).To(Succeed())
 		Eventually(func() bool {
 			mu.Lock()
 			defer mu.Unlock()

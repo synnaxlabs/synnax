@@ -77,7 +77,7 @@ func commitSeconds(
 	if _, _, err := w.Commit(ctx, nil); err != nil {
 		return err
 	}
-	return w.Sync()
+	return w.Sync(ctx)
 }
 
 // fillToCommitLimit fills the log of db to its commit limit with the commits of a

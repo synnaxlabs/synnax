@@ -137,7 +137,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 					ctx, telem.UnaryFrame(e.other, telem.NewSeriesSecondsTSV(s)), nil,
 				))
 				MustSucceed2(e.clean.Commit(ctx, nil))
-				Expect(e.clean.Sync()).To(Succeed())
+				Expect(e.clean.Sync(ctx)).To(Succeed())
 			}
 			e.faulted = MustSucceed(e.db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
@@ -158,13 +158,13 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 		discard := func(ctx context.Context, e *reapEnv) {
 			GinkgoHelper()
 			e.faults.dirs.Store(true)
-			Expect(e.faulted.Sync()).To(MatchError(errSyncFault))
+			Expect(e.faulted.Sync(ctx)).To(MatchError(errSyncFault))
 			e.faults.dirs.Store(false)
 			MustSucceed2(e.clean.Write(
 				ctx, telem.UnaryFrame(e.other, telem.NewSeriesSecondsTSV(3)), nil,
 			))
 			MustSucceed2(e.clean.Commit(ctx, nil))
-			Expect(e.clean.Sync()).To(Succeed())
+			Expect(e.clean.Sync(ctx)).To(Succeed())
 		}
 		shut := func(e *reapEnv) {
 			GinkgoHelper()

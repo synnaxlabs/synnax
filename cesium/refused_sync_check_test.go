@@ -180,7 +180,7 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 				Start:    10 * telem.SecondTS,
 			}))
 			Expect(write(ctx, a, keysA, 10, 11)).To(Succeed())
-			Expect(a.Sync()).To(Succeed())
+			Expect(a.Sync(ctx)).To(Succeed())
 			b := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keysB,
 				Clock:    idxB,
@@ -206,7 +206,7 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 			full := MatchError(
 				ContainSubstring("does not fit in log 1: log file is full"),
 			)
-			Expect(a.Sync()).To(full)
+			Expect(a.Sync(ctx)).To(full)
 			Expect(stored(ctx, db, keysA)).To(Equal([]int64{10, 11}))
 			Expect(stored(ctx, db, keysB)).To(Equal([]int64{10, 11, 12}))
 			Expect(a.Close()).To(full)
@@ -224,11 +224,11 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 				}
 				err = write(ctx, c, keysA, 20, 21)
 				if err == nil {
-					err = c.Sync()
+					err = c.Sync(ctx)
 				}
 				return errors.Join(err, c.Close())
 			}).WithTimeout(10 * time.Second).Should(Succeed())
-			Expect(b.Sync()).To(Succeed())
+			Expect(b.Sync(ctx)).To(Succeed())
 			Expect(b.Close()).To(Succeed())
 			Expect(stored(ctx, db, keysA)).To(Equal([]int64{10, 11, 20, 21}))
 			Expect(stored(ctx, db, keysB)).To(Equal([]int64{10, 11, 12}))

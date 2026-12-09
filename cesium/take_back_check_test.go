@@ -155,13 +155,13 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 				}))
 				MustSucceed2(w.Write(ctx, frame(10), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Sync()).To(Succeed())
+				Expect(w.Sync(ctx)).To(Succeed())
 				MustSucceed2(w.Write(ctx, frame(20, 21), nil))
 				MustSucceed2(w.Commit(ctx, nil))
 				Expect(values(ctx)).To(Equal([]int64{10, 20, 21}))
 				Expect(got()).To(BeEmpty())
 				failing.Store(true)
-				Expect(w.Sync()).To(MatchError(errTakeBackSync))
+				Expect(w.Sync(ctx)).To(MatchError(errTakeBackSync))
 				Expect(values(ctx)).To(Equal([]int64{10}))
 				// Each change holds every sample that it takes back: those at 20 s and
 				// 21 s.
@@ -292,7 +292,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 				telem.NewSeries(durable),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Sync()).To(Succeed())
+			Expect(w.Sync(ctx)).To(Succeed())
 			stamps := make([]telem.TimeStamp, per)
 			// A commit seals the segment of data once its samples pass a gibibyte, and
 			// the next write creates a new segment. sealed is the number of samples of
@@ -314,7 +314,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			Expect(read(ctx, stamp(sealed).Range(stamp(sealed+5)))).
 				To(Equal(values(sealed, sealed+5)))
 			failing.Store(true)
-			Expect(w.Sync()).To(MatchError(errTakeBackSync))
+			Expect(w.Sync(ctx)).To(MatchError(errTakeBackSync))
 			check(ctx, sealed)
 			failing.Store(false)
 			Expect(w.Close()).To(MatchError(errTakeBackSync))
