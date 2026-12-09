@@ -12,6 +12,7 @@ package segment_test
 import (
 	"encoding/binary"
 	"io"
+	"runtime"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -367,11 +368,21 @@ var _ = Describe("Reader", func() {
 			It("Should read with no allocation", func() {
 				com := write(cfg, pattern(3*segment.BlockSize+5))
 				p := make([]byte, 2*segment.BlockSize)
+				r := &countingReader{ReaderAt: h}
 				var err error
-				Expect(testing.AllocsPerRun(10, func() {
-					err = errors.Join(err, rd.Read(h, com, p[:10], 100))
-					err = errors.Join(err, rd.Read(h, com, p, segment.BlockSize))
-				})).To(BeZero())
+				allocs := testing.AllocsPerRun(10, func() {
+					err = errors.Join(err, rd.Read(r, com, p[:10], 100))
+					err = errors.Join(err, rd.Read(r, com, p, segment.BlockSize))
+				})
+				// On Windows, os.File.ReadAt pins its buffer with a runtime.Pinner. The
+				// Pinner allocates when the read resumes on another P, so at most once
+				// for each file read. memFS checks that Read itself does not allocate.
+				// AllocsPerRun runs the function 11 times, once to warm up.
+				if fsName == "osFS" && runtime.GOOS == "windows" {
+					Expect(allocs).To(BeNumerically("<=", r.reads/11))
+				} else {
+					Expect(allocs).To(BeZero())
+				}
 				Expect(err).ToNot(HaveOccurred())
 			})
 		})
