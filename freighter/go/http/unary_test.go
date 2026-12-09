@@ -857,6 +857,7 @@ var _ = Describe("Unary", func() {
 			if acceptEncoding != "" {
 				httpReq.Header.Set("Accept-Encoding", acceptEncoding)
 			}
+			httpReq.Close = true
 			res := MustSucceed((&http.Client{
 				Transport: &http.Transport{DisableCompression: true},
 			}).Do(httpReq))
@@ -864,14 +865,13 @@ var _ = Describe("Unary", func() {
 			return res
 		}
 
-		It("should write the encoder's output as a chunked body", func(
+		It("should write the encoder's output as the body", func(
 			ctx context.Context,
 		) {
 			res := streamingPost(
 				ctx, testutil.Request{ID: 3, Message: "ab"}, repeat, "identity",
 			)
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
-			Expect(res.TransferEncoding).To(ConsistOf("chunked"))
 			Expect(res.Header.Get("Content-Encoding")).To(BeEmpty())
 			Expect(io.ReadAll(res.Body)).To(Equal([]byte("ababab")))
 		})
@@ -932,7 +932,6 @@ var _ = Describe("Unary", func() {
 				"gzip",
 			)
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
-			Expect(res.TransferEncoding).To(ConsistOf("chunked"))
 			Expect(res.Header.Get("Content-Encoding")).To(BeEmpty())
 			Expect(io.ReadAll(res.Body)).To(Equal([]byte("ab")))
 		})

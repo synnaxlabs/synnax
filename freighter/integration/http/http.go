@@ -29,9 +29,17 @@ import (
 	"go.uber.org/zap"
 )
 
-// New returns a handler that serves the integration endpoints. Streams end when life
-// ends.
-func New(life context.Context) (nethttp.Handler, error) {
+// Server serves the integration endpoints.
+type Server struct {
+	*nethttp.ServeMux
+	router *http.Router
+}
+
+// Stop ends the open streams and waits for their handlers to return.
+func (s *Server) Stop() { s.router.Stop() }
+
+// New returns a Server for the integration endpoints. Streams end when life ends.
+func New(life context.Context) (*Server, error) {
 	router, err := http.NewRouter(life, http.RouterConfig{
 		Instrumentation: testutil.Instrumentation("freighter-integration"),
 		Errors: errors.NewCodec(
@@ -77,7 +85,7 @@ func New(life context.Context) (nethttp.Handler, error) {
 	mux := nethttp.NewServeMux()
 	mux.Handle("/", router)
 	bindRawRoutes(mux)
-	return mux, nil
+	return &Server{ServeMux: mux, router: router}, nil
 }
 
 func bindStreamServers(router *http.Router) {
@@ -139,17 +147,18 @@ func bindRawRoutes(mux *nethttp.ServeMux) {
 	// maps every handler error to 400, and this endpoint needs to return 503 to model a
 	// transient, retryable transport failure (a 400 validation error would not, and
 	// must not, be retried).
-	mux.Handle("POST /unary/flakyUnavailable", flakyUnavailable(newSeen()))
+	flaky := flakyUnavailable(newSeen())
+	mux.Handle("POST /unary/flakyUnavailable", flaky)
+	mux.Handle("POST /unary/flakyUnavailable/{$}", flaky)
 
 	// Bound as a raw route so it can return a 200 with a genuinely empty body, which a
 	// Freighter unary server would never produce; lets clients verify they reject an
 	// empty successful response rather than accepting it.
-	mux.HandleFunc(
-		"POST /unary/emptyResponse",
-		func(w nethttp.ResponseWriter, _ *nethttp.Request) {
-			w.WriteHeader(nethttp.StatusOK)
-		},
-	)
+	empty := func(w nethttp.ResponseWriter, _ *nethttp.Request) {
+		w.WriteHeader(nethttp.StatusOK)
+	}
+	mux.HandleFunc("POST /unary/emptyResponse", empty)
+	mux.HandleFunc("POST /unary/emptyResponse/{$}", empty)
 }
 
 // truncatingEncoder writes the message once per unit of its ID, then fails. It lets

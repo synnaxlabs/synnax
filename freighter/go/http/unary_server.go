@@ -384,7 +384,10 @@ func (s *unaryServer[RQ, RS]) write(
 	encoder http.Encoder,
 	v any,
 ) {
-	buf := bufferPool.Get().(*bytes.Buffer)
+	buf, ok := bufferPool.Get().(*bytes.Buffer)
+	if !ok {
+		panic("buffer pool holds a value that is not a *bytes.Buffer")
+	}
 	defer func() {
 		buf.Reset()
 		bufferPool.Put(buf)

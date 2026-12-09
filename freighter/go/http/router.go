@@ -12,6 +12,7 @@ package http
 import (
 	"context"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -197,6 +198,8 @@ func (r *Router) register(
 	httpHandler http.Handler,
 ) {
 	r.mux.Handle(method+" "+path, httpHandler)
+	// The Python client ends every path with a slash.
+	r.mux.Handle(method+" "+strings.TrimSuffix(path, "/")+"/{$}", httpHandler)
 	r.routes = append(r.routes, route{
 		method:    method,
 		path:      path,

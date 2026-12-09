@@ -25,8 +25,7 @@ import (
 
 func main() {
 	configureInstrumentation()
-	life, endStreams := context.WithCancel(context.Background())
-	handler, err := ihttp.New(life)
+	handler, err := ihttp.New(context.Background())
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -35,7 +34,6 @@ func main() {
 		Handler:           logRequests(handler),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-	srv.RegisterOnShutdown(endStreams)
 	interruptC := make(chan os.Signal, 1)
 	signal.Notify(interruptC, os.Interrupt)
 
@@ -48,6 +46,7 @@ func main() {
 		if err := srv.Shutdown(context.Background()); err != nil {
 			return err
 		}
+		handler.Stop()
 		cancel()
 		return sCtx.Wait()
 	}()
