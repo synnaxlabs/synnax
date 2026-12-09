@@ -218,8 +218,9 @@ type joinNode struct {
 }
 
 // Next pushes each input's new samples to the join, passes them, and emits one run of
-// joined samples per pass. It wakes itself while runs remain, or while a history read
-// has not passed the primary's last stamp.
+// joined samples per pass. While runs remain, it wakes itself on a timer that fires at
+// once, so the runtime starts a cycle with no new input. While a history read has not
+// passed the primary's last stamp, it wakes itself on the next cycle.
 func (n *joinNode) Next(ctx node.Context) {
 	if !n.opened {
 		n.opened = true
@@ -253,7 +254,10 @@ func (n *joinNode) Next(ctx node.Context) {
 		n.emit(ctx, &n.out.Runs[n.next])
 		n.next++
 	}
-	if n.next < len(n.out.Runs) || n.newest > until {
+	if n.next < len(n.out.Runs) {
+		ctx.MarkSelfChanged()
+		ctx.SetDeadline(ctx.Elapsed)
+	} else if n.newest > until {
 		ctx.MarkSelfChanged()
 	}
 }

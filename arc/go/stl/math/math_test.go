@@ -196,15 +196,25 @@ func nextChanged(ctx SpecContext, n node.Node) set.Set[int] {
 	return changed
 }
 
-// nextWoke runs n once and reports whether it asked to run again.
-func nextWoke(ctx SpecContext, n node.Node) bool {
-	woke := false
+// wake is how one pass of a node asked to run again. timed is true when it set a
+// deadline.
+type wake struct {
+	woke     bool
+	timed    bool
+	deadline telem.TimeSpan
+}
+
+// nextWake runs n once at elapsed and reports how it asked to run again.
+func nextWake(ctx SpecContext, n node.Node, elapsed telem.TimeSpan) wake {
+	var w wake
 	n.Next(node.Context{
 		Context:         ctx,
+		Elapsed:         elapsed,
 		MarkChanged:     func(int) {},
-		MarkSelfChanged: func() { woke = true },
+		MarkSelfChanged: func() { w.woke = true },
+		SetDeadline:     func(d telem.TimeSpan) { w.timed, w.deadline = true, d },
 	})
-	return woke
+	return w
 }
 
 func expectOutput[T telem.NumericSample](s *node.ProgramState, values ...T) {
@@ -661,6 +671,7 @@ var _ = Describe("Avg", func() {
 					Context:         ctx,
 					MarkChanged:     func(int) { changed = true },
 					MarkSelfChanged: func() { woke = true },
+					SetDeadline:     func(telem.TimeSpan) {},
 				})
 				if changed {
 					m := s.state.Node("math")
@@ -715,6 +726,32 @@ var _ = Describe("Avg", func() {
 		)
 
 		It(
+			"Should wake on a timer that fires at once while window values remain, "+
+				"and emit each with no new input",
+			func(ctx SpecContext) {
+				s := openMath(
+					ctx,
+					"max",
+					types.F64(),
+					fiveSeconds,
+					stlmath.WithAbsoluteWindows(),
+				)
+				push(s, []float64{4, 8, 1, 9, 5, 3}, 1, 2, 6, 7, 11, 12)
+				const elapsed = 3 * telem.Second
+				first := nextWake(ctx, s.n, elapsed)
+				Expect(first.woke).To(BeTrue())
+				Expect(first.timed).To(BeTrue())
+				Expect(first.deadline).To(BeNumerically("<=", elapsed))
+				expectOutput(s.state, 8.0)
+				second := nextWake(ctx, s.n, elapsed)
+				Expect(second.timed).To(BeTrue())
+				expectOutput(s.state, 9.0)
+				Expect(nextWake(ctx, s.n, elapsed)).To(Equal(wake{}))
+				expectOutput(s.state, 5.0)
+			},
+		)
+
+		It(
 			"Should keep the tail of a window that a series crosses, with the bounds "+
 				"of each window's last sample",
 			func(ctx SpecContext) {
@@ -732,14 +769,14 @@ var _ = Describe("Avg", func() {
 				push(s, []float64{20, 100}, 3, 6)
 				s.inputNode.Output(0).Alignment = telem.NewAlignment(2, 40)
 				m := s.state.Node("math")
-				Expect(nextWoke(ctx, s.n)).To(BeTrue())
+				Expect(nextWake(ctx, s.n, 0).woke).To(BeTrue())
 				expectOutput(s.state, 15.0)
 				expectOutputTime(s.state, 3*telem.SecondTS)
 				Expect(m.Output(0).Alignment).To(Equal(telem.NewAlignment(2, 40)))
 				Expect(m.Output(0).TimeRange).To(Equal(
 					(3 * telem.SecondTS).SpanRange(1),
 				))
-				Expect(nextWoke(ctx, s.n)).To(BeFalse())
+				Expect(nextWake(ctx, s.n, 0).woke).To(BeFalse())
 				expectOutput(s.state, 100.0)
 				expectOutputTime(s.state, 6*telem.SecondTS)
 				Expect(m.Output(0).Alignment).To(Equal(telem.NewAlignment(2, 41)))

@@ -69,6 +69,7 @@ func BenchmarkLive(b *testing.B) {
 			Context:         context.Background(),
 			MarkChanged:     func(int) { emitted++ },
 			MarkSelfChanged: func() {},
+			SetDeadline:     func(telem.TimeSpan) {},
 			ReportError:     func(err error) { b.Fatal(err) },
 		}
 	)

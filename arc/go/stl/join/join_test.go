@@ -141,19 +141,27 @@ func (p program) data(i int) telem.Series {
 	return data
 }
 
-// pass is what one call to Next of a node did.
+// elapsed is the time since the runtime started in each pass that next runs.
+const elapsed = 5 * telem.Second
+
+// pass is what one call to Next of a node did. timed is true when the node set a
+// deadline.
 type pass struct {
-	changed []int
-	woke    bool
-	errs    []error
+	changed  []int
+	woke     bool
+	timed    bool
+	deadline telem.TimeSpan
+	errs     []error
 }
 
 func next(ctx context.Context, n node.Node) pass {
 	var p pass
 	n.Next(node.Context{
 		Context:         ctx,
+		Elapsed:         elapsed,
 		MarkChanged:     func(i int) { p.changed = append(p.changed, i) },
 		MarkSelfChanged: func() { p.woke = true },
+		SetDeadline:     func(d telem.TimeSpan) { p.timed, p.deadline = true, d },
 		ReportError:     func(err error) { p.errs = append(p.errs, err) },
 	})
 	return p
@@ -330,8 +338,8 @@ var _ = Describe("Join", func() {
 		})
 
 		// gapped pushes samples that give a history join two runs, with a gap after 16
-		// s, and passes the join once.
-		gapped := func(ctx SpecContext, p program, n node.Node) {
+		// s, passes the join once, and returns that pass.
+		gapped := func(ctx SpecContext, p program, n node.Node) pass {
 			GinkgoHelper()
 			held := make([]float64, 0, 19)
 			for s := range 17 {
@@ -345,6 +353,7 @@ var _ = Describe("Join", func() {
 			Expect(first.woke).To(BeTrue())
 			want, _ := joined(0, []float64{16}, 16)
 			Expect(p.data(1)).To(MatchSeries(want))
+			return first
 		}
 
 		It("Should emit one run per pass, and start a new output series after a gap "+
@@ -405,6 +414,7 @@ var _ = Describe("Join", func() {
 				waiting := next(ctx, n)
 				Expect(waiting.changed).To(BeEmpty())
 				Expect(waiting.woke).To(BeTrue())
+				Expect(waiting.timed).To(BeFalse())
 				until = telem.TimeStampMax
 				last := next(ctx, n)
 				Expect(last.changed).To(Equal([]int{0, 1}))
@@ -413,6 +423,20 @@ var _ = Describe("Join", func() {
 				Expect(p.data(1)).To(MatchSeries(want))
 			},
 		)
+
+		It("Should wake on a timer that fires at once while runs remain, and emit "+
+			"each with no new input", func(ctx SpecContext) {
+			p, n := build(ctx, history(), []bool{false, false}, 0)
+			first := gapped(ctx, p, n)
+			Expect(first.timed).To(BeTrue())
+			Expect(first.deadline).To(BeNumerically("<=", elapsed))
+			second := next(ctx, n)
+			Expect(second.changed).To(Equal([]int{0, 1}))
+			Expect(second.woke).To(BeFalse())
+			Expect(second.timed).To(BeFalse())
+			want, _ := joined(2, []float64{22}, 22)
+			Expect(p.data(1)).To(MatchSeries(want))
+		})
 
 		It("Should join the pushes of a pass that emits an earlier run",
 			func(ctx SpecContext) {

@@ -604,8 +604,9 @@ func (r *avgNode) reduceWindows(duration telem.TimeSpan) {
 	}
 }
 
-// emitWindow emits the oldest window value that no pass has emitted, and wakes the node
-// while more remain.
+// emitWindow emits the oldest window value that no pass has emitted. While more remain,
+// it wakes the node on a timer that fires at once, so the runtime starts a cycle with
+// no new input.
 func (r *avgNode) emitWindow(ctx node.Context) {
 	if r.emitted == len(r.ends) {
 		return
@@ -622,6 +623,7 @@ func (r *avgNode) emitWindow(ctx node.Context) {
 	r.Emit(ctx, 0)
 	if r.emitted++; r.emitted < len(r.ends) {
 		ctx.MarkSelfChanged()
+		ctx.SetDeadline(ctx.Elapsed)
 		return
 	}
 	r.windows = r.windows.Resized(0)
