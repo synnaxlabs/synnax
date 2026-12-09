@@ -111,6 +111,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				cesium.WithFS(fs),
 				cesium.WithPointerLog(),
 				cesium.WithReadsChecked(),
+				cesium.WithLogFileSize(minLogFileSize),
 			)
 		}
 		db := MustSucceed(open())

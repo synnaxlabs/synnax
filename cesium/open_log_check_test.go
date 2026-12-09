@@ -38,6 +38,7 @@ func openLog(
 		cesium.WithFS(fs),
 		cesium.WithPointerLog(),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
+		cesium.WithLogFileSize(minLogFileSize),
 	}, opts...)...)
 	if err != nil {
 		return nil, nil, err
