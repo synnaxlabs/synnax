@@ -15,6 +15,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
+import { findLastButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createHostItems,
@@ -140,6 +141,19 @@ describe("NI device tree item", async () => {
       expect(ids.every((i) => i != null)).toBe(true);
       expect(new Set(ids).size).toBe(2);
     });
+  });
+
+  it("should delete the device after the user confirms", async () => {
+    const dev = await createDevice(rack.key);
+    await renderMenuFor([dev]);
+    fireEvent.click(await screen.findByText("Delete"));
+    await screen.findByText(`Are you sure you want to delete ${dev.name}?`);
+    fireEvent.click(findLastButton("Delete"));
+    await waitFor(async () =>
+      expect(
+        await client.ni.devices.retrieve({ where: { name: { eq: dev.name } } }),
+      ).toHaveLength(0),
+    );
   });
 
   it("should preview a dragged device with its type name", () => {
