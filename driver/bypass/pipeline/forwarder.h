@@ -594,10 +594,11 @@ class Forwarder {
             );
             const auto cost = this->op_cost.load(std::memory_order_relaxed);
             const auto took = (end - start).count();
-            this->op_cost.store(
-                cost == 0 ? took : cost + (took - cost) / COST_WEIGHT,
-                std::memory_order_relaxed
-            );
+            if (cost == 0 || took < this->stall().count())
+                this->op_cost.store(
+                    cost == 0 ? took : cost + (took - cost) / COST_WEIGHT,
+                    std::memory_order_relaxed
+                );
             auto &entry = this->batch.front();
             this->queue_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
             this->queue_ops.fetch_sub(1, std::memory_order_relaxed);

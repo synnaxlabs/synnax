@@ -241,55 +241,6 @@ jobs:
           cp -L bazel-bin/driver/bypass/bypass_bench "$RUNNER_TEMP/bypass_bench"
           bazel shutdown
 
-      - name: Profile BM_EndToEnd
-        run: |
-          read -ra flags <<< "$BAZEL_REMOTE_CACHE_FLAGS"
-          flags+=(-c opt --copt=-falign-functions=64 --copt=-falign-loops=64)
-          cd head
-          mock=driver/pipeline/testutil/pipeline.h
-          drop_mock() {
-            sed -i 's|#pragma once|#pragma once\n#include <cstdlib>|' "$mock"
-            sed -i 's|this->writes->push_back(fr.deep_copy());|{ auto c = fr.deep_copy(); static_cast<void>(c); }|' "$mock"
-            grep -q 'static_cast<void>(c)' "$mock"
-          }
-          build() {
-            bazel build --jobs=4 "${flags[@]}" "$@" //driver/bypass:bypass_bench
-            cp -L bazel-bin/driver/bypass/bypass_bench "$RUNNER_TEMP/bb_$name"
-          }
-          head=$(git rev-parse HEAD)
-          drop_mock
-          name=base build
-          name=pad build --copt=-DBENCH_PAD
-          name=lean build --copt=-DBENCH_LEAN
-          name=padlean build --copt=-DBENCH_PAD --copt=-DBENCH_LEAN
-          git checkout -q -f "$head"
-          for sha in 48bac0033198143523173e62fb6d24bd5e8f5f3b \
-            bffa7d7a12ad5c1869a7dd3f66b7382d47afea15; do
-            git fetch -q --depth=1 origin "$sha"
-            git checkout -q -f FETCH_HEAD
-            drop_mock
-            name=${sha:0:7} build
-          done
-          git checkout -q -f "$head"
-          bazel shutdown
-          out="$RUNNER_TEMP/micro.txt"
-          run() {
-            taskset -c 2-7 "$RUNNER_TEMP/bb_$1" --benchmark_filter='BM_EndToEnd' \
-              --benchmark_min_time=0.5s | grep BM_EndToEnd | sed "s/^/$1 $2 /" >> "$out"
-          }
-          for _ in 1 2 3 4 5; do
-            run 48bac00 -
-            run bffa7d7 -
-            for b in base pad lean padlean; do
-              SYNNAX_BYPASS_RESUME_DIV=1 run "$b" div1
-              SYNNAX_BYPASS_LATE_US=0 SYNNAX_BYPASS_STALL_US=2000 \
-                SYNNAX_BYPASS_STALL_COST_MULT=8 SYNNAX_BYPASS_STALL_BACKLOG=1 \
-                SYNNAX_BYPASS_LATE_OPS=4 SYNNAX_BYPASS_PACE_SPIN_US=50 \
-                SYNNAX_BYPASS_RESUME_DIV=2 run "$b" ops4
-            done
-          done
-          { echo '```'; cat "$out"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-
       - name: Run
         env:
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -306,11 +257,10 @@ jobs:
           out="$RUNNER_TEMP/e2e.jsonl"
           # name:late_us:stall_us:stall_mult:stall_backlog:late_ops:spin_us:resume_div
           variants=(
-            "late5:5000:50000:0:0:0:0:1"
-            "v4-ops1:0:2000:8:1:1:50:1"
-            "v4-ops2:0:2000:8:1:2:50:2"
-            "v4-ops4:0:2000:8:1:4:50:2"
-            "v4-ops8:0:2000:8:1:8:50:2"
+            "v5-sync:0:2000:8:1:0:50:1"
+            "v5-ops1:0:2000:8:1:1:50:1"
+            "v5-ops2:0:2000:8:1:2:50:2"
+            "v5-late1:1000:2000:8:1:0:50:2"
           )
           micro="$RUNNER_TEMP/micro.txt"
           for _ in $(seq "$ROUNDS"); do
