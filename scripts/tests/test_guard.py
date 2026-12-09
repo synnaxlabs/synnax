@@ -277,6 +277,9 @@ class TestBodyEdit:
             "gh api -X PATCH repos/{owner}/{repo}/pulls/5 -f body=x",
             "gh api -X PATCH repos/$REPO/pulls/5 -f body=x",
             "R=o/r; gh api -X PATCH repos/$R/pulls/5 -f body=x",
+            "jq -n --arg b x '{body: $b}' | "
+            "gh api -X PATCH repos/o/r/pulls/5 --input -",
+            "gh api -X PATCH repos/o/r/pulls/5 --input missing.json",
             'gh pr edit 5 --body "New" && gh pr view 5 --json body --jq .body',
             "gh pr view 5 --json title,body; gh pr edit 5 --body x",
             'gh pr edit --body "New" 5',
@@ -295,6 +298,16 @@ class TestBodyEdit:
             "gh api graphql -f query='mutation($id: ID!) { updatePullRequest("
             'input: {pullRequestId: $id, body: "x"}) { clientMutationId } }\' '
             "-f id=PR_1",
+            "gh api graphql -f query='mutation($input: UpdatePullRequestInput!) { "
+            "updatePullRequest(input: $input) { clientMutationId } }' "
+            "-F 'input[pullRequestId]=PR_1' -F 'input[body]=x'",
+            "gh api graphql --input - <<'EOF'\n"
+            '{"query": "mutation { updatePullRequest(input: {pullRequestId: '
+            '\\"PR_1\\", body: \\"x\\"}) { clientMutationId } }"}\nEOF',
+            "gh api graphql --input - <<'EOF'\n"
+            '{"query": "mutation($i: UpdatePullRequestInput!) { updatePullRequest('
+            'input: $i) { clientMutationId } }", "variables": {"i": '
+            '{"pullRequestId": "PR_1", "body": "x"}}}\nEOF',
         ],
     )
     def test_should_deny_a_graphql_body_on_a_pr_with_a_block(
@@ -303,6 +316,17 @@ class TestBodyEdit:
         hook.gh.serve("api graphql", {"data": {"node": {"body": BLOCK}}})
         assert hook.run(command) == "deny"
         assert 'node(id:"PR_1")' in " ".join(hook.gh.calls()[-1])
+
+    def test_should_check_the_branch_pr_when_the_id_is_computed(
+        self, hook: Hook
+    ) -> None:
+        command = (
+            "gh api graphql -f query='mutation($id: ID!) { updatePullRequest("
+            'input: {pullRequestId: $id, body: "x"}) { clientMutationId } }\' '
+            '-f id="$(gh pr view 5 --json id -q .id)"'
+        )
+        assert hook.run(command) == "deny"
+        assert hook.gh.calls()[-1][:2] == ["pr", "view"]
 
     def test_should_allow_a_graphql_body_on_a_pr_with_no_block(
         self, hook: Hook

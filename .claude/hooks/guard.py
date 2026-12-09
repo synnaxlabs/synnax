@@ -37,8 +37,14 @@ _HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)\s*(['\"]?)([A-Za-z_][\w-]*)\2")
 _SHELL = r"(bash|sh|zsh)(\s+-(?![a-zA-Z]*c)[a-zA-Z]+)*"
 _SHELL_READS = re.compile(rf"(^|[\s;&|(/'\"]){_SHELL}\s*['\"]?\s*$")
 _PIPES_TO_SHELL = re.compile(rf"^[^;&]*\|\s*(\S*/)?{_SHELL}\s*($|[;&|)])")
-_GQL_BODY = re.compile(r"updatePullRequest\s*\(\s*input\s*:\s*\{[^}]*\bbody\s*:")
-_GQL_ID = re.compile(r"pullRequestId\s*:\s*(?:\"([^\"]+)\"|\$(\w+))")
+# A body set in the literal input, an `input[body]` field, or a JSON variable.
+_GQL_BODY = re.compile(
+    r"updatePullRequest\s*\(\s*input\s*:\s*\{[^}]*\bbody\s*:"
+    r"|input\[body\]=|\"body\"\s*:"
+)
+_GQL_ID = re.compile(
+    r"pullRequestId\]?\\?\"?\s*[:=]\s*(?:\\?\"([^\"\\]+)\\?\"|\$(\w+)|(PR_[\w-]+))"
+)
 _KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "}"}
 _PREFIXES = {"sudo", "command", "exec", "time", "nohup", "builtin"}
 _SLOTS = {"go-slot", "node-slot", "bazel-slot"}
@@ -528,16 +534,19 @@ def _fetches_body(seg: Segment) -> bool:
     return args[0] == "api" and ".body" in (_value(args, "-q", "--jq") or "")
 
 
-def _node_lookup(seg: Segment, sent: str) -> list[str] | None:
+def _node_lookup(seg: Segment, sent: str) -> list[str]:
     """Returns the gh call that prints the body of the PR a mutation names."""
     m = _GQL_ID.search(sent)
-    if m is None:
-        return None
-    node = m[1] or next(
-        (a.split("=", 1)[1] for a in seg.argv if a.startswith(f"{m[2]}=")), None
+    node = m and (
+        m[1]
+        or m[3]
+        or next(
+            (a.split("=", 1)[1] for a in seg.argv if a.startswith(f"{m[2]}=")), None
+        )
     )
-    if node is None or "$" in node:
-        return None
+    if not node or "$" in node:
+        # The PR is not readable here, so check the PR of the current branch.
+        return ["pr", "view", "--json", "body", "--jq", ".body"]
     query = f'query={{node(id:"{node}"){{... on PullRequest{{body}}}}}}'
     return ["api", "graphql", "-f", query, "--jq", ".data.node.body"]
 
@@ -561,14 +570,15 @@ def check_body(line: Line, seg: Segment) -> str | None:
         method, path = _api(args)
         sent = f"{' '.join(seg.argv)}\n{_payload(line, seg)}"
         if path == "graphql":
-            if not _GQL_BODY.search(sent):
+            if "updatePullRequest" not in sent or not _GQL_BODY.search(sent):
                 return None
             lookup = _node_lookup(seg, sent)
         else:
             m = re.search(r"repos/(.+)/(?:pulls|issues)/(\d+)$", _expand(line, path))
             inputs = any(a.startswith("--input") for a in args)
+            payload = _payload(line, seg)
             sends = any(a.startswith("body=") for a in args) or (
-                inputs and '"body"' in _payload(line, seg)
+                inputs and (not payload.strip() or '"body"' in payload)
             )
             if not (m and method == "PATCH" and sends):
                 return None
