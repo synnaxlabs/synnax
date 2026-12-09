@@ -96,7 +96,12 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	); err != nil {
 		return nil, err
 	}
-	if err := p.generateEnumFiles(req, resp, structCollector); err != nil {
+	if err := p.generateEnumFiles(
+		req,
+		resp,
+		structCollector,
+		unionCollector,
+	); err != nil {
 		return nil, err
 	}
 	if err := p.generateUnionFiles(req, resp, unionCollector); err != nil {
@@ -140,6 +145,7 @@ func (p *Plugin) generateEnumFiles(
 	req *plugin.Request,
 	resp *plugin.Response,
 	structCollector *framework.Collector,
+	unionCollector *framework.Collector,
 ) error {
 	enumCollector := framework.NewCollector("pb", req).
 		WithPathFunc(func(typ resolution.Type) string {
@@ -151,7 +157,7 @@ func (p *Plugin) generateEnumFiles(
 	}
 	return enumCollector.ForEach(
 		func(outputPath string, enums []resolution.Type) error {
-			if structCollector.Has(outputPath) {
+			if structCollector.Has(outputPath) || unionCollector.Has(outputPath) {
 				return nil
 			}
 			var kept []resolution.Type
