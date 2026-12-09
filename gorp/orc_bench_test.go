@@ -340,48 +340,51 @@ func benchOrcWrites(b *testing.B, description int) {
 	window := makeOrcEntries(0, orcWindow, description)
 	windowKeys := orcKeys(0, orcWindow)
 	for _, n := range []int{1, 1000} {
-		chunks := orcWindow / n
 		b.Run(fmt.Sprintf("create/n=%d", n), func(b *testing.B) {
 			t := openOrcTable(b, openOrcDB(b, 0, description))
-			b.ReportAllocs()
-			for i := 0; b.Loop(); i++ {
-				c := i % chunks
-				if c == 0 && i > 0 {
-					b.StopTimer()
-					if err := deleteOrc(b.Context(), t, windowKeys); err != nil {
-						b.Fatal(err)
-					}
-					b.StartTimer()
-				}
-				if err := createOrc(b.Context(), t, window[c*n:(c+1)*n]); err != nil {
-					b.Fatal(err)
-				}
-			}
+			benchOrcWindow(b, n, func(ctx context.Context, c int) error {
+				return createOrc(ctx, t, window[c*n:(c+1)*n])
+			}, func(ctx context.Context) error {
+				return deleteOrc(ctx, t, windowKeys)
+			})
 		})
 		b.Run(fmt.Sprintf("update/n=%d", n), func(b *testing.B) {
 			benchOrcUpdate(b, windowKeys[:n], description)
 		})
 		b.Run(fmt.Sprintf("delete/n=%d", n), func(b *testing.B) {
 			t := openOrcTable(b, openOrcDB(b, orcWindow, description))
-			b.ReportAllocs()
-			for i := 0; b.Loop(); i++ {
-				c := i % chunks
-				if c == 0 && i > 0 {
-					b.StopTimer()
-					if err := createOrc(b.Context(), t, window); err != nil {
-						b.Fatal(err)
-					}
-					b.StartTimer()
-				}
-				if err := deleteOrc(
-					b.Context(),
-					t,
-					windowKeys[c*n:(c+1)*n],
-				); err != nil {
-					b.Fatal(err)
-				}
-			}
+			benchOrcWindow(b, n, func(ctx context.Context, c int) error {
+				return deleteOrc(ctx, t, windowKeys[c*n:(c+1)*n])
+			}, func(ctx context.Context) error {
+				return createOrc(ctx, t, window)
+			})
 		})
+	}
+}
+
+// benchOrcWindow runs write on chunk c of n entries of the window in each op, and runs
+// reset with the timer stopped each time the ops reach the end of the window.
+func benchOrcWindow(
+	b *testing.B,
+	n int,
+	write func(ctx context.Context, c int) error,
+	reset func(ctx context.Context) error,
+) {
+	b.Helper()
+	chunks := orcWindow / n
+	b.ReportAllocs()
+	for i := 0; b.Loop(); i++ {
+		c := i % chunks
+		if c == 0 && i > 0 {
+			b.StopTimer()
+			if err := reset(b.Context()); err != nil {
+				b.Fatal(err)
+			}
+			b.StartTimer()
+		}
+		if err := write(b.Context(), c); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 
