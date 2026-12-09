@@ -27,7 +27,6 @@ export const TYPES = [
   "project",
   "rack",
   "range",
-  "range-alias",
   "role",
   "schematic",
   "schematic_symbol",

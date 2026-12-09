@@ -39,7 +39,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -273,7 +273,7 @@ var _ = Describe("Name upgrade", func() {
 				cs[5].Group = &rigs.Key
 			}, rigs, rigs2, xy)
 
-			MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(layer.Open(ctx, n))
 
 			Expect(namesOf(ctx, n, stored)).To(Equal(map[channel.Key]string{
 				stored[0].Key(): "pt-01",
@@ -342,7 +342,7 @@ var _ = Describe("Name upgrade", func() {
 			// A v0.62 Core binds a repeated name to its last channel in key order.
 			bound, other := stored[1].Key(), stored[0].Key()
 			Expect(bound).To(BeNumerically(">", other))
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			names := namesOf(ctx, n, stored)
 			Expect(names[bound]).To(Equal("pt"))
 			Expect(names[other]).To(Equal("pt_2"))
@@ -374,7 +374,7 @@ var _ = Describe("Name upgrade", func() {
 				func([]channelv1.Channel) {},
 				rigs,
 			)
-			MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(layer.Open(ctx, n))
 			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("Rigs"))
 			Expect(folderName(ctx, n, rigs.Key)).To(Equal("Rigs_2"))
 			Expect(renameStatuses(ctx, n)["Rigs_2"].Description).To(Equal(
@@ -412,7 +412,7 @@ var _ = Describe("Name upgrade", func() {
 					"old name outside Synnax.",
 			))
 		}
-		first := MustSucceed(svctestutil.OpenLayer(ctx, n))
+		first := MustSucceed(layer.Open(ctx, n))
 		firstOpen := true
 		DeferCleanup(func(ctx SpecContext) {
 			if firstOpen {
@@ -422,7 +422,7 @@ var _ = Describe("Name upgrade", func() {
 		check()
 		firstOpen = false
 		Expect(first.Close(ctx)).To(Succeed())
-		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		check()
 	})
 
@@ -480,7 +480,7 @@ var _ = Describe("Name upgrade", func() {
 			).
 				To(Succeed())
 			Expect(
-				svctestutil.OpenLayer(ctx, n),
+				layer.Open(ctx, n),
 			).Error().
 				To(MatchError(ContainSubstring(
 					"staged rename of task:1 is not of a channel or a folder",
@@ -503,7 +503,7 @@ var _ = Describe("Name upgrade", func() {
 			).
 				To(Succeed())
 			Expect(
-				svctestutil.OpenLayer(ctx, n),
+				layer.Open(ctx, n),
 			).Error().
 				To(MatchError(ContainSubstring(
 					"staged rename of channel:99999 names no record",

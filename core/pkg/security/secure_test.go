@@ -29,7 +29,7 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-var _ = Describe("Hybrid key exchange", func() {
+var _ = Describe("Key exchange", func() {
 	var (
 		certFS xfs.FS
 		roots  *x509.CertPool
@@ -47,7 +47,7 @@ var _ = Describe("Hybrid key exchange", func() {
 
 	// serve opens a TLS listener with the provider's config. It sends the handshake
 	// result of each accepted connection on handshakes.
-	serve := func(required bool) (net.Listener, chan error) {
+	serve := func(mode security.KeyExchange) (net.Listener, chan error) {
 		GinkgoHelper()
 		var core zapcore.Core
 		core, logs = observer.New(zapcore.WarnLevel)
@@ -60,8 +60,8 @@ var _ = Describe("Hybrid key exchange", func() {
 				"security",
 				alamos.WithLogger(logger),
 			),
-			Insecure:                  new(false),
-			HybridKeyExchangeRequired: new(required),
+			Insecure:    new(false),
+			KeyExchange: mode,
 		}))
 		src := MustSucceed(file.NewSource(certFS,
 			"/usr/local/synnax/certs/node.crt",
@@ -132,33 +132,44 @@ var _ = Describe("Hybrid key exchange", func() {
 		))
 	}
 
-	Context("When the option is on", func() {
-		It("Should accept a client that offers X25519MLKEM768", func() {
-			lis, handshakes := serve(true)
-			Expect(dial(lis, tls.X25519MLKEM768, tls.X25519)).To(Succeed())
+	Context("When the mode is any", func() {
+		It("Should accept a client that offers only X25519", func() {
+			lis, handshakes := serve(security.KeyExchangeAny)
+			Expect(dial(lis, tls.X25519)).To(Succeed())
 			Eventually(handshakes).Should(Receive(BeNil()))
 			Expect(logs.All()).To(BeEmpty())
 		})
 
+		It("Should accept a client that offers X25519MLKEM768", func() {
+			lis, handshakes := serve(security.KeyExchangeAny)
+			Expect(dial(lis, tls.X25519MLKEM768)).To(Succeed())
+			Eventually(handshakes).Should(Receive(BeNil()))
+		})
+	})
+
+	Context("When the mode is hybrid", func() {
+		DescribeTable("Should accept a client that offers an ML-KEM group",
+			func(group tls.CurveID) {
+				lis, handshakes := serve(security.KeyExchangeHybrid)
+				Expect(dial(lis, group)).To(Succeed())
+				Eventually(handshakes).Should(Receive(BeNil()))
+				Expect(logs.All()).To(BeEmpty())
+			},
+			Entry("X25519MLKEM768", tls.X25519MLKEM768),
+			Entry("SecP256r1MLKEM768", tls.SecP256r1MLKEM768),
+			Entry("SecP384r1MLKEM1024", tls.SecP384r1MLKEM1024),
+			Entry("MLKEM1024", tls.MLKEM1024),
+		)
+
 		It("Should refuse a client that offers only X25519", func() {
-			lis, handshakes := serve(true)
+			lis, handshakes := serve(security.KeyExchangeHybrid)
 			expectRefused(lis, handshakes, tls.X25519)
 			Expect(dial(lis, tls.X25519MLKEM768)).To(Succeed())
 			Eventually(handshakes).Should(Receive(BeNil()))
 		})
 
-		It("Should log one warning for each refused remote host", func() {
-			lis, handshakes := serve(true)
-			expectRefused(lis, handshakes, tls.X25519)
-			expectRefused(lis, handshakes, tls.CurveP256)
-			entries := logs.FilterMessageSnippet("hybrid key exchange").All()
-			Expect(entries).To(HaveLen(1))
-			Expect(entries[0].ContextMap()).
-				To(HaveKeyWithValue("remote_host", "127.0.0.1"))
-		})
-
-		It("Should limit the key exchange to X25519MLKEM768", func() {
-			lis, _ := serve(true)
+		It("Should use X25519MLKEM768 with the default groups of a client", func() {
+			lis, _ := serve(security.KeyExchangeHybrid)
 			conn := MustSucceed(tls.Dial("tcp", lis.Addr().String(), &tls.Config{
 				RootCAs:    roots,
 				ServerName: "localhost",
@@ -168,17 +179,52 @@ var _ = Describe("Hybrid key exchange", func() {
 		})
 	})
 
-	Context("When the option is off", func() {
-		It("Should accept a client that offers X25519MLKEM768", func() {
-			lis, _ := serve(false)
-			Expect(dial(lis, tls.X25519MLKEM768)).To(Succeed())
+	Context("When the mode is cnsa2", func() {
+		DescribeTable("Should accept a client that offers an ML-KEM-1024 group",
+			func(group tls.CurveID) {
+				lis, handshakes := serve(security.KeyExchangeCNSA2)
+				Expect(dial(lis, group)).To(Succeed())
+				Eventually(handshakes).Should(Receive(BeNil()))
+				Expect(logs.All()).To(BeEmpty())
+			},
+			Entry("SecP384r1MLKEM1024", tls.SecP384r1MLKEM1024),
+			Entry("MLKEM1024", tls.MLKEM1024),
+		)
+
+		It("Should refuse a client that offers only X25519MLKEM768", func() {
+			lis, handshakes := serve(security.KeyExchangeCNSA2)
+			expectRefused(lis, handshakes, tls.X25519MLKEM768)
 		})
 
-		It("Should accept a client that offers only X25519", func() {
-			lis, handshakes := serve(false)
-			Expect(dial(lis, tls.X25519)).To(Succeed())
-			Eventually(handshakes).Should(Receive(BeNil()))
-			Expect(logs.All()).To(BeEmpty())
+		It("Should name the mode and the groups it needs in the warning", func() {
+			lis, handshakes := serve(security.KeyExchangeCNSA2)
+			expectRefused(lis, handshakes, tls.X25519MLKEM768, tls.X25519)
+			entries := logs.FilterMessageSnippet("--key-exchange=cnsa2").All()
+			Expect(entries).To(HaveLen(1))
+			Expect(entries[0].Message).To(And(
+				ContainSubstring("(SecP384r1MLKEM1024, MLKEM1024)"),
+				ContainSubstring("(any, hybrid, or cnsa2)"),
+			))
 		})
+	})
+
+	It("Should log one warning for each refused remote host", func() {
+		lis, handshakes := serve(security.KeyExchangeHybrid)
+		expectRefused(lis, handshakes, tls.X25519)
+		expectRefused(lis, handshakes, tls.CurveP256)
+		entries := logs.FilterMessageSnippet("refused a TLS client").All()
+		Expect(entries).To(HaveLen(1))
+		Expect(entries[0].ContextMap()).
+			To(HaveKeyWithValue("remote_host", "127.0.0.1"))
+	})
+
+	It("Should reject an unknown mode", func() {
+		Expect(security.NewProvider(security.ProviderConfig{
+			FS:          certFS,
+			Insecure:    new(false),
+			KeyExchange: "quantum",
+		})).Error().To(MatchError(ContainSubstring(
+			`key_exchange: unknown mode "quantum", must be any, hybrid, or cnsa2`,
+		)))
 	})
 })

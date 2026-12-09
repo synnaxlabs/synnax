@@ -236,6 +236,10 @@ void test_downsample(
 
     for (size_t i = 0; i < expected.size(); i++)
         ASSERT_EQ(res_frame.series->at(0).values<int>()[i], expected[i]);
+    ASSERT_EQ(
+        res_frame.series->at(0).alignment_multiple,
+        downsample_factor > 1 ? downsample_factor : 0
+    );
 
     ASSERT_NIL(writer.close());
     ASSERT_NIL(streamer.close());

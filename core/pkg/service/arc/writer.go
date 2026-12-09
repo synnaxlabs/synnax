@@ -412,16 +412,30 @@ func (w Writer) syncKeys(ctx context.Context, base Base, b Build) error {
 	changed := !slices.Equal(base.Reads, b.reads) ||
 		!slices.Equal(base.Writes, b.writes)
 	if b.err == nil && changed {
-		return w.table.NewUpdate().
-			Where(gorp.MatchKeys[Key, Arc](base.Key)).
-			Change(func(_ gorp.Context, a Arc) Arc {
-				next := a.Base()
-				next.Reads, next.Writes = b.reads, b.writes
-				a.SetBase(next)
-				return a
-			}).
-			Exec(ctx, w.tx)
+		return w.storeKeys(ctx, base.Key, b)
 	}
+	return nil
+}
+
+// storeKeys writes the channel lists of b to the Arc with key, and attaches the change
+// as an action so that every cache sees it.
+func (w Writer) storeKeys(ctx context.Context, key Key, b Build) error {
+	var synced Arc
+	if err := w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, Arc](key)).
+		Change(func(_ gorp.Context, a Arc) Arc {
+			next := a.Base()
+			next.Reads, next.Writes = b.reads, b.writes
+			a.SetBase(next)
+			synced = a
+			return a
+		}).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	// No client action sets the lists, so every cache takes the Arc as a create.
+	w.dispatcher.WithDispatchKey("").
+		Attach(w.tx, key, NewCreateAction(CreatePayload{Arc: synced}))
 	return nil
 }
 

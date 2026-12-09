@@ -36,6 +36,8 @@ const (
 	handleLimit = 1024
 	// syncWidth is the most segment and directory syncs that run at once.
 	syncWidth = 32
+	// blockCacheSize is the budget of the cache of checked blocks that readers share.
+	blockCacheSize = 64 << 20
 )
 
 // engine is the pointer log layout of a DB: the state owner, the log owner, the
@@ -54,14 +56,22 @@ type engine struct {
 	budget    *segment.Budget
 	// fileSize is the stream length at which a commit seals the segment of a key.
 	fileSize int64
+	// reserve is the delete reserve of the log.
+	reserve int64
+	// entryLimit is the size of the records since the last sync at which a commit
+	// syncs, so that the entry of a sync always fits in one log frame and one log file.
+	entryLimit int64
 	// cursors, readers, and clocks pool the *logCursor, *logReader, and *logClock
 	// values that a Close gave back, for the reads of every key. A Close clears each
 	// value first, so a pooled value holds nothing of its key or its read, and no value
 	// that a cursor, a reader, or an iterator returned holds pooled memory.
 	cursors, readers, clocks sync.Pool
-	// segmentReaders pools the checked segment readers, each of which holds a block.
+	// segmentReaders pools the checked segment readers.
 	segmentReaders sync.Pool
-	readsChecked   bool
+	// blocks is the cache of checked blocks that the segment readers share, or nil when
+	// reads are not checked.
+	blocks       *segment.Cache
+	readsChecked bool
 	// handles holds the read handles of each segment file that reads opened, by key and
 	// segment ID, until the file is removed or the engine closes. A key with no handle
 	// has no entry.
@@ -122,11 +132,14 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		deletes:      make(chan struct{}, 1),
 		unstored:     telem.NewAlignmentCounter(telem.LeadingDomain),
 		readsChecked: o.readsChecked,
-		segmentReaders: sync.Pool{
-			New: func() any { return segment.NewReader() },
-		},
-		cover: newCover(),
+		reserve:      o.logDeleteReserve,
+		entryLimit:   log.EntryLimitAt(o.logDeleteReserve),
+		cover:        newCover(),
 	}
+	if o.readsChecked {
+		e.blocks = segment.NewCache(blockCacheSize)
+	}
+	e.segmentReaders.New = func() any { return segment.NewReader(e.blocks) }
 	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
 	if snapshot == nil {
 		if snapshot, err = e.create(o, r); err != nil {
@@ -214,16 +227,17 @@ func (e *engine) recover(r *recovery) (err error) {
 		e.switched = r.gen
 	}
 	cfg := log.Config{
-		FS:         e.fs,
-		Executor:   e.exec,
-		OnDurable:  e.durable,
-		OnRefused:  e.refused,
-		OnCovered:  e.covered,
-		Prepare:    e.prepare,
-		OnSwitched: e.switchedTo,
-		DB:         r.db,
-		Generation: r.gen,
-		Sequence:   r.first,
+		FS:            e.fs,
+		Executor:      e.exec,
+		OnDurable:     e.durable,
+		OnRefused:     e.refused,
+		OnCovered:     e.covered,
+		Prepare:       e.prepare,
+		OnSwitched:    e.switchedTo,
+		DB:            r.db,
+		Generation:    r.gen,
+		Sequence:      r.first,
+		DeleteReserve: e.reserve,
 	}
 	if r.fresh {
 		e.log, err = log.Start(cfg)
@@ -573,8 +587,8 @@ func (e *engine) cut(name string, size int64) error {
 	return errors.Join(f.Truncate(size), f.Close())
 }
 
-// segmentReader returns a segment reader from the pool, with no block held from an
-// earlier read, or nil when reads are not checked.
+// segmentReader returns a segment reader from the pool, with no block held, or nil when
+// reads are not checked.
 func (e *engine) segmentReader() *segment.Reader {
 	if !e.readsChecked {
 		return nil
@@ -583,13 +597,14 @@ func (e *engine) segmentReader() *segment.Reader {
 	if !ok {
 		panic("cesium: the segment reader pool holds another type")
 	}
-	rd.Reset()
 	return rd
 }
 
-// giveSegmentReader gives rd, a reader that segmentReader returned, back to the pool.
+// giveSegmentReader resets rd, a reader that segmentReader returned, and gives it back
+// to the pool, so the cache can drop the block that rd held.
 func (e *engine) giveSegmentReader(rd *segment.Reader) {
 	if rd != nil {
+		rd.Reset()
 		e.segmentReaders.Put(rd)
 	}
 }

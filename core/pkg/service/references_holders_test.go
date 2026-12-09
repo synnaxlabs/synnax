@@ -22,15 +22,15 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	tableversions "github.com/synnaxlabs/synnax/pkg/service/table/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -47,7 +47,7 @@ var _ = Describe("References across holders", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 		proj = project.Project{Name: "Holders"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
@@ -140,14 +140,7 @@ var _ = Describe("References across holders", Ordered, func() {
 			ctx SpecContext,
 		) {
 			ch := createChannel(ctx)
-			dev := device.Device{
-				Key:      UniqueChannelName(),
-				Rack:     layer.Rack.EmbeddedKey,
-				Name:     "plc",
-				Make:     "modbus",
-				Model:    "modbus",
-				Location: "127.0.0.1:502",
-			}
+			dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 			var value schematic.ValueNodeConfig
 			value.SetDefaults()
 			value.Channel = ch.Key()
@@ -174,7 +167,8 @@ var _ = Describe("References across holders", Ordered, func() {
 				},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := layer.Device.NewWriter(tx).Create(ctx, &dev); err != nil {
+				if err := layer.Modbus.Servers.NewWriter(tx).
+					Create(ctx, &dev); err != nil {
 					return err
 				}
 				if err := layer.Schematic.NewWriter(tx).Create(ctx, &sch); err != nil {
