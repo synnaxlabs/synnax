@@ -183,8 +183,9 @@ class HardwareCase(TestCase):
                 self._test_http_server_keys.clear()
 
     def teardown(self) -> None:
-        """Run the chained teardown, then delete tracked tasks, ICDs, NI devices, OPC UA,
-        Modbus, HTTP, and TCP servers, serial ports, CAN buses, UDP sockets, and racks.
+        """Run the chained teardown, then delete tracked tasks, ICDs, NI devices, OPC
+        UA, Modbus, HTTP, and TCP servers, serial ports, CAN buses, UDP sockets, and
+        racks.
 
         The deletions are server-side, so they run after the chain to stay out of
         Console traces captured by earlier teardowns.

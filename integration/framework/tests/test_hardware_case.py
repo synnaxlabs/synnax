@@ -102,6 +102,7 @@ class _Case(HardwareCase):
         self._test_ni_device_keys = []
         self._test_opcua_server_keys = []
         self._test_modbus_server_keys = []
+        self._test_can_bus_keys = []
         self._test_http_server_keys = []
         self._test_serial_port_keys = []
         self._test_tcp_server_keys = []
