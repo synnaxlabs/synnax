@@ -261,7 +261,8 @@ func (s *Service) roleOf(
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
-		resource.TypeSerialPort:
+		resource.TypeSerialPort,
+		resource.TypeCANBus:
 	}
 	return uuid.Nil(), errors.Wrapf(
 		validate.ErrValidation,
