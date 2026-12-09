@@ -40,12 +40,14 @@ type windowGraph struct {
 const windowSpan = 10 * telem.Millisecond
 
 func newWindowGraph(kind string, opts ...math.Option) *windowGraph {
+	GinkgoHelper()
 	return newCountGraph(kind, 0, opts...)
 }
 
 // newCountGraph returns a graph whose node resets once it has count samples, or never
 // when count is 0.
 func newCountGraph(kind string, count int64, opts ...math.Option) *windowGraph {
+	GinkgoHelper()
 	reduce := ir.Node{
 		Key:  "reduce",
 		Type: kind,
@@ -101,6 +103,7 @@ type window struct {
 // push gives the node the samples at the milliseconds in millis, with the value of each
 // from valueAt, and returns what the node emits until it stops waking itself.
 func (g *windowGraph) push(alignment telem.Alignment, millis []int) []window {
+	GinkgoHelper()
 	values := make([]float64, len(millis))
 	stamps := make([]telem.TimeStamp, len(millis))
 	for i, m := range millis {

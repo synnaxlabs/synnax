@@ -148,6 +148,7 @@ func valuesOf(millis []int) telem.Series {
 }
 
 func historyHost(until *telem.TimeStamp, stale func([]basejoin.Stale)) *join.Host {
+	GinkgoHelper()
 	return MustSucceed(join.NewHost(join.Config{
 		Until: func() telem.TimeStamp { return *until },
 		Stale: stale,
@@ -155,6 +156,7 @@ func historyHost(until *telem.TimeStamp, stale func([]basejoin.Stale)) *join.Hos
 }
 
 func liveHost(now *telem.TimeStamp, cfg join.Config) *join.Host {
+	GinkgoHelper()
 	cfg.Live = true
 	cfg.Now = func() telem.TimeStamp { return *now }
 	return MustSucceed(join.NewHost(cfg))
