@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/freighter/noop"
 	fmock "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -32,18 +33,18 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-type createLabels struct {
+type labelsRequest struct {
 	Labels      []label.Label `json:"labels"`
 	DispatchKey string        `json:"dispatch_key"`
 }
 
-type createdLabels struct {
+type labelsResponse struct {
 	Labels []label.Label `json:"labels"`
 }
 
-var _ bind.Returns = createdLabels{}
+var _ bind.Returns = labelsResponse{}
 
-func (r createdLabels) Returned() []resource.ID {
+func (r labelsResponse) Returned() []resource.ID {
 	return lo.Map(r.Labels, func(l label.Label, _ int) resource.ID {
 		return label.ResourceID(l.Key)
 	})
@@ -52,9 +53,9 @@ func (r createdLabels) Returned() []resource.ID {
 var _ = Describe("Create", func() {
 	var (
 		u        user.User
-		network  *fmock.Network[createLabels, createdLabels]
-		server   *fmock.UnaryServer[createLabels, createdLabels]
-		client   *fmock.UnaryClient[createLabels, createdLabels]
+		network  *fmock.Network[labelsRequest, labelsResponse]
+		server   *fmock.UnaryServer[labelsRequest, labelsResponse]
+		client   *fmock.UnaryClient[labelsRequest, labelsResponse]
 		creates  int
 		block    chan struct{}
 		started  chan struct{}
@@ -80,7 +81,7 @@ var _ = Describe("Create", func() {
 		grant(ctx, u, access.ActionRetrieve, allLabel)
 		creates, block, started, fail = 0, nil, nil, nil
 		key = `"` + uuid.New().String() + `"`
-		network = fmock.NewNetwork[createLabels, createdLabels]()
+		network = fmock.NewNetwork[labelsRequest, labelsResponse]()
 		server = network.UnaryServer("")
 		client = network.UnaryClient()
 		client.Use(freighter.MiddlewareFunc(func(
@@ -93,9 +94,9 @@ var _ = Describe("Create", func() {
 			}
 			return next(ctx)
 		}))
-		replay := bind.Replay[createdLabels, label.Key]{
+		replay := bind.Replay[labelsResponse, label.Key]{
 			Index: svc.Label.Idempotency(),
-			Keys: func(res createdLabels) []label.Key {
+			Keys: func(res labelsResponse) []label.Key {
 				return lo.Map(res.Labels, func(l label.Label, _ int) label.Key {
 					return l.Key
 				})
@@ -104,8 +105,8 @@ var _ = Describe("Create", func() {
 				ctx context.Context,
 				tx gorp.Tx,
 				keys []label.Key,
-			) (createdLabels, error) {
-				var res createdLabels
+			) (labelsResponse, error) {
+				var res labelsResponse
 				err := svc.Label.NewRetrieve().
 					Where(label.MatchKeys(keys...)).
 					Entries(&res.Labels).
@@ -116,25 +117,25 @@ var _ = Describe("Create", func() {
 		bind.Create(
 			binder,
 			server,
-			func(ctx context.Context, tx gorp.Tx, req createLabels) (createdLabels, error) {
+			func(ctx context.Context, tx gorp.Tx, req labelsRequest) (labelsResponse, error) {
 				creates++
 				if started != nil {
 					close(started)
 					<-block
 				}
 				if fail != nil {
-					return createdLabels{}, fail
+					return labelsResponse{}, fail
 				}
 				err := svc.Label.NewWriter(tx).CreateMany(ctx, &req.Labels)
-				return createdLabels{Labels: req.Labels}, err
+				return labelsResponse{Labels: req.Labels}, err
 			},
 			replay,
 		)
 		binder.RejectKeys(server)
 	})
 
-	send := func(ctx context.Context, names ...string) (createdLabels, error) {
-		req := createLabels{Labels: lo.Map(names, func(n string, _ int) label.Label {
+	send := func(ctx context.Context, names ...string) (labelsResponse, error) {
+		req := labelsRequest{Labels: lo.Map(names, func(n string, _ int) label.Label {
 			return label.Label{Name: n, Color: labelColor}
 		})}
 		return client.Send(ctx, server.Address(), req)
@@ -163,7 +164,7 @@ var _ = Describe("Create", func() {
 	})
 
 	It("Should match a retry that carries another dispatch key", func(ctx SpecContext) {
-		req := createLabels{
+		req := labelsRequest{
 			Labels:      []label.Label{{Name: "a", Color: labelColor}},
 			DispatchKey: "first",
 		}
@@ -250,13 +251,19 @@ var _ = Describe("Create", func() {
 
 	It("Should reject a key on a route that no Create bound", func(ctx SpecContext) {
 		other := network.UnaryServer("")
-		other.BindHandler(func(context.Context, createLabels) (createdLabels, error) {
-			return createdLabels{}, nil
+		other.BindHandler(func(context.Context, labelsRequest) (labelsResponse, error) {
+			return labelsResponse{}, nil
 		})
 		binder.RejectKeys(other)
-		_, err := client.Send(ctx, other.Address(), createLabels{})
+		_, err := client.Send(ctx, other.Address(), labelsRequest{})
 		Expect(err).To(MatchError(validate.ErrValidation))
 		key = ""
-		MustSucceed(client.Send(ctx, other.Address(), createLabels{}))
+		MustSucceed(client.Send(ctx, other.Address(), labelsRequest{}))
+	})
+
+	It("Should skip a server held by value", func() {
+		Expect(func() {
+			binder.RejectKeys(noop.UnaryServer[labelsRequest, labelsResponse]{})
+		}).ToNot(Panic())
 	})
 })
