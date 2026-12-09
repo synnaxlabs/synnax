@@ -96,6 +96,24 @@ TEST(OrderTest, OpensTheEarliestOfForwardersWithCrossedMarks) {
     ASSERT_TRUE(order.blocked_open(a, {1, 2}, at(100)));
 }
 
+/// @brief it should open the earliest of forwarders with crossed marks while a third
+/// forwarder with marks on other channels does not wait.
+TEST(OrderTest, OpensCrossedMarksPastAForwarderOnOtherChannels) {
+    Order order;
+    const auto a = order.owner();
+    const auto b = order.owner();
+    const auto c = order.owner();
+    order.mark_segment(1, a, 2, at(10));
+    order.mark_segment(2, b, 1, at(20));
+    order.mark_change(b, {1, 2}, at(30));
+    order.mark_segment(1, a, 1, at(40));
+    order.mark_segment(3, c, 3, at(5));
+    order.set_waiting_open(b, at(100));
+    order.set_waiting_open(a, at(100));
+    ASSERT_FALSE(order.blocked_open(a, {1, 2}, at(100)));
+    ASSERT_TRUE(order.blocked_open(b, {1, 2}, at(100)));
+}
+
 /// @brief it should let a forwarder open when it has an earlier op than an open
 /// forwarder that waits for it.
 TEST(OrderTest, OpensBeforeAnOpenForwarderThatWaitsForIt) {
