@@ -12,7 +12,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { Core } from "@/platform/core";
 import { Session } from "@/session";
 
-const ADDRESS = { host: "core.example.com", port: 9090, secure: true };
+const ADDRESS = { host: "core.example.com", port: 9090, insecure: false };
 const CODE = "syi_abc-DEF_123";
 
 const open = (url: string): void => {
@@ -45,8 +45,8 @@ describe("invite links", () => {
     expect(new URL(browser).hostname).toBe("[::1]");
   });
 
-  it("should use http for a Core that is not secure", () => {
-    const { browser } = Core.createInviteLinks({ ...ADDRESS, secure: false }, CODE);
+  it("should use http for an insecure Core", () => {
+    const { browser } = Core.createInviteLinks({ ...ADDRESS, insecure: true }, CODE);
     expect(browser.startsWith("http://core.example.com:9090/#")).toBe(true);
   });
 
@@ -57,8 +57,8 @@ describe("invite links", () => {
   });
 
   it("should read an insecure Core from a desktop link", () => {
-    const { desktop } = Core.createInviteLinks({ ...ADDRESS, secure: false }, CODE);
-    expect(Core.parseDesktopInvite(desktop).secure).toBe(false);
+    const { desktop } = Core.createInviteLinks({ ...ADDRESS, insecure: true }, CODE);
+    expect(Core.parseDesktopInvite(desktop).insecure).toBe(true);
   });
 
   it("should take no code from a fragment with a blank one", () => {
