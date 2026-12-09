@@ -1,0 +1,52 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+import struct
+
+from examples.can_sim import CANSim
+
+import synnax as sy
+from synnax import can
+from tests.driver.bus_task import BusWriteCase
+
+
+class CANWrite(BusWriteCase[can.WriteTask]):
+    """Sends a setpoint frame to the CAN simulator for each command, on a virtual
+    SocketCAN interface."""
+
+    sim_classes = [CANSim]
+    task_name = "CAN Write"
+    channel_prefix = "can_sim"
+
+    def setup(self) -> None:
+        if not CANSim.available():
+            self.skip(f"{CANSim.interface} is missing or down on this host")
+        super().setup()
+
+    def icd(self, name: str) -> sy.ICD:
+        field = sy.icd.FloatBinaryField(name="setpoint", start_bit=0, bit_length=32)
+        payload = sy.icd.BinaryPayload(
+            identifier=sy.icd.CANIdentifier(id=CANSim.write_id), fields=[field]
+        )
+        return sy.ICD(
+            name=name, messages=[sy.icd.Message(name="setpoint", payload=payload)]
+        )
+
+    def line(self, value: float) -> str:
+        return f"{CANSim.write_id:x}#{struct.pack('<f', value).hex()}"
+
+    def task(self, *, name: str, targets: list[sy.bus.WriteTarget]) -> can.WriteTask:
+        return can.WriteTask(
+            name=name,
+            device=self.retrieve_device().key,
+            targets=targets,
+        )
+
+    def received(self) -> list[str]:
+        return CANSim.received()

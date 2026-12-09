@@ -119,15 +119,9 @@ TEST_F(TareTests, BasicTare) {
     ASSERT_NIL(tare.tare(tare_args));
 
     x::telem::Frame new_frame(2);
-    auto new_series1 = x::telem::Series(x::telem::FLOAT64_T, 2);
-    new_series1.write(30.0);
-    new_series1.write(40.0);
-    new_frame.emplace(1, std::move(new_series1));
+    new_frame.emplace(1, x::telem::Series(std::vector<double>{30.0, 40.0}));
 
-    auto new_series2 = x::telem::Series(x::telem::FLOAT32_T, 2);
-    new_series2.write(25.0f);
-    new_series2.write(35.0f);
-    new_frame.emplace(2, std::move(new_series2));
+    new_frame.emplace(2, x::telem::Series(std::vector<float>{25.0f, 35.0f}));
 
     ASSERT_NIL(tare.transform(new_frame));
 
@@ -136,6 +130,52 @@ TEST_F(TareTests, BasicTare) {
     ASSERT_EQ(new_frame.at<double>(1, 1), 5.0); // 40 - 35
     ASSERT_EQ(new_frame.at<float>(2, 0), -5.0f); // 25 - 30
     ASSERT_EQ(new_frame.at<float>(2, 1), 5.0f); // 35 - 30
+}
+
+/// @brief it should keep a tare request until a frame holds a value of the channel.
+TEST_F(TareTests, TareWaitsForChannel) {
+    Tare tare(channels);
+    x::json::json::object_t tare_args = {{"keys", {2}}};
+    ASSERT_NIL(tare.tare(tare_args));
+
+    x::telem::Frame other(1);
+    other.emplace(1, x::telem::Series(std::vector<double>{10.0}));
+    ASSERT_NIL(tare.transform(other));
+    ASSERT_EQ(other.at<double>(1, 0), 10.0);
+
+    ASSERT_NIL(tare.transform(frame));
+    ASSERT_EQ(frame.at<float>(2, 0), -5.0f);
+    ASSERT_EQ(frame.at<double>(1, 0), 10.0);
+}
+
+/// @brief it should tare every channel of a tare all across separate frames.
+TEST_F(TareTests, TareAllWaitsForEachChannel) {
+    Tare tare(channels);
+    x::json::json::object_t tare_args;
+    ASSERT_NIL(tare.tare(tare_args));
+
+    x::telem::Frame first(1);
+    first.emplace(1, x::telem::Series(std::vector<double>{10.0}));
+    ASSERT_NIL(tare.transform(first));
+    ASSERT_EQ(first.at<double>(1, 0), 0.0);
+
+    ASSERT_NIL(tare.transform(frame));
+    ASSERT_EQ(frame.at<float>(2, 0), -5.0f);
+}
+
+/// @brief it should not tare from an empty series.
+TEST_F(TareTests, TareSkipsEmptySeries) {
+    Tare tare(channels);
+    x::json::json::object_t tare_args;
+    ASSERT_NIL(tare.tare(tare_args));
+
+    x::telem::Frame empty(1);
+    empty.emplace(1, x::telem::Series(x::telem::FLOAT64_T, 2));
+    ASSERT_NIL(tare.transform(empty));
+
+    ASSERT_NIL(tare.transform(frame));
+    ASSERT_EQ(frame.at<double>(1, 0), -5.0);
+    ASSERT_EQ(frame.at<double>(1, 1), 5.0);
 }
 
 /// @brief it should tare all channels without taring the index of the frame.
@@ -192,15 +232,9 @@ TEST_F(TareTests, TareSpecificChannels) {
     ASSERT_NIL(tare.tare(tare_args));
 
     x::telem::Frame new_frame(2);
-    auto new_series1 = x::telem::Series(x::telem::FLOAT64_T, 2);
-    new_series1.write(30.0);
-    new_series1.write(40.0);
-    new_frame.emplace(1, std::move(new_series1));
+    new_frame.emplace(1, x::telem::Series(std::vector<double>{30.0, 40.0}));
 
-    auto new_series2 = x::telem::Series(x::telem::FLOAT32_T, 2);
-    new_series2.write(25.0f);
-    new_series2.write(35.0f);
-    new_frame.emplace(2, std::move(new_series2));
+    new_frame.emplace(2, x::telem::Series(std::vector<float>{25.0f, 35.0f}));
 
     ASSERT_NIL(tare.transform(new_frame));
 
@@ -212,15 +246,9 @@ TEST_F(TareTests, TareSpecificChannels) {
 
     // Subsequent frame should use same tare values
     x::telem::Frame third_frame(2);
-    auto third_series1 = x::telem::Series(x::telem::FLOAT64_T, 2);
-    third_series1.write(50.0);
-    third_series1.write(60.0);
-    third_frame.emplace(1, std::move(third_series1));
+    third_frame.emplace(1, x::telem::Series(std::vector<double>{50.0, 60.0}));
 
-    auto third_series2 = x::telem::Series(x::telem::FLOAT32_T, 2);
-    third_series2.write(45.0f);
-    third_series2.write(55.0f);
-    third_frame.emplace(2, std::move(third_series2));
+    third_frame.emplace(2, x::telem::Series(std::vector<float>{45.0f, 55.0f}));
 
     ASSERT_NIL(tare.transform(third_frame));
     ASSERT_EQ(third_frame.at<double>(1, 0), 15.0); // 50 - 35
@@ -245,10 +273,7 @@ TEST(ScaleTests, LinearScale) {
     scale.add(1, UnaryLinearScale(2.0, 5.0, x::telem::FLOAT64_T));
 
     x::telem::Frame frame(1);
-    auto series = x::telem::Series(x::telem::FLOAT64_T, 2);
-    series.write(10.0);
-    series.write(20.0);
-    frame.emplace(1, std::move(series));
+    frame.emplace(1, x::telem::Series(std::vector<double>{10.0, 20.0}));
 
     ASSERT_NIL(scale.transform(frame));
 
@@ -262,11 +287,7 @@ TEST(ScaleTests, MapScale) {
     scale.add(1, UnaryMapScale(0.0, 100.0, 0.0, 1.0, x::telem::FLOAT64_T));
 
     x::telem::Frame frame(1);
-    auto series = x::telem::Series(x::telem::FLOAT64_T, 3);
-    series.write(0.0);
-    series.write(50.0);
-    series.write(100.0);
-    frame.emplace(1, std::move(series));
+    frame.emplace(1, x::telem::Series(std::vector<double>{0.0, 50.0, 100.0}));
 
     ASSERT_NIL(scale.transform(frame));
 
@@ -285,9 +306,7 @@ TEST(ScaleTests, LinearScaleConfig) {
     );
 
     x::telem::Frame frame(1);
-    auto series = x::telem::Series(x::telem::FLOAT64_T, 1);
-    series.write(10.0);
-    frame.emplace(1, std::move(series));
+    frame.emplace(1, x::telem::Series(std::vector<double>{10.0}));
 
     ASSERT_NIL(scale.transform(frame));
     ASSERT_EQ(frame.at<double>(1, 0), 25.0);
@@ -308,9 +327,7 @@ TEST(ScaleTests, MapScaleConfig) {
     );
 
     x::telem::Frame frame(1);
-    auto series = x::telem::Series(x::telem::FLOAT64_T, 1);
-    series.write(50.0);
-    frame.emplace(1, std::move(series));
+    frame.emplace(1, x::telem::Series(std::vector<double>{50.0}));
 
     ASSERT_NIL(scale.transform(frame));
     ASSERT_NEAR(frame.at<double>(1, 0), 0.5, 0.001);
@@ -322,9 +339,7 @@ TEST(ScaleTests, NoneScaleConfig) {
     scale.add(1, x::telem::FLOAT64_T, ::synnax::task::NoneScale{});
 
     x::telem::Frame frame(1);
-    auto series = x::telem::Series(x::telem::FLOAT64_T, 1);
-    series.write(10.0);
-    frame.emplace(1, std::move(series));
+    frame.emplace(1, x::telem::Series(std::vector<double>{10.0}));
 
     ASSERT_NIL(scale.transform(frame));
     ASSERT_EQ(frame.at<double>(1, 0), 10.0);
@@ -340,10 +355,7 @@ TEST(ScaleTests, PolynomialScaleConfig) {
     );
 
     x::telem::Frame frame(1);
-    auto series = x::telem::Series(x::telem::FLOAT64_T, 2);
-    series.write(2.0);
-    series.write(-1.0);
-    frame.emplace(1, std::move(series));
+    frame.emplace(1, x::telem::Series(std::vector<double>{2.0, -1.0}));
 
     ASSERT_NIL(scale.transform(frame));
     ASSERT_EQ(frame.at<double>(1, 0), 17.0);
@@ -391,9 +403,7 @@ TEST(ScaleTests, TableScaleIntegerSeries) {
     );
 
     x::telem::Frame frame(1);
-    auto series = x::telem::Series(x::telem::INT32_T, 1);
-    series.write(static_cast<int32_t>(4));
-    frame.emplace(1, std::move(series));
+    frame.emplace(1, x::telem::Series(std::vector<int32_t>{static_cast<int32_t>(4)}));
 
     ASSERT_NIL(scale.transform(frame));
     ASSERT_EQ(frame.at<int32_t>(1, 0), 2);
@@ -495,12 +505,8 @@ TEST(ScaleTests, MultipleChannels) {
     scale.add(2, UnaryMapScale(0.0, 10.0, 0.0, 100.0, x::telem::FLOAT64_T));
 
     x::telem::Frame frame(2);
-    auto series1 = x::telem::Series(x::telem::FLOAT64_T, 1);
-    series1.write(5.0);
-    frame.emplace(1, std::move(series1));
-    auto series2 = x::telem::Series(x::telem::FLOAT64_T, 1);
-    series2.write(5.0);
-    frame.emplace(2, std::move(series2));
+    frame.emplace(1, x::telem::Series(std::vector<double>{5.0}));
+    frame.emplace(2, x::telem::Series(std::vector<double>{5.0}));
     ASSERT_NIL(scale.transform(frame));
     ASSERT_EQ(frame.at<double>(1, 0), 10.0); // Linear: 5 * 2 + 0
     ASSERT_EQ(frame.at<double>(2, 0),
@@ -514,13 +520,9 @@ TEST(ScaleTests, IgnoreUnknownChannels) {
 
     x::telem::Frame frame(2);
 
-    auto series1 = x::telem::Series(x::telem::FLOAT64_T, 1);
-    series1.write(5.0);
-    frame.emplace(1, std::move(series1));
+    frame.emplace(1, x::telem::Series(std::vector<double>{5.0}));
 
-    auto series2 = x::telem::Series(x::telem::FLOAT64_T, 1);
-    series2.write(5.0);
-    frame.emplace(2, std::move(series2));
+    frame.emplace(2, x::telem::Series(std::vector<double>{5.0}));
 
     ASSERT_NIL(scale.transform(frame));
 
@@ -536,13 +538,9 @@ TEST(ScaleTests, DisabledChannel) {
 
     x::telem::Frame frame(2);
 
-    auto series1 = x::telem::Series(x::telem::FLOAT64_T, 1);
-    series1.write(10.0);
-    frame.emplace(1, std::move(series1));
+    frame.emplace(1, x::telem::Series(std::vector<double>{10.0}));
 
-    auto series2 = x::telem::Series(x::telem::FLOAT64_T, 1);
-    series2.write(10.0);
-    frame.emplace(2, std::move(series2));
+    frame.emplace(2, x::telem::Series(std::vector<double>{10.0}));
 
     ASSERT_NIL(scale.transform(frame));
 
@@ -557,20 +555,11 @@ TEST(ScaleTests, TransformInplaceUsage) {
 
     x::telem::Frame frame(3);
 
-    auto series1 = x::telem::Series(x::telem::FLOAT64_T, 2);
-    series1.write(1.0);
-    series1.write(2.0);
-    frame.emplace(1, std::move(series1));
+    frame.emplace(1, x::telem::Series(std::vector<double>{1.0, 2.0}));
 
-    auto series2 = x::telem::Series(x::telem::INT32_T, 2);
-    series2.write(10);
-    series2.write(20);
-    frame.emplace(2, std::move(series2));
+    frame.emplace(2, x::telem::Series(std::vector<int32_t>{10, 20}));
 
-    auto series3 = x::telem::Series(x::telem::FLOAT32_T, 2);
-    series3.write(1.5f);
-    series3.write(2.5f);
-    frame.emplace(3, std::move(series3));
+    frame.emplace(3, x::telem::Series(std::vector<float>{1.5f, 2.5f}));
 
     ASSERT_NIL(scale.transform(frame));
     ASSERT_EQ(frame.at<double>(1, 0), 5.0); // 1.0 * 3.0 + 2.0
@@ -606,20 +595,11 @@ TEST_F(TareTests, TareWithDifferentDataTypes) {
     Tare tare(channels);
 
     x::telem::Frame frame(3);
-    auto series1 = x::telem::Series(x::telem::INT32_T, 2);
-    series1.write(100);
-    series1.write(200);
-    frame.emplace(1, std::move(series1));
+    frame.emplace(1, x::telem::Series(std::vector<int32_t>{100, 200}));
 
-    auto series2 = x::telem::Series(x::telem::FLOAT32_T, 2);
-    series2.write(10.5f);
-    series2.write(20.5f);
-    frame.emplace(2, std::move(series2));
+    frame.emplace(2, x::telem::Series(std::vector<float>{10.5f, 20.5f}));
 
-    auto series3 = x::telem::Series(x::telem::FLOAT64_T, 2);
-    series3.write(1000.25);
-    series3.write(2000.25);
-    frame.emplace(3, std::move(series3));
+    frame.emplace(3, x::telem::Series(std::vector<double>{1000.25, 2000.25}));
 
     ASSERT_NIL(tare.transform(frame));
 
@@ -627,20 +607,11 @@ TEST_F(TareTests, TareWithDifferentDataTypes) {
     ASSERT_NIL(tare.tare(tare_args));
 
     x::telem::Frame new_frame(3);
-    auto new_series1 = x::telem::Series(x::telem::INT32_T, 2);
-    new_series1.write(300);
-    new_series1.write(400);
-    new_frame.emplace(1, std::move(new_series1));
+    new_frame.emplace(1, x::telem::Series(std::vector<int32_t>{300, 400}));
 
-    auto new_series2 = x::telem::Series(x::telem::FLOAT32_T, 2);
-    new_series2.write(30.5f);
-    new_series2.write(40.5f);
-    new_frame.emplace(2, std::move(new_series2));
+    new_frame.emplace(2, x::telem::Series(std::vector<float>{30.5f, 40.5f}));
 
-    auto new_series3 = x::telem::Series(x::telem::FLOAT64_T, 2);
-    new_series3.write(3000.25);
-    new_series3.write(4000.25);
-    new_frame.emplace(3, std::move(new_series3));
+    new_frame.emplace(3, x::telem::Series(std::vector<double>{3000.25, 4000.25}));
 
     ASSERT_NIL(tare.transform(new_frame));
 
@@ -655,20 +626,11 @@ TEST_F(TareTests, TareWithDifferentDataTypes) {
 
     // Test subsequent frame with same tare values
     x::telem::Frame third_frame(3);
-    auto third_series1 = x::telem::Series(x::telem::INT32_T, 2);
-    third_series1.write(500);
-    third_series1.write(600);
-    third_frame.emplace(1, std::move(third_series1));
+    third_frame.emplace(1, x::telem::Series(std::vector<int32_t>{500, 600}));
 
-    auto third_series2 = x::telem::Series(x::telem::FLOAT32_T, 2);
-    third_series2.write(50.5f);
-    third_series2.write(60.5f);
-    third_frame.emplace(2, std::move(third_series2));
+    third_frame.emplace(2, x::telem::Series(std::vector<float>{50.5f, 60.5f}));
 
-    auto third_series3 = x::telem::Series(x::telem::FLOAT64_T, 2);
-    third_series3.write(5000.25);
-    third_series3.write(6000.25);
-    third_frame.emplace(3, std::move(third_series3));
+    third_frame.emplace(3, x::telem::Series(std::vector<double>{5000.25, 6000.25}));
 
     ASSERT_NIL(tare.transform(third_frame));
     ASSERT_EQ(third_frame.at<int32_t>(1, 0), 150); // 500 - 350
@@ -703,17 +665,13 @@ TEST(ChainTests, ComplexTransformChain) {
     ASSERT_NIL(tare->tare(tare_args));
 
     x::telem::Frame frame(1);
-    auto series = x::telem::Series(x::telem::FLOAT64_T, 1);
-    series.write(50.0);
-    frame.emplace(1, std::move(series));
+    frame.emplace(1, x::telem::Series(std::vector<double>{50.0}));
 
     ASSERT_NIL(chain.transform(frame));
 
     // Create second frame
     x::telem::Frame frame2(1);
-    auto series2 = x::telem::Series(x::telem::FLOAT64_T, 1);
-    series2.write(70.0);
-    frame2.emplace(1, std::move(series2));
+    frame2.emplace(1, x::telem::Series(std::vector<double>{70.0}));
 
     // Second pass through the chain
     // First tare will subtract 50, then scale will multiply by 2 and add 10

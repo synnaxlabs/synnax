@@ -21,9 +21,9 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/ingest"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -43,8 +43,8 @@ const uploadKeyPrefix = "sift_upload:"
 type UploadStatus = status.Status[UploadDetails]
 
 type uploadArgs struct {
-	// Device is the key of the Sift device to send to.
-	Device device.Key `json:"device"`
+	// Environment is the key of the Sift environment to send to.
+	Environment environment.Key `json:"environment"`
 	// Range is the key of the range whose data to send. An upload of a range makes a
 	// Sift run of it.
 	Range *ranger.Key `json:"range"`
@@ -58,7 +58,7 @@ type uploadArgs struct {
 
 func (a uploadArgs) validate() error {
 	v := validate.New("sift.upload")
-	v.NotEmptyString("device", a.Device)
+	v.Ternary("environment", a.Environment == uuid.Nil(), "required")
 	hasRange, hasSpan := a.Range != nil, a.TimeRange != nil
 	v.Ternary("range", !hasRange && !hasSpan, "a range or a time range is required")
 	v.Ternary("time_range", hasRange && hasSpan, "cannot be set with a range")
@@ -87,15 +87,9 @@ func queueUpload(
 	if err := args.validate(); err != nil {
 		return "", err
 	}
-	dev, err := retrieveDevice(ctx, cfg, args.Device)
+	e, err := retrieveEnvironment(ctx, cfg, args.Environment, rk)
 	if err != nil {
 		return "", err
-	}
-	if _, err = decodeProperties(dev); err != nil {
-		return "", err
-	}
-	if dev.Rack != rk {
-		return "", validate.Errorf("device %s belongs to another rack", dev.Name)
 	}
 	if err = ingest.Validate(ctx, cfg.DB, cfg.Channel, args.Channels); err != nil {
 		return "", err
@@ -111,7 +105,7 @@ func queueUpload(
 		Message: "Waiting to upload to Sift",
 		Time:    telem.Now(),
 		Details: UploadDetails{
-			Device:    dev.Key,
+			Device:    e.Key,
 			Range:     args.Range,
 			TimeRange: tr,
 			Channels:  args.Channels,
@@ -167,10 +161,10 @@ func uploadSpan(
 	return name, tr, nil
 }
 
-// uploader runs the pending uploads to the Sift devices of one rack, one at a time
-// per device, oldest first. The pending statuses are its queue: it resumes them after
-// a restart, and deleting one cancels its upload. An upload whose device moves to
-// another Core rack while it runs can run on both racks until it ends.
+// uploader runs the pending uploads to the Sift environments of one rack, one at a time
+// per environment, oldest first. The pending statuses are its queue: it resumes them
+// after a restart, and deleting one cancels its upload. An upload whose environment
+// moves to another Core rack while it runs can run on both racks until it ends.
 type uploader struct {
 	cfg        FactoryConfig
 	rack       rack.Key
@@ -180,8 +174,8 @@ type uploader struct {
 	unwatch    observe.Disconnect
 	wake       chan struct{}
 	mu         sync.Mutex
-	// running holds the upload in progress on each device.
-	running map[device.Key]*upload
+	// running holds the upload in progress on each environment.
+	running map[environment.Key]*upload
 }
 
 type upload struct {
@@ -198,10 +192,10 @@ func openUploader(cfg FactoryConfig, rk rack.Key) *uploader {
 		sCtx:    sCtx,
 		cancel:  cancel,
 		wake:    make(chan struct{}, 1),
-		running: make(map[device.Key]*upload),
+		running: make(map[environment.Key]*upload),
 	}
 	u.disconnect = cfg.Status.Observe().OnChange(u.observe)
-	u.unwatch = cfg.Device.Observe().OnChange(u.observeDevices)
+	u.unwatch = cfg.Environments.Observe().OnChange(u.observeEnvironments)
 	u.signal()
 	sCtx.Go(u.run, signal.RecoverWithErrOnPanic())
 	return u
@@ -223,18 +217,13 @@ func (u *uploader) signal() {
 	}
 }
 
-// observeDevices wakes the uploader when a Sift device changes, so a waiting upload
-// starts on the new rack of a device that moved.
-func (u *uploader) observeDevices(
+// observeEnvironments wakes the uploader when a Sift environment changes, so a waiting
+// upload starts on the new rack of an environment that moved.
+func (u *uploader) observeEnvironments(
 	_ context.Context,
-	r gorp.TxReader[device.Key, device.Device],
+	_ gorp.TxReader[environment.Key, environment.Environment],
 ) {
-	for c := range r {
-		if c.Kind == gorp.ChangeDelete || c.Value.Make == Make {
-			u.signal()
-			return
-		}
-	}
+	u.signal()
 }
 
 func (u *uploader) observe(
@@ -272,7 +261,7 @@ func (u *uploader) run(ctx context.Context) error {
 	}
 }
 
-// schedule starts the oldest pending upload of each idle device on the rack.
+// schedule starts the oldest pending upload of each idle environment on the rack.
 func (u *uploader) schedule(ctx context.Context) error {
 	// Reading under u.mu keeps an upload that finishes or is deleted meanwhile from
 	// starting again.
@@ -294,16 +283,15 @@ func (u *uploader) schedule(ctx context.Context) error {
 		Exec(ctx, u.cfg.DB); err != nil {
 		return err
 	}
-	var devs []device.Device
-	if err := u.cfg.Device.NewRetrieve().
-		Where(device.MatchMakes(Make)).
-		Entries(&devs).
+	var envs []environment.Environment
+	if err := u.cfg.Environments.NewRetrieve().
+		Entries(&envs).
 		Exec(ctx, u.cfg.DB); err != nil {
 		return err
 	}
-	racks := make(map[device.Key]rack.Key, len(devs))
-	for _, dev := range devs {
-		racks[dev.Key] = dev.Rack
+	racks := make(map[environment.Key]rack.Key, len(envs))
+	for _, e := range envs {
+		racks[e.Key] = e.Rack
 	}
 	// Keys hold version 7 UUIDs, so key order is the order of the queue.
 	slices.SortFunc(pending, func(a, b UploadStatus) int {
@@ -315,12 +303,12 @@ func (u *uploader) schedule(ctx context.Context) error {
 		return err
 	}
 	for _, s := range pending {
-		dev := s.Details.Device
-		if _, busy := u.running[dev]; busy {
+		env := s.Details.Device
+		if _, busy := u.running[env]; busy {
 			continue
 		}
-		// An upload whose device is gone fails on whichever rack finds it first.
-		if rk, ok := racks[dev]; ok && rk != u.rack {
+		// An upload whose environment is gone fails on whichever rack finds it first.
+		if rk, ok := racks[env]; ok && rk != u.rack {
 			continue
 		}
 		u.start(s)
@@ -367,15 +355,14 @@ func (u *uploader) finish(ctx context.Context, s *UploadStatus, err error) {
 // of a range then makes the run of the range.
 func (u *uploader) send(ctx context.Context, s *UploadStatus) error {
 	d := &s.Details
-	dev, err := retrieveDevice(ctx, u.cfg, d.Device)
-	if err != nil {
+	var env environment.Environment
+	if err := u.cfg.Environments.NewRetrieve().
+		Where(environment.MatchKeys(d.Device)).
+		Entry(&env).
+		Exec(ctx, u.cfg.DB); err != nil {
 		return err
 	}
-	props, err := decodeProperties(dev)
-	if err != nil {
-		return err
-	}
-	conn, err := connect(ctx, u.cfg.Secret, u.cfg.DB, props)
+	conn, err := connect(ctx, u.cfg, env)
 	if err != nil {
 		return err
 	}
@@ -406,6 +393,7 @@ func (u *uploader) send(ctx context.Context, s *UploadStatus) error {
 		Asset:              d.Asset,
 		Keys:               d.Channels,
 		CheckpointInterval: u.cfg.CheckpointInterval,
+		Retry:              u.cfg.Retry,
 		OnCheckpoint: func(ctx context.Context, cp ingest.Checkpoint) error {
 			d.Positions = toPositions(cp.Positions)
 			d.Samples += cp.Samples
@@ -541,19 +529,19 @@ func retrieveUploads(
 	return uploads, nil
 }
 
-// lastAsset returns the asset of the newest upload from dev, or "" when there is none.
+// lastAsset returns the asset of the newest upload to env, or "" when there is none.
 func lastAsset(
 	ctx context.Context,
 	db *gorp.DB,
 	statuses *status.Service,
-	dev device.Key,
+	env environment.Key,
 ) (string, error) {
 	uploads, err := retrieveUploads(ctx, db, statuses)
 	if err != nil {
 		return "", err
 	}
 	for _, s := range slices.Backward(uploads) {
-		if s.Details.Device == dev {
+		if s.Details.Device == env {
 			return s.Details.Asset, nil
 		}
 	}

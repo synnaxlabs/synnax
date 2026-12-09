@@ -109,6 +109,35 @@ describe("Range.ContextMenu", () => {
     expect(screen.queryByRole("menuitem", { name: "Copy" })).toBeNull();
   });
 
+  describe("replaced items", () => {
+    const renderReplaced = async (
+      rng: ranger.Range,
+      replacedItems?: Range.MenuItemKey[],
+    ): Promise<void> => {
+      const { wrapper } = await createConsoleWrapper({ client });
+      await renderSuspended(
+        <Range.ContextMenu keys={[rng.key]} replacedItems={replacedItems} />,
+        { wrapper },
+      );
+      await screen.findByRole("menuitem", { name: "Labels" });
+    };
+
+    it("should offer Open and Plot when the surface replaces nothing", async () => {
+      await renderReplaced(await createTestRange(client, { name: uniqueName("own") }));
+      expect(screen.getByRole("menuitem", { name: "Open" })).toBeTruthy();
+      expect(screen.getByRole("menuitem", { name: "Plot" })).toBeTruthy();
+    });
+
+    it("should leave out the items the surface replaces", async () => {
+      await renderReplaced(
+        await createTestRange(client, { name: uniqueName("replaced") }),
+        ["open", "plot"],
+      );
+      expect(screen.queryByRole("menuitem", { name: "Open" })).toBeNull();
+      expect(screen.queryByRole("menuitem", { name: "Plot" })).toBeNull();
+    });
+  });
+
   describe("labels", () => {
     it("should add a label that some ranges hold to all of them, then remove it from all", async () => {
       const lbl = await createTestLabel(client, {

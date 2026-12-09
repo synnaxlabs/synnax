@@ -25,7 +25,7 @@ import {
 const client = createTestClient();
 
 const renderCreateRackGate = async (grants: Grants) => {
-  const gate = findCommand(Device.COMMANDS, "Create rack").useVisible;
+  const gate = findCommand(Device.COMMANDS, "Create Driver").useVisible;
   assertDefined(gate);
   return await renderHookWithConsole(
     () => ({

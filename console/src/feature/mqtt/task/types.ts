@@ -11,12 +11,21 @@ import { channel, type icd, mqtt, type task } from "@synnaxlabs/client";
 import { zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { Device } from "@/feature/mqtt/device";
+import type { Broker } from "@/feature/mqtt/broker";
 import { Task } from "@/platform/task";
 
 export const PREFIX = "mqtt";
 
 export type QoS = mqtt.QoS;
+
+const SPARKPLUG_ID_PATTERN = /^[^/+#]*$/;
+
+/**
+ * @param label - The name of the ID in the issue message.
+ * @returns a schema for an ID that can be one level of a Sparkplug B topic.
+ */
+const sparkplugIDZ = (label: string) =>
+  z.string().regex(SPARKPLUG_ID_PATTERN, `${label} must not hold /, +, or #`);
 
 export type SparkplugDataType = mqtt.SparkplugDataType;
 
@@ -41,6 +50,7 @@ export const tagKey = (id: SparkplugTagID): string =>
 
 /** What a browse dialog reads from a message of a topic that a task holds. */
 export interface HeldMessage {
+  key: icd.MessageKey;
   name: string;
   match?: icd.JSONMatch;
   fields: { pointer: string }[];
@@ -48,7 +58,7 @@ export interface HeldMessage {
 
 /** What a browse dialog reads from an item that a task holds. */
 export type HeldEntry =
-  | { type: "plain"; topic: string; messages: HeldMessage[] }
+  | { type: "plain"; topic: string; icd: icd.Key; messages: HeldMessage[] }
   | ({ type: "sparkplug" } & SparkplugTagID);
 
 const deployTopicZ = z
@@ -82,9 +92,9 @@ export interface SparkplugReadEntry extends mqtt.SparkplugReadEntry {}
 export type ReadEntry = PlainReadEntry | SparkplugReadEntry;
 
 const DEPLOY_SPARKPLUG_TAG_SHAPE = {
-  group: Device.sparkplugIDZ("Group").min(1, "Group is required"),
-  edgeNode: Device.sparkplugIDZ("Edge node").min(1, "Edge node is required"),
-  device: Device.sparkplugIDZ("Device"),
+  group: sparkplugIDZ("Group").min(1, "Group is required"),
+  edgeNode: sparkplugIDZ("Edge node").min(1, "Edge node is required"),
+  device: sparkplugIDZ("Device"),
   tag: z.string().min(1, "Tag is required"),
 };
 
@@ -207,8 +217,8 @@ const validateTagNames = zod.uniqueBy<EdgeTag, "name">(
 
 export const deployEdgeConfigZ = mqtt.edgeConfigZ.extend({
   device: Task.deviceKeyZ,
-  group: Device.sparkplugIDZ("Group").min(1, "Group is required"),
-  edgeNode: Device.sparkplugIDZ("Edge node").min(1, "Edge node is required"),
+  group: sparkplugIDZ("Group").min(1, "Group is required"),
+  edgeNode: sparkplugIDZ("Edge node").min(1, "Edge node is required"),
   tags: mqtt.edgeTagZ
     .array()
     .check(validateEnabled(deployEdgeTagZ), validateAnyTagEnabled, validateTagNames),
@@ -224,4 +234,4 @@ export type EdgeSchemas = typeof EDGE_SCHEMAS;
 
 /** A Sparkplug B tag and the data type the broker reports for it. */
 export interface SparkplugTag
-  extends SparkplugTagID, Pick<Device.BrowsedSparkplugTag, "dataType"> {}
+  extends SparkplugTagID, Pick<Broker.BrowsedSparkplugTag, "dataType"> {}

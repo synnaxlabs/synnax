@@ -23,9 +23,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/graph"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -51,12 +54,18 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: node.DB,
 	}))
+	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        node.DB,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
 })
@@ -362,6 +371,106 @@ var _ = Describe("Graph", func() {
 		)
 	})
 
+	Describe("Examined", func() {
+		// createNested creates exam_<prefix>_base, the calculated channel
+		// exam_<prefix>_inner = base + 1, and exam_<prefix>_outer = inner * 2.
+		createNested := func(
+			ctx SpecContext,
+			prefix string,
+		) (base, inner, outer channel.Channel) {
+			GinkgoHelper()
+			name := "exam_" + prefix
+			base = channel.Channel{
+				Name: name + "_base", DataType: telem.Int64T, Virtual: true,
+			}
+			inner = channel.Channel{
+				Name:       name + "_inner",
+				DataType:   telem.Int64T,
+				Virtual:    true,
+				Expression: "return " + name + "_base + 1",
+			}
+			outer = channel.Channel{
+				Name:       name + "_outer",
+				DataType:   telem.Int64T,
+				Virtual:    true,
+				Expression: "return " + name + "_inner * 2",
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := channelSvc.NewWriter(tx)
+				for _, ch := range []*channel.Channel{&base, &inner, &outer} {
+					if err := w.Create(ctx, ch); err != nil {
+						return err
+					}
+				}
+				return nil
+			})).To(Succeed())
+			return base, inner, outer
+		}
+
+		It(
+			"Should hold a channel, its nested dependency, and their inputs",
+			func(ctx SpecContext) {
+				base, inner, outer := createNested(ctx, "ok")
+				Expect(g.Add(ctx, outer)).To(Succeed())
+				examined := g.Examined()
+				Expect(examined).To(HaveKey(outer.Key()))
+				Expect(examined).To(HaveKey(inner.Key()))
+				Expect(examined).To(HaveKey(base.Key()))
+			},
+		)
+
+		It(
+			"Should hold the channels of an Add that fails analysis",
+			func(ctx SpecContext) {
+				base, inner, outer := createNested(ctx, "invalid")
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Rename(
+						ctx,
+						base.Key(),
+						"exam_invalid_renamed",
+						false,
+					)
+				})).To(Succeed())
+				_, invalid := errors.AsType[*diagnostics.Diagnostics](g.Add(ctx, outer))
+				Expect(invalid).To(BeTrue())
+				Expect(g.CalculatedKeys()).To(BeEmpty())
+				examined := g.Examined()
+				Expect(examined).To(HaveKey(outer.Key()))
+				Expect(examined).To(HaveKey(inner.Key()))
+				Expect(examined).ToNot(HaveKey(base.Key()))
+			},
+		)
+
+		It(
+			"Should hold the channels of an Add that finds a cycle",
+			func(ctx SpecContext) {
+				first := channel.Channel{
+					Name:       "exam_cycle_1",
+					DataType:   telem.Int64T,
+					Virtual:    true,
+					Expression: "return 1",
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &first)
+				})).To(Succeed())
+				second := channel.Channel{
+					Name:       "exam_cycle_2",
+					DataType:   telem.Int64T,
+					Virtual:    true,
+					Expression: "return exam_cycle_1",
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &second)
+				})).To(Succeed())
+				setExpression(ctx, &first, "return exam_cycle_2")
+				Expect(g.Add(ctx, first)).To(MatchError(graph.ErrCycle))
+				examined := g.Examined()
+				Expect(examined).To(HaveKey(first.Key()))
+				Expect(examined).To(HaveKey(second.Key()))
+			},
+		)
+	})
+
 	Describe("CalculateFlat", func() {
 		It("Should return all modules in topological order", func(ctx SpecContext) {
 			bases := []channel.Channel{
@@ -393,6 +502,38 @@ var _ = Describe("Graph", func() {
 			Expect(flat[0].Channel.Name).To(Equal("flat1"))
 			Expect(flat[1].Channel.Name).To(Equal("flat2"))
 			Expect(flat[2].Channel.Name).To(Equal("flat3"))
+		})
+
+		It("Should return independent modules in key order", func(ctx SpecContext) {
+			bases := []channel.Channel{
+				{Name: "orderbase", DataType: telem.Int64T, Virtual: true},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
+			})).To(Succeed())
+			calculations := make([]calctestutil.Calculation, 8)
+			for i := range calculations {
+				calculations[i] = calctestutil.Calculation{
+					Name:       fmt.Sprintf("order%d", i),
+					DataType:   telem.Int64T,
+					Expression: "return orderbase",
+				}
+			}
+			calcs := MustSucceed(creator.CreateMany(ctx, calculations))
+			for _, c := range calcs {
+				Expect(g.Add(ctx, c)).To(Succeed())
+			}
+			keys := func() []channel.Key {
+				return lo.Map(
+					g.CalculateFlat(),
+					func(m compiler.Module, _ int) channel.Key { return m.Channel.Key() },
+				)
+			}
+			first := keys()
+			Expect(slices.IsSorted(first)).To(BeTrue())
+			for range 20 {
+				Expect(keys()).To(Equal(first))
+			}
 		})
 
 		It("Should return empty list when no channels", func() {
@@ -1515,7 +1656,7 @@ var _ = Describe("Graph", func() {
 						copy(origWASM, mod.WASM)
 					}
 				}
-				Expect(origWASM).ToNot(BeEmpty())
+				Expect(origWASM).To(HavePrefix("\x00asm"))
 
 				// Change calc1 from f64 to i64. This triggers cascade:
 				// calc2 recompiles successfully (explicit cast handles i64),

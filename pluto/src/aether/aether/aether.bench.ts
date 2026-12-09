@@ -94,7 +94,6 @@ class SparseLeaf extends aether.Leaf<typeof complexSchema, { computedValue: numb
   }
 }
 
-// Add this function before the benchmark
 function createBenchmarkTree() {
   const root = new BenchRoot({
     path: ["root"],

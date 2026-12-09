@@ -13,14 +13,15 @@ import { capture, fixtures } from "@/index";
 
 import { openProject } from "./desktop";
 import { CORE_RACK, type Server } from "./server";
+import { choose, fieldItem } from "./task";
 
 /** The port of the fake Sift server. */
 const SIFT_PORT = 50551;
 
-/** The URI of the fake Sift server, as a Sift connection gives it. */
-const SIFT_URI = `localhost:${SIFT_PORT}`;
+/** The host of the fake Sift server. */
+const SIFT_HOST = "localhost";
 
-/** The name of the Sift connection that `siftScript` creates. */
+/** The name of the Sift environment that `siftScript` creates. */
 export const CONNECTION = "Sift";
 
 /** The Sift asset the videos send data to. */
@@ -36,10 +37,17 @@ export const SIFT: Server = {
   command: "Connect Sift",
   title: "Sift",
   name: CONNECTION,
+  treePrefix: "sift_environment:",
   fill: async (session, modal) => {
     const { page } = session;
-    await session.click(modal.getByPlaceholder("grpc-api.siftstack.com:443").first());
-    await session.type(SIFT_URI);
+    await session.click(modal.getByLabel(/^Host/).first());
+    await session.type(SIFT_HOST);
+    await session.hold(300);
+    await session.click(fieldItem(modal, "Port").locator("input").first());
+    await session.press("ControlOrMeta+a");
+    await session.type(`${SIFT_PORT}`);
+    await session.hold(300);
+    await choose(session, modal, "Transport", "Plaintext");
     await session.hold(400);
     await session.click(modal.getByText("Select a secret", { exact: true }).first(), {
       text: true,
@@ -63,8 +71,8 @@ export const SIFT: Server = {
   },
 };
 
-/** createConnection creates a Sift connection to the fake on the rack of the Core. */
-const createConnection = async (): Promise<void> => {
+/** createEnvironment creates a Sift environment for the fake on the Core rack. */
+const createEnvironment = async (): Promise<void> => {
   const client = fixtures.connect();
   try {
     const [rack] = await client.racks.retrieve({ integrations: "sift" });
@@ -73,15 +81,12 @@ const createConnection = async (): Promise<void> => {
       name: "Sift API key",
       value: "studio",
     });
-    await client.devices.create({
-      key: "sift",
-      name: CONNECTION,
-      make: "sift",
-      model: "sift",
-      location: SIFT_URI,
+    await client.sift.environments.create({
       rack: rack.key,
-      configured: true,
-      properties: { uri: SIFT_URI, api_key: key.key },
+      name: CONNECTION,
+      address: { host: SIFT_HOST, port: SIFT_PORT },
+      transport: { type: "plaintext" },
+      apiKey: key.key,
     });
   } finally {
     await client.close();
@@ -90,7 +95,7 @@ const createConnection = async (): Promise<void> => {
 
 /**
  * siftScript returns a script that runs the fake Sift server and the TPC world, creates
- * a Sift connection to the fake, opens the TPC project, and records `shot`. It stops
+ * a Sift environment for the fake, opens the TPC project, and records `shot`. It stops
  * each fixture that started, also when a later one fails. The script module must export
  * `desktop = true`, so the video shows only the features of a release.
  */
@@ -101,7 +106,7 @@ export const siftScript =
     try {
       const world = await fixtures.testStand({ now: () => session.now() });
       try {
-        await createConnection();
+        await createEnvironment();
         await openProject(session, world.project);
         await shot(session, world);
       } finally {

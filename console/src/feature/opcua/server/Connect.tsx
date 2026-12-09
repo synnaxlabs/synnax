@@ -9,14 +9,7 @@
 
 import "@/feature/opcua/device/Connect.css";
 
-import {
-  type certificate,
-  type opcua,
-  type secret,
-  status,
-  type Synnax,
-  TimeSpan,
-} from "@synnaxlabs/client";
+import { type certificate, type opcua, status, TimeSpan } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -36,6 +29,7 @@ import {
 } from "@/feature/opcua/device/scan";
 import { sendScanCommand } from "@/feature/opcua/device/scanCommand";
 import { INTEGRATION_KEY } from "@/feature/opcua/device/types";
+import { commandTimeout, retrieveGrantItems } from "@/feature/opcua/server/command";
 import {
   type FormQuery,
   type formSchema,
@@ -65,47 +59,6 @@ const USERNAME = deep.variant(path.connection.auth, "type", "username");
 const CERTIFICATE_LOGIN = deep.variant(path.connection.auth, "type", "certificate");
 
 type FormParams = Flux.FormBeforeSaveParams<FormQuery, typeof formSchema>;
-
-interface GrantItems {
-  secrets: secret.Key[];
-  certificates: certificate.Key[];
-}
-
-const addCertificate = async (
-  client: Synnax,
-  key: certificate.Key,
-  items: GrantItems,
-): Promise<void> => {
-  const c = await client.certificates.retrieve(key);
-  if (c.source === "file") items.certificates.push(c.key);
-  else if (c.privateKey == null)
-    throw new Error(`Certificate ${c.name} has no private key.`);
-  else items.secrets.push(c.privateKey);
-};
-
-/**
- * @returns the secrets and certificates that the Driver reads to connect: the password,
- * the login certificate, and the client certificate of a secured connection.
- */
-const retrieveGrantItems = async (
-  client: Synnax,
-  { auth, security }: opcua.server.Connection,
-): Promise<GrantItems> => {
-  const items: GrantItems = { secrets: [], certificates: [] };
-  if (auth.type === "username" && auth.password != null)
-    items.secrets.push(auth.password);
-  if (auth.type === "certificate")
-    await addCertificate(client, auth.certificate, items);
-  if (security.mode !== "none" && security.clientCertificate != null)
-    await addCertificate(client, security.clientCertificate, items);
-  return items;
-};
-
-const MARGIN = TimeSpan.seconds(2);
-
-/** The Driver may wait the client timeout once to connect and once for the request. */
-const commandTimeout = ({ clientTimeout }: opcua.server.Connection): TimeSpan =>
-  new TimeSpan(clientTimeout).mult(2).add(MARGIN);
 
 // The certificate fields hold an empty key for none: a saved client or pinned
 // certificate that the user has not picked.
@@ -305,7 +258,6 @@ const Connect = ({
   );
 };
 
-/** The connect form of a typed OPC UA server. */
 export const NETWORK: PlatformDevice.Network = { ...DEVICE_NETWORK, Connect };
 
 /** Opens the connect form of a new typed OPC UA server, or of the one with the key. */
@@ -340,9 +292,8 @@ const AuthField = ({ value, onChange }: Input.Control<opcua.server.Auth>) => {
         <div className={CSS.BE("opc-connect", "login")}>
           <Form.TextField
             path={USERNAME.username}
-            showLabel={false}
+            label="User name"
             padHelpText={false}
-            inputProps={USERNAME_INPUT_PROPS}
           />
           <Input.Item label="Password" padHelpText={false}>
             <Secret.Select
@@ -414,9 +365,4 @@ const NAME_INPUT_PROPS = {
   "aria-label": "Name",
 } as const;
 
-const ENDPOINT_INPUT_PROPS = {
-  placeholder: "opc.tcp://localhost:4840",
-  autoFocus: true,
-} as const;
-
-const USERNAME_INPUT_PROPS = { placeholder: "User name", "aria-label": "User name" };
+const ENDPOINT_INPUT_PROPS = { autoFocus: true } as const;

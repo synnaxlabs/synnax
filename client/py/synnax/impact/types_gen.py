@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from synnax import resource
+from synnax import channel as channel_, group as group_, resource
 
 EFFECT_RESTRICT: Literal["restrict"] = "restrict"
 
@@ -60,39 +60,15 @@ class Entry(BaseModel):
         effect: Is what the change does to the record.
         choices: Are the picks the caller may make, empty when it has none.
         default: Is the pick that applies when the caller makes none.
+        path: Is the path of the deleted channel of a tombstone entry, with its segments
+            joined by a dot. Absent on other entries.
     """
 
     record: resource.ID
     effect: Effect
     choices: list[Effect] = Field(default_factory=list)
     default: Effect | None = None
-
-
-class Hidden(BaseModel):
-    """Counts the entries whose records the caller cannot see, by effect. Counts name no
-    record.
-
-    Attributes:
-        restrict: Is the number of hidden entries that stop the change.
-        cascade: Is the number of hidden entries that the change deletes.
-        detach: Is the number of hidden entries that lose a record.
-        rename: Is the number of hidden entries that the change renames.
-        delete: Is the number of hidden entries whose effect is delete.
-        drop: Is the number of hidden entries whose effect is drop.
-        retarget: Is the number of hidden entries whose effect is retarget.
-        keep: Is the number of hidden entries whose effect is keep.
-        update_text: Is the number of hidden entries whose effect is update_text.
-    """
-
-    restrict: int = Field(ge=0, le=4294967295)
-    cascade: int = Field(ge=0, le=4294967295)
-    detach: int = Field(ge=0, le=4294967295)
-    rename: int = Field(ge=0, le=4294967295)
-    delete: int = Field(ge=0, le=4294967295)
-    drop: int = Field(ge=0, le=4294967295)
-    retarget: int = Field(ge=0, le=4294967295)
-    keep: int = Field(ge=0, le=4294967295)
-    update_text: int = Field(ge=0, le=4294967295)
+    path: str | None = None
 
 
 class DeleteChange(BaseModel):
@@ -102,9 +78,65 @@ class DeleteChange(BaseModel):
     records: list[resource.ID] = Field(default_factory=list)
 
 
+class DeleteGroupsChange(BaseModel):
+    """Deletes channel folders and the tombstones in them."""
+
+    type: Literal["delete_groups"] = "delete_groups"
+    groups: list[group_.Key] = Field(default_factory=list)
+
+
+class UngroupGroupsChange(BaseModel):
+    """Moves the channels, folders, and tombstones in channel folders to their parents,
+    then deletes the folders.
+    """
+
+    type: Literal["ungroup_groups"] = "ungroup_groups"
+    groups: list[group_.Key] = Field(default_factory=list)
+
+
+class MoveChannelsChange(BaseModel):
+    """Moves channels to a channel folder, and heals each tombstone at a new path."""
+
+    type: Literal["move_channels"] = "move_channels"
+    channels: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+    group: group_.Key | None = None
+
+
+class RenameChannelChange(BaseModel):
+    """Renames a channel, and heals the tombstone at its new path."""
+
+    type: Literal["rename_channel"] = "rename_channel"
+    channel: channel_.Key = Field(ge=0, le=4294967295)
+    name: str
+
+
+class RenameGroupChange(BaseModel):
+    """Renames a channel folder."""
+
+    type: Literal["rename_group"] = "rename_group"
+    group: group_.Key
+    name: str
+
+
+class MoveGroupsChange(BaseModel):
+    """Moves channel folders into a channel folder, or to the top."""
+
+    type: Literal["move_groups"] = "move_groups"
+    groups: list[group_.Key] = Field(default_factory=list)
+    parent: group_.Key | None = None
+
+
 # Is a change that a plan covers.
 Change = Annotated[
-    DeleteChange,
+    DeleteChange
+    | DeleteGroupsChange
+    | UngroupGroupsChange
+    | MoveChannelsChange
+    | RenameChannelChange
+    | RenameGroupChange
+    | MoveGroupsChange,
     Field(discriminator="type"),
 ]
 
@@ -116,17 +148,13 @@ class Plan(BaseModel):
         entries: Are the records that the change touches, sorted by record.
         kept: Is the number of records that hold a deleted record and keep it with no
             change. They need no pick, so they are not entries.
-        hidden: Counts the entries whose records the caller cannot see. One pick covers
-            the ones that stop the change.
-        token: Is the hex form of a hash of the change, each visible entry, and the
-            hidden counts, with the caller's picks. Apply refuses a token that no longer
-            matches.
-        records: Are the records that the caller deletes.
+        token: Is the hex form of a hash of the change and each entry, with the caller's
+            picks. Apply refuses a token that no longer matches.
+        records: Are the records that the change names.
     """
 
     entries: list[Entry] = Field(default_factory=list)
     kept: int = Field(ge=0, le=4294967295)
-    hidden: Hidden
     token: str
     records: list[resource.ID] = Field(default_factory=list)
 
@@ -136,13 +164,11 @@ class PlanRequest(BaseModel):
 
     Attributes:
         change: Is the change to plan.
-        picks: Maps the text form of the record of a visible entry to the pick for it.
-        hidden: Is the pick for every hidden entry that stops the change.
+        picks: Maps the text form of the record of an entry to the pick for it.
     """
 
     change: Change
     picks: dict[str, Effect] = Field(default_factory=dict)
-    hidden: Effect | None = None
 
 
 class ApplyRequest(BaseModel):
@@ -151,14 +177,12 @@ class ApplyRequest(BaseModel):
     Attributes:
         change: Is the change to apply.
         token: Is the token of the plan that the caller saw. Empty skips the check.
-        picks: Maps the text form of the record of a visible entry to the pick for it.
-        hidden: Is the pick for every hidden entry that stops the change.
+        picks: Maps the text form of the record of an entry to the pick for it.
     """
 
     change: Change
     token: str = ""
     picks: dict[str, Effect] = Field(default_factory=dict)
-    hidden: Effect | None = None
 
 
 class DeleteResponse(BaseModel):
@@ -168,8 +192,56 @@ class DeleteResponse(BaseModel):
     plan: Plan
 
 
+class DeleteGroupsResponse(BaseModel):
+    """Answers a delete of channel folders."""
+
+    type: Literal["delete_groups"] = "delete_groups"
+    plan: Plan
+
+
+class UngroupGroupsResponse(BaseModel):
+    """Answers an ungroup of channel folders."""
+
+    type: Literal["ungroup_groups"] = "ungroup_groups"
+    plan: Plan
+
+
+class MoveChannelsResponse(BaseModel):
+    """Answers a move of channels."""
+
+    type: Literal["move_channels"] = "move_channels"
+    plan: Plan
+
+
+class RenameChannelResponse(BaseModel):
+    """Answers a rename of a channel."""
+
+    type: Literal["rename_channel"] = "rename_channel"
+    plan: Plan
+
+
+class RenameGroupResponse(BaseModel):
+    """Answers a rename of a channel folder."""
+
+    type: Literal["rename_group"] = "rename_group"
+    plan: Plan
+
+
+class MoveGroupsResponse(BaseModel):
+    """Answers a move of channel folders."""
+
+    type: Literal["move_groups"] = "move_groups"
+    plan: Plan
+
+
 # Is the plan of a change, under the type of the change.
 Response = Annotated[
-    DeleteResponse,
+    DeleteResponse
+    | DeleteGroupsResponse
+    | UngroupGroupsResponse
+    | MoveChannelsResponse
+    | RenameChannelResponse
+    | RenameGroupResponse
+    | MoveGroupsResponse,
     Field(discriminator="type"),
 ]

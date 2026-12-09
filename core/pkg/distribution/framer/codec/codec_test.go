@@ -661,8 +661,10 @@ var _ = Describe("Codec", func() {
 					[]telem.DataType{telem.TimestampT},
 				)
 				fr := frame.NewUnary(1, telem.NewSeriesV[int64](1778020940471336961))
-				encoded := MustSucceed(c.Encode(ctx, fr))
-				Expect(encoded).ToNot(BeEmpty())
+				decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, fr))))
+				s := decoded.Get(1).Series[0]
+				Expect(s.DataType).To(Equal(telem.TimestampT))
+				Expect(s.Data).To(Equal(fr.Get(1).Series[0].Data))
 			},
 		)
 
@@ -674,8 +676,10 @@ var _ = Describe("Codec", func() {
 					[]telem.DataType{telem.Int64T},
 				)
 				fr := frame.NewUnary(1, telem.NewSeriesSecondsTSV(1, 2, 3))
-				encoded := MustSucceed(c.Encode(ctx, fr))
-				Expect(encoded).ToNot(BeEmpty())
+				decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, fr))))
+				s := decoded.Get(1).Series[0]
+				Expect(s.DataType).To(Equal(telem.Int64T))
+				Expect(s.Data).To(Equal(fr.Get(1).Series[0].Data))
 			},
 		)
 	})
@@ -976,7 +980,9 @@ var _ = Describe("Codec", func() {
 					}
 				}()
 				mismatches := 0
-				for i := range 200_000 {
+				// In 20 runs of a codec that flags an update before it queues the
+				// update, the first failing pass ranged from 86 to 198,339.
+				for i := range Sweep(50_000, 1_000_000) {
 					keys := only
 					if i%2 == 0 {
 						keys = both

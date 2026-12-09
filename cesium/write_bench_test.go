@@ -76,11 +76,15 @@ func benchmarkWrite(b *testing.B, mem, contended bool) {
 	}
 }
 
-// openBenchDB opens a DB on an in-memory file system when mem is true, and in a
-// temporary directory otherwise. The DB runs until the benchmark ends, then closes.
-func openBenchDB(b *testing.B, mem bool) *cesium.DB {
+// openBenchDB opens a DB with extra on an in-memory file system when mem is true, and
+// in a temporary directory otherwise. The DB runs until the benchmark ends, then
+// closes.
+func openBenchDB(b *testing.B, mem bool, extra ...cesium.Option) *cesium.DB {
 	b.Helper()
-	opts := []cesium.Option{cesium.WithInstrumentation(alamos.New("bench"))}
+	opts := append(
+		[]cesium.Option{cesium.WithInstrumentation(alamos.New("bench"))},
+		extra...,
+	)
 	dir := b.TempDir()
 	if mem {
 		dir = ""
@@ -143,6 +147,7 @@ func openBenchWriter(
 	b.Helper()
 	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
 		Channels: keys,
+		Clock:    keys[0],
 		Start:    telem.SecondTS,
 	})
 	if err != nil {
@@ -178,4 +183,57 @@ func retryWrites(b *testing.B, w *cesium.Writer, keys []cesium.ChannelKey) func(
 		close(done)
 		wg.Wait()
 	})
+}
+
+// BenchmarkCommitDataOnly writes and commits benchFrameSamples samples per iteration
+// through a writer of a data channel alone, after an index writer writes and commits
+// their stamps.
+func BenchmarkCommitDataOnly(b *testing.B) {
+	db := openBenchDB(b, true)
+	keys := []cesium.ChannelKey{1, 2}
+	createBenchChannels(b, db, keys)
+	open := func(key cesium.ChannelKey) *cesium.Writer {
+		b.Helper()
+		w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{key},
+			Clock:    keys[0],
+			Start:    telem.SecondTS,
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+		return w
+	}
+	idx, data := open(keys[0]), open(keys[1])
+	values := telem.NewSeries(make([]float32, benchFrameSamples))
+	stamps := make([]telem.TimeStamp, benchFrameSamples)
+	start := telem.SecondTS
+	b.ReportAllocs()
+	for b.Loop() {
+		for i := range stamps {
+			stamps[i] = start + telem.TimeStamp(i)
+		}
+		fr := telem.UnaryFrame(keys[0], telem.NewSeries(stamps))
+		if _, _, err := idx.Write(b.Context(), fr, nil); err != nil {
+			b.Fatal(err)
+		}
+		if _, _, err := idx.Commit(b.Context(), nil); err != nil {
+			b.Fatal(err)
+		}
+		if _, _, err := data.Write(
+			b.Context(),
+			telem.UnaryFrame(keys[1], values),
+			nil,
+		); err != nil {
+			b.Fatal(err)
+		}
+		if _, _, err := data.Commit(b.Context(), nil); err != nil {
+			b.Fatal(err)
+		}
+		start += benchFrameSamples
+	}
+	b.StopTimer()
+	if err := errors.Join(data.Close(), idx.Close()); err != nil {
+		b.Error(err)
+	}
 }

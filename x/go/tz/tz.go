@@ -20,8 +20,10 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 )
@@ -35,24 +37,23 @@ type Database struct {
 	locations map[string]*time.Location
 }
 
-// Open reads the embedded zone database.
-func Open() (*Database, error) {
-	data, err := base64.StdEncoding.DecodeString(zoneinfo)
-	if err != nil {
-		return nil, err
-	}
-	r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		return nil, err
-	}
-	db := &Database{
-		files:     make(map[string]*zip.File, len(r.File)),
-		locations: make(map[string]*time.Location),
-	}
+// readIndex decodes the embedded zone database once per process. The index it returns
+// is never written, and zip.File.Open is safe for concurrent use, so every Database
+// shares it. The database is a generated constant, so a decode error is a build defect
+// and panics.
+var readIndex = sync.OnceValue(func() map[string]*zip.File {
+	data := lo.Must(base64.StdEncoding.DecodeString(zoneinfo))
+	r := lo.Must(zip.NewReader(bytes.NewReader(data), int64(len(data))))
+	files := make(map[string]*zip.File, len(r.File))
 	for _, f := range r.File {
-		db.files[strings.ToLower(f.Name)] = f
+		files[strings.ToLower(f.Name)] = f
 	}
-	return db, nil
+	return files
+})
+
+// Open returns a Database over the embedded zone database.
+func Open() *Database {
+	return &Database{files: readIndex(), locations: make(map[string]*time.Location)}
 }
 
 // Load returns the location for the zone name, matched without regard to case. It

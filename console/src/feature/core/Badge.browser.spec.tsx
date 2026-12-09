@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { connection } from "@synnaxlabs/client";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -157,10 +156,10 @@ describe("Core.Badge", () => {
       preloadedState: createStateWithUser("Core-user"),
     });
     const { container } = render(
-      <Triggers.Provider>
+      <>
         <Core.Badge />
         <Modals.Stack />
-      </Triggers.Provider>,
+      </>,
       { wrapper },
     );
     clickCoreBadge(container);

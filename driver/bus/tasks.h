@@ -10,7 +10,6 @@
 #pragma once
 
 #include <condition_variable>
-#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -20,9 +19,9 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/framer/framer.h"
-#include "client/cpp/icd/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
@@ -32,11 +31,11 @@
 
 #include "driver/bus/device.h"
 #include "driver/bus/holders.h"
+#include "driver/bus/receiver.h"
+#include "driver/bus/sender.h"
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
 #include "driver/common/write_task.h"
-#include "driver/icd/receiver.h"
-#include "driver/icd/sender.h"
 #include "driver/task/task.h"
 #include "driver/transport/connection.h"
 
@@ -54,7 +53,7 @@ class Source final : public common::Source {
     Acquire acquire;
     /// @brief claim holds the device for the task until it is destroyed.
     std::unique_ptr<Holders::Claim> claim;
-    icd::Receiver receiver;
+    Receiver receiver;
     /// @brief bound holds the channel of each binding.
     std::vector<synnax::channel::Channel> bound;
     bool data_saving_disabled;
@@ -73,7 +72,7 @@ public:
     Source(
         Acquire acquire,
         std::unique_ptr<Holders::Claim> claim,
-        icd::Receiver receiver,
+        Receiver receiver,
         std::vector<synnax::channel::Channel> bound,
         bool data_saving_disabled
     );
@@ -104,7 +103,7 @@ class Sink final : public common::Sink {
     /// @brief mu guards sender and running.
     std::mutex mu;
     std::condition_variable cv;
-    icd::Sender sender;
+    Sender sender;
     bool running = false;
     /// @brief conn is the connection to the device while the sink runs.
     std::shared_ptr<transport::Connection> conn;
@@ -127,11 +126,7 @@ public:
     /// @param acquire acquires the connection to the device.
     /// @param sender sends the messages of the targets.
     /// @param commands the command channels of the targets.
-    Sink(
-        Acquire acquire,
-        icd::Sender sender,
-        std::vector<synnax::channel::Key> commands
-    );
+    Sink(Acquire acquire, Sender sender, std::vector<synnax::channel::Key> commands);
 
     /// @brief acquires the connection to the device, and starts the targets with a
     /// period. Each start sends the defaults of the fields until the first commands, as
@@ -160,17 +155,15 @@ public:
 /// Its source shares the connection that acquire gives with the other tasks on the
 /// device.
 /// @param cfg the options of the task.
-/// @param positions the position in the task of each of entries, which errors name.
 /// @param datagram true when each read on the connection gives one datagram.
 /// @param claims holds the device for the task.
 /// @returns the error of the retrieve of the ICDs of entries or their channels, the
-/// error of icd::Receiver::create, and the error of ReadClaims::claim.
+/// error of Receiver::create, and the error of ReadClaims::claim.
 std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
     const synnax::task::PersistConfig &cfg,
-    const std::vector<synnax::icd::ReadEntry> &entries,
-    const std::vector<std::size_t> &positions,
+    const std::vector<synnax::bus::ReadEntry> &entries,
     const std::string &device,
     Acquire acquire,
     bool datagram,
@@ -180,17 +173,18 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
 /// @brief configures a write task that sends targets to a device. Its sink shares the
 /// connection that acquire gives with the other tasks on the device.
 /// @param cfg the options of the task.
-/// @param positions the position in the task of each of targets, which errors name.
 /// @param datagram true when each write on the connection sends one datagram.
+/// @param header gives the header of each message of a transport with a header of its
+/// own, as in Sender::create. Empty for a transport with no header.
 /// @returns the error of the retrieve of the ICDs of targets or their channels, and the
-/// error of icd::Sender::create.
+/// error of Sender::create.
 std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
     const synnax::task::StartConfig &cfg,
-    const std::vector<synnax::icd::WriteTarget> &targets,
-    const std::vector<std::size_t> &positions,
+    const std::vector<synnax::bus::WriteTarget> &targets,
     Acquire acquire,
-    bool datagram
+    bool datagram,
+    const Header &header = nullptr
 );
 }

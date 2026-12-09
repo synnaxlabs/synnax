@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/invite"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -44,6 +45,7 @@ var (
 	passwordSvc *password.Service
 	apiKeySvc   *apikey.Service
 	oidcSvc     *oidc.Service
+	inviteSvc   *invite.Service
 	provider    *testutil.Provider
 	apiSvc      *apiauth.Service
 	root        user.User
@@ -54,7 +56,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node = disttestutil.NewNode(ctx)
 	db = node.DB
-	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
+	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		DB:         db,
+		WeakHashes: new(true),
+	}))
 	userSvc := MustOpen(user.OpenService(ctx, user.ServiceConfig{
 		DB: db,
 	}))
@@ -76,6 +81,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	))
 	provider = testutil.NewProvider()
 	DeferCleanup(provider.Close)
+	inviteSvc = MustOpen(invite.OpenService(ctx, invite.ServiceConfig{DB: db}))
 	oidcSvc = MustOpen(oidc.OpenService(ctx, oidc.ServiceConfig{
 		DB:          db,
 		User:        userSvc,
@@ -95,7 +101,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		},
 	}))
 	apiSvc = MustSucceed(apiauth.NewService(apiauth.ServiceConfig{
-		Auth: authSvc,
-		OIDC: oidcSvc,
+		Auth:   authSvc,
+		OIDC:   oidcSvc,
+		APIKey: apiKeySvc,
 	}))
 })

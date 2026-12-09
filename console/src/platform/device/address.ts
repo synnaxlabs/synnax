@@ -9,7 +9,9 @@
 
 /**
  * @returns the host and port as one address. An IPv6 host gets brackets, which keep its
- * colons apart from the colon before the port.
+ * colons apart from the colon before the port. With no port, it returns the host.
  */
-export const formatAddress = (host: string, port: number): string =>
-  `${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${port}`;
+export const formatAddress = (host: string, port?: number): string =>
+  port == null
+    ? host
+    : `${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${port}`;

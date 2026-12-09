@@ -9,7 +9,7 @@
 
 import "@/feature/ni/device/SelectTyped.css";
 
-import { ni } from "@synnaxlabs/client";
+import { ni, type rack } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -58,19 +58,32 @@ const renderStatus = (entry: unknown): ReactElement | undefined => {
 
 const BASE_QUERY = { includeStatus: true } as const;
 
-const SelectList = ({
+export interface SelectSingleProps extends Device.SelectListProps {
+  /** Lists only the devices on the rack. */
+  rack?: rack.Key;
+  /** Hides the devices it rejects. */
+  filter?: (device: ni.device.Device) => boolean;
+  className?: string;
+}
+
+/** Selects one NI device from the typed device table. */
+export const SelectSingle = ({
   value,
   onChange,
+  triggerProps,
   resourceName = "NI device",
+  rack,
+  filter,
   ...rest
-}: Device.SelectListProps): ReactElement => {
+}: SelectSingleProps): ReactElement => {
   const { data, getItem, subscribe, status, more, search } = Flux.useList<
     ni.device.RetrieveRequest,
     ni.device.Device,
     ni.device.RetrieveSingleParams
   >((client) => client.ni.devices, {
     name: "NI devices",
-    query: BASE_QUERY,
+    query: rack == null ? BASE_QUERY : { ...BASE_QUERY, where: { rack: { eq: rack } } },
+    filter,
     itemQuery: (key: ni.device.Key) => ({ ...BASE_QUERY, key }),
   });
   return (
@@ -87,7 +100,7 @@ const SelectList = ({
       status={status}
       itemHeight={ITEM_HEIGHT}
       dialogProps={DIALOG_PROPS}
-      triggerProps={{ renderEndContent: renderStatus }}
+      triggerProps={{ renderEndContent: renderStatus, ...triggerProps }}
     >
       {({ key, ...p }) => <ListItem key={key} {...p} />}
     </Select.Single>
@@ -96,7 +109,7 @@ const SelectList = ({
 
 /** Lists and reads NI devices from the typed device table. */
 export const TYPED_SOURCE: Device.SelectSource = {
-  List: SelectList,
+  List: SelectSingle,
   retrieve: async (client, key) => {
     const { rack, identifier } = await client.ni.devices.retrieve({ key });
     return { rack, configured: identifier != null };

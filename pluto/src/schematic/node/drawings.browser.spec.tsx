@@ -103,13 +103,13 @@ const createCases = (variant: string): Case[] =>
 const Drawing = ({
   data: { variant, props },
 }: NodeProps<RFNode<Case>>): ReactElement => {
-  const spec = Node.BUILT_INS.get(variant);
+  const spec = Node.BUILTINS.get(variant);
   if (spec == null) throw new Error(`${variant} is not a built-in`);
   const { orientation, scale, strokeColor } = props;
   const drawing = (
     <Node.Custom.Drawing
       spec={spec}
-      builtIn
+      builtin
       strokeColor={strokeColor}
       orientation={orientation}
       scale={scale}

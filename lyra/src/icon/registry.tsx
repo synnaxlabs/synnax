@@ -79,6 +79,7 @@ import {
 } from "react-icons/io5";
 import {
   LuBadgeCheck,
+  LuBringToFront,
   LuChartColumn,
   LuChartNoAxesGantt,
   LuCircle,
@@ -256,12 +257,15 @@ import {
 import {
   TbAngle,
   TbArrowAutofitWidth,
+  TbArrowBarToDown,
+  TbArrowBarToUp,
   TbArrowDown,
   TbArrowLeft,
   TbArrowRight,
   TbArrowsSplit,
   TbArrowUp,
   TbBaselineDensitySmall,
+  TbBorderCornerSquare,
   TbBoxAlignTopLeft,
   TbBoxModel2,
   TbChartArcs,
@@ -274,9 +278,12 @@ import {
   TbDatabaseOff,
   TbDecimal,
   TbEraser,
+  TbFlipHorizontal,
+  TbFlipVertical,
   TbLayoutSidebar,
   TbLetterE,
   TbLivePhoto,
+  TbMagnet,
   TbMathFunction,
   TbPlugConnected,
   TbPlugConnectedX,
@@ -284,7 +291,11 @@ import {
   TbRowInsertBottom,
   TbRowInsertTop,
   TbRowRemove,
+  TbShape,
+  TbStack2,
   TbStack2Filled,
+  TbStrokeStraight,
+  TbTopologyBus,
   TbVariable,
 } from "react-icons/tb";
 import {
@@ -536,6 +547,9 @@ export const Keyboard = {
   Shift: wrapSVGIcon(BsShift, "keyboard-shift"),
 };
 export const Tooltip = wrapSVGIcon(MdInsights, "tooltip");
+export const Snap = wrapSVGIcon(TbMagnet, "snap");
+export const Corner = wrapSVGIcon(TbBorderCornerSquare, "corner");
+export const Handles = wrapSVGIcon(TbShape, "handles");
 export const Annotate = wrapSVGIcon(MdLabel, "annotate");
 export const Zoom = wrapSVGIcon(PiMagnifyingGlassBold, "zoom");
 export const Selection = wrapSVGIcon(PiSelectionPlusBold, "selection");
@@ -591,6 +605,7 @@ export const Disconnect = wrapSVGIcon(TbPlugConnectedX, "disconnect");
 export const Hardware = wrapSVGIcon(MdHardware, "hardware");
 export const Network = wrapSVGIcon(MdSettingsEthernet, "network");
 export const Serial = wrapSVGIcon(MdSettingsInputSvideo, "serial");
+export const CAN = wrapSVGIcon(TbTopologyBus, "can");
 export const Save = wrapSVGIcon(MdSaveAlt, "save");
 export const Database = wrapSVGIcon(TbDatabase, "database");
 export const DatabaseOff = wrapSVGIcon(TbDatabaseOff, "database-off");
@@ -629,9 +644,24 @@ export const RotateGroup = {
   CW: wrapSVGIcon(MdRotateRight, "rotate-group-cw"),
   CCW: wrapSVGIcon(MdRotateLeft, "rotate-group-ccw"),
 };
+export const Layers = wrapSVGIcon(TbStack2, "layers");
+export const Arrange = wrapSVGIcon(LuBringToFront, "arrange");
 export const RotateAroundCenter = {
   CW: wrapSVGIcon(MdRotate90DegreesCw, "rotate-around-center-cw"),
   CCW: wrapSVGIcon(MdRotate90DegreesCcw, "rotate-around-center-ccw"),
+};
+export const Straighten = wrapSVGIcon(TbStrokeStraight, "straighten");
+// Tabler names a flip icon by its mirror axis, so a horizontal flip draws the vertical
+// axis.
+export const Flip = {
+  Horizontal: wrapSVGIcon(TbFlipVertical, "flip-horizontal"),
+  Vertical: wrapSVGIcon(TbFlipHorizontal, "flip-vertical"),
+};
+export const Order = {
+  Front: wrapSVGIcon(TbArrowBarToUp, "order-front"),
+  Forward: wrapSVGIcon(TbArrowUp, "order-forward"),
+  Backward: wrapSVGIcon(TbArrowDown, "order-backward"),
+  Back: wrapSVGIcon(TbArrowBarToDown, "order-back"),
 };
 export const Text = wrapSVGIcon(MdTextFields, "text");
 /** The kinds of shape in a drawing, in one outline style. */
@@ -813,6 +843,7 @@ const icons = {
   Hardware,
   Network,
   Serial,
+  CAN,
   Save,
   Database,
   DatabaseOff,

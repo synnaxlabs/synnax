@@ -15,7 +15,6 @@ import type { Haul } from "@/haul";
 import { List } from "@/list";
 import { createRenderCounter, mockGeometry } from "@/testutil";
 import { Tree } from "@/tree";
-import { Triggers } from "@/triggers";
 
 const KEY = "node-1";
 const OTHER: Haul.Item = { type: "other_type", key: "other" };
@@ -299,21 +298,19 @@ describe("Tree keys", () => {
   }: ComponentProps) => {
     const props = Tree.use({ nodes });
     return (
-      <Triggers.Provider>
-        <Tree.Tree
-          {...props}
-          getItem={getItem}
-          onKeyDown={onKeyDown}
-          onContextMenu={onContextMenu}
-        >
-          {({ key, ...rest }) => (
-            <Tree.Item key={key} {...rest} onDoubleClick={() => onDoubleClick?.(key)}>
-              {key}
-              {key === "b" && <input aria-label="b name" />}
-            </Tree.Item>
-          )}
-        </Tree.Tree>
-      </Triggers.Provider>
+      <Tree.Tree
+        {...props}
+        getItem={getItem}
+        onKeyDown={onKeyDown}
+        onContextMenu={onContextMenu}
+      >
+        {({ key, ...rest }) => (
+          <Tree.Item key={key} {...rest} onDoubleClick={() => onDoubleClick?.(key)}>
+            {key}
+            {key === "b" && <input aria-label="b name" />}
+          </Tree.Item>
+        )}
+      </Tree.Tree>
     );
   };
 
@@ -462,10 +459,10 @@ describe("Tree keys", () => {
     const onDoubleClick = vi.fn();
     render(<Component onDoubleClick={onDoubleClick} />);
     fireEvent.click(row("b"));
-    fireEvent.keyDown(window, { code: "Control" });
-    fireEvent.click(row("c"));
-    fireEvent.click(row("c"));
-    fireEvent.keyUp(window, { code: "Control" });
+    fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+    fireEvent.click(row("c"), { ctrlKey: true });
+    fireEvent.click(row("c"), { ctrlKey: true });
+    fireEvent.keyUp(window, { key: "Control" });
     expect(selected()).toEqual(["b"]);
     press("Enter");
     expect(onDoubleClick).toHaveBeenCalledExactlyOnceWith("b");
@@ -512,19 +509,20 @@ describe("Tree keys", () => {
       <Component nodes={[{ key: "a" }, { key: "b" }, { key: "c" }, { key: "d" }]} />,
     );
     fireEvent.click(row("a"));
-    fireEvent.keyDown(window, { code: "Control" });
-    fireEvent.click(row("c"));
-    fireEvent.click(row("c"));
-    fireEvent.keyUp(window, { code: "Control" });
+    fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+    fireEvent.click(row("c"), { ctrlKey: true });
+    fireEvent.click(row("c"), { ctrlKey: true });
+    fireEvent.keyUp(window, { key: "Control" });
     expect(selected()).toEqual(["a"]);
     press("ArrowDown");
     expect(selected()).toEqual(["d"]);
   });
 
-  it("should open the selection out of view after a modifier click deselects", () => {
-    const onDoubleClick = vi.fn();
+  // Selects row 0 of 300 rows, scrolls it out of view, and selects and deselects row
+  // 200 with a modifier click.
+  const deselectOutOfView = (props: Omit<ComponentProps, "nodes">) => {
     const nodes = Array.from({ length: 300 }, (_, i) => ({ key: `${i}` }));
-    const c = render(<Component nodes={nodes} onDoubleClick={onDoubleClick} />);
+    const c = render(<Component nodes={nodes} {...props} />);
     fireEvent.click(row("0"));
     const scroller = c.container.querySelector<HTMLElement>(".lyra-list__scroll");
     if (scroller == null) throw new Error("scroll container not found");
@@ -534,11 +532,16 @@ describe("Tree keys", () => {
         fireEvent.scroll(scroller);
       });
     scrollTo(200);
-    fireEvent.keyDown(window, { code: "Control" });
-    fireEvent.click(row("200"));
-    fireEvent.click(row("200"));
-    fireEvent.keyUp(window, { code: "Control" });
+    fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+    fireEvent.click(row("200"), { ctrlKey: true });
+    fireEvent.click(row("200"), { ctrlKey: true });
+    fireEvent.keyUp(window, { key: "Control" });
     scrollTo(201);
+  };
+
+  it("should open the selection out of view after a modifier click deselects", () => {
+    const onDoubleClick = vi.fn();
+    deselectOutOfView({ onDoubleClick });
     expect(screen.queryByText("1", { exact: true })).toBeNull();
     press("Enter");
     expect(onDoubleClick).toHaveBeenCalledExactlyOnceWith("0");
@@ -546,22 +549,7 @@ describe("Tree keys", () => {
 
   it("should open the menu of the selection out of view after a deselect", () => {
     const onContextMenu = vi.fn();
-    const nodes = Array.from({ length: 300 }, (_, i) => ({ key: `${i}` }));
-    const c = render(<Component nodes={nodes} onContextMenu={onContextMenu} />);
-    fireEvent.click(row("0"));
-    const scroller = c.container.querySelector<HTMLElement>(".lyra-list__scroll");
-    if (scroller == null) throw new Error("scroll container not found");
-    const scrollTo = (index: number) =>
-      act(() => {
-        scroller.scrollTop = index * 27;
-        fireEvent.scroll(scroller);
-      });
-    scrollTo(200);
-    fireEvent.keyDown(window, { code: "Control" });
-    fireEvent.click(row("200"));
-    fireEvent.click(row("200"));
-    fireEvent.keyUp(window, { code: "Control" });
-    scrollTo(201);
+    deselectOutOfView({ onContextMenu });
     fireEvent.keyDown(tree(), { key: "F10", code: "F10", shiftKey: true });
     expect(onContextMenu).toHaveBeenCalledOnce();
     expect(onContextMenu.mock.calls[0][0].target).toBe(row("0"));
@@ -573,15 +561,13 @@ describe("Tree keys", () => {
     const Counter = () => {
       const props = Tree.use({ nodes });
       return (
-        <Triggers.Provider>
-          <Tree.Tree {...props} getItem={getItem}>
-            {({ key, ...rest }) => (
-              <Counted key={key} id={key}>
-                <Tree.Item {...rest}>{key}</Tree.Item>
-              </Counted>
-            )}
-          </Tree.Tree>
-        </Triggers.Provider>
+        <Tree.Tree {...props} getItem={getItem}>
+          {({ key, ...rest }) => (
+            <Counted key={key} id={key}>
+              <Tree.Item {...rest}>{key}</Tree.Item>
+            </Counted>
+          )}
+        </Tree.Tree>
       );
     };
     render(<Counter />);
@@ -601,7 +587,7 @@ describe("Tree keys", () => {
     fireEvent.click(row("a"));
     press("ArrowDown");
     press("ArrowDown");
-    fireEvent.keyDown(window, { code: "Shift" });
+    fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
     fireEvent.click(row("d"), { shiftKey: true });
     expect(selected()).toEqual(["c", "d"]);
   });

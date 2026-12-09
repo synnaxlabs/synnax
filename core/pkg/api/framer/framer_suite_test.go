@@ -22,7 +22,6 @@ import (
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
@@ -33,6 +32,7 @@ import (
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
@@ -82,21 +82,15 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	StartRun(store.Run)
 	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 	dist = node.Layer
-	sec := MustSucceed(security.NewProvider(security.ProviderConfig{
-		Insecure: new(true),
-	}))
 	db = node.DB
-	svc = MustOpenContext(service.OpenLayer(ctx, service.LayerConfig{
-		Distribution: node.Layer,
-		Security:     sec,
-		Storage:      store,
+	svc = layer.Start(ctx, node, service.LayerConfig{
+		Storage: store,
 		RootCredentials: auth.Credentials{
 			Username: rootUsername,
 			Password: "p",
 		},
 		SecretsKey: secret.NewEncryptionKey(),
-	}))
-	StartRun(svc.Run)
+	})
 	framerSvc = svc.Framer
 	channelSvc = svc.Channel
 	creator = calctestutil.Creator{DB: db, Channel: channelSvc}

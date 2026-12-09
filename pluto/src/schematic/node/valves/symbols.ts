@@ -9,7 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import type { Names } from "@/schematic/node/builtIns";
+import type { Names } from "@/schematic/node/builtins";
 import { SYMBOL as ANGLED } from "@/schematic/node/valves/Angled";
 import { SYMBOL as ANGLED_RELIEF } from "@/schematic/node/valves/AngledRelief";
 import { SYMBOL as ANGLED_SPRING_LOADED_RELIEF } from "@/schematic/node/valves/AngledSpringLoadedRelief";
@@ -38,8 +38,8 @@ import { SYMBOL as THREE_WAY } from "@/schematic/node/valves/ThreeWay";
 import { SYMBOL as THREE_WAY_BALL } from "@/schematic/node/valves/ThreeWayBall";
 import { SYMBOL as VALVE } from "@/schematic/node/valves/Valve";
 
-/** BUILT_INS maps the name of each built-in symbol to its spec. */
-export const BUILT_INS = {
+/** BUILTINS maps the name of each built-in symbol to its spec. */
+export const BUILTINS = {
   angled_relief_valve: ANGLED_RELIEF,
   angled_spring_loaded_relief_valve: ANGLED_SPRING_LOADED_RELIEF,
   angled_valve: ANGLED,
@@ -112,4 +112,4 @@ export const NAMES = {
   three_way_ball_valve: { name: "Three-way ball", label: "Three-way ball valve" },
   three_way_valve: { name: "Three way", label: "Three way" },
   valve: { name: "Generic", label: "Valve" },
-} as const satisfies Record<keyof typeof BUILT_INS, Names>;
+} as const satisfies Record<keyof typeof BUILTINS, Names>;

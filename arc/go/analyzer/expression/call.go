@@ -138,7 +138,7 @@ func parameterType[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	fnName, name string,
 ) antlr.ParserRuleContext {
-	fn, err := ctx.Scope.Resolve(ctx, fnName)
+	fn, err := ctx.Scope.ResolveCallee(ctx, fnName, "")
 	if err != nil || fn.Root() != ctx.Scope.Root() {
 		return nil
 	}

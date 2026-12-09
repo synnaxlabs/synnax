@@ -55,6 +55,27 @@ describe("Lines.createStore", () => {
     expect(store.line("a")).toBeUndefined();
   });
 
+  it("should notify commit listeners on each commit, also one that changes no line", () => {
+    const store = Lines.createStore();
+    const onCommit = vi.fn();
+    const unsubscribe = store.subscribeCommit(onCommit);
+    store.commit([line("a")]);
+    store.commit([line("a")]);
+    expect(onCommit).toHaveBeenCalledTimes(2);
+    unsubscribe();
+    store.commit([]);
+    expect(onCommit).toHaveBeenCalledTimes(2);
+  });
+
+  it("should report the lines the last commit found no path for", () => {
+    const store = Lines.createStore();
+    store.commit([line("a")], undefined, new Set(["b"]));
+    expect(store.unrouted("b")).toBe(true);
+    expect(store.unrouted("a")).toBe(false);
+    store.commit([line("a"), line("b")]);
+    expect(store.unrouted("b")).toBe(false);
+  });
+
   it("should hold where the lines at each junction meet", () => {
     const store = Lines.createStore();
     const onChange = vi.fn();
@@ -128,5 +149,21 @@ describe("Lines.createStore", () => {
     store.release("a");
     expect(store.slid("a")).toBeUndefined();
     expect(onInput).toHaveBeenCalledTimes(2);
+  });
+
+  it("should hold the junction under the pointer and notify only when it changes", () => {
+    const store = Lines.createStore();
+    const onHot = vi.fn();
+    const onInput = vi.fn();
+    store.subscribeHot(onHot);
+    store.subscribeInput(onInput);
+    expect(store.hot()).toBeNull();
+    store.setHot("j");
+    store.setHot("j");
+    expect(store.hot()).toBe("j");
+    store.setHot(null);
+    expect(store.hot()).toBeNull();
+    expect(onHot).toHaveBeenCalledTimes(2);
+    expect(onInput).not.toHaveBeenCalled();
   });
 });

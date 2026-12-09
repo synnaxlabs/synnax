@@ -44,7 +44,7 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	DB *gorp.DB
 	// Signals is the cluster signals provider. When set, every successful
-	// Writer.Apply broadcasts a ScopedAction onto the sy_lineplot_set channel, and
+	// Writer.Apply broadcasts an actions.Scoped onto the sy_lineplot_set channel, and
 	// deletes flow through sy_lineplot_delete.
 	//
 	// [OPTIONAL] - Defaults to nil, which disables signal broadcasting.
@@ -100,7 +100,7 @@ type Service struct {
 
 // OpenService instantiates a new line plot service using the provided configurations.
 // Each configuration will be used as an override for the previous configuration in the
-// list. See the Config struct for information on which fields should be set.
+// list. See ServiceConfig for the fields to set.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {

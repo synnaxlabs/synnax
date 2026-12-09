@@ -7,6 +7,7 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
@@ -30,6 +31,28 @@ cc_library(
         "//x/cpp/telem",
         "//x/go/telem:telem_grpc",
         "@grpc//:grpc++",
+    ],
+)
+
+cc_binary(
+    name = "codec_bench",
+    srcs = ["codec_bench.cpp"],
+    deps = [
+        ":framer",
+        "//x/cpp/bench:latency",
+        "@google_benchmark//:benchmark_main",
+    ],
+)
+
+cc_binary(
+    name = "framer_bench",
+    srcs = ["framer_bench.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        "//client/cpp:synnax",
+        "//client/cpp/testutil",
+        "//x/cpp/bench:latency",
+        "@google_benchmark//:benchmark",
     ],
 )
 
@@ -67,6 +90,7 @@ cc_test(
     srcs = ["streamer_stream_test.cpp"],
     deps = [
         "//client/cpp/framer",
+        "//client/cpp/testutil",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/testutil",
@@ -79,6 +103,7 @@ cc_test(
     srcs = ["writer_stream_test.cpp"],
     deps = [
         "//client/cpp/framer",
+        "//client/cpp/testutil",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/testutil",

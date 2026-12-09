@@ -11,7 +11,6 @@ import { ethercat } from "@synnaxlabs/client";
 import { DataType } from "@synnaxlabs/x";
 
 import { type Field, sameAddress } from "@/feature/ethercat/device/settings";
-import type { SlaveProperties } from "@/feature/ethercat/device/types";
 
 /** The type of a command on an object that the catalog does not describe. */
 const UNSIGNED: Record<number, DataType> = {
@@ -150,7 +149,10 @@ const decode = (file: Uint8Array): string => {
  */
 export const parseStartupCommands = (
   file: Uint8Array,
-  props: SlaveProperties,
+  props: Pick<
+    ethercat.slave.Slave,
+    "vendorId" | "productCode" | "revision" | "settings"
+  >,
 ): StartupCommands => {
   const doc = new DOMParser().parseFromString(decode(file), "application/xml");
   if (doc.getElementsByTagName("parsererror").length > 0)

@@ -21,7 +21,7 @@ from synnax.ethercat.master.types_gen import (
     RetrieveResponse,
     Where,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, request_where, returns_one, sole
 from x.lists import normalize
 
 SET_CHANNEL = "sy_ethercat_master_set"
@@ -34,10 +34,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     masters: list[Master] = Field(default_factory=list)
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -127,7 +123,7 @@ class Client:
         :param key: Retrieves the one master with this key.
         :param where: A filter tree that the masters must also match.
         :param search_term: A fuzzy search term matched against master names.
-        :param order: Sorts the masters. With no order, they sort by key.
+        :param order: Sorts the masters. With no order, they come in no set order.
         :param limit: The maximum number of masters to retrieve.
         :param after: Retrieves the masters strictly past this position in their order.
         :param include_status: Whether to populate the status of each master.
@@ -156,5 +152,5 @@ class Client:
 
         :param keys: The key of the master to delete, or a list of keys.
         """
-        req = _DeleteRequest(keys=normalize(keys))
+        req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/ethercat/master/delete", req, Empty)

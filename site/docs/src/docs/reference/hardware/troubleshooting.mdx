@@ -136,10 +136,9 @@ the description.
 <Problem.Cause>
 
 The Driver that holds the task runs on an operating system that cannot run the
-integration of the task. NI tasks do not run on macOS, LabJack tasks do not run on
-Linux, and Modbus tasks do not run on NI Linux Real-Time. When you start the task, it
-shows "Failed to configure task", with this text in the description. A task stays on the
-Driver of its device.
+integration of the task. NI tasks do not run on macOS, and LabJack and Modbus tasks do
+not run on NI Linux Real-Time. When you start the task, it shows "Failed to configure
+task", with this text in the description. A task stays on the Driver of its device.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -194,12 +193,13 @@ hardware** under it. Click it to connect the device and select it.
   EtherCAT on Windows needs Npcap. See the setup page of the integration. NI and LabJack
   devices show after the next scan. After you install Npcap,
   [restart the Driver](#restart-the-driver).
-- **Operating system** -> NI devices do not work on macOS. LabJack devices work on
-  Windows and macOS only. See
+- **Operating system** -> NI devices do not work on macOS, and LabJack devices do not
+  work on NI Linux Real-Time. See
   [supported integrations](/reference/hardware#supported-integrations).
 - **LabJack on the network** -> the Driver can take about a minute to find it.
-- **Modbus, OPC UA, and HTTP** -> the Driver does not look for these devices. Connect
-  them by hand. See [connect a device](/reference/hardware/devices#connect-a-device).
+- **Modbus, OPC UA, HTTP, serial, TCP, and UDP** -> the Driver does not look for these
+  devices. Connect them by hand. See
+  [connect a device](/reference/hardware/devices#connect-a-device).
 
 </Problem.Fix>
 </Problem.Body>
@@ -225,14 +225,16 @@ The Driver no longer finds a device that it found before.
 <Problem.Body>
 <Problem.Cause>
 
-The Driver cannot connect to a Modbus, OPC UA, or HTTP device.
+The Driver cannot connect to a Modbus, OPC UA, HTTP, TCP, or serial device.
 
 </Problem.Cause>
 <Problem.Fix>
 
-1. Make sure that the device is on and on the same network as the Driver.
+1. Make sure that the device is on and on the same network as the Driver. For a serial
+   device, check the cable, and close any other program that holds the port.
 2. Right-click the device in the devices toolbar and select **Edit connection**.
-3. Check the address and port, then click **Connect**.
+3. Check the address and port, or the **Port** of a serial device, then click
+   **Connect**.
 
 </Problem.Fix>
 </Problem.Body>

@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { opcua } from "@synnaxlabs/client";
+import { opcua } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { verbs } from "@synnaxlabs/x";
+import { type record, verbs } from "@synnaxlabs/x";
 
 const RESOURCE_NAME = "OPC UA server";
 
@@ -17,8 +17,11 @@ const BASE_QUERY = { includeStatus: true } as const;
 
 export type RetrieveQuery = opcua.server.RetrieveSingleParams;
 
-/** The OPC UA server with the key, with its status, from the typed server table. */
-export const { useResult: useRetrieve } = Flux.createRetrieve<
+/**
+ * The OPC UA server with the key, with its status, from the typed server table. `use`
+ * suspends until it resolves.
+ */
+export const { use, useResult: useRetrieve } = Flux.createRetrieve<
   RetrieveQuery,
   opcua.server.Server
 >({
@@ -28,6 +31,36 @@ export const { useResult: useRetrieve } = Flux.createRetrieve<
   onChange: ({ client, query }, handler) =>
     client.opcua.servers.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.opcua.servers.watch(query).getCached(),
+});
+
+/** The OPC UA servers that match the query, from the typed server table. */
+export const { use: useMultiple } = Flux.createRetrieve<
+  opcua.server.RetrieveRequest,
+  opcua.server.Server[]
+>({
+  name: "OPC UA servers",
+  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
+  retrieve: async ({ client, query }) =>
+    (await client.opcua.servers.watch(query).retrieve()).records,
+  onChange: ({ client, query }, handler) =>
+    client.opcua.servers.watch(query).onChange((w) => handler(w?.records)),
+  getCached: ({ client, query }) =>
+    client.opcua.servers.watch(query).getCached()?.records,
+});
+
+export const { useUpdate: useRename } = Flux.createUpdate<
+  record.KeyedNamed<opcua.server.Key>
+>({
+  name: RESOURCE_NAME,
+  verbs: verbs.RENAME,
+  update: async ({ client, data }) => {
+    const { key, name } = data;
+    await client.opcua.servers.dispatch(
+      key,
+      opcua.server.set({ path: ["name"], value: name }),
+    );
+    return data;
+  },
 });
 
 export type DeleteParams = opcua.server.Key | opcua.server.Key[];

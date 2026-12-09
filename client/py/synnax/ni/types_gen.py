@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from synnax import channel as channel_, device as device__, task
+from synnax import channel as channel_, task
 from synnax.ni import device as device_
 from synnax.ni.range import MinMaxVal
 from x import spatial, telem
@@ -564,7 +564,7 @@ class BaseAIChannel(BaseModel):
         disabled: Is true when the channel is excluded from acquisition.
         channel: Is the Synnax channel that raw samples are written to.
         port: Is the physical port the channel reads from.
-        device: Is the key of the device the channel belongs to.
+        device: Is the key of the device the channel belongs to, if any.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
@@ -572,7 +572,7 @@ class BaseAIChannel(BaseModel):
     disabled: bool = False
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     port: int = Field(default=0, ge=0, le=65535)
-    device: device__.Key = ""
+    device: device_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -604,7 +604,7 @@ class BaseCIChannel(BaseModel):
         disabled: Is true when the channel is excluded from acquisition.
         channel: Is the Synnax channel that raw samples are written to.
         port: Is the physical counter the channel uses.
-        device: Is the key of the device the counter belongs to.
+        device: Is the key of the device the counter belongs to, if any.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
@@ -612,7 +612,7 @@ class BaseCIChannel(BaseModel):
     disabled: bool = False
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     port: int = Field(default=0, ge=0, le=65535)
-    device: device__.Key = ""
+    device: device_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -626,11 +626,13 @@ class BaseAOChannel(BaseModel):
         key: Uniquely identifies the channel within the task.
         disabled: Is true when the channel is excluded from the task.
         port: Is the physical port the channel writes to.
+        device: Is the key of the device the channel belongs to, if any.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
     disabled: bool = False
     port: int = Field(default=0, ge=0, le=65535)
+    device: device_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -646,6 +648,7 @@ class DIChannel(BaseModel):
         disabled: Is true when the channel is excluded from acquisition.
         channel: Is the Synnax channel that raw samples are written to.
         port: Is the physical port the channel reads from.
+        device: Is the key of the device the channel belongs to, if any.
         line: Is the digital line within the port the channel reads from.
     """
 
@@ -654,6 +657,7 @@ class DIChannel(BaseModel):
     disabled: bool = False
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     port: int = Field(default=0, ge=0, le=65535)
+    device: device_.Key | None = None
     line: int = Field(default=0, ge=0, le=31)
 
     @_override
@@ -672,6 +676,7 @@ class DOChannel(BaseModel):
         cmd_channel_name: Is the human-readable name of the command channel.
         state_channel_name: Is the human-readable name of the state channel.
         port: Is the physical port the channel writes to.
+        device: Is the key of the device the channel belongs to, if any.
         line: Is the digital line within the port the channel writes to.
     """
 
@@ -682,6 +687,7 @@ class DOChannel(BaseModel):
     cmd_channel_name: str = ""
     state_channel_name: str = ""
     port: int = Field(default=0, ge=0, le=65535)
+    device: device_.Key | None = None
     line: int = Field(default=0, ge=0, le=31)
 
     @_override
@@ -689,7 +695,7 @@ class DOChannel(BaseModel):
         return hash(self.key)
 
 
-class WriteConfig(task.WriteConfig):
+class WriteConfig(task.PersistConfig):
     """Carries the configuration fields shared by NI write tasks.
 
     Attributes:
@@ -727,10 +733,10 @@ class CommandedAOChannel(BaseModel):
     state_channel_name: str = ""
 
 
-class BuiltInCJC(BaseModel):
+class BuiltinCJC(BaseModel):
     """Reads the reference temperature from the device's own sensor."""
 
-    source: Literal["built_in"] = "built_in"
+    source: Literal["builtin"] = "builtin"
 
 
 class ConstValCJC(BaseModel):
@@ -750,7 +756,7 @@ class ChanCJC(BaseModel):
 # Is the cold-junction compensation for a thermocouple. The source selects where
 # the reference temperature comes from.
 CJC = Annotated[
-    BuiltInCJC | ConstValCJC | ChanCJC,
+    BuiltinCJC | ConstValCJC | ChanCJC,
     Field(discriminator="source"),
 ]
 
@@ -814,11 +820,9 @@ class DigitalReadConfig(task.ReadConfig):
     """Configures an NI digital read task.
 
     Attributes:
-        device: Is the key of the device the task acquires from.
         channels: Are the digital input channels the task acquires.
     """
 
-    device: device__.Key = ""
     channels: list[DIChannel] = Field(default_factory=list)
 
     @_override
@@ -978,7 +982,7 @@ class AITempBuiltinChannel(BaseModel):
     name: str = ""
     disabled: bool = False
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    device: device__.Key = ""
+    device: device_.Key | None = None
     units: TemperatureUnits = "DegC"
 
 
@@ -988,7 +992,7 @@ class AIThermocoupleChannel(BaseAIChannel, MinMaxVal):
     type: Literal["ai_thermocouple"] = "ai_thermocouple"
     units: TemperatureUnits = "DegC"
     thermocouple_type: ThermocoupleType = "J"
-    cjc: CJC = Field(default_factory=lambda: BuiltInCJC(source="built_in"))
+    cjc: CJC = Field(default_factory=lambda: BuiltinCJC(source="builtin"))
 
 
 class AITorqueBridgeTableChannel(

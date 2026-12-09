@@ -30,14 +30,13 @@ class ConnectionPoolTest : public ::testing::Test {
 protected:
     void SetUp() override {
         server_cfg = testutil::ServerConfig::create_default();
-        server_cfg.port = 4845;
         this->server = std::make_unique<testutil::Server>(server_cfg);
         this->server->start();
         ASSERT_TRUE(this->server->wait_until_ready());
+        // Servers made again from server_cfg keep the port.
+        server_cfg.port = this->server->port();
 
-        conn_cfg.endpoint = "opc.tcp://localhost:4845";
-        conn_cfg.security_mode = "None";
-        conn_cfg.security_policy = "None";
+        conn_cfg.endpoint = server->endpoint();
     }
 
     void TearDown() override {
@@ -98,13 +97,12 @@ TEST_F(ConnectionPoolTest, MultipleSimultaneousConnections) {
 /// @brief it should create separate connections for different endpoints.
 TEST_F(ConnectionPoolTest, DifferentEndpoints) {
     testutil::ServerConfig server2_cfg = testutil::ServerConfig::create_default();
-    server2_cfg.port = 4846;
     testutil::Server server2(server2_cfg);
     server2.start();
     ASSERT_TRUE(server2.wait_until_ready());
 
     Config cfg2 = conn_cfg;
-    cfg2.endpoint = "opc.tcp://localhost:4846";
+    cfg2.endpoint = server2.endpoint();
 
     Pool pool(testutil::create_store());
 
@@ -320,7 +318,6 @@ TEST_F(ConnectionPoolTest, ServerStopsDuringAcquire) {
 
     EXPECT_EQ(pool.available_count(conn_cfg.endpoint), 1);
 
-    // Stop server
     this->server->stop();
     this->server.reset();
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -335,7 +332,6 @@ TEST_F(ConnectionPoolTest, ServerStopsDuringAcquire) {
 TEST_F(ConnectionPoolTest, ServerRestartRecovery) {
     Pool pool(testutil::create_store());
 
-    // Create and hold connection
     auto conn1 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
 
     // Restart server while connection is held
@@ -384,7 +380,6 @@ TEST_F(ConnectionPoolTest, ErrorStatusPropagation) {
 TEST_F(ConnectionPoolTest, ConcurrentRecoveryAfterFailure) {
     Pool pool(testutil::create_store());
 
-    // Create initial connections
     {
         auto conn1 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
         auto conn2 = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
@@ -448,13 +443,12 @@ TEST_F(ConnectionPoolTest, ConcurrentRecoveryAfterFailure) {
 ///   update: thread B runs concurrently, completes quickly   → PASS
 TEST_F(ConnectionPoolTest, HealthyEndpointNotBlockedBySlowProbe) {
     testutil::ServerConfig server2_cfg = testutil::ServerConfig::create_default();
-    server2_cfg.port = 4846;
     testutil::Server server2(server2_cfg);
     server2.start();
     ASSERT_TRUE(server2.wait_until_ready());
 
     Config cfg2 = conn_cfg;
-    cfg2.endpoint = "opc.tcp://localhost:4846";
+    cfg2.endpoint = server2.endpoint();
 
     Pool pool(testutil::create_store());
 
@@ -882,15 +876,14 @@ class SessionLimitPoolTest : public ::testing::Test {
 protected:
     void SetUp() override {
         server_cfg = testutil::ServerConfig::create_default();
-        server_cfg.port = 4860;
         server_cfg.max_sessions = 2;
         this->server = std::make_unique<testutil::Server>(server_cfg);
         this->server->start();
         ASSERT_TRUE(this->server->wait_until_ready());
+        // Servers made again from server_cfg keep the port.
+        server_cfg.port = this->server->port();
 
-        conn_cfg.endpoint = "opc.tcp://localhost:4860";
-        conn_cfg.security_mode = "None";
-        conn_cfg.security_policy = "None";
+        conn_cfg.endpoint = server->endpoint();
     }
 
     void TearDown() override {
@@ -970,7 +963,6 @@ TEST_F(SessionLimitPoolTest, ReconnectKeepsSessionCount) {
     // Both should work since we're within the limit
     EXPECT_EQ(pool.size(), 2);
 
-    // Release both
     conn1 = Pool::Connection(nullptr, nullptr, "");
     conn2 = Pool::Connection(nullptr, nullptr, "");
 
@@ -1185,7 +1177,6 @@ TEST_F(SessionLimitPoolTest, CircuitBreakerResetsOnSuccess) {
     for (int i = 0; i < 3; ++i)
         ASSERT_OCCURRED_AS_P(pool.acquire(conn_cfg, "[test] "), errors::UNREACHABLE);
 
-    // Verify breaker is tripped
     {
         auto [conn, err] = pool.acquire(conn_cfg, "[test] ");
         ASSERT_OCCURRED_AS(err, errors::NO_CONNECTION);

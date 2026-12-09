@@ -11,7 +11,6 @@ import "@/schematic/node/general/button/button.css";
 
 import type { schematic } from "@synnaxlabs/client";
 import { Button as Base } from "@synnaxlabs/lyra/button";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { color, TimeSpan } from "@synnaxlabs/x";
 import type { CSSProperties, MouseEventHandler, ReactElement } from "react";
 
@@ -21,6 +20,8 @@ import { Label } from "@/schematic/node/common/label";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { size as nodeSize } from "@/schematic/node/common/size";
 
+const LEFT_BUTTON = 0;
+
 // A context menu swallows a secondary press's release, so momentary would stay pressed.
 const primaryOnly = (
   handler?: MouseEventHandler<HTMLButtonElement>,
@@ -28,7 +29,7 @@ const primaryOnly = (
   handler == null
     ? undefined
     : (e) => {
-        if (e.button === Triggers.MOUSE_LEFT_NUMBER) handler(e);
+        if (e.button === LEFT_BUTTON) handler(e);
       };
 
 interface ButtonProps extends Partial<

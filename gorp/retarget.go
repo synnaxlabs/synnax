@@ -26,15 +26,17 @@ import (
 // reference, in one transaction. Every move applies at once, so two entries can swap
 // their holders. It writes each holder with a checked write and then runs the holder
 // table's OnRewrite. It leaves every entry in place, so the caller can delete the old
-// ones next. RetargetOnly limits it to the references that it accepts.
+// ones next. RetargetOnly limits it to the references that it accepts, RetargetKeep
+// leaves the holders that it accepts, and RetargetFromMissing lets a moved key have no
+// entry.
 //
 // Retarget fails with a validation error when a key moves to itself, when a reference
 // that holds a moved key has no Retarget, when a holder's key would change, when it
 // would rewrite more entries than the DB's MaxDeleteSize, or when a rewritten holder
 // fails its write check. It fails with the error of a reference's Retarget, and with
-// query.ErrNotFound when a key or its target does not exist. It waits for each
-// reference's index to populate, or for ctx to end, and fails with ErrIndexInvalid if
-// one failed to populate.
+// query.ErrNotFound when a target does not exist, or a moved key does not exist without
+// RetargetFromMissing. It waits for each reference's index to populate, or for ctx to
+// end, and fails with ErrIndexInvalid if one failed to populate.
 func (t *Table[K, E]) Retarget(
 	ctx context.Context,
 	tx Tx,
@@ -66,7 +68,11 @@ func (t *Table[K, E]) Retarget(
 	})
 	return inTx(ctx, tx, func(tx Tx) error {
 		for _, f := range froms {
-			for _, k := range []string{f.Key, targets[f].Key} {
+			keys := []string{f.Key, targets[f].Key}
+			if o.fromMissing {
+				keys = keys[1:]
+			}
+			for _, k := range keys {
 				ok, err := t.exists(ctx, tx, k)
 				if err != nil {
 					return err
@@ -208,8 +214,8 @@ func (r *registry) retarget(
 	return nil
 }
 
-// retargetHolders returns each entry that holds one of froms, once, with the references
-// through which it holds them that o moves.
+// retargetHolders returns each entry that holds one of froms and that o does not keep,
+// once, with the references through which it holds them that o moves.
 func (r *registry) retargetHolders(
 	ctx context.Context,
 	tx Tx,
@@ -232,6 +238,9 @@ func (r *registry) retargetHolders(
 			}
 			for _, k := range deps {
 				dep := Target{Table: ref.ownerTable(), Key: k}
+				if o.keep != nil && o.keep(dep) {
+					continue
+				}
 				if !ref.canRetarget() {
 					return nil, errors.Wrapf(
 						validate.ErrValidation,
@@ -274,6 +283,10 @@ type RetargetOption func(*retargetOptions)
 type retargetOptions struct {
 	// only reports whether the call moves the holders of a reference. Nil moves all.
 	only func(ReferenceID) bool
+	// keep reports whether the call leaves a holder on its target. Nil leaves none.
+	keep func(Target) bool
+	// fromMissing lets a moved key have no entry.
+	fromMissing bool
 }
 
 // RetargetOnly makes a Retarget move only the holders of the references that only
@@ -281,6 +294,19 @@ type retargetOptions struct {
 // need not have a Retarget.
 func RetargetOnly(only func(ReferenceID) bool) RetargetOption {
 	return func(o *retargetOptions) { o.only = only }
+}
+
+// RetargetKeep makes a Retarget leave each holder that keep accepts on its target,
+// through every reference. Such a holder need not have a Retarget.
+func RetargetKeep(keep func(holder Target) bool) RetargetOption {
+	return func(o *retargetOptions) { o.keep = keep }
+}
+
+// RetargetFromMissing lets a Retarget move the holders of a key that no entry holds,
+// such as the key of a deleted entry that weak references still hold. The key that it
+// moves to must still exist.
+func RetargetFromMissing() RetargetOption {
+	return func(o *retargetOptions) { o.fromMissing = true }
 }
 
 // RetargetEach returns s with each element whose target to holds as a key pointed at

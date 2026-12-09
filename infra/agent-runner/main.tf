@@ -221,9 +221,38 @@ resource "aws_instance" "seat" {
     runners = var.pools[each.value.pool].runners
   }
   # A new AMI or bootstrap script must not wipe the warm caches or the login. Replace
-  # an instance on purpose with `terraform apply -replace`.
+  # an instance on purpose with `terraform apply -replace`. Settings that must reach
+  # existing seats go in host.sh.
   lifecycle {
     ignore_changes = [ami, user_data]
+  }
+}
+
+resource "aws_ssm_document" "host" {
+  name          = "synnax-agent-seat-host"
+  document_type = "Command"
+  content = jsonencode({
+    schemaVersion = "2.2"
+    description   = "Applies the host settings of an agent seat"
+    mainSteps = [{
+      action = "aws:runShellScript"
+      name   = "host"
+      inputs = { runCommand = split("\n", file("${path.module}/host.sh")) }
+    }]
+  })
+}
+
+# Runs host.sh on each seat when the script or the seats change, and again every 30
+# minutes. A seat that is stopped at the change misses that run, as SSM gives up on it,
+# so the schedule reaches it once it starts.
+resource "aws_ssm_association" "host" {
+  name                = aws_ssm_document.host.name
+  association_name    = "synnax-agent-seat-host"
+  document_version    = aws_ssm_document.host.default_version
+  schedule_expression = "rate(30 minutes)"
+  targets {
+    key    = "InstanceIds"
+    values = [for seat in aws_instance.seat : seat.id]
   }
 }
 

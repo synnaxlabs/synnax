@@ -124,10 +124,10 @@ var _ = Describe("Read task", func() {
 
 	It("Should write record fields stamped by the record", func(ctx SpecContext) {
 		index, data := createIndexed(ctx, telem.Float64T)
-		dev := createDevice(ctx, clusterProperties())
+		dev := createCluster(ctx, clusterProperties())
 		topic := newTopic()
 		dt, t := configure(ctx, kafka.ReadConfig{
-			Device: dev.Key,
+			Device: new(dev.Key),
 			Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 		})
 		start(ctx, dt, t)
@@ -181,10 +181,10 @@ var _ = Describe("Read task", func() {
 			}},
 		}
 		_, data := createIndexed(ctx, telem.Float64T)
-		dev := createDevice(ctx, clusterProperties())
+		dev := createCluster(ctx, clusterProperties())
 		topic := newTopic()
 		dt, t := configure(ctx, kafka.ReadConfig{
-			Device: dev.Key,
+			Device: new(dev.Key),
 			Topics: oneTopic(topic, fieldRecords(ctx, m, level.Base().Key, data)),
 		})
 		start(ctx, dt, t)
@@ -208,10 +208,10 @@ var _ = Describe("Read task", func() {
 			}},
 		}
 		_, data := createIndexed(ctx, telem.Uint16T)
-		dev := createDevice(ctx, clusterProperties())
+		dev := createCluster(ctx, clusterProperties())
 		topic := newTopic()
 		dt, t := configure(ctx, kafka.ReadConfig{
-			Device: dev.Key,
+			Device: new(dev.Key),
 			Topics: oneTopic(topic, fieldRecords(ctx, m, flow.Base().Key, data)),
 		})
 		start(ctx, dt, t)
@@ -245,10 +245,10 @@ var _ = Describe("Read task", func() {
 	It("Should stamp a group without a timestamp field with the Kafka timestamp",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, unstampedRecords(ctx, data)),
 			})
 			start(ctx, dt, t)
@@ -263,10 +263,10 @@ var _ = Describe("Read task", func() {
 	It("Should move a record that repeats a Kafka timestamp past the last stamp",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, unstampedRecords(ctx, data)),
 			})
 			start(ctx, dt, t)
@@ -282,7 +282,7 @@ var _ = Describe("Read task", func() {
 	It("Should skip a later poll's record stamped by Kafka before the last stamp",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := uniqueTopic()
 			Expect(cluster.CreateTopic(topic, 2, nil)).To(Succeed())
 			partitioned := newKafkaClient(
@@ -298,7 +298,7 @@ var _ = Describe("Read task", func() {
 				}).FirstErr()).To(Succeed())
 			}
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, unstampedRecords(ctx, data)),
 			})
 			start(ctx, dt, t)
@@ -318,10 +318,10 @@ var _ = Describe("Read task", func() {
 	It("Should silently skip the replay of records stamped by Kafka",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			cfg := kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, unstampedRecords(ctx, data)),
 			}
 			dt, t := configure(ctx, cfg)
@@ -347,10 +347,10 @@ var _ = Describe("Read task", func() {
 	It("Should write records after the start command's context ends",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 			})
 			cmdCtx, cancel := context.WithCancel(ctx)
@@ -363,10 +363,10 @@ var _ = Describe("Read task", func() {
 
 	It("Should skip a record lacking a field with a warning", func(ctx SpecContext) {
 		index, data := createIndexed(ctx, telem.Float64T)
-		dev := createDevice(ctx, clusterProperties())
+		dev := createCluster(ctx, clusterProperties())
 		topic := newTopic()
 		dt, t := configure(ctx, kafka.ReadConfig{
-			Device: dev.Key,
+			Device: new(dev.Key),
 			Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 		})
 		produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9})
@@ -389,10 +389,10 @@ var _ = Describe("Read task", func() {
 			hold := telem.Second
 			f = newFactory(kafka.FactoryConfig{SkipHold: hold})
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 			})
 			start(ctx, dt, t)
@@ -436,11 +436,11 @@ var _ = Describe("Read task", func() {
 		"Should finish the write in progress when the task stops",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			group := "group-" + topic
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 				Group:  group,
 			})
@@ -466,10 +466,10 @@ var _ = Describe("Read task", func() {
 	It("Should skip a record stamped at or before the last written timestamp",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 			})
 			start(ctx, dt, t)
@@ -491,10 +491,10 @@ var _ = Describe("Read task", func() {
 	It("Should silently skip the replay of stored records on a fresh group",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			cfg := kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 			}
 			dt, t := configure(ctx, cfg)
@@ -517,10 +517,10 @@ var _ = Describe("Read task", func() {
 	It("Should resume from the committed offset after a restart",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 			})
 			start(ctx, dt, t)
@@ -604,10 +604,10 @@ var _ = Describe("Read task", func() {
 	DescribeTable("Should restart a consumer that fails while start is called",
 		func(ctx SpecContext, fail func(context.Context, string)) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 			})
 			// Cleanup runs in reverse, so a failed spec opens the gate before the stop
@@ -649,10 +649,10 @@ var _ = Describe("Read task", func() {
 	DescribeTable("Should release its channels when the consumer fails",
 		func(ctx SpecContext, fail func(context.Context, string)) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 			})
 			start(ctx, dt, t)
@@ -683,10 +683,10 @@ var _ = Describe("Read task", func() {
 	DescribeTable("Should consume again when started after the consumer fails",
 		func(ctx SpecContext, fail func(context.Context, string)) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 			})
 			start(ctx, dt, t)
@@ -709,10 +709,10 @@ var _ = Describe("Read task", func() {
 	It("Should name the topics of the task when the consumer fails to join its group",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 			})
 			DeferCleanup(cluster.Fault(kfake.Fault{
@@ -737,10 +737,10 @@ var _ = Describe("Read task", func() {
 	DescribeTable("Should keep the error status when stopped after the consumer fails",
 		func(ctx SpecContext, fail func(context.Context, string)) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 			})
 			start(ctx, dt, t)
@@ -765,11 +765,11 @@ var _ = Describe("Read task", func() {
 			DeferCleanup(broker.Close)
 			addr := broker.ListenAddrs()[0]
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, kafka.Properties{Brokers: []string{addr}})
+			dev := createCluster(ctx, kafka.Properties{Brokers: []string{addr}})
 			topic := uniqueTopic()
 			Expect(broker.CreateTopic(topic, 1, nil)).To(Succeed())
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, unstampedRecords(ctx, data)),
 			})
 			start(ctx, dt, t)
@@ -823,11 +823,11 @@ var _ = Describe("Read task", func() {
 			DeferCleanup(broker.Close)
 			addr := broker.ListenAddrs()[0]
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, kafka.Properties{Brokers: []string{addr}})
+			dev := createCluster(ctx, kafka.Properties{Brokers: []string{addr}})
 			topic := uniqueTopic()
 			Expect(broker.CreateTopic(topic, 1, nil)).To(Succeed())
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 			})
 			start(ctx, dt, t)
@@ -863,7 +863,7 @@ var _ = Describe("Read task", func() {
 
 	It("Should count the records it reads and skips", func(ctx SpecContext) {
 		index, data := createIndexed(ctx, telem.Float64T)
-		dev := createDevice(ctx, clusterProperties())
+		dev := createCluster(ctx, clusterProperties())
 		topic := newTopic()
 		recs := make([]*kgo.Record, 3)
 		for i := range recs {
@@ -871,7 +871,7 @@ var _ = Describe("Read task", func() {
 		}
 		Expect(producer.ProduceSync(ctx, recs...).FirstErr()).To(Succeed())
 		dt, t := configure(ctx, kafka.ReadConfig{
-			Device: dev.Key,
+			Device: new(dev.Key),
 			Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 		})
 		start(ctx, dt, t)
@@ -892,10 +892,10 @@ var _ = Describe("Read task", func() {
 		indexB, dataB := createIndexed(ctx, telem.Float64T)
 		a, b := stampedMessage("A", nil), stampedMessage("B", nil)
 		ic := createICD(ctx, a, b)
-		dev := createDevice(ctx, clusterProperties())
+		dev := createCluster(ctx, clusterProperties())
 		topic := newTopic()
 		dt, t := configure(ctx, kafka.ReadConfig{
-			Device: dev.Key,
+			Device: new(dev.Key),
 			Topics: oneTopic(topic, []kafka.ReadRecord{
 				record("a", ic, read(a, indexA, dataA)),
 				record("b", ic, read(b, indexB, dataB)),
@@ -913,9 +913,9 @@ var _ = Describe("Read task", func() {
 	It("Should answer start with an error when a none start offset has no commit",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			t := newTask(ctx, kafka.ReadTaskType, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(
 					newTopic(),
 					stampedRecords(ctx, index, data),
@@ -938,9 +938,9 @@ var _ = Describe("Read task", func() {
 	It("Should return the error from Exec for a start it could not answer",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			t := newTask(ctx, kafka.ReadTaskType, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(
 					newTopic(),
 					stampedRecords(ctx, index, data),
@@ -966,10 +966,10 @@ var _ = Describe("Read task", func() {
 	It("Should start with a none start offset once the group has a commit",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			cfg := kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 				Group:  "group-" + topic,
 			}
@@ -1004,10 +1004,10 @@ var _ = Describe("Read task", func() {
 		func(ctx SpecContext) {
 			firstIndex, firstData := createIndexed(ctx, telem.Float64T)
 			secondIndex, secondData := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			first, second := newTopic(), newTopic()
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: []kafka.ReadTopic{
 					stampedTopic(ctx, "t1", first, firstIndex, firstData),
 					stampedTopic(ctx, "t2", second, secondIndex, secondData),
@@ -1035,12 +1035,12 @@ var _ = Describe("Read task", func() {
 		func(ctx SpecContext) {
 			firstIndex, firstData := createIndexed(ctx, telem.Float64T)
 			secondIndex, secondData := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			first, second := newTopic(), newTopic()
 			group := "group-" + newTopic()
 			committed := stampedTopic(ctx, "t1", first, firstIndex, firstData)
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: []kafka.ReadTopic{committed},
 				Group:  group,
 			})
@@ -1050,7 +1050,7 @@ var _ = Describe("Read task", func() {
 			Expect(dt.Stop()).To(Succeed())
 
 			t2 := newTask(ctx, kafka.ReadTaskType, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: []kafka.ReadTopic{
 					committed,
 					stampedTopic(ctx, "t2", second, secondIndex, secondData),
@@ -1075,10 +1075,10 @@ var _ = Describe("Read task", func() {
 
 	It("Should skip a record that is not JSON", func(ctx SpecContext) {
 		index, data := createIndexed(ctx, telem.Float64T)
-		dev := createDevice(ctx, clusterProperties())
+		dev := createCluster(ctx, clusterProperties())
 		topic := newTopic()
 		dt, t := configure(ctx, kafka.ReadConfig{
-			Device: dev.Key,
+			Device: new(dev.Key),
 			Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 		})
 		start(ctx, dt, t)
@@ -1094,10 +1094,10 @@ var _ = Describe("Read task", func() {
 
 	It("Should skip a record that repeats a field's value", func(ctx SpecContext) {
 		index, data := createIndexed(ctx, telem.Float64T)
-		dev := createDevice(ctx, clusterProperties())
+		dev := createCluster(ctx, clusterProperties())
 		topic := newTopic()
 		dt, t := configure(ctx, kafka.ReadConfig{
-			Device: dev.Key,
+			Device: new(dev.Key),
 			Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 		})
 		start(ctx, dt, t)
@@ -1112,7 +1112,7 @@ var _ = Describe("Read task", func() {
 
 	It("Should write one poll's partitions in timestamp order", func(ctx SpecContext) {
 		index, data := createIndexed(ctx, telem.Float64T)
-		dev := createDevice(ctx, clusterProperties())
+		dev := createCluster(ctx, clusterProperties())
 		topic := uniqueTopic()
 		Expect(cluster.CreateTopic(topic, 2, nil)).To(Succeed())
 		partitioned := newKafkaClient(kgo.RecordPartitioner(kgo.ManualPartitioner()))
@@ -1161,7 +1161,7 @@ var _ = Describe("Read task", func() {
 			},
 		)
 		dt, t := configure(ctx, kafka.ReadConfig{
-			Device: dev.Key,
+			Device: new(dev.Key),
 			Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 		})
 		start(ctx, dt, t)
@@ -1178,10 +1178,10 @@ var _ = Describe("Read task", func() {
 	It("Should read a record that repeats a name no field addresses",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 			})
 			start(ctx, dt, t)
@@ -1197,14 +1197,14 @@ var _ = Describe("Read task", func() {
 	It("Should resolve array indexes and escaped tokens in pointers",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			m := jsonMessage("Reading", nil,
 				jsonField("ts", "/t~1s", icd.TimestampJSONField{TimeFormat: unixNs}),
 				jsonField("v", "/vals/1", icd.FloatJSONField{}),
 			)
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, single(ctx, m, index, data)),
 			})
 			start(ctx, dt, t)
@@ -1220,14 +1220,14 @@ var _ = Describe("Read task", func() {
 	It("Should not read an array index written with a leading zero",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			m := jsonMessage("Reading", nil,
 				jsonField("ts", "/ts", icd.TimestampJSONField{TimeFormat: unixNs}),
 				jsonField("v", "/vals/01", icd.FloatJSONField{}),
 			)
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, single(ctx, m, index, data)),
 			})
 			start(ctx, dt, t)
@@ -1245,14 +1245,14 @@ var _ = Describe("Read task", func() {
 
 	It("Should store a nested JSON value in a JSON channel", func(ctx SpecContext) {
 		index, data := createIndexed(ctx, telem.JSONT)
-		dev := createDevice(ctx, clusterProperties())
+		dev := createCluster(ctx, clusterProperties())
 		topic := newTopic()
 		m := jsonMessage("Reading", nil,
 			jsonField("ts", "/ts", icd.TimestampJSONField{TimeFormat: unixNs}),
 			jsonField("v", "/v", icd.JSONJSONField{}),
 		)
 		dt, t := configure(ctx, kafka.ReadConfig{
-			Device: dev.Key,
+			Device: new(dev.Key),
 			Topics: oneTopic(topic, single(ctx, m, index, data)),
 		})
 		start(ctx, dt, t)
@@ -1287,14 +1287,14 @@ var _ = Describe("Read task", func() {
 				jsonField("s", "/s", icd.StringJSONField{}),
 				jsonField("v", "/v", icd.FloatJSONField{}),
 			)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			for _, rec := range records {
 				rec.Topic = topic
 			}
 			Expect(producer.ProduceSync(ctx, records...).FirstErr()).To(Succeed())
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, single(ctx, m, index, text, data)),
 			})
 			start(ctx, dt, t)
@@ -1342,10 +1342,10 @@ var _ = Describe("Read task", func() {
 	It("Should match an object member whose name holds an escape",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(topic, stampedRecords(ctx, index, data)),
 			})
 			start(ctx, dt, t)
@@ -1370,10 +1370,10 @@ var _ = Describe("Read task", func() {
 			jsonField("v", "/v", icd.JSONJSONField{}),
 			jsonField("inner", "/v/a/b", icd.FloatJSONField{}),
 		)
-		dev := createDevice(ctx, clusterProperties())
+		dev := createCluster(ctx, clusterProperties())
 		topic := newTopic()
 		dt, t := configure(ctx, kafka.ReadConfig{
-			Device: dev.Key,
+			Device: new(dev.Key),
 			Topics: oneTopic(topic, single(ctx, m, index, data, inner)),
 		})
 		start(ctx, dt, t)
@@ -1401,11 +1401,11 @@ var _ = Describe("Read task", func() {
 			jsonField("ts", "/ts", icd.TimestampJSONField{TimeFormat: format}),
 			jsonField("v", "/v", v),
 		)
-		dev := createDevice(ctx, clusterProperties())
+		dev := createCluster(ctx, clusterProperties())
 		topic = newTopic()
 		var dtask driver.Task
 		dtask, t = configure(ctx, kafka.ReadConfig{
-			Device: dev.Key,
+			Device: new(dev.Key),
 			Topics: oneTopic(topic, single(ctx, m, index, data)),
 		})
 		start(ctx, dtask, t)
@@ -1471,10 +1471,10 @@ var _ = Describe("Read task", func() {
 				ic := createICD(ctx, temp, pressure)
 				tempIndex, tempData := createIndexed(ctx, telem.Float64T)
 				pressureIndex, pressureData := createIndexed(ctx, telem.Float64T)
-				dev := createDevice(ctx, clusterProperties())
+				dev := createCluster(ctx, clusterProperties())
 				topic := newTopic()
 				dt, t := configure(ctx, kafka.ReadConfig{
-					Device: dev.Key,
+					Device: new(dev.Key),
 					Topics: oneTopic(topic, []kafka.ReadRecord{record("", ic,
 						read(temp, tempIndex, tempData),
 						read(pressure, pressureIndex, pressureData),
@@ -1500,10 +1500,10 @@ var _ = Describe("Read task", func() {
 			temp := stampedMessage("Temperature", typed("temp"))
 			ic := createICD(ctx, temp)
 			index, data := createIndexed(ctx, telem.Float64T)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			topic := newTopic()
 			dt, t := configure(ctx, kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic(
 					topic, []kafka.ReadRecord{record("", ic, read(temp, index, data))},
 				),
@@ -1528,9 +1528,9 @@ var _ = Describe("Read task", func() {
 				firstRec := record("pump", ic, read(m, firstIndex, firstData))
 				secondRec := record("pump", ic, read(m, secondIndex, secondData))
 				firstRec.Key, secondRec.Key = "r1", "r2"
-				dev := createDevice(ctx, clusterProperties())
+				dev := createCluster(ctx, clusterProperties())
 				dt, t := configure(ctx, kafka.ReadConfig{
-					Device: dev.Key,
+					Device: new(dev.Key),
 					Topics: []kafka.ReadTopic{
 						{Key: "t1", Name: first, Records: []kafka.ReadRecord{firstRec}},
 						{
@@ -1573,9 +1573,9 @@ var _ = Describe("Read task", func() {
 				offRec.Key, offRec.Disabled = "r2", true
 				onRec := record("", ic, read(m, index, data))
 				onRec.Key = "r1"
-				dev := createDevice(ctx, clusterProperties())
+				dev := createCluster(ctx, clusterProperties())
 				dt, t := configure(ctx, kafka.ReadConfig{
-					Device: dev.Key,
+					Device: new(dev.Key),
 					Topics: []kafka.ReadTopic{
 						{Key: "t1", Name: on, Records: []kafka.ReadRecord{onRec}},
 						{Key: "t2", Name: off, Records: []kafka.ReadRecord{offRec}},
@@ -1603,10 +1603,10 @@ var _ = Describe("Read task", func() {
 				index, data := createIndexed(ctx, telem.Float64T)
 				keyed := record("a", ic, read(m, keyedIndex, keyedData))
 				keyed.Disabled = true
-				dev := createDevice(ctx, clusterProperties())
+				dev := createCluster(ctx, clusterProperties())
 				topic := newTopic()
 				dt, t := configure(ctx, kafka.ReadConfig{
-					Device: dev.Key,
+					Device: new(dev.Key),
 					Topics: oneTopic(topic, []kafka.ReadRecord{
 						keyed,
 						record("", ic, read(m, index, data)),
@@ -1653,7 +1653,7 @@ var _ = Describe("Read task", func() {
 					},
 				})
 				cfg = kafka.ReadConfig{
-					Device: createDevice(ctx, clusterProperties()).Key,
+					Device: new(createCluster(ctx, clusterProperties()).Key),
 					Topics: oneTopic(topic, []kafka.ReadRecord{rec}),
 				}
 				return cfg, topic, stamped, temp, arrived, level
@@ -1752,9 +1752,9 @@ var _ = Describe("Read task", func() {
 				msg string,
 			) {
 				index, data := createIndexed(ctx, telem.Float64T)
-				dev := createDevice(ctx, clusterProperties())
+				dev := createCluster(ctx, clusterProperties())
 				cfg := kafka.ReadConfig{
-					Device: dev.Key,
+					Device: new(dev.Key),
 					Topics: oneTopic("t", build(ctx, index, data)),
 				}
 				Expect(
@@ -1787,7 +1787,7 @@ var _ = Describe("Read task", func() {
 					ic := createICD(ctx, stampedMessage("Other", nil))
 					return []kafka.ReadRecord{record("", ic, read(m, index, data))}
 				},
-				"does not exist in ICD Plant",
+				"the ICD Plant does not have the message",
 			),
 			Entry(
 				"an ICD that does not exist",
@@ -1804,7 +1804,14 @@ var _ = Describe("Read task", func() {
 					m := stampedMessage("Reading", nil)
 					return []kafka.ReadRecord{record("", createICD(ctx, m))}
 				},
-				"topics.0.records.0: reads no messages",
+				`topics.0.records.0: topic "t": reads no messages`,
+			),
+			Entry("a record with a key that reads no messages",
+				func(ctx context.Context, _, _ channel.Channel) []kafka.ReadRecord {
+					m := stampedMessage("Reading", nil)
+					return []kafka.ReadRecord{record("k", createICD(ctx, m))}
+				},
+				`topics.0.records.0: topic "t": record key "k": reads no messages`,
 			),
 			Entry("a binding with no channel",
 				func(ctx context.Context, index, _ channel.Channel) []kafka.ReadRecord {
@@ -1830,7 +1837,8 @@ var _ = Describe("Read task", func() {
 					return []kafka.ReadRecord{record(
 						"", createICD(ctx, m), icd.ReadMessage{Message: m.Key},
 					)}
-				}, "topics.0.records.0.messages.0: message Reading binds no fields"),
+				}, "topics.0.records.0.messages.0: the task reads no fields of message "+
+					`"Reading"`),
 			Entry("a field whose kind does not convert to its channel",
 				func(ctx context.Context, _, data channel.Channel) []kafka.ReadRecord {
 					m := jsonMessage("Reading", nil,
@@ -1906,9 +1914,9 @@ var _ = Describe("Read task", func() {
 				})).To(Succeed())
 				m := stampedMessage("Reading", nil)
 				ic := createICD(ctx, m)
-				dev := createDevice(ctx, clusterProperties())
+				dev := createCluster(ctx, clusterProperties())
 				cfg := kafka.ReadConfig{
-					Device: dev.Key,
+					Device: new(dev.Key),
 					Topics: oneTopic("t", []kafka.ReadRecord{
 						record("a", ic, read(m, index, data)),
 						record("b", ic, read(m, index, other)),
@@ -1954,9 +1962,9 @@ var _ = Describe("Read task", func() {
 						Bindings: []icd.ReadBinding{bind(m, 1, ch)},
 					}
 				}
-				dev := createDevice(ctx, clusterProperties())
+				dev := createCluster(ctx, clusterProperties())
 				cfg := kafka.ReadConfig{
-					Device: dev.Key,
+					Device: new(dev.Key),
 					Topics: oneTopic("t", []kafka.ReadRecord{
 						record("a", ic, value(data)),
 						record("b", ic, value(other)),
@@ -1988,7 +1996,7 @@ var _ = Describe("Read task", func() {
 
 		DescribeTable(
 			"Should reject invalid topics",
-			func(ctx SpecContext, names []string, msg string) {
+			func(ctx SpecContext, names []string, msg, description string) {
 				index, data := createIndexed(ctx, telem.Float64T)
 				m := stampedMessage("Reading", nil)
 				ic := createICD(ctx, m)
@@ -1999,30 +2007,29 @@ var _ = Describe("Read task", func() {
 				topics[0].Records = []kafka.ReadRecord{
 					record("", ic, read(m, index, data)),
 				}
-				dev := createDevice(ctx, clusterProperties())
-				cfg := kafka.ReadConfig{Device: dev.Key, Topics: topics}
-				Expect(
-					f.ConfigureTask(
-						ctx,
-						newTask(ctx, kafka.ReadTaskType, cfg),
-						"cmd-1",
-					),
-				).
+				dev := createCluster(ctx, clusterProperties())
+				cfg := kafka.ReadConfig{Device: new(dev.Key), Topics: topics}
+				t := newTask(ctx, kafka.ReadTaskType, cfg)
+				Expect(f.ConfigureTask(ctx, t, "cmd-1")).
 					Error().
 					To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring(msg)),
 					))
+				Expect(taskStatus(ctx, t).Description).To(Equal(description))
 			},
 			Entry(
 				"a topic with no name",
 				[]string{"t", ""},
-				"topics.1.name: must not be empty",
+				"topics.1.name: a topic has no name",
+				"A topic has no name. Change the config, then deploy the task.",
 			),
 			Entry(
 				"a repeated topic",
 				[]string{"t", "t"},
 				`topic "t": listed more than once`,
+				`Topic "t": listed more than once. Change the config, then deploy the `+
+					"task.",
 			),
 		)
 
@@ -2031,12 +2038,12 @@ var _ = Describe("Read task", func() {
 			otherIndex, otherData := createIndexed(ctx, telem.Float64T)
 			m := stampedMessage("Reading", nil)
 			ic := createICD(ctx, m)
-			dev := createDevice(ctx, clusterProperties())
+			dev := createCluster(ctx, clusterProperties())
 			first := record("a", ic, read(m, index, data))
 			second := record("a", ic, read(m, otherIndex, otherData))
 			first.Key, second.Key = "r1", "r2"
 			cfg := kafka.ReadConfig{
-				Device: dev.Key,
+				Device: new(dev.Key),
 				Topics: oneTopic("t", []kafka.ReadRecord{first, second}),
 			}
 			Expect(

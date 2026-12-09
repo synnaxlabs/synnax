@@ -12,6 +12,7 @@ package framer_test
 import (
 	"context"
 	"fmt"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -100,7 +101,7 @@ var _ = Describe("Service", func() {
 						DataType: telem.TimestampT,
 					})).To(Succeed())
 				}
-				svc.SetFreeIndexResolver(noFreeIndexes{})
+				svc.SetChannelResolver(noRecords{})
 				StartRun(svc.Run)()
 				w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
 					Keys:           channel.Keys{key},
@@ -119,7 +120,9 @@ var _ = Describe("Service", func() {
 					}
 					Expect(w.Close()).To(Succeed())
 				}()
-				Eventually(written).Should(BeClosed())
+				// A blocked write never ends, so the bound only has to outlast 4,100
+				// writes under the race detector on a loaded runner.
+				Eventually(written).WithTimeout(time.Minute).Should(BeClosed())
 			},
 			Entry("a stored channel", true),
 			Entry("a free channel", false),
@@ -148,6 +151,7 @@ var _ = Describe("Service", func() {
 					DataType: telem.Int64T,
 				},
 			)).To(Succeed())
+			svc.SetChannelResolver(noRecords{})
 		})
 		open := func(
 			ctx SpecContext,
@@ -206,6 +210,56 @@ var _ = Describe("Service", func() {
 			})
 		})
 
+		Describe("ClaimDelete", func() {
+			var (
+				v      = channel.NewKey(1, 3)
+				leased = channel.Keys{v}
+			)
+			BeforeEach(func() {
+				svc.SetChannelResolver(records{v: {
+					Leaseholder: 1,
+					LocalKey:    3,
+					Virtual:     true,
+					DataType:    telem.Float64T,
+				}})
+			})
+			openLeased := func(ctx context.Context) (*framer.Writer, error) {
+				return svc.OpenWriter(ctx, framer.WriterConfig{
+					ControlSubject: low,
+					Keys:           leased,
+					Start:          10 * telem.SecondTS,
+				})
+			}
+
+			It(
+				"Should refuse a claim on a leased virtual channel that a writer holds",
+				func(ctx SpecContext) {
+					w := MustSucceed(openLeased(ctx))
+					Expect(svc.ClaimDelete(leased)).Error().
+						To(MatchError(cesium.ErrOpen))
+					Expect(w.Close()).To(Succeed())
+				},
+			)
+
+			It(
+				"Should make a writer open wait until the claim releases",
+				func(ctx SpecContext) {
+					release := MustSucceed(svc.ClaimDelete(leased))
+					opened := make(chan error, 1)
+					go func() {
+						w, err := openLeased(ctx)
+						if err == nil {
+							err = w.Close()
+						}
+						opened <- err
+					}()
+					Consistently(opened).ShouldNot(Receive())
+					release()
+					Eventually(opened).Should(Receive(BeNil()))
+				},
+			)
+		})
+
 		Describe("DeleteTimeRange", func() {
 			It(
 				"Should name the writer that holds part of the time range",
@@ -241,12 +295,28 @@ var _ = Describe("Service", func() {
 	})
 })
 
-// noFreeIndexes resolves no free channel to an index.
-type noFreeIndexes struct{}
+// records resolves each of its keys to its channel.
+type records map[channel.Key]channel.Channel
 
-func (noFreeIndexes) ResolveFreeIndexes(
+func (r records) Resolve(
+	_ context.Context,
+	keys channel.Keys,
+) (map[channel.Key]channel.Channel, error) {
+	resolved := make(map[channel.Key]channel.Channel, len(keys))
+	for _, k := range keys {
+		if ch, ok := r[k]; ok {
+			resolved[k] = ch
+		}
+	}
+	return resolved, nil
+}
+
+// noRecords resolves no channel to a record.
+type noRecords struct{}
+
+func (noRecords) Resolve(
 	context.Context,
 	channel.Keys,
-) (map[channel.Key]channel.Key, error) {
+) (map[channel.Key]channel.Channel, error) {
 	return nil, nil
 }

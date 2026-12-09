@@ -25,15 +25,21 @@ namespace driver::transport {
 Connection::Connection(Config cfg):
     cfg(std::move(cfg)), backoff(this->cfg.min_backoff) {}
 
+Connection::~Connection() {
+    if (this->reported.has_value()) this->report(Reach::RELEASED, x::errors::NIL);
+}
+
 Connection::Guard::Guard(Connection &conn, const std::uint64_t ticket): conn(conn) {
     std::unique_lock lock(conn.mu);
     conn.cv.wait(lock, [&] { return conn.serving == ticket; });
 }
 
 Connection::Guard::~Guard() {
+    const bool healthy = this->reach == Reach::REACHED;
+    if (this->reach.has_value()) this->conn.report(*this->reach, this->err);
     {
         std::lock_guard lock(this->conn.mu);
-        if (this->healthy) this->conn.backoff = this->conn.cfg.min_backoff;
+        if (healthy) this->conn.backoff = this->conn.cfg.min_backoff;
         this->conn.serving++;
     }
     this->conn.cv.notify_all();
@@ -41,14 +47,19 @@ Connection::Guard::~Guard() {
 
 std::pair<Transport *, x::errors::Error> Connection::Guard::transport() {
     std::lock_guard lock(this->conn.mu);
-    if (this->conn.current == nullptr) return {nullptr, this->conn.err};
-    this->healthy = true;
+    if (this->conn.current == nullptr) {
+        this->reach = Reach::UNREACHED;
+        this->err = this->conn.err;
+        return {nullptr, this->conn.err};
+    }
+    this->reach = Reach::REACHED;
     return {this->conn.current.get(), x::errors::NIL};
 }
 
 void Connection::Guard::fail(const x::errors::Error &err) {
     std::lock_guard lock(this->conn.mu);
-    this->healthy = false;
+    this->reach = Reach::UNREACHED;
+    this->err = err;
     this->conn.current.reset();
     this->conn.failed(err);
 }
@@ -96,6 +107,12 @@ void Connection::failed(const x::errors::Error &err) {
     this->backoff = std::min(this->backoff * 2, this->cfg.max_backoff);
 }
 
+void Connection::report(const Reach reach, const x::errors::Error &err) {
+    if (this->cfg.report == nullptr || this->reported == reach) return;
+    this->reported = reach;
+    this->cfg.report(reach, err);
+}
+
 std::chrono::steady_clock::time_point Connection::retry_at() {
     std::lock_guard lock(this->mu);
     return this->next_open;
@@ -120,8 +137,22 @@ std::pair<std::shared_ptr<Connection>, x::errors::Error> Connections::acquire(
                 ),
             };
         if (conn == nullptr) {
+            if (cfg.report != nullptr)
+                cfg.report = [reports = entry.reports,
+                              created = ++entry.reports->created,
+                              report = std::move(cfg.report)](
+                                 const Reach reach,
+                                 const x::errors::Error &err
+                             ) {
+                    // A released connection can report after the next one opens.
+                    std::lock_guard lock(reports->mu);
+                    if (created < reports->latest) return;
+                    reports->latest = created;
+                    report(reach, err);
+                };
             conn = std::make_shared<Connection>(std::move(cfg));
-            entry = {.conn = conn, .settings = settings};
+            entry.conn = conn;
+            entry.settings = settings;
         }
     }
     auto guard = conn->lock();

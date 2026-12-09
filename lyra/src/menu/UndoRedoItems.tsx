@@ -11,7 +11,7 @@ import type { ReactElement } from "react";
 
 import { Icon } from "@/icon";
 import { Item } from "@/menu/Item";
-import { Triggers } from "@/triggers";
+import { Shortcut } from "@/shortcut";
 
 /** Props for {@link UndoRedoItems}. */
 export interface UndoRedoItemsProps {
@@ -36,7 +36,7 @@ export const UndoRedoItems = ({
       itemKey="undo"
       onClick={undo}
       disabled={!canUndo}
-      triggerIndicator={Triggers.UNDO}
+      shortcut={Shortcut.UNDO_COMMAND}
     >
       <Icon.Undo />
       Undo
@@ -45,7 +45,7 @@ export const UndoRedoItems = ({
       itemKey="redo"
       onClick={redo}
       disabled={!canRedo}
-      triggerIndicator={Triggers.REDO}
+      shortcut={Shortcut.REDO_COMMAND}
     >
       <Icon.Redo />
       Redo

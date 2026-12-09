@@ -22,31 +22,20 @@ func (CreatePayload) Handle(Broker) (Broker, error) {
 
 // Handle applies the set to the broker.
 func (p SetPayload) Handle(b Broker) (Broker, error) {
-	return apply(b, patch.Set(p))
+	return patch.Apply(b, patch.Set(p))
 }
 
 // Handle applies the remove to the broker.
 func (p RemovePayload) Handle(b Broker) (Broker, error) {
-	return apply(b, patch.Remove(p))
+	return patch.Apply(b, patch.Remove(p))
 }
 
 // Handle applies the insert to the broker.
 func (p InsertPayload) Handle(b Broker) (Broker, error) {
-	return apply(b, patch.Insert(p))
+	return patch.Apply(b, patch.Insert(p))
 }
 
 // Handle applies the move to the broker.
 func (p MovePayload) Handle(b Broker) (Broker, error) {
-	return apply(b, patch.Move(p))
-}
-
-func apply[A patch.Action](b Broker, a A) (Broker, error) {
-	c, err := patch.Begin(a)
-	if err == nil {
-		err = b.Patch(c)
-	}
-	if err != nil {
-		return Broker{}, err
-	}
-	return b, nil
+	return patch.Apply(b, patch.Move(p))
 }

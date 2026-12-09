@@ -33,12 +33,21 @@ var _ = Describe("All", func() {
 	})
 
 	It("Should start each code with the letter of its severity", func() {
-		letters := map[protocol.DiagnosticSeverity]byte{
-			protocol.DiagnosticSeverityError:   'E',
-			protocol.DiagnosticSeverityWarning: 'W',
+		letter := func(s protocol.DiagnosticSeverity) byte {
+			switch s {
+			case protocol.DiagnosticSeverityError:
+				return 'E'
+			case protocol.DiagnosticSeverityWarning:
+				return 'W'
+			case protocol.DiagnosticSeverityInformation,
+				protocol.DiagnosticSeverityHint:
+				fallthrough
+			default:
+				return 0
+			}
 		}
 		for _, kind := range codes.All {
-			Expect(kind.Code[0]).To(Equal(letters[kind.Severity]), string(kind.Code))
+			Expect(kind.Code[0]).To(Equal(letter(kind.Severity)), string(kind.Code))
 		}
 	})
 

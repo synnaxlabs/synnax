@@ -7,9 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import copy
+
 import pytest
 
 import synnax as sy
+from freighter.mock import MockUnaryClient
+from synnax.channel.types_gen import RetrieveResponse
 from synnax.state import Latest, State
 
 PRESSURE = sy.channel.Payload(key=12, name="pressure", data_type=sy.DataType.FLOAT32)
@@ -27,7 +31,7 @@ class TestState:
 
     @staticmethod
     def state() -> State:
-        state = State([PRESSURE, TEMPERATURE])
+        state = State({PRESSURE.name: PRESSURE.key, TEMPERATURE.name: TEMPERATURE.key})
         state.update(frame(PRESSURE, [1.5]))
         return state
 
@@ -77,9 +81,27 @@ class TestState:
         with pytest.raises(AttributeError):
             _ = state.humidity
 
+    def test_look_up_a_missing_path_once(self) -> None:
+        """Should ask the Core once for a path that no channel is at, however often
+        handlers read it, while states share their misses.
+        """
+
+        client = MockUnaryClient(
+            responses=[RetrieveResponse(channels=[])],
+            response_errors=[sy.NotFoundError("missing does not exist")],
+        )
+        retriever = sy.channel.Retriever(client=client)
+        missing: set[str] = set()
+        for _ in range(2):
+            state = State({}, retriever, missing)
+            for _ in range(2):
+                with pytest.raises(KeyError):
+                    state["missing"]
+        assert len(client.requests) == 1
+
     def test_update_by_name(self) -> None:
         """Should store a frame entry keyed by name under the channel's key."""
-        state = State([PRESSURE])
+        state = State({PRESSURE.name: PRESSURE.key})
         state.update(
             sy.Frame([PRESSURE.name], [sy.Series([2.5], data_type=sy.DataType.FLOAT32)])
         )
@@ -91,7 +113,7 @@ class TestLatest:
 
     @staticmethod
     def latest() -> Latest:
-        state = State([PRESSURE])
+        state = State({PRESSURE.name: PRESSURE.key})
         state.update(frame(PRESSURE, [1.5, 2.5]))
         return Latest(state)
 
@@ -114,9 +136,19 @@ class TestLatest:
         with pytest.raises(AttributeError):
             _ = latest.humidity
 
+    def test_special_attribute(self) -> None:
+        """Should raise AttributeError for a special attribute without a look up, so
+        that a copy of the latest values works.
+        """
+        client = MockUnaryClient(responses=[], response_errors=[])
+        latest = Latest(State({}, sy.channel.Retriever(client=client)))
+        assert not hasattr(latest, "__array__")
+        assert isinstance(copy.copy(latest), Latest)
+        assert len(client.requests) == 0
+
     def test_follows_updates(self) -> None:
         """Should read from the state's latest frame."""
-        state = State([PRESSURE])
+        state = State({PRESSURE.name: PRESSURE.key})
         latest = Latest(state)
         state.update(frame(PRESSURE, [1.5]))
         state.update(frame(PRESSURE, [4.5]))

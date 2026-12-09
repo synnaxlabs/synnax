@@ -118,6 +118,42 @@ var _ = Describe("Disabled API key method", func() {
 	})
 })
 
+var _ = Describe("Maximum lifetime", func() {
+	const maxLifetime = 30 * telem.Day
+	var capped *apiapikey.Service
+	BeforeEach(func(ctx SpecContext) {
+		other := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(other.Run)
+		capped = MustSucceed(apiapikey.NewService(apiapikey.ServiceConfig{
+			Auth: authSvc,
+			APIKey: MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{
+				DB:          other,
+				MaxLifetime: maxLifetime,
+			})),
+		}))
+	})
+	DescribeTable(
+		"Should refuse a key that outlives the maximum lifetime before it writes",
+		func(ctx SpecContext, expiry func() apikey.Expiry) {
+			Expect(capped.Create(
+				requestCtx(ctx),
+				nil,
+				apiapikey.CreateRequest{Name: "capped", Expiry: expiry()},
+			)).Error().To(MatchError(ContainSubstring("expiry.value: must be at most")))
+		},
+		Entry("a lifetime past the maximum", func() apikey.Expiry {
+			return apikey.Expiry{
+				Variant: apikey.LifetimeExpiry{Value: maxLifetime + telem.Hour},
+			}
+		}),
+		Entry("a time past the maximum", func() apikey.Expiry {
+			return apikey.Expiry{Variant: apikey.AtExpiry{
+				Value: telem.Now().Add(maxLifetime + telem.Hour),
+			}}
+		}),
+	)
+})
+
 var _ = Describe("API keys", func() {
 	var (
 		bob, eng           user.User
@@ -139,9 +175,9 @@ var _ = Describe("API keys", func() {
 		bob = createUser(ctx, "bob-"+uuid.New().String(), "p")
 		eng = createUser(ctx, "eng-"+uuid.New().String(), "p")
 		setBuiltinRole(ctx, eng.Key, "Engineer")
-		bobToken = login(ctx, passwordProof(bob.Name, "p"))
-		engToken = login(ctx, passwordProof(eng.Name, "p"))
-		rootToken = login(ctx, passwordProof(creds.Username, creds.Password))
+		bobToken = logIn(ctx, passwordProof(bob.Name, "p"))
+		engToken = logIn(ctx, passwordProof(eng.Name, "p"))
+		rootToken = logIn(ctx, passwordProof(creds.Username, creds.Password))
 		r := rack.Rack{Name: "rack-" + uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
@@ -158,7 +194,7 @@ var _ = Describe("API keys", func() {
 			Expect(res.Key.Name).To(Equal("ci"))
 			session := MustSucceed(authSvc.Authenticate(
 				ctx,
-				login(ctx, keyProof(res.Token)),
+				logIn(ctx, keyProof(res.Token)),
 			))
 			Expect(session.Subject).To(Equal(bob.ResourceID()))
 			Expect(session.Credential).To(Equal(res.Key.Key))
@@ -167,7 +203,10 @@ var _ = Describe("API keys", func() {
 			expires := telem.Now().Add(telem.TimeSpan(time.Hour))
 			res := MustSucceed(createKey(
 				authed(ctx, bobToken),
-				apiapikey.CreateRequest{Name: "ci", Expires: expires},
+				apiapikey.CreateRequest{
+					Name:   "ci",
+					Expiry: apikey.Expiry{Variant: apikey.AtExpiry{Value: expires}},
+				},
 			))
 			Expect(res.Key.Expires).To(Equal(expires))
 			retrieved := MustSucceed(retrieveKeys(
@@ -188,15 +227,18 @@ var _ = Describe("API keys", func() {
 		It("Should reject an expiry in the past", func(ctx SpecContext) {
 			Expect(createKey(
 				authed(ctx, bobToken),
-				apiapikey.CreateRequest{Name: "ci", Expires: telem.TimeStamp(1)},
+				apiapikey.CreateRequest{
+					Name:   "ci",
+					Expiry: apikey.Expiry{Variant: apikey.AtExpiry{Value: 1}},
+				},
 			)).Error().
-				To(MatchError(ContainSubstring("expires: must be in the future")))
+				To(MatchError(ContainSubstring("expiry.value: must be in the future")))
 		})
 		It("Should let an Engineer create a key for a rack", func(ctx SpecContext) {
 			res := MustSucceed(create(ctx, engToken, rackID))
 			session := MustSucceed(authSvc.Authenticate(
 				ctx,
-				login(ctx, keyProof(res.Token)),
+				logIn(ctx, keyProof(res.Token)),
 			))
 			Expect(session.Subject).To(Equal(rackID))
 		})
@@ -224,7 +266,7 @@ var _ = Describe("API keys", func() {
 		})
 		It("Should deny a rack a key for another rack", func(ctx SpecContext) {
 			own := MustSucceed(create(ctx, rootToken, rackID))
-			rackToken := login(ctx, keyProof(own.Token))
+			rackToken := logIn(ctx, keyProof(own.Token))
 			other := rack.Rack{Name: "rack-" + uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return rackSvc.NewWriter(tx).Create(ctx, &other)
@@ -305,22 +347,22 @@ var _ = Describe("API keys", func() {
 			ctx SpecContext,
 		) {
 			res := MustSucceed(create(ctx, bobToken, resource.ID{}))
-			keyToken := login(ctx, keyProof(res.Token))
+			keyToken := logIn(ctx, keyProof(res.Token))
 			Expect(del(ctx, bobToken, res.Key.Key)).To(Succeed())
 			Expect(authSvc.Authenticate(ctx, keyToken)).Error().
 				To(MatchError(auth.ErrInvalidToken))
 			MustSucceed(authSvc.Authenticate(ctx, bobToken))
-			Expect(authSvc.Login(ctx, keyProof(res.Token))).Error().
+			Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should deny a user deleting another subject's key", func(ctx SpecContext) {
 			res := MustSucceed(create(ctx, rootToken, resource.ID{}))
 			Expect(del(ctx, bobToken, res.Key.Key)).To(MatchError(access.ErrDenied))
-			login(ctx, keyProof(res.Token))
+			logIn(ctx, keyProof(res.Token))
 		})
 		It("Should deny a rack deleting another rack's key", func(ctx SpecContext) {
 			own := MustSucceed(create(ctx, rootToken, rackID))
-			rackToken := login(ctx, keyProof(own.Token))
+			rackToken := logIn(ctx, keyProof(own.Token))
 			other := rack.Rack{Name: "rack-" + uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return rackSvc.NewWriter(tx).Create(ctx, &other)
@@ -334,13 +376,13 @@ var _ = Describe("API keys", func() {
 			res := MustSucceed(create(ctx, rootToken, eng.ResourceID()))
 			grant(ctx, bob.Key, access.ActionDelete, eng.ResourceID())
 			Expect(del(ctx, bobToken, res.Key.Key)).To(Succeed())
-			Expect(authSvc.Login(ctx, keyProof(res.Token))).Error().
+			Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should ignore unknown keys", func(ctx SpecContext) {
 			res := MustSucceed(create(ctx, bobToken, resource.ID{}))
 			Expect(del(ctx, bobToken, uuid.New(), res.Key.Key)).To(Succeed())
-			Expect(authSvc.Login(ctx, keyProof(res.Token))).Error().
+			Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should not end the sessions of a password whose key is sent", func(

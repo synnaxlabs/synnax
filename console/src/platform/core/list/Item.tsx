@@ -23,6 +23,7 @@ import { type DragEvent, memo, type ReactElement, useState } from "react";
 
 import { Connection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
+import { Version } from "@/platform/version";
 import { Session } from "@/session";
 
 /** DOM id of a row's editable name, so {@link Text.edit} can target it. */
@@ -72,7 +73,7 @@ const Base = ({ item, loading, ...rest }: ListItemProps): ReactElement | null =>
   const status = Synnax.useCheckConnection({
     host: item.host,
     port: item.port,
-    secure: item.secure,
+    insecure: item.insecure,
   });
   let statusVariant = status?.variant ?? "disabled";
   let statusMessage =
@@ -123,7 +124,7 @@ const Base = ({ item, loading, ...rest }: ListItemProps): ReactElement | null =>
       <Flex.Box x>
         {status?.details.nodeVersion != null && (
           <Text.Text size="tiny" color={9}>
-            v{status.details.nodeVersion}
+            {Version.format(status.details.nodeVersion)}
           </Text.Text>
         )}
         <Text.Text size="tiny" color={9} overflow="fade" grow>

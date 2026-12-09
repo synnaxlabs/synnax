@@ -4,7 +4,7 @@
     {
       "cmd_channel": 9110,
       "cmd_channel_name": "fixture_ecat_auto_out_cmd",
-      "device": "fixture-ecat-slave-1",
+      "device": "240f0714-e356-544e-8d21-52fb9e087677",
       "disabled": false,
       "key": "ch-ecat-auto-out",
       "name": "fixture_ecat_auto_out",
@@ -17,7 +17,7 @@
       "cmd_channel": 9120,
       "cmd_channel_name": "fixture_ecat_manual_out_cmd",
       "data_type": "uint8",
-      "device": "fixture-ecat-slave-2",
+      "device": "59189710-5de2-5eb6-bc0f-912e1f593655",
       "disabled": true,
       "index": 28688,
       "key": "ch-ecat-manual-out",

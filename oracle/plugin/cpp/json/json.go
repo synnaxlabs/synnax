@@ -46,12 +46,12 @@ var primitiveMapper = cppprimitives.Mapper()
 type Plugin struct{ Options Options }
 
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "json.gen.h",
+		FilenamePattern: "json.gen.h",
 	}
 }
 
@@ -94,7 +94,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			return nil, errors.Wrapf(err, "failed to generate json for %s", outputPath)
 		}
 		resp.Files = append(resp.Files, plugin.File{
-			Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FileNamePattern),
+			Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FilenamePattern),
 			Content: content,
 		})
 	}
@@ -110,7 +110,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		if req.RepoRoot != "" && req.ValidateOutputPath(outputPath) != nil {
 			continue
 		}
-		deletions.Add(fmt.Sprintf("%s/%s", outputPath, p.Options.FileNamePattern))
+		deletions.Add(fmt.Sprintf("%s/%s", outputPath, p.Options.FilenamePattern))
 	}
 	for d := range deletions {
 		resp.Deletions = append(resp.Deletions, d)
@@ -380,7 +380,7 @@ func lessThans(s resolution.Type, table *resolution.Table) []checkData {
 				"!(result.%s < result.%s)", memberName(f), memberName(other),
 			),
 			Key:     f.Name,
-			Message: strconv.Quote(message),
+			Message: literal.CppString(message),
 		})
 	}
 	return checks
@@ -409,7 +409,7 @@ func patternChecks(fields []resolution.Field, data *templateData) []checkData {
 		checks = append(checks, checkData{
 			Invalid:    invalid,
 			Key:        key,
-			Message:    strconv.Quote(message),
+			Message:    literal.CppString(message),
 			Pattern:    `R"re(` + *rules.Pattern + `)re"`,
 			PatternVar: patternVar,
 		})
@@ -438,7 +438,7 @@ func fieldCheck(f resolution.Field, checks *[]checkData) func(invalid, message s
 		*checks = append(*checks, checkData{
 			Invalid: guard + invalid,
 			Key:     casing.FieldSnake(f.Name),
-			Message: strconv.Quote(message),
+			Message: literal.CppString(message),
 		})
 	}
 }
@@ -621,7 +621,7 @@ func listChecks(fields []resolution.Field, data *templateData) []checkData {
 					"%s%ssize() < %d", guard, memberAccess(f), *rules.MinLength,
 				),
 				Key: key,
-				Message: strconv.Quote(
+				Message: literal.CppString(
 					fmt.Sprintf("must hold at least %d items", *rules.MinLength),
 				),
 			})
@@ -686,7 +686,12 @@ func itemChecks(fields []resolution.Field, data *templateData) []checkData {
 		}
 		var body strings.Builder
 		add := func(invalid, message string) {
-			fmt.Fprintf(&body, "if (%s) return %s; ", invalid, strconv.Quote(message))
+			fmt.Fprintf(
+				&body,
+				"if (%s) return %s; ",
+				invalid,
+				literal.CppString(message),
+			)
 		}
 		switch base := resolution.PrimitiveBase(item, data.table); {
 		case !rules.Required:
@@ -1282,8 +1287,7 @@ func (f fieldParser) union(union resolution.Type) string {
 		f.field.Type,
 		f.data.table,
 	); ok {
-		fallback = fmt.Sprintf(
-			"%s{%s{}}",
+		fallback = defaults.InPlaceVariant(
 			f.cppType,
 			cppnaming.QualifiedVariantTypeName(unionType, uv.Variant.Name),
 		)
@@ -1656,7 +1660,7 @@ func jsonDefaultLiteral(field resolution.Field, table *resolution.Table) string 
 	v := *field.Default
 	switch v.Kind {
 	case resolution.ValueKindString:
-		return fmt.Sprintf("%q", v.StringValue)
+		return literal.CppString(v.StringValue)
 	case resolution.ValueKindInt:
 		return strconv.FormatInt(v.IntValue, 10)
 	case resolution.ValueKindFloat:
@@ -1674,7 +1678,7 @@ func jsonDefaultLiteral(field resolution.Field, table *resolution.Table) string 
 			field.Type,
 			table,
 		); ok {
-			return fmt.Sprintf("%q", ev.Variant.StringValue())
+			return literal.CppString(ev.Variant.StringValue())
 		}
 		if v.IdentValue == "true" || v.IdentValue == "false" {
 			return v.IdentValue

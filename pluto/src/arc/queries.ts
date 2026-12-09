@@ -62,6 +62,21 @@ export const {
 
 export const useResultType = createResultSelector(({ type }) => type);
 
+export type RetrieveMultipleQuery = {
+  keys: arc.Key[];
+};
+
+export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<
+  RetrieveMultipleQuery,
+  arc.Arc[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  retrieve: async ({ client, query: { keys } }) => await client.arcs.retrieve(keys),
+  onChange: ({ client, query: { keys } }, handler) =>
+    client.arcs.watch(keys).onChange(handler),
+  getCached: ({ client, query: { keys } }) => client.arcs.watch(keys).getCached(),
+});
+
 export const { useResult: useResultList } = Flux.createRetrieve<
   arc.RetrieveMultipleParams,
   arc.Arc[]
@@ -315,6 +330,8 @@ export interface UseTaskControlsReturn {
   taskRack: rack.Key;
   /** The performance level of the task, or auto when the arc has no task. */
   taskPerformance: arc.task.Performance;
+  /** Whether the task starts when its Driver starts. False when the arc has no task. */
+  taskAutoStart: boolean;
   /** Starts the task. The driver rebuilds from the current config when it drifted. */
   onStart: () => void;
   /** Stops the running instance. */
@@ -384,6 +401,7 @@ export const useTaskControls = (
   const taskRack = tsk?.rack ?? 0;
   const taskPerformance =
     tsk == null ? "auto" : arc.task.performanceZ.parse(tsk.config.performance);
+  const taskAutoStart = tsk?.config.autoStart === true;
   const exec = (type: "start" | "stop") => {
     if (taskKey === "") return;
     cmd.update([{ task: taskKey, type }]);
@@ -396,6 +414,7 @@ export const useTaskControls = (
     taskKey,
     taskRack,
     taskPerformance,
+    taskAutoStart,
     onStart,
     onStop,
     onStartStop,

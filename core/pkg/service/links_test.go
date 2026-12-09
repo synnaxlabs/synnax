@@ -18,20 +18,24 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/graph"
+	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -77,7 +81,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		)
 		c := core{
 			node:    n,
-			layer:   MustSucceed(svctestutil.OpenLayer(ctx, n)),
+			layer:   MustSucceed(svclayer.Open(ctx, n)),
 			db:      n.DB,
 			stopped: new(bool),
 		}
@@ -247,6 +251,57 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		Expect(tableKeys(ctx, c, tbl.Key)).To(Equal(
 			[]channel.Key{0, dead.Key(), live.Key()},
 		))
+	})
+
+	It("Should clear a never-issued key from an Arc graph node, after which the Arc "+
+		"saves and its compile names the input", func(ctx SpecContext) {
+		old := openOld(ctx)
+		live := createChannel(ctx, old)
+		never := distchannel.NewKey(live.Leaseholder, live.LocalKey+1000)
+		g := graph.Graph{
+			Nodes: graph.Nodes{{Key: "source"}, {Key: "sink"}},
+			Edges: graph.Edges{{
+				Key:    "edge",
+				Source: ir.Handle{Node: "source", Param: ir.DefaultOutputParam},
+				Target: ir.Handle{Node: "sink", Param: ir.DefaultInputParam},
+			}},
+			Inputs: map[string]msgpack.EncodedJSON{
+				"source": {"type": "on", "channel": float64(never)},
+				"sink":   {"type": "write", "channel": float64(live.Key())},
+			},
+		}
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Key:    uuid.New(),
+			Name:   "imported",
+			Source: arc.Source{Variant: arc.GraphSource{Graph: g}},
+		}}}
+		key := a.Base().Key
+		Expect(old.db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, a)
+		})).To(Succeed())
+		c := clearLinks(ctx, old)
+		var stored arc.Arc
+		Expect(c.layer.Arc.NewRetrieve().
+			Where(arc.MatchKeys(key)).
+			Entry(&stored).
+			Exec(ctx, c.db)).To(Succeed())
+		src, ok := stored.Base().Source.Variant.(arc.GraphSource)
+		Expect(ok).To(BeTrue())
+		Expect(src.Graph.Inputs["source"]).ToNot(HaveKey("channel"))
+		Expect(src.Graph.Inputs["sink"]).To(HaveKeyWithValue("channel", BeNumerically(
+			"==",
+			live.Key(),
+		)))
+		Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
+			return c.layer.Arc.NewWriter(tx).Apply(ctx, key, arc.NewSetAction(
+				arc.SetPayload{Path: []string{"name"}, Value: "renamed"},
+			))
+		})).To(Succeed())
+		Expect(c.layer.Arc.CompileProgram(ctx, key)).Error().
+			To(MatchError(ContainSubstring(
+				"[E5004]: invalid flow connection: node 'source' (on) missing " +
+					"required input 'channel'",
+			)))
 	})
 
 	It("Should keep a key leased to another node", func(ctx SpecContext) {

@@ -20,6 +20,7 @@
 #include "arc/cpp/ir/ir.h"
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/state/state.h"
+#include "arc/cpp/runtime/testutil/stamps.h"
 #include "arc/cpp/stl/variable/variable.h"
 
 namespace arc::stl::variable {
@@ -162,6 +163,18 @@ emit(const runtime::state::Node &n, T value, const x::telem::TimeStamp seconds) 
     n.mark_fresh(0);
 }
 
+/// @brief writes one sample of data and one timestamp for each value to a node's
+/// first output.
+static void emit_all(
+    const runtime::state::Node &n,
+    const std::vector<int64_t> &values,
+    const std::vector<x::telem::TimeStamp> &stamps
+) {
+    *n.output(0) = x::telem::Series(values);
+    *n.output_time(0) = x::telem::Series(stamps);
+    n.mark_fresh(0);
+}
+
 /// @brief returns a second-precision timestamp.
 static x::telem::TimeStamp seconds(const int64_t v) {
     return x::telem::TimeStamp(v * x::telem::SECOND);
@@ -173,7 +186,20 @@ static runtime::node::Context mark_context(std::vector<size_t> &marked) {
         .cycle = {.elapsed = x::telem::SECOND},
         .mark_changed = [&marked](const size_t i) { marked.push_back(i); },
         .report_error = [](const x::errors::Error &) {},
+        .reserve_stamps = runtime::testutil::reserve_stamps(),
     };
+}
+
+/// @brief expects one distinct, increasing timestamp for each sample of v's output.
+static void expect_a_stamp_per_sample(const runtime::state::Node &v) {
+    const auto &data = v.output(0);
+    const auto &time = v.output_time(0);
+    ASSERT_EQ(time->size(), data->size());
+    for (size_t i = 1; i < time->size(); i++)
+        EXPECT_GT(
+            time->at<x::telem::TimeStamp>(static_cast<int>(i)),
+            time->at<x::telem::TimeStamp>(static_cast<int>(i - 1))
+        );
 }
 
 /// @brief creates a node of the given type over "v" with a declared initial of 42.
@@ -186,8 +212,6 @@ make_register(Program &p, const std::string &node_type) {
         module.create(runtime::node::Config(p.ir(), ir_node, p.node("v")))
     );
 }
-
-// ----- NewSymbols -----
 
 class SymbolShapeTest : public ::testing::TestWithParam<std::string> {};
 
@@ -209,8 +233,6 @@ TEST(VariableSymbolsTest, HandlesExactlyTheTwoVariableSymbols) {
     EXPECT_TRUE(module.handles(stateful_symbol_name));
     EXPECT_FALSE(module.handles("constant"));
 }
-
-// ----- Create -----
 
 TEST(VariableModuleTest, ReturnsNotFoundForAnUnknownNodeType) {
     Program p(register_ir(types::Kind::I64, 42));
@@ -293,8 +315,6 @@ TEST(VariableModuleTest, CreatesANodeForAnEdgeFedStatefulVariable) {
     );
 }
 
-// ----- Register -----
-
 TEST(RegisterTest, EmitsItsPendingInitialValueOnFirstNext) {
     Program p(register_ir(types::Kind::I64, 42));
     std::vector<size_t> marked;
@@ -340,6 +360,20 @@ TEST(RegisterTest, TakesTheNewestValueWhenMultipleArePending) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
 }
 
+/// @brief it should stamp each sample of a feeder's value, so a reader can pair each
+/// sample with its timestamp.
+TEST(RegisterTest, StampsEachSampleOfAFeedersValue) {
+    Program p(register_ir(types::Kind::I64, 42));
+    std::vector<size_t> marked;
+    auto ctx = mark_context(marked);
+    const auto n = make_register(p, "variable");
+    emit_all(p.node("f"), {1, 2, 3}, {seconds(10), seconds(11), seconds(12)});
+    ASSERT_NIL(n->next(ctx));
+    const auto v = p.node("v");
+    EXPECT_EQ(v.output(0)->values<int64_t>(), (std::vector<int64_t>{1, 2, 3}));
+    expect_a_stamp_per_sample(v);
+}
+
 TEST(RegisterTest, DoesNotAliasTheFeedersOutputBuffer) {
     Program p(register_ir(types::Kind::I64, 42));
     std::vector<size_t> marked;
@@ -352,8 +386,6 @@ TEST(RegisterTest, DoesNotAliasTheFeedersOutputBuffer) {
     f.output(0)->set(0, int64_t(9));
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
 }
-
-// ----- Register with a := variable -----
 
 TEST(RegisterScopedTest, RestoresTheInitialValueOnReset) {
     Program p(register_ir(types::Kind::I64, 42));
@@ -409,8 +441,6 @@ TEST(RegisterScopedTest, DoesNotAliasTheInitialValueOnReset) {
     n->reset(ctx);
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{42});
 }
-
-// ----- Register with a $= variable -----
 
 TEST(RegisterStatefulTest, EmitsItsInitialValueOnFirstNext) {
     Program p(register_ir(types::Kind::I64, 42));
@@ -468,8 +498,6 @@ TEST(RegisterStatefulTest, StaysARegisterWhenItsFirstInputHasNoValue) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
 }
 
-// ----- Register with a string variable -----
-
 TEST(RegisterStringTest, InitializesAndEmitsStringValues) {
     Program p(register_ir(types::Kind::String, "hello"));
     std::vector<size_t> marked;
@@ -493,8 +521,6 @@ TEST(RegisterStringTest, InitializesAndEmitsStringValues) {
     n->reset(ctx);
     EXPECT_EQ(p.node("v").output(0)->strings(), std::vector<std::string>{"hello"});
 }
-
-// ----- ExprRead -----
 
 /// @brief creates the deref node over "v" for an edge-fed value param.
 static std::unique_ptr<runtime::node::Node> make_expr_read(Program &p) {
@@ -566,6 +592,20 @@ TEST(ExprReadTest, FiresTheValueAfterAValueLessRePoint) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{9});
 }
 
+/// @brief it should stamp each sample of the dispatcher's value, so a reader can pair
+/// each sample with its timestamp.
+TEST(ExprReadTest, StampsEachSampleOfTheDispatchersValue) {
+    Program p(sole_derivation_ir());
+    std::vector<size_t> marked;
+    auto ctx = mark_context(marked);
+    const auto n = make_expr_read(p);
+    emit_all(p.node("d"), {1, 2, 3}, {seconds(10), seconds(11), seconds(12)});
+    ASSERT_NIL(n->next(ctx));
+    const auto v = p.node("v");
+    EXPECT_EQ(v.output(0)->values<int64_t>(), (std::vector<int64_t>{1, 2, 3}));
+    expect_a_stamp_per_sample(v);
+}
+
 TEST(ExprReadTest, DoesNotAliasTheDispatchersOutputBuffer) {
     Program p(expr_read_ir());
     std::vector<size_t> marked;
@@ -588,8 +628,6 @@ TEST(ExprReadTest, EmitsTheSoleDerivationWhenNoSelInputExists) {
     EXPECT_EQ(marked, std::vector<size_t>{0});
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{5});
 }
-
-// ----- ExprRead Reset -----
 
 TEST(ExprReadResetTest, FiresTheFirstValueAfterAResetAbsorbedInitialSel) {
     Program p(expr_read_ir());

@@ -7,55 +7,67 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
+
 import { Arc } from "@/feature/arc";
 import { Channel } from "@/feature/channel";
 import { Core } from "@/feature/core";
 import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
+import { HTTP } from "@/feature/http";
 import { ICD } from "@/feature/icd";
 import { LabJack } from "@/feature/labjack";
 import { LinePlot } from "@/feature/lineplot";
 import { Link } from "@/feature/link";
 import { Log } from "@/feature/log";
+import { Modbus } from "@/feature/modbus";
 import { NI } from "@/feature/ni";
 import { Project } from "@/feature/project";
 import { Range } from "@/feature/range";
 import { Schematic } from "@/feature/schematic";
+import { Serial } from "@/feature/serial";
 import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
+import { TCP } from "@/feature/tcp";
+import { UDP } from "@/feature/udp";
 import { FLAGS } from "@/flags";
 import { Session } from "@/session";
 
-const useTypedEtherCATLinks = () => ({ ethercat_slave: EtherCAT.Slave.useLink() });
 const useNoLinks = () => ({});
-const useEtherCATLinks = FLAGS.typedEtherCATDevices
-  ? useTypedEtherCATLinks
-  : useNoLinks;
-const useTypedNIDeviceLinks = () => ({ ni_device: NI.Device.useLink() });
-const useNIDeviceLinks = FLAGS.typedNIDevices ? useTypedNIDeviceLinks : useNoLinks;
-const useTypedLabJackDeviceLinks = () => ({ labjack_device: LabJack.Device.useLink() });
-const useLabJackDeviceLinks = FLAGS.typedLabJackDevices
-  ? useTypedLabJackDeviceLinks
-  : useNoLinks;
+const useTypedUDPLinks = () => ({ udp_socket: UDP.Socket.useLink() });
+const useUDPLinks = FLAGS.typedUDPSockets ? useTypedUDPLinks : useNoLinks;
 
-// Keyed by the resource type, the segment after the cluster key in a deep link.
+const DEPS =
+  Session.Runtime.ENGINE === "tauri"
+    ? Link.createTauriDeps({ getCurrent, onOpenUrl })
+    : Link.createWebDeps();
+
 const useLinks = (): void => {
-  Link.useDeep(Core.useLink(), {
-    arc: Arc.useLink(),
-    channel: Channel.useLink(),
-    device: Device.useLink(),
-    ...useEtherCATLinks(),
-    icd: ICD.useLink(),
-    ...useLabJackDeviceLinks(),
-    lineplot: LinePlot.useLink(),
-    log: Log.useLink(),
-    ...useNIDeviceLinks(),
-    project: Project.useLink(),
-    range: Range.useLink(),
-    schematic: Schematic.useLink(),
-    table: Table.useLink(),
-    task: Task.useLink(),
-  });
+  Link.useDeep(
+    Core.useLink(),
+    {
+      arc: Arc.useLink(),
+      channel: Channel.useLink(),
+      device: Device.useLink(),
+      ethercat_slave: EtherCAT.Slave.useLink(),
+      http_server: HTTP.Server.useLink(),
+      icd: ICD.useLink(),
+      labjack_device: LabJack.Device.useLink(),
+      lineplot: LinePlot.useLink(),
+      log: Log.useLink(),
+      modbus_server: Modbus.Server.useLink(),
+      ni_device: NI.Device.useLink(),
+      project: Project.useLink(),
+      range: Range.useLink(),
+      schematic: Schematic.useLink(),
+      serial_port: Serial.Port.useLink(),
+      table: Table.useLink(),
+      task: Task.useLink(),
+      tcp_server: TCP.Server.useLink(),
+      ...useUDPLinks(),
+    },
+    DEPS,
+  );
 };
 
 // Synnax Desktop takes one link, its login, and Account.Guard handles that one.

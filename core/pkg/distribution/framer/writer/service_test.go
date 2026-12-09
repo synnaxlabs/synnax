@@ -10,11 +10,16 @@
 package writer_test
 
 import (
+	"context"
 	"fmt"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -23,7 +28,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Service", func() {
+var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 	var (
 		db        *testDB
 		idx, data cesium.ChannelKey
@@ -32,7 +37,7 @@ var _ = Describe("Service", func() {
 		backfill  = control.Subject{Key: "backfill", Name: "Backfill"}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = mustOpenDBOnFS(ctx, xfs.NewMem())
+		db = openTestDB(ctx, xfs.NewMem(), pointerLog, alamos.Instrumentation{})
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
 		Expect(db.CreateChannel(
@@ -51,7 +56,7 @@ var _ = Describe("Service", func() {
 		ctx SpecContext,
 		subject control.Subject,
 		start telem.TimeStamp,
-		mode cesium.WriterMode,
+		mode writer.Mode,
 	) *storageWriter {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, storageConfig{
@@ -72,30 +77,73 @@ var _ = Describe("Service", func() {
 			))),
 		)
 	}
+	// ofChannel matches an error that the framer raises as the distribution channel
+	// error of the channel with key.
+	ofChannel := func(key cesium.ChannelKey) OmegaMatcher {
+		return MatchError(func(err error) bool {
+			chErr, ok := errors.AsType[channel.Error](err)
+			return ok && chErr.Key == channel.Key(key)
+		}, fmt.Sprintf("a channel error of channel %d", key))
+	}
 	// deleteRange deletes tr from idx and names the holder in a refusal.
 	deleteRange := func(ctx SpecContext, tr telem.TimeRange) error {
-		return db.svc.NameHolder(
-			db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, tr),
-			tr,
-		)
+		return db.svc.NameHolder(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, tr))
 	}
 
 	Describe("Open", func() {
 		It(
-			"Should name the live writer that holds the start of a refused open",
+			"Should name the live writer that holds the nanosecond at the start of a "+
+				"refused persist only open",
 			func(ctx SpecContext) {
-				l := open(ctx, live, 10*telem.SecondTS, cesium.WriterModePersistStream)
+				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
 				start := 15 * telem.SecondTS
 				Expect(db.OpenWriter(ctx, storageConfig{
 					ControlSubject: backfill,
 					Channels:       keys,
 					Start:          start,
-					Mode:           cesium.WriterModePersistOnly,
-				})).Error().To(refusal(
-					start.Range(telem.TimeStampMax),
-					"writer "+live.String(),
+					Mode:           writer.ModePersistOnly,
+				})).Error().To(SatisfyAll(
+					refusal(start.SpanRange(telem.Nanosecond), "writer "+live.String()),
+					ofChannel(idx),
 				))
 				Expect(l.Close()).To(Succeed())
+			},
+		)
+
+		It(
+			"Should name the nanosecond at the time of a refused persist only open "+
+				"with no start",
+			func(ctx SpecContext) {
+				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
+				Expect(db.OpenWriter(ctx, storageConfig{
+					ControlSubject: backfill,
+					Channels:       keys,
+					Mode:           writer.ModePersistOnly,
+				})).Error().To(SatisfyAll(
+					MatchError(control.ErrUnauthorized),
+					MatchError(ContainSubstring(
+						"(1ns) because writer "+live.String()+" holds it",
+					)),
+					ofChannel(idx),
+				))
+				Expect(l.Close()).To(Succeed())
+			},
+		)
+	})
+
+	Describe("Open", func() {
+		It(
+			"Should release its hold on the context when the open fails",
+			func(ctx SpecContext) {
+				parent := &afterFuncContext{
+					Context: context.WithoutCancel(ctx),
+					done:    make(chan struct{}),
+				}
+				Expect(db.svc.Open(parent, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{channel.Key(GenerateChannelKey())},
+				})).Error().To(MatchError(cesium.ErrChannelNotFound))
+				Expect(parent.active.Load()).To(BeZero())
 			},
 		)
 	})
@@ -105,39 +153,70 @@ var _ = Describe("Service", func() {
 			"Should name the persist only writer that holds the time range, not a "+
 				"live writer that opened before it",
 			func(ctx SpecContext) {
-				l := open(ctx, live, 10*telem.SecondTS, cesium.WriterModePersistStream)
+				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
 				MustSucceed(l.Write(ctx, frame(100, 101)))
+				if pointerLog {
+					// The log moves the claim of a live writer at a commit.
+					MustSucceed(l.Commit(ctx))
+				}
 				b := open(
 					ctx,
 					backfill,
 					20*telem.SecondTS,
-					cesium.WriterModePersistOnly,
+					writer.ModePersistOnly,
 				)
 				MustSucceed(b.Write(ctx, frame(20, 25, 30)))
 				MustSucceed(b.Commit(ctx))
 				tr := (20 * telem.SecondTS).Range(30 * telem.SecondTS)
-				Expect(deleteRange(ctx, tr)).
-					To(refusal(tr, "writer "+backfill.String()))
+				Expect(deleteRange(ctx, tr)).To(SatisfyAll(
+					refusal(tr, "writer "+backfill.String()),
+					ofChannel(idx),
+				))
 				Expect(b.Close()).To(Succeed())
 				Expect(l.Close()).To(Succeed())
 			},
 		)
 
-		It(
-			"Should name a live writer whose domain starts before its open",
-			func(ctx SpecContext) {
-				l := open(ctx, live, 10*telem.SecondTS, cesium.WriterModePersistStream)
-				MustSucceed(l.Write(ctx, frame(5, 6)))
-				tr := (5 * telem.SecondTS).Range(6 * telem.SecondTS)
-				Expect(deleteRange(ctx, tr)).To(refusal(tr, "writer "+live.String()))
-				Expect(l.Close()).To(Succeed())
-			},
-		)
+		if pointerLog {
+			It(
+				"Should delete under the samples that a live writer has not committed "+
+					"before its open, and name it once it commits them",
+				func(ctx SpecContext) {
+					l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
+					MustSucceed(l.Write(ctx, frame(5, 6)))
+					tr := (5 * telem.SecondTS).Range(6 * telem.SecondTS)
+					Expect(deleteRange(ctx, tr)).To(Succeed())
+					MustSucceed(l.Commit(ctx))
+					Expect(deleteRange(ctx, tr)).To(SatisfyAll(
+						refusal(tr, "writer "+live.String()),
+						ofChannel(idx),
+					))
+					f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx))
+					Expect(f.Get(idx).Series[0].Data).
+						To(Equal(telem.NewSeriesSecondsTSV(5, 6).Data))
+					Expect(l.Close()).To(Succeed())
+				},
+			)
+		} else {
+			It(
+				"Should name a live writer whose domain starts before its open",
+				func(ctx SpecContext) {
+					l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
+					MustSucceed(l.Write(ctx, frame(5, 6)))
+					tr := (5 * telem.SecondTS).Range(6 * telem.SecondTS)
+					Expect(deleteRange(ctx, tr)).To(SatisfyAll(
+						refusal(tr, "writer "+live.String()),
+						ofChannel(idx),
+					))
+					Expect(l.Close()).To(Succeed())
+				},
+			)
+		}
 
 		It(
 			"Should name the part of the time range that the holder holds",
 			func(ctx SpecContext) {
-				l := open(ctx, live, 10*telem.SecondTS, cesium.WriterModePersistStream)
+				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
 				tr := (5 * telem.SecondTS).Range(30 * telem.SecondTS)
 				Expect(deleteRange(ctx, tr)).To(refusal(
 					(10 * telem.SecondTS).Range(30*telem.SecondTS),
@@ -150,6 +229,7 @@ var _ = Describe("Service", func() {
 		It("Should name a writer with no holder as a writer", func(ctx SpecContext) {
 			w := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
+				Clock:    idx,
 				Start:    10 * telem.SecondTS,
 			}))
 			tr := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
@@ -160,20 +240,20 @@ var _ = Describe("Service", func() {
 		It(
 			"Should keep a refused commit a validation error",
 			func(ctx SpecContext) {
-				l := open(ctx, live, 10*telem.SecondTS, cesium.WriterModePersistStream)
+				l := open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream)
 				w := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
+					Clock:    idx,
 					Start:    1 * telem.SecondTS,
-					Mode:     cesium.WriterModePersistOnly,
+					Bounded:  true,
 				}))
 				MustSucceed2(w.Write(ctx, frame(1, 30), nil))
-				tr := (1 * telem.SecondTS).Range(telem.TimeStampMax)
-				named := func(err error) error { return db.svc.NameHolder(err, tr) }
+				named := func(err error) error { return db.svc.NameHolder(err) }
 				Expect(w.Commit(ctx, nil)).Error().To(WithTransform(named, SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(fmt.Sprintf(
 						"cannot write to time range %v because writer %v holds it",
-						(10*telem.SecondTS).Range(telem.TimeStampMax),
+						(10*telem.SecondTS).Range(30*telem.SecondTS+1),
 						live,
 					))),
 				)))
@@ -184,11 +264,29 @@ var _ = Describe("Service", func() {
 
 		It("Should return an error that no writer holds unchanged", func() {
 			err := errors.New("cat")
-			Expect(db.svc.NameHolder(err, telem.TimeRangeMax)).To(BeIdenticalTo(err))
+			Expect(db.svc.NameHolder(err)).To(BeIdenticalTo(err))
 		})
 
 		It("Should return nil for nil", func() {
-			Expect(db.svc.NameHolder(nil, telem.TimeRangeMax)).To(Succeed())
+			Expect(db.svc.NameHolder(nil)).To(Succeed())
 		})
 	})
-})
+},
+	Entry("on the old layout", false),
+	Entry("on the pointer log layout", true),
+)
+
+// afterFuncContext is a context that never ends. It counts the functions that derived
+// contexts register with AfterFunc and do not yet stop.
+type afterFuncContext struct {
+	context.Context
+	done   chan struct{}
+	active atomic.Int32
+}
+
+func (c *afterFuncContext) Done() <-chan struct{} { return c.done }
+
+func (c *afterFuncContext) AfterFunc(func()) func() bool {
+	c.active.Add(1)
+	return func() bool { return c.active.Add(-1) >= 0 }
+}

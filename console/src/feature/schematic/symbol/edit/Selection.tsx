@@ -13,8 +13,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { Schematic } from "@synnaxlabs/pluto";
+import { Diagram, Schematic } from "@synnaxlabs/pluto";
 import { id } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
@@ -156,7 +155,7 @@ export const MenuItems = ({ members, actions }: MenuItemsProps): ReactElement =>
         <Menu.Item
           itemKey="make"
           onClick={() => actions.make(shapes)}
-          triggerIndicator={Triggers.GROUP}
+          shortcut={Diagram.GROUP_COMMAND}
         >
           <Icon.Add />
           Make part

@@ -173,13 +173,13 @@ var _ = Describe("Set", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		bob = createUser(ctx, "bob-"+uuid.New().String(), "old")
-		bobToken = login(ctx, passwordProof(bob.Name, "old"))
-		rootToken = login(ctx, passwordProof(creds.Username, creds.Password))
+		bobToken = logIn(ctx, passwordProof(bob.Name, "old"))
+		rootToken = logIn(ctx, passwordProof(creds.Username, creds.Password))
 	})
 	It("Should replace the caller's session when it sets its own password", func(
 		ctx SpecContext,
 	) {
-		other := login(ctx, passwordProof(bob.Name, "old"))
+		other := logIn(ctx, passwordProof(bob.Name, "old"))
 		res := MustSucceed(set(ctx, bobToken, apipassword.SetRequest{
 			Password:        "new",
 			CurrentPassword: "old",
@@ -191,7 +191,7 @@ var _ = Describe("Set", func() {
 			Expect(authSvc.Authenticate(ctx, token)).Error().
 				To(MatchError(auth.ErrInvalidToken))
 		}
-		login(ctx, passwordProof(bob.Name, "new"))
+		logIn(ctx, passwordProof(bob.Name, "new"))
 	})
 	It("Should put the caller's new token in a cookie when asked", func(
 		ctx SpecContext,
@@ -211,7 +211,7 @@ var _ = Describe("Set", func() {
 	It("Should open no session for a caller logged in with an API key", func(
 		ctx SpecContext,
 	) {
-		keyToken := login(ctx, keyProof(createKey(ctx, bob.ResourceID())))
+		keyToken := logIn(ctx, keyProof(createKey(ctx, bob.ResourceID())))
 		res := MustSucceed(set(ctx, keyToken, apipassword.SetRequest{
 			Password:        "new",
 			CurrentPassword: "old",
@@ -228,14 +228,14 @@ var _ = Describe("Set", func() {
 			Password:        "new",
 			CurrentPassword: "wrong",
 		})).Error().To(MatchError(auth.ErrInvalidCredentials))
-		login(ctx, passwordProof(bob.Name, "old"))
+		logIn(ctx, passwordProof(bob.Name, "old"))
 	})
 	It("Should refuse the caller's own password without the current one", func(
 		ctx SpecContext,
 	) {
 		Expect(set(ctx, bobToken, apipassword.SetRequest{Password: "new"})).
 			Error().To(MatchError(ContainSubstring("password: required")))
-		login(ctx, passwordProof(bob.Name, "old"))
+		logIn(ctx, passwordProof(bob.Name, "old"))
 	})
 	It("Should let the owner set another user's password", func(ctx SpecContext) {
 		Expect(set(ctx, rootToken, apipassword.SetRequest{
@@ -243,7 +243,7 @@ var _ = Describe("Set", func() {
 			Password: "new",
 		})).To(Equal(apipassword.SetResponse{}))
 		MustSucceed(authSvc.Authenticate(ctx, rootToken))
-		login(ctx, passwordProof(bob.Name, "new"))
+		logIn(ctx, passwordProof(bob.Name, "new"))
 		Expect(authSvc.Authenticate(ctx, bobToken)).Error().
 			To(MatchError(auth.ErrInvalidToken))
 	})
@@ -256,14 +256,14 @@ var _ = Describe("Set", func() {
 				Subject:  eng.ResourceID(),
 				Password: "new",
 			})).To(Equal(apipassword.SetResponse{}))
-			login(ctx, passwordProof(eng.Name, "new"))
+			logIn(ctx, passwordProof(eng.Name, "new"))
 		},
 	)
 	It(
 		"Should require delete on a signed-in user to set its password",
 		func(ctx SpecContext) {
 			eng := createUser(ctx, "eng-"+uuid.New().String(), "p")
-			engToken := login(ctx, passwordProof(eng.Name, "p"))
+			engToken := logIn(ctx, passwordProof(eng.Name, "p"))
 			grant(ctx, bob.Key, access.ActionUpdate, eng.ResourceID())
 			req := apipassword.SetRequest{
 				Subject:  eng.ResourceID(),
@@ -324,8 +324,8 @@ var _ = Describe("Create", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		bob = createUser(ctx, "bob-"+uuid.New().String(), "old")
-		bobToken = login(ctx, passwordProof(bob.Name, "old"))
-		rootToken = login(ctx, passwordProof(creds.Username, creds.Password))
+		bobToken = logIn(ctx, passwordProof(bob.Name, "old"))
+		rootToken = logIn(ctx, passwordProof(creds.Username, creds.Password))
 		nopass = MustSucceed(rbactestutil.CreateUser(
 			ctx,
 			db,
@@ -339,14 +339,14 @@ var _ = Describe("Create", func() {
 			Subject:  nopass.ResourceID(),
 			Username: nopass.Name, Password: "p",
 		})).Error().ToNot(HaveOccurred())
-		login(ctx, passwordProof(nopass.Name, "p"))
+		logIn(ctx, passwordProof(nopass.Name, "p"))
 	})
 	It("Should let a user give itself its first password", func(ctx SpecContext) {
-		token := login(ctx, keyProof(createKey(ctx, nopass.ResourceID())))
+		token := logIn(ctx, keyProof(createKey(ctx, nopass.ResourceID())))
 		Expect(create(ctx, token, apipassword.CreateRequest{
 			Username: nopass.Name, Password: "p",
 		})).Error().ToNot(HaveOccurred())
-		login(ctx, passwordProof(nopass.Name, "p"))
+		logIn(ctx, passwordProof(nopass.Name, "p"))
 	})
 	It("Should deny a user giving another user a password", func(ctx SpecContext) {
 		Expect(create(ctx, bobToken, apipassword.CreateRequest{
@@ -449,8 +449,8 @@ var _ = Describe("Passwords", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		bob = createUser(ctx, "bob-"+uuid.New().String(), "p")
-		bobToken = login(ctx, passwordProof(bob.Name, "p"))
-		rootToken = login(ctx, passwordProof(creds.Username, creds.Password))
+		bobToken = logIn(ctx, passwordProof(bob.Name, "p"))
+		rootToken = logIn(ctx, passwordProof(creds.Username, creds.Password))
 	})
 	Describe("Retrieve", func() {
 		retrieve := func(
@@ -538,9 +538,9 @@ var _ = Describe("Passwords", func() {
 			username := "renamed-" + uuid.New().String()
 			Expect(rename(ctx, rootToken, keyOf(ctx, bob.ResourceID()), username)).
 				To(Succeed())
-			login(ctx, passwordProof(username, "p"))
+			logIn(ctx, passwordProof(username, "p"))
 			MustSucceed(authSvc.Authenticate(ctx, bobToken))
-			Expect(authSvc.Login(ctx, passwordProof(bob.Name, "p"))).Error().
+			Expect(authSvc.LogIn(ctx, passwordProof(bob.Name, "p"))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should let a user that may update itself rename its own password", func(
@@ -558,7 +558,7 @@ var _ = Describe("Passwords", func() {
 			username := "self-" + uuid.New().String()
 			Expect(rename(ctx, bobToken, keyOf(ctx, bob.ResourceID()), username)).
 				To(Succeed())
-			login(ctx, passwordProof(username, "p"))
+			logIn(ctx, passwordProof(username, "p"))
 		})
 		It("Should deny a self-rename without update on the user", func(
 			ctx SpecContext,
@@ -569,12 +569,12 @@ var _ = Describe("Passwords", func() {
 				keyOf(ctx, bob.ResourceID()),
 				"self-"+uuid.New().String(),
 			)).To(MatchError(access.ErrDenied))
-			login(ctx, passwordProof(bob.Name, "p"))
+			logIn(ctx, passwordProof(bob.Name, "p"))
 		})
 		It("Should keep the username when it does not change", func(ctx SpecContext) {
 			Expect(rename(ctx, rootToken, keyOf(ctx, bob.ResourceID()), bob.Name)).
 				To(Succeed())
-			login(ctx, passwordProof(bob.Name, "p"))
+			logIn(ctx, passwordProof(bob.Name, "p"))
 		})
 		It("Should refuse a username another user holds", func(ctx SpecContext) {
 			Expect(rename(
@@ -593,7 +593,7 @@ var _ = Describe("Passwords", func() {
 				keyOf(ctx, root.ResourceID()),
 				"taken-"+uuid.New().String(),
 			)).To(MatchError(access.ErrDenied))
-			login(ctx, passwordProof(creds.Username, creds.Password))
+			logIn(ctx, passwordProof(creds.Username, creds.Password))
 		})
 		It("Should report a password that does not exist as not found", func(
 			ctx SpecContext,

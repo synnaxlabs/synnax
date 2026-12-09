@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/arc/compiler/resolve"
 	. "github.com/synnaxlabs/arc/compiler/testutil"
 	. "github.com/synnaxlabs/arc/compiler/wasm"
-	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
@@ -390,8 +389,20 @@ var _ = Describe("Identifier Compilation", func() {
 			Entry("u8", types.U8(), uint8(9), []any{OpI32Const, int32(9)}),
 			Entry("u16", types.U16(), uint16(10), []any{OpI32Const, int32(10)}),
 			Entry("u32", types.U32(), uint32(11), []any{OpI32Const, int32(11)}),
+			Entry(
+				"u32 above the i32 maximum",
+				types.U32(),
+				uint32(4000000000),
+				[]any{OpI32Const, int32(-294967296)},
+			),
 			Entry("i64", types.I64(), int64(42), []any{OpI64Const, int64(42)}),
 			Entry("u64", types.U64(), uint64(43), []any{OpI64Const, int64(43)}),
+			Entry(
+				"u64 above the i64 maximum",
+				types.U64(),
+				uint64(math.MaxUint64),
+				[]any{OpI64Const, int64(-1)},
+			),
 			Entry("f32", types.F32(), float32(1.5), []any{OpF32Const, float32(1.5)}),
 			Entry("f64", types.F64(), 2.5, []any{OpF64Const, 2.5}),
 			Entry(
@@ -433,6 +444,27 @@ var _ = Describe("Identifier Compilation", func() {
 			Entry("i64 type, string value", types.I64(), "x", "cannot fold"),
 			Entry("f32 type, string value", types.F32(), "x", "cannot fold"),
 			Entry("f64 type, string value", types.F64(), "x", "cannot fold"),
+			Entry("i8 type, out-of-range value", types.I8(), int64(300), "cannot fold"),
+			Entry(
+				"i16 type, out-of-range value",
+				types.I16(),
+				int64(math.MinInt16)-1,
+				"cannot fold",
+			),
+			Entry(
+				"i32 type, out-of-range value",
+				types.I32(),
+				int64(1<<40),
+				"cannot fold",
+			),
+			Entry("u8 type, out-of-range value", types.U8(), int64(256), "cannot fold"),
+			Entry(
+				"u16 type, out-of-range value",
+				types.U16(),
+				int64(70000),
+				"cannot fold",
+			),
+			Entry("u32 type, negative value", types.U32(), int64(-1), "cannot fold"),
 			Entry(
 				"unfoldable series type",
 				types.Series(types.F64()),
@@ -677,16 +709,7 @@ var _ = Describe("Identifier Compilation", func() {
 				ctx := NewContext(bCtx)
 				ctx.Resolver.RegisterLocal("getVal", 5)
 
-				funcType := types.Function(types.FunctionProperties{
-					Outputs: types.Params{
-						{Name: ir.DefaultOutputParam, Type: types.I64()},
-					},
-				})
-				MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-					Name: "getVal",
-					Kind: symbol.KindFunction,
-					Type: funcType,
-				}))
+				MustSucceed(ctx.Scope.Add(ctx, funcSymbol("getVal", types.I64())))
 
 				byteCode, exprType := compileWithCtx(ctx, "getVal()")
 				Expect(byteCode).To(MatchOpcodes(OpCall, uint32(5)))
@@ -698,18 +721,12 @@ var _ = Describe("Identifier Compilation", func() {
 			ctx := NewContext(bCtx)
 			ctx.Resolver.RegisterLocal("add", 3)
 
-			funcType := types.Function(types.FunctionProperties{
-				Inputs: types.Params{
-					{Name: "a", Type: types.I64()},
-					{Name: "b", Type: types.I64()},
-				},
-				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.I64()}},
-			})
-			MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-				Name: "add",
-				Kind: symbol.KindFunction,
-				Type: funcType,
-			}))
+			MustSucceed(ctx.Scope.Add(ctx, funcSymbol(
+				"add",
+				types.I64(),
+				types.Param{Name: "a", Type: types.I64()},
+				types.Param{Name: "b", Type: types.I64()},
+			)))
 
 			byteCode, exprType := compileWithCtx(ctx, "add(10, 32)")
 			Expect(byteCode).To(MatchOpcodes(
@@ -725,33 +742,12 @@ var _ = Describe("Identifier Compilation", func() {
 			ctx.Resolver.RegisterLocal("inner", 2)
 			ctx.Resolver.RegisterLocal("outer", 3)
 
-			innerType := types.Function(types.FunctionProperties{
-				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.I64()}},
-			})
-			outerType := types.Function(types.FunctionProperties{
-				Inputs:  types.Params{{Name: "x", Type: types.I64()}},
-				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.I64()}},
-			})
-			MustSucceed(
-				ctx.Scope.Add(
-					ctx,
-					symbol.Symbol{
-						Name: "inner",
-						Kind: symbol.KindFunction,
-						Type: innerType,
-					},
-				),
-			)
-			MustSucceed(
-				ctx.Scope.Add(
-					ctx,
-					symbol.Symbol{
-						Name: "outer",
-						Kind: symbol.KindFunction,
-						Type: outerType,
-					},
-				),
-			)
+			MustSucceed(ctx.Scope.Add(ctx, funcSymbol("inner", types.I64())))
+			MustSucceed(ctx.Scope.Add(ctx, funcSymbol(
+				"outer",
+				types.I64(),
+				types.Param{Name: "x", Type: types.I64()},
+			)))
 
 			byteCode, exprType := compileWithCtx(ctx, "outer(inner())")
 			Expect(byteCode).To(MatchOpcodes(
@@ -765,14 +761,7 @@ var _ = Describe("Identifier Compilation", func() {
 			ctx := NewContext(bCtx)
 			ctx.Resolver.RegisterLocal("getValue", 7)
 
-			funcType := types.Function(types.FunctionProperties{
-				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.I64()}},
-			})
-			MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-				Name: "getValue",
-				Kind: symbol.KindFunction,
-				Type: funcType,
-			}))
+			MustSucceed(ctx.Scope.Add(ctx, funcSymbol("getValue", types.I64())))
 
 			byteCode, exprType := compileWithCtx(ctx, "getValue() + 5")
 			Expect(byteCode).To(MatchOpcodes(

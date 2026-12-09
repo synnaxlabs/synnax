@@ -62,7 +62,7 @@ type node struct {
 	// entries and data are what a call sees. durableEntries and durable are what a
 	// crash keeps.
 	entries, durableEntries map[string]*node
-	data, durable           []byte
+	data, durable           content
 	// dirty holds each block whose bytes or length changed since the last Sync.
 	dirty blocks
 	// written holds the ranges that writes and changes of the length put in the file
@@ -138,7 +138,7 @@ func (i info) Mode() os.FileMode {
 func (n *node) info(name string) info {
 	return info{
 		name:    name,
-		size:    int64(len(n.data)),
+		size:    n.data.size,
 		modTime: n.modTime,
 		stat:    Stat{ID: n.id, Syncs: n.syncs, Synced: slices.Clone(n.synced)},
 		dir:     n.dir,

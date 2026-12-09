@@ -101,8 +101,10 @@ export const Frame = ({ itemKey, hint, children }: FrameProps): ReactElement | n
 export interface StatusProps {
   status: string;
   loading: boolean;
-  /** How long a listen takes. The progress bar fills over it. */
+  /** The longest time that a listen takes. The progress bar fills over it. */
   duration?: CrudeTimeSpan;
+  /** Names the button that calls onListen. */
+  listenLabel?: string;
   onListen: () => void;
 }
 
@@ -111,6 +113,7 @@ export const Status = ({
   status,
   loading,
   duration,
+  listenLabel = "Listen again",
   onListen,
 }: StatusProps): ReactElement => (
   <Portal.In itemKey={useFrameContext("Picker.Status")}>
@@ -121,8 +124,8 @@ export const Status = ({
       <Button.Button
         variant="text"
         size="small"
-        tooltip="Listen again"
-        aria-label="Listen again"
+        tooltip={listenLabel}
+        aria-label={listenLabel}
         disabled={loading}
         onClick={onListen}
       >
@@ -139,7 +142,7 @@ export const Status = ({
   </Portal.In>
 );
 
-/** The column that lists what the broker publishes. */
+/** The column that lists what the user can pick, such as topics or endpoints. */
 export const Side = ({ children }: PropsWithChildren): ReactElement => (
   <Flex.Box y empty className={CSS.BE("icd-picker", "side")}>
     {children}

@@ -16,6 +16,16 @@ import { Panel } from "@/feature/panel";
 import { Session } from "@/session";
 import { createTestStore, renderHookWithConsole } from "@/testutil";
 
+const selectNewWindow = (
+  state: Session.State,
+): Session.Panel.WindowState | undefined => {
+  const win = Drift.selectWindows(state).find(
+    ({ key, reserved }) => key !== Drift.MAIN_WINDOW && reserved,
+  );
+  expect(win).toBeDefined();
+  return state.panels.windows[win!.key];
+};
+
 describe("useOpenWindow", () => {
   it("should open a window seeded to show the given panel", async () => {
     const panelKey = uuid.create();
@@ -23,12 +33,7 @@ describe("useOpenWindow", () => {
     act(() => result.current(panelKey));
 
     await waitFor(() => {
-      const state = store.getState();
-      const win = Drift.selectWindows(state).find(
-        ({ key, reserved }) => key !== Drift.MAIN_WINDOW && reserved,
-      );
-      expect(win).toBeDefined();
-      expect(state.panels.windows[win!.key]?.selected).toEqual(panelKey);
+      expect(selectNewWindow(store.getState())?.selected).toEqual(panelKey);
     });
   });
 
@@ -37,12 +42,7 @@ describe("useOpenWindow", () => {
     act(() => result.current());
 
     await waitFor(() => {
-      const state = store.getState();
-      const win = Drift.selectWindows(state).find(
-        ({ key, reserved }) => key !== Drift.MAIN_WINDOW && reserved,
-      );
-      expect(win).toBeDefined();
-      expect(state.panels.windows[win!.key]).toBeUndefined();
+      expect(selectNewWindow(store.getState())).toBeUndefined();
     });
   });
 
@@ -55,12 +55,7 @@ describe("useOpenWindow", () => {
     act(() => result.current(panelKey));
 
     await waitFor(() => {
-      const state = store.getState();
-      const win = Drift.selectWindows(state).find(
-        ({ key, reserved }) => key !== Drift.MAIN_WINDOW && reserved,
-      );
-      expect(win).toBeDefined();
-      expect(state.panels.windows[win!.key]?.selected).toEqual(panelKey);
+      expect(selectNewWindow(store.getState())?.selected).toEqual(panelKey);
     });
   });
 

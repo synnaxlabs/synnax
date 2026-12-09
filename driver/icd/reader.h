@@ -89,6 +89,14 @@ private:
     /// @brief failed holds the failures of the last read.
     std::vector<Failure> failed;
 
+    /// @brief adds to fr the samples of the last decode of message msg, as read does.
+    void
+    add(std::size_t msg,
+        x::telem::TimeStamp received,
+        x::telem::Frame &fr,
+        std::size_t cap,
+        bool nan_filled);
+
     /// @brief sets the channels, the index groups, and the index field of m from the
     /// bindings of rm, which reads msg, and returns the codec binding of each.
     static std::pair<std::vector<codec::Binding>, x::errors::Error> bind(
@@ -146,6 +154,25 @@ public:
     /// message is there when payload matched it before the error, and absent when
     /// payload cannot match one, such as a document that is not JSON.
     std::pair<std::optional<std::size_t>, x::errors::Error> read(
+        std::span<const std::uint8_t> payload,
+        x::telem::TimeStamp received,
+        x::telem::Frame &fr,
+        std::size_t cap = 1,
+        bool nan_filled = false
+    );
+
+    /// @brief reads the payload of a CAN frame as the message whose CAN identifier
+    /// matches the arbitration identifier of the frame, and adds its samples to fr as
+    /// the read of a payload does. A message with a field identifier never matches.
+    /// @param id the arbitration identifier of the frame.
+    /// @param extended true when id is a 29-bit extended identifier.
+    /// @returns the position of the message, or nothing when the frame matches no
+    /// message, as the read of a payload does.
+    /// @returns VALIDATION, adding nothing, when the messages of the reader are not
+    /// binary, or the decoder cannot decode payload.
+    std::pair<std::optional<std::size_t>, x::errors::Error> read(
+        std::uint32_t id,
+        bool extended,
         std::span<const std::uint8_t> payload,
         x::telem::TimeStamp received,
         x::telem::Frame &fr,

@@ -11,9 +11,11 @@
 
 #include <utility>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/log/log.h"
 #include "x/cpp/loop/loop.h"
+#include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/mono_clock.h"
 #include "x/cpp/telem/series.h"
 
@@ -93,16 +95,14 @@ struct HardwareTimedSampleClockConfig {
     /// - Kd = derivative gain (nanoseconds)
     ///
     double k_p = 0.01, k_i = 0, k_d = 0;
-    /// @brief the maximum value of the integral term of the PID controller. This is
-    /// used to prevent windup. The value scales with the stream period to ensure
-    /// the integral term remains effective at different sampling rates. Default is
-    /// 1x the stream period in nanoseconds.
+    /// @brief the maximum value of the integral term of the PID controller, which
+    /// prevents windup. It is a fraction of the stream period, so the term stays
+    /// effective at different sampling rates.
     double max_integral = 0.1;
     /// @brief max_back_correction_factor sets the maximum that the PID controller
-    /// can shift the end time of the acquisition cycle backwards. This is used to
-    /// prevent scenarios where the PID controller tries to correct for a large
-    /// error by shifting the time of the acquisition cycle to before the previous
-    /// cycle, resulting in out of order timestamps.
+    /// can shift the end time of the acquisition cycle backwards. It keeps the
+    /// controller from moving a cycle to before the previous one, which would make
+    /// timestamps out of order.
     ///
     /// Expressed as a fraction of the stream period i.e.
     /// (stream_rate.period() * max_back_correction_factor);

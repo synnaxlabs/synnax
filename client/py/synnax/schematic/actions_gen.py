@@ -64,14 +64,15 @@ class RemoveEdgePayload(BaseModel):
     key: str
 
 
-# Replaces the value at a path in the schematic's name, group, or project, or
-# in the config of a node or edge. No-op when no node or edge has the key.
+# Replaces the value at a path in the schematic's name, group, or project, in
+# the config, parent, lock, or stacking order of a node, or in the config or
+# stacking order of an edge. No-op when no node or edge has the key.
 SetPayload = patch.Set
 
 
 # Removes an entry from a list or a field from an object in the schematic's
-# group or project, or in the config of a node or edge. No-op when no node or
-# edge has the key.
+# group or project, or in the config of a node or edge, or removes the parent
+# of a node. No-op when no node or edge has the key.
 RemovePayload = patch.Remove
 
 
