@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -81,6 +82,9 @@ var _ = Describe("Codec", func() {
 				Entries:            []bus.ReadEntry{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.ReadConfig]()).To(Equal("tcp_read_config"))
+		})
 	})
 	Describe("WriteConfig", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -131,6 +135,9 @@ var _ = Describe("Codec", func() {
 				Targets:   []bus.WriteTarget{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.WriteConfig]()).To(Equal("tcp_write_config"))
+		})
 	})
 })
 
