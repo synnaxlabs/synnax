@@ -238,7 +238,7 @@ jobs:
           HEAD_REF: ${{ github.event.merge_group.head_ref }}
           PARENT: ${{ steps.base.outputs.sha }}
         run: |
-          moved=$(uv run --locked --project .github/scripts \
+          moved=$(uv run --locked --no-dev --project .github/scripts \
             python .github/scripts/lint_inputs_moved.py "$HEAD_REF" "$BASE" "$PARENT")
           echo "$moved"
           echo "moved=$moved" >> "$GITHUB_OUTPUT"
