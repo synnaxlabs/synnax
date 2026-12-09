@@ -1080,7 +1080,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
 		Signals:         l.Signals,
-		Device:          l.Device,
+		Legacy:          l.Device,
+		Channel:         l.Channel,
 	}); !ok(err, l.LabJack) {
 		return nil, err
 	}
@@ -1111,6 +1112,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Enumeration:     l.Enumeration,
 		Status:          l.Status,
 		Secret:          l.Secret,
+		Certificate:     l.Certificate,
 		Signals:         l.Signals,
 	}); !ok(err, l.HTTP) {
 		return nil, err
@@ -1165,6 +1167,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Channel:         l.Channel,
 		ICD:             l.ICD,
 		Device:          l.Device,
+		Status:          l.Status,
+		Signals:         l.Signals,
 	}); !ok(err, l.CAN) {
 		return nil, err
 	}
@@ -1300,6 +1304,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Providers: map[resource.Type]resource.Provider{
 			resource.TypeArc:             l.Arc.Resources(),
 			resource.TypeArcDirectory:    l.Arc.DirectoryResources(),
+			resource.TypeCANBus:          l.CAN.Buses.Resources(),
 			resource.TypeCertificate:     l.Certificate.Resources(),
 			resource.TypeChannel:         l.Channel.Resources(),
 			resource.TypeColor:           l.Color.Resources(),
@@ -1371,8 +1376,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.PagerDuty.SecretMigration(taskNames(l.Task)),
 			l.Kafka.ICDMigration(taskNames(l.Task)),
 			l.Kafka.WriteICDMigration(taskNames(l.Task)),
+			l.Kafka.DeviceMigration(l.Device),
 			l.HTTP.ICDMigration(taskNames(l.Task)),
 			l.HTTP.WriteICDMigration(taskNames(l.Task)),
+			l.HTTP.DeviceMigration(l.Device),
 			l.MQTT.ICDMigration(taskNames(l.Task)),
 			l.Channel.UntypedDeleteMigration(),
 			clearUnissuedChannelLinks(
@@ -1443,7 +1450,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	kafkaFactory, err := kafka.NewFactory(kafka.FactoryConfig{
 		Instrumentation: cfg.Child("kafka"),
 		DB:              cfg.Distribution.DB,
-		Device:          l.Device,
 		Clusters:        l.Kafka.Clusters,
 		Secret:          l.Secret,
 		Certificate:     l.Certificate,
@@ -1578,11 +1584,13 @@ var rackedDevices = []resource.Type{
 	resource.TypeTCPServer,
 	resource.TypeUDPSocket,
 	resource.TypeSerialPort,
+	resource.TypeCANBus,
 }
 
-// movedDevices are the resource types that legacy devices move into when their
-// services open, before the Composition migrations run. The policy migration runs once
-// per store, so the list must be complete before a stable release ships it.
+// movedDevices are the resource types that legacy devices move into. A device moves
+// when its service opens, or in a Composition migration that runs before the policy
+// migration. The policy migration runs once per store, so the list must be complete
+// before a stable release ships it.
 var movedDevices = []resource.Type{
 	resource.TypeNIChassis,
 	resource.TypeNIDevice,
@@ -1590,6 +1598,9 @@ var movedDevices = []resource.Type{
 	resource.TypeEtherCATSlave,
 	resource.TypeOPCUAServer,
 	resource.TypeModbusServer,
+	resource.TypeLabjackDevice,
+	resource.TypeKafkaCluster,
+	resource.TypeHTTPServer,
 }
 
 // typedDevices are the resource types of the devices whose tables hold their own
@@ -1603,6 +1614,7 @@ var typedDevices = []resource.Type{
 	resource.TypeEtherCATSlave,
 	resource.TypeTCPServer,
 	resource.TypeSerialPort,
+	resource.TypeCANBus,
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
