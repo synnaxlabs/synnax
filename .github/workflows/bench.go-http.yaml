@@ -37,6 +37,17 @@ on:
         required: false
         type: number
         default: 20000
+      server:
+        description:
+          The server to measure. freighter serves the router alone; core serves it
+          through the server package of the Core over TLS, so both refs must serve the
+          router through net/http.
+        required: false
+        type: choice
+        options:
+          - freighter
+          - core
+        default: freighter
 
 permissions:
   contents: read
@@ -83,20 +94,34 @@ jobs:
           cache: false
 
       - name: Build
+        env:
+          SERVER: ${{ inputs.server }}
         run: |
           out="$RUNNER_TEMP/bench"
           mkdir -p "$out"
           for side in base head; do
             variant=fiber
+            module=freighter/go
             if grep -q 'func (r \*Router) ServeHTTP' \
               "$side/freighter/go/http/router.go"; then
               variant=nethttp
             fi
+            if [ "$SERVER" = core ]; then
+              if [ "$variant" != nethttp ]; then
+                echo "::error::the core server needs net/http on $side"
+                exit 1
+              fi
+              variant=core
+              module=core
+              if grep -q SettingsMatchers "$side/core/pkg/server/branch.go"; then
+                touch "$out/$side-grpc-first"
+              fi
+            fi
             echo "$variant" > "$out/$side-variant"
-            mkdir -p "$side/freighter/go/benchserver"
+            mkdir -p "$side/$module/benchserver"
             cp "bench/.github/bench/http/$variant/main.go" \
-              "$side/freighter/go/benchserver/main.go"
-            go -C "$side/freighter/go" build -o "$out/$side-server" ./benchserver
+              "$side/$module/benchserver/main.go"
+            go -C "$side/$module" build -o "$out/$side-server" ./benchserver
           done
           go -C bench/.github/bench/http/loadgen build -o "$out/loadgen" main.go
 
