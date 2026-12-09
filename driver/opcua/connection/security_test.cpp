@@ -312,6 +312,25 @@ TEST_F(SecurityTest, ServerRejectsClient) {
     );
 }
 
+/// @brief it should name the key size limit of a SHA-1 policy when the server rejects
+/// a larger client key.
+TEST_F(SecurityTest, ServerRejectsClientKeyOverSha1Limit) {
+    for (const std::string policy: {"Basic128Rsa15", "Basic256"}) {
+        SCOPED_TRACE(policy);
+        this->start_server(server_id, {other_id.certificate});
+        auto cfg = config(policy);
+        cfg.server_certificate = server_id.certificate;
+        const auto err = connect(cfg, security(), "test").second;
+        ASSERT_MATCHES(err, errors::CLIENT_CERTIFICATE_REJECTED);
+        ASSERT_TRUE(err.data().ends_with(
+            " The OPC UA specification allows " + policy +
+            " RSA keys of at most 2048 bits, and the client certificate has 3072. If "
+            "the server enforces this limit, select Basic256Sha256 or a newer policy, "
+            "or a client certificate with a 2048-bit key."
+        ));
+    }
+}
+
 /// @brief it should connect to a server that trusts only the client certificate.
 TEST_F(SecurityTest, ServerTrustsClient) {
     this->start_server(server_id, {client_id.certificate});
