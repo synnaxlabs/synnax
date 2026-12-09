@@ -61,6 +61,7 @@ SCORE = re.compile(r"^Confidence Score: ([0-9])/5$")
 IMAGE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)|<img\s[^>]*src=\"([^\"]+)", re.IGNORECASE)
 BOT_BLOCK = re.compile(r"<!-- (\w+)_comment -->.*?<!-- /\1_comment -->", re.DOTALL)
 TRANSIENT = re.compile(r"rate limit|HTTP 5[0-9][0-9]", re.IGNORECASE)
+RATE_LIMIT = re.compile(r"rate limit", re.IGNORECASE)
 
 Query = Callable[[str], dict[str, Any]]
 
@@ -77,6 +78,11 @@ class Transient(Exception):
     later retry can pass."""
 
 
+class RateLimited(Transient):
+    """GitHub refused the query for a rate limit, which holds for every later query
+    until it resets."""
+
+
 def gh_query(query: str) -> dict[str, Any]:
     """Runs one GraphQL query through `gh` and returns its data."""
     proc = subprocess.run(
@@ -87,6 +93,8 @@ def gh_query(query: str) -> dict[str, Any]:
     )
     # stdout holds PR bodies and stderr can hold hints, so only a failed call's
     # stderr and GraphQL error types decide.
+    if proc.returncode != 0 and RATE_LIMIT.search(proc.stderr):
+        raise RateLimited(proc.stderr.strip())
     if proc.returncode != 0 and TRANSIENT.search(proc.stderr):
         raise Transient(proc.stderr.strip())
     try:
@@ -96,7 +104,7 @@ def gh_query(query: str) -> dict[str, Any]:
     # A number that names no pull request is a NOT_FOUND error next to the data.
     errors = [e for e in body.get("errors", []) if e.get("type") != "NOT_FOUND"]
     if any(e.get("type") == "RATE_LIMITED" for e in errors):
-        raise Transient(f"GraphQL rate limit: {errors}")
+        raise RateLimited(f"GraphQL rate limit: {errors}")
     if (proc.returncode != 0 and not body.get("data")) or errors:
         raise RuntimeError(f"gh api graphql failed: {errors or proc.stderr.strip()}")
     data: dict[str, Any] = body["data"]
@@ -110,10 +118,11 @@ def with_backoff(
     delays: Iterable[float] = BACKOFF,
 ) -> Query:
     """Wraps query so it waits and retries on a transient failure, once per delay.
-    Once a call fails after every retry, each later call fails at once, so a board
-    in a rate limit falls back to the cache without waiting per batch."""
+    Once a call fails on a rate limit after every retry, each later call fails at
+    once, so a board in a rate limit falls back to the cache without waiting per
+    batch. A server error fails only its own call."""
     delays = tuple(delays)
-    failed: list[Transient] = []
+    failed: list[RateLimited] = []
 
     def run(q: str) -> dict[str, Any]:
         if failed:
@@ -125,7 +134,7 @@ def with_backoff(
                 sleep(delay)
         try:
             return query(q)
-        except Transient as e:
+        except RateLimited as e:
             failed.append(e)
             raise
 
@@ -446,8 +455,12 @@ def summarize(pr: dict[str, Any]) -> dict[str, Any]:
         "threads": threads,
         "tier": tiers[0] if len(tiers) == 1 else None,
         "labels": labels,
+        # The rulesets keep an approval after a push, so only one of the head counts.
         "approvals": sorted(
-            r["author"]["login"] for r in humans if r["state"] == "APPROVED"
+            r["author"]["login"]
+            for r in humans
+            if r["state"] == "APPROVED"
+            and _get(r, ("commit", "oid")) == pr["headRefOid"]
         ),
         "changes_requested": sorted(
             r["author"]["login"] for r in humans if r["state"] == "CHANGES_REQUESTED"
