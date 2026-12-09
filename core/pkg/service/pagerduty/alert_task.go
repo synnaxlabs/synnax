@@ -30,7 +30,7 @@ const AlertTaskType = "pagerduty_alert"
 // and at least one enabled alert.
 func validateConfig(c TaskConfig) error {
 	v := validate.New("pagerduty.task_config")
-	v.Ternary("routing_key", c.RoutingKey == nil, "required")
+	v.Ternary("routing_key", c.RoutingKey == nil, "the task has no routing key")
 	var hasEnabled bool
 	for _, a := range c.Alerts {
 		if !a.Disabled {

@@ -32,7 +32,13 @@ const line = (
       : { text, size, positions: positions.map((along) => ({ along, below: false })) },
 });
 
-const run = (key: string, y: number, length: number, text?: string): Labels.Labeled =>
+const run = (
+  key: string,
+  y: number,
+  length: number,
+  text?: string,
+  opts?: Parameters<typeof line>[3],
+): Labels.Labeled =>
   line(
     key,
     [
@@ -40,6 +46,7 @@ const run = (key: string, y: number, length: number, text?: string): Labels.Labe
       { x: length, y },
     ],
     text,
+    opts,
   );
 
 describe("Labels.place", () => {
@@ -81,28 +88,8 @@ describe("Labels.place", () => {
   });
 
   it("should write a label once for lines with the same text that meet", () => {
-    const a = line(
-      "a",
-      [
-        { x: 0, y: 100 },
-        { x: 100, y: 100 },
-      ],
-      "N2",
-      {
-        ends: ["s", "valve"],
-      },
-    );
-    const b = line(
-      "b",
-      [
-        { x: 0, y: 300 },
-        { x: 300, y: 300 },
-      ],
-      "N2",
-      {
-        ends: ["valve", "t"],
-      },
-    );
+    const a = run("a", 100, 100, "N2", { ends: ["s", "valve"] });
+    const b = run("b", 300, 300, "N2", { ends: ["valve", "t"] });
     const { labels, groups } = Labels.place([a, b], []);
     expect([...labels.keys()]).toEqual(["b"]);
     expect(groups).toEqual(
@@ -122,54 +109,14 @@ describe("Labels.place", () => {
   });
 
   it("should keep lines that meet apart when their texts differ", () => {
-    const a = line(
-      "a",
-      [
-        { x: 0, y: 100 },
-        { x: 200, y: 100 },
-      ],
-      "N2",
-      {
-        ends: ["s", "valve"],
-      },
-    );
-    const b = line(
-      "b",
-      [
-        { x: 0, y: 300 },
-        { x: 200, y: 300 },
-      ],
-      "He",
-      {
-        ends: ["valve", "t"],
-      },
-    );
+    const a = run("a", 100, 200, "N2", { ends: ["s", "valve"] });
+    const b = run("b", 300, 200, "He", { ends: ["valve", "t"] });
     expect([...Labels.place([a, b], []).labels.keys()]).toEqual(["a", "b"]);
   });
 
   it("should move a label to the next line when its own has no clear spot", () => {
-    const a = line(
-      "a",
-      [
-        { x: 0, y: 100 },
-        { x: 100, y: 100 },
-      ],
-      "N2",
-      {
-        ends: ["s", "valve"],
-      },
-    );
-    const b = line(
-      "b",
-      [
-        { x: 0, y: 300 },
-        { x: 300, y: 300 },
-      ],
-      "N2",
-      {
-        ends: ["valve", "t"],
-      },
-    );
+    const a = run("a", 100, 100, "N2", { ends: ["s", "valve"] });
+    const b = run("b", 300, 300, "N2", { ends: ["valve", "t"] });
     const obstacle = box.construct({ x: -10, y: 270 }, { width: 320, height: 60 });
     expect(Labels.place([a, b], [obstacle]).labels.get("a")?.[0].at).toEqual({
       x: 50,
@@ -273,29 +220,11 @@ describe("Labels.place", () => {
   });
 
   it("should write each copy a person placed, and no other", () => {
-    const a = line(
-      "a",
-      [
-        { x: 0, y: 100 },
-        { x: 200, y: 100 },
-      ],
-      "N2",
-      {
-        ends: ["s", "valve"],
-        positions: [0.25, 0.75],
-      },
-    );
-    const b = line(
-      "b",
-      [
-        { x: 0, y: 300 },
-        { x: 300, y: 300 },
-      ],
-      "N2",
-      {
-        ends: ["valve", "t"],
-      },
-    );
+    const a = run("a", 100, 200, "N2", {
+      ends: ["s", "valve"],
+      positions: [0.25, 0.75],
+    });
+    const b = run("b", 300, 300, "N2", { ends: ["valve", "t"] });
     const { labels } = Labels.place([a, b], []);
     expect([...labels.keys()]).toEqual(["a"]);
     expect(labels.get("a")!.map((l) => [l.at.x, l.index, l.copies])).toEqual([

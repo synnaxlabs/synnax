@@ -552,7 +552,10 @@ var _ = Describe("Relay", func() {
 						writes.Inlet() <- relay.Response{
 							Frame: frame.NewUnary(key, telem.NewSeriesV(v)),
 						}
-						Eventually(live.Outlet()).Should(Receive())
+						Eventually(
+							live.Outlet(),
+						).WithPolling(time.Millisecond).
+							Should(Receive())
 					}
 				}
 				warnings := func() int {
@@ -616,7 +619,10 @@ var _ = Describe("Relay", func() {
 						freeWrites.Inlet() <- relay.Response{
 							Frame: frame.NewUnary(key, telem.NewSeriesV(v)),
 						}
-						Eventually(live.Outlet()).Should(Receive())
+						Eventually(
+							live.Outlet(),
+						).WithPolling(time.Millisecond).
+							Should(Receive())
 					}
 				}
 				// drain reads the outlet until it stays empty. It returns the frames
@@ -752,7 +758,10 @@ var _ = Describe("Relay", func() {
 							},
 						)
 						freeWrites.Inlet() <- relay.Response{Frame: fr}
-						Eventually(live.Outlet()).Should(Receive())
+						Eventually(
+							live.Outlet(),
+						).WithPolling(time.Millisecond).
+							Should(Receive())
 					}
 				}
 				marker := func() relay.Response {
@@ -906,7 +915,10 @@ var _ = Describe("Relay", func() {
 					freeWrites.Inlet() <- relay.Response{
 						Frame: frame.NewUnary(key, telem.NewSeriesV(v)),
 					}
-					Eventually(live.Outlet()).Should(Receive())
+					Eventually(
+						live.Outlet(),
+					).WithPolling(time.Millisecond).
+						Should(Receive())
 				}
 				stop()
 				var received []relay.Response
@@ -1485,8 +1497,8 @@ var _ = Describe("Relay", func() {
 
 	Describe("Applied", func() {
 		It(
-			"Should count each request that lists keys on the next response, and no "+
-				"request with none",
+			"Should count each request since the open on every response, "+
+				"one with no keys too",
 			func(ctx SpecContext) {
 				svc := testutil.NewNode(ctx)
 				chs := MustSucceed(svc.CreateChannels(ctx, []channel.Channel{
@@ -1525,11 +1537,11 @@ var _ = Describe("Relay", func() {
 				Expect(w.Close()).To(Succeed())
 				Eventually(res.Outlet()).Should(Receive(&got))
 				Expect(got.Frame.Count()).To(Equal(1))
-				Expect(got.Applied).To(BeZero())
+				Expect(got.Applied).To(Equal(2))
 				req.Inlet() <- relay.Request{AckRequested: true}
 				Eventually(res.Outlet()).Should(Receive(&got))
 				Expect(got.Ack).To(BeTrue())
-				Expect(got.Applied).To(BeZero())
+				Expect(got.Applied).To(Equal(3))
 				req.Close()
 				confluence.Drain(res)
 			},

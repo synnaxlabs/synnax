@@ -11,6 +11,7 @@ package wasm_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/synnaxlabs/arc"
@@ -31,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
 )
 
 // affineBench is a WASM node computing y = a * x + b over three constant source
@@ -38,6 +40,7 @@ import (
 type affineBench struct {
 	node    node.Node
 	x, a, b *node.State
+	mem     api.Memory
 	ctx     node.Context
 }
 
@@ -113,6 +116,7 @@ func newAffineBench(b *testing.B) affineBench {
 	}
 	return affineBench{
 		node: n,
+		mem:  factory.Memory,
 		x:    s.Node("x"),
 		a:    s.Node("a"),
 		b:    s.Node("b"),
@@ -174,6 +178,7 @@ func newBenchModule(ctx context.Context, b *testing.B, guestWASM []byte) *wasm.M
 		Strings:       stringsState,
 		Channels:      channels.NewProgramState(nil),
 		NodeKeySetter: statefulMod,
+		BatchCapacity: wasm.DefaultBatchCapacity,
 	}
 }
 
@@ -219,4 +224,115 @@ func BenchmarkWASMNodeZeroAlloc(b *testing.B) {
 		f.node.Next(f.ctx)
 	}
 	b.StopTimer()
+}
+
+// BenchmarkWASMNodeBatch measures the batched path over one long series and reports
+// the guest memory that the node leaves behind.
+func BenchmarkWASMNodeBatch(b *testing.B) {
+	for _, count := range []int{1_000, 100_000, 1_000_000} {
+		b.Run(fmt.Sprintf("samples=%d", count), func(b *testing.B) {
+			f := newAffineBench(b)
+			f.setConstants()
+			*f.x.Output(0) = telem.NewSeries(make([]float32, count))
+			*f.x.OutputTime(0) = telem.NewSeries(make([]telem.TimeStamp, count))
+			f.a.MarkFresh(0)
+			f.b.MarkFresh(0)
+			b.ReportAllocs()
+			for b.Loop() {
+				f.x.MarkFresh(0)
+				f.node.Next(f.ctx)
+			}
+			b.StopTimer()
+			b.ReportMetric(
+				float64(b.Elapsed().Nanoseconds())/float64(b.N*count),
+				"ns/sample",
+			)
+			b.ReportMetric(float64(f.mem.Size()), "guest-bytes")
+		})
+	}
+}
+
+// newSharedBench creates count affine nodes on one module, all fed by the same x, a,
+// and b.
+func newSharedBench(b *testing.B, count int) (affineBench, []node.Node) {
+	b.Helper()
+	ctx := context.Background()
+	g := affineGraph()
+	keys := make([]string, count)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("affine%d", i)
+		g.Nodes = append(g.Nodes, graph.Node{Key: keys[i]})
+		g.Inputs[keys[i]] = msgpack.EncodedJSON{"type": "affine"}
+		for _, source := range []string{"x", "a", "b"} {
+			g.Edges = append(g.Edges, graph.Edge{
+				Source: ir.Handle{Node: source, Param: ir.DefaultOutputParam},
+				Target: ir.Handle{Node: keys[i], Param: source},
+			})
+		}
+	}
+	mod, err := arc.CompileGraph(ctx, g, NewRoot(nil))
+	if err != nil {
+		b.Fatalf("Failed to compile graph: %v", err)
+	}
+	a, diagnostics := graph.Analyze(ctx, g, nil)
+	if diagnostics != nil && !diagnostics.Ok() {
+		b.Fatalf("Failed to analyze graph: %s", diagnostics.String())
+	}
+	s, err := node.New(a)
+	if err != nil {
+		b.Fatalf("Failed to create program state: %v", err)
+	}
+	factory := newBenchModule(ctx, b, mod.WASM)
+	nodes := make([]node.Node, count)
+	for i, key := range keys {
+		if nodes[i], err = factory.Create(node.Config{
+			Node:    a.Nodes.Get(key),
+			State:   s.Node(key),
+			Program: mod,
+		}); err != nil {
+			b.Fatalf("Failed to create WASM node: %v", err)
+		}
+	}
+	return affineBench{
+		mem: factory.Memory,
+		x:   s.Node("x"),
+		a:   s.Node("a"),
+		b:   s.Node("b"),
+		ctx: node.Context{
+			Context:       ctx,
+			ReserveStamps: testutil.ReserveStamps(0),
+			MarkDone:      func() {},
+			MarkChanged:   func(int) {},
+			ReportError:   func(error) {},
+		},
+	}, nodes
+}
+
+// BenchmarkWASMNodeBatchShared runs 50 batched nodes over one long series each cycle
+// and reports the guest memory that they leave behind.
+func BenchmarkWASMNodeBatchShared(b *testing.B) {
+	const nodeCount = 50
+	for _, count := range []int{1_000, 100_000} {
+		b.Run(fmt.Sprintf("samples=%d", count), func(b *testing.B) {
+			f, nodes := newSharedBench(b, nodeCount)
+			f.setConstants()
+			*f.x.Output(0) = telem.NewSeries(make([]float32, count))
+			*f.x.OutputTime(0) = telem.NewSeries(make([]telem.TimeStamp, count))
+			f.a.MarkFresh(0)
+			f.b.MarkFresh(0)
+			b.ReportAllocs()
+			for b.Loop() {
+				f.x.MarkFresh(0)
+				for _, n := range nodes {
+					n.Next(f.ctx)
+				}
+			}
+			b.StopTimer()
+			b.ReportMetric(
+				float64(b.Elapsed().Nanoseconds())/float64(b.N*count*nodeCount),
+				"ns/sample",
+			)
+			b.ReportMetric(float64(f.mem.Size()), "guest-bytes")
+		})
+	}
 }

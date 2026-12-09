@@ -46,10 +46,10 @@ class TestLogin:
         clusters = Clusters(File(config_dir=tmp_path), MemoryKeyring())
         monkeypatch.setattr(config, "default_clusters", lambda: clusters)
         monkeypatch.setattr(
-            sys, "stdin", io.StringIO(f"127.0.0.1\n{port}\nsynnax\nn\n")
+            sys, "stdin", io.StringIO(f"127.0.0.1\n{port}\nsynnax\ny\n")
         )
         monkeypatch.setattr(builtins, "input", frontend_input)
         monkeypatch.setattr(getpass, "getpass", frontend_getpass)
-        assert not login.login()
+        assert not login.log_in()
         assert masked == ["Password: "]
         assert plain == []

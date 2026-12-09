@@ -67,9 +67,11 @@ func writePair(
 	data, scratch channel.Channel,
 	payload []byte,
 ) error {
-	return e.cesium.Write(ctx, telem.TimeStamp(id)*telem.SecondTS, telem.MultiFrame(
+	clock := cesium.ChannelKey(e.clock.Key())
+	start := telem.TimeStamp(id) * telem.SecondTS
+	return commitFrame(ctx, e.cesium, clock, start, telem.MultiFrame(
 		[]cesium.ChannelKey{
-			cesium.ChannelKey(e.clock.Key()),
+			clock,
 			cesium.ChannelKey(data.Key()),
 			cesium.ChannelKey(scratch.Key()),
 		},
@@ -135,10 +137,12 @@ func (e recordFirst) Commit(
 	}); err != nil {
 		return 0, err
 	}
-	if err := e.cesium.DeleteChannel(cesium.ChannelKey(scratch.Key())); err != nil {
+	if err := e.cesium.Delete(
+		[]cesium.ChannelKey{cesium.ChannelKey(scratch.Key())},
+	); err != nil {
 		return 0, err
 	}
-	return crash.Visible, e.removed()
+	return crash.Visible, e.removed(cesium.ChannelKey(scratch.Key()))
 }
 
 // loseNewest removes, once for each crash image and the crash in its recovery, the
@@ -322,12 +326,10 @@ var _ = Describe("Crash adapter check", func() {
 			Expect(violations(result)).To(ConsistOf(want))
 		},
 		Entry("plain", false, orphans(3, 4, 5, 6, 7, 8, 9)),
-		Entry("with durable Cesium directories", true, slices.Concat(
-			[]string{
-				"R4: the engine did not recover: data_type: required\n" +
-					"index: non-indexed channel must have an index",
-			},
+		Entry(
+			"with durable Cesium directories",
+			true,
 			orphans(1, 2, 3, 4, 5, 6, 7, 8, 9),
-		)),
+		),
 	)
 })

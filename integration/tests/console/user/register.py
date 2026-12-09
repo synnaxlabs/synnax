@@ -62,16 +62,16 @@ class UserRegister(ConsoleCase):
         permissions.
         """
         self.log("Logging in as changed user to verify permissions")
-        self.console.access.logout()
-        self.console.access.login(username=self.username, password=PASSWORD)
+        self.console.access.log_out()
+        self.console.access.log_in(username=self.username, password=PASSWORD)
 
         self.log("Testing: Engineer can create a project")
         self.console.layout.command_palette("Create project")
         self.console.layout.close_modal(self.console.layout.MODAL_SELECTOR)
 
         self.log("Logging back in as admin")
-        self.console.access.logout()
-        self.console.access.login(username="synnax", password="seldon")
+        self.console.access.log_out()
+        self.console.access.log_in(username="synnax", password="seldon")
 
     def test_rename_user(self) -> None:
         """Rename a user via the context menu on the Users page."""
@@ -95,12 +95,12 @@ class UserRegister(ConsoleCase):
         self.username = new_username
 
         self.log("Logging out and logging in with new username")
-        self.console.access.logout()
-        self.console.access.login(username=self.username, password=PASSWORD)
+        self.console.access.log_out()
+        self.console.access.log_in(username=self.username, password=PASSWORD)
 
         self.log("Login succeeded, logging back in as admin")
-        self.console.access.logout()
-        self.console.access.login(username="synnax", password="seldon")
+        self.console.access.log_out()
+        self.console.access.log_in(username="synnax", password="seldon")
 
     def test_delete_user(self) -> None:
         """Delete a user via the context menu on the Users page."""

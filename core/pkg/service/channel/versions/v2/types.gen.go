@@ -13,6 +13,7 @@ package v2
 
 import (
 	"strconv"
+	"uuid"
 
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
@@ -58,6 +59,9 @@ const (
 // by a reset channel.
 type Operation = v1.Operation
 
+// CommandStatePair is the pair of channels that writes to one port.
+type CommandStatePair = v1.CommandStatePair
+
 // Channel is an internal representation of a channel containing all storage and
 // cluster-routing metadata. This type is used internally by the server; clients should
 // use APIChannel instead.
@@ -90,6 +94,8 @@ type Channel struct {
 	Expression string `json:"expression" msgpack:"expression"`
 	// Group is the group the channel sits in, if any.
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Description is free text that says what the channel holds.
+	Description string `json:"description" msgpack:"description"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -99,8 +105,40 @@ func (c Channel) Validate() error {
 	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
 	v.NotEmptyString("name", c.Name)
 	v.NotEmptyString("data_type", c.DataType)
+	v.MaxLength("description", c.Description, 1024)
 	for i := range c.Operations {
 		v.Exec(func() error { return validate.PathedError(c.Operations[i].Validate(), "operations", strconv.Itoa(i)) })
 	}
 	return v.Error()
+}
+
+// Tombstone keeps the path of a deleted channel that a display still holds, so a
+// channel made at the path later can take its place.
+type Tombstone struct {
+	// Key is the key of the deleted channel.
+	Key Key `json:"key" msgpack:"key"`
+	// Name is the name of the deleted channel.
+	Name Name `json:"name" msgpack:"name"`
+	// Group is the group of the deleted channel, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (t Tombstone) Validate() error {
+	v := validate.New("Tombstone")
+	v.NotEmptyString("name", t.Name)
+	return v.Error()
+}
+
+// PendingDrop is a channel delete whose storage drop has not finished. The delete saves
+// it in the transaction that removes the records, and the drop clears it once the
+// storage is gone. Each start drops the storage of every pending drop left, then clears
+// it.
+type PendingDrop struct {
+	// Key is the key of the pending drop, made by the delete.
+	Key uuid.UUID `json:"key" msgpack:"key"`
+	// Keys are the channels whose records the delete removed and whose storage it
+	// drops.
+	Keys []Key `json:"keys" msgpack:"keys"`
 }

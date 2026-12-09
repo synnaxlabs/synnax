@@ -16,7 +16,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	xcontrol "github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/observe"
@@ -99,7 +102,7 @@ var _ = Describe("Control moved from Cesium", func() {
 						},
 						Start:    start,
 						Channels: keys,
-						Mode:     cesium.WriterModePersistOnly,
+						Mode:     writer.ModePersistOnly,
 						Authorities: []xcontrol.Authority{
 							xcontrol.AuthorityAbsolute,
 						},
@@ -168,7 +171,7 @@ var _ = Describe("Control moved from Cesium", func() {
 							MatchError(ContainSubstring(fmt.Sprintf(
 								"cannot write to time range %v because writer "+
 									"[Live]<live> holds it",
-								(10*telem.SecondTS).Range(telem.TimeStampMax),
+								(10*telem.SecondTS).Range(10*telem.SecondTS+1),
 							))),
 						))
 						Expect(w.Close()).To(MatchError(validate.ErrValidation))
@@ -250,7 +253,7 @@ var _ = Describe("Control moved from Cesium", func() {
 					func(ctx SpecContext) {
 						live := openLive(ctx, xcontrol.AuthorityAbsolute)
 						cfg := persistConfig(1 * telem.SecondTS)
-						cfg.Mode = cesium.WriterModePersistStream
+						cfg.Mode = writer.ModePersistStream
 						cfg.Authorities = []xcontrol.Authority{1}
 						w := MustSucceed(db.OpenWriter(ctx, cfg))
 						expectUnauthorized(w.Write(ctx, frame(1, 2)))
@@ -634,7 +637,13 @@ var _ = Describe("Control moved from Cesium", func() {
 								},
 								Authorities:       []xcontrol.Authority{100},
 								ErrOnUnauthorized: new(true),
-							})).Error().To(MatchError(xcontrol.ErrUnauthorized))
+							})).Error().To(SatisfyAll(
+								MatchError(xcontrol.ErrUnauthorized),
+								MatchError(func(err error) bool {
+									chErr, ok := errors.AsType[channel.Error](err)
+									return ok && chErr.Key == channel.Key(heldKey)
+								}, "a channel error of the held channel"),
+							))
 							MustOpen(db.OpenWriter(ctx, storageConfig{
 								ControlSubject:    xcontrol.Subject{Name: "Next"},
 								Channels:          []cesium.ChannelKey{freeKey},

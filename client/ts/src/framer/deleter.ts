@@ -22,7 +22,7 @@ interface Request extends z.infer<typeof reqZ> {}
 
 const resZ = z.object({});
 
-/** Deletes a time range of telemetry from a Core. Reach it through `client.telem`. */
+/** Deletes a time range of telemetry from a Core. Reach it through `client.delete`. */
 export class Deleter {
   private readonly client: UnaryClient;
 

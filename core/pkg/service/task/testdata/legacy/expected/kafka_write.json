@@ -1,6 +1,6 @@
 {
   "auto_start": false,
-  "device": "kafka-plant",
+  "device": "a87a526d-8b0b-5171-ad29-840bd5938929",
   "targets": [
     {
       "disabled": false,

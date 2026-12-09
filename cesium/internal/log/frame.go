@@ -12,6 +12,7 @@ package log
 import (
 	"bytes"
 	"encoding/binary"
+	"io"
 
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
@@ -33,15 +34,27 @@ const (
 	FrameHeaderSize = 32
 	// MaxFrame is the largest frame, its header included.
 	MaxFrame = 16 << 20
-	// DeleteReserve is the space at the end of a log file that only deletes may use.
+	// DeleteReserve is the default of Config.DeleteReserve.
 	DeleteReserve = 1 << 20
+	// MinDeleteReserve is the smallest Config.DeleteReserve. At it, the file start and
+	// an entry at EntryLimitAt, with a margin of one commit, end before the switch at
+	// three quarters of the smallest log file. Reserves this small are for tests: the
+	// take-back of a writer of about 2,000 or more channels may not fit in it, so
+	// DeleteReserve is the production value.
+	MinDeleteReserve = 64 << 10
+	// MaxDeleteReserve is the largest Config.DeleteReserve, so that MinFileSizeAt of it
+	// does not overflow.
+	MaxDeleteReserve = 1 << 30
 
 	headerVersion uint16 = 1
 	frameMagic    uint32 = 0x464C5043
 	flagClean     uint32 = 1
 )
 
-var fileMagic = []byte("CSPTRLOG")
+var (
+	fileMagic  = []byte("CSPTRLOG")
+	frameBytes = binary.LittleEndian.AppendUint32(nil, frameMagic)
+)
 
 // Header is the header of a log file.
 type Header struct {
@@ -70,6 +83,31 @@ func (h Header) Encode(offset uint64) []byte {
 	crc := place.Log(h.DB, h.Generation, offset, headerVersion).Sum(b[:60])
 	binary.LittleEndian.PutUint32(b[60:], crc)
 	return b
+}
+
+// CRC returns the crc field of the copy of h at offset 0, which the first frame of the
+// log links to.
+func (h Header) CRC() uint32 {
+	return binary.LittleEndian.Uint32(h.Encode(0)[HeaderSize-4:])
+}
+
+// WriteHeader writes both copies of h to the start of the log file f. It does not sync
+// f.
+func WriteHeader(f io.WriterAt, h Header) error {
+	if _, err := f.WriteAt(h.Encode(0), 0); err != nil {
+		return err
+	}
+	_, err := f.WriteAt(h.Encode(HeaderCopy), HeaderCopy)
+	return err
+}
+
+// HeaderDB returns the database identity that the header at the start of b names, with
+// no check of the header, and false when b is shorter than a header.
+func HeaderDB(b []byte) (uint64, bool) {
+	if len(b) < HeaderSize {
+		return 0, false
+	}
+	return binary.LittleEndian.Uint64(b[16:]), true
 }
 
 // DecodeHeader decodes the copy of the header at offset from the start of b, for the
@@ -155,6 +193,35 @@ func (f *Frame) Append(dst []byte, db, generation, offset uint64) []byte {
 	f.CRC = place.Log(db, generation, offset, headerVersion).Sum(dst[start+8:])
 	binary.LittleEndian.PutUint32(dst[start+4:], f.CRC)
 	return dst
+}
+
+// FrameSize returns the size of the frame whose header starts b, and true, when b holds
+// a frame magic and a length within MaxFrame. It checks no checksum.
+func FrameSize(b []byte) (int, bool) {
+	if len(b) < FrameHeaderSize || binary.LittleEndian.Uint32(b) != frameMagic {
+		return 0, false
+	}
+	size := uint64(binary.LittleEndian.Uint32(b[8:]))
+	if size > MaxFrame-FrameHeaderSize {
+		return 0, false
+	}
+	return FrameHeaderSize + int(size), true
+}
+
+// NextMagic returns the first offset from at on that is a multiple of 8 and where a
+// frame magic starts, in b, the bytes of a log from offset base on. It returns -1 when
+// b holds no such offset. at must not be below base.
+func NextMagic(b []byte, base, at int64) int64 {
+	for at = (at + 7) &^ 7; at-base < int64(len(b)); at = (at + 7) &^ 7 {
+		i := bytes.Index(b[at-base:], frameBytes)
+		if i < 0 {
+			return -1
+		}
+		if at += int64(i); at&7 == 0 {
+			return at
+		}
+	}
+	return -1
 }
 
 // DecodeFrame decodes the frame at offset of the log of generation in database db from

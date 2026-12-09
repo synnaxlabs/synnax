@@ -16,8 +16,8 @@ see `docs/agents/testing.md`.
 
 Model new Arc tests on the existing ones — they are the source of truth for API and
 style: `inline_bodies.py` (inline `stage {}`/`sequence {}` bodies, nesting),
-`stl_string.py` / `stl_math.py` (shared-trigger pattern, `@dataclass` case lists),
-`stage_routing.py` / `thermal_monitor.py` (sequence/stage transitions).
+`stl_math.py` (shared-trigger pattern, `@dataclass` case lists), `stage_routing.py` /
+`thermal_monitor.py` (sequence/stage transitions).
 
 Headless Arc tests extend `ArcCase` (`tests.arc.arc`) and must define `arc_source`,
 `arc_name_prefix`, `start_cmd_channel`, `subscribe_channels`. Keep broad tests readable:
@@ -29,7 +29,7 @@ Headless Arc tests extend `ArcCase` (`tests.arc.arc`) and must define `arc_sourc
 - Create channels in typed buckets via `create_virtual_channels`.
 - One `_verify_*` method per section, called in order from `verify_sequence_execution`.
 - `@dataclass` case list + loop when the same assertion repeats over varying inputs (as
-  in the stl tests).
+  in `stl_math.py`).
 
 ## Triggers: Shared start by default
 
@@ -54,9 +54,10 @@ step).
   Keep transitions mutually exclusive or split across stages.
 - **Variable kinds.** _literal_ (`:=` / `$=`, a stateful value cell), _channel read_
   (read-only stream over channels), and _channel read/write_ (aliases a channel it reads
-  and writes). A `:=` literal re-seeds to its declared value on every scope entry; `$=`
-  persists. Top-level variables are immutable; declare mutable variables in a sequence
-  or stage.
+  and writes). A `:=` literal re-seeds to its declared value on every scope entry. A
+  `$=` in a stage or sequence persists. The `$=` of a function resets each time the
+  stage, sequence, or step that calls it starts. Top-level variables are immutable;
+  declare mutable variables in a sequence or stage.
 
 ## No timing hacks
 

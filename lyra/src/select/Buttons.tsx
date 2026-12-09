@@ -60,7 +60,7 @@ export const Buttons = <K extends record.Key = record.Key>({
   onChange,
   allowNone,
   multiple,
-  enableTriggers,
+  keysActive,
   disabled,
   preview = false,
   variant = "text",
@@ -75,7 +75,7 @@ export const Buttons = <K extends record.Key = record.Key>({
     multiple,
     value,
     onChange,
-    enableTriggers: disabled === true ? false : enableTriggers,
+    keysActive: disabled === true ? false : keysActive,
   } as FrameProps<K, record.Keyed<K>>;
   const isEmpty = value == null || (Array.isArray(value) && value.length === 0);
   const itemStatus = Input.useItemStatus({});

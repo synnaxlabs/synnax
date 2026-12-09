@@ -26,6 +26,21 @@ enum Aggregation {
   AGGREGATION_DECIMATE = 3;
 }
 
+// NumericDataType is a fixed-width integer or float data type.
+enum NumericDataType {
+  NUMERIC_DATA_TYPE_UNSPECIFIED = 0;
+  NUMERIC_DATA_TYPE_FLOAT_64 = 1;
+  NUMERIC_DATA_TYPE_FLOAT_32 = 2;
+  NUMERIC_DATA_TYPE_INT_64 = 3;
+  NUMERIC_DATA_TYPE_INT_32 = 4;
+  NUMERIC_DATA_TYPE_INT_16 = 5;
+  NUMERIC_DATA_TYPE_INT_8 = 6;
+  NUMERIC_DATA_TYPE_UINT_64 = 7;
+  NUMERIC_DATA_TYPE_UINT_32 = 8;
+  NUMERIC_DATA_TYPE_UINT_16 = 9;
+  NUMERIC_DATA_TYPE_UINT_8 = 10;
+}
+
 // TimeRange is a time interval defined by a start and end timestamp. The range is
 // start-inclusive and end-exclusive, following standard interval conventions for
 // predictable boundary handling.

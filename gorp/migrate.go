@@ -48,8 +48,9 @@ type MigrateConfig struct {
 }
 
 // Migrate runs, in order, each migration in cfg that has not yet run in cfg.Namespace.
-// All of them run in one transaction, which commits only if every one succeeds. Migrate
-// returns an error without running any migration if two migrations share a key.
+// All of them run in one transaction, which commits only if every one succeeds. With no
+// migration to run, Migrate commits nothing. Migrate returns an error without running
+// any migration if two migrations share a key.
 func Migrate(ctx context.Context, cfg MigrateConfig) (err error) {
 	tx := cfg.DB.OpenTx()
 	defer func() { err = errors.Combine(err, tx.Close()) }()
@@ -63,13 +64,13 @@ func Migrate(ctx context.Context, cfg MigrateConfig) (err error) {
 	}
 	if len(pending) == 0 {
 		cfg.L.Info("all migrations already applied", zap.Int("applied", len(applied)))
-	} else {
-		cfg.L.Info(
-			"running migrations",
-			zap.Strings("already_applied", applied.Slice()),
-			zap.Strings("pending", migrationKeys(pending)),
-		)
+		return nil
 	}
+	cfg.L.Info(
+		"running migrations",
+		zap.Strings("already_applied", applied.Slice()),
+		zap.Strings("pending", migrationKeys(pending)),
+	)
 	for _, mig := range pending {
 		k := mig.Key()
 		cfg.L.Info("running migration", zap.String("migration", k))

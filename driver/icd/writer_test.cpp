@@ -463,20 +463,33 @@ TEST(Writer, AcceptValueThatRoundsToLimit) {
     );
 }
 
-/// @brief it should refuse a write of a message that does not exist, and one that binds
-/// no channels or a channel that does not exist.
+/// @brief it should refuse a write of a binary message whose only field is its
+/// identifier, since the write sets that field itself.
+TEST(Writer, RefusesMessageWithOnlyItsIdentifierField) {
+    auto c = binary_message();
+    const auto id = byte<synnax::icd::UnsignedBinaryField>("id", 0);
+    c.add(id);
+    std::get<synnax::icd::BinaryPayload>(c.ic.messages[0].payload)
+        .identifier = synnax::icd::FieldIdentifier{
+        .field = id.key,
+        .value = synnax::icd::UnsignedRawValue{.value = 1},
+    };
+    assert_refuses(c, "message \"cmd\" has only its identifier field");
+}
+
+/// @brief it should refuse a write of a message that does not exist, of a message with
+/// no fields, of a message that puts no field on a channel, and of a channel that does
+/// not exist.
 TEST(Writer, RefuseInvalidMessage) {
     auto missing = setpoints();
     missing.wm.message = x::uuid::create();
-    assert_refuses(
-        missing,
-        "message " + missing.wm.message.to_string() + " does not exist in ICD valves"
-    );
+    assert_refuses(missing, "the ICD valves does not have the message");
+    assert_refuses(message(), "message \"cmd\" has no fields");
     auto unbound = message();
     auto f = at("a", 0);
     unbound.add(f);
     unbound.fix(f.key, synnax::icd::FloatWriteValue{.value = 1});
-    assert_refuses(unbound, "message cmd: binds no channels");
+    assert_refuses(unbound, "message \"cmd\" has no field on a channel");
     auto lost = setpoints();
     lost.channels.erase(3);
     assert_refuses(lost, "message cmd: channel 3 does not exist");
@@ -831,6 +844,125 @@ TEST(Writer, DropRefusedBinaryCommands) {
     EXPECT_EQ(
         decoded(c, sent(w, frame(3, x::telem::Series(2.0)))),
         (std::vector<std::vector<double>>{{5, 2}})
+    );
+}
+
+/// @brief it should read each text command by the data type of its series, so that a
+/// command of the old type and of a new type after a type change each send its value.
+TEST(Writer, ReadTextCommandsByTheirSeriesType) {
+    auto c = message();
+    c.bind(at("a", 0), 2, x::telem::FLOAT32_T);
+    auto w = ASSERT_NIL_P(c.create());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(1.5F))),
+        (std::vector<std::string>{"1.5"})
+    );
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(std::int64_t{-7}))),
+        (std::vector<std::string>{"-7"})
+    );
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(std::uint8_t{9}))),
+        (std::vector<std::string>{"9"})
+    );
+}
+
+/// @brief it should read each JSON command by the data type of its series, and convert
+/// a command for a field that is not a number to the data type of its channel.
+TEST(Writer, ReadJSONCommandsByTheirSeriesType) {
+    auto c = json_message();
+    c.bind(field<synnax::icd::FloatJSONField>("a"), 2, x::telem::FLOAT32_T);
+    c.bind(field<synnax::icd::StringJSONField>("s"), 3, x::telem::STRING_T);
+    auto w = ASSERT_NIL_P(c.create());
+    EXPECT_EQ(
+        sent(
+            w,
+            frame(2, x::telem::Series(1.5F), 3, x::telem::Series(std::string("on")))
+        ),
+        (std::vector<std::string>{R"({"a":1.5,"s":"on"})"})
+    );
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(std::int64_t{7}))),
+        (std::vector<std::string>{R"({"a":7,"s":"on"})"})
+    );
+    const auto id = x::uuid::create();
+    x::telem::Series ids(x::telem::UUID_T, 1);
+    ids.write(id.data(), 1);
+    EXPECT_EQ(
+        sent(w, frame(3, std::move(ids))),
+        (std::vector<std::string>{R"({"a":7,"s":")" + id.to_string() + R"("})"})
+    );
+}
+
+/// @brief it should read each binary command by the data type of its series, and
+/// refuse a command that its field cannot hold.
+TEST(Writer, ReadBinaryCommandsByTheirSeriesType) {
+    auto c = binary_message();
+    c.bind(byte<synnax::icd::IntegerBinaryField>("a", 0), 2, x::telem::FLOAT32_T);
+    auto w = ASSERT_NIL_P(c.create());
+    EXPECT_EQ(
+        decoded(c, sent(w, frame(2, x::telem::Series(-3.0F)))),
+        (std::vector<std::vector<double>>{{-3}})
+    );
+    EXPECT_EQ(
+        decoded(c, sent(w, frame(2, x::telem::Series(std::int64_t{-100})))),
+        (std::vector<std::vector<double>>{{-100}})
+    );
+    EXPECT_EQ(
+        decoded(c, sent(w, frame(2, x::telem::Series(std::uint8_t{7})))),
+        (std::vector<std::vector<double>>{{7}})
+    );
+    assert_refuses_command(
+        w,
+        frame(2, x::telem::Series(std::int64_t{200})),
+        {},
+        "message cmd: field a: 200 is out of range for 8 bits"
+    );
+}
+
+/// @brief it should refuse a uuid command for a number field in each format, as after a
+/// type change of its channel to uuid, instead of throwing.
+TEST(Writer, RefuseUUIDCommandsForNumberFields) {
+    const auto id = x::uuid::create();
+    const auto uuids = [&id] {
+        x::telem::Series s(x::telem::UUID_T, 1);
+        s.write(id.data(), 1);
+        return frame(2, std::move(s));
+    };
+    const auto text = "message cmd: field a: \"" + id.to_string() +
+                      "\" is not a number";
+    auto b = binary_message();
+    b.bind(byte<synnax::icd::IntegerBinaryField>("a", 0), 2, x::telem::FLOAT32_T);
+    auto bw = ASSERT_NIL_P(b.create());
+    assert_refuses_command(bw, uuids(), {}, text);
+    auto t = message();
+    t.bind(at("a", 0), 2, x::telem::FLOAT32_T);
+    auto tw = ASSERT_NIL_P(t.create());
+    assert_refuses_command(tw, uuids(), {}, text);
+    auto j = json_message();
+    j.bind(field<synnax::icd::FloatJSONField>("a"), 2, x::telem::FLOAT32_T);
+    auto jw = ASSERT_NIL_P(j.create());
+    assert_refuses_command(jw, uuids(), {}, text);
+}
+
+/// @brief it should round a fractional command for an integer field to the nearest
+/// integer in JSON and binary, from a float channel and after a type change.
+TEST(Writer, RoundFractionalCommandsForIntegerFields) {
+    const auto commands = [] {
+        return frame(2, x::telem::Series(1.5), 3, x::telem::Series(1.5));
+    };
+    auto j = json_message();
+    j.bind(field<synnax::icd::IntegerJSONField>("a"), 2, x::telem::FLOAT64_T);
+    j.bind(field<synnax::icd::IntegerJSONField>("b"), 3, x::telem::INT32_T);
+    auto jw = ASSERT_NIL_P(j.create());
+    EXPECT_EQ(sent(jw, commands()), (std::vector<std::string>{R"({"a":2,"b":2})"}));
+    auto b = binary_message();
+    b.bind(byte<synnax::icd::IntegerBinaryField>("a", 0), 2, x::telem::FLOAT64_T);
+    b.bind(byte<synnax::icd::IntegerBinaryField>("b", 1), 3, x::telem::INT32_T);
+    auto bw = ASSERT_NIL_P(b.create());
+    EXPECT_EQ(
+        decoded(b, sent(bw, commands())),
+        (std::vector<std::vector<double>>{{2, 2}})
     );
 }
 

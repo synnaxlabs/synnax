@@ -9,10 +9,10 @@
 
 import math
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
-from pydantic import TypeAdapter, ValidationError
+from pydantic import ValidationError
 
 import synnax as sy
 from x import spatial
@@ -51,7 +51,7 @@ class TestNITask:
                     "range": {"lower": 0, "upper": 1},
                     "units": "DegC",
                     "thermocouple_type": "J",
-                    "cjc": {"source": "built_in"},
+                    "cjc": {"source": "builtin"},
                 },
                 {
                     "name": "",
@@ -348,47 +348,50 @@ class TestNITask:
         }
         sy.ni.AnalogReadConfig.model_validate(data)
 
-    def test_parse_analog_read_task_default_device_none_provided(self) -> None:
-        with pytest.raises(sy.ValidationError):
-            sy.ni.AnalogReadTask(
-                sample_rate=10,
-                stream_rate=5,
-                channels=[
-                    sy.ni.AIVoltageChannel(
-                        type="ai_voltage",
-                        key="k09AWoiyLxN",
-                        terminal_config="Cfg_Default",
-                        channel=1048582,
-                        port=0,
-                        range=spatial.ClosedBounds(lower=0, upper=1),
-                        custom_scale=sy.ni.NoneScale(type="none"),
-                    )
-                ],
-            )
-
-    def test_parse_analog_read_task_default_device_provided(self) -> None:
-        sy.ni.AnalogReadTask(
-            device="474503CF-49FD-11EF-80E5-91C59E7C9645",
-            sample_rate=10,
-            stream_rate=5,
-            channels=[
-                sy.ni.AIVoltageChannel(
-                    type="ai_voltage",
-                    key="k09AWoiyLxN",
-                    terminal_config="Cfg_Default",
-                    channel=1048582,
-                    port=0,
-                    range=spatial.ClosedBounds(lower=0, upper=1),
-                    custom_scale=sy.ni.NoneScale(type="none"),
-                )
-            ],
+    def test_analog_read_channel_without_device(self) -> None:
+        """Should leave the device of an analog input channel that names none absent."""
+        ch = sy.ni.AIVoltageChannel.model_validate(
+            {
+                "type": "ai_voltage",
+                "key": "k09AWoiyLxN",
+                "channel": 1048582,
+                "port": 0,
+            }
         )
+        assert ch.device is None
+
+    def test_digital_output_channel_without_device(self) -> None:
+        """Should leave the device of an output channel that names none absent."""
+        ch = sy.ni.DOChannel.model_validate({"port": 0, "line": 1})
+        assert ch.device is None
+
+    @pytest.mark.parametrize(
+        "task_type",
+        [
+            sy.ni.AnalogReadTask,
+            sy.ni.AnalogWriteTask,
+            sy.ni.CounterReadTask,
+            sy.ni.DigitalReadTask,
+            sy.ni.DigitalWriteTask,
+        ],
+    )
+    def test_task_refuses_task_device(
+        self,
+        task_type: type[sy.ni.AnalogReadTask]
+        | type[sy.ni.AnalogWriteTask]
+        | type[sy.ni.CounterReadTask]
+        | type[sy.ni.DigitalReadTask]
+        | type[sy.ni.DigitalWriteTask],
+    ) -> None:
+        """Should tell the caller to set the device on each channel."""
+        with pytest.raises(sy.ValidationError, match="Set device on each channel"):
+            task_type(name="test", device=uuid4(), channels=[])
 
     def test_analog_read_task_accepts_channel_tuple(self) -> None:
         """Should accept channels as a tuple and store them as a list."""
         ch = sy.ni.AIVoltageChannel(
             type="ai_voltage",
-            device="474503CF-49FD-11EF-80E5-91C59E7C9645",
+            device=UUID("474503CF-49FD-11EF-80E5-91C59E7C9645"),
             terminal_config="Cfg_Default",
             channel=1048582,
             port=0,
@@ -400,11 +403,11 @@ class TestNITask:
 
     def test_parse_analog_write_task(self) -> None:
         data = {
-            "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
             "state_rate": 10,
             "channels": [
                 {
                     "key": "AnalogOut1",
+                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
                     "type": "ao_voltage",
                     "disabled": False,
                     "cmd_channel": 1048610,
@@ -582,10 +585,10 @@ class TestNITask:
 
     def test_parse_digital_read_task(self) -> None:
         data = {
-            "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
             "channels": [
                 {
                     "key": "5DSZbDQy6a4",
+                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
                     "disabled": False,
                     "port": 0,
                     "line": 1,
@@ -601,11 +604,11 @@ class TestNITask:
 
     def test_parse_digital_write_task(self) -> None:
         data = {
-            "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
             "state_rate": 10,
             "channels": [
                 {
                     "key": "Xph3kNL7twt",
+                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
                     "disabled": False,
                     "cmd_channel": 1048605,
                     "state_channel": 1048603,
@@ -627,7 +630,7 @@ class TestNITask:
                 sy.ni.AIVoltageChannel(
                     type="ai_voltage",
                     key="test",
-                    device="test-device",
+                    device=UUID("4c7d3a61-2e0b-4b8f-9a35-6d1e0f2b7c48"),
                     terminal_config="Cfg_Default",
                     channel=1234,
                     port=0,
@@ -650,7 +653,7 @@ class TestNITask:
                 sy.ni.CIFrequencyChannel(
                     type="ci_frequency",
                     key="test",
-                    device="test-device",
+                    device=UUID("4c7d3a61-2e0b-4b8f-9a35-6d1e0f2b7c48"),
                     channel=1234,
                     port=0,
                     range=spatial.ClosedBounds(lower=0, upper=1000),
@@ -671,12 +674,12 @@ class TestNITask:
     def test_digital_read_config_parses_channels(self) -> None:
         """Test that DigitalReadConfig accepts digital input channel models."""
         config = sy.ni.DigitalReadConfig(
-            device="test-device",
             sample_rate=sy.Rate(1000),
             stream_rate=sy.Rate(500),
             channels=[
                 sy.ni.DIChannel(
                     key="test",
+                    device=UUID("4c7d3a61-2e0b-4b8f-9a35-6d1e0f2b7c48"),
                     port=0,
                     line=0,
                     channel=1234,
@@ -693,7 +696,7 @@ class TestNITask:
                 sy.ni.AIVoltageChannel(
                     type="ai_voltage",
                     key="test1",
-                    device="device-a",
+                    device=UUID("9b2e4f10-7c3d-4a61-8e5f-1a0b2c3d4e5f"),
                     terminal_config="Cfg_Default",
                     channel=1,
                     port=0,
@@ -703,7 +706,7 @@ class TestNITask:
                 sy.ni.AIVoltageChannel(
                     type="ai_voltage",
                     key="test2",
-                    device="device-b",
+                    device=UUID("0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f"),
                     terminal_config="Cfg_Default",
                     channel=2,
                     port=0,
@@ -738,6 +741,10 @@ class TestNITask:
                     "channels": [{"type": "not_a_channel", "key": "test"}],
                 }
             )
+
+    def test_deprecated_built_in_cjc(self) -> None:
+        """Should alias the deprecated BuiltInCJC to BuiltinCJC."""
+        assert sy.ni.BuiltInCJC is sy.ni.BuiltinCJC
 
 
 @pytest.mark.ni
@@ -947,15 +954,6 @@ class TestNIResources:
         )
         assert device.analog_input.channels == {3: 2}
         assert device.digital_output[0].lines[7].state == 6
-
-    def test_update_selects_its_group(self) -> None:
-        adapter = TypeAdapter(sy.ni.device.Update)
-        update = adapter.validate_python(
-            {"group": "identity", "rack": 1, "resource_name": "Mod1", "model": "1"}
-        )
-        assert isinstance(update, sy.ni.device.IdentityUpdate)
-        update = adapter.validate_python({"group": "configuration", "name": "Module"})
-        assert isinstance(update, sy.ni.device.ConfigurationUpdate)
 
     def test_device_resource_id(self) -> None:
         assert sy.ni.device.resource_id(self.KEY).type == "ni_device"

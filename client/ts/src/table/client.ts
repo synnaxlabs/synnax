@@ -42,6 +42,7 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/table/where.gen";
+import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_table_set";
 export const DELETE_CHANNEL_NAME = "sy_table_delete";
@@ -103,6 +104,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ta
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/table/dispatch", dispatchReqZ, dispatchResZ),
       encode,
@@ -165,7 +167,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ta
 
   /**
    * Applies actions to the cached table and sends them to the server, recording an
-   * undoable entry. Rolls back the local apply and rethrows on send failure.
+   * undoable entry unless `opts.unrecorded` is true. Rolls back the local apply and
+   * rethrows on send failure.
    * @throws {NotCachedError} if the table isn't cached, before any change.
    */
   async dispatch(
@@ -219,36 +222,27 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ta
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/table/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/table/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /** Subscribes to every table delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Table[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Table>> {
     const res = await this.cfg.unary.send(
       "/table/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.tables;
+    return { records: res.tables, seq: res.seq };
   }
 }

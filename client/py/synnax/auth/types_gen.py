@@ -85,7 +85,7 @@ class Session(BaseModel):
     key: SessionKey = Field(default_factory=uuid4)
     subject: resource.ID
     credential: UUID
-    last_active: telem.TimeStamp = Field(
+    last_active: telem.Timestamp = Field(
         ge=-9223372036854775808, le=9223372036854775807
     )
 

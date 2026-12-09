@@ -9,4 +9,6 @@
 
 export * from "@/vis/diagram/controls/FitView";
 export * from "@/vis/diagram/controls/SelectViewportMode";
+export * from "@/vis/diagram/controls/Snap";
 export * from "@/vis/diagram/controls/ToggleEdit";
+export * from "@/vis/diagram/controls/Zoom";

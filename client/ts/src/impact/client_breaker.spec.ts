@@ -58,12 +58,11 @@ const fakeCore = (
 
 const change: impact.Change = impact.deleteChannels([1048577]);
 
-// The plan that the apply route returns with no token, picks, or hidden pick, encoded
-// by the Core's JSON codec: a plan of the delete with no entries.
+// The plan that the apply route returns with no token or picks, encoded by the Core's
+// JSON codec: a plan of the delete with no entries.
 const EMPTY_APPLIED_PLAN =
-  '{"entries":[],"kept":0,"hidden":{"restrict":0,"cascade":0,"detach":0,' +
-  '"rename":0,"delete":0,"drop":0,"retarget":0,"keep":0,"update_text":0},' +
-  '"token":"","records":[{"type":"channel","key":"1048577"}]}';
+  '{"entries":[],"kept":0,"token":"",' +
+  '"records":[{"type":"channel","key":"1048577"}]}';
 
 const CHANGED_PLAN = JSON.stringify({
   entries: [
@@ -75,17 +74,6 @@ const CHANGED_PLAN = JSON.stringify({
     },
   ],
   kept: 0,
-  hidden: {
-    restrict: 0,
-    cascade: 0,
-    detach: 0,
-    rename: 0,
-    delete: 0,
-    drop: 0,
-    retarget: 0,
-    keep: 0,
-    update_text: 0,
-  },
   token: "0123456789abcdef",
   records: [{ type: "channel", key: "1048577" }],
 });
@@ -93,15 +81,16 @@ const CHANGED_PLAN = JSON.stringify({
 describe("impact breaker", () => {
   it("should resolve an apply with no options after the Core applies it", async () => {
     const { client } = fakeCore({ status: 200, body: EMPTY_APPLIED_PLAN });
-    await expect(client.apply(change)).resolves.toBeDefined();
+    const plan = await client.apply(change);
+    expect(plan.entries).toEqual([]);
+    expect(plan.token).toEqual("");
   });
 
   it("should skip the token check when the token option is undefined", async () => {
     const { client, sent } = fakeCore({ status: 200, body: CHANGED_PLAN });
     const planned = undefined as impact.Plan | undefined;
-    await expect(
-      client.apply(change, { token: planned?.token }),
-    ).resolves.toBeDefined();
+    const plan = await client.apply(change, { token: planned?.token });
+    expect(plan.token).toEqual("0123456789abcdef");
     expect(sent[0].body).toMatchObject({ token: "" });
   });
 

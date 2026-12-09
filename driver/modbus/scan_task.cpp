@@ -9,14 +9,20 @@
 
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
+#include <unordered_set>
 #include <utility>
+#include <vector>
 
 #include "x/cpp/json/json.h"
 
+#include "driver/modbus/device/server.h"
 #include "driver/modbus/scan_task.h"
 
 namespace driver::modbus {
+namespace srv = ::synnax::modbus::server;
+
 namespace {
 /// @returns whether two serial settings open separate connections: by another path to
 /// the port, or with other line settings.
@@ -24,6 +30,25 @@ bool separate_connections(const device::Serial &a, const device::Serial &b) {
     return device::port_name(a.port) != device::port_name(b.port) ||
            a.line() != b.line();
 }
+}
+
+ScanCommandArgs::ScanCommandArgs(x::json::Parser &parser) {
+    if (!parser.has("server_connection")) {
+        this->connection = device::ConnectionConfig(parser.child("connection"));
+        this->requests = device::RequestConfig(parser.optional_child("requests"));
+        return;
+    }
+    const auto conn = srv::parse_connection(parser.child("server_connection"));
+    const auto policy = srv::RequestPolicy::parse(
+        parser.optional_child("request_policy")
+    );
+    if (!parser.ok()) return;
+    try {
+        this->connection = device::from_server(conn);
+    } catch (const std::out_of_range &) {
+        parser.field_err("server_connection.parity", "must be none, even, or odd");
+    }
+    this->requests = device::from_server(policy);
 }
 
 Scanner::Scanner(
@@ -34,25 +59,43 @@ Scanner::Scanner(
     ctx(std::move(ctx)), task(std::move(task)), devices(std::move(devices)) {}
 
 common::ScannerConfig Scanner::config() const {
-    return common::ScannerConfig{
-        .make = MAKE,
-        .log_prefix = SCAN_LOG_PREFIX,
-    };
+    return common::ScannerConfig{.log_prefix = SCAN_LOG_PREFIX};
 }
 
 std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-Scanner::scan(const common::ScannerContext &scan_ctx) {
-    std::vector<synnax::device::Device> devices_out;
-    if (scan_ctx.devices == nullptr) return {devices_out, x::errors::NIL};
-    for (auto [key, dev]: *scan_ctx.devices) {
-        this->check_device_health(dev);
-        devices_out.push_back(dev);
+Scanner::scan(const common::ScannerContext &) {
+    auto [servers, err] = this->ctx->client->modbus.servers.retrieve(
+        srv::Where{.rack = this->task.rack}
+    );
+    if (err) return {{}, err};
+    auto statuses = this->check(servers);
+    if (const auto set_err = this->set_statuses(statuses))
+        LOG(ERROR) << SCAN_LOG_PREFIX << "failed to propagate statuses: " << set_err;
+    return {{}, x::errors::NIL};
+}
+
+std::vector<srv::Status> Scanner::check(const std::vector<srv::Server> &servers) {
+    std::unordered_set<std::string> keys;
+    std::vector<srv::Status> statuses;
+    statuses.reserve(servers.size());
+    for (const auto &server: servers) {
+        keys.insert(server.key.to_string());
+        this->check_health(
+            server,
+            statuses.emplace_back(
+                srv::Status{
+                    .name = server.name,
+                    .details = {.rack = server.rack, .server = server.key},
+                    .owner = srv::resource_id(server.key),
+                }
+            )
+        );
     }
     std::lock_guard lock(this->mu);
     std::erase_if(this->checks, [&](const auto &entry) {
-        return !scan_ctx.devices->contains(entry.first);
+        return !keys.contains(entry.first);
     });
-    return {devices_out, x::errors::NIL};
+    return statuses;
 }
 
 bool Scanner::exec(
@@ -81,37 +124,31 @@ void Scanner::release_stale(
     });
 }
 
-void Scanner::check_device_health(synnax::device::Device &dev) {
-    const auto rack_key = this->task.rack;
-    const auto parser = x::json::Parser(dev.properties);
-    const auto props = device::Properties(parser);
-    std::unique_lock lock(this->mu);
-    if (parser.error()) {
-        this->checks.erase(dev.key);
-        dev.status = synnax::device::Status{
-            .name = dev.name,
-            .variant = synnax::status::VARIANT_WARNING,
-            .message = "Invalid device properties",
-            .description = common::config_err_description(parser.error()),
-            .time = x::telem::TimeStamp::now(),
-            .details = {.rack = rack_key},
-            .owner = synnax::device::resource_id(dev.key),
-        };
-        return;
-    }
+x::errors::Error Scanner::set_statuses(std::vector<srv::Status> &statuses) const {
+    if (statuses.empty()) return x::errors::NIL;
+    // A probe can take a full timeout, so a server may move or go away first.
+    auto [current, err] = this->ctx->client->modbus.servers.retrieve(
+        srv::Where{.rack = this->task.rack}
+    );
+    if (err) return err;
+    return common::set_server_statuses(this->ctx->client->statuses, current, statuses);
+}
 
-    // The device's old check would hold its port through the old path or line settings.
-    if (const auto held = this->checks.find(dev.key); held != this->checks.end()) {
+void Scanner::check_health(const srv::Server &server, srv::Status &status) {
+    const auto key = server.key.to_string();
+    const auto props = device::from_server(server);
+    std::unique_lock lock(this->mu);
+    // The server's old check would hold its port through the old path or line settings.
+    if (const auto held = this->checks.find(key); held != this->checks.end()) {
         const auto &old = held->second.dev->config().serial;
         if (separate_connections(old, props.connection.serial))
             this->checks.erase(held);
     }
     auto [d, err] = this->devices->acquire(props.connection, props.requests);
-    synnax::device::StatusDetails details{.rack = rack_key};
     if (err)
-        this->checks.erase(dev.key);
+        this->checks.erase(key);
     else {
-        const auto prev = this->checks.find(dev.key);
+        const auto prev = this->checks.find(key);
         const bool replied = prev != this->checks.end() &&
                              d->last_reply() >= prev->second.time;
         if (!replied) {
@@ -123,35 +160,33 @@ void Scanner::check_device_health(synnax::device::Device &dev) {
             this->probing.erase(endpoint);
             this->probed.notify_all();
         }
-        this->checks[dev.key] = Check{
+        this->checks[key] = Check{
             .dev = d,
-            .time = device::Connection::Clock::now()
+            .time = device::Connection::Clock::now(),
         };
-        details.data = x::json::json::object_t{{"stats", d->stats().to_json()}};
+        const auto stats = d->stats();
+        status.details.stats = srv::Stats{
+            .requests = stats.requests,
+            .retries = stats.retries,
+            .timeouts = stats.timeouts,
+            .exceptions = stats.exceptions,
+            .last_response = stats.last_response,
+            .max_response = stats.max_response,
+        };
     }
     // A connection test that releases the check must also release the connection.
     d.reset();
     lock.unlock();
-    details.connected = !err;
-    if (err)
-        dev.status = synnax::device::Status{
-            .name = dev.name,
-            .variant = synnax::status::VARIANT_WARNING,
-            .message = "Failed to reach device",
-            .description = err.data(),
-            .time = x::telem::TimeStamp::now(),
-            .details = details,
-            .owner = synnax::device::resource_id(dev.key),
-        };
-    else
-        dev.status = synnax::device::Status{
-            .name = dev.name,
-            .variant = synnax::status::VARIANT_SUCCESS,
-            .message = "Device connected",
-            .time = x::telem::TimeStamp::now(),
-            .details = details,
-            .owner = synnax::device::resource_id(dev.key),
-        };
+    status.time = x::telem::TimeStamp::now();
+    status.details.connected = !err;
+    if (err) {
+        status.variant = synnax::status::VARIANT_WARNING;
+        status.message = "Failed to reach server";
+        status.description = err.data();
+        return;
+    }
+    status.variant = synnax::status::VARIANT_SUCCESS;
+    status.message = "Server connected";
 }
 
 void Scanner::test_connection(const synnax::task::Command &cmd) {

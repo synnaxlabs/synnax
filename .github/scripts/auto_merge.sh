@@ -16,6 +16,8 @@
 # person turned on stays on. GitHub does not allow auto-merge on a pull request in a
 # stack, so the script leaves a stacked pull request unchanged. A closed or merged pull
 # request needs no change, and GitHub rejects both calls on one. Prints the decision.
+# A release branch requires a pull request to be up to date, so the script then updates
+# a release pull request with auto-merge on that is behind.
 
 set -euo pipefail
 
@@ -24,14 +26,15 @@ REPO=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}
 BOT=${BOT:-synnax-claude-code[bot]}
 
 # shellcheck disable=SC2016 # The jq program uses jq variables.
-read -r state stacked want enabled ours < <(
+read -r state stacked want enabled ours base < <(
     "$(dirname "$0")/gh_api.sh" "repos/$REPO/pulls/$PR" --jq '[.labels[].name] as $l
         | (.draft == false and any($l[]; . == "review/bot")
             and all($l[]; . != "review/human")
             and (.base.ref == "main" or (.base.ref | startswith("release/"))))
           as $want
         | (.auto_merge.enabled_by.login == "'"$BOT"'") as $ours
-        | "\(.state) \(.stack != null) \($want) \(.auto_merge != null) \($ours)"'
+        | "\(.state) \(.stack != null) \($want) \(.auto_merge != null) \($ours) "
+            + .base.ref'
 )
 if [ "$state" != open ]; then
     echo "unchanged: the pull request is $state"
@@ -45,4 +48,7 @@ elif [ "$want" = false ] && [ "$ours" = true ]; then
     echo disabled
 else
     echo unchanged
+fi
+if [ "$state" = open ] && [ "$stacked" = false ] && [[ $base == release/* ]]; then
+    "$(dirname "$0")/update_behind.sh" "$base" "$PR"
 fi

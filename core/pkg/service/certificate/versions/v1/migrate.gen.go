@@ -39,10 +39,9 @@ func autoMigrateCertificate(ctx context.Context, old v0.Certificate) (Certificat
 			return Certificate{}, err
 		}
 		return Certificate{Variant: FileCertificate{
-			Base:            base,
-			CertificatePath: variant.CertificatePath,
-			PrivateKeyFile:  variant.PrivateKeyFile,
-			Details:         variant.Details,
+			Base:           base,
+			PrivateKeyFile: variant.PrivateKeyFile,
+			Details:        variant.Details,
 		}}, nil
 	default:
 		return Certificate{}, errors.Newf("unknown Certificate variant %T", variant)

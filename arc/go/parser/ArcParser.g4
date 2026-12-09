@@ -13,6 +13,13 @@ options {
     tokenVocab = ArcLexer;
 }
 
+// The lexer never makes these tokens. The fast parse shows a '(' or '[' after a postfix
+// expression to prediction as one of them, so prediction stops at that token.
+tokens {
+    CALL_LPAREN,
+    INDEX_LBRACKET
+}
+
 // =============================================================================
 // Entry Point
 // =============================================================================
@@ -68,6 +75,7 @@ authorityBlock
 authorityEntry
     : INTEGER_LITERAL
     | IDENTIFIER INTEGER_LITERAL
+    | qualifiedIdentifier INTEGER_LITERAL
     ;
 
 // =============================================================================
@@ -218,7 +226,7 @@ function
 // member name (stable.for). Without these alternatives the lexer
 // tokenizes them as keywords and the IDENTIFIER-only rule rejects them.
 qualifiedIdentifier
-    : IDENTIFIER DOT IDENTIFIER
+    : IDENTIFIER (DOT IDENTIFIER)+
     | IDENTIFIER DOT FOR
     | AUTHORITY DOT IDENTIFIER
     ;
@@ -284,6 +292,8 @@ assignment
     | IDENTIFIER indexOrSlice ASSIGN expression
     | IDENTIFIER compoundOp expression
     | IDENTIFIER indexOrSlice compoundOp expression
+    | qualifiedIdentifier ASSIGN expression
+    | qualifiedIdentifier compoundOp expression
     ;
 
 compoundOp
@@ -420,12 +430,12 @@ postfixExpression
     ;
 
 indexOrSlice
-    : LBRACKET expression RBRACKET                           // Index
-    | LBRACKET expression? COLON expression? RBRACKET        // Slice
+    : (LBRACKET | INDEX_LBRACKET) expression RBRACKET                       // Index
+    | (LBRACKET | INDEX_LBRACKET) expression? COLON expression? RBRACKET    // Slice
     ;
 
 functionCallSuffix
-    : LPAREN argumentList? RPAREN
+    : (LPAREN | CALL_LPAREN) argumentList? RPAREN
     ;
 
 primaryExpression

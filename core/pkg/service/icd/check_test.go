@@ -15,11 +15,15 @@ import (
 	"io/fs"
 	"math"
 	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -172,6 +176,36 @@ func hasGoCodec(f checkFixture) bool {
 		_, can := p.Identifier.Variant.(icd.CANIdentifier)
 		return can
 	})
+}
+
+// sameMatch reads the error of a codec that refuses two messages for one match: the
+// names of the messages, then the value as one of the last four groups.
+var sameMatch = regexp.MustCompile(`^messages (\S+) and (\S+) (?:` +
+	`match the same (?:identifier value|value) (.+)|` +
+	`both match (?:extended )?CAN identifier (\S+)|` +
+	`have the same prefix (.+)|` +
+	`both match a value at (.+)): validation error$`)
+
+// decodeFixtureEntries returns an entry for each fixture in testdata/decode with more
+// than one message.
+func decodeFixtureEntries() []TableEntry {
+	GinkgoHelper()
+	paths := lo.Filter(
+		MustSucceed(fs.Glob(decodeFixtures, "testdata/decode/*.json")),
+		func(path string, _ int) bool { return len(loadDecodeFixture(path).Messages) > 1 },
+	)
+	Expect(paths).ToNot(BeEmpty())
+	return lo.Map(paths, func(path string, _ int) TableEntry {
+		return Entry(strings.TrimSuffix(filepath.Base(path), ".json"), path)
+	})
+}
+
+func loadDecodeFixture(path string) decodeFixture {
+	GinkgoHelper()
+	var f decodeFixture
+	Expect(json.Unmarshal(MustSucceed(decodeFixtures.ReadFile(path)), &f)).
+		To(Succeed())
+	return f
 }
 
 func loadCheckFixture(path string) checkFixture {
@@ -719,6 +753,138 @@ var _ = Describe("Check", func() {
 			canMessage("B", 2, binaryField("a", 0, 8)),
 		}}
 		Expect(problemsOf(ic)).To(BeEmpty())
+	})
+
+	Describe("Messages that match the same payloads", func() {
+		const why = ", so a task cannot read both from one source"
+		sameMatchProblems := func(ic icd.ICD) []problem {
+			return lo.Filter(problemsOf(ic), func(p problem, _ int) bool {
+				return strings.HasSuffix(p.Message, why)
+			})
+		}
+
+		DescribeTable(
+			"Should give each of two messages a problem exactly when a codec refuses "+
+				"them for one match",
+			func(path string) {
+				f := loadDecodeFixture(path)
+				ic := icd.ICD{Name: "L"}
+				index := make(map[string]int, len(f.Messages))
+				for i, m := range f.Messages {
+					index[m.Name] = i
+					ic.Messages = append(ic.Messages, icd.Message{
+						Key: uuid.New(), Name: m.Name, Payload: m.Payload,
+					})
+				}
+				groups := sameMatch.FindStringSubmatch(f.Error)
+				if groups == nil {
+					Expect(sameMatchProblems(ic)).To(BeEmpty())
+					return
+				}
+				value := lo.Compact(groups[3:])[0]
+				names := func(i int, other string) types.GomegaMatcher {
+					return SatisfyAll(
+						HaveField("Path", HavePrefix(fmt.Sprintf("messages.%d.", i))),
+						HaveField("Message", SatisfyAll(
+							HavePrefix("message "+strconv.Quote(other)+" "),
+							ContainSubstring(value),
+						)),
+					)
+				}
+				Expect(sameMatchProblems(ic)).To(ConsistOf(
+					names(index[groups[1]], groups[2]),
+					names(index[groups[2]], groups[1]),
+				))
+			},
+			decodeFixtureEntries(),
+		)
+
+		It("Should name the other message and the CAN ID in each problem", func() {
+			ic := icd.ICD{Name: "L", Messages: []icd.Message{
+				canMessage("Setpoint", 0x101),
+				canMessage("Setpoint copy", 0x101),
+			}}
+			Expect(problemsOf(ic)).To(ConsistOf(
+				problem{
+					Path:    "messages.0.payload.identifier.id",
+					Message: `message "Setpoint copy" matches the same CAN ID 0x101` + why,
+				},
+				problem{
+					Path:    "messages.1.payload.identifier.id",
+					Message: `message "Setpoint" matches the same CAN ID 0x101` + why,
+				},
+			))
+		})
+
+		It("Should pair each later message with the first that matches its payloads",
+			func() {
+				ic := icd.ICD{Name: "L", Messages: []icd.Message{
+					canMessage("A", 1), canMessage("B", 1), canMessage("C", 1),
+				}}
+				Expect(lo.Map(sameMatchProblems(ic), func(p problem, _ int) string {
+					return p.Path + ": " + strings.TrimSuffix(p.Message, why)
+				})).To(ConsistOf(
+					`messages.0.payload.identifier.id: message "B" matches the same CAN ID 0x1`,
+					`messages.1.payload.identifier.id: message "A" matches the same CAN ID 0x1`,
+					`messages.0.payload.identifier.id: message "C" matches the same CAN ID 0x1`,
+					`messages.2.payload.identifier.id: message "A" matches the same CAN ID 0x1`,
+				))
+			})
+
+		Describe("JSON rules", func() {
+			matching := func(name string, rule icd.JSONMatch) icd.Message {
+				return icd.Message{Key: uuid.New(), Name: name, Payload: icd.Payload{
+					Variant: icd.JSONPayload{Match: &rule},
+				}}
+			}
+			present := func(pointer string) icd.JSONMatch {
+				return icd.JSONMatch{Variant: icd.PresentJSONMatch{
+					JSONBaseMatch: icd.JSONBaseMatch{Pointer: pointer},
+				}}
+			}
+			text := func(pointer string) icd.JSONMatch {
+				return icd.JSONMatch{Variant: icd.StringJSONMatch{
+					JSONBaseMatch: icd.JSONBaseMatch{Pointer: pointer},
+					Value:         "x",
+				}}
+			}
+
+			It("Should name the other message and the pointer of a present rule that "+
+				"a copy shares", func() {
+				ic := icd.ICD{Name: "L", Messages: []icd.Message{
+					matching("Reading", present("/pressure")),
+					matching("Reading copy", present("/pressure")),
+				}}
+				Expect(problemsOf(ic)).To(ConsistOf(
+					problem{
+						Path: "messages.0.payload.match.pointer",
+						Message: `message "Reading copy" also matches payloads with a ` +
+							`value at "/pressure"` + why,
+					},
+					problem{
+						Path: "messages.1.payload.match.pointer",
+						Message: `message "Reading" also matches payloads with a ` +
+							`value at "/pressure"` + why,
+					},
+				))
+			})
+
+			DescribeTable("Should not pair JSON rules that meet different payloads",
+				func(a, b icd.JSONMatch) {
+					ic := icd.ICD{Name: "L", Messages: []icd.Message{
+						matching("A", a), matching("B", b),
+					}}
+					Expect(sameMatchProblems(ic)).To(BeEmpty())
+				},
+				Entry("value rules at different pointers", text("/a"), text("/b")),
+				Entry("present rules at sibling pointers",
+					present("/a/b"), present("/a/c")),
+				Entry("a present rule below the pointer of a value rule",
+					text("/status"), present("/status/code")),
+				Entry("a present rule and a value rule at sibling pointers",
+					present("/a"), text("/b")),
+			)
+		})
 	})
 
 	Describe("Overlapping fields", func() {

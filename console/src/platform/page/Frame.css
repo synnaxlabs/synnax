@@ -48,8 +48,16 @@
     margin: 0 0 4rem calc(2rem - (var(--pluto-height-small) - var(--pluto-p-size)) / 2);
 }
 
+.console-page__back {
+    margin-bottom: 1rem;
+}
+
 .console-page__nav-group {
     position: relative;
+}
+
+.console-page__nav-group + .console-page__nav-group {
+    margin-top: 4rem;
 
     /* Takes the place of the heading in the rail, centered in the gap above it. */
     &::before {
@@ -61,10 +69,6 @@
         border-top: var(--pluto-border);
         opacity: 0;
     }
-}
-
-.console-page__nav-group + .console-page__nav-group {
-    margin-top: 4rem;
 }
 
 .console-page__nav-heading {

@@ -14,13 +14,16 @@ import {
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import { deep, uuid } from "@synnaxlabs/x";
-import { act, render, renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Errors } from "@/errors";
 import { Table } from "@/table";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  renderHookSuspended,
+  renderSuspendable,
+} from "@/testutil";
 
 const path = deep.path<table.TextCellConfig>();
 
@@ -94,6 +97,47 @@ describe("table queries", () => {
       );
       await waitFor(() => expect(result2.current).not.toBeNull());
       expect(result2.current).toEqual(result1.current);
+    });
+  });
+
+  describe("useMultiple", () => {
+    const createTable = async () => {
+      const project = await client.projects.create({ name: "test_project" });
+      return await client.tables.create({
+        project: project.key,
+        name: `table_${uuid.create()}`,
+      });
+    };
+
+    it("should retrieve the tables with the keys", async () => {
+      const [a, b] = await Promise.all([createTable(), createTable()]);
+      const { result } = await renderHookSuspended(
+        () => Table.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(result.current?.map(({ key }) => key).sort()).toEqual(
+          [a.key, b.key].sort(),
+        ),
+      );
+    });
+
+    it("should update when one of the tables is renamed", async () => {
+      const [a, b] = await Promise.all([createTable(), createTable()]);
+      const { result } = await renderHookSuspended(
+        () => Table.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toHaveLength(2));
+      const name = `renamed_${a.key}`;
+      await act(async () => {
+        await client.tables.rename(a.key, name);
+      });
+      await waitFor(() =>
+        expect(result.current).toContainEqual(
+          expect.objectContaining({ key: a.key, name }),
+        ),
+      );
     });
   });
 
@@ -551,16 +595,7 @@ describe("table queries", () => {
         Table.useEnsure({ key });
         return <div data-testid="loaded" />;
       };
-      let utils!: ReturnType<typeof render>;
-      await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary loading={null}>
-              <Bootstrap />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-        );
-      });
+      const utils = await renderSuspendable(<Bootstrap />, Wrapper);
       await utils.findByTestId("loaded");
     };
 
@@ -599,16 +634,11 @@ describe("table queries", () => {
         Table.useEnsure({ key: created.key });
         return <div data-testid="ready" />;
       };
-      let utils!: ReturnType<typeof render>;
-      await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary loading={<div data-testid="fallback" />}>
-              <Probe />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-        );
-      });
+      const utils = await renderSuspendable(
+        <Probe />,
+        Wrapper,
+        <div data-testid="fallback" />,
+      );
       expect(utils.queryByTestId("fallback")).toBeNull();
       expect(utils.queryByTestId("ready")).toBeTruthy();
     });

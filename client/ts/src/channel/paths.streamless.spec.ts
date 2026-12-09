@@ -40,7 +40,9 @@ describe("channel paths on a client with no change stream", () => {
     expect(after.path).toEqual(`${renamed}.${ch.name}`);
   });
 
-  it("should return the path that the Core gives after another client moves a folder", async () => {
+  // Has another client move a folder that holds a channel, after a client without a
+  // cache read the channel's path.
+  const moveFolder = async () => {
     const [from, to] = await Promise.all([
       remote.groups.create({ name: id.create(), scope: "channel" }),
       remote.groups.create({ name: id.create(), scope: "channel" }),
@@ -59,29 +61,17 @@ describe("channel paths on a client with no change stream", () => {
     const request = { where: { key: { in: [ch.key] } }, includePath: true };
     await bare.channels.retrieve(request);
     await remote.groups.setParent(inner.key, group.resourceID(to.key));
+    return { to, inner, ch, bare, request };
+  };
+
+  it("should return the path that the Core gives after another client moves a folder", async () => {
+    const { to, inner, ch, bare, request } = await moveFolder();
     const [after] = await bare.channels.retrieve(request);
     expect(after.path).toEqual(`${to.name}.${inner.name}.${ch.name}`);
   });
 
   it("should read the folders above a moved folder once", async () => {
-    const [from, to] = await Promise.all([
-      remote.groups.create({ name: id.create(), scope: "channel" }),
-      remote.groups.create({ name: id.create(), scope: "channel" }),
-    ]);
-    const inner = await remote.groups.create({
-      name: id.create(),
-      parent: group.resourceID(from.key),
-    });
-    const ch = await remote.channels.create({
-      name: `path_${id.create()}`,
-      dataType: DataType.FLOAT32,
-      virtual: true,
-      group: inner.key,
-    });
-    const bare = createTestClient({ cache: false });
-    const request = { where: { key: { in: [ch.key] } }, includePath: true };
-    await bare.channels.retrieve(request);
-    await remote.groups.setParent(inner.key, group.resourceID(to.key));
+    const { inner, bare, request } = await moveFolder();
     const send = spyOnSend(bare);
     onTestFinished(() => send.mockRestore());
     await bare.channels.retrieve(request);

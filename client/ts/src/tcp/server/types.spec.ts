@@ -19,8 +19,21 @@ const SERVER = {
 } as const;
 
 describe("serverZ", () => {
-  it("should parse a server", () => {
-    expect(tcp.server.serverZ.parse(SERVER)).toEqual(SERVER);
+  it("should parse a server with no reads or writes", () => {
+    expect(tcp.server.serverZ.parse(SERVER)).toEqual({
+      ...SERVER,
+      reads: {},
+      writes: {},
+    });
+  });
+
+  it("should keep the keys of the reads and writes as they are", () => {
+    const reads = { "a#m": { index: 3, channels: { "/y": 4 } } };
+    const writes = { "t#f": { channel: 9 } };
+    expect(tcp.server.serverZ.parse({ ...SERVER, reads, writes })).toMatchObject({
+      reads,
+      writes,
+    });
   });
 
   const INVALID: [string, Record<string, unknown>][] = [
@@ -31,6 +44,24 @@ describe("serverZ", () => {
   ];
   it.each(INVALID)("should reject %s", (_, change) => {
     expect(tcp.server.serverZ.safeParse({ ...SERVER, ...change }).success).toBe(false);
+  });
+});
+
+describe("statusDetailsZ", () => {
+  it("should default connected to false", () => {
+    expect(
+      tcp.server.statusDetailsZ.parse({ rack: SERVER.rack, server: SERVER.key }),
+    ).toEqual({ rack: SERVER.rack, server: SERVER.key, connected: false });
+  });
+
+  it("should keep a connected server", () => {
+    expect(
+      tcp.server.statusDetailsZ.parse({
+        rack: SERVER.rack,
+        server: SERVER.key,
+        connected: true,
+      }).connected,
+    ).toBe(true);
   });
 });
 

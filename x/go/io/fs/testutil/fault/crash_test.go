@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -137,6 +138,41 @@ var _ = Describe("Crash", func() {
 			Expect(fs.SyncDir("")).To(Succeed())
 			Expect(read(strict(fs), "f.bin")).To(Equal(read(fs, "f.bin")))
 		})
+	})
+
+	Describe("Views of one file", func() {
+		// data fills three blocks and a part of a fourth.
+		data := bytes.Repeat([]byte("tacocat"), 1800)
+		// changed is data after a write across the first two blocks and a cut in the
+		// last block.
+		changed := slices.Concat(data[:4090], []byte("BURRITO"), data[4097:12300])
+		var (
+			image  *fault.FS
+			source = func() xfs.FS { return fs }
+			crash  = func() xfs.FS { return strict(fs) }
+			copied = func() xfs.FS { return image }
+			again  = func() xfs.FS { return strict(image) }
+		)
+		BeforeEach(func() {
+			save(fs, "f.bin", string(data))
+			Expect(fs.SyncDir("")).To(Succeed())
+			image = strict(fs)
+		})
+
+		DescribeTable("Should keep the bytes of each other view after a write to one",
+			func(written func() xfs.FS, kept ...func() xfs.FS) {
+				f := MustSucceed(written().Open("f.bin", os.O_WRONLY))
+				Expect(f.WriteAt([]byte("BURRITO"), 4090)).To(Equal(7))
+				Expect(f.Truncate(int64(len(changed)))).To(Succeed())
+				Expect(f.Close()).To(Succeed())
+				Expect(read(written(), "f.bin")).To(Equal(string(changed)))
+				for _, view := range kept {
+					Expect(read(view(), "f.bin")).To(Equal(string(data)))
+				}
+			},
+			Entry("a write to the FS that crashed", source, crash, copied, again),
+			Entry("a write to the image", copied, again, source, crash),
+		)
 	})
 
 	Describe("Directory entries", func() {
@@ -541,6 +577,34 @@ var _ = Describe("Crash", func() {
 		Expect(strict(fs).Exists("f.txt")).To(BeFalse())
 		Expect(f.Write([]byte("s"))).To(Equal(1))
 		Expect(read(fs, "f.txt")).To(Equal("tacocats"))
+	})
+
+	It("Should keep an image apart from later writes to the blocks it shares", func() {
+		save(fs, "f.txt", "tacocat")
+		Expect(fs.SyncDir("")).To(Succeed())
+		image := strict(fs)
+		f := MustSucceed(fs.Open("f.txt", os.O_WRONLY))
+		Expect(f.WriteAt([]byte("burrito"), 0)).To(Equal(7))
+		Expect(f.WriteAt([]byte("nachos"), 0)).To(Equal(6))
+		Expect(f.Close()).To(Succeed())
+		g := MustSucceed(image.Open("f.txt", os.O_WRONLY))
+		Expect(g.WriteAt([]byte("salsa"), 0)).To(Equal(5))
+		Expect(g.WriteAt([]byte("queso"), 0)).To(Equal(5))
+		Expect(g.Close()).To(Succeed())
+		Expect(read(fs, "f.txt")).To(Equal("nachoso"))
+		Expect(read(image, "f.txt")).To(Equal("quesoat"))
+		Expect(read(strict(image), "f.txt")).To(Equal("tacocat"))
+		Expect(read(strict(fs), "f.txt")).To(Equal("tacocat"))
+	})
+
+	It("Should keep the bytes of a Writeback apart from later writes", func() {
+		save(fs, "f.txt", "taco")
+		f := MustSucceed(fs.Open("f.txt", os.O_RDWR))
+		Expect(f.WriteAt([]byte("burr"), 0)).To(Equal(4))
+		fs.Writeback()
+		Expect(f.WriteAt([]byte("nach"), 0)).To(Equal(4))
+		Expect(f.Close()).To(Succeed())
+		Expect(read(strict(fs), "f.txt")).To(Equal("burr"))
 	})
 
 	It("Should return an FS whose state is all durable", func() {

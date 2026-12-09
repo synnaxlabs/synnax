@@ -52,8 +52,8 @@ func Is(err, ref error) bool { return errors.Is(err, ref) }
 // IsAny determines whether any causes the given error or any of its causes is
 // equivalent to one of the reference errors.
 //
-// Note that IsAny returns true if err matches errors.Is for ANY of the reference
-// errors, i.e., this is an OR operation, not an AND operation.
+// IsAny returns true if err matches errors.Is for any of the reference errors, not all
+// of them.
 //
 // As in the Go standard library, an error is considered to match a reference error if
 // it is equal to that target or if it implements a method Is(error) bool such that
@@ -292,11 +292,11 @@ func AsType[E error](err error) (E, bool) {
 // CheapIs is a zero-allocation alternative to Is for cases where the reference error is
 // a known sentinel value (package-level var). It uses the standard library's errors.Is
 // which walks the Unwrap chain with pointer comparison and Is() method delegation, but
-// skips Pebble's expensive marker-based fallback that formats the entire error
-// tree.
+// skips the expensive marker-based fallback of cockroachdb/errors that formats the
+// entire error tree.
 //
 // Use this in error encode functions where the reference is always a sentinel. If
-// CheapIs returns a false negative the error simply falls through to roach encoding, so
+// CheapIs returns a false negative the error falls through to roach encoding, so
 // correctness is preserved.
 func CheapIs(err, ref error) bool { return stderrors.Is(err, ref) }
 

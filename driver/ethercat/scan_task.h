@@ -10,6 +10,7 @@
 #pragma once
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -19,13 +20,20 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
+#include "client/cpp/device/device.h"
+#include "client/cpp/ethercat/slave/slave.h"
+#include "client/cpp/task/task.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/common/scan_task.h"
+#include "driver/common/sync.h"
 #include "driver/ethercat/ethercat.h"
 #include "driver/ethercat/slave/slave.h"
+#include "driver/ethercat/store.h"
 #include "driver/task/task.h"
 
 namespace driver::ethercat {
@@ -65,11 +73,11 @@ struct TestInterfaceArgs {
 
 /// @brief arguments for the set_standalone command.
 struct SetStandaloneArgs {
-    /// @brief key of the slave device to switch.
-    std::string device;
+    /// @brief key of the slave to switch.
+    synnax::ethercat::slave::Key device;
 
     explicit SetStandaloneArgs(x::json::Parser &parser):
-        device(parser.field<std::string>("device")) {}
+        device(parser.field<synnax::ethercat::slave::Key>("device")) {}
 };
 
 /// @brief scanner implementation for EtherCAT device discovery.
@@ -86,9 +94,10 @@ public:
     /// @brief returns scanner configuration for common::ScanTask.
     [[nodiscard]] common::ScannerConfig config() const override;
 
-    /// @brief periodic scan method to discover networks and slaves. Returns
-    /// common::PARTIAL_SCAN_ERROR, naming each interface it could not scan or whose
-    /// replies a filter blocks, with the slaves of the others.
+    /// @brief finds the masters and slaves of the rack and saves them. It returns no
+    /// devices, as it saves them itself. Returns common::PARTIAL_SCAN_ERROR, naming
+    /// each interface it could not scan or whose replies a filter blocks, after it
+    /// saves the slaves of the others.
     std::pair<std::vector<synnax::device::Device>, x::errors::Error>
     scan(const common::ScannerContext &ctx) override;
 
@@ -103,9 +112,13 @@ public:
         const std::shared_ptr<task::Context> &ctx
     ) override;
 
-    /// @brief sets the status of a changed slave device, or an error status when its
-    /// properties are invalid.
-    void on_device_set(const synnax::device::Device &dev) override;
+    /// @brief tracks the masters and slaves that the series on ch sets or deletes, and
+    /// sets the status of a slave that a user enabled or disabled.
+    /// @throws std::invalid_argument when ch is not a signal of config().
+    void on_signal(
+        const synnax::channel::Channel &ch,
+        const x::telem::Series &series
+    ) override;
 
 private:
     std::shared_ptr<task::Context> ctx;
@@ -113,6 +126,12 @@ private:
     ScanTaskConfig cfg;
     std::shared_ptr<engine::Pool> pool;
     DisableFilter disable_filter;
+    common::Sync<MasterResource> masters;
+    common::Sync<SlaveResource> slaves;
+    /// @brief writes the bus order of each master.
+    MasterStore master_store;
+    /// @brief gives the match key of each slave in slaves.
+    SlaveStore slave_store;
     mutable std::mutex mu;
     /// @brief the interfaces whose replies the last scan found the DewesoftX filter
     /// blocks. Guarded by mu.
@@ -162,50 +181,56 @@ private:
     };
     /// @brief guards switches, which set_standalone() writes while a scan reads it.
     mutable std::mutex switch_mu;
-    /// @brief the last switch of each slave, keyed by device key. Each scan writes its
-    /// time to the properties of the device while the device holds the switched module,
-    /// so that the scan is their only writer.
-    std::unordered_map<std::string, Switch> switches;
+    /// @brief the last switch of each slave, keyed by slave key. Each scan writes its
+    /// time to the slave while the slave holds the switched module, so that the scan is
+    /// its only writer.
+    std::unordered_map<synnax::ethercat::slave::Key, Switch> switches;
 
-    /// @brief creates the slave device with key for the given slave on the master with
-    /// master_key and network_name, and returns whether its saved config enables it.
-    /// The status names any invalid property, and otherwise reflects the slave's live
-    /// state when health holds an entry for it.
-    [[nodiscard]] std::pair<synnax::device::Device, bool> create_slave_device(
-        const slave::DiscoveryResult &slave,
-        const std::string &key,
-        const std::vector<slave::Health> &health,
-        const std::string &master_key,
-        const std::string &network_name,
-        const common::ScannerContext &scan_ctx
+    /// @brief a bus that a scan found slaves on.
+    struct Bus {
+        /// @brief the interface of the master, such as eth0.
+        std::string interface;
+        /// @brief the name of the network that the user knows, such as "Ethernet 2".
+        std::string name;
+        /// @brief the slaves on the bus, in bus order.
+        std::vector<slave::DiscoveryResult> slaves;
+        /// @brief the live condition of each enabled slave while a task runs the bus.
+        std::vector<slave::Health> health;
+        /// @brief whether the scan discovered the bus again.
+        bool rediscover = false;
+        /// @brief whether a rediscovery of the bus was due at a later scan.
+        bool scheduled = false;
+    };
+
+    /// @brief the slaves that a scan saves for one bus.
+    struct Found {
+        /// @brief the slaves to save, with their keys and statuses.
+        std::vector<SlaveResource> slaves;
+        /// @brief the index in slaves of the slave at each bus position, or none for a
+        /// slave that the scan left out.
+        std::vector<std::optional<std::size_t>> positions;
+        /// @brief why the scan left out each slave that it cannot add, by position.
+        std::map<uint16_t, std::string> unidentified;
+        /// @brief whether an enabled slave needs another discovery.
+        bool rediscovery_needed = false;
+    };
+
+    /// @brief returns the slaves of bus on the master stored. found holds the slave at
+    /// each position with the fields of a new slave, settings_errors the error of the
+    /// settings read of each one, stored_slaves the stored slaves of the rack, and rack
+    /// the found slaves of each bus on the rack.
+    [[nodiscard]] Found found_slaves(
+        const Bus &bus,
+        std::vector<SlaveResource> found,
+        const std::vector<std::string> &settings_errors,
+        const MasterResource &stored,
+        const std::vector<SlaveResource> &stored_slaves,
+        const std::vector<SlaveResource> &rack
     ) const;
 
-    /// @brief returns the device key of each slave with an identity on the master
-    /// with master_key, in the order of slaves, and adds each key to kept. A slave
-    /// takes the stored device with its identity: its vendor, product, and serial
-    /// number, or with serial number 0, its network and position. Else a slave with a
-    /// serial number takes the stored device of its model at its position saved with
-    /// no serial number, as before the Driver read CoE serial numbers. Else it gets a
-    /// new key that no stored device holds. A slave whose serial number the master
-    /// could not read takes only the stored device of its model at its position, and
-    /// else gets an empty key. No slave takes a device in kept. stored holds the
-    /// properties of each stored slave device by key.
-    [[nodiscard]] static std::vector<std::string> slave_keys(
-        const std::vector<slave::DiscoveryResult> &slaves,
-        const std::string &master_key,
-        const std::map<std::string, slave::Properties> &stored,
-        std::set<std::string> &kept
-    );
-
-    /// @brief gets base properties from existing device or returns empty JSON.
-    static nlohmann::json get_existing_properties(
-        const std::string &key,
-        const common::ScannerContext &scan_ctx
-    );
-
-    /// @brief generates a device key for a slave.
-    static std::string
-    generate_slave_key(const slave::Properties &slave, const std::string &master_key);
+    /// @brief writes the status of s after a user enables or disables it, and keeps
+    /// whether the last scan found it.
+    void set_enabled_status(const SlaveResource &s) const;
 
     /// @brief handles the test_interface command.
     void test_interface(const synnax::task::Command &cmd) const;

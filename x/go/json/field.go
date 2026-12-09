@@ -20,6 +20,7 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/payload"
 	xstrconv "github.com/synnaxlabs/x/strconv"
 	"github.com/synnaxlabs/x/telem"
@@ -229,7 +230,7 @@ func (d *Decoder) Append(dst []byte, raw jsontext.Value) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		return telem.ByteOrder.AppendUint64(dst, uint64(ts)), nil
+		return telem.ByteOrder.AppendUint64(dst, xmath.Reinterpret[uint64](ts)), nil
 	case telem.StringT:
 		return d.appendString(dst, raw)
 	case telem.JSONT:
@@ -256,7 +257,11 @@ func (d *Decoder) appendString(dst []byte, raw jsontext.Value) ([]byte, error) {
 			return nil, err
 		}
 		if sample, ok := d.enum(); ok {
-			dst = telem.ByteOrder.AppendUint32(dst, uint32(len(sample)))
+			n, err := xmath.Narrow[uint32](len(sample))
+			if err != nil {
+				return nil, err
+			}
+			dst = telem.ByteOrder.AppendUint32(dst, n)
 			return append(dst, sample...), nil
 		}
 	}
@@ -403,7 +408,7 @@ func (d *Decoder) appendNumber(dst []byte, n number) ([]byte, error) {
 
 func endVariable(dst []byte, start int) []byte {
 	size := len(dst) - start - variablePrefix
-	telem.ByteOrder.PutUint32(dst[start:], uint32(size))
+	telem.ByteOrder.PutUint32(dst[start:], xmath.MustNarrow[uint32](size))
 	return dst
 }
 
@@ -540,7 +545,7 @@ func (e *Encoder) Append(dst, sample []byte) ([]byte, error) {
 	}
 	switch {
 	case dt == telem.TimestampT:
-		ts := telem.TimeStamp(telem.ByteOrder.Uint64(sample))
+		ts := xmath.Reinterpret[telem.TimeStamp](telem.ByteOrder.Uint64(sample))
 		return appendTimeStamp(dst, ts, e.timeFormat), nil
 	case dt == telem.UUIDT:
 		dst = append(dst, '"')

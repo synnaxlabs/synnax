@@ -9,40 +9,30 @@
 
 import { opcua, status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Form } from "@synnaxlabs/lyra/form";
-import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
 import { Device } from "@/platform/device";
-import { renderWithDeviceForm } from "@/platform/device/testutil";
+import { renderSelectInForm, renderWithDeviceForm } from "@/platform/device/testutil";
 import { findDialogTrigger } from "@/testutil";
-
-const path = deep.path<{ rack: number }>();
 
 const client = createTestClient();
 
-const RackProbe = (): ReactElement => {
-  const value = Form.useFieldValue(path.rack, { optional: true });
-  return <div>{`rack:${value ?? "none"}`}</div>;
-};
-RackProbe.displayName = "RackProbe";
-
-const renderSelect = async (onConfigure: (key: string) => void) =>
-  await renderWithDeviceForm(
-    <>
-      <Device.Select
-        make={OPCUA.Device.MAKE}
-        icon={OPCUA.Device.NETWORK.icon}
-        onConfigure={onConfigure}
-        source={OPCUA.Server.TYPED_SOURCE}
-      />
-      <RackProbe />
-    </>,
-    { deviceKey: "", client },
+const renderSelect = async (
+  onConfigure: (key: string) => void,
+  variant?: Device.SelectProps["variant"],
+) =>
+  await renderSelectInForm(
+    {
+      make: OPCUA.Device.MAKE,
+      icon: OPCUA.Device.NETWORK.icon,
+      onConfigure,
+      variant,
+      source: OPCUA.Server.TYPED_SOURCE,
+    },
+    { client },
   );
 
 // Other specs share the Core, so the first page of the list can leave the server out.
@@ -90,6 +80,31 @@ describe("OPCUA.Server.TYPED_SOURCE", async () => {
     if (!(option instanceof HTMLElement)) throw new Error("no option for the server");
     expect(option.textContent).toContain("localhost:4840");
     expect(option.textContent).not.toContain("opc.tcp://");
+  });
+
+  it("should give the trigger the variant and keep its status badge", async () => {
+    const server = await create();
+    await renderSelect(vi.fn(), "shadow");
+    await search(server.name);
+    fireEvent.click(await screen.findByText(server.name));
+    const trigger = await findDialogTrigger();
+    expect(trigger.className).toContain("--shadow");
+    await waitFor(() => expect(trigger.textContent).toContain("Disconnected"));
+  });
+
+  it("should prompt to select a server when a typed server exists", async () => {
+    await create();
+    await renderWithDeviceForm(
+      <Device.NoneSelected
+        make={OPCUA.Device.MAKE}
+        emptyContent="No OPC UA servers connected"
+        connect={{ title: "OPC UA", open: vi.fn() }}
+        source={OPCUA.Server.TYPED_NONE_SELECTED_SOURCE}
+        onConfigure={vi.fn()}
+      />,
+      { deviceKey: "", client },
+    );
+    await screen.findByText("No device selected");
   });
 
   it("should badge the selected server from its connected flag", async () => {

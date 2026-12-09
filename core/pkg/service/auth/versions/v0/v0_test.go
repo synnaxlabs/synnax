@@ -19,9 +19,14 @@ import (
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("SecureCredentials", func() {
+	It("Should keep the stored name", func() {
+		Expect(types.Name[v0.SecureCredentials]()).To(Equal("SecureCredentials"))
+	})
+
 	Describe("GorpKey", func() {
 		It("Should return the username", func() {
 			Expect(v0.SecureCredentials{Username: "root"}.GorpKey()).To(Equal("root"))

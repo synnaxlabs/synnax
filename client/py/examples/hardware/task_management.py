@@ -41,15 +41,12 @@ client = sy.Synnax()
 
 # Retrieve the Modbus device from Synnax
 # Update this with the name you gave the device in the Synnax Console
-dev = client.devices.retrieve(name="Modbus Server")
+dev = client.modbus.servers.retrieve(name="Modbus Server")
 
 print("=" * 70)
 print("Modbus Task Management Example")
 print()
 
-# ============================================================================
-# Step 1: Create channels and an initial Modbus read task
-# ============================================================================
 print("Step 1: Creating initial Modbus read task")
 print("-" * 70)
 
@@ -101,9 +98,6 @@ print("  Stream rate: 10 Hz")
 print("  Channels: 2 input registers")
 print()
 
-# ============================================================================
-# Step 2: Retrieve the task and modify its configuration
-# ============================================================================
 print("\nStep 2: Retrieving task and modifying configuration")
 print("-" * 70)
 
@@ -128,9 +122,6 @@ print("  Stream rate:  5 Hz (modified)")
 print("  Auto-start:   Enabled (task is now running)")
 print()
 
-# ============================================================================
-# Step 3: List all tasks on the rack
-# ============================================================================
 print("\nStep 3: Listing all tasks on the rack")
 print("-" * 70)
 
@@ -158,9 +149,9 @@ print()
 # Verify the modified task is running by reading some data
 print("  Verifying modified task is running (5 second test)...")
 with client.open_streamer([input_reg_0.key, input_reg_1.key]) as streamer:
-    start_time = sy.TimeStamp.now()
+    start_time = sy.Timestamp.now()
     sample_count = 0
-    while sy.TimeStamp.now().span(start_time).seconds < 5:
+    while sy.Timestamp.now().span(start_time).seconds < 5:
         frame = streamer.read()
         if input_reg_0.key in frame:
             sample_count += len(frame[input_reg_0.key])
@@ -175,9 +166,6 @@ print("  Stopping task...")
 modified_task.stop()
 print("  ✓ Task stopped")
 
-# ============================================================================
-# Step 4: Delete the task
-# ============================================================================
 print("\nStep 4: Deleting the task")
 print("-" * 70)
 

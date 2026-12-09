@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { uuid } from "@synnaxlabs/x";
 import { act, render, waitFor } from "@testing-library/react";
 import { type FC, type PropsWithChildren, Suspense } from "react";
@@ -44,11 +43,7 @@ describe("Log", () => {
       client,
       additionalRegistry: recorder.registry,
     });
-    wrapper = ({ children }) => (
-      <Synnax>
-        <Triggers.Provider>{children}</Triggers.Provider>
-      </Synnax>
-    );
+    wrapper = ({ children }) => <Synnax>{children}</Synnax>;
   });
 
   it("should send the stored display settings to the log", async () => {

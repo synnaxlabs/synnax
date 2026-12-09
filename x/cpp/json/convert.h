@@ -18,6 +18,7 @@
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/payload/types.gen.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 namespace x::json {

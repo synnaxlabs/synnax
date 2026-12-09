@@ -18,9 +18,9 @@ import {
   filter,
   type MultiSeries,
   scheduler,
-  sync,
   TimeSpan,
   type TypedArray,
+  unique,
   zod,
 } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -36,12 +36,13 @@ import {
 } from "@/channel/actions";
 import { Paths } from "@/channel/paths";
 import {
-  analyzeParams,
   isCalculated,
+  type Lookup,
+  lookupOf,
+  lookups,
   type New,
   type Params,
   type PrimitiveParams,
-  singleWhere,
 } from "@/channel/payload";
 import { createOf, reduceAll } from "@/channel/reduce";
 import {
@@ -56,8 +57,11 @@ import {
   resourceID,
   type RetrieveRequest,
   retrieveRequestZ,
+  retrieveResponseZ,
   statusZ,
+  TYPE_RESOURCE_ID,
   type Use,
+  type Where,
 } from "@/channel/types.gen";
 import { createLines } from "@/channel/where";
 import {
@@ -67,10 +71,9 @@ import {
   matches,
   retrieveInputZ,
   serverComputed,
-  shortcutZ,
 } from "@/channel/where.gen";
 import type { Writer } from "@/channel/writer";
-import { ValidationError } from "@/errors";
+import { InternalError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import { group } from "@/group";
 import { query } from "@/query";
@@ -124,7 +127,7 @@ export class Channel {
   /** This is set to true if the channel is an index channel, and false otherwise. */
   readonly isIndex: boolean;
   /** This is set to true if the channel is built-in, and false otherwise. */
-  readonly builtIn: boolean;
+  readonly builtin: boolean;
   /**
    * Whether the channel is virtual. Virtual channels do not store any data in the
    * database, but can still be used for streaming purposes.
@@ -152,10 +155,12 @@ export class Channel {
    * not cached. The payload does not carry it.
    */
   readonly path?: string;
+  /** Free text that says what the channel holds. */
+  readonly description: string;
 
   constructor(args: New & { frameClient?: framer.Client; uses?: Use[] });
 
-  // Only the Core sets builtIn, so New leaves it out. A payload from the Core holds it.
+  // Only the Core sets builtin, so New leaves it out. A payload from the Core holds it.
   constructor({
     dataType,
     name,
@@ -163,7 +168,7 @@ export class Channel {
     key = 0,
     isIndex = false,
     index = 0,
-    builtIn = false,
+    builtin = false,
     virtual = false,
     frameClient,
     status: argsStatus,
@@ -173,14 +178,15 @@ export class Channel {
     group: groupKey,
     uses,
     path,
-  }: New & { frameClient?: framer.Client; uses?: Use[]; builtIn?: boolean }) {
+    description = "",
+  }: New & { frameClient?: framer.Client; uses?: Use[]; builtin?: boolean }) {
     this.key = zod.parse(keyZ, key, { label: "channel key" });
     this.name = name;
     this.dataType = new DataType(dataType);
     this.leaseholder = leaseholder;
     this.index = zod.parse(keyZ, index, { label: "channel index" });
     this.isIndex = isIndex;
-    this.builtIn = builtIn;
+    this.builtin = builtin;
     this.virtual = virtual;
     this.expression = expression;
     this.operations = zod.parse(operationsZ, operations, {
@@ -190,6 +196,7 @@ export class Channel {
     this.group = groupKey;
     this.uses = uses;
     this.path = path;
+    this.description = description;
     if (argsStatus != null)
       this.status = zod.parse(statusZ, argsStatus, { label: "channel status" });
     this.frameClient = frameClient ?? null;
@@ -216,7 +223,7 @@ export class Channel {
         leaseholder: this.leaseholder,
         index: this.index,
         isIndex: this.isIndex,
-        builtIn: this.builtIn,
+        builtin: this.builtin,
         virtual: this.virtual,
         expression: this.expression,
         status: this.status,
@@ -224,6 +231,7 @@ export class Channel {
         concurrency: this.concurrency,
         group: this.group,
         uses: this.uses,
+        description: this.description,
       },
       { label: "channel payload" },
     );
@@ -240,7 +248,7 @@ export class Channel {
 
   /**
    * Reads telemetry from the channel between the two timestamps.
-   * @returns A typed array containing the retrieved
+   * @returns the series of the channel in the time range.
    */
   async read(tr: CrudeTimeRange): Promise<MultiSeries> {
     return await this.framer.read(tr, this.key);
@@ -263,7 +271,9 @@ const retrieveParamsZ = filter.requestInputZ(
   retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
 );
 
-const retrieveResZ = z.object({ channels: payloadZ.array().default(() => []) });
+const retrieveResZ = retrieveResponseZ.extend({
+  channels: payloadZ.array().default(() => []),
+});
 
 /** The window in which the path reads of single queries share one request. */
 const PATH_READ_WINDOW = TimeSpan.milliseconds(10);
@@ -284,39 +294,52 @@ const stripComposed = ({
   ...rest
 }: Payload): Payload => rest;
 
-/** The records that use a channel, keyed by the channel. */
-interface Uses {
-  key: Key;
-  uses?: Use[];
-}
-
-const toUses = ({ key, uses }: Payload): Uses => ({ key, uses });
-
 const singleParamsZ = z.union([
   z.strictObject({ key: z.uint32(), includePath: z.boolean().optional() }),
   z.uint32().transform((key) => ({ key })),
 ]);
 
 /**
- * @returns the names of a request whose where selects one name or a list of names and
- * nothing else, with no other field of the request set. Returns null for any other
- * request.
+ * @returns the where of a strict retrieve that looks up each of lookups, in order: a
+ * number as a key, and a string as a path that the Core reads.
  */
-const onlyNames = ({ where, ...rest }: RetrieveRequest): string[] | null => {
-  if (!Object.values(rest).every((v) => v == null) || where == null) return null;
-  const { name, ...others } = where;
-  if (name == null || Object.values(others).some((v) => v != null)) return null;
-  const { eq, in: names, ...ops } = name;
-  if (Object.values(ops).some((v) => v != null)) return null;
-  if (eq == null) return names ?? null;
-  return names == null ? [eq] : null;
+const lookupWhere = (lookups: Lookup[]): Where => ({
+  or: lookups.map((l) =>
+    typeof l === "number" ? { key: { eq: l } } : { path: { eq: l } },
+  ),
+});
+
+/**
+ * @returns the where of a retrieve of lookups that holds a string: the channels at the
+ * keys and at the paths, which the Core reads. A miss returns no channel.
+ */
+const listWhere = (lookups: Lookup[]): Where => {
+  const keys = lookups.filter((l): l is Key => typeof l === "number");
+  const paths = lookups.filter((l): l is Name => typeof l === "string");
+  if (keys.length === 0) return { path: { in: paths } };
+  return { or: [{ key: { in: keys } }, { path: { in: paths } }] };
 };
 
 /**
- * The main client class for executing channel operations against a Synnax Core. This
- * class should not be instantiated directly, and instead should be used through the
- * `channels` property of an {@link Synnax} client.
+ * @returns the payload that each of lookups finds, each payload once, at the first
+ * lookup that finds it. A lookup finds a key as {@link lookupOf} reads it, or else a
+ * path in NFC.
  */
+const inLookupOrder = (lookups: Lookup[], payloads: Payload[]): Payload[] => {
+  const byKey = new Map(payloads.map((p) => [p.key, p]));
+  const byPath = new Map(payloads.map((p) => [p.path, p]));
+  const found = lookups.flatMap((l) => {
+    const lookup = typeof l === "number" ? l : lookupOf(l);
+    const p =
+      typeof lookup === "number"
+        ? byKey.get(lookup)
+        : byPath.get(lookup.normalize("NFC"));
+    return p == null ? [] : [p];
+  });
+  return unique.by(found, ({ key }) => key);
+};
+
+/** The dependencies of the channel {@link Client}. */
 export interface ClientConfig {
   framer: framer.Client;
   unary: UnaryClient;
@@ -324,11 +347,6 @@ export interface ClientConfig {
   statuses: status.Client;
   cache: query.Cache;
   batch: batch.Client;
-  /**
-   * The channels that announce changes to records that can use a channel. A change on
-   * one refetches the uses the client holds.
-   */
-  usesChannels: string[];
   /** The groups, whose folders the path of each channel passes. */
   groups: group.Client;
 }
@@ -352,10 +370,7 @@ export class Client extends query.Retriever<
   private readonly dispatcher: actions.Controller<Key, Channel, Action>;
   /** Builds requests that move channels between groups. */
   readonly setGroupRequest: group.MoveRequest<Key>;
-  private readonly byName: query.LookupIndex<Key, Channel>;
-  private readonly usesStore: query.Table<Key, Uses>;
-  private readonly usesChanges: { count: number };
-  private readonly refetchUses: () => void;
+  private readonly uses: query.Uses<Key, Channel, RetrieveRequest>;
   private readonly paths: Paths;
   /** Reads the paths of the single queries of one window in one request. */
   private readonly pathReads = new scheduler.Batcher<Key>({
@@ -363,7 +378,7 @@ export class Client extends query.Retriever<
     exec: async (entries) => {
       const keys = [...new Set(entries.map(({ req }) => req))];
       const req = { where: { key: { in: keys } }, includePath: true };
-      await this.paths.fill(await this.execRetrieve(req));
+      await this.paths.fill((await this.execRetrieve(req)).records);
       entries.forEach(({ resolve }) => resolve());
     },
   });
@@ -374,16 +389,14 @@ export class Client extends query.Retriever<
     const affectedChannelKeys = (event: query.TableEvent<status.Key, status.Status>) =>
       statuses.ownerKeys(event, "channel")?.map(Number) ?? null;
     const sugar = (payload: Payload): Channel => this.sugar(payload);
-    const byName = new query.LookupIndex<Key, Channel>((ch) => ch.name);
     const store = cache.createTable<Key, Channel>({
       name: "channels",
       equal: (a, b) => deep.equal(a.payload, b.payload),
-      fetch: async (keys) =>
-        (await this.execRetrieve(query.keysRequest(keys))).map((p) =>
-          sugar(stripComposed(p)),
-        ),
+      fetch: async (keys) => {
+        const { records, seq } = await this.execRetrieve(query.keysRequest(keys));
+        return { records: records.map((p) => sugar(stripComposed(p))), seq };
+      },
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
-      indexes: [byName],
     });
     // Every write to a channel reaches the client as actions.
     const dispatcher = new actions.Controller<Key, Channel, Action>({
@@ -393,6 +406,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/channel/dispatch", dispatchReqZ, dispatchResZ),
       reduce: (ch, acts) => {
         const { next, ...rest } = reduceAll(ch.payload, acts);
@@ -410,7 +424,7 @@ export class Client extends query.Retriever<
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     const composed = cache.derive<Key, Channel, Channel>({
-      name: "channel.composed",
+      name: "channels",
       source: store,
       compose: (record) => this.compose(record.payload, { status: true, uses: false }),
       equal: (a, b) => deep.equal(a.payload, b.payload),
@@ -419,64 +433,42 @@ export class Client extends query.Retriever<
       ],
     });
     statuses.holdOwned(store, resourceID);
-    // The channel table never holds uses. A retrieve that asks for them reads this one.
-    const usesStore = cache.createTable<Key, Uses>({
-      name: "channel.uses",
-      fetch: async (keys) =>
-        (
-          await this.execRetrieve({ ...query.keysRequest(keys), includeUses: true })
-        ).map(toUses),
+    // The channel table never holds uses. A retrieve that asks for them reads these.
+    const uses = new query.Uses<Key, Channel, RetrieveRequest>({
+      name: "channel",
+      cache,
+      table: store,
+      key: z.uint32(),
+      retrieve: async (req) => {
+        const { records: payloads, seq } = await this.execRetrieve(req);
+        if (req.includePath === true) await this.paths.fill(payloads);
+        return { records: payloads.map(sugar), seq };
+      },
+      request: (key) => ({ where: { key }, includeUses: true }),
+      type: TYPE_RESOURCE_ID.type,
+      strip: (ch) => sugar(stripComposed(ch.payload)),
     });
-    // An answer that holds a channel composes its uses too.
-    usesStore.hold({ held: () => store.held() });
-    store.subscribe((event) => {
-      if (event.variant === "delete") usesStore.evict(event.key);
-    });
-    // The Core announces no change to uses. Refetches run one at a time, so an older
-    // reply cannot overwrite a newer one. A change that arrives while a refetch waits
-    // joins it.
-    const refetchMu = sync.createMutex({ waiting: false });
-    const refetchUses = () => {
-      if (refetchMu.waiting) return;
-      refetchMu.waiting = true;
-      refetchMu
-        .runExclusive(async () => {
-          refetchMu.waiting = false;
-          await usesStore.reconcile();
-        })
-        .catch((exc: unknown) => {
-          // The reconcile after the next reconnect fetches the uses again.
-          if (query.isOffline(exc)) return;
-          cache.onError(new Error("failed to refetch channel uses", { cause: exc }));
-        });
-    };
-    const usesChanges = { count: 0 };
-    cfg.usesChannels.forEach((channel) =>
-      cache.listen({
-        channel,
-        schema: z.unknown(),
-        onChange: () => {
-          usesChanges.count++;
-          refetchUses();
-        },
-      }),
-    );
     // Each connection asks the Core for the built-in channels, and the Core checks the
     // built-in line until the first answer lands. A reconnect keeps the last keys until
     // the next answer, since a list that checks the line itself needs them.
-    let builtIns: Set<Key> | null = null;
+    let builtins: Set<Key> | null = null;
     cache.onEpoch(() => {
-      this.execRetrieve({ where: { builtIn: { eq: true } } })
-        .then((channels) => {
-          builtIns = new Set(channels.map(({ key }) => key));
+      this.execRetrieve({ where: { builtin: { eq: true } } })
+        .then(({ records: channels }) => {
+          builtins = new Set(channels.map(({ key }) => key));
         })
         .catch((exc: unknown) => {
           // The next connection fetches the built-in keys again.
           if (query.isOffline(exc)) return;
-          cache.onError(new Error("failed to fetch built-in channels", { cause: exc }));
+          cache.onError(
+            new InternalError("recordLoad", {
+              cause: new Error("failed to fetch built-in channels", { cause: exc }),
+              records: store.name,
+            }),
+          );
         });
     });
-    const lines = createLines(() => builtIns);
+    const lines = createLines(() => builtins);
     // A query ranks as a search only for a line that stays the Core's. The built-in
     // line waits for the built-in keys instead, so its list pages by key.
     const lasting = createLines(() => new Set());
@@ -505,13 +497,13 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveParamsZ,
         fetch: async (query) => await this.fetchRequest(query),
-        // A channel whose uses the client does not hold fetches the query again, as
-        // does one that a built-in line checks before the built-in keys arrive.
+        // A matching channel whose uses the client does not hold fetches the query
+        // again, as does a channel that a built-in line checks before the built-in keys
+        // arrive.
         matches: (ch, query) =>
-          (query.includeUses === true && usesStore.get(ch.key) == null) ||
           serverComputed(lines, query.where)
             ? null
-            : matches(lines, ch, query.where),
+            : uses.match(ch, query, matches(lines, ch, query.where)),
         serverComputed: (query) => serverComputed(lasting, query.where),
         triggers: [
           query.trigger(
@@ -520,12 +512,7 @@ export class Client extends query.Retriever<
               query.includeStatus === true ? affectedChannelKeys(event) : null,
             { contentOnly: true },
           ),
-          query.trigger(
-            usesStore,
-            (event, query: RetrieveRequest) =>
-              query.includeUses === true ? [event.key] : null,
-            { contentOnly: true },
-          ),
+          uses.trigger,
           ...paths.triggers,
         ],
       },
@@ -539,25 +526,17 @@ export class Client extends query.Retriever<
     this.setGroupRequest = group.createMoveRequest((key, acts) =>
       dispatcher.request("/channel/dispatch", key, acts, dispatchResZ),
     );
-    this.byName = byName;
-    this.usesStore = usesStore;
-    this.usesChanges = usesChanges;
-    this.refetchUses = refetchUses;
+    this.uses = uses;
     this.paths = paths;
   }
 
   /**
    * Creates a single channel with the given properties.
    * @param name - A human-readable name for the channel.
-   * @param rate - The rate of the channel. This only applies to fixed rate channels.
    * @param dataType - The data type for the samples stored in the channel.
-   * @param index - The key of the index channel that this channel should be associated
-   * with. An 'index' channel is a channel that stores timestamps for other channels.
-   * Refer to the Synnax documentation (https://docs.synnaxlabs.com/reference/channels)
-   * for more information. The index channel must have already been created. This field
-   * does not need to be specified if the channel is an index channel, or the channel is
-   * a fixed rate channel. If this value is specified, the 'rate' parameter will be
-   * ignored.
+   * @param index - The key of the index channel that stores the timestamps of this
+   * channel. See https://docs.synnaxlabs.com/reference/channels. Create the index
+   * channel first. Leave it out for an index channel or a virtual channel.
    * @param isIndex - Set to true if the channel is an index channel, and false
    * otherwise. Index channels must have a data type of `DataType.TIMESTAMP`.
    * @returns the created channel. {@link Channel}
@@ -575,7 +554,7 @@ export class Client extends query.Retriever<
    *
    * const dataChannel = await client.channels.create({
    *    name: "temperature",
-   *    dataType: DataType.FLOAT,
+   *    dataType: DataType.FLOAT32,
    *    index: indexChannel.key,
    * });
    * ```
@@ -588,16 +567,10 @@ export class Client extends query.Retriever<
    * @param channels - An array of channel properties to create. For each channel, the
    * following properties should be considered:
    * @param name - A human-readable name for the channel.
-   * @param rate - The rate of the channel. This only applies to fixed rate channels. If
-   * the 'index' parameter is specified or 'isIndex' is set to true, this parameter will
-   * be ignored.
    * @param dataType - The data type for the samples stored in the channel.
-   * @param index - The key of the index channel that this channel should be associated
-   * with. An 'index' channel is a channel that stores timestamps for other channels.
-   * Refer to the Synnax documentation (https://docs.synnaxlabs.com) for more
-   * information. The index channel must have already been created. This field does not
-   * need to be specified if the channel is an index channel, or the channel is a fixed
-   * rate channel. If this value is specified, the 'rate' parameter will be ignored.
+   * @param index - The key of the index channel that stores the timestamps of this
+   * channel. See https://docs.synnaxlabs.com/reference/channels. Create the index
+   * channel first. Leave it out for an index channel or a virtual channel.
    * @param isIndex - Set to true if the channel is an index channel, and false
    * otherwise. Index channels must have a data type of `DataType.TIMESTAMP`.
    */
@@ -618,11 +591,14 @@ export class Client extends query.Retriever<
 
   /**
    * Retrieves a channel from the database using the given key, name, or query.
-   * @param params - The key, the name, or a query that selects one channel.
+   * @param params - The key, the path, or a query that selects one channel. The Core
+   * reads a string: one with no '.' is the channel of that name at the top level, and
+   * one that holds only digits is a key.
    * @returns The retrieved channel.
-   * @throws {NotFoundError} if the channel does not exist in the cluster.
-   * @throws {MultipleFoundError} is only thrown if the channel is retrieved by name,
-   * and multiple channels with the same name exist in the cluster.
+   * @throws {NotFoundError} if the channel does not exist in the cluster. For a path,
+   * the error names the paths of the channels of its name that the caller can see.
+   * @throws {AccessDeniedError} if params is a path to a channel that the caller cannot
+   * retrieve.
    *
    * @example
    *
@@ -637,11 +613,14 @@ export class Client extends query.Retriever<
 
   /**
    * Retrieves multiple channels from the database using the provided keys, the
-   * provided names, or a request that selects them.
-   * @param params - The keys or the names of the channels to retrieve, or a request.
-   * Note that this method does not support mixing keys and names in the same call. A
-   * name matches exactly. To match a pattern, pass `{ where: { name: { regex } } }`.
-   * An empty array retrieves no channels. To retrieve every channel, pass `{}`.
+   * provided paths, or a request that selects them.
+   * @param params - The keys or the paths of the channels to retrieve, or a request.
+   * Each string is read as {@link lookUp} reads it, from the cache first, and a path
+   * matches exactly, never as a pattern. A key or a path that no channel holds returns
+   * no channel. To match a pattern, pass `{ where: { name: { regex } } }`. An empty
+   * array retrieves no channels. To retrieve every channel, pass `{}`.
+   * @returns For a list of strings, each channel once, at the first string that finds
+   * it.
    */
   override async retrieve(
     params: PrimitiveParams | Payload[] | query.RequestInput<typeof retrieveParamsZ>,
@@ -660,48 +639,133 @@ export class Client extends query.Retriever<
       if (isOneParams(params)) return await super.retrieve(params);
       return await super.retrieve(params);
     }
-    const isSingle = !Array.isArray(params);
-    const { variant, normalized: rawNormalized } = analyzeParams(params);
-    const normalized =
-      variant === "keys" ? rawNormalized.filter((k) => k !== 0) : rawNormalized;
-    if (normalized.length === 0) {
-      if (isSingle)
-        util.checkForMultipleOrNoResults(
-          "channel",
-          { where: singleWhere(rawNormalized[0]) },
-          [],
-          true,
-        );
-      return [];
+    if (typeof params === "number") return await super.retrieve({ key: params });
+    if (typeof params === "string") return (await this.lookUp([params]))[0];
+    const refs = lookups(params);
+    if (refs.some((l) => typeof l === "string")) {
+      const cached = this.lookUpCached(refs, false);
+      if (cached != null) return unique.by(cached, ({ key }) => key);
+      const payloads = await this.fetchWithPaths({ where: listWhere(refs) });
+      return inLookupOrder(refs, payloads).map((p) => this.sugar(stripComposed(p)));
     }
-    if (isSingle && variant === "keys")
-      return await super.retrieve({ key: normalized[0] as Key });
-    const where = isSingle
-      ? singleWhere(normalized[0])
-      : shortcutZ.parse(normalized).where;
-    const res = await super.retrieve({ where });
-    util.checkForMultipleOrNoResults("channel", { where }, res, isSingle);
-    return isSingle ? res[0] : res;
+    const keys = (refs as Key[]).filter((k) => k !== 0);
+    if (keys.length === 0) return [];
+    return await super.retrieve({ where: { key: { in: keys } } });
   }
 
-  /** * Deletes channels from the database using the given keys or names. */
-  async delete(params: Params, opts: query.WriteOptions = {}): Promise<void> {
-    const { normalized, variant } = analyzeParams(params);
-    if (variant === "keys") {
-      const keys = normalized;
-      const drop = () => [this.store.delete(keys)];
-      await query.optimistic({
-        rollbacks: drop(),
-        onOptimistic: opts.onOptimistic,
-        commit: async () => await this.writer.delete({ keys }),
+  /**
+   * Looks up the channel of each lookup, in order, a repeat included. Keys alone are
+   * read as {@link retrieve} reads them, from the cache first. Otherwise, while the
+   * change stream is live and a reconcile succeeded after the stream last went live or
+   * missed changes, the cache answers when each lookup finds exactly one cached
+   * channel: a string that holds only digits is a key, and any other string is a path,
+   * compared in NFC. If not, the Core reads each string: one with no '.' is the channel
+   * of that name at the top level.
+   * @param lookups - The keys and the paths of the channels.
+   * @param options.includePath - Asks for the path of each channel.
+   * @returns One channel for each lookup, at its index.
+   * @throws {NotFoundError} if a lookup finds no channel. For a path, the error names
+   * the paths of the channels of its name that the caller can see.
+   * @throws {AccessDeniedError} if lookups holds a path, and a lookup finds a channel
+   * that the caller cannot retrieve.
+   */
+  async lookUp(
+    lookups: Lookup[],
+    { includePath = false }: { includePath?: boolean } = {},
+  ): Promise<Channel[]> {
+    if (lookups.length === 0) return [];
+    const keys = lookups.filter((l): l is Key => typeof l === "number");
+    if (keys.length === lookups.length) {
+      const retrieved = await this.retrieve(
+        includePath ? { where: { key: { in: keys } }, includePath } : keys,
+      );
+      const byKey = new Map(retrieved.map((ch) => [ch.key, ch]));
+      const found: Channel[] = [];
+      const missing: Key[] = [];
+      for (const k of keys) {
+        const ch = byKey.get(k);
+        if (ch == null) missing.push(k);
+        else found.push(ch);
+      }
+      if (missing.length > 0)
+        throw new NotFoundError(
+          `channels not found matching ${JSON.stringify(missing)}`,
+        );
+      return found;
+    }
+    const cached = this.lookUpCached(lookups, includePath);
+    if (cached != null) return cached;
+    const payloads = await this.fetchWithPaths({
+      where: lookupWhere(lookups),
+      strict: true,
+    });
+    return payloads.map(({ path, ...p }) =>
+      this.sugar({ ...stripComposed(p), path: includePath ? path : undefined }),
+    );
+  }
+
+  /**
+   * @returns the cached channel of each lookup, or null when the cache is not current,
+   * when a lookup finds no cached channel or more than one, or when includePath asks
+   * for the path of a key whose path the client does not know.
+   */
+  private lookUpCached(lookups: Lookup[], includePath: boolean): Channel[] | null {
+    // A change made while the stream is down, or that the Core drops, reaches the cache
+    // only through the reconcile that follows, so a path can name another channel.
+    if (!this.cfg.cache.current) return null;
+    const found: Channel[] = [];
+    for (const l of lookups) {
+      const lookup = typeof l === "number" ? l : lookupOf(l);
+      const byKey = typeof lookup === "number";
+      const ch = byKey ? this.store.get(lookup) : this.paths.at(lookup);
+      if (ch == null || (includePath && byKey && !this.paths.known(ch))) return null;
+      found.push(
+        includePath ? this.sugar({ ...ch.payload, path: this.paths.get(ch) }) : ch,
+      );
+    }
+    return found;
+  }
+
+  /**
+   * Fetches the channels of req with their paths, and stores the channels. The client
+   * reads the folders on each path in the background, so the next lookup of each
+   * channel is a cache hit.
+   */
+  private async fetchWithPaths(req: RetrieveRequest): Promise<Payload[]> {
+    const payloads = await this.store.track(async (since) => {
+      const { records: found, seq } = await this.execRetrieve({
+        ...req,
+        includePath: true,
       });
-      drop();
+      this.store.ingest(
+        found.map((p) => this.sugar(stripComposed(p))),
+        { since, seq },
+      );
+      return found;
+    });
+    this.paths.fillInBackground(payloads);
+    return payloads;
+  }
+
+  /**
+   * Deletes channels from the database using the given keys or paths. The Core reads
+   * each path, and looks up and deletes the channels in one transaction.
+   */
+  async delete(params: Params, opts: query.WriteOptions = {}): Promise<void> {
+    const refs = lookups(params);
+    const keys = refs.filter((l): l is Key => typeof l === "number");
+    const names = refs.filter((l): l is Name => typeof l === "string");
+    if (names.length > 0) {
+      this.store.delete(await this.writer.delete({ keys, names }));
       return;
     }
-    const names = normalized;
-    await this.writer.delete({ names });
-    const cached = this.byName.get(names);
-    if (cached.length > 0) this.store.delete(cached.map((ch) => ch.key));
+    const drop = () => [this.store.delete(keys)];
+    const deleted = await query.optimistic({
+      rollbacks: drop(),
+      onOptimistic: opts.onOptimistic,
+      commit: async () => await this.writer.delete({ keys }),
+    });
+    this.store.delete(deleted);
   }
 
   /**
@@ -787,7 +851,7 @@ export class Client extends query.Retriever<
       );
       if (parsed.success) next.status = parsed.data;
     }
-    if (uses) next.uses = this.usesStore.get(payload.key)?.uses;
+    if (uses) next.uses = this.uses.usesOf(payload.key);
     return this.sugar(next);
   }
 
@@ -815,7 +879,7 @@ export class Client extends query.Retriever<
    * Fetches channel payloads. Missing channels are omitted, not thrown. Saves the
    * statuses the Core returns.
    */
-  private async execRetrieve(request: RetrieveRequest): Promise<Payload[]> {
+  private async execRetrieve(request: RetrieveRequest): Promise<query.Answer<Payload>> {
     const { store } = this.cfg.statuses;
     // A status that streams in during the fetch is newer than the fetched one.
     return await store.track(async (since) => {
@@ -828,7 +892,7 @@ export class Client extends query.Retriever<
       res.channels.forEach(({ status }) => {
         if (status != null) store.ingest(status, { since });
       });
-      return res.channels;
+      return { records: res.channels, seq: res.seq };
     });
   }
 
@@ -858,38 +922,10 @@ export class Client extends query.Retriever<
     return ch;
   }
 
-  /**
-   * Resolves names through the record store. Returns null when a name matches no
-   * stored channel or more than one, so the Core answers the whole request.
-   */
-  private resolveNames(names: string[]): Channel[] | null {
-    const resolved: Channel[] = [];
-    for (const name of new Set(names)) {
-      const matches = this.byName.get(name);
-      if (matches.length !== 1) return null;
-      resolved.push(matches[0]);
-    }
-    return resolved;
-  }
-
-  private async fetchRequest(req: RetrieveRequest): Promise<Channel[]> {
-    if (req.includeUses === true) return await this.fetchUses(req);
-    const names = onlyNames(req);
-    const resolved = names != null ? this.resolveNames(names) : null;
-    if (resolved != null) return resolved;
-    const payloads = await this.execRetrieve(req);
+  private async fetchRequest(req: RetrieveRequest): Promise<query.Answer<Channel>> {
+    if (req.includeUses === true) return await this.uses.fetch(req);
+    const { records: payloads, seq } = await this.execRetrieve(req);
     if (req.includePath === true) await this.paths.fill(payloads);
-    return payloads.map((p) => this.sugar(stripComposed(p)));
-  }
-
-  /** Fetches the channels of req with their uses, which it saves to the uses table. */
-  private async fetchUses(req: RetrieveRequest): Promise<Channel[]> {
-    const changes = this.usesChanges.count;
-    const payloads = await this.execRetrieve(req);
-    this.usesStore.set(payloads.map(toUses));
-    // A refetch that a change started can miss these keys or land first.
-    if (this.usesChanges.count !== changes) this.refetchUses();
-    if (req.includePath === true) await this.paths.fill(payloads);
-    return payloads.map((p) => this.sugar(stripComposed(p)));
+    return { records: payloads.map((p) => this.sugar(stripComposed(p))), seq };
   }
 }

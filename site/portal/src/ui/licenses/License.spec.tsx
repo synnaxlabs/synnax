@@ -9,7 +9,7 @@
 
 // @vitest-environment jsdom
 
-import { ResizeObserver } from "@juggle/resize-observer";
+import { installInnerText } from "@synnaxlabs/lyra/testutil";
 import { uuid } from "@synnaxlabs/x";
 import {
   act,
@@ -19,11 +19,12 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { schema } from "@/server/db";
 import { NOW } from "@/server/license/testutil";
 import { Licenses } from "@/ui/licenses";
+import { stubBackground } from "@/ui/testutil";
 
 // jsdom cannot navigate, so the spec reads where a page load would have gone.
 const { navigate } = vi.hoisted(() => ({ navigate: vi.fn<(url: string) => void>() }));
@@ -39,6 +40,7 @@ const ACME: schema.Organization = {
   clerkOrgID: "org_acme",
   ownerUserID: null,
   desktopChannels: null,
+  bannedAt: null,
   createdAt: NOW,
 };
 
@@ -103,24 +105,9 @@ const commit = async (label: string): Promise<void> => {
 };
 
 describe("Licenses.License", () => {
-  // jsdom lacks the ResizeObserver, matchMedia, and canvas that Lyra's background uses.
-  beforeAll(() => {
-    vi.stubGlobal("ResizeObserver", ResizeObserver);
-    vi.stubGlobal("matchMedia", (media: string): MediaQueryList =>
-      Object.assign(new EventTarget(), {
-        media,
-        matches: false,
-        onchange: null,
-        addListener: () => {},
-        removeListener: () => {},
-      }),
-    );
-    HTMLCanvasElement.prototype.getContext = () => null;
-  });
+  stubBackground();
 
-  afterAll(() => {
-    vi.unstubAllGlobals();
-  });
+  beforeAll(installInnerText);
 
   afterEach(() => {
     cleanup();

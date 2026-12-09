@@ -26,9 +26,13 @@ export const GL_ENUMS = {
   STENCIL_TEST: 13,
   CULL_FACE: 14,
   DITHER: 15,
+  QUERY_RESULT_AVAILABLE: 16,
+  QUERY_RESULT: 17,
 };
 
-const RETURNS: Record<string, () => unknown> = {
+type Returns = Record<string, (...args: unknown[]) => unknown>;
+
+const RETURNS: Returns = {
   createProgram: () => ({}),
   createShader: () => ({}),
   createBuffer: () => ({}),
@@ -47,9 +51,10 @@ export interface RecordingGL {
 /**
  * Creates a WebGL2 context that records every method call. Calls that return a handle
  * hand back a stub.
- * @param returns - Replaces the return value of the named methods.
+ * @param returns - Replaces the return value of the named methods. Each function gets
+ * the arguments of the call.
  */
-export const createGL = (returns: Record<string, () => unknown> = {}): RecordingGL => {
+export const createGL = (returns: Returns = {}): RecordingGL => {
   const calls: Call[] = [];
   const target: Record<string, unknown> = { ...GL_ENUMS };
   const handler: ProxyHandler<Record<string, unknown>> = {
@@ -57,7 +62,7 @@ export const createGL = (returns: Record<string, () => unknown> = {}): Recording
       if (typeof prop !== "string") return undefined;
       t[prop] ??= (...args: unknown[]): unknown => {
         calls.push({ op: prop, args });
-        return (returns[prop] ?? RETURNS[prop])?.();
+        return (returns[prop] ?? RETURNS[prop])?.(...args);
       };
       return t[prop];
     },

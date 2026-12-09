@@ -15,6 +15,7 @@ import { Session } from "@/session";
 const TAB_TYPE = "library";
 
 const TAB = {
+  title: "Library",
   Icon: Icon.Library,
   iconKey: "library",
   Name: Panel.createStaticTabName({ name: "Library", icon: <Icon.Library /> }),

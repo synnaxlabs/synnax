@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	apischematic "github.com/synnaxlabs/synnax/pkg/api/schematic"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -41,19 +40,6 @@ func tankConfig() schematic.NodeConfig {
 	cfg := schematic.NodeConfig{Variant: schematic.TankNodeConfig{}}
 	cfg = defaults.Fill(cfg)
 	return cfg
-}
-
-// denied matches an error that denies u the action on object.
-func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
-	return SatisfyAll(
-		MatchError(access.ErrDenied),
-		MatchError(ContainSubstring(
-			"%s cannot %s %s",
-			u.ResourceID(),
-			action,
-			object,
-		)),
-	)
 }
 
 // scopedAction is a short local alias for the schematic's action envelope so
@@ -515,7 +501,7 @@ var _ = Describe("Owner access", func() {
 		sc := schematic.Schematic{Key: uuid.New(), Project: &proj.Key, Name: "Denied"}
 		Expect(create(AuthedCtx(ctx, u), apischematic.CreateRequest{
 			Schematics: []schematic.Schematic{sc},
-		})).Error().To(denied(u, access.ActionCreate, sc.ResourceID()))
+		})).Error().To(Denied(u, access.ActionCreate, sc.ResourceID()))
 		Expect(schematicSvc.NewRetrieve().
 			Where(schematic.MatchKeys(sc.Key)).
 			Entry(&schematic.Schematic{}).
@@ -569,7 +555,7 @@ var _ = Describe("Delete", func() {
 			refusedOn func() resource.ID,
 		) {
 			grantOn(ctx, u.ResourceID(), granted, grantedOn())
-			Expect(deleteAs(ctx)).Error().To(denied(u, refused, refusedOn()))
+			Expect(deleteAs(ctx)).Error().To(Denied(u, refused, refusedOn()))
 			Expect(retrieveSchematic(ctx, sc.Key).Key).To(Equal(sc.Key))
 		},
 		Entry(
@@ -745,7 +731,7 @@ var _ = Describe("Dispatch of a move", func() {
 			before := retrieveSchematic(ctx, target.Key)
 			acts, granted, refused := move()
 			Expect(moveAs(ctx, acts, granted...)).Error().
-				To(denied(u, access.ActionUpdate, refused))
+				To(Denied(u, access.ActionUpdate, refused))
 			Expect(retrieveSchematic(ctx, target.Key)).To(Equal(before))
 			Expect(rec.Snapshot()).To(BeEmpty())
 		},

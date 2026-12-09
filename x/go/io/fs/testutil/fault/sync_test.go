@@ -103,6 +103,15 @@ var _ = Describe("Sync errors", func() {
 		Expect(read(fs, "f.txt")).To(Equal("tacocat\x00\x00\x00\x00"))
 	})
 
+	It("Should grow a file with zeros after a cut block was evicted", func() {
+		fs := faulty(fault.Config{SyncErrorRate: 1, EvictionRate: 1})
+		f := MustOpen(fs.Open("f.txt", os.O_WRONLY))
+		Expect(f.Truncate(4)).To(Succeed())
+		Expect(f.Sync()).To(MatchError(syscall.EIO))
+		Expect(f.Truncate(7)).To(Succeed())
+		Expect(read(fs, "f.txt")).To(Equal("taco\x00\x00\x00"))
+	})
+
 	It("Should keep a dropped tail as zeros once a later Sync succeeds", func() {
 		fs := faulty(always)
 		f := MustOpen(fs.Open("f.txt", os.O_WRONLY))

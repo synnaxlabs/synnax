@@ -14,8 +14,12 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
+
+#include "x/go/net/pb/net.pb.h"
 
 namespace x::net {
 
@@ -38,6 +42,12 @@ struct BindAddress {
 
     static BindAddress parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::x::net::pb::BindAddress;
+    [[nodiscard]] std::pair<::x::net::pb::BindAddress, x::errors::Error>
+    to_proto() const;
+    static std::pair<BindAddress, x::errors::Error>
+    from_proto(const ::x::net::pb::BindAddress &pb);
 };
 
 /// @brief Address is a host and an optional TCP port that a client connects to.
@@ -49,6 +59,11 @@ struct Address {
 
     static Address parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::x::net::pb::Address;
+    [[nodiscard]] std::pair<::x::net::pb::Address, x::errors::Error> to_proto() const;
+    static std::pair<Address, x::errors::Error>
+    from_proto(const ::x::net::pb::Address &pb);
 };
 
 /// @brief Endpoint is a host and a port that a client connects to, for a protocol with
@@ -61,5 +76,10 @@ struct Endpoint {
 
     static Endpoint parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::x::net::pb::Endpoint;
+    [[nodiscard]] std::pair<::x::net::pb::Endpoint, x::errors::Error> to_proto() const;
+    static std::pair<Endpoint, x::errors::Error>
+    from_proto(const ::x::net::pb::Endpoint &pb);
 };
 }

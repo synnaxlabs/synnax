@@ -28,7 +28,7 @@ from synnax.user.types_gen import (
     WhereInput,
     resource_id,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 from x.params import require_named_params
@@ -44,16 +44,6 @@ class _CreateResponse(BaseModel):
 
 class _RetrieveResponse(BaseModel):
     users: list[User] = Field(default_factory=list)
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
 
 
 class Client:
@@ -125,7 +115,9 @@ class Client:
     def change_name(self, key: Key, *, name: str) -> None:
         action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
         self.client.send(
-            "/user/dispatch", _DispatchRequest(key=key, actions=[action]), Empty
+            "/user/dispatch",
+            DispatchRequest[Key, actions_gen.Action](key=key, actions=[action]),
+            Empty,
         )
 
     def set_role(self, keys: Key | list[Key], role: role_.Key) -> None:
@@ -142,7 +134,10 @@ class Client:
         send_batch(
             self.client,
             "/user/dispatch",
-            [_DispatchRequest(key=k, actions=[action]) for k in normalize(keys)],
+            [
+                DispatchRequest[Key, actions_gen.Action](key=k, actions=[action])
+                for k in normalize(keys)
+            ],
         )
 
     @overload
@@ -219,7 +214,7 @@ class Client:
         :param keys: Keeps users with one of these keys.
         :param search_term: A fuzzy search term matched against user names.
         :param limit: The maximum number of users to retrieve.
-        :param order: The order of the users. Defaults to key order.
+        :param order: The order of the users. Defaults to no set order.
         :param after: Retrieves the users past this position in the order: the key of
             the last user of the page before, and its value of the order field.
         :param one: Returns one user for any filter.
@@ -243,4 +238,6 @@ class Client:
         return sole("user", req, res.users) if single else res.users
 
     def delete(self, keys: Key | list[Key] | None = None) -> None:
-        self.client.send("/user/delete", _DeleteRequest(keys=normalize(keys)), Empty)
+        self.client.send(
+            "/user/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )

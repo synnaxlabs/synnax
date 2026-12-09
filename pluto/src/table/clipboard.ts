@@ -9,6 +9,7 @@
 
 import { query, table } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
+import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { strings, uuid } from "@synnaxlabs/x";
 import type { ClipboardEventHandler } from "react";
 
@@ -103,6 +104,7 @@ export const useClipboard = ({
   };
 
   const handlePaste: ClipboardEventHandler = (e) => {
+    if (isInputOrContentEditable(e)) return;
     const raw = e.clipboardData.getData(MIME);
     if (raw === "") return;
     let payload: Payload;

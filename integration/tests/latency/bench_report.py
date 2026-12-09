@@ -30,7 +30,7 @@ class BenchReport(Latency):
 
         self.subscribe(["bench_state", "bench_command"])
 
-        self.loop_start = sy.TimeStamp.now()
+        self.loop_start = sy.Timestamp.now()
 
     def run(self) -> None:
         """
@@ -39,40 +39,36 @@ class BenchReport(Latency):
 
         cycles: int = 0
         times: deque[sy.TimeSpan] = deque()
-        loop_start: sy.TimeStamp = sy.TimeStamp.now()
+        loop_start: sy.Timestamp = sy.Timestamp.now()
         state_channel: str = "bench_state"
         cmd_channel: str = "bench_command"
         bench_time: sy.TimeSpan = sy.TimeSpan.SECOND * 3
 
         with self.report_client.open_streamer(state_channel) as stream:
             with self.report_client.open_writer(
-                sy.TimeStamp.now(), cmd_channel
+                sy.Timestamp.now(), cmd_channel
             ) as writer:
-                while sy.TimeStamp.since(loop_start) < bench_time:
-                    start = sy.TimeStamp.now()
+                while sy.Timestamp.since(loop_start) < bench_time:
+                    start = sy.Timestamp.now()
                     writer.write(cmd_channel, True)
                     stream.read()
-                    times.append(sy.TimeStamp.since(start))
+                    times.append(sy.Timestamp.since(start))
                     cycles += 1
 
         self.log(f"Cycles/second: {cycles / bench_time.seconds:.2f}")
 
-        # Convert times to milliseconds for better readability
         times_ms = [float(t.microseconds) / 1000 for t in times]
 
-        # Calculate jitter metrics
         peak_to_peak_jitter = max(times_ms) - min(times_ms)
 
         # Calculate average jitter (mean deviation between consecutive samples)
         consecutive_differences = np.abs(np.diff(times_ms))
         average_jitter = np.mean(consecutive_differences)
 
-        # Calculate percentiles
         p90 = np.percentile(times_ms, 90)
         p95 = np.percentile(times_ms, 95)
         p99 = np.percentile(times_ms, 99)
 
-        # Get machine information dynamically
         machine_name = get_machine_info()
         memory_info = get_memory_info()
         machine_desc = f"Machine: {machine_name}"
@@ -80,14 +76,12 @@ class BenchReport(Latency):
             machine_desc += f", {memory_info}"
         core_version = self.report_client.connectivity.state.node_version
 
-        # Create the plot (updated for 2x2 layout)
         fig = plt.figure(figsize=(12, 10))
         gs = fig.add_gridspec(2, 2, height_ratios=[2, 1])
         ax1 = fig.add_subplot(gs[0, :])  # Top row, full width
         ax2 = fig.add_subplot(gs[1, 0])  # Bottom left
         ax3 = fig.add_subplot(gs[1, 1])  # Bottom right
 
-        # Add title and description at the top
         plt.suptitle("Echo Benchmark Results", fontsize=14, y=0.98)
         plt.figtext(
             0.1,
@@ -124,29 +118,24 @@ class BenchReport(Latency):
         ax2.legend()
 
         # Bottom right plot: Histograms
-        # Latency histogram
         ax3.hist(times_ms, bins=30, alpha=0.5, color="blue", label="Latency")
         ax3_twin = ax3.twinx()  # Create a twin axis for the jitter histogram
         ax3_twin.hist(
             consecutive_differences, bins=30, alpha=0.5, color="purple", label="Jitter"
         )
 
-        # Set logarithmic scale for both y-axes
         ax3.set_yscale("log")
         ax3_twin.set_yscale("log")
 
-        # Customize the histogram plot
         ax3.set_title("Distribution of Latency and Jitter (Log Scale)")
         ax3.set_xlabel("Time (ms)")
         ax3.set_ylabel("Frequency (Latency)", color="blue")
         ax3_twin.set_ylabel("Frequency (Jitter)", color="purple")
 
-        # Add legends for both histograms
         lines1, labels1 = ax3.get_legend_handles_labels()
         lines2, labels2 = ax3_twin.get_legend_handles_labels()
         ax3.legend(lines1 + lines2, labels1 + labels2, loc="upper right")
 
-        # Adjust layout to make room for the title and description
         plt.tight_layout()
         plt.subplots_adjust(top=0.85)  # Make room for the title and description
 

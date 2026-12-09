@@ -12,17 +12,18 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
 
 #include "client/cpp/channel/types.gen.h"
-#include "client/cpp/device/key.h"
 #include "client/cpp/ni/device/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/spatial/types.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/rate.h"
+#include "x/cpp/telem/time_span.h"
 
 namespace synnax::ni {
 
@@ -260,8 +261,8 @@ struct BaseAIChannel {
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
     /// @brief port is the physical port the channel reads from.
     std::uint16_t port = 0;
-    /// @brief device is the key of the device the channel belongs to.
-    ::synnax::device::Key device = "";
+    /// @brief device is the key of the device the channel belongs to, if any.
+    std::optional<::synnax::ni::device::Key> device;
 
     static BaseAIChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -279,8 +280,8 @@ struct BaseCIChannel {
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
     /// @brief port is the physical counter the channel uses.
     std::uint16_t port = 0;
-    /// @brief device is the key of the device the counter belongs to.
-    ::synnax::device::Key device = "";
+    /// @brief device is the key of the device the counter belongs to, if any.
+    std::optional<::synnax::ni::device::Key> device;
 
     static BaseCIChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -294,6 +295,8 @@ struct BaseAOChannel {
     bool disabled = false;
     /// @brief port is the physical port the channel writes to.
     std::uint16_t port = 0;
+    /// @brief device is the key of the device the channel belongs to, if any.
+    std::optional<::synnax::ni::device::Key> device;
 
     static BaseAOChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -311,6 +314,8 @@ struct DIChannel {
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
     /// @brief port is the physical port the channel reads from.
     std::uint16_t port = 0;
+    /// @brief device is the key of the device the channel belongs to, if any.
+    std::optional<::synnax::ni::device::Key> device;
     /// @brief line is the digital line within the port the channel reads from.
     std::uint8_t line = 0;
 
@@ -334,6 +339,8 @@ struct DOChannel {
     std::string state_channel_name = "";
     /// @brief port is the physical port the channel writes to.
     std::uint16_t port = 0;
+    /// @brief device is the key of the device the channel belongs to, if any.
+    std::optional<::synnax::ni::device::Key> device;
     /// @brief line is the digital line within the port the channel writes to.
     std::uint8_t line = 0;
 
@@ -342,7 +349,7 @@ struct DOChannel {
 };
 
 /// @brief WriteConfig carries the configuration fields shared by NI write tasks.
-struct WriteConfig : public ::synnax::task::WriteConfig {
+struct WriteConfig : public ::synnax::task::PersistConfig {
     /// @brief state_rate is the rate at which output state is reported to Synnax, in
     /// Hertz.
     ::x::telem::Rate state_rate = ::x::telem::Rate(10);
@@ -374,11 +381,11 @@ struct CommandedAOChannel {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief BuiltInCJC reads the reference temperature from the device's own sensor.
-struct BuiltInCJC {
-    std::string source = "built_in";
+/// @brief BuiltinCJC reads the reference temperature from the device's own sensor.
+struct BuiltinCJC {
+    std::string source = "builtin";
 
-    static BuiltInCJC parse(x::json::Parser parser);
+    static BuiltinCJC parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -404,15 +411,13 @@ struct ChanCJC {
 
 /// @brief CJC is the cold-junction compensation for a thermocouple. The source selects
 /// where the reference temperature comes from.
-using CJC = std::variant<BuiltInCJC, ConstValCJC, ChanCJC>;
+using CJC = std::variant<BuiltinCJC, ConstValCJC, ChanCJC>;
 
 CJC parse_cjc(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const CJC &value);
 
 /// @brief DigitalReadConfig configures an NI digital read task.
 struct DigitalReadConfig : public ::synnax::task::ReadConfig {
-    /// @brief device is the key of the device the task acquires from.
-    ::synnax::device::Key device = "";
     /// @brief channels are the digital input channels the task acquires.
     std::vector<DIChannel> channels;
 
@@ -623,7 +628,7 @@ struct ZIndex {
 /// @brief CustomScale applies a user-defined scale to the raw measurement.
 struct CustomScale {
     /// @brief custom_scale is the scale applied to the raw measurement.
-    Scale custom_scale = NoneScale{};
+    Scale custom_scale = Scale{std::in_place_type<NoneScale>};
 
     static CustomScale parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -855,8 +860,8 @@ struct AITempBuiltinChannel {
     bool disabled = false;
     /// @brief channel is the Synnax channel that raw samples are written to.
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
-    /// @brief device is the key of the device the channel belongs to.
-    ::synnax::device::Key device = "";
+    /// @brief device is the key of the device the channel belongs to, if any.
+    std::optional<::synnax::ni::device::Key> device;
     /// @brief units are the units of the temperature measurement.
     std::string units = TEMPERATURE_UNITS_DEG_C;
 
@@ -872,7 +877,7 @@ struct AIThermocoupleChannel : public BaseAIChannel, public MinMaxVal {
     /// @brief thermocouple_type selects the thermocouple alloy type.
     std::string thermocouple_type = THERMOCOUPLE_TYPE_J;
     /// @brief cjc is the cold-junction compensation applied to the reading.
-    CJC cjc = BuiltInCJC{};
+    CJC cjc = CJC{std::in_place_type<BuiltinCJC>};
 
     static AIThermocoupleChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

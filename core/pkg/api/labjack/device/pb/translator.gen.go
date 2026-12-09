@@ -239,22 +239,29 @@ func RetrieveResponseToPB(r device.RetrieveResponse) (*RetrieveResponse, error) 
 		return nil, err
 	}
 	pb := &RetrieveResponse{
+		Seq:     r.Seq,
 		Devices: devicesVal,
 	}
 	return pb, nil
 }
 
 // RetrieveResponseFromPB converts RetrieveResponse to RetrieveResponse.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func RetrieveResponseFromPB(pb *RetrieveResponse) (device.RetrieveResponse, error) {
 	var r device.RetrieveResponse
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Devices, err = labjack_devicepb.DevicesFromPB(pb.Devices)
 	if err != nil {
 		return device.RetrieveResponse{}, err
 	}
+	r.Seq = pb.Seq
+	defaults.FillGroups(&r)
 	return r, nil
 }
 

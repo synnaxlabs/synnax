@@ -39,6 +39,13 @@ on:
         required: false
         type: string
         default: ""
+      lint_inputs_moved:
+        description:
+          Whether a lint input changed on main after the pull request branched. A merge
+          group lints only then.
+        required: false
+        type: boolean
+        default: false
       macos:
         description: Whether to test on macOS
         required: false
@@ -68,6 +75,11 @@ on:
         required: false
         type: boolean
         default: true
+      vcan:
+        description: Whether to bring up the vcan0 virtual CAN interface on Ubuntu
+        required: false
+        type: boolean
+        default: false
       windows:
         description: Whether to test on Windows
         required: false
@@ -81,12 +93,11 @@ on:
   workflow_dispatch:
     inputs: *inputs
 
-# A fork's run gets no secrets, so its Core would have no license. It skips the Core and
-# the tests that need one, and the merge queue runs them.
+# The test and lint jobs need the bots, which keep their disks between jobs, so a fork's
+# pull request skips them. The merge queue runs only the Ubuntu tests, and Nightly runs
+# clang-tidy. A release branch has no merge queue, so the fork-release job fails a
+# fork's pull request into one.
 env:
-  FORK:
-    ${{ github.event_name == 'pull_request' &&
-    github.event.pull_request.head.repo.full_name != github.repository }}
   BAZEL_REMOTE_CACHE_FLAGS:
     --remote_cache=${{ vars.BAZEL_REMOTE_CACHE_GRPC_URL }}
     --remote_cache_compression=true
@@ -99,13 +110,16 @@ permissions:
 jobs:
   test:
     name: Test (${{ matrix.os }})
+    if:
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-build-bot, ubuntu-build-bot, windows-build-bot]
+        os: [macos-build-bot, ubuntu-cpp-bot, windows-build-bot]
         exclude:
           - os: ${{ !inputs.macos && 'macos-build-bot' }}
-          - os: ${{ !inputs.ubuntu && 'ubuntu-build-bot' }}
+          - os: ${{ !inputs.ubuntu && 'ubuntu-cpp-bot' }}
           - os: ${{ !inputs.windows && 'windows-build-bot' }}
     runs-on: ${{ matrix.os }}
     # A cold-cache build passes 30 minutes on every OS.
@@ -116,8 +130,13 @@ jobs:
         with:
           persist-credentials: false
 
+      # Before the build, so a bot whose last job ended before its clean has room.
+      - name: Clean build caches (Ubuntu)
+        if: runner.os == 'Linux'
+        run: integration/scripts/clean_build_caches.sh 25
+
       - name: Start Core
-        if: runner.os == 'Linux' && inputs.core_image != '' && env.FORK != 'true'
+        if: runner.os == 'Linux' && inputs.core_image != ''
         uses: ./.github/actions/start-service
         env:
           SYNNAX_LISTEN: localhost:9090
@@ -142,6 +161,16 @@ jobs:
           read -ra packages <<< "$PACKAGES"
           .github/scripts/apt_install.sh "${packages[@]}"
 
+      # The SocketCAN specs skip without vcan0. MTU 72 carries CAN FD frames, and vcan
+      # takes a new MTU only while it is down.
+      - name: Bring up the virtual CAN interface
+        if: runner.os == 'Linux' && inputs.vcan
+        run: |
+          sudo modprobe vcan
+          ip link show vcan0 || sudo ip link add dev vcan0 type vcan
+          sudo ip link set vcan0 down
+          sudo ip link set vcan0 mtu 72 up
+
       - name: Update submodules
         shell: bash
         run: .github/scripts/update_submodules.sh
@@ -155,9 +184,7 @@ jobs:
 
       - name: Set up uv
         if: runner.os == 'Linux' && inputs.directories != ''
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
+        uses: ./.github/actions/setup-uv
 
       - name: Install clang-format
         if: runner.os == 'Linux' && inputs.directories != ''
@@ -173,13 +200,16 @@ jobs:
             scripts/check_clang_format.sh "$directory"
           done
 
+      - name: Check client includes
+        if: runner.os == 'Linux' && inputs.directories != ''
+        run: python3 scripts/check_client_includes_cpp.py
+
       - name: Choose the test tags
         id: tags
         shell: bash
         env:
           EXTRA: ${{ inputs.test_tags }}
-          CORE:
-            ${{ runner.os == 'Linux' && inputs.core_image != '' && env.FORK != 'true' }}
+          CORE: ${{ runner.os == 'Linux' && inputs.core_image != '' }}
         run: |
           tags=()
           if [ "$RUNNER_OS" = macOS ]; then tags+=(-no-asan); fi
@@ -188,6 +218,8 @@ jobs:
           IFS=,
           echo "flag=${tags[*]:+--test_tag_filters=${tags[*]}}" >> "$GITHUB_OUTPUT"
 
+      # On cancel, the runner signals only the step's shell, so each Bazel step execs
+      # Bazel. Otherwise the command outlives the job and the next job's Bazel fails.
       - name: Test (macOS)
         if: runner.os == 'macOS'
         shell: bash
@@ -199,12 +231,12 @@ jobs:
           TEST_FLAGS: ${{ inputs.test_flags }}
         run: |
           read -ra args <<< "$TARGETS $TAG_FLAG $TEST_FLAGS"
-          bazel test ${{ inputs.sanitizers && '--config=asan' || '' }} \
+          exec bazel test ${{ inputs.sanitizers && '--config=asan' || '' }} \
             --test_output=errors "${args[@]}"
 
-      # The Ubuntu build bots have 16 GB and no swap. A sanitized compile takes up to
-      # 3.5 GB, the Bazel server up to 4 GB, and the Core service container holds more,
-      # so four compiles at once reach the OOM killer.
+      # The Ubuntu C++ bots have 32 GB and the build bots 16 GB, and both swap only in
+      # RAM. A sanitized compile takes up to 3.5 GB and the Bazel server up to 4 GB, so
+      # the job count comes from the memory free at the start, up to four.
       - name: Test (Ubuntu)
         if: runner.os == 'Linux'
         shell: bash
@@ -225,7 +257,11 @@ jobs:
             args+=(--combined_report=lcov --instrument_test_targets \
               "--instrumentation_filter=${filter%,}")
           fi
-          bazel "$verb" --jobs=3 \
+          avail=$(awk '/MemAvailable/{print int($2 / 1024)}' /proc/meminfo)
+          jobs=$(((avail - 4096) / 3584))
+          jobs=$((jobs > 4 ? 4 : jobs < 1 ? 1 : jobs))
+          echo "MemAvailable ${avail} MB, running ${jobs} Bazel jobs"
+          exec bazel "$verb" --jobs="$jobs" \
             ${{ inputs.sanitizers && '--config=asan-leak' || '' }} --test_output=errors \
             --test_env=LSAN_OPTIONS=suppressions="$lsan" "${args[@]}"
 
@@ -240,11 +276,13 @@ jobs:
       - name: Upload coverage
         if: runner.os == 'Linux' && inputs.coverage_flag != ''
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        timeout-minutes: 10
+        continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:
           CURL_HOME: ${{ github.workspace }}/.github/codecov
         with:
           disable_search: true
-          fail_ci_if_error: ${{ github.event_name != 'merge_group' }}
+          fail_ci_if_error: true
           files: ${{ runner.temp }}/coverage.lcov
           flags: ${{ inputs.coverage_flag }}
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -261,10 +299,6 @@ jobs:
           read -ra args <<< "$BAZEL_REMOTE_CACHE_FLAGS $TARGETS $TAG_FLAG $TEST_FLAGS"
           scripts/run_bazel.sh test --test_output=errors "${args[@]}"
 
-      - name: Clean build caches (Ubuntu)
-        if: always() && runner.os == 'Linux'
-        run: integration/scripts/clean_build_caches.sh 25
-
       - name: Clean build caches (Windows)
         if: always() && runner.os == 'Windows'
         shell: powershell
@@ -274,16 +308,24 @@ jobs:
         if: always() && runner.os == 'Linux'
         run: docker rm --force synnax 2> /dev/null || true
 
+  # The merge queue skips clang-tidy, because the pull request ran it, unless a lint
+  # input changed on main after the pull request branched.
   lint:
     name: Lint
-    if: inputs.clang_tidy
-    runs-on: ubuntu-build-bot
+    if:
+      inputs.clang_tidy && (github.event_name != 'merge_group' ||
+      inputs.lint_inputs_moved) && (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-cpp-bot
     timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      - name: Clean build caches
+        run: integration/scripts/clean_build_caches.sh 25
 
       - name: Install packages
         timeout-minutes: 10
@@ -305,9 +347,9 @@ jobs:
           disk-cache: false
           repository-cache: false
 
-      # A clang-tidy action peaks near 2.7 GB and the Bazel server near 1 GB. The build
-      # bots have no swap and other processes can hold memory, so the job count comes
-      # from the memory free at the start, up to four.
+      # A clang-tidy action peaks near 2.7 GB and the Bazel server near 1 GB. The bots
+      # swap only in RAM and other processes can hold memory, so the job count comes
+      # from the memory free at the start, up to four, one for each vCPU.
       - name: Lint
         env:
           TARGETS: ${{ inputs.targets }}
@@ -318,8 +360,21 @@ jobs:
           jobs=$((jobs > 4 ? 4 : jobs < 1 ? 1 : jobs))
           echo "MemAvailable ${avail} MB, running ${jobs} clang-tidy jobs"
           if ((jobs < 4)); then ps -eo rss=,args= --sort=-rss | head -10 | cut -c1-200; fi
-          bazel build --jobs="$jobs" --config=clang-tidy --keep_going "${args[@]}"
+          exec bazel build --jobs="$jobs" --config=clang-tidy --keep_going \
+            "${args[@]}"
 
-      - name: Clean build caches
-        if: always()
-        run: integration/scripts/clean_build_caches.sh 25
+  fork-release:
+    name: Fork into a release branch
+    if:
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      github.base_ref != 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail on a fork's C++ or Core change into a release branch
+        run: |
+          echo "::error::No run tests a fork's C++ or Core change into a release" \
+            "branch. A maintainer must push the branch to this repository and open" \
+            "the pull request from there."
+          exit 1

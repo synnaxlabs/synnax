@@ -10,28 +10,40 @@
 import threading
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from typing import Any, assert_type
+from typing import Any, assert_type, override
 from uuid import UUID, uuid4
 
 import pytest
 from pydantic import BaseModel, Field
 
 import synnax as sy
+from freighter import UnaryClient
 from synnax import task
-from x import filter
+from x import filter, net
 from x.strings import random_name
 from x.testutil import assert_eventually, untyped
 
 
-def _device(rack: sy.rack.Key) -> sy.Device:
-    key = str(uuid4())
-    return sy.Device(
-        key=key, name=key, rack=rack, location="dev", make="modbus", model="test"
+def _tcp_server(client: sy.Synnax, rack: sy.rack.Key) -> sy.tcp.server.Server:
+    return client.tcp.servers.create(
+        sy.tcp.server.Server(
+            rack=rack,
+            name=random_name(),
+            address=net.Endpoint(host="127.0.0.1", port=502),
+        )
+    )
+
+
+def _ni_device(client: sy.Synnax, rack: sy.rack.Key) -> sy.ni.device.Device:
+    return client.ni.devices.create(
+        sy.ni.device.Device(
+            rack=rack, name="NI 9205", resource_name=str(uuid4()), model="9205"
+        )
     )
 
 
 def _ai_channel(
-    client: sy.Synnax, port: int, *, device: str = ""
+    client: sy.Synnax, port: int, *, device: sy.ni.device.Key
 ) -> sy.ni.AIVoltageChannel:
     idx = client.channels.create(
         name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
@@ -182,6 +194,14 @@ class TestTaskClient:
         assert len(tasks) == 2
         assert tasks[0].name == "test1"
         assert tasks[1].name == "test2"
+
+    def test_create_internal(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should keep the internal flag of a passed task."""
+        task = client.tasks.create(
+            sy.Task(name="test", type="pagerduty_alert", rack=rack.key, internal=True)
+        )
+        assert task.internal
+        assert client.tasks.retrieve(key=task.key).internal
 
     def test_rename(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
@@ -655,7 +675,9 @@ class TestTaskClient:
         ev.wait()
         with pytest.raises(TimeoutError) as err:
             tsk.execute_command_sync("start", timeout=5, timer=timers)
-        assert str(err.value) == "timed out waiting for driver to finish start command"
+        assert (
+            str(err.value) == "timed out waiting for the Driver to finish start command"
+        )
         t.join()
 
     def test_execute_command_sync_restarts_the_wait_on_each_loading_reply(
@@ -805,8 +827,8 @@ class TestTaskClient:
     def test_configure_puts_task_on_rack_of_device(self, client: sy.Synnax) -> None:
         """Should configure a task with no rack onto the rack of its device."""
         rack = client.racks.create(name=str(uuid4()))
-        dev = client.devices.create(_device(rack.key))
-        tsk = sy.Task(name="test", type="modbus_read", config={"device": dev.key})
+        server = _tcp_server(client, rack.key)
+        tsk = sy.Task(name="test", type="tcp_read", config={"device": str(server.key)})
         client.tasks.configure(tsk)
         assert tsk.rack == rack.key
         assert client.tasks.retrieve(key=tsk.key).rack == rack.key
@@ -816,11 +838,13 @@ class TestTaskClient:
     ) -> None:
         """Should configure a task whose channels name its devices onto their rack."""
         rack = client.racks.create(name=str(uuid4()))
-        dev = client.devices.create(_device(rack.key))
+        dev = _ni_device(client, rack.key)
         tsk = sy.ni.AnalogReadTask(
             name="test",
-            device=dev.key,
-            channels=[_ai_channel(client, 0), _ai_channel(client, 1)],
+            channels=[
+                _ai_channel(client, 0, device=dev.key),
+                _ai_channel(client, 1, device=dev.key),
+            ],
         )
         client.tasks.configure(tsk)
         assert client.tasks.retrieve(key=tsk.key).rack == rack.key
@@ -830,11 +854,11 @@ class TestTaskClient:
     ) -> None:
         """Should move a configured task to the rack of the devices that its channels
         name after a change."""
-        a = client.devices.create(_device(client.racks.create(name="a").key))
+        a = _ni_device(client, client.racks.create(name="a").key)
         rack = client.racks.create(name=str(uuid4()))
-        b = client.devices.create(_device(rack.key))
+        b = _ni_device(client, rack.key)
         tsk = sy.ni.AnalogReadTask(
-            name="test", device=a.key, channels=[_ai_channel(client, 0)]
+            name="test", channels=[_ai_channel(client, 0, device=a.key)]
         )
         client.tasks.configure(tsk)
         tsk.config.channels[0].device = b.key
@@ -847,7 +871,7 @@ class TestTaskClient:
         """Should move a task configured with no channels to the rack of the device
         that its first channel names."""
         rack = client.racks.create(name=str(uuid4()))
-        dev = client.devices.create(_device(rack.key))
+        dev = _ni_device(client, rack.key)
         tsk = sy.ni.AnalogReadTask(
             client.tasks.create(
                 name="test",
@@ -865,8 +889,8 @@ class TestTaskClient:
     ) -> None:
         """Should raise when the channels of a task name devices on different
         racks."""
-        a = client.devices.create(_device(client.racks.create(name="a").key))
-        b = client.devices.create(_device(client.racks.create(name="b").key))
+        a = _ni_device(client, client.racks.create(name="a").key)
+        b = _ni_device(client, client.racks.create(name="b").key)
         tsk = sy.ni.AnalogReadTask(
             name="test",
             channels=[
@@ -907,12 +931,12 @@ class TestTaskClient:
         """Should configure a task onto the rack of its device when the caller sets
         another rack."""
         rack = client.racks.create(name=str(uuid4()))
-        dev = client.devices.create(_device(rack.key))
+        server = _tcp_server(client, rack.key)
         tsk = sy.Task(
             name="test",
-            type="modbus_read",
+            type="tcp_read",
             rack=client.racks.create(name=str(uuid4())).key,
-            config={"device": dev.key},
+            config={"device": str(server.key)},
         )
         client.tasks.configure(tsk)
         assert client.tasks.retrieve(key=tsk.key).rack == rack.key
@@ -922,12 +946,17 @@ class TestTaskClient:
     ) -> None:
         """Should configure a task object that holds an old rack onto the rack that
         its device moved to."""
-        dev = client.devices.create(_device(client.racks.create(name="a").key))
-        tsk = sy.Task(name="test", type="modbus_read", config={"device": dev.key})
+        server = _tcp_server(client, client.racks.create(name="a").key)
+        tsk = sy.Task(name="test", type="tcp_read", config={"device": str(server.key)})
         client.tasks.configure(tsk)
         rack = client.racks.create(name=str(uuid4()))
-        client.devices.dispatch(
-            dev.key, sy.device.set_rack(sy.device.SetRackPayload(rack=rack.key))
+        client.tcp.servers.dispatch(
+            server.key,
+            [
+                sy.tcp.server.set(
+                    sy.tcp.server.SetPayload(path=["rack"], value=rack.key)
+                )
+            ],
         )
         client.tasks.configure(client.tasks.retrieve(key=tsk.key))
         client.tasks.configure(tsk)
@@ -937,12 +966,12 @@ class TestTaskClient:
         """Should move a stored task that is not on the rack of its device onto that
         rack."""
         rack = client.racks.create(name=str(uuid4()))
-        dev = client.devices.create(_device(rack.key))
+        server = _tcp_server(client, rack.key)
         created = client.tasks.create(
             name="test",
-            type="modbus_read",
+            type="tcp_read",
             rack=client.racks.retrieve_embedded_rack().key,
-            config={"device": dev.key},
+            config={"device": str(server.key)},
         )
         tsk = client.tasks.retrieve(key=created.key)
         client.tasks.configure(tsk)
@@ -963,10 +992,32 @@ class TestTaskClient:
         client.tasks.configure(tsk)
         assert client.tasks.retrieve(key=tsk.key).rack == rack.key
 
+    def test_configure_writes_bindings_before_save(
+        self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
+    ) -> None:
+        """Should run the binding hook of the task before it saves the config, on create
+        and on update."""
+        routing_keys = [str(create_routing_key()), str(create_routing_key())]
+
+        class _Bound(sy.Task):
+            @override
+            def write_bindings(self, client: UnaryClient) -> None:
+                self.config = {"routing_key": routing_keys.pop(0)}
+
+        tsk = _Bound(name="test", type="pagerduty_alert")
+        client.tasks.configure(tsk)
+        res = client.tasks.retrieve(key=tsk.key)
+        assert res.config["routing_key"] == tsk.config["routing_key"]
+        client.tasks.configure(tsk)
+        assert not routing_keys
+        res = client.tasks.retrieve(key=tsk.key)
+        assert res.config["routing_key"] == tsk.config["routing_key"]
+
     def test_configure_rejects_missing_device(self, client: sy.Synnax) -> None:
         """Should raise when the config names a device that does not exist."""
-        tsk = sy.Task(name="test", type="modbus_read", config={"device": "missing"})
-        with pytest.raises(sy.PathError, match="device missing does not exist"):
+        missing = uuid4()
+        tsk = sy.Task(name="test", type="tcp_read", config={"device": str(missing)})
+        with pytest.raises(sy.PathError, match=f"tcp_server {missing} does not exist"):
             client.tasks.configure(tsk)
 
     def test_list_tasks(self, client: sy.Synnax) -> None:
