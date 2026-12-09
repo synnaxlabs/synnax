@@ -19,7 +19,7 @@
 
 #include "gtest/gtest.h"
 
-#include "client/cpp/can/types.gen.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
@@ -40,16 +40,16 @@ const auto TIMEOUT = x::telem::SECOND;
 const auto QUIET = 100 * x::telem::MILLISECOND;
 
 /// @returns a classic CAN device on port.
-synnax::can::Properties props(const std::string &port = VCAN) {
-    synnax::can::Properties p;
-    p.port = port;
+synnax::can::bus::Bus props(const std::string &port = VCAN) {
+    synnax::can::bus::Bus p;
+    p.interface = port;
     return p;
 }
 
 /// @returns a CAN FD device on VCAN.
-synnax::can::Properties fd_props() {
+synnax::can::bus::Bus fd_props() {
     auto p = props();
-    p.fd = synnax::can::FD{};
+    p.fd = synnax::can::bus::FD{};
     return p;
 }
 
@@ -98,7 +98,7 @@ protected:
     /// @returns a socket on VCAN with the settings of p that reads the frames that
     /// match filters.
     std::unique_ptr<transport::Transport>
-    open_on(const synnax::can::Properties &p, const std::vector<Filter> &filters) {
+    open_on(const synnax::can::bus::Bus &p, const std::vector<Filter> &filters) {
         return ASSERT_NIL_P(open(p, filters));
     }
 };

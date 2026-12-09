@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/can/types.gen.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 
@@ -146,7 +146,7 @@ public:
     /// one is set.
     [[nodiscard]] Open open() const {
         return [state = this->state, socket = this->socket](
-                   const synnax::can::Properties &,
+                   const synnax::can::bus::Bus &,
                    const std::vector<Filter> &filters
                ) -> std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> {
             const std::lock_guard lock(state->mu);
