@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v5 holds the version 5 format of a stored Arc, which is the current format,
+// and the migration that lifts version 4 Arcs to it.
 package v5
 
 import (
