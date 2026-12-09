@@ -235,38 +235,30 @@ var _ = Describe("Index Persist", Ordered, func() {
 			Describe("Happy path", func() {
 				It("Should persist the index", func(ctx SpecContext) {
 					By("Writing some data")
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(10 * telem.SecondTS).Range(15*telem.SecondTS+1),
-							[]byte{10, 11, 12, 13, 14, 15},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(20 * telem.SecondTS).Range(23*telem.SecondTS+1),
-							[]byte{20, 21, 22, 23},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(26 * telem.SecondTS).Range(30*telem.SecondTS+1),
-							[]byte{26, 27, 30},
-						),
-					).To(Succeed())
-					Expect(
-						testutil.WriteDomain(
-							ctx,
-							db,
-							(40 * telem.SecondTS).Range(42*telem.SecondTS+1),
-							[]byte{40, 41, 42},
-						),
-					).To(Succeed())
+					writeDomain(
+						ctx,
+						db,
+						(10 * telem.SecondTS).Range(15*telem.SecondTS+1),
+						[]byte{10, 11, 12, 13, 14, 15},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(20 * telem.SecondTS).Range(23*telem.SecondTS+1),
+						[]byte{20, 21, 22, 23},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(26 * telem.SecondTS).Range(30*telem.SecondTS+1),
+						[]byte{26, 27, 30},
+					)
+					writeDomain(
+						ctx,
+						db,
+						(40 * telem.SecondTS).Range(42*telem.SecondTS+1),
+						[]byte{40, 41, 42},
+					)
 
 					By("Deleting some data")
 					MustSucceed(db.Delete(
@@ -711,18 +703,18 @@ var _ = Describe("Index Persist", Ordered, func() {
 				It(
 					"Should persist an earlier unpersisted commit on a delete",
 					func(ctx SpecContext) {
-						Expect(testutil.WriteDomain(
+						writeDomain(
 							ctx,
 							db,
 							(10 * telem.SecondTS).Range(12*telem.SecondTS+1),
 							[]byte{10, 11, 12},
-						)).To(Succeed())
-						Expect(testutil.WriteDomain(
+						)
+						writeDomain(
 							ctx,
 							db,
 							(30 * telem.SecondTS).Range(35*telem.SecondTS+1),
 							[]byte{30, 31, 32, 33, 34, 35},
-						)).To(Succeed())
+						)
 						w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
 							Start:                    20 * telem.SecondTS,
 							EnableAutoCommit:         new(true),
@@ -838,12 +830,7 @@ var _ = Describe("Index replace", func() {
 	}
 	write := func(ctx SpecContext, db *domain.DB, start telem.TimeStamp) {
 		GinkgoHelper()
-		Expect(testutil.WriteDomain(
-			ctx,
-			db,
-			start.SpanRange(telem.Second),
-			[]byte{1, 2, 3, 4},
-		)).To(Succeed())
+		writeDomain(ctx, db, start.SpanRange(telem.Second), []byte{1, 2, 3, 4})
 	}
 	starts := func(ctx SpecContext, db *domain.DB) []telem.TimeStamp {
 		GinkgoHelper()

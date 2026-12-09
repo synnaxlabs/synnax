@@ -71,7 +71,7 @@ const createCoreState = ({
       ...testCoreAddress(),
       username,
       password,
-      secure: false,
+      insecure: true,
     },
   },
   order: [CORE_KEY],
