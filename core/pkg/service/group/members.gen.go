@@ -31,7 +31,6 @@ var memberRules = map[resource.Type]memberRule{
 	resource.TypeColor:           {scope: resource.TypeColor},
 	resource.TypeDevice:          {scope: resource.TypeDevice, pinned: true},
 	resource.TypeEtherCATMaster:  {scope: resource.TypeDevice, pinned: true},
-	resource.TypeEtherCATSlave:   {scope: resource.TypeDevice, pinned: true},
 	resource.TypeHTTPServer:      {scope: resource.TypeDevice, pinned: true},
 	resource.TypeKafkaCluster:    {scope: resource.TypeDevice, pinned: true},
 	resource.TypeLabjackDevice:   {scope: resource.TypeDevice, pinned: true},

@@ -575,7 +575,6 @@ export default class Synnax extends framer.Client {
         color: (keys, to) => this.colors.setGroupRequest(keys, to),
         device: (keys, to) => this.devices.setGroupRequest(keys, to),
         ethercat_master: (keys, to) => this.ethercat.masters.setGroupRequest(keys, to),
-        ethercat_slave: (keys, to) => this.ethercat.slaves.setGroupRequest(keys, to),
         http_server: (keys, to) => this.http.servers.setGroupRequest(keys, to),
         kafka_cluster: (keys, to) => this.kafka.clusters.setGroupRequest(keys, to),
         labjack_device: (keys, to) => this.labjack.devices.setGroupRequest(keys, to),

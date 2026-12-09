@@ -196,40 +196,4 @@ var _ = Describe("Service", func() {
 			Expect(res.Keys).To(ContainElement(s.ResourceID()))
 		})
 	})
-
-	Describe("Group", func() {
-		It(
-			"Should refuse a group for a slave, which sits on its master",
-			func(ctx SpecContext) {
-				r := create(ctx, 1)
-				under := group.Group{
-					Key:    uuid.New(),
-					Name:   "Pumps",
-					Parent: new(r.Rack.ResourceID()),
-					Scope:  resource.TypeDevice,
-				}
-				top := group.Group{
-					Key:   uuid.New(),
-					Name:  "Top",
-					Scope: resource.TypeDevice,
-				}
-				Expect(gorp.NewCreate[group.Key, group.Group]().
-					Entries(&[]group.Group{under, top}).
-					Exec(ctx, tx)).To(Succeed())
-				move := func(g group.Key) error {
-					act := slave.NewSetAction(slave.SetPayload{
-						Path:  []string{"group"},
-						Value: g,
-					})
-					return svc.NewWriter(tx).Apply(ctx, r.Key, act)
-				}
-				Expect(
-					move(under.Key),
-				).To(MatchError(ContainSubstring("held by ethercat_master")))
-				r.Key, r.Group = uuid.Nil(), &top.Key
-				Expect(svc.NewWriter(tx).Create(ctx, &r)).
-					To(MatchError(ContainSubstring("held by ethercat_master")))
-			},
-		)
-	})
 })

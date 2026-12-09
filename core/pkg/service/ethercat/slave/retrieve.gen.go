@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -47,7 +46,6 @@ type indexes struct {
 	master               *gorp.KeyReference[Key, Slave, master.Key]
 	readIndex            *gorp.KeyReference[Key, Slave, channel.Key]
 	writeStateIndex      *gorp.KeyReference[Key, Slave, channel.Key]
-	group                *gorp.KeyReference[Key, Slave, group.Key]
 	readBindingsChannel  *gorp.KeyReference[Key, Slave, channel.Key]
 	writeBindingsCommand *gorp.KeyReference[Key, Slave, channel.Key]
 	writeBindingsState   *gorp.KeyReference[Key, Slave, channel.Key]
@@ -154,32 +152,6 @@ func newIndexes() indexes {
 				if e.WriteStateIndex != nil {
 					if t, ok := to[*e.WriteStateIndex]; ok {
 						*e.WriteStateIndex = t
-					}
-				}
-				return nil
-			},
-		}),
-		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, group.Key]{
-			Name:     "group",
-			Table:    "group",
-			OnDelete: gorp.Detach,
-			Kind:     gorp.Place,
-			Targets: func(e *Slave) []group.Key {
-				if e.Group == nil {
-					return nil
-				}
-				return []group.Key{*e.Group}
-			},
-			Detach: func(e *Slave, _ group.Key) { e.Group = nil },
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Slave,
-				to map[group.Key]group.Key,
-			) error {
-				if e.Group != nil {
-					if t, ok := to[*e.Group]; ok {
-						*e.Group = t
 					}
 				}
 				return nil
@@ -377,7 +349,6 @@ func (i indexes) references() []gorp.Reference[Key, Slave] {
 		i.master,
 		i.readIndex,
 		i.writeStateIndex,
-		i.group,
 		i.readBindingsChannel,
 		i.writeBindingsCommand,
 		i.writeBindingsState,
@@ -577,38 +548,6 @@ func MatchHasWriteStateIndex(has bool) Filter {
 	return func(r Retrieve) gorp.Filter[Key, Slave] {
 		return r.indexes.writeStateIndex.FilterHolding(has)
 	}
-}
-
-// MatchGroups returns a filter for slaves
-// whose Group matches any of the provided
-// values.
-func MatchGroups(vals ...group.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Slave] {
-		return r.indexes.group.Filter(vals...)
-	}
-}
-
-// MatchHasGroup returns a filter for slaves whose
-// Group holds a target when has is true, and holds none when has is false.
-func MatchHasGroup(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Slave] {
-		return r.indexes.group.FilterHolding(has)
-	}
-}
-
-// setGroup returns an update that sets the Group of the
-// slaves with keys to v.
-func setGroup(
-	table *gorp.Table[Key, Slave],
-	v *group.Key,
-	keys ...Key,
-) gorp.Update[Key, Slave] {
-	return table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Slave](keys...)).
-		Change(func(_ gorp.Context, e Slave) Slave {
-			e.Group = v
-			return e
-		})
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve

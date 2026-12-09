@@ -9,7 +9,6 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/ethercat_master"
-import "schemas/synnax/group"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
@@ -625,15 +624,6 @@ Slave struct {
         @go marshal omit
         @include
     }
-    group              group.Key?          {
-        @cpp omit
-        @doc value     "is the group the slave sits in, if any."
-        @group pinned
-        @group scope   device
-        @patch
-        @ref kind      place
-        @ref on_delete detach
-    }
 
     action Create {
         slave Slave
@@ -669,15 +659,6 @@ Where filter Slave {
     product_code
     master
     rack
-    groups       group.Key[] {
-        @cpp omit
-        @doc value "matches the slaves in any of the given groups."
-    }
-    grouped      bool        {
-        @cpp omit
-        @doc value "matches the slaves in a group, or in no group when false."
-        @go match  MatchHasGroup
-    }
 
     @doc value         "is a filter that selects EtherCAT slaves."
     @go request_output "core/pkg/api/ethercat/slave"
