@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { disableActEnvironment } from "@synnaxlabs/lyra/testutil";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { test } from "vitest";
@@ -50,9 +51,8 @@ const SYMBOLS = Array.from({ length: COUNT }, (_, i) => (
 ));
 
 test(`mount ${COUNT} custom symbols`, async ({ bench }) => {
-  // The bench mounts outside act, as the Console does. Testing Library turns act on
-  // before each file, so it goes off here.
-  globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+  // The bench mounts outside act, as the Console does.
+  disableActEnvironment();
   let host: HTMLElement;
   let root: Root;
   await bench(

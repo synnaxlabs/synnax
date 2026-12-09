@@ -18,7 +18,6 @@ import config from "./vite.config.ts";
 const projects = config.test?.projects?.filter(
   (p) => typeof p === "object" && "test" in p && p.test?.name === "jsdom",
 );
-if (projects?.length !== 1) throw new Error("vite.config.ts has no jsdom project");
 
 // Built workspace packages load as native modules. The module runner wraps every export
 // in a getter, which adds a cost to each call that a production bundle does not pay.

@@ -67,8 +67,8 @@ overrides:
   # 8.23 or later.
   '@remotion/renderer>ws': ^8.23.1
   # @remotion/bundler pins esbuild 0.28.1. Each package that does not declare esbuild
-  # then resolves Vite, and so Vitest, against it, which loads two copies of Vitest. Lift
-  # when Remotion moves to esbuild 0.28.2 or later.
+  # then resolves Vite, and so Vitest, against it, which loads two copies of Vitest.
+  # Lift when Remotion moves to esbuild 0.28.2 or later.
   '@remotion/bundler>esbuild': ^0.28.2
   # CVE-2026-144292 and CVE-2026-140391. @codingame/monaco-vscode-api pins dompurify
   # 3.4.17 up to its latest release. Lift when it moves to 3.5 or later.

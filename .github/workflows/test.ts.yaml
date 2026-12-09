@@ -14,8 +14,8 @@ on:
     inputs: &inputs
       bench:
         description:
-          Bench files that run once after the tests, to check that the benches load, or
-          empty for none
+          Bench files, split by spaces, that run once after the tests to check that the
+          benches load, or empty for none
         required: false
         type: string
         default: ""
@@ -394,13 +394,12 @@ jobs:
       - name: Run the benches once
         if: inputs.test && inputs.bench != '' && matrix.lint
         shell: bash
+        working-directory: ${{ inputs.directory }}
         timeout-minutes: 5
         env:
           BENCH: ${{ inputs.bench }}
-          DIRECTORY: ${{ inputs.directory }}
         run: |
           read -ra files <<< "$BENCH"
-          cd "$DIRECTORY"
           pnpm bench --run "${files[@]}"
 
       - name: Run the examples
