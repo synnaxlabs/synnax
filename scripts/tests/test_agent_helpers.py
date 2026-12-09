@@ -211,6 +211,19 @@ class TestGitSyncPR:
         repo.git(repo.work, "update-ref", "-d", "refs/remotes/origin/feature")
         self.assert_refused(repo, rewritten)
 
+    def test_should_accept_a_cherry_pick_that_the_remote_merged_in(
+        self, repo: Repo
+    ) -> None:
+        repo.owner_push("main", "fix.txt", "fix\n")
+        repo.git(repo.work, "fetch", "-q", "origin")
+        repo.git(repo.work, "cherry-pick", "origin/main")
+        repo.git(repo.owner, "switch", "-q", "-C", "feature", "origin/feature")
+        repo.git(repo.owner, "merge", "-q", "--no-edit", "origin/main")
+        repo.git(repo.owner, "push", "-q", "origin", "feature")
+        result = repo.sync("7")
+        assert result.returncode == 0, result.stderr
+        assert repo.remote("feature") == repo.git(repo.work, "rev-parse", "HEAD")
+
     def test_should_sync_again_once_the_branch_drops_the_old_history(
         self, repo: Repo
     ) -> None:

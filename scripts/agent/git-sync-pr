@@ -54,19 +54,24 @@ fetched=$(git rev-parse "origin/$head")
 
 # The remote head was rewritten when the local branch holds an earlier remote head (from
 # the reflog of the tracking ref, which a fetch adds to but never trims) that the remote
-# no longer contains, or holds commits whose patches the remote has under other hashes.
+# no longer contains. With no earlier remote head in the local branch, it was rewritten
+# when the local branch holds commits whose patches the remote has under other hashes.
+# A shared patch can also come from a merge, so that check runs only as the fallback.
 # Both read the local branch, so the check holds on every run until the branch drops the
 # old history.
 rewritten=false
+known=false
 while read -r earlier; do
-    if git merge-base --is-ancestor "$earlier" HEAD 2> /dev/null \
-        && ! git merge-base --is-ancestor "$earlier" "$fetched"; then
-        rewritten=true
-        break
+    if git merge-base --is-ancestor "$earlier" HEAD 2> /dev/null; then
+        known=true
+        if ! git merge-base --is-ancestor "$earlier" "$fetched"; then
+            rewritten=true
+            break
+        fi
     fi
 done < <(git reflog show -n 200 --format=%H "refs/remotes/origin/$head" -- \
     2> /dev/null | sort -u)
-if grep -q '^-' <<< "$(git cherry "$fetched" HEAD)"; then
+if [[ $known == false ]] && grep -q '^-' <<< "$(git cherry "$fetched" HEAD)"; then
     rewritten=true
 fi
 if [[ $rewritten == true ]]; then
