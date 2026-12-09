@@ -20,7 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -53,7 +53,7 @@ var _ = Describe("Calculation records upgrade checks", func() {
 			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
 				Set(ctx, windowed)).To(Succeed())
 
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 
 			Expect(l.Calculation.NewRetrieve().
 				Where(calculation.MatchOutputs(windowed.Key())).
@@ -81,7 +81,7 @@ var _ = Describe("Calculation records upgrade checks", func() {
 			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
 				Set(ctx, broken)).To(Succeed())
 
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 
 			var statuses []status.Status[any]
 			Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
@@ -123,7 +123,7 @@ var _ = Describe("Calculation records upgrade checks", func() {
 			)
 			output, namesake := stored[1].Key(), stored[2].Key()
 			Expect(namesake).To(BeNumerically(">", output))
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(namesOf(ctx, n, stored)).To(Equal(map[channel.Key]string{
 				stored[0].Key(): "plain",
 				output:          "doubled",
@@ -148,7 +148,7 @@ var _ = Describe("Calculation records upgrade checks", func() {
 				func(cs []channelv1.Channel) { cs[1].Expression = "return plain * 2" },
 				folder("doubled_time"),
 			)
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(l.Calculation.NewRetrieve().
 				Where(calculation.MatchOutputs(stored[1].Key())).
 				Exists(ctx, n.DB)).To(BeTrue())
@@ -174,7 +174,7 @@ var _ = Describe("Calculation records upgrade checks", func() {
 				other,
 				folder("doubled_time"),
 			)
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(l.Calculation.NewRetrieve().
 				Where(calculation.MatchOutputs(stored[1].Key())).
 				Exists(ctx, n.DB)).To(BeTrue())
