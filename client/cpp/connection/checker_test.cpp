@@ -39,7 +39,7 @@ grpc::connectivity::CheckResponse make_response(
 }
 
 using MockClient = freighter::testutil::
-    UnaryClient<google::protobuf::Empty, grpc::connectivity::CheckResponse>;
+    UnaryClient<grpc::connectivity::CheckRequest, grpc::connectivity::CheckResponse>;
 
 /// @brief returns a client that answers each check with res and the matching error in
 /// errs.
@@ -155,7 +155,7 @@ public:
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
     std::pair<grpc::connectivity::CheckResponse, x::errors::Error>
-    send(const std::string &, google::protobuf::Empty &) override {
+    send(const std::string &, grpc::connectivity::CheckRequest &) override {
         const auto start = x::telem::TimeStamp::now();
         std::unique_lock lock(this->mu);
         const auto call = ++this->calls;

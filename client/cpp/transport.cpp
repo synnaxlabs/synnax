@@ -374,7 +374,7 @@ Transport::Transport(
         ::api::enumeration::pb::RetrieveResponse,
         grpc::enumeration::EnumerationRetrieveService>>(pool, base_target);
     this->connectivity_check = std::make_unique<freighter::grpc::UnaryClient<
-        google::protobuf::Empty,
+        grpc::connectivity::CheckRequest,
         grpc::connectivity::CheckResponse,
         grpc::connectivity::ConnectivityService>>(pool, base_target);
 };
