@@ -12,6 +12,7 @@ package http
 import (
 	"bytes"
 	"context"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -72,9 +73,12 @@ func (c UnaryClientConfig) Override(other UnaryClientConfig) UnaryClientConfig {
 	return c
 }
 
+// The timeouts match those of http.DefaultTransport.
 const (
-	maxIdleConns    = 100
-	idleConnTimeout = 90 * time.Second
+	maxIdleConns        = 100
+	idleConnTimeout     = 90 * time.Second
+	dialTimeout         = 30 * time.Second
+	tlsHandshakeTimeout = 10 * time.Second
 )
 
 // NewUnaryClient builds a freighter.UnaryClient using the merged config (left to right)
@@ -88,10 +92,17 @@ func NewUnaryClient[RQ, RS freighter.Payload](
 		Encoder:  json.Codec,
 		Decoders: []xhttp.Decoder{json.Codec},
 		Transport: &http.Transport{
-			Proxy:               http.ProxyFromEnvironment,
-			MaxIdleConns:        maxIdleConns,
-			MaxIdleConnsPerHost: maxIdleConns,
-			IdleConnTimeout:     idleConnTimeout,
+			Proxy: http.ProxyFromEnvironment,
+			DialContext: (&net.Dialer{
+				Timeout:   dialTimeout,
+				KeepAlive: dialTimeout,
+			}).DialContext,
+			ForceAttemptHTTP2:     true,
+			MaxIdleConns:          maxIdleConns,
+			MaxIdleConnsPerHost:   maxIdleConns,
+			IdleConnTimeout:       idleConnTimeout,
+			TLSHandshakeTimeout:   tlsHandshakeTimeout,
+			ExpectContinueTimeout: time.Second,
 		},
 	}, configs...)
 	if err != nil {
