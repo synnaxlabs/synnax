@@ -201,7 +201,7 @@ func (e *engine) stampEnds(
 	from telem.TimeStamp,
 ) (first, last telem.TimeStamp, err error) {
 	edge := &state.Edge{
-		Ref: state.Ref{Pointer: state.Pointer{Alignment: a, Samples: n}},
+		Pointer: state.Pointer{Alignment: a, Samples: n},
 	}
 	// need is the alignment of the first sample that no pointer in edge holds yet. The
 	// pointers must touch, from a to the last sample.
