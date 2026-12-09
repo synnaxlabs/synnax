@@ -625,9 +625,9 @@ class TestGhQuery:
         monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
         assert pr_board.gh_query("{}") == {"ok": True}
 
-    def test_a_graphql_rate_limit_is_transient(self, gh: FakeGH) -> None:
+    def test_a_graphql_rate_limit_is_rate_limited(self, gh: FakeGH) -> None:
         gh.serve("api graphql", {"data": None, "errors": [{"type": "RATE_LIMITED"}]})
-        with pytest.raises(Transient):
+        with pytest.raises(RateLimited):
             pr_board.gh_query("{}")
 
     def test_any_other_error_raises(self, gh: FakeGH) -> None:
