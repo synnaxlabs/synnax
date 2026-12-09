@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
@@ -254,18 +255,13 @@ func (c *Console) gzip(fsys fs.FS, name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err = gz.Write(raw); err != nil {
-		return nil, err
-	}
-	if err = gz.Close(); err != nil {
+	_, err = gz.Write(raw)
+	if err = errors.Join(err, gz.Close()); err != nil {
 		return nil, err
 	}
 	c.gzippedMu.Lock()
-	defer c.gzippedMu.Unlock()
-	if body, ok := c.gzipped[name]; ok {
-		return body, nil
-	}
 	c.gzipped[name] = buf.Bytes()
+	c.gzippedMu.Unlock()
 	return buf.Bytes(), nil
 }
 
