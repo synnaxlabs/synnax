@@ -441,6 +441,35 @@ static void BM_EndToEnd(benchmark::State &state) {
 
 BENCHMARK(BM_EndToEnd)->DenseRange(0, NUM_WORKLOADS - 1);
 
+/// Writes as BM_EndToEnd does, but starts one write each 10 times the P50 of a write on
+/// the task thread, as a task that reads at a fixed rate does. The forwarder keeps up,
+/// so the case times the hand-off alone.
+static void BM_EndToEndFixedRate(benchmark::State &state) {
+    const auto &w = WORKLOADS[state.range(0)];
+    EndToEnd e2e(w);
+    const auto source = make_frame(w.channels, w.samples);
+    x::telem::Frame frame(w.channels);
+    const auto interval = std::chrono::microseconds(w.samples >= 4000 ? 500 : 20);
+    auto next = std::chrono::steady_clock::now();
+    x::bench::Latency latency;
+    for (auto _: state) {
+        state.PauseTiming();
+        next += interval;
+        while (std::chrono::steady_clock::now() < next) {}
+        state.ResumeTiming();
+        const auto start = std::chrono::steady_clock::now();
+        for (size_t i = 0; i < source.size(); i++)
+            frame.emplace(source.channels->at(i), source.series->at(i).shallow_copy());
+        static_cast<void>(e2e.writer->write_and_clear(frame));
+        e2e.pop();
+        latency.record(std::chrono::steady_clock::now() - start);
+    }
+    latency.report(state);
+    report(state, w);
+}
+
+BENCHMARK(BM_EndToEndFixedRate)->DenseRange(0, NUM_WORKLOADS - 1);
+
 /// Writes the same frame each iteration through write(const Frame &).
 static void BM_EndToEndConst(benchmark::State &state) {
     const auto &w = WORKLOADS[state.range(0)];
