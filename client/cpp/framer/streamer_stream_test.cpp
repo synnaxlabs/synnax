@@ -101,7 +101,7 @@ public:
     std::pair<grpc::framer::StreamerRequest, x::errors::Error>
     send(grpc::framer::StreamerRequest &&req) const override {
         *this->requested = req.missed_requested();
-        return {grpc::framer::StreamerRequest(), x::errors::NIL};
+        return {std::move(req), x::errors::NIL};
     }
 
     void close_send() override {}

@@ -136,7 +136,7 @@ TEST_F(KeepaliveTest, FailsStreamOnLostConnection) {
     auto stream = ASSERT_NIL_P(client.stream(""));
     test::Message msg;
     msg.set_payload("ping");
-    ASSERT_NIL(stream->send(std::move(msg)).second);
+    ASSERT_NIL_P(stream->send(std::move(msg)));
     ASSERT_NIL_P(stream->receive());
     // Lets the server answer the ping that the reply started. Any ping that finds the
     // drop fails the stream, so the sleep picks that ping, not the result.
