@@ -145,7 +145,7 @@
   "driver/ni_write (NIAnalogWriteVoltage)": 1.8,
   "driver/ni_write (NIAnalogWriteVoltageOOB)": 1.8,
   "driver/ni_write (NIDigitalWrite)": 1.8,
-  "driver/ni_write (NIDigitalWriteInvalidData)": 1.8,
+  "driver/ni_write (NIDigitalWriteNonzero)": 1.8,
   "driver/opcua_driver_responsiveness": 19.3,
   "driver/opcua_invalid": 5.1,
   "driver/opcua_read (OPCUAReadArray)": 10.4,

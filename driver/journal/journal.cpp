@@ -297,12 +297,18 @@ x::errors::Error Writer::write(const Record &record) {
 x::errors::Error Writer::flush_locked() {
     if (this->pending.empty()) return x::errors::NIL;
     if (auto err = this->file->write(this->pending)) {
-        // A retry could write part of the records twice.
+        // A write can store some records before it fails. A retry could then write
+        // them twice, and a reopen would read records that pos() left out.
         this->size -= this->pending.size();
         this->unsynced -= this->pending.size();
         this->pending.clear();
         this->failed = err;
-        return err;
+        if (const auto cut_err = this->file->truncate(this->size))
+            this->failed = x::errors::Error(
+                err,
+                err.data() + ", then failed to cut the file back: " + cut_err.data()
+            );
+        return this->failed;
     }
     this->pending.clear();
     return x::errors::NIL;
@@ -334,6 +340,10 @@ x::errors::Error Writer::sync() {
     if (err) {
         this->sync_failed = err;
         if (!this->failed) this->failed = err;
+        // No later sync writes the records that a write buffered during this one.
+        this->size -= this->pending.size();
+        this->unsynced -= this->pending.size();
+        this->pending.clear();
         return err;
     }
     this->unsynced = this->size - target;

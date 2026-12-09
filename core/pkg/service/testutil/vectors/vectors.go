@@ -17,6 +17,9 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/onsi/ginkgo/v2"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -38,6 +41,27 @@ type Vectors[R, W any] struct {
 	Records map[string]R `json:"records"`
 	// Cases are the filters to run against Records.
 	Cases []Case[W] `json:"cases"`
+}
+
+// Entries returns a table entry for each case of v. The entry has the name of the case
+// and passes the case to the spec body.
+func (v Vectors[R, W]) Entries() []ginkgo.TableEntry {
+	return lo.Map(v.Cases, func(c Case[W], _ int) ginkgo.TableEntry {
+		return ginkgo.Entry(c.Name, c)
+	})
+}
+
+// Aliases returns the alias in v of each record in records, found by its key. A record
+// that is not in v has an empty alias.
+func Aliases[K gorp.Key, R gorp.Entry[K], W any](
+	v Vectors[R, W],
+	records []R,
+) []string {
+	byKey := make(map[K]string, len(v.Records))
+	for alias, r := range v.Records {
+		byKey[r.GorpKey()] = alias
+	}
+	return lo.Map(records, func(r R, _ int) string { return byKey[r.GorpKey()] })
 }
 
 // Read reads the filter vectors of the entity, such as "ranges", which the TypeScript
