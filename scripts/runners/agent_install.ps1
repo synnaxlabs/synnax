@@ -59,13 +59,23 @@ if ($scratchTask) {
     New-Item -ItemType Directory -Force -Path $provision | Out-Null
     $scratch = Join-Path $provision 'nvme-scratch.ps1'
     Move-Item (Join-Path $staging 'nvme-scratch.ps1') $scratch -Force
-    $scratchAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument (
-        "-NoProfile -ExecutionPolicy Bypass -File `"$scratch`" -Runner `"$Runner`"")
-    $scratchPrincipal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' `
-        -LogonType ServiceAccount -RunLevel Highest
-    Register-ScheduledTask -TaskName 'NVMeScratch' -Action $scratchAction `
-        -Trigger (New-ScheduledTaskTrigger -AtStartup) -Principal $scratchPrincipal `
-        -Force | Out-Null
+    $scratchArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$scratch`" " +
+        "-Runner `"$Runner`""
+    # A task registered again loses its run history, and -Force stops a boot run.
+    if ($scratchTask.Actions[0].Arguments -ne $scratchArgs) {
+        $deadline = (Get-Date).AddMinutes(10)
+        while ((Get-ScheduledTask -TaskName 'NVMeScratch').State -eq 'Running') {
+            if ((Get-Date) -gt $deadline) { throw 'NVMeScratch ran for 10 minutes' }
+            Start-Sleep -Seconds 5
+        }
+        $scratchAction = New-ScheduledTaskAction -Execute 'powershell.exe' `
+            -Argument $scratchArgs
+        $scratchPrincipal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' `
+            -LogonType ServiceAccount -RunLevel Highest
+        Register-ScheduledTask -TaskName 'NVMeScratch' -Action $scratchAction `
+            -Trigger (New-ScheduledTaskTrigger -AtStartup) `
+            -Principal $scratchPrincipal -Force | Out-Null
+    }
 }
 # Each job's cleanup keeps the Bazel output base in bounds. This weekly task restarted
 # the host with no drain, under a running job.
