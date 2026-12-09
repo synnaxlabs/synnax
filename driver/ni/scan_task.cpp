@@ -22,8 +22,12 @@
 
 #include "absl/log/log.h"
 
+#include "x/cpp/defer/defer.h"
+
 #include "driver/common/scan_task.h"
+#include "driver/errors/errors.h"
 #include "driver/ni/alias.h"
+#include "driver/ni/daqmx/api.h"
 #include "driver/ni/probe.h"
 #include "driver/ni/scan_task.h"
 #include "errors/errors.h"
@@ -46,6 +50,11 @@ const auto SKIP_DEVICE_ERR = x::errors::Error("ni.skip_device", "");
 const std::size_t NO_DEVICES_LOG_MULTIPLIER = 12;
 const std::string MODEL_PREFIX = MAKE + " ";
 const std::regex IGNORED_MODEL("(cRIO|Unknown).*");
+/// @brief the NI System Configuration expert that lists NI-DAQmx devices. Tasks address
+/// a device by its NI-DAQmx name, so no other expert finds a device that a task can
+/// use. On NI Linux Real-Time, the searches of other experts delay hardware-timed
+/// writes.
+const std::string DAQMX_EXPERT = "daqmx";
 
 std::pair<Device, x::errors::Error>
 Scanner::parse_device(NISysCfgResourceHandle resource) {
@@ -124,7 +133,16 @@ Scanner::parse_device(NISysCfgResourceHandle resource) {
     dev.resource_name = trim_resource_name(property_value_buf);
     if (is_simulated) dev.key = dev.resource_name;
 
-    // Chassis/link properties (non-fatal; missing = empty/false).
+    if (std::regex_match(dev.model, IGNORED_MODEL)) {
+        if (this->ignored_keys.insert(dev.key).second)
+            VLOG(1) << SCAN_LOG_PREFIX << "skipping " << dev.model << " (" << dev.key
+                    << "): model matches an ignored pattern";
+        return {dev, SKIP_DEVICE_ERR};
+    }
+
+    // Chassis and link properties are optional: a missing one is false or empty. A
+    // module needs only the link it connects to, and a chassis only the link it
+    // provides, so each reads one.
     NISysCfgBool is_chassis_val = NISysCfgBoolFalse;
     if (!this->syscfg->GetResourceProperty(
             resource,
@@ -134,33 +152,21 @@ Scanner::parse_device(NISysCfgResourceHandle resource) {
         dev.is_chassis = is_chassis_val;
     if (!this->syscfg->GetResourceProperty(
             resource,
-            NISysCfgResourcePropertyConnectsToLinkName,
+            dev.is_chassis ? NISysCfgResourcePropertyProvidesLinkName
+                           : NISysCfgResourcePropertyConnectsToLinkName,
             property_value_buf
-        ))
-        dev.connects_to_link_name = property_value_buf;
-    if (!this->syscfg->GetResourceProperty(
-            resource,
-            NISysCfgResourcePropertyProvidesLinkName,
-            property_value_buf
-        ))
-        dev.provides_link_name = property_value_buf;
-
-    VLOG(1) << SCAN_LOG_PREFIX << "device " << dev.key
-            << " is_chassis=" << dev.is_chassis
-            << " connects_to=" << dev.connects_to_link_name
-            << " provides=" << dev.provides_link_name;
-
-    auto err = x::errors::NIL;
-    if (std::regex_match(dev.model, IGNORED_MODEL)) {
-        if (this->ignored_keys.insert(dev.key).second)
-            VLOG(1) << SCAN_LOG_PREFIX << "skipping " << dev.model << " (" << dev.key
-                    << "): model matches an ignored pattern";
-        err = SKIP_DEVICE_ERR;
-    } else {
-        VLOG(1) << SCAN_LOG_PREFIX << "device validated successfully: " << dev.key
-                << " (model: " << dev.model << ")";
+        )) {
+        if (dev.is_chassis)
+            dev.provides_link_name = property_value_buf;
+        else
+            dev.connects_to_link_name = property_value_buf;
     }
-    return {dev, err};
+
+    VLOG(1) << SCAN_LOG_PREFIX << "device validated successfully: " << dev.key
+            << " (model: " << dev.model << ", is_chassis=" << dev.is_chassis
+            << ", connects_to=" << dev.connects_to_link_name
+            << ", provides=" << dev.provides_link_name << ")";
+    return {dev, x::errors::NIL};
 }
 
 std::pair<std::vector<Device>, x::errors::Error>
@@ -176,7 +182,7 @@ Scanner::find(const common::ScannerContext &ctx) {
             this->session,
             NISysCfgFilterModeAll,
             this->filter,
-            nullptr,
+            DAQMX_EXPERT.c_str(),
             &handles
         )) {
         // No hardware is a valid result: the stored hardware is then disconnected.
@@ -249,20 +255,41 @@ x::errors::Error Scanner::open() {
     auto [syscfg, load_err] = this->lib->get();
     if (load_err) return load_err;
     this->syscfg = std::move(syscfg);
+    NISysCfgEnumExpertHandle expert_handles = nullptr;
+    // A forced refresh reads each property from the hardware on every read. On NI Linux
+    // Real-Time, those reads delay hardware-timed writes.
     if (const auto err = this->syscfg->InitializeSession(
             nullptr,
             nullptr,
             nullptr,
             NISysCfgLocaleDefault,
-            NISysCfgBoolTrue,
+            NISysCfgBoolFalse,
             static_cast<unsigned int>(
                 std::max(this->cfg.rate.period() - x::telem::SECOND, x::telem::SECOND)
                     .milliseconds()
             ),
-            nullptr,
+            &expert_handles,
             &this->session
         ))
         return err;
+    x::defer::defer close_experts([&] { this->syscfg->CloseHandle(expert_handles); });
+    char name[NISYSCFG_SIMPLE_STRING_LENGTH];
+    char display_name[NISYSCFG_SIMPLE_STRING_LENGTH];
+    char version[NISYSCFG_SIMPLE_STRING_LENGTH];
+    while (true) {
+        if (const auto err = this->syscfg->NextExpertInfo(
+                expert_handles,
+                name,
+                display_name,
+                version
+            )) {
+            // NI-DAQmx installs its expert.
+            if (err.matches(errors::END_OF_ENUM))
+                return driver::errors::missing_lib(daqmx::LIBRARY_INFO);
+            return err;
+        }
+        if (name == DAQMX_EXPERT) break;
+    }
 
     if (const auto err = this->syscfg->CreateFilter(this->session, &this->filter))
         return err;
