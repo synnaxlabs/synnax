@@ -216,6 +216,24 @@ func (s *Service) Replay() bind.Replay[CreateResponse, channel.Key] {
 				Exec(ctx, tx); err != nil {
 				return CreateResponse{}, err
 			}
+			inputs, err := s.internal.CalculationInputs(ctx, tx, channels)
+			if err != nil {
+				return CreateResponse{}, err
+			}
+			// The create needed no data access on the channels that it made.
+			made := set.New(rec.Keys...)
+			inputs = lo.Reject(inputs, func(k channel.Key, _ int) bool {
+				return made.Contains(k)
+			})
+			if err = EnforceData(
+				ctx,
+				tx,
+				s.access,
+				auth.GetSubject(ctx),
+				inputs,
+			); err != nil {
+				return CreateResponse{}, err
+			}
 			return CreateResponse{
 				Channels: translateChannelsForward(channels, s.internal.IsBuiltin),
 			}, nil
