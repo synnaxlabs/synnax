@@ -255,12 +255,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--port", type=int, default=9090)
     parser.add_argument("--username", default="synnax")
     parser.add_argument("--password", default="seldon")
+    parser.add_argument("--secure", action="store_true", help="Use secure connection")
     args = parser.parse_args(argv)
     client = sy.Synnax(
         host=args.server,
         port=args.port,
         username=args.username,
         password=args.password,
+        insecure=not args.secure,
     )
     report(find_missing(hardware(client)))
 
