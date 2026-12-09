@@ -261,16 +261,33 @@ var _ = Describe("Check: absolute windows of avg, min, and max", func() {
 		}
 	})
 
-	It("Should keep windows that start at their first stamp without the option",
-		func() {
-			g := newWindowGraph("avg")
-			windows := g.push(0, span(0, 29))
-			Expect(windows).To(HaveLen(1))
+	It("Should end a window at the first sample a duration after its start without "+
+		"the option", func() {
+		g := newWindowGraph("avg")
+		mean := func(first, last int) float64 {
 			sum := 0.0
-			for m := range 30 {
+			for m := first; m <= last; m++ {
 				sum += valueAt(m)
 			}
-			Expect(windows[0].value).To(Equal(sum / 30))
-			Expect(windows[0].stamp).To(Equal(ms(29)))
-		})
+			return sum / float64(last-first+1)
+		}
+		// The windows start at 3, 13, 23, 33, and 43 milliseconds, not at multiples of
+		// the duration, and each pass emits the window open at its last sample.
+		for _, pass := range []struct{ first, last, start int }{
+			{first: 3, last: 8, start: 3},
+			{first: 9, last: 15, start: 13},
+			{first: 16, last: 25, start: 23},
+			{first: 26, last: 47, start: 43},
+		} {
+			windows := g.push(
+				telem.Alignment(pass.first),
+				span(pass.first, pass.last),
+			)
+			Expect(windows).To(HaveLen(1))
+			Expect(windows[0].value).To(
+				BeNumerically("~", mean(pass.start, pass.last), 1e-9),
+			)
+			Expect(windows[0].stamp).To(Equal(ms(pass.last)))
+		}
+	})
 })
