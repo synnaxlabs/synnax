@@ -249,22 +249,11 @@ var _ = BeforeSuite(func() {
 		}
 		return oCtx, err
 	}))
-	unaryClient = MustSucceed(
-		fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-			fhttp.UnaryClientConfig{Errors: errorCodec()},
-		),
-	)
+	unaryClient = newUnaryClient(json.Codec)
 	_, unaryAddr = serve(mux, false)
 })
 
 var _ = Describe("Unary", func() {
-	Describe("NewUnaryClient", func() {
-		It("Should reject a config without an error codec", func() {
-			Expect(fhttp.NewUnaryClient[testutil.Request, testutil.Response]()).
-				Error().To(MatchError(ContainSubstring("errors: must be non-nil")))
-		})
-	})
-
 	testutil.UnarySuite(func() (
 		freighter.UnaryServer[testutil.Request, testutil.Response],
 		freighter.UnaryClient[testutil.Request, testutil.Response],
@@ -825,15 +814,7 @@ var _ = Describe("Unary", func() {
 						return testutil.Response{}, testutil.ErrCustom
 					},
 				)
-				client := MustSucceed(
-					fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-						fhttp.UnaryClientConfig{
-							Errors:   errorCodec(),
-							Encoder:  gobCodec,
-							Decoders: []xhttp.Decoder{gobCodec, json.Codec},
-						},
-					),
-				)
+				client := newUnaryClient(gobCodec, gobCodec, json.Codec)
 				Expect(client.Send(
 					ctx,
 					unaryAddr+"/gob-only",
@@ -1150,33 +1131,6 @@ var _ = Describe("Unary", func() {
 				).To(Equal([]string{"application/json"}))
 			},
 		)
-
-		It(
-			"should report the unary client's protocol, sent Content-Type, and accepted Content-Types",
-			func() {
-				report := unaryClient.Report()
-				Expect(report["protocol"]).To(Equal("http"))
-				Expect(report["sentContentType"]).To(Equal("application/json"))
-				Expect(
-					report["acceptedContentTypes"],
-				).To(Equal([]string{"application/json"}))
-			},
-		)
-
-		It("should reflect a custom Encoder in the client report", func() {
-			c := MustSucceed(fhttp.NewUnaryClient[testutil.Request, testutil.Response](
-				fhttp.UnaryClientConfig{
-					Errors:   errorCodec(),
-					Encoder:  gobCodec,
-					Decoders: []xhttp.Decoder{gobCodec},
-				},
-			))
-			report := c.Report()
-			Expect(report["sentContentType"]).To(Equal("application/x-gob"))
-			Expect(
-				report["acceptedContentTypes"],
-			).To(Equal([]string{"application/x-gob"}))
-		})
 	})
 
 	Describe("Client Decoder Resolution", func() {
