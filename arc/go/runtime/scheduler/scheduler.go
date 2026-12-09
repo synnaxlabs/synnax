@@ -97,6 +97,8 @@ type scope struct {
 	ir *ir.Scope
 	// active gates whether walk descends into this scope.
 	active bool
+	// walked is the pass in which the walk last reached this scope.
+	walked int
 	// activeStep is the running sequential step's index, or -1 when
 	// inactive or in a parallel scope.
 	activeStep int
@@ -171,6 +173,8 @@ type Scheduler struct {
 	// settled is cleared when a change lands on a node that already ran
 	// this pass; Next keeps running settle passes until it stays true.
 	settled bool
+	// pass counts the passes of the walk.
+	pass int
 	// nextDeadline is the earliest deadline reported by any node during
 	// the previous Next; reset to TimeSpanMax at the start of each cycle.
 	nextDeadline telem.TimeSpan
@@ -282,6 +286,7 @@ func (s *Scheduler) Next(ctx context.Context, cycle rnode.Cycle) telem.TimeStamp
 	// Re-pass until no change lands on an already-run node, bounded against cycles.
 	for range len(s.changedFlags) + 1 {
 		s.settled = true
+		s.pass++
 		clear(s.visitedFlags)
 		s.walk(s.root)
 		if s.settled {
@@ -299,6 +304,7 @@ func (s *Scheduler) Next(ctx context.Context, cycle rnode.Cycle) telem.TimeStamp
 
 // walk executes one pass over a scope; no-op if inactive.
 func (s *Scheduler) walk(ss *scope) {
+	ss.walked = s.pass
 	if !ss.active {
 		return
 	}
@@ -567,6 +573,10 @@ func (s *Scheduler) markChanged(outputIdx int) {
 	for _, a := range out.activates {
 		if !truthy && !a.continuous {
 			continue
+		}
+		// A start of a scope that the walk already reached costs a settle pass.
+		if a.scope.walked == s.pass {
+			s.settled = false
 		}
 		if len(a.path) > 0 {
 			s.startAt(a.scope, a.path)

@@ -705,6 +705,95 @@ stage self_watch {
     pb_self_go => self_mon.count
 }
 pb_start => self_mon
+
+// ──── two stages of twin_main that each declare a variable p ────
+sequence twin_main {
+    stage one {
+        p := dose(10, pb_twin_level, pb_twin_opened_a, pb_twin_at_a)
+        pb_twin_go => p
+    }
+    stage two {
+        p := dose(10, pb_twin_level, pb_twin_opened_b, pb_twin_at_b)
+        pb_twin_go => p
+    }
+}
+pb_start => twin_main
+
+// ──── a line in a member of sib_mon that starts a second member ────
+sib_mon := sib_watch
+stage sib_watch {
+    sequence count {
+        stage low {
+            1 -> pb_sib_at
+            pb_sib_level > 10 => next
+        }
+        stage high {
+            2 -> pb_sib_at
+        }
+    }
+    stage other {
+        pb_sib_go => sib_mon.count
+    }
+}
+pb_start => sib_mon
+
+// ──── a line in a later stage of back_seq that starts a member of hold ────
+back_seq := back_outer
+sequence back_outer {
+    stage hold {
+        sequence count {
+            stage low {
+                1 -> pb_back_at
+                pb_back_level > 10 => next
+            }
+            stage high {
+                2 -> pb_back_at
+            }
+        }
+        pb_back_next => next
+    }
+    stage finish {
+        3 -> pb_back_at
+        pb_back_go => back_seq.hold.count
+    }
+}
+pb_start => back_seq
+
+// ──── a line in away_wait that starts a stage of away_dose, which exits to it ────
+away_dose := away_cycle
+sequence away_cycle {
+    stage open {
+        1 -> pb_away_at
+        pb_away_next => away_wait
+    }
+    stage close {
+        2 -> pb_away_at
+    }
+}
+sequence away_wait {
+    stage wait {
+        3 -> pb_away_at
+        pb_away_go => away_dose.close
+    }
+}
+pb_start => away_dose
+
+// ──── two variables whose sequences start each other ────
+ping_var := ping
+pong_var := pong
+sequence ping {
+    stage wait {
+        1 -> pb_ping_at
+        pb_ping_go => pong_var
+    }
+}
+sequence pong {
+    stage wait {
+        2 -> pb_ping_at
+        pb_pong_go => ping_var
+    }
+}
+pb_start => ping_var
 """)
 
 BOOL = sy.DataType.BOOLEAN
@@ -764,6 +853,17 @@ INPUTS: dict[str, sy.DataType] = {
     "pb_redo_level": F32,
     "pb_self_go": BOOL,
     "pb_self_level": F32,
+    "pb_twin_go": BOOL,
+    "pb_twin_level": F32,
+    "pb_sib_go": BOOL,
+    "pb_sib_level": F32,
+    "pb_back_go": BOOL,
+    "pb_back_next": BOOL,
+    "pb_back_level": F32,
+    "pb_away_go": BOOL,
+    "pb_away_next": BOOL,
+    "pb_ping_go": BOOL,
+    "pb_pong_go": BOOL,
 }
 
 # The automation writes these channels, and the case reads them.
@@ -868,6 +968,14 @@ OUTPUTS: dict[str, sy.DataType] = {
     "pb_redo_at": F32,
     "pb_self_alive": F32,
     "pb_self_at": F32,
+    "pb_twin_opened_a": BOOL,
+    "pb_twin_at_a": F32,
+    "pb_twin_opened_b": BOOL,
+    "pb_twin_at_b": F32,
+    "pb_sib_at": F32,
+    "pb_back_at": F32,
+    "pb_away_at": F32,
+    "pb_ping_at": F32,
 }
 OUTPUTS |= {line.channel: BOOL for line in EXITS}
 OUTPUTS |= {line.alive: F32 for line in EXITS}
@@ -976,6 +1084,16 @@ class ParameterizedBodies(ArcCase):
     33. A line in the copy of a stage of a variable starts a member of that stage
         through the variable. The member starts again, and the copy of the stage
         runs on.
+    34. Two stages of one sequence each declare a variable of the same name. A line
+        of the first stage starts only the copy of the sequence of its own variable.
+    35. A line in one member of the copy of a stage of a variable starts a second
+        member through the variable. The second member starts again.
+    36. A line in a later stage of the copy of a sequence of a variable starts a
+        member of an earlier stage through the variable. The member starts.
+    37. The copy of a sequence of a variable exits to a second sequence. A line of
+        the second sequence starts a stage of the first through the variable.
+    38. Two variables name two sequences, and a line in each sequence starts the
+        other variable. Each line starts the copy of the other sequence.
     """
 
     arc_source = AUTOMATION_SOURCE.template
@@ -1041,6 +1159,11 @@ class ParameterizedBodies(ArcCase):
         self._verify_start_of_a_later_variable()
         self._verify_restart_from_its_own_line()
         self._verify_member_start_from_its_own_stage()
+        self._verify_two_variables_of_one_name()
+        self._verify_start_of_a_second_member()
+        self._verify_start_in_an_earlier_stage()
+        self._verify_start_from_an_exit()
+        self._verify_two_variables_that_start_each_other()
 
     def _wait_for_ready(self, *channels: str) -> None:
         for channel in channels:
@@ -1508,3 +1631,51 @@ class ParameterizedBodies(ArcCase):
         self.log("Writing pb_self_level=6 for the copy of self_watch to run on")
         self.writer.write("pb_self_level", 6.0)
         self.wait_for_eq("pb_self_alive", 6)
+
+    def _verify_two_variables_of_one_name(self) -> None:
+        self.log("Writing pb_twin_go=1 for stage one to start its own p")
+        self.writer.write("pb_twin_go", 1)
+        self.wait_for_eq("pb_twin_opened_a", 1)
+        self.wait_for_eq("pb_twin_at_a", 1)
+        if self.read_tlm("pb_twin_at_b") is not None:
+            self.fail("The line of stage one started the p of stage two")
+
+    def _verify_start_of_a_second_member(self) -> None:
+        self.wait_for_eq("pb_sib_at", 1)
+        self.log("Writing pb_sib_level=15 for count to go to high")
+        self.writer.write("pb_sib_level", 15.0)
+        self.wait_for_eq("pb_sib_at", 2)
+        self.log("Writing pb_sib_level=5, then pb_sib_go=1 to start count again")
+        self.writer.write("pb_sib_level", 5.0)
+        self.writer.write("pb_sib_go", 1)
+        self.wait_for_eq("pb_sib_at", 1)
+
+    def _verify_start_in_an_earlier_stage(self) -> None:
+        self.wait_for_eq("pb_back_at", 1)
+        self.log("Writing pb_back_next=1 for back_seq to go to finish")
+        self.writer.write("pb_back_next", 1)
+        self.wait_for_eq("pb_back_at", 3)
+        self.log("Writing pb_back_go=1 to start count in hold")
+        self.writer.write("pb_back_go", 1)
+        self.wait_for_eq("pb_back_at", 1)
+        self.log("Writing pb_back_level=15 for count to go to high")
+        self.writer.write("pb_back_level", 15.0)
+        self.wait_for_eq("pb_back_at", 2)
+
+    def _verify_start_from_an_exit(self) -> None:
+        self.wait_for_eq("pb_away_at", 1)
+        self.log("Writing pb_away_next=1 for away_dose to exit to away_wait")
+        self.writer.write("pb_away_next", 1)
+        self.wait_for_eq("pb_away_at", 3)
+        self.log("Writing pb_away_go=1 to start away_dose at close")
+        self.writer.write("pb_away_go", 1)
+        self.wait_for_eq("pb_away_at", 2)
+
+    def _verify_two_variables_that_start_each_other(self) -> None:
+        self.wait_for_eq("pb_ping_at", 1)
+        self.log("Writing pb_ping_go=1 for ping_var to start pong_var")
+        self.writer.write("pb_ping_go", 1)
+        self.wait_for_eq("pb_ping_at", 2)
+        self.log("Writing pb_pong_go=1 for pong_var to start ping_var")
+        self.writer.write("pb_pong_go", 1)
+        self.wait_for_eq("pb_ping_at", 1)

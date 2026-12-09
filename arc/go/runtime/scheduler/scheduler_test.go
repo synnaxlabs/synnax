@@ -2749,6 +2749,45 @@ var _ = Describe("Scheduler", func() {
 	})
 
 	Describe("Settle passes", func() {
+		DescribeTable(
+			"Should run a scope in the cycle of a start from a node after it",
+			func(ctx SpecContext, path ...string) {
+				late := mock("late", true)
+				late.SuppressAutoMark = true
+				late.OnNext = func(c node.Context) {
+					if late.NextCalled == 1 {
+						c.MarkChanged(0)
+					}
+				}
+				inner := mock("inner")
+				child := alwaysScope("child", stratum(ir.Member{NodeKey: new("inner")}))
+				gated := parallelScope("gated", stratum(ir.Member{Scope: &child}))
+				gated.Activations = []ir.Activation{{
+					On:   ir.Handle{Node: "late", Param: "output"},
+					Kind: ir.EdgeKindConditional,
+					Path: path,
+				}}
+				s := build(programOf(
+					[]ir.Node{irNode("late", "output"), irNode("inner")},
+					nil,
+					rootScope(
+						ir.Member{Scope: &gated},
+						ir.Member{NodeKey: new("late")},
+					),
+				))
+				s.Next(
+					ctx,
+					node.Cycle{
+						Elapsed: telem.Microsecond,
+						Reason:  node.ReasonTimerTick,
+					},
+				)
+				Expect(inner.NextCalled).To(Equal(1))
+			},
+			Entry("at the top"),
+			Entry("at a member", "child"),
+		)
+
 		It(
 			"Should re-run an already-visited node when a later node writes back to it",
 			func(ctx SpecContext) {

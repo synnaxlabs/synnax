@@ -1847,7 +1847,11 @@ func lowerBodyCopy(
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (varEntry, bool) {
-	body, key := sym.Target, shell.scopeKey(sym)
+	body, key := sym.Target, sym.QualifiedName()
+	if shell.run != nil {
+		// A variable that a body declares has a key for each declaration.
+		key = kg.generate("$"+sym.Name, "")
+	}
 	line := ctx.AST.GetStart().GetLine()
 	shell.names[key] = sym.QualifiedName()
 	shell.addressed.Add(key)
@@ -1874,7 +1878,7 @@ func lowerBodyCopy(
 	shell.varNodes[sym] = e
 	if run != nil {
 		shell.bodyCopies = append(shell.bodyCopies, ir.Member{Scope: &scope})
-		run.variables = append(run.variables, shell.scopeKey(sym))
+		run.variables = append(run.variables, key)
 	}
 	return e, true
 }

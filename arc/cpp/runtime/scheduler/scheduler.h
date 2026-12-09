@@ -160,6 +160,8 @@ class Scheduler {
         ir::Scope ir;
         /// @brief gates whether walk descends into this scope.
         bool active = false;
+        /// @brief the pass in which the walk last reached this scope.
+        size_t walked = 0;
         /// @brief running sequential step's index, or NO_INDEX when
         /// inactive or in a parallel scope.
         size_t active_step = NO_INDEX;
@@ -234,6 +236,8 @@ class Scheduler {
     /// @brief settled is cleared when a change lands on a node that already
     /// ran this pass; next keeps running settle passes until it stays true.
     bool settled = true;
+    /// @brief counts the passes of the walk.
+    size_t pass = 0;
     /// @brief receives errors raised by nodes via ctx.report_error.
     ErrorHandler error_handler;
     /// @brief node::Context passed to every node's next; rebound per cycle
@@ -322,6 +326,7 @@ public:
         // against cycles.
         for (size_t i = 0; i < this->changed_flags.size() + 1; ++i) {
             this->settled = true;
+            ++this->pass;
             std::ranges::fill(this->visited_flags, 0);
             this->walk(this->scopes[0]);
             if (this->settled) break;
@@ -373,6 +378,7 @@ private:
 
     /// @brief executes one pass over a scope; no-op if inactive.
     void walk(ScopeState &state) {
+        state.walked = this->pass;
         if (!state.active) return;
         if (state.ir.mode == ir::ScopeMode::Sequential) {
             this->walk_sequential(state);
@@ -690,11 +696,13 @@ private:
             }
         for (const auto &a: out.activates) {
             if (!truthy && !a.continuous) continue;
+            auto &scope = this->scopes[a.scope];
+            // A start of a scope that the walk already reached costs a settle pass.
+            if (scope.walked == this->pass) this->settled = false;
             if (!a.path.empty()) {
                 this->start_at(a.scope, a.path);
                 continue;
             }
-            auto &scope = this->scopes[a.scope];
             if (scope.active) this->deactivate_scope(scope);
             this->activate_scope(scope);
         }

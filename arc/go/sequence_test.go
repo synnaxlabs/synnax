@@ -10994,6 +10994,102 @@ var _ = Describe("Sequence", func() {
 			Entry("at a stage", "a.open"),
 		)
 
+		DescribeTable(
+			"Should start a part of the copy of a body in the cycle of a line in its run",
+			func(ctx SpecContext, source string) {
+				h := open(ctx, source)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, startB)
+				h.Flush()
+
+				h.Ingest(gate, telem.NewSeriesV[uint8](1))
+				advance(h, ctx, telem.Millisecond)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
+			},
+			Entry("at a member of a stage from a second member", `
+			a := monitor
+			stage monitor {
+			    stage watch {
+			        1 -> valve_b
+			    }
+			    stage other {
+			        gate == 1 => a.watch
+			    }
+			}
+			start_a == 1 => a`),
+			Entry("at a member of a stage from a later stage", `
+			a := outer
+			sequence outer {
+			    stage hold {
+			        sequence inner {
+			            stage low {
+			                1 -> valve_b
+			            }
+			        }
+			        start_b == 1 => next
+			    }
+			    stage finish {
+			        gate == 1 => a.hold.inner
+			    }
+			}
+			start_a == 1 => a`),
+			Entry("at a stage from a body that the copy exits to", `
+			a := cycle
+			sequence cycle {
+			    stage open {
+			        start_b == 1 => other
+			    }
+			    stage close {
+			        1 -> valve_b
+			    }
+			}
+			sequence other {
+			    stage wait {
+			        gate == 1 => a.close
+			    }
+			}
+			start_a == 1 => a`),
+			Entry("at the top from the body of a second variable", `
+			a := ping
+			b := pong
+			sequence ping {
+			    stage wait {
+			        1 -> valve_b
+			        start_b == 1 => b
+			    }
+			}
+			sequence pong {
+			    stage wait {
+			        0 -> valve_b
+			        gate == 1 => a
+			    }
+			}
+			start_a == 1 => a`),
+		)
+
+		It("Should keep apart two variables of one name that two stages declare", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, fill+`
+			sequence main {
+			    stage one {
+			        p := fill(10, valve_a)
+			        gate == 1 => p
+			    }
+			    stage two {
+			        p := fill(10, valve_b)
+			        gate == 1 => p
+			    }
+			}
+			start_a == 1 => main`)
+			trigger(h, ctx, startA)
+			trigger(h, ctx, gate)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+			Expect(written(out, valveB)).To(BeFalse())
+		})
+
 		Describe("A start at a member", func() {
 			It("Should start a stopped copy of a sequence at the stage", func(
 				ctx SpecContext,

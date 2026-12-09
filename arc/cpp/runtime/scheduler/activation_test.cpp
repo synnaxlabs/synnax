@@ -354,6 +354,18 @@ protected:
         );
     }
 
+    /// @brief builds the stage gated with the member child, before the node late.
+    std::unique_ptr<Scheduler> before_its_start(std::vector<std::string> path = {}) {
+        auto gated = parallel_scope("gated", {stratum_of({live("child")})});
+        gated.activations = {activate(this->fire_on("late", {1}), std::move(path))};
+        ir::IR ir;
+        ir.nodes = {ir_node("late", {"output"}), ir_node("child_node", {"output"})};
+        ir.root = root_scope(
+            {ir::scope_member(std::move(gated)), ir::node_member("late")}
+        );
+        return this->build(std::move(ir));
+    }
+
     /// @brief builds a program whose root runs each trigger and then the scope top.
     std::unique_ptr<Scheduler> start(
         ir::Scope top,
@@ -378,6 +390,22 @@ protected:
 private:
     int ticks = 0;
 };
+
+/// @brief it should run a scope in the cycle of a start from a node after it.
+TEST_F(ActivationPathTest, RunsAScopeInTheCycleOfAStartFromANodeAfterIt) {
+    const auto &child = mock("child_node");
+    const auto s = before_its_start();
+    tick(*s);
+    EXPECT_EQ(child.next_called, 1);
+}
+
+/// @brief it should run a member in the cycle of a start at it from a node after it.
+TEST_F(ActivationPathTest, RunsAMemberInTheCycleOfAStartFromANodeAfterIt) {
+    const auto &child = mock("child_node");
+    const auto s = before_its_start({"child"});
+    tick(*s);
+    EXPECT_EQ(child.next_called, 1);
+}
 
 /// @brief it should start a stopped sequence at the step that the path names.
 TEST_F(ActivationPathTest, StartsAStoppedSequenceAtTheStep) {

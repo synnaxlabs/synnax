@@ -11738,6 +11738,37 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		`, "hold", "inner"),
 	)
 
+	It(
+		"Should give each variable of one name that two stages declare its own scope",
+		func(
+			ctx SpecContext,
+		) {
+			inter := analyze(ctx, declaration+`
+			sequence holder {
+				stage one {
+					a := main(50.0, valve)
+					pressure > 80.0 => a
+				}
+				stage two {
+					a := main(60.0, valve)
+					pressure > 90.0 => a
+				}
+			}
+			start => holder
+		`)
+			copies := lo.Filter(
+				slices.Concat(inter.Root.Strata...),
+				func(m ir.Member, _ int) bool {
+					return m.Scope != nil && m.Scope.Label == "main[a]"
+				},
+			)
+			Expect(copies).To(HaveLen(2))
+			Expect(copies[0].Scope.Key).ToNot(Equal(copies[1].Scope.Key))
+			Expect(copies[0].Scope.Activations).To(HaveLen(1))
+			Expect(copies[1].Scope.Activations).To(HaveLen(1))
+		},
+	)
+
 	DescribeTable("Should start a new copy of a sequence at the stage after inline",
 		func(ctx SpecContext, lines, holder string, start []string) {
 			top := findTopLevelScope(analyze(ctx, declaration+`
