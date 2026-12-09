@@ -104,7 +104,7 @@ EMPTY = {
     r"issues\?labels=flake": "",
     r"^search/issues": "",
     r"rerun-failed-jobs$": "",
-    r"annotations$": "",
+    r"annotations\?": "",
 }
 
 
@@ -194,7 +194,7 @@ class TestSweep:
             [run()],
             [job(5, "core / Test (ubuntu-latest, 1/3)")],
             "",
-            **{r"annotations$": LOST, r"git/ref/heads/gh-readonly-queue": "{}"},
+            **{r"annotations\?": LOST, r"git/ref/heads/gh-readonly-queue": "{}"},
         )
         _, result = run_sweep(fake)
         assert [f.category for f in result.failures] == ["infra"]
@@ -257,7 +257,7 @@ class TestSweep:
         assert fake.posted("issues") == []
         assert digest(result, SINCE, URL) is None
 
-    def test_should_call_a_queue_only_job_of_one_pull_request_its_own(self) -> None:
+    def test_should_note_a_queue_only_job_of_one_pull_request(self) -> None:
         fake = api(
             [run()],
             [job(5, "Integration / Test (ubuntu) / console-2")],
@@ -266,16 +266,40 @@ class TestSweep:
                 r"pulls/10735$": "abc\n",
                 r"ci\.yaml/runs\?head_sha=abc": "2\n",
                 r"runs/2/jobs": lines(job(8, "console / Test", "success")),
+                r"^repos/synnaxlabs/synnax/issues$": "77\n",
+            },
+        )
+        _, result = run_sweep(fake)
+        assert [(f.category, f.issue, f.note) for f in result.failures] == [
+            (
+                "new",
+                77,
+                "only #10735's merge groups failed it so far, and its CI does not run"
+                " this job",
+            )
+        ]
+
+    def test_should_count_the_pull_requests_that_the_issue_links(self) -> None:
+        key = "integration task/ni_counter_read_forms"
+        issue = {
+            "number": 12,
+            "body": f"<!-- flake-key: {key} -->\n`gh-readonly-queue/main/pr-10600-a`",
+        }
+        fake = api(
+            [run()],
+            [job(5, "Integration / Test (ubuntu) / console-2")],
+            fixture("integration"),
+            **{
+                r"issues\?labels=flake": lines(issue),
+                r"pulls/10735$": "abc\n",
+                r"ci\.yaml/runs\?head_sha=abc": "\n",
+                r"issues/12/comments": "",
             },
         )
         _, result = run_sweep(fake)
         assert [(f.category, f.note) for f in result.failures] == [
-            (
-                "own",
-                "only the groups of #10735 failed; its own CI does not run this job",
-            )
+            ("known", "issue #12")
         ]
-        assert fake.posted("issues") == []
 
     def test_should_count_a_merge_group_job_that_timed_out(self) -> None:
         jobs = [
@@ -283,7 +307,7 @@ class TestSweep:
             {**job(6, "console / Test", "cancelled"), "completed_at": "15:01"},
         ]
         timeout = "The job has exceeded the maximum execution time of 30m0s"
-        fake = api([run()], jobs, "", **{r"annotations$": timeout, r"git/ref/": "{}"})
+        fake = api([run()], jobs, "", **{r"annotations\?": timeout, r"git/ref/": "{}"})
         _, result = run_sweep(fake)
         assert [(f.job["id"], f.category) for f in result.failures] == [(6, "infra")]
         assert result.reruns == {1: "rerun"}

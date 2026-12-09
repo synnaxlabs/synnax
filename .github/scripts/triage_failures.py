@@ -20,9 +20,10 @@ when a job in it failed or timed out. It sorts each failed job into one category
   a package mirror, a registry, a rate limit, or a timeout. When every failed job of a
   run is infra, it reruns the failed jobs one time: only on the first attempt, only
   while the merge group still exists, and only on the newest run of a push or schedule.
-- own: a merge queue job that also failed on the newest CI run of the pull request. A
-  job that the pull request's CI does not run, such as Integration, is own when only
-  the groups of one pull request failed it and the test has no open issue.
+- own: a merge queue job that also failed on the newest CI run of the pull request.
+  A job that the pull request's CI does not run, such as Integration, is never own.
+  When only the merge groups of one pull request have failed it, in this sweep and in
+  the runs its issue links, its note says so.
 - known: a test with an open `flake` issue, an open pull request that names its file
   in its title, or a file in `.github/flakes.json`.
 - new: all other failures.
@@ -88,6 +89,7 @@ GENERIC = {"test", "tests", "spec", "index", "client", "main", "util", "utils", 
 MAX_TAIL = 6_000
 MAX_SLACK = 3_500
 _QUEUE = re.compile(r"^gh-readonly-queue/[^/]+/pr-(\d+)-")
+_QUEUE_PR = re.compile(r"gh-readonly-queue/[^/]+/pr-(\d+)-")
 
 Api = Callable[..., str]
 Run = dict[str, Any]
@@ -258,8 +260,8 @@ class Sweep:
     def annotations(self, job: Job) -> str:
         try:
             return self.api(
-                f"repos/{self.repo}/check-runs/{job['id']}/annotations",
-                *("--jq", ".[].message"),
+                f"repos/{self.repo}/check-runs/{job['id']}/annotations?per_page=100",
+                *("--paginate", "--jq", ".[].message"),
             )
         except subprocess.CalledProcessError:
             return ""
@@ -318,6 +320,15 @@ class Sweep:
             self._issue_text[number] = self._issue_text.get(number, "") + comments
             self._read.add(number)
         return url in self._issue_text[number]
+
+    def issue_prs(self, key: str) -> set[int]:
+        """Returns the pull requests of the merge groups that the issue of key links."""
+        number = self.issues().get(key)
+        if number is None:
+            return set()
+        if number:
+            self._names(number, "")
+        return {int(n) for n in _QUEUE_PR.findall(self._issue_text.get(number, ""))}
 
     def fix_pr(self, test: FailedTest) -> int | None:
         """Returns an open pull request whose title names a flake and, as a whole word,
@@ -474,19 +485,23 @@ class Sweep:
 
 
 def _queue_only(failures: list[Failure], sweeper: Sweep) -> None:
-    """Calls a failure of a job that the pull request's CI never runs its own when only
-    the groups of one pull request failed it and it has no open issue."""
+    """Notes a failure of a job that the pull request's CI never runs when only the
+    merge groups of one pull request have failed it. It counts the pull requests of
+    this sweep and of the merge groups that the test's issue links, so the count
+    reaches past one sweep."""
+    queue_only = [f for f in failures if f.queue_only and f.pr and f.category == "new"]
     prs: dict[str, set[int]] = {}
-    for f in failures:
-        if f.queue_only and f.category == "new" and f.pr:
-            prs.setdefault(f.group(), set()).add(f.pr)
-    for f in failures:
-        if not (f.queue_only and f.category == "new" and f.pr):
+    for f in queue_only:
+        prs.setdefault(f.group(), set()).add(f.pr or 0)
+    for f in queue_only:
+        seen = set(prs[f.group()])
+        if f.test:
+            seen |= sweeper.issue_prs(f.test.key())
+        if len(seen) > 1:
             continue
-        if len(prs[f.group()]) > 1 or (f.test and f.test.key() in sweeper.issues()):
-            continue
-        f.category = "own"
-        f.note = f"only the groups of #{f.pr} failed; its own CI does not run this job"
+        note = f"only #{f.pr}'s merge groups failed it so far, and its CI does not run"
+        note += " this job"
+        f.note = f"{f.note}; {note}" if f.note else note
 
 
 def sweep(sweeper: Sweep, since: datetime, until: datetime) -> Result:
@@ -499,7 +514,6 @@ def sweep(sweeper: Sweep, since: datetime, until: datetime) -> Result:
         except subprocess.CalledProcessError as e:
             print(f"Run {run['id']}: {e}", file=sys.stderr)
             result.errors.append(run)
-    _queue_only(result.failures, sweeper)
     runs: dict[int, list[Failure]] = {}
     for f in result.failures:
         runs.setdefault(f.run["id"], []).append(f)
@@ -516,6 +530,7 @@ def sweep(sweeper: Sweep, since: datetime, until: datetime) -> Result:
         except subprocess.CalledProcessError as e:
             print(f"Run {run['id']}: {e}", file=sys.stderr)
             result.errors.append(run)
+    _queue_only(result.failures, sweeper)
     return result
 
 
