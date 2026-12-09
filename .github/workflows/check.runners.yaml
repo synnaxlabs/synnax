@@ -204,7 +204,7 @@ jobs:
         run: |
           since=$(date -u -d '-10 minutes' +%Y-%m-%dT%H:%M:%SZ)
           busy=$(gh run list --workflow deploy.runners.yaml --limit 5 \
-            --json status,updatedAt --jq "[.[] | select(.status != \"completed\"
+            --json status,updatedAt --jq "[.[] | select(.status == \"in_progress\"
               or .updatedAt > \"$since\")] | length")
           if [ "$busy" != 0 ]; then
             echo "scaler check skipped: a runners deploy is running or just ended"
