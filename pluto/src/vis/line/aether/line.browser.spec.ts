@@ -175,9 +175,9 @@ describe("line", () => {
       // the coverage of a column summed across the band is about the width of the line.
       it.each([
         { strokeWidth: 1, dpr: 1, device: 1 },
-        { strokeWidth: 2, dpr: 1, device: 1 },
-        { strokeWidth: 2, dpr: 2, device: 1.5 },
-        { strokeWidth: 6, dpr: 2, device: 3.5 },
+        { strokeWidth: 2, dpr: 1, device: 1.375 },
+        { strokeWidth: 2, dpr: 2, device: 2.125 },
+        { strokeWidth: 6, dpr: 2, device: 5.125 },
       ])(
         "should draw a $strokeWidth px line $device device pixels wide at DPR $dpr",
         ({ strokeWidth, dpr, device }) => {
@@ -203,15 +203,15 @@ describe("line", () => {
           for (let py = 0; py < drawn.height; py++) band += drawn.coverage(column, py);
           return band;
         });
-        bands.forEach((band) => expect(band).toBeCloseTo(1.75, 1));
+        bands.forEach((band) => expect(band).toBeCloseTo(2.5, 1));
       });
     });
 
     describe("caps", () => {
       it("should end a line half its width past its last sample", () => {
-        // A 6 px stroke draws a line 2 device pixels wide at DPR 1.
-        const strokeWidth = 6;
-        const halfWidth = 1;
+        // A 9 px stroke draws a line 4 device pixels wide at DPR 1.
+        const strokeWidth = 9;
+        const halfWidth = 2;
         // The line runs along the center of row 50 and ends on the edge of column 100.
         const end = 100;
         const row = 50;
@@ -307,7 +307,7 @@ describe("line", () => {
       // from the same line drawn through its two end samples.
       const differ = (x: number[], y: number[], splits: number[] = []): xy.XY[] => {
         const dpr = 2;
-        const strokeWidth = 4;
+        const strokeWidth = 2.5;
         const many = draw({ x, y, strokeWidth, dpr, splits });
         const ends = (v: number[]) => [v[0], v[v.length - 1]];
         const two = draw({ x: ends(x), y: ends(y), strokeWidth, dpr });
@@ -365,8 +365,8 @@ describe("line", () => {
 
     describe("non-finite samples", () => {
       it("should draw nothing between the samples on each side of a NaN", () => {
-        // A 2 px stroke draws a line 1 device pixel wide at DPR 1.
-        const strokeWidth = 2;
+        // A 1 px stroke draws a line 1 device pixel wide at DPR 1.
+        const strokeWidth = 1;
         const reach = 0.5 + 0.5;
         const [before, after] = [40, 80];
         const row = 50;

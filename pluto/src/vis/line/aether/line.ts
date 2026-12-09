@@ -279,11 +279,11 @@ export class GLProgram extends render.GLProgram {
 }
 
 /**
- * @returns the width in device pixels of a line of strokeWidth: a quarter of it in CSS
- * pixels plus half a device pixel, and never less than one device pixel.
+ * @returns the width in device pixels of a line of strokeWidth: three eighths of it in
+ * CSS pixels plus five eighths of a device pixel, and never less than one device pixel.
  */
 const lineWidth = (strokeWidth: number, dpr: number): number =>
-  Math.max((strokeWidth * dpr) / 4 + 0.5, 1);
+  Math.max((3 * strokeWidth * dpr + 5) / 8, 1);
 
 interface Programs {
   // Draws uint8 data with float32 timestamps. It is the fast path for common channels

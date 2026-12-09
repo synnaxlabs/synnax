@@ -616,8 +616,8 @@ describe("line", () => {
         const m = mount([X1], [Y1], { strokeWidth: 4 });
         m.recorder.resize(PROPS.region, 2);
         m.line.render(PROPS);
-        // A quarter of 4 CSS pixels at DPR 2, plus half a device pixel.
-        expect(uniform(m, "u_half_width")).toEqual([{ name: "u_half_width" }, 1.25]);
+        // Three eighths of 4 CSS pixels at DPR 2, plus five eighths of a device pixel.
+        expect(uniform(m, "u_half_width")).toEqual([{ name: "u_half_width" }, 1.8125]);
         expect(Array.from(uniform(m, "u_viewport")?.[1] as number[])).toEqual([
           1600, 1200,
         ]);
@@ -625,6 +625,7 @@ describe("line", () => {
 
       it("should draw a line no thinner than one device pixel", () => {
         const m = mount([X1], [Y1], { strokeWidth: 1 });
+        m.recorder.resize(PROPS.region, 0.5);
         m.line.render(PROPS);
         expect(uniform(m, "u_half_width")).toEqual([{ name: "u_half_width" }, 0.5]);
       });
