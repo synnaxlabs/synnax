@@ -202,19 +202,7 @@ var _ = Describe("Writer Behavior", func() {
 							basic1Index = GenerateChannelKey()
 						)
 						By("Creating a channel")
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      basic1Index,
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							},
-							cesium.Channel{
-								Key:      basic1,
-								Index:    basic1Index,
-								DataType: telem.Int64T,
-							},
-						)).To(Succeed())
+						createWithIndex(ctx, db, basic1Index, basic1, telem.Int64T)
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{basic1, basic1Index},
 							Clock:    basic1Index,
@@ -286,19 +274,7 @@ var _ = Describe("Writer Behavior", func() {
 							func(ctx SpecContext) {
 								idx := GenerateChannelKey()
 								data := GenerateChannelKey()
-								Expect(db.CreateChannel(
-									ctx,
-									cesium.Channel{
-										Key:      idx,
-										DataType: telem.TimestampT,
-										IsIndex:  true,
-									},
-									cesium.Channel{
-										Key:      data,
-										DataType: telem.Float32T,
-										Index:    idx,
-									},
-								)).To(Succeed())
+								createWithIndex(ctx, db, idx, data, telem.Float32T)
 								w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 									Channels: []cesium.ChannelKey{idx, data},
 									Clock:    idx,
@@ -329,19 +305,7 @@ var _ = Describe("Writer Behavior", func() {
 							func(ctx SpecContext) {
 								idx := GenerateChannelKey()
 								data := GenerateChannelKey()
-								Expect(db.CreateChannel(
-									ctx,
-									cesium.Channel{
-										Key:      idx,
-										DataType: telem.TimestampT,
-										IsIndex:  true,
-									},
-									cesium.Channel{
-										Key:      data,
-										DataType: telem.Float32T,
-										Index:    idx,
-									},
-								)).To(Succeed())
+								createWithIndex(ctx, db, idx, data, telem.Float32T)
 								idxW := MustSucceed(
 									db.OpenWriter(ctx, cesium.WriterConfig{
 										Channels: []cesium.ChannelKey{idx},
@@ -384,19 +348,13 @@ var _ = Describe("Writer Behavior", func() {
 								)
 
 								By("Creating an index and a data channel")
-								Expect(db.CreateChannel(
+								createWithIndex(
 									ctx,
-									cesium.Channel{
-										Key:      basic1Index,
-										IsIndex:  true,
-										DataType: telem.TimestampT,
-									},
-									cesium.Channel{
-										Key:      basic1,
-										Index:    basic1Index,
-										DataType: telem.Int64T,
-									},
-								)).To(Succeed())
+									db,
+									basic1Index,
+									basic1,
+									telem.Int64T,
+								)
 
 								By("Writing to the Index Channel")
 								w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -446,19 +404,7 @@ var _ = Describe("Writer Behavior", func() {
 									data = GenerateChannelKey()
 								)
 								By("Creating an index and a data channel")
-								Expect(db.CreateChannel(
-									ctx,
-									cesium.Channel{
-										Key:      idx,
-										IsIndex:  true,
-										DataType: telem.TimestampT,
-									},
-									cesium.Channel{
-										Key:      data,
-										Index:    idx,
-										DataType: telem.Int64T,
-									},
-								)).To(Succeed())
+								createWithIndex(ctx, db, idx, data, telem.Int64T)
 
 								By(
 									"Writing the index and data together to seed the index's alignment authority",
@@ -532,19 +478,7 @@ var _ = Describe("Writer Behavior", func() {
 									data = GenerateChannelKey()
 								)
 								By("Creating an index and a data channel")
-								Expect(db.CreateChannel(
-									ctx,
-									cesium.Channel{
-										Key:      idx,
-										IsIndex:  true,
-										DataType: telem.TimestampT,
-									},
-									cesium.Channel{
-										Key:      data,
-										Index:    idx,
-										DataType: telem.Int64T,
-									},
-								)).To(Succeed())
+								createWithIndex(ctx, db, idx, data, telem.Int64T)
 
 								By("Seeding the index and data channels together")
 								wSeed := MustSucceed(
@@ -649,19 +583,7 @@ var _ = Describe("Writer Behavior", func() {
 									data = GenerateChannelKey()
 								)
 								By("Creating an index and a data channel")
-								Expect(db.CreateChannel(
-									ctx,
-									cesium.Channel{
-										Key:      idx,
-										IsIndex:  true,
-										DataType: telem.TimestampT,
-									},
-									cesium.Channel{
-										Key:      data,
-										Index:    idx,
-										DataType: telem.Int64T,
-									},
-								)).To(Succeed())
+								createWithIndex(ctx, db, idx, data, telem.Int64T)
 
 								By("Co-writing the index and data channels")
 								wA := MustSucceed(
@@ -727,19 +649,7 @@ var _ = Describe("Writer Behavior", func() {
 									data = GenerateChannelKey()
 								)
 								By("Creating an index and a data channel")
-								Expect(db.CreateChannel(
-									ctx,
-									cesium.Channel{
-										Key:      idx,
-										IsIndex:  true,
-										DataType: telem.TimestampT,
-									},
-									cesium.Channel{
-										Key:      data,
-										Index:    idx,
-										DataType: telem.Int64T,
-									},
-								)).To(Succeed())
+								createWithIndex(ctx, db, idx, data, telem.Int64T)
 
 								By(
 									"Writing the data channel first, before any index data exists",
@@ -910,19 +820,7 @@ var _ = Describe("Writer Behavior", func() {
 									idx  = GenerateChannelKey()
 									data = GenerateChannelKey()
 								)
-								Expect(db.CreateChannel(
-									ctx,
-									cesium.Channel{
-										Key:      idx,
-										IsIndex:  true,
-										DataType: telem.TimestampT,
-									},
-									cesium.Channel{
-										Key:      data,
-										Index:    idx,
-										DataType: telem.Int64T,
-									},
-								)).To(Succeed())
+								createWithIndex(ctx, db, idx, data, telem.Int64T)
 
 								By(
 									"Opening an index-less writer on the data channel and leaving it open",
@@ -1237,19 +1135,7 @@ var _ = Describe("Writer Behavior", func() {
 									idx  = GenerateChannelKey()
 									data = GenerateChannelKey()
 								)
-								Expect(db.CreateChannel(
-									ctx,
-									cesium.Channel{
-										Key:      idx,
-										IsIndex:  true,
-										DataType: telem.TimestampT,
-									},
-									cesium.Channel{
-										Key:      data,
-										Index:    idx,
-										DataType: telem.Int64T,
-									},
-								)).To(Succeed())
+								createWithIndex(ctx, db, idx, data, telem.Int64T)
 
 								By(
 									"Filling the index and the data channel from a co-writer",
@@ -1373,19 +1259,7 @@ var _ = Describe("Writer Behavior", func() {
 							data1  = GenerateChannelKey()
 						)
 						By("Creating a channel")
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      index1,
-								DataType: telem.TimestampT,
-								IsIndex:  true,
-							},
-							cesium.Channel{
-								Key:      data1,
-								DataType: telem.Int64T,
-								Index:    index1,
-							},
-						)).To(Succeed())
+						createWithIndex(ctx, db, index1, data1, telem.Int64T)
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{index1, data1},
 							Clock:    index1,
@@ -1431,19 +1305,7 @@ var _ = Describe("Writer Behavior", func() {
 							data = GenerateChannelKey()
 						)
 						By("Creating a channel")
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      idx,
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							},
-							cesium.Channel{
-								Key:      data,
-								Index:    idx,
-								DataType: telem.Int64T,
-							},
-						)).To(Succeed())
+						createWithIndex(ctx, db, idx, data, telem.Int64T)
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{idx, data},
 							Clock:    idx,
@@ -1471,19 +1333,7 @@ var _ = Describe("Writer Behavior", func() {
 							idx     = GenerateChannelKey()
 							strChan = GenerateChannelKey()
 						)
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      idx,
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							},
-							cesium.Channel{
-								Key:      strChan,
-								Index:    idx,
-								DataType: telem.StringT,
-							},
-						)).To(Succeed())
+						createWithIndex(ctx, db, idx, strChan, telem.StringT)
 						Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 							[]cesium.ChannelKey{idx, strChan},
 							[]telem.Series{
@@ -1609,19 +1459,7 @@ var _ = Describe("Writer Behavior", func() {
 							idx  = GenerateChannelKey()
 							data = GenerateChannelKey()
 						)
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      idx,
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							},
-							cesium.Channel{
-								Key:      data,
-								Index:    idx,
-								DataType: telem.StringT,
-							},
-						)).To(Succeed())
+						createWithIndex(ctx, db, idx, data, telem.StringT)
 						Expect(write(ctx, db, 40*telem.SecondTS, telem.MultiFrame(
 							[]cesium.ChannelKey{idx, data},
 							[]telem.Series{
@@ -1696,19 +1534,7 @@ var _ = Describe("Writer Behavior", func() {
 								idx  = GenerateChannelKey()
 								data = GenerateChannelKey()
 							)
-							Expect(db.CreateChannel(
-								ctx,
-								cesium.Channel{
-									Key:      idx,
-									IsIndex:  true,
-									DataType: telem.TimestampT,
-								},
-								cesium.Channel{
-									Key:      data,
-									Index:    idx,
-									DataType: telem.StringT,
-								},
-							)).To(Succeed())
+							createWithIndex(ctx, db, idx, data, telem.StringT)
 							Expect(write(ctx, db, 60*telem.SecondTS, telem.MultiFrame(
 								[]cesium.ChannelKey{idx},
 								[]telem.Series{
@@ -1746,19 +1572,7 @@ var _ = Describe("Writer Behavior", func() {
 								idx  = GenerateChannelKey()
 								data = GenerateChannelKey()
 							)
-							Expect(db.CreateChannel(
-								ctx,
-								cesium.Channel{
-									Key:      idx,
-									IsIndex:  true,
-									DataType: telem.TimestampT,
-								},
-								cesium.Channel{
-									Key:      data,
-									Index:    idx,
-									DataType: telem.Int64T,
-								},
-							)).To(Succeed())
+							createWithIndex(ctx, db, idx, data, telem.Int64T)
 							Expect(write(ctx, db, 70*telem.SecondTS, telem.MultiFrame(
 								[]cesium.ChannelKey{idx},
 								[]telem.Series{telem.NewSeriesSecondsTSV(70, 71, 72)},
@@ -1791,19 +1605,7 @@ var _ = Describe("Writer Behavior", func() {
 								idx  = GenerateChannelKey()
 								data = GenerateChannelKey()
 							)
-							Expect(db.CreateChannel(
-								ctx,
-								cesium.Channel{
-									Key:      idx,
-									IsIndex:  true,
-									DataType: telem.TimestampT,
-								},
-								cesium.Channel{
-									Key:      data,
-									Index:    idx,
-									DataType: telem.Int64T,
-								},
-							)).To(Succeed())
+							createWithIndex(ctx, db, idx, data, telem.Int64T)
 							Expect(write(ctx, db, 80*telem.SecondTS, telem.MultiFrame(
 								[]cesium.ChannelKey{idx},
 								[]telem.Series{
@@ -3011,19 +2813,7 @@ var _ = Describe("Writer Behavior", func() {
 						basic1Index = GenerateChannelKey()
 					)
 					By("Creating a channel")
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      basic1Index,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{
-							Key:      basic1,
-							Index:    basic1Index,
-							DataType: telem.Int64T,
-						},
-					)).To(Succeed())
+					createWithIndex(ctx, db, basic1Index, basic1, telem.Int64T)
 					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: []cesium.ChannelKey{basic1, basic1Index},
 						Clock:    basic1Index,
@@ -3057,19 +2847,7 @@ var _ = Describe("Writer Behavior", func() {
 				createPair := func(ctx SpecContext) (idx, data cesium.ChannelKey) {
 					GinkgoHelper()
 					idx, data = GenerateChannelKey(), GenerateChannelKey()
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{
-							Key:      data,
-							Index:    idx,
-							DataType: telem.Int64T,
-						},
-					)).To(Succeed())
+					createWithIndex(ctx, db, idx, data, telem.Int64T)
 					return idx, data
 				}
 				writePair := func(
@@ -3363,19 +3141,7 @@ var _ = Describe("Writer Behavior", func() {
 				) (cesium.ChannelKey, cesium.ChannelKey) {
 					GinkgoHelper()
 					i, d := GenerateChannelKey(), GenerateChannelKey()
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      i,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{
-							Key:      d,
-							Index:    i,
-							DataType: dataType,
-						},
-					)).To(Succeed())
+					createWithIndex(ctx, db, i, d, dataType)
 					return i, d
 				}
 				BeforeEach(func(ctx SpecContext) {
@@ -3777,19 +3543,7 @@ var _ = Describe("Writer Behavior", func() {
 						idx := GenerateChannelKey()
 						data := GenerateChannelKey()
 
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      idx,
-								DataType: telem.TimestampT,
-								IsIndex:  true,
-							},
-							cesium.Channel{
-								Key:      data,
-								DataType: telem.Int64T,
-								Index:    idx,
-							},
-						)).To(Succeed())
+						createWithIndex(ctx, db, idx, data, telem.Int64T)
 
 						Expect(db.OpenWriter(
 							ctx,
@@ -3810,19 +3564,7 @@ var _ = Describe("Writer Behavior", func() {
 				)
 				BeforeAll(func(ctx SpecContext) {
 					ShouldNotLeakGoroutines()
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idx,
-							DataType: telem.TimestampT,
-							IsIndex:  true,
-						},
-						cesium.Channel{
-							Key:      data,
-							DataType: telem.Float32T,
-							Index:    idx,
-						},
-					)).To(Succeed())
+					createWithIndex(ctx, db, idx, data, telem.Float32T)
 				})
 
 				Specify("Uneven Frame", func(ctx SpecContext) {
@@ -4077,19 +3819,7 @@ var _ = Describe("Writer Behavior", func() {
 						disc2Index = GenerateChannelKey()
 					)
 					Specify("Last sample is not the index", func(ctx SpecContext) {
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      disc1Index,
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							},
-							cesium.Channel{
-								Key:      disc1,
-								Index:    disc1Index,
-								DataType: telem.Int64T,
-							},
-						)).To(Succeed())
+						createWithIndex(ctx, db, disc1Index, disc1, telem.Int64T)
 						w := MustSucceed(db.OpenWriter(
 							ctx,
 							cesium.WriterConfig{
@@ -4137,19 +3867,7 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(w.Close()).To(MatchError(index.ErrDiscontinuous))
 					})
 					Specify("Index not defined at all", func(ctx SpecContext) {
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      disc2Index,
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							},
-							cesium.Channel{
-								Key:      disc2,
-								Index:    disc2Index,
-								DataType: telem.Int64T,
-							},
-						)).To(Succeed())
+						createWithIndex(ctx, db, disc2Index, disc2, telem.Int64T)
 						w := MustSucceed(db.OpenWriter(
 							ctx,
 							cesium.WriterConfig{
@@ -4185,19 +3903,7 @@ var _ = Describe("Writer Behavior", func() {
 					BeforeEach(func(ctx SpecContext) {
 						idx, data = GenerateChannelKey(), GenerateChannelKey()
 						keys = []cesium.ChannelKey{idx, data}
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      idx,
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							},
-							cesium.Channel{
-								Key:      data,
-								Index:    idx,
-								DataType: telem.Int64T,
-							},
-						)).To(Succeed())
+						createWithIndex(ctx, db, idx, data, telem.Int64T)
 					})
 					open := func(ctx SpecContext, start telem.TimeStamp) *cesium.Writer {
 						GinkgoHelper()
@@ -4642,19 +4348,7 @@ var _ = Describe("Writer commit order", func() {
 					return persistErr()
 				},
 			})
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key:      indexKey,
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key:      dataKey,
-					Index:    indexKey,
-					DataType: telem.Int64T,
-				},
-			)).To(Succeed())
+			createWithIndex(ctx, db, indexKey, dataKey, telem.Int64T)
 		})
 
 		// count returns the number of samples of key that a reader sees.
@@ -4895,11 +4589,7 @@ var _ = Describe("Writer on each layout", func() {
 		func(ctx SpecContext, opts ...cesium.Option) {
 			db := mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			)).To(Succeed())
+			createWithIndex(ctx, db, idx, data, telem.Int64T)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Clock:    idx,
 				Channels: []cesium.ChannelKey{idx, data},
@@ -4918,11 +4608,7 @@ var _ = Describe("Writer on each layout", func() {
 			db := DeferClose(openDBOnFS(ctx, fs.NewMem(), opts...))
 			stop := StartRun(db.Run)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			)).To(Succeed())
+			createWithIndex(ctx, db, idx, data, telem.Int64T)
 			listed := []cesium.ChannelKey{idx, data, data}
 			if clock {
 				listed = []cesium.ChannelKey{data, idx, idx}
@@ -4963,11 +4649,7 @@ var _ = Describe("Writer commit at the stamp of its last commit", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(ctx, fs.NewMem())
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx, data, telem.Int64T)
 		keys = []cesium.ChannelKey{idx, data}
 	})
 	frame := func(s telem.TimeStamp, v int64) cesium.Frame {
@@ -5044,11 +4726,7 @@ var _ = Describe("Writer commit over another writer's commit", func() {
 		GinkgoHelper()
 		db = mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, idx, data, telem.Int64T)
 		keys = []cesium.ChannelKey{idx, data}
 	}
 	frame := func(s telem.TimeStamp) cesium.Frame {
@@ -5135,11 +4813,7 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(ctx, fs.NewMem())
 		index, data = GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: index, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, index, data, telem.Int64T)
 	})
 	config := func(start telem.TimeStamp) cesium.WriterConfig {
 		return cesium.WriterConfig{

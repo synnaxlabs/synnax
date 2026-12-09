@@ -114,7 +114,7 @@ def hardware(client: sy.Synnax) -> list[Hardware]:
             ),
         ),
         Hardware(
-            name=T4_SERIAL,
+            name=str(T4_SERIAL),
             kind="LabJack T4",
             cases=("hitl/labjack", "hitl/labjack_perf", "MixedArcLoop"),
             find=lambda t: retrieve_labjack(client, T4_SERIAL, timeout=t),

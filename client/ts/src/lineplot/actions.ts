@@ -318,15 +318,36 @@ const handlers: Handlers = {
     if (removed.length === 0 && added.length === 0) return actions.NO_OP_RESULT;
     state.ranges = next;
     const absolute = absoluteWithoutZero(state);
+    // Undo removes the added references before it restores the removed ones. When no
+    // reference left between the two has a zero, that sends each relative x axis to
+    // absolute time, so undo then restores the axis.
+    const restored = prev.some((p) => hasZero(p) && !removed.includes(p))
+      ? []
+      : X_AXIS_KEYS.filter((k) => state.axes[k].timeMode === "relative");
+    const restore = restored.flatMap((key) => {
+      const axis = state.axes[key];
+      return [
+        setAxisTimeMode({ key, timeMode: "relative" }),
+        setAxisBounds({
+          key,
+          bounds: actions.snapshotDraft(axis.bounds),
+          manualBounds: actions.snapshotDraft(axis.manualBounds),
+        }),
+      ];
+    });
     return {
       inverse: [
         ...added.map((range) => removeRange({ range })),
         ...removed.map((range) => addRange({ range })),
         ...absolute.inverse,
+        ...restore,
       ],
       targets: [
-        ...new Set([...removed, ...added].map(rangeTarget)),
-        ...absolute.targets,
+        ...new Set([
+          ...[...removed, ...added].map(rangeTarget),
+          ...absolute.targets,
+          ...restored.map((k) => `axis:${k}`),
+        ]),
       ],
     };
   },
