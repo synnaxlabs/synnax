@@ -93,7 +93,8 @@ type Config struct {
 	// AutoIndexPersistInterval is the least time between two syncs of auto commits. To
 	// sync every auto commit, so that no committed sample is lost, set it to
 	// AlwaysIndexPersistOnAutoCommit. A writer that does not auto commit syncs every
-	// commit.
+	// commit. Streamers get each written frame before its sync, so a frame they get can
+	// still be lost or taken back when the sync fails.
 	//
 	// [OPTIONAL] - Defaults to 1s.
 	AutoIndexPersistInterval telem.TimeSpan
