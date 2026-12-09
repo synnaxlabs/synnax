@@ -88,15 +88,30 @@ const Live = ({
   );
 };
 
-const CopyLinks = ({ links }: { links: Core.InviteLinks }): ReactElement => (
-  <Flex.Box x gap="small">
-    <Button.Copy text={links.browser} variant="text" size="small">
-      Copy browser link
-    </Button.Copy>
-    {!Session.Runtime.LINKS_DISABLED && (
-      <Button.Copy text={links.desktop} variant="text" size="small">
-        Copy desktop link
-      </Button.Copy>
+interface CopyLinksProps {
+  links: Core.InviteLinks;
+  // A browser logs in through a provider only over HTTPS.
+  secure: boolean;
+}
+
+const CopyLinks = ({ links, secure }: CopyLinksProps): ReactElement => (
+  <Flex.Box y gap="tiny">
+    <Flex.Box x gap="small">
+      {secure && (
+        <Button.Copy text={links.browser} variant="text" size="small">
+          Copy browser link
+        </Button.Copy>
+      )}
+      {!Session.Runtime.LINKS_DISABLED && (
+        <Button.Copy text={links.desktop} variant="text" size="small">
+          Copy desktop link
+        </Button.Copy>
+      )}
+    </Flex.Box>
+    {!secure && (
+      <Text.Text level="small" color={9}>
+        A browser link needs a Core with TLS.
+      </Text.Text>
     )}
   </Flex.Box>
 );
@@ -170,7 +185,10 @@ export const Invite = ({ subject, grants, onMessage }: InviteProps): ReactElemen
                 This Core's address works only on this computer, so share the code.
               </Text.Text>
             ) : (
-              <CopyLinks links={Core.createInviteLinks(core, token)} />
+              <CopyLinks
+                links={Core.createInviteLinks(core, token)}
+                secure={core.secure}
+              />
             ))}
         </Flex.Box>
       )}
