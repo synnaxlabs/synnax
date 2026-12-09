@@ -899,44 +899,44 @@ func (l *Layer) BindTo(t Transport) {
 	t.AuthMethods.BindHandler(l.Auth.Methods)
 	t.AuthSessionCreate.BindHandler(l.Session.Create)
 	t.AuthSessionRenew.BindHandler(l.Session.Renew)
-	t.AuthSessionRetrieve.BindHandler(bind.Read(l.binder, func(
+	bind.Retrieve(l.binder, t.AuthSessionRetrieve, func(
 		ctx context.Context,
 		snap bind.Snapshot,
 		req session.RetrieveRequest,
 	) (session.RetrieveResponse, error) {
 		return l.Session.Retrieve(ctx, snap, req)
-	}))
+	})
 	t.AuthSessionDelete.BindHandler(bind.Write(l.binder, l.Session.Delete))
 	bind.Create(l.binder, t.AuthAPIKeyCreate, l.APIKey.Create, l.APIKey.Replay())
-	t.AuthAPIKeyRetrieve.BindHandler(bind.Read(l.binder, func(
+	bind.Retrieve(l.binder, t.AuthAPIKeyRetrieve, func(
 		ctx context.Context,
 		snap bind.Snapshot,
 		req apikey.RetrieveRequest,
 	) (apikey.RetrieveResponse, error) {
 		return l.APIKey.Retrieve(ctx, snap, req)
-	}))
+	})
 	t.AuthAPIKeyDelete.BindHandler(bind.Write(l.binder, l.APIKey.Delete))
 	t.AuthOIDCLink.BindHandler(bind.WritePrepared(
 		l.binder,
 		l.OIDC.PrepareLink,
 		l.OIDC.Link,
 	))
-	t.AuthOIDCRetrieve.BindHandler(bind.Read(l.binder, func(
+	bind.Retrieve(l.binder, t.AuthOIDCRetrieve, func(
 		ctx context.Context,
 		snap bind.Snapshot,
 		req oidc.RetrieveRequest,
 	) (oidc.RetrieveResponse, error) {
 		return l.OIDC.Retrieve(ctx, snap, req)
-	}))
+	})
 	t.AuthOIDCUnlink.BindHandler(bind.Write(l.binder, l.OIDC.Unlink))
 	t.AuthOIDCInviteCreate.BindHandler(bind.Write(l.binder, l.OIDC.CreateInvite))
-	t.AuthOIDCInviteRetrieve.BindHandler(bind.Read(l.binder, func(
+	bind.Retrieve(l.binder, t.AuthOIDCInviteRetrieve, func(
 		ctx context.Context,
 		snap bind.Snapshot,
 		req oidc.RetrieveInvitesRequest,
 	) (oidc.RetrieveInvitesResponse, error) {
 		return l.OIDC.RetrieveInvites(ctx, snap, req)
-	}))
+	})
 	t.AuthOIDCInviteDelete.BindHandler(bind.Write(l.binder, l.OIDC.DeleteInvites))
 	t.AuthOIDCInviteRedeem.BindHandler(l.OIDC.RedeemInvite)
 	t.AuthPasswordCreate.BindHandler(bind.WritePrepared(
@@ -944,13 +944,13 @@ func (l *Layer) BindTo(t Transport) {
 		l.Password.PrepareCreate,
 		l.Password.Create,
 	))
-	t.AuthPasswordRetrieve.BindHandler(bind.Read(l.binder, func(
+	bind.Retrieve(l.binder, t.AuthPasswordRetrieve, func(
 		ctx context.Context,
 		snap bind.Snapshot,
 		req password.RetrieveRequest,
 	) (password.RetrieveResponse, error) {
 		return l.Password.Retrieve(ctx, snap, snap.Allowed, req)
-	}))
+	})
 	t.AuthPasswordDispatch.BindHandler(bind.Write(l.binder, l.Password.Dispatch))
 	t.AuthPasswordSet.BindHandler(bind.WritePrepared(
 		l.binder,
@@ -959,24 +959,24 @@ func (l *Layer) BindTo(t Transport) {
 	))
 
 	// LICENSE
-	t.LicenseRetrieve.BindHandler(bind.Read(l.binder, l.License.Retrieve))
+	bind.Retrieve(l.binder, t.LicenseRetrieve, l.License.Retrieve)
 	t.LicenseActivate.BindHandler(l.License.Activate)
 	t.LicenseDeactivate.BindHandler(l.License.Deactivate)
 
 	// USER
 	bind.Create(l.binder, t.UserCreate, l.User.Create, l.User.Replay())
 	t.UserDelete.BindHandler(bind.Write(l.binder, l.User.Delete))
-	t.UserRetrieve.BindHandler(bind.Read(l.binder, l.User.Retrieve))
+	bind.Retrieve(l.binder, t.UserRetrieve, l.User.Retrieve)
 	t.UserDispatch.BindHandler(bind.Write(l.binder, l.User.Dispatch))
 
 	// CHANNEL
 	bind.Create(l.binder, t.ChannelCreate, l.Channel.Create, l.Channel.Replay())
-	t.ChannelRetrieve.BindHandler(bind.Read(l.binder, l.Channel.Retrieve))
+	bind.Retrieve(l.binder, t.ChannelRetrieve, l.Channel.Retrieve)
 	t.ConnectivityCheck.BindHandler(l.Connectivity.Check)
 	t.ChannelDelete.BindHandler(bind.Write(l.binder, l.Channel.Delete))
-	t.ImpactPlan.BindHandler(bind.Read(l.binder, l.Impact.Plan))
+	bind.Retrieve(l.binder, t.ImpactPlan, l.Impact.Plan)
 	t.ImpactApply.BindHandler(l.Impact.ApplyHandler(l.binder))
-	t.ChannelCountLimited.BindHandler(bind.Read(l.binder, l.Channel.CountLimited))
+	bind.Retrieve(l.binder, t.ChannelCountLimited, l.Channel.CountLimited)
 	t.ChannelDispatch.BindHandler(bind.Write(l.binder, l.Channel.Dispatch))
 
 	// FRAME
@@ -988,57 +988,55 @@ func (l *Layer) BindTo(t Transport) {
 	t.FrameRead.BindHandler(l.Framer.Read)
 
 	// CONTROL
-	t.ControlRetrieve.BindHandler(bind.Read(l.binder, l.Control.Retrieve))
+	bind.Retrieve(l.binder, t.ControlRetrieve, l.Control.Retrieve)
 
 	// RESOURCE
-	t.ResourceSearch.BindHandler(bind.Read(l.binder, l.Resource.Search))
-	t.ResourceRetrieve.BindHandler(bind.Read(l.binder, l.Resource.Retrieve))
+	bind.Retrieve(l.binder, t.ResourceSearch, l.Resource.Search)
+	bind.Retrieve(l.binder, t.ResourceRetrieve, l.Resource.Retrieve)
 
 	// GROUP
 	bind.Create(l.binder, t.GroupCreate, l.Group.Create, l.Group.Replay())
 	t.GroupDelete.BindHandler(bind.Write(l.binder, l.Group.Delete))
 	t.GroupDispatch.BindHandler(bind.Write(l.binder, l.Group.Dispatch))
-	t.GroupRetrieve.BindHandler(bind.Read(l.binder, l.Group.Retrieve))
+	bind.Retrieve(l.binder, t.GroupRetrieve, l.Group.Retrieve)
 
 	// BATCH
 	t.Batch.BindHandler(bind.Write(l.binder, l.Batch.Exec))
 
 	// RANGE
-	t.RangeRetrieve.BindHandler(bind.Read(l.binder, l.Range.Retrieve))
+	bind.Retrieve(l.binder, t.RangeRetrieve, l.Range.Retrieve)
 	bind.Create(l.binder, t.RangeCreate, l.Range.Create, l.Range.Replay())
 	t.RangeDelete.BindHandler(bind.Write(l.binder, l.Range.Delete))
 	t.RangeDispatch.BindHandler(bind.Write(l.binder, l.Range.Dispatch))
 
 	// KV
 	t.KVCreate.BindHandler(bind.Write(l.binder, l.KV.Create))
-	t.KVRetrieve.BindHandler(bind.Read(l.binder, l.KV.Retrieve))
+	bind.Retrieve(l.binder, t.KVRetrieve, l.KV.Retrieve)
 	t.KVDelete.BindHandler(bind.Write(l.binder, l.KV.Delete))
 	t.KVDispatch.BindHandler(bind.Write(l.binder, l.KV.Dispatch))
 
 	// PROJECT
 	bind.Create(l.binder, t.ProjectCreate, l.Project.Create, l.Project.Replay())
 	t.ProjectDelete.BindHandler(bind.Write(l.binder, l.Project.Delete))
-	t.ProjectRetrieve.BindHandler(bind.Read(l.binder, l.Project.Retrieve))
+	bind.Retrieve(l.binder, t.ProjectRetrieve, l.Project.Retrieve)
 	t.ProjectDispatch.BindHandler(bind.Write(l.binder, l.Project.Dispatch))
-	t.ProjectExport.BindHandler(bind.Read(l.binder, l.Project.Export))
+	bind.Retrieve(l.binder, t.ProjectExport, l.Project.Export)
 	t.ProjectImport.BindHandler(
 		bind.WritePrepared(l.binder, l.Project.PrepareImport, l.Project.Import),
 	)
 
 	// SCHEMATIC
 	bind.Create(l.binder, t.SchematicCreate, l.Schematic.Create, l.Schematic.Replay())
-	t.SchematicRetrieve.BindHandler(bind.Read(l.binder, l.Schematic.Retrieve))
+	bind.Retrieve(l.binder, t.SchematicRetrieve, l.Schematic.Retrieve)
 	t.SchematicDelete.BindHandler(bind.Write(l.binder, l.Schematic.Delete))
 	t.SchematicDispatch.BindHandler(bind.Write(l.binder, l.Schematic.Dispatch))
 
 	// SCHEMATIC SYMBOL
 	t.SchematicSymbolCreate.BindHandler(bind.Write(l.binder, l.Symbol.Create))
-	t.SchematicSymbolRetrieve.BindHandler(bind.Read(l.binder, l.Symbol.Retrieve))
+	bind.Retrieve(l.binder, t.SchematicSymbolRetrieve, l.Symbol.Retrieve)
 	t.SchematicSymbolDelete.BindHandler(bind.Write(l.binder, l.Symbol.Delete))
 	t.SchematicSymbolDispatch.BindHandler(bind.Write(l.binder, l.Symbol.Dispatch))
-	t.SchematicSymbolExportGroup.BindHandler(
-		bind.Read(l.binder, l.Symbol.ExportGroup),
-	)
+	bind.Retrieve(l.binder, t.SchematicSymbolExportGroup, l.Symbol.ExportGroup)
 	t.SchematicSymbolImportGroup.BindHandler(
 		bind.Write(l.binder, l.Symbol.ImportGroup),
 	)
@@ -1050,13 +1048,13 @@ func (l *Layer) BindTo(t Transport) {
 	// LINE PLOT
 	bind.Create(l.binder, t.LinePlotCreate, l.LinePlot.Create, l.LinePlot.Replay())
 	t.LinePlotDispatch.BindHandler(bind.Write(l.binder, l.LinePlot.Dispatch))
-	t.LinePlotRetrieve.BindHandler(bind.Read(l.binder, l.LinePlot.Retrieve))
+	bind.Retrieve(l.binder, t.LinePlotRetrieve, l.LinePlot.Retrieve)
 	t.LinePlotDelete.BindHandler(bind.Write(l.binder, l.LinePlot.Delete))
 
 	// ICD
 	bind.Create(l.binder, t.ICDCreate, l.ICD.Create, l.ICD.Replay())
-	t.ICDRetrieve.BindHandler(bind.Read(l.binder, l.ICD.Retrieve))
-	t.ICDCheck.BindHandler(bind.Read(l.binder, l.ICD.Check))
+	bind.Retrieve(l.binder, t.ICDRetrieve, l.ICD.Retrieve)
+	bind.Retrieve(l.binder, t.ICDCheck, l.ICD.Check)
 	t.ICDShapes.BindHandler(l.ICD.Shapes)
 	t.ICDDispatch.BindHandler(bind.Write(l.binder, l.ICD.Dispatch))
 	t.ICDImport.BindHandler(bind.Write(l.binder, l.ICD.Import))
@@ -1064,31 +1062,31 @@ func (l *Layer) BindTo(t Transport) {
 
 	// PANEL
 	bind.Create(l.binder, t.PanelCreate, l.Panel.Create, l.Panel.Replay())
-	t.PanelRetrieve.BindHandler(bind.Read(l.binder, l.Panel.Retrieve))
+	bind.Retrieve(l.binder, t.PanelRetrieve, l.Panel.Retrieve)
 	t.PanelDelete.BindHandler(bind.Write(l.binder, l.Panel.Delete))
 	t.PanelDispatch.BindHandler(bind.Write(l.binder, l.Panel.Dispatch))
 
 	// LOG
 	bind.Create(l.binder, t.LogCreate, l.Log.Create, l.Log.Replay())
-	t.LogRetrieve.BindHandler(bind.Read(l.binder, l.Log.Retrieve))
+	bind.Retrieve(l.binder, t.LogRetrieve, l.Log.Retrieve)
 	t.LogDelete.BindHandler(bind.Write(l.binder, l.Log.Delete))
 	t.LogDispatch.BindHandler(bind.Write(l.binder, l.Log.Dispatch))
 
 	// TABLE
 	bind.Create(l.binder, t.TableCreate, l.Table.Create, l.Table.Replay())
-	t.TableRetrieve.BindHandler(bind.Read(l.binder, l.Table.Retrieve))
+	bind.Retrieve(l.binder, t.TableRetrieve, l.Table.Retrieve)
 	t.TableDelete.BindHandler(bind.Write(l.binder, l.Table.Delete))
 	t.TableDispatch.BindHandler(bind.Write(l.binder, l.Table.Dispatch))
 
 	// LABEL
 	bind.Create(l.binder, t.LabelCreate, l.Label.Create, l.Label.Replay())
-	t.LabelRetrieve.BindHandler(bind.Read(l.binder, l.Label.Retrieve))
+	bind.Retrieve(l.binder, t.LabelRetrieve, l.Label.Retrieve)
 	t.LabelDelete.BindHandler(bind.Write(l.binder, l.Label.Delete))
 	t.LabelDispatch.BindHandler(bind.Write(l.binder, l.Label.Dispatch))
 
 	// COLOR
 	bind.Create(l.binder, t.ColorCreate, l.Color.Create, l.Color.Replay())
-	t.ColorRetrieve.BindHandler(bind.Read(l.binder, l.Color.Retrieve))
+	bind.Retrieve(l.binder, t.ColorRetrieve, l.Color.Retrieve)
 	t.ColorDelete.BindHandler(bind.Write(l.binder, l.Color.Delete))
 	t.ColorDispatch.BindHandler(bind.Write(l.binder, l.Color.Dispatch))
 	t.ColorRetrieveBuiltins.BindHandler(l.Color.RetrieveBuiltins)
@@ -1100,7 +1098,7 @@ func (l *Layer) BindTo(t Transport) {
 		l.Enumeration.Create,
 		l.Enumeration.Replay(),
 	)
-	t.EnumerationRetrieve.BindHandler(bind.Read(l.binder, l.Enumeration.Retrieve))
+	bind.Retrieve(l.binder, t.EnumerationRetrieve, l.Enumeration.Retrieve)
 	t.EnumerationDelete.BindHandler(bind.Write(l.binder, l.Enumeration.Delete))
 	t.EnumerationReplace.BindHandler(bind.Write(l.binder, l.Enumeration.Replace))
 	t.EnumerationDispatch.BindHandler(bind.Write(l.binder, l.Enumeration.Dispatch))
@@ -1108,13 +1106,13 @@ func (l *Layer) BindTo(t Transport) {
 
 	// RACK
 	bind.Create(l.binder, t.RackCreate, l.Rack.Create, l.Rack.Replay())
-	t.RackRetrieve.BindHandler(bind.Read(l.binder, l.Rack.Retrieve))
+	bind.Retrieve(l.binder, t.RackRetrieve, l.Rack.Retrieve)
 	t.RackDelete.BindHandler(bind.Write(l.binder, l.Rack.Delete))
 	t.RackDispatch.BindHandler(bind.Write(l.binder, l.Rack.Dispatch))
 
 	// TASK
 	bind.Create(l.binder, t.TaskCreate, l.Task.Create, l.Task.Replay())
-	t.TaskRetrieve.BindHandler(bind.Read(l.binder, l.Task.Retrieve))
+	bind.Retrieve(l.binder, t.TaskRetrieve, l.Task.Retrieve)
 	t.TaskDelete.BindHandler(
 		bind.WritePrepared(l.binder, l.Task.PrepareDelete, l.Task.Delete),
 	)
@@ -1122,19 +1120,19 @@ func (l *Layer) BindTo(t Transport) {
 
 	// DEVICE
 	bind.Create(l.binder, t.DeviceCreate, l.Device.Create, l.Device.Replay())
-	t.DeviceRetrieve.BindHandler(bind.Read(l.binder, l.Device.Retrieve))
+	bind.Retrieve(l.binder, t.DeviceRetrieve, l.Device.Retrieve)
 	t.DeviceDelete.BindHandler(bind.Write(l.binder, l.Device.Delete))
 	t.DeviceDispatch.BindHandler(bind.Write(l.binder, l.Device.Dispatch))
 
 	// NI DEVICE
 	bind.Create(l.binder, t.NIDeviceCreate, l.NIDevice.Create, l.NIDevice.Replay())
-	t.NIDeviceRetrieve.BindHandler(bind.Read(l.binder, l.NIDevice.Retrieve))
+	bind.Retrieve(l.binder, t.NIDeviceRetrieve, l.NIDevice.Retrieve)
 	t.NIDeviceDispatch.BindHandler(bind.Write(l.binder, l.NIDevice.Dispatch))
 	t.NIDeviceDelete.BindHandler(bind.Write(l.binder, l.NIDevice.Delete))
 
 	// NI CHASSIS
 	bind.Create(l.binder, t.NIChassisCreate, l.NIChassis.Create, l.NIChassis.Replay())
-	t.NIChassisRetrieve.BindHandler(bind.Read(l.binder, l.NIChassis.Retrieve))
+	bind.Retrieve(l.binder, t.NIChassisRetrieve, l.NIChassis.Retrieve)
 	t.NIChassisDispatch.BindHandler(bind.Write(l.binder, l.NIChassis.Dispatch))
 	t.NIChassisDelete.BindHandler(bind.Write(l.binder, l.NIChassis.Delete))
 
@@ -1145,7 +1143,7 @@ func (l *Layer) BindTo(t Transport) {
 		l.OPCUAServer.Create,
 		l.OPCUAServer.Replay(),
 	)
-	t.OPCUAServerRetrieve.BindHandler(bind.Read(l.binder, l.OPCUAServer.Retrieve))
+	bind.Retrieve(l.binder, t.OPCUAServerRetrieve, l.OPCUAServer.Retrieve)
 	t.OPCUAServerDispatch.BindHandler(bind.Write(l.binder, l.OPCUAServer.Dispatch))
 	t.OPCUAServerDelete.BindHandler(bind.Write(l.binder, l.OPCUAServer.Delete))
 	// KAFKA CLUSTER
@@ -1155,7 +1153,7 @@ func (l *Layer) BindTo(t Transport) {
 		l.KafkaCluster.Create,
 		l.KafkaCluster.Replay(),
 	)
-	t.KafkaClusterRetrieve.BindHandler(bind.Read(l.binder, l.KafkaCluster.Retrieve))
+	bind.Retrieve(l.binder, t.KafkaClusterRetrieve, l.KafkaCluster.Retrieve)
 	t.KafkaClusterDispatch.BindHandler(bind.Write(l.binder, l.KafkaCluster.Dispatch))
 	t.KafkaClusterDelete.BindHandler(bind.Write(l.binder, l.KafkaCluster.Delete))
 
@@ -1166,7 +1164,7 @@ func (l *Layer) BindTo(t Transport) {
 		l.ModbusServer.Create,
 		l.ModbusServer.Replay(),
 	)
-	t.ModbusServerRetrieve.BindHandler(bind.Read(l.binder, l.ModbusServer.Retrieve))
+	bind.Retrieve(l.binder, t.ModbusServerRetrieve, l.ModbusServer.Retrieve)
 	t.ModbusServerDispatch.BindHandler(bind.Write(l.binder, l.ModbusServer.Dispatch))
 	t.ModbusServerDelete.BindHandler(bind.Write(l.binder, l.ModbusServer.Delete))
 
@@ -1177,7 +1175,7 @@ func (l *Layer) BindTo(t Transport) {
 		l.HTTPServer.Create,
 		l.HTTPServer.Replay(),
 	)
-	t.HTTPServerRetrieve.BindHandler(bind.Read(l.binder, l.HTTPServer.Retrieve))
+	bind.Retrieve(l.binder, t.HTTPServerRetrieve, l.HTTPServer.Retrieve)
 	t.HTTPServerDispatch.BindHandler(bind.Write(l.binder, l.HTTPServer.Dispatch))
 	t.HTTPServerDelete.BindHandler(bind.Write(l.binder, l.HTTPServer.Delete))
 
@@ -1188,7 +1186,7 @@ func (l *Layer) BindTo(t Transport) {
 		l.LabJackDevice.Create,
 		l.LabJackDevice.Replay(),
 	)
-	t.LabJackDeviceRetrieve.BindHandler(bind.Read(l.binder, l.LabJackDevice.Retrieve))
+	bind.Retrieve(l.binder, t.LabJackDeviceRetrieve, l.LabJackDevice.Retrieve)
 	t.LabJackDeviceDispatch.BindHandler(
 		bind.Write(l.binder, l.LabJackDevice.Dispatch),
 	)
@@ -1200,7 +1198,7 @@ func (l *Layer) BindTo(t Transport) {
 		l.MQTTBroker.Create,
 		l.MQTTBroker.Replay(),
 	)
-	t.MQTTBrokerRetrieve.BindHandler(bind.Read(l.binder, l.MQTTBroker.Retrieve))
+	bind.Retrieve(l.binder, t.MQTTBrokerRetrieve, l.MQTTBroker.Retrieve)
 	t.MQTTBrokerDispatch.BindHandler(bind.Write(l.binder, l.MQTTBroker.Dispatch))
 	t.MQTTBrokerDelete.BindHandler(bind.Write(l.binder, l.MQTTBroker.Delete))
 
@@ -1211,7 +1209,7 @@ func (l *Layer) BindTo(t Transport) {
 		l.EtherCATMaster.Create,
 		l.EtherCATMaster.Replay(),
 	)
-	t.EtherCATMasterRetrieve.BindHandler(bind.Read(l.binder, l.EtherCATMaster.Retrieve))
+	bind.Retrieve(l.binder, t.EtherCATMasterRetrieve, l.EtherCATMaster.Retrieve)
 	t.EtherCATMasterDispatch.BindHandler(
 		bind.Write(l.binder, l.EtherCATMaster.Dispatch),
 	)
@@ -1223,7 +1221,7 @@ func (l *Layer) BindTo(t Transport) {
 		l.EtherCATSlave.Create,
 		l.EtherCATSlave.Replay(),
 	)
-	t.EtherCATSlaveRetrieve.BindHandler(bind.Read(l.binder, l.EtherCATSlave.Retrieve))
+	bind.Retrieve(l.binder, t.EtherCATSlaveRetrieve, l.EtherCATSlave.Retrieve)
 	t.EtherCATSlaveDispatch.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Dispatch))
 	t.EtherCATSlaveDelete.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Delete))
 
@@ -1234,9 +1232,7 @@ func (l *Layer) BindTo(t Transport) {
 		l.SiftEnvironment.Create,
 		l.SiftEnvironment.Replay(),
 	)
-	t.SiftEnvironmentRetrieve.BindHandler(
-		bind.Read(l.binder, l.SiftEnvironment.Retrieve),
-	)
+	bind.Retrieve(l.binder, t.SiftEnvironmentRetrieve, l.SiftEnvironment.Retrieve)
 	t.SiftEnvironmentDispatch.BindHandler(
 		bind.Write(l.binder, l.SiftEnvironment.Dispatch),
 	)
@@ -1246,13 +1242,13 @@ func (l *Layer) BindTo(t Transport) {
 
 	// TCP SERVER
 	bind.Create(l.binder, t.TCPServerCreate, l.TCPServer.Create, l.TCPServer.Replay())
-	t.TCPServerRetrieve.BindHandler(bind.Read(l.binder, l.TCPServer.Retrieve))
+	bind.Retrieve(l.binder, t.TCPServerRetrieve, l.TCPServer.Retrieve)
 	t.TCPServerDispatch.BindHandler(bind.Write(l.binder, l.TCPServer.Dispatch))
 	t.TCPServerDelete.BindHandler(bind.Write(l.binder, l.TCPServer.Delete))
 
 	// UDP SOCKET
 	bind.Create(l.binder, t.UDPSocketCreate, l.UDPSocket.Create, l.UDPSocket.Replay())
-	t.UDPSocketRetrieve.BindHandler(bind.Read(l.binder, l.UDPSocket.Retrieve))
+	bind.Retrieve(l.binder, t.UDPSocketRetrieve, l.UDPSocket.Retrieve)
 	t.UDPSocketDispatch.BindHandler(bind.Write(l.binder, l.UDPSocket.Dispatch))
 	t.UDPSocketDelete.BindHandler(bind.Write(l.binder, l.UDPSocket.Delete))
 
@@ -1263,34 +1259,34 @@ func (l *Layer) BindTo(t Transport) {
 		l.SerialPort.Create,
 		l.SerialPort.Replay(),
 	)
-	t.SerialPortRetrieve.BindHandler(bind.Read(l.binder, l.SerialPort.Retrieve))
+	bind.Retrieve(l.binder, t.SerialPortRetrieve, l.SerialPort.Retrieve)
 	t.SerialPortDispatch.BindHandler(bind.Write(l.binder, l.SerialPort.Dispatch))
 	t.SerialPortDelete.BindHandler(bind.Write(l.binder, l.SerialPort.Delete))
 
 	// ACCESS
 	t.AccessCreatePolicy.BindHandler(bind.Write(l.binder, l.Policy.Create))
 	t.AccessDeletePolicy.BindHandler(bind.Write(l.binder, l.Policy.Delete))
-	t.AccessRetrievePolicy.BindHandler(bind.Read(l.binder, l.Policy.Retrieve))
+	bind.Retrieve(l.binder, t.AccessRetrievePolicy, l.Policy.Retrieve)
 	bind.Create(l.binder, t.AccessCreateRole, l.Role.Create, l.Role.Replay())
 	t.AccessDeleteRole.BindHandler(bind.Write(l.binder, l.Role.Delete))
-	t.AccessRetrieveRole.BindHandler(bind.Read(l.binder, l.Role.Retrieve))
+	bind.Retrieve(l.binder, t.AccessRetrieveRole, l.Role.Retrieve)
 
 	// STATUS
 	t.StatusSet.BindHandler(bind.Write(l.binder, l.Status.Set))
-	t.StatusRetrieve.BindHandler(bind.Read(l.binder, l.Status.Retrieve))
+	bind.Retrieve(l.binder, t.StatusRetrieve, l.Status.Retrieve)
 	t.StatusDelete.BindHandler(bind.Write(l.binder, l.Status.Delete))
 	t.StatusDispatch.BindHandler(bind.Write(l.binder, l.Status.Dispatch))
 	t.StatusSetByKeyOrName.BindHandler(bind.Write(l.binder, l.Status.SetByKeyOrName))
 
 	// VIEW
 	bind.Create(l.binder, t.ViewCreate, l.View.Create, l.View.Replay())
-	t.ViewRetrieve.BindHandler(bind.Read(l.binder, l.View.Retrieve))
+	bind.Retrieve(l.binder, t.ViewRetrieve, l.View.Retrieve)
 	t.ViewDelete.BindHandler(bind.Write(l.binder, l.View.Delete))
 	t.ViewDispatch.BindHandler(bind.Write(l.binder, l.View.Dispatch))
 
 	// SECRET
 	bind.Create(l.binder, t.SecretCreate, l.Secret.Create, l.Secret.Replay())
-	t.SecretRetrieve.BindHandler(bind.Read(l.binder, l.Secret.Retrieve))
+	bind.Retrieve(l.binder, t.SecretRetrieve, l.Secret.Retrieve)
 	t.SecretDelete.BindHandler(bind.Write(l.binder, l.Secret.Delete))
 	t.SecretDispatch.BindHandler(bind.Write(l.binder, l.Secret.Dispatch))
 	t.SecretGrantCreate.BindHandler(
@@ -1305,7 +1301,7 @@ func (l *Layer) BindTo(t Transport) {
 		l.Certificate.Create,
 		l.Certificate.Replay(),
 	)
-	t.CertificateRetrieve.BindHandler(bind.Read(l.binder, l.Certificate.Retrieve))
+	bind.Retrieve(l.binder, t.CertificateRetrieve, l.Certificate.Retrieve)
 	t.CertificateDelete.BindHandler(bind.Write(l.binder, l.Certificate.Delete))
 	t.CertificateDispatch.BindHandler(bind.Write(l.binder, l.Certificate.Dispatch))
 	t.CertificateRefresh.BindHandler(
@@ -1325,7 +1321,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.ArcUpdateTask.BindHandler(
 		bind.WritePrepared(l.binder, l.Arc.PrepareUpdateTask, l.Arc.UpdateTask),
 	)
-	t.ArcRetrieveDirectory.BindHandler(bind.Read(l.binder, l.Arc.RetrieveDirectories))
+	bind.Retrieve(l.binder, t.ArcRetrieveDirectory, l.Arc.RetrieveDirectories)
 	t.ArcCreateDirectory.BindHandler(bind.Write(l.binder, l.Arc.CreateDirectory))
 	t.ArcDispatchDirectory.BindHandler(bind.Write(l.binder, l.Arc.DispatchDirectory))
 	t.ArcDeleteDirectory.BindHandler(bind.Write(l.binder, l.Arc.DeleteDirectory))
@@ -1333,7 +1329,7 @@ func (l *Layer) BindTo(t Transport) {
 
 	// IMPORT/EXPORT
 	t.ImExImport.BindHandler(bind.WriteRetrievable(l.binder, l.ImEx.Import))
-	t.ImExExport.BindHandler(bind.Read(l.binder, l.ImEx.Export))
+	bind.Retrieve(l.binder, t.ImExExport, l.ImEx.Export)
 	l.binder.RejectKeys(t.all()...)
 }
 
@@ -1474,8 +1470,9 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Connectivity, err = connectivity.NewService(connectivity.ServiceConfig{
-		Identity: cfg.Distribution.Identity,
-		License:  cfg.Service.License,
+		Identity:   cfg.Distribution.Identity,
+		License:    cfg.Service.License,
+		Replayable: l.binder.Replayable,
 	}); err != nil {
 		return nil, err
 	}

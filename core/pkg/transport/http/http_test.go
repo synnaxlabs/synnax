@@ -32,7 +32,9 @@ import (
 	apioidc "github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
+	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	apilicense "github.com/synnaxlabs/synnax/pkg/api/license"
 	apirack "github.com/synnaxlabs/synnax/pkg/api/rack"
@@ -1078,6 +1080,26 @@ var _ = Describe("HTTP", func() {
 			)).To(Equal(http.StatusOK))
 			return res.Token
 		}
+		It("Should list the routes that a client can safely send again", func() {
+			var res connectivity.CheckResponse
+			Expect(call("/api/v1/connectivity/check", "", struct{}{}, &res)).
+				To(Equal(http.StatusOK))
+			Expect(res.ReplayableRoutes).To(ContainElements(
+				bind.Route{Path: "/label/create", Keyed: true},
+				bind.Route{Path: "/label/retrieve"},
+				bind.Route{Path: "/channel/retrieve"},
+				bind.Route{Path: "/rack/create", Keyed: true},
+			))
+			paths := lo.Map(res.ReplayableRoutes, func(r bind.Route, _ int) string {
+				return r.Path
+			})
+			Expect(paths).ToNot(ContainElements(
+				"/label/delete",
+				"/channel/dispatch",
+				"/connectivity/check",
+			))
+		})
+
 		It("Should create, list, log in with, and delete a key", func() {
 			rootToken := logIn(
 				auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},

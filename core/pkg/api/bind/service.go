@@ -116,6 +116,8 @@ type Service struct {
 	mu  sync.Mutex
 	// accepting holds the servers that Create bound, which accept an idempotency key.
 	accepting set.Set[freighter.Transport]
+	// reads holds the servers that Retrieve bound.
+	reads set.Set[freighter.Transport]
 	// running holds the subject, request type, and key of each keyed create that is
 	// running.
 	running set.Set[string]
@@ -131,6 +133,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	return &Service{
 		cfg:       cfg,
 		accepting: make(set.Set[freighter.Transport]),
+		reads:     make(set.Set[freighter.Transport]),
 		running:   make(set.Set[string]),
 	}, nil
 }

@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiconnectivity "github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 )
@@ -21,8 +22,9 @@ import (
 var _ = Describe("ServiceConfig", func() {
 	full := func() apiconnectivity.ServiceConfig {
 		return apiconnectivity.ServiceConfig{
-			Identity: node.Identity,
-			License:  &license.Service{},
+			Identity:   node.Identity,
+			License:    &license.Service{},
+			Replayable: func() []bind.Route { return nil },
 		}
 	}
 
@@ -53,6 +55,11 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *apiconnectivity.ServiceConfig) { c.License = nil },
 				"license: must be non-nil",
 			),
+			Entry(
+				"replayable",
+				func(c *apiconnectivity.ServiceConfig) { c.Replayable = nil },
+				"replayable: must be non-nil",
+			),
 		)
 	})
 
@@ -62,6 +69,7 @@ var _ = Describe("ServiceConfig", func() {
 			merged := apiconnectivity.ServiceConfig{}.Override(cfg)
 			Expect(merged.Identity).To(Equal(cfg.Identity))
 			Expect(merged.License).To(BeIdenticalTo(cfg.License))
+			Expect(merged.Replayable).ToNot(BeNil())
 		})
 
 		It("Should keep the receiver's services when the other's are nil", func() {

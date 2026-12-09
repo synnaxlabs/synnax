@@ -10,10 +10,12 @@
 package connectivity_test
 
 import (
+	"encoding/json"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
@@ -42,11 +44,16 @@ var _ = Describe("Check", func() {
 			cfgs...,
 		)...))
 	}
+	routes := []bind.Route{
+		{Path: "/label/create", Keyed: true},
+		{Path: "/label/retrieve"},
+	}
 	check := func(ctx SpecContext, lic *license.Service) connectivity.CheckResponse {
 		GinkgoHelper()
 		svc := MustSucceed(connectivity.NewService(connectivity.ServiceConfig{
-			Identity: node.Identity,
-			License:  lic,
+			Identity:   node.Identity,
+			License:    lic,
+			Replayable: func() []bind.Route { return routes },
 		}))
 		return MustSucceed(svc.Check(ctx, struct{}{}))
 	}
@@ -56,6 +63,21 @@ var _ = Describe("Check", func() {
 		Expect(res.ClusterKey).To(Equal(node.Identity.Key.String()))
 		Expect(res.NodeKey).To(Equal(node.Identity.HostKey))
 		Expect(res.NodeVersion).To(Equal(version.Get()))
+	})
+
+	It(
+		"Should list the routes that a client can safely send again",
+		func(ctx SpecContext) {
+			Expect(check(ctx, openLicense(ctx)).ReplayableRoutes).To(Equal(routes))
+		},
+	)
+
+	It("Should encode the routes for a client", func(ctx SpecContext) {
+		b := MustSucceed(json.Marshal(check(ctx, openLicense(ctx))))
+		Expect(string(b)).To(ContainSubstring(
+			`"replayable_routes":[{"path":"/label/create","keyed":true},` +
+				`{"path":"/label/retrieve","keyed":false}]`,
+		))
 	})
 
 	It("Should report a missing license", func(ctx SpecContext) {

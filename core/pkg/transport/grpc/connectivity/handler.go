@@ -16,6 +16,8 @@ import (
 
 	"github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
+	"github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -41,10 +43,15 @@ func (responseTranslator) Forward(
 	_ context.Context,
 	r connectivity.CheckResponse,
 ) (*CheckResponse, error) {
+	routes := make([]*Route, len(r.ReplayableRoutes))
+	for i, rt := range r.ReplayableRoutes {
+		routes[i] = &Route{Path: rt.Path, Keyed: rt.Keyed}
+	}
 	return &CheckResponse{
-		ClusterKey:  r.ClusterKey,
-		NodeVersion: r.NodeVersion,
-		NodeTime:    int64(r.NodeTime),
+		ClusterKey:       r.ClusterKey,
+		NodeVersion:      r.NodeVersion,
+		NodeTime:         int64(r.NodeTime),
+		ReplayableRoutes: routes,
 	}, nil
 }
 
@@ -52,10 +59,17 @@ func (responseTranslator) Backward(
 	_ context.Context,
 	r *CheckResponse,
 ) (connectivity.CheckResponse, error) {
+	routes := make([]bind.Route, len(r.ReplayableRoutes))
+	for i, rt := range r.ReplayableRoutes {
+		routes[i] = bind.Route{Path: rt.Path, Keyed: rt.Keyed}
+	}
 	return connectivity.CheckResponse{
-		ClusterKey:  r.ClusterKey,
-		NodeVersion: r.NodeVersion,
-		NodeTime:    telem.TimeStamp(r.NodeTime),
+		ClusterInfo: auth.ClusterInfo{
+			ClusterKey:  r.ClusterKey,
+			NodeVersion: r.NodeVersion,
+			NodeTime:    telem.TimeStamp(r.NodeTime),
+		},
+		ReplayableRoutes: routes,
 	}, nil
 }
 

@@ -32,12 +32,13 @@ const (
 )
 
 type CheckResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ClusterKey    string                 `protobuf:"bytes,1,opt,name=cluster_key,json=clusterKey,proto3" json:"cluster_key,omitempty"`
-	NodeVersion   string                 `protobuf:"bytes,2,opt,name=node_version,json=nodeVersion,proto3" json:"node_version,omitempty"`
-	NodeTime      int64                  `protobuf:"varint,3,opt,name=node_time,json=nodeTime,proto3" json:"node_time,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	ClusterKey       string                 `protobuf:"bytes,1,opt,name=cluster_key,json=clusterKey,proto3" json:"cluster_key,omitempty"`
+	NodeVersion      string                 `protobuf:"bytes,2,opt,name=node_version,json=nodeVersion,proto3" json:"node_version,omitempty"`
+	NodeTime         int64                  `protobuf:"varint,3,opt,name=node_time,json=nodeTime,proto3" json:"node_time,omitempty"`
+	ReplayableRoutes []*Route               `protobuf:"bytes,4,rep,name=replayable_routes,json=replayableRoutes,proto3" json:"replayable_routes,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *CheckResponse) Reset() {
@@ -91,16 +92,79 @@ func (x *CheckResponse) GetNodeTime() int64 {
 	return 0
 }
 
+func (x *CheckResponse) GetReplayableRoutes() []*Route {
+	if x != nil {
+		return x.ReplayableRoutes
+	}
+	return nil
+}
+
+type Route struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Keyed         bool                   `protobuf:"varint,2,opt,name=keyed,proto3" json:"keyed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Route) Reset() {
+	*x = Route{}
+	mi := &file_core_pkg_transport_grpc_connectivity_connectivity_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Route) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Route) ProtoMessage() {}
+
+func (x *Route) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_transport_grpc_connectivity_connectivity_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Route.ProtoReflect.Descriptor instead.
+func (*Route) Descriptor() ([]byte, []int) {
+	return file_core_pkg_transport_grpc_connectivity_connectivity_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *Route) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *Route) GetKeyed() bool {
+	if x != nil {
+		return x.Keyed
+	}
+	return false
+}
+
 var File_core_pkg_transport_grpc_connectivity_connectivity_proto protoreflect.FileDescriptor
 
 const file_core_pkg_transport_grpc_connectivity_connectivity_proto_rawDesc = "" +
 	"\n" +
-	"7core/pkg/transport/grpc/connectivity/connectivity.proto\x12\x11grpc.connectivity\x1a\x1bgoogle/protobuf/empty.proto\"p\n" +
+	"7core/pkg/transport/grpc/connectivity/connectivity.proto\x12\x11grpc.connectivity\x1a\x1bgoogle/protobuf/empty.proto\"\xb7\x01\n" +
 	"\rCheckResponse\x12\x1f\n" +
 	"\vcluster_key\x18\x01 \x01(\tR\n" +
 	"clusterKey\x12!\n" +
 	"\fnode_version\x18\x02 \x01(\tR\vnodeVersion\x12\x1b\n" +
-	"\tnode_time\x18\x03 \x01(\x03R\bnodeTime2Y\n" +
+	"\tnode_time\x18\x03 \x01(\x03R\bnodeTime\x12E\n" +
+	"\x11replayable_routes\x18\x04 \x03(\v2\x18.grpc.connectivity.RouteR\x10replayableRoutes\"1\n" +
+	"\x05Route\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x14\n" +
+	"\x05keyed\x18\x02 \x01(\bR\x05keyed2Y\n" +
 	"\x13ConnectivityService\x12B\n" +
 	"\x04Exec\x12\x16.google.protobuf.Empty\x1a .grpc.connectivity.CheckResponse\"\x00B\xcd\x01\n" +
 	"\x15com.grpc.connectivityB\x11ConnectivityProtoP\x01Z<github.com/synnaxlabs/synnax/pkg/transport/grpc/connectivity\xa2\x02\x03GCX\xaa\x02\x11Grpc.Connectivity\xca\x02\x11Grpc\\Connectivity\xe2\x02\x1dGrpc\\Connectivity\\GPBMetadata\xea\x02\x12Grpc::Connectivityb\x06proto3"
@@ -117,19 +181,21 @@ func file_core_pkg_transport_grpc_connectivity_connectivity_proto_rawDescGZIP() 
 	return file_core_pkg_transport_grpc_connectivity_connectivity_proto_rawDescData
 }
 
-var file_core_pkg_transport_grpc_connectivity_connectivity_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
+var file_core_pkg_transport_grpc_connectivity_connectivity_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_core_pkg_transport_grpc_connectivity_connectivity_proto_goTypes = []any{
 	(*CheckResponse)(nil), // 0: grpc.connectivity.CheckResponse
-	(*emptypb.Empty)(nil), // 1: google.protobuf.Empty
+	(*Route)(nil),         // 1: grpc.connectivity.Route
+	(*emptypb.Empty)(nil), // 2: google.protobuf.Empty
 }
 var file_core_pkg_transport_grpc_connectivity_connectivity_proto_depIdxs = []int32{
-	1, // 0: grpc.connectivity.ConnectivityService.Exec:input_type -> google.protobuf.Empty
-	0, // 1: grpc.connectivity.ConnectivityService.Exec:output_type -> grpc.connectivity.CheckResponse
-	1, // [1:2] is the sub-list for method output_type
-	0, // [0:1] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	1, // 0: grpc.connectivity.CheckResponse.replayable_routes:type_name -> grpc.connectivity.Route
+	2, // 1: grpc.connectivity.ConnectivityService.Exec:input_type -> google.protobuf.Empty
+	0, // 2: grpc.connectivity.ConnectivityService.Exec:output_type -> grpc.connectivity.CheckResponse
+	2, // [2:3] is the sub-list for method output_type
+	1, // [1:2] is the sub-list for method input_type
+	1, // [1:1] is the sub-list for extension type_name
+	1, // [1:1] is the sub-list for extension extendee
+	0, // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_transport_grpc_connectivity_connectivity_proto_init() }
@@ -143,7 +209,7 @@ func file_core_pkg_transport_grpc_connectivity_connectivity_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_transport_grpc_connectivity_connectivity_proto_rawDesc), len(file_core_pkg_transport_grpc_connectivity_connectivity_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   1,
+			NumMessages:   2,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

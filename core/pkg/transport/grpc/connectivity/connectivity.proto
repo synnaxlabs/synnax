@@ -23,4 +23,10 @@ message CheckResponse {
   string cluster_key = 1;
   string node_version = 2;
   int64 node_time = 3;
+  repeated Route replayable_routes = 4;
+}
+
+message Route {
+  string path = 1;
+  bool keyed = 2;
 }
