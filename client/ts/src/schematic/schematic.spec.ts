@@ -495,8 +495,8 @@ describe("Schematic", () => {
         const a = createTestClient();
         const b = createTestClient();
         // A stream that goes live after the retrieve fetches the schematic again. That
-        // fetch can hold the nodes before their frame arrives, and the late frame
-        // makes the first edit of a look like an edit that another client changed.
+        // fetch can hold the nodes before their frame arrives, and the late frame makes
+        // the first edit of a look like an edit that another client changed.
         await Promise.all(
           [a, b].map(async (c) => await waitForStreamLive(c.connection)),
         );
@@ -507,8 +507,8 @@ describe("Schematic", () => {
           expectLive(c.schematics.watch(schem.key).getCached()).nodes.find(
             (n) => n.key === node,
           )?.position.x;
-        // Each client sees the nodes arrive before it edits, as a person who opened
-        // the schematic does.
+        // Each client sees the nodes arrive before it edits, as a person who opened the
+        // schematic does.
         await client.schematics.dispatch(schem.key, setNodes("n1", "n2"));
         for (const c of [a, b])
           await expect.poll(() => [xOf(c, "n1"), xOf(c, "n2")]).toEqual([0, 0]);

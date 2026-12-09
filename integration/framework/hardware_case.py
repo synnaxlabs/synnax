@@ -69,6 +69,8 @@ class HardwareCase(TestCase):
         self._test_modbus_server_keys: list[sy.modbus.server.Key] = []
         self._test_can_bus_keys: list[sy.can.bus.Key] = []
         self._test_http_server_keys: list[sy.http.server.Key] = []
+        self._test_serial_port_keys: list[sy.serial.port.Key] = []
+        self._test_tcp_server_keys: list[sy.tcp.server.Key] = []
         self._test_task_keys: list[sy.task.Key] = []
         self._test_icd_keys: list[sy.icd.Key] = []
 
@@ -143,6 +145,14 @@ class HardwareCase(TestCase):
         """Mark existing HTTP servers for deletion in teardown."""
         self._test_http_server_keys.extend(keys)
 
+    def track_test_serial_ports(self, keys: list[sy.serial.port.Key]) -> None:
+        """Mark existing serial ports for deletion in teardown."""
+        self._test_serial_port_keys.extend(keys)
+
+    def track_test_tcp_servers(self, keys: list[sy.tcp.server.Key]) -> None:
+        """Mark existing TCP servers for deletion in teardown."""
+        self._test_tcp_server_keys.extend(keys)
+
     def track_test_racks(self, racks: list[sy.Rack]) -> None:
         """Mark existing racks for deletion in teardown."""
         self._test_rack_keys.extend(r.key for r in racks)
@@ -180,7 +190,7 @@ class HardwareCase(TestCase):
 
     def teardown(self) -> None:
         """Run the chained teardown, then delete tracked tasks, ICDs, devices, OPC UA,
-        Modbus, and HTTP servers, CAN buses, and racks.
+        Modbus, HTTP, and TCP servers, serial ports, CAN buses, and racks.
 
         The deletions are server-side, so they run after the chain to stay out of
         Console traces captured by earlier teardowns.
@@ -212,6 +222,12 @@ class HardwareCase(TestCase):
                 if self._test_can_bus_keys:
                     self.client.can.buses.delete(self._test_can_bus_keys)
             self.delete_test_http_servers([])
+            with self._try_to("delete test serial ports"):
+                if self._test_serial_port_keys:
+                    self.client.serial.ports.delete(self._test_serial_port_keys)
+            with self._try_to("delete test TCP servers"):
+                if self._test_tcp_server_keys:
+                    self.client.tcp.servers.delete(self._test_tcp_server_keys)
             with self._try_to("delete test racks"):
                 if self._test_rack_keys:
                     self.delete_racks(self._test_rack_keys)

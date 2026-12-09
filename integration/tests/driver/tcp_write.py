@@ -24,7 +24,7 @@ class TCPWrite(BusWriteCase[tcp.WriteTask]):
     def task(self, *, name: str, targets: list[sy.bus.WriteTarget]) -> tcp.WriteTask:
         return tcp.WriteTask(
             name=name,
-            device=self.retrieve_device().key,
+            device=self.client.tcp.servers.retrieve(name=self.device_name).key,
             targets=targets,
         )
 

@@ -26,7 +26,8 @@ public:
     using driver::common::Sink::Sink;
 
     x::errors::Error write(x::telem::Frame &frame) override {
-        this->set_state(frame);
+        this->convert(frame);
+        this->set_state();
         return x::errors::NIL;
     }
 };
@@ -47,7 +48,7 @@ static void BM_CommandToState(benchmark::State &state) {
     synnax::channel::Channel state_ch;
     state_ch.key = 2;
     state_ch.data_type = x::telem::INT64_T;
-    Sink sink(rate, {{1, state_ch}}, false);
+    Sink sink(rate, {{1, state_ch, x::telem::INT64_T, "cmd"}}, false);
     std::atomic<bool> done{false};
     std::atomic<int64_t> seen{0};
     std::atomic<int64_t> seen_at_ns{0};
@@ -95,18 +96,15 @@ static void BM_CommandToState(benchmark::State &state) {
     state.counters["slow_over_half_period"] = static_cast<double>(slow);
 }
 
+// Each case repeats 5 times so that P100, the median of 5 maxima, is stable from run
+// to run.
 BENCHMARK(BM_CommandToState)
     ->UseManualTime()
     ->Args({2000, 50})
-    ->Iterations(5000)
-    ->Repetitions(1);
+    ->Iterations(2000)
+    ->Repetitions(5);
 BENCHMARK(BM_CommandToState)
     ->UseManualTime()
     ->Args({100, 50})
-    ->Iterations(500)
-    ->Repetitions(1);
-BENCHMARK(BM_CommandToState)
-    ->UseManualTime()
-    ->Args({10, 50})
-    ->Iterations(100)
-    ->Repetitions(1);
+    ->Iterations(200)
+    ->Repetitions(5);

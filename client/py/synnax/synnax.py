@@ -50,6 +50,7 @@ from synnax import (
     lineplot,
     log,
     modbus as modbus_,
+    mqtt as mqtt_,
     ni as ni_,
     opcua as opcua_,
     panel,
@@ -427,6 +428,11 @@ class Synnax(framer.Client):
     def kafka(self) -> kafka_.Client:
         """The clients of the Kafka resources in the Core."""
         return kafka_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def mqtt(self) -> mqtt_.Client:
+        """The clients of the MQTT resources in the Core."""
+        return mqtt_.Client(client=self._transport.unary)
 
     @_Lazy
     def ni(self) -> ni_.Client:

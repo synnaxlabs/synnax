@@ -390,8 +390,8 @@ export const Schematic = ({
     return true;
   };
 
-  // A double-click on a grouped member puts the person inside its group, with only
-  // that member selected.
+  // A double-click on a grouped member puts the person inside its group, with only that
+  // member selected.
   const handleNodeDoubleClick: NonNullable<
     BaseDiagram.DiagramProps["onNodeDoubleClick"]
   > = (e, node) => {

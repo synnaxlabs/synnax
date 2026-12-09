@@ -32,6 +32,6 @@ class SerialRead(BusReadCase[serial.ReadTask]):
     def task(self, *, name: str, entries: list[sy.bus.ReadEntry]) -> serial.ReadTask:
         return serial.ReadTask(
             name=name,
-            device=self.retrieve_device().key,
+            device=self.client.serial.ports.retrieve(name=self.device_name).key,
             entries=entries,
         )

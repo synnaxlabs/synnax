@@ -146,7 +146,7 @@ describe("Notifications.useForward", () => {
   it.each([
     ["HTTP", HTTP.Device.MAKE, HTTP.Device.SCAN_TYPE],
     ["Kafka", Kafka.Cluster.MAKE, Kafka.Cluster.SCAN_TYPE],
-    ["MQTT", MQTT.Device.MAKE, MQTT.Device.SCAN_TYPE],
+    ["MQTT", "mqtt", MQTT.Broker.SCAN_TYPE],
   ])("should not notify a reply of the %s scanner", async (_, make, scanType) => {
     const r = await client.racks.create({ name: uniqueName("rack") });
     await createTestDevice(client, { make, rack: r.key });

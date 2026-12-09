@@ -272,8 +272,8 @@ export const counterReadHardwareZ = (devices: Device.View[]): z.ZodType =>
   });
 
 /**
- * Checks a digital config against the ports of its devices: the lines two channels on
- * a device share, each line's port, and its place in the port's width.
+ * Checks a digital config against the ports of its devices: the lines two channels on a
+ * device share, each line's port, and its place in the port's width.
  */
 export const digitalHardwareZ = (
   devices: Device.View[],
