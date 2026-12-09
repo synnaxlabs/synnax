@@ -69,18 +69,24 @@ Checker::Checker(
     const x::telem::TimeSpan poll_freq,
     std::string client_version,
     std::string name,
-    const x::telem::TimeSpan clock_skew_threshold
+    const x::telem::TimeSpan clock_skew_threshold,
+    std::shared_ptr<Replayable> replayable
 ):
     client(std::move(client)),
     poll_freq(poll_freq),
     client_version(std::move(client_version)),
     name(std::move(name)),
     clock_skew_threshold(clock_skew_threshold.abs()),
+    replayable(std::move(replayable)),
     running(true) {
     this->current_state.client_version = this->client_version;
     this->current_state.clock_skew_threshold = this->clock_skew_threshold;
     this->check();
     this->poll_thread = std::thread([this] { this->run(); });
+}
+
+std::shared_ptr<Replayable> Checker::routes() const {
+    return this->replayable;
 }
 
 Checker::~Checker() {
@@ -118,6 +124,7 @@ State Checker::check() {
             this->current_state.error = err;
             this->current_state.message = err.message();
         } else {
+            this->replayable->set(res.replayable_routes());
             skew_calc.end(x::telem::TimeStamp(res.node_time()));
             this->current_state.clock_skew = skew_calc.skew();
             this->current_state.clock_skew_exceeded = skew_calc.exceeds(

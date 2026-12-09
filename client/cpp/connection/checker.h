@@ -20,6 +20,7 @@
 
 #include "google/protobuf/empty.pb.h"
 
+#include "client/cpp/connection/replay.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
@@ -54,6 +55,7 @@ class Checker {
     std::string client_version;
     std::string name;
     x::telem::TimeSpan clock_skew_threshold;
+    std::shared_ptr<Replayable> replayable;
 
     mutable std::mutex mu;
     State current_state;
@@ -75,8 +77,12 @@ public:
         x::telem::TimeSpan poll_freq,
         std::string client_version,
         std::string name = "",
-        x::telem::TimeSpan clock_skew_threshold = x::telem::SECOND
+        x::telem::TimeSpan clock_skew_threshold = x::telem::SECOND,
+        std::shared_ptr<Replayable> replayable = std::make_shared<Replayable>()
     );
+
+    /// @brief the routes that the last answered check listed.
+    [[nodiscard]] std::shared_ptr<Replayable> routes() const;
 
     ~Checker();
 

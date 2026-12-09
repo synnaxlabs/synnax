@@ -12,12 +12,19 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
     name = "connection",
-    srcs = ["checker.cpp"],
-    hdrs = ["checker.h"],
+    srcs = [
+        "checker.cpp",
+        "replay.cpp",
+    ],
+    hdrs = [
+        "checker.h",
+        "replay.h",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         "//core/pkg/transport/grpc:api_grpc",
         "//freighter/cpp:freighter",
+        "//x/cpp/breaker",
         "//x/cpp/errors",
         "//x/cpp/telem",
         "@abseil-cpp//absl/log",
@@ -27,9 +34,14 @@ cc_library(
 
 cc_test(
     name = "connection_test",
-    srcs = ["checker_test.cpp"],
+    srcs = [
+        "checker_test.cpp",
+        "replay_test.cpp",
+    ],
     deps = [
         ":connection",
+        "//client/cpp:synnax",
+        "//client/cpp/testutil",
         "//freighter/cpp/testutil",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
