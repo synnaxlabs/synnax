@@ -224,7 +224,7 @@ var _ = Describe("Legacy device drop", func() {
 		Expect(d.Name).To(Equal(knownNI.Name))
 	})
 
-	It("Should keep a CAN device, which has no typed table yet", func(
+	It("Should keep a CAN device, which no cut moves yet", func(
 		ctx SpecContext,
 	) {
 		layer, logs := open(ctx)
