@@ -91,6 +91,17 @@ var _ = Describe("Service", func() {
 		return port.NewSetAction(port.SetPayload{Path: path, Value: value})
 	}
 
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[port.Key]{
+				Keys: []port.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
+
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
 			func(ctx SpecContext, field string, unset func(*port.ServiceConfig)) {

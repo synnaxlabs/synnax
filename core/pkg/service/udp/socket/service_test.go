@@ -80,6 +80,17 @@ var _ = Describe("Service", func() {
 		return socket.NewSetAction(socket.SetPayload{Path: path, Value: value})
 	}
 
+	Describe("Idempotency", func() {
+		It("Should record the keys of a create in the index", func(ctx SpecContext) {
+			rec := gorp.IdempotencyRecord[socket.Key]{
+				Keys: []socket.Key{uuid.New()},
+				Hash: []byte{1},
+			}
+			Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+			Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
+		})
+	})
+
 	Describe("Create", func() {
 		It("Should mint a key, store the socket, and write an unmonitored status", func(
 			ctx SpecContext,
