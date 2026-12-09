@@ -26,7 +26,10 @@ cc_proto_library(
 cc_library(
     name = "spool",
     srcs = ["spool.cpp"],
-    hdrs = ["spool.h"],
+    hdrs = [
+        "order.h",
+        "spool.h",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         ":spool_cc_proto",
@@ -51,6 +54,15 @@ cc_test(
         "//x/cpp/fs:file",
         "//x/cpp/testutil",
         "@abseil-cpp//absl/crc:crc32c",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "order_test",
+    srcs = ["order_test.cpp"],
+    deps = [
+        ":spool",
         "@googletest//:gtest_main",
     ],
 )
