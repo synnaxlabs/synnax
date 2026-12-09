@@ -286,8 +286,8 @@ export class XAxis extends BaseAxis<typeof baseAxisStateZ, YAxis | range.Provide
   // mark on the axis, which it would hide.
   private renderBreaks({ plot, canvases }: AxisRenderProps, layout: Layout): void {
     if (!canvases.includes("upper2d") || layout.segments.length < 2) return;
-    const { draw } = this.internal;
-    const { theme } = draw;
+    const { theme, render } = this.internal;
+    const { upper2d } = render;
     const strip = Math.max(
       0,
       ...this.ranges.filter((r) => r.state.visible).map((r) => r.state.height),
@@ -301,15 +301,13 @@ export class XAxis extends BaseAxis<typeof baseAxisStateZ, YAxis | range.Provide
       if (x <= box.left(plot) || x >= box.right(plot)) return;
       const lower = x - axis.BREAK_WIDTH / 2;
       const upper = x + axis.BREAK_WIDTH / 2;
-      draw.container({
+      upper2d.box({
         region: box.construct({ x: lower, y: top }, { x: upper, y: bottom }),
-        backgroundColor: theme.colors.gray.l2,
-        bordered: false,
-        rounded: false,
+        fill: theme.colors.gray.l2,
       });
       [lower, upper].forEach((edge) => {
         const crisp = Math.round(edge) + 0.5;
-        draw.line({
+        upper2d.line({
           stroke: theme.colors.gray.l3,
           lineWidth: 1,
           lineDash: 3,
