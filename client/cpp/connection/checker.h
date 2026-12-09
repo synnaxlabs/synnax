@@ -18,8 +18,6 @@
 #include <thread>
 #include <vector>
 
-#include "google/protobuf/empty.pb.h"
-
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
@@ -44,7 +42,7 @@ struct State {
 };
 
 using CheckClient = freighter::
-    UnaryClient<google::protobuf::Empty, grpc::connectivity::CheckResponse>;
+    UnaryClient<grpc::connectivity::CheckRequest, grpc::connectivity::CheckResponse>;
 
 bool versions_compatible(const std::string &v1, const std::string &v2);
 

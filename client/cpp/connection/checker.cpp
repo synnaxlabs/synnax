@@ -107,7 +107,7 @@ State Checker::check() {
 
     x::telem::ClockSkewCalculator skew_calc;
     skew_calc.start();
-    google::protobuf::Empty req;
+    grpc::connectivity::CheckRequest req;
     auto [res, err] = this->client->send("/connectivity/check", req);
 
     State snapshot;
