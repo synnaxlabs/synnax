@@ -40,7 +40,20 @@ cc_binary(
     srcs = ["codec_bench.cpp"],
     deps = [
         ":framer",
+        "//x/cpp/bench:latency",
         "@google_benchmark//:benchmark_main",
+    ],
+)
+
+cc_binary(
+    name = "framer_bench",
+    srcs = ["framer_bench.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        "//client/cpp:synnax",
+        "//client/cpp/testutil",
+        "//x/cpp/bench:latency",
+        "@google_benchmark//:benchmark",
     ],
 )
 

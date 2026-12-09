@@ -22,6 +22,7 @@ import (
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -78,6 +79,9 @@ var _ = Describe("Codec", func() {
 				Writes:     map[string]v0.WriteChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Bus]()).To(Equal("can_bus"))
+		})
 	})
 	Describe("FD", func() {
 		DescribeTable("should round-trip encode and decode",

@@ -17,7 +17,9 @@ on:
         required: true
         type: string
       ginkgo_flags:
-        description: Additional flags to pass to Ginkgo (e.g., --label-filter)
+        description:
+          Additional flags for ginkgo run, such as --label-filter. The suites build
+          before the run, so a build flag here has no effect.
         required: false
         type: string
         default: ""
@@ -42,6 +44,13 @@ on:
         description:
           Whether to install the pnpm workspace dependencies on Ubuntu, for tests that
           run the TypeScript tools of the repository (oracle)
+        required: false
+        type: boolean
+        default: false
+      lint_inputs_moved:
+        description:
+          Whether a lint input changed on main after the pull request branched. A merge
+          group lints only then.
         required: false
         type: boolean
         default: false
@@ -99,11 +108,15 @@ jobs:
   # for a cold lint. A full run lints each GOOS in its own job, which keeps each
   # runner's cache to one GOOS. Other runs lint only for Linux, and that job also
   # type-checks a module with no OS-specific code for Windows and macOS. Without a
-  # limit, a hung lint holds the runner for up to 6 hours.
+  # limit, a hung lint holds the runner for up to 6 hours. The merge queue skips lint,
+  # because the pull request ran it, unless a lint input changed on main after the pull
+  # request branched. When the queue skips it, a Windows or macOS type-check error shows
+  # only in Nightly.
   lint:
     name:
       Lint (${{ matrix.goos }}${{ inputs.shards > 1 && format(', {0}/{1}', matrix.shard,
       inputs.shards) || '' }})
+    if: github.event_name != 'merge_group' || inputs.lint_inputs_moved
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -268,8 +281,8 @@ jobs:
 
       # The config reports only lines changed since the merge base, which the
       # complexity linters need until their old findings are split (SY-6110). Every
-      # other linter reports the whole module, so the merge queue and main still catch
-      # a finding on a line no change touched.
+      # other linter reports the whole module, so a run still catches a finding on a
+      # line no change touched.
       - name: Lint
         shell: bash
         working-directory: ${{ inputs.directory }}
@@ -327,9 +340,11 @@ jobs:
 
   # go fix -diff prints the fixes that the modernizers suggest and fails if there are
   # any. Build constraints hide files, so each GOOS checks its own. It keeps its own
-  # cache, because the lint trim deletes the entries that only go fix uses.
+  # cache, because the lint trim deletes the entries that only go fix uses. The merge
+  # queue skips it, as it does lint.
   fix:
     name: Go fix (${{ matrix.goos }})
+    if: github.event_name != 'merge_group' || inputs.lint_inputs_moved
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -472,7 +487,8 @@ jobs:
       SUITE:
         "{{if or .TestGoFiles .XTestGoFiles}}.{{slice .ImportPath (len
         .Module.Path)}}{{end}}"
-    timeout-minutes: 180
+    # The build and the specs each have a step timeout, and this holds both.
+    timeout-minutes: 240
     steps:
       # The matrix holds four shards, so a larger count would skip suites.
       - name: Check the shard count
@@ -620,18 +636,18 @@ jobs:
       # them. Other runs restore the cache that only shard 1 saves, so each shard takes
       # every nth suite in path order, and shard 1 builds most of the packages the
       # others import. On Linux and Windows, one link per CPU of a --race --cover Core
-      # suite runs the runner out of memory.
-      - name: Test
+      # suite runs the runner out of memory. The suites build before Ginkgo runs them,
+      # so its timeout does not count a slow build. ginkgo run strips the symbols of
+      # the binaries it builds, but ginkgo build keeps them unless told.
+      - name: Build the Ginkgo suites
+        id: build
         if: ${{ !inputs.warm }}
         timeout-minutes: 150
         shell: bash
         env:
           FLAGS:
-            ${{ runner.os == 'macOS' && '--procs=2 --compilers=1' || '-p --cover
-            --coverprofile=cover.out --race' }} ${{ runner.os != 'macOS' &&
-            '--compilers=2' || '' }} ${{ inputs.ginkgo_flags }}
-          COUNT: ${{ runner.temp }}/specs/${{ runner.os }}-${{ matrix.shard }}
-          REPORT: ginkgo.json
+            ${{ runner.os == 'macOS' && '--compilers=1' || '--compilers=2 --cover
+            --race' }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
           WARMED: ${{ inputs.warmed && runner.os == 'Linux' }}
@@ -643,15 +659,42 @@ jobs:
             suites=$(go list -f "$SUITE" ./... |
               awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
           fi
+          echo "suites=${suites//$'\n'/ }" >> "$GITHUB_OUTPUT"
           read -ra flags <<< "$FLAGS"
           read -ra suites <<< "${suites//$'\n'/ }"
+          go tool ginkgo build "${flags[@]}" '--ldflags=-s -w' "${suites[@]}"
+        working-directory: ${{ inputs.directory }}
+
+      # A suite that fails to build fails the job, and the suites that built still run.
+      - name: Test
+        if: ${{ !cancelled() && steps.build.outputs.suites != '' }}
+        timeout-minutes: 75
+        shell: bash
+        env:
+          FLAGS:
+            ${{ runner.os == 'macOS' && '--procs=2' || '-p --cover
+            --coverprofile=cover.out' }} ${{ inputs.ginkgo_flags }}
+          COUNT: ${{ runner.temp }}/specs/${{ runner.os }}-${{ matrix.shard }}
+          REPORT: ginkgo.json
+          SUITES: ${{ steps.build.outputs.suites }}
+        run: |
+          read -ra flags <<< "$FLAGS"
+          read -ra names <<< "$SUITES"
+          suites=()
+          for suite in "${names[@]}"; do
+            binary=$suite/$(cd "$suite" && basename "$PWD").test
+            if [[ -f $binary ]]; then
+              suites+=("$binary")
+            fi
+          done
+          ((${#suites[@]} > 0)) || exit 1
           if [[ $FILTERED == true ]]; then
             flags+=("--json-report=$REPORT")
           else
             flags+=(--fail-on-empty)
           fi
           go tool ginkgo "${flags[@]}" --randomize-suites \
-            --keep-going --trace --timeout=2h --github-output \
+            --keep-going --trace --timeout=1h --github-output \
             "${suites[@]}"
           [[ $FILTERED == true ]] || exit 0
           mkdir -p "$(dirname "$COUNT")"
