@@ -50,8 +50,12 @@ echo "Leaked Go build scratch:"
 for dir in "${TMPDIR:-/tmp}"/go-build*; do
     [ -d "$dir" ] || continue
     size=$(du -sm "$dir" 2> /dev/null | cut -f1)
-    rm -rf "$dir" && TOTAL_FREED=$((TOTAL_FREED + ${size:-0}))
-    printf "  %-35s freed %dMB\n" "$dir" "${size:-0}"
+    if rm -rf "$dir" 2> /dev/null; then
+        TOTAL_FREED=$((TOTAL_FREED + ${size:-0}))
+        printf "  %-35s freed %dMB\n" "$dir" "${size:-0}"
+    else
+        printf "  %-35s could not remove\n" "$dir"
+    fi
 done
 echo ""
 
