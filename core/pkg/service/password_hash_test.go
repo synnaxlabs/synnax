@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -59,7 +60,7 @@ var _ = Describe("Password hashes", func() {
 
 	It("Should pass weak hashes to the password service", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n, service.LayerConfig{
+		l := MustOpenContext(layer.Open(ctx, n, service.LayerConfig{
 			RootCredentials: root,
 		}))
 		Expect(rootHash(ctx, l, n)).To(ContainSubstring("$m=8,t=1,p=1$"))

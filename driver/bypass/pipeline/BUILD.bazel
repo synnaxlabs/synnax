@@ -102,6 +102,7 @@ cc_test(
         "//driver/bypass/pipeline",
         "//driver/control",
         "//driver/spool",
+        "//freighter/cpp:freighter",
         "//driver/task",
         "//x/cpp/defer",
         "//x/cpp/testutil",

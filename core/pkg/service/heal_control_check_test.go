@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -43,7 +43,7 @@ var _ = Describe(
 			ShouldNotLeakGoroutines()
 			node := testutil.NewNode(ctx)
 			db = node.DB
-			layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+			layer = MustOpenContext(svclayer.Open(ctx, node))
 			proj = project.Project{Name: "Control heals"}
 			sym = defaults.Fill(symbol.Symbol{
 				Name: "Valve",

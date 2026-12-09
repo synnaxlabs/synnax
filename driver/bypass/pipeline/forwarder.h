@@ -329,7 +329,7 @@ class Forwarder {
 
     /// @brief the entries that the forwarder thread took from the queue and sends.
     std::deque<Entry> batch;
-    /// @brief the frames of batch that went to the Core, for recycle.
+    /// @brief the frames of batch that went to the Core, which take() moves to spent.
     std::vector<Entry> sent;
     /// @brief cleared frames that went to the Core, which writes reuse. Only the task
     /// thread touches it.
@@ -344,6 +344,8 @@ class Forwarder {
     std::vector<Entry> spent;
     /// @brief the bytes that spent holds, at most MAX_SPENT_BYTES.
     size_t spent_bytes = 0;
+    /// @brief true while spent holds frames, so a write skips mu when it holds none.
+    std::atomic<bool> has_spent = false;
     /// @brief the bytes that queue and batch hold, which budget also counts. Changed
     /// only under mu, except that the forwarder thread subtracts each op it sends.
     std::atomic<size_t> queue_bytes = 0;
@@ -356,7 +358,7 @@ class Forwarder {
     /// @brief the bytes of the backlog ops.
     std::atomic<size_t> backlog_bytes = 0;
     /// @brief the ops at the front of the queue that writes do not wait for: the
-    /// backlog, and the ops that queue behind it until it drains.
+    /// backlog, and the ops that queue behind it while it drains.
     std::atomic<size_t> unpaced_ops = 0;
     /// @brief true once a write does not fit in the budget, until report() reads it.
     std::atomic<bool> waited = false;
@@ -456,7 +458,7 @@ class Forwarder {
             this->backlog_ops.fetch_add(1, std::memory_order_relaxed);
             this->backlog_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
         }
-        if (!this->reachable || this->unpaced_ops.load(std::memory_order_relaxed) > 0)
+        if (!this->reachable || this->backlog_ops.load(std::memory_order_relaxed) > 0)
             this->unpaced_ops.fetch_add(1, std::memory_order_relaxed);
         this->queue_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
         this->queue_ops.fetch_add(1, std::memory_order_relaxed);
@@ -582,18 +584,31 @@ class Forwarder {
                    std::chrono::steady_clock::now() < until)
                 std::this_thread::yield();
         }
-        std::unique_lock lock(this->mu);
-        if (this->queue.empty() && !this->closing && !this->lost) {
-            if (this->pacing) this->paced.notify_all();
-            this->idle = true;
-            this->cv.wait(lock, [this] {
-                return this->closing || this->lost || !this->queue.empty();
-            });
-            this->idle = false;
+        bool taken = false;
+        {
+            std::unique_lock lock(this->mu);
+            for (auto &entry: this->sent) {
+                if (this->spent_bytes + entry.bytes > MAX_SPENT_BYTES) break;
+                this->spent_bytes += entry.bytes;
+                this->spent.push_back(std::move(entry));
+            }
+            if (!this->spent.empty())
+                this->has_spent.store(true, std::memory_order_relaxed);
+            if (this->queue.empty() && !this->closing && !this->lost) {
+                if (this->pacing) this->paced.notify_all();
+                this->idle = true;
+                this->cv.wait(lock, [this] {
+                    return this->closing || this->lost || !this->queue.empty();
+                });
+                this->idle = false;
+            }
+            if (!this->lost && !this->queue.empty() && !this->expired()) {
+                this->batch.swap(this->queue);
+                taken = true;
+            }
         }
-        if (this->lost || this->queue.empty() || this->expired()) return false;
-        this->batch.swap(this->queue);
-        return true;
+        this->sent.clear();
+        return taken;
     }
 
     /// @returns the authority changes in the queue.
@@ -1608,25 +1623,11 @@ class Forwarder {
         }
     }
 
-    /// @brief moves sent frames into spent while it holds at most MAX_SPENT_BYTES, and
-    /// destroys the rest.
-    void recycle() {
-        if (this->sent.empty()) return;
-        {
-            std::lock_guard lock(this->mu);
-            for (auto &entry: this->sent) {
-                if (this->spent_bytes + entry.bytes > MAX_SPENT_BYTES) break;
-                this->spent_bytes += entry.bytes;
-                this->spent.push_back(std::move(entry));
-            }
-        }
-        this->sent.clear();
-    }
-
     /// @returns a cleared frame that went to the Core, or an empty frame when none is
     /// left.
     x::telem::Frame reuse() {
         if (this->reusable.empty()) {
+            if (!this->has_spent.load(std::memory_order_relaxed)) return {};
             {
                 std::lock_guard lock(this->mu);
                 for (auto &entry: this->spent)
@@ -1635,13 +1636,13 @@ class Forwarder {
                     );
                 this->spent.clear();
                 this->spent_bytes = 0;
+                this->has_spent.store(false, std::memory_order_relaxed);
             }
-            for (const auto &fr: this->reusable)
-                fr.clear();
         }
         if (this->reusable.empty()) return {};
         auto fr = std::move(this->reusable.back());
         this->reusable.pop_back();
+        fr.clear();
         return fr;
     }
 
@@ -1744,7 +1745,6 @@ class Forwarder {
             while (!op_err && this->take()) {
                 op_err = this->send(*writer, stale);
                 this->unsent();
-                this->recycle();
             }
             bool lost = false;
             {
