@@ -10,8 +10,12 @@
 package device_test
 
 import (
+	"bytes"
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
@@ -23,10 +27,35 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
+
+// failingTx fails each Delete of a key that fails holds, and each iterator whose lower
+// bound it holds.
+type failingTx struct {
+	gorp.Tx
+	fails func(key []byte) bool
+}
+
+var errInjected = errors.New("injected")
+
+func (t failingTx) Delete(ctx context.Context, key []byte) error {
+	if t.fails(key) {
+		return errInjected
+	}
+	return t.Tx.Delete(ctx, key)
+}
+
+func (t failingTx) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
+	if t.fails(opts.LowerBound) {
+		return nil, errInjected
+	}
+	return t.Tx.OpenIterator(opts)
+}
 
 var _ = Describe("DropMigration", func() {
 	var (
@@ -150,6 +179,53 @@ var _ = Describe("DropMigration", func() {
 			rackID,
 		}))
 	})
+
+	It("Should not change a policy with no keyed device objects", func(
+		ctx SpecContext,
+	) {
+		other := policy.Policy{
+			Name:    "Racks",
+			Role:    pol.Role,
+			Objects: []resource.ID{rackID, all},
+			Actions: []access.Action{access.ActionRetrieve},
+		}
+		Expect(ddb.WithTx(ctx, func(tx gorp.Tx) error {
+			return policies.NewWriter(tx, true).Create(ctx, &other)
+		})).To(Succeed())
+		run(ctx)
+		var got policy.Policy
+		Expect(policies.NewRetrieve().
+			Where(policy.MatchKeys(other.Key)).
+			Entry(&got).
+			Exec(ctx, ddb)).To(Succeed())
+		Expect(got.Objects).To(Equal([]resource.ID{rackID, all}))
+	})
+
+	DescribeTable("Should return the error of a failed write", func(
+		ctx SpecContext,
+		fails func(key []byte) bool,
+	) {
+		Expect(ddb.Set(ctx, []byte("sy_device_quarantine/old"), []byte("{}"))).
+			To(Succeed())
+		tx := ddb.OpenTx()
+		defer func() { Expect(tx.Close()).To(Succeed()) }()
+		Expect(svc.DropMigration(policies).Run(
+			ctx,
+			failingTx{Tx: tx, fails: fails},
+			alamos.Instrumentation{},
+		)).To(MatchError(errInjected))
+	},
+		Entry("on a read", func([]byte) bool { return true }),
+		Entry("on a device delete", func(key []byte) bool {
+			return !bytes.HasPrefix(key, []byte("sy_device_quarantine/"))
+		}),
+		Entry("on a quarantine read", func(key []byte) bool {
+			return bytes.Equal(key, []byte("sy_device_quarantine/"))
+		}),
+		Entry("on a quarantine delete", func(key []byte) bool {
+			return bytes.HasPrefix(key, []byte("sy_device_quarantine/old"))
+		}),
+	)
 
 	It("Should delete every quarantined device", func(ctx SpecContext) {
 		key := []byte("sy_device_quarantine/old")
