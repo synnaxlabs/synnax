@@ -244,6 +244,9 @@ type clientStream struct {
 	closeOnce  sync.Once
 	done       chan struct{}
 	stopped    chan struct{}
+	// cancelErr holds the error of closing the stream when its context ends. It is
+	// set before stopped closes.
+	cancelErr error
 }
 
 func newClientStream(ctx context.Context, conn *ws.Conn) *clientStream {
@@ -258,12 +261,15 @@ func newClientStream(ctx context.Context, conn *ws.Conn) *clientStream {
 		case <-s.done:
 		case <-ctx.Done():
 			deadline := time.Now().Add(500 * time.Millisecond)
-			_ = conn.WriteControl(
+			err := conn.WriteControl(
 				ws.CloseMessage,
 				ws.FormatCloseMessage(ws.CloseGoingAway, ""),
 				deadline,
 			)
-			_ = conn.SetReadDeadline(deadline)
+			s.cancelErr = errors.Combine(
+				errors.Skip(err, ws.ErrCloseSent),
+				conn.SetReadDeadline(deadline),
+			)
 		}
 	}()
 	return s
@@ -301,7 +307,7 @@ func (s *clientStream) read() (fhttp.WSMessage[testutil.Response], error) {
 }
 
 func (s *clientStream) Send(req testutil.Request) error {
-	if s.peerError() != nil {
+	if s.peerClosed() {
 		return io.EOF
 	}
 	if s.sendClosed {
@@ -350,8 +356,10 @@ func (s *clientStream) Receive() (testutil.Response, error) {
 	return msg.Payload, nil
 }
 
+func (s *clientStream) peerClosed() bool { return s.peerError() != nil }
+
 func (s *clientStream) CloseSend() error {
-	if s.peerError() != nil || s.sendClosed {
+	if s.peerClosed() || s.sendClosed {
 		return nil
 	}
 	s.sendClosed = true
@@ -364,7 +372,7 @@ func (s *clientStream) close() error {
 	s.closeOnce.Do(func() {
 		close(s.done)
 		<-s.stopped
-		err = s.conn.Close()
+		err = errors.Combine(s.cancelErr, s.conn.Close())
 	})
 	return err
 }
