@@ -310,6 +310,10 @@ export default defineConfig({
             replacement: path.resolve(repoRoot, "lyra/dist"),
           },
           { find: "@synnaxlabs/lyra", replacement: path.resolve(repoRoot, "lyra/src") },
+          {
+            find: "@synnaxlabs/arc",
+            replacement: path.resolve(repoRoot, "arc/ts/src"),
+          },
           ...xSubpaths,
           { find: "@synnaxlabs/x", replacement: path.resolve(repoRoot, "x/ts/src") },
           {
