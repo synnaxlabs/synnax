@@ -81,9 +81,11 @@ type engine struct {
 	}
 	// head is the generation of the head that recovery used.
 	head uint64
-	// switched is the generation of a log that recovery made live, whose head the
-	// checkpointer writes once it runs, or zero.
-	switched uint64
+	// switched is the generation of a log that recovery made live, or zero, and
+	// switchedHead is the state before the first entry of that log, until run gives it
+	// to the checkpointer to write as the head of the log.
+	switched     uint64
+	switchedHead *state.Snapshot
 	// ready is closed once the orphan pass is done. A writer waits for it before it
 	// creates a segment file, Delete before it logs its intents, and DeleteTimeRange
 	// before it logs a Tombstone.
@@ -218,13 +220,13 @@ func (e *engine) recover(r *recovery) (err error) {
 	if err != nil {
 		return err
 	}
+	if switched {
+		e.switched, e.switchedHead = r.gen, e.state.Replayed()
+	}
 	if records != nil {
 		if err = e.state.Replay(sequence, records); err != nil {
 			return err
 		}
-	}
-	if switched {
-		e.switched = r.gen
 	}
 	cfg := log.Config{
 		FS:            e.fs,
@@ -409,7 +411,8 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 	owners.Go(e.log.Run, signal.CancelOnFail())
 	owners.Go(e.ckpt.Run, signal.CancelOnFail())
 	if e.switched != 0 {
-		e.switchedTo(e.switched)
+		e.onHead(e.switched, e.switchedHead)
+		e.switchedHead = nil
 	}
 	snapshot, err := e.state.Snapshot()
 	if err == nil {

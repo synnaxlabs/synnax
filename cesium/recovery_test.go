@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	xerrors "github.com/synnaxlabs/x/errors"
@@ -487,6 +488,96 @@ var _ = Describe("Recovery", func() {
 		Expect(f.Close()).To(Succeed())
 		Expect(open(ctx)).Error().To(MatchError(place.ErrCorrupt))
 	})
+
+	It("Should open again after an open that logs its Restart in the next log",
+		func(ctx SpecContext) {
+			// The full disk keeps log 2 from being made, so writes pass three quarters
+			// of log 1.
+			fs = fullDiskFS{
+				FS:       xfs.NewMem(),
+				live:     log.Name(1),
+				segments: &atomic.Bool{},
+			}
+			db := MustSucceed(open(ctx))
+			stop := StartRun(db.Run)
+			keys := make([]cesium.ChannelKey, 64)
+			channels := make([]cesium.Channel, len(keys))
+			for i := range keys {
+				keys[i] = cesium.ChannelKey(i + 1)
+				channels[i] = cesium.Channel{
+					Key:      keys[i],
+					Index:    keys[0],
+					DataType: telem.Int64T,
+				}
+			}
+			channels[0] = cesium.Channel{
+				Key: keys[0], IsIndex: true, DataType: telem.TimestampT,
+			}
+			Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    keys[0],
+				Start:    telem.SecondTS,
+			}))
+			var (
+				err error
+				n   int
+			)
+			for err == nil {
+				n++
+				series := make([]telem.Series, len(keys))
+				series[0] = telem.NewSeriesSecondsTSV(telem.TimeStamp(n))
+				for i := 1; i < len(keys); i++ {
+					series[i] = telem.NewSeriesV(int64(n))
+				}
+				fr := telem.MultiFrame(keys, series)
+				if _, _, err = w.Write(ctx, fr, nil); err != nil {
+					break
+				}
+				if _, _, err = w.Commit(ctx, nil); err == nil {
+					err = w.Sync()
+				}
+			}
+			Expect(err).To(MatchError(ContainSubstring("log file is full")))
+			Expect(w.Close()).To(MatchError(ContainSubstring("log file is full")))
+			// crash stops the database after it copies the files as a crash leaves
+			// them, and opens and runs the copy.
+			crash := func() {
+				GinkgoHelper()
+				cp := xfs.NewMem()
+				Expect(xfs.CopyDir(fs, cp, "")).To(Succeed())
+				stop()
+				Expect(db.Close()).To(Succeed())
+				fs = cp
+				db = MustSucceed(open(ctx))
+				stop = StartRun(db.Run)
+			}
+			// This open logs its Restart in log 1, then makes log 2.
+			crash()
+			Eventually(func() int64 {
+				for _, info := range MustSucceed(fs.List("")) {
+					if info.Name() == log.Name(2) {
+						return info.Size()
+					}
+				}
+				return 0
+			}).Should(BeEquivalentTo(log.MinFileSize))
+			// The Restart of this open passes three quarters of log 1, so it goes in
+			// log 2, which then gets a head.
+			crash()
+			Eventually(func() error {
+				_, _, err := checkpoint.Read(fs, 2)
+				return err
+			}).Should(Succeed())
+			stop()
+			Expect(db.Close()).To(Succeed())
+			db = MustSucceed(open(ctx))
+			stop = StartRun(db.Run)
+			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys[1])).Len()).
+				To(BeEquivalentTo(n - 1))
+			stop()
+			Expect(db.Close()).To(Succeed())
+		})
 })
 
 // logReadFS counts the opens of log 1 and the bytes read from it.
