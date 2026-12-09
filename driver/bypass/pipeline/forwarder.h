@@ -118,9 +118,9 @@ struct ForwarderConfig {
 /// @brief delivers a task's frames and authority changes to the Core in order, on its
 /// own thread. While the Core writer is open, a task waits on the Core as it would on
 /// a direct Core writer: when the queue is full, and while the Core has paced ops to
-/// send. A write waits at most stall() in all, and not at all on a Core that takes no
-/// op for stall(). It opens and reopens the Core writer after a transient Core error,
-/// and for up to ForwarderConfig::subject_wait while the Core refuses it for its
+/// send. It waits for paced ops at most stall(), and not at all on a Core that takes
+/// no op for stall(). It opens and reopens the Core writer after a transient Core
+/// error, and for up to ForwarderConfig::subject_wait while the Core refuses it for its
 /// control subject. Any other Core error stops it, drops and counts what it holds, and
 /// its next write returns that error. All methods are safe to call from one task
 /// thread.
@@ -144,6 +144,9 @@ class Forwarder {
     /// @brief how many times the average op cost stall() returns, when that is more
     /// than STALL_FLOOR.
     static constexpr int64_t STALL_COSTS = 8;
+    /// @brief how many ops in a row must take stall() or longer before the Core
+    /// counts as slower, not stalled.
+    static constexpr int64_t SLOW_RUN = 3;
     /// @brief how long a task shows that it lags after a write waits for the queue to
     /// drain.
     static constexpr std::chrono::nanoseconds PACED_LAG = std::chrono::seconds(1);
@@ -238,6 +241,12 @@ class Forwarder {
     std::atomic<int64_t> progressed{0};
     /// @brief the average time the Core takes to send one op, in nanoseconds.
     std::atomic<int64_t> op_cost{0};
+    /// @brief true until the forwarder thread sends the first op of a Core writer,
+    /// which does not count toward op_cost. Only the forwarder thread touches it.
+    bool first_op = true;
+    /// @brief the ops in a row that took stall() or longer. Only the forwarder thread
+    /// touches it.
+    int64_t slow_ops = 0;
     /// @brief how many ops op_cost averages over, about, so one slow op moves it
     /// little.
     static constexpr int64_t COST_WEIGHT = 64;
@@ -552,14 +561,21 @@ class Forwarder {
                 std::memory_order_relaxed
             );
             const auto cost = this->op_cost.load(std::memory_order_relaxed);
+            const auto took = (end - start).count();
             // A stalled op stays out of the average, so the stall bound does not grow
-            // with each stall.
-            if (const auto took = (end - start).count();
-                cost == 0 || took < this->stall().count())
+            // with each stall. A run of SLOW_RUN stalled ops is a slower Core, and the
+            // last of them replaces the average.
+            const bool slow = cost != 0 && took >= this->stall().count();
+            this->slow_ops = slow ? this->slow_ops + 1 : 0;
+            if (this->first_op)
+                this->first_op = false;
+            else if (!slow)
                 this->op_cost.store(
                     cost == 0 ? took : cost + (took - cost) / COST_WEIGHT,
                     std::memory_order_relaxed
                 );
+            else if (this->slow_ops >= SLOW_RUN)
+                this->op_cost.store(took, std::memory_order_relaxed);
             auto &entry = this->batch.front();
             this->queue_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
             this->queue_ops.fetch_sub(1, std::memory_order_relaxed);
@@ -591,6 +607,13 @@ class Forwarder {
         return std::max(STALL_FLOOR, std::chrono::nanoseconds(STALL_COSTS * cost));
     }
 
+    /// @brief returns true when the Core has taken no op for stall().
+    [[nodiscard]] bool stalled() const {
+        return std::chrono::steady_clock::now().time_since_epoch().count() -
+                   this->progressed.load(std::memory_order_relaxed) >=
+               this->stall().count();
+    }
+
     /// @brief returns true when the queue holds ops past its unpaced ops.
     [[nodiscard]] bool late() const {
         return this->queue_ops.load(std::memory_order_relaxed) >
@@ -602,7 +625,7 @@ class Forwarder {
     /// takes no op for stall(), loses the writer, or interrupt() runs. After stall() in
     /// all, it stops waiting and unpaces the queue, so no later write waits on it.
     void wait_for_pace() {
-        if (!this->late()) return;
+        if (!this->late() || this->stalled()) return;
         const auto began = std::chrono::steady_clock::now();
         while (this->late() && std::chrono::steady_clock::now() - began < SPIN)
             std::this_thread::yield();
@@ -736,6 +759,8 @@ class Forwarder {
                 this->current = writer.get();
                 this->set_reachable(true);
             }
+            this->first_op = true;
+            this->slow_ops = 0;
             this->settle();
             this->failures = 0;
             this->refusals.record(x::errors::NIL);

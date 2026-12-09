@@ -86,11 +86,13 @@ up to about 8 MB/s for all tasks together. A reachable Core too slow for a task 
 has queued frames to send. Frames that queued during an outage do not count, so a task
 does not wait for the backlog to drain. It also waits for space when the budget is full.
 The stall bound is 2 ms, or 8 times the average time the Core takes per frame when that
-is longer. Before the Core takes its first frame, it is 50 ms. A Core that takes no
-frame for the stall bound counts as stalled, and `write` does not wait on it. One
-`write` waits at most the stall bound for the Core, and then the frames it waited behind
-stop counting. A stop ends the wait. While the Core is unreachable, `write` drops the
-frame and counts it.
+is longer. Until the Core takes its second frame, it is 50 ms, since a first frame can
+be slow. A frame that takes the stall bound or longer stays out of the average, but
+three such frames in a row show a slower Core, and the last one sets the average. A Core
+that takes no frame for the stall bound counts as stalled, and `write` does not wait on
+it. One `write` waits at most the stall bound for the Core, and then the frames it
+waited behind stop counting. A stop ends the wait. While the Core is unreachable,
+`write` drops the frame and counts it.
 
 After a short network loss, the Core can still hold the old writer's control subject and
 refuse the reopened one with `sy.control.subject_taken`. The forwarder keeps its queue

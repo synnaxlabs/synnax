@@ -1022,6 +1022,63 @@ TEST(ForwarderTest, BoundsTheWaitOfAWriteBehindAStall) {
     ASSERT_NIL(forwarder.close());
 }
 
+/// @brief it should learn the cost of a Core that becomes slower than the stall bound
+/// and stays slow, so writes keep waiting for it.
+TEST(ForwarderTest, PacesWritesToACoreThatStaysSlowerThanTheStallBound) {
+    const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(0));
+    // The budget bounds the frames that queue while the Core looks stalled.
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(40 * FRAME_SIZE),
+         .drain_timeout = SHORT_DRAIN}
+    );
+    ASSERT_NIL(forwarder.opened());
+    size_t frames = 0;
+    while (server->written < 200) {
+        ASSERT_NIL(forwarder.write(frame(0)));
+        frames++;
+    }
+    server->delay = std::chrono::milliseconds(3);
+    const size_t slow_from = server->written;
+    size_t most_queued = 0;
+    while (server->written < slow_from + 200) {
+        ASSERT_NIL(forwarder.write(frame(0)));
+        frames++;
+        if (server->written >= slow_from + 100)
+            most_queued = std::max(most_queued, frames - server->written.load());
+    }
+    // A Core that still looked stalled would keep the budget full.
+    EXPECT_LT(most_queued, 10);
+    server->delay = std::chrono::milliseconds(0);
+    ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should not learn the cost of the first frame a Core writer takes, which
+/// can be much slower than the frames after it, so a later stall still ends a wait.
+TEST(ForwarderTest, DoesNotLearnTheCostOfTheFirstFrame) {
+    const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(100));
+    Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
+    ASSERT_NIL(forwarder.opened());
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 1);
+    server->delay = std::chrono::milliseconds(1);
+    while (server->written < 100)
+        ASSERT_NIL(forwarder.write(frame(0)));
+    server->delay = std::chrono::milliseconds(60);
+    auto longest = std::chrono::steady_clock::duration::zero();
+    for (int i = 0; i < 5; i++) {
+        const auto start = std::chrono::steady_clock::now();
+        ASSERT_NIL(forwarder.write(frame(0)));
+        longest = std::max(longest, std::chrono::steady_clock::now() - start);
+    }
+    // A stall bound learned from the first frame would hold each write for the whole
+    // 60 ms frame.
+    EXPECT_LT(longest, std::chrono::milliseconds(40));
+    server->delay = std::chrono::milliseconds(0);
+    ASSERT_NIL(forwarder.close());
+}
+
 /// @brief opens Core writers that take each of the first frames slowly, and then stop
 /// taking frames until the test loses the Core.
 class SlowThenStuckFactory final : public ::driver::pipeline::WriterFactory {
@@ -1076,6 +1133,23 @@ public:
         return {std::make_unique<Writer>(*this), x::errors::NIL};
     }
 };
+
+/// @brief it should cost a write no wait while the Core takes no frames.
+TEST(ForwarderTest, DoesNotWaitOnAStalledCore) {
+    const auto server = std::make_shared<SlowThenStuckFactory>(100);
+    Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
+    x::defer::defer release([&server] { server->lose(); });
+    ASSERT_NIL(forwarder.opened());
+    while (!server->stuck)
+        ASSERT_NIL(forwarder.write(frame(0)));
+    // Lets the stall bound pass once, so the writes below see a stalled Core.
+    ASSERT_NIL(forwarder.write(frame(0)));
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < 2000; i++)
+        ASSERT_NIL(forwarder.write(frame(0)));
+    // A write that polls for the Core first would take 50 us each.
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(40));
+}
 
 /// @brief it should stop making writes wait once a slow Core stops taking frames, so
 /// the queue absorbs the writes of the task.
