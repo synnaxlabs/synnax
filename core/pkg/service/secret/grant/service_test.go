@@ -134,9 +134,9 @@ var _ = Describe("Service", func() {
 
 		It("Should store grants and their migrations under the name Grant",
 			func(ctx SpecContext) {
-				g := create(ctx)
+				create(ctx)
 				Expect(keysWithPrefix(db, "gorp.Grant")).
-					To(ConsistOf(HaveLen(len("gorp.Grant") + len(g.Key))))
+					To(ConsistOf(HaveLen(len("gorp.Grant") + len(uuid.UUID{}))))
 				Expect(keysWithPrefix(db, "gorp.migration.Grant")).
 					To(Equal([]string{"gorp.migration.Grant"}))
 			})

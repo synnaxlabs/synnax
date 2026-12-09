@@ -84,9 +84,9 @@ var _ = Describe("Service", func() {
 	Describe("OpenService", func() {
 		It("Should store records and migrations under the name of the record type",
 			func(ctx SpecContext) {
-				key := createTask(ctx)
+				createTask(ctx)
 				Expect(keysWithPrefix("gorp.arc_config")).
-					To(HaveEach(HaveLen(len("gorp.arc_config") + len(key))))
+					To(HaveEach(HaveLen(len("gorp.arc_config") + len(uuid.UUID{}))))
 				Expect(keysWithPrefix("gorp.migration.arc_config")).
 					To(Equal([]string{"gorp.migration.arc_config"}))
 			})
