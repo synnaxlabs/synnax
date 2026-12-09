@@ -374,11 +374,12 @@ var _ = Describe("Reader", func() {
 					err = errors.Join(err, rd.Read(r, com, p[:10], 100))
 					err = errors.Join(err, rd.Read(r, com, p, segment.BlockSize))
 				})
-				// On Windows, os.File.ReadAt pins its buffer for the overlapped read, and
-				// the Go runtime can allocate a new pinner then. AllocsPerRun counts every
-				// allocation in the process, so this bound is a tolerance for runtime
-				// allocations on Windows, not a proven cost of Read. memFS checks that
-				// Read itself does not allocate. AllocsPerRun runs the function 11 times.
+				// On Windows, os.File.ReadAt pins its buffer for the overlapped read,
+				// and the Go runtime can allocate a new pinner then. AllocsPerRun
+				// counts every allocation in the process, so this bound is a
+				// tolerance for runtime allocations on Windows, not a proven cost of
+				// Read. memFS checks that Read itself does not allocate.
+				// AllocsPerRun runs the function 11 times.
 				if fsName == "osFS" && runtime.GOOS == "windows" {
 					Expect(allocs).To(BeNumerically("<=", r.reads/11))
 				} else {
