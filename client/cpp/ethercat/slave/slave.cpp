@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/ethercat/slave/proto.gen.h"
 #include "client/cpp/ethercat/slave/slave.h"
 
 namespace synnax::ethercat::slave {

@@ -20,7 +20,10 @@ export const browseArgsZ = z.object({
   device: device.keyZ,
   /** filter selects the topics to listen to. Defaults to every topic. */
   filter: z.string().optional(),
-  /** duration is how long to listen. Defaults to 3 seconds, at most 20. */
+  /**
+   * duration is the longest time to listen. Defaults to 3 seconds, at most 20. The
+   * browse ends early once its answer is full, but not before 1 second.
+   */
   duration: millisecondsZ.optional(),
   /** limit is the most topics to list. Defaults to 500. */
   limit: z.number().optional(),
@@ -33,7 +36,10 @@ export const browsedTopicZ = z.object({
   topic: z.string(),
   /** count is the number of messages that arrived. */
   count: z.number(),
-  /** rate is the number of messages per second, without a retained message. */
+  /**
+   * rate is the number of messages per second over the time that the Core listened,
+   * without a retained message.
+   */
   rate: z.number(),
   lastSeen: TimeStamp.z,
   /** payload is the start of the last payload. Empty when it is not text. */

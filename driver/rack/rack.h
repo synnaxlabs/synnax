@@ -109,6 +109,10 @@ status::Health spool_lost(
     const std::vector<spool::BadSegment> &bad
 );
 
+/// @brief returns the warning of a spool in dir that cut bytes of segments that a
+/// crash or a power loss damaged.
+status::Health spool_cut(const std::filesystem::path &dir, std::uint64_t bytes);
+
 /// @brief the message of the rack status when the outbox cannot open.
 const std::string OUTBOX_FAILURE_MSG = "Failed to open outbox";
 

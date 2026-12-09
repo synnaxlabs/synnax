@@ -18,6 +18,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/synnax.h"
+#include "freighter/cpp/grpc/grpc.h"
 #include "freighter/cpp/grpc/testutil/freighter/cpp/grpc/testutil/service.grpc.pb.h"
 #include "freighter/cpp/grpc/testutil/server.h"
 #include "x/cpp/defer/defer.h"
