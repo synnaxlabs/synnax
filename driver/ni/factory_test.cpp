@@ -163,7 +163,7 @@ using MakeHardwareTest = testutil::SplitTest;
 using testutil::ci_frequency;
 
 /// @brief a mock NI-DAQmx API that fails the second counter channel it creates.
-class FailSecondCounterAPI final : public daqmx::MockAPI {
+class FailSecondCounterAPI final : public testutil::ErrorTextAPI {
     int counters = 0;
 
 public:
@@ -194,12 +194,6 @@ public:
             customScaleName
         );
         return ++this->counters == 2 ? DAQmxErrorInvalidPhysChanName : 0;
-    }
-
-    int32 GetExtendedErrorInfo(char errorString[], const uInt32 bufferSize) override {
-        if (bufferSize == 0) return 1;
-        errorString[0] = '\0';
-        return 0;
     }
 };
 }

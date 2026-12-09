@@ -127,14 +127,14 @@ inline std::string field_message(const std::string &text) {
 
 /// @brief returns a validation error that puts message on the config field at path.
 inline x::errors::Error field_err(const std::string &path, const std::string &message) {
-    x::json::json field = {{"path", path}, {"message", message}};
-    const x::json::json data = {{"errors", x::json::json::array({field})}};
-    return {x::errors::VALIDATION, data.dump()};
+    const x::json::Parser parser(false);
+    parser.field_err(path, message);
+    return parser.error();
 }
 
 /// @brief returns a validation error that puts err on the config field at path.
 inline x::errors::Error
-field_err(const x::errors::Error &err, const std::string &path) {
+field_err(const std::string &path, const x::errors::Error &err) {
     return field_err(path, field_message(err.data()));
 }
 
@@ -163,8 +163,8 @@ template<typename Channel>
 x::errors::Error at_channel(const x::errors::Error &err, const Channel &ch) {
     if (!err) return err;
     const auto field = channel_field(err.data(), ch);
-    if (field.empty()) return {err, ch.cfg_path + ": " + err.data()};
-    return field_err(err, ch.path + "." + field);
+    if (field.empty()) return {err, ch.daqmx_name + ": " + err.data()};
+    return field_err(ch.path + "." + field, err);
 }
 
 /// @brief returns err as a field error when its DAQmx property is one of the task
@@ -173,7 +173,7 @@ inline x::errors::Error at_task(const x::errors::Error &err, const TaskFields &f
     if (!err) return err;
     const auto it = fields.find(line_value(err.data(), "Property"));
     if (it == fields.end()) return err;
-    return field_err(err, it->second);
+    return field_err(it->second, err);
 }
 
 /// @brief applies ch to a scratch task and runs DAQmx Verify on it.
@@ -209,7 +209,7 @@ x::errors::Error verify(
     if (!CHANNEL_FIELDS.contains(property)) return err;
     const auto name = line_value(err.data(), "Channel Name");
     for (const auto &ch: channels)
-        if (!name.empty() && ch->cfg_path == name) return at_channel(err, *ch);
+        if (!name.empty() && ch->daqmx_name == name) return at_channel(err, *ch);
     for (const auto &ch: channels) {
         const auto [alone, scratch_err] = verify_alone(dmx, *ch);
         if (scratch_err)
