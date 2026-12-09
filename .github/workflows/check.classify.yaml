@@ -277,8 +277,8 @@ jobs:
           # TEMPORARY proof: a cold cache and a memory sampler.
           export GOCACHE="$RUNNER_TEMP/proof-gocache"
           rm -rf "$GOCACHE"
-          free -m || true; nproc
-          (while sleep 1; do free -m 2> /dev/null | awk '/Mem:/{print $3}'; done) > "$RUNNER_TEMP/mem.log" &
+          free -m; nproc
+          (while sleep 1; do free -m | awk '/Mem:/{print $3}'; done) > "$RUNNER_TEMP/mem.log" &
           rc=0
           .github/scripts/surface.sh "$SURFACE" ../base . "out/surface-$SURFACE" || rc=$?
           echo "peak used MiB: $(sort -n "$RUNNER_TEMP/mem.log" | tail -1)"
