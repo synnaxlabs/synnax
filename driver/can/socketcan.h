@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/can/types.gen.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "x/cpp/errors/errors.h"
 
 #include "driver/can/frame.h"
@@ -38,5 +38,5 @@ std::pair<std::optional<Link>, x::errors::Error> link(const std::string &name);
 /// CAN support. A read returns transport::UNREACHABLE_ERROR when the interface goes
 /// down, goes bus-off, or is removed.
 std::pair<std::unique_ptr<transport::Transport>, x::errors::Error>
-open(const synnax::can::Properties &props, const std::vector<Filter> &filters);
+open(const synnax::can::bus::Bus &props, const std::vector<Filter> &filters);
 }

@@ -12,7 +12,7 @@
 
 #include "gtest/gtest.h"
 
-#include "client/cpp/can/types.gen.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -22,9 +22,9 @@
 namespace driver::can {
 namespace {
 /// @returns a classic CAN device on can0 at 500 kbit/s.
-synnax::can::Properties props() {
-    synnax::can::Properties p;
-    p.port = "can0";
+synnax::can::bus::Bus props() {
+    synnax::can::bus::Bus p;
+    p.interface = "can0";
     return p;
 }
 
@@ -51,7 +51,7 @@ Link vcan() {
 /// @brief expects check of l and p to fail as type with text.
 void assert_check(
     const std::optional<Link> &l,
-    const synnax::can::Properties &p,
+    const synnax::can::bus::Bus &p,
     const x::errors::Error &type,
     const std::string &text
 ) {
@@ -90,7 +90,7 @@ TEST(Link, RefusesDownInterfaceAsUnreachable) {
     auto l = link();
     l.up = false;
     auto p = props();
-    p.fd = synnax::can::FD{.data_bitrate = 4000000};
+    p.fd = synnax::can::bus::FD{.data_bitrate = 4000000};
     p.listen_only = true;
     l.mtu = 72;
     l.listen_only = true;
@@ -133,7 +133,7 @@ TEST(Link, RefusesBusOffInterfaceAsUnreachable) {
 /// @brief it should refuse a CAN FD device on an interface that does not run CAN FD.
 TEST(Link, RefusesFDDeviceOnClassicInterface) {
     auto p = props();
-    p.fd = synnax::can::FD{};
+    p.fd = synnax::can::bus::FD{};
     assert_check(
         link(),
         p,
@@ -148,7 +148,7 @@ TEST(Link, RefusesFDDeviceOnClassicInterface) {
 /// interface.
 TEST(Link, RefusesFDDeviceOnClassicVirtualInterface) {
     auto p = props();
-    p.fd = synnax::can::FD{};
+    p.fd = synnax::can::bus::FD{};
     assert_check(
         vcan(),
         p,
@@ -187,7 +187,7 @@ TEST(Link, RefusesOtherDataBitrate) {
     l.mtu = 72;
     l.data_bitrate = 1000000;
     auto p = props();
-    p.fd = synnax::can::FD{};
+    p.fd = synnax::can::bus::FD{};
     assert_check(
         l,
         p,
@@ -208,7 +208,7 @@ TEST(Link, PassesBitratesTheKernelReaches) {
     l.bitrate = 495000;
     l.data_bitrate = 2020000;
     auto p = props();
-    p.fd = synnax::can::FD{};
+    p.fd = synnax::can::bus::FD{};
     ASSERT_NIL(check(l, p));
     l.bitrate = 474501;
     l.data_bitrate = 2101999;
@@ -237,7 +237,7 @@ TEST(Link, RefusesDataBitratePastTheKernelError) {
     l.mtu = 72;
     l.data_bitrate = 2102000;
     auto p = props();
-    p.fd = synnax::can::FD{};
+    p.fd = synnax::can::bus::FD{};
     assert_check(
         l,
         p,
