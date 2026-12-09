@@ -115,15 +115,15 @@ func NewRouter(life context.Context, configs ...RouterConfig) (*Router, error) {
 	}, nil
 }
 
-// Router collects unary and stream servers and binds them to a fiber.App as a single
-// BindableTransport. It also owns the lifecycle of any WebSocket streams: BindTo
-// installs a post-shutdown hook that cancels in-flight streams and waits for them to
-// drain.
+// Router collects unary and stream servers. It serves them as an http.Handler, or
+// binds them to a fiber.App. It also owns the lifecycle of the WebSocket streams, which
+// neither server tracks: Stop cancels them and waits for them to drain. BindTo runs
+// Stop after the app shuts down; a caller that serves the router through net/http calls
+// Stop itself after the server shuts down.
 type Router struct {
 	cfg RouterConfig
-	// fiber doesn't manage the lifecycle of WebSocket connections (streams), so the
-	// router cancels streamCtx when its lifetime ends or the app shuts down, and waits
-	// for streams to close on streamWg.
+	// streamCtx ends when the router's lifetime ends or Stop runs. streamWg counts the
+	// open streams.
 	streamCtx     context.Context
 	cancelStreams context.CancelFunc
 	streamWg      *sync.WaitGroup
@@ -152,9 +152,9 @@ func (r *Router) Stop() {
 	r.streamWg.Wait()
 }
 
-// Context returns a context that ends when the router's lifetime ends, or after the app
-// it is bound to shuts down and its in-flight requests drain. Work that outlives a
-// request, such as a streamed response body, can run under it.
+// Context returns a context that ends when the router's lifetime ends or when Stop
+// runs, which a bound fiber app does after it shuts down. Work that outlives a request,
+// such as a streamed response body, can run under it.
 func (r *Router) Context() context.Context { return r.streamCtx }
 
 // BindTo binds the router and all of its routes to the given fiber app.

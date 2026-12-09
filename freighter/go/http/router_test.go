@@ -11,13 +11,17 @@ package http_test
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"time"
 
+	ws "github.com/fasthttp/websocket"
 	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -85,6 +89,177 @@ var _ = Describe("Router", func() {
 				Message: addr.String() + "|a",
 			}))
 		})
+
+		// post sends a JSON request to a Fiber-served route and returns the response.
+		post := func(
+			ctx context.Context,
+			url string,
+			req testutil.Request,
+			header http.Header,
+		) *http.Response {
+			GinkgoHelper()
+			httpReq := MustSucceed(http.NewRequestWithContext(
+				ctx, http.MethodPost, url,
+				bytes.NewReader(MustSucceed(json.Codec.Encode(req))),
+			))
+			maps.Copy(httpReq.Header, header)
+			httpReq.Header.Set("Content-Type", "application/json")
+			httpReq.Close = true
+			res := MustSucceed((&http.Client{
+				Transport: &http.Transport{DisableCompression: true},
+			}).Do(httpReq))
+			DeferCleanup(func() { Expect(res.Body.Close()).To(Succeed()) })
+			return res
+		}
+
+		It("should pass the cookies to a unary handler", func(ctx SpecContext) {
+			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+				Errors: errorCodec(),
+			}))
+			router.NewUnaryServer[testutil.Request, testutil.Response]("/cookie").
+				BindHandler(func(
+					ctx context.Context,
+					_ testutil.Request,
+				) (testutil.Response, error) {
+					cookie, _ := freighter.MDFromContext(ctx).Params.Get("Cookie")
+					return testutil.Response{Message: fmt.Sprint(cookie)}, nil
+				})
+			addr := serveFiber(router)
+			res := post(ctx, "http://"+addr.String()+"/cookie", testutil.Request{},
+				http.Header{"Cookie": {"session=abc; theme=dark"}})
+			var got testutil.Response
+			Expect(json.Codec.Decode(MustSucceed(io.ReadAll(res.Body)), &got)).
+				To(Succeed())
+			Expect(got.Message).To(Equal("session=abc; theme=dark"))
+		})
+
+		It(
+			"should gzip a streamed response for a client that accepts gzip",
+			func(ctx SpecContext) {
+				router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+					Errors: errorCodec(),
+				}))
+				router.NewUnaryServer[testutil.Request, testutil.Response](
+					"/streaming",
+					fhttp.WithRequestDecoders(json.Codec),
+					fhttp.WithResponseEncoders(repeatingEncoder{}),
+					fhttp.WithStreamingResponse(repeatingEncoder{}),
+				).BindHandler(func(
+					_ context.Context,
+					req testutil.Request,
+				) (testutil.Response, error) {
+					return testutil.Response(req), nil
+				})
+				addr := serveFiber(router)
+				res := post(
+					ctx,
+					"http://"+addr.String()+"/streaming",
+					testutil.Request{ID: 3, Message: "ab"},
+					http.Header{
+						"Accept":          {"application/x-repeat"},
+						"Accept-Encoding": {"gzip"},
+					},
+				)
+				Expect(res.StatusCode).To(Equal(http.StatusOK))
+				Expect(res.Header.Get("Content-Encoding")).To(Equal("gzip"))
+				gz := MustSucceed(gzip.NewReader(res.Body))
+				Expect(io.ReadAll(gz)).To(Equal([]byte("ababab")))
+			},
+		)
+
+		It(
+			"should encode a unary request that shutdown cancels as interrupted",
+			func(ctx SpecContext) {
+				router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+					Errors: errorCodec(),
+				}))
+				entered := make(chan struct{})
+				router.NewUnaryServer[testutil.Request, testutil.Response]("/wait").
+					BindHandler(func(
+						ctx context.Context,
+						_ testutil.Request,
+					) (testutil.Response, error) {
+						close(entered)
+						<-ctx.Done()
+						return testutil.Response{}, ctx.Err()
+					})
+				app := fiber.New()
+				app.Server().MaxIdleWorkerDuration = 100 * time.Millisecond
+				router.BindTo(app)
+				lis := MustSucceed(net.Listen("tcp", "localhost:0"))
+				served := make(chan error, 1)
+				go func() {
+					served <- app.Listener(
+						lis,
+						fiber.ListenConfig{DisableStartupMessage: true},
+					)
+				}()
+				res := make(chan *http.Response, 1)
+				go func() {
+					defer GinkgoRecover()
+					res <- post(ctx, "http://"+lis.Addr().String()+"/wait",
+						testutil.Request{}, nil)
+				}()
+				Eventually(entered).Should(BeClosed())
+				Expect(app.Shutdown()).To(Succeed())
+				Expect(errors.Skip(<-served, net.ErrClosed)).To(Succeed())
+				var r *http.Response
+				Eventually(res).Should(Receive(&r))
+				Expect(r.StatusCode).To(Equal(http.StatusBadRequest))
+				var pld errors.Payload
+				Expect(json.Codec.Decode(MustSucceed(io.ReadAll(r.Body)), &pld)).
+					To(Succeed())
+				Expect(pld.Type).To(Equal("freighter.interrupted"))
+			},
+		)
+
+		It(
+			"should take the stream token from the subprotocol and end the stream "+
+				"when the app shuts down",
+			func(ctx SpecContext) {
+				router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+					Errors: errorCodec(),
+				}))
+				auth := make(chan any, 1)
+				ended := make(chan struct{})
+				router.NewStreamServer[testutil.Request, testutil.Response]("/hold").
+					BindHandler(func(
+						ctx context.Context,
+						_ freighter.ServerStream[testutil.Request, testutil.Response],
+					) error {
+						v, _ := freighter.MDFromContext(ctx).Params.Get("Authorization")
+						auth <- v
+						<-ctx.Done()
+						close(ended)
+						return ctx.Err()
+					})
+				app := fiber.New()
+				app.Server().MaxIdleWorkerDuration = 100 * time.Millisecond
+				router.BindTo(app)
+				lis := MustSucceed(net.Listen("tcp", "localhost:0"))
+				served := make(chan error, 1)
+				go func() {
+					served <- app.Listener(
+						lis,
+						fiber.ListenConfig{DisableStartupMessage: true},
+					)
+				}()
+				dialer := &ws.Dialer{
+					Subprotocols: []string{"synnax.v1", "synnax.token.sys_abc"},
+				}
+				conn, wsRes := MustSucceed2(dialer.DialContext(
+					ctx,
+					"ws://"+lis.Addr().String()+"/hold",
+					http.Header{"Content-Type": {"application/json"}},
+				))
+				DeferCleanup(conn.Close)
+				Expect(wsRes.Body.Close()).To(Succeed())
+				Eventually(auth).Should(Receive(Equal("Bearer sys_abc")))
+				Expect(app.Shutdown()).To(Succeed())
+				Expect(errors.Skip(<-served, net.ErrClosed)).To(Succeed())
+				Eventually(ended).Should(BeClosed())
+			},
+		)
 
 		It("should serve stream routes", func(ctx SpecContext) {
 			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
@@ -359,6 +534,37 @@ var _ = Describe("Router", func() {
 				}
 			},
 		)
+
+		It("should report the TLS state of the connection", func(ctx SpecContext) {
+			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+				Errors: errorCodec(),
+			}))
+			server := router.NewUnaryServer[testutil.Request, testutil.Response]("/tls")
+			server.BindHandler(func(
+				ctx context.Context,
+				_ testutil.Request,
+			) (testutil.Response, error) {
+				sec := freighter.MDFromContext(ctx).Sec
+				return testutil.Response{
+					Message: fmt.Sprint(sec.TLS.Used, sec.TLS.HandshakeComplete),
+				}, nil
+			})
+			srv := httptest.NewTLSServer(router)
+			DeferCleanup(srv.Close)
+			DeferCleanup(router.Stop)
+			req := MustSucceed(http.NewRequestWithContext(
+				ctx, http.MethodPost, srv.URL+"/tls",
+				bytes.NewReader(MustSucceed(json.Codec.Encode(testutil.Request{}))),
+			))
+			req.Header.Set("Content-Type", "application/json")
+			req.Close = true
+			res := MustSucceed(srv.Client().Do(req))
+			DeferCleanup(res.Body.Close)
+			var got testutil.Response
+			Expect(json.Codec.Decode(MustSucceed(io.ReadAll(res.Body)), &got)).
+				To(Succeed())
+			Expect(got.Message).To(Equal("true true"))
+		})
 
 		DescribeTable(
 			"should refuse a request that no route takes",
