@@ -325,10 +325,12 @@ declared with `await using` closes when its block ends.
   id="typescript-on-missed"
   type="(ranges?: Map<channel.Key, TimeRange>) => void"
 >
-  Called once each time the streamer misses changes, because the Core dropped frames
-  when the streamer fell behind or because the caller's access changed. `ranges` maps
-  each channel that lost samples to the time range of those samples. The stream
-  continues.
+  Called when the streamer misses changes, because the Core dropped frames when the
+  streamer fell behind or because the caller's access changed. It is called once for
+  each run of drops, and once each time the Core finds that the access changed, which
+  can cover several access changes. `ranges` maps each channel that lost samples to the
+  time range of those samples. A zero range means that the time is unknown, and `ranges`
+  is undefined when the Core sends no ranges. The stream continues.
 </Field.Item>
 
 </Field.List>
