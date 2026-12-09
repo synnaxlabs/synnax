@@ -163,6 +163,14 @@ describe("Codec", () => {
       });
     });
 
+    it("should encode a typed array other than bytes as a JSON array", () => {
+      const encoded = binary.JSON_CODEC.encodeString({
+        floatValues: new Float32Array([1.5, 2]),
+        stamps: new BigInt64Array([3n]),
+      });
+      expect(JSON.parse(encoded)).toEqual({ float_values: [1.5, 2], stamps: ["3"] });
+    });
+
     it.each([NaN, Infinity, -Infinity])(
       "should encode and decode a float of %s",
       (value) => {

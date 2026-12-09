@@ -583,4 +583,4 @@ const isValidObject = (obj: unknown): boolean =>
   obj != null && typeof obj === "object" && !Array.isArray(obj);
 
 const isPreservedType = (obj: unknown): boolean =>
-  obj instanceof Uint8Array || obj instanceof Number || obj instanceof String;
+  ArrayBuffer.isView(obj) || obj instanceof Number || obj instanceof String;
