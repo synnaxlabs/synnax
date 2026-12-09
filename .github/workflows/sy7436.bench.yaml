@@ -29,18 +29,19 @@ jobs:
           cache: false
       - name: Host
         run: uname -a; uptime
-      - name: Relay delay with the reserve at start
+      - name: Relay delay with the reserve at open
         working-directory: core/pkg/distribution/framer/writer
         env:
           TMPDIR: ${{ runner.temp }}
         run: >-
           go test -run '^$' -bench 'BenchmarkRelayDelay' -benchtime 400x -count 5 . |
           grep Bench
-      - name: Relay delay without the reserve at start
+      - name: Relay delay without the reserve at open
         working-directory: core/pkg/distribution/framer/writer
         env:
           TMPDIR: ${{ runner.temp }}
         run: |
           git fetch -q --depth 1 origin 03244b6d7dd02fea37bccfae428579e5146dd036
           git show 03244b6d7dd02fea37bccfae428579e5146dd036:cesium/internal/state/owner.go > ../../../../../cesium/internal/state/owner.go
+          git show 03244b6d7dd02fea37bccfae428579e5146dd036:cesium/internal/state/writer.go > ../../../../../cesium/internal/state/writer.go
           go test -run '^$' -bench 'BenchmarkRelayDelay' -benchtime 400x -count 5 . | grep Bench
