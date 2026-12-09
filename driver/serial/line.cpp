@@ -29,7 +29,7 @@ x::errors::Error invalid(const std::string &message) {
 }
 }
 
-x::errors::Error check(const synnax::serial::Properties &props) {
+x::errors::Error check(const synnax::serial::port::Line &props) {
     if (props.baud_rate == 0) return invalid("baud rate must be greater than zero");
     if (props.data_bits < 5 || props.data_bits > 8)
         return invalid(
@@ -63,7 +63,7 @@ x::errors::Error check(const synnax::serial::Properties &props) {
 }
 
 namespace driver::serial::native {
-x::errors::Error check(const synnax::serial::Properties &props) {
+x::errors::Error check(const synnax::serial::port::Line &props) {
     line::Settings settings{};
     return line::apply(props, settings);
 }

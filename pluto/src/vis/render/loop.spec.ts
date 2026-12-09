@@ -231,6 +231,37 @@ describe("Loop", () => {
     });
   });
 
+  describe("when a cleanup throws", () => {
+    const throwing = (): render.Request & { render: ReturnType<typeof vi.fn> } =>
+      request("plot", ["gl"], () => {
+        throw new Error("boom");
+      });
+
+    it("should report the error once and stop asking for frames", () => {
+      const handleError = vi.fn();
+      const loop = new render.Loop({ handleError });
+      loop.set(throwing());
+      vi.advanceTimersToNextFrame();
+      loop.set(request("plot", ["gl"]));
+      for (let i = 0; i < 5; i++) vi.advanceTimersToNextFrame();
+      expect(handleError).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("should still draw the request and the other requests of the frame", () => {
+      const { loop } = create();
+      loop.set(throwing());
+      vi.advanceTimersToNextFrame();
+      const plot = request("plot", ["gl"]);
+      const diagram = request("diagram", ["lower2d"]);
+      loop.set(plot);
+      loop.set(diagram);
+      vi.advanceTimersToNextFrame();
+      expect(plot.render).toHaveBeenCalledOnce();
+      expect(diagram.render).toHaveBeenCalledOnce();
+    });
+  });
+
   describe("render stats", () => {
     const createWithStats = (times: number[] = []) => {
       const stats = new render.Stats();

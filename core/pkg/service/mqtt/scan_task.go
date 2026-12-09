@@ -14,11 +14,11 @@ import (
 	"time"
 	"uuid"
 
-	paho "github.com/eclipse/paho.mqtt.golang"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -29,13 +29,9 @@ import (
 )
 
 const (
-	// testConnectionCommand tests a connection to the broker that its arguments
-	// describe, one stage at a time.
-	testConnectionCommand = "test_connection"
-	// browseCommand lists the topics that a broker device delivers for a time.
+	// browseCommand lists the topics that a broker delivers for a time.
 	browseCommand = "browse"
-	// sampleCommand reads messages from topics of a broker device and infers their
-	// shapes.
+	// sampleCommand reads messages from topics of a broker and infers their shapes.
 	sampleCommand = "sample"
 
 	defaultBrowseFilter   = "#"
@@ -84,35 +80,67 @@ type browseResult struct {
 
 // scanner is the driver.Scanner of the MQTT scan task.
 type scanner struct {
-	ins    alamos.Instrumentation
-	pool   *pool
-	db     *gorp.DB
-	device *device.Service
+	ins     alamos.Instrumentation
+	pool    *pool
+	brokers brokers
+	// rack is the rack of the scan task. A command names a broker on this rack.
+	rack rack.Key
 	// operationTimeout bounds one connect, subscribe, or publish of a probe, a test, or
 	// a browse.
 	operationTimeout time.Duration
 }
 
-var _ driver.Scanner[device.Device] = (*scanner)(nil)
+var _ driver.Scanner[broker.Broker] = (*scanner)(nil)
+
+// brokerResources returns the brokers on rackKey, for a scan task to check.
+func brokerResources(
+	brokers *broker.Service,
+	rackKey rack.Key,
+) driver.Resources[broker.Key, broker.Broker, broker.StatusDetails] {
+	return driver.Resources[broker.Key, broker.Broker, broker.StatusDetails]{
+		Observe: brokers.Observe(),
+		Retrieve: func(ctx context.Context, snap gorp.Snapshot) ([]broker.Broker, error) {
+			var found []broker.Broker
+			err := brokers.NewRetrieve().
+				Where(broker.MatchRacks(rackKey)).
+				Entries(&found).
+				Exec(ctx, snap)
+			return found, err
+		},
+		Owns: func(b broker.Broker) bool { return b.Rack == rackKey },
+		Name: func(b broker.Broker) string { return b.Name },
+		Details: func(b broker.Broker, connected bool) broker.StatusDetails {
+			return broker.StatusDetails{
+				Rack:      b.Rack,
+				Broker:    b.Key,
+				Connected: connected,
+			}
+		},
+		Connected: func(d broker.StatusDetails) bool { return d.Connected },
+	}
+}
 
 // Check implements driver.Scanner. A broker with running tasks reports the state of
-// their shared connection, and the error of the last edit of its properties that the
+// their shared connection, and the error of the last edit of its settings that the
 // connection could not take. Any other broker gets a test connection.
-func (s *scanner) Check(ctx context.Context, dev device.Device) error {
-	pooled, connected, err := s.pool.state(dev.Key)
+func (s *scanner) Check(ctx context.Context, b broker.Broker) error {
+	pooled, connected, err := s.pool.state(b.Key)
 	if err != nil || connected {
 		return err
 	}
 	if pooled {
 		return errReconnecting
 	}
-	cfg, err := newClientConfig(dev)
-	if err != nil {
+	var cfg clientConfig
+	if err = s.brokers.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		cfg, err = s.brokers.clientConfig(ctx, snap, b)
+		return err
+	}); err != nil {
 		return err
 	}
 	// A task can connect while the probe runs, and a broker drops the older of two
 	// sessions with one client ID.
-	cfg.clientID = deriveClientID(dev.Key + "/probe")
+	cfg.clientID = deriveClientID(b.Key.String() + "/probe")
 	return probe(ctx, s.ins, cfg, s.operationTimeout)
 }
 
@@ -122,12 +150,6 @@ func (s *scanner) Exec(
 	cmd task.Command,
 ) (msgpack.EncodedJSON, error) {
 	switch cmd.Type {
-	case testConnectionCommand:
-		var args testConnectionArgs
-		if err := unmarshalArgs(cmd, &args); err != nil {
-			return nil, err
-		}
-		return nil, s.test(ctx, args)
 	case browseCommand:
 		var args browseArgs
 		if err := unmarshalArgs(cmd, &args); err != nil {
@@ -166,19 +188,16 @@ func unmarshalArgs(cmd task.Command, args any) error {
 	return nil
 }
 
-// probe reports whether a client can connect to the broker of cfg.
+// probe reports whether a client can connect to the broker of cfg. Its error is a
+// driver.Failure that says why the broker is not reachable or refused the client.
 func probe(
 	ctx context.Context,
 	ins alamos.Instrumentation,
 	cfg clientConfig,
 	operationTimeout time.Duration,
 ) error {
-	_, disconnect, err := open(
-		ctx,
-		ins,
-		paho.NewClient,
-		newClientOptions(cfg, operationTimeout),
-		operationTimeout,
+	_, disconnect, err := connect(
+		ctx, ins, cfg, newClientOptions(cfg, operationTimeout), operationTimeout,
 	)
 	if err != nil {
 		return err
@@ -219,35 +238,34 @@ func browseDuration(ms int) time.Duration {
 	return min(duration, maxBrowseDuration)
 }
 
-// browseConfig returns the properties of a browse's broker device and the config of its
-// client. A browse has its own client and client ID. A wildcard subscription on the
-// shared connection would overlap the subscriptions of the tasks. It returns a
-// driver.Failure when the properties of the device are not valid.
+// browseConfig returns the broker of a browse and the config of its client. A browse
+// has its own client and client ID. A wildcard subscription on the shared connection
+// would overlap the subscriptions of the tasks. It returns a validation error when key
+// names no broker on the rack of the scan task, and a driver.Failure when the settings
+// of the broker are not valid.
 func (s *scanner) browseConfig(
 	ctx context.Context,
-	key device.Key,
-) (properties, clientConfig, error) {
-	var dev device.Device
-	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.device.NewRetrieve().
-			Where(device.MatchKeys(key)).
-			Entry(&dev).
-			Exec(ctx, snap)
-	}); err != nil {
-		return properties{}, clientConfig{}, err
+	key broker.Key,
+) (broker.Broker, clientConfig, error) {
+	var named *broker.Key
+	if key != uuid.Nil() {
+		named = &key
 	}
-	props, err := parseProperties(dev)
+	b, err := s.brokers.onRack(ctx, "broker", named, s.rack)
 	if err != nil {
-		return properties{}, clientConfig{}, err
+		return broker.Broker{}, clientConfig{}, err
 	}
-	cfg, err := newClientConfigOf(dev, props)
+	cfg, err := s.brokers.config(ctx, key)
+	if errors.Is(err, validate.ErrValidation) {
+		return broker.Broker{}, clientConfig{}, settingsFailure(err)
+	}
 	if err != nil {
-		return properties{}, clientConfig{}, err
+		return broker.Broker{}, clientConfig{}, err
 	}
 	// A broker drops the older of two sessions with one client ID, so each browse and
 	// sample derives an ID of its own.
 	cfg.clientID = deriveClientID(uuid.New().String())
 	// A browse is never the host application, so it sets no STATE last will.
 	cfg.hostID = ""
-	return props, cfg, nil
+	return b, cfg, nil
 }
