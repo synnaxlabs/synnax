@@ -81,8 +81,8 @@ type Console struct {
 	mux    *http.ServeMux
 	// gzipped holds the gzipped body of each compressible file, by name, once a client
 	// that accepts gzip asks for it. The files never change, so neither do the bodies.
-	gzipped   map[string][]byte
-	gzippedMu sync.RWMutex
+	gzipped   map[string]*gzippedFile
+	gzippedMu sync.Mutex
 }
 
 var _ http.Handler = (*Console)(nil)
@@ -104,7 +104,7 @@ func New(cfgs ...Config) (*Console, error) {
 		fs:      cfg.FS,
 		update:  upd,
 		scheme:  lo.Ternary(*cfg.Insecure, "http", "https"),
-		gzipped: make(map[string][]byte),
+		gzipped: make(map[string]*gzippedFile),
 	}
 	c.mux = c.newMux()
 	return c, nil
@@ -238,14 +238,28 @@ func (c *Console) sendFile(
 	http.ServeContent(w, r, name, time.Time{}, content)
 }
 
+// gzippedFile is the gzipped body of one file. Requests that arrive while the body
+// compresses wait for it, so each file compresses once.
+type gzippedFile struct {
+	once sync.Once
+	body []byte
+	err  error
+}
+
 // gzip returns the gzipped body of the named file of fsys.
 func (c *Console) gzip(fsys fs.FS, name string) ([]byte, error) {
-	c.gzippedMu.RLock()
-	body, ok := c.gzipped[name]
-	c.gzippedMu.RUnlock()
-	if ok {
-		return body, nil
+	c.gzippedMu.Lock()
+	f, ok := c.gzipped[name]
+	if !ok {
+		f = &gzippedFile{}
+		c.gzipped[name] = f
 	}
+	c.gzippedMu.Unlock()
+	f.once.Do(func() { f.body, f.err = compress(fsys, name) })
+	return f.body, f.err
+}
+
+func compress(fsys fs.FS, name string) ([]byte, error) {
 	raw, err := fs.ReadFile(fsys, name)
 	if err != nil {
 		return nil, err
@@ -259,9 +273,6 @@ func (c *Console) gzip(fsys fs.FS, name string) ([]byte, error) {
 	if err = errors.Join(err, gz.Close()); err != nil {
 		return nil, err
 	}
-	c.gzippedMu.Lock()
-	c.gzipped[name] = buf.Bytes()
-	c.gzippedMu.Unlock()
 	return buf.Bytes(), nil
 }
 
