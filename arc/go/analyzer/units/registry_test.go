@@ -10,6 +10,8 @@
 package units_test
 
 import (
+	"math"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer/units"
@@ -83,6 +85,24 @@ var _ = Describe("Registry", func() {
 			Entry("empty string", ""),
 		)
 	})
+
+	DescribeTable(
+		"Exact conversion factors",
+		func(from, to string, expected float64) {
+			f := MustSucceed(units.ScaleFactor(
+				MustBeOk(units.Resolve(from)),
+				MustBeOk(units.Resolve(to)),
+			))
+			Expect(f).To(BeNumerically("~", expected, math.Abs(expected)*1e-12))
+		},
+		Entry("deg to rad", "deg", "rad", math.Pi/180),
+		Entry("rev to rad", "rev", "rad", 2*math.Pi),
+		Entry("rev to deg", "rev", "deg", 360.0),
+		Entry("lb to kg", "lb", "kg", 0.45359237),
+		Entry("oz to lb", "oz", "lb", 1.0/16),
+		Entry("psi to Pa", "psi", "Pa", 0.45359237*9.80665/(0.0254*0.0254)),
+		Entry("torr to Pa", "torr", "Pa", 101325.0/760),
+	)
 
 	Specify("Mutating a Unit Entry Should not Modify Value in Registry", func() {
 		u := MustBeOk(units.Resolve("m"))
