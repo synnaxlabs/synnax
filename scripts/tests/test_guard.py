@@ -283,6 +283,9 @@ class TestBodyEdit:
             "python3 build.py > p.json && "
             "gh api -X PATCH repos/o/r/pulls/5 --input - < p.json",
             "./make_patch.sh | gh api -X PATCH repos/o/r/pulls/5 --input -",
+            "jq -c . patch.json | gh api -X PATCH repos/o/r/pulls/5 --input -",
+            "python3 - <<'EOF' | gh api -X PATCH repos/o/r/pulls/5 --input -\n"
+            "import json; print(json.dumps({'body': 'x'}))\nEOF",
             'gh pr edit 5 --body "New" && gh pr view 5 --json body --jq .body',
             "gh pr view 5 --json title,body; gh pr edit 5 --body x",
             'gh pr edit --body "New" 5',
@@ -361,6 +364,7 @@ class TestBodyEdit:
             '{"title": "x"}\nEOF',
             """echo '{"state":"closed"}' | """
             "gh api -X PATCH repos/o/r/pulls/5 --input -",
+            "jq -n '{state: \"closed\"}' | gh api -X PATCH repos/o/r/pulls/5 --input -",
         ],
     )
     def test_should_allow_a_patch_that_keeps_the_body(

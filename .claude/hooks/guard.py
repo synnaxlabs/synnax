@@ -38,7 +38,7 @@ _SHELL = r"(bash|sh|zsh)(\s+-(?![a-zA-Z]*c)[a-zA-Z]+)*"
 _SHELL_READS = re.compile(rf"(^|[\s;&|(/'\"]){_SHELL}\s*['\"]?\s*$")
 _PIPES_TO_SHELL = re.compile(rf"^[^;&]*\|\s*(\S*/)?{_SHELL}\s*($|[;&|)])")
 # A body set in the literal input, an `input[body]` field, or a JSON variable.
-_INLINE_JSON = {"echo", "printf", "jq"}
+_INLINE_JSON = {"echo", "printf"}
 _GQL_BODY = re.compile(
     r"updatePullRequest\s*\(\s*input\s*:\s*\{[^}]*\bbody\s*:"
     r"|input\[body\]=|\"body\"\s*:"
@@ -74,6 +74,7 @@ class Segment:
     next: "Segment | None" = None
     prev: "Segment | None" = None
     stdin: str | None = None
+    heredoc: str | None = None
     cwd: Path = Path()
 
 
@@ -85,6 +86,7 @@ class Line:
     cwd: Path
     segments: list[Segment] = field(default_factory=list)
     heredocs: list[str] = field(default_factory=list)
+    fed: int = 0
     looped: bool = False
     dir: Path = Path()
 
@@ -220,6 +222,9 @@ def _parse_into(line: Line, text: str, slots: set[str], captured: bool) -> None:
             fd = argv.pop() if argv and argv[-1].isdigit() else ""
             if tok == "<" and fd == "":
                 seg.stdin = target
+            if tok == "<<" and line.fed < len(line.heredocs):
+                seg.heredoc = line.heredocs[line.fed]
+                line.fed += 1
             if ">" in tok and fd in ("", "1") and target not in ("2", "&2"):
                 seg.redirected = True
             if "&" in tok and fd == "" and tok.startswith("&"):
@@ -327,12 +332,20 @@ def _read(line: Line, seg: Segment, path: str) -> str:
 
 def _texts(line: Line, seg: Segment) -> str:
     """Returns the text a gh command sends: inline values, heredocs, and files."""
-    return f"{line.text}\n{_payload(line, seg)}"
+    return "\n".join([line.text, *line.heredocs, _payload(line, seg)])
+
+
+def _jq_null(seg: Segment) -> bool:
+    return seg.argv[0] == "jq" and any(
+        a in ("-n", "--null-input") or re.fullmatch(r"-[a-zA-Z]*n[a-zA-Z]*", a)
+        for a in seg.argv[1:]
+    )
 
 
 def _payload(line: Line, seg: Segment) -> str:
-    """Returns the heredocs of the line and the files a gh command reads."""
-    parts = list(line.heredocs)
+    """Returns what a gh command reads: its heredoc, files, and the files or heredoc
+    of a `cat` or `jq` that pipes into it."""
+    parts = [seg.heredoc or ""]
     argv = seg.argv
     files: list[str] = []
     for i, arg in enumerate(argv):
@@ -348,8 +361,12 @@ def _payload(line: Line, seg: Segment) -> str:
             parts.append(_read(line, seg, path))
         elif seg.stdin:
             parts.append(_read(line, seg, seg.stdin))
-        elif seg.prev is not None and seg.prev.argv[0] == "cat":
-            parts.extend(_read(line, seg.prev, f) for f in seg.prev.argv[1:])
+        elif seg.prev is not None and seg.prev.argv[0] in ("cat", "jq"):
+            prev = seg.prev
+            names = [a for a in prev.argv[1:] if not a.startswith("-")]
+            names = names[1:] if prev.argv[0] == "jq" else names
+            parts.extend(_read(line, prev, f) for f in names)
+            parts.append(prev.heredoc or "")
     return "\n".join(parts)
 
 
@@ -588,11 +605,12 @@ def check_body(line: Line, seg: Segment) -> str | None:
             inputs = any(a.startswith("--input") for a in args)
             payload = _payload(line, seg)
             # A file or a script output the hook cannot read may hold a body. Only
-            # JSON that echo, printf, or jq builds in the line shows in its text.
+            # JSON that echo, printf, or `jq -n` builds in the line shows in its text.
+            prev = seg.prev
             inline = (
                 _value(args, "--input") == "-"
                 and seg.stdin is None
-                and (seg.prev is None or seg.prev.argv[0] in _INLINE_JSON)
+                and (prev is None or prev.argv[0] in _INLINE_JSON or _jq_null(prev))
             )
             unread = not payload.strip() and (not inline or "body" in line.text)
             sends = any(a.startswith("body=") for a in args) or (
