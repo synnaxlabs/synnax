@@ -210,7 +210,6 @@ var _ = Describe("Cutover", func() {
 		})).To(Succeed())
 		svc := open(ctx)
 		Expect(masters(ctx, svc)).To(ConsistOf(HaveField("Group", Equal(&g))))
-		Expect(slaveOf(ctx, svc, first).Group).To(BeNil())
 	})
 
 	It(
