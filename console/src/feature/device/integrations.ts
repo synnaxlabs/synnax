@@ -22,7 +22,6 @@ import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
-import { FLAGS } from "@/flags";
 import type { Device as PlatformDevice } from "@/platform/device";
 import type { Task } from "@/platform/task";
 
@@ -59,11 +58,11 @@ export const NETWORK: Network[] = [
   { ...Modbus.Server.NETWORK, ContextMenuItems: Modbus.ContextMenuItems },
   { ...HTTP.Server.NETWORK, ContextMenuItems: HTTP.ContextMenuItems },
   { ...Kafka.Cluster.NETWORK, ContextMenuItems: Kafka.ContextMenuItems },
-  { ...MQTT.Device.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },
-  { ...Sift.Device.NETWORK, ContextMenuItems: Sift.ContextMenuItems },
-  { ...Serial.Device.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
-  { ...TCP.Device.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
-  { ...UDP.Device.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
+  { ...MQTT.Broker.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },
+  { ...Sift.Environment.NETWORK, ContextMenuItems: Sift.ContextMenuItems },
+  { ...Serial.Port.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
+  { ...TCP.Server.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
+  { ...UDP.Socket.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
   { ...CAN.Bus.NETWORK, ContextMenuItems: CAN.ContextMenuItems },
 ];
 
@@ -96,25 +95,3 @@ export const FIND_HARDWARE: Findable[] = [
   { ...LabJack.Device.HARDWARE, useCreateRead: LabJack.Task.useCreateRead },
   ETHERCAT_HARDWARE,
 ];
-
-const TYPED_CONNECTS: Record<string, Network["Connect"]> = {
-  ...(FLAGS.typedTCPServers
-    ? { [TCP.Device.INTEGRATION_KEY]: TCP.Server.Connect }
-    : {}),
-  ...(FLAGS.typedSerialPorts
-    ? { [Serial.Device.INTEGRATION_KEY]: Serial.Port.Connect }
-    : {}),
-  ...(FLAGS.typedUDPSockets
-    ? { [UDP.Device.INTEGRATION_KEY]: UDP.Socket.Connect }
-    : {}),
-};
-
-/**
- * The integrations that the connect picker connects by address. With `typedTCPServers`
- * on, a new TCP server goes to its typed server table. With `typedSerialPorts` or
- * `typedUDPSockets` on, a new serial port or UDP socket goes to its typed table.
- */
-export const CONNECT_NETWORK: Network[] = NETWORK.map((n) => {
-  const Connect = TYPED_CONNECTS[n.key];
-  return Connect == null ? n : { ...n, Connect };
-});

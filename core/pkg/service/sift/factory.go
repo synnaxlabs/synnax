@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -55,19 +54,15 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Device retrieves Sift devices.
-	//
-	// [REQUIRED]
-	Device *device.Service
 	// Status writes the statuses of tasks and devices.
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// Secret reads the API keys of Sift devices and environments.
+	// Secret reads the API keys of Sift environments.
 	//
 	// [REQUIRED]
 	Secret *secret.Service
-	// Environments holds the typed Sift environments that a typed scan task checks.
+	// Environments holds the Sift environments that tasks and uploads send to.
 	//
 	// [REQUIRED]
 	Environments *environment.Service
@@ -111,11 +106,6 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL]
 	Retry breaker.Config
-	// Typed is true when the scan task checks the typed Sift environments of its rack
-	// in place of the Sift devices.
-	//
-	// [OPTIONAL] - Defaults to false.
-	Typed bool
 }
 
 var _ config.Config[FactoryConfig] = FactoryConfig{}
@@ -130,12 +120,10 @@ var DefaultFactoryConfig = FactoryConfig{
 func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
-	c.Device = override.Nil(c.Device, other.Device)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Secret = override.Nil(c.Secret, other.Secret)
 	c.Environments = override.Nil(c.Environments, other.Environments)
 	c.Certificate = override.Nil(c.Certificate, other.Certificate)
-	c.Typed = c.Typed || other.Typed
 	c.Ranger = override.Nil(c.Ranger, other.Ranger)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Framer = override.Nil(c.Framer, other.Framer)
@@ -154,7 +142,6 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 func (c FactoryConfig) Validate() error {
 	v := validate.New("sift.factory")
 	v.NotNil("db", c.DB)
-	v.NotNil("device", c.Device)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
 	v.NotNil("environments", c.Environments)
@@ -510,36 +497,17 @@ func (f *Factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 	if err := validateScanConfig(&cfg); err != nil {
 		return nil, false, err
 	}
-	if f.cfg.Typed {
-		st, err := driver.NewScanTask(driver.ScanTaskConfig[
-			environment.Key,
-			environment.Environment,
-			environment.StatusDetails,
-		]{
-			Instrumentation:    f.cfg.Child("scan"),
-			Scanner:            environmentScanner{cfg: f.cfg},
-			DB:                 f.cfg.DB,
-			Status:             f.cfg.Status,
-			Channel:            f.cfg.Channel,
-			Resources:          environmentResources(f.cfg.Environments, t.Rack),
-			ReachableMessage:   "Connected to Sift",
-			UnreachableMessage: "Failed to connect to Sift",
-			Task:               t,
-			Interval:           cfg.Rate.Period().Duration(),
-			CheckTimeout:       f.cfg.Timeout.Duration(),
-		})
-		if err != nil {
-			return nil, false, err
-		}
-		return st, !cfg.Disabled, nil
-	}
-	st, err := driver.NewScanTask(driver.DeviceScanTaskConfig{
+	st, err := driver.NewScanTask(driver.ScanTaskConfig[
+		environment.Key,
+		environment.Environment,
+		environment.StatusDetails,
+	]{
 		Instrumentation:    f.cfg.Child("scan"),
 		Scanner:            scanner{cfg: f.cfg, rack: t.Rack},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
 		Channel:            f.cfg.Channel,
-		Resources:          driver.DeviceResources(f.cfg.Device, Make, t.Rack),
+		Resources:          environmentResources(f.cfg.Environments, t.Rack),
 		ReachableMessage:   "Connected to Sift",
 		UnreachableMessage: "Failed to connect to Sift",
 		Task:               t,

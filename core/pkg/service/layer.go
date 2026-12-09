@@ -1045,11 +1045,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			opcua.PasswordReference(l.Secret),
 			opcua.CertificateReference(l.Certificate),
 		},
-		Properties: map[string]func(msgpack.EncodedJSON) error{
-			serial.Make: device.CheckProperties[serial.Properties](),
-			tcp.Make:    device.CheckProperties[tcp.Properties](),
-			udp.Make:    device.CheckProperties(udp.Properties.CheckLocal),
-		},
+		Properties: map[string]func(msgpack.EncodedJSON) error{},
 	}); !ok(err, l.Device) {
 		return nil, err
 	}
@@ -1373,6 +1369,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.Group.BuiltinDeleteMigration(),
 			rangeAliasDropMigration,
 			l.PagerDuty.SecretMigration(taskNames(l.Task)),
+			l.Sift.DeviceMigration(l.Device),
 			l.Kafka.ICDMigration(taskNames(l.Task)),
 			l.Kafka.WriteICDMigration(taskNames(l.Task)),
 			l.Kafka.DeviceMigration(l.Device),
@@ -1380,6 +1377,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.HTTP.WriteICDMigration(taskNames(l.Task)),
 			l.HTTP.DeviceMigration(l.Device),
 			l.MQTT.ICDMigration(taskNames(l.Task)),
+			l.MQTT.DeviceMigration(l.Device),
 			l.Channel.UntypedDeleteMigration(),
 			clearUnissuedChannelLinks(
 				l.Schematic,
@@ -1391,6 +1389,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newArcTextMigration(storedArcConfig),
 			newRenameReport(l.Resource, l.Status),
 			device.PolicyMigration(l.RBAC.Policy, l.Resource, movedDevices),
+			l.Device.DropMigration(l.RBAC.Policy, can.Make),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -1463,7 +1462,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	mqttFactory, err := mqtt.OpenFactory(mqtt.FactoryConfig{
 		Instrumentation: cfg.Child("mqtt"),
 		DB:              cfg.Distribution.DB,
-		Device:          l.Device,
+		Brokers:         l.MQTT.Brokers,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
 		Channel:         l.Channel,
 		Framer:          l.Framer,
 		Status:          l.Status,
@@ -1475,7 +1476,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	siftFactory, err := sift.OpenFactory(sift.FactoryConfig{
 		Instrumentation: cfg.Child("sift"),
 		DB:              cfg.Distribution.DB,
-		Device:          l.Device,
 		Status:          l.Status,
 		Secret:          l.Secret,
 		Environments:    l.Sift.Environments,
@@ -1586,10 +1586,11 @@ var rackedDevices = []resource.Type{
 	resource.TypeCANBus,
 }
 
-// movedDevices are the resource types that legacy devices move into. A device moves
-// when its service opens, or in a Composition migration that runs before the policy
-// migration. The policy migration runs once per store, so the list must be complete
-// before a stable release ships it.
+// movedDevices are the resource types that a policy on every legacy device also
+// covers: the types that legacy devices move into, and UDP sockets, which replace UDP
+// devices. A device moves when its service opens, or in a Composition migration that
+// runs before the policy migration. The policy migration runs once per store, so the
+// list must be complete before a stable release ships it.
 var movedDevices = []resource.Type{
 	resource.TypeNIChassis,
 	resource.TypeNIDevice,
@@ -1601,6 +1602,11 @@ var movedDevices = []resource.Type{
 	resource.TypeLabjackDevice,
 	resource.TypeKafkaCluster,
 	resource.TypeHTTPServer,
+	resource.TypeMqttBroker,
+	resource.TypeSiftEnvironment,
+	resource.TypeSerialPort,
+	resource.TypeTCPServer,
+	resource.TypeUDPSocket,
 }
 
 // typedDevices are the resource types of the devices whose tables hold their own
@@ -1612,8 +1618,10 @@ var typedDevices = []resource.Type{
 	resource.TypeLabjackDevice,
 	resource.TypeHTTPServer,
 	resource.TypeEtherCATSlave,
+	resource.TypeMqttBroker,
 	resource.TypeTCPServer,
 	resource.TypeSerialPort,
+	resource.TypeUDPSocket,
 	resource.TypeCANBus,
 }
 

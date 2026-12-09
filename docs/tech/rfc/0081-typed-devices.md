@@ -475,16 +475,14 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    chassis or a device by `is_chassis`.
 2. Write each typed row under the UUIDv5 of its legacy key, in one fixed namespace, so
    later migrations compute the same key with no stored map. A row with an unknown make
-   or undecodable properties is quarantined under `sy_device_quarantine/<key>` with a
-   warning, never dropped and never fatal, as task v3 does
-   (`core/pkg/service/task/versions/v3/migrate.go:128-155`). The legacy table holds no
-   EtherCAT masters; each slave row carries the master key in `network` and its bus
-   order in `position` (`console/src/feature/ethercat/device/types.ts:155-156`). Slave
-   rows grouped by `rack` and `network` yield one `ethercat.Master` per group, `rack`
-   and `interface` from the group, `slaves` ordered by `position`, and each slave's
-   `master` set to the new key. A master has no legacy key, so its key is the UUIDv5 of
-   its `rack` and `network` in a second namespace. OPC UA and LabJack rows change as
-   follows:
+   or undecodable properties is dropped with a warning that names its key, name, and
+   make, never fatal. The legacy table holds no EtherCAT masters; each slave row carries
+   the master key in `network` and its bus order in `position`
+   (`console/src/feature/ethercat/device/types.ts:155-156`). Slave rows grouped by
+   `rack` and `network` yield one `ethercat.Master` per group, `rack` and `interface`
+   from the group, `slaves` ordered by `position`, and each slave's `master` set to the
+   new key. A master has no legacy key, so its key is the UUIDv5 of its `rack` and
+   `network` in a second namespace. OPC UA and LabJack rows change as follows:
    - Timeouts in ms become `TimeSpan`; 0 takes the default, a lower value the minimum.
    - A user name becomes `username` auth; a password alone becomes `anonymous`, warned.
    - Mode `None` plus a policy is `sign`; secured with no policy gets `Basic256Sha256`.
@@ -492,8 +490,9 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    - A read takes its channel's index; a binding to a missing channel drops, warned.
    - An `ns=` binding is parked in the server's `unresolved` list, warned.
    - `read_node_timeout` carries over; a missing or non-positive one stays absent.
-   - An endpoint without a scheme gains `opc.tcp://`; another bad one is quarantined.
-   - LabJack `model` `LJM_dtT4`-`T8` maps to `t4`-`t8`; a non-`uint32` key quarantines.
+   - An endpoint without a scheme gains `opc.tcp://`; another bad one is dropped.
+   - LabJack `model` `LJM_dtT4`-`T8` maps to `t4`-`t8`; a non-`uint32` key drops the
+     row.
    - LabJack `location` `WIFI` types map to `LJM_ctWIFI`; `TCP`, `ETHERNET`, `NETWORK`
      types to `LJM_ctETHERNET`; anything else to `LJM_ctUSB`.
    - LabJack T7s mapping `AIN48`-`AIN127` get `mux80_attached`; bad identifiers clear.
@@ -501,7 +500,7 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    Modbus rows change as follows:
    - No `transport` is TCP; `*_ms` become spans; `swap_*` become `*_swapped`.
    - TCP `host` and `port` become `address`; port 502 becomes absent. An empty host or
-     port 0 quarantines the row.
+     port 0 drops the row.
    - `requests` becomes `request_policy`. `max_registers` becomes `max_read_registers`
      and `write_codes` becomes `write_function`. A `max_gap` above 125 clamps to 125.
    - A channel key parses (type prefix, address, data type or bit) to a location; a read
@@ -522,7 +521,7 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
      or disables validation when `verify_ssl` is `false`. A missing `verify_ssl` is
      `true`.
    - `location` parses into `address` (`host`, `port`) and `base_path`, or the row is
-     quarantined.
+     dropped.
    - `timeout_ms` clamps to between 10 ms and 1 h; concurrency caps at 64.
    - `max_response_size` is dropped; the Driver default caps each response.
    - Task read fields and write endpoints become bindings; a read with index 0 takes its
@@ -546,8 +545,11 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    scan task resolves them when it connects to the server. For each one it sends a
    `patch.Set` on `config/channels/<key>/node_id` to `/task/dispatch`, outside task
    configure. An empty reference stays absent. A key with no typed row, because its
-   device was quarantined or deleted, is dropped as a missing reference, with a warning.
-5. Delete the legacy table.
+   device was dropped or deleted, is dropped as a missing reference, with a warning.
+5. Delete the legacy table. A row that no move took, such as one of a make a user made
+   up, is dropped with a warning that names its key, name, and make, and so is the
+   status it owns and each policy object that names it. CAN rows stay until the CAN cut
+   moves them.
 
 Steps 1 to 3 are one migration, step 4 is one per integration, and step 5 runs last.
 They are ordered by version, so a 0.59 Core runs all of them on its first start.
@@ -558,7 +560,7 @@ Step 2 moves every plaintext credential into a secret, and fixes MQTT, Kafka, an
   `server_trust` is `validation_disabled` when `verification_skipped` is true, and the
   `ca_file` is dropped; else a `certificate_authority` with `ca_file` as a `file`
   certificate; else `system_roots`. `cert_file` with `key_file` becomes a stored
-  certificate with a secret key. A row whose files are unreadable is quarantined.
+  certificate with a secret key. A row whose files are unreadable is dropped.
 - **MQTT fields**: an empty `client_id` stores the ID derived from the legacy key; a
   password with no user name gives `none` and a warning; `keep_alive` seconds become a
   span, absent 30 s; an empty `host_id` is `passive`; `groups` carry over.
@@ -575,9 +577,9 @@ Step 2 moves every plaintext credential into a secret, and fixes MQTT, Kafka, an
   if one ships them before Phase 21. Serial `port` is `path`, the rest `line`. TCP
   `host` and `port` are `address`. UDP `local_address` and `local_port` become `local`,
   a `""` address and `0` port become absent, and `remote` becomes a `net.Endpoint`. A
-  host that fails its `net` pattern is quarantined, and so is a UDP local host that is
-  not an IP address. Legacy `read` becomes `reads` as it is, and an entry whose channel
-  no longer exists drops with a warning.
+  host that fails its `net` pattern is dropped, and so is a UDP local host that is not
+  an IP address. Legacy `read` becomes `reads` as it is, and an entry whose channel no
+  longer exists drops with a warning.
 - **CAN**: no stable release up to 0.62 has it. The CAN cut still moves each legacy
   `can` row: `port` is `interface`, `read` and `write` are `reads` and `writes`, and the
   rest carry over. CAN task configs take the bus key.
@@ -598,9 +600,9 @@ policy object `{type: "device"}` into the fifteen typed objects and maps a per-k
 
 Each integration service gets specs for create, `dispatch`, a rack move, a slave that
 changes master, refused delete, and cascade. The migration suite seeds shipped rows for
-every make, including one that quarantines and a Kafka `""` record. Driver specs build
-devices from generated structs. Console specs for each make's forms and tree items run
-against the typed client.
+every make, including one that drops and a Kafka `""` record. Driver specs build devices
+from generated structs. Console specs for each make's forms and tree items run against
+the typed client.
 
 ## 5 Prior art
 
@@ -710,8 +712,9 @@ reference, and policy carried forward. A client older than Phase 23 gets a not-f
    index. The trade is real: a slave's position needs its master row.
 8. **Delete refuses on task references and cascades to children**: The rack guard is the
    precedent, and the integration owns both tables.
-9. **Quarantine, not failure, on an undecodable row**: Task v3 is the precedent. A
-   blocked startup over one bad device is worse than one hidden device with a warning.
+9. **Drop, not failure, on a row with no typed home**: A blocked startup over one bad
+   device is worse than one lost device with a warning. A quarantine kept rows that no
+   code reads. The trade is real: the warning log is the only record of the row.
 10. **Per-resource namespaces, no EtherCAT union**: `masters` and `slaves` share almost
     no fields; a union would restore the generic-plus-discriminator shape one level
     down.
@@ -738,6 +741,5 @@ reference, and policy carried forward. A client older than Phase 23 gets a not-f
   under each rack.
 - Whether `rack` on an EtherCAT slave stays a filter column or is read through the
   master.
-- The retention period for quarantined rows.
 - How the OPC UA connect form keeps a pin that the scanner wrote after the form loaded.
 - Binding ownership: whether the resource or the task holds each binding.
