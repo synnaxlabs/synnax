@@ -620,18 +620,17 @@ jobs:
       # them. Other runs restore the cache that only shard 1 saves, so each shard takes
       # every nth suite in path order, and shard 1 builds most of the packages the
       # others import. On Linux and Windows, one link per CPU of a --race --cover Core
-      # suite runs the runner out of memory.
-      - name: Test
+      # suite runs the runner out of memory. The suites build before Ginkgo runs them,
+      # so its timeout does not count a slow build. ginkgo run strips the symbols of
+      # the binaries it builds, but ginkgo build keeps them unless told.
+      - name: Build the Ginkgo suites
+        id: build
         if: ${{ !inputs.warm }}
-        timeout-minutes: 150
         shell: bash
         env:
           FLAGS:
-            ${{ runner.os == 'macOS' && '--procs=2 --compilers=1' || '-p --cover
-            --coverprofile=cover.out --race' }} ${{ runner.os != 'macOS' &&
-            '--compilers=2' || '' }} ${{ inputs.ginkgo_flags }}
-          COUNT: ${{ runner.temp }}/specs/${{ runner.os }}-${{ matrix.shard }}
-          REPORT: ginkgo.json
+            ${{ runner.os == 'macOS' && '--compilers=1' || '--compilers=2 --cover
+            --race' }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
           WARMED: ${{ inputs.warmed && runner.os == 'Linux' }}
@@ -643,8 +642,35 @@ jobs:
             suites=$(go list -f "$SUITE" ./... |
               awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
           fi
+          echo "suites=${suites//$'\n'/ }" >> "$GITHUB_OUTPUT"
           read -ra flags <<< "$FLAGS"
           read -ra suites <<< "${suites//$'\n'/ }"
+          go tool ginkgo build "${flags[@]}" '--ldflags=-s -w' "${suites[@]}"
+        working-directory: ${{ inputs.directory }}
+
+      # A suite that fails to build fails the job, and the suites that built still run.
+      - name: Test
+        if: ${{ !cancelled() && steps.build.outputs.suites != '' }}
+        timeout-minutes: 150
+        shell: bash
+        env:
+          FLAGS:
+            ${{ runner.os == 'macOS' && '--procs=2' || '-p --cover
+            --coverprofile=cover.out' }} ${{ inputs.ginkgo_flags }}
+          COUNT: ${{ runner.temp }}/specs/${{ runner.os }}-${{ matrix.shard }}
+          REPORT: ginkgo.json
+          SUITES: ${{ steps.build.outputs.suites }}
+        run: |
+          read -ra flags <<< "$FLAGS"
+          read -ra names <<< "$SUITES"
+          suites=()
+          for suite in "${names[@]}"; do
+            binary=$suite/$(cd "$suite" && basename "$PWD").test
+            if [[ -f $binary ]]; then
+              suites+=("$binary")
+            fi
+          done
+          ((${#suites[@]} > 0)) || exit 1
           if [[ $FILTERED == true ]]; then
             flags+=("--json-report=$REPORT")
           else
