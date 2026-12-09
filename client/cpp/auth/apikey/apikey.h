@@ -51,8 +51,8 @@ inline std::pair<APIKey, x::errors::Error> from_pb(const grpc::auth::APIKey &pb)
             .key = key,
             .subject = subject_from_pb(pb.subject()),
             .name = pb.name(),
-            .created = x::telem::TimeStamp(pb.created()),
-            .expires = x::telem::TimeStamp(pb.expires()),
+            .created = x::telem::Timestamp(pb.created()),
+            .expires = x::telem::Timestamp(pb.expires()),
         },
         x::errors::NIL,
     };
@@ -64,7 +64,7 @@ struct LongestExpiry {};
 
 /// @brief when a new key stops logging in: the longest the Core allows, a lifetime from
 /// when the Core creates it, or a fixed time.
-using Expiry = std::variant<LongestExpiry, x::telem::TimeSpan, x::telem::TimeStamp>;
+using Expiry = std::variant<LongestExpiry, x::telem::TimeSpan, x::telem::Timestamp>;
 
 /// @brief an API key just created, with the token that holds its secret.
 struct New {
@@ -111,7 +111,7 @@ public:
         if (!subject.is_zero()) subject_to_pb(subject, req.mutable_subject());
         if (const auto *lifetime = std::get_if<x::telem::TimeSpan>(&expiry))
             req.set_lifetime(lifetime->nanoseconds());
-        else if (const auto *at = std::get_if<x::telem::TimeStamp>(&expiry))
+        else if (const auto *at = std::get_if<x::telem::Timestamp>(&expiry))
             req.set_at(at->nanoseconds());
         else
             req.mutable_longest();

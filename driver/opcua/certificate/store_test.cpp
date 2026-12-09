@@ -93,7 +93,7 @@ TEST_F(StoreTest, ListEmpty) {
 
 /// @brief it should list the current identity, then the next one, each with its file.
 TEST_F(StoreTest, ListInOrder) {
-    x::telem::TimeStamp now = x::telem::TimeStamp::now();
+    x::telem::Timestamp now = x::telem::Timestamp::now();
     Store store(StoreConfig{.dir = this->dir, .now = [&] { return now; }});
     const auto current = ASSERT_NIL_P(store.current());
     now = current.certificate.not_after() - 30 * x::telem::DAY;
@@ -188,7 +188,7 @@ TEST_F(StoreTest, RenewOutsideWindow) {
 /// @brief it should issue the next identity inside the renewal window and keep using
 /// the current one.
 TEST_F(StoreTest, RenewInsideWindow) {
-    x::telem::TimeStamp now = x::telem::TimeStamp::now();
+    x::telem::Timestamp now = x::telem::Timestamp::now();
     Store store(StoreConfig{.dir = this->dir, .now = [&] { return now; }});
     const auto current = ASSERT_NIL_P(store.current());
     now = current.certificate.not_after() - 30 * x::telem::DAY;
@@ -205,7 +205,7 @@ TEST_F(StoreTest, RenewInsideWindow) {
 
 /// @brief it should switch to the next identity on promote and delete the old one.
 TEST_F(StoreTest, Promote) {
-    x::telem::TimeStamp now = x::telem::TimeStamp::now();
+    x::telem::Timestamp now = x::telem::Timestamp::now();
     Store store(StoreConfig{.dir = this->dir, .now = [&] { return now; }});
     const auto old = ASSERT_NIL_P(store.current());
     now = old.certificate.not_after() - 30 * x::telem::DAY;
@@ -225,10 +225,10 @@ TEST_F(StoreTest, Promote) {
 
 /// @brief it should switch to the next identity when the current one expires.
 TEST_F(StoreTest, SwitchAtExpiry) {
-    const auto start = x::telem::TimeStamp::now();
+    const auto start = x::telem::Timestamp::now();
     Store short_lived(StoreConfig{.dir = this->dir, .validity = 10 * x::telem::DAY});
     const auto old = ASSERT_NIL_P(short_lived.current());
-    x::telem::TimeStamp now = start + 5 * x::telem::DAY;
+    x::telem::Timestamp now = start + 5 * x::telem::DAY;
     Store store(
         StoreConfig{
             .dir = this->dir,
@@ -249,7 +249,7 @@ TEST_F(StoreTest, SwitchAtExpiry) {
 
 /// @brief it should replace an expired identity when no next one exists.
 TEST_F(StoreTest, ReplaceExpired) {
-    x::telem::TimeStamp now = x::telem::TimeStamp::now();
+    x::telem::Timestamp now = x::telem::Timestamp::now();
     Store store(StoreConfig{.dir = this->dir, .now = [&] { return now; }});
     const auto old = ASSERT_NIL_P(store.current());
     now = old.certificate.not_after() + x::telem::DAY;
@@ -261,7 +261,7 @@ TEST_F(StoreTest, ReplaceExpired) {
 
 /// @brief it should replace the current and next identities on regenerate.
 TEST_F(StoreTest, Regenerate) {
-    x::telem::TimeStamp now = x::telem::TimeStamp::now();
+    x::telem::Timestamp now = x::telem::Timestamp::now();
     Store store(StoreConfig{.dir = this->dir, .now = [&] { return now; }});
     const auto old = ASSERT_NIL_P(store.current());
     now = old.certificate.not_after() - 30 * x::telem::DAY;

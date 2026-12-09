@@ -594,7 +594,7 @@ public:
     /// @returns the warning to show after a run of the task manager failed with err at
     /// now.
     task::RackWarning
-    failed(const x::errors::Error &err, const x::telem::TimeStamp now) {
+    failed(const x::errors::Error &err, const x::telem::Timestamp now) {
         const auto w = this->wait.failed(err, now);
         this->warning = {.message = w.message, .description = w.description};
         return this->warning;
@@ -603,7 +603,7 @@ public:
     /// @returns the warning to show after a run reached the Core at now. It clears once
     /// the run lasts the delay, so a run that fails sooner keeps it without a flicker.
     /// A license warning clears at once.
-    task::RackWarning reached(const x::telem::TimeStamp now) {
+    task::RackWarning reached(const x::telem::Timestamp now) {
         this->wait.opened(now);
         this->warning.clears_at = this->wait.ends_at();
         return this->warning;

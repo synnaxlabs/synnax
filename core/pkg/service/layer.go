@@ -13,6 +13,8 @@ package service
 
 import (
 	"context"
+	"crypto/hkdf"
+	"crypto/sha256"
 	"fmt"
 	"io/fs"
 	nethttp "net/http"
@@ -256,6 +258,9 @@ func (c LayerConfig) Validate() error {
 // The service layer wraps the distribution layer to provide the core services of
 // synnax that do not require network awareness.
 type Layer struct {
+	// IdempotencySecret is the key that the API hashes each keyed create with. It is
+	// derived from LayerConfig.SecretsKey, so it stays the same across restarts.
+	IdempotencySecret []byte
 	// Group is for grouping related resources.
 	Group *group.Service
 	// User is the service for registering and retrieving information about users.
@@ -460,6 +465,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		}
 	}
 	l = &Layer{}
+	if l.IdempotencySecret, err = hkdf.Key(
+		sha256.New,
+		cfg.SecretsKey[:],
+		nil,
+		"synnax idempotency",
+		sha256.Size,
+	); err != nil {
+		return nil, err
+	}
 	cleanup, ok := service.NewOpener(ctx, &l.closer)
 	defer func() { err = cleanup(err) }()
 	// The migrations of the tables below read the ontology of an upgraded store, and

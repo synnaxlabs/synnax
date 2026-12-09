@@ -65,7 +65,7 @@ TEST(TestAPIKeyClient, RetrieveReadsExpiry) {
     expiring->set_expires(42);
     auto *never = res.add_keys();
     never->set_key(x::uuid::create().to_string());
-    never->set_expires(x::telem::TIME_STAMP_MAX.nanoseconds());
+    never->set_expires(x::telem::TIMESTAMP_MAX.nanoseconds());
     const auto client = client_with(
         nullptr,
         std::make_unique<freighter::testutil::UnaryClient<
@@ -74,8 +74,8 @@ TEST(TestAPIKeyClient, RetrieveReadsExpiry) {
     );
     const auto keys = ASSERT_NIL_P(client.retrieve());
     ASSERT_EQ(keys.size(), 2);
-    ASSERT_EQ(keys[0].expires, x::telem::TimeStamp(42));
-    ASSERT_EQ(keys[1].expires, x::telem::TIME_STAMP_MAX);
+    ASSERT_EQ(keys[0].expires, x::telem::Timestamp(42));
+    ASSERT_EQ(keys[1].expires, x::telem::TIMESTAMP_MAX);
 }
 
 namespace {
@@ -109,6 +109,6 @@ TEST(TestAPIKeyClient, CreateSendsLifetime) {
 
 /// @brief it should send a time.
 TEST(TestAPIKeyClient, CreateSendsTime) {
-    ASSERT_EQ(sent(x::telem::TimeStamp(42)).at(), 42);
+    ASSERT_EQ(sent(x::telem::Timestamp(42)).at(), 42);
 }
 }

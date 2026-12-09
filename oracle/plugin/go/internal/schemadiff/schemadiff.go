@@ -561,9 +561,9 @@ func droppedEqual(
 		Equal(droppedFields(next, newBases, newTable))
 }
 
-// droppedFields returns the names of the persisted base fields that form drops and
-// does not declare again. A dropped memory-only field, or one the struct declares
-// again, leaves the stored shape as it was.
+// droppedFields returns the names of the persisted base fields that form drops and does
+// not declare again. A dropped memory-only field, or one the struct declares again,
+// leaves the stored shape as it was.
 func droppedFields(
 	form resolution.StructForm,
 	bases []resolution.TypeRef,

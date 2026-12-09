@@ -65,8 +65,8 @@ struct Saved {
 std::string rack_token(const std::optional<x::telem::TimeSpan> &lifetime) {
     const auto admin = new_test_client();
     const auto rack = ASSERT_NIL_P(admin.racks.create("key renewal"));
-    auto expires = x::telem::TIME_STAMP_MAX;
-    if (lifetime) expires = x::telem::TimeStamp::now() + *lifetime;
+    auto expires = x::telem::TIMESTAMP_MAX;
+    if (lifetime) expires = x::telem::Timestamp::now() + *lifetime;
     const auto created = ASSERT_NIL_P(
         admin.api_keys.create("renewed", synnax::rack::resource_id(rack.key), expires)
     );
@@ -223,7 +223,7 @@ TEST(KeyRenewerTest, ReportsKeyRefusedAfterSave) {
     const auto created = ASSERT_NIL_P(admin.api_keys.create(
         "renewed",
         synnax::rack::resource_id(rack.key),
-        x::telem::TimeStamp::now() + 2 * x::telem::SECOND
+        x::telem::Timestamp::now() + 2 * x::telem::SECOND
     ));
     std::atomic<int> saves = 0;
     const auto alert = std::make_shared<status::Alert>();

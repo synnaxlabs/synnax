@@ -22,7 +22,7 @@ namespace {
 const std::string LOGIN_HINT = "Run synnax-driver login to give the Driver a new key.";
 
 bool never_expires(const synnax::auth::apikey::APIKey &key) {
-    return key.expires == x::telem::TIME_STAMP_MAX;
+    return key.expires == x::telem::TIMESTAMP_MAX;
 }
 
 std::string expiry_text(const synnax::auth::apikey::APIKey &key) {
@@ -185,7 +185,7 @@ void Renewer::run() {
     while (key && !never_expires(*key)) {
         const auto lifetime = key->expires - key->created;
         const auto renew_at = key->expires - lifetime * this->cfg.renew_lead;
-        this->breaker.wait_for(renew_at - x::telem::TimeStamp::now());
+        this->breaker.wait_for(renew_at - x::telem::Timestamp::now());
         if (!this->breaker.running()) return;
         if (!this->save) {
             LOG(WARNING) << "[api_key] the API key expires at "

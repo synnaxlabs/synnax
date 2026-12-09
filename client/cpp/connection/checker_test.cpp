@@ -33,7 +33,7 @@ grpc::connectivity::CheckResponse make_response(
     res.set_cluster_key(cluster_key);
     res.set_node_version(node_version);
     res.set_node_time(
-        node_time != 0 ? node_time : x::telem::TimeStamp::now().nanoseconds()
+        node_time != 0 ? node_time : x::telem::Timestamp::now().nanoseconds()
     );
     return res;
 }
@@ -86,7 +86,7 @@ TEST(TestChecker, FailedOnError) {
 }
 
 TEST(TestChecker, ClockSkewExceeded) {
-    auto far_future = x::telem::TimeStamp::now() + x::telem::HOUR;
+    auto far_future = x::telem::Timestamp::now() + x::telem::HOUR;
     auto res = make_response("test-cluster", "0.54.0", far_future.nanoseconds());
     auto mock = mock_client(res);
     auto checker = Checker(
@@ -159,7 +159,7 @@ public:
         google::protobuf::Empty &,
         const freighter::SendOptions &
     ) override {
-        const auto start = x::telem::TimeStamp::now();
+        const auto start = x::telem::Timestamp::now();
         std::unique_lock lock(this->mu);
         const auto call = ++this->calls;
         if (call == 2) {
@@ -168,7 +168,7 @@ public:
             this->cv.wait(lock, [this] { return this->third_done; });
         }
         lock.unlock();
-        const auto end = x::telem::TimeStamp::now();
+        const auto end = x::telem::Timestamp::now();
         auto res = make_response("test-cluster", "0.54.0", 0);
         res.set_node_time((start + (end - start) / 2).nanoseconds());
         if (call == 3) {
