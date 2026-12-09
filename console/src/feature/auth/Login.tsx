@@ -260,6 +260,8 @@ export const Login = (): ReactElement => {
     unfinished.current = null;
   };
   const [inviteRevealed, setInviteRevealed] = useState(linked != null);
+  // only a provider redeems an invite, so the password form steps aside
+  const passwordShown = passwordAccepted && !inviteRevealed;
   const [inviteCode, setInviteCode] = useState(linked?.code ?? "");
   const mounted = useRef(false);
   useEffect(() => {
@@ -383,8 +385,8 @@ export const Login = (): ReactElement => {
         />
       ) : (
         <Flex.Box y gap="huge" className={CSS.BE("login", "form")} grow>
-          {/* an invite from a link is for its Core alone */}
-          {servingCore == null && linked == null && (
+          {/* an invite has its own way back */}
+          {servingCore == null && !inviteRevealed && (
             <Button.Button
               variant="text"
               className={CSS.BE("login", "back")}
@@ -407,7 +409,29 @@ export const Login = (): ReactElement => {
             >
               <PlatformShell.Mark />
               <Flex.Box y align="center" gap="medium" full="x">
-                {passwordAccepted ? (
+                {inviteOffered && inviteRevealed && (
+                  <Input.Item label="Invite code" full="x" padHelpText>
+                    {linked == null ? (
+                      <Input.Text
+                        value={inviteCode}
+                        onChange={setInviteCode}
+                        size="large"
+                        full="x"
+                        autoFocus
+                      />
+                    ) : (
+                      <Input.Text
+                        value={linked.code}
+                        onChange={() => {}}
+                        size="large"
+                        full="x"
+                        area
+                        readOnly
+                      />
+                    )}
+                  </Input.Item>
+                )}
+                {passwordShown ? (
                   // A form, so Enter in either field logs in.
                   <Flex.Box
                     el="form"
@@ -454,7 +478,7 @@ export const Login = (): ReactElement => {
                     </Flex.Box>
                   )
                 )}
-                {passwordAccepted && providers.length > 0 && (
+                {passwordShown && providers.length > 0 && (
                   <Flex.Box x align="center" gap="small" full="x">
                     <Divider.Divider x grow />
                     <Text.Text level="small" color={8}>
@@ -469,23 +493,6 @@ export const Login = (): ReactElement => {
                     message="Provider login needs HTTPS"
                     description="The browser can only log in through a provider on a page served over HTTPS. Open the Console over HTTPS, or use the desktop Console."
                   />
-                )}
-                {inviteOffered && inviteRevealed && (
-                  <Input.Item label="Invite code" full="x" padHelpText>
-                    {linked == null ? (
-                      <Input.Text
-                        value={inviteCode}
-                        onChange={setInviteCode}
-                        size="large"
-                        full="x"
-                        autoFocus
-                      />
-                    ) : (
-                      <Text.Text level="p" color={10} overflow="fade">
-                        {linked.code}
-                      </Text.Text>
-                    )}
-                  </Input.Item>
                 )}
                 {providersShown && (
                   <Flex.Box
