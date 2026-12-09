@@ -54,6 +54,12 @@ A rule that uses none of these words is a SHOULD rule.
 
 - When you open a PR, you MUST check that it shows only its own commits.
 
+<!-- R-91d349 inherited patrick -->
+
+- You MUST NOT force-push a pushed branch, or rebase or amend its pushed commits. Add
+  commits, merge the base in (the parent, for a stacked child), and push with a plain
+  `git push`.
+
 <!-- R-7f53a8 ruled Q2149 -->
 
 - You MUST NOT put customer names, their people, or their deployment details in anything
@@ -134,8 +140,9 @@ package or needing broader context:
 
 <!-- R-63566e ruled Q2149 -->
 
-- Before you push, you SHOULD run the checks of each language you touched. Each
-  language's guide lists them.
+- You SHOULD push as soon as a change is coherent, so the PR opens early. Before you
+  mark it ready or queue it, you SHOULD run the checks of each language you touched.
+  Each language's guide lists them. Push each fix as a new commit.
 
 ### Naming
 
@@ -352,6 +359,19 @@ The full text of principles 1 to 7 is in `docs/agents/architecture.md`, 8 and 9 
 - When the root fix would be a deep rework for a narrow problem, you SHOULD take the
   narrow fix, as long as it fails loudly.
 
+<!-- R-5393ed inherited patrick -->
+
+- A flake is a bug. When CI fails on a flake that its PR did not cause, you SHOULD start
+  its fix at once, even after one failure. First check that the failed run held the
+  fixes on `main`: a stacked PR's CI merges into its parent, not `main`. When a queued
+  PR fails on a flake, rerun its failed jobs (`gh run rerun <id> --failed`); a dequeue
+  restarts CI for each entry behind it.
+
+<!-- R-dda20b inherited patrick -->
+
+- The second flake fix in one test file SHOULD remove the wall-clock wait or the race,
+  not raise a timeout.
+
 ### Product
 
 <!-- R-31ec68 ruled Q2149 -->
@@ -472,9 +492,10 @@ replace them in that maintainer's own sessions; they stay as written for everyon
   an open PR, you SHOULD stack it at once as a native GitHub stack: branch from the
   parent, run `gh pr create --base <parent branch>`, then
   `gh stack link <parent> <child>`. A base branch alone is not a stack. When the parent
-  merges, GitHub rebases the child onto `main`; restack only if it then conflicts.
-  Auto-merge skips every PR in a stack, so queue each `review/bot` PR with
-  `gh stack merge <pr>` once it passes the gate.
+  merges, GitHub rebases the child onto `main`; if it then conflicts, merge `main` in.
+  Auto-merge skips every PR in a stack. Once each layer from the bottom up to a PR
+  passes the gate, queue them all with one `gh stack merge <that pr>`, not layer by
+  layer. The author queues a `review/human` layer.
 
 <!-- R-6db601 inherited patrick -->
 
