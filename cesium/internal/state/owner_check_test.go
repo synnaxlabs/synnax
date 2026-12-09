@@ -74,7 +74,7 @@ var _ = Describe("State owner check", func() {
 	})
 
 	It("Should seal every open segment of a key after a takeover and a close", func() {
-		// The clock is more than 7 days past both segments, so a switch seals each one
+		// The clock is more than 7 days past each segment, so a switch seals each one
 		// that no writer holds.
 		now = 100 + telem.TimeStamp(7*telem.Day) + 1
 		s, a := start(head(1, 1))
@@ -84,12 +84,29 @@ var _ = Describe("State owner check", func() {
 		second := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
 			Keys: keys, Clock: 9, Start: 10, Bounded: true,
 		}))
+		// The clock stores the stamps at 10 and 100 that the commits of both writers
+		// use.
+		clock := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+			Keys: []state.WriterKey{{Key: 9, DataType: 4}}, Clock: 9, Start: 10,
+		}))
+		ic := MustSucceed(clock.NewSegment(9))
+		n := MustSucceed(clock.NewAlignment())
+		cc := commit(2, n, 0, 10, 100, slot(ic, 16))
+		Expect(clock.Commit(cc)).To(Succeed())
 		ia, ib := MustSucceed(first.NewSegment(5)), MustSucceed(second.NewSegment(5))
-		ca := commit(1, MustSucceed(first.NewAlignment()), 0, 100, 100, slot(ia, 8))
-		cb := commit(1, MustSucceed(second.NewAlignment()), 0, 10, 10, slot(ib, 8))
+		ca := commit(1, n, 1, 100, 100, slot(ia, 8))
+		cb := commit(1, n, 0, 10, 10, slot(ib, 8))
 		Expect(first.Commit(ca)).To(Succeed())
 		Expect(second.Commit(cb)).To(Succeed())
-		Expect(a.durable([]log.Record{create(ia), create(ib), ca, cb})).To(Succeed())
+		Expect(a.durable([]log.Record{
+			&log.Create{Segment: ic, Key: 9, Clock: 9, Version: 1, DataType: 4},
+			cc,
+			create(ia),
+			create(ib),
+			ca,
+			cb,
+		})).To(Succeed())
+		Expect(clock.Close()).To(Succeed())
 		Expect(first.Close()).To(Succeed())
 		Expect(second.Close()).To(Succeed())
 		later := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
@@ -101,7 +118,7 @@ var _ = Describe("State owner check", func() {
 		for i, seal := range seals {
 			ids[i] = seal.Segment
 		}
-		Expect(ids).To(ConsistOf(ia, ib))
+		Expect(ids).To(ConsistOf(ia, ib, ic))
 	})
 
 	It("Should never give out segment 0", func() {
