@@ -259,6 +259,8 @@ jobs:
           variants=(
             "v5-sync:0:2000:8:1:0:50:1"
             "adapt:0:200:4:1:0:50:1"
+            "adapt1ms:0:1000:4:1:0:50:1"
+            "late1:1000:2000:8:1:0:50:2"
           )
           micro="$RUNNER_TEMP/micro.txt"
           for _ in $(seq "$ROUNDS"); do

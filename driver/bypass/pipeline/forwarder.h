@@ -329,6 +329,11 @@ class Forwarder {
             this->backlog_ops.fetch_add(1, std::memory_order_relaxed);
             this->backlog_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
         }
+        if (this->stalled_ops.load(std::memory_order_relaxed) > 0 &&
+            now.time_since_epoch().count() -
+                    this->progressed.load(std::memory_order_relaxed) >=
+                this->stall().count())
+            this->stalled_ops.fetch_add(1, std::memory_order_relaxed);
         if (!this->reachable || this->backlog_ops.load(std::memory_order_relaxed) > 0 ||
             this->stalled_ops.load(std::memory_order_relaxed) > 0)
             this->unpaced_ops.fetch_add(1, std::memory_order_relaxed);
@@ -674,7 +679,7 @@ class Forwarder {
             );
             const auto stall = this->stall();
             if (std::chrono::steady_clock::now() - last >= stall) {
-                if (STALL_BACKLOG) {
+                if (STALL_BACKLOG && this->stalled_ops.load() == 0) {
                     this->unpaced_ops = this->queue_ops.load();
                     this->stalled_ops = this->queue_ops.load();
                 }
