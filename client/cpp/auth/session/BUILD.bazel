@@ -24,6 +24,19 @@ cc_library(
 cc_test(
     name = "session_test",
     srcs = ["session_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":session",
+        "//client/cpp:synnax",
+        "//client/cpp/testutil",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "client_test",
+    srcs = ["client_test.cpp"],
     deps = [
         ":session",
         "//freighter/cpp/testutil",
