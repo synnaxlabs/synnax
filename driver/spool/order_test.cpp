@@ -75,6 +75,21 @@ TEST(OrderTest, BlocksAnOpenBeforeTheFirstMarkOfTheOwner) {
     ASSERT_TRUE(order.blocked_open(a, {7}, at(100)));
 }
 
+/// @brief it should compare a channel without a mark of the owner with the earliest
+/// mark of the owner for another forwarder, so an owner that waits for it can open.
+TEST(OrderTest, OpensBeforeLaterMarksOnChannelsItHasNotWritten) {
+    Order order;
+    const auto a = order.owner();
+    const auto b = order.owner();
+    order.mark_segment(1, a, 1, at(30));
+    order.mark_segment(1, a, 2, at(30));
+    order.mark_segment(2, b, 1, at(20));
+    ASSERT_FALSE(order.blocked_open(b, {1, 2}, at(100)));
+    ASSERT_TRUE(order.blocked_open(a, {1, 2}, at(100)));
+    order.mark_segment(3, Order::DRAINER, 2, at(50));
+    ASSERT_TRUE(order.blocked_open(b, {1, 2}, at(100)));
+}
+
 /// @brief it should remove the change marks of one id or of one owner.
 TEST(OrderTest, RemovesChangeMarks) {
     Order order;
