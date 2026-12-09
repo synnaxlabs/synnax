@@ -285,12 +285,12 @@ class Sweep:
         self._issue_text: dict[int, str] = {}
         # The issues whose comments are in _issue_text.
         self._read: set[int] = set()
-        # The times each issue recorded a failure: when it opened, and each comment.
-        self._failed_at: dict[int, list[datetime]] = {}
-        self._opened: dict[int, datetime] = {}
-        # The merge queue runs before the window, and their jobs.
-        self._lookback: list[Run] | None = None
-        self._jobs: dict[int, list[Job]] = {}
+        # The failures each issue recorded, as the time and the text: its body, and
+        # each comment of a later failure.
+        self._records: dict[int, list[tuple[datetime, str]]] = {}
+        self._bodies: dict[int, str] = {}
+        # The merge queue runs before the window, sorted.
+        self._lookback: dict[int, list[Failure]] | None = None
         self._fix_prs: list[dict[str, Any]] | None = None
         # The keys of the issues this sweep filed, which make no test known.
         self._filed: set[str] = set()
@@ -367,10 +367,10 @@ class Sweep:
                 if match:
                     self._issues[match.group(1)] = row["number"]
                     self._issue_text[row["number"]] = row["body"]
+                    self._bodies[row["number"]] = row["body"]
                     if row.get("created_at"):
                         opened = _time(row["created_at"])
-                        self._opened[row["number"]] = opened
-                        self._failed_at[row["number"]] = [opened]
+                        self._records[row["number"]] = [(opened, row["body"])]
         return self._issues
 
     def _names(self, number: int, url: str) -> bool:
@@ -385,10 +385,10 @@ class Sweep:
                 body = c["body"] or ""
                 self._issue_text[number] = self._issue_text.get(number, "") + body
                 if body.startswith(AGAIN):
-                    times = self._failed_at.setdefault(number, [])
-                    times.append(_time(c["created_at"]))
+                    records = self._records.setdefault(number, [])
+                    records.append((_time(c["created_at"]), body))
             self._read.add(number)
-        return url in self._issue_text[number]
+        return _links(self._issue_text[number], url)
 
     def issue_prs(self, key: str) -> set[int]:
         """Returns the pull requests of the merge groups that the issue of key links."""
@@ -399,44 +399,50 @@ class Sweep:
             self._names(number, "")
         return {int(n) for n in _QUEUE_PR.findall(self._issue_text.get(number, ""))}
 
-    def rate(self, key: str, since: datetime, until: datetime) -> int:
-        """Returns how many failures the open issue of key recorded from since to
-        until."""
+    def rate(self, key: str, since: datetime, jobs: set[str]) -> int:
+        """Returns how many failures the open issue of key recorded since since, not
+        counting the records that link one of jobs."""
         number = self.issues().get(key)
         if not number:
             return 0
         self._names(number, "")
-        return sum(1 for t in self._failed_at.get(number, []) if since <= t < until)
+        return sum(
+            1
+            for t, text in self._records.get(number, [])
+            if t >= since and not any(_links(text, j) for j in jobs)
+        )
 
-    def opened_since(self, key: str, since: datetime) -> bool:
-        """Returns True if the issue of key opened at or after since, which includes
-        the issues that this sweep filed."""
+    def opened_for(self, key: str, jobs: set[str]) -> bool:
+        """Returns True if the issue of key opened for one of jobs: this sweep filed it,
+        or a sweep that failed before its Slack post did."""
         if key in self._filed:
             return True
-        opened = self._opened.get(self.issues().get(key) or 0)
-        return opened is not None and opened >= since
+        body = self._bodies.get(self.issues().get(key) or 0, "")
+        return any(_links(body, j) for j in jobs)
 
-    def queue_prs(self, name: str, since: datetime, until: datetime) -> set[int]:
-        """Returns the pull requests whose merge groups failed the job name in runs
-        that ended from since to until."""
+    def queue_prs(self, group: str, since: datetime, until: datetime) -> set[int]:
+        """Returns the pull requests whose merge groups had a new failure of group in
+        the runs that ended from since to until. It skips a run it cannot read."""
         if self._lookback is None:
-            self._lookback = [
-                r
-                for r in self.runs(since, until)
-                if r["event"] == "merge_group" and _QUEUE.match(r["head_branch"] or "")
-            ]
-        prs = set()
-        for run in self._lookback:
-            if run["id"] not in self._jobs:
-                self._jobs[run["id"]] = self.jobs(run["id"])
-            if any(
-                j["name"] == name and j["conclusion"] in FAILED
-                for j in self._jobs[run["id"]]
-            ):
-                match = _QUEUE.match(run["head_branch"])
-                if match:
-                    prs.add(int(match.group(1)))
-        return prs
+            self._lookback = {}
+            try:
+                runs = self.runs(since, until)
+            except subprocess.CalledProcessError as e:
+                print(f"Runs before the window: {e}", file=sys.stderr)
+                runs = []
+            for run in runs:
+                if run["event"] != "merge_group":
+                    continue
+                try:
+                    self._lookback[run["id"]] = self.sort(run)
+                except subprocess.CalledProcessError as e:
+                    print(f"Run {run['id']}: {e}", file=sys.stderr)
+        return {
+            f.pr
+            for failures in self._lookback.values()
+            for f in failures
+            if f.pr and f.category == "new" and f.group() == group
+        }
 
     def fix_pr(self, test: FailedTest) -> int | None:
         """Returns an open pull request whose title names a flake and, as a whole word,
@@ -670,15 +676,16 @@ def sweep(
 def _alert(
     failures: list[Failure], sweeper: Sweep, since: datetime, until: datetime
 ) -> None:
-    """Marks the failures that a person should act on, which Slack posts. Only a
-    successful sweep moves the window, and it posts before it ends. So an issue,
-    comment or link written at or after since came from a sweep that failed before
-    its post, and the failure is judged as if this sweep wrote it."""
+    """Marks the failures that a person should act on, which Slack posts. An issue or
+    comment that links a job of this sweep came from this sweep, or from a sweep that
+    failed before its Slack post, so it counts as this sweep's own."""
     fresh: dict[str, int] = {}
+    jobs: dict[str, set[str]] = {}
     prs: dict[str, set[int]] = {}
     for f in failures:
         if f.test and f.category == "known":
             fresh[f.group()] = fresh.get(f.group(), 0) + 1
+            jobs.setdefault(f.group(), set()).add(f.job["html_url"])
         if f.pr:
             prs.setdefault(f.group(), set()).add(f.pr)
     for f in failures:
@@ -691,21 +698,26 @@ def _alert(
             group = prs[f.group()]
             if len(group) == 1:
                 lookback = since - QUEUE_LOOKBACK
-                group |= sweeper.queue_prs(f.job["name"], lookback, since)
+                group |= sweeper.queue_prs(f.group(), lookback, since)
             f.alert = len(group) > 1
             continue
         if not f.test:
             continue
         key = f.test.key()
-        if sweeper.opened_since(key, since):
+        if sweeper.opened_for(key, jobs[key]):
             f.alert = sweeper.fix_pr(f.test) is None
             continue
-        before = sweeper.rate(key, until - RATE_WINDOW, since)
+        before = sweeper.rate(key, until - RATE_WINDOW, jobs[key])
         after = before + fresh[key]
         if before < RATE <= after:
             f.alert = True
             hours = int(RATE_WINDOW.total_seconds() // 3600)
             f.note += f"; failed {after} times in {hours} hours"
+
+
+def _links(text: str, url: str) -> bool:
+    """Returns True if the Markdown text links url."""
+    return f"({url})" in text
 
 
 def _slack(text: str) -> str:

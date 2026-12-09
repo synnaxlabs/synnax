@@ -350,7 +350,7 @@ class TestSweep:
                 r"ci\.yaml/runs\?head_sha=abc": "\n",
                 r"issues/12/comments": lines(
                     comment(
-                        f"Failed again. {URL}/actions/runs/1/job/5",
+                        f"Failed again. [job]({URL}/actions/runs/1/job/5)",
                         SINCE - timedelta(minutes=20),
                     )
                 ),
@@ -575,9 +575,10 @@ class TestDigest:
 class TestSlack:
     KEY = "integration task/ni_counter_read_forms"
 
-    def known(self, failures: int) -> Api:
+    def known(self, failures: int, after: bool = False) -> Api:
         """Returns a sweep of one failure of a test whose open issue recorded failures
-        in the last day."""
+        in the last day: in the hours before the window, or after its start when the
+        last sweep wrote them."""
         opened = SINCE - timedelta(days=3)
         issue = {
             "number": 12,
@@ -585,8 +586,11 @@ class TestSlack:
             "`gh-readonly-queue/main/pr-10600-a`",
             "created_at": opened.isoformat(),
         }
+        step = timedelta(minutes=1) if after else -timedelta(hours=1)
         comments = [
-            comment(f"Failed again. job {i}", SINCE - timedelta(hours=i))
+            comment(
+                f"Failed again. [job]({URL}/actions/runs/9/job/{i})", SINCE + step * i
+            )
             for i in range(1, failures + 1)
         ]
         return api(
@@ -617,6 +621,23 @@ class TestSlack:
         assert text is not None
         assert "*Known flakes*" in text
         assert f"issue #12; failed {RATE} times in 24 hours" in text
+
+    def test_should_count_the_failures_the_last_sweep_wrote(self) -> None:
+        _, result = run_sweep(self.known(RATE - 1, after=True))
+        assert [f.alert for f in result.failures] == [True]
+
+    def test_should_not_post_again_an_issue_the_last_sweep_filed(self) -> None:
+        issue = {
+            "number": 12,
+            "body": f"<!-- flake-key: {self.KEY} -->\n"
+            f"[job]({URL}/actions/runs/9/job/1)",
+            "created_at": (SINCE + timedelta(minutes=2)).isoformat(),
+        }
+        fake = self.known(0)
+        fake.routes[r"issues\?labels=flake"] = lines(issue)
+        _, result = run_sweep(fake)
+        assert [(f.category, f.alert) for f in result.failures] == [("known", False)]
+        assert digest(result, SINCE, URL) is None
 
     def test_should_post_the_rate_only_once(self) -> None:
         _, result = run_sweep(self.known(RATE))
@@ -653,7 +674,8 @@ class TestSlack:
     def test_should_post_a_failure_that_a_failed_sweep_filed(self) -> None:
         issue = {
             "number": 12,
-            "body": f"<!-- flake-key: {self.KEY} -->\n{URL}/actions/runs/1/job/5",
+            "body": f"<!-- flake-key: {self.KEY} -->\n"
+            f"[job]({URL}/actions/runs/1/job/5)",
             "created_at": (SINCE + timedelta(minutes=5)).isoformat(),
         }
         fake = self.known(0)
@@ -663,18 +685,34 @@ class TestSlack:
         assert fake.posted("issues") == []
         assert digest(result, SINCE, URL) is not None
 
-    def test_should_count_queue_prs_before_the_window(self) -> None:
+    def lookback(self, **routes: str | Exception) -> Api:
+        """Returns a queue break of one pull request in the window, and a failure of
+        the same job in another pull request's group an hour before it."""
         before = run(
             2,
             head_branch="gh-readonly-queue/main/pr-10736-f00",
             updated_at=(SINCE - timedelta(hours=1)).isoformat(),
         )
         fake = self.queue_break(QUEUE)
+        name = "Integration / build / Build (ubuntu-build-bot)"
+        fake.routes = {r"runs/2/jobs": lines(job(6, name)), **routes, **fake.routes}
         fake.routes[r"workflows/ci\.yaml/runs\?event=merge_group"] = lines(
             run(1), before
         )
-        _, result = run_sweep(fake)
+        return fake
+
+    def test_should_count_queue_prs_before_the_window(self) -> None:
+        _, result = run_sweep(self.lookback())
         assert [f.alert for f in result.failures] == [True]
+
+    def test_should_not_count_an_infra_fault_before_the_window(self) -> None:
+        _, result = run_sweep(self.lookback(**{r"check-runs/6/annotations": LOST}))
+        assert [f.alert for f in result.failures] == [False]
+
+    def test_should_go_on_when_a_run_before_the_window_fails(self) -> None:
+        _, result = run_sweep(self.lookback(**{r"runs/2/jobs": MISSING}))
+        assert [f.alert for f in result.failures] == [False]
+        assert result.errors == []
 
     def test_should_post_a_flake_list_test_with_no_issue_or_fix(self) -> None:
         nightly = run(event="schedule", conclusion="failure", head_branch="main")
