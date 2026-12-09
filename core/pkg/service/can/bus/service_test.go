@@ -54,6 +54,7 @@ var _ = Describe("Service", func() {
 		return bus.Bus{
 			Rack:      rackKey,
 			Name:      "Engine bus",
+			Backend:   bus.BackendSocketcan,
 			Interface: "can0",
 			Bitrate:   500000,
 		}
@@ -377,6 +378,7 @@ var _ = Describe("Channels", func() {
 		p := bus.Bus{
 			Rack:      rackKey,
 			Name:      "Engine bus",
+			Backend:   bus.BackendSocketcan,
 			Interface: "can0",
 			Bitrate:   500000,
 			Reads: map[string]bus.ReadChannels{
