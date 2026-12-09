@@ -9,6 +9,9 @@
 
 package main
 
-import "github.com/synnaxlabs/synnax/cmd"
+import (
+	"github.com/synnaxlabs/synnax/cmd"
+	"github.com/synnaxlabs/synnax/cmd/start"
+)
 
-func main() { cmd.RunMain() }
+func main() { cmd.RunMain(start.Options{}) }

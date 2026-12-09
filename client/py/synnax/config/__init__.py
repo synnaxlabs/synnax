@@ -11,7 +11,7 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -26,7 +26,7 @@ from synnax.config.clusters import (
 )
 from synnax.config.file import File, read_latest
 from synnax.exceptions import ConfigurationError, ValidationError
-from synnax.options import Options, from_stored, without_secure
+from synnax.options import Options, from_stored, warn_deprecated, without_secure
 
 __all__ = [
     "KEYCHAIN_UNAVAILABLE_MSG",
@@ -46,7 +46,8 @@ __all__ = [
 
 NO_HOME_MSG = (
     "Cannot find the home directory that holds the saved logins. Set HOME "
-    "(USERPROFILE on Windows), or set SYNNAX_HOST to connect without a saved login."
+    "(USERPROFILE on Windows), or set SYNNAX_CLIENT_HOST to connect without a saved "
+    "login."
 )
 
 
@@ -233,47 +234,85 @@ def _env_bool(env: Mapping[str, str], name: str) -> bool | None:
     return raw.lower() in _TRUE
 
 
-def load_env_options(env: Mapping[str, str]) -> PartialOptions:
-    """Loads the options in the SYNNAX_HOST, SYNNAX_PORT, SYNNAX_API_KEY,
-    SYNNAX_CLIENT_INSECURE, and SYNNAX_CA_CERT environment variables. The deprecated
-    SYNNAX_SECURE applies only when SYNNAX_CLIENT_INSECURE is unset. Values are
-    stripped, and an empty value counts as unset.
+# Each variable the client reads, and the deprecated name it replaces. The Core reads
+# its flags from the SYNNAX_ prefix, so in a shared shell the old name can hold a value
+# meant for the Core. The new name wins with no warning.
+_ENV_ALIASES = (
+    ("SYNNAX_CLIENT_HOST", "SYNNAX_HOST"),
+    ("SYNNAX_CLIENT_PORT", "SYNNAX_PORT"),
+    ("SYNNAX_CLIENT_API_KEY", "SYNNAX_API_KEY"),
+    ("SYNNAX_CLIENT_CA_CERT", "SYNNAX_CA_CERT"),
+)
 
-    :param env: The environment variables, such as os.environ.
-    :returns: The options that the variables set.
-    :raises ValidationError: If SYNNAX_PORT, SYNNAX_CLIENT_INSECURE, or SYNNAX_SECURE is
-        not valid, or if SYNNAX_CA_CERT is set and the variables turn TLS off.
+
+def _deprecated_msg(alias: str, name: str) -> str:
+    return f"{alias} is deprecated and goes in 0.64. Use {name}."
+
+
+def _env_value(env: Mapping[str, str], name: str, alias: str) -> tuple[str, str]:
+    """Returns the variable that supplies the value, and the value: name when it is
+    set, else alias. The value is empty when neither is set.
     """
-    opts = _load_env(env)
-    _check_env_tls(opts)
-    return opts
+    if value := _env(env, name):
+        return name, value
+    return alias, _env(env, alias)
 
 
-def _load_env(env: Mapping[str, str]) -> PartialOptions:
+# The options that a deprecated variable name can supply, by their new names.
+_ALIAS_FIELDS = {
+    "SYNNAX_CLIENT_HOST": "host",
+    "SYNNAX_CLIENT_PORT": "port",
+    "SYNNAX_CLIENT_API_KEY": "api_key",
+}
+
+
+def _load_env(
+    env: Mapping[str, str], given: Collection[str] = ()
+) -> tuple[PartialOptions, str | None, dict[str, str]]:
+    """Returns the options that the variables set, except a CA certificate from
+    SYNNAX_CA_CERT, which it returns on its own. It also returns the message to warn
+    with for each option that a deprecated name supplies, so that the caller warns only
+    for the values it uses. It does not read the port variables when given holds port,
+    or the TLS variables when given holds insecure or ca_cert, because the arguments
+    replace them.
+    """
+    values = {name: _env_value(env, name, alias) for name, alias in _ENV_ALIASES}
+    deprecated = {
+        field: _deprecated_msg(values[name][0], name)
+        for name, field in _ALIAS_FIELDS.items()
+        if values[name][1] and values[name][0] != name
+    }
     opts = PartialOptions()
-    if host := _env(env, "SYNNAX_HOST"):
+    if host := values["SYNNAX_CLIENT_HOST"][1]:
         opts["host"] = host
-    if api_key := _env(env, "SYNNAX_API_KEY"):
+    if api_key := values["SYNNAX_CLIENT_API_KEY"][1]:
         opts["api_key"] = api_key
-    if raw_port := _env(env, "SYNNAX_PORT"):
+    variable, raw_port = values["SYNNAX_CLIENT_PORT"]
+    if raw_port and "port" not in given:
         try:
             port = int(raw_port)
         except ValueError:
             port = 0
         if not 0 < port < 65536:
             raise ValidationError(
-                f"SYNNAX_PORT must be a port from 1 to 65535, not {raw_port!r}"
+                f"{variable} must be a port from 1 to 65535, not {raw_port!r}"
             )
         opts["port"] = port
+    if "insecure" in given or "ca_cert" in given:
+        return opts, None, deprecated
     if (insecure := _env_bool(env, "SYNNAX_CLIENT_INSECURE")) is not None:
         opts["insecure"] = insecure
     # The Core reads SYNNAX_ variables as its own flags, so in a shared shell the old
     # name can hold a value meant for the Core.
     elif (secure := _env_bool(env, "SYNNAX_SECURE")) is not None:
         opts["secure"] = secure
-    if ca_cert := _env(env, "SYNNAX_CA_CERT"):
-        opts["ca_cert"] = os.path.expanduser(ca_cert)
-    return opts
+    variable, ca_cert = values["SYNNAX_CLIENT_CA_CERT"]
+    if not ca_cert:
+        return opts, None, deprecated
+    if variable == "SYNNAX_CA_CERT":
+        return opts, os.path.expanduser(ca_cert), deprecated
+    opts["ca_cert"] = os.path.expanduser(ca_cert)
+    return opts, None, deprecated
 
 
 def _check_env_tls(opts: PartialOptions) -> None:
@@ -285,7 +324,42 @@ def _check_env_tls(opts: PartialOptions) -> None:
         fix = "leave SYNNAX_SECURE out or set it to true"
     else:
         return
-    raise ValidationError(f"SYNNAX_CA_CERT requires TLS; {fix}")
+    raise ValidationError(f"SYNNAX_CLIENT_CA_CERT requires TLS; {fix}")
+
+
+def _use_old_ca(insecure: bool) -> bool:
+    """Returns whether to use SYNNAX_CA_CERT, and warns that it is deprecated when it
+    does. The shell of a Core that serves TLS can hold its SYNNAX_CA_CERT, so a client
+    without TLS skips that name with no warning.
+    """
+    if insecure:
+        return False
+    warn_deprecated(_deprecated_msg("SYNNAX_CA_CERT", "SYNNAX_CLIENT_CA_CERT"))
+    return True
+
+
+def load_env_options(env: Mapping[str, str]) -> PartialOptions:
+    """Loads the options in the SYNNAX_CLIENT_HOST, SYNNAX_CLIENT_PORT,
+    SYNNAX_CLIENT_API_KEY, SYNNAX_CLIENT_INSECURE, and SYNNAX_CLIENT_CA_CERT environment
+    variables. Each deprecated name (SYNNAX_HOST, SYNNAX_PORT, SYNNAX_API_KEY,
+    SYNNAX_SECURE, and SYNNAX_CA_CERT) applies only when its new name is unset, with a
+    DeprecationWarning. SYNNAX_CA_CERT does not apply when the variables turn TLS off.
+    Values are stripped, and an empty value counts as unset.
+
+    :param env: The environment variables, such as os.environ.
+    :returns: The options that the variables set.
+    :raises ValidationError: If a port or TLS variable that applies is not valid, or if
+        SYNNAX_CLIENT_CA_CERT is set and the variables turn TLS off. The message names
+        the variable.
+    """
+    opts, old_ca, deprecated = _load_env(env)
+    _check_env_tls(opts)
+    for msg in deprecated.values():
+        warn_deprecated(msg)
+    insecure = opts.get("insecure", not opts.get("secure", True))
+    if old_ca is not None and _use_old_ca(insecure):
+        opts["ca_cert"] = old_ca
+    return opts
 
 
 def _saved_by_desktop(opts: Options, path: Path | None) -> bool:
@@ -305,13 +379,13 @@ def _saved_by_desktop(opts: Options, path: Path | None) -> bool:
 
 
 NO_OPTIONS_MSG = (
-    "No host was given and no Core is saved. Give a host, set SYNNAX_HOST, or log "
-    "in with `sy login`."
+    "No host was given and no Core is saved. Give a host, set SYNNAX_CLIENT_HOST, or "
+    "log in with `sy login`."
 )
 
 NO_CREDENTIALS_MSG = (
-    "No credentials were given. Set SYNNAX_API_KEY, or give an API key or a username "
-    "and password."
+    "No credentials were given. Set SYNNAX_CLIENT_API_KEY, or give an API key or a "
+    "username and password."
 )
 
 DEFAULT_PORT = 9090
@@ -339,7 +413,8 @@ def load_options(
     a host, the Core that `sy login` saved, or else the Core that Synnax Desktop saved,
     comes before the default. The credentials (api_key, username, password) and the TLS
     options (insecure, ca_cert) each come whole from the first source that sets one of
-    them. When no source sets insecure, the client uses TLS.
+    them. When no source sets insecure, the client uses TLS. A client without TLS
+    ignores the deprecated SYNNAX_CA_CERT.
 
     :param secure: Deprecated: the inverse of insecure. SYNNAX_SECURE is the same.
     :param env: The environment variables, such as os.environ. Defaults to none.
@@ -349,9 +424,9 @@ def load_options(
     :param run_desktop_helper: Runs the key helper of Synnax Desktop.
     :returns: The options, and whether they connect to the Core of Synnax Desktop
         other than through a saved login.
-    :raises ValidationError: If the environment variables are not valid, if one source
-        gives insecure and secure that disagree, if the ca_cert argument comes with an
-        argument that turns TLS off, or if no source gives a host or credentials.
+    :raises ValidationError: If the environment variables are not valid, if the insecure
+        and secure arguments disagree, if the ca_cert argument comes with an argument
+        that turns TLS off, or if no source gives a host or credentials.
     :raises ConfigurationError: If no source gives a host and the home directory is
         unknown, if no OS keychain is available to read the key of the saved login, if
         a saved file exists but cannot be read, if the key helper of Synnax Desktop
@@ -380,15 +455,12 @@ def load_options(
         if secure is False:
             raise ValidationError(_CA_NEEDS_TLS_MSG.format("secure", "True"))
     args = without_secure(given, warn_always=True)
-    from_env = _load_env(env or {})
-    # The TLS options come whole from the arguments when they set any of them, so the
-    # variables of the group go unused and are not checked.
-    if "insecure" in args or "ca_cert" in args:
-        from_env.pop("insecure", None)
-        from_env.pop("secure", None)
-        from_env.pop("ca_cert", None)
-    else:
-        _check_env_tls(from_env)
+    from_env, old_ca, deprecated = _load_env(env or {}, args.keys())
+    _check_env_tls(from_env)
+    for field, msg in deprecated.items():
+        group = _CREDENTIALS if field in _CREDENTIALS else (field,)
+        if not any(k in args for k in group):
+            warn_deprecated(msg)
     sources: list[Mapping[str, Any]] = [args, from_env]
     cluster = None
     if "host" not in args and "host" not in from_env:
@@ -403,7 +475,12 @@ def load_options(
         if saved is None:
             raise ValidationError(NO_OPTIONS_MSG)
         sources.append(saved.model_dump())
-    opts = Options.model_validate({"port": DEFAULT_PORT, **_merge(sources)})
+    sources = [without_secure(s) for s in sources]
+    merged = _merge(sources)
+    if old_ca is not None and _use_old_ca(merged.get("insecure", False)):
+        sources[1] = {**sources[1], "ca_cert": old_ca}
+        merged = _merge(sources)
+    opts = Options.model_validate({"port": DEFAULT_PORT, **merged})
     if not opts.api_key and not opts.username:
         raise ValidationError(NO_CREDENTIALS_MSG)
     # A saved login at the address of Synnax Desktop is still a login.
@@ -412,11 +489,11 @@ def load_options(
 
 # Each group comes whole from one source, so a password never pairs with another
 # source's key, and a CA certificate never outlives the TLS choice of its source.
-_GROUPS = (("api_key", "username", "password"), ("insecure", "ca_cert"))
+_CREDENTIALS = ("api_key", "username", "password")
+_GROUPS = (_CREDENTIALS, ("insecure", "ca_cert"))
 
 
 def _merge(sources: list[Mapping[str, Any]]) -> dict[str, Any]:
-    sources = [without_secure(s) for s in sources]
     merged: dict[str, Any] = {}
     for source in reversed(sources):
         merged.update(source)

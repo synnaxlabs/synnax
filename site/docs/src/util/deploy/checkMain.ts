@@ -46,8 +46,6 @@ const reason = await check(
   },
 );
 if (reason != null) {
-  console.error(
-    `::error::${reason}. Deploy a ref that holds it, or set force to replace it.`,
-  );
+  console.error(`::error::${reason}.`);
   process.exitCode = 1;
 }
