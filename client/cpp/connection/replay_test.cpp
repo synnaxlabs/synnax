@@ -114,7 +114,7 @@ TEST(ReplayableTest, KeyedRouteNeedsKey) {
 TEST(ReplayMiddlewareTest, ResendsListedRequest) {
     const auto r = open({freighter::UNREACHABLE, x::errors::NIL});
     int req = 1;
-    ASSERT_NIL(r->client->send("localhost:9090/label/retrieve", req).second);
+    ASSERT_NIL_P(r->client->send("localhost:9090/label/retrieve", req));
     EXPECT_EQ(r->client->params.size(), 2);
     EXPECT_EQ(r->waits, std::vector{100 * x::telem::MILLISECOND});
 }
@@ -157,13 +157,11 @@ TEST(ReplayMiddlewareTest, ResendsKeyedCreate) {
 TEST(ReplayMiddlewareTest, ResendsKeyedCreateInProgress) {
     const auto r = open({errors::IN_PROGRESS, x::errors::NIL});
     int req = 1;
-    ASSERT_NIL(r->client
-                   ->send_with(
-                       "localhost:9090/label/create",
-                       req,
-                       freighter::SendOptions{.params = KEY}
-                   )
-                   .second);
+    ASSERT_NIL_P(r->client->send_with(
+        "localhost:9090/label/create",
+        req,
+        freighter::SendOptions{.params = KEY}
+    ));
     EXPECT_EQ(r->client->params.size(), 2);
 }
 
