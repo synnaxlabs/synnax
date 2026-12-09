@@ -16,6 +16,7 @@ import (
 	"maps"
 	"os"
 	"path"
+	"runtime"
 	"slices"
 	"sync"
 
@@ -88,6 +89,31 @@ func (m *indexImager) take(step string) {
 			step: fmt.Sprintf("%s, crash %d", step, i),
 		})
 	}
+}
+
+// eachImage calls f on each of images, on GOMAXPROCS goroutines, and returns once every
+// call returns.
+func eachImage(images []indexImage, f func(indexImage)) {
+	GinkgoHelper()
+	var (
+		wg   sync.WaitGroup
+		next = make(chan indexImage)
+	)
+	for range runtime.GOMAXPROCS(0) {
+		wg.Go(func() {
+			for img := range next {
+				func() {
+					defer GinkgoRecover()
+					f(img)
+				}()
+			}
+		})
+	}
+	for _, img := range images {
+		next <- img
+	}
+	close(next)
+	wg.Wait()
 }
 
 // isIndex reports whether name is the index file or the temporary file that replaces
@@ -166,8 +192,8 @@ type readDomain struct {
 	data string
 }
 
-// tornCase is a change to a DB of plain domains that persists the index in a way that
-// a crash can tear.
+// tornCase is a change to a DB of plain domains that persists the index in a way that a
+// crash can tear.
 type tornCase struct {
 	// change makes the change. It calls arm, which makes the disk durable, once the
 	// steps that the crash images cover begin.
@@ -185,8 +211,8 @@ type tornCase struct {
 const (
 	// shiftGone is the domain that a shifted delete removes.
 	shiftGone = 2
-	// pointerSize is the size of one pointer in the index file, and placeOffset is
-	// the offset in a pointer of the file key, offset, and size of its data.
+	// pointerSize is the size of one pointer in the index file, and placeOffset is the
+	// offset in a pointer of the file key, offset, and size of its data.
 	pointerSize = 26
 	placeOffset = 16
 	// blockSize is the size of a block of the fault FS.
@@ -252,10 +278,10 @@ func blockTears(count int) []shiftTear {
 }
 
 // byteTears returns a crash that tears the shifted write of an index of count domains
-// inside one pointer, at each byte, with the part before or after the tear reaching
-// the disk, with and without the truncate. A sector boundary of a disk tears a pointer
-// at any even byte. A tear in the start loses no domain, and a tear after it loses at
-// most one.
+// inside one pointer, at each byte, with the part before or after the tear reaching the
+// disk, with and without the truncate. A sector boundary of a disk tears a pointer at
+// any even byte. A tear in the start loses no domain, and a tear after it loses at most
+// one.
 func byteTears(count int) []shiftTear {
 	at := count / 2 * pointerSize
 	tears := make([]shiftTear, 0, 4*(pointerSize-1))
@@ -354,7 +380,7 @@ var _ = Describe("Torn index", func() {
 			Expect(db.Close()).To(Succeed())
 			Expect(m.err).ToNot(HaveOccurred())
 			Expect(m.images).ToNot(BeEmpty())
-			for _, img := range m.images {
+			eachImage(m.images, func(img indexImage) {
 				read := readAll(ctx, img.disk, img.step)
 				for _, d := range read {
 					if slices.Contains(c.may, d) {
@@ -374,20 +400,21 @@ var _ = Describe("Torn index", func() {
 						img.step,
 					)
 				}
+				kept := set.New(read...)
 				for i := range c.plain {
 					if i == c.gone {
 						continue
 					}
-					Expect(read).To(
-						ContainElement(
-							readDomain{tr: rangeOf(i), data: string(dataOf(i))},
-						),
+					Expect(kept.Contains(
+						readDomain{tr: rangeOf(i), data: string(dataOf(i))},
+					)).To(
+						BeTrue(),
 						"lost durable domain %d after a crash at %s",
 						i,
 						img.step,
 					)
 				}
-			}
+			})
 		},
 		Entry("of a write before the last domain", tornCase{
 			plain:   400,

@@ -13,16 +13,16 @@ Each test saves a task with an invalid setting and verifies the driver rejects
 it with an error status when the task is started.
 """
 
+from uuid import uuid4
+
 from examples.opcua import OPCUASim
 
 import synnax as sy
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
-    DriverTask,
-    assert_configure_rejected,
-    assert_create_refused,
+    assert_configure_not_found,
+    assert_deploy_fails,
     assert_duplicate_channel_rejected,
-    assert_start_rejected,
     create_channel,
     create_index,
 )
@@ -44,26 +44,25 @@ class OPCUAInvalidConfig(SimulatorCase):
 
     def setup(self) -> None:
         super().setup()
-        self.device = self.client.devices.retrieve(name=self.device_name)
+        self.server = self.client.opcua.servers.retrieve(name=self.device_name)
 
     def run(self) -> None:
-        self.test_nonexistent_device()
+        self.test_nonexistent_server()
         self.test_no_enabled_channels()
         self.test_invalid_rates()
         self.test_nonexistent_channel_key()
         self.test_invalid_node_id()
         self.test_duplicate_channel()
 
-    def test_nonexistent_device(self) -> None:
-        """Configure a read task with a device key that doesn't exist."""
-        self.log("Testing: Nonexistent device key")
+    def test_nonexistent_server(self) -> None:
+        """Save a read task with a missing server key. Configure refuses it."""
+        self.log("Testing: Nonexistent server key")
         task = self._read_task(
             "OPCUA Invalid Device Test",
             self._float_channel("opcua_inv_dev_idx", "opcua_inv_dev_ch"),
-            device="nonexistent_device_key_12345",
+            device=uuid4(),
         )
-        message = assert_configure_rejected(self.client, task, "nonexistent device")
-        self.log(f"  Correctly rejected (nonexistent device): {message}")
+        assert_configure_not_found(self, task, "a nonexistent server")
 
     def test_no_enabled_channels(self) -> None:
         """Configure a read task with all channels disabled."""
@@ -73,7 +72,7 @@ class OPCUAInvalidConfig(SimulatorCase):
             self._float_channel("opcua_inv_no_ch_idx", "opcua_inv_no_ch"),
             disabled=True,
         )
-        self._assert_deploy_fails(task, "no enabled channels")
+        assert_deploy_fails(self, task, "no enabled channels")
 
     def test_invalid_rates(self) -> None:
         """Configure a read task with sample rate less than stream rate."""
@@ -84,18 +83,15 @@ class OPCUAInvalidConfig(SimulatorCase):
             sample_rate=10 * sy.Rate.HZ,
             stream_rate=100 * sy.Rate.HZ,
         )
-        self._assert_deploy_fails(task, "invalid rates")
+        assert_deploy_fails(self, task, "invalid rates")
 
     def test_nonexistent_channel_key(self) -> None:
-        """Save a read task with a Synnax channel key that doesn't exist. The Core
-        refuses it before it reaches the driver."""
+        """Save a read task with a Synnax channel key that doesn't exist. Configure
+        refuses it while it binds the channel on the server."""
         self.log("Testing: Nonexistent Synnax channel key")
         task = self._read_task("OPCUA Invalid Channel Key Test", 999999999)
-        message = assert_create_refused(self.client, task, "nonexistent channel key")
-        assert "channel 999999999 does not exist" in message, (
-            f"Refusal should name the missing channel, got {message!r}"
-        )
-        self.log(f"  Correctly refused (nonexistent channel key): {message}")
+        message = assert_configure_not_found(self, task, "a nonexistent channel key")
+        assert "999999999" in message, f"Refusal should name the channel, got {message}"
 
     def test_invalid_node_id(self) -> None:
         """Start a read task with a node ID that doesn't exist on the server."""
@@ -105,7 +101,7 @@ class OPCUAInvalidConfig(SimulatorCase):
             self._float_channel("opcua_inv_node_idx", "opcua_inv_node_ch"),
             node_id="NS=99;I=99999",
         )
-        self._assert_deploy_fails(task, "invalid node ID")
+        assert_deploy_fails(self, task, "invalid node ID")
 
     def test_duplicate_channel(self) -> None:
         """Configure and run two tasks that use the same channel."""
@@ -127,17 +123,17 @@ class OPCUAInvalidConfig(SimulatorCase):
         name: str,
         channel: int,
         *,
-        device: str | None = None,
+        device: sy.opcua.server.Key | None = None,
         node_id: str = "NS=2;I=8",
         sample_rate: sy.Rate = 100 * sy.Rate.HZ,
         stream_rate: sy.Rate = 25 * sy.Rate.HZ,
         disabled: bool = False,
     ) -> sy.opcua.ReadTask:
         """Return a read task that reads node_id into channel as float32 samples, on
-        the simulator's device unless device says otherwise."""
+        the simulator's server unless device says otherwise."""
         return sy.opcua.ReadTask(
             name=name,
-            device=self.device.key if device is None else device,
+            device=self.server.key if device is None else device,
             sample_rate=sample_rate,
             stream_rate=stream_rate,
             channels=[
@@ -149,10 +145,3 @@ class OPCUAInvalidConfig(SimulatorCase):
                 ),
             ],
         )
-
-    def _assert_deploy_fails(
-        self, task: DriverTask[sy.task.StartConfig], label: str
-    ) -> None:
-        """Save a task and assert the driver rejects it on start."""
-        message = assert_start_rejected(self.client, task, label)
-        self.log(f"  Correctly rejected ({label}): {message}")

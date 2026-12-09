@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { z } from "zod";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { type KeyedState, keyedStateZ, updateZ } from "@/control/state";
@@ -49,7 +49,7 @@ export class Client extends query.Retriever<
 
   constructor(cfg: ClientConfig) {
     const store = cfg.cache.createTable<channel.Key, KeyedState>({
-      name: "control",
+      name: "channel control",
       fetch: async (keys) => await this.execRetrieve({ keys }),
       listen: [transferListener()],
     });
@@ -86,6 +86,7 @@ export class Client extends query.Retriever<
 const transferListener = (): query.ListenerSpec<channel.Key, KeyedState> => ({
   bind: (table): query.Listener<typeof updateZ> => ({
     channel: CHANNEL_NAME,
+    records: table.name,
     schema: updateZ,
     onChange: (updates) =>
       table.batch(() =>

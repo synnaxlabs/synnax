@@ -9,7 +9,7 @@
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import type { rack } from "@synnaxlabs/client";
-import z from "zod";
+import * as z from "zod";
 
 export const SLICE_NAME = "fileBrowser";
 

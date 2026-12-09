@@ -11,8 +11,6 @@
 
 from typing import TypedDict
 
-from pydantic import ValidationError
-
 import synnax as sy
 from tests.driver.ni_task import NIAnalogWriteTaskCase, NIDigitalWriteTaskCase
 from tests.driver.task import (
@@ -65,81 +63,20 @@ class NIDigitalWrite(NIDigitalWriteTaskCase):
         return _do_channels(client, devices)
 
 
-def _assert_driver_rejects_value(
-    client: sy.Synnax,
-    task_key: sy.task.Key,
-    *,
-    cmd_keys: list[int],
-    value: float,
-    writer_name: str,
-    timeout: sy.TimeSpan = 10 * sy.TimeSpan.SECOND,
-) -> None:
-    """Write a value to all cmd channels and assert the driver emits a warning or error.
+class NIDigitalWriteNonzero(NIDigitalWriteTaskCase):
+    """Write 42 to a digital output and verify the line turns on and its state reports
+    1, with no warning from the Driver."""
 
-    Opens the status streamer before writing to avoid missing events on slow runners.
-    """
-
-    channels = client.channels.retrieve(cmd_keys)
-    index_keys = list({ch.index for ch in channels if ch.index != 0})
-
-    with client.open_streamer(["sy_status_set"]) as streamer:
-        with client.open_writer(
-            start=sy.TimeStamp.now(),
-            channels=cmd_keys + index_keys,
-            name=writer_name,
-            enable_auto_commit=True,
-        ) as writer:
-            writer.write(
-                {
-                    **dict.fromkeys(cmd_keys, value),
-                    **{k: sy.TimeStamp.now() for k in index_keys},
-                }
-            )
-
-        timer = sy.Timer()
-        while timer.elapsed() < timeout:
-            frame = streamer.read(timeout=timeout)
-            if frame is None:
-                break
-            if "sy_status_set" not in frame:
-                continue
-            for raw in frame["sy_status_set"]:
-                try:
-                    status = sy.task.Status.model_validate(raw)
-                except ValidationError:
-                    continue
-                if status.owner != sy.task.resource_id(task_key):
-                    continue
-                if status.variant in ("warning", "error"):
-                    return
-
-    raise AssertionError(f"Driver did not report an error for value {value}")
-
-
-class NIDigitalWriteInvalidData(NIDigitalWriteTaskCase):
-    """Write invalid digital data (42) and verify the driver reports an error."""
-
-    task_name = "NI Digital Write Invalid"
+    task_name = "NI Digital Write Nonzero"
     device_locations = ["SYMod1"]
+    command_values: list[list[float]] | None = [[42, 0], [0, 42]]
+    state_values: list[list[float]] | None = [[1, 0], [0, 1]]
 
     @staticmethod
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DOChannel]:
         return _do_channels(client, devices)
-
-    def run(self) -> None:
-        assert self.tsk is not None
-        self.log("Testing: Send invalid digital values (42)")
-        with self.tsk.run():
-            _assert_driver_rejects_value(
-                self.client,
-                self.tsk.key,
-                cmd_keys=self._channel_keys(self.tsk),
-                value=42.0,
-                writer_name=f"{self.task_name}_test_writer",
-            )
-        self.log("Driver correctly rejected invalid digital data")
 
 
 class _AOPair(TypedDict):
@@ -340,7 +277,7 @@ def _send_oob_and_assert_state_clamped(
 
     with client.open_streamer(state_keys) as streamer:
         with client.open_writer(
-            start=sy.TimeStamp.now(),
+            start=sy.Timestamp.now(),
             channels=all_writer_keys,
             name=f"{task_name}_oob_writer",
             enable_auto_commit=True,
@@ -348,7 +285,7 @@ def _send_oob_and_assert_state_clamped(
             cmd_frame = {
                 key: float(v) for key, v in zip(cmd_keys, oob_values, strict=True)
             }
-            cmd_frame.update({k: sy.TimeStamp.now() for k in index_keys})
+            cmd_frame.update({k: sy.Timestamp.now() for k in index_keys})
             writer.write(cmd_frame)
 
             received: dict[int, float] = {}

@@ -23,6 +23,7 @@ import (
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -233,6 +234,9 @@ var _ = Describe("Codec", func() {
 				Framing:  new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_5"}}),
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.ICD]()).To(Equal("ICD"))
+		})
 	})
 	Describe("Identifier", func() {
 		DescribeTable("should round-trip encode and decode",

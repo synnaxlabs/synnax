@@ -17,7 +17,7 @@ import {
   type Series,
   TimeRange,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import type { color } from "@/color";
@@ -62,10 +62,11 @@ import { util } from "@/util";
 export const ACTION_CHANNEL_NAME = "sy_range_action_set";
 export const DELETE_CHANNEL_NAME = "sy_range_delete";
 
-const kvDeleteZ = z
-  .string()
-  .transform((val) => val.split("<--->"))
-  .transform(([range, key]) => ({ key, range }));
+// A range key never holds the separator, but a pair key can.
+const kvDeleteZ = z.string().transform((val) => {
+  const [range, ...key] = val.split("<--->");
+  return { key: key.join("<--->"), range };
+});
 
 interface Stores {
   ranges: query.Table<Key, Range>;
@@ -85,7 +86,7 @@ const createTables = (
   });
 
   const kvPairs = cache.createTable<string, kv.Pair>({
-    name: "range_kv",
+    name: "range metadata",
     listen: [
       query.createSetListener(kv.SET_CHANNEL_NAME, kv.pairZ, {
         key: (changed) => kv.createPairKey(changed),

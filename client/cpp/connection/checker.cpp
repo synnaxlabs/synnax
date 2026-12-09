@@ -16,6 +16,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/connection/checker.h"
+#include "x/cpp/telem/clock_skew.h"
 
 namespace synnax::connection {
 const std::string TROUBLESHOOTING_URL =
@@ -104,7 +105,8 @@ State Checker::check() {
         prev_skew_exceeded = this->current_state.clock_skew_exceeded;
     }
 
-    this->skew_calc.start();
+    x::telem::ClockSkewCalculator skew_calc;
+    skew_calc.start();
     google::protobuf::Empty req;
     auto [res, err] = this->client->send("/connectivity/check", req);
 
@@ -116,20 +118,19 @@ State Checker::check() {
             this->current_state.error = err;
             this->current_state.message = err.message();
         } else {
-            this->skew_calc.end(x::telem::TimeStamp(res.node_time()));
-            this->current_state.clock_skew = this->skew_calc.skew();
-            this->current_state.clock_skew_exceeded = this->skew_calc.exceeds(
+            skew_calc.end(x::telem::Timestamp(res.node_time()));
+            this->current_state.clock_skew = skew_calc.skew();
+            this->current_state.clock_skew_exceeded = skew_calc.exceeds(
                 this->clock_skew_threshold
             );
             if (this->current_state.clock_skew_exceeded) {
-                const auto *direction = this->skew_calc.skew() >
-                                                x::telem::TimeSpan::ZERO()
+                const auto *direction = skew_calc.skew() > x::telem::TimeSpan::ZERO()
                                           ? "ahead of"
                                           : "behind";
                 LOG(WARNING) << "Measured excessive clock skew between this host and "
                                 "the Synnax Core. This host is "
                              << direction << " the Synnax Core by approximately "
-                             << this->skew_calc.skew().abs() << ".";
+                             << skew_calc.skew().abs() << ".";
             }
             const auto &nv = res.node_version();
             if (nv.empty()) {

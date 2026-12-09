@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -461,6 +462,9 @@ var _ = Describe("Codec", func() {
 				Channels:           []v3.AIChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.AnalogReadConfig]()).To(Equal("ni_analog_read_config"))
+		})
 	})
 	Describe("AnalogWriteConfig", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -505,6 +509,9 @@ var _ = Describe("Codec", func() {
 				Channels:           []v3.AOChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.AnalogWriteConfig]()).To(Equal("ni_analog_write_config"))
+		})
 	})
 	Describe("BaseAIChannel", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -769,6 +776,9 @@ var _ = Describe("Codec", func() {
 				Channels:           []v3.CIChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.CounterReadConfig]()).To(Equal("ni_counter_read_config"))
+		})
 	})
 	Describe("DIChannel", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -880,6 +890,9 @@ var _ = Describe("Codec", func() {
 				Channels:           []v3.DIChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.DigitalReadConfig]()).To(Equal("ni_digital_read_config"))
+		})
 	})
 	Describe("DigitalWriteConfig", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -928,6 +941,9 @@ var _ = Describe("Codec", func() {
 				Channels:           []v3.DOChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.DigitalWriteConfig]()).To(Equal("ni_digital_write_config"))
+		})
 	})
 	Describe("ScanConfig", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -951,6 +967,9 @@ var _ = Describe("Codec", func() {
 				Disabled: false,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.ScanConfig]()).To(Equal("ni_scanner_config"))
+		})
 	})
 })
 

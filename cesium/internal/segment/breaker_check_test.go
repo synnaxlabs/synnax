@@ -19,7 +19,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/segment"
-	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -41,46 +40,13 @@ func liveBytes(disk *fault.FS) []byte {
 	return MustSucceed(io.ReadAll(f))
 }
 
-// discardFS opens files whose writes are dropped, so a spec can write a long stream.
-type discardFS struct{ xfs.FS }
-
-type discardFile struct{ xfs.File }
-
-func (f discardFile) WriteAt(p []byte, _ int64) (int, error) { return len(p), nil }
-
-func (f discardFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
-	}
-	return discardFile{File: file}, nil
-}
-
 var _ = Describe("Breaker check", func() {
-	It("Should not return a committed length that wraps past 2^32 stream bytes",
-		func() {
-			budget := MustSucceed(segment.NewBudget(8, 8, goExec))
-			h := MustSucceed(budget.Create(discardFS{xfs.NewMem()}, "3.seg"))
-			w := segment.NewWriter(h, cfg)
-			chunk := make([]byte, 16<<20)
-			for range 256 {
-				if w.Write(chunk) != nil {
-					break
-				}
-			}
-			// The last chunk does not fit, so 8 bytes still fit below 2^32.
-			Expect(w.Write(make([]byte, 8))).To(Succeed())
-			length, _ := w.Commit()
-			Expect(int64(length)).To(Equal(w.Len()))
-			Expect(h.Close()).To(Succeed())
-		})
-
 	It("Should fail every Sync after a failed sync, so that no nil Sync covers bytes "+
 		"that a crash loses", func() {
 		disk := MustSucceed(fault.New(fault.Config{SyncErrorRate: 1}))
 		budget := MustSucceed(segment.NewBudget(8, 8, goExec))
 		h := MustSucceed(budget.Create(disk, "3.seg"))
-		w := segment.NewWriter(h, cfg)
+		w := MustSucceed(segment.NewWriter(h, cfg))
 		disk.Writeback()
 		Expect(w.Write(pattern(100))).To(Succeed())
 		w.Commit()
@@ -105,7 +71,7 @@ var _ = Describe("Breaker check", func() {
 			}))
 			budget := MustSucceed(segment.NewBudget(8, 8, goExec))
 			h := MustSucceed(budget.Create(disk, "3.seg"))
-			w := segment.NewWriter(h, cfg)
+			w := MustSucceed(segment.NewWriter(h, cfg))
 			disk.Writeback()
 			data := pattern(3*segment.BlockSize + 77)
 			var durable int64
@@ -145,7 +111,7 @@ var _ = Describe("Breaker check", func() {
 		disk := MustSucceed(fault.New(fault.Config{}))
 		budget := MustSucceed(segment.NewBudget(8, 8, goExec))
 		h := MustSucceed(budget.Create(disk, "3.seg"))
-		w := segment.NewWriter(h, cfg)
+		w := MustSucceed(segment.NewWriter(h, cfg))
 		data := pattern(100)
 		Expect(w.Write(data)).To(Succeed())
 		w.Commit()

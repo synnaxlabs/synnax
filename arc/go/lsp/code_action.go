@@ -215,8 +215,8 @@ func linesOf(content string, startLine, endLine int) string {
 // own range may extend past the identifier (e.g., onto trailing call
 // parentheses) and we only care that the token begins inside.
 func tokenInRange(t antlr.Token, r protocol.Range) bool {
-	line := uint32(t.GetLine() - 1)
-	char := uint32(t.GetColumn())
+	start := diagnostics.TokenStart(t)
+	line, char := start.Line, start.Character
 	if line < r.Start.Line || line > r.End.Line {
 		return false
 	}
@@ -281,11 +281,7 @@ func missingImportPaths(
 	}
 	token := snap.Tokens[i]
 	name := token.GetText()
-	pos := protocol.Position{
-		Line:      uint32(token.GetLine() - 1),
-		Character: uint32(token.GetColumn()),
-	}
-	scope := findScopeAt(snap.Symbols, snap.IsBlock, pos)
+	scope := findScopeAt(snap.Symbols, snap.IsBlock, diagnostics.TokenStart(token))
 	if scope == nil {
 		return nil
 	}

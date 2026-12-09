@@ -1,0 +1,165 @@
+---
+title: "Cryptography"
+description:
+  "Each place that Synnax uses cryptography, with the algorithm, the parameters, and the
+  post-quantum status."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+This page lists each place that Synnax uses cryptography. For each use, it gives what
+the use protects, the algorithm and its parameters, where you set it, and its
+post-quantum status:
+
+- **Post-quantum** -> no known attack by a quantum computer breaks the algorithm at this
+  size. This includes ML-KEM, ML-DSA, AES-256, SHA-256, and the password hashes.
+- **Hybrid** -> a classical algorithm and a post-quantum algorithm together. An attacker
+  must break both.
+- **Classical** -> RSA, ECDH, ECDSA, or Ed25519. A large quantum computer can break
+  these.
+
+<Divider.Divider x />
+
+## The Core
+
+### TLS
+
+| Use                          | Algorithm and parameters                                                                                                                                                                                                                                               | Where you set it                                                                                    | Status                                                        |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Version                      | TLS 1.3 only, on every listener.                                                                                                                                                                                                                                       | Fixed.                                                                                              | -                                                             |
+| Key exchange                 | The Go 1.27 defaults, in this order: X25519MLKEM768, SecP256r1MLKEM768, and SecP384r1MLKEM1024, then X25519, P-256, P-384, and P-521. The client lists the groups it offers, and the Core picks one from that list.                                                    | Fixed.                                                                                              | Hybrid when the client offers a hybrid group, else classical. |
+| Key exchange mode            | `any` (default): the groups above. `hybrid`: X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, and MLKEM1024 only. `cnsa2`: SecP384r1MLKEM1024 and MLKEM1024 only, as CNSA 2.0 asks. In `hybrid` and `cnsa2`, the Core refuses a client that offers none of them. | `--key-exchange`. See [Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange). | Hybrid or post-quantum in `hybrid` and `cnsa2`.               |
+| Cipher suites                | AES-128-GCM with SHA-256, AES-256-GCM with SHA-384, and ChaCha20-Poly1305 with SHA-256.                                                                                                                                                                                | Fixed.                                                                                              | Post-quantum.                                                 |
+| Server authentication        | The signature of the certificate that the Core serves. See [Certificates](#certificates).                                                                                                                                                                              | The certificate.                                                                                    | Classical with RSA or ECDSA, post-quantum with ML-DSA.        |
+| Connections to other systems | TLS 1.2 or later, with the Go defaults above, when the Core connects to Kafka, MQTT brokers, and Sift.                                                                                                                                                                 | The TLS settings of each device.                                                                    | Set by the other system.                                      |
+
+To see which client runtimes offer X25519MLKEM768, see
+[Post-quantum key exchange](/reference/client/connect#post-quantum-key-exchange).
+
+### Certificates
+
+| Use                      | Algorithm and parameters                                                                                                                                                                                           | Where you set it                                                                                 | Status                                        |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| Keys that the Core makes | RSA, 3072 bits by default, set by `--key-size`. Go refuses RSA keys of less than 1024 bits. Signed with SHA-256 and RSA. Or ML-DSA-44, ML-DSA-65, or ML-DSA-87, which ignore `--key-size`.                         | `--auto-cert`, `--key-algorithm`, and `--key-size`. See [Set up TLS](/reference/enterprise/tls). | Classical with RSA, post-quantum with ML-DSA. |
+| CA that the Core makes   | The algorithm of `--key-algorithm` when the Core makes the CA. The Core does not change a CA that exists, so the CA keeps the algorithm it was made with. Valid for one year, with a random 128-bit serial number. | `--auto-cert`, or `synnax cert ca`.                                                              | Classical with RSA, post-quantum with ML-DSA. |
+| Your own certificate     | Any key that Go 1.27 accepts: RSA, ECDSA, Ed25519, or ML-DSA.                                                                                                                                                      | `--certs-dir`, `--node-cert`, and `--node-key`.                                                  | Set by the certificate.                       |
+| Certificates in Synnax   | Private keys are stored as [secrets](#stored-secrets). The Console shows the SHA-256 fingerprint of each certificate. The API also gives the SHA-1 fingerprint, as the OPC UA thumbprint.                          | **Settings** -> **Certificates**.                                                                | Post-quantum for the stored key.              |
+
+### Users and logins
+
+| Use                          | Algorithm and parameters                                                                                                                                                                                                     | Where you set it                                                                                                                   | Status        |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| Password hashes              | Argon2id, with 19 MiB of memory, 2 passes, 1 thread, a 16-byte random salt, and a 32-byte output. The Core also checks bcrypt hashes from earlier releases.                                                                  | Default.                                                                                                                           | Post-quantum. |
+| Password hashes in FIPS mode | PBKDF2 with HMAC-SHA-256, 600,000 iterations, a 16-byte random salt, and a 32-byte output. The Core then accepts only PBKDF2 hashes.                                                                                         | `--fips`.                                                                                                                          | Post-quantum. |
+| Session tokens               | 32 random bytes from the operating system, after the 16-byte key of the session. The Core stores only the SHA-256 hash of the random bytes, and compares hashes in constant time. A token starts with `sys_`.                | `--session-idle-timeout` sets how long an idle session lasts.                                                                      | Post-quantum. |
+| API keys                     | The same as session tokens. An API key starts with `syk_`.                                                                                                                                                                   | **Settings** -> **API keys**.                                                                                                      | Post-quantum. |
+| Session cookies              | The session token in an `HttpOnly` cookie, with `SameSite=Strict`, and with `Secure` when the Core uses TLS.                                                                                                                 | Fixed.                                                                                                                             | -             |
+| OpenID Connect login         | The Console sends a PKCE challenge, the SHA-256 hash of 32 random bytes. The Core checks the signature of each ID token against the keys of the provider, with an algorithm that the provider lists, such as RS256 or ES256. | `oidc-providers` in the configuration file. See the [CLI reference](/reference/enterprise/cli-reference#openid-connect-providers). | Classical.    |
+
+### Stored secrets
+
+The Core encrypts each stored secret, such as a password for a device or the private key
+of a certificate, with AES-256-GCM and a random 96-bit nonce. The key of each secret is
+the associated data, so a value cannot move to another secret.
+
+The Core uses two keys:
+
+- **Data key** -> a random 256-bit key that encrypts the secrets. The Core stores it in
+  its database, encrypted with the secrets key.
+- **Secrets key** -> a 256-bit key, in base64. The Core reads it from `--secrets-key`,
+  then from the file in `--secrets-key-file`. If neither is set, the Core reads
+  `secrets.key` in its data folder. If that file does not exist, the Core writes a new
+  random key to it. On macOS and Linux, only the owner of the file can read it. On
+  Windows, a new file gives access only to the user that runs the Core, `SYSTEM`, and
+  `BUILTIN\Administrators`. At start, the Core also removes the access that an existing
+  file gets from its folder for all accounts except these and the file's owner, and logs
+  a warning when the file's own entries give access to other accounts. A Core in memory
+  with no key set uses a new random key at each start.
+
+Keep a safe copy of the secrets key. Without it, the Core cannot read its secrets. The
+status of this use is post-quantum.
+
+### License keys
+
+| Use                  | Algorithm and parameters                                                                                                                                  | Where you set it                                     | Status        |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------- |
+| License signature    | ML-DSA-44. The Core holds the public key and checks each key with no internet access.                                                                     | [Activate a license](/reference/enterprise/license). | Post-quantum. |
+| Computer fingerprint | Argon2id of each MAC address, with a fixed salt, 4 MiB of memory, 1 pass, 1 thread, and a 32-byte output. It hides the MAC addresses. It is not a secret. | Fixed.                                               | Post-quantum. |
+
+### Core updates
+
+`synnax update` downloads the Core from the Synnax releases on GitHub, with its
+signature file. It installs the file only when the signature is valid. The signature is
+a minisign signature: Ed25519 over the BLAKE2b-512 hash of the file, and a second
+Ed25519 signature over a trusted comment that must name the file. The Core trusts two
+public keys, `7B5E66A4F279E515` and `C845FA55E317C720`. It also downloads the `.mldsa`
+file of the release and checks its ML-DSA-87 statement, which signs the name, the
+version, and the SHA-512 hash of the file. Both signatures must be valid. The status is
+hybrid.
+
+<Divider.Divider x />
+
+## The Driver
+
+| Use                       | Algorithm and parameters                                                                                                                                                                                                         | Where you set it                                                                                                      | Status                           |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| TLS to the Core           | BoringSSL through gRPC. TLS 1.3 with the Core, which accepts no other version. The Driver offers X25519MLKEM768 and checks RSA, ECDSA, and ML-DSA certificates.                                                                  | The connection settings of the Driver.                                                                                | Hybrid with the Core.            |
+| HTTP devices              | BoringSSL through curl, with the BoringSSL defaults. Each device can set a CA, a client certificate, or turn off verification.                                                                                                   | The TLS settings of each HTTP device.                                                                                 | Set by the server.               |
+| OPC UA                    | open62541 with Mbed TLS. Modes: None, Sign, and SignAndEncrypt. Policies: Basic256Sha256, Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss, Basic256, and Basic128Rsa15. The Console warns that Basic256 and Basic128Rsa15 use SHA-1. | The **Security** settings of each server. See [Connect a server](/reference/hardware/opc-ua/connect-server#security). | Classical. Each policy uses RSA. |
+| OPC UA Driver certificate | RSA-2048, valid for 3 years. The Driver makes the next certificate 60 days before the current one expires.                                                                                                                       | **Regenerate** in the OPC UA device dialog.                                                                           | Classical.                       |
+
+The standalone Driver saves its API key in a file that only its owner can read. Synnax
+does not encrypt this file.
+
+<Divider.Divider x />
+
+## The Console and Synnax Desktop
+
+| Use                        | Algorithm and parameters                                                                                                                                                                                                                       | Where you set it                                                                                              | Status                                         |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| TLS to the Core            | The TLS of the operating system webview: WebKit on macOS, WebView2 on Windows, and WebKitGTK with GnuTLS on Linux.                                                                                                                             | **Secure** on the Core. See [Post-quantum key exchange](/reference/client/connect#post-quantum-key-exchange). | Hybrid when the webview offers X25519MLKEM768. |
+| Saved session tokens       | The operating system keychain.                                                                                                                                                                                                                 | Fixed.                                                                                                        | Set by the operating system.                   |
+| Updates                    | The Tauri updater checks a minisign signature, Ed25519 over the BLAKE2b-512 hash of the file, with public key `7B5E66A4F279E515`. It also checks the ML-DSA-87 statement of the update. It refuses an update unless both signatures are valid. | Fixed.                                                                                                        | Hybrid.                                        |
+| The Core in Synnax Desktop | The Core listens only on `127.0.0.1`, with no TLS. Desktop logs in with a password of 32 random bytes from the operating system, made at each start. Desktop keeps its API key in the operating system keychain.                               | Fixed.                                                                                                        | -                                              |
+
+<Divider.Divider x />
+
+## Client libraries
+
+| Client     | TLS                                                                                                                                                                                                                         | Status                                            |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Python     | The OpenSSL of the Python runtime, and the trust store of the operating system, or `ca_cert`. With OpenSSL before 3.5, the client issues a `PostQuantumTLSWarning`. The CLI keeps API keys in the operating system keyring. | Hybrid with OpenSSL 3.5 or later, else classical. |
+| TypeScript | The TLS of the runtime: Node.js, Bun, Deno, or the browser.                                                                                                                                                                 | Hybrid when the runtime offers X25519MLKEM768.    |
+| C++        | BoringSSL through gRPC, the same as the Driver.                                                                                                                                                                             | Hybrid with the Core.                             |
+
+<Divider.Divider x />
+
+## Release signatures
+
+| Release files                                                | Algorithm and parameters                                                                                                                                                                                                                                                                          | Status     |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| Core, Driver, Console, and Desktop                           | minisign: Ed25519 over the BLAKE2b-512 hash of each file. One signing key signs all four. And an ML-DSA-87 statement of the name, version, and SHA-512 hash of each file: a `.mldsa` file for the Core and the Driver, and `ml_dsa_signature` in the update manifest for the Console and Desktop. | Hybrid.    |
+| Windows Core, Driver, Console, Synnax Desktop, and installer | Authenticode, through Azure code signing. Microsoft sets the algorithm.                                                                                                                                                                                                                           | Classical. |
+| macOS binaries and apps                                      | Apple code signing. Apple sets the algorithm.                                                                                                                                                                                                                                                     | Classical. |
+| npm and PyPI packages                                        | Provenance attestations, signed through Sigstore.                                                                                                                                                                                                                                                 | Classical. |
+
+<Divider.Divider x />
+
+## Classical uses and the plan
+
+These uses are classical today:
+
+- TLS with a client runtime that does not offer a hybrid key exchange.
+- RSA certificates, which are the default of `--auto-cert`.
+- OPC UA, because every OPC UA security policy uses RSA.
+- OpenID Connect ID tokens, whose algorithm the provider sets.
+- Code signing on Windows and macOS, and package provenance.
+
+NIST IR 8547 deprecates RSA and elliptic curve cryptography after 2030. To use
+post-quantum algorithms now, use `--key-algorithm` for ML-DSA certificates, and
+`--key-exchange=hybrid` or `--key-exchange=cnsa2` to refuse classical key exchange.
+Check first that each client supports them. `--key-algorithm` does not change a CA that
+exists. To get an ML-DSA CA, move the certificates out first, as
+[Use ML-DSA certificates](/reference/enterprise/tls#use-ml-dsa-certificates) shows.

@@ -30,6 +30,11 @@ A = "ubuntu-build-bot-i-0aaa"
 B = "ubuntu-build-bot-i-0bbb"
 LONG_AGO = sy.TimeStamp.now() - sy.TimeSpan.HOUR
 NO_COOLDOWN = sy.TimeSpan(0)
+CPP_POOL = "ubuntu-cpp-bot"
+CPP_LABELS = {"self-hosted", CPP_POOL}
+# A build bot that also takes C++ jobs.
+BOTH = LABELS | {CPP_POOL}
+C = "ubuntu-cpp-bot-i-0ccc"
 
 
 def instance(state: str) -> dict:
@@ -155,15 +160,7 @@ class TestScaler:
         self, client: Client
     ) -> None:
         s = scaler(client)
-        cycle(
-            s,
-            known={A},
-            status={A: IDLE},
-            labels={A: LABELS},
-            queued={},
-            found={"i-0aaa": instance("running")},
-            running=set(),
-        )
+        cycle(s, status={A: IDLE}, **idle_poll())
         assert runner_commands(client) == [True, False]
         assert instance_commands(client) == []
 
@@ -277,14 +274,7 @@ class TestScaler:
         self, client: Client
     ) -> None:
         s = scaler(client)
-        poll: dict[str, Any] = {
-            "known": {A},
-            "status": {A: OFFLINE},
-            "labels": {A: LABELS},
-            "queued": {},
-            "found": {"i-0aaa": instance("running")},
-            "running": set(),
-        }
+        poll = idle_poll() | {"status": {A: OFFLINE}}
         cycle(s, **poll)
         assert instance_commands(client) == []
         cycle(s, **poll)
@@ -370,44 +360,19 @@ class TestScaler:
         self, client: Client
     ) -> None:
         s = scaler(client)
-        cycle(
-            s,
-            known={A},
-            status={A: IDLE},
-            labels={A: LABELS},
-            queued={},
-            found={"i-0aaa": instance("running")},
-            running=set(),
-            stops=False,
-        )
+        cycle(s, status={A: IDLE}, stops=False, **idle_poll())
         assert runner_commands(client) == [True]
 
     def test_should_keep_idle_runners_while_their_pool_has_jobs(
         self, client: Client
     ) -> None:
         s = scaler(client)
-        cycle(
-            s,
-            known={A},
-            status={A: IDLE},
-            labels={A: LABELS},
-            queued={POOL: 1},
-            found={"i-0aaa": instance("running")},
-            running=set(),
-        )
+        cycle(s, status={A: IDLE}, **(idle_poll() | {"queued": {POOL: 1}}))
         assert runner_commands(client) == [True]
 
     def test_should_keep_runners_with_a_job_in_progress(self, client: Client) -> None:
         s = scaler(client)
-        cycle(
-            s,
-            known={A},
-            status={A: OFFLINE},
-            labels={A: LABELS},
-            queued={},
-            found={"i-0aaa": instance("running")},
-            running={A},
-        )
+        cycle(s, status={A: OFFLINE}, **(idle_poll() | {"running": {A}}))
         assert runner_commands(client) == [True]
 
     def test_should_clear_the_idle_timer_when_a_job_starts(
@@ -438,14 +403,7 @@ class TestScaler:
         self, client: Client
     ) -> None:
         s = scaler(client)
-        poll: dict[str, Any] = {
-            "known": {A},
-            "status": {A: IDLE},
-            "labels": {A: LABELS},
-            "queued": {},
-            "found": {"i-0aaa": instance("running")},
-            "running": set(),
-        }
+        poll = idle_poll() | {"status": {A: IDLE}}
         cycle(s, **poll)
         cycle(s, **poll)
         assert runner_commands(client) == [True, False]
@@ -506,14 +464,7 @@ class TestScaler:
     def test_should_log_a_drain_once_while_disabled(self, client: Client) -> None:
         s = scaler(client)
         s.enabled = False
-        poll: dict[str, Any] = {
-            "known": {A},
-            "status": {A: IDLE},
-            "labels": {A: LABELS},
-            "queued": {},
-            "found": {"i-0aaa": instance("running")},
-            "running": set(),
-        }
+        poll = idle_poll() | {"status": {A: IDLE}}
         cycle(s, **poll)
         cycle(s, **poll)
         assert runner_commands(client) == [True]
@@ -551,6 +502,161 @@ class TestScaler:
         monkeypatch.setattr(Writer, "close", close)
         offline_pair_step(s, found)
         assert started(client) == [A]
+
+
+class TestScalerBorrow:
+    """Tests for starting the instances of another pool whose runners carry the label
+    of a pool with every instance up."""
+
+    def step(
+        self,
+        s: Scaler,
+        *,
+        queued: dict[str, int],
+        status: dict[str, int] | None = None,
+        labels: dict[str, set[str]] | None = None,
+        found: dict[str, dict] | None = None,
+        running: set[str] | None = None,
+    ) -> set[str]:
+        """Steps s with C++ runner C busy and build runners A and B stopped."""
+        return s.step(
+            known={A, B, C},
+            status={A: OFFLINE, B: OFFLINE, C: BUSY} | (status or {}),
+            labels={A: BOTH, B: BOTH, C: CPP_LABELS} | (labels or {}),
+            queued=queued,
+            found={
+                "i-0aaa": instance("stopped"),
+                "i-0bbb": instance("stopped"),
+                "i-0ccc": instance("running"),
+            }
+            | (found or {}),
+            running={C} if running is None else running,
+        )
+
+    def test_should_start_a_build_bot_for_a_cpp_job_once_the_cpp_pool_is_up(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        self.step(s, queued={CPP_POOL: 1})
+        assert started(client) == [A]
+        assert [
+            "Ubuntu C++: 1 jobs queued, 0 runners idle or booting, "
+            f"0 instances offline, borrowing {A}"
+        ] in client.written("log")
+
+    def test_should_log_a_borrow_once_while_disabled(self, client: Client) -> None:
+        s = scaler(client)
+        s.enabled = False
+        self.step(s, queued={CPP_POOL: 1})
+        self.step(s, queued={CPP_POOL: 1})
+        assert started(client) == []
+        borrows = [f for f in client.written("log") if "borrowing" in str(f)]
+        assert len(borrows) == 1
+
+    def test_should_not_borrow_while_a_cpp_runner_is_drained(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        s.gate.commander.commanded[C] = (sy.TimeStamp.now(), False)
+        self.step(s, queued={CPP_POOL: 1}, status={C: IDLE}, running=set())
+        assert started(client) == []
+
+    def test_should_not_borrow_while_a_cpp_instance_stops(self, client: Client) -> None:
+        s = scaler(client)
+        self.step(
+            s,
+            queued={CPP_POOL: 1},
+            status={C: OFFLINE},
+            found={"i-0ccc": instance("stopping")},
+            running=set(),
+        )
+        assert started(client) == []
+
+    def test_should_not_start_a_cpp_instance_while_a_borrowed_build_bot_boots(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        self.step(
+            s,
+            queued={CPP_POOL: 1},
+            status={C: OFFLINE},
+            found={"i-0aaa": instance("pending"), "i-0ccc": instance("stopped")},
+            running=set(),
+        )
+        assert started(client) == []
+        assert instance_commands(client, C) == []
+
+    def test_should_start_a_build_bot_per_cpp_job(self, client: Client) -> None:
+        s = scaler(client)
+        self.step(s, queued={CPP_POOL: 5})
+        assert started(client) == [A, B]
+
+    def test_should_not_borrow_while_the_cpp_pool_has_a_stopped_instance(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        self.step(
+            s,
+            queued={CPP_POOL: 2},
+            status={C: OFFLINE},
+            found={"i-0ccc": instance("stopped")},
+        )
+        assert started(client) == []
+        assert instance_commands(client, C) == [True]
+
+    def test_should_not_borrow_a_build_bot_without_the_cpp_label(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        self.step(s, queued={CPP_POOL: 1}, labels={A: LABELS, B: LABELS})
+        assert started(client) == []
+
+    def test_should_count_a_borrowed_build_bot_while_it_boots(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        self.step(s, queued={CPP_POOL: 1})
+        self.step(s, queued={CPP_POOL: 1})
+        assert started(client) == [A]
+
+    def test_should_count_an_idle_build_bot_toward_the_cpp_jobs(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        self.step(
+            s,
+            queued={CPP_POOL: 1},
+            status={A: IDLE},
+            found={"i-0aaa": instance("running")},
+        )
+        assert started(client) == []
+
+    def test_should_leave_an_idle_build_bot_to_the_build_jobs(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        self.step(
+            s,
+            queued={CPP_POOL: 1, POOL: 1},
+            status={A: IDLE},
+            found={"i-0aaa": instance("running")},
+        )
+        assert started(client) == [B]
+
+    def test_should_not_start_one_build_bot_for_both_pools(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        self.step(s, queued={CPP_POOL: 1, POOL: 1})
+        assert started(client) == [A, B]
+
+    def test_should_keep_an_idle_build_bot_while_cpp_jobs_wait(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        poll = idle_poll() | {"labels": {A: BOTH}, "queued": {CPP_POOL: 1}}
+        cycle(s, status={A: IDLE}, **poll)
+        assert runner_commands(client) == [True]
 
 
 class TestScalerLog:

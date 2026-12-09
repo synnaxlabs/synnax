@@ -17,7 +17,7 @@ import {
   type record,
   zod,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { createOf, reduceAll } from "@/device/actions";
@@ -219,7 +219,7 @@ export class Client extends query.Retriever<
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     // Composed rows carry any cached status; includeStatus only gates fetch flags.
     const composed = cache.derive<Key, Omit<Device, "status">, Device>({
-      name: "device.composed",
+      name: "devices",
       source: store,
       compose: (record) => this.compose(record, true),
       triggers: [

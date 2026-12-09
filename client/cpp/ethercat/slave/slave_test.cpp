@@ -77,7 +77,7 @@ TEST(Slave, RoundTrips) {
         {.name = "DC", .assign_activate = 0x300, .sync0_shift = x::telem::TimeSpan(-5)}
     );
     s.op_mode = OpModeChoice{.index = 0, .assign_activate = 0x300};
-    s.switched_at = x::telem::TimeStamp(5);
+    s.switched_at = x::telem::Timestamp(5);
     x::json::Parser parser(s.to_json());
     const auto parsed = Slave::parse(parser);
     ASSERT_NIL(parser.error());
@@ -90,7 +90,7 @@ TEST(Slave, RoundTrips) {
     ASSERT_FALSE(parsed.write_bindings[0].state.has_value());
     ASSERT_EQ(parsed.op_modes[0].sync0_shift, x::telem::TimeSpan(-5));
     ASSERT_EQ(parsed.op_mode.value_or(OpModeChoice{}).assign_activate, 0x300);
-    ASSERT_EQ(parsed.switched_at, x::telem::TimeStamp(5));
+    ASSERT_EQ(parsed.switched_at, x::telem::Timestamp(5));
 }
 
 /// @brief it should parse the startup parameter variant that its data type names and
@@ -200,9 +200,7 @@ TEST(Slave, RoundTripsThroughProto) {
         {.name = "DC", .assign_activate = 0x300, .sync0_shift = x::telem::TimeSpan(-5)}
     );
     s.op_mode = OpModeChoice{.index = 0, .assign_activate = 0x300};
-    const auto pb = ASSERT_NIL_P(s.to_proto());
-    const auto parsed = ASSERT_NIL_P(Slave::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), s.to_json());
+    x::testutil::expect_proto_round_trip(s);
 }
 
 /// @brief it should keep a serial number wider than 32 bits through JSON and protobuf.
@@ -234,9 +232,7 @@ TEST(Where, RoundTripsThroughProto) {
     where.and_ = std::vector{Where{.serial = 1001}};
     where.or_ = std::vector{Where{.name = "EL3102"}};
     where.not_ = Where{.master = x::uuid::create()};
-    const auto pb = ASSERT_NIL_P(where.to_proto());
-    const auto parsed = ASSERT_NIL_P(Where::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), where.to_json());
+    x::testutil::expect_proto_round_trip(where);
 }
 
 /// @brief it should round trip a retrieve request through protobuf.
@@ -245,9 +241,7 @@ TEST(RetrieveRequest, RoundTripsThroughProto) {
         Where{.name = "EL3102"},
         RetrieveOptions{.search_term = "EL", .limit = 5, .include_status = true}
     );
-    const auto pb = ASSERT_NIL_P(req.to_proto());
-    const auto parsed = ASSERT_NIL_P(RetrieveRequest::from_proto(pb));
-    ASSERT_EQ(parsed.to_json(), req.to_json());
+    x::testutil::expect_proto_round_trip(req);
 }
 
 /// @brief it should reject a startup parameter with no variant set.

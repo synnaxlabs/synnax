@@ -133,7 +133,7 @@ std::function<x::telem::Series()> bytes_sample() {
 
 const auto FLOAT_SAMPLE = sample_of(1234.5678, x::telem::FLOAT64_T);
 const std::function<x::telem::Series()> STAMP_SAMPLE = [] {
-    return x::telem::Series(x::telem::TimeStamp(1767323045123456789));
+    return x::telem::Series(x::telem::Timestamp(1767323045123456789));
 };
 const auto STRING_SAMPLE = sample_of(std::string("pump running"), x::telem::STRING_T);
 const auto JSON_SAMPLE = sample_of(
@@ -409,6 +409,41 @@ void binary_decode(benchmark::State &state, const std::size_t n) {
     });
 }
 
+/// @brief decodes CAN frames of m messages, each with its own identifier and four
+/// little-endian 16-bit integer fields bound to float64 channels, as a CAN read task
+/// does with the messages of a DBC. Each frame has the identifier after the last.
+void can_decode(benchmark::State &state, const std::size_t m) {
+    std::vector<BinaryMessage> messages;
+    for (std::size_t i = 0; i < m; i++) {
+        auto [message, frame] = binary_message(4);
+        message.name = "m" + std::to_string(i);
+        icd::CANIdentifier id;
+        id.id = static_cast<std::uint32_t>(0x100 + i);
+        message.payload.identifier = id;
+        messages.push_back(std::move(message));
+    }
+    const auto frame = binary_message(4).second;
+    auto [dec, err] = Binary::create(messages);
+    if (err) {
+        state.SkipWithError(err.message());
+        return;
+    }
+    std::size_t next = 0;
+    const auto decode = [&] {
+        const auto id = static_cast<std::uint32_t>(0x100 + next);
+        const auto [message, err] = dec.decode(id, false, frame);
+        if (err || message != next) state.SkipWithError("decode failed");
+        next = (next + 1) % m;
+    };
+    decode();
+    if (!each_equal(dec.samples(0), x::telem::Series(1000.0, x::telem::FLOAT64_T)))
+        state.SkipWithError("wrong samples");
+    x::bench::run_with_alloc_tracking(state, [&] {
+        decode();
+        benchmark::DoNotOptimize(dec.samples(0).data());
+    });
+}
+
 void binary_encode(benchmark::State &state, const std::size_t n) {
     const auto [m, frame] = binary_message(n);
     auto [enc, err] = BinaryEncoder::create(m);
@@ -525,6 +560,12 @@ void register_benchmarks() {
         benchmark::RegisterBenchmark("BinaryDecode/fields/" + fields, binary_decode, n);
         benchmark::RegisterBenchmark("BinaryEncode/fields/" + fields, binary_encode, n);
     }
+    for (const std::size_t m: {1, 64})
+        benchmark::RegisterBenchmark(
+            "CANDecode/messages/" + std::to_string(m),
+            can_decode,
+            m
+        );
     for (const std::size_t n: {1, 10, 100}) {
         const auto fields = std::to_string(n);
         benchmark::RegisterBenchmark("TextDecode/fields/" + fields, text_decode, n);

@@ -49,6 +49,7 @@ deptry = [
     { name = "deptry" },
 ]
 dev = [
+    { name = "hatchling" },
     { name = "mypy" },
     { name = "opentelemetry-sdk" },
     { name = "pytest" },
@@ -66,6 +67,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 deptry = [{ name = "deptry", specifier = ">=0.25.1,<1" }]
 dev = [
+    { name = "hatchling", specifier = ">=1.33.0,<2" },
     { name = "mypy", specifier = ">=2.4.1,<3" },
     { name = "opentelemetry-sdk", specifier = ">=1.45.2,<2" },
     { name = "pytest", specifier = ">=9.2.0,<10" },
@@ -764,6 +766,22 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/36/e2/0f5d8ed08766bc6dcd3eebf5a6623d83cbca33a6e4c90aef57156ce745ad/griffelib-2.4.1.tar.gz", hash = "sha256:40c028dd2e623f464423f0e11e3c553158f1cf4f1368239a370534d73e1407ff", size = 245153, upload-time = "2026-10-22T11:20:03.705Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/de/02/1156d5f5307f573b901b14373848b84e69ca6cab09169b8cc97d16a181f9/griffelib-2.4.1-py3-none-any.whl", hash = "sha256:76bc562f936ad1ce198d2cf6d0731bd5c92a7d934b69ef828ef22ee0ffdb62ce", size = 172983, upload-time = "2026-10-22T11:19:59.843Z" },
+]
+
+[[package]]
+name = "hatchling"
+version = "1.33.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "packaging" },
+    { name = "pathspec" },
+    { name = "pluggy" },
+    { name = "tomlkit" },
+    { name = "trove-classifiers" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7a/f1/e47b937226ae3b093bbd0132eb0b7ee5bfad12c2b5324afd10ae49946b05/hatchling-1.33.0.tar.gz", hash = "sha256:4c422bd4d554fcff5de5b73e9596f85e41e9f97f7e553d8f7595ecb31a627bef", size = 58079, upload-time = "2026-10-28T02:27:30.694Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/32/64/4afe5dd77b2939a93e8c9513f8082dbd049ecba9c1484a379a0f6ae29d6b/hatchling-1.33.0-py3-none-any.whl", hash = "sha256:415290b84f464d2884303fca8974d38e7b85579069fab02a15db0828fbb1446d", size = 78750, upload-time = "2026-10-28T02:27:29.033Z" },
 ]
 
 [[package]]
@@ -2161,6 +2179,7 @@ dev = [
     { name = "asyncua", marker = "platform_machine != 'ARM64' or sys_platform != 'win32'" },
     { name = "confluent-kafka", marker = "platform_machine != 'ARM64' or sys_platform != 'win32'" },
     { name = "flask" },
+    { name = "hatchling" },
     { name = "mypy" },
     { name = "nptdms" },
     { name = "pandas-stubs" },
@@ -2198,6 +2217,7 @@ dev = [
     { name = "asyncua", marker = "platform_machine != 'ARM64' or sys_platform != 'win32'", specifier = ">=2.1.0,<3" },
     { name = "confluent-kafka", marker = "platform_machine != 'ARM64' or sys_platform != 'win32'", specifier = ">=2.16.1,<3" },
     { name = "flask", specifier = ">=3.1.3,<4" },
+    { name = "hatchling", specifier = ">=1.33.0,<2" },
     { name = "mypy", specifier = ">=2.4.1,<3" },
     { name = "nptdms", specifier = ">=1.14.0,<2" },
     { name = "pandas-stubs", specifier = ">=3.1.0.261029,<4" },
@@ -2276,6 +2296,7 @@ deptry = [
     { name = "deptry" },
 ]
 dev = [
+    { name = "hatchling" },
     { name = "mypy" },
     { name = "opentelemetry-sdk" },
     { name = "pytest" },
@@ -2298,6 +2319,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 deptry = [{ name = "deptry", specifier = ">=0.25.1,<1" }]
 dev = [
+    { name = "hatchling", specifier = ">=1.33.0,<2" },
     { name = "mypy", specifier = ">=2.4.1,<3" },
     { name = "opentelemetry-sdk", specifier = ">=1.45.2,<2" },
     { name = "pytest", specifier = ">=9.2.0,<10" },
@@ -2373,6 +2395,8 @@ dependencies = [
     { name = "synnax-freighter" },
     { name = "synnax-x" },
     { name = "truststore" },
+    { name = "urllib3" },
+    { name = "websockets" },
 ]
 
 [package.dev-dependencies]
@@ -2385,7 +2409,6 @@ dev = [
     { name = "pytest-cov" },
     { name = "ruff" },
     { name = "types-psutil" },
-    { name = "websockets" },
 ]
 
 [package.metadata]
@@ -2404,6 +2427,8 @@ requires-dist = [
     { name = "synnax-freighter", editable = "freighter/py" },
     { name = "synnax-x", editable = "x/py" },
     { name = "truststore", specifier = ">=0.10.5,<1" },
+    { name = "urllib3", specifier = ">=2.8.0,<3" },
+    { name = "websockets", specifier = ">=17.4,<18" },
 ]
 
 [package.metadata.requires-dev]
@@ -2414,7 +2439,6 @@ dev = [
     { name = "pytest-cov", specifier = ">=7.1.0,<8" },
     { name = "ruff", specifier = ">=0.17.6,<1" },
     { name = "types-psutil", specifier = ">=7.2.2.20261111,<8" },
-    { name = "websockets", specifier = ">=17.4,<18" },
 ]
 
 [[package]]
@@ -2437,6 +2461,7 @@ deptry = [
     { name = "deptry" },
 ]
 dev = [
+    { name = "hatchling" },
     { name = "hypothesis" },
     { name = "mypy" },
     { name = "pandas-stubs" },
@@ -2456,6 +2481,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 deptry = [{ name = "deptry", specifier = ">=0.25.1,<1" }]
 dev = [
+    { name = "hatchling", specifier = ">=1.33.0,<2" },
     { name = "hypothesis", specifier = ">=6.170.15,<7" },
     { name = "mypy", specifier = ">=2.4.1,<3" },
     { name = "pandas-stubs", specifier = ">=3.1.0.261029,<4" },
@@ -2517,6 +2543,24 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/1c/b8/63a75cfb27a17c38550e44025d3a6e7be64516fd8608a3b75703bf37d81b/tomli-2.5.0-cp315-cp315t-win_amd64.whl", hash = "sha256:f3fcbc57b1791fa6cbe5d8434179d51de12be1a4811469529f47f6e7487a2571", size = 117281, upload-time = "2026-10-07T12:23:34.648Z" },
     { url = "https://files.pythonhosted.org/packages/72/01/e8c1debb2173973372934c68fc8e46170ab60ef23ed4592dff4dec6e8993/tomli-2.5.0-cp315-cp315t-win_arm64.whl", hash = "sha256:d2ba24db8a9376921b5e87b4762b9adb0f3f1deaea68f2b8b0bb2c11efb9c3e7", size = 115069, upload-time = "2026-10-07T12:23:35.77Z" },
     { url = "https://files.pythonhosted.org/packages/60/3f/3e3f8fd0919249b0200c80fbc4f9a1e70be19f9883da71dfb7f8b9ab8aca/tomli-2.5.0-py3-none-any.whl", hash = "sha256:32a7b79ac57a2e83670ce329ccf675798bc5a2094783a63676866b70503f2e2b", size = 14765, upload-time = "2026-10-07T12:23:36.875Z" },
+]
+
+[[package]]
+name = "tomlkit"
+version = "0.15.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c9/85/4a7c68111c057a6498f5bc721ef93b388b420bb31d7020759f18a5f0c2ec/tomlkit-0.15.3.tar.gz", hash = "sha256:b3c3020ec1a4bd469d12e31fb4da938e7f6ba758cdbec3fd9047db63120eaf81", size = 204435, upload-time = "2026-11-24T07:21:10.422Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c3/49/6b0a22e69c844c0b18cb66c206bdd791693d0cf845badc5f84e6448f2192/tomlkit-0.15.3-py3-none-any.whl", hash = "sha256:a83ce6de3b648e68dd9b50aabadad749ba823eb58b1d026f3c0a283c4767a9c1", size = 55467, upload-time = "2026-11-24T07:21:11.239Z" },
+]
+
+[[package]]
+name = "trove-classifiers"
+version = "2026.9.21.13"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/bf/93/af436dfaa845cab5d96f0adbc1e4f3730532d37fa249e4eb796fb1d7fc82/trove_classifiers-2026.9.21.13.tar.gz", hash = "sha256:0a9ebc8d4e2f3e8a22848c5258033035bec17a3012ac3fea16dbaa764489eb71", size = 17085, upload-time = "2026-09-21T13:29:07.301Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/30/81/0da8afb52a71d0a4f2bd3152357b1a441e393b286374802b9d3addab4ab5/trove_classifiers-2026.9.21.13-py3-none-any.whl", hash = "sha256:8b1ff4f9c191b1040b71c37f1e445ab99732911e3cd91de52838453a854d7a17", size = 14232, upload-time = "2026-09-21T13:29:06.123Z" },
 ]
 
 [[package]]

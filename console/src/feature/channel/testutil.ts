@@ -16,7 +16,6 @@ import {
   type Synnax,
   type task,
 } from "@synnaxlabs/client";
-import { uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -40,26 +39,22 @@ export const createVirtualChannel = async (client: Synnax): Promise<channel.Chan
     virtual: true,
   });
 
-/** Creates a Modbus read task, on a rack and device of its own, that reads channels. */
+/** Creates a Modbus read task, on a rack and server of its own, that reads channels. */
 export const createReadTask = async (
   client: Synnax,
   channels: channel.Key[],
 ): Promise<task.Task> => {
   const rack = await client.racks.create({ name: uniqueName("rack") });
-  const device = await client.devices.create({
-    key: uuid.create(),
+  const server = await client.modbus.servers.create({
     rack: rack.key,
-    location: "127.0.0.1:502",
     name: uniqueName("plc"),
-    make: "modbus",
-    model: "modbus",
-    properties: {},
+    connection: { transport: "tcp", address: { host: "127.0.0.1", port: 502 } },
   });
   return await rack.createTask({
     name: uniqueName("read"),
     type: "modbus_read",
     config: {
-      device: device.key,
+      device: server.key,
       channels: channels.map((ch, i) => ({
         type: "coil",
         key: `coil-${i}`,
