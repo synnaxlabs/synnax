@@ -16,7 +16,7 @@ interface Props {
     compact?: boolean;
 }
 
-interface Level {
+interface Plate {
     y: number;
     radius: number;
     rise: number;
@@ -28,7 +28,7 @@ interface Stroke {
     color: string;
 }
 
-interface Fitting {
+interface Feedthrough {
     x: number;
     y: number;
     attenuator: boolean;
@@ -40,11 +40,11 @@ interface Support {
 }
 
 interface Layer {
-    plate?: Level;
-    index: number;
+    plate?: Plate;
+    stage: number;
     strokes: Stroke[];
-    feedthroughs: Fitting[];
-    struts: Support[];
+    feedthroughs: Feedthrough[];
+    supports: Support[];
 }
 
 const { id, compact = false } = Astro.props;
@@ -52,8 +52,14 @@ const ref = (name: string) => `url(#${id}-${name})`;
 const round = (v: number) => Math.round(v * 100) / 100;
 
 const CENTER = 310;
-const flange: Level = { y: 128, radius: 203, rise: 44, thickness: 17 };
-const stages: Level[] = [
+const PITCH = 16;
+const TAPER = 0.14;
+// Lines loop only in the upper gaps; lower down, a loop would touch the next line.
+const LOOP_GAPS = 3;
+const SUPPORT_AT = 0.95;
+
+const flange: Plate = { y: 128, radius: 203, rise: 44, thickness: 17 };
+const stages: Plate[] = [
     { y: 230, radius: 162, rise: 35, thickness: 12 },
     { y: 322, radius: 143, rise: 31, thickness: 11 },
     { y: 411, radius: 123, rise: 27, thickness: 10 },
@@ -62,29 +68,24 @@ const stages: Level[] = [
 ];
 const last = stages[stages.length - 1];
 const sample = { y: 646, width: 40, height: 11, depth: 24 };
-const can = sample.y + 6;
+const jacketBottom = sample.y + 6;
 const lineCount = compact ? 8 : 12;
 const half = lineCount / 2;
-const pitch = 16;
-const taper = 0.14;
-// Lines loop only in the upper gaps; lower down, a loop would touch the next line.
-const loopGaps = 3;
-const supportAt = 0.95;
 
 const side = (i: number) => (i < half ? -1 : 1);
 const color = (i: number) =>
     i === 1 || i === lineCount - 2 ? ref("signal") : "var(--cable)";
 // The x offset of a line from the center where it crosses a stage; -1 is the flange.
 const offset = (i: number, stage: number) =>
-    side(i) * (60 + (i % half) * pitch) * (1 - Math.max(stage, 0) * taper);
-const span = ({ radius }: Level, dx: number) =>
+    side(i) * (60 + (i % half) * PITCH) * (1 - Math.max(stage, 0) * TAPER);
+const span = ({ radius }: Plate, dx: number) =>
     Math.sqrt(Math.max(0, 1 - (dx / radius) ** 2));
-const emerge = (level: Level, dx: number) =>
-    level.y + level.thickness + level.rise * span(level, dx);
-const land = (level: Level, dx: number) =>
-    level.y + 0.35 * level.rise * span(level, dx);
+const emerge = (plate: Plate, dx: number) =>
+    plate.y + plate.thickness + plate.rise * span(plate, dx);
+const land = (plate: Plate, dx: number) =>
+    plate.y + 0.35 * plate.rise * span(plate, dx);
 
-const edge = ({ y, radius, rise, thickness }: Level) =>
+const edge = ({ y, radius, rise, thickness }: Plate) =>
     `M ${CENTER - radius} ${y} a ${radius} ${rise} 0 0 0 ${radius * 2} 0 v ${thickness} a ${radius} ${rise} 0 0 1 ${-radius * 2} 0 Z`;
 const bolts = (radius: number, rise: number, y: number, count: number) =>
     Array.from({ length: count }, (_, i) => {
@@ -96,42 +97,44 @@ const bend = (xa: number, ya: number, xb: number, yb: number) => {
     return ` C ${round(xa)} ${round(ya + k)}, ${round(xb)} ${round(yb - k)}, ${round(xb)} ${round(yb)}`;
 };
 
-// One cursive turn: a prolate trochoid, which crosses itself. It is drawn in two halves,
-// split at its far side, so the second half passes over the first.
-const turnLength = (lateral: number) => 2 * Math.PI * lateral * 0.76;
-const turn = (x: number, y: number, lateral: number, s: number, from: number) => {
-    let d = "";
-    for (let k = 1; k <= 24; k++) {
-        const t = from + (Math.PI * k) / 24;
+// One cursive turn: a prolate trochoid, which crosses itself. It is drawn as two paths,
+// split at its far side, so the second path passes over the first.
+const TURN_ADVANCE = 0.76;
+const TURN_STEPS = 24;
+const turnLength = (lateral: number) => 2 * Math.PI * lateral * TURN_ADVANCE;
+const turn = (x: number, y: number, lateral: number, s: number): [string, string] => {
+    const at = (t: number) => {
         const px = x + s * lateral * (1 - Math.cos(t));
-        const py = y + lateral * 0.76 * t + lateral * 2 * Math.sin(t);
-        d += ` L ${round(px)} ${round(py)}`;
-    }
-    return d;
+        const py = y + lateral * TURN_ADVANCE * t + lateral * 2 * Math.sin(t);
+        return `${round(px)} ${round(py)}`;
+    };
+    const trace = (from: number) =>
+        Array.from(
+            { length: TURN_STEPS },
+            (_, k) => ` L ${at(from + (Math.PI * (k + 1)) / TURN_STEPS)}`,
+        ).join("");
+    return [trace(0), `M ${at(Math.PI)}${trace(Math.PI)}`];
 };
 
 const gapStrokes = (gap: number): Stroke[] => {
     const upper = gap === 0 ? flange : stages[gap - 1];
     const lower = stages[gap];
-    const lateral = pitch * (1 - gap * taper) * 0.3;
+    const lateral = PITCH * (1 - gap * TAPER) * 0.3;
     return Array.from({ length: lineCount }, (_, i) => {
         const xa = CENTER + offset(i, gap - 1);
         const xb = CENTER + offset(i, gap);
         const start = emerge(upper, xa - CENTER) + 3;
         const end = land(lower, xb - CENTER);
         const head = `M ${round(xa)} ${upper.y} V ${round(start)}`;
-        if (gap >= loopGaps)
-            return [{ d: `${head}${bend(xa, start, xb, end - 6)} V ${round(end)}` }];
+        if (gap >= LOOP_GAPS)
+            return [`${head}${bend(xa, start, xb, end - 6)} V ${round(end)}`];
         const begin = end - 14 - turnLength(lateral);
-        const into = xa === xb ? ` V ${round(begin)}` : bend(xa, start, xb, begin);
-        const far = `M ${round(xb + side(i) * 2 * lateral)} ${round(begin + turnLength(lateral) / 2)}`;
+        const [near, far] = turn(xb, begin, lateral, side(i));
         return [
-            { d: `${head}${into}${turn(xb, begin, lateral, side(i), 0)}` },
-            {
-                d: `${far}${turn(xb, begin, lateral, side(i), Math.PI)} V ${round(end)}`,
-            },
+            `${head}${bend(xa, start, xb, begin)}${near}`,
+            `${far} V ${round(end)}`,
         ];
-    }).flatMap((parts, i) => parts.map(({ d }) => ({ d, color: color(i) })));
+    }).flatMap((paths, i) => paths.map((d) => ({ d, color: color(i) })));
 };
 
 const sampleStrokes: Stroke[] = Array.from({ length: lineCount }, (_, i) => {
@@ -144,34 +147,34 @@ const sampleStrokes: Stroke[] = Array.from({ length: lineCount }, (_, i) => {
     };
 });
 
-const fittings = (level: Level, stage: number): Fitting[] =>
+const feedthroughsAt = (plate: Plate, stage: number): Feedthrough[] =>
     Array.from({ length: lineCount }, (_, i) => {
         const x = CENTER + offset(i, stage);
         return {
             x: round(x),
-            y: round(land(level, x - CENTER)),
+            y: round(land(plate, x - CENTER)),
             attenuator: i % 2 === 0,
         };
     });
 
-// The supports that hang from a stage's rim and land on the rim of the stage below.
-const supports = (upper: Level, lower: Level): Support[] => {
-    const foot = lower.y + lower.rise * Math.sqrt(1 - supportAt ** 2) * 0.6;
+// The supports hang from the rim of the upper stage and land on the rim of the lower.
+const supportsBetween = (upper: Plate, lower: Plate): Support[] => {
+    const foot = round(lower.y + lower.rise * Math.sqrt(1 - SUPPORT_AT ** 2) * 0.6);
     return [-1, 1].map((s) => ({
-        from: [CENTER + s * upper.radius * supportAt, upper.y],
-        to: [CENTER + s * lower.radius * supportAt, foot],
+        from: [round(CENTER + s * upper.radius * SUPPORT_AT), upper.y],
+        to: [round(CENTER + s * lower.radius * SUPPORT_AT), foot],
     }));
 };
 
 const layers: Layer[] = [
-    { index: stages.length, strokes: sampleStrokes, feedthroughs: [], struts: [] },
+    { stage: stages.length, strokes: sampleStrokes, feedthroughs: [], supports: [] },
     ...stages
-        .map((plate, index) => ({
+        .map((plate, stage) => ({
             plate,
-            index,
-            strokes: gapStrokes(index),
-            feedthroughs: fittings(plate, index),
-            struts: index > 0 ? supports(stages[index - 1], plate) : [],
+            stage,
+            strokes: gapStrokes(stage),
+            feedthroughs: feedthroughsAt(plate, stage),
+            supports: stage > 0 ? supportsBetween(stages[stage - 1], plate) : [],
         }))
         .reverse(),
 ];
@@ -226,12 +229,17 @@ const box = {
 
     <!-- Construction marks lightly suggest the removed outer jacket. -->
     <g class="construction" stroke-width="0.8">
-        <path d={`M 81 128 V ${can} A 229 49 0 0 0 539 ${can} V 128`} />
+        <path
+            d={`M 81 128 V ${jacketBottom} A 229 49 0 0 0 539 ${jacketBottom} V 128`}
+        />
         <ellipse cx="310" cy="128" rx="229" ry="49" stroke-dasharray="3 5" />
-        <path d={`M 81 ${can} A 229 49 0 0 1 539 ${can}`} stroke-dasharray="3 5" />
+        <path
+            d={`M 81 ${jacketBottom} A 229 49 0 0 1 539 ${jacketBottom}`}
+            stroke-dasharray="3 5"
+        />
         <path d="M 310 46 V 716" stroke-dasharray="4 8" />
         <path
-            d={`M 69 128 H 93 M 81 116 V 140 M 527 128 H 551 M 539 116 V 140 M 298 ${can + 49} H 322 M 310 ${can + 37} V ${can + 61}`}
+            d={`M 69 128 H 93 M 81 116 V 140 M 527 128 H 551 M 539 116 V 140 M 298 ${jacketBottom + 49} H 322 M 310 ${jacketBottom + 37} V ${jacketBottom + 61}`}
         />
     </g>
 
@@ -331,7 +339,7 @@ const box = {
         <ellipse cx={CENTER} cy={sample.y - 8} rx="8" ry="2.4" fill={ref("edge")} />
     </g>
 
-    {layers.map(({ plate, index, strokes, feedthroughs, struts }) => (
+    {layers.map(({ plate, stage, strokes, feedthroughs, supports }) => (
         <g>
             {plate && (
                 <g>
@@ -384,7 +392,7 @@ const box = {
                         <ellipse
                             cx={x}
                             cy={y}
-                            rx={index < 3 ? 2.5 : 2}
+                            rx={stage < 3 ? 2.5 : 2}
                             ry="1.3"
                             fill="var(--hole)"
                             opacity="0.8"
@@ -399,7 +407,10 @@ const box = {
                         stroke="var(--metal-line)"
                         stroke-width="0.65"
                     />
-                    <path d={`M 302 ${plate.y - 1} h 16`} stroke="var(--metal-mid)" />
+                    <path
+                        d={`M ${CENTER - 8} ${plate.y - 1} h 16`}
+                        stroke="var(--metal-mid)"
+                    />
                 </g>
             )}
             <g stroke-linecap="round" stroke-linejoin="round">
@@ -434,7 +445,7 @@ const box = {
                     )}
                 </g>
             ))}
-            {struts.map(({ from, to }) => (
+            {supports.map(({ from, to }) => (
                 <g stroke="var(--metal-line)" stroke-width="0.7">
                     <path
                         d={`M ${from[0]} ${from[1]} L ${to[0]} ${to[1]}`}
@@ -534,7 +545,7 @@ const box = {
             </g>
         ))}
         <!-- Each line enters through a connector on the flange. -->
-        {fittings(flange, 0).map(({ x, y }) => (
+        {feedthroughsAt(flange, 0).map(({ x, y }) => (
             <g transform={`translate(${x} ${y})`} stroke-width="0.6">
                 <ellipse rx="4" ry="1.6" fill={ref("edge")} />
                 <path
