@@ -30,7 +30,7 @@ import (
 	siftv0 "github.com/synnaxlabs/synnax/pkg/service/sift/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 )
@@ -42,7 +42,7 @@ var _ = Describe("Sift cut", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		probe := testutil.NewNode(ctx)
-		probeLayer := MustOpenContext(svctestutil.OpenLayer(ctx, probe))
+		probeLayer := MustOpenContext(svclayer.Open(ctx, probe))
 		coreName := fmt.Sprintf("Node %d", probe.Identity.HostKey)
 		Expect(probeLayer.Rack.NewRetrieve().
 			Where(rack.MatchNames(coreName)).
@@ -142,7 +142,7 @@ var _ = Describe("Sift cut", func() {
 		// task of key.
 		opened := func(ctx SpecContext, key uuid.UUID) (sift.StreamConfig, task.Task) {
 			GinkgoHelper()
-			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
 			var cfg sift.StreamConfig
 			Expect(gorp.NewRetrieve[uuid.UUID, sift.StreamConfig]().
 				Where(gorp.MatchKeys[uuid.UUID, sift.StreamConfig](key)).
@@ -182,7 +182,7 @@ var _ = Describe("Sift cut", func() {
 	It("Should quarantine a legacy Sift device with no API key on open", func(
 		ctx SpecContext,
 	) {
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 
 		Expect(layer.Sift.Environments.NewRetrieve().
 			Where(environment.MatchKeys(device.TypedKey("plant-sift"))).
@@ -203,7 +203,7 @@ var _ = Describe("Sift cut", func() {
 			node.DB,
 			resource.ID{Type: resource.TypeDevice},
 		)
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 		Expect(policyObjects(ctx, layer, node.DB, one)).To(Equal([]resource.ID{
 			environment.ResourceID(device.TypedKey("staging-sift")),
 		}))
@@ -222,7 +222,7 @@ var _ = Describe("Sift cut", func() {
 			node.DB,
 			resource.ID{Type: resource.TypeDevice},
 		)
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 		Expect(policyObjects(ctx, layer, node.DB, one)).To(Equal([]resource.ID{
 			device.ResourceID("plant-sift"),
 		}))
