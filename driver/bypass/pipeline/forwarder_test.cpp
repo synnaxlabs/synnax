@@ -2039,26 +2039,22 @@ TEST_F(ForwarderSpoolTest, SpoolsItsQueueWhenItCancelsAStuckOpen) {
 /// @brief it should spool each write of a backoff at once.
 TEST_F(ForwarderSpoolTest, SpoolsEachWriteOfABackoffAtOnce) {
     const auto server = factory({freighter::UNREACHABLE});
-    std::atomic<size_t> stored = 0;
-    // The write filters a frame on the spec thread too, before the forwarder stores it.
-    const auto spec = std::this_thread::get_id();
+    // A write reserves its bytes in the budget, and the store releases them.
+    const auto budget = std::make_shared<Budget>(4 * FRAME_SIZE);
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.drop_report_interval = x::telem::HOUR,
+        {.budget = budget,
+         .drop_report_interval = x::telem::HOUR,
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
-         .segment_header = segment_header(),
-         .filter = [&stored, spec](const x::telem::Frame &fr) {
-             if (std::this_thread::get_id() != spec) stored++;
-             return fr.shallow_copy();
-         }}
+         .segment_header = segment_header()}
     );
     ASSERT_NIL(forwarder.opened());
     ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_EVENTUALLY_EQ(stored.load(), 1);
+    ASSERT_EVENTUALLY_EQ(budget->used(), 0);
     ASSERT_NIL(forwarder.write(frame(1)));
-    ASSERT_EVENTUALLY_EQ(stored.load(), 2);
+    ASSERT_EVENTUALLY_EQ(budget->used(), 0);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(this->spooled(), (std::vector<float>{0, 1}));
 }
@@ -2438,15 +2434,12 @@ TEST_F(ForwarderSpoolTest, SpoolsFramesBeforeAChangeWithTheFilterBeforeIt) {
 /// @brief it should spool a batch that it took before an authority change with the
 /// filter from before the change, also when the change comes while it spools.
 TEST_F(ForwarderSpoolTest, SpoolsATakenBatchWithTheFilterBeforeALaterChange) {
-    const auto server = factory({freighter::UNREACHABLE});
+    const auto server = std::make_shared<GatedFactory>();
     auto handed_off = std::make_shared<std::atomic<bool>>(false);
     auto entered = std::make_shared<std::promise<void>>();
     auto release = std::make_shared<std::promise<void>>();
     auto released = release->get_future().share();
     auto calls = std::make_shared<std::atomic<int>>(0);
-    // A write filters on this thread while the Core is unreachable, so the filter
-    // waits only when the forwarder calls it.
-    const auto spec = std::this_thread::get_id();
     Forwarder forwarder(
         server,
         {.channels = {1}},
@@ -2454,7 +2447,7 @@ TEST_F(ForwarderSpoolTest, SpoolsATakenBatchWithTheFilterBeforeALaterChange) {
          .spool = this->spool,
          .segment_header = segment_header(),
          .filter = [=](const x::telem::Frame &fr) {
-             if (std::this_thread::get_id() != spec && (*calls)++ == 0) {
+             if ((*calls)++ == 0) {
                  entered->set_value();
                  released.wait();
              }
@@ -2462,8 +2455,12 @@ TEST_F(ForwarderSpoolTest, SpoolsATakenBatchWithTheFilterBeforeALaterChange) {
              return fr.shallow_copy();
          }}
     );
+    // The write finds the Core reachable, which then goes away, so the forwarder
+    // filters the frame when it stores it.
     ASSERT_NIL(forwarder.opened());
     ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    server->lose();
     entered->get_future().wait();
     ASSERT_NIL(forwarder.set_authority(
         {.keys = {1}, .authorities = {0}},
