@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import type { WebsocketMessage } from "@synnaxlabs/freighter";
 import { DataType, Series, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { channel } from "@/channel";
 import { framer } from "@/framer";

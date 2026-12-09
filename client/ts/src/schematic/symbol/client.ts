@@ -9,7 +9,7 @@
 
 import type { FileTransport, UnaryClient, UploadBody } from "@synnaxlabs/freighter";
 import { array, filter } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { group } from "@/group";
