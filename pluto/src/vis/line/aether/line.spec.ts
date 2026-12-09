@@ -71,20 +71,11 @@ describe("line", () => {
       dataToDecimalScale: scale.XY.IDENTITY,
     };
 
-    // The attribute locations of the line programs for the x and y of the sample before
-    // a segment, its start and end samples, and the sample after it.
-    const LOC = {
-      xBefore: 1,
-      x0: 2,
-      x1: 3,
-      xAfter: 4,
-      yBefore: 5,
-      y0: 6,
-      y1: 7,
-      yAfter: 8,
-    };
-    // Capsules hold four float32 values each.
-    const CAPSULE_STRIDE = 16;
+    // The attribute locations of the line programs for the x and y of the start and end
+    // samples of a segment.
+    const LOC = { x0: 1, x1: 2, y0: 3, y1: 4 };
+    // A bridge holds four float32 values.
+    const BRIDGE_STRIDE = 16;
     const isDraw = (c: { op: string }): boolean => c.op === "drawArraysInstanced";
     const isPointer = (c: { op: string }): boolean =>
       c.op === "vertexAttribPointer" || c.op === "vertexAttribIPointer";
@@ -135,8 +126,8 @@ describe("line", () => {
       return draws;
     };
 
-    const isEdge = (d: Draw): boolean =>
-      d.pointers.get(LOC.x0)?.stride === CAPSULE_STRIDE;
+    const isBridge = (d: Draw): boolean =>
+      d.pointers.get(LOC.x0)?.stride === BRIDGE_STRIDE;
 
     const mount = (
       x: Series[],
@@ -168,20 +159,19 @@ describe("line", () => {
       });
       const draws = (): Draw[] => drawsOf(calls);
       // Each run of samples the line draws from its series, as its first x sample and
-      // its sample count. The draw holds every segment of the run but the first and
-      // last.
+      // its sample count.
       const runs = (): [number, number][] =>
         draws()
-          .filter((d) => !isEdge(d))
+          .filter((d) => !isBridge(d))
           .map(({ args, pointers }) => {
-            const before = pointers.get(LOC.xBefore);
-            if (before == null) throw new Error("a draw read no x");
-            return [before.offset / before.stride, Number(args[3]) + 3];
+            const x0 = pointers.get(LOC.x0);
+            if (x0 == null) throw new Error("a draw read no x");
+            return [x0.offset / x0.stride, Number(args[3]) + 1];
           });
-      // The segment count of each draw of edge segments.
-      const edges = (): number[] =>
+      // The segment count of each draw of bridges.
+      const bridges = (): number[] =>
         draws()
-          .filter(isEdge)
+          .filter(isBridge)
           .map(({ args }) => Number(args[3]));
       const remove = () => h.deleteChild("line");
       const component = h.child<line.Line>("line");
@@ -194,7 +184,7 @@ describe("line", () => {
         calls,
         draws,
         runs,
-        edges,
+        bridges,
         remove,
         update,
         hide,
@@ -207,15 +197,8 @@ describe("line", () => {
     const Y1 = series([10, 20, 30], 0n, { start: 0, end: 100 });
     const X2 = series([5, 6], 10n, { start: 100, end: 200 });
     const Y2 = series([40, 50], 10n, { start: 100, end: 200 });
-    // The runs of X1 and X2 are too short to draw from their series, so they draw as
-    // edge segments only: two for the run of X1 and one for the run of X2.
-    const RUN_EDGES = 3;
-    // Runs long enough to draw their middle segments from their series.
-    const X1_LONG = series([0, 1, 2, 3, 4], 0n, { start: 0, end: 100 });
-    const Y1_LONG = series([10, 20, 30, 40, 50], 0n, { start: 0, end: 100 });
-    const X2_LONG = series([5, 6, 7, 8, 9], 10n, { start: 100, end: 200 });
-    const U8_LONG = new Series({
-      data: new Uint8Array([40, 50, 60, 70, 80]),
+    const U8 = new Series({
+      data: new Uint8Array([40, 50]),
       dataType: DataType.UINT8,
       alignment: 10n,
       timeRange: new TimeRange(100, 200),
@@ -532,70 +515,47 @@ describe("line", () => {
         expect(m.draws().map((d) => d.args)).toEqual([
           [canvasTest.GL_ENUMS.TRIANGLE_STRIP, 0, 4, 2],
         ]);
-        expect(m.edges()).toEqual([2]);
+        expect(m.runs()).toEqual([[0, 3]]);
       });
 
-      it("should draw the middle segments of a run from its series", () => {
-        const m = mount([X1_LONG], [Y1_LONG]);
+      it("should point the end of each segment one sample after its start", () => {
+        const m = mount([X1, X2], [Y1, U8]);
         m.line.render(PROPS);
-        expect(m.draws().map((d) => d.args)).toEqual([
-          [canvasTest.GL_ENUMS.TRIANGLE_STRIP, 0, 4, 2],
-          [canvasTest.GL_ENUMS.TRIANGLE_STRIP, 0, 4, 2],
-        ]);
-        expect(m.runs()).toEqual([[0, 5]]);
-        expect(m.edges()).toEqual([2]);
-      });
-
-      it("should point the samples around a segment one sample apart", () => {
-        const m = mount([X1_LONG, X2_LONG], [Y1_LONG, U8_LONG]);
-        m.line.render(PROPS);
-        const quads = m
+        const ends = m
           .draws()
-          .filter((d) => !isEdge(d))
+          .filter((d) => !isBridge(d))
           .flatMap(({ pointers }) => [
-            [LOC.xBefore, LOC.x0, LOC.x1, LOC.xAfter].map((loc) => pointers.get(loc)),
-            [LOC.yBefore, LOC.y0, LOC.y1, LOC.yAfter].map((loc) => pointers.get(loc)),
+            [LOC.x0, LOC.x1].map((loc) => pointers.get(loc)),
+            [LOC.y0, LOC.y1].map((loc) => pointers.get(loc)),
           ]);
-        expect(quads).toHaveLength(4);
-        for (const [first, ...rest] of quads)
-          rest.forEach((p, i) => {
-            expect(p?.buffer).toBe(first?.buffer);
-            expect(p?.offset).toBe(
-              (first?.offset ?? NaN) + (i + 1) * (first?.stride ?? NaN),
-            );
-          });
-        expect(quads[3][0]?.type).toBe(canvasTest.GL_ENUMS.UNSIGNED_BYTE);
+        expect(ends).toHaveLength(4);
+        for (const [start, end] of ends) {
+          expect(end?.buffer).toBe(start?.buffer);
+          expect(end?.offset).toBe((start?.offset ?? NaN) + (start?.stride ?? NaN));
+        }
+        expect(ends[3][0]?.type).toBe(canvasTest.GL_ENUMS.UNSIGNED_BYTE);
       });
 
-      it("should draw the segment joining two domains with the edges of their runs", () => {
+      it("should draw a bridge between the runs of two domains", () => {
         const m = mount([X1, X2], [Y1, Y2]);
         m.line.render(PROPS);
-        expect(m.edges()).toEqual([RUN_EDGES + 1]);
-        const upload = m.calls.filter((c) => c.op === "bufferData").at(-1);
-        const values = Array.from(upload?.args[1] as Float32Array);
-        // The join comes after the two capsules of X1.
-        expect(values.slice(2 * 4, 3 * 4)).toEqual([2, 30, 5, 40]);
-        // A capsule reads its start as the sample before it, and its end as the sample
-        // after it.
-        const edge = m.draws().at(-1);
-        const locs = [
-          [LOC.xBefore, LOC.x0],
-          [LOC.yBefore, LOC.y0],
-          [LOC.x1, LOC.xAfter],
-          [LOC.y1, LOC.yAfter],
-        ];
-        expect(
-          locs.map((pair) => pair.map((loc) => edge?.pointers.get(loc)?.offset)),
-        ).toEqual([
-          [0, 0],
-          [4, 4],
-          [8, 8],
-          [12, 12],
+        expect(m.runs()).toEqual([
+          [0, 3],
+          [0, 2],
         ]);
+        expect(m.bridges()).toEqual([1]);
+        const upload = m.calls.filter((c) => c.op === "bufferData").at(-1);
+        expect(Array.from(upload?.args[1] as Float32Array)).toEqual([2, 30, 5, 40]);
+        const bridge = m.draws().at(-1);
+        expect(
+          [LOC.x0, LOC.y0, LOC.x1, LOC.y1].map(
+            (loc) => bridge?.pointers.get(loc)?.offset,
+          ),
+        ).toEqual([0, 4, 8, 12]);
       });
 
       it("should draw each run with the program of its y data type", () => {
-        const m = mount([X1_LONG, X2_LONG], [Y1_LONG, U8_LONG]);
+        const m = mount([X1, X2], [Y1, U8]);
         m.line.render(PROPS);
         const programs = m.calls.flatMap((c, i) =>
           isDraw(c)
@@ -604,17 +564,17 @@ describe("line", () => {
         );
         expect(programs).toHaveLength(3);
         expect(programs[0]).not.toBe(programs[1]);
-        expect(m.edges()).toEqual([5]);
+        expect(m.bridges()).toEqual([1]);
       });
 
-      it("should not join two domains with time between them", () => {
+      it("should draw no bridge between two domains with time between them", () => {
         const late = { start: 200, end: 300 };
         const m = mount(
           [X1, series([5, 6], 10n, late)],
           [Y1, series([40, 50], 10n, late)],
         );
         m.line.render(PROPS);
-        expect(m.edges()).toEqual([RUN_EDGES]);
+        expect(m.bridges()).toEqual([]);
       });
 
       describe("one stretch with time between its domains", () => {
@@ -628,24 +588,21 @@ describe("line", () => {
           return m;
         };
 
-        it("should join the runs of its domains", () => {
+        it("should draw a bridge between the runs of its domains", () => {
           const m = mountStretch();
           m.line.render(PROPS);
-          expect(m.edges()).toEqual([RUN_EDGES + 1]);
+          expect(m.bridges()).toEqual([1]);
         });
 
         it.each([
           { name: "x", key: "xSource" },
           { name: "y", key: "ySource" },
-        ] as const)(
-          "should not join its domains while its $name source loads",
-          ({ key }) => {
-            const m = mountStretch();
-            m[key].status = telem.LOADING_STATUS;
-            m.line.render(PROPS);
-            expect(m.edges()).toEqual([RUN_EDGES]);
-          },
-        );
+        ] as const)("should draw no bridge while its $name source loads", ({ key }) => {
+          const m = mountStretch();
+          m[key].status = telem.LOADING_STATUS;
+          m.line.render(PROPS);
+          expect(m.bridges()).toEqual([]);
+        });
       });
 
       const uniform = (
@@ -656,11 +613,11 @@ describe("line", () => {
           ?.args;
 
       it("should set its half width and the drawing buffer size in device pixels", () => {
-        const m = mount([X1], [Y1], { strokeWidth: 3 });
+        const m = mount([X1], [Y1], { strokeWidth: 4 });
         m.recorder.resize(PROPS.region, 2);
         m.line.render(PROPS);
-        // A line is half its stroke width wide in CSS pixels.
-        expect(uniform(m, "u_half_width")).toEqual([{ name: "u_half_width" }, 1.5]);
+        // A line is half its stroke width wide in device pixels.
+        expect(uniform(m, "u_half_width")).toEqual([{ name: "u_half_width" }, 1]);
         expect(Array.from(uniform(m, "u_viewport")?.[1] as number[])).toEqual([
           1600, 1200,
         ]);
@@ -672,50 +629,17 @@ describe("line", () => {
         expect(uniform(m, "u_half_width")).toEqual([{ name: "u_half_width" }, 0.5]);
       });
 
-      it("should join each inner segment to its neighbors, and draw capsules whole", () => {
-        const m = mount([X1_LONG], [Y1_LONG]);
-        m.line.render(PROPS);
-        const joined = m.calls.flatMap((c, i) => {
-          if (!isDraw(c)) return [];
-          const set = m.calls
-            .slice(0, i)
-            .findLast(
-              (p) => (p.args[0] as { name?: string } | null)?.name === "u_joined",
-            );
-          return [Array.from(set?.args[1] as number[])];
-        });
-        expect(joined).toEqual([
-          [1, 1],
-          [0, 0],
-        ]);
-      });
-
-      it("should blend premultiplied color only while it draws", () => {
+      // Blending stops the GPU from skipping the pixels that a later draw covers.
+      it("should draw with no blending", () => {
         const m = mount([X1, X2], [Y1, Y2]);
         const from = m.calls.length;
         m.line.render(PROPS);
-        const ops = m.calls.slice(from).map((c) => c.op);
         const blend = m.calls
           .slice(from)
           .filter(
             (c) => c.op.startsWith("blend") || c.args[0] === canvasTest.GL_ENUMS.BLEND,
           );
-        expect(blend.map((c) => [c.op, ...c.args])).toEqual([
-          ["enable", canvasTest.GL_ENUMS.BLEND],
-          ["blendEquation", canvasTest.GL_ENUMS.FUNC_ADD],
-          [
-            "blendFunc",
-            canvasTest.GL_ENUMS.ONE,
-            canvasTest.GL_ENUMS.ONE_MINUS_SRC_ALPHA,
-          ],
-          ["disable", canvasTest.GL_ENUMS.BLEND],
-        ]);
-        expect(ops.indexOf("blendFunc")).toBeLessThan(
-          ops.indexOf("drawArraysInstanced"),
-        );
-        expect(ops.lastIndexOf("disable")).toBeGreaterThan(
-          ops.lastIndexOf("drawArraysInstanced"),
-        );
+        expect(blend).toEqual([]);
       });
 
       it("should read no attribute location and keep one vertex array per program", () => {
@@ -725,8 +649,7 @@ describe("line", () => {
         const after = m.calls.slice(from);
         expect(m.calls.filter((c) => c.op === "getAttribLocation")).toEqual([]);
         expect(m.calls.filter((c) => c.op === "createVertexArray")).toHaveLength(2);
-        // Each render binds a vertex array for its pass and its edge segments, then
-        // unbinds.
+        // Each render binds a vertex array for its pass and its bridges, then unbinds.
         const binds = after.filter((c) => c.op === "bindVertexArray");
         expect(binds.filter((c) => c.args[0] != null)).toHaveLength(6);
         expect(binds.at(-1)?.args).toEqual([null]);
@@ -774,35 +697,20 @@ describe("line", () => {
         };
         const runs = (x: number[], y: number[], yAlignment = 0n) =>
           mountRuns(x, y, yAlignment).runs();
-        const indices = (count: number): number[] =>
-          Array.from({ length: count }, (_, i) => i);
-
-        it("should start the draw of each finite run one sample after its first", () => {
-          const m = mountRuns(indices(10), [0, 1, 2, 3, NaN, 5, 6, 7, 8, 9]);
-          expect(
-            m
-              .draws()
-              .filter((d) => !isEdge(d))
-              .map((d) => [d.pointers.get(LOC.x0)?.offset, d.args[3]]),
-          ).toEqual([
-            [4, 1],
-            [24, 2],
-          ]);
-        });
 
         it("should leave a gap at a NaN y sample", () => {
-          expect(runs(indices(9), [10, 20, 30, 40, NaN, 60, 70, 80, 90])).toEqual([
-            [0, 4],
-            [5, 4],
+          expect(runs([0, 1, 2, 3, 4], [10, 20, NaN, 40, 50])).toEqual([
+            [0, 2],
+            [3, 2],
           ]);
         });
 
         it("should leave a gap at an infinite x or y sample", () => {
-          const x = [0, 1, 2, 3, 4, Infinity, 6, 7, 8, 9, 10];
-          const y = [1, 2, 3, 4, 5, 6, -Infinity, 8, 9, 10, 11];
-          expect(runs(x, y)).toEqual([
-            [0, 5],
-            [7, 4],
+          expect(
+            runs([0, 1, 2, 3, Infinity, 5, 6], [1, 2, -Infinity, 4, 5, 6, 7]),
+          ).toEqual([
+            [0, 2],
+            [5, 2],
           ]);
         });
 
@@ -816,8 +724,9 @@ describe("line", () => {
 
         it("should find a non-finite x sample through the x offset", () => {
           // x starts one sample before y, so the run begins at x[1].
-          const x = [0, 1, 2, 3, 4, Infinity, 6];
-          expect(runs(x, [10, 11, 12, 13, 14, 15], 1n)).toEqual([[1, 4]]);
+          expect(runs([0, 1, 2, 3, Infinity, 5], [10, 11, 12, 13, 14], 1n)).toEqual([
+            [1, 3],
+          ]);
         });
       });
 
@@ -833,11 +742,8 @@ describe("line", () => {
         const restored = m.calls.length;
         m.recorder.restore();
         m.line.render(PROPS);
-        // The corners of each program's quad, the x and y series, then the edge
-        // segments.
+        // The corners of each program's quad, then the x and y series.
         expect(uploads(restored)).toEqual([
-          "createBuffer",
-          "bufferData",
           "createBuffer",
           "bufferData",
           "createBuffer",
@@ -857,8 +763,11 @@ describe("line", () => {
         const y1 = series([10, 20, Infinity], 0n, { start: 0, end: 100 });
         const m = mount([X1, X2], [y1, Y2]);
         m.line.render(PROPS);
-        // One edge segment for the run of each domain, and none joining them.
-        expect(m.edges()).toEqual([2]);
+        expect(m.runs()).toEqual([
+          [0, 2],
+          [0, 2],
+        ]);
+        expect(m.bridges()).toEqual([]);
       });
     });
 
@@ -962,22 +871,21 @@ describe("line", () => {
         m.line.render(showing(0, N - 1));
         expect(m.runs()).toEqual([[0, N / 16]]);
         const before = uploads(m).length;
-        const ran = m.runs().length;
         // A complete group reduced again would upload the change.
         (y.data as Float32Array)[0] = 1000;
         write(x, indexes(N / 2, N / 2 + 10));
         const tail = indexes(N / 2, N / 2 + 9).map(wave);
         write(y, [...tail, -5]);
         m.line.render(showing(0, N - 1));
-        // The tail is a run of two samples, too short to draw from its series. It draws
-        // as one edge segment, after the first and last segment of the groups and the
-        // segment that joins them to the tail.
-        expect(m.runs().slice(ran)).toEqual([[0, N / 16]]);
-        expect(m.edges().at(-1)).toBe(4);
+        expect(m.runs().slice(-2)).toEqual([
+          [0, N / 16],
+          [0, 3],
+        ]);
         const top = N / 2 + tail.indexOf(Math.max(...tail));
         const [xs, ys] = uploads(m).slice(before);
-        expect(xs).toEqual([top, N / 2 + 9]);
-        expect(ys).toEqual([Math.fround(Math.max(...tail)), -5]);
+        // The tail starts at the last complete point.
+        expect(xs).toEqual([Math.max(...uploads(m)[before - 2]), top, N / 2 + 9]);
+        expect(ys.slice(1)).toEqual([Math.fround(Math.max(...tail)), -5]);
         write(x, indexes(N / 2 + 10, N / 2 + 16));
         write(y, indexes(N / 2 + 10, N / 2 + 16).map(wave));
         const grown = uploads(m).length;
@@ -1416,7 +1324,7 @@ describe("line", () => {
     const linesOf = (x: telem.ChannelData, y: telem.ChannelData): number => {
       const { data, stretches } = y.value();
       const ops = drawn(x.value().data[1], data[1], stretches);
-      return ops.length - line.chain(ops).joined.filter(Boolean).length;
+      return ops.length - line.bridgeVertices(ops, scale.XY.IDENTITY).length / 4;
     };
 
     // Writes count samples spaced by step from start in one writer session.

@@ -28,10 +28,7 @@ export const GL_ENUMS = {
   QUERY_RESULT: 17,
   TRIANGLE_STRIP: 18,
   BLEND: 19,
-  ONE: 20,
-  ONE_MINUS_SRC_ALPHA: 21,
-  FUNC_ADD: 22,
-  LINK_STATUS: 23,
+  LINK_STATUS: 20,
 };
 
 type Returns = Record<string, (...args: unknown[]) => unknown>;
