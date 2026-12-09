@@ -2070,6 +2070,47 @@ var _ = Describe("C++ PB Plugin", func() {
 			)
 		})
 
+		Context("C++ field name", func() {
+			DescribeTable(
+				"Should read the C++ member of a field that C++ renames",
+				func(field string, expected ...string) {
+					source := `
+						@cpp output "client/cpp/types"
+						@pb output "core/pkg/service/types/pb"
+
+						Hash uint8[32]
+
+						Thing struct {
+							` + field + `
+						}
+					`
+					resp := MustGenerate(source, "types", loader, pbPlugin)
+					ExpectContent(resp, "proto.gen.h").ToContain(expected...)
+				},
+				Entry(
+					"a map named with a keyword",
+					"default map<string, string>",
+					"for (const auto& [k, v] : this->default_) "+
+						"(*pb.mutable_default_())[k] = v",
+					"for (const auto& [k, v] : pb.default_()) cpp.default_[k] = v;",
+				),
+				Entry(
+					"a map with a C++ name",
+					`labels map<string, string> { @cpp name "tags" }`,
+					"for (const auto& [k, v] : this->tags) "+
+						"(*pb.mutable_labels())[k] = v",
+					"for (const auto& [k, v] : pb.labels()) cpp.tags[k] = v;",
+				),
+				Entry(
+					"a fixed-size byte array named with a keyword",
+					"register Hash",
+					"pb.set_register_(this->register_.data(), this->register_.size())",
+					"std::copy(pb.register_().begin(), pb.register_().end(), "+
+						"cpp.register_.begin());",
+				),
+			)
+		})
+
 		Context("proto include resolution", func() {
 			It(
 				"Should add the proto header from the @go output path (+ /pb + namespace.pb.h)",
