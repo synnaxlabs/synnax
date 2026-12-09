@@ -15,9 +15,10 @@
 lost runner only to the annotations. It returns one of these kinds:
 
 - infra: the runner, the disk, the memory, the network, a package mirror, a registry, a
-  rate limit, or a timeout stopped the job. A lost runner, a full disk, and a lack of
-  memory win over failed tests, since they make tests fail. The others count only when
-  no test failed.
+  rate limit, or a timeout stopped the job. A lost runner, a lack of memory, and the
+  runner's own full-disk messages win over failed tests, since they make tests fail.
+  The others count only when no test failed. A tool's `no space left on device` is one
+  of the others, since specs that inject ENOSPC print it too.
 - collateral: the job stopped because its merge group left the queue.
 - tests: tests failed. It names each test and, where the log tells, its file from the
   root of the repository. Ginkgo, `go test`, Vitest, pytest, GoogleTest, Bazel, and the
@@ -100,7 +101,8 @@ _PYTEST = re.compile(
 _ROOTDIR = re.compile(r"^rootdir: (.+)$")
 _GTEST = re.compile(r"^\[\s+FAILED\s+\] ([\w/]+\.[\w/]+)(?:,| \(| *$)")
 _BAZEL = re.compile(r"^(//[^\s:]+):(\S+)\s+(FAILED|TIMEOUT) in")
-_CONDUCTOR = re.compile(r"^(?:❌|⏰|💀) (\S+)")
+# The integration scripts print `❌ Error: ...`, which names no test.
+_CONDUCTOR = re.compile(r"^(?:❌|⏰|💀) (\S+)(?<!:)(?:\s|$)")
 _TAIL_LINES = 60
 
 

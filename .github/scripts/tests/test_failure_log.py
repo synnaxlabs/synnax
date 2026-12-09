@@ -231,6 +231,9 @@ class TestReadTests:
             "integration arc/control",
         ]
 
+    def test_should_not_name_an_error_line_of_an_integration_script(self) -> None:
+        assert read("❌ Error: artifact download failed\n").kind == "unknown"
+
     def test_should_call_a_full_disk_in_a_go_build_infra(self) -> None:
         verdict = read(GO_DISK)
         assert (verdict.kind, verdict.reason) == ("infra", "disk full")
