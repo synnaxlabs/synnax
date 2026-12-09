@@ -73,6 +73,16 @@ cc_test(
 )
 
 cc_test(
+    name = "codec_check_test",
+    srcs = ["codec_check_test.cpp"],
+    deps = [
+        "//client/cpp:synnax",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "streamer_stream_test",
     srcs = ["streamer_stream_test.cpp"],
     deps = [
