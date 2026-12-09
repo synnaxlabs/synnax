@@ -64,7 +64,7 @@ and `screenshots`.
 A PR is ready for review only when `ready` is true: open, not a draft, no conflicts,
 green CI, one tier label, Sedosaur 5/5 on the head commit, no open threads, no requested
 changes, and screenshots in the body of a UI PR. Never call a PR ready, and never list
-it under "Review now", on any other ground.
+it under "For you", on any other ground.
 
 <!-- R-0f5f81 inherited -->
 
@@ -74,7 +74,7 @@ it under "Review now", on any other ground.
 `main` or a `release/` branch is in a base chain; walk it with:
 
 ```bash
-gh pr list --state all --head "$base" --json number,state,baseRefName
+gh pr list --state all --head "$base" --json number,state,baseRefName,mergeCommit
 gh pr list --state open --base "$head" --json number,headRefName
 ```
 
@@ -86,8 +86,19 @@ gh api "repos/synnaxlabs/synnax/compare/$lower...$upper" --jq .behind_by
 ```
 
 Zero means the upper branch contains the lower one; any other number means it needs a
-backmerge. For the lowest open PR, if the PR below it merged, use that PR's merge commit
-as `$lower`. A base chain PR whose base PR merged also needs a retarget to `main`.
+backmerge. For the lowest open PR of a native stack, `$lower` is its base: GitHub moves
+it onto `main` when the PR below merges. In a base chain, when the base PR merged, use
+its `mergeCommit.oid` from the first call above as `$lower`; the PR also needs a
+retarget to `main`.
+
+The board's `conflicts` comes from GitHub, which can keep a false `CONFLICTING` after a
+burst of pushes. Before you act on a conflict, confirm it; exit status 1 means a real
+conflict:
+
+```bash
+git fetch origin "$base" "$head"
+git merge-tree --write-tree "origin/$base" "origin/$head"
+```
 
 <!-- R-ae1ebe ruled Q2149 -->
 
@@ -108,32 +119,36 @@ No summary and no next steps.
 
 One launchd watcher follows the PRs of every fleet through GitHub events, with a full
 poll every 15 minutes, and appends each change to the fleet's events file. Watch that
-file with one Monitor running:
-
-```bash
-tail -n 0 -F ~/.cache/synnax-agent/events/"$FLEET".jsonl
-```
+file with one Monitor: run the command of the `Watch:` line that
+`fleet.py "$FLEET" show` prints. It holds the events path, which follows
+`SYNNAX_AGENT_CACHE` (default `~/.cache/synnax-agent`). Start it only if no Monitor of
+this session already tails that file, or each event comes twice.
 
 Never write a watcher of your own, and never poll GitHub in a loop. If
 `launchctl print "gui/$(id -u)/com.synnaxlabs.pr-watch"` fails, the watcher is not
 installed: tell the user to run `python3 scripts/agent/pr_watch.py install` from the
-main checkout. Its failed polls go to `~/.cache/synnax-agent/watch.log`.
+main checkout. Its failed polls go to `watch.log` in the cache folder. Off macOS there
+is no launchd: run `python3 scripts/agent/pr_watch.py` as one background process. On
+Windows, `fleet.py` and `pr_watch.py` do not run; give `pr_board.py` the PR numbers and
+use the one-off wait below.
 
-Each event is one JSON line with `pr`, `type` (`merged`, `closed`, `dequeued`,
-`conflict`, `ci_failed`, `score`, `review`, `threads`, `ready`), `detail`, `ready`, and
-`blockers`. A `watch_mode` line has no `pr`: it says the watcher fell back to a poll
-every 3 minutes, because GitHub refused event subscriptions, or went back to events. On
-an event:
+Each event is one JSON line with `pr`, `type` (`merged`, `closed`, `reopened`,
+`dequeued`, `conflict`, `ci_failed`, `score`, `review`, `threads`, `ready`), `detail`,
+`ready`, and `blockers`. A `watch_mode` line has no `pr`: it names the PRs that GitHub
+refused an event subscription for, which the watcher then reads every 3 minutes, or says
+that every PR has events again. On an event:
 
-- Act on it if it is your work (a CI failure, a conflict, a new thread, a score below
-  5).
+- Act on it if it is your work (a CI failure, a conflict that Step 3 confirms, a new
+  thread, a score below 5).
 - Tell the user in one line only if it changes what the user must do: a PR became ready
   for a human review, a PR merged, or a human reviewed.
 - Post nothing for any other event. Never post "No change".
 
 For a one-off wait on a single PR inside the session, such as for its next review or its
 merge, run one `gh event listen` in a Monitor, never a sleep loop, then read the PR with
-Step 2 (`--max-age 0`):
+Step 2 (`--max-age 0`). Pick the event: `com.github.pull_request.review.submitted.v1`
+for a review, `com.github.pull_request.state.changed.v1` for a merge or a close, or
+both, joined by a comma:
 
 ```bash
 gh event listen --resource "https://github.com/synnaxlabs/synnax/pull/$PR" \
@@ -149,11 +164,14 @@ After a restart, an account switch, `/resume`, or a compacted context:
 
 1. Find the fleet: `python3 scripts/agent/fleet.py list`, then
    `python3 scripts/agent/fleet.py "$FLEET" show`.
-2. Read the board (Step 2) and the events since the last message:
-   `tail -n 50 ~/.cache/synnax-agent/events/"$FLEET".jsonl`.
-3. Start the watch again (Step 5).
+2. Start the watch again (Step 5) before any read, so no event falls between the read
+   and the watch. After a compacted context, first check whether the old Monitor still
+   runs, and keep it if it does.
+3. Read the board (Step 2, `--max-age 0`), and read the events file at the `Events:`
+   path from the line whose `time` is after your last message.
 4. For each agent in the fleet, check whether it still runs. Restart a stopped agent
-   from its task and branch, without force-pushing its branch.
+   from its task and branch, without force-pushing its branch. Record the new agent with
+   `add-agent` and remove the old id with `remove-agent`.
 5. Ask each open decision again, one per message, if the user has not answered it.
 
 Done when the watch runs and every agent of the fleet runs or is removed.
