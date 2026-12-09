@@ -31,8 +31,6 @@ type Reader[K Key, E Entry[K]] struct {
 	// keyCodec encodes K to prefixed pebble keys and decodes the reverse.
 	keyCodec key.Codec[K]
 	snap     Snapshot
-	// pointer is true when E is a pointer type.
-	pointer bool
 }
 
 // WrapReader wraps the given Snapshot to provide a strongly typed Reader.
@@ -46,11 +44,7 @@ func wrapReader[K Key, E Entry[K]](snap Snapshot, prefix []byte) Reader[K, E] {
 	if prefix == nil {
 		prefix = key.Prefix[E]()
 	}
-	return Reader[K, E]{
-		snap:     snap,
-		keyCodec: key.NewCodec[K](prefix),
-		pointer:  isPointer[E](),
-	}
+	return Reader[K, E]{snap: snap, keyCodec: key.NewCodec[K](prefix)}
 }
 
 // Get retrieves a single entry from the database. If the entry does not exist,
@@ -79,9 +73,9 @@ func (r *Reader[K, E]) get(
 	return b, closer, nil
 }
 
-// decode decodes data into e. It is decode, with the form of E read once per Reader.
+// decode decodes data into e, as the package decode does, with no interface conversion.
 func (r *Reader[K, E]) decode(data []byte, e *E) error {
-	if r.pointer {
+	if isPointer[E]() {
 		return decodePointer(r.snap, data, e)
 	}
 	return r.snap.Decode(data, e)
@@ -132,7 +126,7 @@ func (r Reader[K, E]) OpenIterator(opts IterOptions) (iter *Iterator[E], err err
 	if err != nil {
 		return nil, err
 	}
-	return &Iterator[E]{Iterator: base, decoder: r.snap, pointer: r.pointer}, nil
+	return &Iterator[E]{Iterator: base, decoder: r.snap, pointer: isPointer[E]()}, nil
 }
 
 // OpenNexter opens a new Nexter that can be used to iterate over the entries in the
