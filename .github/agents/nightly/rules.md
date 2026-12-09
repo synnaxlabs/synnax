@@ -68,7 +68,10 @@ lines wastes them.
   done
   ```
 
-  When a branch other than the open batch already changes the area, put the area's
+  A merged PR can lose its branch, so also list the files of the PRs whose body has the
+  `Nightly run` line of this run and theme
+  (`gh pr list --state all --search "<line> in:body" --json files`). When a branch other
+  than the open batch, or one of these PRs, already changes the area, put the area's
   candidates in `not_reached` for the next run, and go on to the next area.
 
 - Keep one batch open at a time, and never start a batch while another has no PR. Add
@@ -78,8 +81,7 @@ lines wastes them.
   (`git diff --shortstat main`), or when the area has no candidate left. Never let a
   batch pass 400 changed lines: put a fix that would pass it in `not_reached`. Measure a
   fix before you make it. A single fix of over 400 lines opens no PR: name it under "Too
-  large" in the report for a person to plan, and leave it out of `not_reached`, so the
-  next run does not measure it again.
+  large" in the report for a person to plan, and leave it out of `not_reached`.
 - A batch of mechanical fixes of one kind, such as comment cuts or docs updates, takes
   fixes from several areas that pass the check above, until it passes about 200 lines.
   It is then the one PR of each area it changes.
@@ -167,4 +169,4 @@ change such code as a side effect of a cleanup. In your report, write only
 Write the report to `$AGENT_OUT_DIR/report.md`, and rewrite it after each PR and each
 skip, so it always covers the whole session. The job delivers that file, not your last
 message. Keep it short: the PRs you opened, each candidate you skipped with the reason,
-and the candidates you did not reach.
+the fixes that are too large ("Batches"), and the candidates you did not reach.
