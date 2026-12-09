@@ -107,7 +107,7 @@ inline std::pair<{{.CppType}}, x::errors::Error> {{.Name}}_from_proto(const {{.P
 {{- range .Translators}}
 {{- if .IsGeneric}}
 
-template <typename {{.TypeParamNames}}>
+template <{{range $i, $p := .TypeParams}}{{if $i}}, {{end}}typename {{$p.Name}}{{end}}>
 inline std::pair<{{.PBNamespace}}::{{.PBName}}, x::errors::Error> {{.CppName}}<{{.TypeParamNames}}>::to_proto() const {
     {{.PBNamespace}}::{{.PBName}} pb;
 {{- range .Fields}}
@@ -124,7 +124,7 @@ inline std::pair<{{.PBNamespace}}::{{.PBName}}, x::errors::Error> {{.CppName}}<{
     return {pb, x::errors::NIL};
 }
 
-template <typename {{.TypeParamNames}}>
+template <{{range $i, $p := .TypeParams}}{{if $i}}, {{end}}typename {{$p.Name}}{{end}}>
 inline std::pair<{{.CppName}}<{{.TypeParamNames}}>, x::errors::Error> {{.CppName}}<{{.TypeParamNames}}>::from_proto(
     const {{.PBNamespace}}::{{.PBName}}& pb
 ) {

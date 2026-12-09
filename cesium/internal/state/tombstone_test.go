@@ -55,7 +55,7 @@ var _ = Describe("Tombstone", func() {
 		GinkgoHelper()
 		run(s)
 		MustSucceed(s.Snapshot())
-		return segments(s.Channel(key))[0].Pointers
+		return pointerList(segments(s.Channel(key))[0].Pointers)
 	}
 
 	DescribeTable(
@@ -63,7 +63,11 @@ var _ = Describe("Tombstone", func() {
 		func(t *log.Tombstone, want []state.Pointer) {
 			Expect(s.Replay(10, []log.Record{t})).To(Succeed())
 			Expect(pointersOf(6)).To(Equal(want))
-			Expect(segments(MustSucceed(s.Snapshot()).Channels[1])[0].Pointers).
+			Expect(
+				pointerList(
+					segments(MustSucceed(s.Snapshot()).Channels[1])[0].Pointers,
+				),
+			).
 				To(Equal(want))
 		},
 		Entry("the middle of a pointer",
@@ -91,7 +95,7 @@ var _ = Describe("Tombstone", func() {
 				pointer(1, 2, 30, 30, 8, 4, 1),
 			}),
 		Entry("the whole pointer, which keeps its open segment",
-			&log.Tombstone{Key: 6, Start: 0, End: 100}, []state.Pointer{}),
+			&log.Tombstone{Key: 6, Start: 0, End: 100}, nil),
 		Entry("the samples past a left cut of a pointer that the range holds whole",
 			&log.Tombstone{Key: 6, Start: 0, End: 100, Left: cutOf(1, 10)},
 			[]state.Pointer{pointer(1, 0, 10, 10, 0, 4, 1)}),
@@ -114,8 +118,9 @@ var _ = Describe("Tombstone", func() {
 		snap := sample()
 		for i, ch := range snap.Channels[:2] {
 			segs := segments(ch)
-			segs[0].Pointers[0].First = telem.TimeStamp(first)
-			segs[0].Pointers[0].Last = telem.TimeStamp(last)
+			ps := pointerList(segs[0].Pointers)
+			ps[0].First, ps[0].Last = telem.TimeStamp(first), telem.TimeStamp(last)
+			segs[0].Pointers = state.NewPointers(ps...)
 			snap.Channels[i] = state.NewChannel(ch.Key, segs...)
 		}
 		s = MustSucceed(state.Open(config(&appended{}), snap))
@@ -139,8 +144,8 @@ var _ = Describe("Tombstone", func() {
 			})).To(Succeed())
 			run(s)
 			MustSucceed(s.Snapshot())
-			Expect(segments(s.Channel(5))[0].Pointers).To(Equal(clock))
-			Expect(segments(s.Channel(6))[0].Pointers).To(Equal(data))
+			Expect(pointerList(segments(s.Channel(5))[0].Pointers)).To(Equal(clock))
+			Expect(pointerList(segments(s.Channel(6))[0].Pointers)).To(Equal(data))
 		},
 		Entry("a repeat of the last stamp", int64(10), int64(20), uint32(2),
 			[]state.Pointer{pointer(1, 0, 10, 20, 0, 16, 2)},
@@ -375,7 +380,7 @@ var _ = Describe("Tombstone", func() {
 				{Key: 5, Start: 0, End: 35},
 			}}))
 			Expect(segments(s.Channel(6))).
-				To(HaveEach(HaveField("Pointers", BeEmpty())))
+				To(HaveEach(HaveField("Pointers.Len()", BeZero())))
 			Expect(a.seals()).
 				To(Equal([]log.Seal{{Segment: 3, Length: 12, TailCRC: 3}}))
 			Expect(segments(s.Channel(5))).To(HaveExactElements(HaveField("ID",
@@ -788,7 +793,7 @@ var _ = Describe("Tombstone", func() {
 			MustSucceed(s.Snapshot())
 			Expect(s.Err()).To(Succeed())
 			Expect(segments(s.Channel(6))).To(HaveLen(1))
-			Expect(segments(s.Channel(6))[0].Pointers).
+			Expect(pointerList(segments(s.Channel(6))[0].Pointers)).
 				To(Equal([]state.Pointer{pointer(n, 0, 40, 40, 12, 4, 1)}))
 			Expect(a.takeDead(s)).To(BeEmpty())
 		})
@@ -898,11 +903,7 @@ var _ = Describe("Tombstone", func() {
 				Expect(a.seals()).To(HaveExactElements(seal))
 				Expect(s.Switch(4)).To(Succeed())
 				Eventually(a.switched).Should(HaveLen(1))
-				Expect(a.seals()).To(HaveExactElements(
-					seal,
-					seal,
-					log.Seal{Segment: 4, Length: 16, TailCRC: 2},
-				))
+				Expect(a.seals()).To(HaveExactElements(seal, seal))
 			})
 
 		It("Should go to the log once, in the first entry of the next log", func() {
@@ -911,11 +912,62 @@ var _ = Describe("Tombstone", func() {
 			Eventually(a.switched).Should(HaveLen(1))
 			Expect(s.Switch(5)).To(Succeed())
 			Eventually(a.switched).Should(HaveLen(2))
-			Expect(a.seals()).To(HaveExactElements(
-				seal,
-				log.Seal{Segment: 4, Length: 16, TailCRC: 2},
-			))
+			Expect(a.seals()).To(HaveExactElements(seal))
 		})
+	})
+
+	It("Should seal a held segment that a durable Tombstone emptied for its writer to "+
+		"log, and no held segment that keeps a pointer", func() {
+		a = &appended{}
+		s = MustSucceed(state.Open(config(a), sample()))
+		run(s)
+		w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+			Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+			Clock: 5,
+			Start: 40,
+		}))
+		Expect(w.SealEmpty()).To(BeEmpty())
+		Expect(s.Durable(10, []log.Record{
+			&log.Tombstone{Key: 6, Start: 0, End: 35},
+		})).To(Succeed())
+		Expect(w.SealEmpty()).To(HaveExactElements(
+			log.Seal{Segment: 3, Length: 12, TailCRC: 3},
+		))
+		_, held := MustSucceed2(w.Held(6))
+		Expect(held).To(BeFalse())
+		Expect(segments(s.Channel(6))).To(ContainElement(SatisfyAll(
+			HaveField("ID", uint64(3)),
+			HaveField("Sealed", BeTrue()),
+		)))
+		Expect(w.SealEmpty()).To(BeEmpty())
+		Expect(w.Close()).To(Succeed())
+		MustSucceed(s.Snapshot())
+		Expect(a.seals()).To(BeEmpty())
+	})
+
+	It("Should keep a held segment that a durable Tombstone emptied unsealed while a "+
+		"commit that is not yet durable points into it", func() {
+		a = &appended{}
+		s = MustSucceed(state.Open(config(a), sample()))
+		a.s, a.seq = s, sample().Sequence
+		run(s)
+		w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+			Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+			Clock: 5,
+			Start: 40,
+		}))
+		seg, held := MustSucceed2(w.Held(6))
+		Expect(held).To(BeTrue())
+		Expect(a.durable([]log.Record{
+			&log.Tombstone{Key: 6, Start: 0, End: 35},
+		})).To(Succeed())
+		n := MustSucceed(w.NewAlignment())
+		Expect(w.Commit(commit(1, n, 0, 40, 40, slot(seg.ID, seg.Length+4)))).
+			To(Succeed())
+		Expect(w.SealEmpty()).To(BeEmpty())
+		_, held = MustSucceed2(w.Held(6))
+		Expect(held).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
 	})
 
 	It("Should apply a durable tombstone to what readers see", func() {
@@ -926,7 +978,7 @@ var _ = Describe("Tombstone", func() {
 			Right: cutOf(2, 30),
 		}})).To(Succeed())
 		Eventually(
-			func() []state.Pointer { return segments(s.Channel(6))[0].Pointers },
+			func() []state.Pointer { return pointerList(segments(s.Channel(6))[0].Pointers) },
 		).
 			Should(Equal([]state.Pointer{pointer(1, 2, 30, 30, 8, 4, 1)}))
 		Expect(s.Err()).To(Succeed())

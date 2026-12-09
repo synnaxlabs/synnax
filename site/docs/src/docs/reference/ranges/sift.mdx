@@ -30,17 +30,20 @@ Before you start, get the address of your Sift gRPC API, such as
 `grpc-api.siftstack.com:443`, and a Sift API key. Synnax keeps the API key as a secret,
 never in plain text.
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the [devices toolbar](/reference/hardware/devices#devices-toolbar), click
    <Icon.Add /> (**Connect device**), then select **Sift**. You can also run the
    "Connect Sift" command.
-2. Enter a **Name** and the **URI** of the Sift gRPC API.
+2. Enter a **Name**, and the host and port of the Sift gRPC API.
 3. Under **API key**, select the secret that holds the key. To add one, select **New
    secret** and paste the key.
 4. Leave **Connect from** set to the Core.
-5. Click **Connect**. The Console tests the connection before it saves it.
+5. Under **Security**, keep the **TLS** transport, or select **Plaintext** for a Sift
+   API with no TLS.
+6. Click **Connect**. The Core then checks the connection, and the status of the
+   environment shows the result.
 
 <Video id="ranges/sift/connect" label="Connect Sift from the devices toolbar" />
 
@@ -49,26 +52,51 @@ never in plain text.
 
 ```python
 import synnax as sy
+from x import net
 
 client = sy.Synnax()
 
 api_key = client.secrets.create(name="Sift API key", value="<your-sift-api-key>")
 rack = client.racks.retrieve(embedded=True, integrations=sy.sift.INTEGRATION)[0]
-sift = client.devices.create(
-    sy.sift.Device(
-        uri="grpc-api.siftstack.com:443",
-        api_key=api_key.key,
+sift = client.sift.environments.create(
+    sy.sift.environment.Environment(
         rack=rack.key,
         name="Sift",
+        address=net.Address(host="grpc-api.siftstack.com", port=443),
+        api_key=api_key.key,
     )
 )
 ```
 
+An environment uses TLS unless you pass
+`transport=sy.sift.environment.PlaintextTransport()`.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+import { Synnax } from "@synnaxlabs/client";
+
+const client = new Synnax();
+
+const apiKey = await client.secrets.create({
+  name: "Sift API key",
+  source: "stored",
+  value: "<your-sift-api-key>",
+});
+const [rack] = await client.racks.retrieve({ embedded: true, integrations: "sift" });
+const sift = await client.sift.environments.create({
+  name: "Sift",
+  rack: rack.key,
+  address: { host: "grpc-api.siftstack.com", port: 443 },
+  apiKey: apiKey.key,
+});
+```
+
+An environment uses TLS unless you pass `transport: { type: "plaintext" }`.
+
   </Fragment>
 </Client.Tabs>
-
-A URI on `localhost` or a loopback address, such as `127.0.0.1`, connects without TLS.
-Every other URI uses TLS.
 
 <Divider.Divider x />
 
@@ -78,7 +106,7 @@ Every other URI uses TLS.
   <Fragment slot="console">
 
 Open the upload dialog from one of these places. The Sift items show in these menus only
-while the Core has a Sift connection.
+while the Core has a Sift environment.
 
 - **A range** -> right-click the range in the ranges toolbar or in a range list, and
   select <Icon.Logo.Sift /> **Upload to Sift**.
@@ -91,10 +119,10 @@ while the Core has a Sift connection.
 
 Then:
 
-1. Select the **Sift connection**.
+1. Select the **Sift environment** to upload to.
 2. Select the **Asset**. The list holds the assets that Sift has, and starts at the
-   asset of the last upload through the connection. To make an asset, click **New
-   asset** and enter its name.
+   asset of the last upload to the environment. To make an asset, click **New asset**
+   and enter its name.
 3. Select the **Channels** to upload.
 4. Click **Upload**.
 
@@ -152,8 +180,8 @@ An upload of a range that has not ended sends the data up to the current time.
   <Fragment slot="console">
 
 1. Run the "Create Sift stream task" command from the command palette, or right-click
-   the Sift connection in the devices toolbar and select **Create stream task**.
-2. Select the **Sift connection** and the **Asset**.
+   the Sift environment in the devices toolbar and select **Create stream task**.
+2. Select the **Sift environment** and the **Asset**.
 3. Under **Data**, select the **Channels** to send.
 4. Optional: under **Runs**, select **Labels**. A range with one of these labels becomes
    a Sift run.
@@ -226,10 +254,10 @@ channels.
 
 ## Stream task options
 
-| Console label   | Python field | Default | Notes                                                    |
-| --------------- | ------------ | ------- | -------------------------------------------------------- |
-| Sift connection | `device`     | -       | The Sift device to send to.                              |
-| Asset           | `asset`      | -       | The Sift asset that gets the data.                       |
-| Channels        | `channels`   | -       | At least one channel.                                    |
-| Labels          | `labels`     | Empty   | Labels that make a range a Sift run. Empty makes no run. |
-| Auto start      | `auto_start` | Off     | Starts the task when you configure it.                   |
+| Console label    | Python field | Default | Notes                                                    |
+| ---------------- | ------------ | ------- | -------------------------------------------------------- |
+| Sift environment | `device`     | -       | The key of the Sift environment to send to.              |
+| Asset            | `asset`      | -       | The Sift asset that gets the data.                       |
+| Channels         | `channels`   | -       | At least one channel.                                    |
+| Labels           | `labels`     | Empty   | Labels that make a range a Sift run. Empty makes no run. |
+| Auto start       | `auto_start` | Off     | Starts the task when you configure it.                   |
