@@ -196,7 +196,9 @@ func (s *Server) start() (err error) {
 		}
 		s.addresses = append(
 			s.addresses,
-			address.Newf("%s:%d", l.Address.Host(), tcpAddr.Port),
+			address.Address(
+				net.JoinHostPort(l.Address.Host(), strconv.Itoa(tcpAddr.Port)),
+			),
 		)
 		s.serve(sCtx, l, lis)
 		if l.bindsIPv6Loopback() {

@@ -13,6 +13,7 @@ package address
 
 import (
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 	"uuid"
@@ -33,35 +34,35 @@ func (a Address) String() string { return string(a) }
 // of the address.
 // For example, Address("localhost:9090").PortString() would return ":9090".
 func (a Address) PortString() string {
-	parts := strings.Split(string(a), ":")
-	if len(parts) != 2 {
+	_, port, err := net.SplitHostPort(string(a))
+	if err != nil {
 		return ""
 	}
-	return ":" + parts[1]
+	return ":" + port
 }
 
 // Port returns the port portion of the address.
 // For example, Address("localhost:9090").Port() would return 9090.
 func (a Address) Port() int {
-	parts := strings.Split(string(a), ":")
-	if len(parts) != 2 {
-		return 0
-	}
-	port, err := strconv.Atoi(parts[1])
+	_, port, err := net.SplitHostPort(string(a))
 	if err != nil {
 		return 0
 	}
-	return port
+	p, err := strconv.Atoi(port)
+	if err != nil {
+		return 0
+	}
+	return p
 }
 
-// Host returns the host portion of the address.
+// Host returns the host portion of the address, without the brackets of an IPv6 host.
 // For example, Address("localhost:9090").Host() would return "localhost".
 func (a Address) Host() string {
-	parts := strings.Split(string(a), ":")
-	if len(parts) == 0 {
-		return ""
+	if host, _, err := net.SplitHostPort(string(a)); err == nil {
+		return host
 	}
-	return parts[0]
+	host, _, _ := strings.Cut(string(a), ":")
+	return host
 }
 
 // Rand returns a random address.
