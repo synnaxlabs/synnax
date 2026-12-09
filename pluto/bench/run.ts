@@ -66,7 +66,9 @@ const CACHE = path.join(BENCH, ".cache");
 const RESULTS = path.join(BENCH, "results");
 const FLOORS = path.join(RESULTS, "floors.json");
 // Both arms build the head's page, so they measure the same cases the same way.
-const PAGE_FILES = ["bench/page", "bench/vite.config.ts"];
+const PAGE_DIR = "bench/page";
+const PAGE_CONFIG = "bench/vite.config.ts";
+const PAGE_FILES = [PAGE_DIR, PAGE_CONFIG];
 
 const WARM_MS = 2000;
 const MEASURE_MS = 5000;
@@ -179,14 +181,23 @@ const parseCases = (arg: string | undefined): Case[] =>
         return parseCase(`?case=${name}&lines=${lines}`);
       });
 
+const byName = (a: fs.Dirent, b: fs.Dirent): number =>
+  a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+
 const hashPage = (): string => {
   const hash = createHash("sha256");
-  const walk = (file: string): void => {
-    if (fs.statSync(file).isDirectory())
-      for (const child of fs.readdirSync(file).sort()) walk(path.join(file, child));
-    else hash.update(path.relative(PLUTO, file)).update(fs.readFileSync(file));
+  const add = (file: string): void => {
+    hash.update(path.relative(PLUTO, file)).update(fs.readFileSync(file));
   };
-  for (const f of PAGE_FILES) walk(path.join(PLUTO, f));
+  const walk = (dir: string): void => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort(byName)) {
+      const child = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(child);
+      else add(child);
+    }
+  };
+  walk(path.join(PLUTO, PAGE_DIR));
+  add(path.join(PLUTO, PAGE_CONFIG));
   return hash.digest("hex").slice(0, 12);
 };
 
