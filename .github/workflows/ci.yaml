@@ -1536,6 +1536,8 @@ jobs:
       inputs.full || needs.changes.outputs.tls == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'tls')
     uses: ./.github/workflows/test.tls.yaml
+    with:
+      full: *full
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
