@@ -27,7 +27,7 @@ These properties are the same for each message format.
 
 <Field.Item id="icd-name" label="Name" field="name" type="string" required>
   The name of the ICD. A new ICD that the Console creates for a task has the name of the
-  task.
+  device. For an HTTP task, it has the name of the task.
 </Field.Item>
 
 <Field.Item
@@ -619,19 +619,29 @@ and adds the checksum. Keep the fields of the message after the header.
   `AA 55`.
 </Field.Item>
 
-<Field.Item label="Length offset" field="length_offset" type="number" default="0">
+<Field.Item
+  label="Length offset"
+  field={{ py: "length_offset", ts: "lengthOffset" }}
+  type="number"
+  default="0"
+>
   The position of the length field from the start of the frame, in bytes. It must not
   overlap the sync bytes. A new framing in the Console starts at `2`.
 </Field.Item>
 
-<Field.Item label="Length size" field="length_size" type="string" default='"one"'>
+<Field.Item
+  label="Length size"
+  field={{ py: "length_size", ts: "lengthSize" }}
+  type="string"
+  default='"one"'
+>
   The size of the length field: **1 byte**, **2 bytes**, or **4 bytes** (`"one"`,
   `"two"`, or `"four"`).
 </Field.Item>
 
 <Field.Item
   label="Length byte order"
-  field="byte_order"
+  field={{ py: "byte_order", ts: "byteOrder" }}
   type="string"
   default='"little_endian"'
 >
@@ -640,7 +650,7 @@ and adds the checksum. Keep the fields of the message after the header.
 
 <Field.Item
   label="Length adjustment"
-  field="length_adjustment"
+  field={{ py: "length_adjustment", ts: "lengthAdjustment" }}
   type="number"
   default="0"
 >
@@ -649,7 +659,12 @@ and adds the checksum. Keep the fields of the message after the header.
   body and a 2-byte checksum follows it.
 </Field.Item>
 
-<Field.Item label="Max length" field="max_length" type="number" default="65536">
+<Field.Item
+  label="Max length"
+  field={{ py: "max_length", ts: "maxLength" }}
+  type="number"
+  default="65536"
+>
   The most bytes in a frame, sync bytes included and checksum excluded, from 1 to 65536.
   A read task drops a frame whose length field is larger.
 </Field.Item>
@@ -658,8 +673,8 @@ and adds the checksum. Keep the fields of the message after the header.
   The CRC at the end of each frame, which covers each byte before it. Empty means that
   frames have no checksum. The algorithm is **CRC-16/CCITT-FALSE**
   (`"crc16_ccitt_false"`), **CRC-16/MODBUS** (`"crc16_modbus"`), or **CRC-32**
-  (`"crc32"`). **Checksum byte order** (`byte_order`) is `"little_endian"` by default. A
-  read task drops a frame with a bad checksum.
+  (`"crc32"`). **Checksum byte order** (`byte_order`, or `byteOrder` in TypeScript) is
+  `"little_endian"` by default. A read task drops a frame with a bad checksum.
 </Field.Item>
 
 </Field.List>

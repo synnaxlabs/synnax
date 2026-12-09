@@ -333,7 +333,7 @@ export interface LastPayloadProps extends Pick<PartsProps, "field"> {
   state: LastPayloadState;
   /** The payload of the message that the source sends. */
   payload: icd.TextPayload | icd.BinaryPayload;
-  /** Says what a listen does while it runs, such as "Listening for 3 seconds". */
+  /** Says what a listen does while it runs, such as "Listening for up to 3 seconds". */
   pendingMessage: string;
   /** Says that a listen found no message. */
   emptyMessage: string;
