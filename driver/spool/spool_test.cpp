@@ -440,6 +440,7 @@ TEST_F(SpoolTest, RefusesFrameLargerThanCap) {
     const auto err = writer->write(large);
     ASSERT_MATCHES(err, TOO_LARGE);
     ASSERT_FALSE(err.matches(FULL));
+    ASSERT_FALSE(writer->kept_last());
     ASSERT_MATCHES(writer->write(frame_of(1)), TOO_LARGE);
     ASSERT_EQ(spool->refused(), 2);
     ASSERT_NIL(ASSERT_NIL_P(spool->open_writer(header_of(1)))->write(frame_of(1)));
@@ -572,6 +573,7 @@ TEST_F(SpoolTest, RefusesFramesBelowMinFree) {
     );
     const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
     ASSERT_MATCHES(writer->write(frame_of(1)), FULL);
+    ASSERT_FALSE(writer->kept_last());
     ASSERT_MATCHES(writer->write(frame_of(2)), FULL);
     ASSERT_EQ(spool->refused(), 2);
     ASSERT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
@@ -1441,9 +1443,12 @@ TEST_F(SpoolTest, KeepsFrameWhenSyncFails) {
     {
         const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
         ASSERT_NIL(writer->write(frame_of(0)));
+        ASSERT_TRUE(writer->kept_last());
         *failing = true;
         ASSERT_MATCHES(writer->write(frame_of(1)), journal::BASE_ERROR);
+        ASSERT_TRUE(writer->kept_last());
         ASSERT_MATCHES(writer->write(frame_of(2)), journal::BASE_ERROR);
+        ASSERT_FALSE(writer->kept_last());
     }
     ASSERT_EQ(spool->refused(), 1);
     const auto reader = ASSERT_NIL_P(spool->open_reader(0));
