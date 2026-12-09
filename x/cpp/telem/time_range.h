@@ -20,20 +20,20 @@
 namespace x::telem {
 class TimeRange {
 public:
-    TimeStamp start;
-    TimeStamp end;
+    Timestamp start;
+    Timestamp end;
 
     TimeRange() = default;
 
     /// @brief constructs a TimeRange from the given start and end timestamps.
-    TimeRange(const TimeStamp start, const TimeStamp end): start(start), end(end) {}
+    TimeRange(const Timestamp start, const Timestamp end): start(start), end(end) {}
 
     TimeRange(const std::int64_t start, const std::int64_t end):
         start(start), end(end) {}
 
     /// @brief returns true if the given timestamp is within the range, start
     /// inclusive, end exclusive.
-    [[nodiscard]] bool contains(const TimeStamp time) const {
+    [[nodiscard]] bool contains(const Timestamp time) const {
         return start <= time && time < end;
     }
 
@@ -66,7 +66,7 @@ public:
 };
 
 inline TimeRange TimeRange::parse(x::json::Parser parser) {
-    return {parser.field<TimeStamp>("start"), parser.field<TimeStamp>("end")};
+    return {parser.field<Timestamp>("start"), parser.field<Timestamp>("end")};
 }
 
 inline x::json::json TimeRange::to_json() const {
@@ -83,8 +83,8 @@ inline std::pair<pb::TimeRange, x::errors::Error> TimeRange::to_proto() const {
 inline std::pair<TimeRange, x::errors::Error>
 TimeRange::from_proto(const pb::TimeRange &pb) {
     TimeRange cpp{};
-    cpp.start = TimeStamp::from_proto(pb.start());
-    cpp.end = TimeStamp::from_proto(pb.end());
+    cpp.start = Timestamp::from_proto(pb.start());
+    cpp.end = Timestamp::from_proto(pb.end());
     return {cpp, x::errors::NIL};
 }
 }

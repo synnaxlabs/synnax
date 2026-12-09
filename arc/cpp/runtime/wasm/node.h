@@ -46,10 +46,10 @@ x::telem::SampleValue read_sample(const x::telem::Series &series, const size_t i
 
 template<>
 inline x::telem::SampleValue
-read_sample<x::telem::TimeStamp>(const x::telem::Series &series, const size_t i) {
+read_sample<x::telem::Timestamp>(const x::telem::Series &series, const size_t i) {
     int64_t value = 0;
     std::memcpy(&value, series.data() + (i * sizeof(value)), sizeof(value));
-    return x::telem::TimeStamp(value);
+    return x::telem::Timestamp(value);
 }
 
 /// @brief returns the reader of a series of data_type, or nullptr when it has none.
@@ -65,7 +65,7 @@ inline SampleReader reader_for(const x::telem::DataType &data_type) {
     if (data_type == x::telem::UINT16_T) return &read_sample<uint16_t>;
     if (data_type == x::telem::UINT8_T || data_type == x::telem::BOOLEAN_T)
         return &read_sample<uint8_t>;
-    if (data_type == x::telem::TIMESTAMP_T) return &read_sample<x::telem::TimeStamp>;
+    if (data_type == x::telem::TIMESTAMP_T) return &read_sample<x::telem::Timestamp>;
     return nullptr;
 }
 
@@ -84,7 +84,7 @@ void write_sample(
                 throw std::runtime_error(
                     "cannot set string value on non-string series"
                 );
-            else if constexpr (std::is_same_v<V, x::telem::TimeStamp>)
+            else if constexpr (std::is_same_v<V, x::telem::Timestamp>)
                 return Bool ? T(v.nanoseconds() != 0) : static_cast<T>(v.nanoseconds());
             else
                 return Bool ? T(v != 0) : static_cast<T>(v);
@@ -266,14 +266,14 @@ private:
         // Alignments are summed to guarantee uniqueness across different input
         // sources.
         x::telem::Alignment alignment_sum;
-        x::telem::TimeRange time_range{x::telem::TimeStamp(0), x::telem::TimeStamp(0)};
+        x::telem::TimeRange time_range{x::telem::Timestamp(0), x::telem::Timestamp(0)};
         for (size_t i = 0; i < this->ir.inputs.size(); i++) {
             if (!this->ir.inputs[i].value.is_null() || this->chan_inputs[i] ||
                 this->var_inputs[i])
                 continue;
             const auto &input = this->state.input(i);
             alignment_sum += input->alignment;
-            if (time_range.start == x::telem::TimeStamp(0) ||
+            if (time_range.start == x::telem::Timestamp(0) ||
                 input->time_range.start < time_range.start)
                 time_range.start = input->time_range.start;
             if (input->time_range.end > time_range.end)
@@ -293,7 +293,7 @@ private:
         // Dispatcher drivers alternate; no input's time is honest, so stamp the
         // clock.
         const bool clock_stamp = longest_input_idx < 0 || this->sel_idx != NO_SEL;
-        auto clock_first = x::telem::TimeStamp(0);
+        auto clock_first = x::telem::Timestamp(0);
         if (clock_stamp)
             clock_first = ctx.reserve_stamps(static_cast<size_t>(max_length));
 
@@ -329,7 +329,7 @@ private:
                                   ? (clock_first + static_cast<int64_t>(i))
                                         .nanoseconds()
                                   : longest_input_time
-                                        ->at<x::telem::TimeStamp>(static_cast<int>(i))
+                                        ->at<x::telem::Timestamp>(static_cast<int>(i))
                                         .nanoseconds();
                 this->offsets[0] = static_cast<int>(count);
             }
@@ -384,11 +384,11 @@ private:
                 break;
             }
 
-            x::telem::TimeStamp ts{};
+            x::telem::Timestamp ts{};
             if (clock_stamp)
                 ts = clock_first + static_cast<int64_t>(i);
             else
-                ts = longest_input_time->at<x::telem::TimeStamp>(i);
+                ts = longest_input_time->at<x::telem::Timestamp>(i);
 
             for (size_t j = 0; j < results.size(); j++) {
                 const auto &[value, changed] = results[j];
