@@ -8,7 +8,8 @@
 #  included in the file licenses/APL.txt.
 
 import re
-from typing import ClassVar
+from collections.abc import Sequence
+from typing import ClassVar, Protocol
 
 from playwright.sync_api import Locator
 
@@ -38,12 +39,40 @@ def fill_configure(
     click_past(modal.get_by_role("button", name=action, exact=True))
 
 
+class _Racked(Protocol):
+    @property
+    def rack(self) -> int: ...
+
+
+class _Records(Protocol):
+    """The client of a type of record that the devices toolbar lists."""
+
+    def retrieve(self, *, name: list[str]) -> Sequence[_Racked]: ...
+
+
 class DevicesClient(ResourceClient):
     """Device and rack management for Console UI automation."""
 
     RACK_PREFIX = "rack:"
-    DEVICE_PREFIX = "device:"
-    MODBUS_SERVER_PREFIX = "modbus_server:"
+    DEVICE_PREFIXES = (
+        "ni_chassis:",
+        "ni_device:",
+        "labjack_device:",
+        "ethercat_master:",
+        "ethercat_slave:",
+        "opcua_server:",
+        "modbus_server:",
+        "http_server:",
+        "mqtt_broker:",
+        "kafka_cluster:",
+        "sift_environment:",
+        "tcp_server:",
+        "serial_port:",
+        "udp_socket:",
+        "can_bus:",
+    )
+    """The ID prefixes of the tree items of devices, chassis, and servers."""
+    _DEVICE_SELECTOR = ", ".join(f"div[id^='{p}']" for p in DEVICE_PREFIXES)
 
     def __init__(self, *, layout: LayoutClient, client: sy.Synnax):
         super().__init__(layout)
@@ -133,13 +162,12 @@ class DevicesClient(ResourceClient):
         return sy.Rack.model_validate_json(self.layout.read_clipboard())
 
     def _ensure_device_visible(self, name: str) -> Locator | None:
-        """Expand ancestor nodes so a device or a Modbus server becomes visible in the
-        tree.
+        """Expand ancestor nodes so a device becomes visible in the tree.
 
-        Uses the Python client to look up the item's rack, then expands nodes in
-        order: rack → groups → parent chassis → groups.
+        Uses the Python client to look up the item's rack, then expands the rack and
+        the groups in it.
 
-        :param name: Name of the device or Modbus server.
+        :param name: Name of the device.
         :returns: The Locator if the item is now visible, None otherwise.
         """
         self.show_toolbar()
@@ -160,32 +188,43 @@ class DevicesClient(ResourceClient):
         if rack_item is not None:
             self.tree.expand(rack_item)
         self._expand_visible_groups()
-        # Expand any visible chassis nodes that might contain this device.
-        chassis_items = self.layout.page.locator(
-            f"div[id^='{self.DEVICE_PREFIX}']"
-        ).all()
-        for item in chassis_items:
-            if item.is_visible():
-                self.tree.expand(item)
-        self._expand_visible_groups()
         return self._find_device_or_server(name)
 
     def _find_device_or_server(self, name: str) -> Locator | None:
-        """Find a visible device or Modbus server item by name."""
-        for prefix in (self.DEVICE_PREFIX, self.MODBUS_SERVER_PREFIX):
+        """Find a visible device item by name."""
+        for prefix in self.DEVICE_PREFIXES:
             item = self.tree.find_by_name(prefix, name, exact=False)
             if item is not None:
                 return item
         return None
 
+    def _records(self) -> list[_Records]:
+        """Returns the client of each type of record that the toolbar lists."""
+        c = self.client
+        return [
+            c.ni.chassis,
+            c.ni.devices,
+            c.labjack.devices,
+            c.ethercat.masters,
+            c.ethercat.slaves,
+            c.opcua.servers,
+            c.modbus.servers,
+            c.http.servers,
+            c.mqtt.brokers,
+            c.kafka.clusters,
+            c.sift.environments,
+            c.tcp.servers,
+            c.serial.ports,
+            c.udp.sockets,
+            c.can.buses,
+        ]
+
     def _retrieve_rack_key(self, name: str) -> int | None:
-        """Return the rack of the device or Modbus server named name, or None if
-        neither exists."""
-        device = self.client.devices.retrieve(name=name, ignore_not_found=True)
-        if device is not None:
-            return device.rack
-        servers = self.client.modbus.servers.retrieve(name=[name])
-        return servers[0].rack if servers else None
+        """Return the rack of the device named name, or None if none exists."""
+        for records in self._records():
+            if found := records.retrieve(name=[name]):
+                return found[0].rack
+        return None
 
     def _expand_visible_groups(self) -> None:
         """Expand all visible collapsed group nodes."""
@@ -208,14 +247,15 @@ class DevicesClient(ResourceClient):
     def wait_for(self, name: str, *, timeout: int = 10000) -> None:
         """Wait for a device to appear in the devices panel."""
         self.show_toolbar()
-        self.layout.page.locator(f"div[id^='{self.DEVICE_PREFIX}']").filter(
+        self.layout.page.locator(self._DEVICE_SELECTOR).filter(
             has_text=name
         ).first.wait_for(state="visible", timeout=timeout)
 
     def wait_for_removed(self, name: str) -> None:
         """Wait for a device to be removed from the devices panel."""
         self.show_toolbar()
-        self.tree.wait_for_removal(self.DEVICE_PREFIX, name, exact=False)
+        for prefix in self.DEVICE_PREFIXES:
+            self.tree.wait_for_removal(prefix, name, exact=False)
 
     # The theme color of each status variant, as in lyra/src/status/colors.ts.
     _COLOR_TO_VARIANT: ClassVar[dict[str, sy.status.Variant]] = {
@@ -235,8 +275,7 @@ class DevicesClient(ResourceClient):
         :returns: The status, with its variant and message.
         """
         self.show_toolbar()
-        item = self._find_item(self.DEVICE_PREFIX, name)
-        is_device = item is not None
+        is_device = self._find_item(self.RACK_PREFIX, name) is None
         if is_device:
             item = self.get(name)
             status_icon = item.locator("svg.pluto-status__indicator").first
@@ -277,7 +316,7 @@ class DevicesClient(ResourceClient):
         self.show_toolbar()
         device_item = self.get(old_name)
         self.tree.rename(device_item, new_name)
-        self.layout.page.locator(f"div[id^='{self.DEVICE_PREFIX}']").filter(
+        self.layout.page.locator(self._DEVICE_SELECTOR).filter(
             has_text=new_name
         ).first.wait_for(state="visible", timeout=5000)
 
@@ -305,23 +344,6 @@ class DevicesClient(ResourceClient):
         for name in names:
             self.wait_for_removed(name)
 
-    def group(self, names: list[str], group_name: str) -> None:
-        """Group devices via multi-select and 'Group selection' context menu.
-
-        :param names: Device names to group.
-        :param group_name: Name for the new group.
-        """
-        self.show_toolbar()
-        items: list[Locator] = []
-        for name in names:
-            item = self.tree.find_by_name(self.DEVICE_PREFIX, name, exact=False)
-            if item is None:
-                item = self.tree.find_by_name(self.RACK_PREFIX, name, exact=False)
-            if item is None:
-                raise ValueError(f"Item '{name}' not found in devices panel")
-            items.append(item)
-        self.tree.group(items, group_name)
-
     def expand(self, name: str) -> None:
         """Expand a device node to reveal its children."""
         self.show_toolbar()
@@ -331,36 +353,6 @@ class DevicesClient(ResourceClient):
         """Collapse a device node."""
         self.show_toolbar()
         self.tree.collapse(self.get(name))
-
-    def get_children_names(self, parent_name: str) -> list[str]:
-        """Get the visible child device names under a parent device.
-
-        Expands the parent first, then retries the children lookup
-        to handle async tree rendering.
-
-        :param parent_name: Name of the parent device.
-        :returns: List of child device names.
-        """
-        self.show_toolbar()
-        self.expand(parent_name)
-        for _ in range(5):
-            parent = self.get(parent_name)
-            self.tree.expand(parent)
-            names = self.tree.list_nested_names(parent, prefix=self.DEVICE_PREFIX)
-            if names:
-                return names
-            self.layout.page.wait_for_timeout(200)
-        return []
-
-    def is_child_of(self, device_name: str, parent_name: str) -> bool:
-        """Check if a device is nested under a parent in the tree.
-
-        :param device_name: Name of the child device.
-        :param parent_name: Name of the parent device or chassis.
-        :returns: True if the device appears under the parent.
-        """
-        children = self.get_children_names(parent_name)
-        return any(device_name in child for child in children)
 
     def get_icon(self, name: str) -> str | None:
         """Get the icon type rendered for a device in the tree.
@@ -468,17 +460,6 @@ class DevicesClient(ResourceClient):
             identifier=identifier,
             action=action,
         )
-
-    def copy_as_json(self, name: str) -> sy.Device:
-        """Copy a device to the clipboard as JSON and return it.
-
-        :param name: Name of the device.
-        :returns: The copied device.
-        """
-        self.show_toolbar()
-        device_item = self.get(name)
-        self.ctx_menu.action(device_item, "Copy as JSON")
-        return sy.Device.model_validate_json(self.layout.read_clipboard())
 
     def change_identifier(self, name: str, new_identifier: str) -> None:
         """Change a configured device's identifier via context menu modal.
