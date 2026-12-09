@@ -60,7 +60,7 @@ export const configureDeviceScript =
       await session.hold(1500);
 
       await session.click(rack, { text: true });
-      const item = capture.treeItem(page, "device:", device.name);
+      const item = capture.treeItem(page, device.treePrefix ?? "device:", device.name);
       await session.waitFor(item);
       await session.hold(600);
       await capture.contextMenu(session, item, "Configure");
@@ -83,7 +83,9 @@ export const configureDeviceScript =
       await capture.clickButton(session, "Save");
       session.endZoom();
       await session.waitForHidden(modal);
-      await session.waitFor(capture.treeItem(page, "device:", name));
+      await session.waitFor(
+        capture.treeItem(page, device.treePrefix ?? "device:", name),
+      );
       await session.hold(3000);
     } finally {
       await driver.stop();
