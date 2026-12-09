@@ -31,9 +31,8 @@ type WriterConfig struct {
 	// [OPTIONAL] - Defaults to false.
 	EnableAutoCommit *bool
 	// Channels are the keys that the writer writes: its clock, the channels that the
-	// clock times, or both. The writer takes a key listed twice once. On the old
-	// layout, a writer of channels without their clock writes against the stored stamps
-	// of the clock. On the pointer log layout, Channels must hold the clock.
+	// clock times, or both. The writer takes a key listed twice once. A writer of
+	// channels without their clock writes against the stored stamps of the clock.
 	//
 	// [REQUIRED]
 	Channels []channel.Key
@@ -70,6 +69,13 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Holder any
+	// SyncClock makes the stamps of the clock durable. On the pointer log layout, a
+	// writer of channels without their clock calls it before it waits for the stamps of
+	// its commits, in Sync and in a Commit that syncs, with no lock of the database
+	// held.
+	//
+	// [OPTIONAL]
+	SyncClock func(ctx context.Context)
 }
 
 // commitsNeverPersist is the persist interval of the internal writers. Their commits
@@ -96,6 +102,7 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 	c.Unstored = c.Unstored || other.Unstored
 	c.EnableAutoCommit = override.Nil(c.EnableAutoCommit, other.EnableAutoCommit)
 	c.Holder = override.Nil(c.Holder, other.Holder)
+	c.SyncClock = override.Nil(c.SyncClock, other.SyncClock)
 	return c
 }
 

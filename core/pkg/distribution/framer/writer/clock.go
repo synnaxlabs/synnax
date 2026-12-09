@@ -56,7 +56,11 @@ type clockEntry struct {
 	end telem.TimeStamp
 	// syncs counts the syncs of w. The holder syncs w under mu held to read.
 	syncs atomic.Uint64
-	ins   alamos.Instrumentation
+	// own holds the writers of the clock that sessions that only persist own, on the
+	// pointer log. Writers of data against the clock's stamps sync them with w. Their
+	// sessions use them under mu held to read.
+	own map[*clockMember]*cesium.Writer
+	ins alamos.Instrumentation
 }
 
 // clockMember is one session that writes the clock of an entry.
@@ -303,6 +307,8 @@ type clockWriter struct {
 	member *clockMember
 	// shares is true when the session writes through the entry's writer.
 	shares bool
+	// synced is true when own writes the clock and is in the entry's own.
+	synced bool
 	// lacked holds the keys of member that the session lacked control of when the
 	// running call read control.
 	lacked []cesium.ChannelKey
@@ -347,13 +353,13 @@ func (c *clockWriter) handOver(ctx context.Context) {
 // member under it, except the atomic loss mark of another member that a failed sync
 // records, and only the holder writes through the entry's writer.
 func (c *clockWriter) lock() {
-	if c.shares {
+	if c.shares || c.synced {
 		c.entry.mu.RLock()
 	}
 }
 
 func (c *clockWriter) unlock() {
-	if c.shares {
+	if c.shares || c.synced {
 		c.entry.mu.RUnlock()
 	}
 }
@@ -513,14 +519,11 @@ func (c *clockWriter) commit(
 // Sync syncs the writer of the clock when the session holds it. It also syncs the
 // entry's writer when a transfer committed samples of the session that no sync made
 // durable, as the session's commit reported them committed. It returns the loss of
-// those samples that a failed sync of another member recorded. A session whose own
-// writer does not write the clock syncs the entry's writer first, since the sync of its
-// own writer waits until the stamps of its commits are durable.
+// those samples that a failed sync of another member recorded.
 func (c *clockWriter) Sync(ctx context.Context) error {
-	if c.own != nil && c.entry != nil && !slices.Contains(c.member.keys, c.clock) {
-		c.syncClock(ctx)
-	}
 	if !c.shares {
+		c.lock()
+		defer c.unlock()
 		w, err := c.held()
 		if err != nil || w == nil {
 			return err
@@ -547,8 +550,9 @@ func (c *clockWriter) Sync(ctx context.Context) error {
 	return c.entry.sync(ctx, c.member)
 }
 
-// syncClock syncs the writer of the entry, when there is one. Its holder sees a failed
-// sync at its next call, so syncClock only logs it.
+// syncClock syncs the writers of the entry's clock, for an own writer of data against
+// the clock's stamps, which calls it before it waits for them. The session of a writer
+// sees its failed sync at its next call, so syncClock only logs it.
 func (c *clockWriter) syncClock(ctx context.Context) {
 	e := c.entry
 	e.mu.Lock()
@@ -557,6 +561,12 @@ func (c *clockWriter) syncClock(ctx context.Context) {
 		e.warn(
 			e.sync(ctx, nil),
 			"failed to sync the clock before a writer of data against it",
+		)
+	}
+	for _, w := range e.own {
+		e.warn(
+			w.Sync(ctx),
+			"failed to sync the clock of a session before a writer of data against it",
 		)
 	}
 }

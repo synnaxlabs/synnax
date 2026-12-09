@@ -84,7 +84,7 @@ func (w *Writer) Sync(ctx context.Context) error {
 		return w.fail(w.idx.persist())
 	}
 	err := w.log.sync(ctx)
-	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+	if waitEnded(ctx, err) {
 		return err
 	}
 	return w.fail(err)
@@ -186,7 +186,8 @@ func (w *Writer) Write(
 // layout, it is the end of the last commit, or the start of the writer before its first
 // commit. The samples of a skipped channel stay uncommitted. Commit calls skip as Write
 // does. A nil skip skips nothing. A group that a write skipped since its last commit,
-// with no later write landing in it, commits nothing.
+// with no later write landing in it, commits nothing. A Commit that syncs ends as Sync
+// does when ctx ends in the wait for stamps: its commit stays visible.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -198,7 +199,10 @@ func (w *Writer) Commit(
 	skip = w.guardSkip(skip)
 	if w.log != nil {
 		end, skipped, err := w.log.commit(ctx, skip)
-		if err != nil {
+		switch {
+		case waitEnded(ctx, err):
+			return 0, false, err
+		case err != nil:
 			return 0, false, w.fail(err)
 		}
 		return end, skipped, nil

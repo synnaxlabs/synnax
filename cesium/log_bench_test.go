@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"context"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -49,9 +50,10 @@ func BenchmarkCommitPointerLog(b *testing.B) {
 }
 
 // BenchmarkCommitDataPointerLog writes one frame of float32 samples from a writer that
-// does not write its clock, on stamps that a writer of the clock stores and syncs in
-// the same iteration, and commits it, on the pointer log on an in-memory file system.
-// The write, commit, and sync of the clock are outside the timer.
+// does not write its clock, on stamps that a writer of the clock stores in the same
+// iteration, and commits it, on the pointer log on an in-memory file system. The write
+// and commit of the clock are outside the timer. A commit of data that syncs calls the
+// SyncClock of its writer, which syncs the clock inside the timer.
 func BenchmarkCommitDataPointerLog(b *testing.B) {
 	const samples = 125
 	for _, channels := range []int{1, 32} {
@@ -67,7 +69,20 @@ func benchmarkCommitData(b *testing.B, channels, samples int) {
 	b.Helper()
 	db := openBenchDB(b, true, cesium.WithPointerLog())
 	keys := createIndexedChannels(b, db, 1, channels)
-	clock, data := openBenchClock(b, db, keys[:1]), openBenchClock(b, db, keys[1:])
+	clock := openBenchClock(b, db, keys[:1])
+	data, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
+		Channels: keys[1:],
+		Clock:    1,
+		Start:    telem.SecondTS,
+		SyncClock: func(ctx context.Context) {
+			if err := clock.Sync(ctx); err != nil {
+				b.Error(err)
+			}
+		},
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
 	values := telem.NewSeries(make([]float32, samples))
 	stamps := make([]telem.TimeStamp, samples)
 	start := telem.SecondTS
@@ -78,9 +93,6 @@ func benchmarkCommitData(b *testing.B, channels, samples int) {
 			stamps[i] = start + telem.TimeStamp(i)
 		}
 		writeAndCommit(b, clock, telem.UnaryFrame(keys[0], telem.NewSeries(stamps)))
-		if err := clock.Sync(b.Context()); err != nil {
-			b.Fatal(err)
-		}
 		series := make([]telem.Series, channels)
 		for i := range series {
 			series[i] = values
@@ -90,7 +102,8 @@ func benchmarkCommitData(b *testing.B, channels, samples int) {
 		start += telem.TimeStamp(samples)
 	}
 	b.StopTimer()
-	for _, w := range []*cesium.Writer{data, clock} {
+	// The close of the clock syncs the stamps that the last commits of data need.
+	for _, w := range []*cesium.Writer{clock, data} {
 		if err := w.Close(); err != nil {
 			b.Error(err)
 		}

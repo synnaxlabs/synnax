@@ -48,6 +48,8 @@ type logWriter struct {
 	// sample with no stored stamp, which every later Commit and Close return.
 	stamps *placer
 	failed error
+	// syncClock is the SyncClock of the writer's config.
+	syncClock func(context.Context)
 	// whole and cuts hold the series of the frame in writeData and the byte offset that
 	// each has written, or -1 for a series that it skips.
 	whole []telem.Series
@@ -152,6 +154,7 @@ func (db *DB) openLogWriter(ctx context.Context, cfg WriterConfig) (*logWriter, 
 		unstored:   cfg.Unstored,
 		lastCommit: cfg.Start,
 		fresh:      true,
+		syncClock:  cfg.SyncClock,
 	}
 	stateCfg, err := db.readLogChannels(w, cfg)
 	if err != nil {
@@ -205,7 +208,12 @@ func (db *DB) readLogChannels(
 		keys = append(keys, state.WriterKey{Key: key, DataType: uint8(lk.code)})
 	}
 	if _, ok := w.byKey[w.clock]; !ok {
-		w.stamps = &placer{e: db.engine, clock: w.clock, start: cfg.Start}
+		w.stamps = &placer{
+			e:      db.engine,
+			clock:  w.clock,
+			start:  cfg.Start,
+			stored: !cfg.Unstored,
+		}
 	}
 	slices.SortStableFunc(w.keys, func(a, b *logKey) int {
 		return boolOrder(b.ch.Key == w.clock) - boolOrder(a.ch.Key == w.clock)
@@ -710,15 +718,13 @@ func (w *logWriter) commit(
 	if len(w.batch) == 0 {
 		return w.lastCommit, held, nil
 	}
-	if !w.unstored {
-		err := w.stampBatch()
-		if err == nil {
-			err = w.commitRanges(ctx)
-		}
-		if err != nil {
-			w.putBack()
-			return 0, false, err
-		}
+	err := w.stampBatch()
+	if err == nil && !w.unstored {
+		err = w.commitRanges(ctx)
+	}
+	if err != nil {
+		w.putBack()
+		return 0, false, err
 	}
 	for _, lk := range w.batch {
 		if lk.w != nil && lk.w.Len() != lk.committed {
@@ -728,10 +734,12 @@ func (w *logWriter) commit(
 		lk.ranges = lk.ranges[:0]
 	}
 	if w.samples > 0 {
-		end := w.end + 1
+		// The end of an unstored writer stays at its last commit when the clock no
+		// longer holds the stamps of its samples.
+		end := max(w.end+1, w.lastCommit)
 		w.samples, w.lastCommit, w.since = 0, end, end
 	}
-	err := w.sealFull(ctx)
+	err = w.sealFull(ctx)
 	if err == nil && int64(len(w.entry.Bytes())) > w.e.entryLimit {
 		err = w.sync(ctx)
 	}
@@ -974,6 +982,21 @@ func (w *logWriter) dropKept() error {
 	return err
 }
 
+// waitStamps waits until the stamps of the logged commits are durable. When they are
+// not yet, it first calls syncClock.
+func (w *logWriter) waitStamps(ctx context.Context) error {
+	if w.syncClock != nil && w.st.StampsDurable(w.logged...) != nil {
+		w.syncClock(ctx)
+	}
+	return w.st.WaitStamps(ctx, w.logged...)
+}
+
+// waitEnded reports whether err is the end of a sync's wait for stamps at the end of
+// ctx. The commits of the sync then stay visible, and a later sync makes them durable.
+func waitEnded(ctx context.Context, err error) bool {
+	return ctx.Err() != nil && errors.Is(err, ctx.Err())
+}
+
 // sync syncs every segment with unsynced bytes, then logs the records since the last
 // sync and waits until they are durable. A writer that does not write its clock first
 // waits until the stamps of its commits are durable, so the log never holds its data
@@ -998,11 +1021,11 @@ func (w *logWriter) syncWith(ctx context.Context, wait bool) error {
 	err := w.e.budget.Sync(handles)
 	if err == nil && w.stamps != nil && len(w.logged) > 0 {
 		if wait {
-			err = w.st.WaitStamps(ctx, w.logged...)
+			err = w.waitStamps(ctx)
 		} else {
 			err = w.st.StampsDurable(w.logged...)
 		}
-		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+		if waitEnded(ctx, err) {
 			return err
 		}
 	}

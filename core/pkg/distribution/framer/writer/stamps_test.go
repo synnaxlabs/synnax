@@ -40,10 +40,11 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 		)).To(Succeed())
 	})
-	// open opens a session of name on keys from start.
-	open := func(
+	// openMode opens a session of name in mode on keys from start.
+	openMode := func(
 		ctx context.Context,
 		name string,
+		mode writer.Mode,
 		keys []cesium.ChannelKey,
 		start telem.TimeStamp,
 		autoCommit bool,
@@ -57,18 +58,37 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			ControlSubject:           control.Subject{Key: name, Name: name},
 			Keys:                     chs,
 			Start:                    start,
+			Mode:                     mode,
 			Authorities:              []control.Authority{control.AuthorityAbsolute},
 			EnableAutoCommit:         new(autoCommit),
 			AutoIndexPersistInterval: telem.Hour,
 			Sync:                     new(true),
 		}))
 	}
-	// idleClock opens a session that holds the clock and auto commits its stamps from
-	// 10 seconds on. Its first write syncs, and its second commits stamps at 11 and 12
-	// seconds that no sync makes durable within the hour.
-	idleClock := func(ctx context.Context) *writer.Writer {
+	// open opens a session of name that persists and streams.
+	open := func(
+		ctx context.Context,
+		name string,
+		keys []cesium.ChannelKey,
+		start telem.TimeStamp,
+		autoCommit bool,
+	) *writer.Writer {
 		GinkgoHelper()
-		clock := open(ctx, "clock", []cesium.ChannelKey{idx}, 10*telem.SecondTS, true)
+		return openMode(ctx, name, writer.ModePersistStream, keys, start, autoCommit)
+	}
+	// idleClockIn opens a session in mode that holds the clock and auto commits its
+	// stamps from 10 seconds on. Its first write syncs, and its second commits stamps
+	// at 11 and 12 seconds that no sync makes durable within the hour.
+	idleClockIn := func(ctx context.Context, mode writer.Mode) *writer.Writer {
+		GinkgoHelper()
+		clock := openMode(
+			ctx,
+			"clock",
+			mode,
+			[]cesium.ChannelKey{idx},
+			10*telem.SecondTS,
+			true,
+		)
 		for _, seconds := range [][]telem.TimeStamp{{10}, {11, 12}} {
 			Expect(clock.Write(frame.NewUnary(
 				channel.Key(idx),
@@ -76,6 +96,10 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			))).To(BeTrue())
 		}
 		return clock
+	}
+	idleClock := func(ctx context.Context) *writer.Writer {
+		GinkgoHelper()
+		return idleClockIn(ctx, writer.ModePersistStream)
 	}
 	// commit commits w in the background, and returns where its error goes.
 	commit := func(w *writer.Writer) chan error {
@@ -137,5 +161,85 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(clock.Close()).To(Succeed())
 		Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
 		Expect(read(ctx, ownData)).To(ConsistOf(MatchSeriesDataV[int64](3, 4)))
+	})
+
+	DescribeTable("Should sync a writer of data and return while an idle session "+
+		"that only persists takes part", func(
+		ctx SpecContext,
+		clockMode, dataMode writer.Mode,
+	) {
+		clock := idleClockIn(ctx, clockMode)
+		d := openMode(
+			ctx,
+			"data",
+			dataMode,
+			[]cesium.ChannelKey{data},
+			11*telem.SecondTS,
+			false,
+		)
+		Expect(d.Write(frame.NewUnary(
+			channel.Key(data),
+			telem.NewSeriesV[int64](1, 2),
+		))).To(BeTrue())
+		Eventually(commit(d)).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
+		Expect(d.Close()).To(Succeed())
+		Expect(clock.Close()).To(Succeed())
+		Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
+	},
+		Entry("holding the clock", writer.ModePersistOnly, writer.ModePersistStream),
+		Entry("writing the data", writer.ModePersistStream, writer.ModePersistOnly),
+	)
+
+	It("Should sync the clock for a writer of data while the session that holds the "+
+		"clock writes, with no deadlock", func(ctx SpecContext) {
+		const n = 50
+		clock := open(ctx, "clock", []cesium.ChannelKey{idx}, 10*telem.SecondTS, true)
+		stamps := make([]telem.TimeStamp, n)
+		for i := range stamps {
+			stamps[i] = telem.TimeStamp(10 + i)
+		}
+		Expect(clock.Write(frame.NewUnary(
+			channel.Key(idx),
+			telem.NewSeriesSecondsTSV(stamps...),
+		))).To(BeTrue())
+		d := open(ctx, "data", []cesium.ChannelKey{data}, 10*telem.SecondTS, false)
+		clocked := make(chan error, 1)
+		go func() {
+			defer GinkgoRecover()
+			for i := range n {
+				if _, err := clock.Write(frame.NewUnary(
+					channel.Key(idx),
+					telem.NewSeriesSecondsTSV(telem.TimeStamp(10+n+i)),
+				)); err != nil {
+					clocked <- err
+					return
+				}
+			}
+			clocked <- nil
+		}()
+		written := make(chan error, 1)
+		go func() {
+			defer GinkgoRecover()
+			for i := range n {
+				if _, err := d.Write(frame.NewUnary(
+					channel.Key(data),
+					telem.NewSeriesV(int64(i)),
+				)); err != nil {
+					written <- err
+					return
+				}
+				if _, _, err := d.Commit(); err != nil {
+					written <- err
+					return
+				}
+			}
+			written <- nil
+		}()
+		Eventually(clocked).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
+		Eventually(written).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
+		Expect(d.Close()).To(Succeed())
+		Expect(clock.Close()).To(Succeed())
+		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Len()).
+			To(Equal(int64(n)))
 	})
 })

@@ -45,9 +45,13 @@ type placer struct {
 	next    telem.Alignment
 	placed  int64
 	started bool
-	// err is the error of the first sample that had no stored stamp. No later sample
-	// gets a stamp. The samples with no stamp stream with alignment number unstored,
-	// from the numbers of data that is not stored, and unstamped counts them.
+	// stored is true for a writer that stores its samples.
+	stored bool
+	// stopped is true once a sample had no stored stamp. No later sample gets a stamp.
+	// For a stored writer, err is the error of that sample. The samples with no stamp
+	// stream with alignment number unstored, from the numbers of data that is not
+	// stored, and unstamped counts them.
+	stopped             bool
 	err                 error
 	unstored, unstamped uint32
 	pieces              []piece
@@ -62,11 +66,10 @@ type piece struct {
 }
 
 // place places n samples, and returns the pieces of those that have stored stamps, in
-// order. When the pieces hold fewer than n samples, the rest have no stored stamp, and
-// err holds the error of the first of them.
+// order. When the pieces hold fewer than n samples, the rest have no stored stamp.
 func (p *placer) place(ctx context.Context, n uint32) ([]piece, error) {
 	p.pieces = p.pieces[:0]
-	for n > 0 && p.err == nil {
+	for n > 0 && !p.stopped {
 		left := p.left()
 		if left == 0 {
 			if err := p.advance(ctx); err != nil {
@@ -133,8 +136,17 @@ func (p *placer) advance(ctx context.Context) error {
 			}
 		}
 	}
-	p.err = index.NewDiscontinuousOffsetError(p.placed, p.placed)
+	p.stop(index.NewDiscontinuousOffsetError(p.placed, p.placed))
 	return nil
+}
+
+// stop places no later sample on a stamp. It records err for a stored writer, whose
+// commits then fail, since its samples need stored stamps.
+func (p *placer) stop(err error) {
+	p.stopped = true
+	if p.stored {
+		p.err = err
+	}
 }
 
 // locate places the first sample on the stored stamp of ch that equals start.
@@ -157,7 +169,7 @@ func (p *placer) locate(ctx context.Context, ch *state.Channel) error {
 			}
 		}
 	}
-	p.err = index.NewDiscontinuousStampError(p.start)
+	p.stop(index.NewDiscontinuousStampError(p.start))
 	return nil
 }
 
@@ -323,7 +335,8 @@ func (w *logWriter) cut(fr Frame, skip func(ChannelKey) bool) []telem.Series {
 
 // stampBatch reads the first and last stamps of each range of the keys of batch, for a
 // writer that does not write its clock, and sets end to the last of them. Ranges of
-// several keys with the same samples read their stamps once.
+// several keys with the same samples read their stamps once. An unstored writer skips a
+// range whose stamps the clock no longer holds, as it stores nothing that needs them.
 func (w *logWriter) stampBatch() error {
 	if w.stamps == nil {
 		return nil
@@ -342,6 +355,9 @@ func (w *logWriter) stampBatch() error {
 					r.samples,
 					r.from,
 				)
+				if err != nil && w.unstored && errors.Is(err, index.ErrDiscontinuous) {
+					continue
+				}
 				if err != nil {
 					w.read = read
 					return err
