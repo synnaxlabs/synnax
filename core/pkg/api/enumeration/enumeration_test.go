@@ -101,6 +101,40 @@ var _ = Describe("Create", func() {
 			Expect(second.Enumerations[0].Key).To(Equal(first.Enumerations[0].Key))
 		})
 
+		It("Should send no broadcast for a retry", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			rec := &Recorder[enumeration.Key, enumeration.Action]{}
+			DeferCleanup(svc.Enumeration.Actions().OnChange(rec.Record))
+			MustSucceed(send(ctx, key))
+			Expect(rec.Snapshot()).To(BeEmpty())
+		})
+
+		It("Should return a not found error for a deleted enumeration", func(
+			ctx SpecContext,
+		) {
+			first := MustSucceed(send(ctx, key))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Enumeration.NewWriter(tx).
+					Delete(ctx, first.Enumerations[0].Key)
+			})).To(Succeed())
+			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should deny a retry without retrieve on the enumeration", func(
+			ctx SpecContext,
+		) {
+			u = CreateUser(ctx, db, svc)
+			grant(ctx, access.ActionCreate, u.ResourceID(), anyEnumeration)
+			first := MustSucceed(send(ctx, key))
+			Expect(send(ctx, key)).Error().To(
+				Denied(
+					u,
+					access.ActionRetrieve,
+					enumeration.ResourceID(first.Enumerations[0].Key),
+				),
+			)
+		})
+
 		It("Should return a mismatch for another request", func(ctx SpecContext) {
 			MustSucceed(send(ctx, key))
 			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))

@@ -71,6 +71,39 @@ var _ = Describe("Service", func() {
 				Expect(second.Panels[0].Key).To(Equal(first.Panels[0].Key))
 			})
 
+			It("Should send no broadcast for a retry", func(ctx SpecContext) {
+				MustSucceed(send(ctx, key))
+				rec := &Recorder[panel.Key, panel.Action]{}
+				DeferCleanup(panelSvc.OnAction(rec.Record))
+				MustSucceed(send(ctx, key))
+				Expect(rec.Snapshot()).To(BeEmpty())
+			})
+
+			It("Should return a not found error for a deleted panel", func(
+				ctx SpecContext,
+			) {
+				first := MustSucceed(send(ctx, key))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return panelSvc.NewWriter(tx).Delete(ctx, first.Panels[0].Key)
+				})).To(Succeed())
+				Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+			})
+
+			It("Should deny a retry without retrieve on the panel", func(
+				ctx SpecContext,
+			) {
+				u = newUser(ctx)
+				grantCreate(ctx, u.ResourceID())
+				first := MustSucceed(send(ctx, key))
+				Expect(send(ctx, key)).Error().To(
+					Denied(
+						u,
+						access.ActionRetrieve,
+						panel.ResourceID(first.Panels[0].Key),
+					),
+				)
+			})
+
 			It("Should return a mismatch for another request", func(ctx SpecContext) {
 				MustSucceed(send(ctx, key))
 				Expect(
