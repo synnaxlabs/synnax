@@ -691,6 +691,30 @@ describe("reduce.Reducer", () => {
       expect(values(r, "y")[1]).toEqual(109);
     });
 
+    it.each(["x", "y"] as const)(
+      "should reduce a group again when only the %s of the op it reads into is replaced",
+      (axis) => {
+        const XS = Array.from({ length: 20 }, (_, i) => i);
+        const YS = XS.map((i) => (i * 7) % 11);
+        const series = (values: number[], start: number): Series =>
+          new Series({ data: new Float32Array(values), alignment: BigInt(start) });
+        const changed = (values: number[]): Series =>
+          series(
+            values.slice(6).map((v, i) => (i < 2 ? v + 100 : v)),
+            6,
+          );
+        const a = op(series(XS.slice(0, 6), 0), series(YS.slice(0, 6), 0));
+        const b = op(series(XS.slice(6), 6), series(YS.slice(6), 6));
+        const replaced = axis === "x" ? op(changed(XS), b.y) : op(b.x, changed(YS));
+        const reducer = new reduce.Reducer();
+        const first = values(reducer.reduce([a, b], "average", 8), axis);
+        const r = values(reducer.reduce([a, replaced], "average", 8), axis);
+        const fresh = new reduce.Reducer().reduce([a, replaced], "average", 8);
+        expect(r).toEqual(values(fresh, axis));
+        expect(r).not.toEqual(first);
+      },
+    );
+
     it("should keep its groups when the op it reads into is replaced with equal samples", () => {
       const XS = Array.from({ length: 20 }, (_, i) => i);
       const YS = XS.map((i) => (i * 7) % 11);

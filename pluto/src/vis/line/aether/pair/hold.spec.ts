@@ -252,6 +252,29 @@ describe("Hold", () => {
       expect(heldBack([[[10], [2]]], back, [2, 10])).toEqual([10, 10]);
     });
 
+    // A look-back of 17 samples, and x's first two samples 1 s after them.
+    it.each([
+      ["longer", 1, 0.1, 21.1, 101],
+      ["shorter", 0.1, 1, 23.5, NaN],
+    ])(
+      "should count the look-back's intervals in a %s limit past x's first sample",
+      (_, backStep, xStep, ySeconds, want) => {
+        const back: Channel = [
+          [
+            Array.from({ length: 17 }, (_, i) => i),
+            Array.from({ length: 17 }, (_, i) => 20 - backStep * (17 - i)),
+          ],
+        ];
+        const x: Channel = [
+          [
+            [100, 101],
+            [20, 20 + xStep],
+          ],
+        ];
+        expect(heldBack(x, back, [ySeconds])).toEqual([want]);
+      },
+    );
+
     it("should hold a look-back of one sample with no limit", () => {
       expect(heldBack([[[10], [100]]], [[[3], [3]]], [50, 100, 391, 392])).toEqual([
         3,

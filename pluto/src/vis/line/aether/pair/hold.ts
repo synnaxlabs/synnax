@@ -138,10 +138,6 @@ class Intervals {
   private limitSpan = 0;
   private fresh = true;
 
-  get size(): number {
-    return this.n;
-  }
-
   add(span: number): void {
     const { sorted } = this;
     if (this.n === LAST_INTERVALS) {
@@ -179,14 +175,14 @@ class Intervals {
 
 // The samples of x's look-back before x's first sample, oldest first, as values
 // relative to the GL offset, with the hold limit at each from the intervals up to it.
-// edge is the limit at the earlier of end and x's first sample, with the interval to it
-// from the look-back's last sample.
+// spans holds the intervals of the look-back, then the interval from its last sample to
+// the earlier of end and x's first sample.
 interface Back {
   stamps: bigint[];
   values: number[];
   limits: number[];
+  spans: number[];
   end: bigint;
-  edge: number;
 }
 
 const backOf = (
@@ -196,7 +192,7 @@ const backOf = (
 ): Back | null => {
   if (lookBack == null) return null;
   const end = lookBack.end.valueOf();
-  const back: Back = { stamps: [], values: [], limits: [], end, edge: 0 };
+  const back: Back = { stamps: [], values: [], limits: [], spans: [], end };
   const intervals = new Intervals();
   lookBack.data.series.forEach((s, i) => {
     const times = lookBack.time.series[i].data as BigInt64Array;
@@ -205,7 +201,11 @@ const backOf = (
     // holds itself.
     for (let j = 0; j < s.length && times[j] < first; j++) {
       const prev = back.stamps.at(-1);
-      if (prev != null) intervals.add(Number(times[j] - prev));
+      if (prev != null) {
+        const span = Number(times[j] - prev);
+        intervals.add(span);
+        back.spans.push(span);
+      }
       back.stamps.push(times[j]);
       back.values.push(read(j));
       back.limits.push(intervals.limit());
@@ -213,8 +213,7 @@ const backOf = (
   });
   const last = back.stamps.at(-1);
   if (last == null) return null;
-  intervals.add(Number((first < end ? first : end) - last));
-  back.edge = intervals.limit();
+  back.spans.push(Number((first < end ? first : end) - last));
   return back;
 };
 
@@ -605,7 +604,9 @@ const compute = (
 ): Float64Array<ArrayBuffer> => {
   const data = new Float64Array(end - start);
   const cur = lastAtOrBefore(xTimes, stamps[start])!;
+  // As the join does, the limit counts the intervals of the look-back, then of x.
   const intervals = new Intervals();
+  if (back != null) for (const span of back.spans) intervals.add(span);
   let curStamp = 0n;
   if (cur.valid) {
     const p = Cursor.copy(cur);
@@ -635,8 +636,7 @@ const compute = (
       data[i - start] = back == null ? NaN : backAt(back, stamp);
       continue;
     }
-    // At x's first sample, the intervals of its look-back set the limit.
-    const limit = intervals.size === 0 && back != null ? back.edge : intervals.limit();
+    const limit = intervals.limit();
     data[i - start] =
       limit === 0 || Number(stamp - curStamp) <= limit ? read(cur.sample) : NaN;
   }
