@@ -158,6 +158,12 @@ class Forwarder {
                                                  "SYNNAX_BYPASS_STALL_BACKLOG",
                                                  0
                                              ) != 0;
+    static inline const int64_t RESUME_DIV = bench_env("SYNNAX_BYPASS_RESUME_DIV", 2);
+    static inline const int64_t LATE_OPS = bench_env("SYNNAX_BYPASS_LATE_OPS", 0);
+    static inline const std::chrono::nanoseconds PACE_SPIN = std::chrono::microseconds(
+        bench_env("SYNNAX_BYPASS_PACE_SPIN_US", 0)
+    );
+    static constexpr int64_t resume() { return -1; }
     [[nodiscard]] std::chrono::nanoseconds stall() const {
         return std::max(
             STALL_FLOOR,
@@ -574,7 +580,7 @@ class Forwarder {
                 this->backlog_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
                 this->budget->unstrand(entry.bytes);
             }
-            if (this->pacing.load(std::memory_order_relaxed) && !this->late()) {
+            if (this->pacing.load(std::memory_order_relaxed) && !this->late(resume())) {
                 { std::lock_guard lock(this->mu); }
                 this->paced.notify_all();
             }
@@ -590,7 +596,7 @@ class Forwarder {
     /// @brief returns true when the Core would take longer than LATE to send the ops
     /// that the queue holds past its unpaced ops. Before the Core sends its first op,
     /// the time the op in flight has taken stands in for the average.
-    [[nodiscard]] bool late() const {
+    [[nodiscard]] bool late(const int64_t resuming = 0) const {
         auto cost = this->op_cost.load(std::memory_order_relaxed);
         if (const auto since = this->sending_since.load(std::memory_order_relaxed);
             cost == 0 && since != 0)
@@ -599,7 +605,9 @@ class Forwarder {
             this->queue_ops.load(std::memory_order_relaxed) -
             this->unpaced_ops.load(std::memory_order_relaxed)
         );
-        return ops * cost > LATE.count();
+        const int64_t div = resuming < 0 ? RESUME_DIV : 1;
+        if (LATE_OPS > 0) return ops > LATE_OPS / div;
+        return ops * cost > LATE.count() / div;
     }
 
     /// @brief waits while the queue is late, as a write to a direct Core writer waits
@@ -607,11 +615,17 @@ class Forwarder {
     /// writer, or interrupt() runs.
     void wait_for_pace() {
         if (!this->late()) return;
+        if (PACE_SPIN.count() > 0) {
+            const auto until = std::chrono::steady_clock::now() + PACE_SPIN;
+            while (this->late(resume()) && std::chrono::steady_clock::now() < until)
+                std::this_thread::yield();
+            if (!this->late(resume())) return;
+        }
         std::unique_lock lock(this->mu);
         this->pacing = true;
         x::defer::defer done([this] { this->pacing = false; });
         bool counted = false;
-        while (this->late() && this->reachable && !this->interrupted &&
+        while (this->late(resume()) && this->reachable && !this->interrupted &&
                !this->closing && !this->err) {
             const auto last = std::chrono::steady_clock::time_point(
                 std::chrono::steady_clock::duration(
