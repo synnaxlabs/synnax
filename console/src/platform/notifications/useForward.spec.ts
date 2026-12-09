@@ -61,8 +61,7 @@ const createAlarm = (): Partial<status.New> & Pick<status.New, "variant"> => ({
 type PlaceCheck = Mock<(params: Notifications.PlaceParams) => Promise<boolean>>;
 
 /**
- * Waits for the count-th place check of the thing with the key, then for the
- * forwarder.
+ * Waits for the count-th place check of the thing with the key, then for the forwarder.
  */
 const settleCheck = async (
   check: PlaceCheck,

@@ -90,6 +90,13 @@ on:
         required: false
         type: boolean
         default: false
+      actiongraph:
+        description:
+          Whether the warm build starts from an empty cache and reports the compile CPU
+          of each package from the Go action graph. Needs warm.
+        required: false
+        type: boolean
+        default: false
     secrets:
       CODECOV_TOKEN:
         required: false
@@ -567,6 +574,7 @@ jobs:
       # cache of the module. The warm keys are empty unless the module is warmed.
       - name: Restore the Go caches
         id: cache
+        if: ${{ !inputs.actiongraph }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
@@ -627,9 +635,32 @@ jobs:
       # these builds of the packages that the suites import, test helpers included.
       - name: Build the packages that the Ginkgo suites import
         if: inputs.warm
+        shell: bash
+        env:
+          GRAPH:
+            ${{ inputs.actiongraph && format('-debug-actiongraph={0}/actiongraph.json',
+            runner.temp) || '' }}
         run: |
-          go test ${{ runner.os != 'macOS' && '-race' || '' }} -exec=true -run='^$' ./...
+          read -ra graph <<< "$GRAPH"
+          go test ${{ runner.os != 'macOS' && '-race' || '' }} "${graph[@]}" \
+            -exec=true -run='^$' ./...
         working-directory: ${{ inputs.directory }}
+
+      - name: Report the compile CPU
+        if: ${{ !cancelled() && inputs.warm && inputs.actiongraph }}
+        shell: bash
+        env:
+          GRAPH: ${{ runner.temp }}/actiongraph.json
+        run: |
+          python3 -I .github/scripts/go_compile_cpu.py "$GRAPH" \
+            >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the action graph
+        if: ${{ !cancelled() && inputs.warm && inputs.actiongraph }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: actiongraph-${{ runner.os }}
+          path: ${{ runner.temp }}/actiongraph.json
 
       # A run that restores the warm cache takes a run of suites in path order, split by
       # build weight, so suites that import the same changed packages share one build of
@@ -717,9 +748,9 @@ jobs:
       # nothing, because the warm run keeps that cache at the head of main.
       - name: Trim the Go build cache
         if: >-
-          ${{ success() && github.ref == 'refs/heads/main' && (inputs.warm ||
-          matrix.shard == 1 && !startsWith(steps.cache.outputs.cache-matched-key,
-          'go-warm-')) }}
+          ${{ success() && github.ref == 'refs/heads/main' && !inputs.actiongraph &&
+          (inputs.warm || matrix.shard == 1 &&
+          !startsWith(steps.cache.outputs.cache-matched-key, 'go-warm-')) }}
         shell: bash
         env:
           BUILD: ${{ steps.key.outputs.build }}
@@ -735,9 +766,9 @@ jobs:
       # holds most of the packages they import.
       - name: Save the Go caches
         if: >-
-          ${{ success() && github.ref == 'refs/heads/main' && (inputs.warm ||
-          matrix.shard == 1 && !startsWith(steps.cache.outputs.cache-matched-key,
-          'go-warm-')) }}
+          ${{ success() && github.ref == 'refs/heads/main' && !inputs.actiongraph &&
+          (inputs.warm || matrix.shard == 1 &&
+          !startsWith(steps.cache.outputs.cache-matched-key, 'go-warm-')) }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
