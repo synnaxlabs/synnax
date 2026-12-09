@@ -172,6 +172,39 @@ class Forwarder {
     static inline const int64_t STALL_END = bench_env("SYNNAX_BYPASS_STALL_END", 0);
     /// 1: a write waits at most the stall bound in all, then unpaces the queue.
     static inline const int64_t WAIT_CAP = bench_env("SYNNAX_BYPASS_WAIT_CAP", 0);
+    /// the most queued frames that one Core write carries.
+    static inline const int64_t BATCH = bench_env("SYNNAX_BYPASS_BATCH", 1);
+    x::telem::Frame merged;
+
+    /// @brief writes the run of frames at the front of batch in one Core write, and
+    /// sets n to the number of ops it sent.
+    x::errors::Error apply_run(::driver::pipeline::Writer &writer, size_t &n) {
+        n = 1;
+        if (BATCH <= 1 ||
+            !std::holds_alternative<x::telem::Frame>(this->batch.front().op))
+            return this->apply(writer, this->batch.front().op);
+        while (n < this->batch.size() && n < static_cast<size_t>(BATCH) &&
+               std::holds_alternative<x::telem::Frame>(this->batch[n].op))
+            n++;
+        if (n == 1) return this->apply(writer, this->batch.front().op);
+        if (this->merged.channels == nullptr) this->merged = x::telem::Frame(0);
+        this->merged.clear();
+        for (size_t i = 0; i < n; i++) {
+            auto &fr = std::get<x::telem::Frame>(this->batch[i].op);
+            for (size_t j = 0; j < fr.size(); j++)
+                this->merged.emplace(fr.channels->at(j), std::move(fr.series->at(j)));
+        }
+        const auto err = writer.write(this->merged);
+        size_t at = 0;
+        for (size_t i = 0; i < n; i++) {
+            auto &fr = std::get<x::telem::Frame>(this->batch[i].op);
+            for (size_t j = 0; j < fr.size(); j++)
+                fr.series->at(j) = std::move(this->merged.series->at(at++));
+        }
+        this->merged.clear();
+        if (err) n = 0;
+        return err;
+    }
     static inline const bool STALL_BACKLOG = bench_env(
                                                  "SYNNAX_BYPASS_STALL_BACKLOG",
                                                  0
@@ -602,7 +635,8 @@ class Forwarder {
                 start.time_since_epoch().count(),
                 std::memory_order_relaxed
             );
-            const auto err = this->apply(writer, this->batch.front().op);
+            size_t run = 1;
+            const auto err = this->apply_run(writer, run);
             this->sending_since.store(0, std::memory_order_relaxed);
             if (err) return err;
             const auto end = std::chrono::steady_clock::now();
@@ -614,7 +648,7 @@ class Forwarder {
                 std::memory_order_relaxed
             );
             const auto cost = this->op_cost.load(std::memory_order_relaxed);
-            const auto took = (end - start).count();
+            const auto took = (end - start).count() / static_cast<int64_t>(run);
             const auto recent = this->recent_cost.load(std::memory_order_relaxed);
             const auto next = recent == 0 ? took : recent + (took - recent) / 4;
             this->recent_cost.store(next, std::memory_order_relaxed);
@@ -625,35 +659,41 @@ class Forwarder {
                     cost == 0 ? took : cost + (took - cost) / COST_WEIGHT,
                     std::memory_order_relaxed
                 );
-            auto &entry = this->batch.front();
-            this->queue_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
-            this->queue_ops.fetch_sub(1, std::memory_order_relaxed);
-            if (this->unpaced_ops.load(std::memory_order_relaxed) > 0)
-                this->unpaced_ops.fetch_sub(1, std::memory_order_relaxed);
-            if (this->stalled_ops.load(std::memory_order_relaxed) > 0)
-                this->stalled_ops.fetch_sub(1, std::memory_order_relaxed);
-            if (this->backlog_ops.load(std::memory_order_relaxed) > 0) {
-                this->backlog_ops.fetch_sub(1, std::memory_order_relaxed);
-                this->backlog_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
-                this->budget->unstrand(entry.bytes);
-            }
-            if (this->pacing.load(std::memory_order_relaxed) && !this->late(resume())) {
-                { std::lock_guard lock(this->mu); }
-                this->paced.notify_all();
-            }
+            for (size_t r = 0; r < run; r++) {
+                auto &entry = this->batch.front();
+                this->queue_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
+                this->queue_ops.fetch_sub(1, std::memory_order_relaxed);
+                if (this->unpaced_ops.load(std::memory_order_relaxed) > 0)
+                    this->unpaced_ops.fetch_sub(1, std::memory_order_relaxed);
+                if (this->stalled_ops.load(std::memory_order_relaxed) > 0)
+                    this->stalled_ops.fetch_sub(1, std::memory_order_relaxed);
+                if (this->backlog_ops.load(std::memory_order_relaxed) > 0) {
+                    this->backlog_ops.fetch_sub(1, std::memory_order_relaxed);
+                    this->backlog_bytes.fetch_sub(
+                        entry.bytes,
+                        std::memory_order_relaxed
+                    );
+                    this->budget->unstrand(entry.bytes);
+                }
+                if (this->pacing.load(std::memory_order_relaxed) &&
+                    !this->late(resume())) {
+                    { std::lock_guard lock(this->mu); }
+                    this->paced.notify_all();
+                }
 #ifdef BENCH_LEAN
-            unreleased += entry.bytes;
-            if (this->budget->waiting() ||
-                this->pacing.load(std::memory_order_relaxed)) {
-                this->budget->release(unreleased);
-                unreleased = 0;
-            }
+                unreleased += entry.bytes;
+                if (this->budget->waiting() ||
+                    this->pacing.load(std::memory_order_relaxed)) {
+                    this->budget->release(unreleased);
+                    unreleased = 0;
+                }
 #else
-            this->budget->release(entry.bytes);
+                this->budget->release(entry.bytes);
 #endif
-            if (std::holds_alternative<x::telem::Frame>(entry.op))
-                this->sent.push_back(std::move(entry));
-            this->batch.pop_front();
+                if (std::holds_alternative<x::telem::Frame>(entry.op))
+                    this->sent.push_back(std::move(entry));
+                this->batch.pop_front();
+            }
             this->report();
         }
         return x::errors::NIL;
