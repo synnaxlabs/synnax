@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -90,8 +89,6 @@ func resolveDetails(s *status.Status[any]) error {
 	}
 	var err error
 	switch s.Owner.Type {
-	case resource.TypeDevice:
-		_, err = decodeDetails[device.StatusDetails](s.Details)
 	case resource.TypeTask:
 		_, err = decodeDetails[task.StatusDetails](s.Details)
 	case resource.TypeRack:
@@ -101,8 +98,8 @@ func resolveDetails(s *status.Status[any]) error {
 		}
 	case resource.TypeChannel:
 		_, err = decodeDetails[struct{}](s.Details)
-	case resource.TypeArc, resource.TypeBuiltin, resource.TypeFramer,
-		resource.TypeGroup, resource.TypeLabel, resource.TypeLineplot, resource.TypeLog,
+	case resource.TypeArc, resource.TypeBuiltin, resource.TypeDevice,
+		resource.TypeFramer, resource.TypeGroup, resource.TypeLabel, resource.TypeLineplot, resource.TypeLog,
 		resource.TypeNode, resource.TypePanel, resource.TypePolicy,
 		resource.TypeProject, resource.TypeRange, resource.TypeRole,
 		resource.TypeSchematic, resource.TypeSchematicSymbol,

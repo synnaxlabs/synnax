@@ -40,7 +40,6 @@ const (
 	PathEnumerationDispatch     = "/enumeration/dispatch"
 	PathRackDispatch            = "/rack/dispatch"
 	PathTaskDispatch            = "/task/dispatch"
-	PathDeviceDispatch          = "/device/dispatch"
 	PathArcDispatch             = "/arc/dispatch"
 	PathArcDirectoryDispatch    = "/arc/directory/dispatch"
 	PathViewDispatch            = "/view/dispatch"
@@ -87,7 +86,6 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathEnumerationDispatch:     batch.Route(l.Enumeration.Dispatch),
 		PathRackDispatch:            batch.Route(l.Rack.Dispatch),
 		PathTaskDispatch:            batch.Route(l.Task.Dispatch),
-		PathDeviceDispatch:          batch.Route(l.Device.Dispatch),
 		PathArcDispatch:             batch.Route(l.Arc.Dispatch),
 		PathArcDirectoryDispatch:    batch.Route(l.Arc.DispatchDirectory),
 		PathViewDispatch:            batch.Route(l.View.Dispatch),

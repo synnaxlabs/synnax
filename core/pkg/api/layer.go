@@ -39,7 +39,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/config"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/api/control"
-	"github.com/synnaxlabs/synnax/pkg/api/device"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
 	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
@@ -278,13 +277,6 @@ type Transport struct {
 	TaskDelete   freighter.UnaryServer[task.DeleteRequest, struct{}]
 	// TaskDispatch applies path actions to a task.
 	TaskDispatch freighter.UnaryServer[task.DispatchRequest, task.DispatchResponse]
-	// DEVICE
-	DeviceCreate   freighter.UnaryServer[device.CreateRequest, device.CreateResponse]
-	DeviceRetrieve freighter.UnaryServer[device.RetrieveRequest, device.RetrieveResponse]
-	DeviceDelete   freighter.UnaryServer[device.DeleteRequest, struct{}]
-	// DeviceDispatch applies actions to a device.
-	DeviceDispatch freighter.UnaryServer[device.DispatchRequest, device.DispatchResponse]
-
 	// NI DEVICE
 	NIDeviceCreate   freighter.UnaryServer[nidevice.CreateRequest, nidevice.CreateResponse]
 	NIDeviceRetrieve freighter.UnaryServer[nidevice.RetrieveRequest, nidevice.RetrieveResponse]
@@ -523,7 +515,6 @@ type Layer struct {
 	Enumeration    *enumeration.Service
 	Rack           *rack.Service
 	Task           *task.Service
-	Device         *device.Service
 	NIDevice       *nidevice.Service
 	NIChassis      *nichassis.Service
 	ModbusServer   *modbusserver.Service
@@ -759,12 +750,6 @@ func (l *Layer) BindTo(t Transport) {
 		t.TaskRetrieve,
 		t.TaskDelete,
 		t.TaskDispatch,
-
-		// DEVICE
-		t.DeviceCreate,
-		t.DeviceRetrieve,
-		t.DeviceDelete,
-		t.DeviceDispatch,
 
 		// NI DEVICE
 		t.NIDeviceCreate,
@@ -1133,12 +1118,6 @@ func (l *Layer) BindTo(t Transport) {
 		bind.WritePrepared(l.binder, l.Task.PrepareDelete, l.Task.Delete),
 	)
 	t.TaskDispatch.BindHandler(bind.Write(l.binder, l.Task.Dispatch))
-
-	// DEVICE
-	t.DeviceCreate.BindHandler(bind.Write(l.binder, l.Device.Create))
-	t.DeviceRetrieve.BindHandler(bind.Read(l.binder, l.Device.Retrieve))
-	t.DeviceDelete.BindHandler(bind.Write(l.binder, l.Device.Delete))
-	t.DeviceDispatch.BindHandler(bind.Write(l.binder, l.Device.Dispatch))
 
 	// NI DEVICE
 	t.NIDeviceCreate.BindHandler(bind.Write(l.binder, l.NIDevice.Create))
@@ -1520,13 +1499,6 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Status:  cfg.Service.Status,
 		RBAC:    cfg.Service.RBAC,
 		Stopper: cfg.Service.TaskStopper,
-	}); err != nil {
-		return nil, err
-	}
-	if l.Device, err = device.NewService(device.ServiceConfig{
-		Device: cfg.Service.Device,
-		Status: cfg.Service.Status,
-		RBAC:   cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}
