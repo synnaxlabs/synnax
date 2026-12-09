@@ -120,8 +120,8 @@ export const synnaxParamsZ = z.object({
     })
     .optional(),
   /**
-   * The base URL of a TLS proxy that opens the TLS connection to the Core and checks its
-   * certificate, such as the CNSA 2.0 proxy of the Console. The client sends each
+   * The base URL of a TLS proxy that opens the TLS connection to the Core and checks
+   * its certificate, such as the CNSA 2.0 proxy of the Console. The client sends each
    * request to <tlsProxy>/<host>/<port>/<path>. It requires TLS, and caCert does not
    * apply.
    */
