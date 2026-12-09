@@ -251,6 +251,20 @@ Driver can stay offline. A value of 0 uses the default.
 
 </Field.Item>
 
+<Field.Item name="--api-key-max-lifetime" type="duration" default='"0s"' env="SYNNAX_API_KEY_MAX_LIFETIME">
+
+The longest time that a new API key can work. Zero means no limit. Keys that already
+exist keep their expiry. A request for a new key asks for one of three expiries:
+
+- The longest: the key expires after this lifetime. With no limit, it never expires.
+  Remote Drivers, `sy login`, and Synnax Desktop ask for this one.
+- A lifetime: the Core refuses one longer than this limit.
+- A time: the Core refuses one later than this limit from now.
+
+Driver and rack keys expire at this limit, and you must then enroll the Driver again.
+
+</Field.Item>
+
 <Field.Item name="--slow-consumer-timeout" type="duration" default='"2.5s"' env="SYNNAX_SLOW_CONSUMER_TIMEOUT">
 
 The time after which the Core closes a telemetry streamer that stops receiving messages.

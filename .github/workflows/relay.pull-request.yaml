@@ -46,7 +46,7 @@ jobs:
       "review_requested"]'), github.event.action) || startsWith(github.event.label.name,
       'review/') || github.event.label.name == 'agent/needs-human' ||
       github.event.changes.base)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       actions: write
       contents: read
@@ -105,7 +105,7 @@ jobs:
     concurrency:
       group: relay-sedosaur-${{ github.event.pull_request.number }}
       cancel-in-progress: true
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 10
     permissions:
       actions: write
@@ -170,7 +170,7 @@ jobs:
       github.event.requested_reviewer.login != '' && github.event.sender.login ==
       github.event.pull_request.user.login && !contains(fromJSON(vars.AGENT_LOGINS ||
       '["synnax-claude-code[bot]", "synnax-codex[bot]"]'), github.event.sender.login)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 10
     permissions:
       actions: write

@@ -16,6 +16,7 @@ from playwright.sync_api import Locator, expect
 
 from console.page import PageType
 from console.task.panes import PanesTask
+from framework.utils import escape_role_name
 
 _FIELD_NAME_SELECTOR = ".console-field-pointer"
 _FRAMING_SELECTOR = ".console-icd-editor__framing"
@@ -35,7 +36,7 @@ class BusTask(PanesTask):
 
     def _input(self, label: str) -> Locator:
         """The details input labeled label, which a required field marks with "*"."""
-        name = re.compile(rf"^{re.escape(label)}( \*)?$")
+        name = re.compile(rf"^{escape_role_name(label)}( \*)?$")
         return self._details().get_by_role("textbox", name=name).first
 
     def _fill(self, label: str, value: str) -> None:

@@ -41,13 +41,13 @@ SecurityPolicy = Literal[
 class ReadTask(
     task.StarterStopperMixin, task.JSONConfigMixin[ReadConfig], task.Protocol
 ):
-    """A read task for sampling data from OPC UA devices and writing the data to a
+    """A read task for sampling data from an OPC UA server and writing the data to a
     Synnax cluster. For detailed information on configuring and operating an OPC UA
     read task, see https://docs.synnaxlabs.com/reference/hardware/opc-ua/read-task
 
     :param device: The key of the OPC UA server to read from.
     :param name: A human-readable name for the task.
-    :param sample_rate: The rate at which to sample data from the OPC UA device.
+    :param sample_rate: The rate at which to sample data from the OPC UA server.
     :param stream_rate: The rate at which acquired data will be streamed to the Synnax
         cluster. Only relevant in unary sampling.
     :param data_saving_disabled: Whether to only stream data for real-time consumption
@@ -105,8 +105,8 @@ class ReadTask(
 class WriteTask(
     task.StarterStopperMixin, task.JSONConfigMixin[WriteConfig], task.Protocol
 ):
-    """A write task for sending commands to OPC UA devices. For detailed information on
-    configuring and operating an OPC UA write task, see
+    """A write task for sending commands to an OPC UA server. For detailed information
+    on configuring and operating an OPC UA write task, see
     https://docs.synnaxlabs.com/reference/hardware/opc-ua/write-task
 
     :param device: The key of the OPC UA server to write to.
