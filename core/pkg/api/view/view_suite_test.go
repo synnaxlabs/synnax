@@ -56,7 +56,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	apiSvc := MustSucceed(apiview.NewService(apiview.ServiceConfig{View: svc.View}))
 	binder := apitestutil.NewBinder(db, svc)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
-	create = bind.Write(binder, apiSvc.Create)
+	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 })

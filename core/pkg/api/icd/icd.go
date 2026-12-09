@@ -15,6 +15,7 @@ import (
 	"context"
 	"maps"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -86,6 +87,39 @@ type CreateRequest struct {
 
 type CreateResponse struct {
 	ICDs []ICD `json:"icds"`
+}
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.ICDs, func(e icd.ICD, _ int) resource.ID {
+		return icd.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the ICDs of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, icd.Key] {
+	return bind.Replay[CreateResponse, icd.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []icd.Key {
+			return lo.Map(res.ICDs, func(e icd.ICD, _ int) icd.Key { return e.Key })
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[icd.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(icd.MatchKeys(rec.Keys...)).
+				Entries(&res.ICDs).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
 }
 
 // Create creates the given ICDs in tx. It refuses an ICD whose key exists.

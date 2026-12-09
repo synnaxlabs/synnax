@@ -10,9 +10,13 @@
 package panel_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("ServiceConfig", func() {
@@ -59,5 +63,17 @@ var _ = Describe("OpenService", func() {
 	It("Should fail when a required field is missing", func(ctx SpecContext) {
 		Expect(panel.OpenService(ctx, panel.ServiceConfig{})).Error().
 			To(MatchError(ContainSubstring("db")))
+	})
+})
+
+var _ = Describe("Idempotency", func() {
+	It("Should record the keys of a create in the index", func(ctx SpecContext) {
+		tx := DeferClose(db.OpenTx())
+		rec := gorp.IdempotencyRecord[panel.Key]{
+			Keys: []panel.Key{uuid.New()},
+			Hash: []byte{1},
+		}
+		Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+		Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
 	})
 })

@@ -984,7 +984,7 @@ func (l *Layer) BindTo(t Transport) {
 
 	// RANGE
 	t.RangeRetrieve.BindHandler(bind.Read(l.binder, l.Range.Retrieve))
-	t.RangeCreate.BindHandler(bind.Write(l.binder, l.Range.Create))
+	bind.Create(l.binder, t.RangeCreate, l.Range.Create, l.Range.Replay())
 	t.RangeDelete.BindHandler(bind.Write(l.binder, l.Range.Delete))
 	t.RangeDispatch.BindHandler(bind.Write(l.binder, l.Range.Dispatch))
 
@@ -1033,7 +1033,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.LinePlotDelete.BindHandler(bind.Write(l.binder, l.LinePlot.Delete))
 
 	// ICD
-	t.ICDCreate.BindHandler(bind.Write(l.binder, l.ICD.Create))
+	bind.Create(l.binder, t.ICDCreate, l.ICD.Create, l.ICD.Replay())
 	t.ICDRetrieve.BindHandler(bind.Read(l.binder, l.ICD.Retrieve))
 	t.ICDCheck.BindHandler(bind.Read(l.binder, l.ICD.Check))
 	t.ICDShapes.BindHandler(l.ICD.Shapes)
@@ -1042,7 +1042,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.ICDDelete.BindHandler(bind.Write(l.binder, l.ICD.Delete))
 
 	// PANEL
-	t.PanelCreate.BindHandler(bind.Write(l.binder, l.Panel.Create))
+	bind.Create(l.binder, t.PanelCreate, l.Panel.Create, l.Panel.Replay())
 	t.PanelRetrieve.BindHandler(bind.Read(l.binder, l.Panel.Retrieve))
 	t.PanelDelete.BindHandler(bind.Write(l.binder, l.Panel.Delete))
 	t.PanelDispatch.BindHandler(bind.Write(l.binder, l.Panel.Dispatch))
@@ -1073,7 +1073,12 @@ func (l *Layer) BindTo(t Transport) {
 	t.ColorRetrieveBuiltins.BindHandler(l.Color.RetrieveBuiltins)
 
 	// ENUMERATION
-	t.EnumerationCreate.BindHandler(bind.Write(l.binder, l.Enumeration.Create))
+	bind.Create(
+		l.binder,
+		t.EnumerationCreate,
+		l.Enumeration.Create,
+		l.Enumeration.Replay(),
+	)
 	t.EnumerationRetrieve.BindHandler(bind.Read(l.binder, l.Enumeration.Retrieve))
 	t.EnumerationDelete.BindHandler(bind.Write(l.binder, l.Enumeration.Delete))
 	t.EnumerationReplace.BindHandler(bind.Write(l.binder, l.Enumeration.Replace))
@@ -1209,7 +1214,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.StatusSetByKeyOrName.BindHandler(bind.Write(l.binder, l.Status.SetByKeyOrName))
 
 	// VIEW
-	t.ViewCreate.BindHandler(bind.Write(l.binder, l.View.Create))
+	bind.Create(l.binder, t.ViewCreate, l.View.Create, l.View.Replay())
 	t.ViewRetrieve.BindHandler(bind.Read(l.binder, l.View.Retrieve))
 	t.ViewDelete.BindHandler(bind.Write(l.binder, l.View.Delete))
 	t.ViewDispatch.BindHandler(bind.Write(l.binder, l.View.Dispatch))

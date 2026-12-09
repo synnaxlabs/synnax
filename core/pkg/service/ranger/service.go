@@ -164,6 +164,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	}
 }
 
+// Idempotency returns the idempotency index of ranges.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // NewRetrieve opens a new Retrieve query to fetch ranges from the database.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{

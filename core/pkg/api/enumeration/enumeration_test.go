@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	apienumeration "github.com/synnaxlabs/synnax/pkg/api/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
@@ -73,6 +74,39 @@ func enumerationExists(ctx SpecContext, key enumeration.Key) bool {
 var anyEnumeration = resource.ID{Type: resource.TypeEnumeration}
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = CreateUser(ctx, db, svc)
+			grant(ctx, access.ActionCreate, u.ResourceID(), anyEnumeration)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), anyEnumeration)
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apienumeration.CreateResponse, error) {
+			return create(
+				KeyedCtx(AuthedCtx(ctx, u), key),
+				apienumeration.CreateRequest{
+					Enumerations: []enumeration.Enumeration{{Name: name}},
+				},
+			)
+		}
+
+		It("Should return the same enumeration for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			second := MustSucceed(send(ctx, key))
+			Expect(second.Enumerations).To(HaveLen(1))
+			Expect(second.Enumerations[0].Key).To(Equal(first.Enumerations[0].Key))
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It(
 		"Should create the enumerations and stamp the dispatch key onto the broadcast",
 		func(ctx SpecContext) {

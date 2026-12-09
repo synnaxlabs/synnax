@@ -11,6 +11,7 @@ package icd_test
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"strings"
 	"uuid"
@@ -20,6 +21,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	apiicd "github.com/synnaxlabs/synnax/pkg/api/icd"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
@@ -46,6 +48,39 @@ var icdType = resource.ID{Type: resource.TypeICD}
 
 var _ = Describe("ICD", func() {
 	Describe("Create", func() {
+		Describe("With an idempotency key", func() {
+			var (
+				u   user.User
+				key string
+			)
+			BeforeEach(func(ctx SpecContext) {
+				u = createUser(ctx)
+				grantOn(ctx, u.ResourceID(), access.ActionCreate, icdType)
+				grantOn(ctx, u.ResourceID(), access.ActionRetrieve, icdType)
+				key = uuid.New().String()
+			})
+			send := func(ctx context.Context, name string) (apiicd.CreateResponse, error) {
+				return create(KeyedCtx(AuthedCtx(ctx, u), key), apiicd.CreateRequest{
+					ICDs: []icd.ICD{{Name: name}},
+				})
+			}
+
+			It("Should return the same ICD for a retry", func(ctx SpecContext) {
+				first := MustSucceed(send(ctx, key))
+				second := MustSucceed(send(ctx, key))
+				Expect(second.ICDs).To(HaveLen(1))
+				Expect(second.ICDs[0].Key).To(Equal(first.ICDs[0].Key))
+			})
+
+			It("Should return a mismatch for another request", func(ctx SpecContext) {
+				MustSucceed(send(ctx, key))
+				Expect(
+					send(ctx, "other"),
+				).Error().
+					To(MatchError(idempotency.ErrMismatch))
+			})
+		})
+
 		It("Should create an ICD when create is granted", func(ctx SpecContext) {
 			u := createUser(ctx)
 			grantOn(ctx, u.ResourceID(), access.ActionCreate, icdType)

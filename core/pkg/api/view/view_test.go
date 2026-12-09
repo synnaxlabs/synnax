@@ -10,16 +10,19 @@
 package view_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	apiview "github.com/synnaxlabs/synnax/pkg/api/view"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/service/view"
 	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
@@ -58,6 +61,41 @@ func retrieveView(ctx SpecContext, key view.Key) view.View {
 }
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = CreateUser(ctx, db, svc)
+			views := resource.ID{Type: resource.TypeView}
+			grantOn(ctx, u.ResourceID(), access.ActionCreate, views)
+			grantOn(ctx, u.ResourceID(), access.ActionRetrieve, views)
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apiview.CreateResponse, error) {
+			return create(KeyedCtx(AuthedCtx(ctx, u), key), apiview.CreateRequest{
+				Views: []view.View{view.View{Variant: view.RangeView{
+					Name:   name,
+					Sort:   view.RangeSortNewest,
+					Layout: view.RangeLayoutTree,
+				}}.WithKey(uuid.New())},
+			})
+		}
+
+		It("Should return the same view for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			second := MustSucceed(send(ctx, key))
+			Expect(second.Views).To(HaveLen(1))
+			Expect(second.Views[0].GorpKey()).To(Equal(first.Views[0].GorpKey()))
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	newView := func() view.View {
 		return view.View{Variant: view.RangeView{
 			Name:   "Created",
