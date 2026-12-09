@@ -369,14 +369,11 @@ func (w *Writer) RestartAtUnless(
 			if err != nil {
 				return err
 			}
-			final := last
-			if final.IsZero() && series.Len() > 1 {
-				if final, err = w.exactStamp(ctx, start, series.Len()-1); err != nil {
-					return err
-				}
+			written, err := w.writeRange(ctx, start, series.Len(), last)
+			if err != nil {
+				return err
 			}
-			written, held := start.Range(max(start, final)+1), dw.Start.Range(end)
-			if written.OverlapsWith(held) {
+			if held := dw.Start.Range(end); written.OverlapsWith(held) {
 				return domain.NewRangeWriteConflictError(written, held)
 			}
 			if err = w.commitAt(ctx, dw, end, nil); err != nil {
@@ -702,15 +699,39 @@ func (w *Writer) commitWithEnd(
 	return end, skipped, left, nil
 }
 
-// exactStamp returns the stamp of the sample that lies offset samples after the sample
-// at ref, through the index. It returns zero when the index does not stamp that sample
-// yet.
-func (w *Writer) exactStamp(
+// writeRange returns the stamps of a write of n samples from start: through last when
+// it is not zero, else through the stamp of the last sample. When the index does not
+// stamp that sample yet, the range ends at the start of the next index domain, as the
+// index stamps the whole write before it.
+func (w *Writer) writeRange(
 	ctx context.Context,
-	ref telem.TimeStamp,
-	offset int64,
+	start telem.TimeStamp,
+	n int64,
+	last telem.TimeStamp,
+) (telem.TimeRange, error) {
+	if !last.IsZero() {
+		return start.Range(max(start, last) + 1), nil
+	}
+	approx, err := w.idx.Stamp(ctx, start, n-1, index.MustBeContinuous)
+	if errors.Is(err, index.ErrDiscontinuous) {
+		end, err := w.idx.NextStart(ctx, start)
+		return start.Range(end), err
+	}
+	if err != nil {
+		return telem.TimeRange{}, err
+	}
+	return start.Range(approx.Upper + 1), nil
+}
+
+// lastStamp returns the stamp of sample n-1 of the session of dw, the last sample of
+// the domain, through the index. It returns zero when the index does not stamp that
+// sample yet.
+func (w *Writer) lastStamp(
+	ctx context.Context,
+	dw *sharedWriter,
+	n int64,
 ) (telem.TimeStamp, error) {
-	approx, err := w.idx.Stamp(ctx, ref, offset, index.MustBeContinuous)
+	approx, err := w.idx.Stamp(ctx, dw.sessionStart, n-1, index.MustBeContinuous)
 	if errors.Is(err, index.ErrDiscontinuous) || err == nil && !approx.Exact() {
 		return 0, nil
 	}
@@ -769,7 +790,7 @@ func (w *Writer) commitEnd(
 	// A sample that another writer of the session wrote with no stamp may lie past end.
 	if !w.Channel.IsIndex && dw.shared {
 		if n := dw.tracker.count(dw.Writer); n > dw.stamped {
-			last, err := w.exactStamp(ctx, dw.sessionStart, n-1)
+			last, err := w.lastStamp(ctx, dw, n)
 			if err != nil {
 				return 0, err
 			}

@@ -1278,6 +1278,49 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Expect(w1.Close()).To(Succeed())
 					},
 				)
+				Specify(
+					"Restart with samples that the index does not stamp yet, before "+
+						"the samples of another holder in a later index domain",
+					func(ctx SpecContext) {
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+						)).To(Succeed())
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							20*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(20, 21),
+						)).To(Succeed())
+						w1 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 20 * telem.SecondTS},
+						)))
+						w2 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 12 * telem.SecondTS},
+						)))
+						a, b := telem.NewAlignment(5, 0), telem.NewAlignment(4, 2)
+						MustSucceed2(
+							w1.WriteAtUnless(telem.NewSeries([]int64{20}), a, 0, nil),
+						)
+						Expect(MustSucceed2(w2.RestartAtUnless(
+							ctx,
+							12*telem.SecondTS,
+							telem.NewSeries([]int64{12, 13, 14}),
+							b,
+							0,
+							nil,
+						))).To(Equal(b))
+						f := MustSucceed(ReadUnary(ctx, dataDB, telem.TimeRangeMax))
+						Expect(f.SeriesAt(0)).To(MatchSeriesDataV[int64](20))
+						Expect(f.SeriesAt(0).TimeRange).To(Equal(
+							(20 * telem.SecondTS).Range(20*telem.SecondTS + 1),
+						))
+					},
+				)
 				Describe("Writes at an alignment on a shared claim", func() {
 					var w1, w2 *unary.Writer
 					a := telem.NewAlignment(5, 0)
@@ -1444,6 +1487,18 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								12*telem.SecondTS,
 								telem.NewSeries([]int64{0, 1}),
 								13*telem.SecondTS,
+							),
+							Entry(
+								"with samples past the last stamp of the index",
+								12*telem.SecondTS,
+								telem.NewSeries([]int64{0, 1, 2, 3, 4}),
+								telem.TimeStamp(0),
+							),
+							Entry(
+								"with a start between two stamps",
+								12*telem.SecondTS+500*telem.MillisecondTS,
+								telem.NewSeries([]int64{0}),
+								telem.TimeStamp(0),
 							),
 						)
 						Specify("At the next position of the domain",

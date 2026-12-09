@@ -702,6 +702,45 @@ var _ = Describe("Domain", func() {
 				)
 			})
 
+			Describe("NextStart", func() {
+				var rolledOver *index.Domain
+				BeforeEach(func(ctx SpecContext) {
+					rolledOver = &index.Domain{DB: openRolledOver(ctx)}
+				})
+				DescribeTable(
+					"Finding the start of the next domain that is not continuous",
+					func(ctx SpecContext, ref, expected telem.TimeStamp) {
+						Expect(
+							MustSucceed(rolledOver.NextStart(ctx, ref)),
+						).To(Equal(expected))
+					},
+					Entry("Should skip the continuous domains that hold the stamp",
+						12*telem.SecondTS, 30*telem.SecondTS,
+					),
+					Entry("Should skip from a domain that begins at the stamp",
+						17*telem.SecondTS+1, 30*telem.SecondTS,
+					),
+					Entry("Should skip from the last of the continuous domains",
+						25*telem.SecondTS, 30*telem.SecondTS,
+					),
+					Entry("Should give the next domain for a stamp in a gap",
+						28*telem.SecondTS, 30*telem.SecondTS,
+					),
+					Entry("Should give the next domain for a stamp at a domain end",
+						26*telem.SecondTS+1, 30*telem.SecondTS,
+					),
+					Entry("Should give the first domain for a stamp before all domains",
+						5*telem.SecondTS, 10*telem.SecondTS,
+					),
+					Entry("Should give the maximum for a stamp in the last domain",
+						31*telem.SecondTS, telem.TimeStampMax,
+					),
+					Entry("Should give the maximum for a stamp after every domain",
+						40*telem.SecondTS, telem.TimeStampMax,
+					),
+				)
+			})
+
 			Describe("Stamp", func() {
 				// writeAdjacent writes three domains that touch end to end.
 				writeAdjacent := func(ctx SpecContext) {
