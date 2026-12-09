@@ -80,6 +80,7 @@ env:
     --remote_cache_compression=true
 
 permissions:
+  actions: read
   contents: read
   pull-requests: read
 
@@ -223,11 +224,14 @@ jobs:
           cache: false
 
       - name: Build
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          df -h / "$RUNNER_TEMP" /tmp || true
-          export GOTMPDIR="$GITHUB_WORKSPACE/gotmp" GOCACHE="$GITHUB_WORKSPACE/gocache"
-          mkdir -p "$GOTMPDIR"
-          (cd core/core && GOMAXPROCS=2 go build -p 2 -o "$RUNNER_TEMP/synnax" .) || { df -h; exit 1; }
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=core-cross-1-linux&per_page=100" \
+            --jq 'first(.artifacts[]|select(.workflow_run.head_branch=="main"))|.workflow_run.id')
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n core-cross-1-linux -D "$RUNNER_TEMP/core"
+          cp "$RUNNER_TEMP/core/synnax" "$RUNNER_TEMP/synnax"
+          chmod +x "$RUNNER_TEMP/synnax"
           read -ra flags <<< "$BAZEL_REMOTE_CACHE_FLAGS"
           flags+=(-c opt --copt=-falign-functions=64 --copt=-falign-loops=64)
           cd head
