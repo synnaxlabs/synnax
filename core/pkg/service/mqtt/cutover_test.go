@@ -21,11 +21,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
@@ -336,6 +338,35 @@ var _ = Describe("DeviceMigration", func() {
 		run(ctx)
 		MustSucceed(retrieve(ctx, dev))
 		Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(secrets))
+	})
+
+	It("Should keep the group of a device", func(ctx SpecContext) {
+		g := group.Group{
+			Key:    uuid.New(),
+			Name:   "Brokers",
+			Parent: new(rackKey.ResourceID()),
+			Scope:  resource.TypeDevice,
+		}
+		dev := device.Device{
+			Key:        uuid.New().String(),
+			Rack:       rackKey,
+			Location:   "broker.local",
+			Make:       "MQTT",
+			Model:      "MQTT broker",
+			Name:       "Plant",
+			Properties: map[string]any{"username": "u", "password": "pw"},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := gorp.NewCreate[group.Key, group.Group]().
+				Entry(&g).
+				Exec(ctx, tx); err != nil {
+				return err
+			}
+			dev.Group = &g.Key
+			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+		})).To(Succeed())
+		run(ctx)
+		Expect(MustSucceed(retrieve(ctx, dev)).Group).To(Equal(&g.Key))
 	})
 
 	It("Should leave a device of another make alone", func(ctx SpecContext) {
