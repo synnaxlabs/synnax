@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -40,7 +39,7 @@ var _ = Describe("Pointer log delete check", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(log.MinFileSize),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		stop = StartRun(db.Run)
@@ -96,7 +95,7 @@ var _ = Describe("Pointer log delete check", func() {
 			End:   13 * telem.SecondTS,
 		})).To(Succeed())
 		// The switch to log 2 seals every open segment that no writer holds.
-		switchLog(ctx, db, fs, GenerateChannelKey(), log.MinFileSize)
+		switchLog(ctx, db, fs, GenerateChannelKey(), minLogFileSize)
 		// The close of a writer takes the segments that left the state, and each is
 		// unlinked once the log covers the record that took it out.
 		write(ctx, 20, 21)

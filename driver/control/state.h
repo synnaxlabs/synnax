@@ -646,22 +646,6 @@ public:
         if (changed) this->notify();
     }
 
-    /// @brief records that the writer of subject opened on the Core, before it sends
-    /// the authority changes that it queued while the Core was down. The next gate
-    /// then reopens, and the channels keep their rule until opened_on_core. Safe to
-    /// call before its gate opens.
-    void reached_core(const x::control::Subject &subject, const std::uint64_t writer) {
-        bool changed = false;
-        {
-            std::unique_lock lock(this->mu);
-            this->changed = false;
-            if (!this->owns(subject, writer)) return;
-            this->advance_locked(subject.key);
-            changed = this->changed;
-        }
-        if (changed) this->notify();
-    }
-
     /// @brief records that the writer of subject opened on the Core with the newest
     /// authorities of its gate. While the Core is connected, the Core's holder then
     /// decides its channels, and its decreases and close wait for the Core's transfers.

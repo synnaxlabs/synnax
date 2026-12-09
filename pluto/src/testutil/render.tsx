@@ -60,7 +60,7 @@ export interface RenderHookResult<Result, Props>
 const mount = (options: ProviderOptions): [FC<PropsWithChildren>, Mounted] => {
   const stack = buildStack(options);
   const Wrapper: FC<PropsWithChildren> = ({ children }) => (
-    <Aether.Provider worker={stack.driver.mainSide}>
+    <Aether.Provider worker={stack.driver.mainSide} strictWriters>
       <Aether.Composite path={stack.basePath}>{children}</Aether.Composite>
     </Aether.Provider>
   );

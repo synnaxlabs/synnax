@@ -1174,20 +1174,6 @@ TEST(StatesTest, RepeatedFailedReopensStartTheNextGateOnce) {
     ASSERT_EQ(calls, (std::vector<std::string>{"arc", "operator"}));
 }
 
-/// @brief it should start the next gate once a writer reaches the Core, before it
-/// opens with its newest authorities, and not start it again at that open.
-TEST(StatesTest, ReachingTheCoreStartsTheNextGate) {
-    States states;
-    std::vector<std::string> calls;
-    open_three_gates(states, calls);
-    states.disconnect();
-    states.set({});
-    states.reached_core(ARC, 1);
-    ASSERT_EQ(calls, (std::vector<std::string>{"arc", "operator"}));
-    states.opened_on_core(ARC, 1);
-    ASSERT_EQ(calls, (std::vector<std::string>{"arc", "operator"}));
-}
-
 /// @brief it should not start another gate when a gate that opened on the Core loses
 /// its stream.
 TEST(StatesTest, ALostStreamAfterTheOpenStartsNoOtherGate) {

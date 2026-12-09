@@ -12,6 +12,7 @@
 import struct
 from abc import abstractmethod
 from collections.abc import Callable
+from typing import override
 
 from examples.modbus import ModbusSim
 from examples.modbus.server import SLAVE_ID
@@ -105,23 +106,18 @@ class ModbusReadTaskCase(SimulatorCase, ReadTaskCase[sy.modbus.ReadTask]):
     def _channel_keys(self, task: sy.modbus.ReadTask) -> list[int]:
         return [ch.channel for ch in task.config.channels]
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> sy.modbus.ReadTask:
-        """Create a Modbus read task."""
-        channels = self.create_channels(self.client)
+    @override
+    def release_channels(self) -> None:
+        self.delete_test_servers()
 
+    @override
+    def create_task(self) -> sy.modbus.ReadTask:
         return sy.modbus.ReadTask(
-            name=task_name,
-            device=device.key,
-            sample_rate=sample_rate,
-            stream_rate=stream_rate,
-            channels=channels,
+            name=self.task_name,
+            device=self.client.modbus.servers.retrieve(name=self.device_name).key,
+            sample_rate=self.SAMPLE_RATE,
+            stream_rate=self.STREAM_RATE,
+            channels=self.create_channels(self.client),
         )
 
 
@@ -137,20 +133,16 @@ class ModbusWriteTaskCase(SimulatorCase, WriteTaskCase[sy.modbus.WriteTask]):
     def _channel_keys(self, task: sy.modbus.WriteTask) -> list[int]:
         return [ch.channel for ch in task.config.channels]
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> sy.modbus.WriteTask:
-        """Create a Modbus write task."""
-        channels = self.create_channels(self.client)
+    @override
+    def release_channels(self) -> None:
+        self.delete_test_servers()
+
+    @override
+    def create_task(self) -> sy.modbus.WriteTask:
         return sy.modbus.WriteTask(
-            name=task_name,
-            device=device.key,
-            channels=channels,
+            name=self.task_name,
+            device=self.client.modbus.servers.retrieve(name=self.device_name).key,
+            channels=self.create_channels(self.client),
         )
 
     def send_commands(self, values: list[list[float]]) -> None:
