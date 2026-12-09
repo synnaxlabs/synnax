@@ -14,6 +14,7 @@
 
 #include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -89,7 +90,11 @@ TEST(CreateWriterFactory, SpoolsWithTheHeaderOfTheContext) {
     auto writer = ASSERT_NIL_P(
         factory->open_writer({.channels = {index.key, data.key}}, nullptr)
     );
-    pipe.cut();
+    pipe.pause();
+    // A write that reaches the stream before the client sees the cut leaves the
+    // forwarder as sent. A call on the same connection returns only once the client
+    // sees it, so the writes after it go to the spool.
+    ASSERT_OCCURRED_AS_P(client->channels.retrieve(index.key), freighter::UNREACHABLE);
     const auto start = x::telem::TimeStamp::now();
     for (int i = 0; i < 3; i++) {
         x::telem::Frame fr;
