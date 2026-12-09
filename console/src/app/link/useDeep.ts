@@ -47,8 +47,6 @@ const useTypedTCPLinks = () => ({ tcp_server: TCP.Server.useLink() });
 const useTCPLinks = FLAGS.typedTCPServers ? useTypedTCPLinks : useNoLinks;
 const useTypedUDPLinks = () => ({ udp_socket: UDP.Socket.useLink() });
 const useUDPLinks = FLAGS.typedUDPSockets ? useTypedUDPLinks : useNoLinks;
-const useTypedCANLinks = () => ({ can_bus: CAN.Bus.useLink() });
-const useCANLinks = FLAGS.typedCANBuses ? useTypedCANLinks : useNoLinks;
 
 const DEPS =
   Session.Runtime.ENGINE === "tauri"
@@ -78,7 +76,7 @@ const useLinks = (): void => {
       task: Task.useLink(),
       ...useTCPLinks(),
       ...useUDPLinks(),
-      ...useCANLinks(),
+      can_bus: CAN.Bus.useLink(),
     },
     DEPS,
   );

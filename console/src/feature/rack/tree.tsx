@@ -304,15 +304,11 @@ const TreeItem = Tree.createItem({
           ),
         ]
       : []),
-    ...(FLAGS.typedCANBuses
-      ? [
-          Tree.createSource(
-            client.can.buses,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("can_bus"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.can.buses,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("can_bus"),
+    ),
   ],
   canDrop: (props) =>
     props.moved.every(({ id }) => DROPPABLE_TYPES.has(id.type)) &&

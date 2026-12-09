@@ -19,7 +19,7 @@ const BASE_QUERY = { includeStatus: true } as const;
 export type RetrieveQuery = can.bus.RetrieveSingleParams;
 
 /** The CAN bus with the key, with its status, from the typed bus table. */
-export const { useResult: useRetrieve } = Flux.createRetrieve<
+export const { use, useResult: useRetrieve } = Flux.createRetrieve<
   RetrieveQuery,
   can.bus.Bus
 >({
@@ -29,6 +29,20 @@ export const { useResult: useRetrieve } = Flux.createRetrieve<
   onChange: ({ client, query }, handler) =>
     client.can.buses.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.can.buses.watch(query).getCached(),
+});
+
+/** The CAN buses that match the query, from the typed bus table. */
+export const { use: useMultiple } = Flux.createRetrieve<
+  can.bus.RetrieveRequest,
+  can.bus.Bus[]
+>({
+  name: "CAN buses",
+  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
+  retrieve: async ({ client, query }) =>
+    (await client.can.buses.watch(query).retrieve()).records,
+  onChange: ({ client, query }, handler) =>
+    client.can.buses.watch(query).onChange((w) => handler(w?.records)),
+  getCached: ({ client, query }) => client.can.buses.watch(query).getCached()?.records,
 });
 
 export type DeleteParams = can.bus.Key | can.bus.Key[];

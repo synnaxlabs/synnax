@@ -10,9 +10,8 @@
 import { can } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { useConnectModal } from "@/feature/can/bus/Connect";
+import { NETWORK, useConnectModal } from "@/feature/can/bus/Connect";
 import { useDelete, useRetrieve } from "@/feature/can/bus/queries";
-import { Device as CANDevice } from "@/feature/can/device";
 import { Device } from "@/platform/device";
 import type { Tree } from "@/platform/tree";
 
@@ -27,7 +26,7 @@ const TreeItem = Device.createStatusTreeItem({
   linkable: true,
   location: {
     value: ({ interface: iface }) => iface,
-    format: CANDevice.NETWORK.location,
+    format: NETWORK.location,
   },
 });
 

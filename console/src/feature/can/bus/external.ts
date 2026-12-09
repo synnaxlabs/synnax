@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/feature/can/bus/channels";
 export * from "@/feature/can/bus/commands";
 export * from "@/feature/can/bus/Connect";
 export * from "@/feature/can/bus/link";
 export * from "@/feature/can/bus/queries";
+export * from "@/feature/can/bus/Select";
 export * from "@/feature/can/bus/tree";
+export * from "@/feature/can/bus/types";

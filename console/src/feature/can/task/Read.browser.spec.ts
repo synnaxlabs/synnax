@@ -12,7 +12,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { CAN } from "@/feature/can";
-import { createCANDevice } from "@/feature/can/testutil";
+import { createBus, createBusRack } from "@/feature/can/testutil";
 import {
   awaitEditableForm,
   clickListButton,
@@ -30,7 +30,7 @@ const NO_CAN_ID = "Message has no CAN identifier";
 
 /** Opens a new CAN read task, adds an entry, and returns the entry's tree item. */
 const addEntry = async (): Promise<HTMLElement> => {
-  const dev = await createCANDevice(client);
+  const dev = await createBus(client, (await createBusRack(client)).key);
   const draft = await client.tasks.create(
     {
       name: "read task",

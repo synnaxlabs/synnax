@@ -8,6 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/feature/can/bus";
-export * from "@/feature/can/device";
 export * from "@/feature/can/task";
 export { ContextMenuItems } from "@/feature/can/task/integration";

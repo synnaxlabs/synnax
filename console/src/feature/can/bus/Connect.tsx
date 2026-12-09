@@ -25,7 +25,7 @@ import {
   type RetrieveQuery,
   useForm,
 } from "@/feature/can/bus/queries";
-import { Device } from "@/feature/can/device";
+import { INTEGRATION_KEY, MAKE } from "@/feature/can/bus/types";
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
@@ -79,7 +79,7 @@ const FDFields = (): ReactElement => {
 };
 
 /** The connect form of a typed CAN bus. Closes with the key of the bus. */
-export const Connect = ({
+const Connect = ({
   deviceKey,
   rack: defaultRack,
   close,
@@ -97,13 +97,13 @@ export const Connect = ({
     beforeValidate,
     afterSave: ({ get }) => {
       if (deviceKey == null)
-        capture("device_connected", { integration: Device.INTEGRATION_KEY });
+        capture("device_connected", { integration: INTEGRATION_KEY });
       close(get(formPath.key).value);
     },
   });
   const rackKey = Form.useFieldValue(formPath.rack, { ctx: form });
   const reason = Rack.useBlockedReason({
-    integration: Device.INTEGRATION_KEY,
+    integration: INTEGRATION_KEY,
     name: "CAN",
     rack: rackKey,
   });
@@ -129,7 +129,7 @@ export const Connect = ({
                 />
                 <BackendField path={formPath.backend} />
               </Flex.Box>
-              <PlatformDevice.RackField integration={Device.INTEGRATION_KEY} />
+              <PlatformDevice.RackField integration={INTEGRATION_KEY} />
             </Form.Section>
             <Form.Section title="Bus">
               <Flex.Box x>
@@ -164,7 +164,7 @@ export const Connect = ({
 
 export const useConnectModal = PlatformDevice.createConnectModal(
   Connect,
-  Device.INTEGRATION_KEY,
+  INTEGRATION_KEY,
 );
 
 const HEADER = ["Device", "Connect", "CAN bus"];
@@ -180,3 +180,15 @@ const NAME_INPUT_PROPS = {
 const INTERFACE_INPUT_PROPS = { placeholder: "can0" } as const;
 
 const BITRATE_INPUT_PROPS = { endContent: "bit/s" } as const;
+
+export const NETWORK: PlatformDevice.Network = {
+  key: INTEGRATION_KEY,
+  name: "CAN",
+  title: "CAN bus",
+  description: "Read and write ICD messages on a CAN bus.",
+  icon: <Icon.CAN />,
+  make: MAKE,
+  location: { shape: "plain" },
+  Connect,
+  connectionless: true,
+};
