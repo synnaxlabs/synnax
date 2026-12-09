@@ -27,8 +27,6 @@ namespace x::telem {
         "synnax only supports compilation environments with " #size " bit " #type "s"  \
     )
 
-// Do a check to ensure that our compilation environment uses sizes that match
-// those expected by Synnax.
 ASSERT_TYPE_SIZE(float, 4);
 ASSERT_TYPE_SIZE(double, 8);
 ASSERT_TYPE_SIZE(int64_t, 8);

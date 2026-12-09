@@ -503,8 +503,8 @@ func (s *Server) runAnalysis(
 }
 
 // storeAnalysis sets the analysis of content on doc, and returns false without a change
-// when doc closed, or its content or the external state changed after the analysis
-// read them. The analysis of the new state publishes its own diagnostics.
+// when doc closed, or its content or the external state changed after the analysis read
+// them. The analysis of the new state publishes its own diagnostics.
 func (s *Server) storeAnalysis(
 	doc *document,
 	docURI uri.URI,
