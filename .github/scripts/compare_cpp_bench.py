@@ -113,7 +113,7 @@ def times(report: dict[str, Any]) -> dict[str, Stats]:
 
 
 def run(binary: Path, min_time: str, repetitions: int) -> dict[str, Stats]:
-    """Runs a new copy of one benchmark binary and returns the time of each of its
+    """Runs a new copy of one benchmark binary and returns the metrics of each of its
     cases. Each file runs a few percent faster or slower than an identical copy in every
     run, so a copy per run keeps one file from biasing all the rounds of a build. The
     binary runs repetitions of its cases in a random order. A case can run about 10%

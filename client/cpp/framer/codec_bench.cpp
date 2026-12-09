@@ -12,6 +12,7 @@
 #include "benchmark/benchmark.h"
 
 #include "client/cpp/framer/framer.h"
+#include "x/cpp/bench/latency.h"
 
 namespace {
 constexpr size_t N_CHANNELS = 10;
@@ -49,7 +50,13 @@ static void BM_CodecEncode(benchmark::State &state) {
     auto codec = create_codec();
     const auto fr = create_frame(state.range(0));
     std::vector<uint8_t> out;
-    for (auto _: state)
+    // The first encode declares the data types, which later encodes skip.
+    if (const auto err = codec.encode(fr, out)) {
+        state.SkipWithError(err.message());
+        return;
+    }
+    x::bench::run_with_latency(state, [&] {
         benchmark::DoNotOptimize(codec.encode(fr, out));
+    });
 }
 BENCHMARK(BM_CodecEncode)->Arg(1)->Arg(40)->Arg(400);

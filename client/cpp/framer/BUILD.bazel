@@ -39,6 +39,7 @@ cc_binary(
     srcs = ["codec_bench.cpp"],
     deps = [
         ":framer",
+        "//x/cpp/bench:latency",
         "@google_benchmark//:benchmark_main",
     ],
 )

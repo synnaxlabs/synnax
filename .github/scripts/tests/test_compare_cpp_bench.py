@@ -122,6 +122,16 @@ class TestTimes:
             "BM_A": {"time": 2.0, "p50": 2.0, "p99": 20.0, "p100": 200.0}
         }
 
+    def test_should_take_the_median_of_the_repetitions_with_counters(self) -> None:
+        report = {
+            "benchmarks": [
+                {"name": "BM_A", "real_time": 1, "time_unit": "ns", "p100_ns": 50},
+                {"name": "BM_A", "real_time": 2, "time_unit": "ns"},
+                {"name": "BM_A", "real_time": 3, "time_unit": "ns", "p100_ns": 70},
+            ]
+        }
+        assert times(report) == {"BM_A": {"time": 2.0, "p100": 60.0}}
+
     def test_should_raise_on_a_case_error(self) -> None:
         report = {
             "benchmarks": [
@@ -383,6 +393,20 @@ class TestConfirm:
         confirm(Path("base"), Path("head"), cases, {}, 1, "0.1s", 3, 10, 25)
         assert regressions(cases, {}, 10, 25) == [("a_bench", "BM_A")]
 
+    def test_should_merge_the_tails_of_the_new_rounds(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        more = Case([100], [100], {"p99": Case([10], [10]), "p100": Case([20], [20])})
+        self.fake_measure(monkeypatch, {("a_bench", "BM_A"): more})
+        tails = {"p99": Case([10, 10], [20, 20])}
+        cases = {("a_bench", "BM_A"): Case([100, 100], [100, 100], tails)}
+        confirm(Path("base"), Path("head"), cases, {}, 1, "0.1s", 3, 10, 25)
+        assert cases[("a_bench", "BM_A")].tails == {
+            "p99": Case([10, 10, 10], [20, 20, 10]),
+            "p100": Case([20], [20]),
+        }
+        assert regressions(cases, {}, 10, 25) == []
+
     def test_should_keep_the_first_verdict_when_base_fails(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -476,6 +500,20 @@ class TestTable:
             "| 2.1 µs (+5.0%) | 20 µs (+100.0%) | regressed: p100 |",
             "| `b_bench` | `BM_New` | - | 10 ns | - | - | - | 50 ns | new |",
         ]
+
+    def test_should_mark_a_regressed_p99(self) -> None:
+        tails = {"p99": Case([1000, 1000], [1500, 1500])}
+        report = table(
+            {("a_bench", "BM_A"): Case([900, 900], [900, 900], tails)},
+            {},
+            [],
+            10,
+            25,
+        )
+        assert report.splitlines()[4] == (
+            "| `a_bench` | `BM_A` | 900 ns | 900 ns | +0.0% | - | 1.5 µs (+50.0%) "
+            "| - | regressed: p99 |"
+        )
 
     def test_should_mark_the_cases_of_a_failed_binary(self) -> None:
         report = table(
@@ -646,3 +684,19 @@ class TestMain:
         assert main(["base", "head", "--tail-budget", "50"]) == 0
         assert main(["base", "head"]) == 1
         assert "BM_A regressed (p100)" in capsys.readouterr().out
+
+    def test_should_fail_on_a_regressed_p99(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+        def fake(
+            *_: object,
+        ) -> tuple[dict[tuple[str, str], Case], dict[tuple[str, str], str]]:
+            tails = {"p99": Case([100, 100, 100], [200, 200, 200])}
+            case = Case([100, 100, 100], [100, 100, 100], tails)
+            return {("a_bench", "BM_A"): case}, {}
+
+        monkeypatch.setattr(compare_cpp_bench, "measure", fake)
+        assert main(["base", "head"]) == 1
+        assert "::error::a_bench BM_A regressed (p99)" in capsys.readouterr().out
