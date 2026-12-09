@@ -113,7 +113,7 @@ var _ = Describe("HTTP", func() {
 				_, err := io.ReadAll(r.Body)
 				readErr <- err
 			}), false, func(b *server.SecureHTTPBranch) {
-				b.BodyReadTimeout = 50 * time.Millisecond
+				b.ReadTimeout = 50 * time.Millisecond
 			})
 			conn := MustSucceed(net.Dial("tcp", strings.TrimPrefix(base, "http://")))
 			DeferCleanup(conn.Close)
@@ -125,7 +125,7 @@ var _ = Describe("HTTP", func() {
 		})
 
 		It(
-			"Should not end a handler that runs past the body timeout",
+			"Should not end a handler that runs past the read timeout",
 			func(ctx context.Context) {
 				var (
 					read     = make(chan struct{})
@@ -146,7 +146,7 @@ var _ = Describe("HTTP", func() {
 					}),
 					false,
 					func(b *server.SecureHTTPBranch) {
-						b.BodyReadTimeout = 50 * time.Millisecond
+						b.ReadTimeout = 50 * time.Millisecond
 					},
 				)
 				sent := make(chan *http.Response, 1)
