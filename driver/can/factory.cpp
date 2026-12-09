@@ -34,14 +34,7 @@ namespace {
 std::pair<Device, x::errors::Error>
 retrieve(const synnax::Synnax &client, const std::string &key) {
     const auto [bus_key, parse_err] = x::uuid::UUID::parse(key);
-    if (parse_err)
-        return {
-            Device{},
-            x::errors::Error(
-                x::errors::VALIDATION,
-                "the CAN bus key '" + key + "' is not a valid UUID"
-            ),
-        };
+    if (parse_err) return {Device{}, parse_err};
     auto [b, err] = client.can.buses.retrieve(bus_key);
     if (err) return {Device{}, err};
     auto dev_key = b.key.to_string();

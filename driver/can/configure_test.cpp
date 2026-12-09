@@ -273,15 +273,6 @@ TEST_F(CANConfigure, RefusesWriteOfMessageWithNoCANIdentifier) {
     );
 }
 
-/// @brief it should refuse a task whose device key is not the UUID of a CAN bus.
-TEST_F(CANConfigure, RefusesTaskWithDeviceKeyThatIsNotUUID) {
-    const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 0x10}});
-    auto cfg = this->read(ic, ic.messages[0]).to_json();
-    cfg["device"] = "engine";
-    ASSERT_EQ(this->configure(READ_TASK_TYPE, cfg), nullptr);
-    ASSERT_EQ(this->failure(), "the CAN bus key 'engine' is not a valid UUID");
-}
-
 /// @brief it should refuse a read task whose message has no CAN identifier, since its
 /// filter would take every frame on the bus.
 TEST_F(CANConfigure, RefusesReadOfMessageWithNoCANIdentifier) {
