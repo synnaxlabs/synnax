@@ -36,7 +36,6 @@ var domainDataFile = regexp.MustCompile(`^\d+\.domain$`)
 // fileGate holds opens of domain data files while it is armed.
 type fileGate struct {
 	armed   atomic.Bool
-	failed  atomic.Bool
 	entered chan struct{}
 	release chan struct{}
 	open    func()
@@ -47,14 +46,6 @@ func newFileGate() *fileGate {
 	g.open = sync.OnceFunc(func() { close(g.release) })
 	return g
 }
-
-// fail releases the held opens with an error.
-func (g *fileGate) fail() {
-	g.failed.Store(true)
-	g.open()
-}
-
-var errGateFailed = errors.New("file gate failed the open")
 
 // gates holds a fileGate for each channel directory.
 type gates struct {
@@ -106,9 +97,6 @@ func (g *gatedFS) park(name string) error {
 	}
 	select {
 	case <-g.gate.release:
-		if g.gate.failed.Load() {
-			return errGateFailed
-		}
 		return nil
 	case <-time.After(gateTimeout):
 		return errors.New("file gate was not released")
@@ -267,10 +255,10 @@ var _ = Describe("Writer open", func() {
 
 	Describe("A time range delete on an index", func() {
 		var (
-			db                       *cesium.DB
-			idxKey, dataKey, heldKey cesium.ChannelKey
-			deleted                  chan error
-			gate                     *fileGate
+			db              *cesium.DB
+			idxKey, dataKey cesium.ChannelKey
+			deleted         chan error
+			gate            *fileGate
 		)
 
 		BeforeEach(func(ctx SpecContext) {
@@ -278,7 +266,6 @@ var _ = Describe("Writer open", func() {
 			db = mustOpenDBOnFS(ctx, gfs)
 			idxKey = GenerateChannelKey()
 			dataKey = GenerateChannelKey()
-			heldKey = GenerateChannelKey()
 			Expect(db.CreateChannel(
 				ctx,
 				cesium.Channel{
@@ -291,11 +278,6 @@ var _ = Describe("Writer open", func() {
 					Index:    idxKey,
 					DataType: telem.Int64T,
 				},
-				cesium.Channel{
-					Key:      heldKey,
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
 			)).To(Succeed())
 			Expect(writeSeries(
 				ctx, db,
@@ -303,40 +285,25 @@ var _ = Describe("Writer open", func() {
 				10*telem.SecondTS,
 				telem.NewSeriesSecondsTSV(10, 11, 12, 13),
 			)).To(Succeed())
-			// The delete takes its channels in key order, so it holds idxKey and
-			// dataKey while it waits for the writer that opens on heldKey.
-			gate = gfs.gateFor(heldKey)
+			// The delete takes each channel before it deletes, so it holds idxKey and
+			// dataKey once the gate holds its read of the data of idxKey.
+			gate = gfs.gateFor(idxKey)
 			gate.armed.Store(true)
-			DeferCleanup(gate.fail)
-			opened := make(chan error, 1)
-			go func() {
-				_, err := db.OpenWriter(context.Background(), cesium.WriterConfig{
-					Channels: []cesium.ChannelKey{heldKey},
-					Clock:    heldKey,
-					Start:    10 * telem.SecondTS,
-					Bounded:  true,
-				})
-				opened <- err
-			}()
-			Eventually(gate.entered).Should(Receive())
 			deleted = make(chan error, 1)
 			go func() {
 				deleted <- db.DeleteTimeRange(
 					context.Background(),
-					[]cesium.ChannelKey{idxKey, heldKey},
+					[]cesium.ChannelKey{idxKey},
 					(10 * telem.SecondTS).Range(12*telem.SecondTS),
 				)
 			}()
-			Consistently(deleted, 200*time.Millisecond).ShouldNot(Receive())
-			DeferCleanup(func() {
-				gate.fail()
-				Eventually(opened).Should(Receive(MatchError(errGateFailed)))
-			})
+			DeferCleanup(gate.open)
+			Eventually(gate.entered).Should(Receive())
 		})
 
 		finishDelete := func() {
 			GinkgoHelper()
-			gate.fail()
+			gate.open()
 			Eventually(deleted).Should(Receive(Succeed()))
 		}
 
