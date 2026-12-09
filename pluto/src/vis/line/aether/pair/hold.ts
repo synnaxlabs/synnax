@@ -19,11 +19,11 @@ import {
 // The number of x's last intervals that set its hold limit.
 const LAST_INTERVALS = 16;
 
-// Cursor walks the samples of x in time order, across its series. A sample index of -1
-// is before the first sample of the series.
+// Cursor walks the samples of x in time order, across the stamps of its series. A
+// sample index of -1 is before the first sample of the series.
 class Cursor {
   constructor(
-    private readonly times: Series[],
+    private readonly times: BigInt64Array[],
     public series: number,
     public sample: number,
   ) {}
@@ -37,16 +37,15 @@ class Cursor {
   }
 
   get stamp(): bigint {
-    return (this.times[this.series].data as BigInt64Array)[this.sample];
+    return this.times[this.series][this.sample];
   }
 
   // Returns the stamp of the next sample, or undefined at the last.
   nextStamp(): bigint | undefined {
     const { times, series, sample } = this;
-    if (sample + 1 < times[series].length)
-      return (times[series].data as BigInt64Array)[sample + 1];
+    if (sample + 1 < times[series].length) return times[series][sample + 1];
     for (let s = series + 1; s < times.length; s++)
-      if (times[s].length > 0) return (times[s].data as BigInt64Array)[0];
+      if (times[s].length > 0) return times[s][0];
     return undefined;
   }
 
@@ -84,10 +83,10 @@ class Cursor {
 
 // Returns a cursor at x's last sample at or before stamp, a cursor before x's first
 // sample when there is none, or null when x has no samples.
-const lastAtOrBefore = (times: Series[], stamp: bigint): Cursor | null => {
+const lastAtOrBefore = (times: BigInt64Array[], stamp: bigint): Cursor | null => {
   let first = -1;
   for (let s = times.length - 1; s >= 0; s--) {
-    const data = times[s].data as BigInt64Array;
+    const data = times[s];
     if (data.length === 0) continue;
     first = s;
     if (data[0] > stamp) continue;
@@ -271,15 +270,16 @@ class Held {
       this.fit(stamps);
       return;
     }
+    const times = xTimes.map((t) => t.data as BigInt64Array);
     if (change === "changed") {
       this.release();
-      this.offset = offsetOf(xs, xTimes, stamps[0]);
+      this.offset = offsetOf(xs, times, stamps[0]);
     }
     const finals = this.final?.length ?? 0;
     // The pending series keeps its samples while x got no sample.
     const keep = change === "none" && this.pending != null;
     const start = change === "none" ? this.length : finals;
-    const values = compute(xs, xTimes, stamps, start, n, this.offset);
+    const values = compute(xs, times, stamps, start, n, this.offset);
     const split = keep ? 0 : firstAfter(stamps, start, n, boundary) - start;
     if (!keep) {
       this.pending?.release();
@@ -375,7 +375,7 @@ const firstAfter = (
 
 // Returns the GL offset of the series of x that holds for the stamp, or of x's first
 // series with a sample when none does.
-const offsetOf = (xs: Series[], xTimes: Series[], stamp: bigint): number => {
+const offsetOf = (xs: Series[], xTimes: BigInt64Array[], stamp: bigint): number => {
   const cur = lastAtOrBefore(xTimes, stamp);
   return cur == null ? 0 : Number(xs[cur.series].glOffset);
 };
@@ -420,8 +420,6 @@ export class Hold {
       xTime == null ||
       yTime == null ||
       boundary == null ||
-      xTime.series.length !== xs.length ||
-      yTime.series.length !== ys.length ||
       xs.some((s) => s.dataType.isVariable)
     ) {
       this.release();
@@ -431,7 +429,7 @@ export class Hold {
     const out = xs.filter((s) => ys.some((t) => !apart(s, t)));
     ys.forEach((s, i) => {
       const time = yTime.series[i];
-      if (!holds(xs, s) || s.length === 0 || time.length !== s.length) return;
+      if (!holds(xs, s) || s.length === 0) return;
       const held = this.helds.get(s) ?? new Held(s);
       held.update(xs, xTime.series, time.data as BigInt64Array, boundary);
       helds.set(s, held);
@@ -454,7 +452,7 @@ export class Hold {
 // Returns the held values of y's samples [start, end), relative to offset.
 const compute = (
   xs: Series[],
-  xTimes: Series[],
+  xTimes: BigInt64Array[],
   stamps: BigInt64Array,
   start: number,
   end: number,
