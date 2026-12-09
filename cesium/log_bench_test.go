@@ -48,6 +48,84 @@ func BenchmarkCommitPointerLog(b *testing.B) {
 	}
 }
 
+// BenchmarkCommitDataPointerLog writes one frame of float32 samples from a writer that
+// does not write its clock, on stamps that a writer of the clock stores and syncs in
+// the same iteration, and commits it, on the pointer log on an in-memory file system.
+// The write, commit, and sync of the clock are outside the timer.
+func BenchmarkCommitDataPointerLog(b *testing.B) {
+	const samples = 125
+	for _, channels := range []int{1, 32} {
+		b.Run(fmt.Sprintf("channels=%d/samples=%d", channels, samples), func(
+			b *testing.B,
+		) {
+			benchmarkCommitData(b, channels, samples)
+		})
+	}
+}
+
+func benchmarkCommitData(b *testing.B, channels, samples int) {
+	b.Helper()
+	db := openBenchDB(b, true, cesium.WithPointerLog())
+	keys := createIndexedChannels(b, db, 1, channels)
+	clock, data := openBenchClock(b, db, keys[:1]), openBenchClock(b, db, keys[1:])
+	values := telem.NewSeries(make([]float32, samples))
+	stamps := make([]telem.TimeStamp, samples)
+	start := telem.SecondTS
+	b.ReportAllocs()
+	for b.Loop() {
+		b.StopTimer()
+		for i := range stamps {
+			stamps[i] = start + telem.TimeStamp(i)
+		}
+		writeAndCommit(b, clock, telem.UnaryFrame(keys[0], telem.NewSeries(stamps)))
+		if err := clock.Sync(); err != nil {
+			b.Fatal(err)
+		}
+		series := make([]telem.Series, channels)
+		for i := range series {
+			series[i] = values
+		}
+		b.StartTimer()
+		writeAndCommit(b, data, telem.MultiFrame(keys[1:], series))
+		start += telem.TimeStamp(samples)
+	}
+	b.StopTimer()
+	for _, w := range []*cesium.Writer{data, clock} {
+		if err := w.Close(); err != nil {
+			b.Error(err)
+		}
+	}
+}
+
+// openBenchClock opens a writer of channels, timed by the first of the channels that
+// createIndexedChannels makes, from the first second.
+func openBenchClock(
+	b *testing.B,
+	db *cesium.DB,
+	channels []cesium.ChannelKey,
+) *cesium.Writer {
+	b.Helper()
+	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
+		Channels: channels,
+		Clock:    1,
+		Start:    telem.SecondTS,
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	return w
+}
+
+func writeAndCommit(b *testing.B, w *cesium.Writer, fr cesium.Frame) {
+	b.Helper()
+	if _, _, err := w.Write(b.Context(), fr, nil); err != nil {
+		b.Fatal(err)
+	}
+	if _, _, err := w.Commit(b.Context(), nil); err != nil {
+		b.Fatal(err)
+	}
+}
+
 // BenchmarkOpenPointerLog opens and closes a database on disk whose head names its
 // first log, which holds frames of one commit each up to 1 MiB before the switch to the
 // next log at three quarters of the file. So the recovery of the longest log that an

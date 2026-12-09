@@ -554,7 +554,10 @@ func (c *clockWriter) syncClock() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.w != nil {
-		e.warn(e.sync(nil), "failed to sync the clock before a writer of data against it")
+		e.warn(
+			e.sync(nil),
+			"failed to sync the clock before a writer of data against it",
+		)
 	}
 }
 

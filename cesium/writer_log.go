@@ -1002,7 +1002,7 @@ func (w *logWriter) syncWith(ctx context.Context, wait bool) error {
 		} else {
 			err = w.st.StampsDurable(w.logged...)
 		}
-		if err != nil && ctx.Err() != nil {
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 			return err
 		}
 	}

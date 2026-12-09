@@ -303,8 +303,8 @@ func (s *session) fail(err error) error {
 
 // maybeSync syncs the Cesium writers on every commit when the session does not auto
 // commit, and otherwise once persistInterval has passed since the last sync. A sync of
-// a
-// writer of data against stored stamps ends with the error of ctx when ctx ends first.
+// a writer of data against stored stamps ends with the error of ctx when ctx ends
+// first.
 func (s *session) maybeSync(ctx context.Context) error {
 	if s.autoCommit && s.persistInterval > 0 {
 		now := s.clock.Now()

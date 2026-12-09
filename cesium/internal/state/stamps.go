@@ -193,10 +193,7 @@ func (s *State) pullBack(w *Writer, taken []Taken) {
 func (s *State) cutToDurable(seg *segEntry) {
 	ch := s.core.channels[seg.key]
 	gone := seg.vis.Length > seg.dur.length
-	ch.cut(seg, seg.dur.pointers.Len())
-	seg.vis.Pointers, seg.visSpan = seg.dur.pointers.clip(), seg.dur.span
-	seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
-	ch.respan()
+	ch.toDurable(seg)
 	ch.checkViews()
 	if gone {
 		ch.publishCut()

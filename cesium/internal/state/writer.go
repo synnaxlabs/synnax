@@ -991,10 +991,7 @@ func (s *State) takeBackSegment(
 		delete(w.held, seg.key)
 		s.discard(seg)
 	} else {
-		ch.cut(seg, seg.dur.pointers.Len())
-		seg.vis.Pointers, seg.visSpan = seg.dur.pointers.clip(), seg.dur.span
-		seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
-		ch.respan()
+		ch.toDurable(seg)
 		seals = append(seals, s.sealVisible(w, seg))
 	}
 	ch.checkViews()

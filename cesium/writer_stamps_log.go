@@ -300,8 +300,8 @@ func (w *logWriter) writeData(
 }
 
 // cut sets cuts to 0 for each series of fr that the writer writes, and to -1 for the
-// others and for the keys for which skip returns true, which it excludes and whose
-// open range it closes. It returns the series of fr.
+// others and for the keys for which skip returns true, which it excludes and whose open
+// range it closes. It returns the series of fr.
 func (w *logWriter) cut(fr Frame, skip func(ChannelKey) bool) []telem.Series {
 	w.cuts, w.whole = w.cuts[:0], w.whole[:0]
 	for i, k := range fr.RawKeys() {

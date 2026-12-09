@@ -88,7 +88,7 @@ func (w *Writer) SyncContext(ctx context.Context) error {
 		return w.fail(w.idx.persist())
 	}
 	err := w.log.sync(ctx)
-	if err != nil && ctx.Err() != nil {
+	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 		return err
 	}
 	return w.fail(err)
