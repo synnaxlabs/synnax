@@ -205,9 +205,11 @@ class Forwarder {
     std::unique_ptr<spool::Writer> segment;
     /// @brief the error that kept the last frame out of the spool.
     x::errors::Error spool_err;
-    /// @brief the first failed sync or close of a spool segment, after which spooled
-    /// frames can be lost.
+    /// @brief the failed sync or close of a spool segment, after which spooled frames
+    /// can be lost. A later segment that syncs and closes clears it.
     x::errors::Error sync_err;
+    /// @brief true once a sync of the current segment failed.
+    bool segment_failed = false;
 
     /// @brief the entries that the forwarder thread took from the queue and sends.
     std::deque<Entry> batch;
@@ -388,7 +390,7 @@ class Forwarder {
         if (this->sync_err) {
             this->show(
                 "Failed to store spooled frames",
-                "Frames from the Core outage can be lost. " + this->sync_err.message()
+                "Frames from the Core outage can be lost. " + this->sync_err.data()
             );
             return;
         }
@@ -558,16 +560,21 @@ class Forwarder {
     /// @brief closes the segment of the outage, so the spool can send it to the Core.
     void close_segment() {
         if (this->segment == nullptr) return;
-        if (const auto err = this->segment->close()) this->failed_sync(err);
+        if (const auto err = this->segment->close())
+            this->failed_sync(err);
+        else if (!this->segment_failed)
+            this->sync_err = x::errors::NIL;
         this->segment = nullptr;
+        this->segment_failed = false;
     }
 
     /// @brief logs the first failed sync or close of the spool segment, and shows it on
     /// the task status.
     void failed_sync(const x::errors::Error &err) {
-        if (this->sync_err) return;
+        if (this->segment_failed) return;
         LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                      << " failed to sync its spool segment: " << err;
+        this->segment_failed = true;
         this->sync_err = err;
     }
 
@@ -903,6 +910,7 @@ class Forwarder {
                 this->set_reachable(true);
             }
             this->end_segment();
+            this->report();
             // The writer opens with the authorities sent so far, so it is current only
             // once it sends the changes queued before the open.
             size_t stale = this->queued_authorities();

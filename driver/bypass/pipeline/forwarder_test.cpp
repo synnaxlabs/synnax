@@ -174,6 +174,24 @@ public:
     }
 };
 
+/// @brief opens Core writers that block until the forwarder cancels the open.
+class StuckOpenFactory final : public ::driver::pipeline::WriterFactory {
+public:
+    std::atomic<size_t> cancelled = 0;
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        std::promise<void> ended;
+        const auto hold = canceler->hold([&ended] { ended.set_value(); });
+        if (hold) ended.get_future().wait();
+        this->cancelled++;
+        return {nullptr, freighter::CANCELLED};
+    }
+};
+
 /// @brief how long a spec waits to see that a write still blocks.
 constexpr auto BLOCKED = std::chrono::milliseconds(50);
 
@@ -1515,6 +1533,86 @@ TEST_F(ForwarderSpoolTest, ShowsAFailedSpoolSync) {
     ASSERT_FALSE(shown.empty());
     EXPECT_EQ(shown.back().first, "Failed to store spooled frames");
     EXPECT_NE(shown.back().second.find("disk failed"), std::string::npos);
+}
+
+/// @brief it should clear a failed spool sync from the task status once the segment
+/// of a later outage syncs and closes.
+TEST_F(ForwarderSpoolTest, ClearsAFailedSpoolSyncOnceALaterSegmentSyncs) {
+    auto syncs = std::make_shared<std::atomic<int>>(0);
+    const std::shared_ptr<spool::Spool> failing = ASSERT_NIL_P(
+        spool::Spool::open({
+            .dir = this->dir / "failing",
+            .on_sync = [syncs](const x::errors::Error &err) {
+                if ((*syncs)++ == 0)
+                    return x::errors::Error("test.disk", "disk failed");
+                return err;
+            },
+        })
+    );
+    const auto server = factory({freighter::UNREACHABLE});
+    // A failed open takes the first entry of each queue too.
+    server->return_false_ok_on = {-1, 1};
+    server->close_errors = {x::errors::NIL, freighter::UNREACHABLE};
+    const auto warnings = std::make_shared<Warnings>();
+    auto stored = std::make_shared<std::atomic<int>>(0);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.warn = record(warnings),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .open_segment =
+             [failing] {
+                 return failing->open_writer({
+                     .cluster = x::uuid::create(),
+                     .channels = {1},
+                     .indexes = {0},
+                     .data_types = {x::telem::FLOAT32_T},
+                 });
+             },
+         .filter =
+             [stored](const x::telem::Frame &fr) {
+                 (*stored)++;
+                 return fr.shallow_copy();
+             }}
+    );
+    ASSERT_NIL(forwarder.opened());
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(stored->load(), 1);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 2);
+    ASSERT_EVENTUALLY_TRUE([&] {
+        const auto shown = warnings->snapshot();
+        return !shown.empty() && shown.back().first == "Failed to store spooled frames";
+    }());
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_NIL(forwarder.write(frame(2)));
+    ASSERT_EVENTUALLY_EQ(server->ops->size(), 2);
+    ASSERT_NIL(forwarder.write(frame(3)));
+    ASSERT_EVENTUALLY_GE(stored->load(), 2);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 3);
+    ASSERT_EVENTUALLY_TRUE([&] {
+        const auto shown = warnings->snapshot();
+        return !shown.empty() && shown.back().first.empty();
+    }());
+    ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should store its queue in the spool when it stops while a Core open
+/// blocks past the drain timeout.
+TEST_F(ForwarderSpoolTest, SpoolsItsQueueWhenItCancelsAStuckOpen) {
+    const auto server = std::make_shared<StuckOpenFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.drain_timeout = SHORT_DRAIN, .open_segment = this->open_segment()}
+    );
+    for (int i = 0; i < 3; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->cancelled.load(), 1);
+    ASSERT_EQ(this->spooled(), (std::vector<float>{0, 1, 2}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
 /// @brief it should spool each write of a backoff at once.
