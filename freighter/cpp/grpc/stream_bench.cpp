@@ -19,7 +19,7 @@
 #include "x/cpp/bench/latency.h"
 
 namespace {
-using Message = test::Message;
+using test::Message;
 using Client = freighter::grpc::
     StreamClient<Message, Message, test::StreamMessageService>;
 
