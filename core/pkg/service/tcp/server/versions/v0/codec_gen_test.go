@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -90,6 +91,9 @@ var _ = Describe("Codec", func() {
 				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Server]()).To(Equal("tcp_server"))
+		})
 	})
 	Describe("WriteChannel", func() {
 		DescribeTable("should round-trip encode and decode",
