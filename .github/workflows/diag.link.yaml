@@ -61,48 +61,65 @@ jobs:
           go env GOCACHE GOTMPDIR
           time go build -p 4 -o "$RUNNER_TEMP/warm$(go env GOEXE)" .
 
-      - name: Time three relinks
+      - name: Show the memory and the link inputs
         working-directory: core
         shell: bash
         run: |
-          for i in 1 2 3; do
-            start=$(date +%s%N)
-            go build -p 4 -ldflags="-w -s -X main.diag=$i$RANDOM" \
-              -o "$RUNNER_TEMP/link$i$(go env GOEXE)" .
-            end=$(date +%s%N)
-            echo "relink $i: $(( (end - start) / 1000000 )) ms"
-          done
+          if [ "$RUNNER_OS" = Windows ]; then
+            powershell -NoProfile -Command \
+              "(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB;
+               Get-CimInstance Win32_PageFileUsage |
+                 Format-Table Name, AllocatedBaseSize, PeakUsage | Out-String"
+          else
+            free -g
+          fi
+          go list -deps -export -f '{{.Export}}' . | grep . | xargs du -cb | tail -1
 
-      - name: Time the linker phases
-        working-directory: core
-        shell: bash
-        run: |
-          go build -p 4 -ldflags="-w -s -benchmark=cpu -X main.diag=b$RANDOM" \
-            -o "$RUNNER_TEMP/bench$(go env GOEXE)" .
-
-      - name: Record Defender scans during a relink
+      - name: Time a relink with memory samples
         if: runner.os == 'Windows'
         working-directory: core
         shell: powershell
         run: |
-          $rec = "$env:RUNNER_TEMP\defender.etl"
-          $job = Start-Job {
-            New-MpPerformanceRecording -RecordTo $using:rec -Seconds 300
+          $sampler = Start-Job {
+            while ($true) {
+              $c = Get-Counter '\Memory\Available MBytes', '\Memory\Pages/sec', `
+                '\Paging File(_Total)\% Usage'
+              ($c.CounterSamples | ForEach-Object { [math]::Round($_.CookedValue) }) `
+                -join ' '
+              Start-Sleep -Seconds 10
+            }
           }
-          Start-Sleep -Seconds 10
           $t = Measure-Command {
-            go build -p 4 -ldflags="-w -s -X main.diag=d$(Get-Random)" `
-              -o "$env:RUNNER_TEMP\defender.exe" .
+            go build -p 4 -ldflags="-w -s -benchmark=cpu -X main.diag=m$(Get-Random)" `
+              -o "$env:RUNNER_TEMP\mem.exe" . 2>&1 |
+              Select-String 'Loadlib|TotalTime'
           }
-          "relink under recording: $($t.TotalSeconds) s"
-          Wait-Job $job | Out-Null
-          Receive-Job $job
-          Get-MpPerformanceReport -Path $rec -TopProcesses 10 -TopPaths 15 `
-            -TopPathsDepth 4 -TopExtensions 10 -TopFiles 15 |
-            Format-List | Out-String -Width 200
+          "relink: $($t.TotalSeconds) s"
+          Stop-Job $sampler
+          'available MB | pages/s | pagefile %'
+          Receive-Job $sampler
+
+      - name: Time relinks without DWARF in the objects
+        working-directory: core
+        shell: bash
+        run: |
+          flags=(-p 4 -gcflags=all=-dwarf=false)
+          time go build "${flags[@]}" -o "$RUNNER_TEMP/nodwarf$(go env GOEXE)" .
+          go list "${flags[@]}" -deps -export -f '{{.Export}}' . | grep . |
+            xargs du -cb | tail -1
+          for i in 1 2; do
+            start=$(date +%s%N)
+            go build "${flags[@]}" \
+              -ldflags="-w -s -benchmark=cpu -X main.diag=n$i$RANDOM" \
+              -o "$RUNNER_TEMP/nodwarf$i$(go env GOEXE)" . 2>&1 |
+              grep -E 'Loadlib|TotalTime'
+            end=$(date +%s%N)
+            echo "relink $i: $(( (end - start) / 1000000 )) ms"
+          done
 
   cleanup:
     name: Cleanup (windows-build-bot)
+    if: false
     runs-on: windows-build-bot
     timeout-minutes: 30
     steps:
