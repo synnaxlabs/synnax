@@ -440,14 +440,7 @@ func (w *logWriter) stretch(
 		if err != nil {
 			return false, err
 		}
-		if kept.Number != 0 {
-			w.last, w.step, w.known = kept.Last, kept.Step, true
-			if !continues && kept.Step != 0 {
-				// A gap that the step of the stretch judged a break never becomes a
-				// step.
-				w.step, w.known = 0, false
-			}
-		}
+		w.follow(kept, continues)
 		if continues && uint64(kept.Next)+uint64(n) <= math.MaxUint32 {
 			w.number, w.next, w.since = kept.Number, kept.Next, kept.Last+1
 			return false, nil
@@ -456,6 +449,19 @@ func (w *logWriter) stretch(
 	var err error
 	w.number, err = w.st.NewAlignment()
 	return false, err
+}
+
+// follow takes the last stamp and step of kept, the stretch that the clock kept, when
+// it has one. A gap that the step of kept judged a break, when continues is false,
+// never becomes a step.
+func (w *logWriter) follow(kept state.Stretch, continues bool) {
+	if kept.Number == 0 {
+		return
+	}
+	w.last, w.step, w.known = kept.Last, kept.Step, true
+	if !continues && kept.Step != 0 {
+		w.step, w.known = 0, false
+	}
 }
 
 // validate checks the series of fr for the keys of w: exactly one per key, of the key's
