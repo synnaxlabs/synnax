@@ -326,7 +326,16 @@ class TestBodyEdit:
             '-f id="$(gh pr view 5 --json id -q .id)"'
         )
         assert hook.run(command) == "deny"
-        assert hook.gh.calls()[-1][:2] == ["pr", "view"]
+        assert hook.gh.calls()[-1][:3] == ["pr", "view", "5"]
+
+    def test_should_check_the_branch_pr_when_no_pr_is_named(self, hook: Hook) -> None:
+        command = (
+            "gh api graphql -f query='mutation($id: ID!) { updatePullRequest("
+            'input: {pullRequestId: $id, body: "x"}) { clientMutationId } }\' '
+            '-f id="$ID"'
+        )
+        assert hook.run(command) == "deny"
+        assert hook.gh.calls()[-1][:3] == ["pr", "view", "--json"]
 
     def test_should_allow_a_graphql_body_on_a_pr_with_no_block(
         self, hook: Hook
@@ -347,6 +356,8 @@ class TestBodyEdit:
             '{"state": "closed"}\nEOF',
             "gh api -X PATCH repos/o/r/pulls/5 --input - <<'EOF'\n"
             '{"title": "x"}\nEOF',
+            """echo '{"state":"closed"}' | """
+            "gh api -X PATCH repos/o/r/pulls/5 --input -",
         ],
     )
     def test_should_allow_a_patch_that_keeps_the_body(

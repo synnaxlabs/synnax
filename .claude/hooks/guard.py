@@ -534,7 +534,7 @@ def _fetches_body(seg: Segment) -> bool:
     return args[0] == "api" and ".body" in (_value(args, "-q", "--jq") or "")
 
 
-def _node_lookup(seg: Segment, sent: str) -> list[str]:
+def _node_lookup(line: Line, seg: Segment, sent: str) -> list[str]:
     """Returns the gh call that prints the body of the PR a mutation names."""
     m = _GQL_ID.search(sent)
     node = m and (
@@ -545,8 +545,17 @@ def _node_lookup(seg: Segment, sent: str) -> list[str]:
         )
     )
     if not node or "$" in node:
-        # The PR is not readable here, so check the PR of the current branch.
-        return ["pr", "view", "--json", "body", "--jq", ".body"]
+        # The ID is computed: check the PR that a `gh pr view N --json id` in the
+        # line names, or else the PR of the current branch.
+        lookup = ["pr", "view", "--json", "body", "--jq", ".body"]
+        for other in line.segments:
+            args = _gh(other) or []
+            if args[:2] == ["pr", "view"] and "id" in (_value(args, "--json") or ""):
+                pr = _positionals(args[2:], {"--json", "-q", "--jq", "-t"})[:1]
+                repo = _repo(other)
+                lookup = ["pr", "view", *pr, "--json", "body", "--jq", ".body"]
+                lookup += ["--repo", repo] if repo else []
+        return lookup
     query = f'query={{node(id:"{node}"){{... on PullRequest{{body}}}}}}'
     return ["api", "graphql", "-f", query, "--jq", ".data.node.body"]
 
@@ -572,13 +581,19 @@ def check_body(line: Line, seg: Segment) -> str | None:
         if path == "graphql":
             if "updatePullRequest" not in sent or not _GQL_BODY.search(sent):
                 return None
-            lookup = _node_lookup(seg, sent)
+            lookup = _node_lookup(line, seg, sent)
         else:
             m = re.search(r"repos/(.+)/(?:pulls|issues)/(\d+)$", _expand(line, path))
             inputs = any(a.startswith("--input") for a in args)
             payload = _payload(line, seg)
+            # A file the hook cannot read may hold a body. Piped JSON shows in the
+            # line.
+            source = _value(args, "--input")
+            unread = not payload.strip() and (
+                source not in (None, "-") or "body" in line.text
+            )
             sends = any(a.startswith("body=") for a in args) or (
-                inputs and (not payload.strip() or '"body"' in payload)
+                inputs and (unread or '"body"' in payload)
             )
             if not (m and method == "PATCH" and sends):
                 return None
