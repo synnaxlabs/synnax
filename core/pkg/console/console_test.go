@@ -199,8 +199,8 @@ var _ = Describe("Console", func() {
 			})
 
 			// A stored copy of index.html outlives the release it came from: it keeps
-			// its name, and its embedded modification time never moves, so a
-			// revalidation would answer 304 against the upgraded Core.
+			// its name, so a browser that stored it would load an old shell after an
+			// upgrade.
 			DescribeTable("Should keep re-read files out of the browser cache",
 				func(path string) {
 					req := httptest.NewRequest(http.MethodGet, path, nil)
