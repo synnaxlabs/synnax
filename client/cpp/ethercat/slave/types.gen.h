@@ -28,7 +28,9 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/time_span.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/ethercat/slave/pb/ethercat_slave.pb.h"
@@ -41,16 +43,25 @@ struct OpModeChoice;
 struct PDOEntry;
 struct StartupParameterBase;
 struct WriteBinding;
+struct Address;
+struct Option;
+struct Calibration;
 struct StatusDetails;
 struct Where;
 struct Cursor;
 struct InputEntry;
 struct OutputEntry;
+struct Condition;
+struct CatalogEntry;
 struct ReadBinding;
 struct Order;
 struct PDOs;
-struct Configuration;
+struct CatalogMode;
+struct Setting;
+struct Requirement;
 struct RetrieveRequest;
+struct CatalogInput;
+struct Settings;
 struct Slave;
 struct Identity;
 struct RetrieveResponse;
@@ -184,12 +195,76 @@ struct WriteBinding {
     from_proto(const ::service::ethercat_slave::pb::WriteBinding &pb);
 };
 
+/// @brief Address is the address of a CoE object of a slave.
+struct Address {
+    /// @brief index is the CoE object dictionary index of the object.
+    std::uint16_t index = 0;
+    /// @brief sub_index is the CoE object dictionary sub-index of the object.
+    std::uint8_t sub_index = 0;
+
+    static Address parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::Address;
+    [[nodiscard]] std::pair<::service::ethercat_slave::pb::Address, x::errors::Error>
+    to_proto() const;
+    static std::pair<Address, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::Address &pb);
+};
+
+/// @brief Option is a value that a setting takes.
+struct Option {
+    /// @brief value is the value of the option.
+    double value = 0;
+    /// @brief name is the name of the option, for display.
+    std::string name;
+
+    static Option parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::Option;
+    [[nodiscard]] std::pair<::service::ethercat_slave::pb::Option, x::errors::Error>
+    to_proto() const;
+    static std::pair<Option, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::Option &pb);
+};
+
+/// @brief Calibration is how the Driver turns the raw counts of an entry into physical
+/// values.
+struct Calibration {
+    /// @brief data_type is the data type of the gain and offset.
+    ::x::telem::DataType data_type;
+    /// @brief index is the CoE object dictionary index of the gain and offset.
+    std::uint16_t index = 0;
+    /// @brief gain_sub_index is the CoE object dictionary sub-index of the gain.
+    std::uint8_t gain_sub_index = 0;
+    /// @brief offset_sub_index is the CoE object dictionary sub-index of the offset.
+    std::uint8_t offset_sub_index = 0;
+    /// @brief divisor divides the gain.
+    double divisor = 0;
+    /// @brief raw_offset is true when the offset adds to raw counts, before the gain.
+    bool raw_offset = false;
+
+    static Calibration parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::Calibration;
+    [[nodiscard]] std::
+        pair<::service::ethercat_slave::pb::Calibration, x::errors::Error>
+        to_proto() const;
+    static std::pair<Calibration, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::Calibration &pb);
+};
+
 /// @brief StatusDetails identifies the slave and rack that a status pertains to.
 struct StatusDetails {
     /// @brief rack is the key of the rack the slave belongs to.
     ::synnax::rack::Key rack = 0;
     /// @brief slave is the key of the slave.
     Key slave;
+    /// @brief connected is true when the Driver found the slave on the bus in its last
+    /// scan.
+    bool connected = false;
 
     static StatusDetails parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -215,7 +290,7 @@ struct Where {
     /// @brief name selects by name.
     ::x::filter::Field<::x::filter::String> name;
     /// @brief serial selects by serial.
-    ::x::filter::Field<::x::filter::Ordered<std::uint32_t>> serial;
+    ::x::filter::Field<::x::filter::Ordered<std::uint64_t>> serial;
     /// @brief vendor_id selects by vendor_id.
     ::x::filter::Field<::x::filter::Ordered<std::uint32_t>> vendor_id;
     /// @brief product_code selects by product_code.
@@ -523,6 +598,41 @@ startup_parameter_from_proto(const ::service::ethercat_slave::pb::StartupParamet
     );
 }
 
+/// @brief Condition is a test of the value of a setting.
+struct Condition : public Address {
+    /// @brief values holds when the object holds one of these values.
+    std::optional<std::vector<double>> values;
+    /// @brief above holds when the object holds a value above this one.
+    std::optional<double> above;
+
+    static Condition parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::Condition;
+    [[nodiscard]] std::pair<::service::ethercat_slave::pb::Condition, x::errors::Error>
+    to_proto() const;
+    static std::pair<Condition, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::Condition &pb);
+};
+
+/// @brief CatalogEntry is an input entry that the catalog of a slave describes.
+struct CatalogEntry : public Address {
+    /// @brief only_read_by is the one program that reads the entry, if any.
+    std::optional<std::string> only_read_by;
+    /// @brief calibration is the calibration of the entry, if any.
+    std::optional<Calibration> calibration;
+
+    static CatalogEntry parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::CatalogEntry;
+    [[nodiscard]] std::
+        pair<::service::ethercat_slave::pb::CatalogEntry, x::errors::Error>
+        to_proto() const;
+    static std::pair<CatalogEntry, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::CatalogEntry &pb);
+};
+
 /// @brief ReadBinding is the channel that a slave maps for one input entry.
 struct ReadBinding {
     /// @brief index is the CoE object dictionary index of the input entry.
@@ -547,7 +657,8 @@ struct ReadBinding {
 
 /// @brief Order is a sort of slaves.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -581,48 +692,95 @@ struct PDOs {
     from_proto(const ::service::ethercat_slave::pb::PDOs &pb);
 };
 
-/// @brief Configuration holds the slave fields that the user owns.
-struct Configuration {
-    /// @brief name is a human-readable name for the slave.
-    std::string name;
-    /// @brief identifier is the prefix of the slave's channel names. The slave is
-    /// unconfigured while it is empty.
-    std::string identifier = "";
-    /// @brief disabled is whether the Driver leaves the slave out of the tasks it runs.
-    bool disabled = false;
-    /// @brief op_mode is the synchronization mode the Driver sets up. Absent lets the
-    /// Driver pick it.
+/// @brief CatalogMode is the mode of a slave at the scan, as its catalog describes it.
+struct CatalogMode : public Address {
+    /// @brief value is the value the slave held at the scan.
+    double value = 0;
+    /// @brief unlisted is true when the catalog lists no mode for the value.
+    bool unlisted = false;
+    /// @brief shared is true when other software also sets up the slave.
+    bool shared = false;
+    /// @brief shared_with is the software that sets up the slave while Synnax reads it.
+    std::optional<std::string> shared_with;
+    /// @brief only_read_by is the software that sets up the slave and alone reads it.
+    std::optional<std::string> only_read_by;
+    /// @brief bus is the EtherCAT bus of the slave that Synnax is on.
+    std::optional<std::uint8_t> bus;
+    /// @brief op_mode is the synchronization mode that the mode needs.
     std::optional<OpModeChoice> op_mode;
-    /// @brief startup_parameters are the CoE objects the Driver writes to the slave in
-    /// PRE-OP.
-    std::vector<StartupParameter> startup_parameters = {};
-    /// @brief read_index is the index channel of the channels that the slave reads
-    /// into.
-    std::optional<::synnax::channel::Key> read_index;
-    /// @brief write_state_index is the index channel of the state channels of the
-    /// slave's outputs.
-    std::optional<::synnax::channel::Key> write_state_index;
-    /// @brief read_bindings are the channels of the input entries.
-    std::vector<ReadBinding> read_bindings = {};
-    /// @brief write_bindings are the channels of the output entries.
-    std::vector<WriteBinding> write_bindings = {};
+    /// @brief unlisted_assign_activate is the AssignActivate of a needed mode that
+    /// op_modes does not list.
+    std::optional<std::uint16_t> unlisted_assign_activate;
+    /// @brief switch_ are the writes that make the slave standalone. Empty when it is.
+    std::vector<StartupParameter> switch_ = {};
 
-    static Configuration parse(x::json::Parser parser);
+    static CatalogMode parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 
-    using proto_type = ::service::ethercat_slave::pb::Configuration;
+    using proto_type = ::service::ethercat_slave::pb::CatalogMode;
     [[nodiscard]] std::
-        pair<::service::ethercat_slave::pb::Configuration, x::errors::Error>
+        pair<::service::ethercat_slave::pb::CatalogMode, x::errors::Error>
         to_proto() const;
-    static std::pair<Configuration, x::errors::Error>
-    from_proto(const ::service::ethercat_slave::pb::Configuration &pb);
+    static std::pair<CatalogMode, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::CatalogMode &pb);
+};
+
+/// @brief Setting is a CoE object of a slave that the user sets by name.
+struct Setting : public Address {
+    /// @brief name is the name of the setting, for display.
+    std::string name;
+    /// @brief data_type is the data type of the object.
+    ::x::telem::DataType data_type;
+    /// @brief default_ is the value the slave holds by default.
+    double default_ = 0;
+    /// @brief value is the value the slave held at the scan.
+    std::optional<double> value;
+    /// @brief unit is the unit of the value, for display.
+    std::string unit = "";
+    /// @brief options are the values the setting takes. Absent allows any value.
+    std::optional<std::vector<Option>> options;
+    /// @brief min is the least value of the setting.
+    std::optional<double> min;
+    /// @brief max is the greatest value of the setting.
+    std::optional<double> max;
+    /// @brief visible_when shows the setting only when each condition holds.
+    std::vector<Condition> visible_when = {};
+
+    static Setting parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::Setting;
+    [[nodiscard]] std::pair<::service::ethercat_slave::pb::Setting, x::errors::Error>
+    to_proto() const;
+    static std::pair<Setting, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::Setting &pb);
+};
+
+/// @brief Requirement is a rule that rejects a set of setting values.
+struct Requirement {
+    /// @brief when are the conditions that make the rule apply.
+    std::vector<Condition> when;
+    /// @brief then must hold when each condition in when holds.
+    Condition then;
+    /// @brief message tells the user why the rule rejects a value.
+    std::string message;
+
+    static Requirement parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::Requirement;
+    [[nodiscard]] std::
+        pair<::service::ethercat_slave::pb::Requirement, x::errors::Error>
+        to_proto() const;
+    static std::pair<Requirement, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::Requirement &pb);
 };
 
 /// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
 struct RetrieveOptions {
     /// @brief search_term keeps the slaves that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the slaves. An absent order sorts them by key.
+    /// @brief order sorts the slaves. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the slaves strictly past this position in their order.
     std::optional<Cursor> after;
@@ -639,7 +797,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the slaves that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the slaves. An absent order sorts them by key.
+    /// @brief order sorts the slaves. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the slaves strictly past this position in their order.
     std::optional<Cursor> after;
@@ -671,6 +829,45 @@ struct RetrieveRequest {
     from_proto(const ::api::ethercat_slave::pb::RetrieveRequest &pb);
 };
 
+/// @brief CatalogInput is an input of a slave and its settings.
+struct CatalogInput {
+    /// @brief entries are the entries that read the input, in every PDO layout.
+    std::vector<CatalogEntry> entries = {};
+    /// @brief settings are the settings of the input.
+    std::vector<Setting> settings = {};
+    /// @brief requires_ are the rules on the settings of the input.
+    std::vector<Requirement> requires_ = {};
+
+    static CatalogInput parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::CatalogInput;
+    [[nodiscard]] std::
+        pair<::service::ethercat_slave::pb::CatalogInput, x::errors::Error>
+        to_proto() const;
+    static std::pair<CatalogInput, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::CatalogInput &pb);
+};
+
+/// @brief Settings are the settings that the catalog of a slave describes.
+struct Settings {
+    /// @brief device are the settings of the whole slave.
+    std::vector<Setting> device = {};
+    /// @brief channels are the inputs of the slave and their settings.
+    std::vector<CatalogInput> channels = {};
+    /// @brief mode is the mode of the slave, if its catalog describes one.
+    std::optional<CatalogMode> mode;
+
+    static Settings parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_slave::pb::Settings;
+    [[nodiscard]] std::pair<::service::ethercat_slave::pb::Settings, x::errors::Error>
+    to_proto() const;
+    static std::pair<Settings, x::errors::Error>
+    from_proto(const ::service::ethercat_slave::pb::Settings &pb);
+};
+
 /// @brief Slave is an EtherCAT slave: one module on the bus of a master.
 struct Slave {
     /// @brief key uniquely identifies the slave.
@@ -680,7 +877,8 @@ struct Slave {
     /// @brief name is a human-readable name for the slave.
     std::string name;
     /// @brief serial is the serial number of the slave. 0 when the slave reports none.
-    std::uint32_t serial = 0;
+    /// At most 2^53 - 1, so that TypeScript reads it exactly.
+    std::uint64_t serial = 0;
     /// @brief vendor_id is the EtherCAT vendor ID of the slave.
     std::uint32_t vendor_id = 0;
     /// @brief product_code is the product code of the slave.
@@ -696,6 +894,9 @@ struct Slave {
     /// @brief switched_at is when the Driver last switched the slave to Synnax only.
     /// Absent when it never has.
     std::optional<::x::telem::TimeStamp> switched_at;
+    /// @brief settings are the settings that the catalog describes, read at the last
+    /// scan.
+    std::optional<Settings> settings;
     /// @brief identifier is the prefix of the slave's channel names. The slave is
     /// unconfigured while it is empty.
     std::string identifier = "";
@@ -735,7 +936,7 @@ struct Identity {
     /// @brief rack is the key of the rack the slave is connected to.
     ::synnax::rack::Key rack = 0;
     /// @brief serial is the serial number of the slave. 0 when the slave reports none.
-    std::uint32_t serial = 0;
+    std::uint64_t serial = 0;
     /// @brief vendor_id is the EtherCAT vendor ID of the slave.
     std::uint32_t vendor_id = 0;
     /// @brief product_code is the product code of the slave.
@@ -748,6 +949,8 @@ struct Identity {
     PDOs pdos = {};
     /// @brief op_modes are the synchronization modes that the slave lists in its SII.
     std::vector<OpMode> op_modes = {};
+    /// @brief settings are the settings that the catalog describes, read at the scan.
+    std::optional<Settings> settings;
     /// @brief switched_at is when the Driver last switched the slave to Synnax only.
     /// Absent when it never has.
     std::optional<::x::telem::TimeStamp> switched_at;
@@ -766,6 +969,9 @@ struct Identity {
 struct RetrieveResponse {
     /// @brief slaves are the slaves the request selects.
     std::vector<Slave> slaves;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -777,46 +983,6 @@ struct RetrieveResponse {
     static std::pair<RetrieveResponse, x::errors::Error>
     from_proto(const ::api::ethercat_slave::pb::RetrieveResponse &pb);
 };
-
-/// @brief IdentityUpdate writes the fields that the scanner owns.
-struct IdentityUpdate : public Identity {
-    std::string group = "identity";
-
-    static IdentityUpdate parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ethercat_slave::pb::Identity;
-    [[nodiscard]] std::pair<::service::ethercat_slave::pb::Identity, x::errors::Error>
-    to_proto() const;
-    static std::pair<IdentityUpdate, x::errors::Error>
-    from_proto(const ::service::ethercat_slave::pb::Identity &pb);
-};
-
-/// @brief ConfigurationUpdate replaces the fields that the user owns. A client sends
-/// the whole group, because a field it leaves out is cleared.
-struct ConfigurationUpdate : public Configuration {
-    std::string group = "configuration";
-
-    static ConfigurationUpdate parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ethercat_slave::pb::Configuration;
-    [[nodiscard]] std::
-        pair<::service::ethercat_slave::pb::Configuration, x::errors::Error>
-        to_proto() const;
-    static std::pair<ConfigurationUpdate, x::errors::Error>
-    from_proto(const ::service::ethercat_slave::pb::Configuration &pb);
-};
-
-/// @brief Update is a write to one field group of a slave.
-using Update = std::variant<IdentityUpdate, ConfigurationUpdate>;
-
-Update parse_update(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Update &value);
-[[nodiscard]] std::pair<::service::ethercat_slave::pb::Update, x::errors::Error>
-to_proto(const Update &value);
-std::pair<Update, x::errors::Error>
-update_from_proto(const ::service::ethercat_slave::pb::Update &pb);
 
 const synnax::resource::ID TYPE_RESOURCE_ID("ethercat_slave", "");
 

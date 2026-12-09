@@ -25,6 +25,7 @@
 #include "x/cpp/binary/binary.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -91,7 +92,7 @@ class Series {
     /// @brief cached_byte_size is an optimization for variable rate channels that
     /// caches the byte size of the series so it doesn't need to be re-calculated.
     size_t cached_byte_size = 0;
-    /// @brief cached_bye_cap is an optimization for variable rate channels that caches
+    /// @brief cached_byte_cap is an optimization for variable rate channels that caches
     /// the byte capacity of the series so it doesn't need to be re-calculated.
     size_t cached_byte_cap = 0;
     /// @brief the size of the series in number of samples.
@@ -111,13 +112,12 @@ class Series {
     /// @brief ensures this Series has exclusive ownership of its data buffer. If the
     /// buffer is shared (use_count > 1), materializes a private copy.
     void ensure_exclusive() const {
-        if (this->buffer && this->buffer.use_count() > 1) {
-            const auto bc = this->byte_cap();
-            auto exclusive = alloc(bc);
-            memcpy(exclusive.get(), this->buffer.get(), this->byte_size());
-            this->buffer = std::move(exclusive);
-        }
+        if (this->buffer.use_count() > 1) [[unlikely]]
+            this->copy_buffer();
     }
+
+    /// @brief replaces the buffer with a private copy of it.
+    void copy_buffer() const;
 
     /// @brief moves the data into a buffer of byte_cap bytes.
     void reserve_bytes(const size_t byte_cap) {
@@ -145,6 +145,8 @@ public:
     /// a logical group. This is typically used to define the location of the series
     /// within a channel's data.
     Alignment alignment;
+    /// @brief the number of alignment steps between two samples. Zero means one.
+    std::uint32_t alignment_multiple = 0;
     /// @brief the key of the clock that timed the samples. Zero means no clock.
     std::uint32_t clock = 0;
 
@@ -156,12 +158,20 @@ private:
     validate_bounds(const int &index, const size_t count = 1) const {
         auto adjusted = index;
         if (index < 0) adjusted = static_cast<int>(this->size()) + index;
-        if (adjusted < 0 || adjusted + count > this->size())
-            throw std::runtime_error(
-                "index " + std::to_string(index) +
-                " out of bounds for series of size " + std::to_string(this->size())
-            );
+        if (adjusted < 0 || adjusted + count > this->size()) [[unlikely]]
+            this->throw_out_of_bounds(index);
         return adjusted;
+    }
+
+    [[noreturn]] void throw_out_of_bounds(int index) const;
+
+    [[noreturn]] void throw_density_mismatch(size_t size) const;
+
+    /// @brief throws unless each sample of the series is exactly sizeof(T) bytes.
+    template<typename T>
+    void validate_density() const {
+        if (this->data_type().density() != sizeof(T)) [[unlikely]]
+            this->throw_density_mismatch(sizeof(T));
     }
 
     /// @brief Private copy constructor that performs a deep copy.
@@ -175,6 +185,7 @@ private:
         buffer(alloc(other.byte_cap())),
         time_range(other.time_range),
         alignment(other.alignment),
+        alignment_multiple(other.alignment_multiple),
         clock(other.clock) {
         memcpy(this->buffer.get(), other.buffer.get(), other.byte_size());
     }
@@ -191,6 +202,7 @@ private:
         buffer(other.buffer),
         time_range(other.time_range),
         alignment(other.alignment),
+        alignment_multiple(other.alignment_multiple),
         clock(other.clock) {}
 
     /// @brief division that wraps a signed minimum divided by -1, which would
@@ -269,7 +281,7 @@ private:
     __declspec(noinline)
 #endif
     void cast_and_apply_numeric_op(const T &rhs, Op op) const {
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             apply_numeric_op<double, T>(rhs, op);
         else if (dt == FLOAT32_T)
@@ -311,7 +323,7 @@ private:
         auto result = Series(this->data_type(), this->size());
         result.resize(this->size());
 
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             apply_binary_op_typed<double>(other, result, op);
         else if (dt == FLOAT32_T)
@@ -355,7 +367,7 @@ private:
         auto result = Series(BOOLEAN_T, this->size());
         result.resize(this->size());
 
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             apply_comparison_op_typed<double>(other, result, op);
         else if (dt == FLOAT32_T)
@@ -393,7 +405,7 @@ private:
         auto result = Series(this->data_type(), this->size());
         result.resize(this->size());
 
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             apply_unary_op_typed<double>(result, op);
         else if (dt == FLOAT32_T)
@@ -431,7 +443,7 @@ private:
         auto result = Series(BOOLEAN_T, this->size());
         result.resize(this->size());
 
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             apply_scalar_comparison_op_typed<double>(scalar, result, op);
         else if (dt == FLOAT32_T)
@@ -518,7 +530,7 @@ private:
         auto result = Series(this->data_type(), this->size());
         result.resize(this->size());
 
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             apply_reverse_scalar_op_typed<double>(scalar, result, op);
         else if (dt == FLOAT32_T)
@@ -581,6 +593,7 @@ public:
         buffer(std::move(other.buffer)),
         time_range(other.time_range),
         alignment(other.alignment),
+        alignment_multiple(other.alignment_multiple),
         clock(other.clock) {
         other.buffer = nullptr;
     }
@@ -596,6 +609,7 @@ public:
             this->buffer = std::move(other.buffer);
             time_range = other.time_range;
             alignment = other.alignment;
+            alignment_multiple = other.alignment_multiple;
             clock = other.clock;
             other.buffer = nullptr;
         }
@@ -850,6 +864,7 @@ private:
         sample_count(0),
         time_range(tr),
         alignment(pb.alignment()),
+        alignment_multiple(pb.alignment_multiple()),
         clock(pb.clock()) {
         // Calculate size based on data type
         if (!this->type.is_variable()) {
@@ -885,7 +900,7 @@ public:
         );
         this->ensure_exclusive();
         const auto adjusted = this->validate_bounds(index);
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         auto *base_ptr = this->buffer.get() + adjusted * dt.density();
 
         if (dt == FLOAT64_T) {
@@ -1031,9 +1046,9 @@ public:
     /// @param d the number or string to be written.
     /// @returns 1 if the sample was written, 0 if the series is at capacity and the
     /// sample was not written.
+    /// @throws std::runtime_error if a number is not as wide as a sample of the series.
     template<typename T>
     size_t write(const T &d) {
-        this->ensure_exclusive();
         if constexpr (
             std::is_same_v<T, std::string> || std::is_same_v<T, const char *> ||
             std::is_same_v<T, char *>
@@ -1042,6 +1057,7 @@ public:
                 throw std::runtime_error(
                     "cannot write a string to a series of a fixed-length data type"
                 );
+            this->ensure_exclusive();
 
             const char *str_data = nullptr;
             size_t str_len = 0;
@@ -1066,27 +1082,19 @@ public:
             this->sample_count++;
             this->capacity = this->sample_count;
             return 1;
-        } else if constexpr (std::is_same_v<T, TimeStamp>) {
-            if (this->size() >= this->cap()) return 0;
-            const auto v = d.nanoseconds();
-            auto *dest = reinterpret_cast<int64_t *>(
-                this->buffer.get() + this->size() * this->data_type().density()
-            );
-            *dest = v;
-            this->sample_count++;
-            return 1;
-        } else {
+        } else if constexpr (std::is_same_v<T, TimeStamp>)
+            return this->write(d.nanoseconds());
+        else {
             static_assert(
                 std::is_arithmetic_v<T>,
                 "generic argument to write must be a numeric type, string, or "
                 "TimeStamp"
             );
+            this->validate_density<T>();
             if (this->size() >= this->cap()) return 0;
-            const auto density = this->data_type().density();
-            auto *dest = reinterpret_cast<T *>(
-                this->buffer.get() + this->sample_count++ * density
-            );
-            *dest = d;
+            this->ensure_exclusive();
+            constexpr size_t width = sizeof(T);
+            memcpy(this->buffer.get() + this->sample_count++ * width, &d, width);
             return 1;
         }
     }
@@ -1188,6 +1196,8 @@ public:
     /// @brief accesses the number at the given index.
     /// @param index the index to get the number at. If negative, the index is
     /// treated as an offset from the end of the series.
+    /// @throws std::runtime_error if the index is out of bounds or if T is a number
+    /// that is not as wide as a sample of the series.
     template<typename T>
     [[nodiscard]] T at(const int &index) const {
         if constexpr (std::is_same_v<T, std::string>) {
@@ -1226,13 +1236,11 @@ public:
                 std::is_arithmetic_v<T>,
                 "template argument to at must be a numeric type or string"
             );
+            this->validate_density<T>();
             const auto adjusted = this->validate_bounds(index);
             T value;
-            memcpy(
-                &value,
-                this->buffer.get() + adjusted * this->data_type().density(),
-                this->data_type().density()
-            );
+            constexpr size_t width = sizeof(T);
+            memcpy(&value, this->buffer.get() + adjusted * width, width);
             return value;
         }
     }
@@ -1244,7 +1252,7 @@ public:
 
     /// @returns the value at the given index.
     [[nodiscard]] SampleValue at(const int &index) const {
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T) return this->at<double>(index);
         if (dt == FLOAT32_T) return this->at<float>(index);
         if (dt == INT64_T) return this->at<int64_t>(index);
@@ -1470,7 +1478,7 @@ public:
     /// @throws std::runtime_error if the data type of the series is not numeric.
     template<typename F>
     void map_inplace(F f) const {
-        const auto dt = this->data_type();
+        const auto &dt = this->data_type();
         if (dt == FLOAT64_T)
             map_numeric<double>(f);
         else if (dt == FLOAT32_T)
@@ -1732,22 +1740,34 @@ public:
         });
     }
 
-    /// @brief returns a one-sample series holding the last sample. Throws when empty.
-    [[nodiscard]] Series last() const {
-        const auto v = this->at(-1);
-        Series out = this->data_type().is_variable()
-                       ? Series(std::get<std::string>(v), this->data_type())
-                       : Series(v);
-        out.type = this->data_type();
-        const auto offset = static_cast<std::uint32_t>(this->size() - 1);
+    /// @brief returns sample i as a series of one sample, with the alignment of the
+    /// sample and the time range and clock of this series. A negative i counts from the
+    /// end.
+    /// @throws std::runtime_error when i is out of bounds.
+    [[nodiscard]] Series sample(const int i) const {
+        const auto offset = this->validate_bounds(i);
+        const auto &dt = this->data_type();
+        Series out(dt, 1);
+        if (dt.is_variable())
+            out.write(this->at<std::string>(i));
+        else
+            out.write(
+                reinterpret_cast<const std::uint8_t *>(this->data()) +
+                    (offset * dt.density()),
+                1
+            );
         out.alignment = Alignment(
             this->alignment.domain_index(),
-            this->alignment.sample_index() + offset
+            this->alignment.sample_index() + static_cast<std::uint32_t>(offset)
         );
         out.time_range = this->time_range;
+        out.alignment_multiple = this->alignment_multiple;
         out.clock = this->clock;
         return out;
     }
+
+    /// @brief returns a one-sample series holding the last sample. Throws when empty.
+    [[nodiscard]] Series last() const { return this->sample(-1); }
 
     /// @brief deep copies the series, including its buffer. This function
     /// should be called explicitly (as opposed to an implicit copy constructor) to
@@ -1799,6 +1819,7 @@ public:
                            : this->cached_byte_cap / this->type.density();
         this->time_range = src.time_range;
         this->alignment = src.alignment;
+        this->alignment_multiple = src.alignment_multiple;
         this->clock = src.clock;
     }
 

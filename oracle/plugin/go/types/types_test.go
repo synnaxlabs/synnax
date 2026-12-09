@@ -1335,7 +1335,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 			})
 		})
 
-		Context("schemas with the same file name", func() {
+		Context("schemas with the same filename", func() {
 			BeforeEach(func() {
 				loader.Add("schemas/x/color", `
 					@go output "x/go/color"

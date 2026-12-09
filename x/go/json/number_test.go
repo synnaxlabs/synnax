@@ -15,68 +15,51 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// integer is the result of ParsedNumber.Int64 or ParsedNumber.Uint64.
-type integer[T int64 | uint64] struct {
-	value T
-	ok    bool
-}
-
 var _ = Describe("ParseNumber", func() {
 	DescribeTable("Should hold a number as an integer only when it is one exactly",
-		func(text string, i integer[int64], u integer[uint64], f float64) {
+		func(text string, i *int64, u *uint64, f float64) {
 			n := MustSucceed(xjson.ParseNumber([]byte(text)))
 			v, ok := n.Int64()
-			Expect(integer[int64]{v, ok}).To(Equal(i))
+			Expect(ok).To(Equal(i != nil))
+			Expect(v).To(Equal(lo.FromPtr(i)))
 			w, ok := n.Uint64()
-			Expect(integer[uint64]{w, ok}).To(Equal(u))
+			Expect(ok).To(Equal(u != nil))
+			Expect(w).To(Equal(lo.FromPtr(u)))
 			Expect(n.Float64()).To(Equal(f))
 		},
-		Entry("a small integer", "3", integer[int64]{3, true},
-			integer[uint64]{3, true}, 3.0),
-		Entry("a whole decimal", "3.0", integer[int64]{3, true},
-			integer[uint64]{3, true}, 3.0),
-		Entry("a negative integer", "-3", integer[int64]{-3, true},
-			integer[uint64]{}, -3.0),
+		Entry("a small integer", "3", new(int64(3)), new(uint64(3)), 3.0),
+		Entry("a whole decimal", "3.0", new(int64(3)), new(uint64(3)), 3.0),
+		Entry("a negative integer", "-3", new(int64(-3)), nil, -3.0),
 		Entry("an integer past the precision of a float", "9007199254740993",
-			integer[int64]{past2To53, true}, integer[uint64]{past2To53, true},
-			9007199254740992.0),
-		Entry("a fraction that a float rounds away", "9007199254740993.5",
-			integer[int64]{}, integer[uint64]{}, 9007199254740994.0),
-		Entry("an integer past an int64", "18446744073709551615", integer[int64]{},
-			integer[uint64]{math.MaxUint64, true}, 18446744073709551615.0),
-		Entry("the smallest int64", "-9223372036854775808",
-			integer[int64]{math.MinInt64, true}, integer[uint64]{},
+			new(int64(past2To53)), new(uint64(past2To53)), 9007199254740992.0),
+		Entry("a fraction that a float rounds away", "9007199254740993.5", nil, nil,
+			9007199254740994.0),
+		Entry("an integer past an int64", "18446744073709551615", nil,
+			new(uint64(math.MaxUint64)), 18446744073709551615.0),
+		Entry("the smallest int64", "-9223372036854775808", new(int64(math.MinInt64)),
+			nil, -9223372036854775808.0),
+		Entry("an integer below an int64", "-9223372036854775809", nil, nil,
 			-9223372036854775808.0),
-		Entry("an integer below an int64", "-9223372036854775809", integer[int64]{},
-			integer[uint64]{}, -9223372036854775808.0),
-		Entry("an integer past a uint64", "1e20", integer[int64]{}, integer[uint64]{},
-			1e20),
-		Entry("negative zero", "-0.0", integer[int64]{0, true},
-			integer[uint64]{0, true}, math.Copysign(0, -1)),
-		Entry("a fraction", "2.5", integer[int64]{}, integer[uint64]{}, 2.5),
-		Entry("an integer negative zero", "-0", integer[int64]{0, true},
-			integer[uint64]{0, true}, 0.0),
-		Entry("a whole number with an exponent", "25e-1", integer[int64]{},
-			integer[uint64]{}, 2.5),
-		Entry("a decimal of several digits", "1234.5678", integer[int64]{},
-			integer[uint64]{}, 1234.5678),
-		Entry("the largest exact power of ten", "1e22", integer[int64]{},
-			integer[uint64]{}, 1e22),
-		Entry("a power of ten past the exact ones", "1e23", integer[int64]{},
-			integer[uint64]{}, 1e23),
-		Entry("a fraction past the exact powers of ten", "1e-23", integer[int64]{},
-			integer[uint64]{}, 1e-23),
-		Entry("more digits than a float holds", "0.30000000000000000001",
-			integer[int64]{}, integer[uint64]{}, 0.3),
-		Entry("a number below the smallest float", "1e-400", integer[int64]{},
-			integer[uint64]{}, 0.0),
-		Entry("the smallest exponent", "1e-1048576", integer[int64]{},
-			integer[uint64]{}, 0.0),
+		Entry("an integer past a uint64", "1e20", nil, nil, 1e20),
+		Entry("negative zero", "-0.0", new(int64(0)), new(uint64(0)),
+			math.Copysign(0, -1)),
+		Entry("a fraction", "2.5", nil, nil, 2.5),
+		Entry("an integer negative zero", "-0", new(int64(0)), new(uint64(0)), 0.0),
+		Entry("a whole number with an exponent", "25e-1", nil, nil, 2.5),
+		Entry("a decimal of several digits", "1234.5678", nil, nil, 1234.5678),
+		Entry("the largest exact power of ten", "1e22", nil, nil, 1e22),
+		Entry("a power of ten past the exact ones", "1e23", nil, nil, 1e23),
+		Entry("a fraction past the exact powers of ten", "1e-23", nil, nil, 1e-23),
+		Entry("more digits than a float holds", "0.30000000000000000001", nil, nil,
+			0.3),
+		Entry("a number below the smallest float", "1e-400", nil, nil, 0.0),
+		Entry("the smallest exponent", "1e-1048576", nil, nil, 0.0),
 	)
 
 	DescribeTable("Should reject text that is not a number",
@@ -152,10 +135,7 @@ var _ = Describe("AppendFloat", func() {
 			))
 		},
 		Entry("NaN", math.NaN(), "NaN is not a JSON number: validation error"),
-		Entry(
-			"infinity",
-			math.Inf(1),
-			"Infinity is not a JSON number: validation error",
-		),
+		Entry("infinity", math.Inf(1),
+			"Infinity is not a JSON number: validation error"),
 	)
 })

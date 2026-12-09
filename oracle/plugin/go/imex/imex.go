@@ -55,8 +55,8 @@ import (
 
 // Options configures the imex plugin output.
 type Options struct {
-	// FileNamePattern is the basename written for each output package.
-	FileNamePattern string
+	// FilenamePattern is the basename written for each output package.
+	FilenamePattern string
 	// RuntimeImportPath is the Go package supplying the Version type, Envelope, Ladder,
 	// DecodeBlob, and NewErrUnsupportedVersion the generated files call. Its package
 	// name must be imex — the templates qualify every call with that identifier.
@@ -71,7 +71,7 @@ type Options struct {
 // service package.
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern:    "imex.gen.go",
+		FilenamePattern:    "imex.gen.go",
 		RuntimeImportPath:  "github.com/synnaxlabs/synnax/pkg/service/imex",
 		ResourceImportPath: "github.com/synnaxlabs/synnax/pkg/service/resource",
 	}
@@ -184,7 +184,7 @@ func (p *Plugin) stale(req *plugin.Request, emitted []plugin.File) ([]string, er
 	}
 	paths := slices.Sorted(maps.Keys(candidates))
 	for i, dir := range paths {
-		paths[i] = dir + "/" + p.options.FileNamePattern
+		paths[i] = dir + "/" + p.options.FilenamePattern
 	}
 	return paths, nil
 }
@@ -318,7 +318,7 @@ func (p *Plugin) generatePackage(
 		return err
 	}
 	resp.Files = append(resp.Files, plugin.File{
-		Path:    outputPath + "/versions/" + p.options.FileNamePattern,
+		Path:    outputPath + "/versions/" + p.options.FilenamePattern,
 		Content: buf.Bytes(),
 	})
 	if targets[0].body || targets[0].hand {
@@ -349,7 +349,7 @@ func (p *Plugin) generateVersion(
 		return err
 	}
 	resp.Files = append(resp.Files, plugin.File{
-		Path:    dir + "/" + p.options.FileNamePattern,
+		Path:    dir + "/" + p.options.FilenamePattern,
 		Content: buf.Bytes(),
 	})
 	return nil
@@ -386,7 +386,7 @@ func (p *Plugin) generateExport(
 		return err
 	}
 	resp.Files = append(resp.Files, plugin.File{
-		Path:    outputPath + "/" + p.options.FileNamePattern,
+		Path:    outputPath + "/" + p.options.FilenamePattern,
 		Content: buf.Bytes(),
 	})
 	return nil

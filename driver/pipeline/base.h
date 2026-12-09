@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -16,6 +17,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/errors/errors.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/thread/thread.h"
@@ -27,11 +29,22 @@ class Base {
     /// @brief guards thread while start() assigns it, as the new thread can read it in
     /// stop() before the assignment completes.
     std::mutex thread_mu;
+    /// @brief serializes joins of thread, as two stops can run at once.
+    std::mutex join_mu;
     /// @brief the name to assign to the pipeline thread.
     std::string thread_name;
+    /// @brief guards opening, so that stop cancels an open that start_open began.
+    std::mutex open_mu;
+    /// @brief the canceler of the open in progress, or null between opens.
+    std::shared_ptr<freighter::Canceler> opening;
+
+    void join() {
+        std::lock_guard lock(this->join_mu);
+        if (this->thread.joinable()) this->thread.join();
+    }
 
     void run_internal() {
-        if (!this->thread_name.empty()) x::thread::set_name(this->thread_name.c_str());
+        if (!this->thread_name.empty()) x::thread::set_name(this->thread_name);
         try {
             this->run();
         } catch (const std::exception &e) {
@@ -58,15 +71,40 @@ protected:
         thread_name(std::move(thread_name)), breaker(breaker_config) {}
 
     /// @brief backs off after a request to the Core fails with err. Waits with no
-    /// retry limit while the Core is unreachable, and within the limit for any other
-    /// temporarily unavailable error.
+    /// retry limit for a transient error, and for an interrupted one when resendable.
+    /// @param resendable whether the retry is safe to send twice. A streamer reopen is,
+    /// but an acquisition pipeline writes the failed frame again.
     /// @returns true if the pipeline should retry, false if it should stop.
-    bool wait_for_core(const x::errors::Error &err) {
-        if (synnax::errors::is_unreachable(err))
-            return this->breaker.wait_unlimited(err);
-        return synnax::errors::is_temporarily_unavailable(err) &&
-               this->breaker.wait(err);
+    bool wait_for_core(const x::errors::Error &err, const bool resendable = false) {
+        const auto kind = synnax::errors::classify(err);
+        const bool retries = kind == synnax::errors::Kind::TRANSIENT ||
+                             (resendable && kind == synnax::errors::Kind::INTERRUPTED);
+        // A stopped pipeline exits, so it shows no wait.
+        if (!retries || !this->breaker.running()) return false;
+        this->waiting(err);
+        return this->breaker.wait_unlimited(err);
     }
+
+    /// @brief returns the canceler for one open. A stop cancels it until end_open runs,
+    /// and it starts cancelled when the pipeline already stopped.
+    std::shared_ptr<freighter::Canceler> start_open() {
+        std::lock_guard lock(this->open_mu);
+        this->opening = std::make_shared<freighter::Canceler>();
+        if (!this->breaker.running()) this->opening->cancel();
+        return this->opening;
+    }
+
+    /// @brief ends the open that start_open began.
+    /// @returns true if a stop cancelled the open.
+    bool end_open() {
+        std::lock_guard lock(this->open_mu);
+        const auto cancelled = this->opening->is_cancelled();
+        this->opening.reset();
+        return cancelled;
+    }
+
+    /// @brief called by wait_for_core before each wait for the Core after err.
+    virtual void waiting(const x::errors::Error &err) {}
 
     /// @brief unblocks a pipeline thread that waits in a call the breaker cannot wake,
     /// such as a hardware read. Called by a stop() from another thread that stops the
@@ -88,7 +126,7 @@ public:
     /// start() since the pipeline was last stopped.
     /// @returns false otherwise.
     virtual bool start() {
-        if (!this->breaker.running() && this->thread.joinable()) this->thread.join();
+        if (!this->breaker.running()) this->join();
         if (!this->breaker.start()) return false;
         std::lock_guard lock(this->thread_mu);
         this->thread = std::thread(&Base::run_internal, this);
@@ -113,8 +151,14 @@ public:
                 !this->thread.joinable())
                 return stopped;
         }
-        if (stopped) this->interrupt();
-        this->thread.join();
+        if (stopped) {
+            {
+                std::lock_guard lock(this->open_mu);
+                if (this->opening != nullptr) this->opening->cancel();
+            }
+            this->interrupt();
+        }
+        this->join();
         return stopped;
     }
 

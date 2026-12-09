@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package migrations gives the ordered Gorp migrations that move stored users from
+// legacy permissions to roles, and stored built-in roles to their fixed keys.
 package migrations
 
 import (
@@ -14,6 +16,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/builtin"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/access/rbac/migrations/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/access/rbac/migrations/v1"
+	v2 "github.com/synnaxlabs/synnax/pkg/service/access/rbac/migrations/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -44,5 +47,6 @@ func New(cfg Config) []gorp.Migration {
 			Policy: cfg.Policy,
 			Owner:  cfg.Builtin.OwnerKey,
 		}),
+		v2.NewMigration(v2.MigrationConfig{Role: cfg.Role, Policy: cfg.Policy}),
 	}
 }

@@ -103,6 +103,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/group/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,
@@ -336,13 +337,15 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
     apply?.();
   }
 
-  private async execRetrieve(req: z.input<typeof retrieveRequestZ>): Promise<Group[]> {
+  private async execRetrieve(
+    req: z.input<typeof retrieveRequestZ>,
+  ): Promise<query.Answer<Group>> {
     const res = await this.cfg.unary.send(
       "/group/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.groups;
+    return { records: res.groups, seq: res.seq };
   }
 }

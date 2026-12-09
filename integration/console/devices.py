@@ -43,6 +43,7 @@ class DevicesClient(ResourceClient):
 
     RACK_PREFIX = "rack:"
     DEVICE_PREFIX = "device:"
+    MODBUS_SERVER_PREFIX = "modbus_server:"
 
     def __init__(self, *, layout: LayoutClient, client: sy.Synnax):
         super().__init__(layout)
@@ -120,35 +121,36 @@ class DevicesClient(ResourceClient):
         self.layout.delete_with_confirmation(rack_item)
         self.wait_for_rack_removed(name)
 
-    def copy_rack_properties(self, name: str) -> sy.Rack:
-        """Copy a rack's properties to the clipboard and return them.
+    def copy_rack_as_json(self, name: str) -> sy.Rack:
+        """Copy a rack to the clipboard as JSON and return it.
 
         :param name: Name of the rack.
         :returns: The copied rack.
         """
         self.show_toolbar()
         rack_item = self._get_item(self.RACK_PREFIX, name)
-        self.ctx_menu.action(rack_item, "Copy properties")
+        self.ctx_menu.action(rack_item, "Copy as JSON")
         return sy.Rack.model_validate_json(self.layout.read_clipboard())
 
     def _ensure_device_visible(self, name: str) -> Locator | None:
-        """Expand ancestor nodes so a device becomes visible in the tree.
+        """Expand ancestor nodes so a device or a Modbus server becomes visible in the
+        tree.
 
-        Uses the Python client to look up the device's ancestry, then
-        expands nodes in order: rack → groups → parent chassis → groups.
+        Uses the Python client to look up the item's rack, then expands nodes in
+        order: rack → groups → parent chassis → groups.
 
-        :param name: Name of the device.
-        :returns: The Locator if the device is now visible, None otherwise.
+        :param name: Name of the device or Modbus server.
+        :returns: The Locator if the item is now visible, None otherwise.
         """
         self.show_toolbar()
-        item = self.tree.find_by_name(self.DEVICE_PREFIX, name, exact=False)
+        item = self._find_device_or_server(name)
         if item is not None:
             return item
-        device = self.client.devices.retrieve(name=name, ignore_not_found=True)
-        if device is None:
+        rack_key = self._retrieve_rack_key(name)
+        if rack_key is None:
             return None
-        # Expand the rack that owns this device, waiting for it to appear.
-        rack = self.client.racks.retrieve(device.rack)
+        # Expand the rack that owns this item, waiting for it to appear.
+        rack = self.client.racks.retrieve(rack_key)
         rack_item = self.tree.find_by_name(self.RACK_PREFIX, rack.name, exact=False)
         if rack_item is None:
             self.layout.page.locator(f"div[id^='{self.RACK_PREFIX}']").filter(
@@ -163,16 +165,33 @@ class DevicesClient(ResourceClient):
             f"div[id^='{self.DEVICE_PREFIX}']"
         ).all()
         for item in chassis_items:
-            if item.is_visible() and not self.tree.is_expanded(item):
+            if item.is_visible():
                 self.tree.expand(item)
         self._expand_visible_groups()
-        return self.tree.find_by_name(self.DEVICE_PREFIX, name, exact=False)
+        return self._find_device_or_server(name)
+
+    def _find_device_or_server(self, name: str) -> Locator | None:
+        """Find a visible device or Modbus server item by name."""
+        for prefix in (self.DEVICE_PREFIX, self.MODBUS_SERVER_PREFIX):
+            item = self.tree.find_by_name(prefix, name, exact=False)
+            if item is not None:
+                return item
+        return None
+
+    def _retrieve_rack_key(self, name: str) -> int | None:
+        """Return the rack of the device or Modbus server named name, or None if
+        neither exists."""
+        device = self.client.devices.retrieve(name=name, ignore_not_found=True)
+        if device is not None:
+            return device.rack
+        servers = self.client.modbus.servers.retrieve(name=[name])
+        return servers[0].rack if servers else None
 
     def _expand_visible_groups(self) -> None:
         """Expand all visible collapsed group nodes."""
         groups = self.layout.page.locator("div[id^='group:']").all()
         for g in groups:
-            if g.is_visible() and not self.tree.is_expanded(g):
+            if g.is_visible():
                 self.tree.expand(g)
 
     def get(self, name: str) -> Locator:
@@ -326,8 +345,7 @@ class DevicesClient(ResourceClient):
         self.expand(parent_name)
         for _ in range(5):
             parent = self.get(parent_name)
-            if not self.tree.is_expanded(parent):
-                self.tree.expand(parent)
+            self.tree.expand(parent)
             names = self.tree.list_nested_names(parent, prefix=self.DEVICE_PREFIX)
             if names:
                 return names
@@ -451,15 +469,15 @@ class DevicesClient(ResourceClient):
             action=action,
         )
 
-    def copy_properties(self, name: str) -> sy.Device:
-        """Copy a device's properties to the clipboard and return them.
+    def copy_as_json(self, name: str) -> sy.Device:
+        """Copy a device to the clipboard as JSON and return it.
 
         :param name: Name of the device.
         :returns: The copied device.
         """
         self.show_toolbar()
         device_item = self.get(name)
-        self.ctx_menu.action(device_item, "Copy properties")
+        self.ctx_menu.action(device_item, "Copy as JSON")
         return sy.Device.model_validate_json(self.layout.read_clipboard())
 
     def change_identifier(self, name: str, new_identifier: str) -> None:

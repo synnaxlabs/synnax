@@ -9,16 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import { Custom } from "@/schematic/node/common/custom";
+import { create } from "@/schematic/node/pumps/create";
 import svg from "@/schematic/node/pumps/LiquidRing.svg?raw";
 
-export const SYMBOL: schematic.symbol.Spec = Custom.createBuiltIn({
-  family: "pump",
-  svg,
-  handles: [
-    { key: "1", position: { x: 0.0455, y: 0.5 }, orientation: "left" },
-    { key: "2", position: { x: 0.9545, y: 0.5 }, orientation: "right" },
-    { key: "3", position: { x: 0.5, y: 0.0455 }, orientation: "top" },
-    { key: "4", position: { x: 0.5, y: 0.9545 }, orientation: "bottom" },
-  ],
-});
+export const SYMBOL: schematic.symbol.Spec = create(svg, 0.0455);

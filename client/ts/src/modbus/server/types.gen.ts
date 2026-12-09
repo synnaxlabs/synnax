@@ -21,6 +21,10 @@ export const WRITE_FUNCTIONS = ["multiple", "single"] as const;
 export const writeFunctionZ = z.enum(WRITE_FUNCTIONS);
 export type WriteFunction = z.infer<typeof writeFunctionZ>;
 
+export const ORDER_FIELDS = ["name"] as const;
+export const orderFieldZ = z.enum(ORDER_FIELDS);
+export type OrderField = z.infer<typeof orderFieldZ>;
+
 export const PARITYS = ["none", "even", "odd"] as const;
 export const parityZ = z.enum(PARITYS);
 export type Parity = z.infer<typeof parityZ>;
@@ -111,19 +115,23 @@ export interface BaseLocation extends z.infer<typeof baseLocationZ> {}
 /** Stats holds the request counters of a server. */
 export const statsZ = z.object({
   /** requests is the number of requests tried, retries included. */
-  requests: z.number().default(0),
+  requests: z.int().nonnegative().default(0),
   /** retries is the number of requests tried again after a temporary error. */
-  retries: z.number().default(0),
+  retries: z.int().nonnegative().default(0),
   /** timeouts is the number of requests that the unit did not answer in time. */
-  timeouts: z.number().default(0),
+  timeouts: z.int().nonnegative().default(0),
   /** exceptions is the number of requests answered with an exception. */
-  exceptions: z.number().default(0),
+  exceptions: z.int().nonnegative().default(0),
   /** lastResponse is the time from sending the last answered request to its reply. */
   lastResponse: telem.timeSpanZ.default(TimeSpan.ZERO),
   /** maxResponse is the longest time from sending a request to its reply. */
   maxResponse: telem.timeSpanZ.default(TimeSpan.ZERO),
 });
 export interface Stats extends z.infer<typeof statsZ> {}
+
+/** Order is a sort of servers. */
+export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
@@ -269,26 +277,17 @@ export type Where = {
   name?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
 };
-export const whereZ: z.ZodType<Where> = z.strictObject({
-  /** and matches when every child matches. */
-  get and() {
-    return zod.nullToUndefined(whereZ.array());
+export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
+  {
+    /** key selects by key. */
+    key: filter.setZ(keyZ).optional(),
+    /** name selects by name. */
+    name: filter.stringZ.optional(),
+    /** rack selects by rack. */
+    rack: filter.setZ(rack.keyZ).optional(),
   },
-  /** or matches when any child matches. */
-  get or() {
-    return zod.nullToUndefined(whereZ.array());
-  },
-  /** not matches when the child does not match. */
-  get not() {
-    return whereZ.optional();
-  },
-  /** key selects by key. */
-  key: filter.setZ(keyZ).optional(),
-  /** name selects by name. */
-  name: filter.stringZ.optional(),
-  /** rack selects by rack. */
-  rack: filter.setZ(rack.keyZ).optional(),
-});
+  () => whereZ,
+);
 
 /**
  * Cursor is a position in an order of servers: the sort value and the key of a server.
@@ -296,6 +295,8 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
 export const cursorZ = z.object({
   /** key is the key of the server at the position. */
   key: keyZ,
+  /** name is the name of the server at the position, when the order sorts by it. */
+  name: z.string().optional(),
 });
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
@@ -403,15 +404,13 @@ export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
 
 /** RetrieveRequest is a request to retrieve servers. */
-export const retrieveRequestZ = z.strictObject({
-  /** where selects the servers to retrieve. An absent where selects all of them. */
-  where: whereZ.optional(),
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the servers that match the term, closest match first. */
   searchTerm: z.string().optional(),
+  /** order sorts the servers. An absent order returns them in no set order. */
+  order: orderZ.optional(),
   /** after starts the servers strictly past this position in their order. */
   after: cursorZ.optional(),
-  /** limit is the most servers to return. */
-  limit: z.uint32().optional(),
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
@@ -466,7 +465,7 @@ export interface Server extends z.infer<typeof serverZ> {}
 export interface New extends z.input<typeof serverZ> {}
 
 /** RetrieveResponse holds the servers a RetrieveRequest selects. */
-export const retrieveResponseZ = z.object({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** servers are the servers the request selects. */
   servers: serverZ.array().default(() => []),
 });

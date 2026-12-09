@@ -21,10 +21,15 @@ import (
 
 var _ = Describe("CheapIs", func() {
 	var (
-		errBase    = errors.New("base")
-		errChild   = errors.Wrap(errBase, "child")
-		errUnknown = errors.New("unknown")
+		errBase    error
+		errChild   error
+		errUnknown error
 	)
+	BeforeEach(func() {
+		errBase = errors.New("base")
+		errChild = errors.Wrap(errBase, "child")
+		errUnknown = errors.New("unknown")
+	})
 
 	Describe("sentinel matching", func() {
 		It("Should match a sentinel against itself", func() {
@@ -98,8 +103,12 @@ var _ = Describe("CheapIs", func() {
 	})
 
 	Describe("zero allocations", func() {
-		sentinel := errors.New("sentinel")
-		wrapped := errors.Wrap(errors.Wrap(sentinel, "inner"), "outer")
+		var sentinel error
+		var wrapped error
+		BeforeEach(func() {
+			sentinel = errors.New("sentinel")
+			wrapped = errors.Wrap(errors.Wrap(sentinel, "inner"), "outer")
+		})
 		It("Should not allocate when matching a wrapped sentinel", func() {
 			Expect(testing.AllocsPerRun(100, func() {
 				errors.CheapIs(wrapped, sentinel)

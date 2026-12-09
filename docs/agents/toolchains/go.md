@@ -121,6 +121,15 @@ This generalizes: wrap the best-fitting existing general-purpose error
 instead of a fresh one-off. Introduce a new error type only when none fits, and justify
 it in conversation, not a comment.
 
+<!-- R-809a7c ruled Q2149 -->
+
+- A check that finds validation problems SHOULD return them as path errors, which
+  clients already decode.
+
+<!-- R-e7f177 ruled Q2149 -->
+
+- A validation message SHOULD state the limit plainly, never with the word "legacy".
+
 ### Rule 5: No throwaway debug scripts
 
 Never create ad-hoc `main` packages or scratch files to explore behavior. Write a
@@ -134,9 +143,9 @@ Identified by `Code generated ... DO NOT EDIT.` headers and `.gen.` / `_gen` suf
 Edit the source `.oracle` schema in `/schemas/` instead, then run `oracle sync` — always
 installing first via `./oracle/install.sh`, the only blessed install method (see
 `oracle/AGENTS.md` Sync Workflow). If the schema language can't express the change,
-investigate the generator in `/oracle/` (`analyzer/`, `formatter/`, `resolution/`,
-`exec/`), describe the gap and blast radius, and wait for user approval before touching
-it.
+investigate the generator in `/oracle/` (`analyzer/`, `resolution/`, `pipeline/`,
+`codegen/`, `plugin/`), describe the gap and blast radius, and wait for user approval
+before touching it.
 
 ### Rule 7: `any`, never `interface{}`
 
@@ -198,8 +207,8 @@ structure: `Describe`/`Context`/`It`/`Specify`; `Ordered` for sequential executi
 `ShouldNotLeakGoroutines()`. Utilities from `github.com/synnaxlabs/x/testutil`:
 `MustSucceed`, `MustSucceed2`, `MustBeOk`, `MustOpen`, `DeferClose`.
 
-These rules are defaults (root `AGENTS.md`, "How rules work"). Break one only with a
-deviation record.
+These are SHOULD rules (root `AGENTS.md`, "How rules work"). When you break one, write
+the case in the plan or PR.
 
 ### Rule 1: Unwrap `(T, error)` with `MustSucceed` / `MustSucceed2`
 
@@ -284,15 +293,14 @@ package, move its logic into a package that `main` imports.
 
 ### Rule 10: Every suite wires goroutine leak detection
 
-Every `*_suite_test.go` must call one of the two leak checkers from
-`github.com/synnaxlabs/x/testutil`:
+Every `*_suite_test.go` must call the leak checkers from
+`github.com/synnaxlabs/x/testutil`. The `goroutineleak` linter enforces both:
 
 - `var _ = ShouldNotLeakGoroutinesPerSpec()` at file scope (bottom of the file, after
-  `RunSpecs`) — the default. Snapshots goroutines before each spec and asserts none leak
-  after, catching leaks with per-spec precision.
-- `ShouldNotLeakGoroutines()` called inside `BeforeSuite` — only when the suite needs a
-  single suite-wide snapshot (e.g. shared expensive setup whose goroutines shouldn't
-  count as steady-state per spec).
+  `RunSpecs`). Snapshots goroutines before each spec and asserts none leak after,
+  catching leaks with per-spec precision.
+- `ShouldNotLeakGoroutines()` as the first statement of every `BeforeSuite` and
+  `BeforeAll`, so the snapshot is taken before the node creates its fixtures.
 
 ```go
 func TestChannel(t *testing.T) {

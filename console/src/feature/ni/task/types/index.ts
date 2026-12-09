@@ -375,16 +375,12 @@ export const deployAnalogReadConfigZ = ni.analogReadConfigZ
   })
   .check(Task.validateStreamRate);
 
-const analogReadStatusDataZ = z
-  .object({ errors: z.array(z.object({ message: z.string(), path: z.string() })) })
-  .nullish();
-
 export const ANALOG_READ_TYPE = `${PREFIX}_analog_read`;
 
 export const ANALOG_READ_SCHEMAS = {
   type: z.literal(ANALOG_READ_TYPE),
   config: analogReadConfigZ,
-  statusData: analogReadStatusDataZ,
+  statusData: Task.fieldErrorsZ.nullish(),
 } as const satisfies task.Schemas;
 
 export type AnalogReadSchemas = typeof ANALOG_READ_SCHEMAS;
@@ -425,12 +421,12 @@ export const analogWriteConfigZ = ni.analogWriteConfigZ.extend({
 });
 
 export const deployAnalogWriteConfigZ = analogWriteConfigZ.extend({
-  device: Task.deviceKeyZ,
   stateRate: deployStateRateZ,
   channels: z
     .array(aoChannelZ)
     .check(Task.validateWriteChannels)
-    .check(Task.validateEnabledChannel),
+    .check(Task.validateEnabledChannel)
+    .check(Task.validateChannelDevices),
 });
 
 export const ANALOG_WRITE_TYPE = `${PREFIX}_analog_write`;
@@ -448,11 +444,11 @@ export const digitalReadConfigZ = ni.digitalReadConfigZ;
 export const deployDigitalReadConfigZ = ni.digitalReadConfigZ
   .extend({
     ...deployReadRateShape,
-    device: Task.deviceKeyZ,
     channels: z
       .array(ni.diChannelZ)
       .check(Task.validateReadChannels)
-      .check(Task.validateEnabledChannel),
+      .check(Task.validateEnabledChannel)
+      .check(Task.validateChannelDevices),
   })
   .check(Task.validateStreamRate);
 
@@ -469,12 +465,12 @@ export type DigitalReadSchemas = typeof DIGITAL_READ_SCHEMAS;
 export const digitalWriteConfigZ = ni.digitalWriteConfigZ;
 
 export const deployDigitalWriteConfigZ = ni.digitalWriteConfigZ.extend({
-  device: Task.deviceKeyZ,
   stateRate: deployStateRateZ,
   channels: z
     .array(ni.doChannelZ)
     .check(Task.validateWriteChannels)
-    .check(Task.validateEnabledChannel),
+    .check(Task.validateEnabledChannel)
+    .check(Task.validateChannelDevices),
 });
 
 export const DIGITAL_WRITE_TYPE = `${PREFIX}_digital_write`;

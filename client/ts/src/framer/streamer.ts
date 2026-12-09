@@ -30,17 +30,17 @@ const reqZ = z.object({
   missedRequested: z.boolean().optional(),
 });
 
-/**
- * Request interface for streaming frames from a Synnax cluster.
- * Contains the keys of channels to stream from and a downsample factor.
- */
+/** A request that opens or updates a streamer on the Core. */
 export interface StreamerRequest extends z.infer<typeof reqZ> {}
 
 const resZ = z.object({
   frame: frameZ,
   /** Marks the empty response that answers a request with ackRequested set. */
   ack: z.boolean().optional(),
-  /** Marks the empty response the Core sends after it drops frames for the streamer. */
+  /**
+   * Marks the empty response the Core sends after it drops frames for the streamer or
+   * after the caller's access changes.
+   */
   missed: z.boolean().optional(),
   /** Maps each channel that lost samples in a missed marker to their time range. */
   missedRanges: z
@@ -52,8 +52,8 @@ const resZ = z.object({
 });
 
 /**
- * Response interface for streaming frames from a Synnax cluster.
- * Contains a frame of telemetry data.
+ * A response from the Core to a streamer: a frame of telemetry, an ack, or a missed
+ * marker.
  */
 export interface StreamerResponse extends z.infer<typeof resZ> {}
 
@@ -87,9 +87,11 @@ export const streamerConfigZ = intermediateStreamerConfigZ.or(
 /** Callbacks a streamer config can carry beside its schema fields. */
 export interface StreamerCallbacks {
   /**
-   * Called when the Core drops frames because the streamer fell behind. The changes
-   * in those frames never arrive, so state built from the stream must be read again.
-   * Called once for each run of drops. The stream continues.
+   * Called when the streamer misses changes, because the Core dropped frames when the
+   * streamer fell behind or because the caller's access changed. The missed changes
+   * never arrive, so state built from the stream must be read again. Called once for
+   * each run of drops, and once each time the Core finds that the access changed, which
+   * can cover several access changes. The stream continues.
    * @param ranges - Maps each channel that lost samples to their time range. The zero
    * range means the time of the lost samples is unknown. Undefined when the Core sends
    * no ranges.
@@ -100,7 +102,7 @@ export interface StreamerCallbacks {
 /** Receives a missed marker. See {@link StreamerCallbacks.onMissed}. */
 export type MissedHandler = (ranges?: Map<channel.Key, TimeRange>) => void;
 
-/** Config for a streamer. Pass it to `client.telem.openStreamer`. */
+/** Config for a streamer. Pass it to `client.openStreamer`. */
 export type StreamerConfig =
   | (z.input<typeof intermediateStreamerConfigZ> & StreamerCallbacks)
   | z.input<typeof channel.paramsZ>;

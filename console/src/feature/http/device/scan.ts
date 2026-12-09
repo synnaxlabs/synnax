@@ -7,16 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { task } from "@synnaxlabs/client";
+import { icd, type task } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
 import { z } from "zod";
 
 export const SCAN_TYPE = "http_scan";
 
-export const TEST_CONNECTION_COMMAND_TYPE = "test_connection";
+/** Sends the request of a read endpoint once. Its reply holds the response's shape. */
+export const SAMPLE_COMMAND_TYPE = "sample";
 
 export const SCAN_SCHEMAS = {
   type: z.literal(SCAN_TYPE),
   config: record.nullishToEmpty(),
-  statusData: z.null().optional(),
+  statusData: icd.shapesResponseZ.nullish(),
 } as const satisfies task.Schemas;

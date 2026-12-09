@@ -83,12 +83,14 @@ export const TankForm = ({
   showStrokeWidth = false,
   showFillTab = false,
 }: TankFormProps): ReactElement => {
-  const style = (
-    <Base.Sections x>
-      <Base.Section title="Label">
-        <Label.Form path={path.label} />
-        <Orientation.Field path={path} hideInner showOuterCenter label="Position" />
-      </Base.Section>
+  const label = (
+    <Base.Section title="Label">
+      <Label.Form path={path.label} />
+      <Orientation.Field path={path} hideInner showOuterCenter label="Position" />
+    </Base.Section>
+  );
+  const appearance = (
+    <>
       <Base.Section title="Appearance">
         <Form.ColorField path={path.strokeColor} label="Stroke" />
         <Form.FillField />
@@ -113,12 +115,27 @@ export const TankForm = ({
           inputProps={Form.DIMENSIONS_INPUT_PROPS}
         />
       </Base.Section>
-    </Base.Sections>
+    </>
   );
-  if (!showFillTab) return style;
+  if (!showFillTab)
+    return (
+      <Base.Sections x>
+        {label}
+        {appearance}
+      </Base.Sections>
+    );
   return (
-    <Properties.Tabs tabs={["style", "fill"]} tab={tab} onTabChange={onTabChange}>
-      <Tabs.Content itemKey="style">{style}</Tabs.Content>
+    <Properties.Tabs
+      tabs={["style", "label", "fill"]}
+      tab={tab}
+      onTabChange={onTabChange}
+    >
+      <Tabs.Content itemKey="style">
+        <Base.Sections x>{appearance}</Base.Sections>
+      </Tabs.Content>
+      <Tabs.Content itemKey="label">
+        <Base.Sections x>{label}</Base.Sections>
+      </Tabs.Content>
       <Tabs.Content itemKey="fill">
         <FillForm />
       </Tabs.Content>

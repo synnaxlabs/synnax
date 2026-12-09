@@ -51,13 +51,11 @@ func AnyFromPBAny(a *anypb.Any) (any, error) {
 		return nil, err
 	}
 
-	// Convert the proto message to JSON
 	jsonBytes, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(msg)
 	if err != nil {
 		return nil, err
 	}
 
-	// Parse JSON into a map
 	var result map[string]any
 	if err := json.Unmarshal(jsonBytes, &result); err != nil {
 		return nil, err

@@ -17,9 +17,16 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
-        "//client/cpp/device",
-        "//client/cpp/icd",
+        "//client/cpp/bus",
         "//client/cpp/task",
+        "//client/cpp/tcp/server",
         "//x/cpp/json",
     ],
+)
+
+cc_library(
+    name = "client",
+    hdrs = ["client.h"],
+    visibility = ["//visibility:public"],
+    deps = ["//client/cpp/tcp/server"],
 )

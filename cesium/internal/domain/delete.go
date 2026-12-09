@@ -67,11 +67,12 @@ func (db *DB) Delete(
 	ctx, span := db.cfg.T.Bench(ctx, "Delete")
 	defer span.End()
 
+	// Pin before the check, so that a Drop in between holds its free for this call.
+	db.resourceCount.Add(1)
+	defer db.unpin()
 	if db.closed.Load() {
 		return nil, ErrDBClosed
 	}
-	db.resourceCount.Add(1)
-	defer db.resourceCount.Add(-1)
 
 	// Ensure that there cannot be deletion operations on the index between index lookup
 	// as that would invalidate the offsets. However, we cannot lock the index as a
@@ -223,7 +224,6 @@ func (idx *index) unprotectedSplice(
 	tr telem.TimeRange,
 ) (revealed []telem.TimeRange) {
 	newPointers := make([]pointer, 0)
-	// Calculate size of removed pointers.
 	var removedSize int64
 	for i := start.position; i <= end.position; i++ {
 		removedSize += int64(idx.mu.pointers[i].size)
@@ -234,7 +234,6 @@ func (idx *index) unprotectedSplice(
 		}
 	}
 
-	// Remove old pointers.
 	idx.mu.pointers = append(
 		idx.mu.pointers[:start.position],
 		idx.mu.pointers[end.position+1:]...,
@@ -262,7 +261,6 @@ func (idx *index) unprotectedSplice(
 		})
 	}
 
-	// Calculate size of new partial pointers and update totalSize.
 	var addedSize int64
 	for _, p := range newPointers {
 		addedSize += int64(p.size)
@@ -285,11 +283,12 @@ func (db *DB) GarbageCollect(ctx context.Context) error {
 	_, span := db.cfg.T.Bench(ctx, "garbage_collect")
 	defer span.End()
 
+	// Pin before the check, so that a Drop in between holds its free for this call.
+	db.resourceCount.Add(1)
+	defer db.unpin()
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
-	db.resourceCount.Add(1)
-	defer db.resourceCount.Add(-1)
 
 	if err := db.fc.gcWriters(); err != nil {
 		return span.Error(err)
@@ -324,6 +323,10 @@ func (db *DB) GarbageCollect(ctx context.Context) error {
 	var collected bool
 	for fileKey := 1; fileKey <= int(db.fc.counter.Value()); fileKey++ {
 		s, err := db.cfg.FS.Stat(fileKeyToName(uint16(fileKey)))
+		// A crash or a failed open after the counter moves leaves a key with no file.
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return span.Error(err)
 		}
@@ -527,8 +530,8 @@ func resolvePointerOffset(
 	return 0, false
 }
 
-// validateDelete returns an error if the deletion request is invalid. In addition, it
-// returns true if there is some data to be deleted (i.e. deleting nothing).
+// validateDelete returns an error if the deletion request is invalid, and false when it
+// deletes no data.
 func validateDelete(start, end *deleteBound, idx *index) (bool, error) {
 	var (
 		startPosition, endPosition = start.position, end.position

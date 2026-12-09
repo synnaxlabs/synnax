@@ -138,6 +138,39 @@ var _ = Describe("RecordFields", func() {
 		Expect(ok).To(BeFalse())
 	})
 
+	It("Should apply the type arguments of a union's generic base", func() {
+		Expect(table.Add(resolution.Type{
+			Name:          "Generic",
+			QualifiedName: "test.Generic",
+			Namespace:     "test",
+			Form: resolution.StructForm{
+				TypeParams: []resolution.TypeParam{{Name: "T"}},
+				Fields: []resolution.Field{
+					{
+						Name: "value",
+						Type: resolution.TypeRef{
+							TypeParam: &resolution.TypeParam{Name: "T"},
+						},
+					},
+				},
+			},
+		})).To(Succeed())
+		view := resolution.Type{
+			Name: "View",
+			Form: resolution.UnionForm{
+				Discriminator: "type",
+				Extends: []resolution.TypeRef{{
+					Name:     "test.Generic",
+					TypeArgs: []resolution.TypeRef{{Name: "string"}},
+				}},
+			},
+		}
+		fields := MustBeOk(resolution.RecordFields(view, table))
+		Expect(fields).To(Equal([]resolution.Field{
+			{Name: "value", Type: resolution.TypeRef{Name: "string"}},
+		}))
+	})
+
 	It("Should leave out the tag of an unnamed enum", func() {
 		fields := MustBeOk(resolution.RecordFields(union(""), table))
 		Expect(fields).To(Equal([]resolution.Field{

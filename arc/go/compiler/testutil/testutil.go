@@ -393,23 +393,19 @@ type opcodeMatcher struct {
 func MatchOpcodes(expected ...any) types.GomegaMatcher {
 	var opcodes wasm.OPCodes
 
-	// Handle different input types
 	switch len(expected) {
 	case 0:
 		return &opcodeMatcher{expected: opcodes}
 	case 1:
-		// Check if it's already a byte slice
 		if bytes, ok := expected[0].([]byte); ok {
 			opcodes = opcodesFromBytes(bytes)
 			return &opcodeMatcher{expected: opcodes}
 		}
-		// Check if it's already OPCodes
 		if ops, ok := expected[0].(wasm.OPCodes); ok {
 			return &opcodeMatcher{expected: ops}
 		}
 	}
 
-	// Convert variadic opcodes to OPCodes
 	bytes := assemble(expected...)
 	opcodes = opcodesFromBytes(bytes)
 	return &opcodeMatcher{expected: opcodes}

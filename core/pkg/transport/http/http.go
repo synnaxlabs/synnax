@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
+	canbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/api/certificate"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
@@ -59,10 +60,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
+	serialport "github.com/synnaxlabs/synnax/pkg/api/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	"github.com/synnaxlabs/synnax/pkg/api/task"
+	tcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
+	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
@@ -126,6 +130,22 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/auth/oidc/unlink",
 		),
+		AuthOIDCInviteCreate: unary[oidc.CreateInviteRequest, oidc.CreateInviteResponse](
+			router,
+			"/api/v1/auth/oidc/invite/create",
+		),
+		AuthOIDCInviteRetrieve: unary[
+			oidc.RetrieveInvitesRequest,
+			oidc.RetrieveInvitesResponse,
+		](router, "/api/v1/auth/oidc/invite/retrieve"),
+		AuthOIDCInviteDelete: unary[oidc.DeleteInvitesRequest, struct{}](
+			router,
+			"/api/v1/auth/oidc/invite/delete",
+		),
+		AuthOIDCInviteRedeem: unary[oidc.RedeemInviteRequest, session.CreateResponse](
+			router,
+			"/api/v1/auth/oidc/invite/redeem",
+		),
 		AuthPasswordCreate: unary[password.CreateRequest, struct{}](
 			router,
 			"/api/v1/auth/password/create",
@@ -170,7 +190,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/channel/retrieve",
 		),
-		ChannelDelete: unary[channel.DeleteRequest, struct{}](
+		ChannelDelete: unary[channel.DeleteRequest, channel.DeleteResponse](
 			router,
 			"/api/v1/channel/delete",
 		),
@@ -311,7 +331,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1/range/kv/retrieve",
 		),
 		KVDelete: unary[kv.DeleteRequest, struct{}](router, "/api/v1/range/kv/delete"),
-		KVDispatch: unary[kv.DispatchRequest, struct{}](
+		KVDispatch: unary[kv.DispatchRequest, kv.DispatchResponse](
 			router,
 			"/api/v1"+api.PathRangeKVDispatch,
 		),
@@ -428,6 +448,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ICDCheck: unary[icd.CheckRequest, icd.CheckResponse](
 			router,
 			"/api/v1/icd/check",
+		),
+		ICDShapes: unary[icd.ShapesRequest, icd.ShapesResponse](
+			router,
+			"/api/v1/icd/shapes",
 		),
 		ICDDispatch: unary[icd.DispatchRequest, icd.DispatchResponse](
 			router,
@@ -619,10 +643,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ni/device/retrieve",
 		),
-		NIDeviceUpdate: unary[nidevice.UpdateRequest, nidevice.UpdateResponse](
-			router,
-			"/api/v1/ni/device/update",
-		),
 		NIDeviceDispatch: unary[nidevice.DispatchRequest, nidevice.DispatchResponse](
 			router,
 			"/api/v1"+api.PathNIDeviceDispatch,
@@ -640,10 +660,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 		NIChassisRetrieve: unary[nichassis.RetrieveRequest, nichassis.RetrieveResponse](
 			router,
 			"/api/v1/ni/chassis/retrieve",
-		),
-		NIChassisUpdate: unary[nichassis.UpdateRequest, nichassis.UpdateResponse](
-			router,
-			"/api/v1/ni/chassis/update",
 		),
 		NIChassisDispatch: unary[nichassis.DispatchRequest, nichassis.DispatchResponse](
 			router,
@@ -768,10 +784,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ethercat/master/retrieve",
 		),
-		EtherCATMasterUpdate: unary[ethercatmaster.UpdateRequest, struct{}](
-			router,
-			"/api/v1/ethercat/master/update",
-		),
 		EtherCATMasterDispatch: unary[ethercatmaster.DispatchRequest, ethercatmaster.DispatchResponse](
 			router,
 			"/api/v1/ethercat/master/dispatch",
@@ -789,10 +801,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 		EtherCATSlaveRetrieve: unary[ethercatslave.RetrieveRequest, ethercatslave.RetrieveResponse](
 			router,
 			"/api/v1/ethercat/slave/retrieve",
-		),
-		EtherCATSlaveUpdate: unary[ethercatslave.UpdateRequest, struct{}](
-			router,
-			"/api/v1/ethercat/slave/update",
 		),
 		EtherCATSlaveDispatch: unary[ethercatslave.DispatchRequest, ethercatslave.DispatchResponse](
 			router,
@@ -818,6 +826,78 @@ func Bind(layer *api.Layer, router *http.Router) {
 		SiftEnvironmentDelete: unary[environment.DeleteRequest, struct{}](
 			router,
 			"/api/v1/sift/environment/delete",
+		),
+
+		// TCP SERVER
+		TCPServerCreate: unary[tcpserver.CreateRequest, tcpserver.CreateResponse](
+			router,
+			"/api/v1/tcp/server/create",
+		),
+		TCPServerRetrieve: unary[
+			tcpserver.RetrieveRequest,
+			tcpserver.RetrieveResponse,
+		](router, "/api/v1/tcp/server/retrieve"),
+		TCPServerDispatch: unary[tcpserver.DispatchRequest, struct{}](
+			router,
+			"/api/v1/tcp/server/dispatch",
+		),
+		TCPServerDelete: unary[tcpserver.DeleteRequest, struct{}](
+			router,
+			"/api/v1/tcp/server/delete",
+		),
+
+		// UDP SOCKET
+		UDPSocketCreate: unary[udpsocket.CreateRequest, udpsocket.CreateResponse](
+			router,
+			"/api/v1/udp/socket/create",
+		),
+		UDPSocketRetrieve: unary[
+			udpsocket.RetrieveRequest,
+			udpsocket.RetrieveResponse,
+		](router, "/api/v1/udp/socket/retrieve"),
+		UDPSocketDispatch: unary[udpsocket.DispatchRequest, struct{}](
+			router,
+			"/api/v1/udp/socket/dispatch",
+		),
+		UDPSocketDelete: unary[udpsocket.DeleteRequest, struct{}](
+			router,
+			"/api/v1/udp/socket/delete",
+		),
+
+		// SERIAL PORT
+		SerialPortCreate: unary[serialport.CreateRequest, serialport.CreateResponse](
+			router,
+			"/api/v1/serial/port/create",
+		),
+		SerialPortRetrieve: unary[
+			serialport.RetrieveRequest,
+			serialport.RetrieveResponse,
+		](router, "/api/v1/serial/port/retrieve"),
+		SerialPortDispatch: unary[serialport.DispatchRequest, struct{}](
+			router,
+			"/api/v1/serial/port/dispatch",
+		),
+		SerialPortDelete: unary[serialport.DeleteRequest, struct{}](
+			router,
+			"/api/v1/serial/port/delete",
+		),
+
+		// CAN BUS
+		CANBusCreate: unary[canbus.CreateRequest, canbus.CreateResponse](
+			router,
+			"/api/v1/can/bus/create",
+		),
+		CANBusRetrieve: unary[canbus.RetrieveRequest, canbus.RetrieveResponse](
+			router,
+			"/api/v1/can/bus/retrieve",
+		),
+		CANBusDispatch: unary[canbus.DispatchRequest, struct{}](
+			router,
+			"/api/v1/can/bus/dispatch",
+		),
+		CANBusDelete: unary[canbus.DeleteRequest, struct{}](
+			router,
+			"/api/v1/can/bus/delete",
 		),
 
 		// ACCESS
@@ -855,6 +935,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ArcRetrieve: unary[arc.RetrieveRequest, arc.RetrieveResponse](
 			router,
 			"/api/v1/arc/retrieve",
+		),
+		ArcCalculations: unary[arc.CalculationsRequest, arc.CalculationsResponse](
+			router,
+			"/api/v1/arc/calculations",
 		),
 		ArcDispatch: unary[arc.DispatchRequest, arc.DispatchResponse](
 			router,

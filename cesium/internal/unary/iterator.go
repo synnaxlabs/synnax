@@ -80,7 +80,7 @@ var ErrIteratorClosed = resource.NewClosedError("unary.iterator")
 type Iterator struct {
 	alamos.Instrumentation
 	err      error
-	internal *domain.Iterator
+	internal domain.Cursor
 	idx      *index.Domain
 	resolver *offsetResolver
 	Channel  channel.Channel
@@ -108,22 +108,40 @@ type Iterator struct {
 }
 
 func (db *DB) OpenIterator(cfgs ...IteratorConfig) (*Iterator, error) {
-	if db.closed.Load() {
-		return nil, db.wrapError(ErrDBClosed)
-	}
 	cfg, err := config.New(IteratorConfig{
 		AutoChunkSize: 1e5,
 	}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	iter := db.domain.OpenIterator(cfg.domainIteratorConfig())
+	i := newIterator(
+		db.cfg.Instrumentation,
+		db.cfg.Channel,
+		db.domain,
+		db.index(),
+		db.resolver,
+		cfg,
+	)
+	if db.closed.Load() {
+		return nil, errors.Combine(db.wrapError(ErrDBClosed), i.internal.Close())
+	}
+	return i, nil
+}
+
+func newIterator(
+	ins alamos.Instrumentation,
+	ch channel.Channel,
+	src domain.Source,
+	idx *index.Domain,
+	resolver *offsetResolver,
+	cfg IteratorConfig,
+) *Iterator {
 	i := &Iterator{
-		Instrumentation: db.cfg.Instrumentation,
-		idx:             db.index(),
-		Channel:         db.cfg.Channel,
-		resolver:        db.resolver,
-		internal:        iter,
+		Instrumentation: ins,
+		idx:             idx,
+		Channel:         ch,
+		resolver:        resolver,
+		internal:        src.OpenCursor(cfg.domainIteratorConfig()),
 		IteratorConfig:  cfg,
 	}
 	switch r := cfg.Reduction.Variant.(type) {
@@ -133,7 +151,7 @@ func (db *DB) OpenIterator(cfgs ...IteratorConfig) (*Iterator, error) {
 		i.aggregation, i.pointLimit = r.Aggregation, r.PointLimit
 	}
 	i.SetBounds(cfg.Bounds)
-	return i, nil
+	return i
 }
 
 const AutoSpan telem.TimeSpan = -1
@@ -171,9 +189,11 @@ func (i *Iterator) Continue(ctx context.Context, end telem.TimeStamp) bool {
 }
 
 // EndAfter returns the end of the time range that starts at the end of the view and
-// holds the next n samples of the channel. See index.Domain.EndAfter.
+// holds the next n samples of the channel. See index.Domain.EndAfter. A failed lookup
+// returns an error of the channel.
 func (i *Iterator) EndAfter(ctx context.Context, n int64) (telem.TimeStamp, error) {
-	return i.idx.EndAfter(ctx, i.view.End, n)
+	end, err := i.idx.EndAfter(ctx, i.view.End, n)
+	return end, channel.Wrap(i.Channel.Key, err)
 }
 
 func (i *Iterator) Value() channel.Frame { return i.frame }
@@ -664,7 +684,7 @@ func (i *Iterator) loadSegments(ctx context.Context, start, end int64) (err erro
 		// An index channel timestamps itself, so the domain it reads is its segment.
 		i.segments = append(i.segments[:0], index.Segment{
 			TimeRange: i.internal.TimeRange(),
-			Alignment: telem.NewAlignment(i.internal.Position(), uint32(start)),
+			Alignment: i.internal.Alignment().AddSamples(uint32(start)),
 			Len:       end - start,
 		})
 		return nil
@@ -788,29 +808,24 @@ func (i *Iterator) prepend(res segmentRead) telem.Series {
 // index keeps the same samples.
 func (i *Iterator) readSegment(
 	ctx context.Context,
-	r *domain.Reader,
+	r domain.RangeReader,
 	seg index.Segment,
 	start int64,
 	tr telem.TimeRange,
 ) (segmentRead, error) {
-	offset, err := i.resolver.byteOffset(ctx, i.internal, start)
+	offset, err := i.resolver.byteOffset(ctx, &i.internal, start)
 	if err != nil {
 		return segmentRead{}, err
 	}
-	endOffset, err := i.resolver.byteOffset(ctx, i.internal, start+seg.Len)
+	endOffset, err := i.resolver.byteOffset(ctx, &i.internal, start+seg.Len)
 	if err != nil {
 		return segmentRead{}, err
-	}
-	// An index channel is the clock of its own samples.
-	clock := i.Channel.Index
-	if i.Channel.IsIndex {
-		clock = i.Channel.Key
 	}
 	series := telem.Series{
 		DataType:  i.Channel.DataType,
 		TimeRange: tr.BoundBy(seg.TimeRange),
 		Alignment: seg.Alignment,
-		Clock:     clock,
+		Clock:     i.Channel.Clock(),
 	}
 	size := endOffset - offset
 	if i.groupSize > 1 {
@@ -1314,7 +1329,7 @@ func (i *Iterator) approximateStart(
 func (i *Iterator) approximateEnd(
 	ctx context.Context,
 ) (endApprox index.DistanceApproximation, err error) {
-	total, err := i.resolver.domainSampleCount(ctx, i.internal)
+	total, err := i.resolver.domainSampleCount(ctx, &i.internal)
 	if err != nil {
 		return index.DistanceApproximation{}, err
 	}

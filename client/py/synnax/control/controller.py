@@ -18,7 +18,7 @@ import numpy as np
 
 from synnax import channel as channel_, framer
 from synnax.exceptions import UnexpectedError, ValidationError
-from synnax.telem import CrudeSample, CrudeTimeSpan, TimeSpan, TimeStamp
+from synnax.telem import CrudeSample, CrudeTimeSpan, TimeSpan, Timestamp
 from synnax.timing import sleep
 from x.control import CrudeAuthority
 from x.params import deprecate_positional
@@ -127,9 +127,10 @@ class Controller:
     ) -> None:
         self._retriever = retriever
         self._channels = {}
-        if write is not None and channel_.has_params(write):
-            write_channels = channel_.retrieve_required(self._retriever, write)
-            self._index(write_channels)
+        write_lookups = [] if write is None else channel_.lookups(write)
+        if len(write_lookups) > 0:
+            write_channels = self._retriever.look_up(write_lookups)
+            self._index(dict(zip(write_lookups, write_channels, strict=True)))
             write_keys = [ch.index for ch in write_channels if ch.index != 0]
             write_keys.extend([ch.key for ch in write_channels])
             self._writer_opt = frame_client.open_writer(
@@ -137,27 +138,32 @@ class Controller:
                 channels=write_keys,
                 authorities=write_authorities,
             )
-        if read is not None and channel_.has_params(read):
-            self._receiver_opt = _Receiver(frame_client, read, retriever, self)
-            self._index(self._receiver.channels)
+        if read is not None and len(channel_.lookups(read)) > 0:
+            found = retriever.look_up_found(read)
+            self._receiver_opt = _Receiver(frame_client, found, self)
+            self._index(found)
             self._receiver.start()
             self._receiver.startup_ack.wait()
             if self._receiver.error is not None:
                 self.release()
                 raise self._receiver.error
 
-    def _index(self, channels: list[channel_.Payload]) -> None:
-        for ch in channels:
+    def _index(self, found: dict[channel_.Lookup, channel_.Payload]) -> None:
+        for lookup, ch in found.items():
             self._channels[ch.key] = ch
-            self._channels[ch.name] = ch
+            self._channels[lookup] = ch
 
     def _resolve(self, ch: channel_.Key | str | channel_.Payload) -> channel_.Payload:
-        """Resolves an acquired channel locally, and any other channel from the Core."""
+        """Resolves a channel by the key or path that acquired it, or by any other key
+        or path from the Core, which it then keeps.
+        """
         if isinstance(ch, channel_.Payload):
             return ch
-        param = channel_.normalize_params(ch).channels[0]
-        pld = self._channels.get(param)
-        return pld if pld is not None else self._retriever.retrieve_one(param)
+        pld = self._channels.get(ch)
+        if pld is None:
+            pld = self._retriever.look_up(ch)[0]
+            self._channels[ch] = pld
+        return pld
 
     @property
     def _writer(self) -> framer.Writer:
@@ -201,7 +207,7 @@ class Controller:
         :param channel: A single channel key or name, or a dictionary of channel keys
         and names to their corresponding values to set.
         :param value: The value to set the channel to. This parameter should not be
-        provided if ch is a dictionary.
+        provided if channel is a dictionary.
 
         Examples:
         >>> controller.set("my_channel", 42)
@@ -213,7 +219,7 @@ class Controller:
         if isinstance(channel, dict):
             values = list(channel.values())
             channels = [self._resolve(ch) for ch in channel]
-            now = TimeStamp.now()
+            now = Timestamp.now()
             updated = {channels[i].key: values[i] for i in range(len(channels))}
             updated_idx = {
                 channels[i].index: now
@@ -226,7 +232,7 @@ class Controller:
         assert value is not None
         to_write: dict[channel_.Key, CrudeSample] = {ch.key: value}
         if not ch.virtual:
-            to_write[ch.index] = TimeStamp.now()
+            to_write[ch.index] = Timestamp.now()
         self._writer.write(to_write)
 
     @overload
@@ -400,7 +406,7 @@ class Controller:
         >>> controller.wait_until_defined("my_channel")
         >>> controller.wait_until_defined(["channel_1", "channel_2"])
         """
-        res = [self._resolve(ch) for ch in channel_.normalize_params(channels).channels]
+        res = [self._resolve(ch) for ch in channel_.lookups(channels)]
         return self.wait_until(
             lambda c: all(v.key in c.state for v in res), timeout=timeout
         )
@@ -435,14 +441,12 @@ class Controller:
         self._receiver.add_processor(processor)
         try:
             timeout_seconds = TimeSpan.from_seconds(duration).seconds
-            # If the event is set, this means the target percentage was >= 1 and the
-            # callback returned False, so we just exit immediately.
+            # The event sets when the target percentage is at least 1 and the callback
+            # returned False.
             ok = not processor.event.wait(timeout=timeout_seconds)
         finally:
             self._receiver.remove_processor(processor)
         self._receiver.raise_error()
-        # If we executed the callback for the entire duration and the actual percentage
-        # is still less than the target percentage, we return False.
         if ok:
             if processor.count == 0:
                 return False
@@ -466,8 +470,8 @@ class Controller:
     @property
     def state(self) -> dict[channel_.Key, np.number | int | float]:
         """
-        :returns: A copy of the current state of all channels passed to read_from in
-        the acquire method. This is a dictionary of channel keys to their most recent
+        :returns: A copy of the current state of all channels passed to read in the
+        acquire method. This is a dictionary of channel keys to their most recent
         values. It does not contain entries for channels that have no data yet.
         """
         with self._receiver.lock:
@@ -527,7 +531,7 @@ class Controller:
             raise KeyError(f"""
             Channel {ch} not found in controller state. This is for one of two reasons:
 
-            1. The channel was not included in the read_from argument passed to
+            1. The channel was not included in the read argument passed to
             client.control.acquire.
 
             2. No data has been received for the channel yet. If you'd like to block
@@ -536,6 +540,8 @@ class Controller:
             """) from None
 
     def __getattr__(self, item: str) -> np.number | int | float:
+        if item.startswith("_"):
+            raise AttributeError(item)
         return self[item]
 
     def __enter__(self) -> Controller:
@@ -552,7 +558,6 @@ class _Receiver(AsyncThread):
     streamer: framer.AsyncStreamer
     processors: set[_Processor]
     lock: RLock
-    retriever: channel_.Retriever
     controller: Controller
     startup_ack: Event
     shutdown_future: Future[None]
@@ -562,12 +567,11 @@ class _Receiver(AsyncThread):
     def __init__(
         self,
         client: framer.Client,
-        channels: channel_.Params,
-        retriever: channel_.Retriever,
+        found: dict[channel_.Lookup, channel_.Payload],
         controller: Controller,
     ) -> None:
         super().__init__()
-        self.channels = retriever.retrieve(channels)
+        self.channels = list({ch.key: ch for ch in found.values()}.values())
         self.client = client
         self.state = {}
         self.controller = controller

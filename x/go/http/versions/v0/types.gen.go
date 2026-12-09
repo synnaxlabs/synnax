@@ -21,6 +21,10 @@ var validatePattern0 = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
 var validatePattern1 = regexp.MustCompile("^([^[:cntrl:]]|[[:blank:]])*$")
 
+// Path is the path of a URL, with no query or fragment. It may be empty, and it holds
+// no whitespace.
+type Path = string
+
 // Method is the HTTP method used when requesting an endpoint.
 type Method string
 

@@ -1,0 +1,141 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package channel_test
+
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe(
+	"Check: Arc paths in the Core resolver",
+	Ordered,
+	ContinueOnFailure,
+	func() {
+		var (
+			db     *gorp.DB
+			svc    *channel.Service
+			groups *group.Service
+		)
+		BeforeAll(func(ctx SpecContext) {
+			ShouldNotLeakGoroutines()
+			node := testutil.NewNode(ctx)
+			db = node.DB
+			var cfg channel.ServiceConfig
+			cfg, groups = serviceConfig(ctx, node, node.DB)
+			svc = MustOpen(channel.OpenService(ctx, cfg))
+		})
+		folder := func(ctx SpecContext, name string) group.Group {
+			GinkgoHelper()
+			g := group.Group{Name: name, Scope: resource.TypeChannel}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groups.NewWriter(tx).Create(ctx, &g)
+			})).To(Succeed())
+			return g
+		}
+		create := func(ctx SpecContext, name string, g *group.Key) channel.Channel {
+			GinkgoHelper()
+			ch := channel.Channel{
+				Name:     name,
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Group:    g,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			return ch
+		}
+		analyze := func(ctx SpecContext, expression string) error {
+			GinkgoHelper()
+			_, err := channel.NewCalculationAnalyzer(svc.NewArcSymbolResolver(db)).
+				Analyze(ctx, channel.Channel{
+					Name:       UniqueChannelName(),
+					Virtual:    true,
+					Expression: expression,
+				})
+			return err
+		}
+		inUnreadableFolder := func(ctx SpecContext, folderName string) (
+			channel.Channel,
+			string,
+		) {
+			GinkgoHelper()
+			g := folder(ctx, folderName)
+			ch := create(ctx, UniqueChannelName(), &g.Key)
+			path := folderName + "." + ch.Name
+			Eventually(func(g Gomega) {
+				g.Expect(svc.NewArcSymbolResolver(db).Search(ctx, ch.Name)).
+					To(ContainElement(HaveField("Name", path)))
+			}).Should(Succeed())
+			return ch, path
+		}
+
+		DescribeTable(
+			"Should never suggest a path that Arc cannot read for a missing name",
+			func(ctx SpecContext, folderName string) {
+				near, path := inUnreadableFolder(ctx, folderName)
+				Expect(analyze(ctx, "return "+near.Name+"x * 2")).
+					To(MatchError(SatisfyAll(
+						ContainSubstring("undefined symbol: "+near.Name+"x"),
+						Not(ContainSubstring(path)),
+						Not(ContainSubstring("quote")),
+					)))
+			},
+			Entry("a folder with a space", "Stand A"),
+			Entry("a folder with a leading digit", "1st_stand"),
+			Entry("a folder named a keyword", "if"),
+			Entry("a folder named authority", "authority"),
+			Entry("a folder with a letter outside ASCII", "café"),
+			Entry("a folder with a dash while dashed names are off", "stand-b"),
+		)
+
+		DescribeTable(
+			"Should offer a folder rename for a path through a folder that Arc cannot "+
+				"read",
+			func(ctx SpecContext, folderName string) {
+				_, path := inUnreadableFolder(ctx, folderName)
+				Expect(analyze(ctx, "return "+path+" * 2")).To(MatchError(SatisfyAll(
+					ContainSubstring(
+						"folder %q cannot be read in Arc yet. rename the folder",
+						folderName,
+					),
+					Not(ContainSubstring("did you mean: "+path)),
+				)))
+			},
+			Entry("a folder with a space", "Stand B"),
+			Entry("a folder with a leading digit", "2nd_stand"),
+			Entry("a folder named a keyword", "return"),
+			Entry("a folder with a dash while dashed names are off", "stand-c"),
+		)
+
+		It("Should resolve a path and a bare name of two v0.62 holders in one folder "+
+			"to the highest key", func(ctx SpecContext) {
+			g := folder(ctx, "repeat_a")
+			lower := create(ctx, UniqueChannelName(), &g.Key)
+			higher := create(ctx, UniqueChannelName(), &g.Key)
+			higher.Name = lower.Name
+			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, higher)).
+				To(Succeed())
+			r := svc.NewArcSymbolResolver(db)
+			Expect(r.Resolve(ctx, lower.Name)).To(HaveField("ID", int(higher.Key())))
+			Expect(r.Resolve(ctx, "repeat_a."+lower.Name)).
+				To(HaveField("ID", int(higher.Key())))
+		})
+	},
+)

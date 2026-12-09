@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -29,22 +30,6 @@ inline const x::errors::Error LICENSE = x::errors::SY.sub("license");
 inline const x::errors::Error LICENSE_MISSING = LICENSE.sub("missing");
 /// @brief the Core refuses requests because its license has expired.
 inline const x::errors::Error LICENSE_EXPIRED = LICENSE.sub("expired");
-
-/// @brief whether the Core is unreachable or did not answer in time.
-/// @param err the error a request to the Core returned.
-inline bool is_unreachable(const x::errors::Error &err) {
-    return err.matches(freighter::UNREACHABLE) || err.matches(freighter::TIMEOUT);
-}
-
-/// @brief whether the Core is unreachable, did not answer in time, or refuses requests
-/// until a license is activated. These clear without a restart, so the caller can wait
-/// and retry.
-/// @param err the error a request to the Core returned.
-/// @returns true if the caller should wait and retry, false if the error is permanent.
-inline bool is_temporarily_unavailable(const x::errors::Error &err) {
-    return is_unreachable(err) || err.matches(LICENSE_MISSING) ||
-           err.matches(LICENSE_EXPIRED);
-}
 
 /// @brief how a caller handles an error from the Core.
 enum class Kind {
@@ -150,5 +135,38 @@ inline x::errors::Error check_one(
         x::errors::MULTIPLE_RESULTS,
         "Expected one " + name + clause + ", but found " + std::to_string(count)
     );
+}
+
+/// @brief runs a query that must match exactly one record, and returns that record.
+/// @param name the name of the record kind, used in error messages.
+/// @param where the filter of the query.
+/// @param options the options of the query.
+/// @param retrieve runs the query and returns the records it matched.
+/// @returns the record, and an error that matches VALIDATION when options set a limit
+/// or a cursor, NOT_FOUND when no record matches, or MULTIPLE_RESULTS when more than
+/// one does.
+template<typename Where, typename Options, typename Retrieve>
+auto retrieve_one(
+    const std::string &name,
+    const Where &where,
+    const Options &options,
+    const Retrieve &retrieve
+)
+    -> std::pair<
+        typename std::invoke_result_t<const Retrieve &>::first_type::value_type,
+        x::errors::Error> {
+    using Record = std::invoke_result_t<const Retrieve &>::first_type::value_type;
+    if (options.limit.has_value() || options.after.has_value())
+        return {Record{}, paged_one_error()};
+    auto [records, err] = retrieve();
+    if (err) return {Record{}, err};
+    if (const auto one_err = check_one(
+            name,
+            where.to_json(),
+            options.search_term,
+            records.size()
+        ))
+        return {Record{}, one_err};
+    return {std::move(records[0]), x::errors::NIL};
 }
 }

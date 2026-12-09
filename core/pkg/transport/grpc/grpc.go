@@ -24,11 +24,10 @@ import (
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	apisession "github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
+	apicanbus "github.com/synnaxlabs/synnax/pkg/api/can/bus"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
-	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
-	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
@@ -42,7 +41,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
-	"github.com/synnaxlabs/synnax/pkg/api/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/api/panel"
 	"github.com/synnaxlabs/synnax/pkg/api/project"
 	apiranger "github.com/synnaxlabs/synnax/pkg/api/ranger"
@@ -51,9 +49,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
+	apiserialport "github.com/synnaxlabs/synnax/pkg/api/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	apistatus "github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
+	apitcpserver "github.com/synnaxlabs/synnax/pkg/api/tcp/server"
+	apiudpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
@@ -68,16 +69,21 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/framer"
+	grpchttpserver "github.com/synnaxlabs/synnax/pkg/transport/grpc/http/server"
 	grpcicd "github.com/synnaxlabs/synnax/pkg/transport/grpc/icd"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/transport/grpc/labjack/device"
+	grpcmodbusserver "github.com/synnaxlabs/synnax/pkg/transport/grpc/modbus/server"
 	nichassis "github.com/synnaxlabs/synnax/pkg/transport/grpc/ni/chassis"
 	nidevice "github.com/synnaxlabs/synnax/pkg/transport/grpc/ni/device"
 	opcuaserver "github.com/synnaxlabs/synnax/pkg/transport/grpc/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/rack"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ranger"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/secret"
+	grpcserialport "github.com/synnaxlabs/synnax/pkg/transport/grpc/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/status"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/task"
+	grpctcpserver "github.com/synnaxlabs/synnax/pkg/transport/grpc/tcp/server"
+	grpcudpsocket "github.com/synnaxlabs/synnax/pkg/transport/grpc/udp/socket"
 )
 
 // Bind constructs the gRPC transport for every API service, binds the API layer's
@@ -109,6 +115,11 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		master.New(&t, errs),
 		slave.New(&t, errs),
 		opcuaserver.New(&t, errs),
+		grpchttpserver.New(&t, errs),
+		grpcmodbusserver.New(&t, errs),
+		grpctcpserver.New(&t, errs),
+		grpcserialport.New(&t, errs),
+		grpcudpsocket.New(&t, errs),
 		secret.New(&t, errs),
 		certificate.New(&t, errs),
 		grpcicd.New(&t, errs),
@@ -128,6 +139,22 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apioidc.RetrieveResponse,
 	]{}
 	t.AuthOIDCUnlink = noop.UnaryServer[apioidc.UnlinkRequest, struct{}]{}
+	t.AuthOIDCInviteCreate = noop.UnaryServer[
+		apioidc.CreateInviteRequest,
+		apioidc.CreateInviteResponse,
+	]{}
+	t.AuthOIDCInviteRetrieve = noop.UnaryServer[
+		apioidc.RetrieveInvitesRequest,
+		apioidc.RetrieveInvitesResponse,
+	]{}
+	t.AuthOIDCInviteDelete = noop.UnaryServer[
+		apioidc.DeleteInvitesRequest,
+		struct{},
+	]{}
+	t.AuthOIDCInviteRedeem = noop.UnaryServer[
+		apioidc.RedeemInviteRequest,
+		apisession.CreateResponse,
+	]{}
 	t.AuthPasswordCreate = noop.UnaryServer[apipassword.CreateRequest, struct{}]{}
 	t.AuthPasswordRetrieve = noop.UnaryServer[
 		apipassword.RetrieveRequest,
@@ -160,7 +187,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apichannel.DispatchRequest,
 		apichannel.DispatchResponse,
 	]{}
-	t.ChannelDelete = noop.UnaryServer[apichannel.DeleteRequest, struct{}]{}
+	t.ChannelDelete = noop.UnaryServer[apichannel.DeleteRequest, apichannel.DeleteResponse]{}
 
 	// FRAME
 	t.FrameRead = noop.UnaryServer[apiframer.ReadRequest, apiframer.ReadResponse]{}
@@ -197,17 +224,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ProjectExport = noop.UnaryServer[project.ExportRequest, project.ExportResponse]{}
 	t.ProjectImport = noop.UnaryServer[project.ImportRequest, project.ImportResponse]{}
 
-	// OPC UA SERVER
-	t.OPCUAServerDelete = noop.UnaryServer[server.DeleteRequest, struct{}]{}
 	// HTTP SERVER
-	t.HTTPServerCreate = noop.UnaryServer[
-		httpserver.CreateRequest,
-		httpserver.CreateResponse,
-	]{}
-	t.HTTPServerRetrieve = noop.UnaryServer[
-		httpserver.RetrieveRequest,
-		httpserver.RetrieveResponse,
-	]{}
 	t.HTTPServerDispatch = noop.UnaryServer[
 		httpserver.DispatchRequest,
 		httpserver.DispatchResponse,
@@ -226,14 +243,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.KafkaClusterDelete = noop.UnaryServer[kafkacluster.DeleteRequest, struct{}]{}
 
 	// MODBUS SERVER
-	t.ModbusServerCreate = noop.UnaryServer[
-		modbusserver.CreateRequest,
-		modbusserver.CreateResponse,
-	]{}
-	t.ModbusServerRetrieve = noop.UnaryServer[
-		modbusserver.RetrieveRequest,
-		modbusserver.RetrieveResponse,
-	]{}
 	t.ModbusServerDispatch = noop.UnaryServer[modbusserver.DispatchRequest, struct{}]{}
 	t.ModbusServerDelete = noop.UnaryServer[modbusserver.DeleteRequest, struct{}]{}
 
@@ -249,11 +258,26 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.MQTTBrokerDispatch = noop.UnaryServer[mqttbroker.DispatchRequest, struct{}]{}
 	t.MQTTBrokerDelete = noop.UnaryServer[mqttbroker.DeleteRequest, struct{}]{}
 
-	// ETHERCAT MASTER
-	t.EtherCATMasterUpdate = noop.UnaryServer[ethercatmaster.UpdateRequest, struct{}]{}
+	// TCP SERVER
+	t.TCPServerDispatch = noop.UnaryServer[apitcpserver.DispatchRequest, struct{}]{}
+	t.TCPServerDelete = noop.UnaryServer[apitcpserver.DeleteRequest, struct{}]{}
 
-	// ETHERCAT SLAVE
-	t.EtherCATSlaveUpdate = noop.UnaryServer[ethercatslave.UpdateRequest, struct{}]{}
+	// UDP SOCKET
+	t.UDPSocketDispatch = noop.UnaryServer[apiudpsocket.DispatchRequest, struct{}]{}
+	t.UDPSocketDelete = noop.UnaryServer[apiudpsocket.DeleteRequest, struct{}]{}
+
+	// SERIAL PORT
+	t.SerialPortDispatch = noop.UnaryServer[apiserialport.DispatchRequest, struct{}]{}
+	t.SerialPortDelete = noop.UnaryServer[apiserialport.DeleteRequest, struct{}]{}
+
+	// CAN BUS
+	t.CANBusCreate = noop.UnaryServer[apicanbus.CreateRequest, apicanbus.CreateResponse]{}
+	t.CANBusRetrieve = noop.UnaryServer[
+		apicanbus.RetrieveRequest,
+		apicanbus.RetrieveResponse,
+	]{}
+	t.CANBusDispatch = noop.UnaryServer[apicanbus.DispatchRequest, struct{}]{}
+	t.CANBusDelete = noop.UnaryServer[apicanbus.DeleteRequest, struct{}]{}
 
 	// STATUS
 	t.StatusDispatch = noop.UnaryServer[
@@ -278,7 +302,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.KVCreate = noop.UnaryServer[apikv.CreateRequest, apikv.CreateResponse]{}
 	t.KVRetrieve = noop.UnaryServer[apikv.RetrieveRequest, apikv.RetrieveResponse]{}
 	t.KVDelete = noop.UnaryServer[apikv.DeleteRequest, struct{}]{}
-	t.KVDispatch = noop.UnaryServer[apikv.DispatchRequest, struct{}]{}
+	t.KVDispatch = noop.UnaryServer[apikv.DispatchRequest, apikv.DispatchResponse]{}
 
 	// SCHEMATIC
 	t.SchematicCreate = noop.UnaryServer[schematic.CreateRequest, schematic.CreateResponse]{}

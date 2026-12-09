@@ -2,7 +2,11 @@ TypeScript development rules: @../docs/agents/toolchains/typescript.md
 
 CSS rules: @../docs/agents/toolchains/css.md
 
-UI and UX rules: @../docs/agents/ux.md
+UI and UX rules: @../docs/agents/ux/principles.md
+
+Stored data and link principles: @../docs/agents/stored-data.md
+
+Status text: @../docs/agents/status.md
 
 # Console application
 
@@ -40,16 +44,19 @@ Rules:
 
 ## Mounting side effects
 
-Hotkey handlers, synchronizers and window catchers render nothing but must be mounted to
-run. Nothing fails loudly when one is dropped, so placement follows three rules.
+Command handlers, synchronizers and window catchers render nothing but must be mounted
+to run. Nothing fails loudly when one is dropped, so placement follows two rules.
 
-**Effects that act on one document mount with that document.** Pluto's trigger provider
-fires every registered callback with no arbitration, and the mosaic keeps background
-tabs mounted, so hidden instances would listen too. Focus is handled for you: every
-tab's content mounts inside a `Triggers.Scope` (`feature/panel/Mosaic.tsx`) that
-switches triggers off for background tabs and while a modal is open. Never rebuild that
-predicate in a component. A component passes `enabled` (or `enableTriggers`) only for
-conditions it alone owns, like whether its content is editable.
+**A command's handler mounts in the area that owns it.** A command with keys is declared
+once in `app/command` and runs through `Shortcut.useCommand` in an active
+`Shortcut.Area`. The mosaic keeps background tabs mounted, so each tab's content mounts
+in an area that is active only while the tab is focused (`feature/panel/Mosaic.tsx`),
+with the tab's handlers in `TabCommands`. The top modal's area wins over the page. A
+part that owns a key only while it has the focus, such as a tree or the search palette,
+passes its element as the area's `focus`: it then wins over every area outside it
+(`platform/tree/Tree.tsx`). Never gate a handler on focus yourself. A component passes
+`keysActive` only for a condition it alone owns, such as whether its content is
+editable.
 
 **Everything else mounts as high in the tree as its dependencies allow, inside a named
 `SideEffect` component.** Never a bare hook call in a component that draws — that is
@@ -82,16 +89,17 @@ and claims one on `createWindow`, so new windows appear instantly.
 
 ## State management
 
-Modular slices (`core`, `nav`, `panels`, `lineplot`, `schematic`, `table`, `project`,
+Modular slices (`core`, `nav`, `panels`, `line_plot`, `schematic`, `table`, `project`,
 `drift`, ...), each with `SLICE_NAME`, `sliceStateZ`, `SliceState`, `ZERO_SLICE_STATE`,
 and `createSlice` reducers. Side effects go in middleware.
 
 **A Core record's key is opaque** — `LOCAL`, `SERVED`, `EMBEDDED`, a UUID for the rest —
 so editing an address never moves an entry. Stored state is partitioned by the **cluster
 key** the record caches on connect, so two records reaching one cluster share its state.
-The record's key is machine-local, so deep links name the cluster instead
+The record's key is machine-local, so desktop deep links name the cluster instead
 (`synnax://cluster/<cluster-key>/<type>/<key>`) and resolve to whatever record this
-machine reaches it through.
+machine reaches it through. A browser link is the served Console's address with `type`
+and `key` query parameters. It names no cluster and opens on the page's Core.
 
 ### Persistence (`session/persist/`)
 
@@ -100,10 +108,10 @@ Main window only, 250ms debounce. Every slice is declared in exactly one scope i
 
 | Scope       | Slices                                              |
 | ----------- | --------------------------------------------------- |
-| `global`    | account, core, color, theme                         |
+| `global`    | account, core, color, shortcut, theme               |
 | `core`      | fileBrowser, project, range, status                 |
 | `project`   | drift                                               |
-| `window`    | arc, lineplot, log, nav, panels, schematic, table   |
+| `window`    | arc, line_plot, log, nav, panels, schematic, table  |
 | `transient` | analytics, haul, icd, link, persist — never written |
 
 `Persist.open` throws when a slice is in none of them, so a new slice forces a decision
@@ -134,8 +142,7 @@ shape or accept the reset — say which in the PR.
   must not carry machine-local session state.
 - **Browser** — IndexedDB database `session`, object store `kv`, scoped to the page's
   origin, so a Console served from two ports is two sessions. Not localStorage: twelve
-  state slots outgrow its cap. `localStorage` holds one thing, the deep-link ignore flag
-  in `platform/link/markIgnored.ts`; keep it that way.
+  state slots outgrow its cap. Keep session state out of `localStorage`.
 
 The 0.56 store (`persisted-state.json` in the roaming dir; the `persisted-state.json:`
 localStorage prefix) is read once to carry a fresh install over, and never written, so a
@@ -145,7 +152,7 @@ rollback to 0.56 finds its state.
 
 Panels live on the Core and any number of windows may show one at once, so everything
 about _how this window looks at a document_ is keyed by window: `nav`, `panels`, and the
-per-document view slices (`arc`, `lineplot`, `log`, `schematic`, `table`), all shaped
+per-document view slices (`arc`, `line_plot`, `log`, `schematic`, `table`), all shaped
 `windows: Record<windowKey, ...>`.
 
 Build one from `session/window/keyed.ts`: `createWithDocumentHandler` for a per-document
@@ -164,12 +171,3 @@ Window-keyed slice specs build their store with `createSliceStore` from
 `session/window/testutil.ts` — it adds the drift slice the selectors read the window
 from and runs the slice's middleware. `inWindow` and `documentIn` write and read one
 window's documents.
-
-## UI text
-
-- **Add** and **Remove**: an entry in something the user edits, such as a task's
-  channels. Remove leaves what the entry refers to in place.
-- **Create** (or **New**) and **Delete**: a resource that exists on its own, such as a
-  range.
-
-Never mix the pairs on one object.

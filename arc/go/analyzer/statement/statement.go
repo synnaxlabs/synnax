@@ -1132,6 +1132,9 @@ func analyzeChannelAssignment(
 	ctx context.Context[parser.IAssignmentContext],
 	channelSym *symbol.Symbol,
 ) {
+	if !atypes.CheckChannel(ctx, channelSym) {
+		return
+	}
 	// Validate we're in a function context (channel writes only allowed in imperative
 	// context)
 	fn, fnErr := ctx.Scope.ClosestAncestorOfKind(symbol.KindFunction)
@@ -1405,11 +1408,11 @@ func analyzeSeriesCompoundAssignment(
 		return
 	}
 
-	if exprType.Kind == types.KindVariable || elemType.Kind == types.KindVariable {
-		valueType := exprType
-		if exprType.Kind == types.KindSeries {
-			valueType = *exprType.Elem
-		}
+	valueType := exprType
+	if exprType.Kind == types.KindSeries {
+		valueType = *exprType.Elem
+	}
+	if valueType.Kind == types.KindVariable || elemType.Kind == types.KindVariable {
 		if err := atypes.Check(ctx.Constraints, elemType, valueType, ctx.AST,
 			"series compound assignment type compatibility"); err != nil {
 			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
@@ -1585,6 +1588,13 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 	varScope, err := ctx.ResolveName(target)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+		return
+	}
+
+	if target.Tail != "" && varScope.Kind != symbol.KindChannel {
+		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(
+			ctx.AST, "cannot assign to module member '%s'", name,
+		))
 		return
 	}
 
@@ -1875,6 +1885,8 @@ func defaultLiteralType(t types.Type) types.Type {
 		types.KindF32, types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
 		types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + t.Constraint.Kind.String())
 	}
 	return t
 }
@@ -2001,6 +2013,8 @@ func getTypeBits(t types.Type) int {
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
 		types.KindBool:
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
 	return 0
 }
@@ -2026,6 +2040,8 @@ func resolveTypeVariableWithContext(
 		types.KindF32, types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
 		types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + tv.Constraint.Kind.String())
 	}
 	return tv
 }

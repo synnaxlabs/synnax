@@ -9,7 +9,6 @@
 
 import type { Status as Base } from "@synnaxlabs/lyra/status";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -25,11 +24,7 @@ describe("SelectMultipleVariants", () => {
         setValue(keys);
         onChange(keys);
       };
-      return (
-        <Triggers.Provider>
-          <Status.SelectMultipleVariants value={value} onChange={handleChange} />
-        </Triggers.Provider>
-      );
+      return <Status.SelectMultipleVariants value={value} onChange={handleChange} />;
     };
     return { TestSelect, onChange };
   };

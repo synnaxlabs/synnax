@@ -13,6 +13,7 @@ package expression
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -445,19 +446,24 @@ func analyzePower(ctx context.Context[parser.IPowerExpressionContext]) {
 	}
 
 	if ctx.AST.CARET() != nil && exponent != nil {
-		baseType := types.InferPostfix(ctx.Child(ctx.AST.PostfixExpression())).
-			Unwrap()
-		expType := types.InferFromUnaryExpression(ctx.Child(exponent)).Unwrap()
-		for _, t := range []basetypes.Type{baseType, expType} {
-			if t.IsValid() && !t.IsNumeric() {
-				ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
-					ctx.AST,
-					"cannot use %s in ^ operation",
-					t,
-				))
-				return
+		base := types.InferPostfix(ctx.Child(ctx.AST.PostfixExpression())).UnwrapChan()
+		exp := types.InferFromUnaryExpression(ctx.Child(exponent)).UnwrapChan()
+		for _, t := range []basetypes.Type{base, exp} {
+			invalid := t.Unwrap()
+			// The runtimes have no element-wise power.
+			if invalid.IsNumeric() && t.Kind == basetypes.KindSeries {
+				invalid = t
+			} else if !invalid.IsValid() || invalid.IsNumeric() {
+				continue
 			}
+			ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+				ctx.AST,
+				"cannot use %s in ^ operation",
+				invalid,
+			))
+			return
 		}
+		baseType, expType := base.Unwrap(), exp.Unwrap()
 
 		if baseType.Unit != nil || expType.Unit != nil {
 			_, isLiteral := getSignedIntegerLiteral(exponent)
@@ -572,7 +578,7 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 	primary := ctx.AST.PrimaryExpression()
 	name := parser.PrimaryName(primary)
 	funcName := name.String()
-	scope, err := ctx.ResolveQualified(name.Head, name.Tail)
+	scope, err := ctx.ResolveCallee(name.Head, name.Tail)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, primary))
 		return
@@ -720,6 +726,9 @@ func analyzeNamedPrimary(
 		)
 	}
 	if tracksChannelRead(resolved) {
+		if !ctx.KeyOnly {
+			types.CheckChannel(ctx, resolved)
+		}
 		recordChannelRead(ctx.Scope, resolved)
 	}
 }
@@ -772,9 +781,25 @@ func analyzePrimary(ctx context.Context[parser.IPrimaryExpressionContext]) {
 				// bool casting is not allowed. User should explicitly define their
 				// numeric comparison. E.g. `x != 0` or `y == 1.0001`
 				if prim := typeCtx.PrimitiveType(); prim != nil && prim.BOOL() != nil {
-					ctx.Diagnostics.Add(codes.InvalidCast.Atf(ctx.AST,
+					d := codes.InvalidCast.Atf(ctx.AST,
 						"boolean conversions are not supported; define the "+
-							"comparison explicitly, e.g. x != 0 or abs(x - 1) < 0.01"))
+							"comparison explicitly")
+					if sourceType.IsNumeric() {
+						fix := func(text string) diagnostics.Diagnostic {
+							if !wholeExpression(ctx.AST) {
+								text = "(" + text + ")"
+							}
+							return d.WithFix(ctx.AST, text)
+						}
+						d = fix(sourceText(expr) + " != 0")
+						if sourceType.IsFloat() {
+							abs, imports := ctx.ModuleMember("math", "abs")
+							d = fix(abs + "(" + sourceText(expr) + " - 1) < 0.01")
+							last := &d.Fixes[len(d.Fixes)-1]
+							last.Edits = slices.Concat(imports, last.Edits)
+						}
+					}
+					ctx.Diagnostics.Add(d)
 					return
 				}
 				targetType, err := types.InferFromTypeContext(typeCtx)
@@ -962,7 +987,20 @@ func TruthyCondition(
 	).WithFix(condition, fix), true
 }
 
-// sourceText returns the source code of node.
+// wholeExpression reports whether node is all of the expression that holds it.
+func wholeExpression(node antlr.Tree) bool {
+	for {
+		parent := node.GetParent()
+		if parent == nil || parent.GetChildCount() != 1 {
+			return false
+		}
+		if _, ok := parent.(parser.IExpressionContext); ok {
+			return true
+		}
+		node = parent
+	}
+}
+
 func sourceText(node antlr.ParserRuleContext) string {
 	start, stop := node.GetStart(), node.GetStop()
 	return start.GetInputStream().GetText(start.GetStart(), stop.GetStop())

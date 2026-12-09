@@ -113,7 +113,7 @@ var _ = Describe("Symbol save", func() {
 		ctx SpecContext,
 	) {
 		Expect(save(ctx, []string{"data", "commands"}, []any{})).Error().
-			To(denied(u, access.ActionUpdate, sc.ResourceID()))
+			To(Denied(u, access.ActionUpdate, sc.ResourceID()))
 		Expect(stored(ctx).Data.Commands).To(HaveLen(1))
 		Expect(retrieveSchematic(ctx, sc.Key)).To(bound(HaveLen(1)))
 	})

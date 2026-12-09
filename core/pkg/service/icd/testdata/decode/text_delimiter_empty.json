@@ -1,5 +1,6 @@
 {
   "description": "A message needs a delimiter.",
+  "parse_rejects_at": "messages.0.payload.delimiter",
   "messages": [
     {
       "name": "a",

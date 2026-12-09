@@ -122,7 +122,7 @@ a key. This also hides pinned server certificates, which the field lists today
    the secrets folder, so a user could make the key the value of an HTTP token and send
    it to a server that the user picks. The trade is real: the Driver keeps its key in a
    second folder.
-4. **Match by file name, not by a stored mark**: The Driver names its own certificate
+4. **Match by filename, not by a stored mark**: The Driver names its own certificate
    files, so no field or fixed key marks its records. The trade is real: a file
    certificate that a user points at a Driver certificate file looks like a Driver
    record, and the Driver renames or deletes it.

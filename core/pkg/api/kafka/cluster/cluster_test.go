@@ -10,7 +10,6 @@
 package cluster_test
 
 import (
-	"bytes"
 	"slices"
 	"uuid"
 
@@ -46,7 +45,7 @@ var (
 
 var _ = Describe("Service", func() {
 	var u user.User
-	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
+	BeforeEach(func(ctx SpecContext) { u = testutil.CreateUser(ctx, db, svc) })
 
 	newCluster := func(overrides ...func(*cluster.Cluster)) cluster.Cluster {
 		var s cluster.Cluster
@@ -62,13 +61,27 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, []access.Action{access.ActionRetrieve}, clusterType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionRetrieve},
+			clusterType,
+		)
 	}
 	// grantWrites lets u write any Kafka cluster, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		grant(ctx, u, allWrites, clusterType, statusType)
-		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
+		testutil.Grant(ctx, db, svc, u, allWrites, clusterType, statusType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionUpdate},
+			r.ResourceID(),
+		)
 	}
 	retrieveCluster := func(ctx SpecContext, key cluster.Key) cluster.Cluster {
 		GinkgoHelper()
@@ -283,25 +296,15 @@ var _ = Describe("Service", func() {
 			)
 			BeforeEach(func(ctx SpecContext) {
 				prefix = uuid.New().String()
-				named := func(name string) cluster.Key {
-					GinkgoHelper()
-					return createCluster(
-						ctx,
-						func(c *cluster.Cluster) { c.Name = prefix + name },
-					).Key
-				}
-				beta := named("beta")
-				upper := named("Alpha")
-				gamma := named("Gamma")
-				lower := named("alpha")
-				tie := []cluster.Key{upper, lower}
-				// Gorp orders equal names by the trailing bytes of the key.
-				slices.SortFunc(tie, func(a, b cluster.Key) int {
-					slices.Reverse(a[:])
-					slices.Reverse(b[:])
-					return bytes.Compare(a[:], b[:])
-				})
-				byName = []cluster.Key{tie[0], tie[1], beta, gamma}
+				byName = testutil.CreateNameOrder(
+					prefix,
+					func(name string) cluster.Key {
+						return createCluster(
+							ctx,
+							func(c *cluster.Cluster) { c.Name = name },
+						).Key
+					},
+				)
 				grantRetrieve(ctx)
 			})
 			page := func(ctx SpecContext, order apicluster.Order) []cluster.Key {
@@ -315,12 +318,7 @@ var _ = Describe("Service", func() {
 						testutil.AuthedCtx(ctx, u),
 						apicluster.RetrieveRequest{
 							Where: &cluster.Where{Name: &filter.String{
-								In: []string{
-									prefix + "beta",
-									prefix + "Alpha",
-									prefix + "Gamma",
-									prefix + "alpha",
-								},
+								In: testutil.OrderNames(prefix),
 							}},
 							Order: &order,
 							After: after,
@@ -422,7 +420,7 @@ var _ = Describe("Service", func() {
 		It("Should reject the request without update access on the rack", func(
 			ctx SpecContext,
 		) {
-			grant(ctx, u, allWrites, clusterType, statusType)
+			testutil.Grant(ctx, db, svc, u, allWrites, clusterType, statusType)
 			s := newCluster()
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
@@ -522,7 +520,14 @@ var _ = Describe("Service", func() {
 			grantWrites(ctx, s.Rack)
 			Expect(dispatch(testutil.AuthedCtx(ctx, u), move)).
 				Error().To(MatchError(access.ErrDenied))
-			grant(ctx, u, []access.Action{access.ActionUpdate}, other.ResourceID())
+			testutil.Grant(
+				ctx,
+				db,
+				svc,
+				u,
+				[]access.Action{access.ActionUpdate},
+				other.ResourceID(),
+			)
 			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), move))
 			Expect(retrieveCluster(ctx, s.Key).Rack).To(Equal(other.Key))
 		})

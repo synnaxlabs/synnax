@@ -35,12 +35,16 @@ namespace arc::stl::math {
 inline constexpr const char *MODULE_NAME = "math";
 inline constexpr const char *RESET_INPUT_PARAM = "reset";
 
-/// @brief raises base to exp in O(log exp) steps. The result wraps on overflow, and a
-/// negative exp gives 1.
+/// @brief raises base to exp in O(log exp) steps. The result wraps on overflow. A
+/// negative exp truncates 1/base^-exp toward zero, and 0 to a negative exp gives 0.
 template<typename T>
 T int_pow(T base, T exp) {
     if constexpr (std::is_signed_v<T>)
-        if (exp < 0) return 1;
+        if (exp < 0) {
+            if (base == 1) return 1;
+            if (base == -1) return exp % 2 == 0 ? 1 : -1;
+            return 0;
+        }
     // Unsigned math wraps instead of overflowing, and unsigned int stops a narrow type
     // from promoting to int.
     using N = std::make_unsigned_t<T>;
@@ -625,6 +629,11 @@ public:
                node_type == "derivative" || node_type == "add" ||
                node_type == "subtract" || node_type == "multiply" ||
                node_type == "divide" || node_type == "mod" || node_type == "neg";
+    }
+
+    /// @brief handles the operators and the deprecated bare reductions.
+    [[nodiscard]] bool handles_bare(const std::string &node_type) const override {
+        return this->handles(node_type);
     }
 
     std::pair<std::unique_ptr<runtime::node::Node>, x::errors::Error>

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/channel"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
@@ -15,11 +16,50 @@ import "schemas/x/patch"
 
 @cpp output "client/cpp/udp/socket"
 @go output  "core/pkg/service/udp/socket"
+@pb
 @py output  "client/py/synnax/udp/socket"
 @ts output  "client/ts/src/udp/socket"
 
 Key = uuid {
     @doc value "uniquely identifies a UDP socket."
+}
+
+ReadChannels struct {
+    index    channel.Key = 0 {
+        @doc value     "is the index channel of the message's fields."
+        @ref direction write
+        @ref kind      use
+        @ref on_delete detach
+    }
+    channels map<string, channel.Key> = {} {
+        @doc value        """
+            maps the pointer of each JSON field, and the key of each other field, to the
+            channel that holds it.
+        """
+        @ref direction    write
+        @ref kind         use
+        @ref on_delete    detach
+        @ts preserve_keys
+    }
+
+    @cpp omit
+    @doc value  "holds the channels that a deploy made for one message."
+    @go marshal
+    @pb omit
+}
+
+WriteChannel struct {
+    channel channel.Key = 0 {
+        @doc value     "is the command channel of the bound field."
+        @ref direction read
+        @ref kind      use
+        @ref on_delete detach
+    }
+
+    @cpp omit
+    @doc value  "holds the command channel that a deploy made for one bound field."
+    @go marshal
+    @pb omit
 }
 
 StatusDetails struct {
@@ -42,17 +82,18 @@ Socket struct {
         @doc value "uniquely identifies the socket."
         @key
     }
-    rack   rack.Key        {
+    rack   rack.Key                  {
         @doc value         "is the key of the rack whose Driver opens the socket."
         @patch
         @ref kind          place
         @ref on_delete     restrict
         @validate required
     }
-    name   string          {
+    name   string                    {
         @doc value         "is a human-readable name for the socket."
         @filter
         @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
+        @index sorted
         @patch
         @search
         @validate required
@@ -64,14 +105,36 @@ Socket struct {
         """
         @patch
     }
-    remote net.Endpoint?   {
+    remote net.Endpoint?             {
         @doc value """
             is where the socket sends datagrams, and the only host it receives from.
             Absent when the socket only receives.
         """
         @patch
     }
-    status Status?         {
+    reads  map<string, ReadChannels> = {} {
+        @cpp omit
+        @doc value        """
+            holds the channels that deploying read tasks made for each message, keyed by
+            the key of the read entry and the key of the message joined as
+            <entry>#<message>. The next deploy reuses them.
+        """
+        @patch
+        @pb omit
+        @ts preserve_keys
+    }
+    writes map<string, WriteChannel> = {} {
+        @cpp omit
+        @doc value        """
+            holds the command channel that deploying write tasks made for each bound
+            field, keyed by the key of the write target and the key of the field joined
+            as <target>#<field>. The next deploy reuses them.
+        """
+        @patch
+        @pb omit
+        @ts preserve_keys
+    }
+    status Status?                   {
         @doc value  "is the current status of the socket."
         @go marshal omit
         @include

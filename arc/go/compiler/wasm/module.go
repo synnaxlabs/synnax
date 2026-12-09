@@ -13,6 +13,8 @@ package wasm
 
 import (
 	"bytes"
+
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // FunctionType represents a function signature.
@@ -21,7 +23,6 @@ type FunctionType struct {
 	Results []ValueType
 }
 
-// function represents a WASM function.
 type function struct {
 	Locals  []ValueType
 	Body    []byte
@@ -35,7 +36,6 @@ type Import struct {
 	TypeIdx uint32
 }
 
-// export represents an exported item.
 type export struct {
 	Name  string
 	Kind  ExportKind
@@ -89,7 +89,7 @@ func NewModule() *Module {
 // AddGlobal adds a global and returns its index.
 func (m *Module) AddGlobal(g Global) uint32 {
 	m.globals = append(m.globals, g)
-	return uint32(len(m.globals) - 1)
+	return xmath.MustNarrow[uint32](len(m.globals) - 1)
 }
 
 // AddType adds a function type and returns its index.
@@ -99,7 +99,7 @@ func (m *Module) AddType(ft FunctionType) uint32 {
 			return uint32(i)
 		}
 	}
-	idx := uint32(len(m.types))
+	idx := xmath.MustNarrow[uint32](len(m.types))
 	m.types = append(m.types, ft)
 	return idx
 }
@@ -112,13 +112,13 @@ func (m *Module) AddImport(module, name string, ft FunctionType) uint32 {
 		Name:    name,
 		TypeIdx: typeIdx,
 	})
-	return uint32(len(m.imports) - 1)
+	return xmath.MustNarrow[uint32](len(m.imports) - 1)
 }
 
 // AddFunction adds a function to the module and returns its index.
 func (m *Module) AddFunction(typeIdx uint32, locals []ValueType, body []byte) uint32 {
 	// Function index is imports + local functions
-	idx := uint32(len(m.imports) + len(m.functions))
+	idx := xmath.MustNarrow[uint32](len(m.imports) + len(m.functions))
 	m.functions = append(m.functions, function{
 		TypeIdx: typeIdx,
 		Locals:  locals,
@@ -139,7 +139,7 @@ func (m *Module) AddExport(name string, kind ExportKind, index uint32) {
 // ImportCount returns the number of imported functions in the module.
 // This is used to calculate function indices for call instructions.
 func (m *Module) ImportCount() uint32 {
-	return uint32(len(m.imports))
+	return xmath.MustNarrow[uint32](len(m.imports))
 }
 
 // EnableMemory enables memory for the module.
@@ -155,7 +155,7 @@ func (m *Module) AddData(bytes []byte) uint32 {
 		Offset: offset,
 		Bytes:  bytes,
 	})
-	m.dataOffset += uint32(len(bytes))
+	m.dataOffset += xmath.MustNarrow[uint32](len(bytes))
 	return offset
 }
 
@@ -283,9 +283,7 @@ func (m *Module) writeCodeSection() {
 	writeUnsignedLEB128(&section, uint64(len(m.functions)))
 	for _, fn := range m.functions {
 		var code bytes.Buffer
-		// Write local declarations
 		if len(fn.Locals) > 0 {
-			// Group locals by type for efficiency
 			grouped := groupLocalsByType(fn.Locals)
 			writeUnsignedLEB128(&code, uint64(len(grouped)))
 			for _, group := range grouped {
@@ -297,7 +295,7 @@ func (m *Module) writeCodeSection() {
 		}
 		code.Write(fn.Body)
 		code.WriteByte(byte(OpEnd))
-		writeUnsignedLEB128(&section, uint64(code.Len()))
+		writeUnsignedLEB128(&section, xmath.MustNarrow[uint64](code.Len()))
 		section.Write(code.Bytes())
 	}
 	m.writeSection(sectionCode, section.Bytes())
@@ -305,7 +303,6 @@ func (m *Module) writeCodeSection() {
 
 func (m *Module) writeDataSection() {
 	var section bytes.Buffer
-	// Number of data segments
 	writeUnsignedLEB128(&section, uint64(len(m.data)))
 	for _, seg := range m.data {
 		// Memory index (always 0 for single memory)
@@ -314,7 +311,6 @@ func (m *Module) writeDataSection() {
 		section.WriteByte(byte(OpI32Const))
 		writeSignedLEB128(&section, int64(seg.Offset))
 		section.WriteByte(byte(OpEnd))
-		// Data length and bytes
 		writeUnsignedLEB128(&section, uint64(len(seg.Bytes)))
 		section.Write(seg.Bytes)
 	}
@@ -349,7 +345,6 @@ type localGroup struct {
 	typ   ValueType
 }
 
-// groupLocalsByType groups consecutive locals of the same type.
 func groupLocalsByType(locals []ValueType) []localGroup {
 	if len(locals) == 0 {
 		return nil

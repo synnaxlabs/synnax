@@ -15,13 +15,13 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Note } from "@synnaxlabs/lyra/note";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Rack, Synnax } from "@synnaxlabs/pluto";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 
 import { Code } from "@/platform/code";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 interface NameProps {
   onCreated: (created: Rack.CreateResult) => void;
@@ -54,8 +54,8 @@ const Name = ({ onCreated }: NameProps): ReactElement => {
           variant="text"
           value={name}
           onChange={setName}
-          placeholder="Rack name"
-          aria-label="Rack name"
+          placeholder="Driver name"
+          aria-label="Driver name"
           autoFocus
           full="x"
         />
@@ -67,8 +67,8 @@ const Name = ({ onCreated }: NameProps): ReactElement => {
             status={status.keepVariants(create.variant, "loading")}
             disabled={client == null || name.trim() === ""}
             onClick={() => create.update({ name: name.trim() })}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
           >
             Create
           </Button.Button>
@@ -94,7 +94,7 @@ const Key = ({ created, close }: KeyProps): ReactElement => (
             You can only see this key once
           </Text.Text>
           <Text.Text level="small" color={9}>
-            Give it to the Driver on the rack. If you lose it, create a new key.
+            Give it to the Driver when you install it. If you lose it, create a new key.
           </Text.Text>
         </Note.Note>
         <Code.Snippet label="API key" code={[[created.token]]} primary />
@@ -116,7 +116,7 @@ const Create = ({
   const [created, setCreated] = useState<Rack.CreateResult | null>(null);
   return (
     <Modal.Frame>
-      <Modal.Header icon={<Icon.Rack />}>Rack.Create</Modal.Header>
+      <Modal.Header icon={<Icon.Rack />}>Driver.Create</Modal.Header>
       {created == null ? (
         <Name onCreated={setCreated} />
       ) : (

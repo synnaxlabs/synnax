@@ -1,0 +1,305 @@
+---
+title: "TCP read task"
+description:
+  "Read the messages that a device sends on a TCP connection, and record their values in
+  channels."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { Video } from "@/components/media/Media";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+A TCP read task reads the messages that a device sends on a TCP connection and records
+their values in channels. For example, it can record the gas levels that an analyzer
+sends as a line of text each second. Before you start,
+[connect a TCP device](/reference/hardware/tcp/connect-server).
+
+<Divider.Divider x />
+
+## Messages and framing
+
+The task reads the messages of an
+[interface control document (ICD)](/reference/hardware/icds). A message can be
+[JSON](/reference/hardware/icds/reference#json-messages),
+[text](/reference/hardware/icds/reference#text-messages), or
+[binary](/reference/hardware/icds/reference#binary-messages). A TCP connection carries a
+stream of bytes, so the ICD also needs a
+[framing](/reference/hardware/icds/reference#framing), which says where each message
+ends. An analyzer that sends `O2=20.9,CO2=0.04\r\n` needs a **Delimited** framing with
+the delimiter `\r\n`, and a text message with two tagged fields.
+
+A task holds entries. An entry reads the messages of one ICD, such as the messages of
+one device behind a gateway.
+
+- **Fields** -> you choose the fields that the task reads and the channel that records
+  each one. The task does not read a field with no channel.
+- **Several messages** -> an entry can read more than one message. The task reads each
+  frame as the message whose prefix, identifier, or match rule it meets.
+- **One framing** -> all ICDs of a task must have the same framing, and all messages of
+  a task must have one format.
+- **Timestamps** -> the task stamps each message with the time that its bytes arrived. A
+  JSON message can instead take its time from a timestamp field.
+- **Bad values** -> a field that fails to decode drops the values of its index channel
+  for that message. The other fields still write, and the task shows the warning "Failed
+  to decode message".
+- **One read task** -> a TCP device runs one read task at a time. To read more messages,
+  add entries to that task.
+
+<Divider.Divider x />
+
+## Create a TCP read task
+
+<Client.Tabs exclude={["typescript"]}>
+  <Fragment slot="console">
+
+1. In the devices toolbar, right-click the device and select **Create read task**. You
+   can also run the "Create TCP read task" command.
+2. Click **Add entry**. The entry reads a new message with no fields. The message goes
+   into the ICD that most entries read, or into a new ICD named after the device.
+3. Select the entry. In **Message format**, select the message that the device sends, or
+   select **New JSON message**, **New text message**, or **New binary message**.
+4. Click **Open in editor** next to **Message format**. In the ICD editor, set the
+   **Framing** at the top. See [framing](/reference/hardware/icds/reference#framing).
+5. Back in the task, click **Add field** for each value of the message. Select a field
+   to set where it is in the message, such as its **Position** in a line of text.
+6. Under **Channel**, set the **Data type** of the field's channel.
+7. Click the dot of a field to turn it on or off. The task does not read a field that is
+   crossed out.
+8. Click <Icon.Play /> (**Deploy and start**).
+
+The Console creates a channel for each field that the task reads. It names the channel
+after the device, the position of the entry, and the field, such as `Analyzer_1_o2`.
+After the task creates the channel, you can rename it in the **Channel** field.
+
+To read more than one message in an entry, select the entry and click **Add message**.
+
+<Video id="hardware/tcp/read-task" label="Create and start a TCP read task" />
+
+  </Fragment>
+  <Fragment slot="python">
+
+Python does not create channels. Create the channels and the ICD first.
+
+```python
+import synnax as sy
+from synnax import tcp
+
+server = client.tcp.servers.retrieve(name="Analyzer")
+time = client.channels.create(
+    name="analyzer_time", is_index=True, data_type=sy.DataType.TIMESTAMP
+)
+o2 = client.channels.create(
+    name="analyzer_o2", index=time.key, data_type=sy.DataType.FLOAT64
+)
+
+# The analyzer sends lines such as "O2=20.9,CO2=0.04".
+o2_field = sy.icd.TaggedTextField(name="o2", tag="O2=")
+reading = sy.icd.Message(name="reading", payload=sy.icd.TextPayload(fields=[o2_field]))
+ic = client.icds.create(
+    sy.icd.ICD(
+        name="Analyzer",
+        messages=[reading],
+        framing=sy.icd.DelimitedFraming(delimiter="\r\n"),
+    )
+)
+
+task = tcp.ReadTask(
+    name="Analyzer",
+    device=server.key,
+    entries=[
+        sy.bus.ReadEntry(
+            icd=ic.key,
+            messages=[
+                sy.icd.ReadMessage(
+                    message=reading.key,
+                    bindings=[sy.icd.ReadBinding(field=o2_field.key, channel=o2.key)],
+                )
+            ],
+        )
+    ],
+)
+client.tasks.configure(task)
+task.start()
+```
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Poll a device
+
+Some devices send a message only after they receive a request. Give the entry of such a
+device a query:
+
+1. Select the entry.
+2. In **Query**, enter the bytes of the request as pairs of hex digits, such as `50` for
+   the text `P`.
+3. In **Rate**, enter how many times a second the task sends the query. The default is 1
+   Hz.
+
+The task puts the query in the framing of the ICD before it sends it, so a delimited
+framing adds the delimiter. After each query, the task waits up to 100 ms for the reply
+before it sends the next query. Entries on one connection take turns. To stop the poll,
+clear **Query**.
+
+The query must fit the framing. With a **Delimited** framing, the query does not hold
+the delimiter, which the task adds. With a **Fixed length** framing, the query has
+exactly **Length** bytes. With a **Sync and length** framing, the query starts with room
+for the header, which the task fills in, and has no checksum, which the task adds.
+
+In Python, set `poll=sy.bus.Poll(query=b"P", rate=2 * sy.Rate.HZ)` on the entry.
+
+<Divider.Divider x />
+
+## Task options
+
+| Console label | Python field           | Default | Notes                                                     |
+| ------------- | ---------------------- | ------- | --------------------------------------------------------- |
+| TCP device    | `device`               |         | The key of the device.                                    |
+| Data saving   | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
+| Auto start    | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
+
+An entry has these settings:
+
+| Setting                            | Default | Notes                                                                    |
+| ---------------------------------- | ------- | ------------------------------------------------------------------------ |
+| ICD <small>`icd`</small>           |         | The ICD that holds the messages.                                         |
+| Messages <small>`messages`</small> |         | The messages that the entry reads, and the channel of each field.        |
+| Query <small>`poll.query`</small>  |         | The request that the task sends. Empty when the device sends on its own. |
+| Rate <small>`poll.rate`</small>    | 1 Hz    | How often the task sends the query.                                      |
+| Disabled <small>`disabled`</small> | Off     | The task does not read a disabled entry.                                 |
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item message={"ICD <name> has no framing to split the stream with"}>
+<Problem.Cause>
+
+The ICD of an entry has no framing, so the task cannot find where messages end.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Open the ICD in the ICD editor and set its
+[framing](/reference/hardware/icds/reference#framing). Then deploy the task again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"ICDs <a> and <b> frame the stream differently"}>
+<Problem.Cause>
+
+Two entries read ICDs with different framings.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Give both ICDs the same framing, or move the messages into one ICD.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "A TCP device runs one read task at a time, and the task '<name>' reads from this device. Add these entries to that task."
+  }
+>
+<Problem.Cause>
+
+Another read task already reads from the device.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Add the entries to that task, or delete one of the tasks.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "messages <a> and <b> have different formats",
+    "message <name> is read twice",
+  ]}
+>
+<Problem.Cause>
+
+The entries of the task read messages of more than one format, or two entries read the
+same message.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Read messages of one format in each task, and read each message once.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"the framing of ICD <name> cannot hold the poll query of the entry that reads message \"<message>\": <reason>"}>
+<Problem.Cause>
+
+The query of an entry does not fit the framing of its ICD, such as a query that is not
+the fixed length.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the query so that it [fits the framing](#poll-a-device).
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Dropped invalid data"}>
+<Problem.Cause>
+
+Bytes arrived that do not fit the framing, such as a frame with a bad checksum or a
+partial frame.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the framing of the ICD against the manual of the device.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Failed to decode message"}>
+<Problem.Cause>
+
+A frame does not fit its message, such as a text field that is not a number.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Read the description of the warning, then fix the field in the ICD.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Failed to read data"}>
+<Problem.Cause>
+
+The Driver cannot connect to the device, or the connection dropped.
+
+</Problem.Cause>
+<Problem.Fix>
+
+The task keeps running and connects again when the device is back. The description of
+the warning says when the next try is. See
+[connect a TCP device](/reference/hardware/tcp/connect-server#troubleshooting).
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+For other problems, see [Troubleshoot hardware](/reference/hardware/troubleshooting).

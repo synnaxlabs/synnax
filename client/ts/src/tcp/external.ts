@@ -7,5 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/tcp/client";
 export { tcpServer as server } from "@/tcp/server";
 export * from "@/tcp/types.gen";

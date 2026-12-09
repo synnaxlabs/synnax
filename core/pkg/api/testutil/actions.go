@@ -10,7 +10,9 @@
 package testutil
 
 import (
+	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"time"
 
@@ -27,14 +29,15 @@ import (
 )
 
 // StreamDispatchKeys streams the action channel with the given name until the spec
-// ends. The returned function waits for the next action batch on the channel and
-// returns its dispatch key.
+// ends. The returned function waits for the action batch of the entry with the given
+// key and returns its dispatch key. It skips the batches of other entries, as a
+// broadcast from an earlier spec can arrive after the stream opens.
 func StreamDispatchKeys(
 	ctx context.Context,
 	tx gorp.Tx,
 	svc *service.Layer,
 	name string,
-) func() string {
+) func(key any) string {
 	ginkgo.GinkgoHelper()
 	var ch channel.Channel
 	gomega.Expect(svc.Channel.NewRetrieve().
@@ -55,17 +58,25 @@ func StreamDispatchKeys(
 		gomega.Expect(shutdown.Close()).To(gomega.Succeed())
 	})
 	gomega.Eventually(responses.Outlet(), 5*time.Second).Should(gomega.Receive())
-	return func() string {
+	return func(key any) string {
 		ginkgo.GinkgoHelper()
-		var res framer.StreamerResponse
-		gomega.Eventually(responses.Outlet(), 5*time.Second).
-			Should(gomega.Receive(&res))
-		var scoped struct {
-			DispatchKey string `json:"dispatch_key"`
+		want := testutil.MustSucceed(json.Marshal(key))
+		for {
+			var res framer.StreamerResponse
+			gomega.Eventually(responses.Outlet(), 5*time.Second).
+				Should(gomega.Receive(&res))
+			for series := range res.Frame.Series() {
+				for sample := range series.Samples() {
+					var scoped struct {
+						Key         jsontext.Value `json:"key"`
+						DispatchKey string         `json:"dispatch_key"`
+					}
+					gomega.Expect(json.Unmarshal(sample, &scoped)).To(gomega.Succeed())
+					if bytes.Equal(scoped.Key, want) {
+						return scoped.DispatchKey
+					}
+				}
+			}
 		}
-		for sample := range res.Frame.SeriesAt(0).Samples() {
-			gomega.Expect(json.Unmarshal(sample, &scoped)).To(gomega.Succeed())
-		}
-		return scoped.DispatchKey
 	}
 }

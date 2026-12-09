@@ -14,7 +14,6 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -64,6 +63,9 @@ type legacyEntry struct {
 	DataType  string `json:"data_type"`
 }
 
+// maxSerial is the largest serial number that the slave table holds.
+const maxSerial = 1<<53 - 1
+
 // legacySlave is a frozen copy of the properties of an EtherCAT slave in the legacy
 // device table, as a 0.59 to 0.62 Core stores it.
 type legacySlave struct {
@@ -84,6 +86,7 @@ type legacySlave struct {
 	OpModes           []legacyOpMode      `json:"op_modes"`
 	OpMode            *legacyOpModeChoice `json:"op_mode"`
 	StartupParameters []jsontext.Value    `json:"startup_parameters"`
+	Settings          jsontext.Value      `json:"settings"`
 	ReadIndex         channel.Key         `json:"read_index"`
 	WriteStateIndex   channel.Key         `json:"write_state_index"`
 	Read              legacyChannels      `json:"read"`
@@ -237,10 +240,10 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 		Identifier:  p.Identifier,
 		Disabled:    p.Enabled != nil && !*p.Enabled,
 	}
-	if p.Serial >= 0 && p.Serial <= math.MaxUint32 {
-		next.Serial = uint32(p.Serial)
+	if p.Serial >= 0 && p.Serial <= maxSerial {
+		next.Serial = uint64(p.Serial)
 	} else {
-		m.warn(r.Device, "cleared a serial number that does not fit in 32 bits")
+		m.warn(r.Device, "cleared a serial number that the slave table cannot hold")
 	}
 	if p.SwitchedAt != 0 {
 		next.SwitchedAt = new(telem.TimeStamp(p.SwitchedAt))
@@ -250,6 +253,7 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 		m.warn(r.Device, "cleared the identifier of an EtherCAT slave")
 	}
 	m.entries(r, &next)
+	m.settings(r, &next)
 	m.configure(r, &next)
 	if err := m.svc.Slaves.NewWriter(m.tx).Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
@@ -296,6 +300,35 @@ func (m move) entries(r legacyRow, next *slave.Slave) {
 			PDOIndex: e.PDOIndex,
 		})
 	}
+}
+
+// settings sets the catalog settings of next from r. It drops, with a warning, settings
+// that do not decode or are invalid, as the next scan reads them again.
+func (m move) settings(r legacyRow, next *slave.Slave) {
+	raw := r.props.Settings
+	if len(raw) == 0 || raw.Kind() == 'n' {
+		return
+	}
+	var s slave.Settings
+	if err := json.Unmarshal(raw, &s); err != nil {
+		m.warn(r.Device, "dropped catalog settings that do not decode")
+		return
+	}
+	// The legacy scan wrote a zero cycle for a mode that sets none.
+	if s.Mode != nil && s.Mode.OpMode != nil {
+		op := s.Mode.OpMode
+		if op.Sync0Cycle != nil && *op.Sync0Cycle == 0 {
+			op.Sync0Cycle = nil
+		}
+		if op.Sync1Cycle != nil && *op.Sync1Cycle == 0 {
+			op.Sync1Cycle = nil
+		}
+	}
+	if err := s.Validate(); err != nil {
+		m.warn(r.Device, "dropped invalid catalog settings")
+		return
+	}
+	next.Settings = &s
 }
 
 func (e legacyEntry) entry() slave.PDOEntry {

@@ -18,15 +18,18 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/samber/lo"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/cmd/duration"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start/internal/stdin"
+	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -37,8 +40,21 @@ import (
 	"go.uber.org/zap"
 )
 
+// Options sets what a Core that the command starts does beyond its flags and config
+// file. Only code that builds the command can set them.
+type Options struct {
+	// WeakPasswordHashes makes each new password hash take the least work its
+	// algorithm allows, so specs that start many Cores run fast. A weak hash is easy to
+	// crack, so a Core never sets it.
+	WeakPasswordHashes bool
+}
+
+func (o Options) coreConfig() CoreConfig {
+	return CoreConfig{weakPasswordHashes: new(o.WeakPasswordHashes)}
+}
+
 // NewCmd returns the command that starts a Synnax Core.
-func NewCmd() *cobra.Command {
+func NewCmd(opts Options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "start",
 		Short:   "Starts a Synnax Core",
@@ -48,7 +64,7 @@ func NewCmd() *cobra.Command {
 		PreRunE: func(cmd *cobra.Command, _ []string) error {
 			return viper.BindPFlags(cmd.Flags())
 		},
-		RunE: func(cmd *cobra.Command, _ []string) error { return start(cmd) },
+		RunE: func(cmd *cobra.Command, _ []string) error { return start(cmd, opts) },
 	}
 	AddFlags(cmd)
 	return cmd
@@ -57,8 +73,8 @@ func NewCmd() *cobra.Command {
 // start is the entrypoint for starting a Synnax Core. It handles stop requests and
 // delegates to BootupCore for the actual startup. It logs the error that ends the Core,
 // writes it to stderr as one line for a supervising process to read, and returns it.
-func start(cmd *cobra.Command) error {
-	err := run(cmd)
+func start(cmd *cobra.Command, opts Options) error {
+	err := run(cmd, opts)
 	if err != nil {
 		if _, wErr := fmt.Fprintln(cmd.ErrOrStderr(), err); wErr != nil {
 			return errors.Combine(err, wErr)
@@ -67,7 +83,33 @@ func start(cmd *cobra.Command) error {
 	return err
 }
 
-func run(cmd *cobra.Command) error {
+// stopCore cancels the Core, then exits at once if signalsToForce more stop signals
+// arrive on sigC before the shutdown completes.
+func stopCore(
+	ins alamos.Instrumentation,
+	cancel context.CancelFunc,
+	forceCtx xsignal.Context,
+	sigC <-chan os.Signal,
+	signalsToForce int,
+) {
+	ins.L.Info(
+		"\033[33mSynnax is shutting down. Press Ctrl+C again to exit now.\033[0m",
+	)
+	cancel()
+	forceCtx.Go(func(ctx context.Context) error {
+		for range signalsToForce {
+			select {
+			case <-sigC:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		ins.L.Fatal("received a second stop signal, exiting before shutdown completes")
+		return nil
+	}, xsignal.WithKey("force_exit"))
+}
+
+func run(cmd *cobra.Command, opts Options) error {
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
 	ctx := cmd.Context()
@@ -97,39 +139,19 @@ func run(cmd *cobra.Command) error {
 	}
 
 	sCtx.Go(func(stop context.Context) error {
-		return BootupCore(ctx, stop, nil, cfg)
+		return BootupCore(ctx, stop, nil, cfg, opts.coreConfig())
 	}, xsignal.WithKey("start"), xsignal.RecoverWithErrOnPanic())
 
 	forceCtx, forceCancel := xsignal.Isolated(xsignal.WithInstrumentation(ins))
 	forceExit := xsignal.NewHardShutdown(forceCtx, forceCancel)
-	// shutDown cancels the Core, then exits at once if signalsToForce more stop signals
-	// arrive before the shutdown completes. Stdin requests never count: the Desktop
-	// supervisor sends the stop keyword, then closes stdin.
-	shutDown := func(signalsToForce int) {
-		ins.L.Info(
-			"\033[33mSynnax is shutting down. Press Ctrl+C again to exit now.\033[0m",
-		)
-		cancel()
-		forceCtx.Go(func(ctx context.Context) error {
-			for range signalsToForce {
-				select {
-				case <-sigC:
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-			}
-			ins.L.Fatal(
-				"received a second stop signal, exiting before shutdown completes",
-			)
-			return nil
-		}, xsignal.WithKey("force_exit"))
-	}
 
 	select {
 	case <-sigC:
-		shutDown(1)
+		stopCore(ins, cancel, forceCtx, sigC, 1)
 	case <-stdinC:
-		shutDown(2)
+		// Stdin requests never count toward a forced exit: the Desktop supervisor
+		// sends the stop keyword, then closes stdin.
+		stopCore(ins, cancel, forceCtx, sigC, 2)
 	case <-sCtx.Stopped():
 	}
 
@@ -190,6 +212,21 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 			return CoreConfig{}, errors.Wrapf(err, "invalid --%s", FlagSecretsKey)
 		}
 	}
+	durations := make(map[string]time.Duration)
+	for _, flag := range []string{
+		FlagSlowConsumerTimeout,
+		FlagSessionIdleTimeout,
+		FlagKeyMaxLifetime,
+		FlagTaskOpTimeout,
+		FlagTaskPollInterval,
+		FlagTaskShutdownTimeout,
+	} {
+		d, err := duration.Parse(viper.GetString(flag))
+		if err != nil {
+			return CoreConfig{}, errors.Wrapf(err, "invalid --%s", flag)
+		}
+		durations[flag] = d
+	}
 	taskWorkerCount := viper.GetInt(FlagTaskWorkerCount)
 	if taskWorkerCount < 0 || taskWorkerCount > math.MaxUint8 {
 		return CoreConfig{}, errors.Wrapf(
@@ -216,18 +253,19 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 		secretsKey:          secretsKey,
 		secretsKeyFile:      viper.GetString(FlagSecretsKeyFile),
 		secretsDir:          viper.GetString(FlagSecretsDir),
-		slowConsumerTimeout: viper.GetDuration(FlagSlowConsumerTimeout),
+		slowConsumerTimeout: durations[FlagSlowConsumerTimeout],
 		streamPartSize:      viper.GetInt(FlagStreamPartSize),
-		sessionIdleTimeout:  viper.GetDuration(FlagSessionIdleTimeout),
+		sessionIdleTimeout:  durations[FlagSessionIdleTimeout],
+		apiKeyMaxLifetime:   durations[FlagKeyMaxLifetime],
 		rootCredentials: auth.Credentials{
 			Username: viper.GetString(FlagUsername),
 			Password: viper.GetString(FlagPassword),
 		},
 		noDriver:             new(viper.GetBool(FlagNoDriver)),
 		updateBackupDisabled: new(viper.GetBool(FlagNoUpdateBackup)),
-		taskOpTimeout:        viper.GetDuration(FlagTaskOpTimeout),
-		taskPollInterval:     viper.GetDuration(FlagTaskPollInterval),
-		taskShutdownTimeout:  viper.GetDuration(FlagTaskShutdownTimeout),
+		taskOpTimeout:        durations[FlagTaskOpTimeout],
+		taskPollInterval:     durations[FlagTaskPollInterval],
+		taskShutdownTimeout:  durations[FlagTaskShutdownTimeout],
 		taskWorkerCount:      uint8(taskWorkerCount),
 		certFactoryConfig:    factoryCfg,
 		enabledIntegrations:  viper.GetStringSlice(FlagEnableIntegrations),
@@ -235,6 +273,7 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 		validateChannelNames: new(!viper.GetBool(FlagDisableChannelNameValidation)),
 		oidcProviders:        oidcProviders,
 		authMethods:          authMethodsFromViper(),
+		keyExchange:          security.KeyExchange(viper.GetString(flagKeyExchange)),
 	}), nil
 }
 

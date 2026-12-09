@@ -106,7 +106,10 @@ var _ = Describe("Is", func() {
 	})
 
 	Describe("Wrap", func() {
-		base := errors.New("base")
+		var base error
+		BeforeEach(func() {
+			base = errors.New("base")
+		})
 		It("Should wrap the given error with a sub message", func() {
 			wrapped := errors.Wrap(base, "wrapped")
 			Expect(errors.Is(wrapped, base)).To(BeTrue())
@@ -142,7 +145,10 @@ var _ = Describe("Is", func() {
 	)
 
 	Describe("Mark", func() {
-		reference := errors.New("reference")
+		var reference error
+		BeforeEach(func() {
+			reference = errors.New("reference")
+		})
 		It("Should match the reference and keep the message of the error", func() {
 			cause := errors.New("cause")
 			marked := errors.Mark(errors.Wrap(cause, "context"), reference)
@@ -412,7 +418,10 @@ var _ = Describe("Is", func() {
 	})
 
 	Describe("MessageWithout", func() {
-		ref := errors.New("ref")
+		var ref error
+		BeforeEach(func() {
+			ref = errors.New("ref")
+		})
 
 		It("Should remove the reference and its separator from a wrap", func() {
 			Expect(

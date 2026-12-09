@@ -26,7 +26,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const sim = await fixtures.simulator(MQTT.server);
   try {
     const { page } = session;
-    await capture.login(session);
+    await capture.logIn(session);
     await capture.clearPanel(session);
     await connect(session, MQTT);
     await capture.openToolbar(session, "device");
@@ -34,7 +34,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const rack = rackItem(page, "Node 1");
     await session.waitFor(rack);
     await session.click(rack, { text: true });
-    const broker = capture.treeItem(page, "device:", MQTT.name);
+    const broker = capture.treeItem(page, "mqtt_broker:", MQTT.name);
     await session.waitFor(broker);
     await capture.contextMenu(session, broker, "Create read task");
     session.endZoom();

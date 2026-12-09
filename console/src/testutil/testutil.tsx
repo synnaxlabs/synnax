@@ -18,13 +18,14 @@ import {
   type SynnaxParams,
 } from "@synnaxlabs/client";
 import { Drift } from "@synnaxlabs/drift";
+import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { Access, Synnax } from "@synnaxlabs/pluto";
+import { Access, Code, Synnax } from "@synnaxlabs/pluto";
 import { type aether, eraser } from "@synnaxlabs/pluto/ether";
-import { deep, id, TimeSpan, uuid } from "@synnaxlabs/x";
+import { deep, id, type runtime, TimeSpan, uuid } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -233,24 +234,35 @@ const WINDOW_STYLE: CSSProperties = {
   height: 800,
 };
 
+const NO_BINDINGS: Record<string, string[]> = {};
+
+/** The platform of every spec's Shortcut.Provider, so Mod is Ctrl wherever it runs. */
+export const SHORTCUT_OS: runtime.OS = "Linux";
+
 const composeConsole = (
   SynnaxWrapper: FC<PropsWithChildren>,
   store: EnhancedStore,
   portal: Portal.Client = createTestPortal().client,
+  bindings: Record<string, string[]> = NO_BINDINGS,
+  os: runtime.OS = SHORTCUT_OS,
 ): FC<PropsWithChildren> => {
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <SynnaxWrapper>
       <Portal.Provider client={portal}>
         <Theming.Provider theme={Theming.SYNNAX_LIGHT}>
-          <FileBrowser.Provider>
-            <Triggers.Provider>
-              <Provider store={store}>
-                <Session.Modals.Context>
-                  <div style={WINDOW_STYLE}>{children}</div>
-                </Session.Modals.Context>
-              </Provider>
-            </Triggers.Provider>
-          </FileBrowser.Provider>
+          {/* No languages: a grammar starts Monaco's background tokenizer, which throws
+              when a spec unmounts its editor before the first tokens arrive. */}
+          <Code.Provider>
+            <FileBrowser.Provider>
+              <Shortcut.Provider bindings={bindings} os={os}>
+                <Provider store={store}>
+                  <Session.Modals.Context>
+                    <div style={WINDOW_STYLE}>{children}</div>
+                  </Session.Modals.Context>
+                </Provider>
+              </Shortcut.Provider>
+            </FileBrowser.Provider>
+          </Code.Provider>
         </Theming.Provider>
       </Portal.Provider>
     </SynnaxWrapper>
@@ -324,6 +336,30 @@ export const renderLinkHook = async <H,>(
   return { handler: result.current.handler, store, modals: result.current.modals };
 };
 
+/**
+ * Runs the handler of useLink for the key, and renders the modal it opens in a dialog.
+ * @throws if the handler opens no modal.
+ */
+export const renderLinkedModal = async (
+  useLink: () => (params: { client: Client; key: string }) => Promise<void>,
+  client: Client,
+  key: string,
+): Promise<void> => {
+  const { handler, modals } = await renderLinkHook(useLink);
+  await handler({ client, key });
+  const [entry] = modals.getState();
+  assertDefined(entry);
+  const { wrapper } = await createConsoleWrapper({ client });
+  await act(async () => {
+    render(
+      <Dialog.Frame variant="modal" visible>
+        {entry.render()}
+      </Dialog.Frame>,
+      { wrapper },
+    );
+  });
+};
+
 export interface RenderHookWithConsoleOptions<Props> extends RenderHookOptions<Props> {
   preloadedState?: ConsolePreloadedState;
   store?: TestStore;
@@ -356,6 +392,10 @@ export interface CreateConsoleWrapperParams {
   portal?: Portal.Client;
   /** Leaves the permissions unloaded, for a spec of a failed permissions load. */
   skipPermissionLoad?: boolean;
+  /** The keys of each command. Defaults to none. */
+  bindings?: Record<string, string[]>;
+  /** The platform of the Shortcut.Provider. Defaults to {@link SHORTCUT_OS}. */
+  os?: runtime.OS;
 }
 
 export const createConsoleWrapper = async ({
@@ -365,6 +405,8 @@ export const createConsoleWrapper = async ({
   additionalRegistry,
   portal,
   skipPermissionLoad = false,
+  bindings,
+  os,
 }: CreateConsoleWrapperParams): Promise<{
   wrapper: FC<PropsWithChildren>;
   store: TestStore;
@@ -381,7 +423,7 @@ export const createConsoleWrapper = async ({
     additionalRegistry: { ...ADDITIONAL_REGISTRY, ...additionalRegistry },
   });
   return {
-    wrapper: composeConsole(SynnaxWrapper, resolvedStore, portal),
+    wrapper: composeConsole(SynnaxWrapper, resolvedStore, portal, bindings, os),
     store: resolvedStore,
   };
 };
@@ -520,4 +562,14 @@ export const createSessionConsoleWrapper = async (
   );
   Wrapper.displayName = "SessionConsoleWrapper";
   return { wrapper: Wrapper, store };
+};
+
+/** Creates a wrapper that provides only the Redux store, for slice and selector
+ * specs. */
+export const createStoreWrapper = (store: EnhancedStore): FC<PropsWithChildren> => {
+  const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
+    <Provider store={store}>{children}</Provider>
+  );
+  Wrapper.displayName = "StoreWrapper";
+  return Wrapper;
 };

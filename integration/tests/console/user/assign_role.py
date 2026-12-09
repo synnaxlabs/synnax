@@ -17,7 +17,6 @@ class UserAssignRole(ConsoleCase):
     """Test assigning a role to a user with the role picker."""
 
     def run(self) -> None:
-        # Create a user with initial role
         username = f"testuser_{random_name()}"
         password = "testpassword123"
         initial_role = "Operator"

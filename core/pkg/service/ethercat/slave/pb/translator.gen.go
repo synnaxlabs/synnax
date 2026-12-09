@@ -31,24 +31,31 @@ import (
 // StatusDetailsToPB converts StatusDetails to StatusDetails.
 func StatusDetailsToPB(r slave.StatusDetails) (*StatusDetails, error) {
 	pb := &StatusDetails{
-		Rack:  uint32(r.Rack),
-		Slave: r.Slave.String(),
+		Rack:      uint32(r.Rack),
+		Connected: r.Connected,
+		Slave:     r.Slave.String(),
 	}
 	return pb, nil
 }
 
 // StatusDetailsFromPB converts StatusDetails to StatusDetails.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func StatusDetailsFromPB(pb *StatusDetails) (slave.StatusDetails, error) {
 	var r slave.StatusDetails
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Slave, err = uuid.Parse(pb.Slave)
 	if err != nil {
 		return slave.StatusDetails{}, err
 	}
 	r.Rack = rack.Key(pb.Rack)
+	r.Connected = pb.Connected
+	defaults.FillGroups(&r)
 	return r, nil
 }
 
@@ -700,6 +707,758 @@ func WriteBindingsFromPB(pbs []*WriteBinding) ([]slave.WriteBinding, error) {
 	return result, nil
 }
 
+// AddressToPB converts Address to Address.
+func AddressToPB(r slave.Address) (*Address, error) {
+	pb := &Address{
+		Index:    uint32(r.Index),
+		SubIndex: uint32(r.SubIndex),
+	}
+	return pb, nil
+}
+
+// AddressFromPB converts Address to Address.
+func AddressFromPB(pb *Address) (slave.Address, error) {
+	var r slave.Address
+	if pb == nil {
+		return r, nil
+	}
+	var err error
+	r.Index, err = xpb.Narrow[uint16](pb.Index)
+	if err != nil {
+		return slave.Address{}, err
+	}
+	r.SubIndex, err = xpb.Narrow[uint8](pb.SubIndex)
+	if err != nil {
+		return slave.Address{}, err
+	}
+	return r, nil
+}
+
+// AddressesToPB converts a slice of Address to Address.
+func AddressesToPB(rs []slave.Address) ([]*Address, error) {
+	result := make([]*Address, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = AddressToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// AddressesFromPB converts a slice of Address to Address.
+func AddressesFromPB(pbs []*Address) ([]slave.Address, error) {
+	result := make([]slave.Address, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = AddressFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// ConditionToPB converts Condition to Condition.
+func ConditionToPB(r slave.Condition) (*Condition, error) {
+	pb := &Condition{
+		Index:    uint32(r.Index),
+		SubIndex: uint32(r.SubIndex),
+	}
+	if r.Values != nil {
+		pb.Values = &Float64List{Values: r.Values}
+	}
+	if r.Above != nil {
+		pb.Above = r.Above
+	}
+	return pb, nil
+}
+
+// ConditionFromPB converts Condition to Condition.
+func ConditionFromPB(pb *Condition) (slave.Condition, error) {
+	var r slave.Condition
+	if pb == nil {
+		return r, nil
+	}
+	var err error
+	r.Index, err = xpb.Narrow[uint16](pb.Index)
+	if err != nil {
+		return slave.Condition{}, err
+	}
+	r.SubIndex, err = xpb.Narrow[uint8](pb.SubIndex)
+	if err != nil {
+		return slave.Condition{}, err
+	}
+	if pb.Values != nil {
+		r.Values = xpb.ListValues(pb.Values.Values)
+	}
+	if pb.Above != nil {
+		r.Above = pb.Above
+	}
+	return r, nil
+}
+
+// ConditionsToPB converts a slice of Condition to Condition.
+func ConditionsToPB(rs []slave.Condition) ([]*Condition, error) {
+	result := make([]*Condition, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = ConditionToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// ConditionsFromPB converts a slice of Condition to Condition.
+func ConditionsFromPB(pbs []*Condition) ([]slave.Condition, error) {
+	result := make([]slave.Condition, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = ConditionFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// OptionToPB converts Option to Option.
+func OptionToPB(r slave.Option) (*Option, error) {
+	pb := &Option{
+		Value: r.Value,
+		Name:  r.Name,
+	}
+	return pb, nil
+}
+
+// OptionFromPB converts Option to Option.
+func OptionFromPB(pb *Option) (slave.Option, error) {
+	var r slave.Option
+	if pb == nil {
+		return r, nil
+	}
+	r.Value = pb.Value
+	r.Name = pb.Name
+	return r, nil
+}
+
+// OptionsToPB converts a slice of Option to Option.
+func OptionsToPB(rs []slave.Option) ([]*Option, error) {
+	result := make([]*Option, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = OptionToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// OptionsFromPB converts a slice of Option to Option.
+func OptionsFromPB(pbs []*Option) ([]slave.Option, error) {
+	result := make([]slave.Option, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = OptionFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// SettingToPB converts Setting to Setting.
+func SettingToPB(r slave.Setting) (*Setting, error) {
+	visibleWhenVal, err := ConditionsToPB(r.VisibleWhen)
+	if err != nil {
+		return nil, err
+	}
+	pb := &Setting{
+		Name:        r.Name,
+		DataType:    string(r.DataType),
+		Default:     r.Default,
+		Unit:        r.Unit,
+		Index:       uint32(r.Index),
+		SubIndex:    uint32(r.SubIndex),
+		VisibleWhen: visibleWhenVal,
+	}
+	if r.Value != nil {
+		pb.Value = r.Value
+	}
+	if r.Options != nil {
+		vals, err := OptionsToPB(r.Options)
+		if err != nil {
+			return nil, err
+		}
+		pb.Options = &OptionList{Values: vals}
+	}
+	if r.Min != nil {
+		pb.Min = r.Min
+	}
+	if r.Max != nil {
+		pb.Max = r.Max
+	}
+	return pb, nil
+}
+
+// SettingFromPB converts Setting to Setting.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
+func SettingFromPB(pb *Setting) (slave.Setting, error) {
+	var r slave.Setting
+	if pb == nil {
+		return r, nil
+	}
+	defaults.Prefill(&r)
+	var err error
+	r.Index, err = xpb.Narrow[uint16](pb.Index)
+	if err != nil {
+		return slave.Setting{}, err
+	}
+	r.SubIndex, err = xpb.Narrow[uint8](pb.SubIndex)
+	if err != nil {
+		return slave.Setting{}, err
+	}
+	r.VisibleWhen, err = ConditionsFromPB(pb.VisibleWhen)
+	if err != nil {
+		return slave.Setting{}, err
+	}
+	r.Name = pb.Name
+	r.DataType = telem.DataType(pb.DataType)
+	r.Default = pb.Default
+	r.Unit = pb.Unit
+	if pb.Value != nil {
+		r.Value = pb.Value
+	}
+	if pb.Options != nil {
+		vals, err := OptionsFromPB(pb.Options.Values)
+		if err != nil {
+			return slave.Setting{}, err
+		}
+		r.Options = xpb.ListValues(vals)
+	}
+	if pb.Min != nil {
+		r.Min = pb.Min
+	}
+	if pb.Max != nil {
+		r.Max = pb.Max
+	}
+	defaults.FillGroups(&r)
+	return r, nil
+}
+
+// SettingListToPB converts a slice of Setting to Setting.
+func SettingListToPB(rs []slave.Setting) ([]*Setting, error) {
+	result := make([]*Setting, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = SettingToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// SettingListFromPB converts a slice of Setting to Setting.
+func SettingListFromPB(pbs []*Setting) ([]slave.Setting, error) {
+	result := make([]slave.Setting, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = SettingFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// RequirementToPB converts Requirement to Requirement.
+func RequirementToPB(r slave.Requirement) (*Requirement, error) {
+	whenVal, err := ConditionsToPB(r.When)
+	if err != nil {
+		return nil, err
+	}
+	thenVal, err := ConditionToPB(r.Then)
+	if err != nil {
+		return nil, err
+	}
+	pb := &Requirement{
+		Message: r.Message,
+		When:    whenVal,
+		Then:    thenVal,
+	}
+	return pb, nil
+}
+
+// RequirementFromPB converts Requirement to Requirement.
+func RequirementFromPB(pb *Requirement) (slave.Requirement, error) {
+	var r slave.Requirement
+	if pb == nil {
+		return r, nil
+	}
+	var err error
+	r.When, err = ConditionsFromPB(pb.When)
+	if err != nil {
+		return slave.Requirement{}, err
+	}
+	r.Then, err = ConditionFromPB(pb.Then)
+	if err != nil {
+		return slave.Requirement{}, err
+	}
+	r.Message = pb.Message
+	return r, nil
+}
+
+// RequirementsToPB converts a slice of Requirement to Requirement.
+func RequirementsToPB(rs []slave.Requirement) ([]*Requirement, error) {
+	result := make([]*Requirement, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = RequirementToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// RequirementsFromPB converts a slice of Requirement to Requirement.
+func RequirementsFromPB(pbs []*Requirement) ([]slave.Requirement, error) {
+	result := make([]slave.Requirement, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = RequirementFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// CalibrationToPB converts Calibration to Calibration.
+func CalibrationToPB(r slave.Calibration) (*Calibration, error) {
+	pb := &Calibration{
+		DataType:       string(r.DataType),
+		Divisor:        r.Divisor,
+		RawOffset:      r.RawOffset,
+		Index:          uint32(r.Index),
+		GainSubIndex:   uint32(r.GainSubIndex),
+		OffsetSubIndex: uint32(r.OffsetSubIndex),
+	}
+	return pb, nil
+}
+
+// CalibrationFromPB converts Calibration to Calibration.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
+func CalibrationFromPB(pb *Calibration) (slave.Calibration, error) {
+	var r slave.Calibration
+	if pb == nil {
+		return r, nil
+	}
+	defaults.Prefill(&r)
+	var err error
+	r.Index, err = xpb.Narrow[uint16](pb.Index)
+	if err != nil {
+		return slave.Calibration{}, err
+	}
+	r.GainSubIndex, err = xpb.Narrow[uint8](pb.GainSubIndex)
+	if err != nil {
+		return slave.Calibration{}, err
+	}
+	r.OffsetSubIndex, err = xpb.Narrow[uint8](pb.OffsetSubIndex)
+	if err != nil {
+		return slave.Calibration{}, err
+	}
+	r.DataType = telem.DataType(pb.DataType)
+	r.Divisor = pb.Divisor
+	r.RawOffset = pb.RawOffset
+	defaults.FillGroups(&r)
+	return r, nil
+}
+
+// CalibrationsToPB converts a slice of Calibration to Calibration.
+func CalibrationsToPB(rs []slave.Calibration) ([]*Calibration, error) {
+	result := make([]*Calibration, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = CalibrationToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// CalibrationsFromPB converts a slice of Calibration to Calibration.
+func CalibrationsFromPB(pbs []*Calibration) ([]slave.Calibration, error) {
+	result := make([]slave.Calibration, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = CalibrationFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// CatalogEntryToPB converts CatalogEntry to CatalogEntry.
+func CatalogEntryToPB(r slave.CatalogEntry) (*CatalogEntry, error) {
+	pb := &CatalogEntry{
+		Index:    uint32(r.Index),
+		SubIndex: uint32(r.SubIndex),
+	}
+	if r.OnlyReadBy != nil {
+		pb.OnlyReadBy = r.OnlyReadBy
+	}
+	if r.Calibration != nil {
+		var err error
+		pb.Calibration, err = CalibrationToPB(*r.Calibration)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return pb, nil
+}
+
+// CatalogEntryFromPB converts CatalogEntry to CatalogEntry.
+func CatalogEntryFromPB(pb *CatalogEntry) (slave.CatalogEntry, error) {
+	var r slave.CatalogEntry
+	if pb == nil {
+		return r, nil
+	}
+	var err error
+	r.Index, err = xpb.Narrow[uint16](pb.Index)
+	if err != nil {
+		return slave.CatalogEntry{}, err
+	}
+	r.SubIndex, err = xpb.Narrow[uint8](pb.SubIndex)
+	if err != nil {
+		return slave.CatalogEntry{}, err
+	}
+	if pb.OnlyReadBy != nil {
+		r.OnlyReadBy = pb.OnlyReadBy
+	}
+	if pb.Calibration != nil {
+		val, err := CalibrationFromPB(pb.Calibration)
+		if err != nil {
+			return slave.CatalogEntry{}, err
+		}
+		r.Calibration = &val
+	}
+	return r, nil
+}
+
+// CatalogEntriesToPB converts a slice of CatalogEntry to CatalogEntry.
+func CatalogEntriesToPB(rs []slave.CatalogEntry) ([]*CatalogEntry, error) {
+	result := make([]*CatalogEntry, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = CatalogEntryToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// CatalogEntriesFromPB converts a slice of CatalogEntry to CatalogEntry.
+func CatalogEntriesFromPB(pbs []*CatalogEntry) ([]slave.CatalogEntry, error) {
+	result := make([]slave.CatalogEntry, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = CatalogEntryFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// CatalogInputToPB converts CatalogInput to CatalogInput.
+func CatalogInputToPB(r slave.CatalogInput) (*CatalogInput, error) {
+	entriesVal, err := CatalogEntriesToPB(r.Entries)
+	if err != nil {
+		return nil, err
+	}
+	settingsVal, err := SettingListToPB(r.Settings)
+	if err != nil {
+		return nil, err
+	}
+	requiresVal, err := RequirementsToPB(r.Requires)
+	if err != nil {
+		return nil, err
+	}
+	pb := &CatalogInput{
+		Entries:  entriesVal,
+		Settings: settingsVal,
+		Requires: requiresVal,
+	}
+	return pb, nil
+}
+
+// CatalogInputFromPB converts CatalogInput to CatalogInput.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
+func CatalogInputFromPB(pb *CatalogInput) (slave.CatalogInput, error) {
+	var r slave.CatalogInput
+	if pb == nil {
+		return r, nil
+	}
+	defaults.Prefill(&r)
+	var err error
+	r.Entries, err = CatalogEntriesFromPB(pb.Entries)
+	if err != nil {
+		return slave.CatalogInput{}, err
+	}
+	r.Settings, err = SettingListFromPB(pb.Settings)
+	if err != nil {
+		return slave.CatalogInput{}, err
+	}
+	r.Requires, err = RequirementsFromPB(pb.Requires)
+	if err != nil {
+		return slave.CatalogInput{}, err
+	}
+	defaults.FillGroups(&r)
+	return r, nil
+}
+
+// CatalogInputsToPB converts a slice of CatalogInput to CatalogInput.
+func CatalogInputsToPB(rs []slave.CatalogInput) ([]*CatalogInput, error) {
+	result := make([]*CatalogInput, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = CatalogInputToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// CatalogInputsFromPB converts a slice of CatalogInput to CatalogInput.
+func CatalogInputsFromPB(pbs []*CatalogInput) ([]slave.CatalogInput, error) {
+	result := make([]slave.CatalogInput, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = CatalogInputFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// CatalogModeToPB converts CatalogMode to CatalogMode.
+func CatalogModeToPB(r slave.CatalogMode) (*CatalogMode, error) {
+	switchVal, err := StartupParametersToPB(r.Switch)
+	if err != nil {
+		return nil, err
+	}
+	pb := &CatalogMode{
+		Value:    r.Value,
+		Unlisted: r.Unlisted,
+		Shared:   r.Shared,
+		Index:    uint32(r.Index),
+		SubIndex: uint32(r.SubIndex),
+		Switch:   switchVal,
+	}
+	if r.SharedWith != nil {
+		pb.SharedWith = r.SharedWith
+	}
+	if r.OnlyReadBy != nil {
+		pb.OnlyReadBy = r.OnlyReadBy
+	}
+	if r.Bus != nil {
+		v := uint32(*r.Bus)
+		pb.Bus = &v
+	}
+	if r.OpMode != nil {
+		var err error
+		pb.OpMode, err = OpModeChoiceToPB(*r.OpMode)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if r.UnlistedAssignActivate != nil {
+		v := uint32(*r.UnlistedAssignActivate)
+		pb.UnlistedAssignActivate = &v
+	}
+	return pb, nil
+}
+
+// CatalogModeFromPB converts CatalogMode to CatalogMode.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
+func CatalogModeFromPB(pb *CatalogMode) (slave.CatalogMode, error) {
+	var r slave.CatalogMode
+	if pb == nil {
+		return r, nil
+	}
+	defaults.Prefill(&r)
+	var err error
+	r.Index, err = xpb.Narrow[uint16](pb.Index)
+	if err != nil {
+		return slave.CatalogMode{}, err
+	}
+	r.SubIndex, err = xpb.Narrow[uint8](pb.SubIndex)
+	if err != nil {
+		return slave.CatalogMode{}, err
+	}
+	r.Switch, err = StartupParametersFromPB(pb.Switch)
+	if err != nil {
+		return slave.CatalogMode{}, err
+	}
+	r.Value = pb.Value
+	r.Unlisted = pb.Unlisted
+	r.Shared = pb.Shared
+	if pb.SharedWith != nil {
+		r.SharedWith = pb.SharedWith
+	}
+	if pb.OnlyReadBy != nil {
+		r.OnlyReadBy = pb.OnlyReadBy
+	}
+	if pb.Bus != nil {
+		v, err := xpb.Narrow[uint8](*pb.Bus)
+		if err != nil {
+			return slave.CatalogMode{}, err
+		}
+		r.Bus = &v
+	}
+	if pb.OpMode != nil {
+		val, err := OpModeChoiceFromPB(pb.OpMode)
+		if err != nil {
+			return slave.CatalogMode{}, err
+		}
+		r.OpMode = &val
+	}
+	if pb.UnlistedAssignActivate != nil {
+		v, err := xpb.Narrow[uint16](*pb.UnlistedAssignActivate)
+		if err != nil {
+			return slave.CatalogMode{}, err
+		}
+		r.UnlistedAssignActivate = &v
+	}
+	defaults.FillGroups(&r)
+	return r, nil
+}
+
+// CatalogModesToPB converts a slice of CatalogMode to CatalogMode.
+func CatalogModesToPB(rs []slave.CatalogMode) ([]*CatalogMode, error) {
+	result := make([]*CatalogMode, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = CatalogModeToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// CatalogModesFromPB converts a slice of CatalogMode to CatalogMode.
+func CatalogModesFromPB(pbs []*CatalogMode) ([]slave.CatalogMode, error) {
+	result := make([]slave.CatalogMode, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = CatalogModeFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// SettingsToPB converts Settings to Settings.
+func SettingsToPB(r slave.Settings) (*Settings, error) {
+	deviceVal, err := SettingListToPB(r.Device)
+	if err != nil {
+		return nil, err
+	}
+	channelsVal, err := CatalogInputsToPB(r.Channels)
+	if err != nil {
+		return nil, err
+	}
+	pb := &Settings{
+		Device:   deviceVal,
+		Channels: channelsVal,
+	}
+	if r.Mode != nil {
+		var err error
+		pb.Mode, err = CatalogModeToPB(*r.Mode)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return pb, nil
+}
+
+// SettingsFromPB converts Settings to Settings.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
+func SettingsFromPB(pb *Settings) (slave.Settings, error) {
+	var r slave.Settings
+	if pb == nil {
+		return r, nil
+	}
+	defaults.Prefill(&r)
+	var err error
+	r.Device, err = SettingListFromPB(pb.Device)
+	if err != nil {
+		return slave.Settings{}, err
+	}
+	r.Channels, err = CatalogInputsFromPB(pb.Channels)
+	if err != nil {
+		return slave.Settings{}, err
+	}
+	if pb.Mode != nil {
+		val, err := CatalogModeFromPB(pb.Mode)
+		if err != nil {
+			return slave.Settings{}, err
+		}
+		r.Mode = &val
+	}
+	defaults.FillGroups(&r)
+	return r, nil
+}
+
+// SettingsListToPB converts a slice of Settings to Settings.
+func SettingsListToPB(rs []slave.Settings) ([]*Settings, error) {
+	result := make([]*Settings, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = SettingsToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// SettingsListFromPB converts a slice of Settings to Settings.
+func SettingsListFromPB(pbs []*Settings) ([]slave.Settings, error) {
+	result := make([]slave.Settings, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = SettingsFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // SlaveToPB converts Slave to Slave.
 func SlaveToPB(r slave.Slave) (*Slave, error) {
 	pDOsVal, err := PDOsToPB(r.PDOs)
@@ -742,6 +1501,13 @@ func SlaveToPB(r slave.Slave) (*Slave, error) {
 	if r.SwitchedAt != nil {
 		v := int64(*r.SwitchedAt)
 		pb.SwitchedAt = &v
+	}
+	if r.Settings != nil {
+		var err error
+		pb.Settings, err = SettingsToPB(*r.Settings)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if r.OpMode != nil {
 		var err error
@@ -820,6 +1586,13 @@ func SlaveFromPB(pb *Slave) (slave.Slave, error) {
 	if pb.SwitchedAt != nil {
 		v := telem.TimeStamp(*pb.SwitchedAt)
 		r.SwitchedAt = &v
+	}
+	if pb.Settings != nil {
+		val, err := SettingsFromPB(pb.Settings)
+		if err != nil {
+			return slave.Slave{}, err
+		}
+		r.Settings = &val
 	}
 	if pb.OpMode != nil {
 		val, err := OpModeChoiceFromPB(pb.OpMode)
@@ -938,6 +1711,83 @@ func UuidSetsFromPB(pbs []*UuidSet) ([]filter.Set[uuid.UUID], error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = UuidSetFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// Uint64OrderedToPB converts filter.Ordered[uint64] to Uint64Ordered.
+func Uint64OrderedToPB(r filter.Ordered[uint64]) (*Uint64Ordered, error) {
+	pb := &Uint64Ordered{}
+	if r.Eq != nil {
+		pb.Eq = r.Eq
+	}
+	if r.In != nil {
+		pb.In = &Uint64List{Values: r.In}
+	}
+	if r.Gt != nil {
+		pb.Gt = r.Gt
+	}
+	if r.Gte != nil {
+		pb.Gte = r.Gte
+	}
+	if r.Lt != nil {
+		pb.Lt = r.Lt
+	}
+	if r.Lte != nil {
+		pb.Lte = r.Lte
+	}
+	return pb, nil
+}
+
+// Uint64OrderedFromPB converts Uint64Ordered to filter.Ordered[uint64].
+func Uint64OrderedFromPB(pb *Uint64Ordered) (filter.Ordered[uint64], error) {
+	var r filter.Ordered[uint64]
+	if pb == nil {
+		return r, nil
+	}
+	if pb.Eq != nil {
+		r.Eq = pb.Eq
+	}
+	if pb.In != nil {
+		r.In = xpb.ListValues(pb.In.Values)
+	}
+	if pb.Gt != nil {
+		r.Gt = pb.Gt
+	}
+	if pb.Gte != nil {
+		r.Gte = pb.Gte
+	}
+	if pb.Lt != nil {
+		r.Lt = pb.Lt
+	}
+	if pb.Lte != nil {
+		r.Lte = pb.Lte
+	}
+	return r, nil
+}
+
+// Uint64OrderedsToPB converts a slice of filter.Ordered[uint64] to Uint64Ordered.
+func Uint64OrderedsToPB(rs []filter.Ordered[uint64]) ([]*Uint64Ordered, error) {
+	result := make([]*Uint64Ordered, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = Uint64OrderedToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// Uint64OrderedsFromPB converts a slice of Uint64Ordered to filter.Ordered[uint64].
+func Uint64OrderedsFromPB(pbs []*Uint64Ordered) ([]filter.Ordered[uint64], error) {
+	result := make([]filter.Ordered[uint64], len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = Uint64OrderedFromPB(pb)
 		if err != nil {
 			return nil, err
 		}
@@ -1117,7 +1967,7 @@ func WhereToPB(r slave.Where) (*Where, error) {
 	}
 	if r.Serial != nil {
 		var err error
-		pb.Serial, err = Uint32OrderedToPB(*r.Serial)
+		pb.Serial, err = Uint64OrderedToPB(*r.Serial)
 		if err != nil {
 			return nil, err
 		}
@@ -1195,7 +2045,7 @@ func WhereFromPB(pb *Where) (slave.Where, error) {
 		r.Name = &val
 	}
 	if pb.Serial != nil {
-		val, err := Uint32OrderedFromPB(pb.Serial)
+		val, err := Uint64OrderedFromPB(pb.Serial)
 		if err != nil {
 			return slave.Where{}, err
 		}
@@ -1278,6 +2128,13 @@ func IdentityToPB(r slave.Identity) (*Identity, error) {
 		Pdos:        pDOsVal,
 		OpModes:     opModesVal,
 	}
+	if r.Settings != nil {
+		var err error
+		pb.Settings, err = SettingsToPB(*r.Settings)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.SwitchedAt != nil {
 		v := int64(*r.SwitchedAt)
 		pb.SwitchedAt = &v
@@ -1315,6 +2172,13 @@ func IdentityFromPB(pb *Identity) (slave.Identity, error) {
 	r.VendorID = pb.VendorId
 	r.ProductCode = pb.ProductCode
 	r.Revision = pb.Revision
+	if pb.Settings != nil {
+		val, err := SettingsFromPB(pb.Settings)
+		if err != nil {
+			return slave.Identity{}, err
+		}
+		r.Settings = &val
+	}
 	if pb.SwitchedAt != nil {
 		v := telem.TimeStamp(*pb.SwitchedAt)
 		r.SwitchedAt = &v
@@ -1342,117 +2206,6 @@ func IdentitiesFromPB(pbs []*Identity) ([]slave.Identity, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = IdentityFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ConfigurationToPB converts Configuration to Configuration.
-func ConfigurationToPB(r slave.Configuration) (*Configuration, error) {
-	startupParametersVal, err := StartupParametersToPB(r.StartupParameters)
-	if err != nil {
-		return nil, err
-	}
-	readBindingsVal, err := ReadBindingsToPB(r.ReadBindings)
-	if err != nil {
-		return nil, err
-	}
-	writeBindingsVal, err := WriteBindingsToPB(r.WriteBindings)
-	if err != nil {
-		return nil, err
-	}
-	pb := &Configuration{
-		Name:              r.Name,
-		Identifier:        r.Identifier,
-		Disabled:          r.Disabled,
-		StartupParameters: startupParametersVal,
-		ReadBindings:      readBindingsVal,
-		WriteBindings:     writeBindingsVal,
-	}
-	if r.OpMode != nil {
-		var err error
-		pb.OpMode, err = OpModeChoiceToPB(*r.OpMode)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if r.ReadIndex != nil {
-		v := uint32(*r.ReadIndex)
-		pb.ReadIndex = &v
-	}
-	if r.WriteStateIndex != nil {
-		v := uint32(*r.WriteStateIndex)
-		pb.WriteStateIndex = &v
-	}
-	return pb, nil
-}
-
-// ConfigurationFromPB converts Configuration to Configuration.
-//
-// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
-// from a zero one, so a scalar keeps the value that pb holds.
-func ConfigurationFromPB(pb *Configuration) (slave.Configuration, error) {
-	var r slave.Configuration
-	if pb == nil {
-		return r, nil
-	}
-	defaults.Prefill(&r)
-	var err error
-	r.StartupParameters, err = StartupParametersFromPB(pb.StartupParameters)
-	if err != nil {
-		return slave.Configuration{}, err
-	}
-	r.ReadBindings, err = ReadBindingsFromPB(pb.ReadBindings)
-	if err != nil {
-		return slave.Configuration{}, err
-	}
-	r.WriteBindings, err = WriteBindingsFromPB(pb.WriteBindings)
-	if err != nil {
-		return slave.Configuration{}, err
-	}
-	r.Name = pb.Name
-	r.Identifier = pb.Identifier
-	r.Disabled = pb.Disabled
-	if pb.OpMode != nil {
-		val, err := OpModeChoiceFromPB(pb.OpMode)
-		if err != nil {
-			return slave.Configuration{}, err
-		}
-		r.OpMode = &val
-	}
-	if pb.ReadIndex != nil {
-		v := channel.Key(*pb.ReadIndex)
-		r.ReadIndex = &v
-	}
-	if pb.WriteStateIndex != nil {
-		v := channel.Key(*pb.WriteStateIndex)
-		r.WriteStateIndex = &v
-	}
-	defaults.FillGroups(&r)
-	return r, nil
-}
-
-// ConfigurationsToPB converts a slice of Configuration to Configuration.
-func ConfigurationsToPB(rs []slave.Configuration) ([]*Configuration, error) {
-	result := make([]*Configuration, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = ConfigurationToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ConfigurationsFromPB converts a slice of Configuration to Configuration.
-func ConfigurationsFromPB(pbs []*Configuration) ([]slave.Configuration, error) {
-	result := make([]slave.Configuration, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = ConfigurationFromPB(pb)
 		if err != nil {
 			return nil, err
 		}
@@ -2191,82 +2944,6 @@ func StartupParametersFromPB(pbs []*StartupParameter) ([]slave.StartupParameter,
 	for i, pb := range pbs {
 		var err error
 		result[i], err = StartupParameterFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// UpdateToPB converts Update to Update.
-func UpdateToPB(r slave.Update) (*Update, error) {
-	if r.Variant == nil {
-		return nil, nil
-	}
-	pb := &Update{}
-	switch v := r.Variant.(type) {
-	case slave.IdentityUpdate:
-		inner, err := IdentityToPB(v.Identity)
-		if err != nil {
-			return nil, err
-		}
-		pb.Variant = &Update_Identity{Identity: inner}
-	case slave.ConfigurationUpdate:
-		inner, err := ConfigurationToPB(v.Configuration)
-		if err != nil {
-			return nil, err
-		}
-		pb.Variant = &Update_Configuration{Configuration: inner}
-	default:
-		return nil, errors.Newf("Update: unknown variant %T", r.Variant)
-	}
-	return pb, nil
-}
-
-// UpdateFromPB converts Update to Update.
-func UpdateFromPB(pb *Update) (slave.Update, error) {
-	var r slave.Update
-	if pb == nil {
-		return r, nil
-	}
-	switch v := pb.Variant.(type) {
-	case *Update_Identity:
-		inner, err := IdentityFromPB(v.Identity)
-		if err != nil {
-			return r, err
-		}
-		r.Variant = slave.IdentityUpdate{Identity: inner}
-	case *Update_Configuration:
-		inner, err := ConfigurationFromPB(v.Configuration)
-		if err != nil {
-			return r, err
-		}
-		r.Variant = slave.ConfigurationUpdate{Configuration: inner}
-	default:
-		return r, errors.Wrap(validate.ErrValidation, "Update: no variant set")
-	}
-	return r, nil
-}
-
-// UpdatesToPB converts a slice of Update to Update.
-func UpdatesToPB(rs []slave.Update) ([]*Update, error) {
-	result := make([]*Update, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = UpdateToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// UpdatesFromPB converts a slice of Update to Update.
-func UpdatesFromPB(pbs []*Update) ([]slave.Update, error) {
-	result := make([]slave.Update, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = UpdateFromPB(pb)
 		if err != nil {
 			return nil, err
 		}

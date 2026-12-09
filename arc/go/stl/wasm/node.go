@@ -28,8 +28,8 @@ var _ node.Node = (*nodeImpl)(nil)
 
 // NodeKeySetter is implemented by modules that need to know which node is
 // currently executing (e.g., stateful variable scoping). The runtime calls
-// SetNodeKey before each WASM invocation. This follows the same optional
-// interface pattern as MemorySetter.
+// SetNodeKey before each WASM invocation. It is supplied via
+// Module.NodeKeySetter.
 type NodeKeySetter interface {
 	SetNodeKey(key string)
 	ClearNode(key string)
@@ -412,6 +412,8 @@ func setValueAt(s telem.Series, i int, v uint64) {
 	case telem.Bit64:
 		telem.ByteOrder.PutUint64(s.Data[offset:offset+8], v)
 	case telem.UnknownDensity, telem.Bit128:
+		fallthrough
+	default:
 		panic("unsupported data density for WASM conversion")
 	}
 }
@@ -437,6 +439,8 @@ func valueAt(s telem.Series, i int) uint64 {
 	case telem.Bit64:
 		return telem.ByteOrder.Uint64(data)
 	case telem.UnknownDensity, telem.Bit128:
+		fallthrough
+	default:
+		panic("unsupported data density for WASM conversion")
 	}
-	panic("unsupported data density for WASM conversion")
 }

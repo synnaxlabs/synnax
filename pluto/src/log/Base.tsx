@@ -15,8 +15,8 @@ import type { Flex } from "@synnaxlabs/lyra/flex";
 import { useCombinedRefs, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { box, strings } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
 
@@ -25,21 +25,12 @@ import { log } from "@/log/aether";
 import { use, type UseProps } from "@/log/use";
 import { Canvas } from "@/vis/canvas";
 
-export const PAUSE_TRIGGER: Triggers.Trigger = ["H"];
-
-type Mode = "selectAll" | "clearSelection" | "togglePause" | "default";
-
-const TRIGGER_CONFIG: Triggers.ModeConfig<Mode> = {
-  defaultMode: "default",
-  modes: {
-    selectAll: [["Control", "A"]],
-    clearSelection: [Triggers.ESCAPE],
-    togglePause: [PAUSE_TRIGGER],
-    default: [],
-  },
-};
-
-const FLATTENED_TRIGGERS = Triggers.flattenConfig(TRIGGER_CONFIG);
+/** Selects every line of the log. */
+export const SELECT_ALL_COMMAND = "log_select_all";
+/** Clears the selection of the log. */
+export const CLEAR_SELECTION_COMMAND = "log_clear_selection";
+/** Pauses or resumes the scrolling of the log. */
+export const HOLD_COMMAND = "log_toggle_hold";
 
 // Pixels the log scrolls per frame for each pixel a selection drag is past its edge.
 const EDGE_SCROLL_RATE = 0.2;
@@ -79,9 +70,11 @@ const EMPTY_CONTENT = (
 export interface BaseProps extends UseProps, Omit<Flex.BoxProps, "color"> {
   emptyContent?: ReactElement;
   extraContextMenuItems?: ReactNode;
-  /** When set, the context menu offers undo and redo for the host document. */
+  /**
+   * When set, the context menu offers undo and redo for the host document, and the
+   * undo and redo keys run them.
+   */
   undoRedo?: Menu.UndoRedoItemsProps;
-  enableTriggers?: Triggers.Condition;
 }
 
 export const Base = ({
@@ -99,7 +92,6 @@ export const Base = ({
   telem,
   extraContextMenuItems,
   undoRedo,
-  enableTriggers,
   hold,
   onHold,
   position,
@@ -256,27 +248,14 @@ export const Base = ({
     }, "Failed to copy to clipboard");
   };
 
-  Triggers.use({
-    triggers: FLATTENED_TRIGGERS,
-    enabled: enableTriggers,
-    callback: ({ triggers, stage }: Triggers.UseEvent) => {
-      if (stage !== "start") return;
-      const mode = Triggers.determineMode(TRIGGER_CONFIG, triggers);
-      if (mode === "selectAll")
-        setState((s) => ({
-          ...s,
-          selectionStart: 0,
-          selectionEnd: log.SELECT_ALL_END,
-        }));
-      else if (mode === "clearSelection")
-        setState((s) => ({ ...s, selectionStart: -1, selectionEnd: -1 }));
-      else if (mode === "togglePause") setHold(!scrolling);
-    },
-  });
+  const selectAll = (): void =>
+    setState((s) => ({ ...s, selectionStart: 0, selectionEnd: log.SELECT_ALL_END }));
+  const clearSelection = (): void =>
+    setState((s) => ({ ...s, selectionStart: -1, selectionEnd: -1 }));
 
   const { className: menuClassName, ...menuProps } = Menu.useContextMenu();
-  const hasSelection =
-    selectionStart >= 0 && selectionEnd >= 0 && rowEntries.length > 0;
+  const selected = selectionStart >= 0 && selectionEnd >= 0;
+  const hasSelection = selected && rowEntries.length > 0;
 
   const handleMenuSelect = (key: string) => {
     if (key === "copy") copyToClipboard();
@@ -292,8 +271,7 @@ export const Base = ({
       )}
       <Menu.Item
         itemKey="copy"
-        trigger={Triggers.COPY}
-        triggerIndicator
+        shortcut={Shortcut.COPY_COMMAND}
         disabled={!hasSelection}
       >
         <Icon.Copy />
@@ -328,6 +306,17 @@ export const Base = ({
         onContextMenu={menuProps.open}
         {...rest}
       >
+        <Shortcut.Handler command={SELECT_ALL_COMMAND} onRun={selectAll} />
+        {selected && (
+          <Shortcut.Handler command={CLEAR_SELECTION_COMMAND} onRun={clearSelection} />
+        )}
+        <Shortcut.Handler command={HOLD_COMMAND} onRun={() => setHold(!scrolling)} />
+        {undoRedo != null && (
+          <>
+            <Shortcut.Handler command={Shortcut.UNDO_COMMAND} onRun={undoRedo.undo} />
+            <Shortcut.Handler command={Shortcut.REDO_COMMAND} onRun={undoRedo.redo} />
+          </>
+        )}
         {blank && (
           <Status.Loading
             aria-label="Loading entries"

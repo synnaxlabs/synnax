@@ -11,7 +11,7 @@ import { EOF } from "@synnaxlabs/freighter";
 import { type breaker, caseconv, DataType, errors, zod } from "@synnaxlabs/x";
 import type z from "zod";
 
-import { NotFoundError } from "@/errors";
+import { InternalError, NotFoundError } from "@/errors";
 import type { framer } from "@/framer";
 import { HardenedStreamer, ObservableStreamer } from "@/framer/hardened";
 import { isOffline } from "@/query/offline";
@@ -25,6 +25,11 @@ import { isOffline } from "@/query/offline";
 export interface Listener<Z extends z.ZodType = z.ZodType> {
   /** The name of the Synnax channel to listen to */
   channel: string;
+  /**
+   * The records that the listener keeps current, in the plural words the Console uses,
+   * such as "ranges". A failed change names them.
+   */
+  records: string;
   /** Zod schema for parsing and validating channel data */
   schema: Z;
   /** Receives the frame's parsed values for the channel as one batch. */
@@ -75,8 +80,9 @@ export interface StreamerParams {
   /** Called when the underlying stream fails and reconnection begins. */
   onDrop?: (error: Error) => void;
   /**
-   * Called when the Core drops changes because the stream fell behind. The stream
-   * stays open, and the dropped changes never arrive.
+   * Called when the stream misses changes, because it fell behind or because the
+   * caller's access changed. The stream stays open, and the missed changes never
+   * arrive.
    */
   onMissed?: () => void;
   /** Receives each failed reconnect attempt. Defaults to console.warn. */
@@ -104,6 +110,8 @@ export interface Streamer {
    * handling. A no-op when the stream was never demanded.
    */
   close: () => Promise<void>;
+  /** Resolves once the listeners have handled each change received so far. */
+  applied: () => Promise<void>;
 }
 
 /**
@@ -129,16 +137,21 @@ export const createStreamer = ({
   let closed = false;
   // A listener can await, so each frame waits for the one before it to apply.
   let applied: Promise<void> = Promise.resolve();
-  const report = (exc: unknown, message: string) => {
+  const report = (exc: unknown, message: string, records: string) => {
     if (NotFoundError.matches(exc)) return;
     if (isOffline(exc)) return;
-    onError(new Error(message, { cause: exc }));
+    onError(
+      new InternalError("notify", {
+        cause: new Error(message, { cause: exc }),
+        records,
+      }),
+    );
   };
-  const deliver = async (fn: () => unknown, message: string) => {
+  const deliver = async (fn: () => unknown, message: string, records: string) => {
     try {
       await fn();
     } catch (exc) {
-      report(exc, message);
+      report(exc, message, records);
     }
   };
   const open = async (): Promise<ObservableStreamer> => {
@@ -175,7 +188,7 @@ export const createStreamer = ({
           const json = series.dataType?.equals(DataType.JSON) === true;
           const samples: unknown[] = json ? series.toStrings() : Array.from(series);
           const parseOpts = { label: `${name} sample` };
-          for (const { onChange, onInvalid, schema } of listeners) {
+          for (const { onChange, onInvalid, schema, records } of listeners) {
             const parsed: z.output<typeof schema>[] = [];
             let reported = false;
             for (const sample of samples) {
@@ -188,12 +201,13 @@ export const createStreamer = ({
               } catch (exc) {
                 // One report per frame, so a frame of bad samples cannot flood onError.
                 if (!reported)
-                  report(exc, `failed to parse streamer change for ${name}`);
+                  report(exc, `failed to parse streamer change for ${name}`, records);
                 reported = true;
                 if (onInvalid != null)
                   await deliver(
                     () => onInvalid(raw, errors.fromUnknown(exc)),
                     `failed to handle invalid streamer change for ${name}`,
+                    records,
                   );
               }
             }
@@ -201,6 +215,7 @@ export const createStreamer = ({
               await deliver(
                 () => onChange(parsed),
                 `failed to handle streamer change for ${name}`,
+                records,
               );
           }
         }
@@ -250,5 +265,6 @@ export const createStreamer = ({
       if (streamer != null) await streamer.close();
       await applied;
     },
+    applied: async () => await applied,
   };
 };

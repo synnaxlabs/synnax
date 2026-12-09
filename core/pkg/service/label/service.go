@@ -65,9 +65,8 @@ type Service struct {
 	state   *actions.State[Key, Action]
 }
 
-// OpenService opens a new label service using the provided configuration. If error
-// is nil, the service is ready for use and must be closed by calling Close in order
-// to prevent resource leaks.
+// OpenService opens a label service. If error is nil, the caller must close the service
+// with Close.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -103,8 +102,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	return s, nil
 }
 
-// Close closes the label service and releases any resources that it may have acquired.
-// Close must be called when the service is no longer needed to prevent resource leaks.
+// Close releases the resources of the service. Call it when the service is done.
 func (s *Service) Close() error { return s.closer.Close() }
 
 // Changes returns the changes that c made to labels.

@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id } from "@synnaxlabs/x";
+import { id } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import type { z } from "zod";
 
 import { channel } from "@/channel";
+import { connectLater, createPathFixtures } from "@/channel/testutil";
 import { group } from "@/group";
 import type { Synnax } from "@/index";
 import {
@@ -23,32 +24,7 @@ import {
 
 const client = createTestClient();
 const remote = createTestClient();
-
-const createFolder = async (parent?: group.Group): Promise<group.Group> =>
-  await remote.groups.create(
-    parent == null
-      ? { name: id.create(), scope: "channel" }
-      : { name: id.create(), parent: group.resourceID(parent.key) },
-  );
-
-const createChannel = async (folder?: group.Group): Promise<channel.Channel> =>
-  await remote.channels.create({
-    name: `path_${id.create()}`,
-    dataType: DataType.FLOAT32,
-    virtual: true,
-    group: folder?.key,
-  });
-
-/**
- * Connects a client that the change stream told of no folder made before, so it must
- * fetch the folders on each path.
- */
-const connectLater = async (): Promise<Synnax> => {
-  const later = createTestClient();
-  onTestFinished(async () => await later.close());
-  await later.connect();
-  return later;
-};
+const { createFolder, createChannel } = createPathFixtures(remote);
 
 /** Watches the paths of the channels, in the order of the keys. */
 const watchPaths = async (
@@ -277,6 +253,9 @@ describe("channel paths", () => {
     it("should not notify a watched answer when a channel folder off its paths changes", async () => {
       const [folder, other] = await Promise.all([createFolder(), createFolder()]);
       const ch = await createChannel(folder);
+      // A stream set that comes after a fetch notifies, so the create must arrive
+      // before the answer is fetched.
+      await expect.poll(() => client.channels.store.has(ch.key)).toBe(true);
       const live = client.channels.watch({
         where: { key: { in: [ch.key] } },
         includePath: true,

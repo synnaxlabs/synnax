@@ -44,6 +44,21 @@ const setup = async (props?: Arc.UseCreateProps) => {
   return { store, open, statuses: () => result.current.statuses };
 };
 
+const clickCreate = async () => {
+  const create = await screen.findByRole("button", { name: "Create" });
+  await act(async () => {
+    fireEvent.click(create);
+  });
+};
+
+// Fills the name of the open modal, picks Module when module is set, and clicks Create.
+const submit = async (name: string, module = false) => {
+  const input = await screen.findByPlaceholderText("Arc name");
+  fireEvent.change(input, { target: { value: name } });
+  if (module) fireEvent.click(await screen.findByText("Module"));
+  await clickCreate();
+};
+
 const createArcRack = async () =>
   await client.racks.create({
     name: uniqueName("rack"),
@@ -55,10 +70,7 @@ describe("arc useCreate", () => {
     const { open } = await setup();
     await open();
     await waitFor(() => expect(screen.getByPlaceholderText("Arc name")).toBeTruthy());
-    const create = await screen.findByRole("button", { name: "Create" });
-    await act(async () => {
-      fireEvent.click(create);
-    });
+    await clickCreate();
     await waitFor(() => expect(screen.getByText("Name is required")).toBeTruthy());
   });
 
@@ -68,13 +80,7 @@ describe("arc useCreate", () => {
     await selectTestProject(store, client);
     await open();
 
-    const input = await screen.findByPlaceholderText("Arc name");
-    fireEvent.change(input, { target: { value: name } });
-
-    const create = await screen.findByRole("button", { name: "Create" });
-    await act(async () => {
-      fireEvent.click(create);
-    });
+    await submit(name);
 
     const retrieved = await waitFor(async () => await client.arcs.retrieve({ name }));
     expect(retrieved.name).toBe(name);
@@ -88,14 +94,7 @@ describe("arc useCreate", () => {
     await selectTestProject(store, client);
     await open();
 
-    const input = await screen.findByPlaceholderText("Arc name");
-    fireEvent.change(input, { target: { value: name } });
-    fireEvent.click(await screen.findByText("Module"));
-
-    const create = await screen.findByRole("button", { name: "Create" });
-    await act(async () => {
-      fireEvent.click(create);
-    });
+    await submit(name, true);
 
     const retrieved = await waitFor(async () => await client.arcs.retrieve({ name }));
     expect(retrieved.type).toBe("module");
@@ -108,13 +107,7 @@ describe("arc useCreate", () => {
     await selectTestProject(store, client);
     await open();
 
-    const input = await screen.findByPlaceholderText("Arc name");
-    fireEvent.change(input, { target: { value: name } });
-
-    const create = await screen.findByRole("button", { name: "Create" });
-    await act(async () => {
-      fireEvent.click(create);
-    });
+    await submit(name);
 
     const retrieved = await waitFor(async () => await client.arcs.retrieve({ name }));
     await waitFor(async () => {
@@ -130,14 +123,7 @@ describe("arc useCreate", () => {
     await selectTestProject(store, client);
     await open();
 
-    const input = await screen.findByPlaceholderText("Arc name");
-    fireEvent.change(input, { target: { value: name } });
-    fireEvent.click(await screen.findByText("Module"));
-
-    const create = await screen.findByRole("button", { name: "Create" });
-    await act(async () => {
-      fireEvent.click(create);
-    });
+    await submit(name, true);
 
     const retrieved = await waitFor(async () => await client.arcs.retrieve({ name }));
     await resolveFocusedTab(
@@ -153,13 +139,7 @@ describe("arc useCreate", () => {
   it("should reject a module name that is not an identifier", async () => {
     const { open } = await setup();
     await open();
-    const input = await screen.findByPlaceholderText("Arc name");
-    fireEvent.change(input, { target: { value: "bad name" } });
-    fireEvent.click(await screen.findByText("Module"));
-    const create = await screen.findByRole("button", { name: "Create" });
-    await act(async () => {
-      fireEvent.click(create);
-    });
+    await submit("bad name", true);
     await waitFor(() =>
       expect(screen.getByText(/must start with a letter or underscore/)).toBeTruthy(),
     );

@@ -29,6 +29,21 @@ const path = Device.formPath;
 
 const client = createTestClient();
 
+/** Creates a rack and a device on it. */
+const createDevice = async () => {
+  const rack = await client.racks.create({ name: "test" });
+  const dev = await client.devices.create({
+    key: id.create(),
+    name: "test",
+    rack: rack.key,
+    location: "test",
+    make: "test",
+    model: "test",
+    properties: {},
+  });
+  return { rack, dev };
+};
+
 describe("queries", () => {
   let wrapper: React.FC<PropsWithChildren>;
   beforeEach(async () => {
@@ -57,16 +72,7 @@ describe("queries", () => {
     });
 
     it("should pass an identity-stable query to the client on every render", async () => {
-      const rack = await client.racks.create({ name: "test" });
-      const dev = await client.devices.create({
-        key: id.create(),
-        name: "test",
-        rack: rack.key,
-        location: "test",
-        make: "test",
-        model: "test",
-        properties: {},
-      });
+      const { dev } = await createDevice();
       // A suspended mount discards its memoized query, so the status is cached first.
       await client.devices.retrieve({ key: dev.key, includeStatus: true });
       const spy = vi.spyOn(client.devices, "watch");
@@ -85,16 +91,7 @@ describe("queries", () => {
     });
 
     it("should update the query when the device is updated", async () => {
-      const rack = await client.racks.create({ name: "test" });
-      const dev = await client.devices.create({
-        key: id.create(),
-        name: "test",
-        rack: rack.key,
-        location: "test",
-        make: "test",
-        model: "test",
-        properties: {},
-      });
+      const { dev } = await createDevice();
       const { result } = await renderHookSuspended(() => Device.use({ key: dev.key }), {
         wrapper,
       });
@@ -144,16 +141,7 @@ describe("queries", () => {
     });
 
     it("should not set status to undefined when the device is updated", async () => {
-      const rack = await client.racks.create({ name: "test" });
-      const dev = await client.devices.create({
-        key: id.create(),
-        name: "test",
-        rack: rack.key,
-        location: "test",
-        make: "test",
-        model: "test",
-        properties: {},
-      });
+      const { rack, dev } = await createDevice();
       const { result } = await renderHookSuspended(() => Device.use({ key: dev.key }), {
         wrapper,
       });
@@ -176,28 +164,22 @@ describe("queries", () => {
       });
       await waitFor(() => {
         expect(result.current?.name).toEqual("updated-name");
-        expect(result.current?.status).not.toBeUndefined();
+        expect(result.current?.status?.variant).toEqual("success");
       });
     });
 
     it("should correctly retrieve the devices status even when the query is cached", async () => {
-      const rack = await client.racks.create({ name: "test" });
-      const dev = await client.devices.create({
-        key: id.create(),
-        name: "test",
-        rack: rack.key,
-        location: "test",
-        make: "test",
-        model: "test",
-        properties: {},
-      });
+      const { rack, dev } = await createDevice();
       const { result: result1 } = await renderHookSuspended(
         () => Device.use({ key: dev.key }),
         { wrapper },
       );
       await waitFor(() => expect(result1.current).not.toBeNull());
       expect(result1.current?.key).toEqual(dev.key);
-      expect(result1.current?.status).toBeDefined();
+      expect(result1.current?.status).toMatchObject({
+        variant: "disabled",
+        message: "Device status unknown",
+      });
       await act(async () => {
         await client.statuses.set(
           status.create<typeof device.statusDetailsZ>({
@@ -775,7 +757,10 @@ describe("queries", () => {
       });
 
       expect(devices).toHaveLength(1);
-      expect(devices[0].status).toBeDefined();
+      expect(devices[0].status).toMatchObject({
+        variant: "disabled",
+        message: "Device status unknown",
+      });
       expect(devices[0].status?.owner).toEqual(device.resourceID(dev.key));
     });
 
@@ -799,7 +784,10 @@ describe("queries", () => {
       });
 
       expect(devices).toHaveLength(1);
-      expect(devices[0].status).toBeDefined();
+      expect(devices[0].status).toMatchObject({
+        variant: "disabled",
+        message: "Device status unknown",
+      });
     });
   });
 

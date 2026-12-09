@@ -65,12 +65,11 @@ class MQTTWriteValve(MQTTWriteTaskCase):
     def test_command_reaches_broker(self) -> None:
         assert self.tsk is not None
         self.log("Testing: Command payload reaches the broker")
-        device = self.client.devices.retrieve(name=self.device_name)
         cmd = self.client.channels.retrieve(self._channel_keys(self.tsk)[0])
         with (
             run_reader(
                 self.client,
-                device=device.key,
+                device=self.broker_key(),
                 name=f"{self.task_name} Echo Reader",
                 channel="mqtt_valve_state_payload",
                 data_type=sy.DataType.JSON,
@@ -134,12 +133,11 @@ class MQTTWriteSparkplug(MQTTWriteTaskCase):
     def test_command_reaches_edge_node(self) -> None:
         assert self.tsk is not None
         self.log("Testing: Command reaches the edge node")
-        device = self.client.devices.retrieve(name=self.device_name)
         cmd = self.client.channels.retrieve(self._channel_keys(self.tsk)[0])
         with (
             run_reader(
                 self.client,
-                device=device.key,
+                device=self.broker_key(),
                 name=f"{self.task_name} State Reader",
                 channel="mqtt_sparkplug_setpoint_state",
                 data_type=sy.DataType.FLOAT64,

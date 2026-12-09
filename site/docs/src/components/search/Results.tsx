@@ -14,8 +14,8 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { type ReactElement, useCallback, useMemo, useRef, useState } from "react";
 
 import { Nav } from "@/components/nav";
@@ -24,6 +24,14 @@ import { result } from "@/components/search/result";
 import { Text as DocsText } from "@/components/text";
 import { indexName } from "@/util/version";
 import { VERSION } from "@/version";
+
+const ENTER = Shortcut.parse("Enter");
+const ESCAPE = Shortcut.parse("Escape");
+// Up and down share one chip: either key moves.
+const ARROWS = [
+  <Icon.Keyboard.Arrow.Up key="up" />,
+  <Icon.Keyboard.Arrow.Down key="down" />,
+];
 
 const ALGOLIA_SEARCH_ONLY_API_KEY = "1f8b0497301392c94adedf89a98afb6f";
 const ALGOLIA_INDEX = indexName(VERSION?.name ?? null);
@@ -90,11 +98,7 @@ const Item = (props: List.ItemRenderProps<string>) => {
           className="search-result__excerpt"
           dangerouslySetInnerHTML={{ __html: DocsText.codifyHTML(excerpt) }}
         />
-        <Triggers.Text
-          className="search-result__enter"
-          trigger={["Enter"]}
-          level="small"
-        />
+        <Shortcut.Text className="search-result__enter" binding={ENTER} level="small" />
       </Select.Item>
     </>
   );
@@ -243,15 +247,16 @@ export const Results = (): ReactElement => {
         bordered
         borderColor={6}
       >
-        <Triggers.Text trigger={["ArrowUp", "ArrowDown"]} level="small">
+        <Text.Text level="small" gap="small">
           Move
-        </Triggers.Text>
-        <Triggers.Text trigger={["Enter"]} level="small">
+          <Shortcut.Keys symbols={ARROWS} level="small" />
+        </Text.Text>
+        <Shortcut.Text binding={ENTER} level="small">
           Open
-        </Triggers.Text>
-        <Triggers.Text trigger={["Escape"]} level="small">
+        </Shortcut.Text>
+        <Shortcut.Text binding={ESCAPE} level="small">
           Close
-        </Triggers.Text>
+        </Shortcut.Text>
       </Flex.Box>
     </Select.Frame>
   );

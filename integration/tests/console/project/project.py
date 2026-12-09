@@ -197,16 +197,16 @@ class Project(ConsoleCase):
         The Core names an imported log after the file only when the JSON carries no
         top-level name key; when both are present, the name key must be preferred.
         """
-        self.log("Testing import log prefers the JSON name key over the file name")
+        self.log("Testing import log prefers the JSON name key over the filename")
         json_path = get_fixture_path("ImportSpace/Metrics Log.json")
         with open(json_path, encoding="utf-8") as f:
             data = json.load(f)
         body_name = "Body Name Log"
-        file_name = "File Name Log"
+        filename = "File Name Log"
         data["name"] = body_name
 
         with tempfile.TemporaryDirectory() as tmp_dir:
-            tmp_path = os.path.join(tmp_dir, f"{file_name}.json")
+            tmp_path = os.path.join(tmp_dir, f"{filename}.json")
             with open(tmp_path, "w", encoding="utf-8") as f:
                 f.write(resolve_channel_placeholders(self.client, json.dumps(data)))
             with self.console.layout.page.expect_file_chooser() as fc_info:
@@ -216,15 +216,15 @@ class Project(ConsoleCase):
             # the log's real name once retrieved, so wait for either before asserting on
             # the tree.
             self.console.layout.get_tab(body_name).or_(
-                self.console.layout.get_tab(file_name)
+                self.console.layout.get_tab(filename)
             ).first.wait_for(state="visible", timeout=10000)
 
         assert self.console.pages.exists(body_name), (
             f"Imported log should appear in project resources as {body_name!r}, "
             "taking its name from the JSON's name key"
         )
-        assert not self.console.pages.exists(file_name), (
-            f"Imported log should not be named after the file ({file_name!r}) when "
+        assert not self.console.pages.exists(filename), (
+            f"Imported log should not be named after the file ({filename!r}) when "
             "the JSON carries a name key"
         )
 
@@ -232,7 +232,7 @@ class Project(ConsoleCase):
         if self.console.layout.get_tab(body_name).is_visible():
             self.console.layout.close_tab(body_name)
         else:
-            self.console.layout.close_tab(file_name)
+            self.console.layout.close_tab(filename)
 
     def test_import_table(self) -> None:
         """Test importing a table from a JSON file."""

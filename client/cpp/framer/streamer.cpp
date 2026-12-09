@@ -22,15 +22,20 @@ void StreamerConfig::to_proto(grpc::framer::StreamerRequest &f) const {
     f.set_missed_requested(static_cast<bool>(this->on_missed));
 }
 
-std::pair<Streamer, x::errors::Error>
-Client::open_streamer(const StreamerConfig &config) const {
-    auto [net_stream, err] = streamer_client->stream("/frame/stream");
+std::pair<Streamer, x::errors::Error> Client::open_streamer(
+    const StreamerConfig &config,
+    const std::shared_ptr<freighter::Canceler> &canceler
+) const {
+    auto [net_stream, err] = this->streamer_client->stream_cancellable(
+        "/frame/stream",
+        canceler
+    );
     if (err) return {Streamer(), err};
     grpc::framer::StreamerRequest req;
     config.to_proto(req);
     if (!net_stream->send(req).ok()) net_stream->close_send();
     Codec codec(this->channel_client);
-    if (const auto codec_err = codec.update(config.channels))
+    if (const auto codec_err = codec.update(config.channels, canceler))
         return {Streamer(), codec_err};
     auto [_, res_err] = net_stream->receive();
     auto streamer = Streamer(std::move(net_stream), config);

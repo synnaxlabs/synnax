@@ -13,7 +13,7 @@ import { describe, expect, test } from "vitest";
 import { NotFoundError } from "@/index";
 import { log } from "@/log";
 import { project } from "@/project";
-import { createTestClient } from "@/testutil";
+import { createTestClient, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
 
@@ -135,7 +135,7 @@ describe("Project", () => {
       expect(archive).toContain("Propulsion/Pressure.json");
     });
 
-    test("suffixes the second of two members taking one file name", async () => {
+    test("suffixes the second of two members taking one filename", async () => {
       const proj = await client.projects.create({ name: `export-${id.create()}` });
       await client.logs.create({ project: proj.key, name: "Pressure" });
       await client.logs.create({ project: proj.key, name: "pressure" });
@@ -166,7 +166,7 @@ describe("Project", () => {
       const stream = await client.projects.export(src.key, { encoding: "JSON" });
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
       const imported = await client.projects.import(bundle, {
-        fileName: `${src.name}.zip`,
+        filename: `${src.name}.zip`,
       });
       expect(imported.key).not.toEqual(src.key);
       expect(imported.name).toEqual(src.name);
@@ -176,6 +176,15 @@ describe("Project", () => {
         "Controls",
         "Metrics",
       ]);
+    });
+
+    test("accepts the deprecated fileName option", async () => {
+      const src = await client.projects.create({ name: `import-${id.create()}` });
+      const stream = await client.projects.export(src.key, { encoding: "JSON" });
+      const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
+      const legacy = { fileName: `${src.name}.zip` };
+      const imported = await client.projects.import(bundle, legacy);
+      expect(imported.name).toEqual(src.name);
     });
 
     test("recreates group directories as groups", async () => {
@@ -189,7 +198,7 @@ describe("Project", () => {
       const stream = await client.projects.export(src.key, { encoding: "JSON" });
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
       const imported = await client.projects.import(bundle, {
-        fileName: `${src.name}.zip`,
+        filename: `${src.name}.zip`,
       });
       const groups = await client.groups.retrieve({
         parents: [project.resourceID(imported.key)],
@@ -204,8 +213,22 @@ describe("Project", () => {
       const emptyArchive = new Uint8Array(22);
       emptyArchive.set([0x50, 0x4b, 0x05, 0x06]);
       await expect(
-        client.projects.import(emptyArchive, { fileName: "Empty.zip" }),
+        client.projects.import(emptyArchive, { filename: "Empty.zip" }),
       ).rejects.toThrow("bundle holds no manifest.json");
+    });
+  });
+
+  describe("cache", () => {
+    test("should report a project that another client deletes", async () => {
+      const created = await client.projects.create({ name: `deleted-${id.create()}` });
+      const other = createTestClient();
+      await other.projects.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.projects.onDelete((key) => deleted.push(key));
+      await client.projects.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
     });
   });
 });

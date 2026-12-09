@@ -200,11 +200,16 @@ export const carry = (
     return [{ key, bends: bends.map((b) => xy.translate(b, d)) }];
   });
 
+/** PARALLEL is the sine of the widest angle, about 6°, at which two lines run side by
+ * side. Pen parts turn by 45° or 90°, so a smaller angle is drift. */
+const PARALLEL = 0.1;
+
 /** meet returns where the line from p along u meets the line from q along w, or null
  * when the lines run side by side. */
 const meet = (p: xy.XY, u: xy.XY, q: xy.XY, w: xy.XY): xy.XY | null => {
   const den = cross(u, w);
-  if (Math.abs(den) < EPS) return null;
+  if (Math.abs(den) <= PARALLEL * Math.hypot(u.x, u.y) * Math.hypot(w.x, w.y))
+    return null;
   return along(p, u, cross(xy.sub(q, p), w) / den);
 };
 

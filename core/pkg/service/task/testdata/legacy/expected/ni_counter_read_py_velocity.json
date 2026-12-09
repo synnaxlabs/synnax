@@ -7,7 +7,7 @@
         "type": "none"
       },
       "decoding_type": "X4",
-      "device": "fixture-ni-py-ctr-dev",
+      "device": "8de90c1a-790e-5034-a502-033802fe4e19",
       "disabled": false,
       "dist_per_pulse": 0.04,
       "key": "ch-py-ci-velocity-linear",
@@ -28,7 +28,7 @@
         "type": "none"
       },
       "decoding_type": "X2",
-      "device": "fixture-ni-py-ctr-dev",
+      "device": "8de90c1a-790e-5034-a502-033802fe4e19",
       "disabled": false,
       "key": "ch-py-ci-velocity-angular",
       "name": "",

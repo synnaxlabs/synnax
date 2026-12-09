@@ -43,11 +43,6 @@ func QualifiedVariantTypeName(unionCppName, variantValue string) string {
 // its JSON codec, and its proto translators cannot disagree.
 func Namespace(outputPath string) string {
 	parts := strings.Split(outputPath, "/")
-	if len(parts) == 0 {
-		return "synnax"
-	}
-
-	// Determine the top-level namespace based on the path prefix
 	var topLevel string
 	rest := parts[len(parts)-1:]
 	switch {
@@ -129,11 +124,11 @@ func PBName(s resolution.Type) string {
 	return s.Name
 }
 
-// ScreamingSnake renders a name in screaming snake case. It deliberately keeps
-// lo.SnakeCase's word splitting so generated constants stay stable.
-func ScreamingSnake(s string) string { return strings.ToUpper(lo.SnakeCase(s)) }
+// screamingSnake renders a name in screaming snake case. It keeps lo.SnakeCase's word
+// splitting so generated constants stay stable.
+func screamingSnake(s string) string { return strings.ToUpper(lo.SnakeCase(s)) }
 
 // EnumConstant renders the name of the constant for a value of a string enum.
 func EnumConstant(enum, value string) string {
-	return keywords.Escape(ScreamingSnake(enum) + "_" + ScreamingSnake(value))
+	return keywords.Escape(screamingSnake(enum) + "_" + screamingSnake(value))
 }

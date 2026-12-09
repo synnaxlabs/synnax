@@ -139,15 +139,28 @@ func atLimit(b icd.BaseField, narrow bool, v float64) float64 {
 //   - a pointer holds an array index, which a document cannot place
 //   - no field is at or inside the pointer of a present rule
 func NewJSONEncoder(m JSONMessage) (*JSONEncoder, error) {
-	e, err := newJSONEncoder(m)
+	e, err := newJSONEncoder(m, stop)
 	if err != nil {
 		return nil, errors.Wrapf(err, "message %s", m.Name)
 	}
 	return e, nil
 }
 
-func newJSONEncoder(m JSONMessage) (*JSONEncoder, error) {
-	bound, err := bindingIndexes(m.Payload.Fields, jsonBase, m.Bindings)
+// CheckJSON checks m as NewJSONEncoder does, and passes each error that it finds to
+// report, in the order that NewJSONEncoder finds them. It returns the first error that
+// report returns.
+func CheckJSON(m JSONMessage, report Report) error {
+	_, err := newJSONEncoder(m, named(m.Name, report))
+	return err
+}
+
+// null is the JSON text of the placeholder value of a field that fails.
+var null = []byte("null")
+
+// newJSONEncoder returns the encoder of m. It passes each error to report, and goes on
+// with a placeholder for the part that failed when report returns nil.
+func newJSONEncoder(m JSONMessage, report Report) (*JSONEncoder, error) {
+	bound, err := bindingIndexes(m.Payload.Fields, jsonBase, m.Bindings, report)
 	if err != nil {
 		return nil, err
 	}
@@ -155,112 +168,183 @@ func newJSONEncoder(m JSONMessage) (*JSONEncoder, error) {
 		name:  m.Name,
 		slots: encodeSlots{fields: make([]encodeField, len(m.Bindings))},
 	}
-	var (
-		fields  []xjson.TemplateField
-		present *icd.PresentJSONMatch
-	)
-	if match := m.Payload.Match; match != nil {
-		if p, ok := match.Variant.(icd.PresentJSONMatch); ok {
-			present = &p
-		} else {
-			f, err := matchLiteral(*match)
-			if err != nil {
-				return nil, errors.Wrap(err, "match")
-			}
-			fields = append(fields, f)
-			e.slots.bindings = append(e.slots.bindings, -1)
-			e.slots.generate = append(e.slots.generate, nil)
-		}
-	}
-	for _, f := range m.Payload.Fields {
-		tf, binding, gen, err := e.templateField(m, f, bound)
-		if err != nil {
-			return nil, errors.Wrapf(err, "field %s", f.Base().Name)
-		}
-		fields = append(fields, tf)
+	var fields []xjson.TemplateField
+	add := func(f xjson.TemplateField, binding int, gen generator) {
+		fields = append(fields, f)
 		e.slots.bindings = append(e.slots.bindings, binding)
 		e.slots.generate = append(e.slots.generate, gen)
 	}
+	present, err := matchOf(m.Payload.Match, report, add)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range m.Payload.Fields {
+		b := f.Base()
+		at := func(key icd.FieldKey, err error) error {
+			return report(key, errors.Wrapf(err, "field %s", b.Name))
+		}
+		pointer, err := memberPointer(b.Pointer)
+		if err == nil && f.Variant == nil {
+			err = errUntyped
+		}
+		if err != nil {
+			if err = at(icd.FieldKey{}, err); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		tf := xjson.TemplateField{Label: "field " + b.Name, Pointer: pointer}
+		binding, gen, err := e.templateField(&tf, m, f, bound, at)
+		if err != nil {
+			return nil, err
+		}
+		add(tf, binding, gen)
+	}
 	if present != nil {
-		if err := checkPresent(present.Pointer, fields); err != nil {
-			return nil, errors.Wrap(err, "match")
+		if err = checkPresent(present.Pointer, fields); err != nil {
+			if err = report(icd.FieldKey{}, errors.Wrap(err, "match")); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if e.template, err = xjson.NewTemplate(fields); err != nil {
-		return nil, err
+		if err = report(icd.FieldKey{}, err); err != nil {
+			return nil, err
+		}
 	}
 	return e, nil
 }
 
+func jsonBase(f icd.JSONField) icd.BaseField { return f.Base().BaseField }
+
+// matchOf returns match when it is a present match, or else adds the template field of
+// match, a literal, with add. It returns nil for a nil match, and passes the error of a
+// literal that fails to report.
+func matchOf(
+	match *icd.JSONMatch,
+	report Report,
+	add func(f xjson.TemplateField, binding int, gen generator),
+) (*icd.PresentJSONMatch, error) {
+	if match == nil {
+		return nil, nil
+	}
+	if p, ok := match.Variant.(icd.PresentJSONMatch); ok {
+		return &p, nil
+	}
+	f, err := matchLiteral(*match)
+	if err != nil {
+		return nil, report(icd.FieldKey{}, errors.Wrap(err, "match"))
+	}
+	add(f, -1, nil)
+	return nil, nil
+}
+
+// templateField sets the value of tf, the template field of f: the default of f, or a
+// slot for the binding of f in bound. It returns the binding, or -1 when f takes its
+// default, and the generator of a default that takes a new value at each encode. It
+// stores the encode field of a bound f in e. It passes each error of f to at, with the
+// key of f when the error depends on the binding of f, and gives a field that fails a
+// null placeholder.
+func (e *JSONEncoder) templateField(
+	tf *xjson.TemplateField,
+	m JSONMessage,
+	f icd.JSONField,
+	bound map[icd.FieldKey]int,
+	at func(key icd.FieldKey, err error) error,
+) (int, generator, error) {
+	b := f.Base()
+	binding, ok := bound[b.Key]
+	def, err := defaultOf(f, m.Enumerations)
+	if err != nil {
+		if err = at(icd.FieldKey{}, errors.Wrap(err, "default")); err != nil {
+			return 0, nil, err
+		}
+		if !ok {
+			tf.Literal = null
+			return -1, nil, nil
+		}
+	}
+	if !ok {
+		switch {
+		case def.err != nil:
+			err = errors.Wrap(def.err, "default")
+		case !def.defined():
+			err = errors.Wrap(validate.ErrValidation, "needs a channel or a default")
+		default:
+			tf.Literal = def.literal
+			return -1, def.generate, nil
+		}
+		if err = at(b.Key, err); err != nil {
+			return 0, nil, err
+		}
+		tf.Literal = null
+		return -1, nil, nil
+	}
+	ef, err := newEncodeField(f, m.Bindings[binding].DataType, m.Enumerations)
+	if err != nil {
+		if err = at(b.Key, err); err != nil {
+			return 0, nil, err
+		}
+		tf.Literal = null
+		return -1, nil, nil
+	}
+	ef.fallback = def
+	e.slots.fields[binding] = ef
+	return binding, nil, nil
+}
+
+// Report takes each error that a check of a message finds. field is the key of the
+// field whose binding the error depends on, or the zero key for an error of the ICD
+// alone. Report returns nil to go on past the error, or the error to return.
+type Report func(field icd.FieldKey, err error) error
+
+// stop is the Report of an encoder, which returns the first error.
+func stop(_ icd.FieldKey, err error) error { return err }
+
+// named returns the Report that passes each error to report, wrapped with the name of
+// the message.
+func named(name string, report Report) Report {
+	return func(field icd.FieldKey, err error) error {
+		return report(field, errors.Wrapf(err, "message %s", name))
+	}
+}
+
 // bindingIndexes returns the index of the binding of each bound field of fields. base
-// returns the base of a field. It fails when a binding names no field of fields, or a
-// field has two bindings.
+// returns the base of a field. It passes to report the error of a binding that names no
+// field of fields, or a field that an earlier binding names, and leaves the binding
+// out.
 func bindingIndexes[F any](
 	fields []F,
 	base func(F) icd.BaseField,
 	bindings []Binding,
+	report Report,
 ) (map[icd.FieldKey]int, error) {
-	key := func(f F) icd.FieldKey { return base(f).Key }
-	bound, err := boundFields(fields, key, bindings)
-	if err != nil {
-		return nil, err
-	}
-	indexes := make(map[icd.FieldKey]int, len(bound))
-	for i, f := range bound {
+	byKey := make(map[icd.FieldKey]icd.BaseField, len(fields))
+	for _, f := range fields {
 		b := base(f)
-		if _, ok := indexes[b.Key]; ok {
-			return nil, errors.Wrapf(
+		byKey[b.Key] = b
+	}
+	indexes := make(map[icd.FieldKey]int, len(bindings))
+	for i, binding := range bindings {
+		b, ok := byKey[binding.Field]
+		var err error
+		if !ok {
+			err = errors.Wrapf(
+				validate.ErrValidation, "field %s does not exist", binding.Field,
+			)
+		} else if _, ok = indexes[b.Key]; ok {
+			err = errors.Wrapf(
 				validate.ErrValidation, "field %s has more than one binding", b.Name,
 			)
+		} else {
+			indexes[b.Key] = i
+			continue
 		}
-		indexes[b.Key] = i
+		if err = report(binding.Field, err); err != nil {
+			return nil, err
+		}
 	}
 	return indexes, nil
-}
-
-func jsonBase(f icd.JSONField) icd.BaseField { return f.Base().BaseField }
-
-// templateField returns the template field of f and its binding in m, or -1 when f
-// takes its default. It returns the generator of a default that takes a new value at
-// each encode. It stores the encode field of a bound f in e.
-func (e *JSONEncoder) templateField(
-	m JSONMessage,
-	f icd.JSONField,
-	bound map[icd.FieldKey]int,
-) (xjson.TemplateField, int, generator, error) {
-	b := f.Base()
-	pointer, err := memberPointer(b.Pointer)
-	if err != nil {
-		return xjson.TemplateField{}, 0, nil, err
-	}
-	tf := xjson.TemplateField{Label: "field " + b.Name, Pointer: pointer}
-	if f.Variant == nil {
-		return xjson.TemplateField{}, 0, nil, errUntyped
-	}
-	def, err := defaultOf(f, m.Enumerations)
-	if err != nil {
-		return xjson.TemplateField{}, 0, nil, errors.Wrap(err, "default")
-	}
-	binding, ok := bound[b.Key]
-	if !ok {
-		if def.err != nil {
-			return xjson.TemplateField{}, 0, nil, errors.Wrap(def.err, "default")
-		}
-		if !def.defined() {
-			return xjson.TemplateField{}, 0, nil, errors.Wrap(
-				validate.ErrValidation, "needs a channel or a default",
-			)
-		}
-		tf.Literal = def.literal
-		return tf, -1, def.generate, nil
-	}
-	ef, err := newEncodeField(f, m.Bindings[binding].DataType, m.Enumerations)
-	if err != nil {
-		return xjson.TemplateField{}, 0, nil, err
-	}
-	ef.fallback = def
-	e.slots.fields[binding] = ef
-	return tf, binding, nil, nil
 }
 
 // memberPointer parses text as a pointer that names object members. It returns an error

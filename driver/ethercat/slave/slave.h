@@ -26,6 +26,7 @@
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/ethercat/dc/dc.h"
@@ -243,7 +244,8 @@ struct Config {
     }
 };
 
-/// @brief static properties of an EtherCAT slave device stored in device.properties.
+/// @brief the properties of an EtherCAT slave. A master fills them from the bus at a
+/// scan, and a task builds them from the typed slave and its master.
 struct Properties {
     /// @brief network interface the slave is connected to.
     std::string network;

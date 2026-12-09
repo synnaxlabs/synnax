@@ -28,7 +28,6 @@ constexpr const char *TYPE_POLICY = "policy";
 constexpr const char *TYPE_PROJECT = "project";
 constexpr const char *TYPE_RACK = "rack";
 constexpr const char *TYPE_RANGE = "range";
-constexpr const char *TYPE_RANGE_ALIAS = "range-alias";
 constexpr const char *TYPE_ROLE = "role";
 constexpr const char *TYPE_SCHEMATIC = "schematic";
 constexpr const char *TYPE_SCHEMATIC_SYMBOL = "schematic_symbol";
@@ -57,4 +56,5 @@ constexpr const char *TYPE_SIFT_ENVIRONMENT = "sift_environment";
 constexpr const char *TYPE_TCP_SERVER = "tcp_server";
 constexpr const char *TYPE_UDP_SOCKET = "udp_socket";
 constexpr const char *TYPE_SERIAL_PORT = "serial_port";
+constexpr const char *TYPE_CAN_BUS = "can_bus";
 }

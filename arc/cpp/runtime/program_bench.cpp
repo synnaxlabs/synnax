@@ -17,10 +17,12 @@
 
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/bench/bench.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 #include "arc/cpp/graph/types.gen.h"
 #include "arc/cpp/ir/ir.h"
+#include "arc/cpp/runtime/node/node.h"
 #include "arc/cpp/runtime/testutil/compile.h"
 #include "arc/cpp/runtime/testutil/harness.h"
 #include "arc/cpp/types/types.h"
@@ -51,11 +53,20 @@ public:
         channels(this->client, specs),
         harness(this->client, testutil::compile(this->client, build(this->channels))) {}
 
-    /// @brief ticks the scheduler, then flushes and drops the cycle's writes, matching
-    /// what the runtime loop does after every tick.
-    void advance(const x::telem::TimeSpan elapsed) {
-        this->harness.tick(elapsed);
-        std::ignore = this->harness.flush();
+    /// @brief ticks the scheduler, then flushes the cycle's writes, matching what the
+    /// runtime loop does after every tick.
+    /// @returns the cycle's writes.
+    x::telem::Frame advance(
+        const x::telem::TimeSpan elapsed,
+        const node::RunReason reason = node::RunReason::TimerTick
+    ) {
+        this->harness.tick(elapsed, reason);
+        return this->harness.flush();
+    }
+
+    /// @returns the key of the channel declared as name.
+    [[nodiscard]] synnax::channel::Key key(const std::string &name) const {
+        return this->channels.key(name);
     }
 
     /// @brief ingests data onto the channel declared as name.
@@ -71,7 +82,7 @@ public:
             x::telem::Series(std::uint8_t(1))
         );
         for (int i = 0; i < 5; i++)
-            this->advance(x::telem::MILLISECOND);
+            std::ignore = this->advance(x::telem::MILLISECOND);
     }
 };
 
@@ -153,7 +164,7 @@ void run_tick_bench(benchmark::State &state, const std::string &source) {
     x::telem::TimeSpan elapsed = 5 * x::telem::MILLISECOND;
     run_with_alloc_tracking(state, [&] {
         elapsed += x::telem::MILLISECOND;
-        p.advance(elapsed);
+        benchmark::DoNotOptimize(p.advance(elapsed));
     });
 }
 
@@ -264,12 +275,18 @@ void run_sample_bench(
         values[i] = static_cast<double>(i);
     const x::telem::Series data(values);
     x::telem::TimeSpan elapsed;
-    run_with_alloc_tracking(state, [&] {
+    // Data, not a timer, runs a calculation in the runtime loop.
+    const auto cycle = [&] {
         for (const auto &name: reads)
             p.ingest(name, data.deep_copy());
         elapsed += x::telem::MILLISECOND;
-        p.advance(elapsed);
-    });
+        return p.advance(elapsed, node::RunReason::ChannelInput);
+    };
+    if (const auto out = cycle(); !out.contains(p.key("out"))) {
+        state.SkipWithError("the program wrote nothing to out");
+        return;
+    }
+    run_with_alloc_tracking(state, [&] { benchmark::DoNotOptimize(cycle()); });
     state.counters["per_sample"] = benchmark::Counter(
         static_cast<double>(n),
         benchmark::Counter::kIsIterationInvariantRate | benchmark::Counter::kInvert
