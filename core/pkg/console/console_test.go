@@ -481,7 +481,7 @@ var _ = Describe("File faults", func() {
 			})
 		}
 		Eventually(fsys.reads.Load).Should(BeEquivalentTo(1))
-		Consistently(fsys.reads.Load, "100ms").Should(BeEquivalentTo(1))
+		Consistently(fsys.reads.Load, 100*time.Millisecond).Should(BeEquivalentTo(1))
 		close(fsys.release)
 		wg.Wait()
 		for _, res := range responses {
