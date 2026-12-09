@@ -25,6 +25,7 @@
 #include "grpcpp/security/credentials.h"
 
 #include "freighter/cpp/freighter.h"
+#include "freighter/cpp/grpc/keepalive.h"
 #include "x/cpp/fs/fs.h"
 
 namespace freighter::grpc {
@@ -102,18 +103,6 @@ ssl_credentials(const std::string &ca_cert) {
             opts.pem_root_certs = std::move(roots);
     return {::grpc::SslCredentials(opts), x::errors::NIL};
 }
-
-/// @brief how a channel finds a server that stops answering while calls run.
-struct Keepalive {
-    /// @brief how long the channel gets no bytes from the server before it pings. A
-    /// Core closes a connection that pings more often than every five seconds.
-    std::chrono::milliseconds time = std::chrono::seconds(10);
-    /// @brief how long the channel waits for the answer to any ping, a keepalive ping
-    /// or a flow control ping, before it closes the connection, which fails its calls
-    /// with UNREACHABLE. With time, it finds a silent network loss in about 30 s. A
-    /// ping waits behind queued data, so a slow uplink needs this margin.
-    std::chrono::milliseconds timeout = std::chrono::seconds(20);
-};
 
 /// @brief the default Pool::unary_timeout.
 const std::chrono::milliseconds UNARY_TIMEOUT = std::chrono::seconds(60);

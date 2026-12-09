@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { lineplot } from "@synnaxlabs/client";
+import { Canvas } from "@synnaxlabs/pluto";
 import { canvas } from "@synnaxlabs/pluto/ether";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -53,9 +54,16 @@ describe("LinePlot tab content", () => {
       fireEvent.keyUp(document.body, { code, key });
     };
     const pressH = () => press("KeyH", "h");
+    // A plot reads the pointer of its canvas, and these specs have no canvas.
+    const body = { current: document.body };
+    const InPointer = () => (
+      <Canvas.Pointer container={body}>
+        <Content />
+      </Canvas.Pointer>
+    );
 
     it("should pause and resume live plotting on H", async () => {
-      const { key, store } = await renderLinePlot(Content, {
+      const { key, store } = await renderLinePlot(InPointer, {
         additionalRegistry: STUB_REGISTRY,
       });
       const hold = () =>
@@ -67,7 +75,7 @@ describe("LinePlot tab content", () => {
     });
 
     it("should pick the measure point on 1 and 2 while measure is on", async () => {
-      const { key, store } = await renderLinePlot(Content, {
+      const { key, store } = await renderLinePlot(InPointer, {
         additionalRegistry: STUB_REGISTRY,
         preloadedState: (key) =>
           createPreloadedState(key, {
@@ -83,7 +91,7 @@ describe("LinePlot tab content", () => {
     });
 
     it("should leave the measure point alone while measure is off", async () => {
-      const { key, store } = await renderLinePlot(Content, {
+      const { key, store } = await renderLinePlot(InPointer, {
         additionalRegistry: STUB_REGISTRY,
         preloadedState: (key) => createPreloadedState(key),
       });

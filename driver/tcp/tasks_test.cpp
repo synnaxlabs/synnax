@@ -30,6 +30,7 @@
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/device/device.h"
+#include "client/cpp/device/proto.gen.h"
 #include "client/cpp/device/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/rack/types.gen.h"

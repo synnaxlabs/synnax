@@ -16,10 +16,17 @@ cc_library(
     hdrs = ["grpc.h"],
     visibility = ["//visibility:public"],
     deps = [
+        ":keepalive",
         "//freighter/cpp:freighter",
         "//x/cpp/fs",
         "@grpc//:grpc++",
     ],
+)
+
+cc_library(
+    name = "keepalive",
+    hdrs = ["keepalive.h"],
+    visibility = ["//visibility:public"],
 )
 
 cc_test(
