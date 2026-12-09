@@ -195,7 +195,7 @@ var _ = Describe("Run", func() {
 	It("Should end the run with an error when the engine panics in a recovery",
 		func(ctx SpecContext) {
 			opens := 0
-			err := violation(ctx, crash.Config{
+			Expect(violation(ctx, crash.Config{
 				Open: func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
 					if opens++; opens > 1 {
 						panic("taco")
@@ -205,8 +205,7 @@ var _ = Describe("Run", func() {
 				Commits: 2,
 				Stride:  1,
 				Profile: crash.Strict,
-			})
-			Expect(err).To(MatchError(ContainSubstring(
+			})).To(MatchError(ContainSubstring(
 				"crash: harness: the engine panicked in a recovery: taco",
 			)))
 		},
