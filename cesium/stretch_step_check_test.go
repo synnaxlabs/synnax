@@ -20,7 +20,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Check: the step of a stretch after a break for a gap", func() {
+var _ = Describe("Check: the kept stretch of a clock", func() {
 	const index, data cesium.ChannelKey = 1, 2
 	keys := []cesium.ChannelKey{index, data}
 	var db *cesium.DB
@@ -88,5 +88,31 @@ var _ = Describe("Check: the step of a stretch after a break for a gap", func() 
 	},
 		Entry("88 steps, then 200 steps", 100, 300),
 		Entry("8 steps, then 20 steps", 20, 40),
+	)
+
+	DescribeTable("Should report the first commit of a session that goes on with the "+
+		"kept stretch from the stamp after the last stamp of the stretch", func(
+		ctx SpecContext,
+		first int,
+	) {
+		session(ctx, 100, 101)
+		session(ctx, 10, 11, 12)
+		var changes []cesium.HistoryChange
+		DeferCleanup(db.OnHistoryChange(
+			func(_ context.Context, c cesium.HistoryChange) {
+				changes = append(changes, c)
+			},
+		))
+		session(ctx, first, first+1)
+		of := alignments(ctx)
+		Expect(of[first]).To(Equal(of[12].AddSamples(1)))
+		tr := (12*telem.SecondTS + 1).Range(telem.TimeStamp(first+1)*telem.SecondTS + 1)
+		Expect(changes).To(ConsistOf(
+			cesium.HistoryChange{Key: index, TimeRange: tr},
+			cesium.HistoryChange{Key: data, TimeRange: tr},
+		))
+	},
+		Entry("one step after", 13),
+		Entry("3 steps after", 15),
 	)
 })
