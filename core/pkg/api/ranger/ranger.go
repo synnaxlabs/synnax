@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -109,6 +110,15 @@ func (s *Service) Replay() bind.Replay[CreateResponse, ranger.Key] {
 				Where(ranger.MatchKeys(rec.Keys...)).
 				Entries(&res.Ranges).
 				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			made := set.New(rec.Keys...)
+			if err := s.internal.Derive(
+				ctx,
+				tx,
+				res.Ranges,
+				made.Contains,
+			); err != nil {
 				return CreateResponse{}, err
 			}
 			return res, nil
