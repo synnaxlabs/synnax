@@ -2015,6 +2015,7 @@ TEST_F(OutboxDeathTest, KeepsWrittenCallsAfterKill) {
     const auto outbox = this->open_outbox(transport);
     ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
     std::vector<std::string> expected;
+    expected.reserve(CALLS);
     for (int i = 0; i < CALLS; i++)
         expected.push_back(std::to_string(i));
     ASSERT_EQ(messages_of(*transport), expected);
