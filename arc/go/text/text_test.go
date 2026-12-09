@@ -11759,10 +11759,12 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			copies := lo.Filter(
 				slices.Concat(inter.Root.Strata...),
 				func(m ir.Member, _ int) bool {
-					return m.Scope != nil && m.Scope.Label == "main[a]"
+					return m.Scope != nil && strings.HasPrefix(m.Scope.Label, "main[")
 				},
 			)
 			Expect(copies).To(HaveLen(2))
+			Expect(copies[0].Scope.Label).To(Equal("main[holder.one.a]"))
+			Expect(copies[1].Scope.Label).To(Equal("main[holder.two.a]"))
 			Expect(copies[0].Scope.Key).ToNot(Equal(copies[1].Scope.Key))
 			Expect(copies[0].Scope.Activations).To(HaveLen(1))
 			Expect(copies[1].Scope.Activations).To(HaveLen(1))

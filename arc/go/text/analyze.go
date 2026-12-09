@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/authority"
 	"github.com/synnaxlabs/arc/analyzer/codes"
@@ -130,7 +131,7 @@ type shellBuilder struct {
 	// lines maps the key of each top-level scope to the source line that starts it.
 	lines map[string]int
 	// names maps the key of a copy of a body to the variable that names it.
-	names map[string]string
+	names map[string]*symbol.Symbol
 	// runs holds the key of each scope that holds the copies of one top-level line.
 	runs set.Set[string]
 	// holders maps the copy of a body of a variable in a body to its top-level scope.
@@ -228,7 +229,7 @@ func newShellBuilder(
 		synthByAST:  synthByAST,
 		varNodes:    map[*symbol.Symbol]varEntry{},
 		lines:       map[string]int{},
-		names:       map[string]string{},
+		names:       map[string]*symbol.Symbol{},
 		runs:        set.Set[string]{},
 		holders:     map[string]string{},
 		addressed:   set.Set[string]{},
@@ -515,16 +516,20 @@ func labelScopes(members ir.Members, shell *shellBuilder) {
 		return top
 	}
 	l := labeler{
-		shell:  shell,
-		bodies: map[string]string{},
-		copies: map[string]string{},
-		starts: map[string]int{},
+		shell:    shell,
+		bodies:   map[string]string{},
+		copies:   map[string]string{},
+		starts:   map[string]int{},
+		sameName: map[[2]string]int{},
 	}
 	for _, m := range members {
 		if m.Scope != nil {
 			copied := started(m.Scope)
 			l.starts[copied.Label]++
 			l.bodies[m.Scope.Key], l.copies[m.Scope.Key] = copied.Label, copied.Key
+			if variable, named := shell.names[copied.Key]; named {
+				l.sameName[[2]string{copied.Label, variable.QualifiedName()}]++
+			}
 		}
 	}
 	hidden := set.Set[*ir.Scope]{}
@@ -565,6 +570,8 @@ type labeler struct {
 	copies map[string]string
 	// starts counts the top-level scopes that start each body.
 	starts map[string]int
+	// sameName counts the variables of each name that name a copy of each body.
+	sameName map[[2]string]int
 }
 
 // label returns the label of the top-level scope at key.
@@ -575,15 +582,28 @@ func (l labeler) label(key string) string {
 	}
 	tag := strconv.Itoa(l.shell.lines[key])
 	if variable, named := l.shell.names[l.copies[key]]; named {
-		tag = variable
-		// A variable in one of several copies of a body shows the label of its copy.
-		if holder, held := l.shell.holders[l.copies[key]]; held {
-			if at := l.label(holder); strings.HasSuffix(at, "]") {
-				tag = at + "." + variable
-			}
+		tag = variable.QualifiedName()
+		// One of several variables of a name for a body shows where it is declared.
+		holder, held := l.shell.holders[l.copies[key]]
+		if held && l.sameName[[2]string{name, tag}] > 1 {
+			tag = place(l.label(holder), variable)
 		}
 	}
 	return fmt.Sprintf("%s[%s]", name, tag)
+}
+
+// place returns where variable is declared in the copy of a body with the label at.
+func place(at string, variable *symbol.Symbol) string {
+	parts := []string{variable.QualifiedName()}
+	for p := variable.Parent; p != nil; p = p.Parent {
+		if p.Kind == symbol.KindStage || p.Kind == symbol.KindSequence {
+			parts = append(parts, p.Name)
+		}
+	}
+	// The label of the copy of the outermost body takes the place of its name.
+	parts[len(parts)-1] = at
+	slices.Reverse(parts)
+	return strings.Join(lo.Compact(parts), ".")
 }
 
 // labelWithKey gives scope and each scope in it its key as a label, if it has none.
@@ -1853,7 +1873,7 @@ func lowerBodyCopy(
 		key = kg.generate("$"+sym.Name, "")
 	}
 	line := ctx.AST.GetStart().GetLine()
-	shell.names[key] = sym.QualifiedName()
+	shell.names[key] = sym
 	shell.addressed.Add(key)
 	// The copy is no part of the stage or sequence that declares the variable.
 	run, stack, outer, exits := shell.run, shell.stack, shell.outer, shell.exits
