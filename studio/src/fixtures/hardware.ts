@@ -205,13 +205,21 @@ const en5Master = async (
   } catch (e) {
     if (!(e instanceof Error) || !NotFoundError.matches(e)) throw e;
   }
-  return await client.ethercat.masters.create({
+  const master = await client.ethercat.masters.create({
     key: EN5_MASTER,
     rack,
     name: EN5,
     interface: EN5,
     networkName: EN5,
   });
+  await client.statuses.set({
+    owner: ethercat.master.resourceID(master.key),
+    name: EN5,
+    variant: "success",
+    message: "Network present",
+    details: { rack, master: master.key },
+  });
+  return master;
 };
 
 /**
@@ -235,7 +243,11 @@ const createEtherCATSlave = async (
     revision: Number(props.revision),
     serial: Number(props.serial ?? 0),
     pdos: ethercat.slave.pdOsZ.parse(props.pdos),
-    opModes: ethercat.slave.opModeZ.array().parse(props.opModes ?? []),
+    // The Driver drops a zero SYNC0 cycle, which means one bus cycle.
+    opModes: ethercat.slave.opModeZ
+      .array()
+      .parse(props.opModes ?? [])
+      .map(({ sync0Cycle, ...m }) => (sync0Cycle === 0 ? m : { ...m, sync0Cycle })),
   });
   return {
     owner: ethercat.slave.resourceID(slave.key),
