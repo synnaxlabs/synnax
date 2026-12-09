@@ -106,34 +106,34 @@ void BM_Compute(benchmark::State &state) {
     for (std::size_t i = 0; i < values.size(); i++)
         values[i] = static_cast<std::int64_t>(i);
     const x::telem::Series series(values);
+    // The streamer builds the frame, so the frame is built once and only its base
+    // series moves on each time.
+    x::telem::Frame frame(static_cast<std::size_t>(state.range(2)) + 1);
+    for (std::int64_t i = 0; i < state.range(2); i++)
+        frame.emplace(
+            UNREAD_KEY + static_cast<synnax::channel::Key>(i),
+            series.shallow_copy()
+        );
+    frame.emplace(chain.base, series.shallow_copy());
+    const auto inputs = static_cast<std::ptrdiff_t>(frame.size());
     std::uint64_t alignment = 0;
     // The runtime skips data that it has read, so each frame comes after the last.
-    const auto next = [&] {
-        auto s = series.shallow_copy();
-        s.alignment = x::telem::Alignment(alignment);
-        x::telem::Frame frame(static_cast<std::size_t>(state.range(2)) + 1);
-        for (std::int64_t i = 0; i < state.range(2); i++) {
-            auto other = series.shallow_copy();
-            other.alignment = s.alignment;
-            frame.emplace(
-                UNREAD_KEY + static_cast<synnax::channel::Key>(i),
-                std::move(other)
-            );
-        }
+    const auto next = [&]() -> x::telem::Frame & {
+        frame.channels->erase(frame.channels->begin() + inputs, frame.channels->end());
+        frame.series->erase(frame.series->begin() + inputs, frame.series->end());
+        frame.series->back().alignment = x::telem::Alignment(alignment);
         alignment += values.size();
-        frame.emplace(chain.base, std::move(s));
         return frame;
     };
     for (int i = 0; i < 2; i++) {
-        auto check = next();
+        auto &check = next();
         chain.calculator.compute(check);
         if (!check.contains(chain.last) ||
             check.at<std::int64_t>(chain.last, -1) != values.back() + state.range(1))
             throw std::runtime_error("calculator did not compute the chain");
     }
     x::bench::run_with_alloc_tracking(state, [&] {
-        auto frame = next();
-        chain.calculator.compute(frame);
+        chain.calculator.compute(next());
         benchmark::DoNotOptimize(frame);
     });
     state.SetItemsProcessed(state.iterations() * state.range(0));
