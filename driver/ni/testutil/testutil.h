@@ -10,6 +10,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,13 +25,40 @@
 #include "driver/ni/daqmx/sugared.h"
 
 namespace driver::ni::testutil {
+/// @brief a mock NI-DAQmx API whose sample clock runs at the rate that the task sets,
+/// as most devices do.
+class ClockAPI : public daqmx::MockAPI {
+public:
+    /// @brief the rate that the sample clock runs at in place of the rate that the task
+    /// sets, as a device runs a rate that its timebase cannot divide down to.
+    std::optional<float64> rate;
+    /// @brief the rate of the sample clock timebase.
+    float64 timebase = 100e6;
+
+    int32 GetTimingAttributeDouble(
+        TaskHandle task,
+        const int32 attribute,
+        float64 *value
+    ) override {
+        MockAPI::GetTimingAttributeDouble(task, attribute, value);
+        if (attribute == DAQmx_SampClk_Timebase_Rate) {
+            *value = this->timebase;
+            return 0;
+        }
+        const auto set = this->calls_to("CfgSampClkTiming");
+        if (attribute == DAQmx_SampClk_Rate && !set.empty())
+            *value = this->rate.value_or(set.back()["args"]["rate"].get<float64>());
+        return 0;
+    }
+};
+
 /// @brief a fixture with a rack in a live Core and a mock NI-DAQmx API, for specs that
 /// split channels across DAQmx tasks.
 class SplitTest : public ::testing::Test {
 protected:
     std::shared_ptr<synnax::Synnax> client;
     synnax::rack::Rack rack;
-    std::shared_ptr<daqmx::MockAPI> mock = std::make_shared<daqmx::MockAPI>();
+    std::shared_ptr<ClockAPI> mock = std::make_shared<ClockAPI>();
     std::shared_ptr<daqmx::SugaredAPI> dmx = std::make_shared<daqmx::SugaredAPI>(
         this->mock
     );

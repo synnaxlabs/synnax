@@ -37,6 +37,20 @@ const createCanvases = () => ({
 });
 
 export const canvasMethodsZ = {
+  /**
+   * Turns render stats on or off, and returns what they recorded. Stats stay off until
+   * a call turns them on. Returns null before the canvas has a render context.
+   */
+  renderStats: z.function({
+    input: z.tuple([
+      z.object({
+        enabled: z.boolean().optional(),
+        /** Clears the stats after the read. */
+        reset: z.boolean().optional(),
+      }),
+    ]),
+    output: render.statsReportZ.nullable(),
+  }),
   /** Draws each component on the canvas again. */
   wake: z.function({ input: z.tuple([]), output: z.void() }),
 };
@@ -55,6 +69,19 @@ export class Canvas
   override schema = canvasStateZ;
   override methods = canvasMethodsZ;
   renderCtx: render.Context | null = null;
+
+  renderStats({
+    enabled,
+    reset,
+  }: {
+    enabled?: boolean;
+    reset?: boolean;
+  }): render.StatsReport | null {
+    const { renderCtx } = this;
+    if (renderCtx == null) return null;
+    if (enabled != null) renderCtx.enableStats(enabled);
+    return renderCtx.stats.read(reset);
+  }
 
   wake(): void {
     // Publishing the render context again re-runs each component that reads it.
