@@ -1350,6 +1350,7 @@ jobs:
       == 'true' || contains(fromJSON(needs.changes.outputs.ci), 'pluto')
     uses: ./.github/workflows/test.ts.yaml
     with:
+      bench: src/aether/aether/aether.bench.ts
       browsers: true
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: pluto
