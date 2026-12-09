@@ -10,21 +10,16 @@
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { CAN } from "@/feature/can";
 import { Device } from "@/feature/device";
 import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 
-vi.mock("@/flags", async (importOriginal) => {
-  const { FLAGS } = await importOriginal<{ FLAGS: object }>();
-  return { FLAGS: { ...FLAGS, typedCANBuses: true } };
-});
-
 const client = createTestClient();
 
-describe("Device.useConnectModal with typed CAN buses", () => {
+describe("Device.useConnectModal", () => {
   it("should create a typed CAN bus from the picker", async () => {
     const rack = await createRunningRack(client, CAN.Device.INTEGRATION_KEY);
     await renderModalOpener(

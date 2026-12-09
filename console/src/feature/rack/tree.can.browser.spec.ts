@@ -9,7 +9,7 @@
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { describe, it, vi } from "vitest";
+import { describe, it } from "vitest";
 
 import { CAN } from "@/feature/can";
 import { Rack } from "@/feature/rack";
@@ -22,14 +22,9 @@ import {
   renderLiveTree,
 } from "@/platform/tree/testutil";
 
-vi.mock("@/flags", async (importOriginal) => {
-  const { FLAGS } = await importOriginal<{ FLAGS: object }>();
-  return { FLAGS: { ...FLAGS, typedCANBuses: true } };
-});
-
 const client = createTestClient();
 
-describe("rack children with typed CAN buses", () => {
+describe("rack children", () => {
   it("should list the CAN buses of the rack", async () => {
     const r = await client.racks.create({ name: uniqueName("rack") });
     const bus = await client.can.buses.create({
