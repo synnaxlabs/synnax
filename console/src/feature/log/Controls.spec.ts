@@ -11,7 +11,7 @@ import { DataType, log } from "@synnaxlabs/client";
 import { aether } from "@synnaxlabs/pluto/ether";
 import { id } from "@synnaxlabs/x";
 import { act, screen } from "@testing-library/react";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { Log } from "@/feature/log";
@@ -36,7 +36,7 @@ const createWorker = (newLines: number): aether.ComponentRegistry => {
 
 const { Content } = Log.TABS[log.TYPE_RESOURCE_ID.type];
 
-beforeAll(Content.preload);
+await Content.preload();
 
 const renderControls = async (newLines: number) => {
   const ch = await client.channels.create({

@@ -25,7 +25,11 @@ const MOTION_RULES =
 
 const MOTION_ATTRIBUTE = "data-styletest-motion";
 
-const PARKED_KEY = "styletest-pointer-parked";
+const PARKED_KEY = "__styletestPointerParked";
+
+interface PointerPage extends Window {
+  [PARKED_KEY]?: boolean;
+}
 
 /**
  * Prepares the document for style specs. Call it once from a Vitest browser setup file.
@@ -40,14 +44,15 @@ export const setupBrowser = (): void => {
   // The pointer stays where a spec left it, so the next spec's element would render
   // hovered. WebKit answers a hover only after its next frame and can draw none for
   // seconds, so the pointer moves only when a spec moved it. The pointer also stays
-  // between spec files, and the session storage of the page tells the next file that
-  // it is parked. A hover waits on the Vitest server, which a cold module load of
-  // another page can hold for longer than the hook timeout.
-  let pointerMoved = sessionStorage.getItem(PARKED_KEY) == null;
+  // between spec files, and the top window, which outlives the frame of each file,
+  // tells the next file that it is parked. A hover waits on the Vitest server, which a
+  // cold module load of another page can hold for longer than the hook timeout.
+  const page: PointerPage = window.top ?? window;
+  let pointerMoved = page[PARKED_KEY] !== true;
   const onPointer = (e: Event): void => {
     if (!e.isTrusted || pointerMoved) return;
     pointerMoved = true;
-    sessionStorage.removeItem(PARKED_KEY);
+    page[PARKED_KEY] = false;
   };
   for (const type of ["pointermove", "pointerdown", "pointerout"])
     window.addEventListener(type, onPointer, { capture: true });
@@ -75,7 +80,7 @@ export const setupBrowser = (): void => {
     // A park that outlives its hook timeout ends during a later spec.
     if (spec !== parked) return;
     pointerMoved = false;
-    sessionStorage.setItem(PARKED_KEY, "true");
+    page[PARKED_KEY] = true;
   });
 };
 

@@ -9,14 +9,14 @@
 
 import { act, fireEvent, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { Settings } from "@/app/settings";
 import { Project } from "@/feature/project";
 import { Session } from "@/session";
 import { renderWithConsole } from "@/testutil";
 
-beforeAll(Settings.TABS.settings.Content.preload);
+await Settings.TABS.settings.Content.preload();
 
 const Guarded = (): ReactElement => {
   const [settingsOpen, setSettingsOpen] = Project.useSettingsOpen();

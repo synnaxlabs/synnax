@@ -21,7 +21,7 @@ import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { ICD } from "@/feature/icd";
@@ -60,7 +60,7 @@ import {
 
 const { Content } = ICD.TABS[icd.TYPE_RESOURCE_ID.type];
 
-beforeAll(Content.preload);
+await Content.preload();
 
 const renderEditor = async (
   ic: icd.ICD,
