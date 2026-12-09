@@ -364,9 +364,11 @@ The full text of principles 1 to 7 is in `docs/agents/architecture.md`, 8 and 9 
 
 - A flake is a bug. When CI fails on a flake that its PR did not cause, you SHOULD start
   its fix at once, even after one failure. First check that the failed run held the
-  fixes on `main`: a stacked PR's CI merges into its parent, not `main`. When the queue
-  removes a PR for a flake, change no code and never rerun the `merge_group` run: queue
-  the PR again.
+  fixes on `main`: a stacked PR's CI merges into its parent, not `main`. While a PR that
+  failed on a flake or an outage is still in the queue, rerun only the failed jobs of
+  the newest attempt of its merge group run (`gh run rerun <id> --failed`); do not
+  dequeue it. Once the queue has removed the PR, change no code and queue it again;
+  never rerun an old merge group run of a removed PR.
 
 <!-- R-dda20b inherited patrick -->
 

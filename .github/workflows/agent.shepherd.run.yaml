@@ -12,9 +12,11 @@
 # agent/needs-human and asks for a person. The agent's pushes and reviews wake Agent -
 # Shepherd again, so the cap bounds the loop. Attempt comments use GITHUB_TOKEN, which
 # starts no workflows. The agent token cannot rerun CI, so the agent asks for a rerun in
-# its report and a later job reruns the failed CI run the gate found. A rerun cannot put
-# a pull request back in the merge queue, so after a queue removal the same request
-# starts Merge - Auto. It turns auto-merge on again only for a review/bot pull request,
+# its report and a later job reruns the failed CI run the gate found. While a pull
+# request is still in the merge queue, a flaky merge group run gets its failed jobs
+# rerun, not a dequeue. A rerun cannot put a removed pull request back in the queue, and
+# the old merge group run of a removed pull request is never rerun, so after a queue
+# removal the same request starts Merge - Auto. It turns auto-merge on again only for a review/bot pull request,
 # and GitHub queues that pull request when the checks of its head pass.
 
 name: Agent - Shepherd run
