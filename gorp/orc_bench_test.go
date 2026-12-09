@@ -169,8 +169,8 @@ func openOrcTable(b *testing.B, db *gorp.DB) *orcTable {
 	return t
 }
 
-// BenchmarkOrcTable measures the queries of a Gorp table over the Orc codec, with
-// small and large entries. Each read runs against a table of 10,000 entries.
+// BenchmarkOrcTable measures the queries of a Gorp table over the Orc codec, with small
+// and large entries. Each read runs against a table of 10,000 entries.
 func BenchmarkOrcTable(b *testing.B) {
 	for _, size := range orcSizes {
 		b.Run("size="+size.name, func(b *testing.B) {
@@ -428,8 +428,8 @@ func benchOrcMigrate(b *testing.B, description int) {
 	}
 }
 
-// benchOrcOpen opens the table over 100,000 entries, waits for its indexes to load,
-// and closes it.
+// benchOrcOpen opens the table over 100,000 entries, waits for its indexes to load, and
+// closes it.
 func benchOrcOpen(b *testing.B, description int) {
 	b.Helper()
 	db := openOrcDB(b, 100_000, description)

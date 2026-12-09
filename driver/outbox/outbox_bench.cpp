@@ -36,7 +36,8 @@ class Core final : public freighter::UnaryClient<RQ, RS> {
 public:
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<RS, x::errors::Error> send(const std::string &, RQ &req) override {
+    std::pair<RS, x::errors::Error>
+    send_with(const std::string &, RQ &req, const freighter::SendOptions &) override {
         RS res;
         if constexpr (std::is_same_v<RS, ::grpc::ranger::CreateResponse>)
             *res.mutable_ranges() = req.ranges();

@@ -49,8 +49,7 @@ func usageError(stderr io.Writer, msg string) error {
 	return errors.Wrap(validate.ErrValidation, msg)
 }
 
-// Run signs the file that args name, without the program name. getenv reads an
-// environment variable.
+// Run signs the file that args name, without the program name.
 func Run(
 	args []string,
 	getenv func(string) string,
