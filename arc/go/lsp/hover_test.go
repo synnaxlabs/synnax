@@ -1323,16 +1323,16 @@ func add() {a i32, b i32} i32 {
 			Expect(foundInput).To(BeTrue())
 		})
 
-		It("should tokenize sequence names as function type", func(ctx SpecContext) {
+		It("should tokenize sequence names as sequence type", func(ctx SpecContext) {
 			OpenArcDocument(server, ctx, uri, "sequence main { stage init {} }")
 			tokens := SemanticTokens(server, ctx, uri)
 			Expect(tokens).ToNot(BeNil())
 			Expect(len(tokens.Data)).To(BeNumerically(">=", 10))
 			Expect(tokens.Data[3]).To(Equal(uint32(lsp.SemanticTokenTypeKeyword)))
-			Expect(tokens.Data[8]).To(Equal(uint32(lsp.SemanticTokenTypeFunction)))
+			Expect(tokens.Data[8]).To(Equal(tokenTypeSequence))
 		})
 
-		It("should tokenize stage names as function type", func(ctx SpecContext) {
+		It("should tokenize stage names as stage type", func(ctx SpecContext) {
 			OpenArcDocument(server, ctx, uri, "sequence main { stage init {} }")
 			tokens := SemanticTokens(server, ctx, uri)
 			Expect(tokens).ToNot(BeNil())
@@ -1346,9 +1346,7 @@ func add() {a i32, b i32} i32 {
 				}
 			}
 			Expect(stageKeywordIdx).ToNot(Equal(-1))
-			Expect(
-				tokens.Data[stageKeywordIdx+8],
-			).To(Equal(uint32(lsp.SemanticTokenTypeFunction)))
+			Expect(tokens.Data[stageKeywordIdx+8]).To(Equal(tokenTypeStage))
 		})
 
 		It(

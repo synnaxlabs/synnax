@@ -33,7 +33,10 @@ const (
 	tokenTypeString            = uint32(4)
 	tokenTypeNumber            = uint32(5)
 	tokenTypeFunction          = uint32(7)
+	tokenTypeParameter         = uint32(8)
 	tokenTypeChannel           = uint32(9)
+	tokenTypeSequence          = uint32(10)
+	tokenTypeStage             = uint32(11)
 	tokenTypeStatefulVariable  = uint32(13)
 	tokenTypeNamespace         = uint32(19)
 	tokenTypeStringRaw         = uint32(20)
@@ -744,11 +747,8 @@ var _ = Describe("Semantic Tokens", func() {
 		})
 
 		It(
-			"routes sequence and stage names to the function token type",
+			"routes sequence and stage names to their own token types",
 			func(ctx SpecContext) {
-				// Sequence and stage names should share the same highlight
-				// color as function names — they are declarations of named,
-				// callable scopes.
 				OpenArcDocument(
 					server,
 					ctx,
@@ -768,10 +768,29 @@ var _ = Describe("Semantic Tokens", func() {
 				}
 				Expect(mainTok).ToNot(BeNil(), "sequence name token not emitted")
 				Expect(firstTok).ToNot(BeNil(), "stage name token not emitted")
-				Expect(mainTok.TokenType).To(Equal(tokenTypeFunction),
-					"sequence name must be the function token type")
-				Expect(firstTok.TokenType).To(Equal(tokenTypeFunction),
-					"stage name must be the function token type")
+				Expect(mainTok.TokenType).To(Equal(tokenTypeSequence),
+					"sequence name must be the sequence token type")
+				Expect(firstTok.TokenType).To(Equal(tokenTypeStage),
+					"stage name must be the stage token type")
+			},
+		)
+
+		It(
+			"routes the name of a call argument to the parameter token type",
+			func(ctx SpecContext) {
+				OpenArcDocument(server, ctx, uri, "import time\n"+
+					"func over_limit(max u8) {tick u8} bool {\n"+
+					"    return tick > max\n"+
+					"}\n"+
+					"time.interval(period=1s) -> over_limit(max=1)")
+				tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
+				Expect(tokens).To(ContainElement(decodedToken{
+					Line: 4, StartChar: 14, Length: 6, TokenType: tokenTypeParameter,
+				}))
+				// max is also the name of a builtin function.
+				Expect(tokens).To(ContainElement(decodedToken{
+					Line: 4, StartChar: 39, Length: 3, TokenType: tokenTypeParameter,
+				}))
 			},
 		)
 

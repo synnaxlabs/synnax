@@ -15,8 +15,8 @@
  */
 export const tokens = {
   keyword: {
-    dark: "#CC255F",
-    light: "#CC255F",
+    dark: "#B8203A",
+    light: "#B92048",
     scopes: [
       "keyword.control.arc",
       "keyword.other.arc",
@@ -42,13 +42,13 @@ export const tokens = {
     scopes: ["keyword.operator.assignment.stateful.arc"],
   },
   edgeConditional: {
-    dark: "#E06C75",
-    light: "#BE3E4A",
+    dark: "#B8203A",
+    light: "#B92048",
     scopes: ["keyword.operator.transition.arc"],
   },
   edgeContinuous: {
-    dark: "#56c8d8",
-    light: "#0097A7",
+    dark: "#4EC9B0",
+    light: "#267F99",
     scopes: ["keyword.operator.flow.arc"],
   },
   string: {
@@ -57,8 +57,8 @@ export const tokens = {
     scopes: ["string.quoted.arc", "constant.character.escape.arc"],
   },
   stringPlaceholder: {
-    dark: "#CC255F",
-    light: "#CC255F",
+    dark: "#556bf8",
+    light: "#3774D0",
     scopes: [
       "punctuation.definition.template-expression.begin.arc",
       "punctuation.definition.template-expression.end.arc",
@@ -85,8 +85,8 @@ export const tokens = {
     scopes: ["support.type.channel.arc"],
   },
   namespace: {
-    dark: "#E5C07B",
-    light: "#9C5404",
+    dark: "#dadada",
+    light: "#292929",
     scopes: ["entity.name.namespace.arc"],
   },
   comment: {
@@ -105,13 +105,13 @@ export const tokens = {
     ],
   },
   stage: {
-    dark: "#dadada",
-    light: "#292929",
+    dark: "#BB55F0",
+    light: "#7C3AED",
     scopes: ["support.function.builtin.stage.arc", "entity.name.type.stage.arc"],
   },
   sequence: {
-    dark: "#dadada",
-    light: "#292929",
+    dark: "#BB55F0",
+    light: "#7C3AED",
     scopes: ["entity.name.type.sequence.arc"],
   },
   variable: {
@@ -145,8 +145,8 @@ export const tokens = {
     scopes: [],
   },
   constant: {
-    dark: "#dadada",
-    light: "#292929",
+    dark: "#98C379",
+    light: "#0A7D00",
     scopes: [],
   },
 } as const;

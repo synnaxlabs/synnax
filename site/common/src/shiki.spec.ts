@@ -85,7 +85,7 @@ describe("shiki", () => {
         'channels="pressure_1" bodies="main"',
       );
       expect(html).toContain(span("pressure_1", color(tokens.channel)));
-      expect(html).toContain(span("main", color(tokens.function)));
+      expect(html).toContain(span("main", color(tokens.sequence)));
     });
 
     it("should leave undeclared identifiers as variables", async () => {
