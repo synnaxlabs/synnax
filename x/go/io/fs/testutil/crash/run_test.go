@@ -192,6 +192,26 @@ var _ = Describe("Run", func() {
 		Expect(run(ctx, b, crash.Partial, 8)).ToNot(MatchError(first.Error()))
 	})
 
+	It("Should end the run with an error when the engine panics in a recovery",
+		func(ctx SpecContext) {
+			opens := 0
+			err := violation(ctx, crash.Config{
+				Open: func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
+					if opens++; opens > 1 {
+						panic("taco")
+					}
+					return openRefLog(bugs{})(ctx, fs)
+				},
+				Commits: 2,
+				Stride:  1,
+				Profile: crash.Strict,
+			})
+			Expect(err).To(MatchError(ContainSubstring(
+				"crash: harness: the engine panicked in a recovery: taco",
+			)))
+		},
+	)
+
 	DescribeTable("Should fail a config that",
 		func(ctx SpecContext, field string, change func(cfg *crash.Config)) {
 			cfg := crash.Config{
