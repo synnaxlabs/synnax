@@ -142,3 +142,73 @@ describe("canvasTest.record", () => {
     });
   });
 });
+
+describe("canvasTest.replayTransforms", () => {
+  const ZOOM = scale.XY.magnify(xy.construct(2, 2));
+  const ZOOMED = [2, 0, 0, 2, 0, 0];
+  const NESTED = scale.XY.magnify(xy.construct(3, 3));
+  const IDENTITY = canvasTest.IDENTITY_TRANSFORM;
+
+  const transforms = (r: canvasTest.Recorder): number[][] =>
+    canvasTest
+      .replayTransforms(r.upper2d.calls)
+      .draws.map(({ transform }) => transform);
+
+  it("draws at identity before any transform is set", () => {
+    const r = canvasTest.record();
+    r.upper2d.fillText("a", 0, 0);
+    expect(transforms(r)).toEqual([IDENTITY]);
+  });
+
+  it("draws under the transform that setTransform sets", () => {
+    const r = canvasTest.record();
+    r.upper2d.setTransform(ZOOM);
+    r.upper2d.fillText("a", 0, 0);
+    expect(transforms(r)).toEqual([ZOOMED]);
+  });
+
+  it("returns to the transform of the save on restore", () => {
+    const r = canvasTest.record();
+    r.upper2d.save();
+    r.upper2d.setTransform(ZOOM);
+    r.upper2d.fillText("a", 0, 0);
+    r.upper2d.restore();
+    r.upper2d.fillText("b", 0, 0);
+    expect(transforms(r)).toEqual([ZOOMED, IDENTITY]);
+  });
+
+  it("returns a nested save to the transform of the save around it", () => {
+    const r = canvasTest.record();
+    r.upper2d.save();
+    r.upper2d.setTransform(ZOOM);
+    r.upper2d.save();
+    r.upper2d.setTransform(NESTED);
+    r.upper2d.fillText("a", 0, 0);
+    r.upper2d.restore();
+    r.upper2d.fillText("b", 0, 0);
+    r.upper2d.restore();
+    r.upper2d.fillText("c", 0, 0);
+    expect(transforms(r)).toEqual([[3, 0, 0, 3, 0, 0], ZOOMED, IDENTITY]);
+  });
+
+  it("counts each save that no restore follows", () => {
+    const r = canvasTest.record();
+    r.upper2d.save();
+    r.upper2d.save();
+    r.upper2d.restore();
+    expect(canvasTest.replayTransforms(r.upper2d.calls).depth).toEqual(1);
+  });
+
+  it("lists only the calls that place a path point or paint", () => {
+    const r = canvasTest.record();
+    r.upper2d.line({
+      stroke: "#ff0000",
+      lineWidth: 1,
+      lineDash: 0,
+      start: xy.ZERO,
+      end: xy.construct(1, 1),
+    });
+    const { draws } = canvasTest.replayTransforms(r.upper2d.calls);
+    expect(draws.map(({ op }) => op)).toEqual(["moveTo", "lineTo", "stroke"]);
+  });
+});

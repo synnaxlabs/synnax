@@ -117,45 +117,14 @@ const spans = (segs: Segment[]): boolean =>
     ({ from, to }) => from.x === to.x && Math.abs(to.y - from.y) === box.height(BOX),
   );
 
-const IDENTITY = [1, 0, 0, 1, 0, 0];
 const ZOOM = xScale.XY.magnify(xy.construct(2, 2));
 // The context transform ZOOM sets at a device pixel ratio of 1.
 const ZOOMED = [2, 0, 0, 2, 0, 0];
 
-// The calls that place a path point or paint, so the transform applies to them.
-const DRAWS = new Set([
-  "arc",
-  "moveTo",
-  "lineTo",
-  "rect",
-  "roundRect",
-  "fill",
-  "stroke",
-  "fillText",
-]);
-
-interface Draw extends canvasTest.Call {
-  transform: unknown[];
-}
-
-// Replays each save, setTransform, and restore to find the transform of each draw.
-const draws = (calls: canvasTest.Call[]): Draw[] => {
-  const saved: unknown[][] = [];
-  let transform: unknown[] = IDENTITY;
-  return calls.flatMap(({ op, args }) => {
-    if (op === "save") saved.push(transform);
-    else if (op === "restore") transform = saved.pop() ?? transform;
-    else if (op === "setTransform") transform = args;
-    return DRAWS.has(op) ? [{ op, args, transform }] : [];
-  });
-};
-
 const expectZoomedThenRestored = (calls: canvasTest.Call[]): void => {
-  draws(calls).forEach(({ op, transform }) => expect(transform, op).toEqual(ZOOMED));
-  const ops = calls.map(({ op }) => op);
-  expect(ops.lastIndexOf("restore")).toBeGreaterThan(
-    ops.findLastIndex((op) => DRAWS.has(op)),
-  );
+  const { draws, depth } = canvasTest.replayTransforms(calls);
+  draws.forEach(({ op, transform }) => expect(transform, op).toEqual(ZOOMED));
+  expect(depth).toEqual(0);
 };
 
 describe("scale/aether/Scale", () => {
@@ -472,7 +441,8 @@ describe("scale/aether/Scale", () => {
           start: xy.ZERO,
           end: xy.construct(10, 10),
         });
-        expect(draws(recorder[canvas].calls).at(-1)?.transform).toEqual(IDENTITY);
+        const { draws } = canvasTest.replayTransforms(recorder[canvas].calls);
+        expect(draws.at(-1)?.transform).toEqual(canvasTest.IDENTITY_TRANSFORM);
       },
     );
   });

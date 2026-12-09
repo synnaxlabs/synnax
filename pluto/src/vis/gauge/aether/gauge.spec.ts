@@ -56,38 +56,9 @@ const styles = (recorder: canvasTest.Recorder, prop: string): string[] =>
 const valueEnd = (recorder: canvasTest.Recorder): number =>
   recorder.upper2d.calls.filter((c) => c.op === "arc").at(-1)?.args[4] as number;
 
-const IDENTITY = [1, 0, 0, 1, 0, 0];
 const ZOOM = scale.XY.magnify(xy.construct(2, 2));
 // The context transform ZOOM sets at a device pixel ratio of 1.
 const ZOOMED = [2, 0, 0, 2, 0, 0];
-
-// The calls that place a path point or paint, so the transform applies to them.
-const DRAWS = new Set([
-  "arc",
-  "moveTo",
-  "lineTo",
-  "rect",
-  "roundRect",
-  "fill",
-  "stroke",
-  "fillText",
-]);
-
-interface Draw extends canvasTest.Call {
-  transform: unknown[];
-}
-
-// Replays each save, setTransform, and restore to find the transform of each draw.
-const draws = (calls: canvasTest.Call[]): Draw[] => {
-  const saved: unknown[][] = [];
-  let transform: unknown[] = IDENTITY;
-  return calls.flatMap(({ op, args }) => {
-    if (op === "save") saved.push(transform);
-    else if (op === "restore") transform = saved.pop() ?? transform;
-    else if (op === "setTransform") transform = args;
-    return DRAWS.has(op) ? [{ op, args, transform }] : [];
-  });
-};
 
 describe("gauge/aether/Gauge", () => {
   describe("color", () => {
@@ -124,15 +95,11 @@ describe("gauge/aether/Gauge", () => {
       const { component, recorder } = setup();
       recorder.clear();
       component.render({ viewportScale: ZOOM });
-      const { calls } = recorder.upper2d;
-      const drawn = draws(calls);
-      expect(drawn.filter(({ op }) => op === "fillText")).toHaveLength(4);
-      expect(drawn.filter(({ op }) => op === "arc")).toHaveLength(2);
-      drawn.forEach(({ op, transform }) => expect(transform, op).toEqual(ZOOMED));
-      const ops = calls.map(({ op }) => op);
-      expect(ops.lastIndexOf("restore")).toBeGreaterThan(
-        ops.findLastIndex((op) => DRAWS.has(op)),
-      );
+      const { draws, depth } = canvasTest.replayTransforms(recorder.upper2d.calls);
+      expect(draws.filter(({ op }) => op === "fillText")).toHaveLength(4);
+      expect(draws.filter(({ op }) => op === "arc")).toHaveLength(2);
+      draws.forEach(({ op, transform }) => expect(transform, op).toEqual(ZOOMED));
+      expect(depth).toEqual(0);
     });
 
     it("should leave the canvas at identity for the next element", () => {
@@ -145,7 +112,8 @@ describe("gauge/aether/Gauge", () => {
         start: xy.ZERO,
         end: xy.construct(10, 10),
       });
-      expect(draws(recorder.upper2d.calls).at(-1)?.transform).toEqual(IDENTITY);
+      const { draws } = canvasTest.replayTransforms(recorder.upper2d.calls);
+      expect(draws.at(-1)?.transform).toEqual(canvasTest.IDENTITY_TRANSFORM);
     });
   });
 
