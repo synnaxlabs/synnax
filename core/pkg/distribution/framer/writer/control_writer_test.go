@@ -807,6 +807,41 @@ var _ = Describe("Writer control moved from Cesium", func() {
 				}
 
 				It(
+					"Should keep the samples that another writer did not commit when it "+
+						"ends a domain",
+					func(ctx SpecContext) {
+						b := MustSucceed(db.OpenWriter(
+							ctx,
+							config("b", keys, 10*telem.SecondTS, 100),
+						))
+						MustSucceed(b.Write(ctx, frame(10)))
+						MustSucceed(b.Commit(ctx))
+						a := MustSucceed(db.OpenWriter(
+							ctx,
+							config("a", keys, 10*telem.SecondTS, 200),
+						))
+						MustSucceed(a.Write(ctx, frame(11)))
+						Expect(a.SetAuthority(storageConfig{
+							Authorities: []control.Authority{50},
+						})).To(Succeed())
+						Expect(b.EndDomain(ctx, idx)).To(Succeed())
+						MustSucceed(b.Write(ctx, frame(20)))
+						MustSucceed(b.Commit(ctx))
+						Expect(a.SetAuthority(storageConfig{
+							Authorities: []control.Authority{200},
+						})).To(Succeed())
+						MustSucceed(a.Write(ctx, frame(30)))
+						MustSucceed(a.Commit(ctx))
+						Expect(a.Close()).To(Succeed())
+						Expect(b.Close()).To(Succeed())
+						var values []int64
+						for _, s := range read(ctx, data).Series {
+							values = append(values, s.Unmarshal[int64]()...)
+						}
+						Expect(values).To(Equal([]int64{10, 11, 20, 30}))
+					},
+				)
+				It(
 					"Should keep an index while another writer holds its data channel",
 					func(ctx SpecContext) {
 						timestamps := MustSucceed(db.OpenWriter(ctx, config(

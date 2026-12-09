@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -159,6 +160,17 @@ type sharedWriter struct {
 	commits uint64
 	// ends counts the domains that the domain writer ended.
 	ends uint64
+	// session is the state of the domain that the holders of the claim write now.
+	session *session
+}
+
+// session is the state of one domain of a shared writer that the holders of its claim
+// share. A domain end starts a new session.
+type session struct {
+	// committed is the count of samples of the domain that a commit holds.
+	committed int64
+	// ended is true once the domain ended.
+	ended bool
 }
 
 func (w *sharedWriter) loadAlignment() telem.Alignment {
@@ -191,6 +203,8 @@ func (w *sharedWriter) endDomain(ctx context.Context) error {
 	}
 	w.tracker.reset()
 	w.stamped, w.first, w.shared = 0, nil, false
+	w.session.ended = true
+	w.session = &session{}
 	w.storeAlignment(a)
 	w.ends++
 	return nil
@@ -219,6 +233,16 @@ type Writer struct {
 	// wroteIn is the count of ended domains of the shared writer at the writer's last
 	// write.
 	wroteIn uint64
+	// wrote is the session of the writer's last write. wroteFrom and wroteTo are the
+	// sample counts of that session before and after the write, and before is the last
+	// stamp of the domain before it.
+	wrote     *session
+	wroteFrom int64
+	wroteTo   int64
+	before    telem.TimeStamp
+	// appended is true when a write of the writer in the session wrote landed at the
+	// next position of the domain in place of its alignment.
+	appended bool
 }
 
 func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (
@@ -264,6 +288,7 @@ func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (
 					tracker:      db.resolver.newTracker(),
 					sessionStart: start,
 					alignments:   db.leadingAlignment,
+					session:      &session{},
 				}
 				cw.storeAlignment(a)
 				domainCfg := cfg.domain()
@@ -319,9 +344,10 @@ func (w *Writer) WriteUnless(
 // It stamps series with a, an alignment in the sample space of the channel's index.
 // When last is not zero, it is the last stamp of the index series written with series,
 // and the domain commits through it. It calls skip as WriteUnless does. It returns the
-// alignment of the first sample written, and true when it skipped the series. It writes
-// nothing and returns ErrMisaligned when the shared domain holds samples and a is not
-// its next position.
+// alignment of the first sample written, and true when it skipped the series. When the
+// shared domain holds samples and a is before its next position in the same alignment
+// domain, it writes series at that position, with the alignment of that position. It
+// writes nothing and returns ErrMisaligned when a is any other position.
 func (w *Writer) WriteAtUnless(
 	series telem.Series,
 	a telem.Alignment,
@@ -345,16 +371,17 @@ func (w *Writer) AppendAtUnless(
 }
 
 // RestartAtUnless writes series as WriteAtUnless does, but when the shared domain holds
-// samples and a is not its next position, it places series by its stamps from start.
-// When they overlap the stamps of the domain, as another holder wrote there since the
-// writer's last write, it writes series at the next position of the domain, with the
-// alignment of that position. Otherwise it first commits the domain through the stamp
-// of its last sample and ends it, so series starts a new domain. When start is not
-// zero, a new domain starts at start in place of the start given to SetDomainStart. It
-// holds the claim's lock through all of it, so no other holder writes between the
-// steps. It changes nothing and returns an error that wraps index.ErrDiscontinuous or
-// domain.ErrRangeNotFound when the index does not stamp the last sample of the domain
-// yet.
+// samples and a is past its next position, or in another alignment domain, it first
+// commits the domain through the stamp of its last sample and ends it, so series starts
+// a new domain. When start is not zero, a new domain starts at start in place of the
+// start given to SetDomainStart. It holds the claim's lock through all of it, so no
+// other holder writes between the steps. It changes nothing and returns an error that
+// wraps index.ErrDiscontinuous or domain.ErrRangeNotFound when the index does not stamp
+// the last sample of the domain yet, and one that wraps domain.ErrWriteConflict when
+// the stamps of series from start overlap the domain. When the writer stored a write
+// before and a is in another alignment domain, other holders wrote over those stamps
+// since its last write, so it writes series at the next position of the domain in place
+// of the error, with the alignment of that position.
 func (w *Writer) RestartAtUnless(
 	ctx context.Context,
 	start telem.TimeStamp,
@@ -367,13 +394,13 @@ func (w *Writer) RestartAtUnless(
 		if start.IsZero() {
 			start = w.domainStart
 		}
-		if w.pastGap(dw, a) {
-			overlaps, err := w.endDomainBefore(ctx, dw, start, series.Len(), last)
-			if err != nil {
+		if w.pastGap(dw, a) && !w.behind(dw, a) {
+			err = w.endDomainBefore(ctx, dw, start, series.Len(), last)
+			if errors.Is(err, domain.ErrWriteConflict) && w.overtaken(dw, a) {
+				a, err = w.writeLocked(dw, series, a, last, derived)
 				return err
 			}
-			if overlaps {
-				a, err = w.writeLocked(dw, series, a, last, derived)
+			if err != nil {
 				return err
 			}
 		}
@@ -390,30 +417,31 @@ func (w *Writer) RestartAtUnless(
 }
 
 // endDomainBefore commits the domain of dw through the stamp of its last sample and
-// ends it, before a write of n samples from start. It changes nothing and returns true
-// when the write overlaps the stamps of the domain. The caller holds the claim's lock.
+// ends it, before a write of n samples from start. It changes nothing and returns an
+// error that wraps domain.ErrWriteConflict when the write overlaps the domain. The
+// caller holds the claim's lock.
 func (w *Writer) endDomainBefore(
 	ctx context.Context,
 	dw *sharedWriter,
 	start telem.TimeStamp,
 	n int64,
 	last telem.TimeStamp,
-) (bool, error) {
+) error {
 	end, err := w.commitEnd(ctx, dw, 0)
 	if err != nil {
-		return false, err
+		return err
 	}
 	written, err := w.writeRange(ctx, start, n, last)
 	if err != nil {
-		return false, err
+		return err
 	}
-	if written.OverlapsWith(dw.sessionStart.Range(end)) {
-		return true, nil
+	if held := dw.sessionStart.Range(end); written.OverlapsWith(held) {
+		return domain.NewRangeWriteConflictError(written, held)
 	}
-	if err = w.commitAt(ctx, dw, end, nil); err != nil {
-		return false, err
+	if err = w.commitAt(ctx, dw, end, dw.tracker.count(dw.Writer), nil); err != nil {
+		return err
 	}
-	return false, dw.endDomain(ctx)
+	return dw.endDomain(ctx)
 }
 
 // placement is where a write stores its series in the shared domain, and which
@@ -422,6 +450,7 @@ type placement uint8
 
 const (
 	// aligned stores the series at its alignment, and refuses a gap with ErrMisaligned.
+	// It stores a series behind the next position as derived does.
 	aligned placement = iota
 	// appended stores the series at the next position of the domain, with its
 	// alignment.
@@ -480,6 +509,22 @@ func (w *Writer) pastGap(dw *sharedWriter, a telem.Alignment) bool {
 	return !*w.cfg.Unstored && dw.Len() > 0 && a != dw.loadAlignment()
 }
 
+// overtaken returns true when the writer stored a write before and a is in another
+// alignment domain than the domain of dw, so its count says nothing about the positions
+// that other holders wrote since its last write.
+func (w *Writer) overtaken(dw *sharedWriter, a telem.Alignment) bool {
+	return w.wrote != nil && a.DomainIndex() != dw.loadAlignment().DomainIndex()
+}
+
+// behind returns true when the stored domain that the writer shares holds samples and a
+// is before its next position in the same alignment domain, as another holder wrote
+// there since the writer's last write.
+func (w *Writer) behind(dw *sharedWriter, a telem.Alignment) bool {
+	next := dw.loadAlignment()
+	return !*w.cfg.Unstored && dw.Len() > 0 &&
+		a.DomainIndex() == next.DomainIndex() && a < next
+}
+
 // writeLocked is write for a caller that holds the claim's lock. It returns the
 // alignment of the first sample written.
 func (w *Writer) writeLocked(
@@ -489,9 +534,14 @@ func (w *Writer) writeLocked(
 	last telem.TimeStamp,
 	p placement,
 ) (telem.Alignment, error) {
-	mark := dw.highWaterMark
+	mark, from := dw.highWaterMark, int64(0)
 	stored := !*w.cfg.Unstored
-	if p == aligned && w.pastGap(dw, a) {
+	if stored {
+		from = dw.tracker.count(dw.Writer)
+	}
+	if p == aligned && w.behind(dw, a) {
+		p = derived
+	} else if p == aligned && w.pastGap(dw, a) {
 		return 0, ErrMisaligned
 	}
 	if w.Channel.IsIndex && stored {
@@ -524,9 +574,10 @@ func (w *Writer) writeLocked(
 	// instead of colliding with it.
 	dw.storeAlignment(a.AddSamples(uint32(series.Len())))
 	if !stored {
-		w.wroteAt, w.wroteIn = dw.commits, dw.ends
+		w.noteWrite(dw, 0, 0, p)
 		return a, nil
 	}
+	before := dw.highWaterMark
 	baseOffset := uint32(dw.tracker.domainBytes)
 	dw.tracker.record(series.Data, baseOffset)
 	if _, err := dw.Write(series.Data); err != nil {
@@ -540,8 +591,28 @@ func (w *Writer) writeLocked(
 	if last != 0 {
 		dw.stamped = dw.tracker.count(dw.Writer)
 	}
-	w.wroteAt, w.wroteIn = dw.commits, dw.ends
+	w.noteWrite(dw, from, before, p)
 	return a, nil
+}
+
+// noteWrite records a write of the writer in the session of dw at placement p. from is
+// the sample count of the session before the write, and before is the last stamp of the
+// domain before it. An unstored write gives zero for both.
+func (w *Writer) noteWrite(
+	dw *sharedWriter,
+	from int64,
+	before telem.TimeStamp,
+	p placement,
+) {
+	if w.wrote != dw.session {
+		w.appended = false
+	}
+	w.wrote, w.wroteFrom, w.wroteTo, w.before = dw.session, from, from, before
+	if !*w.cfg.Unstored {
+		w.wroteTo = dw.tracker.count(dw.Writer)
+	}
+	w.appended = w.appended || p != aligned
+	w.wroteAt, w.wroteIn = dw.commits, dw.ends
 }
 
 // SetDomainStart sets where the writer's domain starts, in place of Start. It applies
@@ -550,11 +621,14 @@ func (w *Writer) writeLocked(
 // claim.
 func (w *Writer) SetDomainStart(start telem.TimeStamp) { w.domainStart = start }
 
-// EndDomainUnless ends the domain the writer holds, discarding any uncommitted samples,
-// unless skip returns true for the channel. It calls a non-nil skip under the claim's
-// lock, so the decision holds for the end. The next persisted write starts a new domain
-// in a new alignment domain, at the start given to SetDomainStart. EndDomainUnless does
-// nothing when the domain holds no data. It returns true when it skipped the end.
+// EndDomainUnless commits the samples of the domain the writer holds that the index
+// stamps, then ends the domain and drops the samples past them, unless skip returns
+// true for the channel. An index stamps each of its samples. It calls a non-nil skip
+// under the claim's lock, so the decision holds for the end. The next persisted write
+// starts a new domain in a new alignment domain, at the start given to SetDomainStart.
+// EndDomainUnless does nothing when the domain holds no data. It returns true when it
+// skipped the end. It ends nothing and returns an error that wraps
+// index.ErrDiscontinuous when the end would drop samples of the writer's last write.
 func (w *Writer) EndDomainUnless(
 	ctx context.Context,
 	skip func(channel.Key) bool,
@@ -568,9 +642,104 @@ func (w *Writer) EndDomainUnless(
 			skipped = true
 			return nil
 		}
-		return dw.endDomain(ctx)
+		return w.endStamped(ctx, dw)
 	})
 	return skipped, w.wrapError(err)
+}
+
+// endStamped commits the samples of the domain of dw that the index stamps, then ends
+// the domain. The caller holds the claim's lock.
+func (w *Writer) endStamped(ctx context.Context, dw *sharedWriter) error {
+	if dw.Len() == 0 {
+		return nil
+	}
+	n := dw.tracker.count(dw.Writer)
+	k := n
+	if !w.Channel.IsIndex && n > dw.session.committed {
+		var err error
+		if k, err = w.stampedCount(ctx, dw, n); err != nil {
+			return err
+		}
+	}
+	if err := w.checkOwnStamped(dw, max(k, dw.session.committed)); err != nil {
+		return err
+	}
+	if k > dw.session.committed {
+		end, err := w.stampedEnd(ctx, dw, n, k)
+		if err != nil {
+			return err
+		}
+		if err = w.commitAt(ctx, dw, end, k, nil); err != nil {
+			return err
+		}
+	}
+	return dw.endDomain(ctx)
+}
+
+// stampedCount returns the count of the first samples of the session of dw, of n, that
+// the index stamps.
+func (w *Writer) stampedCount(
+	ctx context.Context,
+	dw *sharedWriter,
+	n int64,
+) (int64, error) {
+	approx, err := w.idx.Stamp(ctx, dw.sessionStart, n-1, index.MustBeContinuous)
+	switch {
+	case err == nil && approx.Exact():
+		return n, nil
+	case err == nil:
+		// The index holds no sample at the start of the session.
+		return 0, nil
+	case !errors.Is(err, index.ErrDiscontinuous) &&
+		!errors.Is(err, domain.ErrRangeNotFound):
+		return 0, err
+	}
+	_, run, err := w.idx.Coverage(ctx, dw.sessionStart.Range(telem.TimeStampMax))
+	if err != nil {
+		return 0, err
+	}
+	return min(n, run), nil
+}
+
+// stampedEnd returns the end of a commit of the first k of the n samples of the session
+// of dw, which the index stamps. The caller holds the claim's lock.
+func (w *Writer) stampedEnd(
+	ctx context.Context,
+	dw *sharedWriter,
+	n int64,
+	k int64,
+) (telem.TimeStamp, error) {
+	if k == n {
+		return w.commitEnd(ctx, dw, 0)
+	}
+	approx, err := w.idx.Stamp(ctx, dw.sessionStart, k-1, index.MustBeContinuous)
+	if err != nil {
+		return 0, err
+	}
+	return max(approx.Lower+1, dw.CommitEnd()), nil
+}
+
+// checkOwnStamped returns an error that wraps index.ErrDiscontinuous when an end that
+// keeps the first kept samples of the session of dw drops samples of the writer's last
+// write. Only a write that landed at the next position of the domain in place of its
+// alignment can leave samples of the writer with no stamp, so in a build with
+// invariants it panics for any other write.
+func (w *Writer) checkOwnStamped(dw *sharedWriter, kept int64) error {
+	if w.wrote != dw.session || kept >= w.wroteTo {
+		return nil
+	}
+	err := errors.Wrapf(
+		index.ErrDiscontinuous,
+		"index does not stamp samples %d to %d of the domain that starts at %s, "+
+			"which the writer wrote",
+		kept,
+		w.wroteTo-1,
+		dw.sessionStart,
+	)
+	if invariants.Enabled && !w.appended {
+		panic(err)
+	}
+	return err
 }
 
 // checkOrder returns the last timestamp in series, or mark if series is empty. It
@@ -614,13 +783,16 @@ func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
 }
 
 // stored reports whether the series of the writer's last write is stored through a
-// non-zero end. It is when the domain of the write ended, as a commit of the domain
-// comes before every end. It is also when a commit of another holder after the write
+// non-zero end. When the domain of the write ended, it is if a commit of the domain
+// held the write. Otherwise it is when a commit of another holder after the write
 // stored the domain that the writer shares with the other holders of its claim, and the
 // domain reaches end or starts at or after it.
 func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 	if end.IsZero() {
 		return false
+	}
+	if w.wrote != nil && w.wrote.ended {
+		return w.wrote.committed >= w.wroteTo
 	}
 	return dw.ends > w.wroteIn ||
 		dw.commits > w.wroteAt && (dw.CommitEnd() >= end || !dw.Start.Before(end))
@@ -691,6 +863,47 @@ func (w *Writer) CommitIndexHeldUnless(
 		return false, false, thenErr
 	}
 	return left, skipped, nil
+}
+
+// CommitBeforeLastWriteUnless commits the samples of the shared domain that came before
+// the writer's last write, through the stamp before it, then calls then, unless skip
+// returns true for the channel. It does both under the claim's lock, so no holder of
+// the claim writes between them. It calls a non-nil skip first with no lock and skips
+// at once on true. Otherwise it calls skip again under the claim's lock. It returns
+// true when it skipped, and returns the error of then as it is. then can lock the
+// claims of other channels, so code that holds one of those claims must not wait for
+// this one.
+func (w *Writer) CommitBeforeLastWriteUnless(
+	ctx context.Context,
+	skip func(channel.Key) bool,
+	then func() error,
+) (bool, error) {
+	if w.closed {
+		return false, w.wrapError(ErrWriterClosed)
+	}
+	if skip != nil && skip(w.Channel.Key) {
+		return true, nil
+	}
+	var (
+		skipped bool
+		thenErr error
+	)
+	err := w.claim.Use(func(dw *sharedWriter) error {
+		if skipped = skip != nil && skip(w.Channel.Key); skipped {
+			return nil
+		}
+		if w.wrote == dw.session && w.wroteFrom > dw.session.committed {
+			if err := w.commitAt(ctx, dw, w.before+1, w.wroteFrom, nil); err != nil {
+				return err
+			}
+		}
+		thenErr = then()
+		return nil
+	})
+	if err != nil {
+		return false, w.wrapError(err)
+	}
+	return skipped, thenErr
 }
 
 func (w *Writer) commitWithEnd(
@@ -777,7 +990,7 @@ func (w *Writer) commitTo(
 	if err != nil {
 		return 0, err
 	}
-	if err = w.commitAt(ctx, dw, end, g); err != nil {
+	if err = w.commitAt(ctx, dw, end, dw.tracker.count(dw.Writer), g); err != nil {
 		return 0, err
 	}
 	return end, nil
@@ -827,12 +1040,13 @@ func (w *Writer) commitEnd(
 	return end, nil
 }
 
-// commitAt commits the written series of dw through end, an end that commitEnd gave.
-// The caller holds the claim's lock.
+// commitAt commits the first k samples of the session of dw through end. The caller
+// holds the claim's lock.
 func (w *Writer) commitAt(
 	ctx context.Context,
 	dw *sharedWriter,
 	end telem.TimeStamp,
+	k int64,
 	g *domain.Group,
 ) error {
 	if *w.cfg.Bounded {
@@ -840,12 +1054,13 @@ func (w *Writer) commitAt(
 			return err
 		}
 	}
-	if err := dw.Commit(ctx, end, g); err != nil {
+	if err := dw.CommitPrefix(ctx, end, dw.tracker.size(dw.Writer, k), g); err != nil {
 		return err
 	}
 	dw.commits++
+	dw.session.committed = k
 	w.wroteAt = dw.commits
-	dw.tracker.publish(end)
+	dw.tracker.publish(end, k)
 	return nil
 }
 

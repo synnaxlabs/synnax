@@ -427,12 +427,13 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 
 		It("Should store each turn at its stamps when only the holder writes",
 			func(ctx SpecContext) {
+				c := open(ctx, 2*telem.SecondTS, false, d)
 				mustWrite(ctx, a, dataOf(101))
-				mustWrite(ctx, b, dataOf(202))
+				mustWrite(ctx, c, dataOf(202))
 				mustWrite(ctx, a, dataOf(103))
 				mustCommit(ctx, a)
-				mustCommit(ctx, b)
-				closeWriters(a, b)
+				mustCommit(ctx, c)
+				closeWriters(a, b, c)
 				Expect(between(ctx, d, 1, 4)).To(Equal([]int64{101, 202, 103}))
 			},
 		)

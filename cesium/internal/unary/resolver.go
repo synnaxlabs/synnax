@@ -466,20 +466,42 @@ func (t *offsetTracker) record(data []byte, baseByteOffset uint32) {
 	}
 }
 
-// publish snaps the tracker's per-domain offsets into the resolver's cache under
-// currentStart, gated on the just-committed domain's end timestamp. It is a no-op
-// for fixed-density trackers and for empty trackers (where there is nothing new to
-// cache). The published offsets are cloned so subsequent appends to the tracker
-// cannot mutate the cache entry.
-func (t *offsetTracker) publish(end telem.TimeStamp) {
-	if t.density != 0 || t.resolver.cache == nil || len(t.domainOffsets) == 0 {
+// publish snaps the per-domain offsets of the first k samples of the session into the
+// resolver's cache under currentStart, gated on the just-committed domain's end
+// timestamp. It is a no-op for fixed-density trackers and when no committed sample is
+// in the current domain. The published offsets are cloned so subsequent appends to the
+// tracker cannot mutate the cache entry.
+func (t *offsetTracker) publish(end telem.TimeStamp, k int64) {
+	if t.density != 0 || t.resolver.cache == nil {
+		return
+	}
+	offsets := t.domainOffsets[:t.inDomain(k)]
+	if len(offsets) == 0 {
 		return
 	}
 	t.resolver.cache.set(t.currentStart, &offsetTable{
 		end:         end,
-		offsets:     slices.Clone(t.domainOffsets),
-		sampleCount: int64(len(t.domainOffsets)),
+		offsets:     slices.Clone(offsets),
+		sampleCount: int64(len(offsets)),
 	})
+}
+
+// inDomain returns the count of the first k samples of the session that are in the
+// current domain of a variable-length tracker.
+func (t *offsetTracker) inDomain(k int64) int64 {
+	return k - (t.sessionSamples - int64(len(t.domainOffsets)))
+}
+
+// size returns the byte count of the first k samples of the session of dw, counted as
+// domain.Writer.Len counts.
+func (t *offsetTracker) size(dw *domain.Writer, k int64) int64 {
+	if t.density != 0 {
+		return int64(t.density.Size(k))
+	}
+	if k >= t.sessionSamples {
+		return dw.Len()
+	}
+	return dw.Len() - t.domainBytes + int64(t.domainOffsets[t.inDomain(k)])
 }
 
 // reset clears the tracker for a new session of samples.
@@ -494,7 +516,7 @@ func (t *offsetTracker) reset() {
 // cache, resets the per-domain fields, and advances currentStart to the new
 // domain's start. Cumulative session state (sessionSamples) is preserved.
 func (t *offsetTracker) rollover(commitEnd telem.TimeStamp) {
-	t.publish(commitEnd)
+	t.publish(commitEnd, t.sessionSamples)
 	t.currentStart = commitEnd
 	t.domainBytes = 0
 	t.domainOffsets = nil

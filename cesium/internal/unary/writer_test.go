@@ -1298,7 +1298,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
-							telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17),
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16),
 						)).To(Succeed())
 						w1 := DeferClose(MustSucceed(dataDB.OpenWriter(
 							ctx,
@@ -1324,23 +1324,23 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							0,
 							nil,
 						))
-						Expect(MustSucceed2(w2.RestartAtUnless(
+						Expect(w2.RestartAtUnless(
 							ctx,
 							12*telem.SecondTS,
 							telem.NewSeries([]int64{100}),
 							telem.NewAlignment(6, 0),
 							0,
 							nil,
-						))).To(Equal(a.AddSamples(7)))
+						)).Error().To(MatchError(domain.ErrWriteConflict))
 						Expect(
 							MustSucceed(w1.Commit(ctx)),
-						).To(Equal(17*telem.SecondTS + 1))
+						).To(Equal(16*telem.SecondTS + 1))
 						f := MustSucceed(ReadUnary(ctx, dataDB, telem.TimeRangeMax))
 						var values []int64
 						for s := range f.Series() {
 							values = append(values, s.Unmarshal[int64]()...)
 						}
-						Expect(values).To(Equal([]int64{0, 1, 2, 3, 4, 5, 6, 100}))
+						Expect(values).To(Equal([]int64{0, 1, 2, 3, 4, 5, 6}))
 					},
 				)
 				Specify(
@@ -1385,6 +1385,57 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							nil,
 						))
 						Expect(left).To(BeTrue())
+						Expect(skipped).To(BeFalse())
+						f := MustSucceed(ReadUnary(ctx, dataDB, telem.TimeRangeMax))
+						var values []int64
+						for s := range f.Series() {
+							values = append(values, s.Unmarshal[int64]()...)
+						}
+						Expect(values).To(Equal([]int64{0, 1}))
+					},
+				)
+				Specify(
+					"End of a shared domain after another writer wrote samples that the "+
+						"index does not stamp",
+					func(ctx SpecContext) {
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11),
+						)).To(Succeed())
+						w1 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						w2 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						a := telem.NewAlignment(5, 0)
+						MustSucceed2(w2.WriteAtUnless(
+							telem.NewSeries([]int64{0}),
+							a,
+							10*telem.SecondTS,
+							nil,
+						))
+						Expect(
+							MustSucceed(w2.Commit(ctx)),
+						).To(Equal(10*telem.SecondTS + 1))
+						MustSucceed2(w1.WriteAtUnless(
+							telem.NewSeries([]int64{1, 2}),
+							a.AddSamples(1),
+							0,
+							nil,
+						))
+						Expect(MustSucceed(w2.EndDomainUnless(ctx, nil))).To(BeFalse())
+						left, skipped := MustSucceed2(w1.CommitHeldUnless(
+							ctx,
+							12*telem.SecondTS+1,
+							nil,
+							nil,
+						))
+						Expect(left).To(BeFalse())
 						Expect(skipped).To(BeFalse())
 						f := MustSucceed(ReadUnary(ctx, dataDB, telem.TimeRangeMax))
 						var values []int64
@@ -1558,8 +1609,21 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							).To(Equal(14*telem.SecondTS + 1))
 						},
 						Entry("after it", a.AddSamples(3)),
-						Entry("before it", a),
 						Entry("in another alignment domain", telem.NewAlignment(6, 0)),
+					)
+					Specify(
+						"Write before the next position of the domain, at that position",
+						func(ctx SpecContext) {
+							Expect(MustSucceed2(w2.WriteAtUnless(
+								telem.NewSeries([]int64{5}),
+								a,
+								0,
+								nil,
+							))).To(Equal(a.AddSamples(2)))
+							Expect(
+								MustSucceed(w1.Commit(ctx)),
+							).To(Equal(15*telem.SecondTS + 1))
+						},
 					)
 					Specify(
 						"Append at an alignment that is not the next position of the "+
@@ -1643,15 +1707,20 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								series telem.Series,
 								last telem.TimeStamp,
 							) {
-								Expect(MustSucceed2(w2.RestartAtUnless(
+								Expect(w2.RestartAtUnless(
 									ctx,
 									start,
 									series,
 									b,
 									last,
 									nil,
-								))).To(Equal(a.AddSamples(2)))
+								)).Error().To(MatchError(domain.ErrWriteConflict))
 								Expect(values(ctx, telem.TimeRangeMax)).To(BeEmpty())
+								Expect(
+									MustSucceed(w1.Commit(ctx)),
+								).To(Equal(14*telem.SecondTS + 1))
+								Expect(values(ctx, telem.TimeRangeMax)).
+									To(Equal([]int64{3, 4}))
 							},
 							Entry(
 								"with a start inside the domain",
@@ -1683,25 +1752,6 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								telem.NewSeries([]int64{0}),
 								telem.TimeStamp(0),
 							),
-						)
-						Specify(
-							"Over the samples of another holder, then a commit of the "+
-								"domain",
-							func(ctx SpecContext) {
-								MustSucceed2(w2.RestartAtUnless(
-									ctx,
-									14*telem.SecondTS,
-									telem.NewSeries([]int64{0}),
-									b,
-									0,
-									nil,
-								))
-								Expect(
-									MustSucceed(w1.Commit(ctx)),
-								).To(Equal(15*telem.SecondTS + 1))
-								Expect(values(ctx, telem.NewRangeSeconds(13, 16))).
-									To(Equal([]int64{3, 4, 0}))
-							},
 						)
 						Specify("Past a gap at a start that no index domain holds",
 							func(ctx SpecContext) {

@@ -239,13 +239,14 @@ func (w *idxWriter) writeAfterGap(
 
 // restartAt writes series, stamped with a, at the start of a new domain of the data
 // channel of uWriter, after it commits and ends the domain there. A group that writes
-// its index commits the index first under the index claim's lock, and holds that lock
-// through the data restart, so no holder writes the index between them. Readers see
-// each commit at once, as the data commit finds its end through the committed index. It
-// returns an error that wraps index.ErrDiscontinuous or domain.ErrRangeNotFound, and
-// changes no domain of a data channel, when the index does not stamp the samples of the
-// domain or the first stamp of the new domain yet. It returns the alignment of the
-// first sample written, and true when skip holds a channel.
+// its index commits the index first, through the stamps before this write, under the
+// index claim's lock, and holds that lock through the data restart, so no holder writes
+// the index between them. Readers see each commit at once, as the data commit finds its
+// end through the committed index. It returns an error that wraps
+// index.ErrDiscontinuous or domain.ErrRangeNotFound, and changes no domain of a data
+// channel, when the index does not stamp the samples of the domain or the first stamp
+// of the new domain yet. It returns the alignment of the first sample written, and true
+// when skip holds a channel.
 func (w *idxWriter) restartAt(
 	ctx context.Context,
 	uWriter *unaryWriterState,
@@ -281,13 +282,16 @@ func (w *idxWriter) restartAt(
 		}
 		return written, false, nil
 	}
-	_, indexSkipped, err := w.internal[w.idx.ch.Key].CommitIndexHeldUnless(
-		ctx,
-		0,
-		nil,
-		skip,
-		restart,
-	)
+	// The stamps of this write stay uncommitted until its data commits, so the index
+	// commits only through the stamps before it. A write that skipped the index has no
+	// stamps of its own.
+	var indexSkipped bool
+	idxW := w.internal[w.idx.ch.Key]
+	if last.IsZero() {
+		_, indexSkipped, err = idxW.CommitIndexHeldUnless(ctx, 0, nil, skip, restart)
+	} else {
+		indexSkipped, err = idxW.CommitBeforeLastWriteUnless(ctx, skip, restart)
+	}
 	if err != nil || skipped || indexSkipped {
 		return 0, skipped || indexSkipped, err
 	}
@@ -481,8 +485,9 @@ func (w *idxWriter) commitData(
 }
 
 // endDomain commits the group with skip, then ends the domains of its data channels and
-// of its index. It ends nothing when the commit skips a channel, and stops at a channel
-// that skip holds. It returns true when the index keeps its domain for skip.
+// of its index. Each end commits the samples of every holder that the index stamps. It
+// ends nothing when the commit skips a channel, and stops at a channel that skip holds.
+// It returns true when the index keeps its domain for skip.
 func (w *idxWriter) endDomain(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -492,17 +497,33 @@ func (w *idxWriter) endDomain(
 	if _, skipped, err := w.Commit(ctx, skip); err != nil || skipped {
 		return skipped, err
 	}
-	// A data domain that outlives its index domain cannot resolve its samples, so the
-	// index ends last, and only if every data domain ended.
-	for key, chW := range w.internal {
-		if key == w.idx.ch.Key {
-			continue
-		}
-		if kept, err := chW.EndDomainUnless(ctx, skip); err != nil || kept {
-			return kept, err
-		}
+	// The data ends run under the index claim's lock after the index commits, so each
+	// finds the stamps of its samples. A data domain that outlives its index domain
+	// cannot resolve its samples, so the index ends last, and only if every data domain
+	// ended.
+	idxW := w.internal[w.idx.ch.Key]
+	var kept bool
+	_, indexSkipped, err := idxW.CommitIndexHeldUnless(
+		ctx,
+		0,
+		nil,
+		skip,
+		func() (err error) {
+			for key, chW := range w.internal {
+				if key == w.idx.ch.Key {
+					continue
+				}
+				if kept, err = chW.EndDomainUnless(ctx, skip); err != nil || kept {
+					return err
+				}
+			}
+			return nil
+		},
+	)
+	if err != nil || indexSkipped || kept {
+		return indexSkipped || kept, err
 	}
-	return w.internal[w.idx.ch.Key].EndDomainUnless(ctx, skip)
+	return idxW.EndDomainUnless(ctx, skip)
 }
 
 func (w *idxWriter) Close() error {
