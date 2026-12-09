@@ -47,7 +47,7 @@ __lazy_modules__ = [
     "x.exceptions",
 ]
 
-from freighter.exceptions import Timeout, Unreachable
+from freighter.exceptions import NoTLS, Timeout, Unreachable
 from synnax import (
     bus,
     calculation,
@@ -237,6 +237,7 @@ __all__ = [
     "MissingLicense",
     "MultiSeries",
     "MultipleFoundError",
+    "NoTLS",
     "NotFoundError",
     "Options",
     "Panel",

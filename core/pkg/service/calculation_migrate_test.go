@@ -34,7 +34,7 @@ import (
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/filter"
@@ -89,7 +89,7 @@ var _ = Describe("Calculation grants upgrade", func() {
 		stored := gorp.WrapWriter[policy.Key, policy.Policy](n.DB)
 		Expect(stored.Set(ctx, byType, byKey)).To(Succeed())
 
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 
 		objectsOf := func(key policy.Key) []resource.ID {
 			GinkgoHelper()
@@ -155,7 +155,7 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 			Role: r.Key,
 		})).To(Succeed())
 
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 
 		var u user.User
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
@@ -290,7 +290,7 @@ var _ = Describe("Calculation records upgrade", func() {
 		n := openUpgraded(ctx, func(n testutil.Node) {
 			createV062Store(ctx, n, &plain, &doubled, &windowed)
 		})
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 
 		var records []calculation.Calculation
 		Expect(l.Calculation.NewRetrieve().Entries(&records).Exec(ctx, n.DB)).
@@ -326,7 +326,7 @@ var _ = Describe("Calculation records upgrade", func() {
 			n := openUpgraded(ctx, func(n testutil.Node) {
 				createV062Store(ctx, n, &plain, &doubled, &windowed)
 			})
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			c := calculationOf(ctx, n, l.Calculation, doubled.Key())
 			return doubled.Key(), c.Key
 		}
@@ -360,7 +360,7 @@ var _ = Describe("Calculation records upgrade", func() {
 				Set(ctx, untyped)).To(Succeed())
 		})
 
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 
 		c := calculationOf(ctx, n, l.Calculation, untyped.Key())
 		Expect(c.Operations).To(Equal([]calculation.Operation{
@@ -391,7 +391,7 @@ var _ = Describe("Calculation records upgrade", func() {
 			n := openUpgraded(ctx, func(n testutil.Node) {
 				createV062Store(ctx, n, &plain, &doubled, &windowed)
 			})
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			output := storedChannel(ctx, n, l.Channel, doubled.Key())
 			Expect(output.LocalIndex).ToNot(BeZero())
 			index := storedChannel(ctx, n, l.Channel, output.Index())
@@ -414,7 +414,7 @@ var _ = Describe("Calculation records upgrade", func() {
 					IsIndex:  true,
 				})
 			})
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(storedChannel(ctx, n, l.Channel, doubled.Key()).Index()).
 				To(Equal(orphan.Key()))
 		})
@@ -429,7 +429,7 @@ var _ = Describe("Calculation records upgrade", func() {
 						DataType: telem.Float32T,
 					})
 				})
-				l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+				l := MustOpenContext(layer.Open(ctx, n))
 				Expect(storedChannel(ctx, n, l.Channel, doubled.Key()).LocalIndex).
 					To(BeZero())
 				Expect(storedChannel(ctx, n, l.Channel, holder.Key()).IsIndex).
@@ -449,7 +449,7 @@ var _ = Describe("Calculation records upgrade", func() {
 					Expression: "return 1",
 				})
 			})
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(storedChannel(ctx, n, l.Channel, untyped.Key()).LocalIndex).
 				To(BeZero())
 			Expect(l.Channel.NewRetrieve().

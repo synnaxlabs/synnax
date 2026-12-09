@@ -12,7 +12,16 @@ import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { type bounds, box, location, xy } from "@synnaxlabs/x";
 import { act, fireEvent, renderHook } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement, RefObject } from "react";
-import { afterEach, assert, describe, expect, it, type Mock, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type Mock,
+  vi,
+} from "vitest";
 
 import { Viewport } from "@/viewport";
 
@@ -49,7 +58,13 @@ interface Handle {
 
 const canvases: HTMLElement[] = [];
 
+// A drag sends its moves once per frame, so each move below runs the next frame.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   canvases.forEach((c) => c.remove());
   canvases.length = 0;
 });
@@ -103,8 +118,12 @@ const press = (canvas: HTMLElement, at: xy.XY, button = LEFT_BUTTON, held: Held 
   fireEvent.pointerDown(canvas, pointer(at, button, held));
 
 // The canvas captures the pointer of a drag, so each move goes to the canvas.
-const move = (canvas: HTMLElement, to: xy.XY, held: Held = {}) =>
+const move = (canvas: HTMLElement, to: xy.XY, held: Held = {}): void => {
   fireEvent.pointerMove(canvas, pointer(to, NO_BUTTON, held));
+  act(() => {
+    vi.advanceTimersToNextFrame();
+  });
+};
 
 const release = (
   canvas: HTMLElement,
