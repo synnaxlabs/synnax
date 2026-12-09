@@ -973,6 +973,23 @@ class Forwarder {
         return &*this->index_header;
     }
 
+    /// @brief shows a wait for the frames of another writer on the task status.
+    void show_turn_wait() {
+        if (this->order->unlisted()) {
+            this->show(
+                "Waiting for an outage segment with no channels",
+                "The Driver lost the channels of a segment from the Core outage, so "
+                "this task waits for the drainer to send it. Restart the Driver."
+            );
+            return;
+        }
+        this->show(
+            "Waiting for frames from another task",
+            "Another task wrote these channels earlier during the Core outage. This "
+            "task sends its frames once the Core has those."
+        );
+    }
+
     /// @brief waits while blocked returns true: while another forwarder or the drainer
     /// has frames or authority changes of the same channels from before the op. Shows
     /// the wait on the task status.
@@ -981,11 +998,7 @@ class Forwarder {
         if (!blocked()) return true;
         VLOG(1) << "[bypass.forwarder] " << this->config.subject.name
                 << " waits for earlier frames of its channels";
-        this->show(
-            "Waiting for frames from another task",
-            "Another task wrote these channels earlier during the Core outage. This "
-            "task sends its frames once the Core has those."
-        );
+        this->show_turn_wait();
         return this->order->wait(
             blocked,
             [this] {
@@ -1053,11 +1066,7 @@ class Forwarder {
         x::defer::defer done([this] { this->turn_waiting = false; });
         // The reopen chain must not wait on a writer that waits for a later gate.
         if (this->on_close) this->on_close();
-        this->show(
-            "Waiting for frames from another task",
-            "Another task wrote these channels earlier during the Core outage. This "
-            "task sends its frames once the Core has those."
-        );
+        this->show_turn_wait();
         return this->order->wait(
             blocked,
             [this] {

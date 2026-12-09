@@ -39,6 +39,7 @@ cc_library(
         "//x/cpp/fs:file",
         "//x/cpp/telem",
         "//x/cpp/uuid",
+        "@abseil-cpp//absl/log",
     ],
 )
 
