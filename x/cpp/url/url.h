@@ -27,9 +27,8 @@ struct URL {
     /// @brief Creates a URL with the given IP, port, and path.
     URL(std::string ip, std::uint16_t port, const std::string &path);
 
-    /// @brief Parses an address of the form ip:port/path into a URL. It does not
-    /// throw: a part that is missing or not valid, such as a port that is not a
-    /// number, is left empty or 0.
+    /// @brief Parses the given address into a URL.
+    /// @throws std::invalid_argument if the address is not a valid URL.
     explicit URL(const std::string &address);
 
     /// @brief Creates a child URL by appending the given path to the current path.
