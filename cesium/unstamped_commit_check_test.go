@@ -168,5 +168,63 @@ var _ = Describe(
 				cesium.WithFileSizeCap(8*telem.Byte),
 			),
 		)
+
+		DescribeTable(
+			"Should commit the samples of a writer of the data channel alone, "+
+				"and keep each read whole, when another writer of the channel writes "+
+				"samples that the index never stamps",
+			func(
+				ctx SpecContext,
+				stamps [][]int,
+				first int,
+				start telem.TimeStamp,
+				values []int64,
+			) {
+				create(ctx)
+				for _, seconds := range stamps {
+					ts := make([]telem.TimeStamp, len(seconds))
+					for i, s := range seconds {
+						ts[i] = telem.TimeStamp(s) * telem.SecondTS
+					}
+					c := open(ctx, ts[0], index)
+					write(ctx, c, []cesium.ChannelKey{index}, telem.NewSeries(ts))
+					MustSucceed2(c.Commit(ctx, nil))
+				}
+				keys := []cesium.ChannelKey{data}
+				d := open(ctx, telem.TimeStamp(first)*telem.SecondTS, data)
+				e := open(ctx, start, data)
+				write(ctx, d, keys, telem.NewSeriesV(int64(10*first)))
+				write(ctx, e, keys, telem.NewSeriesV(values...))
+				write(ctx, d, keys, telem.NewSeriesV(int64(10*(first+1))))
+				MustSucceed2(d.Commit(ctx, nil))
+				expect := func() {
+					GinkgoHelper()
+					Expect(at(ctx, first)).To(Equal([]int64{int64(10 * first)}))
+					for s := 1; s < 30; s++ {
+						at(ctx, s)
+					}
+					Expect(all(ctx)).To(ContainElement(int64(10 * first)))
+				}
+				expect()
+				closeWriters()
+				expect()
+				reopen(ctx)
+				expect()
+			},
+			Entry(
+				"past the end of the index domain of its start, before a later domain",
+				[][]int{{10, 11, 12}, {20, 21, 22}},
+				20,
+				10*telem.SecondTS,
+				[]int64{100, 101, 102, 103, 104},
+			),
+			Entry(
+				"from a start between two stamps",
+				[][]int{{10, 11, 12, 13}},
+				12,
+				10*telem.SecondTS+telem.SecondTS/2,
+				[]int64{105},
+			),
+		)
 	},
 )
