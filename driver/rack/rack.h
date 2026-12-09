@@ -681,6 +681,8 @@ class Rack {
     x::errors::Error run_err = x::errors::NIL;
     /// @brief checks the version of the Core at each check of the Core.
     const Compatible compatible;
+    /// @brief the time between two checks of a Core on another minor.
+    const x::telem::TimeSpan update_check_interval;
     /// @brief the warning that the rack status shows while the task manager waits.
     WaitWarning wait_warning{task::DEFAULT_CORE_WARNING_DELAY};
 
@@ -724,7 +726,9 @@ public:
     /// @brief creates a rack as above that checks the version of the Core with
     /// compatible after each loss of the Core.
     Rack(const x::breaker::Config &breaker_config, Compatible compatible):
-        breaker(breaker_config), compatible(std::move(compatible)) {}
+        breaker(breaker_config),
+        compatible(std::move(compatible)),
+        update_check_interval(breaker_config.max_interval) {}
 
     /// @brief destructor ensures thread is properly joined
     ~Rack();

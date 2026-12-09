@@ -1024,12 +1024,16 @@ class Forwarder {
     /// @brief waits while blocked returns true: while another forwarder or the drainer
     /// has frames or authority changes of the same channels from before the op. Shows
     /// the wait on the task status.
+    /// @param time is the time of the op.
     /// @returns false when the close deadline or a lost Core writer ends the wait.
-    bool wait_turn(const std::function<bool()> &blocked) {
+    bool
+    wait_turn(const std::function<bool()> &blocked, const x::telem::TimeStamp time) {
         if (!blocked()) return true;
         VLOG(1) << "[bypass.forwarder] " << this->config.subject.name
                 << " waits for earlier frames of its channels";
         this->show_turn_wait();
+        this->order->set_waiting(this->owner, time);
+        x::defer::defer done([this] { this->order->set_done(this->owner); });
         return this->order->wait(
             blocked,
             [this] {
@@ -1055,9 +1059,12 @@ class Forwarder {
         const auto time = spool::first_timestamp(header, fr);
         if (!time) return true;
         if (key) this->order->advance(*key, *time);
-        return this->wait_turn([&] {
-            return this->order->blocked(this->owner, *fr.channels, *time, false);
-        });
+        return this->wait_turn(
+            [&] {
+                return this->order->blocked(this->owner, *fr.channels, *time, false);
+            },
+            *time
+        );
     }
 
     /// @brief waits until the frames and authority changes of other writers that come
@@ -1073,9 +1080,10 @@ class Forwarder {
         const auto channels = this->changed_channels(*auth);
         const auto time = entry.mark != 0 ? this->order->change_time(entry.mark)
                                           : entry.changed_at;
-        return this->wait_turn([&] {
-            return this->order->blocked(this->owner, channels, time, false);
-        });
+        return this->wait_turn(
+            [&] { return this->order->blocked(this->owner, channels, time, false); },
+            time
+        );
     }
 
     /// @brief waits before an open until no other writer has frames of a channel of
@@ -1098,6 +1106,8 @@ class Forwarder {
         // The reopen chain must not wait on a writer that waits for a later gate.
         if (this->on_close) this->on_close();
         this->show_turn_wait();
+        this->order->set_waiting_open(this->owner, x::telem::TimeStamp::now());
+        x::defer::defer waited([this] { this->order->set_done(this->owner); });
         return this->order->wait(
             blocked,
             [this] {
@@ -1451,8 +1461,18 @@ class Forwarder {
                 // An earlier writer sent a marked frame, so the replay commits each one
                 // alone to learn whether the Core holds it.
                 const bool marked = fr && reader->sent(reader->offset());
+                if (fr && !this->wait_frame(*fr, reader->header, key)) {
+                    // The rest of the segment keeps its place for the next writer or
+                    // the drainer.
+                    if (unconfirmed > 0) reader->mark_sent();
+                    reader.reset();
+                    return x::errors::Error(
+                        SPILL_UNREAD,
+                        "segment " + std::to_string(key) +
+                            ": the wait for its turn ended"
+                    );
+                }
                 if (fr) {
-                    this->wait_frame(*fr, reader->header, key);
                     if (const auto w_err = writer.write(*fr)) {
                         reader->mark_sent();
                         reader.reset();
@@ -1613,7 +1633,9 @@ class Forwarder {
     x::errors::Error send(::driver::pipeline::Writer &writer, size_t &stale) {
         while (!this->batch.empty() && !this->expired()) {
             const auto &op = this->batch.front().op;
-            this->wait_turn(this->batch.front());
+            // An op that did not get its turn stays in the batch, which the close
+            // then spools.
+            if (!this->wait_turn(this->batch.front())) return x::errors::NIL;
             // A replay sends many frames as one op, so its time is not the cost of
             // one op.
             const bool replay = std::holds_alternative<std::shared_ptr<Spill>>(op);

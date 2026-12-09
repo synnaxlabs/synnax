@@ -459,8 +459,10 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
                 if (cfg.hold.update->get() == std::nullopt)
                     LOG(ERROR) << NEEDS_UPDATE_MSG << ". " << check_err.data();
                 cfg.hold.update->raise(needs_update(check_err));
-                if (this->breaker.wait_unlimited(check_err)) continue;
-                return;
+                // The state can last for days, so the wait logs nothing.
+                this->breaker.wait_for(this->update_check_interval);
+                if (!this->breaker.running()) return;
+                continue;
             }
             if (check_err.matches(CORE_CHANGED))
                 LOG(ERROR) << "Core changed cluster or version, restarting: "

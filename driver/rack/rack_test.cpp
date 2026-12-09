@@ -19,6 +19,9 @@
 #endif
 
 #include "absl/crc/crc32c.h"
+#include "absl/log/log_entry.h"
+#include "absl/log/log_sink.h"
+#include "absl/log/log_sink_registry.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/auth/auth.h"
@@ -297,6 +300,27 @@ std::string rack_message(const synnax::Synnax &client, const synnax::rack::Rack 
     return err || !remote.status.has_value() ? "" : remote.status->message;
 }
 
+/// @brief counts the error lines that contain text while in scope.
+class ErrorCounter final : public absl::LogSink {
+    const std::string text;
+    std::atomic<size_t> lines = 0;
+
+public:
+    explicit ErrorCounter(std::string text): text(std::move(text)) {
+        absl::AddLogSink(this);
+    }
+
+    ~ErrorCounter() override { absl::RemoveLogSink(this); }
+
+    void Send(const absl::LogEntry &entry) override {
+        if (entry.log_severity() == absl::LogSeverity::kError &&
+            entry.text_message().contains(this->text))
+            ++this->lines;
+    }
+
+    [[nodiscard]] size_t count() const { return this->lines.load(); }
+};
+
 /// @brief it should keep a running task through a reconnect to a Core on another minor,
 /// report that the Driver needs an update, and run as before once the Core is
 /// compatible again.
@@ -307,7 +331,11 @@ TEST_F(RackTest, KeepsTasksRunningWhenTheCoreIsOnANewMinor) {
     auto args = piped_args(client, rack, pipe);
     std::atomic compatible = true;
     std::atomic shut_down = false;
-    Rack r(FAST_RETRY, [&](const std::string &) { return compatible.load(); });
+    std::atomic<size_t> checks = 0;
+    Rack r(FAST_RETRY, [&](const std::string &) {
+        ++checks;
+        return compatible.load();
+    });
     r.start(args, [&] { shut_down = true; });
     const auto scanner_running = [&] {
         const auto t = http_scanner(rack);
@@ -327,6 +355,12 @@ TEST_F(RackTest, KeepsTasksRunningWhenTheCoreIsOnANewMinor) {
         std::chrono::seconds(30),
         std::chrono::milliseconds(100)
     );
+    // The rack waits between the checks of a Core on another minor without a log
+    // line for each check.
+    const ErrorCounter retries("retry");
+    const auto checked = checks.load();
+    ASSERT_EVENTUALLY_GE(checks.load(), checked + 5);
+    ASSERT_EQ(retries.count(), 0);
     ASSERT_FALSE(shut_down);
     ASSERT_TRUE(scanner_running());
     compatible = true;
