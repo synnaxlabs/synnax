@@ -1012,10 +1012,10 @@ func (w *logWriter) flush() error {
 	return err
 }
 
-// close syncs, releases the claims of w, and closes its segment files. An unstored
-// writer holds none of them. After the engine closes, close only closes the files, and
-// returns ErrDBClosed. After a sync with every sample committed, the clock keeps the
-// stretch of w for the next session.
+// close seals each held segment that a delete emptied, syncs, releases the claims of w,
+// and closes its segment files. An unstored writer holds none of them. After the engine
+// closes, close only closes the files, and returns ErrDBClosed. After a sync with every
+// sample committed, the clock keeps the stretch of w for the next session.
 func (w *logWriter) close() error {
 	if w.e.closed.Load() {
 		return errors.Join(ErrDBClosed, w.closeFiles())
@@ -1023,7 +1023,8 @@ func (w *logWriter) close() error {
 	if w.unstored {
 		return nil
 	}
-	err := errors.Join(w.sealEmpty(), w.sync(context.Background()))
+	err := w.sealEmpty()
+	err = errors.Join(err, w.sync(context.Background()))
 	var kept state.Stretch
 	if err == nil && w.samples == 0 {
 		kept = state.Stretch{Number: w.number, Next: w.next, Last: w.last, Step: w.step}
