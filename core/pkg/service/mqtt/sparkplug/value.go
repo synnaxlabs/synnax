@@ -246,10 +246,9 @@ func AppendSample(dst []byte, dt telem.DataType, v Value) ([]byte, error) {
 			return telem.ByteOrder.AppendUint64(dst, uint64(ts)), nil
 		}
 	case telem.UUIDT, telem.BytesT, telem.JSONT, telem.BooleanT:
-		fallthrough
 	default:
-		return dst, misfit(v, dt)
 	}
+	return dst, misfit(v, dt)
 }
 
 // appendUint appends the low bits of v. Two's complement makes this correct for a
