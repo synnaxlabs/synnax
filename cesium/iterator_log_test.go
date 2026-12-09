@@ -258,6 +258,8 @@ var _ = Describe("Reads on the pointer log", func() {
 			r.fs,
 			cesium.WithPointerLog(),
 			cesium.WithErrorHandler(func(err error) { r.errs <- err }),
+			// A cap of two samples gives each session its own segment.
+			cesium.WithFileSizeCap(16*telem.Byte),
 		)
 		r.idx, r.data = GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{r.idx, r.data}

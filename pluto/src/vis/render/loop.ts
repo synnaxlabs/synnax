@@ -89,7 +89,8 @@ interface LoopParams {
 
 /**
  * Implements the main rendering loop for Synnax's Aether components, accepting requests
- * into a queue and rendering them in sync with the browser animation frame.
+ * into a queue and rendering them in sync with the browser animation frame. The loop
+ * asks for an animation frame only while it has work, so an idle view costs nothing.
  */
 export class Loop {
   /** Stores the current requests for rendering. */
@@ -106,10 +107,11 @@ export class Loop {
   /** Reports an error that a render throws. */
   private readonly handleError: status.ErrorHandler;
   /**
-   * While true, the loop holds back afterRender and every request that draws on the GL
-   * canvas. Set it while the WebGL context is lost.
+   * True from a call to requestAnimationFrame until its frame ends. A wake during the
+   * frame does nothing, so the frame asks again for any work left when it ends.
    */
-  glLost = false;
+  private scheduled = false;
+  private _glLost = false;
 
   constructor({
     afterRender,
@@ -123,7 +125,30 @@ export class Loop {
     this.stats = stats;
     this.now = now;
     this.handleError = handleError;
-    this.start();
+  }
+
+  /**
+   * While true, the loop holds back afterRender and every request that draws on the GL
+   * canvas. Set it while the WebGL context is lost. Setting it false draws the held
+   * requests in the next frame.
+   */
+  get glLost(): boolean {
+    return this._glLost;
+  }
+
+  set glLost(lost: boolean) {
+    this._glLost = lost;
+    if (!lost && this.held.size > 0) this.wake();
+  }
+
+  /**
+   * Asks for a frame that presents work done outside the loop, such as an erase or a
+   * resize. Calls made while a frame is scheduled do nothing.
+   */
+  wake(): void {
+    if (this.scheduled) return;
+    this.scheduled = true;
+    requestAnimationFrame(this.frame);
   }
 
   /**
@@ -138,6 +163,7 @@ export class Loop {
     if (req.reason != null && this.stats.enabled)
       this.stats.addReason(req.key, req.reason);
     add(this.requests, req);
+    this.wake();
   }
 
   private render(): void {
@@ -178,7 +204,12 @@ export class Loop {
       const left: PendingCleanup[] = [];
       pending.forEach(({ cleanup, canvases }) => {
         const cleaned = canvases.filter((c) => req.canvases.includes(c));
-        if (cleaned.length > 0) cleanup({ ...req, canvases: cleaned });
+        if (cleaned.length > 0)
+          try {
+            cleanup({ ...req, canvases: cleaned });
+          } catch (e) {
+            this.handleError(e, "Failed to clean up render");
+          }
         const rest = canvases.filter((c) => !req.canvases.includes(c));
         if (rest.length > 0) left.push({ cleanup, canvases: rest });
       });
@@ -206,15 +237,13 @@ export class Loop {
     });
   }
 
-  private start(): void {
-    const render = () => {
-      try {
-        this.render();
-      } catch (e) {
-        this.handleError(e, "Failed to render");
-      }
-      requestAnimationFrame(render);
-    };
-    requestAnimationFrame(render);
-  }
+  private readonly frame = (): void => {
+    try {
+      this.render();
+    } catch (e) {
+      this.handleError(e, "Failed to render");
+    }
+    this.scheduled = false;
+    if (this.requests.size > 0 || (!this.glLost && this.held.size > 0)) this.wake();
+  };
 }

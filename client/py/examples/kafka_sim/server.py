@@ -44,7 +44,6 @@ from confluent_kafka.admin import AdminClient
 import synnax as sy
 from examples.kafka_sim.broker import Broker, install
 from examples.simulators.device_sim import DeviceSim
-from synnax import kafka
 
 # The topics of the plant. The simulator is ready once each one has a leader.
 TOPICS = ("plant.sensors", "plant.scalar", "plant.timed", "plant.events", "plant.mixed")
@@ -177,21 +176,6 @@ class KafkaSim(DeviceSim):
     async def _run_server(self) -> None:
         await run_server(
             self.host, self.port, self.controller_port, rate_hz=float(self.rate)
-        )
-
-    @override
-    @staticmethod
-    def create_device(client: sy.Synnax, rack_key: int) -> sy.Device:
-        broker = f"{KafkaSim.host}:{KafkaSim.port}"
-        return sy.Device(
-            key=str(uuid4()),
-            rack=rack_key,
-            location=broker,
-            make="kafka",
-            model="cluster",
-            name=KafkaSim.device_name,
-            configured=True,
-            properties=kafka.Properties(brokers=[broker]).model_dump(mode="json"),
         )
 
 

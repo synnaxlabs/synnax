@@ -178,7 +178,7 @@ resource "aws_instance" "control" {
   }
   root_block_device {
     volume_type = "gp3"
-    volume_size = 30
+    volume_size = 100
     encrypted   = true
   }
   metadata_options {

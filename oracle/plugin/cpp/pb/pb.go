@@ -723,7 +723,12 @@ func (p *Plugin) generateFieldConversion(
 	pbSetter := "pb.set_" + pbAccessorName
 
 	if p.isFixedSizeUint8Array(typeRef, data.table) {
-		return p.generateFixedSizeUint8ArrayConversion(field, data)
+		return p.generateFixedSizeUint8ArrayConversion(
+			cppFieldName,
+			pbAccessorName,
+			field.Optional,
+			data,
+		)
 	}
 
 	if typeRef.Name == "Array" && len(typeRef.TypeArgs) > 0 {
@@ -731,7 +736,7 @@ func (p *Plugin) generateFieldConversion(
 	}
 
 	if typeRef.Name == "Map" && len(typeRef.TypeArgs) >= 2 {
-		return p.generateMapConversion(field, data)
+		return p.generateMapConversion(field, cppFieldName, data)
 	}
 
 	if resolution.IsPrimitive(typeRef.Name) {
@@ -965,6 +970,22 @@ func plainConversion(
 	primitive, cppFieldName, pbAccessorName, pbSetter string,
 	isOptional bool,
 ) (forward, backward string) {
+	if primitive == "bytes" && isOptional {
+		return fmt.Sprintf(
+				"if (this->%s.has_value()) pb.set_%s(this->%s->data(), this->%s->size())",
+				cppFieldName,
+				pbAccessorName,
+				cppFieldName,
+				cppFieldName,
+			),
+			fmt.Sprintf(
+				"if (pb.has_%s()) cpp.%s.emplace(pb.%s().begin(), pb.%s().end());",
+				pbAccessorName,
+				cppFieldName,
+				pbAccessorName,
+				pbAccessorName,
+			)
+	}
 	if primitive == "bytes" {
 		return fmt.Sprintf(
 				"pb.set_%s(this->%s.data(), this->%s.size())",
@@ -1738,15 +1759,44 @@ func (p *Plugin) generateUnionArrayConversion(
 
 func (p *Plugin) generateMapConversion(
 	field resolution.Field,
+	cppFieldName string,
 	data *templateData,
 ) (forward, backward string) {
-	forward, backward = p.generateMapLoops(field, data)
-	if len(field.Type.TypeArgs) < 2 {
+	src, dst := "this->"+cppFieldName, "cpp."+cppFieldName
+	if field.Optional {
+		src, dst = "*this->"+cppFieldName, "(*cpp."+cppFieldName+")"
+	}
+	forward, backward = p.generateMapLoops(field, src, dst, data)
+	if len(field.Type.TypeArgs) >= 2 {
+		backward = p.checkMapKeys(field.Type.TypeArgs[0], backward, data)
+	}
+	if !field.Optional {
 		return forward, backward
 	}
-	keyRef := field.Type.TypeArgs[0]
+	data.AddSystem("type_traits")
+	accessorName := keywords.Escape(casing.FieldSnake(field.Name))
+	if !strings.HasSuffix(forward, "}") {
+		forward += ";"
+	}
+	forward = fmt.Sprintf(`if (this->%s.has_value()) {
+        %s
+    }`, cppFieldName, forward)
+	backward = fmt.Sprintf(`if (!pb.%s().empty()) {
+        cpp.%s = std::decay_t<decltype(*cpp.%s)>{};
+        %s
+    }`, accessorName, cppFieldName, cppFieldName, backward)
+	return forward, backward
+}
+
+// checkMapKeys rewrites a map's backward loop so that it validates each protobuf key
+// against the C++ key type keyRef.
+func (p *Plugin) checkMapKeys(
+	keyRef resolution.TypeRef,
+	backward string,
+	data *templateData,
+) string {
 	if members, ok := stringEnumMembers(keyRef, data); ok {
-		return forward, checkMapKey(backward, members)
+		return checkMapKey(backward, members)
 	}
 	if _, ref, ok := resolution.Dealias(keyRef, data.table); ok {
 		keyRef = ref
@@ -1754,9 +1804,9 @@ func (p *Plugin) generateMapConversion(
 	switch keyRef.Name {
 	case "int8", "int16", "uint8", "uint16":
 	default:
-		return forward, backward
+		return backward
 	}
-	return forward, narrowMapKey(backward, primitiveMapper.Map(keyRef.Name).TargetType)
+	return narrowMapKey(backward, primitiveMapper.Map(keyRef.Name).TargetType)
 }
 
 // narrowMapKey rewrites a map's backward loop so that it narrows each protobuf key to
@@ -1787,8 +1837,8 @@ func prependToMapLoop(backward, check string) string {
 	if head, body, ok := strings.Cut(backward, ") {"); ok {
 		return head + ") {" + check + body
 	}
-	if head, body, ok := strings.Cut(backward, ") cpp."); ok {
-		return head + ") {" + check + "\n        cpp." + body + "\n    }"
+	if head, body, ok := strings.Cut(backward, "()) "); ok {
+		return head + "()) {" + check + "\n        " + body + "\n    }"
 	}
 	return backward
 }
@@ -1811,12 +1861,14 @@ func stringEnumMembers(ref resolution.TypeRef, data *templateData) ([]string, bo
 	return members, true
 }
 
+// generateMapLoops returns the loops that translate a map field. The forward loop
+// reads the C++ map src, and the backward loop writes the C++ map dst.
 func (p *Plugin) generateMapLoops(
 	field resolution.Field,
+	src, dst string,
 	data *templateData,
 ) (forward, backward string) {
-	fieldName := casing.FieldSnake(field.Name)
-	accessorName := keywords.Escape(fieldName)
+	accessorName := keywords.Escape(casing.FieldSnake(field.Name))
 	typeRef := field.Type
 
 	if len(typeRef.TypeArgs) < 2 {
@@ -1826,16 +1878,16 @@ func (p *Plugin) generateMapLoops(
 	valueType := typeRef.TypeArgs[1]
 	if inst, ok := instance.Of(valueType, data.rawNs, data.table); ok {
 		name := p.addInstance(inst, data)
-		forward = fmt.Sprintf(`for (const auto& [k, v] : this->%s) {
+		forward = fmt.Sprintf(`for (const auto& [k, v] : %s) {
         auto [pb_v, err] = %s_to_proto(v);
         if (err) return {{}, err};
         (*pb.mutable_%s())[k] = pb_v;
-    }`, fieldName, name, accessorName)
+    }`, src, name, accessorName)
 		backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
         auto [cpp_v, err] = %s_from_proto(v);
         if (err) return {{}, err};
-        cpp.%s[k] = cpp_v;
-    }`, accessorName, name, fieldName)
+        %s[k] = cpp_v;
+    }`, accessorName, name, dst)
 		return forward, backward
 	}
 	// An alias value converts as the type it stands for.
@@ -1843,46 +1895,46 @@ func (p *Plugin) generateMapLoops(
 
 	if dealiased && valueRef.Name == "record" {
 		data.AddInternal("x/cpp/json/struct.h")
-		return recordMapLoops(fieldName, accessorName)
+		return recordMapLoops(src, dst, accessorName)
 	}
 
 	if dealiased {
 		if _, isStruct := value.Form.(resolution.StructForm); isStruct {
-			return p.structMapLoops(fieldName, accessorName, value, valueType, data)
+			return p.structMapLoops(src, dst, accessorName, value, valueType, data)
 		}
 	}
 
 	forward = fmt.Sprintf(
-		"for (const auto& [k, v] : this->%s) (*pb.mutable_%s())[k] = v",
-		fieldName,
+		"for (const auto& [k, v] : %s) (*pb.mutable_%s())[k] = v",
+		src,
 		accessorName,
 	)
 	backward = fmt.Sprintf(
-		"for (const auto& [k, v] : pb.%s()) cpp.%s[k] = v;",
+		"for (const auto& [k, v] : pb.%s()) %s[k] = v;",
 		accessorName,
-		fieldName,
+		dst,
 	)
 
 	return forward, backward
 }
 
-func recordMapLoops(fieldName, accessorName string) (forward, backward string) {
-	forward = fmt.Sprintf(`for (const auto& [k, v] : this->%s) {
+func recordMapLoops(src, dst, accessorName string) (forward, backward string) {
+	forward = fmt.Sprintf(`for (const auto& [k, v] : %s) {
         auto [pb_v, err] = x::json::to_struct(v);
         if (err) return {{}, err};
         (*pb.mutable_%s())[k] = pb_v;
-    }`, fieldName, accessorName)
+    }`, src, accessorName)
 	backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
         auto [cpp_v, err] = x::json::from_struct(v);
         if (err) return {{}, err};
-        cpp.%s[k] = cpp_v;
-    }`, accessorName, fieldName)
+        %s[k] = cpp_v;
+    }`, accessorName, dst)
 	return forward, backward
 }
 
 // structMapLoops translates a map whose values are the struct value.
 func (p *Plugin) structMapLoops(
-	fieldName, accessorName string,
+	src, dst, accessorName string,
 	value resolution.Type,
 	valueType resolution.TypeRef,
 	data *templateData,
@@ -1894,16 +1946,16 @@ func (p *Plugin) structMapLoops(
 		}
 	}
 	valueCppType := p.typeRefToCppForTranslator(valueType, data)
-	forward = fmt.Sprintf(`for (const auto& [k, v] : this->%s) {
+	forward = fmt.Sprintf(`for (const auto& [k, v] : %s) {
         auto [pb_v, err] = v.to_proto();
         if (err) return {{}, err};
         (*pb.mutable_%s())[k] = pb_v;
-    }`, fieldName, accessorName)
+    }`, src, accessorName)
 	backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
         auto [cpp_v, err] = %s::from_proto(v);
         if (err) return {{}, err};
-        cpp.%s[k] = cpp_v;
-    }`, accessorName, valueCppType, fieldName)
+        %s[k] = cpp_v;
+    }`, accessorName, valueCppType, dst)
 	return forward, backward
 }
 
@@ -1925,11 +1977,30 @@ func (p *Plugin) isFixedSizeUint8Array(
 }
 
 func (p *Plugin) generateFixedSizeUint8ArrayConversion(
-	field resolution.Field,
+	fieldName, accessorName string,
+	optional bool,
 	data *templateData,
 ) (forward, backward string) {
-	fieldName := casing.FieldSnake(field.Name)
-	accessorName := keywords.Escape(fieldName)
+	data.AddSystem("algorithm")
+
+	if optional {
+		forward = fmt.Sprintf(
+			"if (this->%s.has_value()) pb.set_%s(this->%s->data(), this->%s->size())",
+			fieldName,
+			accessorName,
+			fieldName,
+			fieldName,
+		)
+		backward = fmt.Sprintf(
+			"if (pb.has_%s()) std::copy(pb.%s().begin(), pb.%s().end(), "+
+				"cpp.%s.emplace().begin());",
+			accessorName,
+			accessorName,
+			accessorName,
+			fieldName,
+		)
+		return forward, backward
+	}
 
 	forward = fmt.Sprintf(
 		"pb.set_%s(this->%s.data(), this->%s.size())",
@@ -1943,8 +2014,6 @@ func (p *Plugin) generateFixedSizeUint8ArrayConversion(
 		accessorName,
 		fieldName,
 	)
-	data.AddSystem("algorithm")
-
 	return forward, backward
 }
 
