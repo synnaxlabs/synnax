@@ -33,7 +33,7 @@ describe("Diagram", () => {
     });
   });
 
-  it("scissors and rescissors via the render closure on a state change", () => {
+  it("asks the loop for a frame on a state change", () => {
     const recorder = canvasTest.record();
     const h = renderAether(diagram.Diagram, {
       state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
