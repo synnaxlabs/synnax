@@ -82,7 +82,8 @@ _GINKGO = re.compile(r"^\s*\[(FAIL|TIMEDOUT|PANICKED|INTERRUPTED)\] (.+)$")
 _LOCATION = re.compile(r"^\s*(\S+\.go):\d+")
 _GO_TEST = re.compile(r"^\s*--- FAIL: (\S+)")
 _VITEST = re.compile(
-    r"^\s*FAIL\s+(?:\S+\s+)?(\S+\.(?:spec|test)\.[cm]?[jt]sx?)(?:\s+>\s+(.+?)|\s+\[.*\])?\s*$"
+    r"^\s*FAIL\s+(?:\S+\s+)?(\S+\.(?:spec|test)\.[cm]?[jt]sx?)"
+    r"(?:\s+>\s+(.+?)|\s+\[.*\])?\s*$"
 )
 _PACKAGE = re.compile(r"command \((\S+)\)")
 _PYTEST = re.compile(r"^(?:FAILED|ERROR) (\S+?\.py)(?:::(\S+?))?(?: - .*)?$")
