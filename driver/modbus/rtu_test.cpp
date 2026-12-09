@@ -47,11 +47,15 @@ testutil::SlaveConfig serial_slave() {
     return cfg;
 }
 
+/// @brief the timeout of a silent unit, which a spec waits out. A unit that answers
+/// gets a longer timeout, because a loaded host can run the slave late.
+const x::telem::TimeSpan SILENT_TIMEOUT = x::telem::MILLISECOND * 50;
+
 /// @returns the connection of a unit on the serial slave.
 device::ConnectionConfig rtu(const testutil::Slave &slave, const std::uint8_t unit_id) {
     device::ConnectionConfig cfg(device::Serial{.port = slave.serial_port()});
     cfg.unit_id = unit_id;
-    cfg.timeout = x::telem::MILLISECOND * 50;
+    cfg.timeout = x::telem::SECOND;
     cfg.retries = 0;
     return cfg;
 }
@@ -250,7 +254,9 @@ TEST(RTU, DemotesSilentUnitWhileOthersAnswer) {
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
     device::Manager manager;
-    auto silent = ASSERT_NIL_P(manager.acquire(rtu(slave, 3)));
+    auto silent_cfg = rtu(slave, 3);
+    silent_cfg.timeout = SILENT_TIMEOUT;
+    auto silent = ASSERT_NIL_P(manager.acquire(silent_cfg));
     auto live = ASSERT_NIL_P(manager.acquire(rtu(slave, 1)));
 
     uint16_t reg = 0;
@@ -550,7 +556,8 @@ TEST(RTU, ScannerTestsNewLineSettingsDuringProbe) {
     auto cmd = test_command(t, cfg);
     ASSERT_TRUE(scanner.exec(cmd, t, ctx));
     ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS)
+        << ctx->statuses[0].description;
 }
 
 /// @brief it should fail a connection test at new line settings for a serial port that
@@ -630,9 +637,11 @@ TEST(RTU, ScannerChecksEachUnit) {
     auto ctx = scan_context();
     synnax::task::Task t;
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
+    auto silent = rtu(slave, 4);
+    silent.timeout = SILENT_TIMEOUT;
     const auto scanned = scanner.check({
         rtu_server(slave, "live", 1),
-        rtu_server(slave, "silent", 4),
+        testutil::to_server(silent, 0, "silent"),
     });
     ASSERT_EQ(scanned.size(), 2);
     for (const auto &status: scanned) {

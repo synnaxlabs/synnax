@@ -154,8 +154,8 @@ Details::from_proto(const ::service::certificate::pb::Details &pb) {
     Details cpp;
     cpp.subject = pb.subject();
     cpp.issuer = pb.issuer();
-    cpp.not_before = ::x::telem::TimeStamp::from_proto(pb.not_before());
-    cpp.not_after = ::x::telem::TimeStamp::from_proto(pb.not_after());
+    cpp.not_before = ::x::telem::Timestamp::from_proto(pb.not_before());
+    cpp.not_after = ::x::telem::Timestamp::from_proto(pb.not_after());
     cpp.sha1 = pb.sha1();
     cpp.sha256 = pb.sha256();
     return {cpp, x::errors::NIL};
