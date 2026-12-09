@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
@@ -37,7 +38,10 @@ func runLog(
 		cesium.WithPointerLog,
 		func() cesium.Option { return cesium.WithRandom(rand.NewPCG(1, 2)) },
 		// The smallest log keeps the scan of the log at each recovery short.
-		func() cesium.Option { return cesium.WithLogFileSize(minLogFileSize) },
+		func() cesium.Option {
+			return cesium.WithLogDeleteReserve(log.MinDeleteReserve)
+		},
+		func() cesium.Option { return cesium.WithLogFileSize(8 * log.MinDeleteReserve) },
 	}
 	if faultsReads(profile) {
 		opts = append(opts, cesium.WithReadsChecked)

@@ -22,6 +22,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
@@ -51,7 +52,8 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			"",
 			cesium.WithFS(syncFaultFS{FS: mem, faults: faults}),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(minLogFileSize),
+			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
+			cesium.WithLogFileSize(8*log.MinDeleteReserve),
 			cesium.WithErrorHandler(func(err error) {
 				handled.Lock()
 				handled.errs = append(handled.errs, err)
@@ -287,14 +289,11 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			"open segments that a tail check after a crash cannot read",
 			tailsMissing,
 			SatisfyAll(
-				MatchError(place.ErrCorrupt),
-				MatchError(ContainSubstring(
-					"the tails of open segments fail their check after an unclean "+
-						"stop: ",
-				)),
+				beMarked(place.ErrCorrupt),
+				MatchError(os.ErrNotExist),
 				MatchError(MatchRegexp(
-					`segment \d+ of channel \d+ \([^)]*file does not exist\), `+
-						`segment \d+ of channel \d+ \([^)]*file does not exist\)`,
+					`(?s)(the tail of segment \d+ of channel \d+ cannot be read after `+
+						`an unclean stop: segment file \S+ is missing.*){2}`,
 				)),
 			),
 			Succeed(),
@@ -330,7 +329,8 @@ var _ = Describe("Dead segments on the pointer log, with a failed unlink", func(
 				"",
 				cesium.WithFS(syncFaultFS{FS: xfs.NewMem(), faults: faults}),
 				cesium.WithPointerLog(),
-				cesium.WithLogFileSize(minLogFileSize),
+				cesium.WithLogDeleteReserve(log.MinDeleteReserve),
+				cesium.WithLogFileSize(8*log.MinDeleteReserve),
 				cesium.WithErrorHandler(func(err error) {
 					handled.Lock()
 					defer handled.Unlock()
