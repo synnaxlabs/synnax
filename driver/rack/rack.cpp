@@ -407,7 +407,7 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
             spool::Header{
                 .cluster = cfg.remote_info.cluster_key,
                 .rack = cfg.rack.key,
-                .version = SYNNAX_DRIVER_VERSION,
+                .version = driver::version::get(),
             }
         );
     }
