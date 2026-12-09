@@ -33,7 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -52,7 +52,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 		proj = project.Project{Name: "Tombstones"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
@@ -1167,7 +1167,7 @@ var _ = Describe("Channel heals across starts", func() {
 	It("Should heal a schematic's link onto a metrics channel that a start makes again",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
-			first := MustSucceed(svctestutil.OpenLayer(ctx, n))
+			first := MustSucceed(svclayer.Open(ctx, n))
 			firstOpen := true
 			DeferCleanup(func(ctx SpecContext) {
 				if firstOpen {
@@ -1203,7 +1203,7 @@ var _ = Describe("Channel heals across starts", func() {
 			})).To(Succeed())
 			firstOpen = false
 			Expect(first.Close(ctx)).To(Succeed())
-			second := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			second := MustOpenContext(svclayer.Open(ctx, n))
 			var live channel.Channel
 			Expect(second.Channel.NewRetrieve().
 				Where(channel.MatchNames(metricName)).

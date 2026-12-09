@@ -161,6 +161,11 @@ polynomial scale with no reverse coefficients, a linear scale with a slope of ze
 map scale whose scaled min equals its scaled max, or when **Prescaled units** is not
 volts (amps for current).
 
+A **Voltage** or **Current** channel with no custom scale also shows a menu of the
+output ranges that the device reports, beside **Range**. Select a range to set the
+minimum and the maximum to it. The menu shows **Custom** when the range matches none of
+them.
+
 <Channel.Types>
 
 <Channel.Type
@@ -284,6 +289,20 @@ The channel uses a port that the device does not have.
 <Problem.Fix>
 
 Click a port in the **Port** grid of the channel.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["Must be between ... and ...", "Must be one of ..."]}>
+<Problem.Cause>
+
+The device does not take the value of the field. When the task starts, the Driver checks
+the task with NI-DAQmx and shows the first error on its field.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the field to a value in the message, then start the task again.
 
 </Problem.Fix>
 </Problem.Item>

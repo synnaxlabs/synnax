@@ -133,7 +133,7 @@ describe("password", () => {
       const { host, port } = testClientParams();
       const transport = new Transport({
         url: new url.URL({ host, port: Number(port) }),
-        secure: false,
+        insecure: true,
       });
       const self = new auth.Client(transport.unary, {
         credentials: { username, password: "old" },

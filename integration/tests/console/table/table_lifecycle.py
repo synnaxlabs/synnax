@@ -119,7 +119,6 @@ class TableLifecycle(ConsoleCase):
         finally:
             interaction.close()
 
-        # Cleanup channels
         self.client.channels.delete([self.idx_name, self.data_name])
 
     def test_add_rows_and_columns(self, table: Table) -> None:
@@ -153,13 +152,11 @@ class TableLifecycle(ConsoleCase):
         assert table.get_row_count() == rows_before + 1
         assert table.get_column_count() == cols_before + 1
 
-        # Delete the last row
         table.delete_row(table.get_row_count() - 1)
         assert table.get_row_count() == rows_before, (
             f"Expected {rows_before} rows after delete, got {table.get_row_count()}"
         )
 
-        # Delete the last column
         table.delete_column(table.get_column_count() - 1)
         assert table.get_column_count() == cols_before, (
             f"Expected {cols_before} cols after delete, got {table.get_column_count()}"

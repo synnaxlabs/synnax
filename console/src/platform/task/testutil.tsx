@@ -12,10 +12,13 @@ import {
   device,
   type framer,
   group,
+  mqtt,
   panel,
   project,
   query,
   rack,
+  type resource,
+  sift,
   type Synnax as Client,
   task,
 } from "@synnaxlabs/client";
@@ -87,15 +90,21 @@ const TASK_FORM_READS = [
   panel.TYPE_RESOURCE_ID,
   project.TYPE_RESOURCE_ID,
   group.TYPE_RESOURCE_ID,
+  mqtt.broker.TYPE_RESOURCE_ID,
+  sift.environment.TYPE_RESOURCE_ID,
 ];
 
 /**
  * Creates a client that may read and update tasks but only read channels, so specs can
  * check the channel-rename gates on task context menus.
+ * @param reads - Further types the client may read, such as the servers of the task.
  */
-export const createChannelReadOnlyClient = async (client: Client): Promise<Client> =>
+export const createChannelReadOnlyClient = async (
+  client: Client,
+  reads: resource.ID[] = [],
+): Promise<Client> =>
   await createTestClientWithGrants(client, {
-    retrieve: TASK_FORM_READS,
+    retrieve: [...TASK_FORM_READS, ...reads],
     update: [task.TYPE_RESOURCE_ID],
   });
 
@@ -683,6 +692,17 @@ export const findListButton = async (name: string): Promise<HTMLElement> => {
     getBySelector<HTMLElement>(document, ".console-panes__list"),
   );
   return await within(list).findByRole("button", { name });
+};
+
+/**
+ * Clicks the button with name under the list of a task form's panes once it is
+ * enabled. A form can disable it while a query loads, and a disabled button swallows
+ * the click.
+ */
+export const clickListButton = async (name: string): Promise<void> => {
+  const button = await findListButton(name);
+  await waitFor(() => expect(button.getAttribute("aria-disabled")).toBeNull());
+  fireEvent.click(button);
 };
 
 /** Finds the details pane of a task form's panes. */

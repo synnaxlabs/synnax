@@ -15,20 +15,20 @@ import pytest
 import synnax as sy
 from synnax.task.types_gen import resource_id as task_resource_id
 from tests.conftest import HOST, PORT
+from x import net
 from x.strings import random_name
 from x.testutil import assert_eventually
 
 
 def create_read_task(client: sy.Synnax, ch: sy.Channel) -> sy.Task:
     rack = client.racks.create(name=f"test_{random_name()}")
-    device = client.devices.create(
-        sy.Device(
-            key=f"test_{random_name()}",
-            name="plc",
+    device = client.modbus.servers.create(
+        sy.modbus.server.Server(
             rack=rack.key,
-            location="127.0.0.1:502",
-            make="modbus",
-            model="modbus",
+            name="plc",
+            connection=sy.modbus.server.TCPConnection(
+                address=net.Address(host="127.0.0.1")
+            ),
         )
     )
     return client.tasks.create(
@@ -36,7 +36,7 @@ def create_read_task(client: sy.Synnax, ch: sy.Channel) -> sy.Task:
         type="modbus_read",
         rack=rack.key,
         config={
-            "device": device.key,
+            "device": str(device.key),
             "channels": [{"type": "coil", "key": "coil", "channel": ch.key}],
         },
     )
@@ -121,7 +121,7 @@ class TestImpact:
             username, password, subject=sy.user.resource_id(user.key)
         )
         user_client = sy.Synnax(
-            host=HOST, port=PORT, username=username, password=password, secure=False
+            host=HOST, port=PORT, username=username, password=password, insecure=True
         )
         with pytest.raises(sy.AccessDenied) as planned:
             user_client.impact.plan(delete_of(virtual_channel))

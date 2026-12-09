@@ -32,7 +32,7 @@ struct Cycle {
     /// @brief the wall clock sampled once at the top of the pass. Producers
     /// that have no upstream timestamp to carry forward stamp their output from
     /// it, so everything one pass writes shares a single reference.
-    x::telem::TimeStamp now;
+    x::telem::Timestamp now;
     /// @brief the time elapsed since the runtime started. Used by time-based
     /// nodes (interval, wait) to track timing.
     x::telem::TimeSpan elapsed;
@@ -67,7 +67,7 @@ struct Context {
     /// @brief takes n distinct timestamps from the cycle and returns the first; the
     /// rest follow 1 ns apart. Reservations in one pass never overlap, and the
     /// runtime's clock resumes above the last stamp reserved.
-    std::function<x::telem::TimeStamp(size_t n)> reserve_stamps;
+    std::function<x::telem::Timestamp(size_t n)> reserve_stamps;
 };
 
 class Node {
@@ -86,9 +86,9 @@ public:
     /// @brief reports whether the output at the given 0-based ordinal is
     /// truthy. Used by the scheduler to evaluate conditional edges and
     /// sequential-scope transitions — both fire only when the source
-    /// output is truthy (non-zero for numeric types). Nodes that embed
-    /// state::Node automatically inherit an implementation that indexes
-    /// into the output cache without any string lookup.
+    /// output is truthy (non-zero for numeric types). A node that holds a
+    /// state::Node can return state.is_output_truthy, which reads the output cache
+    /// with no string lookup.
     [[nodiscard]] virtual bool is_output_truthy(size_t output_idx) const = 0;
 };
 }

@@ -21,6 +21,7 @@
 #include "driver/modbus/block.h"
 #include "driver/modbus/channels.h"
 #include "driver/modbus/device/device.h"
+#include "driver/modbus/device/server.h"
 #include "driver/modbus/util/util.h"
 
 namespace driver::modbus {
@@ -237,21 +238,12 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         std::vector<channel::InputDiscrete> coils;
         std::vector<channel::InputDiscrete> discrete_inputs;
 
-        auto [dev, dev_err] = client->devices.retrieve(this->device_key);
-        if (dev_err) {
-            cfg.field_err("device", dev_err.data());
+        auto [server, server_err] = device::retrieve_server(*client, this->device_key);
+        if (server_err) {
+            cfg.field_err("device", server_err.data());
             return;
         }
-
-        auto props_parser = x::json::Parser(dev.properties);
-        this->props = device::Properties(props_parser);
-        if (props_parser.error()) {
-            cfg.field_err(
-                "device",
-                common::config_err_description(props_parser.error())
-            );
-            return;
-        }
+        this->props = device::from_server(server);
 
         std::set<synnax::channel::Key> keys;
         std::vector<std::pair<x::json::Parser, synnax::channel::Key>> bindings;
@@ -508,7 +500,7 @@ public:
                 }
             const auto end = this->sample_clock.end();
             for (size_t j = offset; j < this->config.indexes.size() + offset; ++j)
-                fr.series->at(j).write(x::telem::TimeStamp(end - (end - start) / 2));
+                fr.series->at(j).write(x::telem::Timestamp(end - (end - start) / 2));
         }
         return res;
     }

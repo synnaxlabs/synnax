@@ -75,11 +75,13 @@ algorithm until an administrator sets them again.
 
 </Field.Item>
 
-<Field.Item name="--hybrid-key-exchange-required" env="SYNNAX_HYBRID_KEY_EXCHANGE_REQUIRED">
+<Field.Item name="--key-exchange" type="string" default='"any"' env="SYNNAX_KEY_EXCHANGE">
 
-Accepts only TLS clients that use the hybrid post-quantum key exchange X25519MLKEM768.
-Other clients fail the TLS handshake. Not valid with `--insecure`. See
-[Require hybrid key exchange](/reference/enterprise/tls#require-hybrid-key-exchange).
+Sets the TLS key exchange groups that the Core accepts. `any` accepts the Go defaults.
+`hybrid` accepts only ML-KEM groups. `cnsa2` accepts only the ML-KEM-1024 groups,
+SecP384r1MLKEM1024 and MLKEM1024. Other clients fail the TLS handshake. `hybrid` and
+`cnsa2` are not valid with `--insecure`, and `cnsa2` needs `--no-driver`. See
+[Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange).
 
 </Field.Item>
 
@@ -240,6 +242,20 @@ Ends a login session after this long with no request from its client.
 
 </Field.Item>
 
+<Field.Item name="--api-key-max-lifetime" type="duration" default='"0s"' env="SYNNAX_API_KEY_MAX_LIFETIME">
+
+The longest time that a new API key can work. Zero means no limit. Keys that already
+exist keep their expiry. A request for a new key asks for one of three expiries:
+
+- The longest: the key expires after this lifetime. With no limit, it never expires.
+  Remote Drivers, `sy login`, and Synnax Desktop ask for this one.
+- A lifetime: the Core refuses one longer than this limit.
+- A time: the Core refuses one later than this limit from now.
+
+Driver and rack keys expire at this limit, and you must then enroll the Driver again.
+
+</Field.Item>
+
 <Field.Item name="--slow-consumer-timeout" type="duration" default='"2.5s"' env="SYNNAX_SLOW_CONSUMER_TIMEOUT">
 
 The time after which the Core closes a telemetry streamer that stops receiving messages.
@@ -285,17 +301,17 @@ a service, because a service has no standard input.
 <Field.Item name="--disable-integrations" type="list" env="SYNNAX_DISABLE_INTEGRATIONS">
 
 The integrations of the embedded Driver to disable. All integrations are enabled by
-default. The options are `arc`, `ethercat`, `file`, `http`, `labjack`, `modbus`, `ni`,
-`opc`, `serial`, `tcp`, and `udp`. You cannot use it with `--enable-integrations`.
+default. The options are `arc`, `can`, `ethercat`, `file`, `http`, `labjack`, `modbus`,
+`ni`, `opc`, `serial`, `tcp`, and `udp`. You cannot use it with `--enable-integrations`.
 
 </Field.Item>
 
 <Field.Item name="--enable-integrations" type="list" env="SYNNAX_ENABLE_INTEGRATIONS">
 
 The only integrations of the embedded Driver to enable, when you want only some of them.
-All integrations are enabled by default. The options are `arc`, `ethercat`, `file`,
-`http`, `labjack`, `modbus`, `ni`, `opc`, `serial`, `tcp`, and `udp`. You cannot use it
-with `--disable-integrations`.
+All integrations are enabled by default. The options are `arc`, `can`, `ethercat`,
+`file`, `http`, `labjack`, `modbus`, `ni`, `opc`, `serial`, `tcp`, and `udp`. You cannot
+use it with `--disable-integrations`.
 
 </Field.Item>
 

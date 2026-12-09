@@ -18,7 +18,7 @@ import numpy as np
 
 from synnax import channel as channel_, framer
 from synnax.exceptions import UnexpectedError, ValidationError
-from synnax.telem import CrudeSample, CrudeTimeSpan, TimeSpan, TimeStamp
+from synnax.telem import CrudeSample, CrudeTimeSpan, TimeSpan, Timestamp
 from synnax.timing import sleep
 from x.control import CrudeAuthority
 from x.params import deprecate_positional
@@ -207,7 +207,7 @@ class Controller:
         :param channel: A single channel key or name, or a dictionary of channel keys
         and names to their corresponding values to set.
         :param value: The value to set the channel to. This parameter should not be
-        provided if ch is a dictionary.
+        provided if channel is a dictionary.
 
         Examples:
         >>> controller.set("my_channel", 42)
@@ -219,7 +219,7 @@ class Controller:
         if isinstance(channel, dict):
             values = list(channel.values())
             channels = [self._resolve(ch) for ch in channel]
-            now = TimeStamp.now()
+            now = Timestamp.now()
             updated = {channels[i].key: values[i] for i in range(len(channels))}
             updated_idx = {
                 channels[i].index: now
@@ -232,7 +232,7 @@ class Controller:
         assert value is not None
         to_write: dict[channel_.Key, CrudeSample] = {ch.key: value}
         if not ch.virtual:
-            to_write[ch.index] = TimeStamp.now()
+            to_write[ch.index] = Timestamp.now()
         self._writer.write(to_write)
 
     @overload
@@ -470,8 +470,8 @@ class Controller:
     @property
     def state(self) -> dict[channel_.Key, np.number | int | float]:
         """
-        :returns: A copy of the current state of all channels passed to read_from in
-        the acquire method. This is a dictionary of channel keys to their most recent
+        :returns: A copy of the current state of all channels passed to read in the
+        acquire method. This is a dictionary of channel keys to their most recent
         values. It does not contain entries for channels that have no data yet.
         """
         with self._receiver.lock:
@@ -531,7 +531,7 @@ class Controller:
             raise KeyError(f"""
             Channel {ch} not found in controller state. This is for one of two reasons:
 
-            1. The channel was not included in the read_from argument passed to
+            1. The channel was not included in the read argument passed to
             client.control.acquire.
 
             2. No data has been received for the channel yet. If you'd like to block

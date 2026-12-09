@@ -116,3 +116,9 @@ class TestError:
     def test_local(self, exc: type[Exception]) -> None:
         """Should make each Synnax exception that the client raises locally an Error."""
         assert issubclass(exc, sy.Error)
+
+
+def test_exports_the_connection_errors() -> None:
+    """Should export the Unreachable and Timeout errors of Freighter."""
+    assert sy.Unreachable is freighter.Unreachable
+    assert sy.Timeout is freighter.Timeout

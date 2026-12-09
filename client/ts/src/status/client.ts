@@ -18,7 +18,7 @@ import {
   unique,
   uuid,
 } from "@synnaxlabs/x";
-import z from "zod";
+import * as z from "zod";
 
 import type { batch } from "@/batch";
 import type { label } from "@/label";
@@ -155,6 +155,7 @@ export class Client extends query.Retriever<
     this.owners = owners;
     cache.listen({
       channel: SET_CHANNEL_NAME,
+      records: store.name,
       schema: statusZ(),
       onChange: (written) =>
         written.forEach((status) =>

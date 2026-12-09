@@ -7,39 +7,43 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, status, type Synnax, TimeSpan } from "@synnaxlabs/client";
-import { z } from "zod";
+import { type sift, status, type Synnax, TimeSpan } from "@synnaxlabs/client";
+import * as z from "zod";
 
-import { Device } from "@/feature/sift/device";
+import { Environment } from "@/feature/sift/environment";
 
 const LIST_TIMEOUT = TimeSpan.seconds(15);
 
 const listResultZ = z.object({
-  /** The names of the assets the device can see, in the order Sift lists them. */
+  /** The names of the assets the environment can see, in the order Sift lists them. */
   assets: z.string().array(),
-  /** The asset of the newest upload from the device, or empty. */
+  /** The asset of the newest upload to the environment, or empty. */
   last: z.string(),
 });
 
 export interface ListResult extends z.infer<typeof listResultZ> {}
 
 /**
- * Lists the Sift assets that a device can see, through the scan task on its rack.
+ * Lists the Sift assets that an environment can see, through the scan task on its
+ * rack.
  *
  * @throws {Error} if the scan task fails the command, such as when Sift is unreachable.
  */
-export const list = async (client: Synnax, key: device.Key): Promise<ListResult> => {
-  const dev = await client.devices.retrieve({ key });
+export const list = async (
+  client: Synnax,
+  key: sift.environment.Key,
+): Promise<ListResult> => {
+  const env = await client.sift.environments.retrieve({ key });
   const scanTask = await client.tasks.retrieve({
-    type: Device.SCAN_TYPE,
-    rack: dev.rack,
+    type: Environment.SCAN_TYPE,
+    rack: env.rack,
     one: true,
-    schemas: Device.SCAN_SCHEMAS,
+    schemas: Environment.SCAN_SCHEMAS,
   });
   const res = await scanTask.executeCommandSync({
-    type: Device.LIST_ASSETS_COMMAND_TYPE,
+    type: Environment.LIST_ASSETS_COMMAND_TYPE,
     timeout: LIST_TIMEOUT,
-    args: { device: key },
+    args: { environment: key },
   });
   if (res.variant === "error") throw status.toError(res);
   return listResultZ.parse(res.details?.data);

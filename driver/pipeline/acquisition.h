@@ -50,12 +50,12 @@ public:
     /// @brief reads the next result from the source, returning an error if
     /// encountered. The source is in charge of regulating the rate at which frames
     /// are read. It should block using sleep or a similar mechanism. If the source
-    /// returns an error matching driver::TEMPORARY_HARDWARE_ERROR, the acquisition
-    /// pipeline will trigger a breaker (temporary backoff), and then retry the read
-    /// operation. Any other error type will be considered a permanent error and the
-    /// pipeline will exit. It's recommended that the caller return a sub-error of
-    /// driver::CRITICAL_HARDWARE_ERROR for any error that is not recoverable, as
-    /// this improved traceability.
+    /// returns an error matching driver::errors::TEMPORARY_HARDWARE_ERROR, the
+    /// acquisition pipeline will trigger a breaker (temporary backoff), and then retry
+    /// the read operation. Any other error type will be considered a permanent error
+    /// and the pipeline will exit. It's recommended that the caller return a sub-error
+    /// of driver::errors::CRITICAL_HARDWARE_ERROR for any error that is not
+    /// recoverable, as this improved traceability.
     [[nodiscard]] virtual x::errors::Error read(
         x::breaker::Breaker &breaker,
         x::telem::Frame &fr,
@@ -192,8 +192,8 @@ class Acquisition final : public Base {
     const std::shared_ptr<Source> source;
     /// @brief the configuration for the Synnax writer.
     synnax::framer::WriterConfig writer_config;
-    /// @brief whether to reject writes when the writer does not have sufficient
-    /// authority over a channel. Defaults to true, which is correct for hardware
+    /// @brief whether the writer fails to open when another writer controls one of
+    /// its channels. Defaults to true, which is correct for hardware
     /// acquisition tasks where two tasks should never write to the same channels.
     /// Set to false for control-oriented tasks (e.g. Arc) where multiple writers
     /// may compete for the same channels at different authority levels and need
@@ -251,8 +251,8 @@ public:
     /// acquisition thread lifecycle and retry requests on connection loss or
     /// temporary hardware errors.
     /// @param thread_name optional name for the pipeline thread (visible in debuggers).
-    /// @param err_on_unauthorized whether to reject writes when the writer does
-    /// not have sufficient authority. Defaults to true.
+    /// @param err_on_unauthorized whether the writer fails to open when another writer
+    /// controls one of its channels. Defaults to true.
     /// @param subject_wait how long to reopen a writer that the Core refuses because
     /// another writer holds its control subject, from the first refusal. Past it, the
     /// pipeline stops with the refusal.
@@ -277,8 +277,8 @@ public:
     /// acquisition thread lifecycle and retry requests on connection loss or
     /// temporary hardware errors.
     /// @param thread_name optional name for the pipeline thread (visible in debuggers).
-    /// @param err_on_unauthorized whether to reject writes when the writer does
-    /// not have sufficient authority. Defaults to true.
+    /// @param err_on_unauthorized whether the writer fails to open when another writer
+    /// controls one of its channels. Defaults to true.
     /// @param subject_wait how long to reopen a writer that the Core refuses because
     /// another writer holds its control subject, from the first refusal. Past it, the
     /// pipeline stops with the refusal.

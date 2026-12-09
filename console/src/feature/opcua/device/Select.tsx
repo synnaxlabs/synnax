@@ -7,37 +7,32 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { opcua } from "@synnaxlabs/client";
+
 import { NETWORK } from "@/feature/opcua/device/network";
 import { MAKE } from "@/feature/opcua/device/types";
-import { useConnectModal as useLegacyConnectModal } from "@/feature/opcua/device/useConnectModal";
 import { Server } from "@/feature/opcua/server";
-import { FLAGS } from "@/flags";
 import { Device as PlatformDevice } from "@/platform/device";
 
 const EMPTY_CONTENT = "No OPC UA servers connected";
 
-const SOURCE = FLAGS.typedOPCUAServers ? Server.TYPED_SOURCE : undefined;
-const NONE_SELECTED_SOURCE = FLAGS.typedOPCUAServers
-  ? Server.TYPED_NONE_SELECTED_SOURCE
-  : undefined;
-/**
- * Opens the form that connects a server, or edits the server with the key. Opens the
- * typed connect form when `typedOPCUAServers` is on.
- */
-export const useConfigure = FLAGS.typedOPCUAServers
-  ? Server.useConnectModal
-  : useLegacyConnectModal;
+/** Opens the form that connects a server, or edits the server with the key. */
+export const useConfigure = Server.useConnectModal;
 
 const useConnect = (): PlatformDevice.SelectConnect => {
   const openConnect = useConfigure();
-  return { title: NETWORK.title, open: () => openConnect() };
+  return {
+    title: NETWORK.title,
+    open: () => openConnect(),
+    resource: opcua.server.TYPE_RESOURCE_ID,
+  };
 };
 
 export const useNoneSelected = (): PlatformDevice.NoneSelectedParams => ({
   make: MAKE,
   emptyContent: EMPTY_CONTENT,
   connect: useConnect(),
-  source: NONE_SELECTED_SOURCE,
+  source: Server.TYPED_NONE_SELECTED_SOURCE,
 });
 
 export const Select = () => {
@@ -45,7 +40,7 @@ export const Select = () => {
   const connect = useConnect();
   return (
     <PlatformDevice.Select
-      source={SOURCE}
+      source={Server.TYPED_SOURCE}
       onConfigure={(deviceKey) => void openConnect({ deviceKey })}
       emptyContent={EMPTY_CONTENT}
       label="OPC UA server"

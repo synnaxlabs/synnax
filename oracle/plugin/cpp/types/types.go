@@ -809,8 +809,8 @@ func (p *Plugin) processTypeParam(
 // Returns empty string if no explicit default is needed (e.g., for types with
 // proper default constructors like std::string, std::vector, std::optional).
 func cppDefaultValue(cppType, underlyingPrimitive string) string {
-	if strings.Contains(cppType, "::telem::TimeStamp") {
-		return "x::telem::TimeStamp(0)"
+	if strings.Contains(cppType, "::telem::Timestamp") {
+		return "x::telem::Timestamp(0)"
 	}
 	if strings.Contains(cppType, "::telem::TimeSpan") {
 		return "x::telem::TimeSpan(0)"
@@ -836,8 +836,8 @@ func cppDefaultValue(cppType, underlyingPrimitive string) string {
 
 	if strings.HasPrefix(cppType, "x::telem::") {
 		switch cppType {
-		case "x::telem::TimeStamp":
-			return "x::telem::TimeStamp(0)"
+		case "x::telem::Timestamp":
+			return "x::telem::Timestamp(0)"
 		case "x::telem::TimeSpan":
 			return "x::telem::TimeSpan(0)"
 		case "x::telem::TimeRange":
@@ -863,7 +863,7 @@ func primitiveDefaultValue(primitive string) string {
 	case "uint8", "uint12", "uint16", "uint20", "uint32", "uint64":
 		return "0"
 	case "timestamp":
-		return "x::telem::TimeStamp(0)"
+		return "x::telem::Timestamp(0)"
 	case "timespan":
 		return "x::telem::TimeSpan(0)"
 	case "time_range", "time_range_bounded":
@@ -1284,18 +1284,9 @@ func (p *Plugin) buildGenericType(
 	return fmt.Sprintf("%s<%s>", baseName, strings.Join(args, ", "))
 }
 
-// isCppTemplateWithAllDefaults returns true if the type would be generated as a C++
-// template AND all of its C++ template parameters have defaults.
-//
-// A struct is a C++ template only if it has type params without explicit defaults.
-// Params with explicit defaults are substituted at code generation and don't become
-// template params. Optional params (without explicit defaults) DO become template
-// params with implicit std::monostate default.
-//
-// This function returns true when:
-//   - The type has at least one type param without explicit default (making it a C++
-//     template)
-//   - All such params are optional (giving them implicit defaults)
+// isCppTemplateWithAllDefaults reports whether t is a C++ template whose params all
+// have defaults. A type param with an explicit default is substituted at generation, so
+// it is not a template param, and an optional param gets a std::monostate default.
 func isCppTemplateWithAllDefaults(t resolution.Type) bool {
 	form, ok := t.Form.(resolution.StructForm)
 	if !ok {
@@ -1305,16 +1296,14 @@ func isCppTemplateWithAllDefaults(t resolution.Type) bool {
 	hasCppTemplateParams := false
 	for _, tp := range form.TypeParams {
 		if tp.HasDefault() {
-			continue // This param is NOT part of C++ template (substituted)
+			continue
 		}
-		// This param IS part of the C++ template
 		hasCppTemplateParams = true
-		// Check if it has a default in C++ (only optional params get implicit defaults)
 		if !tp.Optional {
-			return false // Has a C++ template param without default
+			return false
 		}
 	}
-	return hasCppTemplateParams // True only if has template params AND all have defaults
+	return hasCppTemplateParams
 }
 
 type templateData struct {
@@ -1464,20 +1453,15 @@ func (p *Plugin) resolveExtendsType(
 ) string {
 	name := domain.GetName(parent, "cpp")
 
-	// Check for cross-namespace reference
 	if parent.FilePath != data.filePath {
 		targetOutputPath := output.GetPath(parent, "cpp")
 		if targetOutputPath != "" {
-			// Add include for the parent's header
 			includePath := fmt.Sprintf("%s/%s", targetOutputPath, "types.gen.h")
 			data.AddInternal(includePath)
-			// Use namespace-qualified name with :: prefix for absolute resolution
 			ns := cppnaming.Namespace(targetOutputPath)
 			name = fmt.Sprintf("::%s::%s", ns, name)
 		}
 	}
-
-	// Handle generic parents with type arguments
 	return p.buildGenericType(name, extendsRef.TypeArgs, &parent, data)
 }
 
@@ -1505,22 +1489,17 @@ func (p *Plugin) extractResource(
 	}
 	keyType := p.typeRefToCpp(resData.KeyField.Type, data)
 
-	// Determine key conversion based on the underlying primitive type
 	primitive := resData.KeyField.Primitive
 	var keyConversion string
 	switch primitive {
 	case "string":
-		// String types don't need conversion
 		keyConversion = "key"
 	case "uuid":
-		// UUID has a to_string() method
 		keyConversion = "key.to_string()"
 	default:
-		// Numeric types need std::to_string
 		keyConversion = "std::to_string(key)"
 	}
 
-	// Add the resource ID include
 	data.AddInternal("client/cpp/resource/id.h")
 
 	return &resourceData{

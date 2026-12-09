@@ -9,8 +9,8 @@
 
 import { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, TimeSpan, type xy } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import { describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { measure } from "@/lineplot/measure/aether";
@@ -46,8 +46,18 @@ const texts = (recorder: canvasTest.Recorder): string[] =>
     .filter((c) => c.op === "fillText")
     .map((c) => String(c.args[0]));
 
-const mount = (relative: boolean, broken = false) => {
-  const recorder = canvasTest.record();
+const arcs = (recorder: canvasTest.Recorder): number =>
+  recorder.upper2d.calls.filter((c) => c.op === "arc").length;
+
+// The pointer over the measure, over another component, or off the canvas.
+type Pointer = "measure" | "other" | null;
+
+const mount = (
+  relative: boolean,
+  broken = false,
+  pointer: Pointer = null,
+  recorder: canvasTest.Recorder = canvasTest.record(),
+) => {
   const h = renderAether(Requestor, {
     state: {},
     theming: { theme: theme.themeZ.parse(theme.SYNNAX_DARK), fontURLs: [] },
@@ -59,12 +69,17 @@ const mount = (relative: boolean, broken = false) => {
         state: {
           one: { x: 300, y: 150 },
           two: { x: 100, y: 50 },
-          hover: null,
           relative,
         },
       },
     },
   });
+  if (pointer === "measure") h.point({ x: 300, y: 150 });
+  else if (pointer === "other")
+    h.providers.render?.pointer.set({
+      position: { x: 300, y: 150 },
+      target: ["other"],
+    });
   const one = point(
     { x: 0.75, y: 0.75 },
     { x: Number(TimeSpan.seconds(10).valueOf()), y: 0 },
@@ -89,8 +104,40 @@ describe("Measure", () => {
     expect(canvasTest.fontOf(mount(false).recorder, "-1")).toContain("Inter Tabular");
   });
 
+  it("should keep each label clear of its value whatever width the font gives", () => {
+    // Digits measure much wider than letters, as no single width a character can hold.
+    const width = (value: string, font: string): number =>
+      value.length * (font.includes("Tabular") ? 20 : 8);
+    const recorder = canvasTest.record();
+    vi.spyOn(recorder.text, "width").mockImplementation(width);
+    mount(false, false, null, recorder);
+    const rows = canvasTest.labeledValues(recorder);
+    expect(rows.map(({ label }) => label.text)).toEqual(
+      expect.arrayContaining(["ΔX", "ΔY", "Slope", "X", "Y"]),
+    );
+    rows.forEach(({ label, value }) =>
+      expect(label.x + width(label.text, label.font)).toBeLessThanOrEqual(
+        value.x - width(value.text, value.font),
+      ),
+    );
+  });
+
   it("should label a point with its time from zero on a relative axis", () => {
     expect(mount(true).texts).toContain("T+10.000 s");
+  });
+
+  describe("hover", () => {
+    it("should circle the point nearest the pointer over the plot", () => {
+      expect(arcs(mount(false, false, "measure").recorder)).toBeGreaterThan(
+        arcs(mount(false).recorder),
+      );
+    });
+
+    it("should circle no point for a pointer over another component", () => {
+      expect(arcs(mount(false, false, "other").recorder)).toBe(
+        arcs(mount(false).recorder),
+      );
+    });
   });
 
   describe("across a closed break", () => {

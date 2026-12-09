@@ -24,11 +24,12 @@ import (
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -94,14 +95,7 @@ var _ = Describe("Delete by key and by name", func() {
 	}
 	createTask := func(ctx SpecContext, chs ...channel.Key) task.Task {
 		GinkgoHelper()
-		dev := device.Device{
-			Key:      UniqueChannelName(),
-			Rack:     layer.Rack.EmbeddedKey,
-			Name:     "plc",
-			Make:     "modbus",
-			Model:    "modbus",
-			Location: "127.0.0.1:502",
-		}
+		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 		entries := make([]any, len(chs))
 		for i, ch := range chs {
 			entries[i] = map[string]any{
@@ -117,7 +111,7 @@ var _ = Describe("Delete by key and by name", func() {
 			Config: msgpack.EncodedJSON{"device": dev.Key, "channels": entries},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := layer.Device.NewWriter(tx).Create(ctx, &dev); err != nil {
+			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
 				return err
 			}
 			return layer.Task.NewWriter(tx).Create(ctx, &tsk)
@@ -206,7 +200,7 @@ var _ = Describe("Delete by key and by name", func() {
 			signer := svctestutil.NewSigner()
 			lic := svctestutil.NewLicense()
 			limited = MustOpenContext(
-				svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+				svclayer.Open(ctx, node, service.LayerConfig{
 					License: license.ServiceConfig{
 						Key:     signer.Sign(lic),
 						Anchors: signer.Anchors,

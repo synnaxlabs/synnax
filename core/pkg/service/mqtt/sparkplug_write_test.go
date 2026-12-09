@@ -22,8 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -56,7 +56,7 @@ var _ = Describe("Sparkplug B write targets", func() {
 	var (
 		broker  *testBroker
 		rackKey rack.Key
-		dev     device.Device
+		dev     mqttbroker.Broker
 		factory driver.Factory
 		node    *testEdgeNode
 	)
@@ -64,7 +64,7 @@ var _ = Describe("Sparkplug B write targets", func() {
 	BeforeEach(func(ctx SpecContext) {
 		broker = startBroker(0)
 		rackKey = createRack(ctx)
-		dev = createBrokerDevice(ctx, rackKey, broker.port, nil)
+		dev = createBroker(ctx, rackKey, broker.port)
 		factory = newFactory(64)
 		node = startEdgeNode(broker, "plant", "line1")
 	})
@@ -308,6 +308,7 @@ var _ = Describe("Sparkplug B write targets", func() {
 	Describe("Errors while running", func() {
 		It("Should count a value that does not fit its data type and keep running",
 			func(ctx SpecContext) {
+				factory = newShortHoldFactory()
 				ch := createVirtual(ctx, telem.Int32T)
 				t := start(ctx, writeConfig(dev, tagTarget(
 					"plant", "line1", "", "level", "int8", ch,
@@ -330,7 +331,7 @@ var _ = Describe("Sparkplug B write targets", func() {
 					g.Expect(node.received()).ToNot(BeEmpty())
 					g.Expect(taskStatus(ctx, t).Variant).
 						To(Equal(status.VariantSuccess))
-				}, 2*driver.SkipHold, 100*time.Millisecond)
+				}, 4*shortSkipHold, 100*time.Millisecond)
 				Expect(metrics()).To(HaveEach(HaveField(
 					"Value", Equal(&pb.Payload_Metric_IntValue{IntValue: 100}),
 				)))

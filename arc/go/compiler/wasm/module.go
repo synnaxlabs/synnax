@@ -283,9 +283,7 @@ func (m *Module) writeCodeSection() {
 	writeUnsignedLEB128(&section, uint64(len(m.functions)))
 	for _, fn := range m.functions {
 		var code bytes.Buffer
-		// Write local declarations
 		if len(fn.Locals) > 0 {
-			// Group locals by type for efficiency
 			grouped := groupLocalsByType(fn.Locals)
 			writeUnsignedLEB128(&code, uint64(len(grouped)))
 			for _, group := range grouped {
@@ -305,7 +303,6 @@ func (m *Module) writeCodeSection() {
 
 func (m *Module) writeDataSection() {
 	var section bytes.Buffer
-	// Number of data segments
 	writeUnsignedLEB128(&section, uint64(len(m.data)))
 	for _, seg := range m.data {
 		// Memory index (always 0 for single memory)
@@ -314,7 +311,6 @@ func (m *Module) writeDataSection() {
 		section.WriteByte(byte(OpI32Const))
 		writeSignedLEB128(&section, int64(seg.Offset))
 		section.WriteByte(byte(OpEnd))
-		// Data length and bytes
 		writeUnsignedLEB128(&section, uint64(len(seg.Bytes)))
 		section.Write(seg.Bytes)
 	}
