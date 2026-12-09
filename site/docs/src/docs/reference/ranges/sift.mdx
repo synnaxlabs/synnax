@@ -30,7 +30,7 @@ Before you start, get the address of your Sift gRPC API, such as
 `grpc-api.siftstack.com:443`, and a Sift API key. Synnax keeps the API key as a secret,
 never in plain text.
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the [devices toolbar](/reference/hardware/devices#devices-toolbar), click
@@ -70,6 +70,30 @@ sift = client.sift.environments.create(
 
 An environment uses TLS unless you pass
 `transport=sy.sift.environment.PlaintextTransport()`.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+import { Synnax } from "@synnaxlabs/client";
+
+const client = new Synnax();
+
+const apiKey = await client.secrets.create({
+  name: "Sift API key",
+  source: "stored",
+  value: "<your-sift-api-key>",
+});
+const [rack] = await client.racks.retrieve({ embedded: true, integrations: "sift" });
+const sift = await client.sift.environments.create({
+  name: "Sift",
+  rack: rack.key,
+  address: { host: "grpc-api.siftstack.com", port: 443 },
+  apiKey: apiKey.key,
+});
+```
+
+An environment uses TLS unless you pass `transport: { type: "plaintext" }`.
 
   </Fragment>
 </Client.Tabs>

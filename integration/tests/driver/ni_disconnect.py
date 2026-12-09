@@ -28,6 +28,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import synnax as sy
+from framework.test_case import TestCase
 from framework.utils import hold
 from tests.driver import ni_syscfg
 from tests.driver.ni_read import NIDigitalRead, NIReadCurrentVoltage
@@ -244,15 +245,9 @@ def _delete_replaced_device(
         client.ni.devices.delete([key])
 
 
-class _NIReadDisconnectMixin[ReadTaskT: ReadTask](ReadTaskCase[ReadTaskT]):
-    """Reset + remove/re-add disconnect test logic for read tasks.
-
-    Subclasses set ``disconnect_device`` to the NI MAX alias of the device
-    to reset and remove (e.g. "E101Mod4").
-
-    The device deletion is wrapped in try/finally so that the NI MAX config
-    is always restored, even if the status wait times out.
-    """
+class _DisconnectDevice(TestCase):
+    """Names the NI MAX alias of the device that a disconnect case resets and removes,
+    and deletes the device that re-adding it replaced."""
 
     disconnect_device: str
     _original: sy.ni.device.Device | None = None
@@ -265,6 +260,19 @@ class _NIReadDisconnectMixin[ReadTaskT: ReadTask](ReadTaskCase[ReadTaskT]):
             _delete_replaced_device(
                 self.client, self.disconnect_device, self._original.key
             )
+
+
+class _NIReadDisconnectMixin[ReadTaskT: ReadTask](
+    _DisconnectDevice, ReadTaskCase[ReadTaskT]
+):
+    """Reset + remove/re-add disconnect test logic for read tasks.
+
+    Subclasses set ``disconnect_device`` to the NI MAX alias of the device
+    to reset and remove (e.g. "E101Mod4").
+
+    The device deletion is wrapped in try/finally so that the NI MAX config
+    is always restored, even if the status wait times out.
+    """
 
     def run(self) -> None:
         assert self.tsk is not None
@@ -333,7 +341,7 @@ class NIDigitalReadDisconnect(
     disconnect_device = "E102Mod3"
 
 
-class _NIWriteDisconnectMixin[TaskT: Task](WriteTaskCase[TaskT]):
+class _NIWriteDisconnectMixin[TaskT: Task](_DisconnectDevice, WriteTaskCase[TaskT]):
     """Reset + remove/re-add disconnect test logic for write tasks.
 
     Subclasses set ``disconnect_device`` to the NI MAX alias of the device
@@ -342,18 +350,6 @@ class _NIWriteDisconnectMixin[TaskT: Task](WriteTaskCase[TaskT]):
     The device deletion is wrapped in try/finally so that the NI MAX config
     is always restored, even if the status wait times out.
     """
-
-    disconnect_device: str
-    _original: sy.ni.device.Device | None = None
-
-    def teardown(self) -> None:
-        # The Core refuses to delete a device that a task uses, so this runs after the
-        # parent deletes the task.
-        super().teardown()
-        if self._original is not None:
-            _delete_replaced_device(
-                self.client, self.disconnect_device, self._original.key
-            )
 
     def run(self) -> None:
         assert self.tsk is not None
