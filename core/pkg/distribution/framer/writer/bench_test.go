@@ -419,6 +419,18 @@ func benchRelayDelay(b *testing.B, period time.Duration) {
 		delays = append(delays, time.Since(start))
 	}
 	b.StopTimer()
+	maxAt, rest := 0, time.Duration(0)
+	for i, d := range delays {
+		if d > delays[maxAt] {
+			maxAt = i
+		}
+		if i > 0 {
+			rest = max(rest, d)
+		}
+	}
+	b.ReportMetric(float64(maxAt), "max-at-write")
+	b.ReportMetric(float64(delays[0].Microseconds()), "first-µs")
+	b.ReportMetric(float64(rest.Microseconds()), "p100-after-first-µs")
 	slices.Sort(delays)
 	b.ReportMetric(float64(delays[len(delays)/2].Microseconds()), "p50-µs")
 	b.ReportMetric(float64(delays[len(delays)*99/100].Microseconds()), "p99-µs")

@@ -33,6 +33,7 @@ jobs:
           (nproc || sysctl -n hw.ncpu); df -h "$RUNNER_TEMP"
           (sysctl -n machdep.cpu.brand_string || lscpu | head -15) 2>/dev/null || true
       - name: Parallel fsync
+        if: false
         working-directory: cesium
         env:
           TMPDIR: ${{ runner.temp }}
@@ -40,6 +41,7 @@ jobs:
           go test -run '^$' -bench 'BenchmarkParallelFsync' -benchtime 100x -count 5 . |
           grep Bench
       - name: Concurrent sync with the sync probe
+        if: false
         working-directory: cesium
         env:
           TMPDIR: ${{ runner.temp }}
@@ -47,6 +49,7 @@ jobs:
           go test -run '^$' -bench 'BenchmarkSyncTail' -benchtime 2000x -count 5
           -timeout 60m . | grep Bench
       - name: Concurrent sync, both layouts
+        if: false
         working-directory: cesium
         env:
           TMPDIR: ${{ runner.temp }}
