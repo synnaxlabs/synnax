@@ -19,7 +19,6 @@ import { NI } from "@/feature/ni";
 import { Rack } from "@/feature/rack";
 import { Sift } from "@/feature/sift";
 import { Task } from "@/feature/task";
-import { FLAGS } from "@/flags";
 import { FileBrowser } from "@/platform/file-browser";
 import { Notifications } from "@/platform/notifications";
 import { Panel } from "@/platform/panel";
@@ -30,7 +29,7 @@ const NOTIFICATIONS: Notifications.Notification[] = [
   ...EtherCAT.Slave.NOTIFICATIONS,
   ...Device.NOTIFICATIONS,
   ...NI.Device.NOTIFICATIONS,
-  ...(FLAGS.typedLabJackDevices ? LabJack.Device.NOTIFICATIONS : []),
+  ...LabJack.Device.NOTIFICATIONS,
   ...Version.NOTIFICATIONS,
 ];
 
@@ -46,9 +45,7 @@ const RULES: Notifications.Rules = {
   can_bus: HARDWARE_RULE,
   http_server: HARDWARE_RULE,
   kafka_cluster: HARDWARE_RULE,
-  labjack_device: FLAGS.typedLabJackDevices
-    ? LabJack.Device.NOTIFICATION_RULE
-    : HARDWARE_RULE,
+  labjack_device: LabJack.Device.NOTIFICATION_RULE,
   modbus_server: HARDWARE_RULE,
   mqtt_broker: HARDWARE_RULE,
   ni_chassis: HARDWARE_RULE,
@@ -61,12 +58,21 @@ const RULES: Notifications.Rules = {
   device: Device.NOTIFICATION_RULE,
   ni_device: NI.Device.NOTIFICATION_RULE,
   rack: Rack.NOTIFICATION_RULE,
-  task: Task.createNotificationRule(Device.INTEGRATIONS, [
-    FileBrowser.TASK_TYPE,
-    HTTP.Device.SCAN_TYPE,
-    Kafka.Device.SCAN_TYPE,
-    MQTT.Device.SCAN_TYPE,
-  ]),
+  task: Task.createNotificationRule(
+    [
+      ...Task.createScanners(
+        Device.INTEGRATIONS.filter(({ make }) => make !== NI.Device.MAKE),
+      ),
+      NI.Device.SCANNER,
+      LabJack.Device.SCANNER,
+    ],
+    [
+      FileBrowser.TASK_TYPE,
+      HTTP.Device.SCAN_TYPE,
+      Kafka.Cluster.SCAN_TYPE,
+      MQTT.Device.SCAN_TYPE,
+    ],
+  ),
 };
 
 const KEY_RULES: Notifications.KeyRules = Sift.NOTIFICATION_KEY_RULES;

@@ -15,7 +15,6 @@ cc_library(
     srcs = [
         "synnax.cpp",
         "transport.cpp",
-        "//client/cpp/version",
     ],
     hdrs = [
         "synnax.h",
@@ -60,9 +59,11 @@ cc_library(
         "//client/cpp/tcp/server",
         "//client/cpp/udp:client",
         "//client/cpp/udp/socket",
+        "//client/cpp/version",
         "//core/pkg/transport/grpc:api_grpc",
         "//freighter/cpp:freighter",
         "//freighter/cpp/grpc",
+        "//freighter/cpp/grpc:keepalive",
         "//x/cpp/env",
         "//x/cpp/errors",
         "//x/cpp/json",

@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -170,6 +171,7 @@ class Case(HardwareCase):
         self._test_opcua_server_keys = []
         self._test_modbus_server_keys = []
         self._test_can_bus_keys = []
+        self._test_http_server_keys = []
         self._test_task_keys = []
         self._test_icd_keys = []
 
@@ -337,3 +339,27 @@ class TestTrackTestModbusServers:
             case.delete_test_servers()
         case.teardown()
         assert servers.deleted == [keys, keys]
+
+
+class TestDeleteTestHTTPServers:
+    """Deletes the given tasks, then the tracked HTTP servers."""
+
+    def test_should_delete_the_tasks_before_the_tracked_servers(self) -> None:
+        calls: list[tuple[str, list[Any]]] = []
+        client = SimpleNamespace(
+            tasks=SimpleNamespace(delete=lambda keys: calls.append(("task", keys))),
+            http=SimpleNamespace(
+                servers=SimpleNamespace(
+                    delete=lambda keys: calls.append(("server", list(keys)))
+                )
+            ),
+        )
+        servers = [uuid.uuid4(), uuid.uuid4()]
+        task = uuid.uuid4()
+        case = _Case(client)
+        case._test_http_server_keys = []
+        case.track_test_http_servers(servers)
+        case.delete_test_http_servers([task])
+        assert calls == [("task", [task]), ("server", servers)]
+        case.delete_test_http_servers([])
+        assert calls == [("task", [task]), ("server", servers)]

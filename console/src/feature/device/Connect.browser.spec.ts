@@ -21,7 +21,8 @@ import {
   STATUS_ENTRY,
 } from "@/feature/ethercat/testutil";
 import { LabJack } from "@/feature/labjack";
-import { createRunningRack, createTestDevice } from "@/platform/device/testutil";
+import { NI } from "@/feature/ni";
+import { createRunningRack } from "@/platform/device/testutil";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
 import { createTaskStatus } from "@/platform/task/testutil";
 
@@ -31,11 +32,13 @@ const open = async (params: Device.ConnectModalParams = {}) =>
   await renderModalOpener(Device.useConnectModal, [params], { client });
 
 const createLabJackDevice = async (rackKey: rack.Key) =>
-  await createTestDevice(client, {
-    configured: false,
-    name: uniqueName("t7"),
-    make: LabJack.Device.MAKE,
+  await client.labjack.devices.create({
     rack: rackKey,
+    name: uniqueName("t7"),
+    serial: Math.floor(Math.random() * 400_000) * 10_000 + 7,
+    connection: "LJM_ctUSB",
+    model: "t7",
+    ports: { model: "t7" },
   });
 
 describe("Device.useConnectModal", () => {
@@ -47,7 +50,8 @@ describe("Device.useConnectModal", () => {
       });
       await open({ rack: rack.key });
       const reasons = await screen.findAllByText("Driver not running");
-      expect(reasons).toHaveLength(Device.INTEGRATIONS.length);
+      // LabJack lists from its typed device table, outside INTEGRATIONS.
+      expect(reasons).toHaveLength(Device.INTEGRATIONS.length + 1);
     });
 
     it("should name only the integrations the scoped Driver does not run", async () => {
@@ -80,11 +84,11 @@ describe("Device.useConnectModal", () => {
 
   describe("find", () => {
     it("should list only the scoped rack's hardware and configure it in place", async () => {
-      const scoped = await createRunningRack(client, "labjack");
-      const other = await createRunningRack(client, "labjack");
+      const scoped = await createRunningRack(client, LabJack.Device.INTEGRATION_KEY);
+      const other = await createRunningRack(client, LabJack.Device.INTEGRATION_KEY);
       const found = await createLabJackDevice(scoped.key);
       const hidden = await createLabJackDevice(other.key);
-      await open({ integration: "labjack", rack: scoped.key });
+      await open({ integration: LabJack.Device.INTEGRATION_KEY, rack: scoped.key });
       await screen.findByText(found.name);
       expect(screen.queryByText(hidden.name)).toBeNull();
       expect(screen.queryByText(other.name)).toBeNull();
@@ -111,20 +115,20 @@ describe("Device.useConnectModal", () => {
 
     it("should explain a scoped Driver that does not run the integration", async () => {
       const rack = await createRunningRack(client, "opc");
-      await open({ integration: "labjack", rack: rack.key });
+      await open({ integration: "ni", rack: rack.key });
       expect(
-        await screen.findByText(`${rack.name} does not have LabJack enabled`),
+        await screen.findByText(`${rack.name} does not have NI enabled`),
       ).toBeTruthy();
     });
 
     it("should turn on a scanner that is off", async () => {
-      const rack = await createRunningRack(client, "labjack");
+      const rack = await createRunningRack(client, "ni");
       const scanner = await rack.createTask({
-        name: uniqueName("labjack_scan"),
-        type: LabJack.Device.SCAN_TYPE,
+        name: uniqueName("ni_scan"),
+        type: NI.Device.HARDWARE.scanType,
         config: { disabled: true },
       });
-      await open({ integration: "labjack", rack: rack.key });
+      await open({ integration: "ni", rack: rack.key });
       await screen.findByText("Scanning is off on this Driver");
       fireEvent.click(findButton("Turn on"));
       await waitFor(async () => {
@@ -134,10 +138,10 @@ describe("Device.useConnectModal", () => {
     });
 
     it("should show why a scanner failed", async () => {
-      const rack = await createRunningRack(client, "labjack");
+      const rack = await createRunningRack(client, "ni");
       const scanner = await rack.createTask({
-        name: uniqueName("labjack_scan"),
-        type: LabJack.Device.SCAN_TYPE,
+        name: uniqueName("ni_scan"),
+        type: NI.Device.HARDWARE.scanType,
         config: {},
       });
       await client.statuses.set(
@@ -145,14 +149,14 @@ describe("Device.useConnectModal", () => {
           owner: task.resourceID(scanner.key),
           variant: "error",
           message: "Failed to start scan task",
-          description: "LJM library not found",
+          description: "NI-DAQmx not found",
           details: { rack: rack.key },
         }),
       );
-      await open({ integration: "labjack", rack: rack.key });
+      await open({ integration: "ni", rack: rack.key });
       await screen.findByText("Failed to start scan task");
-      expect(screen.getByText("LJM library not found")).toBeTruthy();
-      expect(screen.queryByText("Looking for LabJack hardware")).toBeNull();
+      expect(screen.getByText("NI-DAQmx not found")).toBeTruthy();
+      expect(screen.queryByText("Looking for NI hardware")).toBeNull();
     });
   });
 });

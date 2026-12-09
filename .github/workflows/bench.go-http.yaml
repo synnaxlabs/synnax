@@ -1,0 +1,118 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Compares the latency of a Freighter unary echo route served from the base and from the
+# head on one runner. The servers, load generator, and scripts come from the ref the
+# workflow runs on. A ref whose router is an http.Handler serves HTTP/1.1, h2c, and
+# HTTP/2 over TLS through net/http. Any other ref serves HTTP/1.1 through Fiber. The
+# job writes the median P50, P99, and P100 of each case to the job summary.
+
+name: Bench - Go HTTP
+
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: The branch to compare the head against
+        required: false
+        type: string
+        default: main
+      head:
+        description: The branch to measure
+        required: true
+        type: string
+      rounds:
+        description: The number of times each server runs, in alternating order
+        required: false
+        type: number
+        default: 8
+      calls:
+        description: The number of measured calls in each case of a round
+        required: false
+        type: number
+        default: 20000
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: Bench
+    runs-on: ubuntu-build-bot
+    timeout-minutes: 90
+    steps:
+      - name: Checkout the bench
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: bench
+          sparse-checkout: |
+            .github/bench
+            .github/scripts
+          persist-credentials: false
+
+      # Only people who can push to this repository can create its branches, so the
+      # job never runs code from a fork.
+      - name: Clone the base and the head
+        env:
+          BASE: ${{ inputs.base }}
+          HEAD: ${{ inputs.head }}
+        run: |
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          for pair in "base=$BASE" "head=$HEAD"; do
+            side=${pair%%=*}
+            ref=${pair#*=}
+            if ! git ls-remote --exit-code --heads "$remote" "refs/heads/$ref" \
+              >/dev/null; then
+              echo "::error::$side must name a branch of this repository: $ref"
+              exit 1
+            fi
+            rm -rf "$side"
+            git clone --quiet --depth 1 --no-tags --branch "$ref" "$remote" "$side"
+          done
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: head/x/go/go.mod
+          cache: false
+
+      - name: Build
+        run: |
+          out="$RUNNER_TEMP/bench"
+          mkdir -p "$out"
+          for side in base head; do
+            variant=fiber
+            if grep -q 'func (r \*Router) ServeHTTP' \
+              "$side/freighter/go/http/router.go"; then
+              variant=nethttp
+            fi
+            echo "$variant" > "$out/$side-variant"
+            mkdir -p "$side/freighter/go/benchserver"
+            cp "bench/.github/bench/http/$variant/main.go" \
+              "$side/freighter/go/benchserver/main.go"
+            go -C "$side/freighter/go" build -o "$out/$side-server" ./benchserver
+          done
+          go -C bench/.github/bench/http/loadgen build -o "$out/loadgen" main.go
+
+      - name: Run
+        env:
+          ROUNDS: ${{ inputs.rounds }}
+          CALLS: ${{ inputs.calls }}
+        run: bench/.github/bench/http/run.sh "$RUNNER_TEMP/bench" "$ROUNDS" "$CALLS"
+
+      - name: Summarize
+        env:
+          BASE: ${{ inputs.base }}
+          HEAD: ${{ inputs.head }}
+        run: |
+          {
+            echo "## Go HTTP latency: \`$BASE\` against \`$HEAD\`"
+            echo
+            python3 bench/.github/scripts/summarize_go_http_bench.py "$RUNNER_TEMP/bench/results.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
