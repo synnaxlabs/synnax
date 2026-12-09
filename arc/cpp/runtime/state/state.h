@@ -15,7 +15,6 @@
 #include <limits>
 #include <memory>
 #include <string>
-#include <tuple>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -238,10 +237,9 @@ public:
     /// stamp, reusing its buffer. Nodes with no input time to copy use it.
     void stamp_cycle(x::telem::TimeStamp now, size_t output_idx) const;
 
-    /// Reads buffered data and time series from a channel. Returns (data, time, ok).
-    /// time holds the time series of each clock that the data series carry.
-    [[nodiscard]] std::tuple<x::telem::MultiSeries, x::telem::MultiSeries, bool>
-    read_series(types::ChannelKey key) const;
+    /// @brief returns the buffered reads of a channel: its data series, the time series
+    /// of each clock they carry, and the ingest number of the first data series.
+    [[nodiscard]] stl::channels::Read read_series(types::ChannelKey key) const;
 
     /// Writes data and time series to a channel buffer.
     void

@@ -35,7 +35,11 @@
 #include "client/cpp/status/status.h"
 #include "client/cpp/tcp/server/server.h"
 #include "client/cpp/udp/socket/socket.h"
-#include "freighter/cpp/grpc/grpc.h"
+#include "freighter/cpp/freighter.h"
+
+namespace freighter::grpc {
+class Pool;
+}
 
 namespace synnax::details {
 struct Transport {
