@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <cstring>
 #include <functional>
 #include <map>
 
@@ -19,6 +18,7 @@
 #include "driver/ni/channel/channels.h"
 #include "driver/ni/channel/verify.h"
 #include "driver/ni/daqmx/mock.h"
+#include "driver/ni/testutil/testutil.h"
 
 namespace driver::ni::channel {
 namespace {
@@ -51,7 +51,7 @@ const std::string TERMINAL_CONFIG_ERROR = "Requested value is not a supported va
 
 /// @brief a DAQmx API for one device that rejects voltage channels with a minimum
 /// below -10 at Verify.
-class FakeAPI final : public daqmx::MockAPI {
+class FakeAPI final : public testutil::ErrorTextAPI {
 public:
     /// @brief the error text that Verify returns for each failure, when set.
     std::string verify_error = RANGE_ERROR;
@@ -110,20 +110,8 @@ public:
         return 0;
     }
 
-    int32 GetExtendedErrorInfo(char buf[], const uInt32 size) override {
-        if (buf == nullptr) return static_cast<int32>(this->error.size() + 1);
-        std::strncpy(buf, this->error.c_str(), size);
-        return 0;
-    }
-
 private:
     std::uintptr_t next_handle = 0;
-    std::string error;
-
-    int32 fail(const std::string &text) {
-        this->error = text;
-        return DAQmxErrorInvalidAttributeValue;
-    }
 };
 
 /// @brief returns a voltage channel config with the given minimum value.
