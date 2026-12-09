@@ -73,19 +73,15 @@ const sourceSpec = (source: telemTest.TestSource<Data>): telem.SeriesSourceSpec 
   valueType: "series",
 });
 
-// Mounts a line whose x is on clock 1 and whose y is on clock 2. The y source serves
-// the read of bounds (extremesKept) from boundsY, and every other read from drawY, as
-// ChannelData serves them from two subscriptions.
-const mount = (drawY: Read, boundsY: Read) => {
+// Mounts a line whose x is on clock 1 and whose y is on clock 2. Each source serves
+// one draw to every read, as ChannelData serves an XY line.
+const mount = (y: Read) => {
   const { gl, calls } = canvasTest.createGL();
   const x = read([10, 20, 30], [1, 2, 3], 1);
   const xSource = telemTest.source<Data>(x.data);
   xSource.time = x.time;
-  const ySource = telemTest.source<Data>(drawY.data);
-  vi.spyOn(ySource, "value").mockImplementation((props?: telem.ValueProps) => {
-    const r = props?.extremesKept === true ? boundsY : drawY;
-    return { data: r.data, status: ySource.status, time: r.time };
-  });
+  const ySource = telemTest.source<Data>(y.data);
+  ySource.time = y.time;
   const recorder = canvasTest.record();
   (recorder as { gl: unknown }).gl = gl;
   recorder.resize(PROPS.region, 1);
@@ -109,35 +105,28 @@ const mount = (drawY: Read, boundsY: Read) => {
 
 const BUFFER_OPS = new Set(["createBuffer", "bufferData", "deleteBuffer"]);
 
-// Returns the buffer calls of a render that follows a render and a read of y bounds,
-// with no new samples between them.
-const buffersOfSecondRender = (drawY: Read, boundsY: Read): string[] => {
-  const m = mount(drawY, boundsY);
-  m.line.render(PROPS);
-  m.line.yBounds({ lower: 0, upper: 100 });
-  const from = m.calls.length;
-  m.line.render(PROPS);
-  return m.calls
-    .slice(from)
-    .map((c) => c.op)
-    .filter((op) => BUFFER_OPS.has(op));
-};
-
 describe("Line on two clocks", () => {
   const Y = [1, 2, 3, 4];
   const Y_SECONDS = [1, 1.5, 2, 2.5];
 
-  it("should make no buffer calls at a render with no new samples", () => {
-    const y = read(Y, Y_SECONDS, 2);
-    expect(buffersOfSecondRender(y, y)).toEqual([]);
-  });
-
   it(
-    "should make no buffer calls at a render with no new samples when the y axis " +
-      "reads its bounds from other series",
+    "should make no buffer calls and build no held series at a render with no new " +
+      "samples after a read of y bounds and a find",
     () => {
+      const m = mount(read(Y, Y_SECONDS, 2));
+      m.line.render(PROPS);
+      const from = m.calls.length;
+      const alloc = vi.spyOn(Series, "alloc");
+      m.line.yBounds({ lower: 0, upper: 100 });
+      m.line.findByXValue(PROPS, 20);
+      m.line.render(PROPS);
+      expect(alloc).not.toHaveBeenCalled();
+      alloc.mockRestore();
       expect(
-        buffersOfSecondRender(read(Y, Y_SECONDS, 2), read(Y, Y_SECONDS, 2)),
+        m.calls
+          .slice(from)
+          .map((c) => c.op)
+          .filter((op) => BUFFER_OPS.has(op)),
       ).toEqual([]);
     },
   );
