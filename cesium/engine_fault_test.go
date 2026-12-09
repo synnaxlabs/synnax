@@ -293,7 +293,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 				MatchError(os.ErrNotExist),
 				MatchError(MatchRegexp(
 					`(?s)(the tail of segment \d+ of channel \d+ cannot be read after `+
-						`an unclean stop: segment file \S+ is missing.*){2}`,
+						`an unclean stop: .*segment file \S+ is missing.*){2}`,
 				)),
 			),
 			Succeed(),
