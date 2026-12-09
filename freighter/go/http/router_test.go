@@ -52,6 +52,16 @@ var _ = Describe("Router", func() {
 				Expect(cfg.Validate()).To(Succeed())
 			})
 
+			It("should reject a config without a positive request size limit", func() {
+				cfg := fhttp.RouterConfig{
+					Errors:           errorCodec(),
+					StreamPartSize:   1024,
+					RequestSizeLimit: -1,
+				}
+				Expect(cfg.Validate()).
+					To(MatchError(ContainSubstring("request_size_limit")))
+			})
+
 			It("should reject a config without a positive part size", func() {
 				cfg := fhttp.RouterConfig{Errors: errorCodec(), StreamPartSize: -1}
 				Expect(cfg.Validate()).
@@ -82,6 +92,14 @@ var _ = Describe("Router", func() {
 		})
 
 		Describe("Override", func() {
+			It("should take the request size limit of the override when set", func() {
+				base := fhttp.RouterConfig{RequestSizeLimit: 10}
+				Expect(base.Override(fhttp.RouterConfig{RequestSizeLimit: 20}).
+					RequestSizeLimit).To(Equal(int64(20)))
+				Expect(base.Override(fhttp.RouterConfig{}).RequestSizeLimit).
+					To(Equal(int64(10)))
+			})
+
 			It(
 				"should fill StreamWriteDeadline from the override when receiver is zero",
 				func() {
