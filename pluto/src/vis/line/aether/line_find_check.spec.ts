@@ -75,7 +75,7 @@ const index = (seconds: number[], clock: number) => {
   ]);
   const src = telemTest.source<Data>([time.bounds, time]);
   src.time = time;
-  src.sorted = true;
+  src.stamps = true;
   return src;
 };
 
