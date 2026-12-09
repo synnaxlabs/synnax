@@ -524,6 +524,7 @@ export const Login = (): ReactElement => {
                         full="x"
                         area
                         readOnly
+                        className={CSS.BE("login", "invite")}
                       />
                     )}
                   </Input.Item>
