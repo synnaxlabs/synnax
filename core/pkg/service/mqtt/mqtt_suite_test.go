@@ -216,6 +216,8 @@ type testBroker struct {
 	keepAlives []uint16
 	// refusing makes the broker refuse each new connection.
 	refusing atomic.Bool
+	// refused counts the connections that the broker refused while refusing was set.
+	refused atomic.Int64
 	// early is a message that the broker publishes as each client subscribes, before it
 	// sends the client its retained messages.
 	early atomic.Pointer[received]
@@ -314,6 +316,7 @@ func (h *connectHook) Provides(b byte) bool { return b == mochi.OnConnect }
 
 func (h *connectHook) OnConnect(cl *mochi.Client, pk packets.Packet) error {
 	if h.broker.refusing.Load() {
+		h.broker.refused.Add(1)
 		return packets.ErrServerUnavailable
 	}
 	if old, ok := h.broker.server.Clients.Get(cl.ID); ok && !old.Net.Inline {

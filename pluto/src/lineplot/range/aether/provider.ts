@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type color, ranger, type Synnax } from "@synnaxlabs/client";
-import { bounds, box, TimeRange, TimeStamp, xy } from "@synnaxlabs/x";
+import { bounds, box, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
@@ -28,6 +28,7 @@ import { ranger as aetherRanger } from "@/ranger/aether";
 import { status } from "@/status/aether";
 import { synnax } from "@/synnax/aether";
 import { theming } from "@/theming/aether";
+import { canvas } from "@/vis/canvas/aether";
 import { Draw2D } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 
@@ -38,7 +39,6 @@ export const selectedStateZ = ranger.payloadZ.extend({
 export type SelectedState = z.infer<typeof selectedStateZ>;
 
 export const providerStateZ = z.object({
-  cursor: xy.xyZ.or(z.null()),
   visible: z.boolean().optional().default(true),
   /** The menu of the hovered range is open, so its tooltip hides. */
   menuOpen: z.boolean().default(false),
@@ -57,6 +57,7 @@ interface InternalState {
   windows: TimeRange[];
   client: Synnax | null;
   render: render.Context;
+  pointer: canvas.PointerContext;
   requestRender: render.Requestor;
   draw: Draw2D;
   runAsync: status.ErrorHandler;
@@ -121,6 +122,7 @@ export class Provider extends aether.Leaf<typeof providerStateZ, InternalState> 
     i.windows ??= [];
     i.render = render.Context.use(ctx);
     i.draw = new Draw2D(i.render.upper2d, theming.use(ctx));
+    i.pointer = canvas.PointerContext.use(ctx);
     i.requestRender = render.useRequestor(ctx);
     i.runAsync = status.useErrorHandler(ctx);
     i.retrieve ??= new flux.Retrieve({
@@ -218,7 +220,8 @@ export class Provider extends aether.Leaf<typeof providerStateZ, InternalState> 
     );
     const count = new Set(packed.map((b) => b.range.key)).size;
     const height = stripHeight(lanes);
-    const { cursor, visible, menuOpen, hovered: shown } = this.state;
+    const { visible, menuOpen, hovered: shown } = this.state;
+    const cursor = i.pointer.at(this.path);
     // A bar changes when its range starts. A running bar enters a view ahead of now
     // when now reaches the start of the view.
     const changes = visible
