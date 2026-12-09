@@ -161,8 +161,7 @@ func bindPprof(mux *http.ServeMux) {
 // read, and when it passes, it cancels the context of a handler that is still running.
 // So the deadline here ends once the body reaches EOF. A body that the handler does not
 // read keeps the deadline while net/http discards it. On HTTP/2, a timer closes the
-// body
-// instead: each stream deadline costs a round trip through the serve loop of its
+// body instead: each stream deadline costs a round trip through the serve loop of its
 // connection.
 func (b *SecureHTTPBranch) boundBodyRead(
 	timeout time.Duration,
