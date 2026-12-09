@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cockroachdb/cmux"
+	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/alamos"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/x/errors"

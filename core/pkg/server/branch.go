@@ -13,7 +13,7 @@ import (
 	"crypto/tls"
 	"net"
 
-	"github.com/cockroachdb/cmux"
+	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/alamos"
 )
 

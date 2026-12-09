@@ -13,9 +13,9 @@ import (
 	"net"
 	"time"
 
-	"github.com/cockroachdb/cmux"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	. "github.com/synnaxlabs/x/testutil"
 )
