@@ -279,7 +279,7 @@ jobs:
           export SYNNAX_TEST_HOST=localhost SYNNAX_TEST_PORT=9876
           out="$RUNNER_TEMP/e2e.jsonl"
           # name:late_us:stall_us:stall_mult:stall_backlog:late_ops:spin_us:resume_div:end:cap:batch
-          variants=("bypass:0:0:0:0:0:0:0:0:0:0")
+          variants=("bypass:0:0:0:0:0:0:0:0:0:0" "late100:100:0:0:0:0:0:0:0:0:0" "late500:500:0:0:0:0:0:0:0:0:0")
           micro="$RUNNER_TEMP/micro.txt"
           for _ in $(seq "$ROUNDS"); do
             taskset -c 2-7 "$RUNNER_TEMP/e2e_bench" 1 direct | grep '^{' \

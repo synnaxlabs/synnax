@@ -13,6 +13,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdlib>
 #include <deque>
 #include <functional>
 #include <iterator>
@@ -619,9 +620,19 @@ class Forwarder {
     }
 
     /// @brief returns true when the queue holds ops past its unpaced ops.
+    static inline const int64_t LATE_NS = [] {
+        const char *v = std::getenv("SYNNAX_BYPASS_LATE_US");
+        return v == nullptr ? int64_t{0} : std::atoll(v) * 1000;
+    }();
     [[nodiscard]] bool late() const {
-        return this->queue_ops.load(std::memory_order_relaxed) >
-               this->unpaced_ops.load(std::memory_order_relaxed);
+        const auto ops = static_cast<int64_t>(
+            this->queue_ops.load(std::memory_order_relaxed) -
+            this->unpaced_ops.load(std::memory_order_relaxed)
+        );
+        if (ops <= 0) return false;
+        if (LATE_NS == 0) return true;
+        const auto cost = this->op_cost.load(std::memory_order_relaxed);
+        return cost == 0 || ops * cost > LATE_NS;
     }
 
     /// @brief waits while the queue is late, as a write to a direct Core writer waits
