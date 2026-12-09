@@ -242,6 +242,9 @@ class Forwarder {
     std::atomic<size_t> unpaced_ops = 0;
     /// @brief the ops at the front of the queue that queued while the Core stalled.
     std::atomic<size_t> stalled_ops = 0;
+    /// @brief true from a stall until the Core finishes its next op. Ops that queue
+    /// while it is true join the stalled ops.
+    std::atomic<bool> stall_open = false;
     /// @brief true once a write waits for space in the budget, until report() reads it.
     std::atomic<bool> waited = false;
     /// @brief true while the forwarder thread waits for an op.
@@ -329,13 +332,10 @@ class Forwarder {
             this->backlog_ops.fetch_add(1, std::memory_order_relaxed);
             this->backlog_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
         }
-        if (this->stalled_ops.load(std::memory_order_relaxed) > 0 &&
-            now.time_since_epoch().count() -
-                    this->progressed.load(std::memory_order_relaxed) >=
-                this->stall().count())
-            this->stalled_ops.fetch_add(1, std::memory_order_relaxed);
+        const bool stalled = this->stall_open.load(std::memory_order_relaxed);
+        if (stalled) this->stalled_ops.fetch_add(1, std::memory_order_relaxed);
         if (!this->reachable || this->backlog_ops.load(std::memory_order_relaxed) > 0 ||
-            this->stalled_ops.load(std::memory_order_relaxed) > 0)
+            stalled)
             this->unpaced_ops.fetch_add(1, std::memory_order_relaxed);
         this->queue_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
         this->queue_ops.fetch_add(1, std::memory_order_relaxed);
@@ -499,6 +499,7 @@ class Forwarder {
         this->backlog_ops = 0;
         this->unpaced_ops = 0;
         this->stalled_ops = 0;
+        this->stall_open = false;
         this->budget->unstrand(this->backlog_bytes.exchange(0));
         this->budget->release(bytes);
     }
@@ -597,6 +598,7 @@ class Forwarder {
                 end.time_since_epoch().count(),
                 std::memory_order_relaxed
             );
+            this->stall_open.store(false, std::memory_order_relaxed);
             const auto cost = this->op_cost.load(std::memory_order_relaxed);
             const auto took = (end - start).count();
             if (cost == 0 || took < this->stall().count())
@@ -682,6 +684,7 @@ class Forwarder {
                 if (STALL_BACKLOG && this->stalled_ops.load() == 0) {
                     this->unpaced_ops = this->queue_ops.load();
                     this->stalled_ops = this->queue_ops.load();
+                    this->stall_open = true;
                 }
                 return;
             }
