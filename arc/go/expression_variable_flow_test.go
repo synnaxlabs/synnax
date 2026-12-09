@@ -49,9 +49,7 @@ var _ = Describe("Expression variables in flows", func() {
 		)
 		defer h.Close(ctx)
 		for range 3 {
-			h.Ingest(100, telem.NewSeriesV(3.0))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 100, telem.NewSeriesV(3.0))
 		}
 		out, _ := h.Flush()
 		series := out.Get(200).Series
@@ -81,9 +79,7 @@ var _ = Describe("Expression variables in flows", func() {
 			)
 			defer h.Close(ctx)
 			for range 2 {
-				h.Ingest(100, telem.NewSeriesV(1.0, 2.0, 3.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(1.0, 2.0, 3.0))
 			}
 			out, _ := h.Flush()
 			series := out.Get(200)
@@ -108,9 +104,7 @@ var _ = Describe("Expression variables in flows", func() {
 			)
 			defer h.Close(ctx)
 			for _, v := range []float64{3, 5} {
-				h.Ingest(100, telem.NewSeriesV(v))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(v))
 			}
 			out, _ := h.Flush()
 			series := out.Get(200)

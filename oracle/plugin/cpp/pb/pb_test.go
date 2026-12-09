@@ -1337,6 +1337,27 @@ var _ = Describe("C++ PB Plugin", func() {
 					ToContain("payload")
 			})
 
+			It("Should translate an optional bytes field only when it is set", func() {
+				source := `
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Frame struct {
+						payload bytes?
+					}
+				`
+				resp := MustGenerate(source, "types", loader, pbPlugin)
+
+				ExpectContent(resp, "proto.gen.h").
+					ToContain(
+						"if (this->payload.has_value()) "+
+							"pb.set_payload(this->payload->data(), this->payload->size());",
+						"if (pb.has_payload()) "+
+							"cpp.payload.emplace(pb.payload().begin(), pb.payload().end());",
+					).
+					ToNotContain("this->payload.data()", "cpp.payload.assign(")
+			})
+
 			It(
 				"Should translate each item of a bytes array with its data and size",
 				func() {
@@ -2068,6 +2089,73 @@ var _ = Describe("C++ PB Plugin", func() {
 						)
 				},
 			)
+
+			It(
+				"Should translate an optional fixed-size uint8 array only when it is set",
+				func() {
+					source := `
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Hash uint8[32]
+
+					Digest struct {
+						hash Hash?
+					}
+				`
+					resp := MustGenerate(source, "types", loader, pbPlugin)
+
+					ExpectContent(resp, "proto.gen.h").
+						ToContain(
+							"if (this->hash.has_value()) "+
+								"pb.set_hash(this->hash->data(), this->hash->size());",
+							"if (pb.has_hash()) std::copy(pb.hash().begin(), "+
+								"pb.hash().end(), cpp.hash.emplace().begin());",
+						).
+						ToNotContain("this->hash.data()", "cpp.hash.begin()")
+				},
+			)
+		})
+
+		Context("C++ field name", func() {
+			DescribeTable(
+				"Should read the C++ member of a field that C++ renames",
+				func(field string, expected ...string) {
+					source := `
+						@cpp output "client/cpp/types"
+						@pb output "core/pkg/service/types/pb"
+
+						Hash uint8[32]
+
+						Thing struct {
+							` + field + `
+						}
+					`
+					resp := MustGenerate(source, "types", loader, pbPlugin)
+					ExpectContent(resp, "proto.gen.h").ToContain(expected...)
+				},
+				Entry(
+					"a map named with a keyword",
+					"default map<string, string>",
+					"for (const auto& [k, v] : this->default_) "+
+						"(*pb.mutable_default_())[k] = v",
+					"for (const auto& [k, v] : pb.default_()) cpp.default_[k] = v;",
+				),
+				Entry(
+					"a map with a C++ name",
+					`labels map<string, string> { @cpp name "tags" }`,
+					"for (const auto& [k, v] : this->tags) "+
+						"(*pb.mutable_labels())[k] = v",
+					"for (const auto& [k, v] : pb.labels()) cpp.tags[k] = v;",
+				),
+				Entry(
+					"a fixed-size byte array named with a keyword",
+					"register Hash",
+					"pb.set_register_(this->register_.data(), this->register_.size())",
+					"std::copy(pb.register_().begin(), pb.register_().end(), "+
+						"cpp.register_.begin());",
+				),
+			)
 		})
 
 		Context("proto include resolution", func() {
@@ -2239,6 +2327,32 @@ var _ = Describe("C++ PB Plugin", func() {
 							// The conversion error must never be dropped.
 							"*pb.mutable_details() = x::json::to_any(*this->details)",
 						)
+				},
+			)
+
+			It(
+				"Should declare each type parameter of a translator as a typename",
+				func() {
+					source := `
+					@cpp output "x/cpp/pair"
+					@pb output "x/go/pair/pb"
+
+					Pair struct<A, B> {
+						first  A
+						second B
+					}
+				`
+					resp := MustGenerate(source, "pair", loader, pbPlugin)
+					ExpectContent(resp, "proto.gen.h").
+						ToContain(
+							"template <typename A, typename B>\n"+
+								"inline std::pair<pb::Pair, x::errors::Error> "+
+								"Pair<A, B>::to_proto() const {",
+							"template <typename A, typename B>\n"+
+								"inline std::pair<Pair<A, B>, x::errors::Error> "+
+								"Pair<A, B>::from_proto(",
+						).
+						ToNotContain("template <typename A, B>")
 				},
 			)
 		})

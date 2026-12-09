@@ -11,94 +11,41 @@ import { box, type runtime, scale, Series, xy } from "@synnaxlabs/x";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { aetherTest } from "@/aether/testutil";
-import { buildStack } from "@/testutil/internal";
+import { buildStack, mountCanvas } from "@/testutil/internal";
 import { canvas } from "@/vis/canvas/aether";
 import { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
 
 const { GL_ENUMS } = canvasTest;
 
-/** Stands in for a transferred canvas, which jsdom does not provide. */
-class FakeCanvas extends EventTarget {
-  height = 0;
-  private _width = 0;
-  private readonly context: unknown;
-  private readonly calls: canvasTest.Call[];
-
-  constructor(context: unknown, calls: canvasTest.Call[] = []) {
-    super();
-    this.context = context;
-    this.calls = calls;
-  }
-
-  get width(): number {
-    return this._width;
-  }
-
-  set width(value: number) {
-    this._width = value;
-    this.calls.push({ op: "set:width", args: [value] });
-  }
-
-  getContext(): unknown {
-    return this.context;
-  }
-}
-
-const teardowns: (() => void)[] = [];
-
-const bootstrap = (gl: unknown, os: runtime.OS = "macOS") => {
-  const glCanvas = new FakeCanvas(gl);
-  const recorder = canvasTest.record();
-  const stack = buildStack({
-    registry: { ...canvas.REGISTRY, [aetherTest.Leaf.TYPE]: aetherTest.Leaf },
-  });
-  teardowns.push(() => stack.driver.delete([aetherTest.ROOT_KEY]));
-  const path = [...stack.basePath, "canvas"];
-  stack.driver.update(path, canvas.Canvas.TYPE, {
-    bootstrap: true,
-    glCanvas,
-    lower2dCanvas: new FakeCanvas(recorder.lower2d, recorder.lower2d.calls),
-    upper2dCanvas: new FakeCanvas(recorder.upper2d, recorder.upper2d.calls),
-    region: box.construct(0, 0, 100, 100),
-    dpr: 1,
-    os,
-  });
-  const statuses = () => stack.providers.status?.state.statuses ?? [];
-  return { glCanvas, recorder, stack, path, statuses };
-};
-
 const mount = (os: runtime.OS = "macOS") => {
-  const returns: Record<string, () => unknown> = {};
-  const { gl, calls } = canvasTest.createGL(returns);
-  const { glCanvas, recorder, stack, path, statuses } = bootstrap(gl, os);
-  const component = stack.driver.find<canvas.Canvas>(path);
-  const { renderCtx } = component;
+  const m = mountCanvas({
+    os,
+    registry: { [aetherTest.Leaf.TYPE]: aetherTest.Leaf },
+  });
+  const { renderCtx } = m.canvas;
   assert(renderCtx != null);
-  const count = (op: string) => calls.filter((c) => c.op === op).length;
+  const count = (op: string) => m.calls.filter((c) => c.op === op).length;
   const lose = (): Event => {
     const event = new Event("webglcontextlost", { cancelable: true });
-    glCanvas.dispatchEvent(event);
+    m.glCanvas.dispatchEvent(event);
     return event;
   };
-  const restore = () => glCanvas.dispatchEvent(new Event("webglcontextrestored"));
-  return {
-    component,
-    renderCtx,
-    recorder,
-    calls,
-    returns,
-    statuses,
-    count,
-    lose,
-    restore,
-  };
+  const restore = () => m.glCanvas.dispatchEvent(new Event("webglcontextrestored"));
+  const statuses = () => m.stack.providers.status?.state.statuses ?? [];
+  return { ...m, renderCtx, statuses, count, lose, restore };
 };
+
+const teardowns: (() => void)[] = [];
 
 const mountBitmap = () => {
   const { gl, calls } = canvasTest.createGL();
   const recorder = canvasTest.record();
-  const ports = canvasTest.stubHandoff([gl, recorder.lower2d, recorder.upper2d]);
+  const ports = canvasTest.stubHandoff([
+    gl,
+    recorder.lower2d.raw,
+    recorder.upper2d.raw,
+  ]);
   const { port1, port2 } = new MessageChannel();
   const frames: render.Frame[] = [];
   let acking = true;
@@ -156,14 +103,16 @@ describe("render.Context", () => {
 
   describe("when the canvas gives no WebGL context", () => {
     it("should bootstrap the canvas without a render context", () => {
-      const { stack, path } = bootstrap(null);
-      const c = stack.driver.find<canvas.Canvas>(path);
+      const { canvas: c } = mountCanvas({ gpuMissing: true });
       expect(c.state).toMatchObject({ bootstrapped: true, gpuMissing: true });
       expect(c.renderCtx).toBeNull();
     });
 
     it("should still update its children", () => {
-      const { stack, path } = bootstrap(null);
+      const { stack, path } = mountCanvas({
+        gpuMissing: true,
+        registry: { [aetherTest.Leaf.TYPE]: aetherTest.Leaf },
+      });
       const child = [...path, "child"];
       stack.driver.update(child, aetherTest.Leaf.TYPE, { value: 1 });
       expect(stack.driver.find<aetherTest.Leaf>(child).state).toEqual({ value: 1 });
@@ -452,12 +401,10 @@ describe("render.Context", () => {
     it("should build new text atlases", () => {
       const { renderCtx, lose, restore } = mount();
       canvasTest.atlasSurface();
-      const props = { font: "12px mono", textColor: "#ffffff" };
-      const atlas = renderCtx.lower2d.atlasRegistry.get(props);
+      const atlas = renderCtx.text.atlas("12px mono", "#ffffff", 1);
       lose();
       restore();
-      expect(renderCtx.lower2d.atlasRegistry.get(props)).not.toBe(atlas);
-      expect(renderCtx.upper2d.atlasRegistry.get(props)).not.toBe(atlas);
+      expect(renderCtx.text.atlas("12px mono", "#ffffff", 1)).not.toBe(atlas);
     });
 
     it("should replace the error status with a success status", () => {
@@ -553,8 +500,9 @@ describe("render.Context", () => {
       const m = mount();
       m.renderCtx.enableStats(true);
       m.renderCtx.upper2d.fillText("a", 0, 0);
-      m.renderCtx.lower2d.strokeText("b", 0, 0);
-      m.renderCtx.upper2d.applyScale(scale.XY.translate(1, 1)).fillText("c", 0, 0);
+      m.renderCtx.lower2d.fillText("b", 0, 0);
+      m.renderCtx.upper2d.setTransform(scale.XY.translate(1, 1));
+      m.renderCtx.upper2d.fillText("c", 0, 0);
       expect(m.renderCtx.stats.read().outside.text).toBe(3);
     });
 
@@ -610,13 +558,13 @@ describe("render.Context", () => {
 
     it("should turn stats on and read them through the canvas method", () => {
       const m = mount();
-      expect(m.component.renderStats({ enabled: true })?.enabled).toBe(true);
+      expect(m.canvas.renderStats({ enabled: true })?.enabled).toBe(true);
       m.renderCtx.loop.set(glRequest());
       vi.advanceTimersToNextFrame();
-      const report = m.component.renderStats({ reset: true });
+      const report = m.canvas.renderStats({ reset: true });
       expect(render.statsReportZ.parse(report)).toEqual(report);
       expect(report?.requests.plot.renders).toBe(1);
-      expect(m.component.renderStats({})?.requests).toEqual({});
+      expect(m.canvas.renderStats({})?.requests).toEqual({});
     });
   });
 });
