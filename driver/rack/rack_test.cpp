@@ -579,4 +579,59 @@ TEST_F(RackTest, SavesRotatedKeyToStateFile) {
     const auto rotated = synnax::Synnax(rotated_conn);
     ASSERT_NIL(rotated.auth->authenticate());
 }
+
+/// @brief it should show an API key warning from the key renewer on the rack status.
+TEST_F(RackTest, ShowsAPIKeyWarningOnRackStatus) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("expiring rack"));
+    // A key from a flag is not saved, so the renewer warns at the renew time, three
+    // seconds in.
+    const auto key = ASSERT_NIL_P(client.api_keys.create(
+        "expiring key",
+        synnax::rack::resource_id(rack.key),
+        x::telem::MINUTE
+    ));
+    const auto conn = test_client_config();
+    auto args = fresh_args({
+        "--host",
+        conn.host,
+        "--port",
+        std::to_string(conn.port),
+        "--api-key",
+        key.token,
+        "--renew-lead",
+        "0.95",
+    });
+    const auto kv = ASSERT_NIL_P(
+        x::kv::JSONFile::open_file({
+            .path = RACK_STATE_PATH,
+            .dir_mode = std::filesystem::perms::owner_all,
+            .file_mode = std::filesystem::perms::owner_read |
+                         std::filesystem::perms::owner_write,
+        })
+    );
+    ASSERT_NIL(kv->set(
+        "remote_info",
+        x::json::json{
+            {"rack_key", rack.key},
+            {"cluster_key", client.connectivity->check().cluster_key}
+        }.dump()
+    ));
+    Rack r;
+    r.start(args, [] {});
+    const auto warned = [&] {
+        const synnax::rack::RetrieveOptions opts{.include_status = true};
+        const auto [remote, err] = client.racks.retrieve(rack.key, opts);
+        return !err && remote.status.has_value() &&
+               remote.status->variant == synnax::status::VARIANT_WARNING &&
+               remote.status->message == "API key expires soon";
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        warned(),
+        std::chrono::seconds(15),
+        std::chrono::milliseconds(100)
+    );
+    ASSERT_NIL(r.stop());
+    ASSERT_NIL(client.api_keys.del({key.key.key}));
+}
 }
