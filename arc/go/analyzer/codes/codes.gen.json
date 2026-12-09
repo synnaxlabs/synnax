@@ -337,11 +337,17 @@
   },
   "E5016": {
     "severity": "error",
+    "message": "unsupported channel",
+    "problem": "The code reads or writes a channel whose data type Arc has no type for, such as bytes.",
+    "example": "frame -> sensor"
+  },
+  "E5017": {
+    "severity": "error",
     "message": "invalid stage or sequence declaration",
     "problem": "Only a named top-level stage or sequence can have parameters. A parameter list cannot be empty.",
     "example": "sequence main {\n    stage hold(limit f64) {\n    }\n}"
   },
-  "E5017": {
+  "E5018": {
     "severity": "error",
     "message": "missing inline",
     "problem": "A stage or sequence that runs in place has no `inline` in front of it. This is an anonymous stage or sequence, or the name of one with no trigger.",

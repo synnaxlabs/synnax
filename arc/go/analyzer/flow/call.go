@@ -41,7 +41,7 @@ func analyzeBodyCall(ctx context.Context[parser.IFunctionContext]) bool {
 	}
 	var (
 		noun   = BodyNoun(body)
-		args   = inputArguments(ctx, ctx.AST)
+		args   = inputArguments(ctx, ctx.AST, body.Type, "")
 		values []symbol.Argument
 		valid  = true
 	)

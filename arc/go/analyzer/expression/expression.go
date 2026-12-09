@@ -728,6 +728,9 @@ func analyzeNamedPrimary(
 		)
 	}
 	if tracksChannelRead(resolved) {
+		if !ctx.KeyOnly {
+			types.CheckChannel(ctx, resolved)
+		}
 		recordChannelRead(ctx.Scope, resolved)
 	}
 }

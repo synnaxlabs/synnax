@@ -4041,8 +4041,8 @@ TEST(ArcFactory, BootConfigureErrorWritesStatus) {
     EXPECT_FALSE(statuses[0].details.running);
 }
 
-/// @brief it should write an error status for a flow over a bytes channel, whose node
-/// output the runtime cannot hold, instead of stopping the Driver.
+/// @brief it should write an error status that names the channel for a flow over a
+/// bytes channel, which the Core does not compile.
 TEST(ArcFactory, BytesFlowWritesAnErrorStatus) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto in = synnax::channel::Channel{
@@ -4076,11 +4076,9 @@ TEST(ArcFactory, BytesFlowWritesAnErrorStatus) {
     ASSERT_EQ(statuses.size(), 1);
     EXPECT_EQ(statuses[0].variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(statuses[0].message, "Failed to configure task");
-    EXPECT_EQ(
-        statuses[0].description,
-        "node on_" + in.name +
-            "_0 output output has type invalid, which has no data type"
-    );
+    const auto &description = statuses[0].description;
+    EXPECT_NE(description.find("E5016"), std::string::npos) << description;
+    EXPECT_NE(description.find("'" + in.name + "'"), std::string::npos) << description;
     EXPECT_FALSE(statuses[0].details.running);
 }
 

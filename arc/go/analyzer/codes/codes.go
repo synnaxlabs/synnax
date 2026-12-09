@@ -702,9 +702,19 @@ sensor -> split() -> {
 		Message:  "channel limit exceeded",
 		Problem:  "A program has more top-level variables than Arc allows.",
 	}
+	// UnsupportedChannel is a read or a write of a channel whose data type has no Arc
+	// type.
+	UnsupportedChannel = diagnostics.Kind{
+		Code:     "E5016",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "unsupported channel",
+		Problem: "The code reads or writes a channel whose data type Arc has no " +
+			"type for, such as bytes.",
+		Example: `frame -> sensor`,
+	}
 	// BodyDeclaration is a stage or sequence declared in a form that is not valid.
 	BodyDeclaration = diagnostics.Kind{
-		Code:     "E5016",
+		Code:     "E5017",
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "invalid stage or sequence declaration",
 		Problem: "Only a named top-level stage or sequence can have parameters. " +
@@ -716,7 +726,7 @@ sensor -> split() -> {
 	}
 	// InlineRequired is a stage or sequence that runs in place with no inline.
 	InlineRequired = diagnostics.Kind{
-		Code:     "E5017",
+		Code:     "E5018",
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "missing inline",
 		Problem: "A stage or sequence that runs in place has no `inline` in front of " +
@@ -829,6 +839,7 @@ var All = []diagnostics.Kind{
 	RoutingName,
 	FlowLoop,
 	ChannelLimit,
+	UnsupportedChannel,
 	BodyDeclaration,
 	InlineRequired,
 	DeclarationAfterStep,
