@@ -11,6 +11,7 @@ package bind_test
 
 import (
 	"context"
+	"math"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -34,9 +35,21 @@ import (
 )
 
 type labelsRequest struct {
-	Labels      []label.Label `json:"labels"`
-	DispatchKey string        `json:"dispatch_key"`
+	Labels      []label.Label  `json:"labels"`
+	DispatchKey string         `json:"dispatch_key"`
+	Data        map[string]any `json:"data"`
+	Names       []resource.ID  `json:"names"`
+	Copies      []resource.ID  `json:"copies"`
 }
+
+var (
+	_ bind.Named = labelsRequest{}
+	_ bind.Copy  = labelsRequest{}
+)
+
+func (r labelsRequest) Named() []resource.ID { return r.Names }
+
+func (r labelsRequest) Sources() []resource.ID { return r.Copies }
 
 type labelsResponse struct {
 	Labels []label.Label `json:"labels"`
@@ -230,15 +243,16 @@ var _ = Describe("Create", func() {
 
 	It("Should return in progress while the same key runs", func(ctx SpecContext) {
 		block, started = make(chan struct{}), make(chan struct{})
-		done := make(chan error)
+		done := make(chan error, 1)
 		go func() {
+			defer GinkgoRecover()
 			_, err := send(ctx, "a")
 			done <- err
 		}()
-		<-started
+		Eventually(started).Should(BeClosed())
 		Expect(send(ctx, "a")).Error().To(MatchError(idempotency.ErrInProgress))
 		close(block)
-		Expect(<-done).To(Succeed())
+		Eventually(done).Should(Receive(BeNil()))
 		MustSucceed(send(ctx, "a"))
 		Expect(creates).To(Equal(1))
 	})
@@ -255,8 +269,8 @@ var _ = Describe("Create", func() {
 			return labelsResponse{}, nil
 		})
 		binder.RejectKeys(other)
-		_, err := client.Send(ctx, other.Address(), labelsRequest{})
-		Expect(err).To(MatchError(validate.ErrValidation))
+		Expect(client.Send(ctx, other.Address(), labelsRequest{})).
+			Error().To(MatchError(validate.ErrValidation))
 		key = ""
 		MustSucceed(client.Send(ctx, other.Address(), labelsRequest{}))
 	})
@@ -266,4 +280,39 @@ var _ = Describe("Create", func() {
 			binder.RejectKeys(noop.UnaryServer[labelsRequest, labelsResponse]{})
 		}).ToNot(Panic())
 	})
+
+	It(
+		"Should replay a request that carries NaN and infinities",
+		func(ctx SpecContext) {
+			req := labelsRequest{
+				Labels: []label.Label{{Name: "a", Color: labelColor}},
+				Data:   map[string]any{"nan": math.NaN(), "inf": math.Inf(1)},
+			}
+			first := MustSucceed(client.Send(ctx, server.Address(), req))
+			req.Labels[0].Key = uuid.Nil()
+			second := MustSucceed(client.Send(ctx, server.Address(), req))
+			Expect(second.Labels).To(Equal(first.Labels))
+			Expect(creates).To(Equal(1))
+		},
+	)
+
+	DescribeTable(
+		"Should need retrieve on what a keyed request reads",
+		func(ctx SpecContext, set func(*labelsRequest, resource.ID)) {
+			hidden := newUser(ctx).ResourceID()
+			req := labelsRequest{Labels: []label.Label{{Name: "a", Color: labelColor}}}
+			set(&req, hidden)
+			Expect(client.Send(ctx, server.Address(), req)).Error().To(denied(
+				u,
+				access.ActionRetrieve,
+				hidden,
+			))
+		},
+		Entry("a named record", func(r *labelsRequest, id resource.ID) {
+			r.Names = []resource.ID{id}
+		}),
+		Entry("a source", func(r *labelsRequest, id resource.ID) {
+			r.Copies = []resource.ID{id}
+		}),
+	)
 })
