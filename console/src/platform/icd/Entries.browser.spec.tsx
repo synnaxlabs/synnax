@@ -109,7 +109,6 @@ const addEntry = async (icdName: string): Promise<HTMLElement> => {
   });
 };
 
-/** @returns the new channel mark of the tree item of the field with name, or null. */
 /**
  * Adds a message from the context menu of an entry that reads no message of the ICD
  * it shares with an entry that reads payload, and checks the added payload.
@@ -133,6 +132,7 @@ const addMessageToUnreadEntry = async (
   });
 };
 
+/** @returns the new channel mark of the tree item of the field with name, or null. */
 const newMark = (name: string): HTMLElement | null =>
   within(screen.getByRole("treeitem", { name: new RegExp(`^${name}`) })).queryByRole(
     "img",
