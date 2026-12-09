@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -48,7 +48,7 @@ var _ = Describe("Calculation records upgrade breaker", func() {
 		Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
 			Set(ctx, windowed)).To(Succeed())
 
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 
 		var c calculation.Calculation
 		Expect(l.Calculation.NewRetrieve().
@@ -81,7 +81,7 @@ var _ = Describe("Calculation records upgrade breaker", func() {
 			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
 				Set(ctx, untyped)).To(Succeed())
 
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 
 			var c calculation.Calculation
 			Expect(l.Calculation.NewRetrieve().
