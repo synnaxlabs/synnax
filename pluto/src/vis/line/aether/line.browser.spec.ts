@@ -7,10 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, color, scale, xy } from "@synnaxlabs/x";
+import {
+  bounds,
+  box,
+  color,
+  MultiSeries,
+  scale,
+  Series,
+  TimeRange,
+  xy,
+} from "@synnaxlabs/x";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { aetherTest } from "@/aether/testutil";
+import type { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { buildStack } from "@/testutil/internal";
 import { canvas } from "@/vis/canvas/aether";
@@ -36,7 +46,33 @@ interface DrawProps {
   y: number[];
   strokeWidth: number;
   dpr?: number;
+  /** The samples that start a new series, so the line joins one series to the next. */
+  splits?: number[];
 }
+
+// seriesSpec returns a source of data cut into series at splits. Each series touches
+// the next in time.
+const seriesSpec = (data: number[], splits: number[]): telem.SeriesSourceSpec => {
+  const starts = [0, ...splits];
+  const series = starts.map(
+    (start, i) =>
+      new Series({
+        data: new Float64Array(data.slice(start, starts[i + 1])),
+        timeRange: new TimeRange(i, i + 1),
+        alignment: BigInt(start),
+      }),
+  );
+  const src = telemTest.source<[bounds.Bounds, MultiSeries]>([
+    bounds.union(series.map((s) => s.bounds)),
+    new MultiSeries(series),
+  ]);
+  return {
+    type: telemTest.TestSource.TYPE,
+    props: { testId: src.id },
+    variant: "source",
+    valueType: "series",
+  };
+};
 
 interface Drawn {
   /** The width of the drawing buffer in device pixels. */
@@ -56,7 +92,7 @@ afterEach(() => {
 
 // Draws a line through the real canvas, its render context, and the line programs,
 // then reads the drawing buffer back.
-const draw = ({ x, y, strokeWidth, dpr = 1 }: DrawProps): Drawn => {
+const draw = ({ x, y, strokeWidth, dpr = 1, splits = [] }: DrawProps): Drawn => {
   const stack = buildStack({
     registry: {
       ...canvas.REGISTRY,
@@ -79,8 +115,8 @@ const draw = ({ x, y, strokeWidth, dpr = 1 }: DrawProps): Drawn => {
   stack.driver.update(hostPath, lineTest.Host.TYPE, {});
   const linePath = [...hostPath, "line"];
   stack.driver.update(linePath, line.Line.TYPE, {
-    x: telemTest.seriesSpec(x),
-    y: telemTest.seriesSpec(y),
+    x: seriesSpec(x, splits),
+    y: seriesSpec(y, splits),
     color: color.construct("#000000"),
     strokeWidth,
   });
@@ -168,6 +204,63 @@ describe("line", () => {
         const drawn = draw({ x, y, strokeWidth: 1 });
         expect(uncoveredOnPath(drawn, x, y)).toEqual([]);
       });
+    });
+
+    describe("dense samples", () => {
+      // A sample every 3 device pixels, the spacing of a plot zoomed in on fast data.
+      const dense = (from: number, to: number, f: (x: number) => number) => {
+        const x: number[] = [];
+        for (let v = from; v <= to; v += 1.5) x.push(v);
+        return { x, y: x.map(f) };
+      };
+
+      it("should keep the coverage of each edge row the same along a flat line", () => {
+        const dpr = 2;
+        const { x, y } = dense(20, 180, () => 50.3);
+        const drawn = draw({ x, y, strokeWidth: 2, dpr });
+        // The middle of the line, clear of the caps.
+        const [from, to] = [60 * dpr, 140 * dpr];
+        const edges: number[] = [];
+        for (let row = 0; row < drawn.height; row++) {
+          const c = drawn.coverage(from, row);
+          if (c > 0 && c < 1) edges.push(row);
+        }
+        expect(edges).toHaveLength(2);
+        for (const row of edges) {
+          const values = new Set<number>();
+          for (let col = from; col < to; col++) values.add(drawn.coverage(col, row));
+          expect([...values]).toEqual([drawn.coverage(from, row)]);
+        }
+      });
+
+      // A split joins two series with a segment between them, and a split one sample
+      // after another leaves a series of one sample between them.
+      it.each([
+        { within: "one series", splits: [] },
+        { within: "two series", splits: [50] },
+        { within: "series of one sample between two", splits: [50, 51] },
+      ])(
+        "should draw a straight line with many samples in $within as with two",
+        ({ splits }) => {
+          const dpr = 2;
+          const f = (v: number) => 0.4 * v + 10.3;
+          const { x, y } = dense(20, 180, f);
+          const many = draw({ x, y, strokeWidth: 2, dpr, splits });
+          const end = x[x.length - 1];
+          const two = draw({ x: [20, end], y: [f(20), f(end)], strokeWidth: 2, dpr });
+          // Two draws of one line may round a pixel one step of 255 apart.
+          const byte = (c: number): number => Math.round(c * 255);
+          const differ: xy.XY[] = [];
+          for (let col = 40 * dpr; col < 160 * dpr; col++)
+            for (let row = 0; row < many.height; row++)
+              if (
+                Math.abs(byte(many.coverage(col, row)) - byte(two.coverage(col, row))) >
+                1
+              )
+                differ.push({ x: col, y: row });
+          expect(differ).toEqual([]);
+        },
+      );
     });
 
     describe("non-finite samples", () => {

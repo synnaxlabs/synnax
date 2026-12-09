@@ -15,6 +15,7 @@ import {
   TimeRange,
   TimeSpan,
   TimeStamp,
+  type xy,
 } from "@synnaxlabs/x";
 
 import { pair } from "@/vis/line/aether/pair";
@@ -117,27 +118,83 @@ const joins = (a: DrawOperation, b: DrawOperation): boolean =>
     a.stretch === b.stretch &&
     a.span.end.beforeEq(b.span.start));
 
+/** The ops of a line in time order, and whether the line joins each op to the next. */
+export interface Chain {
+  ops: DrawOperation[];
+  /** joined[i] is true when the line joins ops[i] to ops[i + 1]. */
+  joined: boolean[];
+}
+
 /**
- * @returns interleaved decimal x and y of the segments joining each op to the next in
- * time, leaving out any segment with a non-finite end. Ops that touch always join. Ops
- * of one clock and one known stretch also join across a gap. Ops that overlap hold the
- * same span twice, so a joining segment would run back in time.
+ * @returns ops in time order, and whether the line joins each op to the next. Ops that
+ * touch always join. Ops of one clock and one known stretch also join across a gap. Ops
+ * that overlap hold the same span twice, so a joining segment would run back in time.
+ * Ops do not join when the last sample of the first or the first sample of the second
+ * is not finite.
  */
-export const bridgeVertices = (ops: DrawOperation[], s: scale.XY): Float32Array => {
-  const vertices: number[] = [];
+export const chain = (ops: DrawOperation[]): Chain => {
   const sorted = ops.toSorted((a, b) => TimeStamp.sort(a.span.start, b.span.start));
-  for (let i = 1; i < sorted.length; i++) {
-    const a = sorted[i - 1];
-    const b = sorted[i];
-    if (!joins(a, b)) continue;
-    const last = Math.max(a.count - 1, 0);
-    const segment = [
-      s.x.pos(Number(a.x.at(a.xOffset + last, true))),
-      s.y.pos(Number(a.y.at(a.yOffset + last, true))),
-      s.x.pos(Number(b.x.at(b.xOffset, true))),
-      s.y.pos(Number(b.y.at(b.yOffset, true))),
-    ];
-    if (segment.every(Number.isFinite)) vertices.push(...segment);
-  }
-  return new Float32Array(vertices);
+  const finite = (op: DrawOperation, i: number): boolean =>
+    Number.isFinite(Number(op.x.at(op.xOffset + i, true))) &&
+    Number.isFinite(Number(op.y.at(op.yOffset + i, true)));
+  const joined = sorted.map((a, i) => {
+    const b = sorted[i + 1];
+    return (
+      b != null && joins(a, b) && finite(a, Math.max(a.count - 1, 0)) && finite(b, 0)
+    );
+  });
+  return { ops: sorted, joined };
+};
+
+/** The count of float32 values of each segment that {@link edgeSegments} returns. */
+export const EDGE_SEGMENT_VALUES = 10;
+
+/**
+ * @returns the segments of a chain that a draw from the samples of one series cannot
+ * hold: the first and last segment of each finite run, and the segment joining each op
+ * to the next. Each segment holds the decimal x and y of the sample before it, of its
+ * start, of its end, and of the sample after it, then 1 if the line goes on to the
+ * sample before it and 1 if it goes on to the sample after it, else 0. A sample the
+ * line does not go on to repeats the end beside it.
+ */
+export const edgeSegments = ({ ops, joined }: Chain, s: scale.XY): Float32Array => {
+  const at = (op: DrawOperation, i: number): xy.XY => ({
+    x: s.x.pos(Number(op.x.at(op.xOffset + i, true))),
+    y: s.y.pos(Number(op.y.at(op.yOffset + i, true))),
+  });
+  const finite = ({ x, y }: xy.XY): boolean => Number.isFinite(x) && Number.isFinite(y);
+  const last = (op: DrawOperation): xy.XY => at(op, Math.max(op.count - 1, 0));
+  // The samples of the line before and after sample j of ops[i], where it goes on.
+  const before = (i: number, j: number): xy.XY | undefined => {
+    if (j > 0) {
+      const p = at(ops[i], j - 1);
+      return finite(p) ? p : undefined;
+    }
+    return joined[i - 1] === true ? last(ops[i - 1]) : undefined;
+  };
+  const after = (i: number, j: number): xy.XY | undefined => {
+    if (j + 1 < ops[i].count) {
+      const p = at(ops[i], j + 1);
+      return finite(p) ? p : undefined;
+    }
+    return joined[i] ? at(ops[i + 1], 0) : undefined;
+  };
+  const values: number[] = [];
+  const push = (start: xy.XY, end: xy.XY, prev?: xy.XY, next?: xy.XY): void => {
+    const b = prev ?? start;
+    const a = next ?? end;
+    values.push(b.x, b.y, start.x, start.y, end.x, end.y, a.x, a.y);
+    values.push(prev == null ? 0 : 1, next == null ? 0 : 1);
+  };
+  ops.forEach((op, i) => {
+    for (const [first, count] of finiteRuns(op)) {
+      const ends = count === 2 ? [first] : [first, first + count - 2];
+      for (const j of ends)
+        push(at(op, j), at(op, j + 1), before(i, j), after(i, j + 1));
+    }
+    if (!joined[i]) return;
+    const j = Math.max(op.count - 1, 0);
+    push(last(op), at(ops[i + 1], 0), before(i, j), after(i + 1, 0));
+  });
+  return new Float32Array(values);
 };

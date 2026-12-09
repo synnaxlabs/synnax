@@ -469,9 +469,11 @@ describe("reduce.Reducer", () => {
     const o = spanned(op(ramp(6), ramp(6)), 0, 6);
     const next = spanned(op(ramp(2, alignment(1, 0)), ramp(2, alignment(1, 0))), 6, 8);
     const ops = new reduce.Reducer().reduce([o, next], "min_max", 4);
-    expect(Array.from(line.bridgeVertices(ops, scale.XY.IDENTITY))).toEqual([
-      5, 5, 0, 0,
-    ]);
+    const values = Array.from(line.edgeSegments(line.chain(ops), scale.XY.IDENTITY));
+    const ends: number[][] = [];
+    for (let i = 0; i < values.length; i += line.EDGE_SEGMENT_VALUES)
+      ends.push(values.slice(i + 2, i + 6));
+    expect(ends).toContainEqual([5, 5, 0, 0]);
   });
 
   it("should keep the clock and stretch of each op it reduces", () => {

@@ -21,7 +21,6 @@ import {
   dynamicWindow,
   Rate,
   type Reduction,
-  scale,
   Series,
   sleep,
   staticWindow,
@@ -62,7 +61,7 @@ const newest = (core: SyntheticCore, key: channel.Key): Series =>
 
 const ns = (t: TimeStamp): number => Number(t.valueOf());
 
-// Returns the separate lines that x and y draw: their ops less the bridges that join
+// Returns the separate lines that x and y draw: their ops less the joins between
 // them.
 const linesOf = (x: telem.ChannelData, y: telem.ChannelData): number => {
   const { data, stretches } = y.value();
@@ -72,7 +71,7 @@ const linesOf = (x: telem.ChannelData, y: telem.ChannelData): number => {
     line.DEFAULT_OVERLAP_THRESHOLD,
     stretches,
   );
-  return ops.length - line.bridgeVertices(ops, scale.XY.IDENTITY).length / 4;
+  return ops.length - line.chain(ops).joined.filter(Boolean).length;
 };
 
 describe("remote", () => {

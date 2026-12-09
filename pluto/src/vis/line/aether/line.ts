@@ -34,10 +34,12 @@ import { status } from "@/status/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
 import {
-  bridgeVertices,
   buildDrawOperations,
+  chain,
   DEFAULT_OVERLAP_THRESHOLD,
   type DrawOperation,
+  EDGE_SEGMENT_VALUES,
+  edgeSegments,
   finiteRuns,
 } from "@/vis/line/aether/draw";
 import FRAG_SHADER from "@/vis/line/aether/frag.glsl?raw";
@@ -161,11 +163,34 @@ const CORNERS = new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]);
 const CORNER_COUNT = CORNERS.length / 2;
 
 // The attribute locations that the vertex shaders fix with layout qualifiers.
-const ATTR = { corner: 0, x0: 1, x1: 2, y0: 3, y1: 4 } as const;
-const SAMPLE_ATTRS = [ATTR.x0, ATTR.x1, ATTR.y0, ATTR.y1];
-
-// Bridge vertices hold the x and y of a start sample, then of an end sample.
-const BRIDGE_STRIDE = 4 * Float32Array.BYTES_PER_ELEMENT;
+const ATTR = {
+  corner: 0,
+  x0: 1,
+  x1: 2,
+  y0: 3,
+  y1: 4,
+  xBefore: 5,
+  yBefore: 6,
+  xAfter: 7,
+  yAfter: 8,
+  joined: 9,
+} as const;
+// The x and the y attributes of the sample before a segment, its start, its end, and
+// the sample after it, in the order of the samples.
+const X_ATTRS = [ATTR.xBefore, ATTR.x0, ATTR.x1, ATTR.xAfter];
+const Y_ATTRS = [ATTR.yBefore, ATTR.y0, ATTR.y1, ATTR.yAfter];
+// The attributes of an edge segment, in the order of its values.
+const EDGE_ATTRS = [
+  ATTR.xBefore,
+  ATTR.yBefore,
+  ATTR.x0,
+  ATTR.y0,
+  ATTR.x1,
+  ATTR.y1,
+  ATTR.xAfter,
+  ATTR.yAfter,
+];
+const EDGE_STRIDE = EDGE_SEGMENT_VALUES * Float32Array.BYTES_PER_ELEMENT;
 
 export class GLProgram extends render.GLProgram {
   private readonly vao: WebGLVertexArrayObject;
@@ -186,10 +211,12 @@ export class GLProgram extends render.GLProgram {
     buffers.gl.bufferData(gl.ARRAY_BUFFER, CORNERS, gl.STATIC_DRAW);
     gl.vertexAttribPointer(ATTR.corner, 2, gl.FLOAT, false, 0, 0);
     gl.enableVertexAttribArray(ATTR.corner);
-    for (const loc of SAMPLE_ATTRS) {
+    for (const loc of [...X_ATTRS, ...Y_ATTRS]) {
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribDivisor(loc, 1);
     }
+    // Only edge segments read joined from a buffer.
+    gl.vertexAttribDivisor(ATTR.joined, 1);
     gl.bindVertexArray(null);
   }
 
@@ -205,8 +232,9 @@ export class GLProgram extends render.GLProgram {
     background: color.Color,
   ): void {
     const { region, dpr } = this.renderCtx;
-    // Two segments overlap where they join, so a line with alpha would draw darker
-    // there. A faded or translucent line is an opaque color instead.
+    // A line that turns back over itself, as min-max data does, draws those pixels
+    // twice, so a line with alpha would draw darker there. A faded or translucent line
+    // is an opaque color instead.
     const alpha = opacity * color.opacity(c);
     this.uniformColor("u_color", alpha === 1 ? c : color.over(c, background, alpha));
     this.uniformFloat("u_half_width", (strokeWidth * dpr) / 2);
@@ -229,54 +257,52 @@ export class GLProgram extends render.GLProgram {
     this.uniformXY("u_offset_aggregate", aggregateOffset);
   }
 
-  /** Draws one quad per segment of each finite run of op. */
+  /**
+   * Draws one quad per segment of each finite run of op that has a segment of the run
+   * on each side. The first and last segment of a run are edge segments.
+   */
   draw(op: DrawOperation): void {
     const { x, y, xOffset, yOffset } = op;
+    this.renderCtx.gl.vertexAttrib2f(ATTR.joined, 1, 1);
     for (const [first, count] of finiteRuns(op)) {
-      this.bindSamples(x, ATTR.x0, ATTR.x1, xOffset + first);
-      this.bindSamples(y, ATTR.y0, ATTR.y1, yOffset + first);
-      this.drawSegments(count - 1);
+      if (count < 4) continue;
+      this.bindSamples(x, X_ATTRS, xOffset + first);
+      this.bindSamples(y, Y_ATTRS, yOffset + first);
+      this.drawSegments(count - 3);
     }
   }
 
-  /**
-   * Draws one segment per four values of vertices: the x and y of its start, then of
-   * its end, as float32.
-   */
-  segments(vertices: Float32Array): void {
+  /** Draws the edge segments that {@link edgeSegments} returns. */
+  segments(values: Float32Array): void {
     const { gl, buffers } = this.renderCtx;
     this.segmentBuffer ??= buffers.gl.createBuffer() ?? undefined;
     if (this.segmentBuffer == null)
       throw new UnexpectedError("Failed to create buffer from WebGL context");
     gl.bindBuffer(gl.ARRAY_BUFFER, this.segmentBuffer);
-    buffers.gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW);
+    buffers.gl.bufferData(gl.ARRAY_BUFFER, values, gl.DYNAMIC_DRAW);
     const size = Float32Array.BYTES_PER_ELEMENT;
-    gl.vertexAttribPointer(ATTR.x0, 1, gl.FLOAT, false, BRIDGE_STRIDE, 0);
-    gl.vertexAttribPointer(ATTR.y0, 1, gl.FLOAT, false, BRIDGE_STRIDE, size);
-    gl.vertexAttribPointer(ATTR.x1, 1, gl.FLOAT, false, BRIDGE_STRIDE, 2 * size);
-    gl.vertexAttribPointer(ATTR.y1, 1, gl.FLOAT, false, BRIDGE_STRIDE, 3 * size);
-    this.drawSegments(vertices.length / 4);
+    EDGE_ATTRS.forEach((loc, i) =>
+      gl.vertexAttribPointer(loc, 1, gl.FLOAT, false, EDGE_STRIDE, i * size),
+    );
+    const joinedOffset = EDGE_ATTRS.length * size;
+    gl.vertexAttribPointer(ATTR.joined, 2, gl.FLOAT, false, EDGE_STRIDE, joinedOffset);
+    gl.enableVertexAttribArray(ATTR.joined);
+    this.drawSegments(values.length / EDGE_SEGMENT_VALUES);
+    gl.disableVertexAttribArray(ATTR.joined);
   }
 
-  // Points the attribute at startLoc at sample of series, and the attribute at endLoc
-  // at the sample after it.
-  private bindSamples(
-    series: Series,
-    startLoc: number,
-    endLoc: number,
-    sample: number,
-  ): void {
+  // Points each attribute of locs at a sample of series, from sample on.
+  private bindSamples(series: Series, locs: number[], sample: number): void {
     const { gl } = this.renderCtx;
     const { glDataType } = series;
     const density = glDataType.density.valueOf();
     gl.bindBuffer(gl.ARRAY_BUFFER, series.glBuffer);
-    for (const [loc, offset] of [
-      [startLoc, sample * density],
-      [endLoc, (sample + 1) * density],
-    ])
+    locs.forEach((loc, i) => {
+      const offset = (sample + i) * density;
       if (glDataType.equals(DataType.UINT8))
         gl.vertexAttribIPointer(loc, 1, gl.UNSIGNED_BYTE, density, offset);
       else gl.vertexAttribPointer(loc, 1, gl.FLOAT, false, density, offset);
+    });
   }
 
   private drawSegments(count: number): void {
@@ -685,14 +711,14 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
         for (let j = 1; j < i && !drawn; j++) drawn = ops[j].y.glDataType.equals(dt);
         if (!drawn) this.drawPass(ctx, ops, dt, dataToDecimalScale, regionTransform);
       }
-      const bridges = bridgeVertices(ops, dataToDecimalScale);
-      if (bridges.length > 0) {
-        const bridgeProg = ctx.getProgram(DataType.FLOAT32);
-        const clearBridgeProg = bridgeProg.setAsActive();
-        bridgeProg.bindState(this.state, this.internal.background);
-        bridgeProg.bindScale(scale.XY.IDENTITY.transform, regionTransform);
-        bridgeProg.segments(bridges);
-        clearBridgeProg();
+      const edges = edgeSegments(chain(ops), dataToDecimalScale);
+      if (edges.length > 0) {
+        const edgeProg = ctx.getProgram(DataType.FLOAT32);
+        const clearEdgeProg = edgeProg.setAsActive();
+        edgeProg.bindState(this.state, this.internal.background);
+        edgeProg.bindScale(scale.XY.IDENTITY.transform, regionTransform);
+        edgeProg.segments(edges);
+        clearEdgeProg();
       }
     } finally {
       gl.bindVertexArray(null);
