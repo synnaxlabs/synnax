@@ -47,6 +47,21 @@ describe("CAN bus queries", async () => {
     });
   });
 
+  describe("useRename", () => {
+    it("should rename the bus and keep its interface", async () => {
+      const bus = await createBus(client, rack.key);
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const { result } = renderHook(() => CAN.Bus.useRename(), { wrapper });
+      const name = uniqueName("renamed");
+      await act(async () => {
+        await result.current.updateAsync({ key: bus.key, name });
+      });
+      const stored = await client.can.buses.retrieve({ key: bus.key });
+      expect(stored.name).toBe(name);
+      expect(stored.interface).toBe(bus.interface);
+    });
+  });
+
   describe("useForm", () => {
     it("should keep one key across a retried create", async () => {
       const wrapper = await createAsyncSynnaxWrapper({ client });

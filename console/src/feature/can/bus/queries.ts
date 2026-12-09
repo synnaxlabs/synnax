@@ -9,7 +9,7 @@
 
 import { actions, can, rack, resource } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
+import { deep, primitive, type record, uuid, verbs } from "@synnaxlabs/x";
 import { z } from "zod";
 
 const RESOURCE_NAME = "CAN bus";
@@ -38,6 +38,18 @@ export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
   verbs: verbs.DELETE,
   update: async ({ client, data }) => {
     await client.can.buses.delete(data);
+    return data;
+  },
+});
+
+export const { useUpdate: useRename } = Flux.createUpdate<
+  record.KeyedNamed<can.bus.Key>
+>({
+  name: RESOURCE_NAME,
+  verbs: verbs.RENAME,
+  update: async ({ client, data }) => {
+    const { key, name } = data;
+    await client.can.buses.dispatch(key, can.bus.set({ path: ["name"], value: name }));
     return data;
   },
 });
