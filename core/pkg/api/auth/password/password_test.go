@@ -92,6 +92,9 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
 			Expect(merged.User).To(BeIdenticalTo(cfg.User))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
+			Expect(apipassword.ServiceConfig{}.Override(apipassword.ServiceConfig{
+				RootUsername: "root",
+			}).RootUsername).To(Equal("root"))
 		})
 
 		It("Should keep the receiver's services when the other's are nil", func() {
@@ -403,6 +406,17 @@ var _ = Describe("Create", func() {
 			Subject:  nopass.ResourceID(),
 			Username: creds.Username, Password: "p",
 		})).Error().To(MatchError(auth.ErrRepeatedUsername))
+	})
+	It("Should refuse the root username to a user's own first password", func(
+		ctx SpecContext,
+	) {
+		token := logIn(ctx, keyProof(createKey(ctx, nopass.ResourceID())))
+		Expect(create(ctx, token, apipassword.CreateRequest{
+			Username: configuredRoot, Password: "p",
+		})).Error().To(MatchError(auth.ErrRepeatedUsername))
+		Expect(create(ctx, token, apipassword.CreateRequest{
+			Username: nopass.Name, Password: "p",
+		})).Error().ToNot(HaveOccurred())
 	})
 	It("Should reject a subject that is not a user", func(ctx SpecContext) {
 		Expect(create(ctx, rootToken, apipassword.CreateRequest{
