@@ -248,6 +248,14 @@ var _ = Describe("Service", func() {
 			MustSucceed(svc.Authenticate(ctx, proof(token)))
 			Expect(svc.Version(ctx, db, k.Key)).To(Equal(k.Created))
 		})
+		It("Should not report a key expired before its expiry", func() {
+			clock.Advance(time.Hour - time.Second)
+			Expect(svc.Expired(k)).To(BeFalse())
+		})
+		It("Should report a key expired at its expiry", func() {
+			clock.Advance(time.Hour)
+			Expect(svc.Expired(k)).To(BeTrue())
+		})
 		It("Should reject an expired key", func(ctx SpecContext) {
 			clock.Advance(time.Hour)
 			Expect(svc.Authenticate(ctx, proof(token))).Error().
@@ -300,6 +308,24 @@ var _ = Describe("Service", func() {
 				Entries(&keys).Exec(ctx, db)).To(Succeed())
 			Expect(keys).To(HaveLen(1))
 			Expect(keys[0].Subject).To(Equal(kept))
+		})
+
+		It("Should remove the data of a key that the subject delete removes", func(
+			ctx SpecContext,
+		) {
+			gone := subject()
+			k, _ := create(ctx, svc, gone, "a")
+			rec := gorp.IdempotencyRecord[apikey.Key]{
+				Keys: []apikey.Key{k.Key},
+				Hash: []byte{1},
+				Data: []byte("sealed"),
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Idempotency().Set(ctx, tx, "user", "a", rec)
+			})).To(Succeed())
+			deleteSubject(ctx, gone)
+			rec.Data = nil
+			Expect(svc.Idempotency().Get(db, "user", "a")).To(Equal(rec))
 		})
 	})
 })
