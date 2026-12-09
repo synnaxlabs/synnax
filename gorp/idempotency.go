@@ -50,12 +50,15 @@ type storedIdempotencyRecord struct {
 // IdempotencyIndex maps a scope and an idempotency key to the record of the create that
 // carried them. Each table has one, which Table.Idempotency returns. Its records are
 // outside every scan of the table's entries.
-type IdempotencyIndex[K Key] struct{ typeName string }
+type IdempotencyIndex[K Key] struct{ typeName, table string }
 
 // Idempotency returns the idempotency index of the table.
 func (t *Table[K, E]) Idempotency() IdempotencyIndex[K] {
-	return IdempotencyIndex[K]{typeName: t.typeName}
+	return IdempotencyIndex[K]{typeName: t.typeName, table: t.name}
 }
+
+// Target returns the Target of the entry of the table with key k.
+func (i IdempotencyIndex[K]) Target(k K) Target { return NewTarget(i.table, k) }
 
 var errEmptyIdempotencyKey = errors.New("[gorp] - idempotency key is empty")
 
