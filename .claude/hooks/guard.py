@@ -38,6 +38,7 @@ _SHELL = r"(bash|sh|zsh)(\s+-(?![a-zA-Z]*c)[a-zA-Z]+)*"
 _SHELL_READS = re.compile(rf"(^|[\s;&|(/'\"]){_SHELL}\s*['\"]?\s*$")
 _PIPES_TO_SHELL = re.compile(rf"^[^;&]*\|\s*(\S*/)?{_SHELL}\s*($|[;&|)])")
 # A body set in the literal input, an `input[body]` field, or a JSON variable.
+_INLINE_JSON = {"echo", "printf", "jq"}
 _GQL_BODY = re.compile(
     r"updatePullRequest\s*\(\s*input\s*:\s*\{[^}]*\bbody\s*:"
     r"|input\[body\]=|\"body\"\s*:"
@@ -586,12 +587,14 @@ def check_body(line: Line, seg: Segment) -> str | None:
             m = re.search(r"repos/(.+)/(?:pulls|issues)/(\d+)$", _expand(line, path))
             inputs = any(a.startswith("--input") for a in args)
             payload = _payload(line, seg)
-            # A file the hook cannot read may hold a body. Piped JSON shows in the
-            # line.
-            source = _value(args, "--input")
-            unread = not payload.strip() and (
-                source not in (None, "-") or "body" in line.text
+            # A file or a script output the hook cannot read may hold a body. Only
+            # JSON that echo, printf, or jq builds in the line shows in its text.
+            inline = (
+                _value(args, "--input") == "-"
+                and seg.stdin is None
+                and (seg.prev is None or seg.prev.argv[0] in _INLINE_JSON)
             )
+            unread = not payload.strip() and (not inline or "body" in line.text)
             sends = any(a.startswith("body=") for a in args) or (
                 inputs and (unread or '"body"' in payload)
             )

@@ -280,6 +280,9 @@ class TestBodyEdit:
             "jq -n --arg b x '{body: $b}' | "
             "gh api -X PATCH repos/o/r/pulls/5 --input -",
             "gh api -X PATCH repos/o/r/pulls/5 --input missing.json",
+            "python3 build.py > p.json && "
+            "gh api -X PATCH repos/o/r/pulls/5 --input - < p.json",
+            "./make_patch.sh | gh api -X PATCH repos/o/r/pulls/5 --input -",
             'gh pr edit 5 --body "New" && gh pr view 5 --json body --jq .body',
             "gh pr view 5 --json title,body; gh pr edit 5 --body x",
             'gh pr edit --body "New" 5',
