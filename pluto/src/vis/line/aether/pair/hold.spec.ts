@@ -58,6 +58,18 @@ const held = (x: Channel, ySeconds: number[]): number[] => {
   return heldValues(out);
 };
 
+// Returns the held x value of each y stamp, from a new hold given x's look-back.
+const heldBack = (x: Channel, back: Channel, ySeconds: number[]): number[] => {
+  const xs = multi(x, X_CLOCK);
+  const ys = multi([[ySeconds.map(() => 0), ySeconds]], Y_CLOCK);
+  const lookBack = multi(back, X_CLOCK);
+  const out = new pair.Hold().x(xs.series, xs.time, ys.series, ys.time, {
+    data: lookBack.series,
+    time: lookBack.time,
+  });
+  return heldValues(out);
+};
+
 // Returns n stamps in seconds that start at 0 and step by the intervals in turn.
 const steps = (intervals: number[]): number[] =>
   intervals.reduce<number[]>((s, iv) => [...s, s[s.length - 1] + iv], [0]);
@@ -295,6 +307,70 @@ describe("Hold", () => {
           ys.time,
         ),
       ).toThrow("cannot hold x of a variable length data type");
+    });
+  });
+
+  describe("look-back", () => {
+    const BACK: Channel = [
+      [
+        [1, 2, 3],
+        [1, 2, 3],
+      ],
+    ];
+
+    it("should hold the look-back for the y samples before x's first sample", () => {
+      expect(heldBack([[[10], [4]]], BACK, [0.5, 3.5, 4])).toEqual([NaN, 3, 10]);
+    });
+
+    it("should give no point past the limit of the look-back's last sample", () => {
+      expect(heldBack([[[10], [20]]], BACK, [5.9, 6.1, 20])).toEqual([3, NaN, 10]);
+    });
+
+    it("should limit a lone sample of x by the look-back's intervals", () => {
+      expect(heldBack([[[10], [4]]], BACK, [4, 7, 7.1])).toEqual([10, 10, NaN]);
+    });
+
+    it("should take the interval to x's first sample into its limit", () => {
+      const back: Channel = [
+        [
+          [1, 2, 3],
+          [0, 0.1, 0.2],
+        ],
+      ];
+      expect(heldBack([[[10], [2]]], back, [2, 10])).toEqual([10, 10]);
+    });
+
+    it("should hold a look-back of one sample with no limit", () => {
+      expect(heldBack([[[10], [100]]], [[[3], [3]]], [50, 100, 391, 392])).toEqual([
+        3,
+        10,
+        10,
+        NaN,
+      ]);
+    });
+
+    it("should build its held series again when the look-back arrives", () => {
+      const xs = multi([[[10], [4]]], X_CLOCK);
+      const ys = multi(
+        [
+          [
+            [0, 0],
+            [3.5, 4],
+          ],
+        ],
+        Y_CLOCK,
+      );
+      const back = multi(BACK, X_CLOCK);
+      const hold = new pair.Hold();
+      expect(heldValues(hold.x(xs.series, xs.time, ys.series, ys.time))).toEqual([
+        NaN,
+        10,
+      ]);
+      const out = hold.x(xs.series, xs.time, ys.series, ys.time, {
+        data: back.series,
+        time: back.time,
+      });
+      expect(heldValues(out)).toEqual([3, 10]);
     });
   });
 

@@ -16,10 +16,14 @@ import {
   TimeStamp,
 } from "@synnaxlabs/x";
 
+import type { telem } from "@/telem/aether";
 import { clocksMatch } from "@/vis/line/aether/pair/pair";
 
 // The number of x's last intervals that set its hold limit.
 const LAST_INTERVALS = 16;
+
+/** The count of x's samples before its first sample that a hold reads as look-back. */
+export const LOOK_BACK = LAST_INTERVALS + 1;
 
 // Cursor walks the samples of x in time order, across the stamps of its series. A
 // sample index of -1 is before the first sample of the series.
@@ -113,6 +117,9 @@ const lastStamp = (times: Series[]): bigint | null => {
   return null;
 };
 
+// Returns the stamp of x's first sample. x has a sample.
+const firstOf = (times: BigInt64Array[]): bigint => times.find((t) => t.length > 0)![0];
+
 // Returns a reader of the samples of x as numbers relative to offset.
 const reader = (x: Series, offset: number): ((i: number) => number) => {
   if (x.dataType.usesBigInt) {
@@ -134,6 +141,10 @@ class Intervals {
   private next = 0;
   private limitSpan = 0;
   private fresh = true;
+
+  get size(): number {
+    return this.n;
+  }
 
   add(span: number): void {
     const { sorted } = this;
@@ -169,6 +180,58 @@ class Intervals {
     return this.limitSpan;
   }
 }
+
+// The samples of x's look-back, oldest first, as values relative to the GL offset, with
+// the hold limit at each from the intervals up to it. edge is the limit at x's first
+// sample, with the interval to it from the look-back's last.
+interface Back {
+  stamps: bigint[];
+  values: number[];
+  limits: number[];
+  edge: number;
+}
+
+const backOf = (
+  lookBack: telem.LookBack | undefined,
+  first: bigint,
+  offset: number,
+): Back | null => {
+  if (lookBack == null) return null;
+  const back: Back = { stamps: [], values: [], limits: [], edge: 0 };
+  const intervals = new Intervals();
+  lookBack.data.series.forEach((s, i) => {
+    const times = lookBack.time.series[i].data as BigInt64Array;
+    const read = reader(s, offset);
+    for (let j = 0; j < s.length; j++) {
+      const prev = back.stamps.at(-1);
+      if (prev != null) intervals.add(Number(times[j] - prev));
+      back.stamps.push(times[j]);
+      back.values.push(read(j));
+      back.limits.push(intervals.limit());
+    }
+  });
+  const last = back.stamps.at(-1);
+  if (last == null) return null;
+  intervals.add(Number(first - last));
+  back.edge = intervals.limit();
+  return back;
+};
+
+// Returns the held value of the look-back at stamp: its last sample at or before stamp,
+// or NaN when there is none or the stamp is past that sample's limit.
+const backAt = ({ stamps, values, limits }: Back, stamp: bigint): number => {
+  let lo = 0;
+  let hi = stamps.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (stamps[mid] <= stamp) lo = mid + 1;
+    else hi = mid;
+  }
+  const k = lo - 1;
+  if (k < 0) return NaN;
+  const limit = limits[k];
+  return limit === 0 || Number(stamp - stamps[k]) <= limit ? values[k] : NaN;
+};
 
 // Returns true when y takes held samples of x: y has a clock, and no series of x pairs
 // with it.
@@ -235,6 +298,9 @@ class Held {
   private lengths: number[] = [];
   // The length of y at the build.
   private length = 0;
+  // The look-back at the build, and its samples before x's first held sample.
+  private lookBack: telem.LookBack | undefined = undefined;
+  private back: Back | null = null;
   // The GL offset of the held values.
   private offset = 0;
 
@@ -253,16 +319,21 @@ class Held {
    * for the pending samples when x got a sample.
    * @param stamps - the stamp of each sample of y.
    * @param boundary - the stamp of x's last sample.
+   * @param lookBack - x's samples before its first sample, if any.
    */
   update(
     xs: Series[],
     xTimes: Series[],
     stamps: BigInt64Array,
     boundary: bigint,
+    lookBack: telem.LookBack | undefined,
   ): void {
     const { y } = this;
     const n = y.length;
-    const change = this.length === 0 || n < this.length ? "changed" : this.change(xs);
+    const change =
+      this.length === 0 || n < this.length || lookBack !== this.lookBack
+        ? "changed"
+        : this.change(xs);
     if (change === "none" && n === this.length) {
       this.fit(stamps);
       return;
@@ -271,12 +342,14 @@ class Held {
     if (change === "changed") {
       this.release();
       this.offset = offsetOf(xs, times, stamps[0]);
+      this.lookBack = lookBack;
+      this.back = backOf(lookBack, firstOf(times), this.offset);
     }
     const finals = this.final?.length ?? 0;
     // The pending series keeps its samples while x got no sample.
     const keep = change === "none" && this.pending != null;
     const start = change === "none" ? this.length : finals;
-    const values = compute(xs, times, stamps, start, n, this.offset);
+    const values = compute(xs, times, stamps, start, n, this.offset, this.back);
     const split = keep ? 0 : firstAfter(stamps, start, n, boundary) - start;
     if (!keep) {
       this.pending?.release();
@@ -385,8 +458,10 @@ const EMPTY: readonly Series[] = [];
  * stamp, for at most x's hold limit: 3 times the median of x's last 16 intervals, as
  * the calculation join holds an input. With fewer than 2 samples of x, or no steady
  * rate, where fewer than 3 in 4 of those intervals lie within a factor of 2 of their
- * median, x holds with no limit. A y sample before x's first sample, or past the limit,
- * takes NaN, so it draws no point.
+ * median, x holds with no limit. Those intervals include x's look-back, the samples
+ * before its first: a y sample before x's first sample holds the look-back. A y sample
+ * with no sample of x at or before it, or past the limit, takes NaN, so it draws no
+ * point.
  *
  * Hold keeps each series it builds, and each time series of y that stamps gives as x,
  * until its y series leaves the line's data, and owns their GPU buffers. Call release
@@ -397,11 +472,19 @@ export class Hold {
   // The time series of y that the last call to stamps gave as x.
   private stamped = EMPTY;
 
+  /** True when the last call to x gave a held series. */
+  get holding(): boolean {
+    return this.helds.size > 0;
+  }
+
   /**
    * @param x - the x series of the line.
    * @param xTime - the time of each series of x, or undefined when unknown.
    * @param y - the y series of the line.
    * @param yTime - the time of each series of y, or undefined when unknown.
+   * @param lookBack - x's samples before its first sample. A y sample before x's first
+   * sample holds them, and so does the limit of a y sample with one sample of x at or
+   * before it.
    * @returns the x series that pair with the series of y by alignment: those of x on a
    * clock of y, and held series for each y series that no x series pairs with. It
    * returns x when every y series has a series of x to pair with, or a time is unknown.
@@ -412,6 +495,7 @@ export class Hold {
     xTime: MultiSeries | undefined,
     y: MultiSeries,
     yTime: MultiSeries | undefined,
+    lookBack?: telem.LookBack,
   ): MultiSeries {
     this.keep(EMPTY);
     const xs = x.series;
@@ -431,7 +515,7 @@ export class Hold {
       const time = yTime.series[i];
       if (!holds(xs, s) || s.length === 0) return;
       const held = this.helds.get(s) ?? new Held(s);
-      held.update(xs, xTime.series, time.data as BigInt64Array, boundary);
+      held.update(xs, xTime.series, time.data as BigInt64Array, boundary, lookBack);
       helds.set(s, held);
       out.push(...held.series);
     });
@@ -497,6 +581,7 @@ const compute = (
   start: number,
   end: number,
   offset: number,
+  back: Back | null,
 ): Float64Array<ArrayBuffer> => {
   const data = new Float64Array(end - start);
   const cur = lastAtOrBefore(xTimes, stamps[start]);
@@ -528,10 +613,11 @@ const compute = (
       next = cur.nextStamp();
     }
     if (!cur.valid) {
-      data[i - start] = NaN;
+      data[i - start] = back == null ? NaN : backAt(back, stamp);
       continue;
     }
-    const limit = intervals.limit();
+    // At x's first sample, the intervals of its look-back set the limit.
+    const limit = intervals.size === 0 && back != null ? back.edge : intervals.limit();
     data[i - start] =
       limit === 0 || Number(stamp - curStamp) <= limit ? read(cur.sample) : NaN;
   }

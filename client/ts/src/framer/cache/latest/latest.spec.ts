@@ -27,6 +27,7 @@ import { framer } from "@/framer";
 import { block } from "@/framer/cache/block";
 import { join } from "@/framer/cache/join";
 import { latest as cacheLatest } from "@/framer/cache/latest";
+import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { AccessDeniedError, UnsupportedError } from "@/index";
@@ -563,6 +564,72 @@ describe("Latest", () => {
       latest.close();
       await close();
     }
+  });
+
+  describe("a static window", () => {
+    const ENDED = staticWindow(new TimeRange(START, START.add(TimeSpan.seconds(10))));
+
+    it("should read a window that ended before the commit point with no stream", async () => {
+      const core = createCore();
+      const { open, close } = createLatest(core);
+      const key = core.data[0].key;
+      const latest = open(17, undefined, key, ENDED);
+      try {
+        await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+        expect(latest.value().series.length).toBe(17);
+        expect(core.streams(key)).toBe(false);
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+
+    it("should read the time of a window that ended with no stream of its index", async () => {
+      const core = createCore();
+      const { open, close } = createLatest(core);
+      const latest = open(17, undefined, core.data[0].key, ENDED);
+      try {
+        await expect.poll(() => latest.value().time?.length, POLL).toBe(17);
+        expect(core.streams(core.index.key)).toBe(false);
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+
+    it("should stream a window that ends inside the commit margin", async () => {
+      const core = createCore();
+      const { open, close } = createLatest(core);
+      const key = core.data[0].key;
+      const end = core
+        .now()
+        .sub(cacheReader.COMMIT_MARGIN)
+        .add(TimeSpan.milliseconds(1));
+      const latest = open(17, undefined, key, staticWindow(new TimeRange(START, end)));
+      try {
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+
+    it("should stream once an update moves the window past the commit point", async () => {
+      const core = createCore();
+      const { open, close } = createLatest(core);
+      const key = core.data[0].key;
+      const latest = open(17, undefined, key, ENDED);
+      try {
+        await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+        latest.update(dynamicWindow(TimeSpan.seconds(10)), 17);
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+        latest.update(ENDED, 17);
+        await expect.poll(() => core.streams(key), POLL).toBe(false);
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
   });
 
   describe("a channel the Core stores nothing of", () => {
@@ -1369,7 +1436,7 @@ describe("Latest", () => {
       const core = createCore(true);
       const { open, close } = createLatest(core);
       const key = core.virtual!.key;
-      const end = START.add(TimeSpan.seconds(10));
+      const end = core.now().add(TimeSpan.seconds(10));
       const latest = open(2, undefined, key, staticWindow(new TimeRange(START, end)));
       const [t0, t1] = [1, 2].map((i) => START.add(TimeSpan.seconds(i)));
       try {

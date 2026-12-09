@@ -34,6 +34,7 @@ import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
 import { line } from "@/vis/line/aether";
+import { pair } from "@/vis/line/aether/pair";
 import { lineTest } from "@/vis/line/aether/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 
@@ -648,6 +649,56 @@ describe("line", () => {
             expect(uploads()).toBe(steady);
           });
 
+          // x's look-back holds 7, 8, and 9 before x's first sample at 2 s, and y's
+          // first two samples come before it.
+          const mountBack = (backSeconds: number[]) => {
+            const m = mount([onClock([10, 20, 30], 1)], [onClock([1, 2, 3, 4], 2)]);
+            m.xSource.time = stamps([2, 3, 4], 1);
+            m.ySource.time = stamps([1.2, 1.7, 2.5, 3.5], 2);
+            m.xSource.lookBack = {
+              data: new MultiSeries([onClock([7, 8, 9], 1)]),
+              time: stamps(backSeconds, 1),
+            };
+            return m;
+          };
+
+          // Returns the strips of a render.
+          const rendered = (m: ReturnType<typeof mount>) => {
+            const before = m.strips().length;
+            m.line.render(PROPS);
+            return m.strips().slice(before);
+          };
+
+          it("should hold x's look-back for the y samples before x's first sample", () => {
+            const m = mountBack([0, 0.5, 1]);
+            expect(rendered(m)).toEqual([[2, 2]]);
+            expect(rendered(m)).toEqual([[0, 4]]);
+            expect(m.line.findByXValue(PROPS, 9).value).toEqual({ x: 9, y: 1 });
+          });
+
+          it("should leave a gap where x's look-back is past its hold limit", () => {
+            const m = mountBack([0, 0.1, 0.2]);
+            m.line.render(PROPS);
+            expect(rendered(m)).toEqual([[2, 2]]);
+          });
+
+          it("should ask x for its look-back only while it holds x", () => {
+            const lookBacks = (m: ReturnType<typeof mount>) => {
+              const value = vi.spyOn(m.xSource, "value");
+              m.line.render(PROPS);
+              m.line.render(PROPS);
+              return value.mock.calls.map(([props]) => props?.lookBack);
+            };
+            const one = mount([onClock([10, 20], 1)], [onClock([1, 2], 1)]);
+            one.xSource.time = stamps([1, 2], 1);
+            one.ySource.time = stamps([1, 2], 1);
+            expect(lookBacks(one)).toEqual([undefined, undefined]);
+            expect(lookBacks(mountBack([0, 0.5, 1]))).toEqual([
+              undefined,
+              pair.LOOK_BACK,
+            ]);
+          });
+
           it("should delete the buffers of its held series when removed", () => {
             const m = mountXY();
             m.line.render(PROPS);
@@ -677,7 +728,7 @@ describe("line", () => {
                 2,
               ),
             ]);
-            m.xSource.sorted = true;
+            m.xSource.stamps = true;
             m.xSource.time = x;
             m.ySource.time = stamps(SECONDS, 2);
             return m;
@@ -972,9 +1023,9 @@ describe("line", () => {
           scale.Transform.scale<number>(lower, upper).scale(0, 1),
         ),
       });
-      const mountSorted = (sorted: boolean) => {
+      const mountStamps = (stamps: boolean) => {
         const m = mount([ramp()], [ramp()]);
-        m.xSource.sorted = sorted;
+        m.xSource.stamps = stamps;
         return m;
       };
       // The sample each draw's x attribute starts at.
@@ -985,21 +1036,21 @@ describe("line", () => {
           .map((c) => Number(c.args[5]) / 4);
 
       it("should draw only the samples in view of an ascending x", () => {
-        const m = mountSorted(true);
+        const m = mountStamps(true);
         m.line.render(showing(50_000, 50_100));
         expect(m.strips()).toEqual([[0, 1024]]);
         expect(firstSamples(m)).toEqual([49_152]);
       });
 
       it("should draw more samples as the view widens", () => {
-        const m = mountSorted(true);
+        const m = mountStamps(true);
         m.line.render(showing(50_000, 50_100));
         m.line.render(showing(50_000, 50_700));
         expect(m.strips().at(-1)).toEqual([0, 2048]);
       });
 
       it("should move the samples it draws as the view pans", () => {
-        const m = mountSorted(true);
+        const m = mountStamps(true);
         m.line.render(showing(50_000, 50_100));
         m.line.render(showing(60_000, 60_100));
         expect(m.strips().at(-1)).toEqual([0, 1024]);
@@ -1007,7 +1058,7 @@ describe("line", () => {
       });
 
       it("should draw every sample of an x not known to ascend", () => {
-        const m = mountSorted(false);
+        const m = mountStamps(false);
         m.line.render(showing(50_000, 50_100));
         expect(m.strips()).toEqual([[0, N]]);
       });
@@ -1256,7 +1307,7 @@ describe("line", () => {
           { start: 0, end: 100 },
         );
         const m = mount([x], [y]);
-        m.xSource.sorted = true;
+        m.xSource.stamps = true;
         const props: line.LineProps = {
           ...PROPS,
           dataToDecimalScale: new scale.XY(
@@ -1458,6 +1509,76 @@ describe("line", () => {
       expect(
         Array.from({ length: 10 }, (_, k) => plotted.findByXValue(props, k).value),
       ).toEqual(Array.from({ length: 10 }, (_, k) => ({ x: k, y: 2 * k })));
+    });
+
+    it("should hold x's sample from before the window at the left edge", async () => {
+      const xKeys = await createChannels();
+      const yKeys = await createChannels();
+      const start = TimeStamp.seconds(3_000_000);
+      // x holds i at 1 Hz from 20 s before start, so its sample at start holds 20.
+      const xStart = start.sub(TimeSpan.seconds(20));
+      await synnax.write(xStart, {
+        [xKeys.time]: Array.from({ length: 30 }, (_, i) =>
+          xStart.add(TimeSpan.seconds(i)),
+        ),
+        [xKeys.data]: Array.from({ length: 30 }, (_, i) => i),
+      });
+      // y holds j every 100 ms from half a second after start.
+      const yStart = start.add(TimeSpan.milliseconds(500));
+      await synnax.write(yStart, {
+        [yKeys.time]: Array.from({ length: 95 }, (_, j) =>
+          yStart.add(TimeSpan.milliseconds(100 * j)),
+        ),
+        [yKeys.data]: Array.from({ length: 95 }, (_, j) => j),
+      });
+      const window = staticWindow(
+        new TimeRange(yStart, start.add(TimeSpan.seconds(10))),
+      );
+      const { gl } = canvasTest.createGL();
+      const recorder = canvasTest.record();
+      (recorder as { gl: unknown }).gl = gl;
+      const props: line.LineProps = {
+        region: box.construct(0, 0, 800, 600),
+        dataToDecimalScale: new scale.XY(
+          scale.Transform.scale<number>(20, 30).scale(0, 1),
+        ),
+      };
+      recorder.resize(props.region, 1);
+      const h = renderAether(lineTest.Host, {
+        state: {},
+        render: recorder,
+        telem: { factories: [telem.createFactory(client)] },
+        registry: { [line.Line.TYPE]: line.Line },
+        children: {
+          line: {
+            type: line.Line.TYPE,
+            state: {
+              x: telem.channelData({
+                channel: xKeys.data,
+                xChannel: xKeys.data,
+                window,
+              }),
+              y: telem.channelData({
+                channel: yKeys.data,
+                xChannel: xKeys.data,
+                window,
+              }),
+              color: color.construct("#ff0000"),
+            },
+          },
+        },
+      });
+      const plotted = h.child<line.Line>("line");
+      // The five y samples before x's first sample in the window hold x's sample at
+      // start.
+      await vi.waitFor(
+        () => {
+          plotted.render(props);
+          expect(plotted.findByXValue(props, 20).value).toEqual({ x: 20, y: 0 });
+        },
+        { timeout: 10_000 },
+      );
+      expect(plotted.findByXValue(props, 21).value).toEqual({ x: 21, y: 5 });
     });
 
     it("should pair every reduced x sample with a y sample", async () => {

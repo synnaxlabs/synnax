@@ -25,6 +25,7 @@ import {
   primitive,
   resolveWindow,
   type Series,
+  staticWindow,
   sync,
   TimeRange,
   TimeStamp,
@@ -39,6 +40,7 @@ import {
   DELETED_STATUS,
   type Edge,
   LOADING_STATUS,
+  type LookBack,
   type NumberSourceSpec,
   type Result,
   type SeriesSource,
@@ -361,6 +363,13 @@ export class ChannelData
   private boundsPoints = 0;
   // boundsRead is true when a bounds read ran since the last draw.
   private boundsRead = false;
+  // back serves the samples before the draw's first sample, read up to its stamp, and
+  // backAsked is true when a value call asked for them since the last draw.
+  private back: framer.Subscription | null = null;
+  private backFirst: bigint | null = null;
+  private backCount = 0;
+  private backAsked = false;
+  private lookBack: LookBack | undefined = undefined;
   // streaming is true when the last snapshot said the window takes streamed samples.
   private streaming = false;
   // drawn holds the series of the last draw snapshot. The line buffers them to the GPU,
@@ -408,9 +417,13 @@ export class ChannelData
     return this.props.window.variant === "dynamic";
   }
 
-  value({ bounds: view, points, extremesKept = false, span }: ValueProps = {}): Result<
-    [bounds.Bounds, MultiSeries]
-  > {
+  value({
+    bounds: view,
+    points,
+    extremesKept = false,
+    span,
+    lookBack,
+  }: ValueProps = {}): Result<[bounds.Bounds, MultiSeries]> {
     if (points != null) this.points = points;
     if (primitive.isZero(this.props.channel))
       return success([bounds.INVALID, new MultiSeries()]);
@@ -422,6 +435,7 @@ export class ChannelData
         status: sourceStatus(this.loading, this.failures),
         aggregation: this.aggregation(),
       };
+    if (lookBack != null) this.backAsked = true;
     const snapshot =
       extremesKept && !this.xy
         ? this.readBounds(client, ch.key, view)
@@ -438,10 +452,14 @@ export class ChannelData
       data: [timestamps ? this.windowBounds(end) : series.bounds, series],
       status,
       aggregation: this.aggregation(),
-      sorted: time || ch.isIndex,
+      stamps: time || ch.isIndex,
       edge: timestamps ? this.edge() : undefined,
       stretches,
       time: snapshot.time,
+      lookBack:
+        lookBack == null
+          ? undefined
+          : this.readLookBack(client, ch.key, snapshot, lookBack),
     };
   }
 
@@ -470,10 +488,12 @@ export class ChannelData
       this.drawSettling = settling;
       this.drawSpan = targetSpan && { ...targetSpan };
     }
-    // A line that stops reading its bounds closes them at its next draw.
+    // A line that stops reading its bounds or look-back closes them at its next draw.
     if (draws) {
       if (!this.boundsRead) this.closeBounds();
+      if (!this.backAsked) this.closeLookBack();
       this.boundsRead = false;
+      this.backAsked = false;
     }
     const snapshot = this.draw.value(key);
     this.drawStatus = snapshot.status;
@@ -575,6 +595,41 @@ export class ChannelData
     return { keys: [key], window: this.props.window, limit };
   }
 
+  // Reads the count samples before the draw's first sample, up to its stamp, so they
+  // never hold a sample the draw holds. It reads again when that sample changes.
+  private readLookBack(
+    client: Client,
+    key: channel.Key,
+    { time }: framer.Snapshot,
+    count: number,
+  ): LookBack | undefined {
+    const first = time?.series.find((s) => s.length > 0);
+    if (first == null) return undefined;
+    const stamp = (first.data as BigInt64Array)[0];
+    if (this.back == null || stamp !== this.backFirst || count !== this.backCount) {
+      const request: framer.LatestRequest = {
+        keys: [key],
+        window: staticWindow(new TimeRange(TimeStamp.MIN, new TimeStamp(stamp))),
+        limit: { variant: "latest", count },
+      };
+      if (this.back == null) this.back = this.subscribe(client, request);
+      else this.back.update(request);
+      [this.backFirst, this.backCount] = [stamp, count];
+    }
+    const { series, time: backTime, status } = this.back.value(key);
+    if (status.variant !== "success" || backTime == null) this.lookBack = undefined;
+    else if (this.lookBack?.data !== series || this.lookBack.time !== backTime)
+      this.lookBack = { data: series, time: backTime };
+    return this.lookBack;
+  }
+
+  private closeLookBack(): void {
+    this.back?.close();
+    this.back = null;
+    this.backFirst = null;
+    this.lookBack = undefined;
+  }
+
   private closeBounds(): void {
     this.bounds?.close();
     this.bounds = null;
@@ -583,7 +638,7 @@ export class ChannelData
 
   private subscribe(
     client: Client,
-    request: framer.PointsRequest,
+    request: framer.SubscribeRequest,
   ): framer.Subscription {
     const subscription = client.feed.subscribe(request);
     subscription.onChange(() => this.observer.notify());
@@ -671,6 +726,8 @@ export class ChannelData
     this.drawStatus = undefined;
     this.closeBounds();
     this.boundsRead = false;
+    this.closeLookBack();
+    this.backAsked = false;
     this.streaming = false;
     this.hold(new MultiSeries());
     this.valid = false;

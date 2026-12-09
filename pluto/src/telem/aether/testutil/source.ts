@@ -26,6 +26,7 @@ import {
   type BooleanSourceSpec,
   type ColorSourceSpec,
   type Edge,
+  type LookBack,
   type NumberSourceSpec,
   type Result,
   type SeriesSourceSpec,
@@ -45,12 +46,14 @@ export class TestSource<V> implements Source<V>, Telem {
   readonly id: string;
   status: status.Status = SUCCESS_STATUS;
   aggregation?: Aggregation;
-  sorted?: boolean;
+  stamps?: boolean;
   edge?: Edge;
   end?: TimeStamp;
   appended?: number;
   stretches?: bigint[];
   time?: MultiSeries;
+  /** The look-back that a value call serves when its props ask for one. */
+  lookBack?: LookBack;
   private _value: V;
   private _destructor: destructor.Destructor;
 
@@ -64,18 +67,19 @@ export class TestSource<V> implements Source<V>, Telem {
     return this.observer.onChange(handler);
   }
 
-  value(_props?: ValueProps): Result<V> {
-    const { status, aggregation, sorted, edge, end, appended, stretches, time } = this;
+  value(props?: ValueProps): Result<V> {
+    const { status, aggregation, stamps, edge, end, appended, stretches, time } = this;
     return {
       data: this._value,
       status,
       aggregation,
-      sorted,
+      stamps,
       edge,
       end,
       appended,
       stretches,
       time,
+      lookBack: props?.lookBack == null ? undefined : this.lookBack,
     };
   }
 

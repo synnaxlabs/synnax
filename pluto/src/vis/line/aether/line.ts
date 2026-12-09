@@ -96,12 +96,11 @@ type Result = telem.Result<[bounds.Bounds, MultiSeries]>;
 
 const isLoading = ({ status }: Result): boolean => status.variant === "loading";
 
-// Returns the x series that pair with the series of y by alignment. A sorted x is an
-// index or the time of y, so its value at a stamp is the stamp, and it still ascends.
+// Returns the x series that pair with the series of y by alignment.
 const pairedX = (hold: pair.Hold, x: Result, y: Result): MultiSeries =>
-  x.sorted === true
+  x.stamps === true
     ? hold.stamps(x.data[1], y.data[1], y.time)
-    : hold.x(x.data[1], x.time, y.data[1], y.time);
+    : hold.x(x.data[1], x.time, y.data[1], y.time, x.lookBack);
 
 type LoadingState = "none" | "loading" | "fetching";
 
@@ -475,6 +474,11 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     };
   }
 
+  // Asks x for its look-back while the line holds x.
+  private xProps(props: telem.ValueProps): telem.ValueProps {
+    return this.internal.hold.holding ? { ...props, lookBack: pair.LOOK_BACK } : props;
+  }
+
   xBounds(): DataBounds {
     const x = this.internal.xTelem.value();
     const b = x.data[0];
@@ -503,7 +507,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     const y = yTelem.value(valueProps);
     const [b, yData] = y.data;
     if (!bounds.isFinite(xWindow)) return { bounds: b, loading: isLoading(y) };
-    const x = xTelem.value(valueProps);
+    const x = xTelem.value(this.xProps(valueProps));
     return {
       bounds: pair.windowBounds(
         pairedX(boundsHold, x, y),
@@ -523,7 +527,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     const absolute = this.absolute(props);
     const span = absolute.span ?? bounds.INFINITE;
     const valueProps = this.read(view(absolute), span);
-    const xResult = xTelem.value(valueProps);
+    const xResult = xTelem.value(this.xProps(valueProps));
     const yResult = yTelem.value(valueProps);
     const [xBounds] = xResult.data;
     const [, yData] = yResult.data;
@@ -664,7 +668,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     const { dataToDecimalScale } = props;
     const v = view(props);
     const valueProps = this.read(v, span);
-    const x = xTelem.value(valueProps);
+    const x = xTelem.value(this.xProps(valueProps));
     const y = yTelem.value(valueProps);
     // A line whose span holds no time draws nothing, as when another line of its group
     // draws all of its window. Its sources still read the span, so they fetch no tiles.
@@ -689,7 +693,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     const size = reduce.groupSize(full, v, groupsPerColumn, i.aggregation, i.groupSize);
     i.groupSize = size;
     const cut =
-      x.sorted === true && bounds.isFinite(v.bounds)
+      x.stamps === true && bounds.isFinite(v.bounds)
         ? reduce.inView(full, v.bounds, size)
         : full;
     const ops = reducer.reduce(cut, i.aggregation, size);

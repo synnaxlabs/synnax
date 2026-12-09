@@ -78,6 +78,17 @@ export interface ValueProps {
    * outside it, but may return data that crosses its edges.
    */
   span?: bounds.Bounds;
+  /**
+   * How many samples before its first sample a channel source also returns, as
+   * lookBack in its result. Each value call that wants them asks again.
+   */
+  lookBack?: number;
+}
+
+/** Samples of a channel before its first sample in data, and their time. */
+export interface LookBack {
+  data: MultiSeries;
+  time: MultiSeries;
 }
 
 export interface Telem {
@@ -99,8 +110,11 @@ export interface Result<V> {
   status: status.Status;
   /** The aggregation that reduced data, when the source reduces it. */
   aggregation?: Aggregation;
-  /** True when the samples of each series in data ascend. */
-  sorted?: boolean;
+  /**
+   * True when data holds stamps: each series ascends, and its value at a stamp is that
+   * stamp.
+   */
+  stamps?: boolean;
   /** Set when the bounds in data end at the newest sample. */
   edge?: Edge;
   /** The end of the newest sample's span. */
@@ -116,6 +130,11 @@ export interface Result<V> {
    * clock.
    */
   time?: MultiSeries;
+  /**
+   * The samples before the first sample in data that the props asked for. Undefined
+   * while they load, or when their time is unknown.
+   */
+  lookBack?: LookBack;
   /**
    * The count of samples that arrived at the source. A history change leaves it
    * unchanged, so a count that grows marks an arrival.

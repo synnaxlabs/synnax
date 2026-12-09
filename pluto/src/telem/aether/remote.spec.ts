@@ -678,7 +678,80 @@ describe("remote", () => {
       });
     });
 
-    it("should report only time and the samples of an index as sorted", async () => {
+    describe("look-back", () => {
+      const at = (seconds: number): TimeStamp => START.add(TimeSpan.seconds(seconds));
+      const DRAW = { points: 100, lookBack: 17 };
+
+      // Returns the stamp of the source's first served sample.
+      const firstOf = (source: telem.ChannelData): bigint =>
+        source.value().time!.series[0].data[0] as bigint;
+
+      // Returns the source's look-back once it serves one.
+      const lookBackOf = async (source: telem.ChannelData): Promise<telem.LookBack> => {
+        await expect.poll(() => source.value(DRAW).lookBack, POLL).toBeDefined();
+        return source.value(DRAW).lookBack!;
+      };
+
+      // Returns the values the Core stores of the key's count samples before stamp.
+      const storedBefore = (core: SyntheticCore, stamp: bigint): number[] => {
+        const key = core.data[0].key;
+        const tr = new TimeRange(TimeStamp.MIN, new TimeStamp(stamp));
+        return Array.from(core.readLatest([key], 17, tr).get(key), Number);
+      };
+
+      it("should serve the samples before the draw's first sample", async () => {
+        const core = createCore();
+        const source = create(connect(core), {
+          channel: core.data[0].key,
+          window: staticWindow(new TimeRange(at(5), at(10))),
+        });
+        const { data, time } = await lookBackOf(source);
+        const first = firstOf(source);
+        expect(Array.from(data, Number)).toEqual(storedBefore(core, first));
+        expect(time.length).toBe(17);
+        expect(time.at(-1, true)).toBeLessThan(first);
+      });
+
+      it("should read the look-back again when the draw's first sample moves", async () => {
+        const core = createCore();
+        const props = { channel: core.data[0].key };
+        const source = create(connect(core), {
+          ...props,
+          window: staticWindow(new TimeRange(at(5), at(10))),
+        });
+        const before = await lookBackOf(source);
+        source.update({
+          ...props,
+          window: staticWindow(new TimeRange(at(20), at(25))),
+        });
+        await expect
+          .poll(() => source.value(DRAW).lookBack?.time.at(-1, true), POLL)
+          .not.toBe(before.time.at(-1, true));
+        const { data } = await lookBackOf(source);
+        expect(Array.from(data, Number)).toEqual(storedBefore(core, firstOf(source)));
+      });
+
+      it("should close the look-back at a draw that does not ask for it", async () => {
+        const core = createCore();
+        const client = connect(core);
+        const subscribe = vi.spyOn(client.feed, "subscribe");
+        const source = create(client, {
+          channel: core.data[0].key,
+          window: staticWindow(new TimeRange(at(5), at(10))),
+        });
+        await lookBackOf(source);
+        const index = subscribe.mock.calls.findIndex(
+          ([request]) => request.limit.variant === "latest",
+        );
+        const close = vi.spyOn(subscribe.mock.results[index].value, "close");
+        source.value(DRAW);
+        expect(close).not.toHaveBeenCalled();
+        source.value({ points: 100 });
+        expect(close).toHaveBeenCalledOnce();
+      });
+    });
+
+    it("should report only time and the samples of an index as stamps", async () => {
       const core = createCore({ channels: 2 });
       const client = connect(core);
       const [a, b] = core.data.map((c) => c.key);
@@ -686,7 +759,7 @@ describe("remote", () => {
       const data = create(client, { channel: a });
       const xy = create(client, { channel: b, xChannel: a });
       await Promise.all([settle(time), settle(data), settle(xy)]);
-      expect([time, data, xy].map((s) => s.value().sorted)).toEqual([
+      expect([time, data, xy].map((s) => s.value().stamps)).toEqual([
         true,
         false,
         false,
