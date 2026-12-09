@@ -67,7 +67,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			return resource.ID{}, err
 		}
 		if len(reads) > 0 || len(writes) > 0 {
-			if err := w.setKeys(ctx, a.Base().Key, reads, writes); err != nil {
+			if err := w.storeKeys(ctx, a.Base().Key, reads, writes); err != nil {
 				return resource.ID{}, err
 			}
 		}

@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -106,7 +106,7 @@ var _ = Describe("Path upgrade", func() {
 				[]string{"func f() f32 { return pt }"},
 				[]string{"{ return pt }"},
 			)
-			MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(layer.Open(ctx, n))
 			Expect(
 				sourceOf(ctx, n, arcs[0]),
 			).To(Equal("func f() f32 { return plant.pt }"))
@@ -129,7 +129,7 @@ var _ = Describe("Path upgrade", func() {
 				f,
 			)
 			m := storeModule(ctx, n, "export func f() f32 { return pt }")
-			MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(layer.Open(ctx, n))
 			Expect(sourceOf(ctx, n, m)).To(Equal(upgraded))
 			var reads []channel.Key
 			if listed {
@@ -167,7 +167,7 @@ var _ = Describe("Path upgrade", func() {
 		)
 		text := "func pass() {v f32} f32 { return v }\npt -> pass() -> out"
 		arcs := storeArcs(ctx, n, []string{text}, []string{"{ return pt }"})
-		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, arcs[0])).To(Equal(text))
 		Expect(sourceOf(ctx, n, arcs[1])).To(Equal("{ return pt }"))
 		Expect(listsOf(ctx, n, arcs[0])).To(Equal([2][]channel.Key{
@@ -194,7 +194,7 @@ var _ = Describe("Path upgrade", func() {
 		)
 		text := "func f() f32 { return pt"
 		arcs := storeArcs(ctx, n, []string{text}, nil)
-		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, arcs[0])).To(Equal(text))
 		Expect(listsOf(ctx, n, arcs[0])).
 			To(Equal([2][]channel.Key{{stored[1].Key()}, nil}))
@@ -222,7 +222,7 @@ var _ = Describe("Path upgrade", func() {
 					},
 					stand,
 				)
-				l = MustOpenContext(svctestutil.OpenLayer(ctx, n))
+				l = MustOpenContext(layer.Open(ctx, n))
 			})
 
 			It("Should keep its bare name, add the channel to its reads, and fail its "+
@@ -285,7 +285,7 @@ var _ = Describe("Path upgrade", func() {
 					},
 					plant,
 				)
-				l = MustOpenContext(svctestutil.OpenLayer(ctx, n))
+				l = MustOpenContext(layer.Open(ctx, n))
 			})
 
 			It("Should keep its bare name, add the channel to its reads, and fail its "+
@@ -349,7 +349,7 @@ var _ = Describe("Path upgrade", func() {
 				},
 				stand,
 			)
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			c := calculationOf(ctx, n, l.Calculation, stored[out].Key())
 			Expect(c.Expression).To(Equal(expression))
 			keys := make([]channel.Key, len(reads))
@@ -407,7 +407,7 @@ var _ = Describe("Path upgrade", func() {
 		storeModule(ctx, n, "export func f() f32 { return 1.0 }")
 		text := "import m\nfunc g() f32 { return pt + m.f() }"
 		arcs := storeArcs(ctx, n, []string{text}, nil)
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, arcs[0])).To(Equal(text))
 		Expect(listsOf(ctx, n, arcs[0])).
 			To(Equal([2][]channel.Key{{stored[1].Key()}, nil}))
@@ -432,7 +432,7 @@ var _ = Describe("Path upgrade", func() {
 			rig,
 		)
 		arcs := storeArcs(ctx, n, []string{"func f() f32 { return pt }"}, nil)
-		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("func f() f32 { return rig.pt }"))
 		Expect(expressionOf(ctx, n, stored[2].Key())).To(Equal("return rig.pt * 2"))
 		Expect(statusDescriptions(ctx, n, repeated)).To(ConsistOf(
@@ -467,7 +467,7 @@ var _ = Describe("Path upgrade", func() {
 			[]string{"import math\nfunc f() f32 { return inf + pt }"},
 			nil,
 		)
-		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, arcs[0])).
 			To(Equal("import math\nfunc f() f32 { return inf + plant.pt }"))
 		Expect(listsOf(ctx, n, arcs[0])).
@@ -497,10 +497,10 @@ var _ = Describe("Path upgrade", func() {
 			func(cs []channelv1.Channel) { cs[0].Group = &plant.Key },
 			plant,
 		)
-		first := MustSucceed(svctestutil.OpenLayer(ctx, n))
+		first := MustSucceed(layer.Open(ctx, n))
 		Expect(first.Close(ctx)).To(Succeed())
 		arcs := storeArcs(ctx, n, []string{"func f() f32 { return pt }"}, nil)
-		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("func f() f32 { return pt }"))
 	})
 })

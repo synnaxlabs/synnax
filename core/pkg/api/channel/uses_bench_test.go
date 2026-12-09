@@ -28,7 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
@@ -40,7 +40,7 @@ import (
 func BenchmarkRetrieveUses(b *testing.B) {
 	gomega.RegisterTestingT(b)
 	node := disttestutil.OpenNode(b.Context())
-	layer, err := svctestutil.OpenLayer(b.Context(), node)
+	layer, err := svclayer.Open(b.Context(), node)
 	if err != nil {
 		b.Fatalf("failed to open the layer: %v", err)
 	}

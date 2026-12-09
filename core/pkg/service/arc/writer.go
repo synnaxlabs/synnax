@@ -403,26 +403,35 @@ func (w Writer) syncKeys(ctx context.Context, base Base, b Build) error {
 	changed := !slices.Equal(base.Reads, b.reads) ||
 		!slices.Equal(base.Writes, b.writes)
 	if b.err == nil && changed {
-		return w.setKeys(ctx, base.Key, b.reads, b.writes)
+		return w.storeKeys(ctx, base.Key, b.reads, b.writes)
 	}
 	return nil
 }
 
-// setKeys stores reads and writes as the lists of the Arc with key.
-func (w Writer) setKeys(
+// storeKeys writes reads and writes as the channel lists of the Arc with key, and
+// attaches the change as an action so that every cache sees it.
+func (w Writer) storeKeys(
 	ctx context.Context,
 	key Key,
 	reads, writes []channel.Key,
 ) error {
-	return w.table.NewUpdate().
+	var synced Arc
+	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, Arc](key)).
 		Change(func(_ gorp.Context, a Arc) Arc {
 			next := a.Base()
 			next.Reads, next.Writes = reads, writes
 			a.SetBase(next)
+			synced = a
 			return a
 		}).
-		Exec(ctx, w.tx)
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	// No client action sets the lists, so every cache takes the Arc as a create.
+	w.dispatcher.WithDispatchKey("").
+		Attach(w.tx, key, NewCreateAction(CreatePayload{Arc: synced}))
+	return nil
 }
 
 // syncStatus stores the result of b, the module's analysis, as its status.

@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -45,7 +45,7 @@ var _ = Describe("Folder text upgrade", func() {
 				stand,
 				folder(channelv1.MetricsFolder),
 			)
-			MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(layer.Open(ctx, n))
 			names := namesOf(ctx, n, stored)
 			Expect(names[stored[1].Key()]).To(Equal("pt_2"))
 			Expect(names[stored[2].Key()]).To(Equal("Metrics_2"))
@@ -83,7 +83,7 @@ var _ = Describe("Folder text upgrade", func() {
 			plant,
 		)
 		arcs := storeArcs(ctx, n, []string{"x := pt"}, []string{"{ return pt }"})
-		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		Expect(namesOf(ctx, n, stored)[stored[1].Key()]).To(Equal("pt_2"))
 		Expect(expressionOf(ctx, n, stored[2].Key())).To(Equal("return pt_2 * 2"))
 		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := pt_2"))
@@ -109,7 +109,7 @@ var _ = Describe("Folder text upgrade", func() {
 		)
 		done := make(chan error, 1)
 		go func() {
-			l, err := svctestutil.OpenLayer(ctx, n)
+			l, err := layer.Open(ctx, n)
 			if err == nil {
 				err = l.Close(ctx)
 			}

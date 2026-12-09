@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -62,7 +62,7 @@ func expectRehomed(
 var _ = Describe("Built-in channel named like a calculation's output", func() {
 	It("Should rename the output and create the built-in", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 		c := calculation.Calculation{Expression: "return 1.0"}
 		var outputs []channel.Channel
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
@@ -87,7 +87,7 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 		held := channel.Channel{Name: "written", DataType: telem.Uint8T, Virtual: true}
 		proj := project.Project{Name: "Writers"}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -148,7 +148,7 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
 				Set(ctx, held)).To(Succeed())
 		})
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 		var builtin channel.Channel
 		Expect(l.Channel.NewRetrieve().
 			Where(channel.MatchNames("sy_task_cmd")).

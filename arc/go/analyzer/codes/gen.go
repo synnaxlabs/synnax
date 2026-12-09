@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	"go.lsp.dev/protocol"
 )
 
@@ -52,8 +53,9 @@ var (
 		channel("label", types.String(), 4),
 		channel("sensor_avg", types.F64(), 5),
 		channel("math.inf", types.F64(), 6),
-		namesake(channel("pressure", types.F64(), 7), "Stand A.pressure"),
-		channel("count_ch", types.I64(), 8),
+		channel("count_ch", types.I64(), 7),
+		channel("frame", types.FromTelem(telem.BytesT), 8),
+		namesake(channel("pressure", types.F64(), 9), "Stand A.pressure"),
 	}
 	// modules are the modules that an example can import.
 	modules = map[string]string{"valves": "func open() i64 {\n    return 1\n}\n"}

@@ -335,6 +335,12 @@
     "problem": "A program has more top-level variables than Arc allows.",
     "example": ""
   },
+  "E5016": {
+    "severity": "error",
+    "message": "unsupported channel",
+    "problem": "The code reads or writes a channel whose data type Arc has no type for, such as bytes.",
+    "example": "frame -> sensor"
+  },
   "W2000": {
     "severity": "warning",
     "message": "non-boolean condition",
