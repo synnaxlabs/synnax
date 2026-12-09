@@ -10,7 +10,8 @@
 # included in the file licenses/APL.txt.
 
 # Cleans build caches on self-hosted Linux runners to prevent unbounded disk growth.
-# Does nothing while free space is at least MIN_FREE_GB.
+# Removes the Go build scratch that killed go commands left in the temp folder, then
+# does nothing more while free space is at least MIN_FREE_GB.
 #
 # Usage: clean_build_caches.sh [MIN_FREE_GB]
 #
@@ -38,6 +39,19 @@ has_enough_space() {
 DISK_BEFORE=$(get_used_mb)
 echo "=== Build Cache Cleanup (target: ${MIN_FREE_GB}GB free) ==="
 echo "  Current free space: $(get_free_mb)MB (target: ${MIN_FREE_MB}MB)"
+echo ""
+
+# --- Leaked Go build scratch ---
+# A go command keeps its scratch until it exits, as large as its share of the Go cache: 14
+# GB for a cold build of the Core and 26 GB for a go test of it. A killed command leaves
+# it in the temp folder until the next boot, and the cache cleanup below cannot reach it.
+echo "Leaked Go build scratch:"
+for dir in "${TMPDIR:-/tmp}"/go-build*; do
+    [ -d "$dir" ] || continue
+    size=$(du -sm "$dir" 2> /dev/null | cut -f1)
+    rm -rf "$dir" && TOTAL_FREED=$((TOTAL_FREED + ${size:-0}))
+    printf "  %-35s freed %dMB\n" "$dir" "${size:-0}"
+done
 echo ""
 
 if has_enough_space; then
