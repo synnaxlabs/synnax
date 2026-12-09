@@ -15,13 +15,13 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Access, Synnax, User } from "@synnaxlabs/pluto";
 import { useEffect, useRef } from "react";
 
 import { Core } from "@/platform/core";
 import { Credential } from "@/platform/credential";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 const path = User.formPath;
 
@@ -29,17 +29,17 @@ const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
   variant: "text",
   level: "h2",
   autoFocus: true,
-  placeholder: "Richard Feynman",
+  placeholder: "Full name",
   full: "x",
 };
 
 const USERNAME_INPUT_PROPS: Partial<Input.TextProps> = {
-  placeholder: "username",
+  placeholder: "None",
   full: "x",
 };
 
 const PASSWORD_INPUT_PROPS: Partial<Input.TextProps> = {
-  placeholder: "password",
+  placeholder: "None",
   type: "password",
   full: "x",
 };
@@ -112,8 +112,8 @@ const Register = ({ close }: Modals.ContentProps<Record<never, never>, void>) =>
             onClick={handleSave}
             status={status.keepVariants(variant, "loading")}
             disabled={client == null}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
             variant="filled"
           >
             Register

@@ -34,6 +34,46 @@ TEST(Client, RetrievesByRack) {
     ASSERT_TRUE(servers.empty());
 }
 
+/// @brief it should create a server that a retrieve then returns.
+TEST(Client, CreatesServer) {
+    const auto client = new_test_client();
+    auto r = rack::Rack{.name = "opcua_server_rack"};
+    ASSERT_NIL(client.racks.create(r));
+    Server srv{.rack = r.key, .name = "PLC"};
+    srv.connection.endpoint = "opc.tcp://plc:4840";
+    ASSERT_NIL(client.opcua.servers.create(srv));
+    ASSERT_FALSE(srv.key.is_nil());
+    const auto stored = ASSERT_NIL_P(client.opcua.servers.retrieve(srv.key));
+    ASSERT_EQ(stored.name, "PLC");
+    ASSERT_EQ(stored.rack, r.key);
+    ASSERT_EQ(stored.connection.endpoint, "opc.tcp://plc:4840");
+}
+
+/// @brief it should refuse a server whose endpoint has an invalid IPv6 host.
+TEST(Client, RejectsInvalidServer) {
+    const auto client = new_test_client();
+    auto r = rack::Rack{.name = "opcua_server_rack"};
+    ASSERT_NIL(client.racks.create(r));
+    Server srv{.rack = r.key, .name = "PLC"};
+    srv.connection.endpoint = "opc.tcp://[plc]:4840";
+    ASSERT_OCCURRED_AS(client.opcua.servers.create(srv), x::errors::VALIDATION);
+}
+
+/// @brief it should apply a dispatch to a created server.
+TEST(Client, DispatchesToCreatedServer) {
+    const auto client = new_test_client();
+    auto r = rack::Rack{.name = "opcua_server_rack"};
+    ASSERT_NIL(client.racks.create(r));
+    Server srv{.rack = r.key, .name = "PLC"};
+    srv.connection.endpoint = "opc.tcp://plc:4840";
+    ASSERT_NIL(client.opcua.servers.create(srv));
+    ASSERT_NIL_P(client.opcua.servers.dispatch(
+        srv.key,
+        {set(SetPayload{.path = {"name"}, .value = "Renamed"})}
+    ));
+    ASSERT_EQ(ASSERT_NIL_P(client.opcua.servers.retrieve(srv.key)).name, "Renamed");
+}
+
 /// @brief it should reject a retrieve of one server with a limit.
 TEST(Client, RejectsLimitOnRetrieveOne) {
     const auto client = new_test_client();
@@ -66,5 +106,17 @@ TEST(Client, DispatchesNoActions) {
         client.opcua.servers.dispatch(x::uuid::create(), {})
     );
     ASSERT_TRUE(added.empty());
+}
+
+/// @brief it should delete a created server so that a retrieve no longer finds it.
+TEST(Client, DeletesServer) {
+    const auto client = new_test_client();
+    auto r = rack::Rack{.name = "opcua_server_rack"};
+    ASSERT_NIL(client.racks.create(r));
+    Server srv{.rack = r.key, .name = "PLC"};
+    srv.connection.endpoint = "opc.tcp://plc:4840";
+    ASSERT_NIL(client.opcua.servers.create(srv));
+    ASSERT_NIL(client.opcua.servers.del({srv.key}));
+    ASSERT_OCCURRED_AS_P(client.opcua.servers.retrieve(srv.key), x::errors::NOT_FOUND);
 }
 }

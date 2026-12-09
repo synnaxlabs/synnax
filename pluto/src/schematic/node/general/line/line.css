@@ -39,7 +39,7 @@
     width: 8px;
     height: 8px;
     translate: -50% -50%;
-    scale: calc(1 / var(--pluto-diagram-zoom, 1));
+    scale: var(--pluto-diagram-handle-scale, calc(1 / var(--pluto-diagram-zoom, 1)));
     background: var(--pluto-primary-z);
     cursor: move;
     pointer-events: auto;

@@ -17,6 +17,7 @@ from pydantic import JsonValue, ValidationError
 
 from framework import config_client
 from framework.target_filter import TargetFilter
+from framework.test_conductor import parse_args, target_filter
 
 GENERIC_CASE = """
 from typing import Generic, TypeVar
@@ -87,8 +88,8 @@ class TestConfigClient:
         )
         assert loaded.__name__ == "GenericCase"
 
-    def test_same_file_name_in_two_directories(self, cases_dir: Path) -> None:
-        """Should keep apart cases that share a file name in different directories."""
+    def test_same_filename_in_two_directories(self, cases_dir: Path) -> None:
+        """Should keep apart cases that share a filename in different directories."""
         write_case(
             cases_dir, case="config_client_spec/a/case", source=named_case("CaseA")
         )
@@ -249,6 +250,76 @@ class TestConfigClient:
         )
         loaded, _ = config_client.ConfigClient(tests_dir=cases_dir).load(target_filter)
         assert [s.name for s in loaded] == ["alpha"]
+
+    @pytest.mark.parametrize(
+        "target", ["spec/alpha", "spec/.../alpha", "spec/seq/alpha"]
+    )
+    def test_filter_narrows_target(self, cases_dir: Path, target: str) -> None:
+        """Should run only the tests that match both the target and -f."""
+        tests = []
+        for name in ("alpha_read", "alpha_write", "beta_read"):
+            case = f"config_client_spec/{name}"
+            write_case(cases_dir, case=case, source=named_case(name.title()))
+            tests.append({"case": case})
+        (cases_dir / "spec_tests.json").write_text(
+            json.dumps({"sequences": [{"sequence_name": "seq", "tests": tests}]})
+        )
+        _, defs = config_client.ConfigClient(tests_dir=cases_dir).load(
+            target_filter(parse_args([target, "-f", "read"]))
+        )
+        assert [d.case for d in defs] == ["config_client_spec/alpha_read"]
+
+    def test_filter_without_target(self, cases_dir: Path) -> None:
+        """Should match -f against the case path when no target is given."""
+        write_case(
+            cases_dir, case="config_client_spec/plain", source=named_case("Plain")
+        )
+        cases_dir.joinpath("spec_tests.json").write_text(
+            json.dumps(
+                {
+                    "sequences": [
+                        {"tests": [{"case": "config_client_spec/plain"}]},
+                    ]
+                }
+            )
+        )
+        loaded = target_filter(parse_args(["-f", "PLAIN"]))
+        loaded.file_filter = ["spec"]
+        _, defs = config_client.ConfigClient(tests_dir=cases_dir).load(loaded)
+        assert [d.case for d in defs] == ["config_client_spec/plain"]
+
+    def test_exclude(self, cases_dir: Path) -> None:
+        """Should drop the tests whose case or name matches -x."""
+        tests = []
+        for name in ("alpha_read", "alpha_write", "alpha_slow"):
+            case = f"config_client_spec/{name}"
+            write_case(cases_dir, case=case, source=named_case(name.title()))
+            tests.append({"case": case})
+        (cases_dir / "spec_tests.json").write_text(
+            json.dumps({"sequences": [{"tests": tests}]})
+        )
+        _, defs = config_client.ConfigClient(tests_dir=cases_dir).load(
+            target_filter(parse_args(["spec", "-x", "slow,Alpha_Write"]))
+        )
+        assert [d.case for d in defs] == ["config_client_spec/alpha_read"]
+
+    def test_filter_matches_nothing(self, cases_dir: Path) -> None:
+        """Should name each case filter when no test matches all of them."""
+        write_case(
+            cases_dir, case="config_client_spec/alpha", source=named_case("Alpha")
+        )
+        (cases_dir / "spec_tests.json").write_text(
+            json.dumps(
+                {"sequences": [{"tests": [{"case": "config_client_spec/alpha"}]}]}
+            )
+        )
+        with pytest.raises(
+            ValueError,
+            match=r"^No tests found matching filters: case='alpha', case='beta'$",
+        ):
+            config_client.ConfigClient(tests_dir=cases_dir).load(
+                target_filter(parse_args(["spec/alpha", "-f", "beta"]))
+            )
 
     def test_sequence_not_an_object(self, cases_dir: Path) -> None:
         """Should fail on a sequence entry that is not an object."""

@@ -292,12 +292,12 @@ class ImportGoldens(ConsoleCase):
             self.log(f"Importing symbol rejection golden: {relative_path}")
             toolbar.import_symbol(get_core_fixture_path(relative_path))
             # A per-file failure notification names the file, not the kind.
-            file_name = os.path.basename(relative_path)
+            filename = os.path.basename(relative_path)
             if not self.console.notifications.wait_for(
-                "Failed to import", name=file_name
+                "Failed to import", name=filename
             ):
                 raise AssertionError(
-                    f"Import of {file_name} did not surface a failure notification"
+                    f"Import of {filename} did not surface a failure notification"
                 )
             if not self.console.notifications.wait_for(error_text):
                 raise AssertionError(
@@ -319,15 +319,15 @@ class ImportGoldens(ConsoleCase):
         with tempfile.TemporaryDirectory() as tmp_dir:
             zip_path = os.path.join(tmp_dir, f"{name}.zip")
             with zipfile.ZipFile(zip_path, "w") as zf:
-                for file_name in sorted(os.listdir(directory)):
-                    path = os.path.join(directory, file_name)
-                    if file_name == "manifest.json":
+                for filename in sorted(os.listdir(directory)):
+                    path = os.path.join(directory, filename)
+                    if filename == "manifest.json":
                         with open(path, encoding="utf-8") as f:
                             manifest = json.load(f)
                         manifest["name"] = name
-                        zf.writestr(file_name, json.dumps(manifest))
+                        zf.writestr(filename, json.dumps(manifest))
                     else:
-                        zf.write(path, file_name)
+                        zf.write(path, filename)
             yield zip_path
 
     def _import_group_as(

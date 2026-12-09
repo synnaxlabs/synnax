@@ -99,7 +99,7 @@ type Layer struct {
 // configuration is invalid, or any services fail to open, OpenLayer returns a nil layer
 // and an error.
 //
-// OpenLayer starts no goroutines, but the control service subscribes to storage. If
+// OpenLayer starts no goroutines, but the control service subscribes to the framer. If
 // the returned error is nil, the Layer must be closed by calling Close after use. None
 // of the services in the Layer should be used after Close is called. It is the
 // caller's responsibility to ensure that the Layer is not accessed after it is closed.
@@ -131,15 +131,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 
 	if l.Framer, err = framer.OpenService(framer.ServiceConfig{
-		Instrumentation: cfg.Child("framer"),
-		TS:              cfg.Storage.TS,
+		Instrumentation:   cfg.Child("framer"),
+		TS:                cfg.Storage.TS,
+		PointerLogEnabled: new(cfg.Storage.PointerLogEnabled),
 	}); !ok(err, l.Framer) {
 		return nil, err
 	}
 
 	if l.Control, err = control.OpenService(ctx, control.ServiceConfig{
 		Instrumentation: cfg.Child("control"),
-		TS:              cfg.Storage.TS,
+		Framer:          l.Framer,
 	}); !ok(err, l.Control) {
 		return nil, err
 	}

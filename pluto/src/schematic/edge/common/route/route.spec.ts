@@ -77,6 +77,32 @@ describe("Route.route", () => {
       expect(points.at(-2)).toEqual({ x: 200, y: 108 });
       expect(corners(points)).toBe(1);
     });
+
+    it("should leave the center on its own line when a lane runs just beside it", () => {
+      // The line placed at x = 215.68 opens a lane 16 to its left, 0.32 from the
+      // center.
+      const placed: Route.Request = {
+        key: "b",
+        source: { position: { x: 215.68, y: 300 }, orientation: "left" },
+        target: { position: { x: 215.68, y: 330 }, orientation: "top" },
+        sourceBox: box.construct({ x: 215.68, y: 300 }, { width: 0, height: 0 }),
+        targetBox: box.construct({ x: 198, y: 330 }, SIZE),
+        sourceFree: true,
+        width: 10,
+      };
+      const up: Route.Request = {
+        key: "a",
+        source: { position: { x: 200, y: 84 }, orientation: "top" },
+        target: { position: { x: 215.68, y: -100 }, orientation: "bottom" },
+        sourceBox: TEE,
+        targetBox: box.construct({ x: 196, y: -140 }, SIZE),
+        sourceCentered: true,
+        width: 10,
+      };
+      const points = Route.route({ requests: [placed, up], obstacles: [] }).get("a")!;
+      expect(points[0]).toEqual({ x: 200, y: 100 });
+      expect(points[1].x).toBe(200);
+    });
   });
 
   it("should leave a handle straight for at least the stub length", () => {

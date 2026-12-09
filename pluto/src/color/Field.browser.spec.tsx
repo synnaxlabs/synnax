@@ -7,15 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { access, color, group, user } from "@synnaxlabs/client";
+import { access, color, group, type resource, user } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithPolicy,
+  type TestPolicy,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { color as xcolor, deep, id } from "@synnaxlabs/x";
 import {
   act,
@@ -76,11 +77,11 @@ describe("Color.Field", () => {
         committed = true;
       }, []);
       return (
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <Form.Form<typeof schema> {...methods}>
             <Color.Field path={path.fill} label="Fill" fallback="#000000" />
           </Form.Form>
-        </Triggers.Provider>
+        </Shortcut.Provider>
       );
     };
     let result!: RenderResult;
@@ -565,26 +566,40 @@ describe("Color.Field", () => {
   });
 
   describe("access", () => {
+    /**
+     * Creates a wrapper of a user who can retrieve and take the actions on colors and
+     * palettes, and update the resources of updatable.
+     */
     const createLimitedWrapper = async (
-      action: access.Action,
+      actions: access.Action[],
+      updatable: resource.ID[] = [],
     ): Promise<FC<PropsWithChildren>> => {
-      const limited = await createTestClientWithPolicy(client, {
-        name: `policy-${id.create()}`,
-        objects: [
-          color.TYPE_RESOURCE_ID,
-          group.TYPE_RESOURCE_ID,
-          user.TYPE_RESOURCE_ID,
-          access.role.TYPE_RESOURCE_ID,
-          access.policy.TYPE_RESOURCE_ID,
-        ],
-        actions: ["retrieve", action],
-      });
+      const policies: TestPolicy[] = [
+        {
+          name: `policy-${id.create()}`,
+          objects: [
+            color.TYPE_RESOURCE_ID,
+            group.TYPE_RESOURCE_ID,
+            user.TYPE_RESOURCE_ID,
+            access.role.TYPE_RESOURCE_ID,
+            access.policy.TYPE_RESOURCE_ID,
+          ],
+          actions: ["retrieve", ...actions],
+        },
+      ];
+      if (updatable.length > 0)
+        policies.push({
+          name: `policy-${id.create()}`,
+          objects: updatable,
+          actions: ["update"],
+        });
+      const limited = await createTestClientWithPolicy(client, policies);
       return await createAsyncSynnaxWrapper({ client: limited });
     };
 
     it("should offer no create to a user who cannot create colors", async () => {
       const { palette, named } = await createInPalette();
-      const limited = await createLimitedWrapper("update");
+      const limited = await createLimitedWrapper(["update"]);
       const { result } = await renderField({ type: "named", key: named.key }, limited);
       openPicker(result);
       // The edit proves the grants answered, so the missing creates are the gate.
@@ -600,7 +615,7 @@ describe("Color.Field", () => {
 
     it("should open no swatch menu or palette + for a user who cannot update", async () => {
       const { palette, named } = await createInPalette();
-      const limited = await createLimitedWrapper("create");
+      const limited = await createLimitedWrapper(["create"]);
       const { result } = await renderField({ type: "named", key: named.key }, limited);
       openPicker(result);
       // Create palette proves the grants answered, so the missing actions are the gate.
@@ -626,28 +641,8 @@ describe("Color.Field", () => {
         light: "#0000FF",
         group: palette.key,
       });
-      const limited = await createTestClientWithPolicy(client, [
-        {
-          name: `policy-${id.create()}`,
-          objects: [
-            color.TYPE_RESOURCE_ID,
-            group.TYPE_RESOURCE_ID,
-            user.TYPE_RESOURCE_ID,
-            access.role.TYPE_RESOURCE_ID,
-            access.policy.TYPE_RESOURCE_ID,
-          ],
-          actions: ["retrieve"],
-        },
-        {
-          name: `policy-${id.create()}`,
-          objects: [color.resourceID(named.key)],
-          actions: ["update"],
-        },
-      ]);
-      const { result } = await renderField(
-        { type: "named", key: named.key },
-        await createAsyncSynnaxWrapper({ client: limited }),
-      );
+      const limited = await createLimitedWrapper([], [color.resourceID(named.key)]);
+      const { result } = await renderField({ type: "named", key: named.key }, limited);
       openPicker(result);
       await openSwatchMenu(named.name);
       expect(await screen.findByRole("menuitem", { name: "Edit" })).toBeTruthy();
@@ -665,28 +660,11 @@ describe("Color.Field", () => {
     it("should list only the palettes the user can update, and no Series", async () => {
       const { palette, named } = await createInPalette();
       const { palette: locked } = await createInPalette();
-      const limited = await createTestClientWithPolicy(client, [
-        {
-          name: `policy-${id.create()}`,
-          objects: [
-            color.TYPE_RESOURCE_ID,
-            group.TYPE_RESOURCE_ID,
-            user.TYPE_RESOURCE_ID,
-            access.role.TYPE_RESOURCE_ID,
-            access.policy.TYPE_RESOURCE_ID,
-          ],
-          actions: ["retrieve", "create"],
-        },
-        {
-          name: `policy-${id.create()}`,
-          objects: [group.resourceID(palette.key)],
-          actions: ["update"],
-        },
-      ]);
-      const { result } = await renderField(
-        { type: "named", key: named.key },
-        await createAsyncSynnaxWrapper({ client: limited }),
+      const limited = await createLimitedWrapper(
+        ["create"],
+        [group.resourceID(palette.key)],
       );
+      const { result } = await renderField({ type: "named", key: named.key }, limited);
       openPicker(result);
       await openCreate(palette);
       fireEvent.click(screen.getByRole("button", { name: /^Palette/ }));
@@ -698,27 +676,13 @@ describe("Color.Field", () => {
     it("should save a custom color to the first palette the user can update", async () => {
       await createInPalette();
       const { palette, named } = await createInPalette();
-      const limited = await createTestClientWithPolicy(client, [
-        {
-          name: `policy-${id.create()}`,
-          objects: [
-            color.TYPE_RESOURCE_ID,
-            group.TYPE_RESOURCE_ID,
-            user.TYPE_RESOURCE_ID,
-            access.role.TYPE_RESOURCE_ID,
-            access.policy.TYPE_RESOURCE_ID,
-          ],
-          actions: ["retrieve", "create"],
-        },
-        {
-          name: `policy-${id.create()}`,
-          objects: [group.resourceID(palette.key)],
-          actions: ["update"],
-        },
-      ]);
+      const limited = await createLimitedWrapper(
+        ["create"],
+        [group.resourceID(palette.key)],
+      );
       const { result, values } = await renderField(
         { type: "named", key: named.key },
-        await createAsyncSynnaxWrapper({ client: limited }),
+        limited,
       );
       openPicker(result);
       // The + proves the grants answered, so the view reads them.
@@ -734,7 +698,7 @@ describe("Color.Field", () => {
     });
 
     it("should focus Create palette when a new palette gets no +", async () => {
-      const limited = await createLimitedWrapper("create");
+      const limited = await createLimitedWrapper(["create"]);
       const { result } = await renderField(undefined, limited);
       openPicker(result);
       fireEvent.click(await screen.findByRole("button", { name: "Create palette" }));
@@ -753,7 +717,7 @@ describe("Color.Field", () => {
 
     it("should let a user who cannot update colors create one in no palette", async () => {
       await client.colors.create({ name: `loose-${id.create()}`, light: "#00FF00" });
-      const limited = await createLimitedWrapper("create");
+      const limited = await createLimitedWrapper(["create"]);
       const { result, values } = await renderField(undefined, limited);
       openPicker(result);
       fireEvent.click(

@@ -67,7 +67,7 @@ const SPACES: Partial<Record<ReadChannelType, ReadChannelType>> = {
 /** @returns the register type whose addresses a channel of the type uses. */
 export const spaceOf = (type: ReadChannelType): ReadChannelType => SPACES[type] ?? type;
 
-// Auto-generated channel names and device map keys keep the released type
+// Auto-generated channel names and binding keys keep the released type
 // spellings, so channels created before the labels were renamed keep matching.
 const NAME_TYPES: Record<ReadChannelType, string> = {
   coil: "coil_input",
@@ -80,7 +80,7 @@ const NAME_TYPES: Record<ReadChannelType, string> = {
   input_register_bit: "register_bit_input",
 };
 
-export const readMapKey = (channel: ReadChannel) => {
+const readMapKey = (channel: ReadChannel) => {
   let s = `${NAME_TYPES[channel.type]}-${channel.address.toString()}`;
   const dataType = readDataType(channel);
   if (dataType != null) s += `-${dataType}`;
@@ -332,19 +332,10 @@ export const deployReadConfigZ = modbus.readConfigZ
   })
   .check(Task.validateStreamRate);
 
-const readStatusDataZ = z
-  .object({
-    running: z.boolean(),
-    message: z.string(),
-    errors: z.array(z.object({ message: z.string(), path: z.string() })).optional(),
-  })
-  .nullish()
-  .optional();
-
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),
   config: readConfigZ,
-  statusData: readStatusDataZ,
+  statusData: Task.fieldErrorsZ.nullish(),
 } as const satisfies task.Schemas;
 
 export type ReadSchemas = typeof READ_SCHEMAS;
@@ -358,19 +349,10 @@ export const deployWriteConfigZ = modbus.writeConfigZ.extend({
   channels: modbus.writeConfigZ.shape.channels.check(validateWriteChannels),
 });
 
-const writeStatusDataZ = z
-  .object({
-    running: z.boolean(),
-    message: z.string(),
-    errors: z.array(z.object({ message: z.string(), path: z.string() })).optional(),
-  })
-  .nullish()
-  .optional();
-
 export const WRITE_SCHEMAS = {
   type: z.literal(WRITE_TYPE),
   config: writeConfigZ,
-  statusData: writeStatusDataZ,
+  statusData: Task.fieldErrorsZ.nullish(),
 } as const satisfies task.Schemas;
 
 export type WriteSchemas = typeof WRITE_SCHEMAS;

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -14,7 +15,6 @@
 
 #include "gtest/gtest.h"
 
-#include "x/cpp/json/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -468,7 +468,6 @@ TEST(testConfig, testParseFromFileSuccess) {
         float value{};
     };
 
-    // Create a temporary test file
     std::string test_file = "test_config.json";
     std::ofstream file(test_file);
     file << R"({
@@ -486,7 +485,6 @@ TEST(testConfig, testParseFromFileSuccess) {
     ASSERT_EQ(v.name, "test");
     ASSERT_EQ(v.value, 42.5);
 
-    // Clean up
     std::remove(test_file.c_str());
 }
 
@@ -502,7 +500,6 @@ TEST(testConfig, testParseFromFileFailure) {
 
 /// @brief it should report error when parsing file with invalid JSON.
 TEST(testConfig, testParseFromFileInvalidJSON) {
-    // Create a temporary test file with invalid JSON
     std::string test_file = "invalid_config.json";
     std::ofstream file(test_file);
     file << R"({
@@ -518,7 +515,6 @@ TEST(testConfig, testParseFromFileInvalidJSON) {
     EXPECT_EQ(err["path"], "");
     EXPECT_TRUE(err["message"].get<std::string>().contains("parse error"));
 
-    // Clean up
     std::remove(test_file.c_str());
 }
 
@@ -732,7 +728,6 @@ TEST(testConfig, testConstructibleTypeWithInvalidType) {
 
 /// @brief it should report nested error path for constructible type errors.
 TEST(testConfig, testConstructibleTypeWithNestedError) {
-    // Create an empty JSON object explicitly
     json empty_obj = json::object();
     const json j = {{"config", {{"name", "outer"}, {"inner", empty_obj}}}};
 
@@ -2007,32 +2002,6 @@ TEST(testBytes, testRejectInvalid) {
     reject(json::array({251, 255}), "expected a base64 string");
 }
 
-/// @brief it should parse a shape with no index or present field, and leave both out of
-/// its JSON.
-TEST(testShape, testAbsentIndexAndPresent) {
-    const json wire = {
-        {"sources", {"pump"}},
-        {"fields",
-         {{{"pointer", "/state"},
-           {"kind", "string"},
-           {"type", "string"},
-           {"enum_labels", {"OFF", "ON"}},
-           {"optional", false},
-           {"sample", "\"ON\""}}}},
-        {"containers", json::array()},
-        {"count", 3},
-    };
-    Parser parser(wire);
-    const auto shape = Shape::parse(parser);
-    ASSERT_TRUE(parser.ok());
-    EXPECT_FALSE(shape.index.has_value());
-    EXPECT_FALSE(shape.present.has_value());
-    ASSERT_EQ(shape.fields.size(), 1);
-    EXPECT_FALSE(shape.fields[0].time_format.has_value());
-    EXPECT_EQ(shape.fields[0].enum_labels, std::vector<std::string>({"OFF", "ON"}));
-    EXPECT_EQ(shape.to_json(), wire);
-}
-
 /// @brief it should count each UTF-8 code point once.
 TEST(CodePoints, CountEachCodePointOnce) {
     EXPECT_EQ(code_points(""), 0u);
@@ -2077,5 +2046,67 @@ TEST(CheckIncreasing, BindTheComparedField) {
     });
     ASSERT_EQ(parser.errors->size(), 1);
     EXPECT_EQ((*parser.errors)[0]["path"], "steps.1.at");
+}
+
+/// @brief returns "bad" for an item below one.
+const auto below_one = [](const int item) -> const char * {
+    return item < 1 ? "bad" : nullptr;
+};
+
+/// @brief it should bind an error to each invalid item of a list.
+TEST(CheckItems, BindEachInvalidItem) {
+    const Parser parser(json::object());
+    const std::vector<int> items{1, 0, 2, 0};
+    check_items(parser, "ports", items, below_one);
+    ASSERT_EQ(parser.errors->size(), 2);
+    EXPECT_EQ((*parser.errors)[0]["path"], "ports.1");
+    EXPECT_EQ((*parser.errors)[1]["path"], "ports.3");
+    EXPECT_EQ((*parser.errors)[0]["message"], "bad");
+}
+
+/// @brief it should skip an item that already holds an error.
+TEST(CheckItems, SkipItemWithError) {
+    const Parser parser(json::object());
+    parser.field_err("ports.0", "expected a number");
+    const std::array<int, 2> items{0, 0};
+    check_items(parser, "ports", items, below_one);
+    ASSERT_EQ(parser.errors->size(), 2);
+    EXPECT_EQ((*parser.errors)[0]["message"], "expected a number");
+    EXPECT_EQ((*parser.errors)[1]["path"], "ports.1");
+}
+
+/// @brief it should bind an error to each invalid value of a map at its key.
+TEST(CheckItems, BindEachInvalidMapValue) {
+    const Parser parser(json::object());
+    const std::unordered_map<std::string, int> named{{"a", 0}};
+    check_items(parser, "named", named, below_one);
+    const std::unordered_map<int, int> numbered{{7, 0}};
+    check_items(parser, "numbered", numbered, below_one);
+    ASSERT_EQ(parser.errors->size(), 2);
+    EXPECT_EQ((*parser.errors)[0]["path"], "named.a");
+    EXPECT_EQ((*parser.errors)[1]["path"], "numbered.7");
+}
+
+/// @brief it should skip a map when one of its values failed to parse.
+TEST(CheckItems, SkipMapWithParseError) {
+    const Parser parser(json::object());
+    parser.field_err("numbered.07", "expected a number");
+    const std::unordered_map<int, int> numbered{{7, 0}, {8, 0}};
+    check_items(parser, "numbered", numbered, below_one);
+    ASSERT_EQ(parser.errors->size(), 1);
+}
+
+/// @brief it should bind each map value the error of the rule it breaks.
+TEST(CheckItems, BindEachMapValueItsError) {
+    const Parser parser(json::object());
+    const std::unordered_map<std::string, int> named{{"a", 0}, {"b", 200}};
+    check_items(parser, "named", named, [](const int item) -> const char * {
+        if (item < 1) return "low";
+        if (item > 100) return "high";
+        return nullptr;
+    });
+    ASSERT_EQ(parser.errors->size(), 2);
+    for (const auto &err: *parser.errors)
+        EXPECT_EQ(err["message"], err["path"] == "named.a" ? "low" : "high");
 }
 }

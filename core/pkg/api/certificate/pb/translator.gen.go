@@ -239,22 +239,29 @@ func RetrieveResponseToPB(r certificate.RetrieveResponse) (*RetrieveResponse, er
 		return nil, err
 	}
 	pb := &RetrieveResponse{
+		Seq:          r.Seq,
 		Certificates: certificatesVal,
 	}
 	return pb, nil
 }
 
 // RetrieveResponseFromPB converts RetrieveResponse to RetrieveResponse.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func RetrieveResponseFromPB(pb *RetrieveResponse) (certificate.RetrieveResponse, error) {
 	var r certificate.RetrieveResponse
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Certificates, err = certificatepb.CertificatesFromPB(pb.Certificates)
 	if err != nil {
 		return certificate.RetrieveResponse{}, err
 	}
+	r.Seq = pb.Seq
+	defaults.FillGroups(&r)
 	return r, nil
 }
 

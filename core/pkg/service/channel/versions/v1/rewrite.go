@@ -78,6 +78,11 @@ func (r *Renames) Resolve(_ context.Context, name string) (*symbol.Symbol, error
 	return r.symbol(name, b.key), nil
 }
 
+// ResolveKey implements symbol.Resolver. It finds nothing, since no pass reads a key.
+func (*Renames) ResolveKey(_ context.Context, key uint32) (*symbol.Symbol, error) {
+	return nil, errors.Wrapf(query.ErrNotFound, "channel %d", key)
+}
+
 // symbol returns the channel symbol of key under name.
 func (r *Renames) symbol(name string, key Key) *symbol.Symbol {
 	return &symbol.Symbol{
@@ -613,6 +618,11 @@ func (n names) Resolve(ctx context.Context, name string) (*symbol.Symbol, error)
 	return nil, err
 }
 
+// ResolveKey implements symbol.Resolver, as Renames.ResolveKey does.
+func (n names) ResolveKey(ctx context.Context, key uint32) (*symbol.Symbol, error) {
+	return n.renames.ResolveKey(ctx, key)
+}
+
 // Search implements symbol.Resolver. It finds nothing, since no pass completes names.
 func (names) Search(context.Context, string) ([]*symbol.Symbol, error) {
 	return nil, nil
@@ -838,8 +848,8 @@ func position(text string, offset int) (int, int) {
 }
 
 // StageKept stages each kept reference of res, in the graph function named function or
-// in no function when it is empty, as a text site of holder (resource.StageTextSite),
-// so the report of the upgrade names it.
+// in no function when it is empty, as a text site of holder, so the report of the
+// upgrade names it.
 func StageKept(
 	ctx context.Context,
 	tx kv.ReadWriter,
@@ -851,7 +861,7 @@ func StageKept(
 		if !r.Kept {
 			continue
 		}
-		if err := resource.StageTextSite(ctx, tx, resource.TextSite{
+		if err := stageTextSite(ctx, tx, TextSite{
 			Holder:   holder,
 			Function: function,
 			Name:     r.Name,

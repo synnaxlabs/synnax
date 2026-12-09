@@ -11,37 +11,40 @@ package cesium
 
 import (
 	"context"
-	"slices"
 
-	"github.com/synnaxlabs/cesium/internal/control"
 	"github.com/synnaxlabs/cesium/internal/resource"
-	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
-// Writer writes frames to a set of channels and commits them. A Writer is not safe for
-// concurrent use.
+// Writer writes frames to one clock and the channels it times, and commits them. A
+// Writer is not safe for concurrent use.
 //
-// The first error that is not control.ErrUnauthorized breaks the writer: every later
-// call returns that error, and Close returns it after it releases the writer. An error
-// that wraps control.ErrUnauthorized leaves the writer open, so that it can regain
-// control.
+// The first error breaks the writer: every later call returns that error, and Close
+// returns it after it releases the writer.
 type Writer struct {
-	// internal holds a writer for each index group, in the order of their index keys.
-	internal []*idxWriter
-	virtual  *virtualWriter
-	// keyToIdx maps every channel key the writer is responsible for to its owning
-	// idxWriter.
-	keyToIdx           map[ChannelKey]*idxWriter
-	updateDBControl    func(u ControlUpdate)
-	authorizeEndDomain func(index ChannelKey, own map[ChannelKey]*unaryWriterState) error
-	// autoCommit commits each index group right after Write writes it.
+	// cfg is the configuration that the writer opened with.
+	cfg WriterConfig
+	// idx writes the clock of the writer and the channels it times.
+	idx *idxWriter
+	// autoCommit commits each Write right after it writes.
 	autoCommit bool
 	// err is the error that broke the writer.
 	err    error
 	closed bool
+	// excluded holds the keys that a Write leaves out, kept between calls so that a
+	// write that skips allocates nothing.
+	excluded []ChannelKey
+	// guard catches a skip predicate that calls into Cesium.
+	guard *skipGuard
+	// skip is the predicate of the running Write, Commit, or EndDomain, which guarded
+	// calls.
+	skip func(ChannelKey) bool
+	// guarded calls skip with the goroutine marked. It is nil in a release build.
+	guarded func(ChannelKey) bool
+	// log is the writer of the pointer log layout, and nil on the old layout.
+	log *logWriter
 }
 
 // ErrWriterClosed is returned by a call to a Writer that is closed.
@@ -59,7 +62,7 @@ func (w *Writer) check() error {
 }
 
 // fail breaks the writer with err when err is not nil, and returns err. Callers run
-// check first and pass no error that wraps control.ErrUnauthorized.
+// check first.
 func (w *Writer) fail(err error) error {
 	if err != nil {
 		w.err = err
@@ -70,31 +73,33 @@ func (w *Writer) fail(err error) error {
 // Sync makes the commits of the writer durable. On the old layout, it persists the
 // index of each channel that the writer stores, and syncs no file.
 func (w *Writer) Sync() error {
+	w.guard.check()
 	if err := w.check(); err != nil {
 		return err
 	}
-	return w.fail(w.persist())
+	if w.log != nil {
+		return w.fail(w.log.sync(context.Background()))
+	}
+	return w.fail(w.idx.persist())
 }
 
-// persist persists each index before the data channels it indexes, as Commit commits
-// them, so a reopen never sees data that its index cannot resolve. The index of a group
-// that another writer writes persists through its DB.
-func (w *Writer) persist() error {
-	for _, idx := range w.internal {
-		if idx.writingToIdx {
-			if err := idx.internal[idx.idx.ch.Key].Persist(); err != nil {
-				return err
-			}
-		} else if err := idx.idx.db.Persist(); err != nil {
+// persist persists the clock before the data channels it times, as Commit commits them,
+// so a reopen never sees data that its clock cannot resolve. A clock that another
+// writer writes persists through its DB.
+func (w *idxWriter) persist() error {
+	if w.writingToIdx {
+		if err := w.internal[w.idx.ch.Key].Persist(); err != nil {
 			return err
 		}
-		for key, u := range idx.internal {
-			if key == idx.idx.ch.Key {
-				continue
-			}
-			if err := u.Persist(); err != nil {
-				return err
-			}
+	} else if err := w.idx.db.Persist(); err != nil {
+		return err
+	}
+	for key, u := range w.internal {
+		if key == w.idx.ch.Key {
+			continue
+		}
+		if err := u.Persist(); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -104,254 +109,153 @@ func (w *Writer) persist() error {
 // commit. It returns the error that broke the writer, if any, joined with any error
 // from the release. A second Close returns the same error.
 func (w *Writer) Close() error {
+	w.guard.check()
 	if w.closed {
 		return w.err
 	}
-	w.err = errors.Combine(w.err, errors.Join(w.persist(), w.release()))
+	w.closed = true
+	if w.log != nil {
+		w.err = errors.Join(w.err, w.log.close())
+		return w.err
+	}
+	err := errors.Join(w.idx.persist(), w.idx.Close())
+	w.err = errors.Combine(w.err, err)
 	return w.err
 }
 
-// release closes the internal writers and hands the control they free to the DB.
-func (w *Writer) release() error {
-	w.closed = true
-	var (
-		err    error
-		update = ControlUpdate{
-			Transfers: make([]control.Transfer, 0, len(w.internal)),
-		}
-	)
-	for _, idx := range w.internal {
-		u, errClose := idx.Close()
-		if errClose != nil {
-			err = errors.Join(err, errClose)
-		} else {
-			update.Transfers = append(update.Transfers, u.Transfers...)
-		}
-	}
-	if w.virtual.internal != nil {
-		u, errClose := w.virtual.Close()
-		if errClose != nil {
-			err = errors.Join(err, errClose)
-		} else {
-			update.Transfers = append(update.Transfers, u.Transfers...)
-		}
-	}
-	if len(update.Transfers) > 0 {
-		w.updateDBControl(update)
-	}
-	return err
-}
-
-// SetAuthority sets the control authority of the writer over its channels. Naming a
-// data channel also moves its written index to the max across that index's data
-// channels, unless the index is named explicitly.
-func (w *Writer) SetAuthority(cfg WriterConfig) error {
+// Write writes fr except the channels for which skip returns true, and returns it
+// without them. Each written series has its alignment set, and its time range when fr
+// carries the series' index. A skipped index also skips the data channels it indexes in
+// the writer. The returned bool is true when Write skipped a series of fr, and the next
+// commit of that index then commits nothing. With EnableAutoCommit, Write commits right
+// after it writes, and the bool is also true when that commit skips. Write validates
+// the series of the channels of the writer, and returns the series of other channels
+// unwritten. A call to skip with no lock held that returns true skips at once.
+// Otherwise, Write calls skip again under the lock of the channel's claim. A nil skip
+// skips nothing.
+func (w *Writer) Write(
+	ctx context.Context,
+	fr Frame,
+	skip func(ChannelKey) bool,
+) (Frame, bool, error) {
+	w.guard.check()
 	if err := w.check(); err != nil {
-		return err
+		return Frame{}, false, err
 	}
-	if len(cfg.Authorities) == 0 {
-		return nil
-	}
-	if len(cfg.Authorities) != 1 &&
-		len(cfg.Authorities) != len(cfg.Channels) {
-		return w.fail(errors.Wrap(
-			validate.ErrValidation,
-			"authority count must be 1 or equal to channel count",
-		))
-	}
-	cfg = w.propagateAuthority(cfg)
-	var (
-		u = ControlUpdate{
-			Transfers: make([]control.Transfer, 0, len(w.internal)),
-		}
-		getAuth = func(ch ChannelKey) (xcontrol.Authority, bool) {
-			return cfg.Authorities[0], true
-		}
-	)
-
-	if len(cfg.Channels) > 0 {
-		values := make(map[ChannelKey]xcontrol.Authority, len(cfg.Channels))
-		for i, ch := range cfg.Channels {
-			values[ch] = cfg.authority(i)
-		}
-		getAuth = func(ch ChannelKey) (xcontrol.Authority, bool) {
-			v, ok := values[ch]
-			return v, ok
-		}
-	}
-	for _, chW := range w.virtual.internal {
-		if auth, ok := getAuth(chW.Channel.Key); ok {
-			if t := chW.SetAuthority(auth); t.Occurred() {
-				u.Transfers = append(u.Transfers, t)
-			}
-		}
-	}
-
-	for _, idx := range w.internal {
-		for _, chW := range idx.internal {
-			if auth, ok := getAuth(chW.Channel.Key); ok {
-				if t := chW.SetAuthority(auth); t.Occurred() {
-					u.Transfers = append(u.Transfers, t)
-				}
-			}
-		}
-	}
-
-	if len(u.Transfers) > 0 {
-		w.updateDBControl(u)
-	}
-	return nil
-}
-
-// Write writes fr and returns it with the alignment and time range of each written
-// series set. When the writer lacks control of some channels, Write writes the others
-// and returns the frame without the refused channels, with an error that wraps
-// control.ErrUnauthorized. With EnableAutoCommit, Write commits each index group right
-// after it writes the group, so a failure in a later group leaves the earlier groups
-// committed.
-func (w *Writer) Write(ctx context.Context, fr Frame) (Frame, error) {
-	if err := w.check(); err != nil {
-		return Frame{}, err
-	}
-	var (
-		unauthorized        error
-		err                 error
-		excludeUnauthorized []ChannelKey
-	)
-	for _, idx := range w.internal {
-		if fr, err = idx.write(&excludeUnauthorized, fr); err != nil {
-			if !errors.Is(err, xcontrol.ErrUnauthorized) {
-				return Frame{}, w.fail(err)
-			}
-			unauthorized = err
-			continue
-		}
-		if w.autoCommit {
-			if _, err = idx.Commit(ctx); err != nil {
-				if !errors.Is(err, xcontrol.ErrUnauthorized) {
-					return Frame{}, w.fail(err)
-				}
-				unauthorized = err
-			}
-		}
-	}
-	if w.virtual.internal != nil {
-		if fr, err = w.virtual.write(&excludeUnauthorized, fr); err != nil {
-			if !errors.Is(err, xcontrol.ErrUnauthorized) {
-				return Frame{}, w.fail(err)
-			}
-			unauthorized = err
-		}
-	}
-	return fr.ExcludeKeys(excludeUnauthorized), unauthorized
-}
-
-// propagateAuthority synchronizes each idxWriter's per-data-channel authority tracking
-// with the incoming SetAuthority config and augments cfg with an updated authority for
-// each written index whose referencing data channels' max may have changed. Broadcast
-// calls (cfg.Channels empty) are forwarded unchanged — the caller already applies the
-// broadcast across every channel in the writer, including indexes — but the tracked
-// state is refreshed so the next per-channel call computes correctly. Indexes the
-// caller explicitly included in cfg.Channels are left untouched.
-//
-// propagateAuthority may append to cfg.Channels and cfg.Authorities, so a caller of
-// SetAuthority must not retain or share the underlying arrays of cfg.Channels and
-// cfg.Authorities.
-func (w *Writer) propagateAuthority(cfg WriterConfig) WriterConfig {
-	if len(cfg.Channels) == 0 {
-		for _, idx := range w.internal {
-			idx.broadcastDataAuth(cfg.Authorities[0])
-		}
-		return cfg
-	}
-	for _, idx := range w.internal {
-		idx.setAuthExplicit = false
-	}
-	nExplicit := len(cfg.Channels)
-	// If the caller broadcast a single authority across multiple channels, materialize
-	// a per-channel authorities slice so the loop below can index Authorities[i]
-	// directly and the implicit-index append loop has the right starting length.
-	if len(cfg.Authorities) < nExplicit {
-		auths := make([]xcontrol.Authority, nExplicit, nExplicit+len(w.internal))
-		for i := range auths {
-			auths[i] = cfg.Authorities[0]
-		}
-		cfg.Authorities = auths
-	}
-	for i, k := range cfg.Channels {
-		idx, ok := w.keyToIdx[k]
-		if !ok {
-			continue
-		}
-		if k == idx.idx.ch.Key {
-			idx.setAuthExplicit = true
-			continue
-		}
-		idx.setDataAuth(k, cfg.Authorities[i])
-	}
-	for _, idx := range w.internal {
-		if !idx.writingToIdx || idx.setAuthExplicit || len(idx.dataAuth) == 0 {
-			continue
-		}
-		cfg.Channels = append(cfg.Channels, idx.idx.ch.Key)
-		cfg.Authorities = append(cfg.Authorities, idx.maxDataAuth())
-	}
-	return cfg
-}
-
-// Commit makes the written samples available to reads and returns the end of the
-// commit. When the writer lacks control of a channel with samples to commit, Commit
-// returns an error that wraps control.ErrUnauthorized and a zero end, and the writer
-// stays open so that it can regain control.
-func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
-	if err := w.check(); err != nil {
-		return 0, err
-	}
-	var (
-		maxTS        = telem.TimeStampMin
-		unauthorized error
-	)
-	for _, idxW := range w.internal {
-		ts, err := idxW.Commit(ctx)
-		if errors.Is(err, xcontrol.ErrUnauthorized) {
-			unauthorized = err
-			continue
+	skip = w.guardSkip(skip)
+	if w.log != nil {
+		fr, skipped, err := w.log.write(ctx, fr, skip)
+		if err == nil && w.autoCommit {
+			var commitSkipped bool
+			_, commitSkipped, err = w.log.commit(ctx, skip)
+			skipped = skipped || commitSkipped
 		}
 		if err != nil {
-			return 0, w.fail(err)
+			return Frame{}, false, w.fail(err)
 		}
-		if ts > maxTS {
-			maxTS = ts
+		return fr, skipped, nil
+	}
+	var (
+		err           error
+		commitSkipped bool
+	)
+	w.excluded = w.excluded[:0]
+	if fr, err = w.idx.write(skip, &w.excluded, fr); err != nil {
+		return Frame{}, false, w.fail(err)
+	}
+	if w.autoCommit {
+		if _, commitSkipped, err = w.idx.Commit(ctx, skip); err != nil {
+			return Frame{}, false, w.fail(err)
 		}
 	}
-	if unauthorized != nil {
-		return 0, unauthorized
-	}
-	return maxTS, nil
+	return fr.ExcludeKeys(w.excluded), commitSkipped || len(w.excluded) > 0, nil
 }
 
-// EndDomain commits the writer, then ends the domains of the given indexes and of the
-// data channels they index. The next write to an index starts a new domain at its first
-// timestamp, which frees the time before that timestamp for another writer. Indexes the
-// writer does not write are ignored, and an index with no data keeps its domains.
-// EndDomain returns an error that wraps control.ErrUnauthorized if another writer
-// controls an index or one of its data channels. The index then keeps its domain, and
-// some of its data channels may end theirs.
-func (w *Writer) EndDomain(ctx context.Context, indexes ...ChannelKey) error {
+// Commit makes the written samples of the writer available to reads, except the
+// channels for which skip returns true. It returns the end of the commit. With nothing
+// to commit, it returns the end of the last commit, or the start of the writer before
+// its first commit. The returned bool is true when it skipped a channel of an index
+// with samples to commit. The end is then zero on the old layout. On the pointer log
+// layout, it is the end of the last commit, or the start of the writer before its first
+// commit. The samples of a skipped channel stay uncommitted. Commit calls skip as Write
+// does. A nil skip skips nothing. A group that a write skipped since its last commit,
+// with no later write landing in it, commits nothing.
+func (w *Writer) Commit(
+	ctx context.Context,
+	skip func(ChannelKey) bool,
+) (telem.TimeStamp, bool, error) {
+	w.guard.check()
 	if err := w.check(); err != nil {
-		return err
+		return 0, false, err
 	}
-	var unauthorized error
-	for _, idx := range w.internal {
-		if !idx.writingToIdx || !slices.Contains(indexes, idx.idx.ch.Key) {
-			continue
+	skip = w.guardSkip(skip)
+	if w.log != nil {
+		end, skipped, err := w.log.commit(ctx, skip)
+		if err != nil {
+			return 0, false, w.fail(err)
 		}
-		if err := idx.endDomain(ctx, w.authorizeEndDomain); err != nil {
-			if !errors.Is(err, xcontrol.ErrUnauthorized) {
-				return w.fail(err)
-			}
-			unauthorized = err
-		}
+		return end, skipped, nil
 	}
-	return unauthorized
+	end, skipped, err := w.idx.Commit(ctx, skip)
+	if err != nil {
+		return 0, false, w.fail(err)
+	}
+	if skipped {
+		return 0, true, nil
+	}
+	return end, false, nil
+}
+
+// EndDomain commits the clock of the writer and the data channels it indexes, except
+// the channels for which skip returns true, then ends their domains. The next write
+// starts a new domain at its first timestamp, which frees the time before that
+// timestamp for another writer. A clock that the writer does not write, or that has no
+// data, keeps its domains.
+//
+// A commit that skips a channel ends nothing. EndDomain calls skip again under the
+// claim lock of each channel before it ends the channel's domain, and stops at a
+// skipped channel: the clock keeps its domain, and some of its data channels may end
+// theirs. It returns true when the clock keeps its domain for skip. A nil skip skips
+// nothing.
+func (w *Writer) EndDomain(
+	ctx context.Context,
+	skip func(ChannelKey) bool,
+) (bool, error) {
+	w.guard.check()
+	if err := w.check(); err != nil {
+		return false, err
+	}
+	skip = w.guardSkip(skip)
+	if w.log != nil {
+		kept, err := w.log.endStretch(ctx, skip)
+		if err != nil {
+			return false, w.fail(err)
+		}
+		return kept, nil
+	}
+	if !w.idx.writingToIdx {
+		return false, nil
+	}
+	kept, err := w.idx.endDomain(ctx, skip)
+	if err != nil {
+		return false, w.fail(err)
+	}
+	return kept, nil
+}
+
+// guardSkip returns skip, called with the goroutine marked in a test build.
+func (w *Writer) guardSkip(skip func(ChannelKey) bool) func(ChannelKey) bool {
+	if !invariants.Enabled || skip == nil {
+		return skip
+	}
+	w.skip = skip
+	return w.guarded
+}
+
+// callSkip calls the skip of the running Write, Commit, or EndDomain with the goroutine
+// marked.
+func (w *Writer) callSkip(key ChannelKey) bool {
+	id := w.guard.enter()
+	defer w.guard.leave(id)
+	return w.skip(key)
 }

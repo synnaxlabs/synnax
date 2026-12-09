@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
+
 #include <windows.h>
 
 #include "x/cpp/shutdown/shutdown.h"
@@ -15,6 +17,7 @@ namespace x::shutdown::details {
 std::mutex shutdown_mutex;
 std::condition_variable shutdown_cv;
 bool should_stop = false;
+std::atomic<bool> signaled = false;
 
 BOOL WINAPI console_ctrl_handler(DWORD ctrl_type) noexcept {
     if (ctrl_type == CTRL_C_EVENT) {

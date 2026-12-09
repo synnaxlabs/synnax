@@ -57,12 +57,12 @@ func benchRewrite(
 			b.Error(err)
 		}
 	})
-	if err := resource.StageRename(
+	if err := v1.StageRename(
 		ctx,
 		db,
 		resource.ID{Type: resource.TypeChannel, Key: "1"},
 		"Metrics",
-		resource.ReasonClash,
+		v1.ReasonClash,
 	); err != nil {
 		b.Fatal(err)
 	}

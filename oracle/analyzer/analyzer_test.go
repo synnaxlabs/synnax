@@ -1671,6 +1671,24 @@ Node union on variant {
 					host Host { @go validate pattern "^x" }
 				}
 			`, "test.Device.host has both a @validate and a @go validate pattern rule"),
+			Entry("with a portable pattern that its type's Go pattern hides", `
+				Pointer = string { @go validate pattern "^/" }
+				Device struct {
+					pointer Pointer { @validate pattern "^/a$" }
+				}
+			`, "test.Device.pointer has both a @validate and a @go validate pattern rule"),
+			Entry("with a portable pattern on a type whose base sets a Go one", `
+				Pointer = string { @go validate pattern "^/" }
+				Strict = Pointer { @validate pattern "^/a$" }
+			`, "test.Strict has both a @validate and a @go validate pattern rule"),
+			Entry("with a Go pattern on a type whose base sets a portable one", `
+				Host = string { @validate pattern "^h" }
+				Strict = Host { @go validate pattern "^x" }
+			`, "test.Strict has both a @validate and a @go validate pattern rule"),
+			Entry("with a Go pattern on a type whose base sets one", `
+				Pointer = string { @go validate pattern "^/" }
+				Strict = Pointer { @go validate pattern "^/a" }
+			`, "test.Strict has a pattern rule, but its type already sets one"),
 			Entry("with a portable pattern in RE2-only syntax", `
 				Device struct {
 					name string { @validate pattern "(?i)^a$" }
@@ -1810,6 +1828,27 @@ Node union on variant {
 					value T
 				}
 			`, "test.Device.name has a pattern rule, but test.Device is generic"),
+			Entry("with a pattern from its list item type in a generic struct", `
+				Name = string { @go validate pattern "^a$" }
+				Device struct<T> {
+					names Name[]
+					value T
+				}
+			`, "test.Device.names has a pattern rule from its type, but test.Device is generic"),
+			Entry("with a pattern from its map value type in a generic struct", `
+				Name = string { @go validate pattern "^a$" }
+				Device struct<T> {
+					names map<string, Name>
+					value T
+				}
+			`, "test.Device.names has a pattern rule from its type, but test.Device is generic"),
+			Entry("with a pattern from its type in a generic struct", `
+				Name = string { @go validate pattern "^a$" }
+				Device struct<T> {
+					name Name
+					value T
+				}
+			`, "test.Device.name has a pattern rule from its type, but test.Device is"),
 		)
 
 		DescribeTable(
@@ -1950,6 +1989,22 @@ Node union on variant {
 				Name = string { @validate pattern "^[a-z]+$" }
 				Short = Name { @validate pattern "^[a-c]+$" }
 			`, "test.Short has a pattern rule, but its type already sets one"),
+			Entry("on a field whose type sets a Go one", `
+				Pointer = string { @go validate pattern "^/" }
+				Entry struct {
+					value Pointer { @go validate pattern "^/a" }
+				}
+			`, "test.Entry.value has a pattern rule, but its type already sets one"),
+			Entry("on a type whose target sets a Go one", `
+				Pointer = string { @go validate pattern "^/" }
+				Short Pointer { @go validate pattern "^/a" }
+			`, "test.Short has a pattern rule, but its type already sets one"),
+			Entry("on a Go type that is not a string", `
+				Count = int32 { @go validate pattern "^1" }
+			`, "test.Count has a pattern rule, but only a string can"),
+			Entry("on a Go type with a regex that is not valid", `
+				Pointer = string { @go validate pattern "^(a" }
+			`, "test.Pointer has a pattern rule that is not valid"),
 		)
 
 		It("Should report an inherited pattern conflict once", func() {
@@ -1983,6 +2038,18 @@ Node union on variant {
 				Name = string { @validate pattern "^[a-z]+$" }
 				Entry struct {
 					value Name { @validate max_length 8 }
+				}
+			`),
+			Entry("on an alias that a field uses for Go", `
+				Pointer = string { @go validate pattern "^/" "starts with /" }
+				Entry struct {
+					value Pointer
+				}
+			`),
+			Entry("on a distinct type that a field uses for Go", `
+				Pointer string { @go validate pattern "^/" }
+				Entry struct {
+					value Pointer?
 				}
 			`),
 		)
@@ -2344,6 +2411,19 @@ Node union on variant {
 				}
 			`, "number "+hugeFloat+" does not fit in a float64"),
 		)
+
+		DescribeTable("Should reject a negative fixed array size",
+			func(source string) {
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(
+					"array size -1 is negative",
+				))
+			},
+			Entry("a field", "Item struct {\n\tcoords float64[-1]\n}"),
+			Entry("an alias", "Pair = uint8[-1]"),
+			Entry("a type argument", "Item struct {\n\tm map<string, uint8[-1]>\n}"),
+		)
 	})
 
 	Describe("Imports", func() {
@@ -2501,6 +2581,33 @@ Node union on variant {
 			Expect(form.IsIntEnum).To(BeFalse())
 			Expect(form.Values[0].StringValue()).To(Equal("float32"))
 		})
+
+		DescribeTable("Should reject an enum that mixes integer and string members",
+			func(source, msg string) {
+				_, diag := Analyze(source, "e", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.Error()).To(ContainSubstring(msg))
+			},
+			Entry("a string member after an integer one", `
+				Mode enum {
+					a = 1
+					b = "b"
+				}
+			`, `enum Mode: member b is a string, but member a is an integer`),
+			Entry("an integer member after a string one", `
+				Mode enum {
+					a = "a"
+					b = 1
+				}
+			`, `enum Mode: member b is an integer, but member a is a string`),
+			Entry("a mixed member in an extending enum", `
+				Base enum { a = "a" }
+				More enum extends Base {
+					b = "b"
+					c = 2
+				}
+			`, `enum More: member c is an integer, but member b is a string`),
+		)
 
 		It("Should collect enum value domains", func() {
 			source := `
@@ -7407,5 +7514,107 @@ var _ = Describe("Union enum discriminator", func() {
 				`union ReadField declares variant "bytes", which enum Kind has no member`,
 			))
 		})
+	})
+})
+
+var _ = Describe("Removed enum members", func() {
+	var loader *MockFileLoader
+	BeforeEach(func() { loader = NewMockFileLoader() })
+	analyze := func(source string) *diagnostics.Files {
+		GinkgoHelper()
+		_, diag := Analyze(source, "test", loader)
+		return diag
+	}
+
+	It("Should accept a removed member that names a migration key", func() {
+		diag := analyze(`Mode enum {
+    read = "read"
+
+    @removed write "v1_drop_write_modes"
+}`)
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+	})
+
+	It("Should refuse a removed member that the enum still declares", func() {
+		Expect(analyze(`Mode enum {
+    read  = "read"
+    write = "write"
+
+    @removed write "v1_drop_write_modes"
+}`).Error()).To(ContainSubstring(
+			"enum Mode removes member write, but still declares it",
+		))
+	})
+
+	DescribeTable("Should refuse a removed member with no migration key",
+		func(expr string) {
+			Expect(analyze("Mode enum {\n    read = \"read\"\n\n    " + expr + "\n}").
+				Error()).To(ContainSubstring(
+				"enum Mode removes member write, but names no migration key",
+			))
+		},
+		Entry("no value", "@removed write"),
+		Entry("an empty key", `@removed write ""`),
+		Entry("a key that is not a string", "@removed write 1"),
+	)
+
+	It("Should refuse a union that borrows an enum with @removed", func() {
+		Expect(analyze(`Mode enum {
+    read = "read"
+
+    @removed write "v1_drop_write_modes"
+}
+
+Read struct {
+    path string
+}
+
+Op union on mode Mode {
+    read Read
+}`).Error()).To(ContainSubstring(
+			"union Op borrows enum Mode, which has @removed",
+		))
+	})
+
+	DescribeTable("Should check whether an imex type reaches an enum with @removed",
+		func(field string, ok bool) {
+			diag := analyze(`Mode enum {
+    read = "read"
+
+    @removed write "v1_drop_write_modes"
+}
+
+Access struct {
+    mode Mode
+}
+
+Doc struct {
+    key  uuid
+    ` + field + `
+
+    @go imex
+}`)
+			if ok {
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				return
+			}
+			Expect(diag.Error()).To(ContainSubstring(
+				"Doc has @go imex and reaches enum test.Mode, which has @removed",
+			))
+		},
+		Entry("a direct field", "mode Mode", false),
+		Entry("a nested struct", "access Access", false),
+		Entry("an array", "modes Mode[]", false),
+		Entry("an omit field", "mode Mode { @go marshal omit }", true),
+	)
+
+	It("Should refuse @removed on a type that is not an enum", func() {
+		Expect(analyze(`Mode struct {
+    read string
+
+    @removed write "v1_drop_write_modes"
+}`).Error()).To(ContainSubstring(
+			"Mode has @removed, but only an enum can remove a member",
+		))
 	})
 })

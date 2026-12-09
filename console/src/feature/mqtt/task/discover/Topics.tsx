@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { icd, mqtt } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -14,11 +15,21 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
-import { array, compare, id, map, math, search, unique } from "@synnaxlabs/x";
+import {
+  array,
+  compare,
+  id,
+  type json,
+  map,
+  math,
+  search,
+  unique,
+} from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { Device } from "@/feature/mqtt/device";
+import { Broker } from "@/feature/mqtt/broker";
+import type { Choices, Reading } from "@/feature/mqtt/task/discover/reuse";
 import { pointerLabel, type Shape, shapesOf } from "@/feature/mqtt/task/entries";
 import type { Leaf } from "@/feature/mqtt/task/leaves";
 import { isSparkplugTopic } from "@/feature/mqtt/task/sparkplug";
@@ -43,13 +54,13 @@ const toFilter = (scope: string): string => {
 };
 
 /** A browsed topic with the shapes of its messages, parsed once per listen. */
-interface ListedTopic extends Omit<Device.KeyedTopic, "shapes"> {
+export interface ListedTopic extends Omit<Broker.KeyedTopic, "shapes"> {
   shapes: Shape[];
 }
 
 const NO_TOPICS: ListedTopic[] = [];
 
-interface Listing {
+export interface Listing {
   /** Names the listen, so each one opens a fresh, fully expanded tree. */
   key: string;
   topics: ListedTopic[];
@@ -133,6 +144,47 @@ export type TopicPick = Map<string, ShapePick>;
 
 export type TopicPicks = Map<string, TopicPick>;
 
+/** The held messages that a topic picked whole can send. */
+export interface Held {
+  /** @returns the held messages that the messages of shape can send. */
+  fitsOf: (shape: json.Shape) => ICD.Reuse.Fits;
+  /** @returns whether field, of a held message of the ICD icd, sends the write time. */
+  timed: (icd: icd.Key, field: icd.JSONField) => boolean;
+  /** The message that the user chose for each topic. Null chooses a new message. */
+  choices: Map<string, icd.MessageKey | null>;
+  onChoiceChange: (topic: string, choice: icd.MessageKey | null) => void;
+}
+
+/** The held messages that the documents of new topics can read. */
+export interface Reads {
+  /** @returns what the shapes of topic read, or undefined when no held message can. */
+  readingOf: (topic: ListedTopic) => Reading | undefined;
+  /** @returns whether a search for the ICDs of the stored messages of topic runs. */
+  searching: (topic: string) => boolean;
+  /** The choices of each topic, by topic. */
+  choices: Map<string, Choices>;
+  onChoiceChange: (topic: string, shape: string, choice: icd.MessageKey | null) => void;
+}
+
+/** The Default inputs of the fields that an add creates. */
+export interface Defaults {
+  /** The text of each Default input, by topic. */
+  texts: Map<string, ICD.Reuse.FieldDefaults>;
+  /** The Default input of each field that the planned add creates, by topic. */
+  inputs: Map<string, ICD.Reuse.Inputs>;
+  onChange: (topic: string, shape: string, pointer: string, text: string) => void;
+  /** The Default input to focus. */
+  focus: ICD.Reuse.Focus | null;
+}
+
+/** The Default inputs of the fields of one topic. */
+interface TopicDefaults {
+  texts: ICD.Reuse.FieldDefaults;
+  inputs?: ICD.Reuse.Inputs;
+  onChange: (shape: string, pointer: string, text: string) => void;
+  focus?: Omit<ICD.Reuse.Focus, "topic">;
+}
+
 /** @returns the pick of the shape that the most messages had, which sets a format. */
 export const formatOf = (pick: TopicPick): ShapePick | undefined =>
   array.maxBy([...pick.values()], ({ shape }) => shape.count ?? 0);
@@ -202,7 +254,7 @@ const takenBy = (
         sample: shape.samples.get(l.pointer) ?? "",
       }));
       const route = ICD.route(
-        { fields: sampled, containers: shape.containers, count: shape.count },
+        { fields: sampled, containers: shape.containers },
         entry.messages,
         ({ fields }) => fields.map(({ pointer }) => pointer),
       );
@@ -346,8 +398,20 @@ interface TopicValuesProps {
   taken: TopicTaken | undefined;
   indexed: boolean;
   whole: boolean;
+  held?: Held;
+  /** What the shapes of the topic read, by position, when a held message can. */
+  reading?: Reading;
+  /** Whether a search for the ICDs that the shapes can read runs. */
+  searching?: boolean;
+  choices?: Choices;
+  onChoiceChange?: (shape: string, choice: icd.MessageKey | null) => void;
   onChange: (value: TopicPick) => void;
+  defaults?: TopicDefaults;
 }
+
+const NO_CHOICES: Choices = new Map();
+
+const NO_TEXTS: ICD.Reuse.FieldDefaults = new Map();
 
 const TopicValues = ({
   topic,
@@ -355,43 +419,125 @@ const TopicValues = ({
   taken,
   indexed,
   whole,
+  held,
+  reading,
+  searching = false,
+  choices = NO_CHOICES,
+  onChoiceChange,
   onChange,
+  defaults,
 }: TopicValuesProps) => {
   const [raw, setRaw] = useState(false);
   const { shapes } = topic;
   // Shapes can share a pointer, so the key of a value holds the position of its shape.
   const keyOf = (shape: number, pointer: string) => `${shape}${pointer}`;
+  const located = new Map<string, [shape: string, pointer: string]>();
   const free = defaultPick(topic, taken, indexed);
   // A whole pick writes the fields of one shape alone.
-  const format = whole && shapes.length > 1 ? formatOf(free)?.shape : undefined;
+  const sent = whole ? formatOf(free)?.shape : undefined;
+  const format = shapes.length > 1 ? sent : undefined;
+  const fits =
+    held == null || sent?.source == null ? undefined : held.fitsOf(sent.source);
+  const choice = held?.choices.get(topic.topic);
+  const option = fits == null ? undefined : ICD.Reuse.chosenOf(fits, choice);
+  const heldFields = ICD.jsonFields(option?.fit.message);
+  const sentNote = (pointer: string): string | undefined => {
+    if (held == null || option == null) return undefined;
+    const { fit } = option;
+    if (fit.missing.includes(pointer)) return `Adds to ${fit.message.name}`;
+    const field = heldFields.find((f) => f.pointer === pointer);
+    if (field != null && held.timed(option.icd, field)) return "Sends the write time";
+    return undefined;
+  };
   const groups = shapes.map((shape, i): ICD.Picker.ValueGroup => {
     const own = taken?.get(shape.key);
     const block = own?.block;
     const locked = lockedIndex(shape.leaves, indexOf(shape, own, indexed));
     let note = block?.note;
+    if (note == null && searching) note = ICD.Reuse.SEARCHING;
     if (note == null && shape === format) note = "Used for the format";
+    let control: ReactNode;
+    const resolved = reading?.resolved[i];
+    const readFit = resolved?.option?.fit;
+    if (resolved != null && reading != null) {
+      const shapeChoice = choices.get(shape.key);
+      if (resolved.movedWith != null)
+        note = `Moved with ${titleOf(shapes[resolved.movedWith])}`;
+      else if (resolved.option == null && shapeChoice !== null)
+        note = ICD.Reuse.fitsNote(resolved.tied) ?? note;
+      const options = reading.options[i];
+      if (options.length > 0)
+        control = (
+          <ICD.Reuse.MessageSelect
+            title={shapes.length > 1 ? titleOf(shape) : topic.topic}
+            options={options}
+            value={readFit?.message.key}
+            onChange={(next) => onChoiceChange?.(shape.key, next)}
+          />
+        );
+    }
+    if (shape === sent && fits != null && held != null) {
+      if (option == null && choice !== null)
+        note = ICD.Reuse.fitsNote(fits.tied) ?? note;
+      if (fits.options.length > 0)
+        control = (
+          <ICD.Reuse.MessageSelect
+            title={topic.topic}
+            options={fits.options}
+            value={option?.fit.message.key}
+            onChange={(next) => held.onChoiceChange(topic.topic, next)}
+          />
+        );
+    }
     return {
-      title: shapes.length > 1 || block != null ? titleOf(shape) : undefined,
+      title:
+        shapes.length > 1 || note != null || control != null
+          ? titleOf(shape)
+          : undefined,
       note,
+      control,
       dimmed: format != null && shape !== format,
       values: shape.leaves.map((l): ICD.Picker.Value => {
         let lock: ICD.Picker.Lock | undefined;
         if (block != null) lock = block.lock;
         else if (l.pointer === locked) lock = ICD.Picker.INDEX;
         else if (own?.pointers.has(l.pointer) === true) lock = ICD.Picker.TAKEN;
-        return {
-          key: keyOf(i, l.pointer),
+        const notes =
+          shape === sent
+            ? [sentNote(l.pointer)]
+            : [
+                readFit?.missing.includes(l.pointer) === true
+                  ? `Adds to ${readFit.message.name}`
+                  : undefined,
+                !whole && l.optional ? "Missing from some messages" : undefined,
+              ];
+        const key = keyOf(i, l.pointer);
+        located.set(key, [shape.key, l.pointer]);
+        const shown: ICD.Picker.Value = {
+          key,
           name: pointerLabel(l.pointer),
           sample: shape.samples.get(l.pointer) ?? null,
           dataType: ICD.VALUE_TYPES[whole ? l.kind : ICD.readKind(l)],
           lock,
         };
+        const note = notes.filter((n) => n != null).join(" · ");
+        if (note !== "") shown.note = note;
+        const input = defaults?.inputs?.get(shape.key);
+        if (input?.has(l.pointer) === true) {
+          shown.default =
+            (defaults?.texts ?? NO_TEXTS).get(shape.key)?.get(l.pointer) ?? "";
+          const problem = input.get(l.pointer);
+          if (problem != null) shown.problem = problem;
+        }
+        return shown;
       }),
     };
   });
   const picked = shapes.flatMap((shape, i) =>
     [...(value.get(shape.key)?.pointers ?? [])].map((p) => keyOf(i, p)),
   );
+  const focus = defaults?.focus;
+  const focused = shapes.findIndex(({ key }) => key === focus?.shape);
   const handleChange = (keys: string[]) => {
     const keyed = new Set(keys);
     const next: TopicPick = new Map();
@@ -427,6 +573,20 @@ const TopicValues = ({
         groups={groups}
         value={picked}
         onChange={whole ? undefined : handleChange}
+        onDefaultChange={
+          defaults == null
+            ? undefined
+            : (key, text) => {
+                const value = located.get(key);
+                if (value == null) throw new Error(`No value has the key ${key}`);
+                defaults.onChange(...value, text);
+              }
+        }
+        focus={
+          focus == null || focused < 0
+            ? undefined
+            : { key: keyOf(focused, focus.pointer), request: focus.request }
+        }
       />
       <Flex.Box y align="start" className={CSS.BE("mqtt-discover", "raw")}>
         <Button.Button variant="text" size="small" onClick={() => setRaw((r) => !r)}>
@@ -457,8 +617,39 @@ const SKELETON: ICD.Picker.SkeletonItem[] = [
   [1, "10ch"],
 ];
 
+/** A listen to the topics that the broker of a device publishes. */
+export interface TopicListen extends Pick<
+  ICD.Picker.UseListenReturn<Listing, never>,
+  "result" | "listen"
+> {
+  /** The level that the listen lists topics under. Empty lists every topic. */
+  scope: string;
+  setScope: (scope: string) => void;
+}
+
+/** Listens to the topics that the broker of device publishes. */
+export const useTopicListen = (
+  device: Pick<mqtt.broker.Broker, "key" | "name" | "rack">,
+): TopicListen => {
+  const [scope, setScope] = useState("");
+  const { result, listen } = ICD.Picker.useListen<Listing>(
+    async (client) => {
+      const r = await Broker.browseTopics(client, device, toFilter(scope));
+      const topics = r.topics
+        // Sparkplug B payloads are not JSON. They have a tab of their own.
+        .filter((t) => !isSparkplugTopic(t.topic))
+        .map((t) => ({ ...t, shapes: shapesOf(t) }));
+      return { key: id.create(), topics, truncated: r.truncated };
+    },
+    { message: "Failed to list topics", name: device.name },
+    [device, scope],
+  );
+  return { result, listen, scope, setScope };
+};
+
 export interface TopicPickerProps {
-  device: Device.Device;
+  /** The listen whose topics the picker lists. */
+  topics: TopicListen;
   /** What the task holds now. */
   entries: HeldEntry[];
   /** Each pick is a whole topic, and a topic that the task holds takes none. */
@@ -469,6 +660,12 @@ export interface TopicPickerProps {
   unlistedHint?: string;
   value: TopicPicks;
   onChange: (value: TopicPicks) => void;
+  /** The topic whose fields show. Null shows the first topic. */
+  selected: string | null;
+  onSelect: (topic: string) => void;
+  /** The text that the listed topics match. */
+  term: string;
+  onTermChange: (term: string) => void;
   onAddByName: (topic: string) => void;
   /**
    * @returns why adding topic by name is off, or undefined when it is on. Topic is ""
@@ -477,39 +674,38 @@ export interface TopicPickerProps {
   addByNameDisabledReason?: (topic: string) => string | undefined;
   /** Shows at the foot of the list, such as a field that every pick shares. */
   children?: ReactNode;
+  /** Set, a topic picked whole can send a held message that its pane picks. */
+  held?: Held;
+  /** Set, the documents of a new topic can read a held message that its pane picks. */
+  reads?: Reads;
+  /** Set, a field that some documents lack takes a Default input in its pane. */
+  defaults?: Defaults;
 }
 
 /** Lists the topics the broker publishes, and the fields of the one selected. */
 export const TopicPicker = ({
-  device,
+  topics: { result, listen, scope, setScope },
   entries,
   whole = false,
   indexed = false,
   unlistedHint,
   value,
   onChange,
+  selected,
+  onSelect,
+  term,
+  onTermChange,
   onAddByName,
   addByNameDisabledReason,
   children,
+  held,
+  reads,
+  defaults,
 }: TopicPickerProps) => {
-  const [term, setTerm] = useState("");
-  const [scope, setScope] = useState("");
-  const [scopeDraft, setScopeDraft] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
-  const { result, listen } = ICD.Picker.useListen<Listing>(
-    async (client) => {
-      const r = await Device.browseTopics(client, device, toFilter(scope));
-      const topics = r.topics
-        // Sparkplug B payloads are not JSON. They have a tab of their own.
-        .filter((t) => !isSparkplugTopic(t.topic))
-        .map((t) => ({ ...t, shapes: shapesOf(t) }));
-      return { key: id.create(), topics, truncated: r.truncated };
-    },
-    { message: "Failed to list topics", name: device.name },
-    [device, scope],
-  );
+  const [scopeDraft, setScopeDraft] = useState(scope);
   const listing = result.data;
   const topics = listing?.topics ?? NO_TOPICS;
+  const focus = defaults?.focus;
 
   const taken = takenBy(entries, topics, whole);
   // A whole pick is its topic as last heard, so each listing picks it again.
@@ -542,7 +738,7 @@ export const TopicPicker = ({
       if (all) next.delete(t.topic);
       else next.set(t.topic, free);
     onChange(next);
-    if (folder.topic != null) setSelected(folder.path);
+    if (folder.topic != null) onSelect(folder.path);
   };
 
   let tree: ReactNode;
@@ -554,7 +750,7 @@ export const TopicPicker = ({
         items={items}
         initialExpanded={initialExpanded}
         active={active}
-        onActivate={setSelected}
+        onActivate={onSelect}
         onPick={handlePick}
         emptyContent={
           <ICD.Picker.Notice
@@ -571,7 +767,7 @@ export const TopicPicker = ({
 
   const loading = result.variant === "loading";
   let statusText = pluralize("topic", topics.length, true);
-  if (loading) statusText = Device.LISTENING;
+  if (loading) statusText = Broker.LISTENING;
   else if (listing?.truncated === true) statusText += ", list is full";
 
   let pane: ReactNode;
@@ -584,12 +780,30 @@ export const TopicPicker = ({
         taken={taken.get(activeTopic.topic)}
         indexed={indexed}
         whole={whole}
+        held={held}
+        reading={reads?.readingOf(activeTopic)}
+        searching={reads?.searching(activeTopic.topic)}
+        choices={reads?.choices.get(activeTopic.topic)}
+        onChoiceChange={(shape, choice) =>
+          reads?.onChoiceChange(activeTopic.topic, shape, choice)
+        }
         onChange={(pick) => {
           const next = new Map(value);
           if (pick.size === 0) next.delete(activeTopic.topic);
           else next.set(activeTopic.topic, pick);
           onChange(next);
         }}
+        defaults={
+          defaults == null
+            ? undefined
+            : {
+                texts: defaults.texts.get(activeTopic.topic) ?? NO_TEXTS,
+                inputs: defaults.inputs.get(activeTopic.topic),
+                onChange: (shape, pointer, text) =>
+                  defaults.onChange(activeTopic.topic, shape, pointer, text),
+                focus: focus?.topic === activeTopic.topic ? focus : undefined,
+              }
+        }
       />
     );
   else if (listing == null && loading) pane = <ICD.Picker.PaneSkeleton noun="Field" />;
@@ -608,7 +822,7 @@ export const TopicPicker = ({
   return (
     <>
       <ICD.Picker.Status
-        duration={Device.BROWSE_DURATION}
+        duration={Broker.BROWSE_DURATION}
         status={statusText}
         loading={loading}
         onListen={listen}
@@ -617,7 +831,7 @@ export const TopicPicker = ({
         {unlistedHint != null && addByName}
         <ICD.Picker.Search
           value={term}
-          onChange={setTerm}
+          onChange={onTermChange}
           placeholder="Search topics"
         />
         <ICD.Picker.SideList>{tree}</ICD.Picker.SideList>
@@ -631,7 +845,7 @@ export const TopicPicker = ({
                 value={scopeDraft}
                 onChange={setScopeDraft}
                 size="small"
-                placeholder="plant/line1"
+                placeholder="All topics"
               />
               <Button.Button
                 variant="outlined"

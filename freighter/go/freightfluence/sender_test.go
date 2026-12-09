@@ -236,10 +236,10 @@ var _ = Describe("Sender", func() {
 		})
 	})
 	Context("Multiple Streams", func() {
+		const nStreams = 5
 		var (
 			sCtx            signal.Context
 			cancel          context.CancelFunc
-			nStreams        = 5
 			senderStream    *confluence.Stream[int]
 			receiverStreams map[address.Address]*confluence.Stream[int]
 			clientSender    freightfluence.MapTargetedSender[int]

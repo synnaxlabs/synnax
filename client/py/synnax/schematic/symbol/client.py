@@ -22,7 +22,7 @@ from synnax.schematic.symbol.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -33,16 +33,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     symbols: list[Symbol]
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class _DeleteGroupRequest(BaseModel):
@@ -184,7 +174,7 @@ class Client:
         :param name: The new name for the symbol.
         """
         action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = _DispatchRequest(key=key, actions=[action])
+        req = DispatchRequest[Key, actions_gen.Action](key=key, actions=[action])
         self._client.send("/schematic/symbol/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -193,7 +183,7 @@ class Client:
         :param keys: A single symbol key or a list of keys to delete.
         """
         self._client.send(
-            "/schematic/symbol/delete", _DeleteRequest(keys=normalize(keys)), Empty
+            "/schematic/symbol/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
     def delete_group(self, key: group.Key) -> None:

@@ -22,31 +22,20 @@ func (CreatePayload) Handle(Cluster) (Cluster, error) {
 
 // Handle applies the set to the cluster.
 func (p SetPayload) Handle(c Cluster) (Cluster, error) {
-	return apply(c, patch.Set(p))
+	return patch.Apply(c, patch.Set(p))
 }
 
 // Handle applies the remove to the cluster.
 func (p RemovePayload) Handle(c Cluster) (Cluster, error) {
-	return apply(c, patch.Remove(p))
+	return patch.Apply(c, patch.Remove(p))
 }
 
 // Handle applies the insert to the cluster.
 func (p InsertPayload) Handle(c Cluster) (Cluster, error) {
-	return apply(c, patch.Insert(p))
+	return patch.Apply(c, patch.Insert(p))
 }
 
 // Handle applies the move to the cluster.
 func (p MovePayload) Handle(c Cluster) (Cluster, error) {
-	return apply(c, patch.Move(p))
-}
-
-func apply[A patch.Action](c Cluster, a A) (Cluster, error) {
-	ch, err := patch.Begin(a)
-	if err == nil {
-		err = c.Patch(ch)
-	}
-	if err != nil {
-		return Cluster{}, err
-	}
-	return c, nil
+	return patch.Apply(c, patch.Move(p))
 }

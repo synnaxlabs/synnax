@@ -7,10 +7,51 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { ICD } from "@synnaxlabs/pluto";
+import type { ReactElement } from "react";
 
+import {
+  ContextMenu as ICDContextMenu,
+  type MenuItemKey,
+} from "@/feature/icd/ContextMenu";
+import { Palette } from "@/platform/palette";
+import { Panel } from "@/platform/panel";
 import { Search } from "@/platform/search";
 
-const SearchListItem = Search.createListItem({ icon: <Icon.Library /> });
+const ICON = <Icon.Library />;
 
-export const SEARCH_LIST_ITEMS: Search.ListItems = { icd: SearchListItem };
+const useActions = (item: resource.Resource): Palette.Action[] => {
+  const open = Panel.useOpenResource();
+  const [enter, beside] = Search.useOpenActions(item, open);
+  const rename = Search.useRenameAction(item, ICD.useRename(), "ICD", String);
+  return [enter, beside, rename].filter((a) => a != null);
+};
+
+const Pane = ({ item }: Search.PartProps): ReactElement => {
+  const actions = useActions(item);
+  return (
+    <>
+      <Search.Detail icon={ICON} title={item.name} aside="ICD" />
+      <Palette.ActionBar actions={actions} />
+    </>
+  );
+};
+
+const REPLACED_ITEMS: MenuItemKey[] = ["open"];
+
+const ContextMenu = ({ item }: Search.PartProps): ReactElement => {
+  const actions = useActions(item);
+  return (
+    <ICDContextMenu
+      keys={[item.id.key]}
+      primaryMenuItems={<Palette.ActionItems actions={actions} />}
+      replacedItems={REPLACED_ITEMS}
+    />
+  );
+};
+
+const ListItem = Search.createListItem({ icon: ICON, Pane, ContextMenu });
+
+export const SEARCH_LIST_ITEMS: Search.ListItems = { icd: ListItem };

@@ -7,21 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/platform/device/Row.css";
-
-import { device, query, type rack, status, type Synnax } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
+import { device, query, type rack, type Synnax } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Text } from "@synnaxlabs/lyra/text";
-import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Access, Device, Location, Status } from "@synnaxlabs/pluto";
+import { Access, Device } from "@synnaxlabs/pluto";
 
 import { ContextMenuItems, getIcon, getIntegration } from "@/feature/device/make";
 import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
-import { CSS } from "@/platform/css";
+import { Device as PlatformDevice } from "@/platform/device";
 import { Group } from "@/platform/group";
 import { Link } from "@/platform/link";
 import { Tree } from "@/platform/tree";
@@ -52,20 +46,20 @@ const sharedMake = (
 
 const TreeContextMenu: Tree.ContextMenu = (props) => {
   const {
-    selection: { ids, rootID, parentID },
+    selection: { ids },
     state,
   } = props;
   const resourceIDs = ids.map((id) => device.resourceID(id.key));
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const singleResource = ids.length === 1;
+  const resources = Tree.useResources(state, ids);
   const first = Tree.useResource(state, ids[0]);
   const { data: selected, variant } = Device.useResultMultiple({
     where: { key: { in: ids.map((id) => id.key) } },
   });
   const handleDelete = useDelete(props);
-  const rename = useRename(props);
-  const group = Group.useCreateFromSelection();
+  const rename = useRename();
   const handleLink = Core.useCopyLinkToClipboard();
   // The menu stays empty and hidden until the devices load, so it opens with the items
   // of their integration instead of growing when they arrive.
@@ -77,18 +71,13 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
     );
   return (
     <ContextMenu.Menu>
-      {hasUpdatePermission && singleResource && (
-        <ContextMenu.RenameItem onClick={rename} />
-      )}
-      {hasUpdatePermission && (
-        <Group.ContextMenuItem
-          ids={ids}
-          shape={state.shape}
-          rootID={rootID}
-          parentID={parentID}
-          onClick={() => group(props)}
+      {hasUpdatePermission && singleResource && first != null && (
+        <ContextMenu.RenameItem
+          onClick={() => rename(first)}
+          shortcut={ContextMenu.RENAME_COMMAND}
         />
       )}
+      {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}
       {customMenuItems != null && (
         <>
           <Menu.Divider />
@@ -96,20 +85,18 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
         </>
       )}
       <Menu.Divider />
-      <Tree.CopyContextMenuItem {...props} />
-      {singleResource && (
+      <Tree.CopyContextMenuItem resources={resources} />
+      {singleResource && first != null && (
         <>
-          {first != null && (
-            <Link.CopyContextMenuItem
-              onClick={() =>
-                handleLink({
-                  name: first.name,
-                  resourceID: device.resourceID(first.id.key),
-                })
-              }
-            />
-          )}
-          <Tree.CopyPropertiesContextMenuItem {...props} retrieve={retrieve} />
+          <Link.CopyContextMenuItem
+            onClick={() =>
+              handleLink({
+                name: first.name,
+                resourceID: device.resourceID(first.id.key),
+              })
+            }
+          />
+          <Tree.CopyJSONContextMenuItem resource={first} retrieve={retrieve} />
         </>
       )}
       <Menu.Divider />
@@ -120,39 +107,22 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   );
 };
 
-const Content = ({ resource, className, icon: _icon, ...rest }: Tree.ContentProps) => {
-  const { itemKey } = rest;
+const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
   const params = { key: resource.id.key };
   const { data: devStatus } = Device.useResultStatus(params);
   const { data: make } = Device.useResultMake(params);
   const { data: location = "" } = Device.useResultLocation(params);
   const integration = getIntegration(make);
-  const highlight = Tree.useHighlight();
   return (
-    <PTree.Item className={CSS.cls(className, CSS.B("device-tree-item"))} {...rest}>
-      <Flex.Box x grow align="center" className={CSS.B("name-location")}>
-        <span className={CSS.B("device-icon")}>{getIcon(integration)}</span>
-        <Text.MaybeEditable
-          id={List.itemNameID(itemKey)}
-          className={CSS.B("name")}
-          allowDoubleClick={false}
-          value={resource.name}
-          onChange
-          overflow="fade"
-          status={status.keepVariants(devStatus?.variant, "disabled")}
-          highlight={highlight}
-        />
-        <Tree.MatchGroup id={resource.id} />
-        {location !== "" && (
-          <Location.Location
-            value={location}
-            format={integration?.location}
-            className={CSS.B("device-location")}
-          />
-        )}
-      </Flex.Box>
-      <Status.Indicator status={devStatus} />
-    </PTree.Item>
+    <PlatformDevice.TreeItemContent
+      {...rest}
+      resource={resource}
+      logo={getIcon(integration)}
+      deviceStatus={devStatus}
+      location={location}
+      locationFormat={integration?.location}
+      renamable
+    />
   );
 };
 
@@ -203,6 +173,7 @@ const haulPreview: Tree.HaulPreview = ({ resource, client, count }) => {
 const TreeItem = Tree.createItem({
   linkable: true,
   typeName: "Device",
+  useRename,
   children,
   haulPreview,
   ContextMenu: TreeContextMenu,

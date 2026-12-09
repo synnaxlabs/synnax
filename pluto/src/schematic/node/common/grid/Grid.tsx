@@ -10,6 +10,7 @@
 import "@/schematic/node/common/grid/grid.css";
 
 import { Button } from "@synnaxlabs/lyra/button";
+import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
@@ -272,6 +273,56 @@ const StaticSlot = ({ loc, items }: SlotProps) => {
 const Zone = (props: SlotProps) =>
   props.editable ? <EditableSlot {...props} /> : <StaticSlot {...props} />;
 
+interface ResizeControlsProps extends Pick<
+  GridProps,
+  "keepAspectRatio" | "resizeHandles" | "onResizeStart"
+> {
+  onResize: NonNullable<GridProps["onResize"]>;
+}
+
+// React Flow drops a resize's listeners without calling onResizeEnd when its controls
+// unmount, so the drag report and the cursor overlay end with the controls.
+const ResizeControls = ({
+  keepAspectRatio = false,
+  resizeHandles,
+  onResizeStart,
+  onResize,
+}: ResizeControlsProps): ReactElement => {
+  const [cursor, setCursor] = useState<string | null>(null);
+  const drag = Cursor.useDragReport();
+  const controls =
+    resizeHandles == null
+      ? RESIZE_CONTROLS
+      : RESIZE_CONTROLS.filter(({ position }) => resizeHandles.includes(position));
+  return (
+    <>
+      {controls.map(({ position, variant, keepAspectRatio: corner, cursor: shown }) => (
+        <NodeResizeControl
+          key={position}
+          position={position}
+          variant={variant}
+          keepAspectRatio={keepAspectRatio || corner}
+          onResizeStart={(_, { width, height }) => {
+            setCursor(shown);
+            drag.onStart();
+            onResizeStart?.(roundDimensions(width, height));
+          }}
+          onResizeEnd={() => {
+            setCursor(null);
+            drag.onEnd();
+          }}
+          onResize={(_, { width, height }) => onResize(roundDimensions(width, height))}
+        />
+      ))}
+      {cursor != null &&
+        createPortal(
+          <div className={RESIZE_OVERLAY_CLASS} style={{ cursor }} />,
+          document.body,
+        )}
+    </>
+  );
+};
+
 export const Grid: FC<GridProps> = ({
   editable,
   allowRotate = true,
@@ -304,35 +355,10 @@ export const Grid: FC<GridProps> = ({
     prevEditable.current = editable;
     reflowNode(nodeKey);
   }, [editable, nodeKey]);
-  // Non-draggable symbols are grouped; their rotate and resize affordances hide too.
+  // A lock makes a symbol not draggable, so its rotate and resize controls hide too.
   const locked = useNodesStore((s) => s.nodeLookup.get(nodeKey)?.draggable === false);
-  const [resizeCursor, setResizeCursor] = useState<string | null>(null);
-  const resizeOverlayStyle: CSSProperties = { cursor: resizeCursor ?? undefined };
   const handleRotate = () =>
     onRotate?.({ orientation: location.rotate(orientation, "clockwise") });
-  let resizeControls: ReactElement[] | null = null;
-  if (editable && !locked && onResize != null) {
-    const controls =
-      resizeHandles == null
-        ? RESIZE_CONTROLS
-        : RESIZE_CONTROLS.filter(({ position }) => resizeHandles.includes(position));
-    resizeControls = controls.map(
-      ({ position, variant, keepAspectRatio: corner, cursor }) => (
-        <NodeResizeControl
-          key={position}
-          position={position}
-          variant={variant}
-          keepAspectRatio={keepAspectRatio || corner}
-          onResizeStart={(_, { width, height }) => {
-            setResizeCursor(cursor);
-            onResizeStart?.(roundDimensions(width, height));
-          }}
-          onResizeEnd={() => setResizeCursor(null)}
-          onResize={(_, { width, height }) => onResize(roundDimensions(width, height))}
-        />
-      ),
-    );
-  }
   return (
     <>
       <Zone key="top" loc="top" editable={editable} nodeKey={nodeKey} items={items} />
@@ -364,12 +390,14 @@ export const Grid: FC<GridProps> = ({
           <Icon.Rotate />
         </Button.Button>
       )}
-      {resizeControls}
-      {resizeCursor != null &&
-        createPortal(
-          <div className={RESIZE_OVERLAY_CLASS} style={resizeOverlayStyle} />,
-          document.body,
-        )}
+      {editable && !locked && onResize != null && (
+        <ResizeControls
+          keepAspectRatio={keepAspectRatio}
+          resizeHandles={resizeHandles}
+          onResizeStart={onResizeStart}
+          onResize={onResize}
+        />
+      )}
       <div ref={bodyRef} className={DRAG_HANDLE_CLASS}>
         {body}
       </div>

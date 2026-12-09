@@ -45,10 +45,9 @@ class BitRange {
 public:
     /// @brief creates the bit range of a field from its start bit, bit length, and byte
     /// order. The start bit is numbered as in a DBC file.
-    /// @returns CONFIG_ERROR when the bit length is not from 1 to 64, or the byte order
-    /// is unknown.
-    static std::pair<BitRange, x::errors::Error>
-    create(const synnax::icd::BinaryBaseField &field);
+    /// @param field the field. Its bit length must be from 1 to 64, which the Core
+    /// checks when it saves the ICD.
+    static BitRange create(const synnax::icd::BinaryBaseField &field);
 
     /// @brief returns the raw bits of the field. payload must hold at least end()
     /// bytes.

@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
@@ -108,10 +107,10 @@ func (w WriterConfig) Override(other WriterConfig) WriterConfig {
 	return w
 }
 
-// Writer is used to write a telemetry domain to the DB. A Writer is opened using
-// DB.OpenWriter and a provided WriterConfig, which defines the starting bound of the
-// domain. If no other domain overlaps with the starting bound, the caller can write
-// telemetry data the Writer using an io.TypedWriter interface.
+// Writer writes a telemetry domain to the DB. DB.OpenWriter opens a Writer with a
+// WriterConfig, which sets the starting bound of the domain. If no other domain
+// overlaps the starting bound, the caller writes telemetry to the Writer through
+// io.Writer.
 //
 // Once the caller is done writing telemetry data, they must call Commit and provide the
 // ending bound of the domain. If the ending bound of the domain overlaps with any other
@@ -124,18 +123,15 @@ func (w WriterConfig) Override(other WriterConfig) WriterConfig {
 // A Writer is not safe for concurrent use, but it is safe to have multiple writer and
 // iterators open concurrently over the same DB.
 type Writer struct {
-	// internal is a TrackedWriteCloser used to write telemetry to FS.
-	internal io.TrackedWriteCloser
-	// onClose is called when the writer is closed.
-	onClose func()
+	// internal writes telemetry to FS.
+	internal *controlledWriter
+	onClose  func()
 	// idx is the underlying index for the database that stores locations of domains in
 	// FS.
 	idx *index
-	// fc is the file controller for the writer's FS.
-	fc *fileController
+	fc  *fileController
 	alamos.Instrumentation
 	WriterConfig
-	// fileSize is the writer's file's size
 	fileSize telem.Size
 	// prevCommit is the timestamp for the previous Commit call made to the database.
 	prevCommit telem.TimeStamp
@@ -203,15 +199,17 @@ func (db *DB) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error)
 		started:          started,
 		lastIndexPersist: db.cfg.Clock.Now(),
 		clock:            db.cfg.Clock,
-		onClose: func() {
-			db.resourceCount.Add(-1)
-		},
+		onClose:          db.unpin,
 	}
 	return w, nil
 }
 
 // Len returns the number of bytes written to the domain.
 func (w *Writer) Len() int64 { return w.len }
+
+// CommitEnd returns the end of the last commit to the domain, or zero when the domain
+// has no commit.
+func (w *Writer) CommitEnd() telem.TimeStamp { return w.prevCommit }
 
 // SetStart sets the start of the domain. It must be called before the first write,
 // and fails if stored data overlaps the domain that begins at start.
@@ -298,7 +296,7 @@ func (w *Writer) Write(p []byte) (int, error) {
 // than the previous commit, Commit will return an error. If the domain formed by the
 // WriterConfig.Start and the provided timestamp overlaps with any other domains within
 // the DB, Commit will return an ErrWriteConflict. If
-// WriterCommit.AutoIndexPersistInterval is greater than 0, then the changes committed
+// WriterConfig.AutoIndexPersistInterval is greater than 0, then the changes committed
 // would only be persisted to disk after the set interval.
 //
 // When g is not nil, the commit is in g: readers see the domain as it was before the

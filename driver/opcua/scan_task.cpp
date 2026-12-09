@@ -35,6 +35,8 @@
 #include "driver/opcua/types/types.h"
 
 namespace driver::opcua {
+namespace srv = ::synnax::opcua::server;
+
 namespace {
 /// @returns the status message for a failed connection, or the fallback for a failure
 /// that is not about certificates.
@@ -98,6 +100,19 @@ x::errors::Error read_sent_items(
     return connection::read_certificates(cfg, reader, grant);
 }
 
+/// @brief reads the namespaces of the server again, since a namespace that the server
+/// added since the connection opened would print as an index, which a restart can move.
+x::errors::Error read_namespaces(
+    connection::Pool::Connection &conn,
+    const std::chrono::steady_clock::time_point deadline
+) {
+    types::ReadRequestBuilder req;
+    req.add_node(UA_NODEID_NUMERIC(0, UA_NS0ID_SERVER_NAMESPACEARRAY));
+    auto [res, err] = conn.read(req.build(), deadline);
+    if (err) return err;
+    return conn.update_namespaces(res.get().results[0]).second;
+}
+
 /// @returns an error status for the reply to cmd, which each handler fills in.
 synnax::task::Status
 command_status(const synnax::task::Task &task, const synnax::task::Command &cmd) {
@@ -130,27 +145,39 @@ Scanner::Scanner(
     records(this->store, this->ctx->client, this->task.rack) {}
 
 common::ScannerConfig Scanner::config() const {
-    return common::ScannerConfig{
-        .make = INTEGRATION_NAME,
-        .log_prefix = SCAN_LOG_PREFIX
-    };
+    return common::ScannerConfig{.log_prefix = SCAN_LOG_PREFIX};
 }
 
 std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-Scanner::scan(const common::ScannerContext &scan_ctx) {
-    std::vector<synnax::device::Device> devices;
-    if (scan_ctx.devices == nullptr) return {devices, x::errors::NIL};
-    for (const auto &dev: *scan_ctx.devices | std::views::values)
-        devices.push_back(dev);
-    const auto renew_err = this->renew_certificate(devices);
+Scanner::scan(const common::ScannerContext &) {
+    auto [servers, err] = this->ctx->client->opcua.servers.retrieve(
+        srv::Where{.rack = this->task.rack}
+    );
+    if (err) return {{}, err};
+    const auto renew_err = this->renew_certificate(servers);
     const auto records_err = this->records.sync(this->ctx->rack_name());
-    for (auto &dev: devices)
-        if (const auto err = this->check_device_health(dev); err)
-            LOG(WARNING) << SCAN_LOG_PREFIX << "health check failed for " << dev.name
-                         << ": " << err;
+    std::vector<srv::Status> statuses;
+    statuses.reserve(servers.size());
+    for (const auto &server: servers) {
+        auto &status = statuses.emplace_back(
+            srv::Status{
+                .name = server.name,
+                .variant = synnax::status::VARIANT_SUCCESS,
+                .message = "Server connected",
+                .details =
+                    {.rack = server.rack, .server = server.key, .connected = true},
+                .owner = srv::resource_id(server.key),
+            }
+        );
+        if (const auto check_err = this->check_health(server, status))
+            LOG(WARNING) << SCAN_LOG_PREFIX << "health check failed for " << server.name
+                         << ": " << check_err;
+    }
+    if (const auto set_err = this->set_statuses(statuses))
+        LOG(ERROR) << SCAN_LOG_PREFIX << "failed to propagate statuses: " << set_err;
     if (renew_err)
         return {
-            devices,
+            {},
             x::errors::Error(
                 common::PARTIAL_SCAN_ERROR,
                 "Failed to renew the Driver certificate: " + renew_err.data()
@@ -158,14 +185,14 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
         };
     if (records_err)
         return {
-            devices,
+            {},
             x::errors::Error(
                 common::PARTIAL_SCAN_ERROR,
                 "Failed to save the Driver certificate in the Core: " +
                     records_err.data()
             )
         };
-    return {devices, x::errors::NIL};
+    return {{}, x::errors::NIL};
 }
 
 bool Scanner::exec(
@@ -220,50 +247,42 @@ bool Scanner::run(
     return false; // Not handled
 }
 
-x::errors::Error Scanner::check_device_health(synnax::device::Device &dev) {
-    const auto rack_key = this->task.rack;
-    const auto parser = x::json::Parser(dev.properties);
-    const auto props = device::Properties(parser);
-    synnax::device::Status status{
-        .name = dev.name,
-        .variant = synnax::status::VARIANT_SUCCESS,
-        .message = "Server connected",
-        .time = ::x::telem::TimeStamp::now(),
-        .details = {.rack = rack_key, .connected = true},
-        .owner = synnax::device::resource_id(dev.key),
+x::errors::Error Scanner::set_statuses(std::vector<srv::Status> &statuses) const {
+    if (statuses.empty()) return x::errors::NIL;
+    // A probe can take a full client timeout, so a server may move or go away first.
+    auto [current, err] = this->ctx->client->opcua.servers.retrieve(
+        srv::Where{.rack = this->task.rack}
+    );
+    if (err) return err;
+    return common::set_server_statuses(this->ctx->client->statuses, current, statuses);
+}
+
+x::errors::Error Scanner::check_health(const srv::Server &server, srv::Status &status) {
+    const auto key = server.key.to_string();
+    auto cfg = connection::from_server(server.connection);
+    const auto warn = [&status](const std::string &message, const std::string &desc) {
+        status.variant = synnax::status::VARIANT_WARNING;
+        status.message = message;
+        status.description = desc;
+        status.details.connected = false;
     };
-    if (parser.error()) {
-        status.variant = synnax::status::VARIANT_WARNING;
-        status.message = "Invalid device properties";
-        status.description = common::config_err_description(parser.error());
-        status.details.connected = false;
-        dev.status = status;
-        return parser.error();
-    }
-    auto cfg = props.connection;
     if (const auto err = connection::read_password(cfg, *this->reader)) {
-        status.variant = synnax::status::VARIANT_WARNING;
-        status.message = "Failed to read password";
-        status.description = err.data();
-        status.details.connected = false;
-        dev.status = status;
+        warn("Failed to read password", err.data());
         return err;
     }
     if (const auto err = connection::read_certificates(cfg, *this->reader)) {
-        status.variant = synnax::status::VARIANT_WARNING;
-        status.message = failure_message(err, cfg, "Failed to read certificate");
-        status.description = err.data();
-        status.details.connected = false;
-        dev.status = status;
+        warn(failure_message(err, cfg, "Failed to read certificate"), err.data());
         return err;
     }
-    const auto previous = this->checked[dev.key];
+    std::string parked;
+    const auto previous = this->checked[key];
     const bool pin = cfg.secured() && !cfg.certificate_validation_disabled &&
                      !cfg.server_certificate.has_value();
-    if (pin || this->conn_pool->last_reply(cfg) <= previous) {
+    if (pin || !server.unresolved.empty() ||
+        this->conn_pool->last_reply(cfg) <= previous) {
         auto [conn, conn_err] = this->conn_pool->acquire(cfg, SCAN_LOG_PREFIX);
         // Marked after the acquire, so its own reply does not skip the next probe.
-        this->checked[dev.key] = x::telem::TimeStamp::now();
+        this->checked[key] = x::telem::TimeStamp::now();
         if (conn_err) {
             status.message = failure_message(conn_err, cfg, "Failed to reach server");
             status.variant = conn_err.matches(errors::SECURITY)
@@ -271,37 +290,54 @@ x::errors::Error Scanner::check_device_health(synnax::device::Device &dev) {
                                : synnax::status::VARIANT_WARNING;
             status.description = conn_err.data();
             status.details.connected = server_answered(conn_err);
-            dev.status = status;
             return x::errors::NIL;
         }
         if (pin)
             if (const auto cert = connection::server_certificate(conn.get())) {
                 LOG(INFO) << SCAN_LOG_PREFIX << "trusting server certificate "
-                          << cert->thumbprint() << " for " << dev.name;
+                          << cert->thumbprint() << " for " << server.name;
                 synnax::certificate::Certificate
                     pinned = synnax::certificate::StoredCertificate{};
                 auto &stored = std::get<synnax::certificate::StoredCertificate>(pinned);
-                stored.name = dev.name + " server certificate";
+                stored.name = server.name + " server certificate";
                 stored.pem = cert->pem();
-                if (const auto err = this->ctx->client->certificates.create(pinned)) {
+                auto err = this->ctx->client->certificates.create(pinned);
+                if (!err) {
+                    err = this->ctx->client->opcua.servers
+                              .dispatch(
+                                  server.key,
+                                  {srv::pin({
+                                      .endpoint = cfg.endpoint,
+                                      .policy = cfg.security_policy,
+                                      .certificate = stored.key,
+                                  })}
+                              )
+                              .second;
+                    if (err)
+                        if (const auto del_err = this->ctx->client->certificates.del(
+                                {stored.key}
+                            ))
+                            LOG(WARNING)
+                                << SCAN_LOG_PREFIX
+                                << "failed to delete unpinned certificate: " << del_err;
+                }
+                if (err) {
                     status.variant = synnax::status::VARIANT_WARNING;
                     status.message = "Failed to save server certificate";
                     status.description = err.data();
-                    dev.status = status;
                     return err;
                 }
-                dev.properties["connection"]["server_certificate"] = stored.key
-                                                                         .to_string();
             }
+        parked = this->resolve(server, conn);
     } else
-        this->checked[dev.key] = x::telem::TimeStamp::now();
+        this->checked[key] = x::telem::TimeStamp::now();
 
-    const auto accepted = this->renewal.accepted.find(dev.key);
+    const auto accepted = this->renewal.accepted.find(key);
     if (cfg.secured() && cfg.certificate_validation_disabled) {
         status.variant = synnax::status::VARIANT_WARNING;
         status.message = "Connected without certificate validation";
         status.description = "The Driver accepts any server certificate for this "
-                             "device, so it cannot detect a server that impersonates "
+                             "server, so it cannot detect a server that impersonates "
                              "this one. Turn validation on again when you finish "
                              "troubleshooting.";
     } else if (accepted != this->renewal.accepted.end() && !accepted->second) {
@@ -313,13 +349,62 @@ x::errors::Error Scanner::check_device_health(synnax::device::Device &dev) {
                              this->renewal.thumbprint + " on the server before " +
                              current.certificate.not_after().iso8601() +
                              ", when the current certificate expires.";
+    } else if (!parked.empty()) {
+        status.variant = synnax::status::VARIANT_WARNING;
+        status.message = "Failed to resolve node IDs";
+        status.description = parked;
     }
-    dev.status = status;
     return x::errors::NIL;
 }
 
-x::errors::Error
-Scanner::renew_certificate(const std::vector<synnax::device::Device> &devices) {
+std::string
+Scanner::resolve(const srv::Server &server, connection::Pool::Connection &conn) const {
+    if (server.unresolved.empty()) return "";
+    const auto timeout = std::chrono::milliseconds(
+        connection::from_server(server.connection).client_timeout_ms
+    );
+    if (const auto err = read_namespaces(
+            conn,
+            std::chrono::steady_clock::now() + timeout
+        ))
+        return "Failed to read the namespaces of the server: " + err.data();
+    const auto &namespaces = conn.server().namespaces;
+    std::string parked;
+    const auto park = [&parked](const std::string &from, const std::string &why) {
+        if (!parked.empty()) parked += ' ';
+        parked += "Node " + from + " stays unresolved: " + why + ".";
+    };
+    for (const auto &entry: server.unresolved) {
+        const auto [key, from] = std::visit(
+            [](const auto &binding) { return std::pair{binding.key, binding.node}; },
+            entry
+        );
+        auto [node, parse_err] = types::NodeId::parse(from);
+        const auto id = parse_err ? std::nullopt : node.resolve(namespaces);
+        if (!id.has_value()) {
+            park(from, "it is not a valid node ID");
+            continue;
+        }
+        const auto to = types::NodeId::to_string(*id, namespaces);
+        if (to.starts_with("ns=")) {
+            park(from, "the server lists no namespace with its index");
+            continue;
+        }
+        const auto action = srv::resolve({
+            .key = key,
+            .from = from,
+            .node = to,
+            .endpoint = server.connection.endpoint,
+        });
+        if (const auto err = this->ctx->client->opcua.servers
+                                 .dispatch(server.key, {action})
+                                 .second)
+            park(from, err.data());
+    }
+    return parked;
+}
+
+x::errors::Error Scanner::renew_certificate(const std::vector<srv::Server> &servers) {
     if (const auto err = this->store->renew()) return err;
     auto [next, next_err] = this->store->next();
     if (next_err) return next_err;
@@ -337,13 +422,9 @@ Scanner::renew_certificate(const std::vector<synnax::device::Device> &devices) {
     this->renewal.last_attempt = now;
     this->renewal.accepted.clear();
     bool all_accepted = true;
-    for (const auto &dev: devices) {
-        const auto parser = x::json::Parser(dev.properties);
-        const auto props = device::Properties(parser);
-        if (parser.error() || !props.connection.secured() ||
-            props.connection.uses_client_certificate())
-            continue;
-        auto cfg = props.connection;
+    for (const auto &server: servers) {
+        auto cfg = connection::from_server(server.connection);
+        if (!cfg.secured() || cfg.uses_client_certificate()) continue;
         if (connection::read_password(cfg, *this->reader) ||
             connection::read_certificates(cfg, *this->reader)) {
             all_accepted = false;
@@ -358,7 +439,7 @@ Scanner::renew_certificate(const std::vector<synnax::device::Device> &devices) {
             all_accepted = false;
             continue;
         }
-        this->renewal.accepted[dev.key] = !err;
+        this->renewal.accepted[server.key.to_string()] = !err;
         all_accepted = all_accepted && !err;
     }
     if (!all_accepted) return x::errors::NIL;
@@ -887,13 +968,7 @@ std::optional<std::pair<connection::Pool::Connection, UA_NodeId>> Scanner::targe
         ctx->set_status(status);
         return std::nullopt;
     }
-    // A namespace that the server added since the connection opened would print as an
-    // index, which a restart can move.
-    types::ReadRequestBuilder ns_req;
-    ns_req.add_node(UA_NODEID_NUMERIC(0, UA_NS0ID_SERVER_NAMESPACEARRAY));
-    auto [ns_res, ns_err] = connection.read(ns_req.build(), deadline);
-    if (!ns_err) ns_err = connection.update_namespaces(ns_res.get().results[0]).second;
-    if (ns_err) {
+    if (const auto ns_err = read_namespaces(connection, deadline)) {
         status.message = failure;
         status.description = ns_err.data();
         ctx->set_status(status);

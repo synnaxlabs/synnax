@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 )
 
-// Writer is used to create, change, and delete key-value pairs.
+// Writer creates, changes, and deletes key-value pairs.
 type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[string, Pair]

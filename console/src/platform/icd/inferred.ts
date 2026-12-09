@@ -104,21 +104,6 @@ export const mergeFields = <
 };
 
 /**
- * @returns a read field for each inferred field, named after its pointer, and the new
- * enumerations that they link.
- */
-export const createReadFields = (
-  inferred: Labeled[],
-): { fields: icd.JSONField[]; enumerations: UnnamedEnumeration[] } => {
-  const names = fieldNames(inferred.map(({ pointer }) => pointer));
-  const read = inferred.map((f, i) => createReadField(f, names[i]));
-  return {
-    fields: read.map(({ field }) => field),
-    enumerations: read.flatMap(({ enumeration: e }) => (e == null ? [] : [e])),
-  };
-};
-
-/**
  * @returns each enumeration of created that a field of fields links, named after the
  * ICD that holds the fields and the field, such as `Plant: state`.
  */

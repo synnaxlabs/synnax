@@ -23,10 +23,10 @@ import { CSS } from "@/css";
 import type { Generic } from "@/generic";
 import { useCombinedRefs, useHold, type UseHoldProps } from "@/hooks";
 import { Icon } from "@/icon";
+import { Shortcut } from "@/shortcut";
 import { Text } from "@/text";
 import { Theming } from "@/theming";
 import { Tooltip } from "@/tooltip";
-import { Triggers } from "@/triggers";
 import { ownsEvent } from "@/util";
 
 /** The elements a Button can render as. `a` makes it a link, `label` a form control. */
@@ -45,11 +45,17 @@ export interface ExtensionProps
   extends Omit<Text.ExtensionProps, "variant">, Tooltip.ExtensionProps {
   /** The rest-state emphasis. Defaults to "outlined". */
   variant?: Variant;
-  /** A keyboard trigger that clicks the button while it is mounted. */
-  trigger?: Triggers.Trigger;
-  /** Renders the trigger's keys beside the label. true shows `trigger`; a trigger of
-   * its own shows that instead, for a button whose real shortcut lives elsewhere. */
-  triggerIndicator?: boolean | Triggers.Trigger;
+  /**
+   * A command whose keys click the button while it is mounted and enabled, in the
+   * enclosing {@link Shortcut.Area}.
+   */
+  command?: string;
+  /**
+   * Shows keys beside the label. true shows the keys of `command`; a command name shows
+   * that command's keys, for a button whose key runs elsewhere; a binding shows keys
+   * that no command owns, such as the Enter of a list cursor.
+   */
+  shortcut?: boolean | string | Shortcut.Binding;
   /** Overrides the label color without moving the chassis off its variant. */
   textColor?: Text.TextProps["color"];
   /** The text variant of the label. */
@@ -88,22 +94,25 @@ const COLOR_VARIABLE = CSS.variable("btn-color");
 const TEXT_COLOR_VARIABLE = CSS.variable("btn-text-color");
 const DELAY_VARIABLE = CSS.variable("btn-delay");
 
-const resolveTriggerIndicator = (
-  triggerIndicator: boolean | Triggers.Trigger | undefined,
-  trigger: Triggers.Trigger | undefined,
-): Triggers.Trigger | undefined => {
-  if (triggerIndicator === true) return trigger;
-  if (triggerIndicator != null && triggerIndicator !== false) return triggerIndicator;
+type Shown = { command: string } | { binding: Shortcut.Binding };
+
+const resolveShortcut = (
+  shortcut: ExtensionProps["shortcut"],
+  command: string | undefined,
+): Shown | undefined => {
+  if (shortcut === true) return command == null ? undefined : { command };
+  if (typeof shortcut === "string") return { command: shortcut };
+  if (Array.isArray(shortcut)) return { binding: shortcut };
   return undefined;
 };
 
 /**
  * The standard clickable. Renders as a `button` unless `el` names another
- * {@link ElementType}, carries an optional keyboard trigger and tooltip, and lays its
- * icons and label out on the shared size scale.
+ * {@link ElementType}, carries an optional command and tooltip, and lays its icons and
+ * label out on the shared size scale.
  *
  * @example <Button.Button onClick={save}><Icon.Save />Save</Button.Button>
- * @example <Button.Button variant="text" trigger={["Control", "S"]} triggerIndicator />
+ * @example <Button.Button variant="text" command="save" shortcut>Save</Button.Button>
  */
 export const Button = <E extends ElementType = "button">(
   props: ButtonProps<E>,
@@ -116,8 +125,8 @@ export const Button = <E extends ElementType = "button">(
     preview,
     preventClick: preventClickProp,
     level: levelProp,
-    trigger,
-    triggerIndicator,
+    command,
+    shortcut,
     onClickDelay = 0,
     onClick,
     onKeyDown,
@@ -194,14 +203,6 @@ export const Button = <E extends ElementType = "button">(
     hold.onMouseDown(e);
   };
 
-  Triggers.use({
-    triggers: trigger,
-    callback: ({ stage }: Triggers.UseEvent) => {
-      if (stage !== "end" || isDisabled || preview === true) return;
-      elRef.current?.click();
-    },
-  });
-
   const res = color.colorZ.safeParse(colorVal);
   const hasCustomColor =
     res.success &&
@@ -230,7 +231,7 @@ export const Button = <E extends ElementType = "button">(
   const isLoading = status === "loading";
   const square = Text.isSquare(children);
 
-  const parsedTriggerIndicator = resolveTriggerIndicator(triggerIndicator, trigger);
+  const shown = resolveShortcut(shortcut, command);
 
   const element = (
     <Text.Text
@@ -273,16 +274,19 @@ export const Button = <E extends ElementType = "button">(
     >
       {(!isLoading || !square) && children}
       {isLoading && <Icon.Loading />}
-      {parsedTriggerIndicator != null && (
-        <Triggers.Text
-          className={CSS.B("trigger-indicator")}
-          aria-label="trigger-indicator"
+      {shown != null && (
+        <Shortcut.Text
+          className={CSS.BE(MODULE_CLASS, "shortcut")}
+          aria-label="shortcut"
           aria-hidden
-          trigger={parsedTriggerIndicator}
+          {...shown}
           color={9}
           gap="tiny"
           level={text.downLevel(level)}
         />
+      )}
+      {command != null && !isDisabled && preview !== true && (
+        <Shortcut.Handler command={command} onRun={() => elRef.current?.click()} />
       )}
     </Text.Text>
   );

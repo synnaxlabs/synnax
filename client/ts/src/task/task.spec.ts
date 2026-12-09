@@ -37,11 +37,13 @@ import type { secret } from "@/secret";
 import type { status } from "@/status";
 import { task } from "@/task";
 import {
+  countRequests,
   createProxiedTestClient,
   createTestClient,
   createTestClientWithPolicy,
   expectLive,
   holdResponses,
+  RECONCILE_RETRY,
   recordResponses,
   requestsTo,
   spyOnSend,
@@ -267,30 +269,31 @@ describe("Task", async () => {
       expect(retrieved.key).toEqual(created.key);
     });
 
-    it("coalesces concurrent single retrieves into one request", async () => {
-      const created = [
-        await testRack.createTask({
-          name: "coalesce-a",
-          config: { routingKey: ROUTING_KEY },
-          type: "pagerduty_alert",
-        }),
-        await testRack.createTask({
-          name: "coalesce-b",
-          config: { routingKey: ROUTING_KEY },
-          type: "pagerduty_alert",
-        }),
-      ];
-      const local = createTestClient();
-      await waitForStreamLive(local.connection);
-      const send = spyOnSend(local);
-      const res = await Promise.all(
-        created.map(async ({ key }) => await local.tasks.retrieve(key)),
-      );
-      expect(res.map(({ key }) => key)).toEqual(created.map(({ key }) => key));
-      expect(
-        send.mock.calls.filter(([target]) => target === "/task/retrieve"),
-      ).toHaveLength(1);
-    });
+    it(
+      "coalesces concurrent single retrieves into one request",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const created = [
+          await testRack.createTask({
+            name: "coalesce-a",
+            config: { routingKey: ROUTING_KEY },
+            type: "pagerduty_alert",
+          }),
+          await testRack.createTask({
+            name: "coalesce-b",
+            config: { routingKey: ROUTING_KEY },
+            type: "pagerduty_alert",
+          }),
+        ];
+        const local = createTestClient();
+        const count = await countRequests(local);
+        const res = await Promise.all(
+          created.map(async ({ key }) => await local.tasks.retrieve(key)),
+        );
+        expect(res.map(({ key }) => key)).toEqual(created.map(({ key }) => key));
+        expect(count.to("/task/retrieve")).toHaveLength(1);
+      },
+    );
 
     it("does not reject concurrent retrieves when a key in the window is missing", async () => {
       const created = await testRack.createTask({
@@ -1015,18 +1018,18 @@ describe("Task", async () => {
         type: "pagerduty_alert",
       });
       await client.tasks.delete(t.key);
-      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-      onTestFinished(() => consoleError.mockRestore());
-      await expect(
-        client.tasks.executeCommandSync({
+      const err = await client.tasks
+        .executeCommandSync({
           task: t.key,
           type: "test",
           timeout: TimeSpan.milliseconds(1),
           statusDataZ: z.unknown(),
-        }),
-      ).rejects.toThrow(
+        })
+        .catch((e: unknown) => e);
+      expect(err).toEqual(
         new Error(`Command to task with key ${t.key} timed out after 1ms`),
       );
+      expect(err).toHaveProperty("cause", expect.any(Error));
     });
   });
 

@@ -75,7 +75,7 @@ into a new ICD named after the task, with one message for each endpoint.
    **Type**.
 5. Under **Channel**, set the **Data type** of the field's channel.
 6. Select the endpoint, and under **Timestamp**, set the **Source**.
-7. Click <Icon.Play /> (**Start**).
+7. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates a channel for each field that the task reads, and an index channel
 for each message. It names them after the server, the path, and the field. To change the
@@ -92,7 +92,7 @@ Python does not create channels. Create the channels and the ICD first.
 import synnax as sy
 from synnax import http
 
-server = client.devices.retrieve(name="Weather station")
+server = client.http.servers.retrieve(name="Weather station")
 time = client.channels.create(
     name="weather_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -144,9 +144,7 @@ TypeScript does not create channels. Create the channels and the ICD first.
 ```typescript
 import { http, icd } from "@synnaxlabs/client";
 
-const [server] = await client.devices.retrieve({
-  where: { name: { eq: "Weather station" } },
-});
+const server = await client.http.servers.retrieve({ name: "Weather station" });
 const time = await client.channels.create({
   name: "weather_time",
   isIndex: true,
@@ -225,8 +223,8 @@ Number, string, and boolean fields have options.
 2. To set a default, turn on **Optional**, then enter the **Default**.
 3. To link an enumeration to a number or boolean field, select it under **Enumeration**,
    then enter the word in the response for each entry.
-4. To map a label of a string field, click **Add mapping** next to **Enum mapping**,
-   then enter the **Label** and the **Value**.
+4. To map a label of a string field, click **Add mapping** under the **Enum mapping**
+   table, then enter the **Label** and the **Value** in the new row.
 
 A value that is not valid, such as text in a number field, still sends a warning. If a
 request fails, the task records nothing from the endpoint, so an outage does not look
@@ -267,14 +265,14 @@ to the Core at once.
 
 Each setting shows its Console label, then its Python field.
 
-| Setting                                         | Default | Notes                                                                                               |
-| ----------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------- |
-| Method <small>`method`</small>                  | `GET`   | `GET` or `POST` in the Console. Code accepts any method.                                            |
-| Path <small>`path`</small>                      |         | Added to the base address of the server.                                                            |
-| Query parameters <small>`query_params`</small>  | None    | A list of `{parameter, value}`.                                                                     |
-| Headers <small>`headers`</small>                | None    | A list of `{name, value}`.                                                                          |
-| Body <small>`body`</small>                      | Empty   | Sent only with methods that take a body, as `application/json`.                                     |
-| Message format <small>`icd`, `messages`</small> |         | The ICD of the endpoint, the messages of it that the endpoint reads, and the channel of each field. |
+| Setting                                         | Default | Notes                                                                                                             |
+| ----------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------- |
+| Method <small>`method`</small>                  | `GET`   | `GET` or `POST` in the Console. Code also takes `HEAD`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`, or `QUERY`.          |
+| Path <small>`path`</small>                      |         | Added to the base address of the server.                                                                          |
+| Query parameters <small>`query_params`</small>  | None    | A list of `{parameter, value}`.                                                                                   |
+| Headers <small>`headers`</small>                | None    | A list of `{name, value}`.                                                                                        |
+| Body <small>`body`</small>                      | Empty   | Sent only with methods that take a body, as `application/json`, unless a `Content-Type` header sets another type. |
+| Message format <small>`icd`, `messages`</small> |         | The ICD of the endpoint, the messages of it that the endpoint reads, and the channel of each field.               |
 
 The [ICD reference](/reference/hardware/icds/reference) describes the settings of a
 field.

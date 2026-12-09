@@ -21,10 +21,10 @@ import { type Bench, test } from "vitest";
 
 import { aetherTest } from "@/aether/testutil";
 import { lineplot } from "@/lineplot/aether";
+import { lineplotTest } from "@/lineplot/aether/testutil";
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { buildStack } from "@/testutil/internal";
-import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 
@@ -67,47 +67,29 @@ const yieldTask = async (): Promise<void> =>
 
 const mount = async (
   lines: number,
-  props: Omit<telem.ChannelDataProps, "channel">,
+  data: Omit<telem.ChannelDataProps, "channel">,
   viewport: box.Box,
 ): Promise<Plot> => {
   const now =
-    props.window.variant === "dynamic" ? WEEK.start.add(TimeSpan.hours(1)) : WEEK.end;
+    data.window.variant === "dynamic" ? WEEK.start.add(TimeSpan.hours(1)) : WEEK.end;
   const core = new SyntheticCore({ rate: 1000, start: START, now, channels: lines });
   const client = telemTest.createClient(core);
   const recorder = canvasTest.record();
   recorder.resize(CONTAINER, 1);
   const stack = buildStack({
-    registry: {
-      [lineTest.Host.TYPE]: lineTest.Host,
-      [lineplot.LinePlot.TYPE]: lineplot.LinePlot,
-      [lineplot.XAxis.TYPE]: lineplot.XAxis,
-      [lineplot.YAxis.TYPE]: lineplot.YAxis,
-      [line.Line.TYPE]: line.Line,
-    },
+    registry: { [lineTest.Host.TYPE]: lineTest.Host, ...lineplotTest.REGISTRY },
     render: recorder,
     telem: { factories: [new telem.RemoteFactory(client)] },
   });
   const host = [...stack.basePath, "gl"];
   stack.driver.update(host, lineTest.Host.TYPE, {});
-  const base = [...host, "plot"];
-  const setViewport = (viewport: box.Box): void =>
-    stack.driver.update(base, lineplot.LinePlot.TYPE, {
-      container: CONTAINER,
-      viewport,
-      grid: {},
-    });
-  setViewport(viewport);
-  const yAxis = [...base, "x1", "y1"];
-  stack.driver.update([...base, "x1"], lineplot.XAxis.TYPE, { location: "bottom" });
-  stack.driver.update(yAxis, lineplot.YAxis.TYPE, { location: "left" });
-  const linePaths = core.data.map((ch) => {
-    const path = [...yAxis, `l${ch.key}`];
-    stack.driver.update(path, line.Line.TYPE, {
-      x: telem.channelData({ ...props, channel: ch.key, useIndexOfChannel: true }),
-      y: telem.channelData({ ...props, channel: ch.key }),
-      color: "#ff0000",
-    });
-    return path;
+  const plot = lineplotTest.mount({
+    driver: stack.driver,
+    parent: host,
+    channels: core.data.map((ch) => ch.key),
+    data,
+    container: CONTAINER,
+    viewport,
   });
   const entry = recorder.loopCalls
     .map((call) => call.args[0] as LoopEntry)
@@ -118,33 +100,18 @@ const mount = async (
     recorder.clear();
     render();
   };
-  const plot: Plot = {
+  await plot.settle(frame);
+  const drawn = recorder.gl.calls.filter((c) => c.op === "drawArraysInstanced").length;
+  if (drawn < lines) throw new Error(`plot drew ${drawn} strips for ${lines} lines`);
+  return {
     core,
-    setViewport,
+    setViewport: plot.setViewport,
     frame,
     close: async () => {
       stack.driver.delete([aetherTest.ROOT_KEY]);
       await client.feed.close();
     },
   };
-  await settle(
-    plot,
-    linePaths.map((p) => stack.driver.find<line.Line>(p)),
-  );
-  const drawn = recorder.gl.calls.filter((c) => c.op === "drawArraysInstanced").length;
-  if (drawn < lines) throw new Error(`plot drew ${drawn} strips for ${lines} lines`);
-  return plot;
-};
-
-// settle draws frames until every line holds everything its view draws.
-const settle = async (plot: Plot, lines: line.Line[]): Promise<void> => {
-  const deadline = TimeStamp.now().add(TimeSpan.seconds(60));
-  while (TimeStamp.now().before(deadline)) {
-    plot.frame();
-    if (lines.every((l) => !l.loading && !l.fetching)) return;
-    await sleep.sleep(TimeSpan.milliseconds(1));
-  }
-  throw new Error("plot did not settle");
 };
 
 const compareLineCounts = async (

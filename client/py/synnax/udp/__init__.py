@@ -8,10 +8,12 @@
 #  included in the file licenses/APL.txt.
 
 from synnax.udp import socket
+from synnax.udp.client import Client
 from synnax.udp.types import ReadTask, WriteTask
 from synnax.udp.types_gen import Properties, ReadConfig, Remote, WriteConfig
 
 __all__ = [
+    "Client",
     "Properties",
     "ReadConfig",
     "ReadTask",

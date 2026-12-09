@@ -1,0 +1,37 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.pluto-symbol-thumbnail {
+    flex: none;
+    width: 2.5rem;
+    height: 2.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    pointer-events: none;
+    filter: grayscale(1);
+    opacity: 0.8;
+
+    & svg {
+        max-width: 2.5rem;
+        max-height: 2.5rem;
+    }
+
+    & :is(path, rect, circle, ellipse, line, polyline, polygon) {
+        /* stylelint-disable-next-line declaration-no-important -- ties symbol rules */
+        stroke-width: 1.25px !important;
+    }
+
+    & text {
+        display: none;
+    }
+}

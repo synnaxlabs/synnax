@@ -182,6 +182,48 @@ var _ = Describe("Context", func() {
 		)
 	})
 
+	Describe("ModuleMember", func() {
+		analyzed := func(
+			specCtx SpecContext,
+			source string,
+		) analyzerContext.Context[parser.IProgramContext] {
+			GinkgoHelper()
+			ctx := analyzerContext.NewRoot(
+				specCtx,
+				MustSucceed(parser.Parse(source)),
+				symbol.NewRoot(nil, stl.NewSymbols()),
+			)
+			analyzer.AnalyzeProgram(ctx)
+			return ctx
+		}
+
+		It("Should give the name and no edits for an imported module",
+			func(specCtx SpecContext) {
+				ctx := analyzed(specCtx, "import math\nx := math.inf\n")
+				name, edits := ctx.ModuleMember("math", "abs")
+				Expect(name).To(Equal("math.abs"))
+				Expect(edits).To(BeEmpty())
+			},
+		)
+
+		It("Should use the alias of the import", func(specCtx SpecContext) {
+			ctx := analyzed(specCtx, "import math as m\nx := m.inf\n")
+			name, edits := ctx.ModuleMember("math", "abs")
+			Expect(name).To(Equal("m.abs"))
+			Expect(edits).To(BeEmpty())
+		})
+
+		It("Should give the edit that imports a module with no import",
+			func(specCtx SpecContext) {
+				ctx := analyzed(specCtx, "x := 1.5\n")
+				name, edits := ctx.ModuleMember("math", "abs")
+				Expect(name).To(Equal("math.abs"))
+				Expect(edits).To(HaveLen(1))
+				Expect(edits[0].NewText).To(Equal("import math\n\n"))
+			},
+		)
+	})
+
 	Describe("ScopedKey", func() {
 		It("Should name the enclosing function", func(specCtx SpecContext) {
 			ast := MustSucceed(parser.Parse("func f() {\n    x := 1\n}"))
@@ -237,16 +279,18 @@ var _ = Describe("Context", func() {
 		})
 
 		It(
-			"Should preserve parent's TypeHint and InTypeInferenceMode",
+			"Should preserve parent's TypeHint, InTypeInferenceMode, and KeyOnly",
 			func(ctx SpecContext) {
 				parentAST := testutil.NewMockAST(1)
 				childAST := testutil.NewMockAST(2)
 				parent := analyzerContext.NewRoot(ctx, parentAST, nil)
 				parent.TypeHint = types.F64()
 				parent.InTypeInferenceMode = true
+				parent.KeyOnly = true
 				child := parent.Child(childAST)
 				Expect(child.TypeHint).To(Equal(types.F64()))
 				Expect(child.InTypeInferenceMode).To(BeTrue())
+				Expect(child.KeyOnly).To(BeTrue())
 			},
 		)
 	})

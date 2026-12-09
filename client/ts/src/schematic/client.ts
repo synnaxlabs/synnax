@@ -44,6 +44,7 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/schematic/where.gen";
+import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_schematic_set";
 export const DELETE_CHANNEL_NAME = "sy_schematic_delete";
@@ -113,6 +114,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       reduce: reduceAll,
       send: actions.sender(
         cfg.unary,
@@ -137,10 +139,7 @@ export class Client extends query.Retriever<
       },
     });
     this.cfg = cfg;
-    this.symbols = new symbol.Client({
-      ...cfg,
-      usesChannels: [SET_CHANNEL_NAME, DELETE_CHANNEL_NAME],
-    });
+    this.symbols = new symbol.Client(cfg);
     this.store = store;
     const build: group.EntryBuilder<Key> = (key, acts) =>
       dispatcher.request("/schematic/dispatch", key, acts, dispatchResZ);
@@ -205,7 +204,8 @@ export class Client extends query.Retriever<
 
   /**
    * Applies actions to the cached document and sends them to the server, recording an
-   * undoable entry. Rolls back the local apply and rethrows on send failure.
+   * undoable entry unless `opts.unrecorded` is true. Rolls back the local apply and
+   * rethrows on send failure.
    * @throws {NotCachedError} if the document isn't cached, before any change.
    */
   async dispatch(
@@ -259,36 +259,29 @@ export class Client extends query.Retriever<
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/schematic/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/schematic/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /** Subscribes to every schematic delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Schematic[]> {
+  private async execRetrieve(
+    params: RetrieveRequest,
+  ): Promise<query.Answer<Schematic>> {
     const res = await this.cfg.unary.send(
       "/schematic/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.schematics;
+    return { records: res.schematics, seq: res.seq };
   }
 }

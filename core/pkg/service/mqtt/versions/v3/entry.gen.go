@@ -24,3 +24,9 @@ func (WriteConfig) CustomTypeName() string { return "mqtt_write_config" }
 
 // GorpKey implements gorp.Entry.
 func (w WriteConfig) GorpKey() uuid.UUID { return w.Key }
+
+// CustomTypeName returns the name of the Gorp table that stores EdgeConfig.
+func (EdgeConfig) CustomTypeName() string { return "mqtt_sparkplug_edge_config" }
+
+// GorpKey implements gorp.Entry.
+func (e EdgeConfig) GorpKey() uuid.UUID { return e.Key }

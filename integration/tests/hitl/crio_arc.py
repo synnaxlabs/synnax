@@ -15,7 +15,7 @@ from framework.utils import create_indexed_pair, create_virtual_channel
 from tests.arc.arc import ArcCase
 from tests.driver.ni_task import retrieve_present_device
 from tests.driver.task import DriverTask, create_channel, create_index
-from tests.hitl.arc_loop_case import ArcLoopCase
+from tests.hitl.arc_loop_case import SAMPLE_RATE, STREAM_RATE, ArcLoopCase
 from tests.hitl.crio_case import CRIOCase
 from x import spatial
 
@@ -64,8 +64,8 @@ class CRIOArc(_ArcOnCRIO):
         for value in [21.0, -1.5]:
             self.writer.write("crio_arc_in", value)
             self.wait_for_eq("crio_arc_out", value * 2)
-        now = sy.TimeStamp.now()
-        stamp = sy.TimeStamp(
+        now = sy.Timestamp.now()
+        stamp = sy.Timestamp(
             self.client.read_latest("crio_arc_out_time").to_numpy()[-1]
         )
         skew = sy.TimeSpan(abs(int(now) - int(stamp)))
@@ -85,52 +85,7 @@ class CRIOArcLoop(CRIOCase, ArcLoopCase):
     threshold = 2.5
 
     def create_tasks(self) -> list[DriverTask[sy.task.StartConfig]]:
-        volts = spatial.ClosedBounds(lower=-10.0, upper=10.0)
-        read = sy.ni.AnalogReadTask(
-            name="HITL cRIO Arc Loop Read",
-            device=retrieve_present_device(self.client, "Mod1").key,
-            sample_rate=self.SAMPLE_RATE,
-            stream_rate=self.STREAM_RATE,
-            channels=[
-                sy.ni.AIVoltageChannel(
-                    port=0,
-                    channel=create_channel(
-                        self.client,
-                        name="hitl_crio_loop_in",
-                        data_type=sy.DataType.FLOAT32,
-                        index=create_index(self.client, "hitl_crio_loop_in_time").key,
-                    ),
-                    terminal_config="RSE",
-                    range=volts,
-                )
-            ],
-        )
-        write = sy.ni.AnalogWriteTask(
-            name="HITL cRIO Arc Loop Write",
-            device=retrieve_present_device(self.client, "Mod2").key,
-            state_rate=50 * sy.Rate.HZ,
-            channels=[
-                sy.ni.AOVoltageChannel(
-                    port=0,
-                    cmd_channel=create_channel(
-                        self.client,
-                        name="hitl_crio_loop_cmd",
-                        data_type=sy.DataType.FLOAT64,
-                        index=create_index(self.client, "hitl_crio_loop_cmd_time").key,
-                    ),
-                    state_channel=create_channel(
-                        self.client,
-                        name="hitl_crio_loop_state",
-                        data_type=sy.DataType.FLOAT64,
-                        index=create_index(
-                            self.client, "hitl_crio_loop_state_time"
-                        ).key,
-                    ),
-                    range=volts,
-                )
-            ],
-        )
-        return [read, write]
+        return create_loop_tasks(self.client)
 
 
 class CRIOArcLoopOnCore(CRIOArcLoop):
@@ -141,3 +96,52 @@ class CRIOArcLoopOnCore(CRIOArcLoop):
 
     def arc_rack(self) -> sy.Rack:
         return self.client.racks.retrieve_embedded_rack()
+
+
+def create_loop_tasks(client: sy.Synnax) -> list[DriverTask[sy.task.StartConfig]]:
+    """Returns a task that reads AI0 of the NI 9205 into hitl_crio_loop_in, and a task
+    that writes AO0 of the NI 9263, which connects to it, from hitl_crio_loop_cmd."""
+    volts = spatial.ClosedBounds(lower=-10.0, upper=10.0)
+    read = sy.ni.AnalogReadTask(
+        name="HITL cRIO Loop Read",
+        sample_rate=SAMPLE_RATE,
+        stream_rate=STREAM_RATE,
+        channels=[
+            sy.ni.AIVoltageChannel(
+                device=retrieve_present_device(client, "Mod1").key,
+                port=0,
+                channel=create_channel(
+                    client,
+                    name="hitl_crio_loop_in",
+                    data_type=sy.DataType.FLOAT32,
+                    index=create_index(client, "hitl_crio_loop_in_time").key,
+                ),
+                terminal_config="RSE",
+                range=volts,
+            )
+        ],
+    )
+    write = sy.ni.AnalogWriteTask(
+        name="HITL cRIO Loop Write",
+        state_rate=50 * sy.Rate.HZ,
+        channels=[
+            sy.ni.AOVoltageChannel(
+                device=retrieve_present_device(client, "Mod2").key,
+                port=0,
+                cmd_channel=create_channel(
+                    client,
+                    name="hitl_crio_loop_cmd",
+                    data_type=sy.DataType.FLOAT64,
+                    index=create_index(client, "hitl_crio_loop_cmd_time").key,
+                ),
+                state_channel=create_channel(
+                    client,
+                    name="hitl_crio_loop_state",
+                    data_type=sy.DataType.FLOAT64,
+                    index=create_index(client, "hitl_crio_loop_state_time").key,
+                ),
+                range=volts,
+            )
+        ],
+    )
+    return [read, write]

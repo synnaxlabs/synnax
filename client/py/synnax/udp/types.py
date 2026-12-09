@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from synnax import device, icd, task
+from synnax import bus, device, task
 from synnax.udp.types_gen import ReadConfig, WriteConfig
 
 
@@ -36,7 +36,7 @@ class ReadTask(
         name: str = "",
         data_saving_disabled: bool = False,
         auto_start: bool = False,
-        entries: list[icd.ReadEntry] | None = None,
+        entries: list[bus.ReadEntry] | None = None,
     ) -> None:
         if internal is not None:
             self._internal = internal
@@ -73,7 +73,7 @@ class WriteTask(
         device: device.Key = "",
         name: str = "",
         auto_start: bool = False,
-        targets: list[icd.WriteTarget] | None = None,
+        targets: list[bus.WriteTarget] | None = None,
     ) -> None:
         if internal is not None:
             self._internal = internal

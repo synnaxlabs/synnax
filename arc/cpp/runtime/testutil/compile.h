@@ -18,7 +18,7 @@
 
 #include "client/cpp/synnax.h"
 #include "client/cpp/testutil/testutil.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 
 #include "arc/cpp/program/program.h"
 

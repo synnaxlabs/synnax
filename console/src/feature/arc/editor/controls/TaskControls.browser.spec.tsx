@@ -25,6 +25,7 @@ import { createTestSink } from "@/platform/analytics/testutil";
 import {
   awaitCommand,
   clickRedeploy,
+  expectRedeployTooltip,
   reportTaskRunning,
 } from "@/platform/task/testutil";
 import {
@@ -62,14 +63,6 @@ const renderControls = async (
   );
 };
 
-// The Core rewrites the task on its resync debounce, so the button takes a moment.
-const hoverRedeploy = async (): Promise<void> => {
-  const button = await waitFor(() => screen.getByRole("button", { name: "Redeploy" }), {
-    timeout: 5000,
-  });
-  fireEvent.pointerOver(button, { pointerType: "mouse" });
-};
-
 describe("TaskControls", () => {
   it("should bind the rack when one is picked", async () => {
     const rck = await createArcRack();
@@ -85,7 +78,7 @@ describe("TaskControls", () => {
       ),
     );
     fireEvent.click(await findDialogTrigger());
-    await pickOption(rck.name, "Search drivers...");
+    await pickOption(rck.name, "Search Drivers...");
     await waitFor(async () => {
       const tsk = await client.arcs.task.retrieve(a.key);
       expect(tsk).not.toBeNull();
@@ -187,12 +180,7 @@ describe("TaskControls", () => {
       gen.insert(0, "a -> b").map((op) => arc.insertChar(op)),
     );
     await renderControls(a.key);
-    await hoverRedeploy();
-    await waitFor(async () =>
-      expect((await screen.findByRole("tooltip")).textContent).toBe(
-        "Automation edited. Redeploy to apply.",
-      ),
-    );
+    await expectRedeployTooltip("Automation edited. Redeploy to apply.");
   });
 
   it("should name the module that changed in the redeploy tooltip", async () => {
@@ -235,12 +223,7 @@ describe("TaskControls", () => {
       .poll(async () => await client.arcs.retrieveChanges(a.key), { timeout: 5000 })
       .toEqual([{ type: "module", path: moduleName, kind: "changed" }]);
     await renderControls(a.key);
-    await hoverRedeploy();
-    await waitFor(async () =>
-      expect((await screen.findByRole("tooltip")).textContent).toBe(
-        `Module ${moduleName} changed. Redeploy to apply.`,
-      ),
-    );
+    await expectRedeployTooltip(`Module ${moduleName} changed. Redeploy to apply.`);
   });
 
   it("should show a module's compile status and no actions", async () => {
@@ -351,7 +334,53 @@ describe("TaskControls", () => {
   });
 
   describe("without permission to command the task", () => {
-    it("should show the status without any action", async () => {
+    it("should show the settings read-only and no start", async () => {
+      const rck = await createArcRack();
+      const a = await client.arcs.create({
+        name: uniqueName("arc"),
+        type: "automation",
+        source: { mode: "text" },
+      });
+      await client.arcs.updateTask(a.key, { rack: rck.key, autoStart: true });
+      const viewer = await createTestClientWithRole(client, "Viewer");
+      const { container } = await renderControls(a.key, viewer);
+      const toggle = await screen.findByRole("button", { name: "Auto start" });
+      await waitFor(() => expect(toggle.textContent).toBe("On"));
+      expect(toggle.getAttribute("aria-disabled")).toBe("true");
+      const rackTrigger = container.querySelector(".console-rack-select__trigger");
+      expect(rackTrigger?.getAttribute("aria-disabled")).toBe("true");
+      expect(queryIconButton(container, "play")).toBeNull();
+      expect(queryIconButton(container, "stop")).toBeNull();
+    });
+  });
+
+  describe("auto start", () => {
+    const findToggle = async (): Promise<HTMLElement> =>
+      await screen.findByRole("button", { name: "Auto start" });
+
+    it("should disable the toggle while no rack is bound", async () => {
+      const a = await client.arcs.create({
+        name: uniqueName("arc"),
+        type: "automation",
+        source: { mode: "text" },
+      });
+      await renderControls(a.key);
+      expect((await findToggle()).getAttribute("aria-disabled")).toBe("true");
+    });
+
+    it("should show the stored value", async () => {
+      const rck = await createArcRack();
+      const a = await client.arcs.create({
+        name: uniqueName("arc"),
+        type: "automation",
+        source: { mode: "text" },
+      });
+      await client.arcs.updateTask(a.key, { rack: rck.key, autoStart: true });
+      await renderControls(a.key);
+      await waitFor(async () => expect((await findToggle()).textContent).toBe("On"));
+    });
+
+    it("should turn on auto start of a bound arc", async () => {
       const rck = await createArcRack();
       const a = await client.arcs.create({
         name: uniqueName("arc"),
@@ -359,13 +388,17 @@ describe("TaskControls", () => {
         source: { mode: "text" },
       });
       await client.arcs.updateTask(a.key, { rack: rck.key });
-      const viewer = await createTestClientWithRole(client, "Viewer");
-      const { container } = await renderControls(a.key, viewer);
-      await waitFor(() =>
-        expect(container.querySelector(".console-arc-editor__controls")).not.toBeNull(),
-      );
-      expect(queryIconButton(container, "play")).toBeNull();
-      expect(queryIconButton(container, "stop")).toBeNull();
+      await renderControls(a.key);
+      const toggle = await findToggle();
+      await waitFor(() => expect(toggle.getAttribute("aria-disabled")).toBeNull());
+      expect(toggle.textContent).toBe("Off");
+      fireEvent.click(toggle);
+      await waitFor(async () => {
+        const tsk = await client.arcs.task.retrieve(a.key);
+        expect(tsk?.config.autoStart).toBe(true);
+        expect(tsk?.rack).toBe(rck.key);
+      });
+      await waitFor(() => expect(toggle.textContent).toBe("On"));
     });
   });
 });

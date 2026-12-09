@@ -387,6 +387,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_certificates() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -398,6 +399,7 @@ RetrieveResponse::from_proto(const ::api::certificate::pb::RetrieveResponse &pb)
         if (err) return {{}, err};
         cpp.certificates.push_back(v);
     }
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 
@@ -436,7 +438,6 @@ inline std::pair<StoredCertificate, x::errors::Error> StoredCertificate::from_pr
 inline std::pair<::service::certificate::pb::CertificateFilePayload, x::errors::Error>
 FileCertificate::to_proto() const {
     ::service::certificate::pb::CertificateFilePayload pb;
-    pb.set_certificate_path(this->certificate_path);
     if (this->private_key_file.has_value())
         pb.set_private_key_file(*this->private_key_file);
     if (this->details.has_value()) {
@@ -445,6 +446,7 @@ FileCertificate::to_proto() const {
         *pb.mutable_details() = v;
     }
     pb.set_rack(this->rack);
+    pb.set_path(this->path);
     return {pb, x::errors::NIL};
 }
 
@@ -452,7 +454,6 @@ inline std::pair<FileCertificate, x::errors::Error> FileCertificate::from_proto(
     const ::service::certificate::pb::CertificateFilePayload &pb
 ) {
     FileCertificate cpp;
-    cpp.certificate_path = pb.certificate_path();
     if (pb.has_private_key_file()) cpp.private_key_file = pb.private_key_file();
     if (pb.has_details()) {
         auto [v, err] = Details::from_proto(pb.details());
@@ -460,6 +461,7 @@ inline std::pair<FileCertificate, x::errors::Error> FileCertificate::from_proto(
         cpp.details = v;
     }
     cpp.rack = pb.rack();
+    cpp.path = pb.path();
     return {cpp, x::errors::NIL};
 }
 

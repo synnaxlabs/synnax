@@ -20,7 +20,7 @@ import { CustomScaleSection } from "@/feature/ni/task/CustomScaleForm";
 import { MinMaxValueFields } from "@/feature/ni/task/MinMaxValueFields";
 import { PortField } from "@/feature/ni/task/PortField";
 import { ANALOG_OUTPUT } from "@/feature/ni/task/ports";
-import { aoRangeUnits } from "@/feature/ni/task/rangeUnits";
+import { aoDeviceRanges, aoRangeUnits } from "@/feature/ni/task/rangeUnits";
 import {
   channelTypeItems,
   SelectAOChannelTypeField,
@@ -34,7 +34,7 @@ import {
   type AOChannelType,
   type WaveType,
 } from "@/feature/ni/task/types";
-import { allowedTypes } from "@/feature/ni/task/usePort";
+import { allowedTypes, useChannelDevice } from "@/feature/ni/task/usePort";
 
 interface SelectWaveTypeProps extends Select.ButtonsProps<WaveType> {}
 
@@ -65,13 +65,29 @@ interface FormProps<K extends AOChannelType = AOChannelType> {
   path: deep.Path<Variant<K>>;
 }
 
-const CurrentRangeFields: FC<FormProps<typeof AO_CURRENT_CHAN_TYPE>> = ({ path }) => (
-  <MinMaxValueFields path={path} {...aoRangeUnits(Form.useFieldValue(path))} />
-);
+const CurrentRangeFields: FC<FormProps<typeof AO_CURRENT_CHAN_TYPE>> = ({ path }) => {
+  const channel = Form.useFieldValue(path);
+  const device = useChannelDevice(path);
+  return (
+    <MinMaxValueFields
+      path={path}
+      {...aoRangeUnits(channel)}
+      ranges={aoDeviceRanges(channel, device?.hardware)}
+    />
+  );
+};
 
-const VoltageRangeFields: FC<FormProps<typeof AO_VOLTAGE_CHAN_TYPE>> = ({ path }) => (
-  <MinMaxValueFields path={path} {...aoRangeUnits(Form.useFieldValue(path))} />
-);
+const VoltageRangeFields: FC<FormProps<typeof AO_VOLTAGE_CHAN_TYPE>> = ({ path }) => {
+  const channel = Form.useFieldValue(path);
+  const device = useChannelDevice(path);
+  return (
+    <MinMaxValueFields
+      path={path}
+      {...aoRangeUnits(channel)}
+      ranges={aoDeviceRanges(channel, device?.hardware)}
+    />
+  );
+};
 
 const CHANNEL_FORMS: { [K in AOChannelType]: FC<FormProps<K>> } = {
   [AO_CURRENT_CHAN_TYPE]: CurrentRangeFields,
@@ -115,20 +131,23 @@ export interface AOChannelFormProps {
 
 const TypeFields = createTypeFields<AOChannel>(CHANNEL_FORMS);
 
+const deviceOf = (c: AOChannel) => c.device;
+
 export const AOChannelForm = ({ type, path, channelsPath }: AOChannelFormProps) => {
-  const device = Device.useViewFromConfig();
+  const device = useChannelDevice(path);
   const port = Form.useFieldValue(path.port);
   const entry = device?.hardware?.analogOutputs.find((p) => p.port === port);
   const types = allowedTypes(AO_CHANNEL_TYPES, type, entry);
   return (
     <Form.Sections>
       <Form.Section title="Source">
+        <Device.Select path={path.device} />
         <PortField
           path={path}
           channelsPath={channelsPath}
           device={device}
           kind={ANALOG_OUTPUT}
-          deviceOf={() => device?.key ?? ""}
+          deviceOf={deviceOf}
         />
       </Form.Section>
       <Form.Section title="Signal">

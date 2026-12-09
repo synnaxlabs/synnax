@@ -30,7 +30,7 @@ from synnax import mqtt
 
 client = sy.Synnax()
 
-dev = client.devices.retrieve(name="MQTT Broker")
+broker = client.mqtt.brokers.retrieve(name="MQTT Broker")
 
 cmd_time = client.channels.create(
     name="mqtt_valve_cmd_time",
@@ -64,7 +64,7 @@ icd = client.icds.create(name="Mock MQTT plant commands", messages=[message])
 
 tsk = mqtt.WriteTask(
     name="MQTT Py - Write Task",
-    device=dev.key,
+    device=broker.key,
     targets=[
         mqtt.PlainWriteTarget(
             topic="plant/valve/set",
@@ -88,12 +88,12 @@ print("Task configured. Sending a valve position each second. Ctrl+C to stop.")
 try:
     with tsk.run():
         with client.open_writer(
-            start=sy.TimeStamp.now(),
+            start=sy.Timestamp.now(),
             channels=[cmd_time.key, cmd.key],
         ) as writer:
             position = 0.0
             while True:
-                writer.write({cmd_time.key: sy.TimeStamp.now(), cmd.key: position})
+                writer.write({cmd_time.key: sy.Timestamp.now(), cmd.key: position})
                 print(f"position={position:.0f}", end="\r", flush=True)
                 position = (position + 10) % 100
                 sy.sleep(1)

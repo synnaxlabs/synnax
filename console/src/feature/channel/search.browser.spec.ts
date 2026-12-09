@@ -1,0 +1,122 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { channel, type group, type Synnax } from "@synnaxlabs/client";
+import {
+  createChannelGroup,
+  createTestClient,
+  newVirtualChannel,
+} from "@synnaxlabs/client/testutil";
+import { DataType, id } from "@synnaxlabs/x";
+import { screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { Channel } from "@/feature/channel";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
+import { renderPane, renderRows } from "@/platform/search/testutil";
+import { createResource } from "@/platform/tree/testutil";
+import { createTestClientWithGrants, MONACO_TIMEOUT } from "@/testutil";
+
+const client = createTestClient();
+
+// The pane of a calculated channel colors its expression, which needs Monaco.
+const renderCalculatedPane = async (as: Synnax = client): Promise<void> => {
+  const ch = await createTestCalculatedChannel(client);
+  await renderPane({
+    client: as,
+    listItem: Channel.SEARCH_LIST_ITEMS.channel,
+    item: createResource(channel.resourceID(ch.key), ch.name),
+  });
+};
+
+describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
+  it("should edit the calculation of a calculated channel in place of a rename", async () => {
+    await renderCalculatedPane();
+    expect(await screen.findByText("Edit calculation")).toBeTruthy();
+    expect(screen.queryByText("Rename")).toBeNull();
+  });
+
+  it("should not edit the calculation without update access", async () => {
+    await renderCalculatedPane(
+      await createTestClientWithGrants(client, {
+        retrieve: [channel.TYPE_RESOURCE_ID],
+      }),
+    );
+    expect(await screen.findByText("Calculated")).toBeTruthy();
+    expect(screen.queryByText("Edit calculation")).toBeNull();
+  });
+});
+
+interface Shown {
+  item: HTMLElement;
+  name: HTMLElement;
+  folder: HTMLElement;
+}
+
+/** Renders the channel's row in a list of width, once its folder shows. */
+const renderRow = async (
+  ch: channel.Channel,
+  folder: string,
+  width: number,
+): Promise<Shown> => {
+  await renderRows({
+    client,
+    listItem: Channel.SEARCH_LIST_ITEMS.channel,
+    items: [createResource(channel.resourceID(ch.key), ch.name)],
+    width,
+  });
+  const shown = await screen.findByText(folder, { exact: true });
+  await document.fonts.ready;
+  return {
+    item: screen.getByRole("option"),
+    name: screen.getByText(ch.name, { exact: true }),
+    folder: shown,
+  };
+};
+
+describe("channel/search layout", () => {
+  it("should show the folder right after the name in a wide list", async () => {
+    const folder = await createChannelGroup(client);
+    const ch = await newVirtualChannel(client, folder);
+    const { item, name, folder: shown } = await renderRow(ch, folder.name, 600);
+    const gap = shown.getBoundingClientRect().left - name.getBoundingClientRect().right;
+    const room =
+      item.getBoundingClientRect().right - shown.getBoundingClientRect().right;
+    expect(gap).toBeLessThan(room);
+  });
+
+  it("should fade the folder before the name in a narrow list", async () => {
+    let folder: group.Group | undefined;
+    const path: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      folder = await createChannelGroup(client, folder);
+      path.push(folder.name);
+    }
+    const ch = await newVirtualChannel(client, folder);
+    const { item, name, folder: shown } = await renderRow(ch, path.join("."), 340);
+    expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+    expect(shown.scrollWidth).toBeGreaterThan(shown.clientWidth);
+    expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth);
+  });
+
+  it("should fade a name too long for the list inside its item", async () => {
+    const folder = await createChannelGroup(client);
+    const ch = await client.channels.create({
+      name: `pt_ullage_tank_pressure_transducer_main_oxidizer_feed_${id.create()}`,
+      dataType: DataType.FLOAT64,
+      virtual: true,
+      group: folder.key,
+    });
+    const { item, name } = await renderRow(ch, folder.name, 300);
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(
+      item.getBoundingClientRect().right,
+    );
+  });
+});

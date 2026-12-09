@@ -27,10 +27,10 @@ uv run python examples/modbus/server.py
 
 This server simulates:
 
-- **Input registers** (addresses 0-1): Sine wave data (0-255)
-- **Holding registers** (addresses 2-3): Writable values
-- **Coils** (addresses 0-1): Digital outputs (writable)
-- **Discrete inputs** (addresses 0-1): Digital inputs (read-only)
+- **Holding registers** (addresses 0-4): Sine wave data (0-255)
+- **Input registers** (addresses 0-4): Sine wave data (0-255)
+- **Discrete inputs** (addresses 0-3): Rotating binary patterns
+- **Coils** (addresses 0-4): Static digital outputs
 
 The server runs on `localhost:5020` by default.
 
@@ -142,61 +142,59 @@ This will remove the server and all associated tasks from Synnax.
 
 ### Read channels
 
-- **InputChannelRegisterInput** (type="register_input"): Input register (16-bit
+- **InputRegisterReadChannel** (type="input_register"): Input register (16-bit
   read-only)
   - Configurable data type (uint8, uint16, int16, uint32, int32, float32)
   - Address: Modbus register address
   - Use for read-only analog sensors
 
-- **InputChannelHoldingRegisterInput** (type="holding_register_input"): Holding register
-  input (16-bit read-write)
+- **HoldingRegisterReadChannel** (type="holding_register"): Holding register input
+  (16-bit read-write)
   - Same data types as input registers
   - Address: Modbus register address
   - Use for reading setpoints or analog outputs
 
-- **InputChannelDiscreteInput** (type="discrete_input"): Discrete input (1-bit
-  read-only)
+- **DiscreteInputReadChannel** (type="discrete_input"): Discrete input (1-bit read-only)
   - Data type: uint8 (0 or 1)
   - Address: Modbus coil/discrete input address
   - Use for digital sensor states
 
-- **InputChannelCoilInput** (type="coil_input"): Coil input (1-bit read-write)
+- **CoilReadChannel** (type="coil"): Coil input (1-bit read-write)
   - Data type: uint8 (0 or 1)
   - Address: Modbus coil address
   - Use for reading digital output states
 
 ### Write channels
 
-- **OutputChannelHoldingRegisterOutput** (type="holding_register_output"): Holding
-  register output (16-bit)
+- **HoldingRegisterWriteChannel** (type="holding_register"): Holding register output
+  (16-bit)
   - Configurable data type (uint8, uint16, int16, uint32, int32, float32)
   - Address: Modbus register address
   - Use for analog control signals
 
-- **OutputChannelCoilOutput** (type="coil_output"): Coil output (1-bit)
+- **CoilWriteChannel** (type="coil"): Coil output (1-bit)
   - Data type: uint8 (0 or 1)
   - Address: Modbus coil address
   - Use for digital control (relays, solenoids, etc.)
 
 ## Byte and word swapping
 
-Modbus supports different byte orderings. Configure in `device_props`:
+Modbus supports different byte orderings. Configure them on the server connection:
 
 ```python
-modbus.device_props(
-    host=HOST,
-    port=PORT,
-    swap_bytes=False,  # Swap bytes within 16-bit words
-    swap_words=False,  # Swap word order for 32-bit values
+sy.modbus.server.TCPConnection(
+    address=net.Address(host=HOST, port=PORT),
+    bytes_swapped=False,  # Swap bytes within 16-bit registers
+    words_swapped=True,  # Put the low word last in 32-bit values
 )
 ```
 
 Common configurations:
 
-- **Big-endian**: `swap_bytes=False, swap_words=False`
-- **Little-endian**: `swap_bytes=True, swap_words=True`
-- **Mid-big-endian**: `swap_bytes=False, swap_words=True`
-- **Mid-little-endian**: `swap_bytes=True, swap_words=False`
+- **Big-endian (ABCD)**: `bytes_swapped=False, words_swapped=True`
+- **Byte swap (BADC)**: `bytes_swapped=True, words_swapped=True`
+- **Word swap (CDAB)**: `bytes_swapped=False, words_swapped=False`
+- **Little-endian (DCBA)**: `bytes_swapped=True, words_swapped=False`
 
 ## Sample rates
 

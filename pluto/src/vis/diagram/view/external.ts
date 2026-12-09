@@ -9,3 +9,4 @@
 
 export * from "@/vis/diagram/view/fit";
 export * from "@/vis/diagram/view/onChange";
+export * from "@/vis/diagram/view/zoom";

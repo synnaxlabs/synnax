@@ -767,7 +767,6 @@ var _ = Describe("NewLayer", func() {
 	})
 })
 
-// labelColor is the color of the labels that the specs create.
 var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}
 
 var _ = Describe("BindTo", func() {
@@ -817,6 +816,23 @@ var _ = Describe("BindTo", func() {
 			Bounds: telem.TimeRangeMax,
 		}, nil)).To(Succeed())
 		Expect(hasData()).To(BeFalse())
+	})
+
+	It("Should delete a time range of a virtual channel as a no-op", func(
+		ctx SpecContext,
+	) {
+		virtual := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &virtual)
+		})).To(Succeed())
+		Expect(post(rootToken, "/api/v1/frame/delete", apiframer.DeleteRequest{
+			Keys:   channel.Keys{virtual.Key()},
+			Bounds: telem.TimeRangeMax,
+		}, nil)).To(Succeed())
 	})
 
 	It("Should name the channels of a Cesium error that a gated route returns", func(
@@ -893,6 +909,23 @@ var _ = Describe("BindTo", func() {
 		)))
 	})
 
+	It("Should delete a channel whose storage the Core holds", func(ctx SpecContext) {
+		ch := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		Expect(post(rootToken, "/api/v1/channel/delete", apichannel.DeleteRequest{
+			Keys: channel.Keys{ch.Key()},
+		}, nil)).To(Succeed())
+		Expect(svc.Channel.NewRetrieve().
+			Where(channel.MatchKeys(ch.Key())).
+			Exists(ctx, db)).To(BeFalse())
+	})
+
 	It("Should name the key of a create whose index does not exist", func() {
 		missing := distchannel.NewKey(node.Identity.HostKey, 1<<19)
 		Expect(post(rootToken, "/api/v1/channel/create", apichannel.CreateRequest{
@@ -930,7 +963,7 @@ var _ = Describe("BindTo", func() {
 		status, body := readFrames(calc.Key())
 		Expect(status).To(Equal(http.StatusBadRequest))
 		Expect(decodeError(body)).To(MatchError(fmt.Sprintf(
-			"channel %q: cannot open an iterator on a virtual channel: unsupported: query",
+			"channel %q: cannot open iterator on virtual channel: unsupported: query",
 			source.Name,
 		)))
 	})

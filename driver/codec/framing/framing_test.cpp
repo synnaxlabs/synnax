@@ -663,24 +663,13 @@ TEST(Sync, RefuseMaxLengthUnderHeader) {
     );
 }
 
-/// @brief it should refuse a length size, byte order, or checksum algorithm that it
-/// does not know.
+/// @brief it should refuse a length size or checksum algorithm that it does not know.
 TEST(Sync, RefuseUnknownEnumValue) {
     auto c = sync_framing();
     c.length_size = "three";
     assert_refuses_config(c, "unknown length size three");
-    c = sync_framing();
-    c.byte_order = "middle_endian";
-    assert_refuses_config(c, "unknown byte order middle_endian");
     c = sync_framing(icd::Checksum{.algorithm = "crc8"});
     assert_refuses_config(c, "unknown checksum algorithm crc8");
-    c = sync_framing(
-        icd::Checksum{
-            .algorithm = icd::CHECKSUM_ALGORITHM_CRC_32,
-            .byte_order = "middle_endian",
-        }
-    );
-    assert_refuses_config(c, "unknown byte order middle_endian");
 }
 
 /// @brief it should encode a frame of MAX_SIZE bytes in every framing, and refuse one

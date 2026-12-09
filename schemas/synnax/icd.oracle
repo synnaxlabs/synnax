@@ -9,7 +9,9 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/enumeration"
+import "schemas/synnax/resource"
 import "schemas/x/filter"
+import "schemas/x/json"
 import "schemas/x/patch"
 import "schemas/x/payload"
 import "schemas/x/telem"
@@ -474,7 +476,8 @@ Message struct {
         @doc value "is the unique identifier for the message within its ICD."
     }
     name       string          {
-        @doc value "is the name of the message, unique within its ICD."
+        @doc value        "is the name of the message, unique within its ICD."
+        @search secondary
     }
     payload    Payload         {
         @doc value "is the layout of the message's payload."
@@ -603,7 +606,7 @@ ICD struct {
         @doc value "is the unique identifier for the ICD."
         @key
     }
-    name     string    {
+    name     string         {
         @doc value    "is a human-readable name for the ICD."
         @index sorted
         @search
@@ -611,11 +614,20 @@ ICD struct {
     messages Message[] = [] {
         @doc value "are the messages the ICD holds."
     }
-    framing  Framing?  {
+    framing  Framing?       {
         @doc value """
             is how a byte stream splits into the ICD's messages, or absent when each
             message arrives whole.
         """
+    }
+    uses     resource.ID[]? {
+        @doc value     """
+            are the tasks that use the ICD and that the caller can read, filled only
+            when a retrieve request asks for them.
+        """
+        @go marshal    omit
+        @include
+        @validate skip
     }
 
     action Create {
@@ -840,87 +852,6 @@ WriteMessage struct {
     @pb omit
 }
 
-Poll struct {
-    query bytes      {
-        @doc value           """
-            is the request that the device must receive before it answers. The task
-            frames it with the framing of the ICD.
-        """
-        @validate min_length 1
-    }
-    rate  telem.Rate = 1 {
-        @doc value    "is how often the task sends the query, in Hertz."
-        @ts type      "number"
-        @validate gt  0
-        @validate max 1000000000
-    }
-
-    @doc value  "is a query that a read task sends at a fixed rate."
-    @go marshal
-    @pb omit
-}
-
-ReadEntry struct {
-    key      string = create {
-        @doc value "uniquely identifies the entry within the task."
-        @key
-    }
-    disabled bool = false {
-        @doc value "is true when the entry is excluded from the task."
-    }
-    icd      Key           {
-        @doc value     "is the key of the ICD that holds the messages of the entry."
-        @ref kind      use
-        @ref on_delete restrict
-    }
-    messages ReadMessage[] = [] {
-        @doc value """
-            are the messages the device sends. Each frame is read as the message whose
-            match rule it meets.
-        """
-    }
-    poll     Poll?         {
-        @doc value """
-            is the query that asks the device to send. Absent when the device sends on
-            its own.
-        """
-    }
-
-    @doc value  "reads the messages of one device on a serial port or a socket."
-    @go marshal
-    @pb omit
-}
-
-WriteTarget struct {
-    key      string = create {
-        @doc value "uniquely identifies the target within the task."
-        @key
-    }
-    disabled bool = false {
-        @doc value "is true when the target is excluded from the task."
-    }
-    icd      Key             {
-        @doc value     "is the key of the ICD that holds the message."
-        @ref kind      use
-        @ref on_delete restrict
-    }
-    message  WriteMessage    {
-        @doc value "is the message the target sends."
-    }
-    period   telem.TimeSpan? {
-        @doc value   """
-            is how often the target sends the message, with the last command of each
-            bound channel. Absent when the target sends one message for each command.
-        """
-        @ts type     telem.NumericTimeSpan
-        @validate gt 0
-    }
-
-    @doc value  "sends one message to one device on a serial port or a socket."
-    @go marshal
-    @pb omit
-}
-
 BinaryBaseField struct extends BaseField {
     start_bit        uint16 = 0 {
         @doc value """
@@ -1002,4 +933,45 @@ States struct {
 
     @doc value  "links a field to an enumeration and spells its entries for a device."
     @go marshal
+}
+
+Sample struct {
+    format    payload.Format {
+        @doc value "is the format of the whole document."
+    }
+    payload   string         {
+        @doc value """
+            is the start of the document, from at most 16 KiB: text when the format is
+            json or text, and hex digits otherwise.
+        """
+    }
+    truncated bool           {
+        @doc value "is true when the Core cut the document at the sample limit."
+    }
+
+    @doc value "is a document that a sample read, as a person reads it."
+    @go output "core/pkg/api/icd"
+}
+
+ShapesRequest struct {
+    documents bytes[] {
+        @doc value "are the documents, such as the bodies of responses, in order."
+    }
+
+    @doc value "asks for the shapes of documents that a client read from a device."
+    @go output "core/pkg/api/icd"
+}
+
+ShapesResponse struct {
+    samples Sample[]     {
+        @doc value """
+            are the documents as a person reads them, in the order of the request.
+        """
+    }
+    shapes  json.Shape[] {
+        @doc value "are the shapes of the JSON documents."
+    }
+
+    @doc value "holds the documents of a request and the shapes of its JSON documents."
+    @go output "core/pkg/api/icd"
 }

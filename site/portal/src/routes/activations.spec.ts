@@ -21,13 +21,13 @@ import type { Team } from "@/server/directory";
 import { HASH_A, HASH_B, NOW } from "@/server/license/testutil";
 import { PER_ACTOR } from "@/server/ratelimit";
 import {
-  body,
   type ContextArgs,
   createActivation,
   createAPIContext,
   createHarness,
   createLicense,
   createOrganization,
+  expectError,
   type Harness,
   readKey,
 } from "@/testutil";
@@ -71,15 +71,6 @@ describe("activation routes", () => {
 
   const call = async (route: APIRoute, args: ContextArgs = {}): Promise<Response> =>
     await route(createAPIContext(h.portal, args));
-
-  const expectError = async (
-    res: Response,
-    status: number,
-    error: string,
-  ): Promise<void> => {
-    expect(res.status).toBe(status);
-    expect(await body(res)).toEqual({ error });
-  };
 
   const machine = async (): Promise<schema.Activation> => {
     const [row] = await store.query

@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -34,6 +35,20 @@ using Opener = std::function<std::pair<std::unique_ptr<Transport>, x::errors::Er
 /// @brief Clock returns the time on a steady clock, which times the backoff.
 using Clock = std::function<std::chrono::steady_clock::time_point()>;
 
+/// @brief Reach is whether the tasks on a connection reach its device.
+enum class Reach {
+    /// @brief REACHED is a transport that is open and did not fail in the last turn.
+    REACHED,
+    /// @brief UNREACHED is a transport that failed or did not open.
+    UNREACHED,
+    /// @brief RELEASED is a connection that the last task released, which closed it.
+    RELEASED,
+};
+
+/// @brief Report gets each change of the Reach of a connection, in order. err is the
+/// failure of an UNREACHED device.
+using Report = std::function<void(Reach reach, const x::errors::Error &err)>;
+
 /// @brief Connection is one transport to a device, shared by every task on the device.
 /// Tasks take turns in the order that they ask for one. After a failed open or a failed
 /// transport, the connection waits out a backoff that every task shares before it opens
@@ -50,9 +65,14 @@ public:
         x::telem::TimeSpan min_backoff = 250 * x::telem::MILLISECOND;
         x::telem::TimeSpan max_backoff = 10 * x::telem::SECOND;
         Clock now = std::chrono::steady_clock::now;
+        /// @brief report gets the Reach of each turn that changes it, before the next
+        /// turn starts, so it must not take a turn. Empty reports nothing.
+        Report report;
     };
 
     explicit Connection(Config cfg);
+    /// @brief reports RELEASED when the connection reported a Reach before.
+    ~Connection();
     Connection(const Connection &) = delete;
     Connection &operator=(const Connection &) = delete;
 
@@ -61,9 +81,11 @@ public:
     class Guard {
         friend class Connection;
         Connection &conn;
-        /// @brief healthy is true when the turn took the open transport and did not
-        /// fail.
-        bool healthy = false;
+        /// @brief reach is what the turn found out about the device. It is empty until
+        /// the turn asks for the transport.
+        std::optional<Reach> reach;
+        /// @brief err is the failure of an UNREACHED device.
+        x::errors::Error err;
 
         Guard(Connection &conn, std::uint64_t ticket);
 
@@ -113,20 +135,36 @@ private:
         next_open = std::chrono::steady_clock::time_point::min();
     /// @brief backoff is the wait after the next failure.
     x::telem::TimeSpan backoff;
+    /// @brief reported is the last Reach that the connection reported. Only the current
+    /// turn uses it.
+    std::optional<Reach> reported;
 
     /// @brief opens the transport outside mu when it is closed and due.
     void open();
     /// @brief records err and schedules the next open. Requires mu.
     void failed(const x::errors::Error &err);
+    /// @brief reports reach when it differs from the last report. Requires the turn.
+    void report(Reach reach, const x::errors::Error &err);
 };
 
 /// @brief Connections holds the live connection of each device, which every task on the
 /// device shares. A connection closes when the last task releases it. It is safe for
 /// concurrent use.
 class Connections {
+    /// @brief Reports orders the reports of the connections of one device.
+    struct Reports {
+        std::mutex mu;
+        /// @brief created counts the connections of the device. Requires
+        /// Connections::mu.
+        std::uint64_t created = 0;
+        /// @brief latest is the newest connection that reported. Requires mu.
+        std::uint64_t latest = 0;
+    };
+
     struct Entry {
         std::weak_ptr<Connection> conn;
         x::json::json settings;
+        std::shared_ptr<Reports> reports = std::make_shared<Reports>();
     };
 
     std::mutex mu;
@@ -139,6 +177,8 @@ public:
     /// cannot be reached does not fail, since each turn opens it again.
     /// @param settings how the device opens. Every task on the device must use the same
     /// settings.
+    /// @param cfg how a new connection opens and reports. A report of a connection that
+    /// comes after a report of a newer connection to the device is dropped.
     /// @returns CONFIG_ERROR when another task has the device open with other settings,
     /// and the error of an open that reopening cannot fix.
     std::pair<std::shared_ptr<Connection>, x::errors::Error> acquire(

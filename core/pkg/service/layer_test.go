@@ -32,8 +32,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	sectestutil "github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
+	policyversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	roleversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
+	oidctestutil "github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
 	authv0 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -51,6 +57,7 @@ import (
 	httpv5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	kafkav0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
@@ -94,6 +101,7 @@ import (
 	taskv3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	userv0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
 	"github.com/synnaxlabs/x/confluence"
@@ -139,6 +147,53 @@ func markApplied(ctx context.Context, db *gorp.DB, namespace string, keys ...str
 			)
 		}),
 	})).To(Succeed())
+}
+
+// storeRetrievePolicy stores, on a store that has not opened a layer, a policy that
+// lets a new role retrieve objects.
+func storeRetrievePolicy(
+	ctx context.Context,
+	db *gorp.DB,
+	objects ...resource.ID,
+) policy.Key {
+	GinkgoHelper()
+	chainKeys := func(chain []gorp.Migration) []string {
+		return lo.Map(chain, func(m gorp.Migration, _ int) string { return m.Key() })
+	}
+	markApplied(ctx, db, types.Name[role.Role](), chainKeys(roleversions.Migrations)...)
+	markApplied(
+		ctx,
+		db,
+		types.Name[policy.Policy](),
+		chainKeys(policyversions.Migrations)...,
+	)
+	r := role.Role{Key: uuid.New(), Name: "Operator"}
+	Expect(gorp.WrapWriter[role.Key, role.Role](db).Set(ctx, r)).To(Succeed())
+	p := policy.Policy{
+		Key:     uuid.New(),
+		Name:    "Retrieve",
+		Role:    r.Key,
+		Objects: objects,
+		Actions: []access.Action{access.ActionRetrieve},
+	}
+	Expect(gorp.WrapWriter[policy.Key, policy.Policy](db).Set(ctx, p)).To(Succeed())
+	return p.Key
+}
+
+// policyObjects returns the objects of the policy stored under key.
+func policyObjects(
+	ctx context.Context,
+	layer *service.Layer,
+	db *gorp.DB,
+	key policy.Key,
+) []resource.ID {
+	GinkgoHelper()
+	var p policy.Policy
+	Expect(layer.RBAC.Policy.NewRetrieve().
+		Where(policy.MatchKeys(key)).
+		Entry(&p).
+		Exec(ctx, db)).To(Succeed())
+	return p.Objects
 }
 
 // readConfigV4 returns an HTTP read config with one field, as Core v0.61 and v0.62
@@ -191,7 +246,7 @@ var _ = Describe("Layer", func() {
 			sectestutil.GenerateCerts(certFS)
 			certsDir := MustSucceed(certFS.Sub(cert.DefaultLoaderConfig.CertsDir))
 			n := testutil.NewNode(ctx)
-			layer := MustOpenContext(svctestutil.OpenLayer(ctx, n, service.LayerConfig{
+			layer := MustOpenContext(svclayer.Open(ctx, n, service.LayerConfig{
 				CA: MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: certFS})),
 				Listeners: []certificate.Listener{{
 					Address: "localhost:9090",
@@ -223,7 +278,7 @@ var _ = Describe("Layer", func() {
 		lic.Channels = 50
 		node := testutil.NewNode(ctx)
 		layer := MustOpenContext(
-			svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+			svclayer.Open(ctx, node, service.LayerConfig{
 				License: license.ServiceConfig{
 					Key:     signer.Sign(lic),
 					Anchors: signer.Anchors,
@@ -234,7 +289,7 @@ var _ = Describe("Layer", func() {
 		Expect(layer.Channel.NewRetrieve().Entries(&existing).Exec(ctx, node.DB)).
 			To(Succeed())
 		external := lo.CountBy(existing, func(ch channel.Channel) bool {
-			return !layer.Channel.IsBuiltIn(ch.Key()) && !ch.Virtual
+			return !layer.Channel.IsBuiltin(ch.Key()) && !ch.Virtual
 		})
 		newIndices := func(n int) []channel.Channel {
 			return lo.Times(n, func(int) channel.Channel {
@@ -258,6 +313,123 @@ var _ = Describe("Layer", func() {
 		))
 	})
 
+	Describe("Over the license's channel limit", func() {
+		var (
+			node    testutil.Node
+			layer   *service.Layer
+			created []channel.Channel
+			signer  svctestutil.Signer
+			limit   uint32
+		)
+		BeforeEach(func(ctx SpecContext) {
+			node = testutil.NewNode(ctx)
+			unlimited := MustSucceed(svclayer.Open(ctx, node))
+			created = lo.Times(5, func(int) channel.Channel {
+				return channel.Channel{
+					Name:        UniqueChannelName(),
+					DataType:    telem.TimestampT,
+					IsIndex:     true,
+					Leaseholder: 1,
+				}
+			})
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return unlimited.Channel.NewWriter(tx).CreateMany(ctx, &created)
+			})).To(Succeed())
+			// The limit fits all but four of the created channels.
+			limit = unlimited.Channel.CountLimited() - 4
+			Expect(unlimited.Close(ctx)).To(Succeed())
+			signer = svctestutil.NewSigner()
+			lic := svctestutil.NewLicense()
+			lic.Channels = limit
+			layer = svclayer.Start(ctx, node, service.LayerConfig{
+				License: license.ServiceConfig{
+					Key:     signer.Sign(lic),
+					Anchors: signer.Anchors,
+				},
+			})
+		})
+
+		limitStatus := func(ctx context.Context) []status.Status[any] {
+			GinkgoHelper()
+			var found []status.Status[any]
+			Expect(layer.Status.NewRetrieve[any]().
+				Where(status.Match(func(
+					_ gorp.Context,
+					_ status.Retrieve[any],
+					s *status.Status[any],
+				) (bool, error) {
+					return s.Message == "Channels exceed the license limit", nil
+				})).
+				Entries(&found).
+				Exec(ctx, node.DB)).To(Succeed())
+			return found
+		}
+
+		It("Should raise a warning status at start", func(ctx SpecContext) {
+			Expect(limitStatus(ctx)).To(ConsistOf(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "Channels exceed the license limit"),
+				HaveField(
+					"Description",
+					ContainSubstring(fmt.Sprintf("limit is %d channels", limit)),
+				),
+			)))
+		})
+
+		It("Should delete the status when a license allows every channel",
+			func(ctx SpecContext) {
+				larger := svctestutil.NewLicense()
+				larger.Iat++
+				MustSucceed(layer.License.Activate(ctx, signer.Sign(larger)))
+				Expect(limitStatus(ctx)).To(BeEmpty())
+			})
+
+		It("Should start and read every stored channel", func(ctx SpecContext) {
+			var stored []channel.Channel
+			Expect(layer.Channel.NewRetrieve().
+				Where(channel.MatchKeys(channel.KeysFromChannels(created)...)).
+				Entries(&stored).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(channel.KeysFromChannels(stored)).
+				To(ConsistOf(channel.KeysFromChannels(created)))
+		})
+
+		It("Should delete channels until the Core is under the limit",
+			func(ctx SpecContext) {
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := layer.Impact.Apply(
+						ctx,
+						tx,
+						channel.ResourceIDsFromKeys(channel.KeysFromChannels(created)),
+						impact.ApplyOptions{},
+					)
+					return err
+				})).To(Succeed())
+				Expect(limitStatus(ctx)).To(BeEmpty())
+				next := channel.Channel{
+					Name:        UniqueChannelName(),
+					DataType:    telem.TimestampT,
+					IsIndex:     true,
+					Leaseholder: 1,
+				}
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Create(ctx, &next)
+				})).To(Succeed())
+			})
+
+		It("Should refuse a new channel", func(ctx SpecContext) {
+			next := channel.Channel{
+				Name:        UniqueChannelName(),
+				DataType:    telem.TimestampT,
+				IsIndex:     true,
+				Leaseholder: 1,
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Create(ctx, &next)
+			})).To(MatchError(license.ErrTooMany))
+		})
+	})
+
 	DescribeTable(
 		"Should publish device resource changes on signal channels",
 		func(
@@ -267,7 +439,7 @@ var _ = Describe("Layer", func() {
 			remove func(context.Context, gorp.Tx, *service.Layer, uuid.UUID) error,
 		) {
 			node := testutil.NewNode(ctx)
-			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
 			StartRun(layer.Run)
 			openStreamer := func(
 				name string,
@@ -279,7 +451,7 @@ var _ = Describe("Layer", func() {
 					Entry(&ch).
 					Exec(ctx, node.DB)).To(Succeed())
 				Expect(ch.Virtual).To(BeTrue())
-				Expect(layer.Channel.IsBuiltIn(ch.Key())).To(BeTrue())
+				Expect(layer.Channel.IsBuiltin(ch.Key())).To(BeTrue())
 				streamer := MustSucceed(layer.Framer.NewStreamer(
 					ctx,
 					framer.StreamerConfig{
@@ -472,16 +644,16 @@ var _ = Describe("Layer", func() {
 
 	Describe("Run", func() {
 		It("Should run until its context ends", func(ctx SpecContext) {
-			layer := MustOpenContext(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
+			layer := MustOpenContext(svclayer.Open(ctx, testutil.NewNode(ctx)))
 			StartRun(layer.Run)
 		})
 		It("Should return an error when called twice", func(ctx SpecContext) {
-			layer := MustOpenContext(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
+			layer := MustOpenContext(svclayer.Open(ctx, testutil.NewNode(ctx)))
 			StartRun(layer.Run)
 			Expect(layer.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
 		})
 		It("Should not close while Run runs", func(ctx SpecContext) {
-			layer := MustOpenContext(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
+			layer := MustOpenContext(svclayer.Open(ctx, testutil.NewNode(ctx)))
 			stop := StartRun(layer.Run)
 			Expect(layer.Close(ctx)).
 				To(MatchError(ContainSubstring("close called while Run runs")))
@@ -489,7 +661,7 @@ var _ = Describe("Layer", func() {
 			Expect(layer.Close(ctx)).To(Succeed())
 		})
 		It("Should return an error when called after Close", func(ctx SpecContext) {
-			layer := MustSucceed(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
+			layer := MustSucceed(svclayer.Open(ctx, testutil.NewNode(ctx)))
 			Expect(layer.Close(ctx)).To(Succeed())
 			Expect(layer.Run(ctx)).
 				To(MatchError(ContainSubstring("run called after close")))
@@ -498,7 +670,7 @@ var _ = Describe("Layer", func() {
 
 	It("Should refuse a framer writer on a change channel", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 		var ch channel.Channel
 		Expect(layer.Channel.NewRetrieve().
 			Where(channel.MatchNames("sy_range_set")).
@@ -536,7 +708,7 @@ var _ = Describe("Layer", func() {
 			Expect(gorp.WrapWriter[taskv0.Key, taskv0.Task](legacyDB).Set(ctx, t)).
 				To(Succeed())
 		}
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 		Expect(layer.Task.NewRetrieve().
 			Where(task.MatchNames("Snapshot")).
 			Exists(ctx, node.DB)).To(BeFalse())
@@ -569,7 +741,7 @@ var _ = Describe("Layer", func() {
 			}
 			live := store("Live", false)
 			snapshot := store("Snapshot", true)
-			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
 			var secrets []secret.Secret
 			Expect(layer.Secret.NewRetrieve().Entries(&secrets).Exec(ctx, db)).
 				To(Succeed())
@@ -677,7 +849,7 @@ var _ = Describe("Layer", func() {
 			if snapshotStored {
 				snapshot = store("Snapshot", true)
 			}
-			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
 			var icds []icd.ICD
 			Expect(layer.ICD.NewRetrieve().Entries(&icds).Exec(ctx, db)).To(Succeed())
 			Expect(icds).To(HaveLen(1))
@@ -765,7 +937,7 @@ var _ = Describe("Layer", func() {
 			markTaskChain(ctx, db, lastApplied)
 			key := uuid.New()
 			Expect(store(ctx, db, key, config)).To(Succeed())
-			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
 			Expect(db.Get(taskv3.QuarantineKVKey(key))).Error().
 				To(MatchError(query.ErrNotFound))
 			Expect(db.Get(httpv5.StagedFieldsKVKey(key))).Error().
@@ -908,7 +1080,7 @@ var _ = Describe("Layer", func() {
 				Type:   "http_read",
 				Config: config,
 			})).To(Succeed())
-			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
 			_, closer := MustSucceed2(db.Get(taskv3.QuarantineKVKey(key)))
 			Expect(closer.Close()).To(Succeed())
 			By("Refusing an import of the config")
@@ -948,7 +1120,7 @@ var _ = Describe("Layer", func() {
 				taskv4.Task{Key: key, Name: "Tank farm", Type: "http_read"},
 			)).To(Succeed())
 			Expect(storeReadConfigV4(ctx, db, key, config)).To(Succeed())
-			MustOpenContext(svctestutil.OpenLayer(ctx, node))
+			MustOpenContext(svclayer.Open(ctx, node))
 			var cfg http.ReadConfig
 			Expect(gorp.NewRetrieve[uuid.UUID, http.ReadConfig]().
 				Where(gorp.MatchKeys[uuid.UUID, http.ReadConfig](key)).
@@ -980,7 +1152,7 @@ var _ = Describe("Layer", func() {
 			markTaskChain(ctx, db, lastApplied)
 			key := uuid.New()
 			Expect(store(ctx, db, key)).To(Succeed())
-			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
 			Expect(db.Get(httpv5.StagedWriteFieldsKVKey(key))).Error().
 				To(MatchError(query.ErrNotFound))
 			var cfg http.WriteConfig
@@ -1110,8 +1282,8 @@ var _ = Describe("Layer", func() {
 					}},
 				)
 			},
-			`endpoints.0.message: message PUT /setpoint: field value "" and field unit `+
-				`"/unit" overlap: validation error`,
+			`endpoints.0.message.message: message PUT /setpoint: field value "" and `+
+				`field unit "/unit" overlap: validation error`,
 		),
 		Entry(
 			"from Core v0.56, which stored the config in the task, with a channel "+
@@ -1145,8 +1317,8 @@ var _ = Describe("Layer", func() {
 					},
 				)
 			},
-			`endpoints.0.message: message PUT /setpoint: field value "" and field unit `+
-				`"/unit" overlap: validation error`,
+			`endpoints.0.message.message: message PUT /setpoint: field value "" and `+
+				`field unit "/unit" overlap: validation error`,
 		),
 	)
 
@@ -1156,12 +1328,12 @@ var _ = Describe("Layer", func() {
 			node := testutil.NewNode(ctx)
 			open := func(pwd string) *service.Layer {
 				GinkgoHelper()
-				return MustSucceed(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+				return MustSucceed(svclayer.Open(ctx, node, service.LayerConfig{
 					RootCredentials: auth.Credentials{Username: "root", Password: pwd},
 				}))
 			}
 			first := open("p1")
-			_, token := MustSucceed2(first.Auth.Login(ctx, auth.Proof{
+			_, token := MustSucceed2(first.Auth.LogIn(ctx, auth.Proof{
 				Variant: auth.PasswordProof{
 					Credentials: auth.Credentials{Username: "root", Password: "p1"},
 				},
@@ -1194,8 +1366,8 @@ var _ = Describe("Layer", func() {
 				ctx,
 				authv0.SecureCredentials{Username: "alice", Password: hash},
 			)).To(Succeed())
-			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
-			session, _ := MustSucceed2(layer.Auth.Login(ctx, auth.Proof{
+			layer := MustOpenContext(svclayer.Open(ctx, node))
+			session, _ := MustSucceed2(layer.Auth.LogIn(ctx, auth.Proof{
 				Variant: auth.PasswordProof{
 					Credentials: auth.Credentials{Username: "alice", Password: "p"},
 				},
@@ -1262,7 +1434,7 @@ var _ = Describe("Layer", func() {
 			Expect(gorp.WrapWriter[string, ontology.Resource](db).
 				Set(ctx, ontology.Resource{ID: wsID})).To(Succeed())
 
-			MustOpenContext(svctestutil.OpenLayer(ctx, node))
+			MustOpenContext(svclayer.Open(ctx, node))
 
 			seq, closer := MustSucceed2(gorp.
 				WrapReader[panelversions.Key, panelversions.Panel](db).
@@ -1328,7 +1500,7 @@ var _ = Describe("Layer", func() {
 					}},
 				},
 			)).To(Succeed())
-			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
 			g := group.Group{Name: "Valves", Scope: resource.TypeChannel}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Group.NewWriter(tx).Create(ctx, &g)
@@ -1403,7 +1575,7 @@ var _ = Describe("Workspace-era upgrade", func() {
 			Expect(gorp.WrapWriter[string, ontology.Relationship](node.DB).
 				Set(ctx, edges...)).To(Succeed())
 
-			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svclayer.Open(ctx, node))
 
 			var schematics []schematic.Schematic
 			Expect(layer.Schematic.NewRetrieve().
@@ -1445,7 +1617,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svclayer.Open(ctx, node))
 	})
 
 	DescribeTable(
@@ -1484,10 +1656,14 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Role", resource.TypeRole),
 		Entry("Schematic", resource.TypeSchematic),
 		Entry("SchematicSymbol", resource.TypeSchematicSymbol),
+		Entry("SerialPort", resource.TypeSerialPort),
+		Entry("CANBus", resource.TypeCANBus),
 		Entry("SiftEnvironment", resource.TypeSiftEnvironment),
 		Entry("Status", resource.TypeStatus),
 		Entry("Table", resource.TypeTable),
 		Entry("Task", resource.TypeTask),
+		Entry("TCPServer", resource.TypeTCPServer),
+		Entry("UDPSocket", resource.TypeUDPSocket),
 		Entry("User", resource.TypeUser),
 		Entry("View", resource.TypeView),
 	)
@@ -1714,7 +1890,7 @@ var _ = Describe("Group moves", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		l = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		l = MustOpenContext(svclayer.Open(ctx, node))
 		src = project.Project{Name: "Source"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Project.NewWriter(tx).Create(ctx, &src)
@@ -1811,7 +1987,7 @@ var _ = Describe("LayerConfig", func() {
 		Expect(os.WriteFile(filepath.Join(dir, "token"), []byte("t"), 0o600)).
 			To(Succeed())
 		node := testutil.NewNode(ctx)
-		layer := MustOpenContext(svctestutil.OpenLayer(
+		layer := MustOpenContext(svclayer.Open(
 			ctx,
 			node,
 			service.LayerConfig{SecretsDir: dir},
@@ -1824,7 +2000,7 @@ var _ = Describe("LayerConfig", func() {
 			Exec(ctx, node.DB)).To(Succeed())
 		s := secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "Token"},
-			FileName: "token",
+			Filename: "token",
 			Rack:     coreRack.Key,
 		}}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1837,7 +2013,7 @@ var _ = Describe("LayerConfig", func() {
 
 	It("Should give the Core's rack a file browser task", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 		var coreRack rack.Rack
 		Expect(layer.Rack.NewRetrieve().
 			Where(rack.MatchIntegration("file")).
@@ -1857,7 +2033,7 @@ var _ = Describe("LayerConfig", func() {
 
 	It("Should refuse a secrets folder that does not exist", func(ctx SpecContext) {
 		dir := filepath.Join(GinkgoT().TempDir(), "missing")
-		Expect(svctestutil.OpenLayer(
+		Expect(svclayer.Open(
 			ctx,
 			testutil.NewNode(ctx),
 			service.LayerConfig{SecretsDir: dir},
@@ -1900,13 +2076,42 @@ var _ = Describe("LayerConfig", func() {
 	})
 })
 
+var _ = Describe("Idempotency secret", func() {
+	open := func(ctx SpecContext, key secret.EncryptionKey) []byte {
+		GinkgoHelper()
+		node := testutil.NewNode(ctx)
+		return MustOpenContext(svclayer.Open(
+			ctx,
+			node,
+			service.LayerConfig{SecretsKey: key},
+		)).IdempotencySecret
+	}
+
+	It("Should derive the same secret from the same secrets key", func(
+		ctx SpecContext,
+	) {
+		first := open(ctx, secret.EncryptionKey{7})
+		Expect(first).To(HaveLen(32))
+		Expect(open(ctx, secret.EncryptionKey{7})).To(Equal(first))
+		key := secret.EncryptionKey{7}
+		Expect(first).ToNot(Equal(key[:]))
+	})
+
+	It("Should derive another secret from another secrets key", func(
+		ctx SpecContext,
+	) {
+		Expect(open(ctx, secret.EncryptionKey{7})).
+			ToNot(Equal(open(ctx, secret.EncryptionKey{8})))
+	})
+})
+
 var _ = Describe("Auth methods", func() {
 	DescribeTable(
 		"Should accept only the listed methods",
 		func(ctx SpecContext, listed, accepted []auth.Method) {
 			node := testutil.NewNode(ctx)
 			layer := MustOpenContext(
-				svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+				svclayer.Open(ctx, node, service.LayerConfig{
 					AuthMethods: listed,
 				}),
 			)
@@ -1934,12 +2139,15 @@ var _ = Describe("Auth methods", func() {
 		),
 	)
 	It("Should accept OIDC with a provider", func(ctx SpecContext) {
+		// a local provider, as a DNS lookup outlives the layer's close
+		idp := oidctestutil.NewProvider()
+		DeferCleanup(idp.Close)
 		node := testutil.NewNode(ctx)
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+		layer := MustOpenContext(svclayer.Open(ctx, node, service.LayerConfig{
 			OIDCProviders: []oidc.Provider{{
 				Name:     "idp",
-				Issuer:   "https://idp.example.com",
-				ClientID: "synnax",
+				Issuer:   idp.Issuer(),
+				ClientID: oidctestutil.ClientID,
 			}},
 		}))
 		Expect(layer.Auth.Methods()).To(Equal([]auth.Method{
@@ -1952,7 +2160,7 @@ var _ = Describe("Auth methods", func() {
 		ctx SpecContext,
 	) {
 		node := testutil.NewNode(ctx)
-		Expect(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+		Expect(svclayer.Open(ctx, node, service.LayerConfig{
 			AuthMethods: []auth.Method{auth.MethodOIDC},
 		})).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),

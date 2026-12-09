@@ -1,0 +1,132 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Deploys the production landing and foundation sites. A push to main deploys each site
+# its commits affect. A person can deploy both from main at any time. Portal deploys
+# from Vercel: its build migrates the production database, whose URL Vercel does not
+# reveal.
+
+name: Deploy - Sites
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy ${{ matrix.site }}
+    # Only main deploys to production.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - site: landing
+            package: "@synnaxlabs/www"
+            project: prj_WYVMLkCJBhccVrmuYikwgc9QzW46
+          - site: foundation
+            package: "@synnaxlabs/foundation"
+            project: prj_plE67kbtkjRiCik08iGvDTcValXJ
+    # A waiting deploy gives way to a newer one, which deploys its changes too.
+    concurrency:
+      group: deploy-site-${{ matrix.site }}
+      cancel-in-progress: false
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 50
+          persist-credentials: false
+
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        with:
+          install: "false"
+
+      # The base is the commit of the site's newest ready production deployment, so a
+      # cancelled or failed deploy is caught up by the next run. turbo exits 1 when
+      # the commits since the base affect the package, 0 when they do not, and 2 on
+      # an error.
+      - name: Check if the commits since the last deploy affect the site
+        id: affected
+        env:
+          EVENT: ${{ github.event_name }}
+          PACKAGE: ${{ matrix.package }}
+          VERCEL_ORG_ID: team_Ct3QPGNmHHaqBqa5BBIAv2x9
+          VERCEL_PROJECT_ID: ${{ matrix.project }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          [ -n "$VERCEL_TOKEN" ] || { echo "::error::VERCEL_TOKEN is not set"; exit 1; }
+          set -o pipefail
+          query="teamId=$VERCEL_ORG_ID&projectId=$VERCEL_PROJECT_ID"
+          query="$query&target=production&state=READY&limit=1"
+          base=$(curl --fail-with-body --silent --show-error \
+            --header "Authorization: Bearer $VERCEL_TOKEN" \
+            "https://api.vercel.com/v6/deployments?$query" |
+            jq -r '.deployments[0].meta.githubCommitSha // empty')
+          echo "Production runs ${base:-no known commit}"
+          if [ "$EVENT" != push ] || [ -z "$base" ]; then
+            echo "affected=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git cat-file -e "$base^{commit}" 2>/dev/null ||
+            git fetch --quiet --no-tags --depth=500 origin main
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "affected=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          status=0
+          pnpm dlx turbo@2.11.13 query affected --packages "$PACKAGE" --base "$base" \
+            --exit-code || status=$?
+          case "$status" in
+            0) echo "affected=false" >> "$GITHUB_OUTPUT" ;;
+            1) echo "affected=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$status" ;;
+          esac
+
+      - name: Build
+        if: steps.affected.outputs.affected == 'true'
+        uses: ./.github/actions/vercel-build
+        with:
+          project: ${{ matrix.project }}
+          environment: production
+          vercel-token: ${{ secrets.VERCEL_TOKEN }}
+          github-token: ${{ github.token }}
+          turbo-token: ${{ secrets.TURBO_TOKEN }}
+          turbo-team: ${{ vars.TURBO_TEAM }}
+
+      # The CLI runs outside the repository: npm rejects the repository's devEngines.
+      - name: Deploy
+        if: steps.affected.outputs.affected == 'true'
+        working-directory: ${{ runner.temp }}
+        env:
+          VERCEL_ORG_ID: team_Ct3QPGNmHHaqBqa5BBIAv2x9
+          VERCEL_PROJECT_ID: ${{ matrix.project }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          set -o pipefail
+          log=$(mktemp)
+          for attempt in 1 2 3; do
+            if npx --yes vercel@63.1.2 deploy --cwd "$GITHUB_WORKSPACE" \
+              --prebuilt --archive=tgz --prod 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            # Only a dropped connection or a Vercel fault gets a retry.
+            grep -qE "fetch failed|Unexpected error. Please try again later" "$log" &&
+              [ "$attempt" -lt 3 ] || exit 1
+            echo "Deploy attempt $attempt failed with a transient error"
+            sleep 10
+          done

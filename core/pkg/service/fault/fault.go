@@ -1,0 +1,280 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package fault raises a Core status for each storage error that the Core survives.
+package fault
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
+	"go.uber.org/zap"
+)
+
+// The status keys of the kinds of storage fault. A repeat of a kind updates its status
+// in place. The keys of a metadata, a torn, and a truncate fault end in the key of the
+// channel.
+const (
+	removeKey   = "storage_fault/remove"
+	cleanKey    = "storage_fault/clean"
+	deletesKey  = "storage_fault/deletes"
+	metadataKey = "storage_fault/metadata"
+	tornKey     = "storage_fault/torn"
+	truncateKey = "storage_fault/truncate"
+	logSyncKey  = "storage_fault/log_sync"
+	otherKey    = "storage_fault/other"
+)
+
+// retryInterval is the wait before Run raises again the statuses of a pass whose write
+// failed.
+const retryInterval = time.Second
+
+// Config is the configuration of a Reporter.
+type Config struct {
+	// Instrumentation logs each error.
+	alamos.Instrumentation
+}
+
+// Reporter raises a Core status for each storage error that the Core survives, with one
+// status for each kind of fault, and for each channel of a metadata, torn, or truncate
+// fault. A repeat updates its status in place. It logs each error, and it raises the
+// statuses once Bind gives it the status service. A Reporter is safe for concurrent
+// use.
+type Reporter struct {
+	ins  alamos.Instrumentation
+	wake chan struct{}
+	mu   struct {
+		sync.Mutex
+		// pending holds the latest status of each key that Run has not raised.
+		pending  map[string]status.Status[any]
+		db       *gorp.DB
+		statuses *status.Service
+	}
+}
+
+// New returns a Reporter of cfg.
+func New(cfg Config) *Reporter {
+	r := &Reporter{ins: cfg.Instrumentation, wake: make(chan struct{}, 1)}
+	r.mu.pending = make(map[string]status.Status[any])
+	return r
+}
+
+// Handle logs err and queues its status for Run. It never blocks, so it can be the
+// error handler of the storage layer.
+func (r *Reporter) Handle(err error) {
+	r.ins.L.Error("survived a storage fault", zap.Error(err))
+	st := build(err)
+	r.mu.Lock()
+	r.mu.pending[st.Key] = st
+	r.mu.Unlock()
+	r.signal()
+}
+
+// Bind gives r the status service that it raises statuses through in db. Call it once,
+// when the service layer opens.
+func (r *Reporter) Bind(db *gorp.DB, statuses *status.Service) {
+	r.mu.Lock()
+	r.mu.db, r.mu.statuses = db, statuses
+	r.mu.Unlock()
+	r.signal()
+}
+
+func (r *Reporter) signal() {
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Run raises the status of each queued error once r is bound, until ctx ends. Storage
+// reports a failed removal, a failed clean, damaged deletes, a skipped channel, and a
+// failed truncation again at each open while they last, so in its first pass after
+// Bind, Run also deletes each status of those kinds that this start did not report. A
+// status of any other kind, such as torn domains, stays until a person deletes it. A
+// pass whose write fails keeps its statuses and runs again after retryInterval. It
+// returns nil when ctx ends.
+func (r *Reporter) Run(ctx context.Context) error {
+	var (
+		cleared bool
+		retry   <-chan time.Time
+	)
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-r.wake:
+		case <-retry:
+		}
+		retry = nil
+		r.mu.Lock()
+		db, statuses := r.mu.db, r.mu.statuses
+		pending := r.mu.pending
+		if statuses != nil {
+			r.mu.pending = make(map[string]status.Status[any], len(pending))
+		}
+		r.mu.Unlock()
+		if statuses == nil {
+			continue
+		}
+		if err := db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := statuses.NewWriter(tx)
+			if !cleared {
+				if err := clearStale(ctx, tx, w, pending); err != nil {
+					return err
+				}
+			}
+			for _, st := range pending {
+				if err := w.Set(ctx, &st); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			r.ins.L.Error(
+				"failed to raise the statuses of storage faults",
+				zap.Error(err),
+			)
+			r.requeue(pending)
+			retry = time.After(retryInterval)
+			continue
+		}
+		cleared = true
+	}
+}
+
+// requeue puts the statuses of a pass whose write failed back for the next pass, under
+// any newer status of the same key.
+func (r *Reporter) requeue(pending map[string]status.Status[any]) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for key, st := range pending {
+		if _, newer := r.mu.pending[key]; !newer {
+			r.mu.pending[key] = st
+		}
+	}
+}
+
+// clearStale deletes each storage fault status that pending does not hold.
+func clearStale(
+	ctx context.Context,
+	tx gorp.Tx,
+	w status.Writer,
+	pending map[string]status.Status[any],
+) error {
+	var raised []status.Status[any]
+	if err := gorp.NewRetrieve[status.Key, status.Status[any]]().
+		Entries(&raised).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	var stale []status.Key
+	for _, st := range raised {
+		if _, ok := pending[st.Key]; !ok && isCondition(st.Key) {
+			stale = append(stale, st.Key)
+		}
+	}
+	if len(stale) == 0 {
+		return nil
+	}
+	return w.Delete(ctx, stale...)
+}
+
+// build returns the status of err, with the key and message of its kind.
+func build(err error) status.Status[any] {
+	st := status.Status[any]{
+		Key:         otherKey,
+		Variant:     status.VariantError,
+		Message:     "Storage fault",
+		Description: err.Error(),
+		Time:        telem.Now(),
+	}
+	switch {
+	case errors.Is(err, cesium.ErrRemoveFailed):
+		st.Key, st.Message = removeKey, "Failed to delete the data of deleted channels"
+	case errors.Is(err, cesium.ErrCleanFailed):
+		st.Key, st.Message = cleanKey, "Failed to clean unused storage files"
+		st.Description = fmt.Sprintf(
+			"Storage failed to clean the files, or the ends of files, that hold no "+
+				"data. They can take disk space until a later start, or for old logs "+
+				"a later log switch, cleans them. This status clears at the next "+
+				"start that does not report the fault. %s",
+			err.Error(),
+		)
+	case errors.Is(err, cesium.ErrDeletesDamaged):
+		st.Key, st.Message = deletesKey, "Found damaged channel deletes"
+	case errors.Is(err, cesium.ErrLogSyncFailed):
+		st.Key, st.Message = logSyncKey, "Failed to sync the storage log"
+		st.Description = fmt.Sprintf(
+			"Storage failed to sync its log. From then until the next restart of the "+
+				"Core, each write failed. Fix the storage, then restart the Core if it "+
+				"has not restarted since. %s",
+			err.Error(),
+		)
+	case errors.Is(err, cesium.ErrMetaInvalid):
+		// Cesium names the channel of each directory that it skips.
+		key := channelKey(err)
+		st.Key = metadataKey + "/" + key
+		st.Message = "Skipped a channel whose metadata or index is invalid"
+		st.Description = fmt.Sprintf(
+			"Storage skipped the directory of channel %s, whose metadata file is "+
+				"missing or invalid, or whose index cannot load. Its files stay. A "+
+				"crash during a channel create can leave such a directory. %s",
+			key,
+			err.Error(),
+		)
+	case errors.Is(err, cesium.ErrTornDomains):
+		key := channelKey(err)
+		st.Key = tornKey + "/" + key
+		st.Message = "Dropped data that a crash left incomplete"
+		st.Description = fmt.Sprintf(
+			"Storage opened channel %s without the data of the writes that a crash "+
+				"left incomplete. %s",
+			key,
+			err.Error(),
+		)
+	case errors.Is(err, cesium.ErrTruncateFailed):
+		key := channelKey(err)
+		st.Key = truncateKey + "/" + key
+		st.Message = "Failed to truncate a channel to its index"
+		st.Description = fmt.Sprintf(
+			"Storage could not cut channel %s to the samples that its index has "+
+				"timestamps for, and tries again at each start. A crash between the "+
+				"saves of a channel and its index can leave such samples. %s",
+			key,
+			err.Error(),
+		)
+	}
+	return st
+}
+
+// isCondition reports whether key is the status of a fault that storage reports again
+// at each open while it lasts.
+func isCondition(key string) bool {
+	return key == removeKey ||
+		key == cleanKey ||
+		key == deletesKey ||
+		strings.HasPrefix(key, metadataKey+"/") ||
+		strings.HasPrefix(key, truncateKey+"/")
+}
+
+// channelKey returns the key of the channel that Cesium names in err.
+func channelKey(err error) string {
+	chErr, _ := errors.AsType[cesium.ChannelError](err)
+	return strconv.FormatUint(uint64(chErr.Key), 10)
+}

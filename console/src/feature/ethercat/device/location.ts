@@ -9,16 +9,13 @@
 
 import { strings } from "@synnaxlabs/x";
 
-import {
-  type SlaveProperties,
-  slavePropertiesZ,
-} from "@/feature/ethercat/device/types";
 import { Device } from "@/platform/device";
 
-export const slotZ = slavePropertiesZ.pick({ networkName: true, position: true });
-
-/** The fields of a slave that say where it is on the bus. */
-export interface Slot extends Pick<SlaveProperties, "networkName" | "position"> {}
+/** Where a slave is on the bus: the name of its network and its slot from 1. */
+export interface Slot {
+  networkName?: string;
+  position: number;
+}
 
 /**
  * @returns where the slave is, such as "Ethernet 2, slot 3". When the Driver names no

@@ -30,6 +30,10 @@
       "tests": [{ "case": "hitl/modbus_relay" }]
     },
     {
+      "sequence_name": "Serial",
+      "tests": [{ "case": "hitl/nport_serial" }]
+    },
+    {
       "sequence_name": "cRIO",
       "tests": [
         { "case": "hitl/crio_driver" },
@@ -48,12 +52,27 @@
     },
     {
       "sequence_name": "Server-2",
-      "tests": [{ "case": "hitl/server2_driver" }, { "case": "hitl/server2_service" }]
+      "tests": [
+        { "case": "hitl/server2_driver" },
+        { "case": "hitl/server2_service" },
+        { "case": "hitl/server2_network" },
+        { "case": "hitl/server2_labjack" },
+        { "case": "hitl/server2_arc" }
+      ]
+    },
+    {
+      "sequence_name": "Several Drivers",
+      "tests": [{ "case": "hitl/fan_out" }]
     },
     {
       "sequence_name": "EtherCAT Driver restarts",
       "isolated": true,
       "tests": [{ "case": "hitl/ethercat_restarts" }]
+    },
+    {
+      "sequence_name": "Server-1 Arc loops",
+      "isolated": true,
+      "tests": [{ "case": "hitl/server1_arc" }]
     }
   ]
 }

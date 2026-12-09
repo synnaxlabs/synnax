@@ -19,6 +19,7 @@ import {
   type MockInstance,
   vi,
 } from "vitest";
+import { z } from "zod";
 
 const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "tauri" }));
 
@@ -55,15 +56,20 @@ const openModal = async (params: CreateWrapperParams = {}): Promise<void> => {
 
 const clickUpdate = async (version: string = "1.5.1"): Promise<void> => {
   await waitFor(() =>
-    expect(screen.getByText(`Version ${version} available`)).toBeTruthy(),
+    expect(screen.getByText(`Version v${version} available`)).toBeTruthy(),
   );
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Update and restart" }));
   });
 };
 
-const installed = (ipc: IPC): boolean =>
-  callsOf(ipc, "plugin:updater|install").length > 0;
+const installed = (ipc: IPC): boolean => callsOf(ipc, "updater_install").length > 0;
+
+/** Returns the resource id of the file that the first download verified. */
+const downloaded = async (ipc: IPC): Promise<unknown> =>
+  await ipc.mock.results[
+    ipc.mock.calls.findIndex(([cmd]) => cmd === "updater_download")
+  ].value;
 
 const restarted = (ipc: IPC): boolean =>
   callsOf(ipc, "plugin:process|restart").length > 0;
@@ -126,7 +132,7 @@ describe("version useInfoModal", () => {
     await openModal();
     await clickUpdate();
     await waitFor(() => expect(restarted(ipc)).toBe(true));
-    expect(callsOf(ipc, "plugin:updater|download")).toHaveLength(1);
+    expect(callsOf(ipc, "updater_download")).toHaveLength(1);
     expect(installed(ipc)).toBe(true);
   });
 
@@ -156,6 +162,49 @@ describe("version useInfoModal", () => {
     expect(restarted(ipc)).toBe(false);
   });
 
+  it("should install the file that the download verified", async () => {
+    const ipc = mockUpdater({ served: "1.5.1" });
+    await openModal();
+    await clickUpdate();
+    await waitFor(() => expect(restarted(ipc)).toBe(true));
+    const [[, args]] = callsOf(ipc, "updater_download");
+    const { rid } = z.object({ rid: z.number() }).parse(args);
+    expect(callsOf(ipc, "updater_install")).toEqual([
+      ["updater_install", { rid, bytesRid: await downloaded(ipc) }],
+    ]);
+  });
+
+  it("should show why the download failed and never install", async () => {
+    const reason = "The ML-DSA signature of the update is not valid.";
+    const run = vi.fn(async (install: () => Promise<void>) => await install());
+    const ipc = mockUpdater({
+      served: "1.5.1",
+      download: async () => await Promise.reject(new Error(reason)),
+    });
+    await openModal({ installMiddleware: run });
+    await clickUpdate();
+    expect(await screen.findByText("Failed to update Console")).toBeTruthy();
+    expect(screen.getByText(reason)).toBeTruthy();
+    expect(run).not.toHaveBeenCalled();
+    expect(installed(ipc)).toBe(false);
+  });
+
+  it("should release the verified file when the middleware rejects", async () => {
+    const ipc = mockUpdater({ served: "1.5.1" });
+    await openModal({
+      installMiddleware: async () => await Promise.reject(new Error("the app is busy")),
+    });
+    await clickUpdate();
+    expect(await screen.findByText("Failed to update Console")).toBeTruthy();
+    const bytesRid = await downloaded(ipc);
+    await waitFor(() =>
+      expect(callsOf(ipc, "plugin:resources|close")).toContainEqual([
+        "plugin:resources|close",
+        { rid: bytesRid },
+      ]),
+    );
+  });
+
   it("should report up to date in tauri when the Core serves no update", async () => {
     const ipc = mockUpdater({ served: null });
     await openModal();
@@ -179,9 +228,9 @@ describe("version useInfoModal", () => {
     const ipc = mockUpdater({ served: "1.5.1" });
     await openModal();
     await waitFor(() =>
-      expect(screen.getByText("Version 1.5.1 available")).toBeTruthy(),
+      expect(screen.getByText("Version v1.5.1 available")).toBeTruthy(),
     );
-    expect(callsOf(ipc, "plugin:updater|download")).toHaveLength(0);
+    expect(callsOf(ipc, "updater_download")).toHaveLength(0);
     expect(restarted(ipc)).toBe(false);
   });
 
@@ -196,10 +245,8 @@ describe("version useInfoModal", () => {
       });
       const setStatus = await renderBadge();
       await clickUpdate();
-      await waitFor(() =>
-        expect(callsOf(ipc, "plugin:updater|download")).toHaveLength(1),
-      );
-      const [[, args]] = callsOf(ipc, "plugin:updater|download");
+      await waitFor(() => expect(callsOf(ipc, "updater_download")).toHaveLength(1));
+      const [[, args]] = callsOf(ipc, "updater_download");
       const { rid } = args as { rid: unknown };
       if (recheckFails) {
         const answer = ipc.getMockImplementation();
@@ -224,9 +271,7 @@ describe("version useInfoModal", () => {
       expect(closed(ipc)).not.toContain(rid);
       finish();
       await waitFor(() => expect(restarted(ipc)).toBe(true));
-      expect(callsOf(ipc, "plugin:updater|install")[0][1]).toMatchObject({
-        updateRid: rid,
-      });
+      expect(callsOf(ipc, "updater_install")[0][1]).toMatchObject({ rid });
     });
 
     it("should release the update when the install fails", async () => {
@@ -250,7 +295,7 @@ describe("version useInfoModal", () => {
   });
 
   describe("older release that the Core serves", () => {
-    const DOWNGRADE = "Downgrade Console 1.5.0 to 1.4.2";
+    const DOWNGRADE = "Downgrade Console v1.5.0 to v1.4.2";
 
     const openDowngrade = async (): Promise<IPC> => {
       const ipc = mockUpdater({ served: "1.4.2" });
@@ -272,7 +317,7 @@ describe("version useInfoModal", () => {
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(screen.queryByText(DOWNGRADE)).toBeNull());
       await act(async () => {});
-      expect(callsOf(ipc, "plugin:updater|download")).toHaveLength(0);
+      expect(callsOf(ipc, "updater_download")).toHaveLength(0);
     });
 
     it("should explain that it cannot downgrade over an insecure connection", async () => {
@@ -283,7 +328,7 @@ describe("version useInfoModal", () => {
       ).toBeTruthy();
       expect(
         screen.getByText(
-          "Core 1.4.2 is older than Console 1.5.0. Install Console 1.4.2 by hand, or connect to the Core over TLS to downgrade.",
+          "Core v1.4.2 is older than Console v1.5.0. Install Console v1.4.2 by hand, or connect to the Core over TLS to downgrade.",
         ),
       ).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Update and restart" })).toBeNull();
@@ -299,7 +344,7 @@ describe("version useInfoModal", () => {
       await openModal({ client: granted });
       await clickUpdate("1.6.0");
       expect(
-        await screen.findByText("Console 1.6.0 cannot work with Core 1.5.0"),
+        await screen.findByText("Console v1.6.0 cannot work with Core v1.5.0"),
       ).toBeTruthy();
       return ipc;
     };
@@ -316,11 +361,11 @@ describe("version useInfoModal", () => {
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
       await waitFor(() =>
         expect(
-          screen.queryByText("Console 1.6.0 cannot work with Core 1.5.0"),
+          screen.queryByText("Console v1.6.0 cannot work with Core v1.5.0"),
         ).toBeNull(),
       );
       await act(async () => {});
-      expect(callsOf(ipc, "plugin:updater|download")).toHaveLength(0);
+      expect(callsOf(ipc, "updater_download")).toHaveLength(0);
     });
 
     it("should not download it when the Core changes before the user confirms", async () => {
@@ -330,13 +375,13 @@ describe("version useInfoModal", () => {
       const ipc = mockUpdater({ served: "1.5.0", latest: "1.6.0" });
       const setStatus = await renderBadge(granted);
       await clickUpdate("1.6.0");
-      await screen.findByText("Console 1.6.0 cannot work with Core 1.5.0");
+      await screen.findByText("Console v1.6.0 cannot work with Core v1.5.0");
       setStatus(createStatus("1.5.1"));
       await waitFor(() => expect(callsOf(ipc, "plugin:updater|check")).toHaveLength(2));
       await act(async () => {
         fireEvent.click(screen.getByRole("button", { name: "Update" }));
       });
-      expect(callsOf(ipc, "plugin:updater|download")).toHaveLength(0);
+      expect(callsOf(ipc, "updater_download")).toHaveLength(0);
     });
   });
 });

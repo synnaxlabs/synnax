@@ -49,8 +49,8 @@ FailureReason: %s,
 type (
 	RoutineState uint8
 	panicPolicy  uint8
-	// contextPolicy is a private enum to keep enabling us to use the CancelOnExit()
-	// and CancelOnFail() options pattern.
+	// contextPolicy is a private enum to keep enabling us to use the CancelOnFail()
+	// option pattern.
 	contextPolicy uint8
 )
 
@@ -145,8 +145,8 @@ func WithBaseRetryInterval(interval time.Duration) RoutineOption {
 }
 
 // WithRetryOnPanic attempts to recover from a panicking goroutine and restarts it.
-// If an argument is passed into it, it retries for the specified amount of time and
-// exits with an error if it panics on its last attempt.
+// If an argument is passed into it, it retries at most that many times and exits with
+// an error if it panics on its last attempt.
 // If at any retry the goroutine exits with or without error, the goroutine exits and
 // no longer attempts to restart.
 func WithRetryOnPanic(maxRetries ...int) RoutineOption {
@@ -161,9 +161,7 @@ func WithRetryOnPanic(maxRetries ...int) RoutineOption {
 	}
 }
 
-// CancelOnFail instructs the goroutine to cancel upon failing (error)
-// If CancelOnFail or CancelOnExit is already called, this overrides the previous
-// configuration.
+// CancelOnFail instructs the goroutine to cancel upon failing (error).
 func CancelOnFail() RoutineOption {
 	return func(r *routineOptions) {
 		r.contextPolicy = cancelOnFail
@@ -171,9 +169,8 @@ func CancelOnFail() RoutineOption {
 }
 
 type routineOptions struct {
-	// key is a unique identifier for the routine. signal will panic if more
-	// than one routine is started with the same key. If no key is provided
-	// signal will automatically generate a unique key.
+	// key is a unique identifier for the routine. If no key is provided signal will
+	// automatically generate a unique key.
 	key string
 	// deferrals is a list of functions to be called on routine exit in reverse
 	// order.
@@ -194,16 +191,14 @@ type routineOptions struct {
 
 type routine struct {
 	// span traces the goroutine's execution.
-	span alamos.Span
-	ctx  *core
-	L    *alamos.Logger
-	// state represents the current state of the routine
+	span  alamos.Span
+	ctx   *core
+	L     *alamos.Logger
 	state struct {
 		// err is the error that cause the routine to exit.
 		err   error
 		state RoutineState
 	}
-	// breaker is the circuit breaker used in the goroutine
 	breaker breaker.Breaker
 	routineOptions
 }

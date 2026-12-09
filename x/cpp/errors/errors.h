@@ -194,4 +194,7 @@ inline const Error UNEXPECTED = SY.sub("unexpected");
 inline const Error CANCELLED = SY.sub("cancelled");
 inline const Error CONTROL = SY.sub("control");
 inline const Error UNAUTHORIZED = CONTROL.sub("unauthorized");
+/// @brief the Core refused a writer, because another writer in the region holds its
+/// control subject.
+inline const Error SUBJECT_TAKEN = CONTROL.sub("subject_taken");
 }

@@ -203,50 +203,45 @@ func streamErrorSpecs(deps streamDeps) {
 	)
 }
 
+// openFailedStream opens a stream to a handler that fails after its first receive, and
+// checks that the client receives the error. The returned channel closes when the
+// handler exits.
+func openFailedStream(
+	ctx context.Context,
+	deps streamDeps,
+) (freighter.ClientStream[Request, Response], <-chan struct{}) {
+	ginkgo.GinkgoHelper()
+	server, client, addr := deps()
+	serverClosed := make(chan struct{})
+	server.BindHandler(
+		func(ctx context.Context, server freighter.ServerStream[Request, Response]) error {
+			defer ginkgo.GinkgoRecover()
+			defer close(serverClosed)
+			gomega.Expect(server.Receive()).
+				Error().
+				ToNot(gomega.HaveOccurred())
+			return errors.New("zero is not allowed!")
+		},
+	)
+	stream := xtestutil.MustSucceed(client.Stream(ctx, addr))
+	gomega.Expect(stream.Send(Request{ID: 0, Message: "Hello"})).
+		To(gomega.Succeed())
+	gomega.Expect(stream.Receive()).
+		Error().
+		To(gomega.MatchError(gomega.ContainSubstring("zero is not allowed!")))
+	return stream, serverClosed
+}
+
 func sendHandlerError(deps streamDeps) streamSpec {
 	return func(ctx ginkgo.SpecContext) {
-		server, client, addr := deps()
-		serverClosed := make(chan struct{})
-		server.BindHandler(
-			func(ctx context.Context, server freighter.ServerStream[Request, Response]) error {
-				defer ginkgo.GinkgoRecover()
-				defer close(serverClosed)
-				gomega.Expect(server.Receive()).
-					Error().
-					ToNot(gomega.HaveOccurred())
-				return errors.New("zero is not allowed!")
-			},
-		)
-		stream := xtestutil.MustSucceed(client.Stream(ctx, addr))
-		gomega.Expect(stream.Send(Request{ID: 0, Message: "Hello"})).
-			To(gomega.Succeed())
-		gomega.Expect(stream.Receive()).
-			Error().
-			To(gomega.MatchError(gomega.ContainSubstring("zero is not allowed!")))
+		_, serverClosed := openFailedStream(ctx, deps)
 		gomega.Eventually(serverClosed).Should(gomega.BeClosed())
 	}
 }
 
 func sendAfterHandlerError(deps streamDeps) streamSpec {
 	return func(ctx ginkgo.SpecContext) {
-		server, client, addr := deps()
-		serverClosed := make(chan struct{})
-		server.BindHandler(
-			func(ctx context.Context, server freighter.ServerStream[Request, Response]) error {
-				defer ginkgo.GinkgoRecover()
-				defer close(serverClosed)
-				gomega.Expect(server.Receive()).
-					Error().
-					ToNot(gomega.HaveOccurred())
-				return errors.New("zero is not allowed!")
-			},
-		)
-		stream := xtestutil.MustSucceed(client.Stream(ctx, addr))
-		gomega.Expect(stream.Send(Request{ID: 0, Message: "Hello"})).
-			To(gomega.Succeed())
-		gomega.Expect(stream.Receive()).
-			Error().
-			To(gomega.MatchError(gomega.ContainSubstring("zero is not allowed!")))
+		stream, serverClosed := openFailedStream(ctx, deps)
 		gomega.Expect(stream.Send(Request{ID: 0, Message: "Hello"})).
 			To(gomega.MatchError(io.EOF))
 		gomega.Eventually(serverClosed).Should(gomega.BeClosed())
@@ -256,17 +251,7 @@ func sendAfterHandlerError(deps streamDeps) streamSpec {
 func propagateCancellation(deps streamDeps) streamSpec {
 	return func(ctx ginkgo.SpecContext) {
 		server, client, addr := deps()
-		serverClosed := make(chan struct{})
-		server.BindHandler(
-			func(ctx context.Context, server freighter.ServerStream[Request, Response]) error {
-				defer close(serverClosed)
-				defer ginkgo.GinkgoRecover()
-				gomega.Expect(server.Receive()).
-					Error().
-					To(gomega.MatchError(context.Canceled))
-				return nil
-			},
-		)
+		serverClosed := bindReceiveError(server, context.Canceled)
 		cancelCtx, cancel := context.WithCancel(ctx)
 		stream := xtestutil.MustSucceed(client.Stream(cancelCtx, addr))
 		cancel()
@@ -277,20 +262,28 @@ func propagateCancellation(deps streamDeps) streamSpec {
 	}
 }
 
+// bindReceiveError binds a handler that expects its first receive to fail with err,
+// then returns. The returned channel closes when the handler exits.
+func bindReceiveError(
+	server freighter.StreamServer[Request, Response],
+	err error,
+) <-chan struct{} {
+	closed := make(chan struct{})
+	server.BindHandler(
+		func(_ context.Context, server freighter.ServerStream[Request, Response]) error {
+			defer close(closed)
+			defer ginkgo.GinkgoRecover()
+			gomega.Expect(server.Receive()).Error().To(gomega.MatchError(err))
+			return nil
+		},
+	)
+	return closed
+}
+
 func sendAfterClientClose(deps streamDeps) streamSpec {
 	return func(ctx ginkgo.SpecContext) {
 		server, client, addr := deps()
-		serverClosed := make(chan struct{})
-		server.BindHandler(
-			func(ctx context.Context, server freighter.ServerStream[Request, Response]) error {
-				defer close(serverClosed)
-				defer ginkgo.GinkgoRecover()
-				gomega.Expect(server.Receive()).
-					Error().
-					To(gomega.MatchError(io.EOF))
-				return nil
-			},
-		)
+		serverClosed := bindReceiveError(server, io.EOF)
 
 		cancelCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
@@ -335,6 +328,11 @@ func sendAfterServerClose(deps streamDeps) streamSpec {
 }
 
 func streamMiddlewareSpecs(deps streamDeps) {
+	// Runs first, as a server middleware that a later spec adds outlives that spec.
+	ginkgo.It(
+		"Should let a client middleware set a param for the server",
+		passClientParamToStreamServer(deps),
+	)
 	ginkgo.It(
 		"Should correctly execute a middleware in the chain",
 		executeMiddleware(deps),
@@ -349,20 +347,49 @@ func streamMiddlewareSpecs(deps streamDeps) {
 	)
 }
 
+func passClientParamToStreamServer(deps streamDeps) streamSpec {
+	return func(ctx ginkgo.SpecContext) {
+		server, client, addr := deps()
+		var (
+			clientCtx freighter.Context
+			// the client outlives this spec, so the middleware must stop setting
+			setting atomic.Bool
+		)
+		setting.Store(true)
+		ginkgo.DeferCleanup(func() { setting.Store(false) })
+		client.Use(freighter.MiddlewareFunc(func(
+			ctx freighter.Context,
+			next freighter.Next,
+		) (freighter.Context, error) {
+			if !setting.Load() {
+				return next(ctx)
+			}
+			clientCtx = ctx
+			ctx.Set(clientParam, "abc")
+			return next(ctx)
+		}))
+		server.BindHandler(func(
+			ctx context.Context,
+			stream freighter.ServerStream[Request, Response],
+		) error {
+			return stream.Send(
+				Response{Message: getParam(freighter.MDFromContext(ctx))},
+			)
+		})
+		cancelCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		stream := xtestutil.MustSucceed(client.Stream(cancelCtx, addr))
+		gomega.Expect(stream.Receive()).To(gomega.Equal(Response{Message: "abc"}))
+		gomega.Expect(stream.CloseSend()).To(gomega.Succeed())
+		gomega.Expect(clientCtx.Role).To(gomega.Equal(freighter.RoleClient))
+		gomega.Expect(clientCtx.Variant).To(gomega.Equal(freighter.VariantStream))
+	}
+}
+
 func executeMiddleware(deps streamDeps) streamSpec {
 	return func(ctx ginkgo.SpecContext) {
 		server, client, addr := deps()
-		serverClosed := make(chan struct{})
-		server.BindHandler(
-			func(ctx context.Context, server freighter.ServerStream[Request, Response]) error {
-				defer close(serverClosed)
-				defer ginkgo.GinkgoRecover()
-				gomega.Expect(server.Receive()).
-					Error().
-					To(gomega.MatchError(io.EOF))
-				return nil
-			},
-		)
+		serverClosed := bindReceiveError(server, io.EOF)
 		c := 0
 		server.Use(freighter.MiddlewareFunc(func(
 			ctx freighter.Context,
@@ -388,17 +415,7 @@ func executeMiddleware(deps streamDeps) streamSpec {
 func propagateMiddlewareError(deps streamDeps) streamSpec {
 	return func(ctx ginkgo.SpecContext) {
 		server, client, addr := deps()
-		serverClosed := make(chan struct{})
-		server.BindHandler(
-			func(ctx context.Context, server freighter.ServerStream[Request, Response]) error {
-				defer close(serverClosed)
-				defer ginkgo.GinkgoRecover()
-				gomega.Expect(server.Receive()).
-					Error().
-					To(gomega.MatchError(io.EOF))
-				return nil
-			},
-		)
+		bindReceiveError(server, io.EOF)
 		server.Use(freighter.MiddlewareFunc(func(
 			ctx freighter.Context,
 			next freighter.Next,

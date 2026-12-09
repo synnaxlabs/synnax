@@ -380,8 +380,8 @@ public:
 
     /// @brief attempts to pull the value at the provided path. If that path is not
     /// found, returns the default. Works for scalars, vectors, and maps.
-    /// Note that this function will still accumulate an error if the path is found
-    /// but the value is not of the expected type.
+    /// It still accumulates an error if the path is found but the value is not of the
+    /// expected type.
     /// @param path The JSON path to the value.
     /// @param default_value The default value to return if the path is not found or
     /// null.
@@ -563,7 +563,8 @@ public:
         });
     }
 
-    /// @returns true if the parser has accumulated no errors, false otherwise.
+    /// @returns true if the parser has accumulated no errors. A noop parser is never
+    /// ok.
     [[nodiscard]] bool ok() const {
         if (this->noop) return false;
         return this->errors == nullptr || this->errors->empty();
@@ -824,6 +825,60 @@ void check_increasing(
         auto item_path = path + "." + std::to_string(i);
         if (!key.empty()) item_path += "." + key;
         parser.field_err(item_path, "must be greater than the item before it");
+    }
+}
+
+/// @brief binds the error that error_of returns for each item i of items at path.i,
+/// skipping an item that already holds an error.
+/// @param parser the parser to bind the errors to.
+/// @param path the path of the list or array.
+/// @param items the items to check.
+/// @param error_of returns the error message of an item, or nullptr if it is valid.
+template<typename Items, typename ErrorOf>
+void check_items(
+    const Parser &parser,
+    const std::string &path,
+    const Items &items,
+    ErrorOf error_of
+) {
+    std::size_t i = 0;
+    for (const auto &item: items) {
+        const auto item_path = path + "." + std::to_string(i++);
+        if (parser.field_has_err(item_path)) continue;
+        if (const char *message = error_of(item); message != nullptr)
+            parser.field_err(item_path, message);
+    }
+}
+
+/// @brief binds the error that error_of returns for each item of the map items at
+/// path.key. It skips the map when any of its keys or values failed to parse, since
+/// parse binds those errors at the raw JSON key.
+/// @param parser the parser to bind the errors to.
+/// @param path the path of the map.
+/// @param items the map to check.
+/// @param error_of returns the error message of an item, or nullptr if it is valid.
+template<typename K, typename V, typename ErrorOf>
+void check_items(
+    const Parser &parser,
+    const std::string &path,
+    const std::unordered_map<K, V> &items,
+    ErrorOf error_of
+) {
+    const auto prefix = parser.path_prefix + path + ".";
+    if (parser.errors != nullptr &&
+        std::ranges::any_of(*parser.errors, [&](const json &err) {
+            return err["path"].get<std::string>().starts_with(prefix);
+        }))
+        return;
+    for (const auto &[key, item]: items) {
+        const char *message = error_of(item);
+        if (message == nullptr) continue;
+        if constexpr (std::is_same_v<K, std::string>)
+            parser.field_err(path + "." + key, message);
+        else if constexpr (std::is_integral_v<K>)
+            parser.field_err(path + "." + std::to_string(key), message);
+        else
+            parser.field_err(path + "." + key.to_string(), message);
     }
 }
 

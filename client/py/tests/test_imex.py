@@ -93,7 +93,7 @@ class TestImex:
     def test_import_body_name_wins(
         self, client: sy.Synnax, tmp_path: Path, parent: sy.resource.ID
     ) -> None:
-        """A name in the envelope body takes precedence over the file name."""
+        """A name in the envelope body takes precedence over the filename."""
         name = f"imex-body-{uuid.uuid4()}"
         path = tmp_path / "Some Other Name.json"
         path.write_text(_log_envelope_json(name))

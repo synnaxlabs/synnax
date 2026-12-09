@@ -7,10 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package rbac enforces role-based access control in the Core. Each user and rack holds
+// one role, and the policies of that role decide what it can do.
 package rbac
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -245,7 +248,7 @@ func (s *Service) roleOf(
 		resource.TypeDevice, resource.TypeFramer, resource.TypeGroup,
 		resource.TypeLabel, resource.TypeLineplot, resource.TypeLog, resource.TypeNode,
 		resource.TypePanel, resource.TypePolicy, resource.TypeProject,
-		resource.TypeRange, resource.TypeRangeAlias, resource.TypeRole,
+		resource.TypeRange, resource.TypeRole,
 		resource.TypeSchematic, resource.TypeSchematicSymbol, resource.TypeStatus,
 		resource.TypeTable, resource.TypeTask, resource.TypeView,
 		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
@@ -258,7 +261,8 @@ func (s *Service) roleOf(
 		resource.TypeKafkaCluster,
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
-		resource.TypeSerialPort:
+		resource.TypeSerialPort,
+		resource.TypeCANBus:
 	}
 	return uuid.Nil(), errors.Wrapf(
 		validate.ErrValidation,
@@ -383,4 +387,16 @@ func covers(
 		}
 	}
 	return false
+}
+
+// SameAccess returns whether the policies a and b of one subject grant the same access.
+// It compares the key, objects, and actions of each policy in order, since only these
+// grant access. A reorder can report a change, but lists that grant different access
+// never report the same.
+func SameAccess(a, b []policy.Policy) bool {
+	return slices.EqualFunc(a, b, func(x, y policy.Policy) bool {
+		return x.Key == y.Key &&
+			slices.Equal(x.Objects, y.Objects) &&
+			slices.Equal(x.Actions, y.Actions)
+	})
 }

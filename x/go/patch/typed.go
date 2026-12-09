@@ -28,6 +28,27 @@ import (
 // maxGuards bounds the guards of an action, as a Cursor tracks them in one word.
 const maxGuards = 64
 
+// patcher is a pointer to a typed document whose Patch method applies the action that a
+// cursor walks.
+type patcher[T any] interface {
+	*T
+	Patch(c Cursor) error
+}
+
+// Apply returns doc with a applied, through the Patch method of the document. It
+// returns the zero T and the error of Begin or of Patch when either fails.
+func Apply[T any, P patcher[T], A Action](doc T, a A) (T, error) {
+	c, err := Begin(a)
+	if err == nil {
+		err = P(&doc).Patch(c)
+	}
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	return doc, nil
+}
+
 // Begin returns the cursor at the start of the action's path, for the Patch method of a
 // typed document. It returns an error wrapping validate.ErrValidation for an empty
 // path, an insert or move at the document, a path that names __proto__, or a guard
@@ -252,8 +273,9 @@ func whole[T any](dst *T, c Cursor) error {
 		return zero(dst, c)
 	case kindInsert, kindMove:
 		return c.notList()
+	default:
+		panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 	}
-	panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 }
 
 // zero leaves the zero value in a required field that the action empties, which only a
@@ -295,8 +317,9 @@ func optional[T any](dst **T, c Cursor) error {
 		return nil
 	case kindInsert, kindMove:
 		return c.notList()
+	default:
+		panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 	}
-	panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 }
 
 // decode stores the action's value in dst as a JSON round trip would. A strict cursor

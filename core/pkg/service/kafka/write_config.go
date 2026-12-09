@@ -20,6 +20,7 @@ import (
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/content"
 )
 
@@ -33,15 +34,26 @@ type writeResolver struct {
 }
 
 // resolve moves the inline channels of cfg into targets that send a new ICD named name,
-// then checks cfg, read through snap. The message of each enabled target must build
-// from its ICD and its channels. It returns the write that creates the ICD and the
-// enumerations of its fields, or nil when cfg holds no inline channels.
+// then checks cfg, read through snap, with the Keep that config.Ratchet returns for
+// stored. The message of each enabled target must build from its ICD and its channels.
+// It returns the write that creates the ICD and the enumerations of its fields, or nil
+// when cfg holds no inline channels.
 func (r writeResolver) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	name string,
-	cfg *WriteConfig,
+	stored, cfg *WriteConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
+	keep, err := config.Ratchet(
+		stored,
+		cfg,
+		func(c *WriteConfig, keep config.Keep) error {
+			return r.writes.Check(ctx, snap, writesOf(c), nil, nil, keep)
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
 	in := enumeration.NewPendingInterner()
 	ic, ok, err := v1.ResolveWriteConfig(
 		ctx, snap, r.channels, name, cfg, in.Intern, v1.NoteLift(r.ins, cfg.Key),
@@ -53,7 +65,7 @@ func (r writeResolver) resolve(
 	if ok {
 		icds[ic.Key] = ic
 	}
-	err = r.writes.Check(ctx, snap, writesOf(cfg), icds, in.Pending())
+	err = r.writes.Check(ctx, snap, writesOf(cfg), icds, in.Pending(), keep)
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -78,13 +90,18 @@ func (r writeResolver) hash(
 }
 
 // checkReferences checks each enabled target of cfg against its ICD and its channels,
-// read through snap, as resolve does for a config that lifts nothing.
+// read through snap, as resolve does for a config that lifts nothing. It also refuses a
+// target with no bindings, which resolve saves as a draft.
 func (r writeResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *WriteConfig,
 ) error {
-	return r.writes.Check(ctx, snap, writesOf(cfg), nil, nil)
+	writes := writesOf(cfg)
+	if err := r.writes.Check(ctx, snap, writes, nil, nil, nil); err != nil {
+		return err
+	}
+	return r.writes.CheckBound(ctx, snap, writes)
 }
 
 // detachReferences removes from the targets of cfg each binding of a field that its
@@ -114,11 +131,15 @@ func writesOf(cfg *WriteConfig) []write.Write {
 	var writes []write.Write
 	for i, t := range cfg.Targets {
 		if !t.Disabled {
-			writes = append(writes, write.Write{
+			w := write.Write{
 				Path:    []string{"targets", strconv.Itoa(i)},
 				ICD:     t.ICD,
 				Message: t.Message,
-			})
+			}
+			if t.Topic != "" {
+				w.Name = "target " + t.Topic
+			}
+			writes = append(writes, w)
 		}
 	}
 	return writes

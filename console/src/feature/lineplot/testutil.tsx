@@ -12,7 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { LinePlot as PLinePlot, Panel as PlutoPanel } from "@synnaxlabs/pluto";
-import type { aether } from "@synnaxlabs/pluto/ether";
+import { aether, canvas } from "@synnaxlabs/pluto/ether";
 import { id, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
@@ -22,13 +22,48 @@ import {
   type ReactElement,
   Suspense,
 } from "react";
+import { z } from "zod";
 
+import { COMMANDS } from "@/feature/lineplot/commands";
+import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
 import { type ConsolePreloadedState, createConsoleWrapper } from "@/testutil";
 
 export const client = createTestClient();
+
+const BINDINGS = Command.createBindings(COMMANDS);
+
+const stubStateZ = z.looseObject({});
+
+const compositeStub = (type: string): aether.ComponentConstructor =>
+  class extends aether.Composite<typeof stubStateZ> {
+    static readonly TYPE = type;
+    override schema = stubStateZ;
+  };
+
+const leafStub = (type: string): aether.ComponentConstructor =>
+  class extends aether.Leaf<typeof stubStateZ> {
+    static readonly TYPE = type;
+    override schema = stubStateZ;
+  };
+
+/**
+ * Stubs the Aether workers of a plot, which draw on a canvas that a spec has no GPU
+ * for, so the whole plot renders.
+ */
+export const STUB_REGISTRY: aether.ComponentRegistry = {
+  LinePlot: compositeStub("LinePlot"),
+  XAxis: compositeStub("XAxis"),
+  YAxis: compositeStub("YAxis"),
+  line: leafStub("line"),
+  Rule: leafStub("Rule"),
+  tooltip: leafStub("tooltip"),
+  measure: leafStub("measure"),
+  "range-provider": leafStub("range-provider"),
+  [canvas.Pointer.TYPE]: leafStub(canvas.Pointer.TYPE),
+};
 
 let projectKey: string | undefined;
 export const project = async (): Promise<string> =>
@@ -110,6 +145,7 @@ export const createLinePlotWrapper = async ({
     client: as,
     preloadedState: preloadedState?.(created.key),
     additionalRegistry,
+    bindings: BINDINGS,
   });
   await loadLinePlot(wrapper, created.key);
   return { key: created.key, wrapper, store };

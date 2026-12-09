@@ -5,7 +5,8 @@
   },
   "workspaces": {
     ".": {
-      "entry": ["oracle/format/typescript.mjs"]
+      "entry": ["oracle/format/typescript.mjs"],
+      "ignoreDependencies": ["es-check"]
     },
     "alamos/ts": {
       "entry": ["src/index.ts!", "src/dev/index.ts!"],
@@ -39,8 +40,15 @@
       "ignoreDependencies": ["@fontsource/geist-mono", "@fontsource-variable/inter"]
     },
     "pluto": {
-      "entry": ["src/index.ts!", "src/ether.ts!", "src/testutil/index.ts"],
-      "project": ["src/**/*.{ts,tsx}!"],
+      "entry": [
+        "src/index.ts!",
+        "src/ether.ts!",
+        "src/testutil/index.ts",
+        "bench/vite.config.ts",
+        "bench/page/main.tsx",
+        "bench/page/worker.ts"
+      ],
+      "project": ["src/**/*.{ts,tsx}!", "bench/**/*.{ts,tsx}"],
       "ignoreDependencies": ["vscode"]
     },
     "x/ts": {
@@ -57,6 +65,7 @@
         "src/feature/sift/range/{UploadMenuItem,Uploads}.tsx": ["exports"],
         "src/platform/view/filter/{Chip,Chips,Menu}.tsx": ["exports"],
         "src/platform/icd/picker/*.tsx": ["exports"],
+        "src/platform/icd/reuse/*.tsx": ["exports"],
         "src/platform/icd/write/{*.tsx,Suit.ts}": ["exports"],
         "src/platform/task/{fields,payload,port,views}/*.tsx": ["exports"]
       }

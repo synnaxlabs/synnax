@@ -34,9 +34,10 @@ export const parseTrusted = (svg: string): SVGSVGElement | null => {
 };
 
 /**
- * @returns the size of the view box of svg, or null when the markup is empty,
- * malformed, or not rooted in an svg element. It does not sanitize the markup, so it
- * costs a small part of {@link parseSVG}.
+ * @returns the size of the view box of svg, or of its width and height when it has no
+ * view box, or null when the markup is empty, malformed, or not rooted in an svg
+ * element. It does not sanitize the markup, so it costs a small part of
+ * {@link parseSVG}.
  */
 export const measure = (svg: string): dimensions.Dimensions | null => {
   const root = parseTrusted(svg);
@@ -47,11 +48,28 @@ export const measure = (svg: string): dimensions.Dimensions | null => {
       .trim()
       .split(/[\s,]+/)
       .map(Number);
-    return { width, height };
+    if (width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height))
+      return { width, height };
   }
-  if (root.viewBox?.baseVal)
-    return { width: root.viewBox.baseVal.width, height: root.viewBox.baseVal.height };
-  return { width: 100, height: 100 };
+  // With no view box, a user unit is a pixel of the root's width and height.
+  return { width: pixels(root.width), height: pixels(root.height) };
+};
+
+// pixels returns the size of length in pixels, or 100 when it has none, as for a
+// missing, percent, or font-relative length. WebKit throws when it reads the value of a
+// font-relative length in a parsed document, so only absolute units are read.
+const pixels = (length: SVGAnimatedLength | undefined): number => {
+  if (length == null) return 100;
+  const { baseVal: l } = length;
+  const relative: number[] = [
+    l.SVG_LENGTHTYPE_UNKNOWN,
+    l.SVG_LENGTHTYPE_PERCENTAGE,
+    l.SVG_LENGTHTYPE_EMS,
+    l.SVG_LENGTHTYPE_EXS,
+  ];
+  if (relative.includes(l.unitType)) return 100;
+  const v = l.value;
+  return Number.isFinite(v) && v > 0 ? v : 100;
 };
 
 /**

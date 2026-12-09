@@ -72,6 +72,24 @@ class TestBoolBits:
         assert _unpack_bool_bits(memoryview(bytes([0xFF])), 3) == bytes([1, 1, 1])
 
 
+def _one_series_frame(key: Key, dtype: type[np.integer[Any]] = np.int32) -> sy.Frame:
+    return sy.Frame(
+        channels=[key], series=[sy.Series(data=np.array([1, 2, 3], dtype=dtype))]
+    )
+
+
+def _assert_one_series(decoded: FramePayload, key: Key) -> None:
+    assert decoded.keys == [key]
+    assert list(decoded.series[0]) == [1, 2, 3]
+
+
+def _data_frame(base: Codec) -> bytes:
+    """Encode a frame of key 1 with the high-performance flag a data response sets."""
+    encoded = bytearray(base.encode(_one_series_frame(1), start_offset=1))
+    encoded[0] = 0xFF
+    return bytes(encoded)
+
+
 @pytest.mark.framer
 @pytest.mark.frame_codec
 class TestCodec:
@@ -469,9 +487,7 @@ class TestCodec:
         """Should reject a frame encoded with keys older than the last frame decoded."""
         encoder = Codec(keys=[1], data_types=[sy.DataType.INT32])
         decoder = Codec(keys=[1], data_types=[sy.DataType.INT32])
-        frame = sy.Frame(
-            channels=[1], series=[sy.Series(data=np.array([1, 2, 3], dtype=np.int32))]
-        )
+        frame = _one_series_frame(1)
         stale = encoder.encode(frame)
         encoder.update(keys=[1, 2], data_types=[sy.DataType.INT32, sy.DataType.INT64])
         decoder.update(keys=[1, 2], data_types=[sy.DataType.INT32, sy.DataType.INT64])
@@ -488,32 +504,22 @@ class TestCodec:
         codec = Codec()
         # First update and verification
         codec.update(keys=[1], data_types=[sy.DataType.INT32])
-        frame = sy.Frame(
-            channels=[1], series=[sy.Series(data=np.array([1, 2, 3], dtype=np.int32))]
-        )
+        frame = _one_series_frame(1)
         encoded = codec.encode(frame)
         decoded = codec.decode(encoded)
-        assert len(decoded.keys) == 1
-        assert decoded.keys[0] == 1
-        assert list(decoded.series[0]) == [1, 2, 3]
+        _assert_one_series(decoded, 1)
 
         # Second update and verification
         codec.update(keys=[2], data_types=[sy.DataType.INT64])
-        frame2 = sy.Frame(
-            channels=[2], series=[sy.Series(data=np.array([1, 2, 3], dtype=np.int64))]
-        )
+        frame2 = _one_series_frame(2, np.int64)
         encoded2 = codec.encode(frame2)
         decoded2 = codec.decode(encoded2)
-        assert len(decoded2.keys) == 1
-        assert decoded2.keys[0] == 2
-        assert list(decoded2.series[0]) == [1, 2, 3]
+        _assert_one_series(decoded2, 2)
 
     def test_uninitialized_codec(self) -> None:
         """Tests that using an uninitialized codec raises appropriate errors"""
         codec = Codec()
-        frame = sy.Frame(
-            channels=[1], series=[sy.Series(data=np.array([1, 2, 3], dtype=np.int32))]
-        )
+        frame = _one_series_frame(1)
         with pytest.raises(ValueError, match="Codec has not been updated"):
             codec.encode(frame)
 
@@ -521,17 +527,10 @@ class TestCodec:
         """Should binary-decode a data variant response and synthesize variant=Data"""
         base = Codec(keys=[1], data_types=[sy.DataType.INT32])
         codec = _WSIteratorCodec(base)
-        frame = sy.Frame(
-            channels=[1],
-            series=[sy.Series(data=np.array([1, 2, 3], dtype=np.int32))],
-        )
-        encoded = bytearray(base.encode(frame, start_offset=1))
-        encoded[0] = 0xFF
-        msg = codec.decode(bytes(encoded), Message[_Response])
+        msg = codec.decode(_data_frame(base), Message[_Response])
         assert msg.payload is not None
         assert msg.payload.variant == _ResponseVariant.DATA
-        assert msg.payload.frame.keys == [1]
-        assert list(msg.payload.frame.series[0]) == [1, 2, 3]
+        _assert_one_series(msg.payload.frame, 1)
 
     def test_iterator_ws_codec_ack_response(self) -> None:
         """Should JSON-decode an ack variant response prefixed with the low-perf char"""
@@ -578,22 +577,16 @@ class TestCodec:
         # Initial state - both in sync
         encoder.update(keys=[1], data_types=[sy.DataType.INT32])
         decoder.update(keys=[1], data_types=[sy.DataType.INT32])
-        frame = sy.Frame(
-            channels=[1], series=[sy.Series(data=np.array([1, 2, 3], dtype=np.int32))]
-        )
+        frame = _one_series_frame(1)
         encoded = encoder.encode(frame)
         decoded = decoder.decode(encoded)
-        assert len(decoded.keys) == 1
-        assert decoded.keys[0] == 1
-        assert list(decoded.series[0]) == [1, 2, 3]
+        _assert_one_series(decoded, 1)
 
         # Decoder updates but encoder doesn't - should still work with old format
         decoder.update(keys=[2], data_types=[sy.DataType.INT64])
         encoded = encoder.encode(frame)
         decoded = decoder.decode(encoded)
-        assert len(decoded.keys) == 1
-        assert decoded.keys[0] == 1
-        assert list(decoded.series[0]) == [1, 2, 3]
+        _assert_one_series(decoded, 1)
 
         # Encoder updates - old frame should now fail
         encoder.update(keys=[2], data_types=[sy.DataType.INT64])
@@ -601,14 +594,10 @@ class TestCodec:
             encoder.encode(frame)
 
         # New frame with updated channel should work
-        frame2 = sy.Frame(
-            channels=[2], series=[sy.Series(data=np.array([1, 2, 3], dtype=np.int64))]
-        )
+        frame2 = _one_series_frame(2, np.int64)
         encoded2 = encoder.encode(frame2)
         decoded2 = decoder.decode(encoded2)
-        assert len(decoded2.keys) == 1
-        assert decoded2.keys[0] == 2
-        assert list(decoded2.series[0]) == [1, 2, 3]
+        _assert_one_series(decoded2, 2)
 
     def test_writer_ws_codec_response(self) -> None:
         """Should JSON-decode a writer response prefixed with the low-perf char"""
@@ -617,7 +606,7 @@ class TestCodec:
             type="data",
             payload=WriterResponse(
                 command=WriterCommand.COMMIT,
-                end=sy.TimeStamp(5),
+                end=sy.Timestamp(5),
                 err=ExceptionPayload(type=None, data=None),
                 authorized=True,
             ),
@@ -628,21 +617,15 @@ class TestCodec:
         )
         assert decoded.payload is not None
         assert decoded.payload.command == WriterCommand.COMMIT
-        assert decoded.payload.end == sy.TimeStamp(5)
+        assert decoded.payload.end == sy.Timestamp(5)
 
     def test_writer_ws_codec_rejects_data_frame(self) -> None:
         """Should fail on a high-performance data frame, which the Core never sends
         on the writer response stream"""
         base = Codec(keys=[1], data_types=[sy.DataType.INT32])
         codec = _WSWriterCodec(base)
-        frame = sy.Frame(
-            channels=[1],
-            series=[sy.Series(data=np.array([1, 2, 3], dtype=np.int32))],
-        )
-        encoded = bytearray(base.encode(frame, start_offset=1))
-        encoded[0] = 0xFF
         with pytest.raises(ValueError, match="writer response stream"):
-            codec.decode(bytes(encoded), Message[WriterResponse])
+            codec.decode(_data_frame(base), Message[WriterResponse])
 
 
 _VECTORS_PATH = (

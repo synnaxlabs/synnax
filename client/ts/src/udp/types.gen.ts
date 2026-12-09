@@ -13,8 +13,8 @@ import { caseconv, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { bus } from "@/bus";
+import { channel } from "@/channel";
 import { device } from "@/device";
-import { icd } from "@/icd";
 import { task } from "@/task";
 
 /** Remote is the address that a UDP device sends datagrams to. */
@@ -28,13 +28,13 @@ export interface Remote extends z.infer<typeof remoteZ> {}
 
 export const readConfigZ = task.persistConfigZ.extend({
   device: device.keyZ.default(""),
-  entries: icd.readEntryZ.array().default(() => []),
+  entries: bus.readEntryZ.array().default(() => []),
 });
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}
 
 export const writeConfigZ = task.startConfigZ.extend({
   device: device.keyZ.default(""),
-  targets: icd.writeTargetZ.array().default(() => []),
+  targets: bus.writeTargetZ.array().default(() => []),
 });
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
@@ -57,5 +57,11 @@ export const propertiesZ = z.object({
   read: caseconv.preserveKeys(
     z.record(z.string(), bus.readChannelsZ).default(() => ({})),
   ),
+  /**
+   * write holds the command channel that deploying write tasks made for each bound
+   * field, keyed by the key of the write target and the key of the field joined as
+   * <target>#<field>. The next deploy reuses them.
+   */
+  write: caseconv.preserveKeys(z.record(z.string(), channel.keyZ).default(() => ({}))),
 });
 export interface Properties extends z.infer<typeof propertiesZ> {}
