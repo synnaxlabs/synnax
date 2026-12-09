@@ -27,7 +27,7 @@ import (
 	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 )
@@ -39,7 +39,7 @@ var _ = Describe("HTTP cut", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		probe := testutil.NewNode(ctx)
-		rackKey = MustOpenContext(svctestutil.OpenLayer(ctx, probe)).Rack.EmbeddedKey
+		rackKey = MustOpenContext(svclayer.Open(ctx, probe)).Rack.EmbeddedKey
 		node = testutil.NewNode(ctx)
 		markApplied(
 			ctx,
@@ -67,7 +67,7 @@ var _ = Describe("HTTP cut", func() {
 	It("Should move a legacy HTTP device into the server table", func(
 		ctx SpecContext,
 	) {
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 
 		var s server.Server
 		Expect(layer.HTTP.Servers.NewRetrieve().
@@ -125,7 +125,7 @@ var _ = Describe("HTTP cut", func() {
 			every,
 		)).To(Succeed())
 
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 
 		objects := func(key policy.Key) []resource.ID {
 			GinkgoHelper()
