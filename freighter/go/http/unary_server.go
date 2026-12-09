@@ -103,6 +103,9 @@ type unaryServer[RQ, RS freighter.Payload] struct {
 	bodyLimit int64
 	// responseTypes holds the content type of each response encoder, in order.
 	responseTypes []string
+	// contentTypeHeaders holds the Content-Type header value of each response encoder,
+	// in order. Every response shares them, so nothing may change one in place.
+	contentTypeHeaders [][]string
 }
 
 // Report describes the unary server's protocol and the content types it accepts on
@@ -324,33 +327,21 @@ func (s *unaryServer[RQ, RS]) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Req
 		w.WriteHeader(nethttp.StatusUnsupportedMediaType)
 		return
 	}
-	encoder, ok := s.negotiateEncoder(r.Header.Values(headerAccept))
+	i, ok := s.negotiateEncoder(r.Header.Values(headerAccept))
 	if !ok {
 		w.WriteHeader(nethttp.StatusNotAcceptable)
 		return
 	}
 	call := &unaryCall[RQ, RS]{server: s, w: w, r: r, decoder: decoder}
 	oCtx, err := s.Exec(parseRequest(r, address.Address(r.URL.Path), false), call)
-	res, handled := call.res, call.handled
-	if errors.Is(err, context.Canceled) && r.Context().Err() != nil {
-		err = freighter.ErrInterrupted
-	}
-	// A middleware can fail after the handler succeeds. No encoder then receives res,
-	// so nothing else releases what it holds.
-	if closer, ok := any(res).(io.Closer); ok && handled && err != nil {
-		err = errors.Combine(err, closer.Close())
-	}
-	if _, ok := errors.AsType[*nethttp.MaxBytesError](err); ok {
-		w.WriteHeader(nethttp.StatusRequestEntityTooLarge)
+	res := call.res
+	if err != nil && s.writeCallError(w, r, err, res, call.handled) {
 		return
 	}
-	fErr := s.errs.Encode(err, false)
-	if fErr.Type != errors.TypeNil {
-		s.writeHTTPError(w, fErr)
-		return
-	}
-	setResponseHeaders(w.Header(), oCtx)
-	w.Header().Set(headerContentType, encoder.ContentType())
+	h := w.Header()
+	setResponseHeaders(h, oCtx)
+	h[headerContentType] = s.contentTypeHeaders[i]
+	encoder := s.responseEncoders[i]
 	if s.streaming {
 		s.stream(w, r, encoder, res)
 		return
@@ -384,6 +375,10 @@ func (c *unaryCall[RQ, RS]) Finalize(ctx freighter.Context) (freighter.Context, 
 	c.handled = err == nil
 	return oCtx, err
 }
+
+// minDeclaredContentLength is the size of the buffer that net/http fills before it
+// sends a response. net/http sets the Content-Length of a smaller body itself.
+const minDeclaredContentLength = 2048
 
 // initialBodyBuffer is the most that readBody allocates before bytes arrive, so a
 // client cannot make the Core hold a large buffer with only a Content-Length header.
@@ -446,7 +441,10 @@ func (s *unaryServer[RQ, RS]) write(
 		s.writeHTTPError(w, s.errs.Encode(err, false))
 		return
 	}
-	w.Header().Set(headerContentLength, strconv.Itoa(buf.Len()))
+	// net/http sets the length of a body that fits its write buffer.
+	if buf.Len() >= minDeclaredContentLength {
+		w.Header().Set(headerContentLength, strconv.Itoa(buf.Len()))
+	}
 	if _, err := w.Write(buf.Bytes()); err != nil {
 		s.L.Debug("failed to write response", zap.Error(err))
 	}
@@ -529,14 +527,44 @@ func (s *unaryServer[RQ, RS]) writeHTTPError(
 	}
 }
 
-func (s *unaryServer[RQ, RS]) negotiateEncoder(accept []string) (http.Encoder, bool) {
+// negotiateEncoder returns the index of the response encoder that accept picks.
+func (s *unaryServer[RQ, RS]) negotiateEncoder(accept []string) (int, bool) {
 	matched := http.Negotiate(accept, s.responseTypes, http.AcceptsMediaType)
-	for _, e := range s.responseEncoders {
-		if e.ContentType() == matched {
-			return e, true
+	for i, t := range s.responseTypes {
+		if t == matched {
+			return i, true
 		}
 	}
-	return nil, false
+	return 0, false
+}
+
+// writeCallError writes the response to a call that failed with err. It returns false
+// when err encodes as no error, so the call succeeds.
+func (s *unaryServer[RQ, RS]) writeCallError(
+	w nethttp.ResponseWriter,
+	r *nethttp.Request,
+	err error,
+	res RS,
+	handled bool,
+) bool {
+	if errors.Is(err, context.Canceled) && r.Context().Err() != nil {
+		err = freighter.ErrInterrupted
+	}
+	// A middleware can fail after the handler succeeds. No encoder then receives res,
+	// so nothing else releases what it holds.
+	if closer, ok := any(res).(io.Closer); ok && handled {
+		err = errors.Combine(err, closer.Close())
+	}
+	if _, ok := errors.AsType[*nethttp.MaxBytesError](err); ok {
+		w.WriteHeader(nethttp.StatusRequestEntityTooLarge)
+		return true
+	}
+	fErr := s.errs.Encode(err, false)
+	if fErr.Type == errors.TypeNil {
+		return false
+	}
+	s.writeHTTPError(w, fErr)
+	return true
 }
 
 // requestAcceptsGzip reports whether the Accept-Encoding of r accepts gzip. A request
