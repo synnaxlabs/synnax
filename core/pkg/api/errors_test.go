@@ -111,6 +111,10 @@ var _ = Describe("NewErrorCodec", func() {
 			Type: "sy.validation.account_linked",
 			Data: "provider account is linked to another user",
 		}),
+		Entry("overlap", errors.Payload{
+			Type: "sy.validation.overlap",
+			Data: "write overlaps with existing data in database",
+		}),
 	)
 	It(
 		"Should encode a refused writer subject of one channel as subject taken",

@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/purge"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/cmd/update"
@@ -29,9 +30,15 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+func execute(opts start.Options) {
+	if err := NewCmd(opts).Execute(); err != nil {
+		os.Exit(exit.Code(err))
+	}
+}
+
 // NewCmd returns the root synnax command with all of its subcommands. It binds the
-// root flags to viper.
-func NewCmd() *cobra.Command {
+// root flags to viper. The start command uses opts.
+func NewCmd(opts start.Options) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "synnax",
 		Short: "The telemetry engine for operating large scale hardware systems with ease",
@@ -52,7 +59,7 @@ func NewCmd() *cobra.Command {
 	root.AddCommand(
 		version.NewCmd(),
 		cert.NewCmd(),
-		start.NewCmd(),
+		start.NewCmd(opts),
 		update.NewCmd(release.DefaultConfig),
 		purge.NewCmd(),
 	)
