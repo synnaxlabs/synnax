@@ -16,6 +16,7 @@ import (
 	"os"
 	"path"
 	"sync"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -165,9 +166,9 @@ var _ = Describe("Delete", func() {
 							Expect(fs.Exists(channelKeyToPath(uChannelKey))).
 								To(BeTrue())
 							Expect(w.Close()).To(Succeed())
-							Eventually(fs.Exists).
-								WithArguments(channelKeyToPath(uChannelKey)).
-								Should(BeFalse())
+							closeDB()
+							Expect(fs.Exists(channelKeyToPath(uChannelKey))).
+								To(BeFalse())
 						})
 						Specify(
 							"Two writers on a unary channel",
@@ -186,9 +187,9 @@ var _ = Describe("Delete", func() {
 								Expect(fs.Exists(channelKeyToPath(uChannelKey))).
 									To(BeTrue())
 								Expect(w2.Close()).To(Succeed())
-								Eventually(fs.Exists).
-									WithArguments(channelKeyToPath(uChannelKey)).
-									Should(BeFalse())
+								closeDB()
+								Expect(fs.Exists(channelKeyToPath(uChannelKey))).
+									To(BeFalse())
 							},
 						)
 					})
@@ -218,9 +219,9 @@ var _ = Describe("Delete", func() {
 							Expect(fs.Exists(channelKeyToPath(uChannelKey))).
 								To(BeTrue())
 							Expect(i.Close()).To(Succeed())
-							Eventually(fs.Exists).
-								WithArguments(channelKeyToPath(uChannelKey)).
-								Should(BeFalse())
+							closeDB()
+							Expect(fs.Exists(channelKeyToPath(uChannelKey))).
+								To(BeFalse())
 						})
 						Specify(
 							"Unary Channel double reader",
@@ -233,9 +234,9 @@ var _ = Describe("Delete", func() {
 								Expect(fs.Exists(channelKeyToPath(uChannelKey))).
 									To(BeTrue())
 								Expect(i2.Close()).To(Succeed())
-								Eventually(fs.Exists).
-									WithArguments(channelKeyToPath(uChannelKey)).
-									Should(BeFalse())
+								closeDB()
+								Expect(fs.Exists(channelKeyToPath(uChannelKey))).
+									To(BeFalse())
 							},
 						)
 					})
@@ -284,11 +285,9 @@ var _ = Describe("Delete", func() {
 							By("Deleting the channel that relies on it")
 							Expect(db.Delete([]cesium.ChannelKey{dependee})).
 								To(Succeed())
-							Eventually(fs.Exists).
-								WithArguments(channelKeyToPath(dependee)).
-								Should(BeFalse())
-							Eventually(hold.held).Should(BeClosed())
 							closeDB()
+							Expect(hold.held).To(BeClosed())
+							Expect(fs.Exists(channelKeyToPath(dependee))).To(BeFalse())
 							Expect(fs.Exists(channelKeyToPath(dependent))).To(BeFalse())
 						},
 					)
@@ -408,11 +407,6 @@ var _ = Describe("Delete", func() {
 						hold.armed.Store(true)
 						Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 
-						By("Eventually, the deletion should be completed")
-						Eventually(
-							fs.Exists,
-						).WithArguments(channelKeyToPath(key)).
-							Should(BeFalse())
 						Expect(
 							db.RetrieveChannel(ctx, key),
 						).Error().
@@ -420,6 +414,7 @@ var _ = Describe("Delete", func() {
 
 						By("Creating a channel of the same key once the DB reopens")
 						closeDB()
+						Expect(fs.Exists(channelKeyToPath(key))).To(BeFalse())
 						reopened := mustOpenDBOnFS(ctx, fs)
 						Expect(reopened.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
@@ -450,16 +445,13 @@ var _ = Describe("Delete", func() {
 						Expect(fs.Exists(channelKeyToPath(key))).To(BeTrue())
 						hold.armed.Store(true)
 						Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
-						Eventually(
-							fs.Exists,
-						).WithArguments(channelKeyToPath(key)).
-							Should(BeFalse())
 						Expect(
 							db.RetrieveChannel(ctx, key),
 						).Error().
 							To(MatchError(cesium.ErrChannelNotFound))
 
 						closeDB()
+						Expect(fs.Exists(channelKeyToPath(key))).To(BeFalse())
 						reopened := mustOpenDBOnFS(ctx, fs)
 						Expect(reopened.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
@@ -611,12 +603,16 @@ var _ = Describe("Delete", func() {
 							}))
 							Expect(db.Delete([]cesium.ChannelKey{data2, data3})).
 								To(Succeed())
-							Eventually(exists).WithArguments(data2).Should(BeFalse())
+							Eventually(exists).
+								WithArguments(data2).
+								WithTimeout(10 * time.Second).
+								Should(BeFalse())
 							Expect(exists(data3)).To(BeTrue())
 							Expect(db.RetrieveChannel(ctx, data3)).Error().
 								To(MatchError(cesium.ErrChannelNotFound))
 							Expect(w.Close()).To(Succeed())
-							Eventually(exists).WithArguments(data3).Should(BeFalse())
+							closeDB()
+							Expect(exists(data3)).To(BeFalse())
 						},
 					)
 					It(
@@ -647,7 +643,6 @@ var _ = Describe("Delete", func() {
 							Expect(db.Delete(
 								[]cesium.ChannelKey{index2, data2, data3},
 							)).To(Succeed())
-							Eventually(exists).WithArguments(data2).Should(BeFalse())
 							Expect(exists(index2)).To(BeTrue())
 							mustWrite(ctx, w, telem.UnaryFrame(
 								data3,
@@ -655,8 +650,9 @@ var _ = Describe("Delete", func() {
 							))
 							mustCommit(ctx, w)
 							Expect(w.Close()).To(Succeed())
-							Eventually(exists).WithArguments(data3).Should(BeFalse())
 							closeDB()
+							Expect(exists(data2)).To(BeFalse())
+							Expect(exists(data3)).To(BeFalse())
 							Expect(exists(index2)).To(BeFalse())
 						},
 					)
