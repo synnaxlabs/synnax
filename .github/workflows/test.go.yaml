@@ -17,7 +17,9 @@ on:
         required: true
         type: string
       ginkgo_flags:
-        description: Additional flags to pass to Ginkgo (e.g., --label-filter)
+        description:
+          Additional flags for ginkgo run, such as --label-filter. The suites build
+          before the run, so a build flag here has no effect.
         required: false
         type: string
         default: ""
@@ -472,7 +474,8 @@ jobs:
       SUITE:
         "{{if or .TestGoFiles .XTestGoFiles}}.{{slice .ImportPath (len
         .Module.Path)}}{{end}}"
-    timeout-minutes: 180
+    # The build and the specs each have a step timeout, and this holds both.
+    timeout-minutes: 240
     steps:
       # The matrix holds four shards, so a larger count would skip suites.
       - name: Check the shard count
@@ -626,6 +629,7 @@ jobs:
       - name: Build the Ginkgo suites
         id: build
         if: ${{ !inputs.warm }}
+        timeout-minutes: 150
         shell: bash
         env:
           FLAGS:
@@ -651,7 +655,7 @@ jobs:
       # A suite that fails to build fails the job, and the suites that built still run.
       - name: Test
         if: ${{ !cancelled() && steps.build.outputs.suites != '' }}
-        timeout-minutes: 150
+        timeout-minutes: 75
         shell: bash
         env:
           FLAGS:
@@ -677,7 +681,7 @@ jobs:
             flags+=(--fail-on-empty)
           fi
           go tool ginkgo "${flags[@]}" --randomize-suites \
-            --keep-going --trace --timeout=2h --github-output \
+            --keep-going --trace --timeout=1h --github-output \
             "${suites[@]}"
           [[ $FILTERED == true ]] || exit 0
           mkdir -p "$(dirname "$COUNT")"
