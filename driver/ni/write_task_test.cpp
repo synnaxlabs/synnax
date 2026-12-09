@@ -919,8 +919,8 @@ TEST(WriteTaskConfigTest, testClockedTaskConfiguresSampleClock) {
 TEST(WriteTaskConfigTest, testClockedApplyPutsRateErrorOnExecutionRate) {
     auto api = std::make_shared<RejectingAPI>();
     api->error_text = "Requested value is not a supported value for this "
-                        "property.\n\nProperty: DAQmx_SampClk_Rate\nRequested Value: "
-                        "2.0e6\nMaximum Value: 1.0e6\nMinimum Value: 1.0\n";
+                      "property.\n\nProperty: DAQmx_SampClk_Rate\nRequested Value: "
+                      "2.0e6\nMaximum Value: 1.0e6\nMinimum Value: 1.0\n";
     const auto err = two_output_config(x::telem::Rate(2e6))
                          .apply(std::make_shared<daqmx::SugaredAPI>(api), nullptr, {});
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
