@@ -15,6 +15,10 @@
 #include <utility>
 #include <vector>
 
+#include <sys/socket.h>
+#include <sys/types.h>
+#include <unistd.h>
+
 #include "client/cpp/can/bus/types.gen.h"
 #include "x/cpp/errors/errors.h"
 
@@ -29,6 +33,14 @@ namespace driver::can::socketcan {
 /// when the kernel does not answer.
 std::pair<std::optional<Link>, x::errors::Error> link(const std::string &name);
 
+/// @brief Calls are the kernel calls that open and its socket make. Specs replace them
+/// to reach failures that a working interface does not give.
+struct Calls {
+    int (*setsockopt)(int, int, int, const void *, socklen_t) = ::setsockopt;
+    int (*bind)(int, const sockaddr *, socklen_t) = ::bind;
+    ssize_t (*write)(int, const void *, size_t) = ::write;
+};
+
 /// @brief opens a raw SocketCAN socket on the interface of props, after check passes
 /// on the interface. Each read gives one frame and the time at which the kernel
 /// received it, and each write sends one frame, in the layout of frame.h.
@@ -37,6 +49,9 @@ std::pair<std::optional<Link>, x::errors::Error> link(const std::string &name);
 /// @returns the errors of check, and transport::CONFIG_ERROR when the kernel has no
 /// CAN support. A read returns transport::UNREACHABLE_ERROR when the interface goes
 /// down, goes bus-off, or is removed.
-std::pair<std::unique_ptr<transport::Transport>, x::errors::Error>
-open(const synnax::can::bus::Bus &props, const std::vector<Filter> &filters);
+std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> open(
+    const synnax::can::bus::Bus &props,
+    const std::vector<Filter> &filters,
+    const Calls &calls = {}
+);
 }
