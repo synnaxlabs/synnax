@@ -15,6 +15,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"flag"
 	"fmt"
 	"log"
@@ -65,37 +66,8 @@ func run(
 	certFile string,
 	grpcFirst bool,
 ) error {
-	fs := xfs.NewMem()
-	ca, err := cert.NewFactory(cert.FactoryConfig{
-		FS:    fs,
-		Hosts: []address.Address{addr},
-	})
+	tlsConfig, err := newTLSConfig(addr, certFile)
 	if err != nil {
-		return err
-	}
-	if err = errors.Combine(ca.CreateCAPair(), ca.CreateNodePair()); err != nil {
-		return err
-	}
-	prov, err := security.NewProvider(security.ProviderConfig{
-		FS:       fs,
-		Insecure: new(false),
-	})
-	if err != nil {
-		return err
-	}
-	src, err := auto.NewSource(ca, addr)
-	if err != nil {
-		return err
-	}
-	loader, err := cert.NewLoader(cert.LoaderConfig{FS: fs})
-	if err != nil {
-		return err
-	}
-	anchors, err := loader.TrustAnchorsPEM()
-	if err != nil {
-		return err
-	}
-	if err = os.WriteFile(certFile, anchors, 0o600); err != nil {
 		return err
 	}
 	router, err := fhttp.NewRouter(
@@ -116,7 +88,7 @@ func run(
 		branches[0], branches[1] = branches[1], branches[0]
 	}
 	srv, err := server.Serve(server.Config{
-		Listeners: []server.Listener{{Address: addr, TLS: prov.TLSConfigFor(src)}},
+		Listeners: []server.Listener{{Address: addr, TLS: tlsConfig}},
 		Security:  server.SecurityConfig{Insecure: new(false)},
 		Branches:  branches,
 	})
@@ -126,4 +98,43 @@ func run(
 	fmt.Println("ready")
 	<-ctx.Done()
 	return srv.Close()
+}
+
+// newTLSConfig makes a CA and a node certificate for addr in memory and writes the PEM
+// trust anchor to certFile.
+func newTLSConfig(addr address.Address, certFile string) (*tls.Config, error) {
+	fs := xfs.NewMem()
+	ca, err := cert.NewFactory(cert.FactoryConfig{
+		FS:    fs,
+		Hosts: []address.Address{addr},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err = errors.Combine(ca.CreateCAPair(), ca.CreateNodePair()); err != nil {
+		return nil, err
+	}
+	prov, err := security.NewProvider(security.ProviderConfig{
+		FS:       fs,
+		Insecure: new(false),
+	})
+	if err != nil {
+		return nil, err
+	}
+	src, err := auto.NewSource(ca, addr)
+	if err != nil {
+		return nil, err
+	}
+	loader, err := cert.NewLoader(cert.LoaderConfig{FS: fs})
+	if err != nil {
+		return nil, err
+	}
+	anchors, err := loader.TrustAnchorsPEM()
+	if err != nil {
+		return nil, err
+	}
+	if err = os.WriteFile(certFile, anchors, 0o600); err != nil {
+		return nil, err
+	}
+	return prov.TLSConfigFor(src), nil
 }
