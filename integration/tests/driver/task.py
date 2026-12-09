@@ -869,9 +869,7 @@ class TaskCase[TaskT: Task](TestCase):
     """Base class for driver task lifecycle tests.
 
     Provides setup/cleanup, channel key extraction, and generic assertions.
-    Subclasses must set task_name, and device_name unless they override
-    retrieve_device. They implement create, or create_task when the task reads no
-    device.
+    Subclasses set task_name and implement create_task.
     """
 
     task_name: str
@@ -883,31 +881,9 @@ class TaskCase[TaskT: Task](TestCase):
     COMMAND_TIMEOUT: sy.TimeSpan = 5 * sy.TimeSpan.SECOND
     """How long a start or stop waits for the Driver to acknowledge it."""
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> TaskT:
-        """Create the protocol-specific task on device. A subclass overrides this or
-        create_task."""
-        raise NotImplementedError
-
+    @abstractmethod
     def create_task(self) -> TaskT:
-        """Create the task that the test runs, through create with the device that
-        retrieve_device returns."""
-        return self.create(
-            device=self.retrieve_device(),
-            task_name=self.task_name,
-            sample_rate=self.SAMPLE_RATE,
-            stream_rate=self.STREAM_RATE,
-        )
-
-    def retrieve_device(self) -> sy.Device:
-        """Return the device that the task reads from or writes to."""
-        return self.client.devices.retrieve(name=self.device_name)
+        """Create the task that the test runs."""
 
     def setup(self) -> None:
         """Create and configure task."""
@@ -984,21 +960,6 @@ class TaskCase[TaskT: Task](TestCase):
         except sy.NotFoundError:
             return
         raise AssertionError(f"Task {task_key} still exists after deletion")
-
-    def assert_device_exists(self, *, device_key: str) -> sy.Device:
-        """Assert that a device exists in Synnax."""
-        try:
-            return self.client.devices.retrieve(key=device_key)
-        except sy.NotFoundError as e:
-            raise AssertionError(f"Device {device_key} does not exist") from e
-
-    def assert_device_deleted(self, *, device_key: str) -> None:
-        """Assert that a device has been deleted from Synnax."""
-        try:
-            device = self.client.devices.retrieve(key=device_key)
-        except sy.NotFoundError:
-            return
-        raise AssertionError(f"Device '{device.name}' still exists after deletion")
 
 
 class ReadTaskCase[ReadTaskT: ReadTask](TaskCase[ReadTaskT]):

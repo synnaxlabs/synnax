@@ -36,7 +36,7 @@ def _rack_records(client: sy.Synnax) -> list[_RackRecords]:
     """Returns the client of each type of record that stops the delete of its rack. A
     master deletes its slaves and a chassis its NI devices, so each comes first."""
     return [
-        client.devices,
+        client.can.buses,
         client.ethercat.masters,
         client.ethercat.slaves,
         client.http.servers,
@@ -63,7 +63,6 @@ class HardwareCase(TestCase):
     def __init__(self, **kwargs: Unpack[Config]) -> None:
         super().__init__(**kwargs)
         self._test_rack_keys: list[int] = []
-        self._test_device_keys: list[str] = []
         self._test_ni_device_keys: list[sy.ni.device.Key] = []
         self._test_opcua_server_keys: list[sy.opcua.server.Key] = []
         self._test_modbus_server_keys: list[sy.modbus.server.Key] = []
@@ -88,12 +87,6 @@ class HardwareCase(TestCase):
         self._test_rack_keys.append(rack.key)
         return rack
 
-    def create_test_devices(self, devices: list[sy.Device]) -> list[sy.Device]:
-        """Create devices that teardown deletes."""
-        created: list[sy.Device] = self.client.devices.create(devices)
-        self.track_test_devices(created)
-        return created
-
     def create_test_ni_devices(
         self, devices: list[sy.ni.device.Device]
     ) -> list[sy.ni.device.Device]:
@@ -109,10 +102,6 @@ class HardwareCase(TestCase):
         )
         self.track_test_icds([ic])
         return ic
-
-    def track_test_devices(self, devices: list[sy.Device]) -> None:
-        """Mark existing devices for deletion in teardown."""
-        self._test_device_keys.extend(d.key for d in devices)
 
     def track_test_opcua_servers(self, keys: list[sy.opcua.server.Key]) -> None:
         """Mark existing OPC UA servers for deletion in teardown."""
@@ -194,7 +183,7 @@ class HardwareCase(TestCase):
                 self._test_http_server_keys.clear()
 
     def teardown(self) -> None:
-        """Run the chained teardown, then delete tracked tasks, ICDs, devices, OPC UA,
+        """Run the chained teardown, then delete tracked tasks, ICDs, NI devices, OPC UA,
         Modbus, HTTP, and TCP servers, serial ports, CAN buses, UDP sockets, and racks.
 
         The deletions are server-side, so they run after the chain to stay out of
@@ -214,9 +203,7 @@ class HardwareCase(TestCase):
             with self._try_to("delete test ICDs"):
                 if self._test_icd_keys:
                     self.client.icds.delete(self._test_icd_keys)
-            with self._try_to("delete test devices"):
-                if self._test_device_keys:
-                    self.client.devices.delete(self._test_device_keys)
+            with self._try_to("delete test NI devices"):
                 if self._test_ni_device_keys:
                     self.client.ni.devices.delete(self._test_ni_device_keys)
             with self._try_to("delete test OPC UA servers"):

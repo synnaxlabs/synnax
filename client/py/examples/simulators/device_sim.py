@@ -35,7 +35,7 @@ class DeviceSim(Simulator):
     - host: network host the server binds to
     - port: TCP port the server listens on (used for readiness check)
     - startup_timeout: max time to wait for the server to accept connections
-    - device_name: name used for Synnax device registration
+    - device_name: name of the record that holds the sim in Synnax
     - channel_names: names of the Synnax channels that carry the device's data
     """
 
@@ -154,12 +154,6 @@ class DeviceSim(Simulator):
         if sys.platform != "win32":
             signal.signal(signal.SIGTERM, signal.SIG_DFL)
         asyncio.run(self._run_server())
-
-    @staticmethod
-    def create_device(client: sy.Synnax, rack_key: int) -> sy.device.Device:
-        """Returns the device of the sim on a rack. The client sets any secrets that
-        the device uses."""
-        raise NotImplementedError
 
     @abstractmethod
     async def _run_server(self) -> None:

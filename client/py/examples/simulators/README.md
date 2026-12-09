@@ -136,6 +136,7 @@ Extend `DeviceSim` for simulators that expose a network protocol endpoint:
 import synnax as sy
 from examples.simulators.device_sim import DeviceSim
 from synnax import modbus
+from x import net
 
 
 class MyDeviceSim(DeviceSim):
@@ -149,12 +150,13 @@ class MyDeviceSim(DeviceSim):
         ...
 
     @staticmethod
-    def create_device(client: sy.Synnax, rack_key: int) -> modbus.Device:
-        return modbus.Device(
-            host=MyDeviceSim.host,
-            port=MyDeviceSim.port,
+    def create_server(client: sy.Synnax, rack_key: int) -> modbus.server.Server:
+        return modbus.server.Server(
             name=MyDeviceSim.device_name,
             rack=rack_key,
+            connection=modbus.server.TCPConnection(
+                address=net.Address(host=MyDeviceSim.host, port=MyDeviceSim.port)
+            ),
         )
 ```
 
