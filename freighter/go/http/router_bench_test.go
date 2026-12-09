@@ -226,6 +226,30 @@ func BenchmarkStreamEcho(b *testing.B) {
 	reportLatency(b, latencies)
 }
 
+// postJSON posts body to url and reads the whole response.
+func postJSON(ctx context.Context, client *http.Client, url string, body []byte) error {
+	req, err := http.NewRequestWithContext(
+		ctx, http.MethodPost, url, bytes.NewReader(body),
+	)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	res, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(io.Discard, res.Body)
+	if err = errors.Combine(err, res.Body.Close()); err != nil {
+		return err
+	}
+	if res.StatusCode != http.StatusOK {
+		return errors.Newf("status %d", res.StatusCode)
+	}
+	return nil
+}
+
 // BenchmarkUnaryKeepAlive measures the round trip of a small unary request from
 // clients that reuse their connections, as the TypeScript and Python clients do.
 func BenchmarkUnaryKeepAlive(b *testing.B) {
@@ -259,27 +283,8 @@ func BenchmarkUnaryKeepAlive(b *testing.B) {
 				wg.Go(func() {
 					for range n {
 						start := time.Now()
-						req, err := http.NewRequestWithContext(
-							b.Context(), http.MethodPost, url, bytes.NewReader(body),
-						)
-						if err != nil {
+						if err := postJSON(b.Context(), client, url, body); err != nil {
 							b.Error(err)
-							return
-						}
-						req.Header.Set("Content-Type", "application/json")
-						req.Header.Set("Accept", "application/json")
-						res, err := client.Do(req)
-						if err != nil {
-							b.Error(err)
-							return
-						}
-						_, err = io.Copy(io.Discard, res.Body)
-						if err = errors.Combine(err, res.Body.Close()); err != nil {
-							b.Error(err)
-							return
-						}
-						if res.StatusCode != http.StatusOK {
-							b.Errorf("status %d", res.StatusCode)
 							return
 						}
 						latencies[c] = append(latencies[c], time.Since(start))
