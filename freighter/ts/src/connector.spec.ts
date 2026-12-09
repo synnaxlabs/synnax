@@ -101,8 +101,8 @@ describe("trustCA", () => {
       {
         key: readFileSync(join(dir, "server.key")),
         cert: readFileSync(join(dir, "server.crt")),
-        // The server picks HTTP/2 when the client offers it, as a proxy in front of
-        // the Core can. This server serves only HTTP/1.1.
+        // The server picks HTTP/2 when the client offers it, as a proxy in front of the
+        // Core can. This server serves only HTTP/1.1.
         ALPNProtocols: ["h2", "http/1.1"],
       },
       (req, res) => {
