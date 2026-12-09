@@ -30,6 +30,7 @@ cc_library(
         "//x/cpp/breaker",
         "//x/cpp/control",
         "//x/cpp/defer",
+        "//x/cpp/queue",
         "//x/cpp/telem",
         "//x/cpp/thread",
     ],

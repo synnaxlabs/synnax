@@ -31,6 +31,7 @@
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/queue/spsc.h"
 #include "x/cpp/thread/thread.h"
 
 #include "driver/bypass/outage.h"
@@ -131,6 +132,7 @@ class Forwarder {
     static constexpr size_t MAX_SPENT_BYTES = size_t{512} * 1024;
     /// @brief how long the forwarder thread polls for an op before it sleeps. It polls
     /// only while ops come closer together than this.
+    static constexpr size_t INBOX_SIZE = 1024;
     static constexpr std::chrono::nanoseconds SPIN = std::chrono::microseconds(50);
     /// @brief the longest time the Core may take to send what the queue holds before a
     /// write waits.
@@ -181,6 +183,15 @@ class Forwarder {
     std::mutex mu;
     std::condition_variable cv;
     std::deque<Entry> queue;
+    /// @brief ops that writes queue without mu while the Core writer is open. The
+    /// forwarder thread moves them into queue.
+    x::queue::SPSC<Entry> inbox{INBOX_SIZE};
+    /// @brief ops that writes queue under mu, after the ops of inbox.
+    std::deque<Entry> overflow;
+    /// @brief true while overflow holds ops, so writes keep their order.
+    std::atomic<bool> overflowing = false;
+    /// @brief true once err is set.
+    std::atomic<bool> failed = false;
     /// @brief frames that went to the Core, which the task thread reuses. The task
     /// thread then allocates and frees its frames, and it alone counts the references
     /// to the series buffers it shares with its caller.
@@ -206,7 +217,7 @@ class Forwarder {
     /// @brief true once a write waits for space in the budget, until report() reads it.
     std::atomic<bool> waited = false;
     /// @brief true while the forwarder thread waits for an op.
-    bool idle = false;
+    std::atomic<bool> idle = false;
     /// @brief the open Core writer, which close() cancels at the drain deadline.
     ::driver::pipeline::Writer *current = nullptr;
     /// @brief ends the Core open in progress, which close() cancels at the drain
@@ -294,8 +305,9 @@ class Forwarder {
             this->unpaced_ops.fetch_add(1, std::memory_order_relaxed);
         this->queue_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
         this->queue_ops.fetch_add(1, std::memory_order_relaxed);
-        this->queue.push_back(std::move(entry));
-        return this->idle;
+        this->overflow.push_back(std::move(entry));
+        this->overflowing.store(true, std::memory_order_relaxed);
+        return this->idle.load();
     }
 
     [[nodiscard]] std::chrono::steady_clock::time_point deadline() const {
@@ -406,13 +418,16 @@ class Forwarder {
             }
             if (!this->spent.empty())
                 this->has_spent.store(true, std::memory_order_relaxed);
+            this->collect();
             if (this->queue.empty() && !this->closing) {
                 if (this->pacing) this->paced.notify_all();
-                this->idle = true;
+                this->idle.store(true);
                 this->cv.wait(lock, [this] {
-                    return this->closing || !this->queue.empty();
+                    return this->closing || !this->inbox.empty() ||
+                           !this->overflow.empty();
                 });
-                this->idle = false;
+                this->idle.store(false);
+                this->collect();
             }
             if (!this->queue.empty() && !this->expired()) {
                 this->batch.swap(this->queue);
@@ -421,6 +436,20 @@ class Forwarder {
         }
         this->sent.clear();
         return taken;
+    }
+
+    /// @brief moves the ops of inbox, then those of overflow, into queue. Requires mu.
+    void collect() {
+        Entry entry;
+        while (this->inbox.try_pop(entry))
+            this->queue.push_back(std::move(entry));
+        if (this->overflow.empty()) return;
+        while (this->inbox.try_pop(entry))
+            this->queue.push_back(std::move(entry));
+        for (auto &e: this->overflow)
+            this->queue.push_back(std::move(e));
+        this->overflow.clear();
+        this->overflowing.store(false, std::memory_order_relaxed);
     }
 
     /// @brief puts the ops of batch that were not sent back at the front of the queue.
@@ -452,6 +481,7 @@ class Forwarder {
     /// @brief drops every waiting frame and counts it under cause.
     void drop_queue(size_t Drops::*cause) {
         std::lock_guard lock(this->mu);
+        this->collect();
         for (const auto &entry: this->queue)
             if (std::holds_alternative<x::telem::Frame>(entry.op))
                 ++(this->drops.*cause);
@@ -512,6 +542,7 @@ class Forwarder {
         {
             std::lock_guard lock(this->mu);
             this->err = err;
+            this->failed = true;
         }
         this->drop_queue(&Drops::failed);
         this->settle();
@@ -658,6 +689,27 @@ class Forwarder {
             });
             if (!reserved && this->interrupted && this->reachable)
                 reserved = this->budget->reserve(bytes, true);
+        }
+        if (reserved && this->reachable.load() &&
+            !this->overflowing.load(std::memory_order_relaxed) &&
+            !this->failed.load(std::memory_order_relaxed) &&
+            this->inbox.size() < this->inbox.capacity()) {
+            const auto now = std::chrono::steady_clock::now();
+            this->gap.store(
+                (now - this->last_queued).count(),
+                std::memory_order_relaxed
+            );
+            this->last_queued = now;
+            if (this->backlog_ops.load(std::memory_order_relaxed) > 0)
+                this->unpaced_ops.fetch_add(1, std::memory_order_relaxed);
+            this->queue_bytes.fetch_add(bytes, std::memory_order_relaxed);
+            this->queue_ops.fetch_add(1, std::memory_order_relaxed);
+            this->inbox.push({.op = std::move(fr), .bytes = bytes});
+            if (this->idle.load()) {
+                { std::lock_guard lock(this->mu); }
+                this->cv.notify_one();
+            }
+            return x::errors::NIL;
         }
         bool wake = false;
         size_t logged_drops = 0;
