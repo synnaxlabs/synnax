@@ -336,6 +336,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       const { picker } = await openCreateModal();
       await loadSVG(picker);
       addItem("part");
+      await awaitTextEditingElement();
       await expectPart("Part 1");
       expect(within(getInspector()).getByText("0 shapes")).toBeDefined();
       expect(getTreeItem("Part 1").getAttribute("aria-selected")).toBe("true");
@@ -349,6 +350,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         target: { value: uniqueName("colored_symbol") },
       });
       addItem("part");
+      await awaitTextEditingElement();
       await expectPart("Part 1");
       fireEvent.click(
         (await openPaint("Stroke")).getByRole("menuitem", { name: "Color" }),
@@ -404,6 +406,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         target: { value: uniqueName("moving_symbol") },
       });
       addItem("part");
+      await awaitTextEditingElement();
       await expectPart("Part 1");
       return createKey;
     };
@@ -672,6 +675,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       const handle = await renderEditor(symbol.key, grp.key);
       await waitFor(() => expect(findNameInput().value).toBe(symbol.name));
       addItem("part");
+      await awaitTextEditingElement();
       await expectPart("Part 1");
       return { symbol, handle };
     };
@@ -1582,6 +1586,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
     it("adds a state that the strip can pick", async () => {
       await openPainted({ states: [createState()] });
       addItem("state");
+      await awaitTextEditingElement();
       await pickState("State 2");
       expect(
         await within(getStateStrip()).findByRole("button", { name: "State State 2" }),
@@ -2792,6 +2797,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         return item;
       });
       fireEvent.click(make);
+      await awaitTextEditingElement();
       await expectPart("B");
       fireEvent.click(findButton("Save"));
       await waitFor(async () =>
@@ -2806,6 +2812,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await clickShape("#c");
       await expectHeading("C");
       pressGroup();
+      await awaitTextEditingElement();
       await expectPart("C");
       fireEvent.click(findButton("Save"));
       await waitFor(async () =>
@@ -2824,6 +2831,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await clickShape("circle");
       await expectHeading("Circle 1");
       pressGroup();
+      await awaitTextEditingElement();
       await expectPart("Circle 1");
       fireEvent.click(findButton("Save"));
       await waitFor(async () => {
