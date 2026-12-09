@@ -28,11 +28,27 @@ type Committed struct {
 	TailCRC uint32
 }
 
-// Reader reads and checks stream bytes of segments. It keeps the last block that it
-// checked until Reset, so a later read inside that block reads no bytes again. It is
-// not safe for concurrent use.
+// Reader reads and checks stream bytes of segments. It holds the last block that it
+// read for part of a block until Reset, so a later read inside that block reads no
+// bytes again. With a cache in use, a probe takes its full block from the cache when
+// the cache holds it, and adds the block once it checks it. A probe is a read inside
+// one block that does not go on from the last read of the reader. Other reads, such as
+// scans, read past the cache. A Reader is not safe for concurrent use.
 type Reader struct {
+	cache *Cache
+	// cacheOff is true while probes read past the cache.
+	cacheOff bool
+	// end is where the last read ended: its segment, and the stream offset after it.
+	end struct {
+		id  uint64
+		off int64
+	}
+	// buf is what the next read from the disk fills, or nil until the reader needs one.
+	buf []byte
+	// block holds the checked bytes that held names: buf, or the bytes of cached.
 	block []byte
+	// cached is the block of the cache that the reader holds, or nil.
+	cached *block
 	// held names the checked bytes of block: their segment, the stream offset of the
 	// block, and their size. size is zero when block holds none.
 	held struct {
@@ -41,10 +57,15 @@ type Reader struct {
 	}
 }
 
-// NewReader returns a reader that holds no checked block yet.
-func NewReader() *Reader {
-	return &Reader{block: make([]byte, BlockSize+variableTrailer)}
+// NewReader returns a reader that holds no checked block yet. It shares the blocks of
+// cache, or reads each block from the disk when cache is nil.
+func NewReader(cache *Cache) *Reader {
+	return &Reader{cache: cache}
 }
+
+// UseCache sets whether the probes of the next reads use the cache. A new reader uses
+// it.
+func (rd *Reader) UseCache(use bool) { rd.cacheOff = !use }
 
 // Read reads len(p) stream bytes from stream offset off of the committed segment s in
 // r, and checks every block that it reads: a full block against its trailer, and the
@@ -54,6 +75,10 @@ func NewReader() *Reader {
 // and the stream offset of the block. The bytes must lie in s. A read of a file that is
 // shorter than s.Length returns an error that wraps place.ErrCorrupt.
 func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
+	probe := rd.cache != nil && !rd.cacheOff &&
+		(s.ID != rd.end.id || off != rd.end.off) &&
+		off/BlockSize == (off+int64(len(p))-1)/BlockSize
+	rd.end.id, rd.end.off = s.ID, off+int64(len(p))
 	for len(p) > 0 {
 		start := off - off%BlockSize
 		end := min(start+BlockSize, s.Length)
@@ -66,7 +91,7 @@ func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
 				return err
 			}
 		} else {
-			if err := rd.hold(r, s, start, end); err != nil {
+			if err := rd.hold(r, s, start, end, probe); err != nil {
 				return err
 			}
 			copy(p[:n], rd.block[off-start:])
@@ -96,8 +121,9 @@ func (s *Committed) read(rd *Reader, r io.ReaderAt, p []byte, off int64) error {
 	return rd.Read(r, *s, p, off)
 }
 
-// hold makes rd hold the checked block of s from stream offset start to end.
-func (rd *Reader) hold(r io.ReaderAt, s Committed, start, end int64) error {
+// hold makes rd hold the checked block of s from stream offset start to end, through
+// the cache for a probe.
+func (rd *Reader) hold(r io.ReaderAt, s Committed, start, end int64, probe bool) error {
 	size := end - start
 	if size == BlockSize {
 		size += s.trailer()
@@ -106,16 +132,59 @@ func (rd *Reader) hold(r io.ReaderAt, s Committed, start, end int64) error {
 		return nil
 	}
 	rd.held.size = 0
-	if err := rd.readChecked(r, s, start, rd.block[:size]); err != nil {
+	if err := rd.fill(r, s, start, size, probe && size > BlockSize); err != nil {
 		return err
 	}
 	rd.held.db, rd.held.id, rd.held.start, rd.held.size = s.DB, s.ID, start, size
 	return nil
 }
 
-// Reset drops the block that rd holds, so the next read of it reads and checks it
-// again. A caller resets a reader before it reads for another caller.
-func (rd *Reader) Reset() { rd.held.size = 0 }
+// fill makes the block of rd the checked size bytes at stream offset start of s: from
+// the cache for a shared full block that it holds, or from r.
+func (rd *Reader) fill(
+	r io.ReaderAt,
+	s Committed,
+	start, size int64,
+	shared bool,
+) error {
+	k := blockKey{id: s.ID, start: start}
+	if !shared {
+		rd.release()
+	} else if b, ok := rd.cache.get(k, rd.cached); ok {
+		rd.cached, rd.block = b, b.data
+		return nil
+	} else {
+		rd.cached = nil
+	}
+	if rd.buf == nil {
+		rd.buf = make([]byte, BlockSize+variableTrailer)
+	}
+	if err := rd.readChecked(r, s, start, rd.buf[:size]); err != nil {
+		return err
+	}
+	rd.block = rd.buf
+	if shared {
+		rd.cached, rd.buf = rd.cache.put(k, rd.buf)
+		rd.block = rd.cached.data
+	}
+	return nil
+}
+
+// Reset makes rd as a new reader: it drops the block that rd holds, forgets where the
+// last read ended, and uses the cache again. A caller resets a reader when it is done
+// with it, which lets the cache drop the block.
+func (rd *Reader) Reset() {
+	rd.release()
+	rd.held.size, rd.end.id, rd.cacheOff = 0, 0, false
+}
+
+// release drops the hold of rd on its cached block.
+func (rd *Reader) release() {
+	if rd.cached != nil {
+		rd.cache.release(rd.cached)
+		rd.cached = nil
+	}
+}
 
 // holds reports whether rd holds the size checked bytes at stream offset start of s.
 // Blocks only grow, so a longer checked tail holds a shorter one.

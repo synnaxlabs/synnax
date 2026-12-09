@@ -33,8 +33,8 @@ export * from "@/platform/device/external";
 export const COMMANDS: Command.Command[] = [
   ...CONNECT_COMMANDS,
   CREATE_RACK_COMMAND,
-  ...(FLAGS.typedHTTPServers ? HTTP.Server.COMMANDS : HTTP.Device.COMMANDS),
-  ...Kafka.Device.COMMANDS,
+  ...HTTP.Server.COMMANDS,
+  Kafka.Cluster.CONNECT_COMMAND,
   ...Modbus.Server.COMMANDS,
   ...MQTT.Device.COMMANDS,
   ...OPCUA.Server.COMMANDS,
