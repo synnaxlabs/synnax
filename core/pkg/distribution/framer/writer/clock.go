@@ -510,8 +510,9 @@ func (c *clockWriter) commit(
 	return end, skipped, err
 }
 
-// Sync syncs the writer of the clock when the session holds it. It also syncs the
-// entry's writer when a transfer committed samples of the session that no sync made
+// Sync syncs the writer of the clock when the session holds it, or when the session
+// owns the entry's writer and committed through it since its last sync. It also syncs
+// the entry's writer when a transfer committed samples of the session that no sync made
 // durable, as the session's commit reported them committed. It returns the loss of
 // those samples that a failed sync of another member recorded.
 func (c *clockWriter) Sync() error {
@@ -536,10 +537,16 @@ func (c *clockWriter) Sync() error {
 	}
 	defer c.unlock()
 	w, err := c.held()
-	if err != nil || w == nil {
+	if err != nil {
 		return err
 	}
-	return c.entry.sync(c.member)
+	// A session that lost the clock keeps the writer until the next holder writes, so
+	// only it can sync the commits it made through the writer.
+	e := c.entry
+	if w == nil && (e.owner != c.member || c.member.commitMark <= e.syncs.Load()) {
+		return nil
+	}
+	return e.sync(c.member)
 }
 
 // syncEntry syncs the entry's writer for the samples of the session that a transfer
