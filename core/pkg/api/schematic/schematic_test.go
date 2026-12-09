@@ -93,6 +93,17 @@ var _ = Describe("Service", func() {
 				Expect(second.Schematics[0].Name).To(Equal(key))
 			})
 
+			It("Should return a not found error for a deleted schematic", func(
+				ctx SpecContext,
+			) {
+				first := MustSucceed(send(ctx, key))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return schematicSvc.NewWriter(tx).
+						Delete(ctx, first.Schematics[0].Key)
+				})).To(Succeed())
+				Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+			})
+
 			It("Should return a mismatch for another request", func(ctx SpecContext) {
 				MustSucceed(send(ctx, key))
 				Expect(

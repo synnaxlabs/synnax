@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -254,6 +255,16 @@ var _ = Describe("Create", func() {
 			Expect(second.Projects).To(HaveLen(1))
 			Expect(second.Projects[0].Key).To(Equal(first.Projects[0].Key))
 			Expect(second.Projects[0].Name).To(Equal(key))
+		})
+
+		It("Should return a not found error for a deleted project", func(
+			ctx SpecContext,
+		) {
+			first := MustSucceed(send(ctx, key))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return projectSvc.NewWriter(tx).Delete(ctx, first.Projects[0].Key)
+			})).To(Succeed())
+			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
 		})
 
 		It("Should return a mismatch for another request", func(ctx SpecContext) {
