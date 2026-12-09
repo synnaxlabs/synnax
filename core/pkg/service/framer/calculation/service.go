@@ -153,7 +153,8 @@ type Service struct {
 	state struct {
 		graph  *graph.Graph
 		groups map[int]*group
-		// pending counts the requests for each channel whose add waits on a retry.
+		// pending counts the requests for each channel that wait for a calculation or a
+		// retry.
 		pending map[channel.Key]int
 		// rejected counts the requests for each channel that the graph did not add. A
 		// change to the channel or a retry adds them again.
@@ -319,10 +320,10 @@ func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
 }
 
 // applyChanges compiles again each of changed that a calculation writes and the service
-// calculates. It starts the requests that wait on a channel that a calculation now
-// writes, and holds the requests of a channel whose calculation was deleted until a new
-// one writes it. It runs on the goroutine of Run, so a request that runs before it
-// cannot keep a deleted calculation.
+// calculates. It adds again the pending and rejected requests of each channel that a
+// calculation now writes, and holds the requests of a channel whose calculation was
+// deleted until a new one writes it. It runs on the goroutine of Run, so a request that
+// runs before it cannot keep a deleted calculation.
 func (s *Service) applyChanges(ctx context.Context, changed []channel.Channel) error {
 	calcs, err := s.cfg.Calculation.Outputs(
 		ctx,
@@ -409,8 +410,8 @@ func (s *Service) request(
 	}
 }
 
-// requestWaiting adds again each request for ch that waits on a retry or that the
-// graph rejected, and reports whether ch had any.
+// requestWaiting adds again each pending or rejected request for ch, and reports
+// whether ch had one.
 func (s *Service) requestWaiting(
 	ctx context.Context,
 	ch channel.Channel,
@@ -454,7 +455,7 @@ func (s *Service) start(ctx context.Context, running set.Set[channel.Key]) error
 }
 
 // retry runs update on the stored definition of the channel with key, then adds its
-// waiting requests again.
+// pending and rejected requests again.
 func (s *Service) retry(ctx context.Context, key channel.Key) {
 	var ch channel.Channel
 	err := s.cfg.Channel.NewRetrieve().

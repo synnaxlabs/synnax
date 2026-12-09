@@ -1563,6 +1563,23 @@ var _ = Describe("Calculation", Ordered, func() {
 		)
 
 		It(
+			"Should start a rejected request when a retry compiles the calculation",
+			func(ctx SpecContext) {
+				rm := request(ctx)
+				DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
+				changed := resolver.ErrLookupsChanged
+				compileErr.Store(&changed)
+				// retried schedules a retry, and its close leaves only the rejected
+				// request for the retry to start.
+				retried := svc.OpenRequestManager()
+				Expect(retried.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+				Expect(retried.Close()).To(Succeed())
+				compileErr.Store(nil)
+				expectOutput(1, 2)
+			},
+		)
+
+		It(
 			"Should stop the calculation once each request that a fix started closes",
 			func(ctx SpecContext) {
 				first, second := request(ctx), request(ctx)
@@ -1943,12 +1960,12 @@ var _ = Describe("Calculation", Ordered, func() {
 				Eventually(stored).
 					Should(HaveField("Message", "Failed to compile calculation"))
 				depRM := c.OpenRequestManager()
-				DeferCleanup(func(ctx SpecContext) {
-					Expect(depRM.Close()).To(Succeed())
-				})
 				Expect(depRM.Set(ctx, channel.Keys{dep.Key()})).To(Succeed())
 				Expect(stored()).
 					To(HaveField("Message", "Failed to request calculation"))
+				// An open rejected request starts dep once the rename fixes it, so dep
+				// would not start only as a dependency of reader.
+				Expect(depRM.Close()).To(Succeed())
 				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Rename(ctx, base.Key(), name, false)
 				})).
