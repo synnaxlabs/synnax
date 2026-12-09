@@ -11,10 +11,7 @@
 
 package tcp
 
-import (
-	"github.com/synnaxlabs/synnax/pkg/service/tcp/versions"
-	"github.com/synnaxlabs/x/validate"
-)
+import "github.com/synnaxlabs/synnax/pkg/service/tcp/versions"
 
 // ReadConfig configures a TCP read task, which reads the frames of a TCP connection as
 // ICD messages and writes their fields to channels.
@@ -23,20 +20,3 @@ type ReadConfig = versions.ReadConfig
 // WriteConfig configures a TCP write task, which sends ICD messages on a TCP connection
 // from the commands of channels.
 type WriteConfig = versions.WriteConfig
-
-// Properties configures the server that a TCP device connects to.
-type Properties struct {
-	// Host is the host name or IP address of the server.
-	Host string `json:"host" msgpack:"host"`
-	// Port is the TCP port of the server.
-	Port uint16 `json:"port" msgpack:"port"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (p Properties) Validate() error {
-	v := validate.New("Properties")
-	v.NotEmptyString("host", p.Host)
-	v.GreaterThanEq("port", p.Port, 1)
-	return v.Error()
-}

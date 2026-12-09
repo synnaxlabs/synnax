@@ -12,7 +12,7 @@
 import { http, id } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { device } from "@/device";
+import { httpServer } from "@/http/server";
 import { icd } from "@/icd";
 import { task } from "@/task";
 
@@ -25,7 +25,7 @@ export const readEndpointZ = z.object({
   /** method is the HTTP method used to poll the endpoint. */
   method: http.methodZ.default("GET"),
   /** path is the URL path appended to the device's base URL. */
-  path: z.string().default(""),
+  path: http.pathZ.default(""),
   /** headers contains additional headers merged into the request. */
   headers: http.headerZ.array().default(() => []),
   /** queryParams contains query parameters appended to the request URL. */
@@ -51,7 +51,7 @@ export const writeEndpointZ = z.object({
   /** method is the HTTP method used to send the request. */
   method: http.methodZ.default("POST"),
   /** path is the URL path appended to the device's base URL. */
-  path: z.string().default(""),
+  path: http.pathZ.default(""),
   /** headers contains additional headers merged into the request. */
   headers: http.headerZ.array().default(() => []),
   /** queryParams contains query parameters appended to the request URL. */
@@ -73,7 +73,7 @@ export const scanConfigZ = task.scanConfigZ;
 export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
 
 export const readConfigZ = task.persistConfigZ.extend({
-  device: device.keyZ.default(""),
+  device: httpServer.keyZ.optional(),
   rate: z.number().gt(0).max(10000).default(1),
   endpoints: readEndpointZ.array().default(() => []),
   nanFillEnabled: z.boolean().default(false),
@@ -81,7 +81,7 @@ export const readConfigZ = task.persistConfigZ.extend({
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}
 
 export const writeConfigZ = task.startConfigZ.extend({
-  device: device.keyZ.default(""),
+  device: httpServer.keyZ.optional(),
   endpoints: writeEndpointZ.array().default(() => []),
 });
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}

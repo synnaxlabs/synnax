@@ -26,6 +26,64 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+var _ = Describe("Create", func() {
+	It(
+		"Should decode the servers and encode the created servers",
+		func(ctx SpecContext) {
+			key := uuid.New()
+			srv := svcserver.Server{
+				Rack: rack.NewKey(1, 2),
+				Name: "PLC",
+				Connection: svcserver.Connection{
+					Endpoint: "opc.tcp://plc:4840",
+					Auth: svcserver.Auth{
+						Variant: svcserver.AnonymousAuth{},
+					},
+					Security: svcserver.Security{
+						Variant: svcserver.NoneSecurity{},
+					},
+					ClientTimeout:         5 * telem.Second,
+					SecureChannelLifetime: 10 * telem.Minute,
+					SessionTimeout:        20 * telem.Minute,
+				},
+				Reads:      []svcserver.Read{},
+				Writes:     []svcserver.Write{},
+				Unresolved: []svcserver.Unresolved{},
+			}
+			var received server.CreateRequest
+			transport.OPCUAServerCreate.BindHandler(func(
+				_ context.Context,
+				req server.CreateRequest,
+			) (server.CreateResponse, error) {
+				received = req
+				created := req.Servers[0]
+				created.Key = key
+				return server.CreateResponse{Servers: []svcserver.Server{created}}, nil
+			})
+			client := grpcserver.NewOPCUAServerCreateServiceClient(conn)
+			res := MustSucceed(client.Exec(ctx, &grpcserver.CreateRequest{
+				Servers: MustSucceed(serverpb.ServersToPB([]svcserver.Server{srv})),
+			}))
+			Expect(received.Servers).To(Equal([]svcserver.Server{srv}))
+			Expect(res.Servers).To(HaveLen(1))
+			Expect(res.Servers[0].Key).To(Equal(key.String()))
+		},
+	)
+
+	It("Should refuse a server that does not decode", func(ctx SpecContext) {
+		transport.OPCUAServerCreate.BindHandler(func(
+			context.Context,
+			server.CreateRequest,
+		) (server.CreateResponse, error) {
+			return server.CreateResponse{}, nil
+		})
+		client := grpcserver.NewOPCUAServerCreateServiceClient(conn)
+		Expect(client.Exec(ctx, &grpcserver.CreateRequest{
+			Servers: []*serverpb.Server{{Key: "bad"}},
+		})).Error().To(MatchError(ContainSubstring(`"path":["servers"]`)))
+	})
+})
+
 var _ = Describe("Retrieve", func() {
 	It("Should decode the request and encode the servers", func(ctx SpecContext) {
 		key := uuid.New()
@@ -120,5 +178,37 @@ var _ = Describe("Dispatch", func() {
 			Key:     uuid.New().String(),
 			Actions: [][]byte{[]byte("{")},
 		})).Error().To(MatchError(ContainSubstring(`"path":["actions","0"]`)))
+	})
+})
+
+var _ = Describe("Delete", func() {
+	It("Should decode the keys of the servers to delete", func(ctx SpecContext) {
+		key := uuid.New()
+		var received server.DeleteRequest
+		transport.OPCUAServerDelete.BindHandler(func(
+			_ context.Context,
+			req server.DeleteRequest,
+		) (struct{}, error) {
+			received = req
+			return struct{}{}, nil
+		})
+		MustSucceed(grpcserver.NewOPCUAServerDeleteServiceClient(conn).Exec(
+			ctx,
+			&grpcserver.DeleteRequest{Keys: []string{key.String()}},
+		))
+		Expect(received.Keys).To(Equal([]svcserver.Key{key}))
+	})
+
+	It("Should refuse a key that is not a UUID", func(ctx SpecContext) {
+		transport.OPCUAServerDelete.BindHandler(func(
+			context.Context,
+			server.DeleteRequest,
+		) (struct{}, error) {
+			return struct{}{}, nil
+		})
+		Expect(grpcserver.NewOPCUAServerDeleteServiceClient(conn).Exec(
+			ctx,
+			&grpcserver.DeleteRequest{Keys: []string{uuid.New().String(), "bad"}},
+		)).Error().To(MatchError(ContainSubstring(`"path":["keys","1"]`)))
 	})
 })

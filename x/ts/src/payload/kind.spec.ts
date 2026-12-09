@@ -30,7 +30,11 @@ describe("kindOf", () => {
     expect(payload.kindOf(dataType)).toBe(kind);
   });
 
-  it("should not map an unknown data type", () => {
-    expect(payload.kindOf(new DataType("custom"))).toBeUndefined();
+  it("should not map the empty data type", () => {
+    expect(payload.kindOf("")).toBeUndefined();
+  });
+
+  it("should throw for a name that is not a data type", () => {
+    expect(() => payload.kindOf("custom")).toThrow('"custom" is not a data type');
   });
 });

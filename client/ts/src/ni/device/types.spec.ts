@@ -11,46 +11,17 @@ import { describe, expect, it } from "vitest";
 
 import { ni } from "@/ni";
 
-describe("Update", () => {
-  it("should parse an identity update by its group", () => {
-    const update = ni.device.updateZ.parse({
-      group: "identity",
-      rack: 1,
-      serial: "01A",
-      resourceName: "Mod1",
-      model: "PXI-6255",
-    });
-    expect(update.group).toEqual("identity");
-    if (update.group !== "identity") return;
-    expect(update.serial).toEqual("01A");
-  });
-
+describe("Configuration", () => {
   it("should parse the integer keys of the port maps", () => {
-    const update = ni.device.updateZ.parse({
-      group: "configuration",
+    const config = ni.device.configurationZ.parse({
       name: "Module",
       analogInput: { index: 1, channels: { "3": 2 } },
       digitalOutput: {
         "0": { stateIndex: 4, lines: { "7": { command: 5, state: 6 } } },
       },
     });
-    expect(update.group).toEqual("configuration");
-    if (update.group !== "configuration") return;
-    expect(update.analogInput.channels[3]).toEqual(2);
-    expect(update.digitalOutput[0].lines[7].state).toEqual(6);
-  });
-
-  it("should parse a configuration update by its group", () => {
-    const update = ni.device.updateZ.parse({ group: "configuration", name: "Module" });
-    expect(update.group).toEqual("configuration");
-    if (update.group !== "configuration") return;
-    expect(update.name).toEqual("Module");
-  });
-
-  it("should reject an unknown group", () => {
-    expect(
-      ni.device.updateZ.safeParse({ group: "other", name: "Module" }).success,
-    ).toBe(false);
+    expect(config.analogInput.channels[3]).toEqual(2);
+    expect(config.digitalOutput[0].lines[7].state).toEqual(6);
   });
 });
 

@@ -207,23 +207,29 @@ export class GLProgram extends render.GLProgram {
   }
 
   draw(op: DrawOperation, instances: number): void {
-    const { gl } = this.renderCtx;
+    const { gl, stats } = this.renderCtx;
     const { x, y, xOffset, yOffset } = op;
     this.bindAttrBuffer("x", x.glBuffer, 1, xOffset, x.glDataType);
     this.bindAttrBuffer("y", y.glBuffer, 1, yOffset, y.glDataType);
-    for (const [first, count] of finiteRuns(op))
+    for (const [first, count] of finiteRuns(op)) {
       gl.drawArraysInstanced(gl.LINE_STRIP, first, count, instances);
+      stats.addDraw(count * instances);
+    }
   }
 
   /** Draws one segment per pair of vertices, given as interleaved float32 x and y. */
   segments(vertices: Float32Array, instances: number): void {
-    const { gl } = this.renderCtx;
-    this.segmentBuffer ??= gl.createBuffer();
+    const { gl, stats, buffers } = this.renderCtx;
+    this.segmentBuffer ??= buffers.gl.createBuffer() ?? undefined;
+    if (this.segmentBuffer == null)
+      throw new UnexpectedError("Failed to create buffer from WebGL context");
     gl.bindBuffer(gl.ARRAY_BUFFER, this.segmentBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW);
+    buffers.gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW);
     this.bindAttrBuffer("x", this.segmentBuffer, 2, 0, DataType.FLOAT32);
     this.bindAttrBuffer("y", this.segmentBuffer, 2, 1, DataType.FLOAT32);
-    gl.drawArraysInstanced(gl.LINES, 0, vertices.length / 2, instances);
+    const count = vertices.length / 2;
+    gl.drawArraysInstanced(gl.LINES, 0, count, instances);
+    stats.addDraw(count * instances);
   }
 
   /**
@@ -266,30 +272,28 @@ export class GLProgram extends render.GLProgram {
   private getAndBindTranslationBuffer(
     strokeWidth: number,
   ): TranslationBufferCacheEntry {
-    const { gl } = this.renderCtx;
+    const { gl, buffers } = this.renderCtx;
     const key = `${this.renderCtx.aspect}:${strokeWidth}`;
     const existing = this.translationBufferCache.get(key);
     if (existing != null) {
       gl.bindBuffer(gl.ARRAY_BUFFER, existing.glBuffer);
       return existing;
     }
-    const buf = gl.createBuffer();
+    const buf = buffers.gl.createBuffer();
     if (buf == null)
       throw new UnexpectedError("Failed to create buffer from WebGL context");
     const translationBuffer = newTranslationBuffer(this.renderCtx.aspect, strokeWidth);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, translationBuffer, gl.DYNAMIC_DRAW);
+    buffers.gl.bufferData(gl.ARRAY_BUFFER, translationBuffer, gl.DYNAMIC_DRAW);
     const entry = { glBuffer: buf, jsBuffer: translationBuffer };
     this.translationBufferCache.set(key, entry);
     return entry;
   }
 
   /**
-   * We apply stroke width by drawing the line multiple times, each time with a slight
-   * transformation. This is done as simply as possible. We draw the "centered" line and
-   * then four more lines: one to the left, one to the right, one above, and one below.
-   * We can repeat this process an arbitrary number of times to make the line thicker.
-   * As we increase the stroke width, we also increase the cost of drawing the line.
+   * Applies stroke width by drawing the line several times, each with a slight offset:
+   * once centered, then once left, right, above, and below. More passes make the line
+   * thicker and cost more to draw.
    */
   private attrStrokeWidth(strokeWidth: number): number {
     const { gl } = this.renderCtx;
@@ -303,12 +307,10 @@ export class GLProgram extends render.GLProgram {
 }
 
 interface Programs {
-  // Uint8 hybrid program is used for high performance rendering of uint8 data along
-  // with float32 timestamp data. It's used as a hot path optimization for common
-  // channel such as actuator states.
+  // Draws uint8 data with float32 timestamps. It is the fast path for common channels
+  // such as actuator states.
   uint8Hybrid: GLProgram;
-  // Float32 program is used for rendering float32 data. It's used for all other
-  // channel types.
+  // Draws float32 data, and the data of every other channel type.
   float32: GLProgram;
 }
 
@@ -467,7 +469,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
   }
 
   /**
-   * @param xWindow - the visible x range. Bounds cover only samples whose x value
+   * @param axisWindow - the visible x range. Bounds cover only samples whose x value
    * falls inside it; when the window is non-finite or clips out every sample, the
    * source's full bounds are used instead.
    * @returns the y bounds of this line's samples inside the window.
@@ -655,7 +657,14 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     if (!isLoading(x) && !isLoading(y)) i.loaded = true;
     // Full-resolution data reduces with the aggregation of the source's reduced reads.
     i.aggregation = y.aggregation ?? DEFAULT_AGGREGATION;
-    const full = buildDrawOperations(x.data[1], y.data[1], DEFAULT_OVERLAP_THRESHOLD);
+    // A gap in a source that has not loaded can hold samples not yet read.
+    const complete = x.status.variant === "success" && y.status.variant === "success";
+    const full = buildDrawOperations(
+      x.data[1],
+      y.data[1],
+      DEFAULT_OVERLAP_THRESHOLD,
+      complete ? y.stretches : undefined,
+    );
     const size = reduce.groupSize(full, v, groupsPerColumn, i.aggregation, i.groupSize);
     i.groupSize = size;
     const cut =
@@ -666,8 +675,8 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     i.drawn = ops;
     if (ops.length === 0) return;
     ops.forEach(({ x, y }) => {
-      x.updateGLBuffer(ctx.renderCtx);
-      y.updateGLBuffer(ctx.renderCtx);
+      x.updateGLBuffer(ctx.renderCtx.buffers);
+      y.updateGLBuffer(ctx.renderCtx.buffers);
     });
     this.internal.instrumentation.L.debug("render", () => ({
       key: this.key,
@@ -786,9 +795,11 @@ const nearest = (
   return found;
 };
 
-// HOVER_DISTANCE is how far in pixels a found point may sit from a target outside the
-// line's window, so a short range stays easy to point at when zoomed out.
-const HOVER_DISTANCE = 12;
+/**
+ * How far in pixels the pointer may sit from a value of a line and still point at it.
+ * Outside a line's window it keeps a short range easy to point at when zoomed out.
+ */
+export const HOVER_DISTANCE = 12;
 
 // reaches is true if a line has a value at target: target is inside xBounds, the bounds
 // of the line's x data (its window when x is time), or x, the x of the point found, is
@@ -804,9 +815,7 @@ const reaches = (
   return pixels <= HOVER_DISTANCE;
 };
 
-/**
- * Just makes sure that the lines we draw to make stuff thick are really close together.
- */
+/** Keeps the offset copies of a thick line close together. */
 const THICKNESS_DIVISOR = 5000;
 
 const newTranslationBuffer = (aspect: number, strokeWidth: number): Float32Array =>

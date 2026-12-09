@@ -74,37 +74,43 @@ const createStatus = (
   details: { running: false, cmd: "", data: {} },
 });
 
+const cachedStatusMessage = (tasks: task.Client, key: task.Key) => {
+  const cached = tasks.watch(key).getCached();
+  return query.isLive(cached) ? cached.status?.message : undefined;
+};
+
+// Streams the create of an undeployed task, as another client's create arrives.
+const pushRemoteCreate = (stream: PushStreamer, key: task.Key, name: string): void =>
+  stream.push(
+    new framer.Frame({
+      [task.ACTION_CHANNEL_NAME]: new Series([
+        {
+          key,
+          dispatchKey: "remote-dispatch",
+          seq: 1,
+          actions: [
+            task.create({
+              task: {
+                key,
+                name,
+                type: "test",
+                config: {},
+                status: createStatus(key, "Task not deployed", TimeStamp.now()),
+              },
+            }),
+          ],
+        },
+      ]),
+    }),
+  );
+
 describe("task.Client", () => {
   describe("a task another client creates", () => {
     it("should hold the status its create carries before the status streams in", async () => {
       const { stream, tasks } = await createStreamedClient();
       const key = "0a7d3c2e-6f1b-4c5d-9e8f-1a2b3c4d5e6f";
-      const cachedMessage = () => {
-        const cached = tasks.watch(key).getCached();
-        return query.isLive(cached) ? cached.status?.message : undefined;
-      };
-      stream.push(
-        new framer.Frame({
-          [task.ACTION_CHANNEL_NAME]: new Series([
-            {
-              key,
-              dispatchKey: "remote-dispatch",
-              seq: 1,
-              actions: [
-                task.create({
-                  task: {
-                    key,
-                    name: "created remotely",
-                    type: "test",
-                    config: {},
-                    status: createStatus(key, "Task not deployed", TimeStamp.now()),
-                  },
-                }),
-              ],
-            },
-          ]),
-        }),
-      );
+      const cachedMessage = () => cachedStatusMessage(tasks, key);
+      pushRemoteCreate(stream, key, "created remotely");
       await expect.poll(() => query.isLive(tasks.watch(key).getCached())).toBe(true);
       expect(cachedMessage()).toBe("Task not deployed");
       stream.push(
@@ -178,32 +184,8 @@ describe("task.Client", () => {
       const { stream, tasks, statuses } = await createStreamedClient(10);
       const key = "3b8e1f4a-7c2d-4e9b-a5f6-2c3d4e5f6a7b";
       onTestFinished(tasks.watch(key).onChange(() => {}));
-      const cachedMessage = () => {
-        const cached = tasks.watch(key).getCached();
-        return query.isLive(cached) ? cached.status?.message : undefined;
-      };
-      stream.push(
-        new framer.Frame({
-          [task.ACTION_CHANNEL_NAME]: new Series([
-            {
-              key,
-              dispatchKey: "remote-dispatch",
-              seq: 1,
-              actions: [
-                task.create({
-                  task: {
-                    key,
-                    name: "held",
-                    type: "test",
-                    config: {},
-                    status: createStatus(key, "Task not deployed", TimeStamp.now()),
-                  },
-                }),
-              ],
-            },
-          ]),
-        }),
-      );
+      const cachedMessage = () => cachedStatusMessage(tasks, key);
+      pushRemoteCreate(stream, key, "held");
       await expect.poll(cachedMessage).toBe("Task not deployed");
       const pushStatuses = (n: number) =>
         stream.push(

@@ -15,13 +15,13 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Enumeration } from "@synnaxlabs/pluto";
 import { deep, uuid } from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 /** Applies one edit of the entries table to the entries. */
 const apply = (
@@ -102,8 +102,8 @@ const Create = ({
             variant="filled"
             status={loading ? "loading" : undefined}
             onClick={handleCreate}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
           >
             Create
           </Button.Button>

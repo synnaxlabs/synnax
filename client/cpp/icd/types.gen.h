@@ -25,10 +25,13 @@
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/json/types.gen.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/payload/number.h"
 #include "x/cpp/payload/types.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/time_span.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/icd/pb/icd.pb.h"
@@ -37,14 +40,16 @@
 namespace synnax::icd {
 
 struct JSONBaseMatch;
-struct Poll;
 struct Word;
+struct Sample;
+struct ShapesRequest;
 struct Where;
 struct Cursor;
 struct BaseField;
 struct ReadBinding;
 struct WriteBaseBinding;
 struct States;
+struct ShapesResponse;
 struct Checksum;
 struct Order;
 struct TextBaseField;
@@ -52,9 +57,7 @@ struct JSONBaseField;
 struct BinaryBaseField;
 struct ReadMessage;
 struct RetrieveRequest;
-struct ReadEntry;
 struct WriteMessage;
-struct WriteTarget;
 struct Message;
 struct ICD;
 struct RetrieveResponse;
@@ -97,18 +100,6 @@ struct JSONBaseMatch {
     from_proto(const ::service::icd::pb::JSONBaseMatch &pb);
 };
 
-/// @brief Poll is a query that a read task sends at a fixed rate.
-struct Poll {
-    /// @brief query is the request that the device must receive before it answers. The
-    /// task frames it with the framing of the ICD.
-    std::vector<std::uint8_t> query;
-    /// @brief rate is how often the task sends the query, in Hertz.
-    ::x::telem::Rate rate = ::x::telem::Rate(1);
-
-    static Poll parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
 /// @brief Word maps one device word to one entry of an enumeration.
 struct Word {
     /// @brief text is the word that the device sends or receives.
@@ -125,6 +116,41 @@ struct Word {
     to_proto() const;
     static std::pair<Word, x::errors::Error>
     from_proto(const ::service::icd::pb::Word &pb);
+};
+
+/// @brief Sample is a document that a sample read, as a person reads it.
+struct Sample {
+    /// @brief format is the format of the whole document.
+    std::string format;
+    /// @brief payload is the start of the document, from at most 16 KiB: text when the
+    /// format is json or text, and hex digits otherwise.
+    std::string payload;
+    /// @brief truncated is true when the Core cut the document at the sample limit.
+    bool truncated = false;
+
+    static Sample parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::icd::pb::Sample;
+    [[nodiscard]] std::pair<::api::icd::pb::Sample, x::errors::Error> to_proto() const;
+    static std::pair<Sample, x::errors::Error>
+    from_proto(const ::api::icd::pb::Sample &pb);
+};
+
+/// @brief ShapesRequest asks for the shapes of documents that a client read from a
+/// device.
+struct ShapesRequest {
+    /// @brief documents are the documents, such as the bodies of responses, in order.
+    std::vector<std::vector<std::uint8_t>> documents;
+
+    static ShapesRequest parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::icd::pb::ShapesRequest;
+    [[nodiscard]] std::pair<::api::icd::pb::ShapesRequest, x::errors::Error>
+    to_proto() const;
+    static std::pair<ShapesRequest, x::errors::Error>
+    from_proto(const ::api::icd::pb::ShapesRequest &pb);
 };
 
 /// @brief ConstantTimestampDefault is one fixed timestamp.
@@ -617,6 +643,25 @@ struct States {
     from_proto(const ::service::icd::pb::States &pb);
 };
 
+/// @brief ShapesResponse holds the documents of a request and the shapes of its JSON
+/// documents.
+struct ShapesResponse {
+    /// @brief samples are the documents as a person reads them, in the order of the
+    /// request.
+    std::vector<Sample> samples;
+    /// @brief shapes are the shapes of the JSON documents.
+    std::vector<::x::json::Shape> shapes;
+
+    static ShapesResponse parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::icd::pb::ShapesResponse;
+    [[nodiscard]] std::pair<::api::icd::pb::ShapesResponse, x::errors::Error>
+    to_proto() const;
+    static std::pair<ShapesResponse, x::errors::Error>
+    from_proto(const ::api::icd::pb::ShapesResponse &pb);
+};
+
 /// @brief Checksum is the CRC that ends a sync frame and covers every byte before it.
 struct Checksum {
     /// @brief algorithm is the CRC that the checksum holds.
@@ -691,7 +736,8 @@ identifier_from_proto(const ::service::icd::pb::Identifier &pb);
 
 /// @brief Order is a sort of icds.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -931,12 +977,14 @@ framing_from_proto(const ::service::icd::pb::Framing &pb);
 struct RetrieveOptions {
     /// @brief search_term keeps the icds that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the icds. An absent order sorts them by key.
+    /// @brief order sorts the icds. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the icds strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most icds to return.
     std::optional<std::uint32_t> limit;
+    /// @brief include_uses includes the uses of each record.
+    bool include_uses = false;
 };
 
 /// @brief RetrieveRequest is a request to retrieve icds.
@@ -945,12 +993,14 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the icds that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the icds. An absent order sorts them by key.
+    /// @brief order sorts the icds. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the icds strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most icds to return.
     std::optional<std::uint32_t> limit;
+    /// @brief include_uses includes the uses of each record.
+    bool include_uses = false;
 
     /// @brief returns a request for the records that where selects.
     static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
@@ -960,6 +1010,7 @@ struct RetrieveRequest {
             .order = options.order,
             .after = options.after,
             .limit = options.limit,
+            .include_uses = options.include_uses,
         };
     }
 
@@ -1292,25 +1343,6 @@ binary_field_from_proto(const ::service::icd::pb::BinaryField &pb);
     );
 }
 
-/// @brief ReadEntry reads the messages of one device on a serial port or a socket.
-struct ReadEntry {
-    /// @brief key uniquely identifies the entry within the task.
-    std::string key;
-    /// @brief disabled is true when the entry is excluded from the task.
-    bool disabled = false;
-    /// @brief icd is the key of the ICD that holds the messages of the entry.
-    Key icd;
-    /// @brief messages are the messages the device sends. Each frame is read as the
-    /// message whose match rule it meets.
-    std::vector<ReadMessage> messages = {};
-    /// @brief poll is the query that asks the device to send. Absent when the device
-    /// sends on its own.
-    std::optional<Poll> poll;
-
-    static ReadEntry parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
 /// @brief WriteMessage sends one message of an ICD.
 struct WriteMessage {
     /// @brief message is the key of the ICD message to send.
@@ -1395,21 +1427,6 @@ to_proto(const Payload &value);
 std::pair<Payload, x::errors::Error>
 payload_from_proto(const ::service::icd::pb::Payload &pb);
 
-/// @brief WriteTarget sends one message to one device on a serial port or a socket.
-struct WriteTarget {
-    /// @brief icd is the key of the ICD that holds the message.
-    Key icd;
-    /// @brief message is the message the target sends.
-    WriteMessage message;
-    /// @brief period is how often the target sends the message, with the last command
-    /// of each bound channel. Absent when the target sends one message for each
-    /// command.
-    std::optional<::x::telem::TimeSpan> period;
-
-    static WriteTarget parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
 /// @brief Message is the layout of one message a system sends or receives.
 struct Message {
     /// @brief key is the unique identifier for the message within its ICD.
@@ -1444,6 +1461,9 @@ struct ICD {
     /// @brief framing is how a byte stream splits into the ICD's messages, or absent
     /// when each message arrives whole.
     std::optional<Framing> framing;
+    /// @brief uses are the tasks that use the ICD and that the caller can read, filled
+    /// only when a retrieve request asks for them.
+    std::optional<std::vector<::synnax::resource::ID>> uses;
 
     static ICD parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -1458,6 +1478,9 @@ struct ICD {
 struct RetrieveResponse {
     /// @brief icds are the icds the request selects.
     std::vector<ICD> icds;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

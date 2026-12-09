@@ -288,6 +288,22 @@ var _ = Describe("Collaborative text", func() {
 			To(Succeed())
 		return got
 	}
+	// createText creates an automation with the given name and text. It returns the
+	// automation and a client that holds the stored text.
+	createText := func(ctx SpecContext, name, raw string) (arc.Arc, *crdt.Text) {
+		GinkgoHelper()
+		a := newAutomation(arc.Base{
+			Name:   name,
+			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
+		})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &a)
+		})).To(Succeed())
+		doc := textOf(fetch(ctx, a.Base().Key).Base()).Doc
+		client := crdt.New(2)
+		client.Load(doc.Inserts, doc.Deletes)
+		return a, client
+	}
 
 	It(
 		"Should materialize dispatched insertions into the Arc's text",
@@ -322,22 +338,7 @@ var _ = Describe("Collaborative text", func() {
 	It(
 		"Should seed the document from raw on create and materialize a bootstrapped edit",
 		func(ctx SpecContext) {
-			a := newAutomation(arc.Base{
-				Name: "collab-seeded",
-				Source: arc.Source{
-					Variant: arc.TextSource{Text: text.Text{Raw: "base"}},
-				},
-			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &a)
-			})).To(Succeed())
-
-			seeded := fetch(ctx, a.Base().Key)
-			client := crdt.New(2)
-			client.Load(
-				textOf(seeded.Base()).Doc.Inserts,
-				textOf(seeded.Base()).Doc.Deletes,
-			)
+			a, client := createText(ctx, "collab-seeded", "base")
 			Expect(client.String()).To(Equal("base"))
 
 			Expect(
@@ -373,21 +374,7 @@ var _ = Describe("Collaborative text", func() {
 				return n
 			}
 
-			a := newAutomation(arc.Base{
-				Name: "collab-sweep",
-				Source: arc.Source{
-					Variant: arc.TextSource{Text: text.Text{Raw: "hello world"}},
-				},
-			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &a)
-			})).To(Succeed())
-			client := crdt.New(2)
-			seeded := fetch(ctx, a.Base().Key)
-			client.Load(
-				textOf(seeded.Base()).Doc.Inserts,
-				textOf(seeded.Base()).Doc.Deletes,
-			)
+			a, client := createText(ctx, "collab-sweep", "hello world")
 
 			Expect(
 				dispatch(
@@ -435,21 +422,7 @@ var _ = Describe("Collaborative text", func() {
 	It(
 		"Should keep the quiet window of an Arc whose delete rolls back",
 		func(ctx SpecContext) {
-			a := newAutomation(arc.Base{
-				Name: "collab-sweep-rollback",
-				Source: arc.Source{
-					Variant: arc.TextSource{Text: text.Text{Raw: "hello world"}},
-				},
-			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &a)
-			})).To(Succeed())
-			client := crdt.New(2)
-			seeded := fetch(ctx, a.Base().Key)
-			client.Load(
-				textOf(seeded.Base()).Doc.Inserts,
-				textOf(seeded.Base()).Doc.Deletes,
-			)
+			a, client := createText(ctx, "collab-sweep-rollback", "hello world")
 			Expect(dispatch(
 				ctx,
 				a.Base().Key,
@@ -524,21 +497,7 @@ var _ = Describe("Collaborative text", func() {
 	It(
 		"Should attach the sweep after the edit in the same commit",
 		func(ctx SpecContext) {
-			a := newAutomation(arc.Base{
-				Name: "collab-sweep-order",
-				Source: arc.Source{
-					Variant: arc.TextSource{Text: text.Text{Raw: "hello world"}},
-				},
-			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &a)
-			})).To(Succeed())
-			client := crdt.New(2)
-			seeded := fetch(ctx, a.Base().Key)
-			client.Load(
-				textOf(seeded.Base()).Doc.Inserts,
-				textOf(seeded.Base()).Doc.Deletes,
-			)
+			a, client := createText(ctx, "collab-sweep-order", "hello world")
 			Expect(dispatch(
 				ctx,
 				a.Base().Key,
@@ -558,28 +517,14 @@ var _ = Describe("Collaborative text", func() {
 			Expect(seen[1].Actions).To(HaveExactElements(
 				HaveField("Type", arc.ActionTypeForgetChars),
 			))
-			Expect(seen[1].Seq).To(Equal(seen[0].Seq + 1))
+			Expect(seen[1].Seq).To(Equal(seen[0].Seq))
 		},
 	)
 
 	It(
 		"Should preserve every edit when dispatches race",
 		func(ctx SpecContext) {
-			a := newAutomation(arc.Base{
-				Name: "collab-race",
-				Source: arc.Source{
-					Variant: arc.TextSource{Text: text.Text{Raw: "ranges.crea"}},
-				},
-			})
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &a)
-			})).To(Succeed())
-			client := crdt.New(2)
-			seeded := fetch(ctx, a.Base().Key)
-			client.Load(
-				textOf(seeded.Base()).Doc.Inserts,
-				textOf(seeded.Base()).Doc.Deletes,
-			)
+			a, client := createText(ctx, "collab-race", "ranges.crea")
 
 			// Author one keystroke per batch up front, then send every batch
 			// concurrently: the op-log materializes independent of arrival order, so

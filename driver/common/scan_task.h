@@ -25,6 +25,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/device/device.h"
+#include "client/cpp/status/status.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/filter/types.gen.h"
@@ -76,6 +77,27 @@ struct ScanTaskConfig : ::synnax::task::ScanConfig {
 inline const x::errors::Error PARTIAL_SCAN_ERROR = driver::errors::BASE_ERROR.sub(
     "partial_scan"
 );
+
+/// @brief sets statuses, named after their servers. It drops each status whose server
+/// is not in current, as a server can move or go away during a slow probe.
+template<typename Server, typename Status>
+x::errors::Error set_server_statuses(
+    const synnax::status::Client &client,
+    const std::vector<Server> &current,
+    std::vector<Status> &statuses
+) {
+    std::unordered_map<std::string, const Server *> by_key;
+    for (const auto &server: current)
+        by_key[server.key.to_string()] = &server;
+    std::erase_if(statuses, [&by_key](Status &status) {
+        const auto it = by_key.find(status.details.server.to_string());
+        if (it == by_key.end()) return true;
+        status.name = it->second->name;
+        return false;
+    });
+    if (statuses.empty()) return x::errors::NIL;
+    return client.set(statuses);
+}
 
 struct ScannerContext {
     /// @brief the number of scans run before the current one.
@@ -334,7 +356,6 @@ class ScanTask final : public task::Task, public pipeline::Base {
         this->status.details.running = running;
     }
 
-    /// @brief sets cmd to key.
     void set_cmd(std::string &cmd, const std::string &key) {
         std::lock_guard lock(this->status_mu);
         cmd = key;
@@ -562,7 +583,7 @@ class ScanTask final : public task::Task, public pipeline::Base {
 
     /// @brief Signal thread run loop - processes device set/delete events.
     void signal_thread_run() {
-        x::thread::set_name((this->task.name + ":sig").c_str());
+        x::thread::set_name(x::thread::suffixed_name(this->task.name, ":sig"));
         const auto rack_key = this->task.rack;
         const auto make = this->scanner->config().make.value_or("");
 
@@ -906,4 +927,30 @@ public:
 
     void stop(bool will_reconfigure) override { driver::pipeline::Base::stop(); }
 };
+
+/// @brief parses a scan task config of type Config from task, and returns a scan task
+/// that runs the scanner that create_scanner builds from the config. The task starts as
+/// soon as it is configured.
+/// @param create_scanner takes the parsed config and returns a
+/// std::unique_ptr<Scanner>.
+template<typename Config, typename CreateScanner>
+std::pair<ConfigureResult, x::errors::Error> configure_scan(
+    const std::shared_ptr<task::Context> &ctx,
+    const synnax::task::Task &task,
+    const CreateScanner &create_scanner
+) {
+    ConfigureResult result;
+    x::json::Parser parser(task.config);
+    Config cfg(parser);
+    if (parser.error()) return {std::move(result), parser.error()};
+    result.task = std::make_unique<ScanTask>(
+        create_scanner(cfg),
+        ctx,
+        task,
+        x::breaker::default_config(task.name),
+        cfg
+    );
+    result.auto_start = true;
+    return {std::move(result), x::errors::NIL};
+}
 }

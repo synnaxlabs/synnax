@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { udp } from "@synnaxlabs/client";
+import { type device, status, type udp } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -46,7 +46,10 @@ const ZERO_REMOTE: udp.Remote = { host: "", port: 0 };
 
 const useForm = PDevice.createForm(SCHEMAS, INITIAL_VALUES);
 
-/** Sets the location to the remote, or to the local address of a device with none. */
+/**
+ * Sets the location to the remote, or to the local address of a device with none. Sets
+ * a status that says nothing monitors the connection, since the Driver sets none.
+ */
 const beforeValidate = ({
   get,
   set,
@@ -54,6 +57,15 @@ const beforeValidate = ({
   PDevice.RetrieveQuery,
   PDevice.FormSchema<typeof SCHEMAS>
 >) => {
+  const devStatus: device.Status = status.create<typeof device.statusDetailsZ>({
+    name: get(path.name).value,
+    variant: "disabled",
+    message: "Connection not monitored",
+    description:
+      "UDP has no connection, so nothing checks whether the Driver reaches the device.",
+    details: { rack: get(path.rack).value, connected: false },
+  });
+  set(path.status, devStatus, { notifyOnChange: false, markTouched: false });
   const { localAddress, localPort, remote } = get(path.properties).value;
   const address = localAddress.trim();
   set(path.properties.localAddress, address);

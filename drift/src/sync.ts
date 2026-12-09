@@ -63,7 +63,6 @@ export const syncInitial = async (
   log(debug, "existing windows in runtime", runtimeLabels.sort());
   log(debug, "non-main windows in state", nonMain.sort());
   groupEnd(debug);
-  // Create windows that are not in runtime, delete windows that are not in state
   const allLabels = unique.unique([...runtimeLabels, ...nonMain]);
   for (const label of allLabels)
     if (!runtimeLabels.includes(label) && runtime.isMain()) {
@@ -71,8 +70,7 @@ export const syncInitial = async (
       await createRuntimeWindow(runtime, dispatch, label, state.windows[label], debug);
     } else if (!nonMain.includes(label)) {
       log(debug, "runtime window not in state, closing", label);
-      // We're safe to close the window even if we're not in the main runtime
-      // because there's no state to maintain.
+      // A window missing from state holds nothing to keep, so any runtime closes it.
       await closeRuntimeWindow(runtime, label, debug);
     }
   const label = runtime.label();
@@ -270,9 +268,8 @@ const syncMain = async (
   if (isMain && removed.length > 0)
     for (const label of removed) {
       log(debug, "syncMain", "closing", label);
-      // Close all other windows. It's important to note that we aren't
-      // actually removing these windows from state. This is because we
-      // may persist old window state when we restart the main window.
+      // Close all other windows. This does not remove them from state, as old window
+      // state may persist when the main window restarts.
       if (label === MAIN_WINDOW)
         await Promise.all(
           Object.keys(next.windows)

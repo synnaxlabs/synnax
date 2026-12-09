@@ -13,6 +13,7 @@
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/mem/local_shared.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 #include "arc/cpp/runtime/node/node.h"

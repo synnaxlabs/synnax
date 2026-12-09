@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <functional>
 #include <initializer_list>
 #include <memory>
@@ -91,6 +92,22 @@ struct MockNode final : public node::Node {
 /// declaration.
 inline std::function<void(node::Context &)> mark_on_next(const size_t ordinal) {
     return [ordinal](node::Context &ctx) { ctx.mark_changed(ordinal); };
+}
+
+/// @brief makes trigger run on every cycle and mark its output ordinal 0 only on the
+/// given cycles, counted from 1.
+inline void fire_on_cycles(MockNode &trigger, std::vector<int> cycles) {
+    trigger.suppress_auto_mark = true;
+    trigger.on_next = [&trigger, cycles = std::move(cycles)](node::Context &ctx) {
+        ctx.mark_self_changed();
+        if (std::ranges::find(cycles, trigger.next_called) != cycles.end())
+            ctx.mark_changed(0);
+    };
+}
+
+/// @brief returns a timer tick cycle that has run for elapsed.
+inline node::Cycle tick(const x::telem::TimeSpan elapsed) {
+    return {.elapsed = elapsed, .reason = node::RunReason::TimerTick};
 }
 
 /// @brief collects scheduler-reported errors, and the keys of the nodes that raised
@@ -237,6 +254,34 @@ inline ir::IR program_of(
     return ir;
 }
 
+/// @brief builds an IR program whose root runs the node trigger and the scope main, and
+/// in which the output of trigger activates main. nodes holds each node but trigger.
+inline ir::IR triggered_program(std::initializer_list<ir::Node> nodes, ir::Scope main) {
+    main.activations = {
+        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
+    };
+    ir::IR ir;
+    ir.nodes.push_back(ir_node("trigger", {"output"}));
+    for (const auto &n: nodes)
+        ir.nodes.push_back(n);
+    ir.root = root_scope(
+        {ir::node_member("trigger"), ir::scope_member(std::move(main))}
+    );
+    return ir;
+}
+
+/// @brief builds a top-level stage of stage_node that trigger's output activates with
+/// the given kind.
+inline ir::IR gated_stage(const ir::EdgeKind kind = ir::EdgeKind::Conditional) {
+    auto gated = parallel_scope("stage", {stratum_of({ir::node_member("stage_node")})});
+    gated.activations = {{.on = ir::Handle{"trigger", "output"}, .kind = kind}};
+    return program_of(
+        {ir_node("trigger", {"output"}), ir_node("stage_node")},
+        {},
+        root_scope({ir::node_member("trigger"), ir::scope_member(std::move(gated))})
+    );
+}
+
 class SchedulerTest : public ::testing::Test {
 public:
     std::unordered_map<std::string, std::unique_ptr<node::Node>> nodes;
@@ -282,9 +327,7 @@ public:
             {},
             root_scope({ir::node_member("A"), ir::node_member("B")})
         ));
-        s->next(
-            {.elapsed = x::telem::MILLISECOND, .reason = node::RunReason::TimerTick}
-        );
+        s->next(tick(x::telem::MILLISECOND));
         return s->next_deadline();
     }
 };

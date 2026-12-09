@@ -211,6 +211,55 @@ var _ = Describe("Renew", func() {
 	})
 })
 
+var _ = Describe("Respond", func() {
+	open := func(ctx SpecContext, subject resource.ID, credential uuid.UUID) (
+		auth.Session,
+		string,
+	) {
+		GinkgoHelper()
+		var (
+			ses   auth.Session
+			token string
+		)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			ses, token, err = authSvc.NewWriter(tx).Open(ctx, subject, credential)
+			return err
+		})).To(Succeed())
+		return ses, token
+	}
+	It("Should return the session, its token, and its user", func(ctx SpecContext) {
+		created := MustSucceed(apiSvc.Create(
+			requestCtx(ctx),
+			session.CreateRequest{Proof: passwordProof(creds.Username, creds.Password)},
+		))
+		ses, token := open(ctx, root.ResourceID(), created.Session.Credential)
+		res := MustSucceed(apiSvc.Respond(requestCtx(ctx), ses, token, false))
+		Expect(res.Token).To(Equal(token))
+		Expect(res.Session).To(Equal(ses))
+		Expect(res.User).ToNot(BeNil())
+		expectLegacyUser(*res.User, creds.Username)
+	})
+	It("Should hand the token to the transport for a cookie", func(ctx SpecContext) {
+		created := MustSucceed(apiSvc.Create(
+			requestCtx(ctx),
+			session.CreateRequest{Proof: passwordProof(creds.Username, creds.Password)},
+		))
+		ses, token := open(ctx, root.ResourceID(), created.Session.Credential)
+		fctx := requestCtx(ctx)
+		res := MustSucceed(apiSvc.Respond(fctx, ses, token, true))
+		Expect(res.Token).To(BeEmpty())
+		Expect(MustBeOk(fctx.Get(apiauth.SessionCookieParam))).To(Equal(
+			apiauth.SessionCookie{Token: token, Lifetime: authSvc.IdleTimeout()},
+		))
+	})
+	It("Should return no user for a subject that is not a user", func(ctx SpecContext) {
+		ses := auth.Session{Subject: resource.ID{Type: resource.TypeRack, Key: "1"}}
+		res := MustSucceed(apiSvc.Respond(requestCtx(ctx), ses, "sys_token", false))
+		Expect(res.User).To(BeNil())
+		Expect(res.Token).To(Equal("sys_token"))
+	})
+})
+
 var _ = Describe("Session cookie", func() {
 	It(
 		"Should hand the token to the transport instead of the body",
@@ -288,7 +337,7 @@ var _ = Describe("Sessions", func() {
 		bobToken  string
 		rootToken string
 	)
-	login := func(ctx context.Context, username, pwd string) session.CreateResponse {
+	logIn := func(ctx context.Context, username, pwd string) session.CreateResponse {
 		GinkgoHelper()
 		return MustSucceed(apiSvc.Create(
 			requestCtx(ctx),
@@ -297,8 +346,8 @@ var _ = Describe("Sessions", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		bob = createUser(ctx, "bob-"+uuid.New().String(), "p")
-		bobToken = login(ctx, bob.Name, "p").Token
-		rootToken = login(ctx, creds.Username, creds.Password).Token
+		bobToken = logIn(ctx, bob.Name, "p").Token
+		rootToken = logIn(ctx, creds.Username, creds.Password).Token
 	})
 	Describe("Retrieve", func() {
 		It("Should list the caller's own sessions by default", func(ctx SpecContext) {
@@ -373,7 +422,7 @@ var _ = Describe("Sessions", func() {
 			"Should let a caller that may delete on a subject end its session",
 			func(ctx SpecContext) {
 				eng := createUser(ctx, "eng-"+uuid.New().String(), "p")
-				engToken := login(ctx, eng.Name, "p").Token
+				engToken := logIn(ctx, eng.Name, "p").Token
 				key := MustSucceed(authSvc.Authenticate(ctx, engToken)).Key
 				grant(ctx, bob.Key, access.ActionDelete, eng.ResourceID())
 				Expect(deleteSessions(

@@ -17,6 +17,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -33,12 +34,18 @@ var _ = Describe("Creator", Ordered, func() {
 		statusSvc := MustOpen(
 			status.OpenService(ctx, status.ServiceConfig{DB: dist.DB}),
 		)
+		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        dist.DB,
+			NameRules: channeltestutil.NameRules(),
+		}))
 		svc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: dist.Channel,
 			TS:      dist.Storage.TS,
+			Framer:  dist.Framer,
 			DB:      dist.DB,
 			HostKey: dist.Identity.HostKey,
 			Status:  statusSvc,
+			Group:   groupSvc,
 		}))
 		creator = Creator{DB: dist.DB, Channel: svc}
 		keys := MustSucceed(channeltestutil.CreateVirtual(ctx, dist.DB, svc, 1))
@@ -62,7 +69,6 @@ var _ = Describe("Creator", Ordered, func() {
 				Expect(out.Name).To(Equal(name))
 				Expect(out.Expression).To(Equal("return " + input + " * 2"))
 				Expect(out.Key()).ToNot(BeZero())
-				Expect(out.Index()).ToNot(BeZero())
 				Expect(out.Virtual).To(BeTrue())
 				Expect(out.Leaseholder).To(Equal(node.KeyFree))
 				var stored channel.Channel
@@ -71,6 +77,13 @@ var _ = Describe("Creator", Ordered, func() {
 					Entry(&stored).
 					Exec(ctx, creator.DB)).To(Succeed())
 				Expect(stored.Expression).To(Equal(out.Expression))
+				var index channel.Channel
+				Expect(creator.Channel.NewRetrieve().
+					Where(channel.MatchKeys(out.Index())).
+					Entry(&index).
+					Exec(ctx, creator.DB)).To(Succeed())
+				Expect(index.Name).To(Equal(name + "_time"))
+				Expect(index.IsIndex).To(BeTrue())
 			},
 		)
 		It(

@@ -15,7 +15,7 @@ import {
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import { crdt, deep, id } from "@synnaxlabs/x";
-import { act, render, renderHook, waitFor, within } from "@testing-library/react";
+import { act, renderHook, waitFor, within } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import {
   afterEach,
@@ -29,9 +29,12 @@ import {
 } from "vitest";
 
 import { Arc } from "@/arc";
-import { Errors } from "@/errors";
 import { Flux } from "@/flux";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  renderHookSuspended,
+  renderSuspendable,
+} from "@/testutil";
 
 const path = Arc.formPath;
 
@@ -96,16 +99,7 @@ describe("Arc queries", () => {
       Arc.useEnsure({ key });
       return <div data-testid="loaded" />;
     };
-    let utils!: ReturnType<typeof render>;
-    await act(async () => {
-      utils = render(
-        <Wrapper>
-          <Errors.SuspenseBoundary loading={null}>
-            <Bootstrap />
-          </Errors.SuspenseBoundary>
-        </Wrapper>,
-      );
-    });
+    const utils = await renderSuspendable(<Bootstrap />, Wrapper);
     await within(utils.container).findByTestId("loaded");
   };
 
@@ -169,6 +163,39 @@ describe("Arc queries", () => {
         expect(result.current.variant).toEqual("success");
         expect(result.current.data?.map(({ key }) => key)).toContain(a.key);
       });
+    });
+  });
+
+  describe("useMultiple", () => {
+    it("should retrieve the Arcs with the keys", async () => {
+      const [a, b] = await Promise.all([createTestArc(), createTestArc()]);
+      const { result } = await renderHookSuspended(
+        () => Arc.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(result.current?.map(({ key }) => key).sort()).toEqual(
+          [a.key, b.key].sort(),
+        ),
+      );
+    });
+
+    it("should update when one of the Arcs is renamed", async () => {
+      const [a, b] = await Promise.all([createTestArc(), createTestArc()]);
+      const { result } = await renderHookSuspended(
+        () => Arc.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toHaveLength(2));
+      const name = `renamed_${a.key}`;
+      await act(async () => {
+        await client.arcs.rename(a.key, name);
+      });
+      await waitFor(() =>
+        expect(result.current).toContainEqual(
+          expect.objectContaining({ key: a.key, name }),
+        ),
+      );
     });
   });
 
@@ -586,16 +613,11 @@ describe("Arc queries", () => {
         Arc.useEnsure({ key: a.key });
         return <div data-testid="ready" />;
       };
-      let utils!: ReturnType<typeof render>;
-      await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary loading={<div data-testid="fallback" />}>
-              <Probe />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-        );
-      });
+      const utils = await renderSuspendable(
+        <Probe />,
+        Wrapper,
+        <div data-testid="fallback" />,
+      );
       expect(utils.queryByTestId("fallback")).toBeNull();
       expect(utils.queryByTestId("ready")).toBeTruthy();
     });
@@ -642,6 +664,25 @@ describe("Arc queries", () => {
       );
       expect(result.current.running).toBe(false);
       expect(result.current.taskKey).toBe("");
+      expect(result.current.taskAutoStart).toBe(false);
+    });
+
+    it("should report the auto start of the task", async () => {
+      const rck = await client.racks.create({ name: `rack-${id.create()}` });
+      const testArc = await client.arcs.create({
+        name: `arc-auto-start-${id.create()}`,
+        type: "automation",
+        source: { mode: "text" },
+      });
+      await client.arcs.updateTask(testArc.key, { rack: rck.key });
+      const { result } = renderHook(
+        () => Arc.useTaskControls(testArc.key, testArc.name),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.taskKey).not.toBe(""));
+      expect(result.current.taskAutoStart).toBe(false);
+      await client.arcs.updateTask(testArc.key, { autoStart: true });
+      await waitFor(() => expect(result.current.taskAutoStart).toBe(true));
     });
   });
 

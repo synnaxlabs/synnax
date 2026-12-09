@@ -19,7 +19,6 @@
 
 #include "driver/codec/bits.h"
 #include "driver/codec/errors.h"
-#include "driver/codec/field.h"
 #include "driver/codec/mux.h"
 
 namespace driver::codec {
@@ -74,8 +73,7 @@ std::pair<Multiplexors::Condition, x::errors::Error> Multiplexors::resolve(
             Condition{},
             x::errors::Error(CONFIG_ERROR, "multiplexors form a cycle")
         };
-    auto [bits, bits_err] = BitRange::create(mb);
-    if (bits_err) return {Condition{}, as_config(bits_err, "multiplexor " + mb.name)};
+    const auto bits = BitRange::create(mb);
     auto [above, err] = this->resolve(mb, fields, depth + 1);
     if (err) return {Condition{}, err};
     c.mux = static_cast<int>(this->muxes.size());

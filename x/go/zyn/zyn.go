@@ -120,7 +120,6 @@ type Shape interface {
 	Fields() map[string]Shape
 }
 
-// baseZ provides the base implementation for all schema types.
 type baseZ struct {
 	expectedType reflect.Type
 	dataType     DataType

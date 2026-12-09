@@ -39,6 +39,7 @@ var _ = Describe("ImportCustomNodes", func() {
 		enum        enumerationv0.Enumeration
 		retrievable func(resource.ID) bool
 		calls       []interned
+		keys        []enumerationv0.Key
 		created     []symbol.Symbol
 	)
 	// states returns the states off and on with the shape a in the colors of each pair.
@@ -71,7 +72,7 @@ var _ = Describe("ImportCustomNodes", func() {
 	}
 
 	BeforeEach(func(ctx SpecContext) {
-		calls, created = nil, nil
+		calls, keys, created = nil, nil, nil
 		retrievable = func(resource.ID) bool { return true }
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
@@ -150,8 +151,10 @@ var _ = Describe("ImportCustomNodes", func() {
 					name string,
 					entries []enumerationv0.Entry,
 				) (enumerationv0.Enumeration, error) {
+					key := uuid.New()
 					calls = append(calls, interned{name: name, entries: entries})
-					return enumerationv0.Enumeration{Key: uuid.New()}, nil
+					keys = append(keys, key)
+					return enumerationv0.Enumeration{Key: key}, nil
 				},
 				func(_ context.Context, sym *symbol.Symbol) error {
 					sym.Key = uuid.New()
@@ -226,7 +229,7 @@ var _ = Describe("ImportCustomNodes", func() {
 				[2]*xcolor.Color{shade(4), shade(4)},
 			))
 			Expect(n.Spec.Variant).To(Equal(symbol.CustomRef{Key: src.Key}))
-			Expect(n.States[0].Enumeration).ToNot(BeNil())
+			Expect(n.States[0].Enumeration).To(HaveValue(Equal(keys[0])))
 			Expect(calls).To(HaveLen(1))
 			Expect(calls[0].name).To(Equal("Valve: Vent"))
 			Expect(
@@ -251,7 +254,7 @@ var _ = Describe("ImportCustomNodes", func() {
 		Expect(calls[0].name).To(Equal("Valve (Panel)"))
 		state, ok := c.Data.States[0].Variant.(symbol.EnumerationState)
 		Expect(ok).To(BeTrue())
-		Expect(state.Enumeration).ToNot(BeNil())
+		Expect(state.Enumeration).To(HaveValue(Equal(keys[0])))
 	})
 
 	It("Should keep each state of the symbol in a copy", func(ctx SpecContext) {

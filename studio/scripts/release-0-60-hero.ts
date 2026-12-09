@@ -69,7 +69,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await layout.resize(await parent("OX Pressures"), 0.56);
     await layout.resize(await parent("Operator"), 0.66);
 
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     const diagram = page.locator(".pluto-diagram:visible").first();
 
     await openOperator(session);

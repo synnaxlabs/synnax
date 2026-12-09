@@ -26,24 +26,11 @@
 
 namespace synnax::labjack::device {
 
-inline CommandStatePair CommandStatePair::parse(x::json::Parser parser) {
-    return CommandStatePair{
-        .command = parser.required_field<::synnax::channel::Key>("command"),
-        .state = parser.field<std::optional<::synnax::channel::Key>>("state"),
-    };
-}
-
-inline x::json::json CommandStatePair::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["command"] = this->command;
-    if (this->state.has_value()) j["state"] = *this->state;
-    return j;
-}
-
 inline StatusDetails StatusDetails::parse(x::json::Parser parser) {
     return StatusDetails{
         .rack = parser.field<::synnax::rack::Key>("rack"),
         .device = parser.field<Key>("device"),
+        .connected = parser.field<bool>("connected", false),
     };
 }
 
@@ -51,6 +38,7 @@ inline x::json::json StatusDetails::to_json() const {
     x::json::json j = x::json::json::object();
     j["rack"] = this->rack;
     j["device"] = this->device.to_json();
+    j["connected"] = this->connected;
     return j;
 }
 
@@ -172,12 +160,14 @@ inline x::json::json RetrieveRequest::to_json() const {
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
         .devices = parser.field<std::vector<Device>>("devices", std::vector<Device>{}),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["devices"] = x::json::to_array(this->devices);
+    j["seq"] = this->seq;
     return j;
 }
 
@@ -188,23 +178,21 @@ inline T4Ports T4Ports::parse(x::json::Parser parser) {
         "analog_input",
         std::unordered_map<std::string, ::synnax::channel::Key>{}
     );
-    result
-        .analog_output = parser
-                             .field<std::unordered_map<std::string, CommandStatePair>>(
-                                 "analog_output",
-                                 std::unordered_map<std::string, CommandStatePair>{}
-                             );
+    result.analog_output = parser.field<
+        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>>(
+        "analog_output",
+        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>{}
+    );
     result.digital_input = parser.field<
         std::unordered_map<std::string, ::synnax::channel::Key>>(
         "digital_input",
         std::unordered_map<std::string, ::synnax::channel::Key>{}
     );
-    result
-        .digital_output = parser
-                              .field<std::unordered_map<std::string, CommandStatePair>>(
-                                  "digital_output",
-                                  std::unordered_map<std::string, CommandStatePair>{}
-                              );
+    result.digital_output = parser.field<
+        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>>(
+        "digital_output",
+        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>{}
+    );
     result.model = parser.field<std::string>("model");
     return result;
 }
@@ -237,23 +225,21 @@ inline T7Ports T7Ports::parse(x::json::Parser parser) {
         "analog_input",
         std::unordered_map<std::string, ::synnax::channel::Key>{}
     );
-    result
-        .analog_output = parser
-                             .field<std::unordered_map<std::string, CommandStatePair>>(
-                                 "analog_output",
-                                 std::unordered_map<std::string, CommandStatePair>{}
-                             );
+    result.analog_output = parser.field<
+        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>>(
+        "analog_output",
+        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>{}
+    );
     result.digital_input = parser.field<
         std::unordered_map<std::string, ::synnax::channel::Key>>(
         "digital_input",
         std::unordered_map<std::string, ::synnax::channel::Key>{}
     );
-    result
-        .digital_output = parser
-                              .field<std::unordered_map<std::string, CommandStatePair>>(
-                                  "digital_output",
-                                  std::unordered_map<std::string, CommandStatePair>{}
-                              );
+    result.digital_output = parser.field<
+        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>>(
+        "digital_output",
+        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>{}
+    );
     result.model = parser.field<std::string>("model");
     return result;
 }
@@ -286,23 +272,21 @@ inline T8Ports T8Ports::parse(x::json::Parser parser) {
         "analog_input",
         std::unordered_map<std::string, ::synnax::channel::Key>{}
     );
-    result
-        .analog_output = parser
-                             .field<std::unordered_map<std::string, CommandStatePair>>(
-                                 "analog_output",
-                                 std::unordered_map<std::string, CommandStatePair>{}
-                             );
+    result.analog_output = parser.field<
+        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>>(
+        "analog_output",
+        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>{}
+    );
     result.digital_input = parser.field<
         std::unordered_map<std::string, ::synnax::channel::Key>>(
         "digital_input",
         std::unordered_map<std::string, ::synnax::channel::Key>{}
     );
-    result
-        .digital_output = parser
-                              .field<std::unordered_map<std::string, CommandStatePair>>(
-                                  "digital_output",
-                                  std::unordered_map<std::string, CommandStatePair>{}
-                              );
+    result.digital_output = parser.field<
+        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>>(
+        "digital_output",
+        std::unordered_map<std::string, ::synnax::channel::CommandStatePair>{}
+    );
     result.model = parser.field<std::string>("model");
     return result;
 }

@@ -164,7 +164,7 @@ func (x *Cursor) GetTimeRangeEnd() int64 {
 // Order is a sort of ranges.
 type Order struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// field is the field to sort by. Records with equal values sort by key.
+	// field is the field to sort by. Records with equal values sort in storage order.
 	Field OrderField `protobuf:"varint,1,opt,name=field,proto3,enum=api.ranger.pb.OrderField" json:"field,omitempty"`
 	// descending sorts from the greatest value to the least.
 	Descending    bool `protobuf:"varint,2,opt,name=descending,proto3" json:"descending,omitempty"`
@@ -223,7 +223,7 @@ type RetrieveRequest struct {
 	Where *pb.Where `protobuf:"bytes,1,opt,name=where,proto3,oneof" json:"where,omitempty"`
 	// search_term keeps the ranges that match the term, closest match first.
 	SearchTerm string `protobuf:"bytes,2,opt,name=search_term,json=searchTerm,proto3" json:"search_term,omitempty"`
-	// order sorts the ranges. An absent order sorts them by key.
+	// order sorts the ranges. An absent order returns them in no set order.
 	Order *Order `protobuf:"bytes,3,opt,name=order,proto3,oneof" json:"order,omitempty"`
 	// after starts the ranges strictly past this position in their order.
 	After *Cursor `protobuf:"bytes,4,opt,name=after,proto3,oneof" json:"after,omitempty"`
@@ -302,7 +302,10 @@ func (x *RetrieveRequest) GetLimit() uint32 {
 type RetrieveResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// ranges are the ranges the request selects.
-	Ranges        []*pb.Range `protobuf:"bytes,1,rep,name=ranges,proto3" json:"ranges,omitempty"`
+	Ranges []*pb.Range `protobuf:"bytes,1,rep,name=ranges,proto3" json:"ranges,omitempty"`
+	// seq is the number of the last commit that the retrieve reads. The response holds
+	// each action batch with a seq at or below it.
+	Seq           uint64 `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -344,6 +347,13 @@ func (x *RetrieveResponse) GetRanges() []*pb.Range {
 	return nil
 }
 
+func (x *RetrieveResponse) GetSeq() uint64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
 var File_core_pkg_api_ranger_pb_ranger_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_ranger_pb_ranger_proto_rawDesc = "" +
@@ -372,9 +382,10 @@ const file_core_pkg_api_ranger_pb_ranger_proto_rawDesc = "" +
 	"\x06_whereB\b\n" +
 	"\x06_orderB\b\n" +
 	"\x06_afterB\b\n" +
-	"\x06_limit\"D\n" +
+	"\x06_limit\"V\n" +
 	"\x10RetrieveResponse\x120\n" +
-	"\x06ranges\x18\x01 \x03(\v2\x18.service.ranger.pb.RangeR\x06ranges*\x81\x01\n" +
+	"\x06ranges\x18\x01 \x03(\v2\x18.service.ranger.pb.RangeR\x06ranges\x12\x10\n" +
+	"\x03seq\x18\x02 \x01(\x04R\x03seq*\x81\x01\n" +
 	"\n" +
 	"OrderField\x12\x1b\n" +
 	"\x17ORDER_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +

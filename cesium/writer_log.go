@@ -1,0 +1,972 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium
+
+import (
+	"cmp"
+	"context"
+	"math"
+	"slices"
+
+	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/segment"
+	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// logWriter writes one clock and the channels it times to the segments of the pointer
+// log layout. Write appends with no sync, Commit makes the written samples visible, and
+// Sync makes the commits durable with one log entry.
+type logWriter struct {
+	e  *engine
+	st *state.Writer
+	// history reports the time range of a commit before the newest data of a key, and
+	// of the samples that a take back takes out of view.
+	history func(context.Context, HistoryChange)
+	// clock is the key of the clock, and keys holds the clock first.
+	clock ChannelKey
+	keys  []*logKey
+	byKey map[ChannelKey]*logKey
+	// unstored is true for a writer that stamps and commits no bytes.
+	unstored bool
+	// waited is true once the writer waited for the orphan pass, which it does before
+	// its first segment file write.
+	waited bool
+	// number is the alignment number of the stretch, or zero before its first write,
+	// and next the index of the next sample in it.
+	number, next uint32
+	// last is the last stamp written.
+	last telem.TimeStamp
+	// The uncommitted range: the index of its first sample, its first and last stamps,
+	// and its sample count.
+	from       uint32
+	first, end telem.TimeStamp
+	samples    uint32
+	// lastCommit is the end of the last commit, or the start of the writer.
+	lastCommit telem.TimeStamp
+	// since is the end of the last commit of the stretch, or zero before its first.
+	since    telem.TimeStamp
+	frames   int
+	entry    log.Entry
+	excluded []ChannelKey
+	sealed   []*segment.Handle
+	// batch holds the keys of the commit in progress, records its records, and
+	// commits the copies of the records that the state commits and the entry logs.
+	batch   []*logKey
+	records []logRecord
+	commits []*log.Commit
+	// logged holds the Commits of entry. spent holds those of the entries since the
+	// last state commit that succeeded, which the state may still read: the log hands
+	// it the records of an entry before it answers the Append. free holds the Commits
+	// to fill again.
+	logged, spent, free []*log.Commit
+	// pendingSeals holds each Seal of entry, so a failed segment sync that empties the
+	// entry can add them again.
+	pendingSeals []log.Seal
+}
+
+// logRecord is a commit record in progress, with the keys of its slots.
+type logRecord struct {
+	frame  int
+	commit log.Commit
+	keys   []ChannelKey
+	// backfilled holds the keys of the record that readers see data of after it.
+	backfilled []ChannelKey
+}
+
+// logKey is the open segment of one key of a logWriter.
+type logKey struct {
+	ch   Channel
+	code telem.DataTypeCode
+	h    *segment.Handle
+	w    *segment.Writer
+	id   uint64
+	// committed is the committed stream length, and dirty is true when bytes since the
+	// last sync are unsynced.
+	committed int64
+	dirty     bool
+	// frame is the last frame that held a series of the key.
+	frame int
+	// ranges holds the uncommitted samples of the key, oldest first. Only the last one
+	// can be open.
+	ranges []keyRange
+}
+
+// keyRange is a range of uncommitted samples of one key with consecutive alignments.
+type keyRange struct {
+	// frame is the write that started the range, which orders the commit records.
+	frame       int
+	alignment   telem.Alignment
+	samples     uint32
+	first, last telem.TimeStamp
+	// slot is the end of the range in the segment of the key, once closed.
+	slot   log.Slot
+	closed bool
+}
+
+// openLogWriter opens a writer of cfg on the pointer log layout. The writer writes its
+// clock and the channels that the clock times. It holds db.mu only while it reads the
+// channels of cfg, since the open of the state writer can wait.
+func (db *DB) openLogWriter(ctx context.Context, cfg WriterConfig) (*logWriter, error) {
+	w := &logWriter{
+		e:          db.engine,
+		clock:      cfg.Clock,
+		history:    db.historyChanges.Notify,
+		byKey:      make(map[ChannelKey]*logKey, len(cfg.Channels)),
+		unstored:   cfg.Unstored,
+		lastCommit: cfg.Start,
+	}
+	stateCfg, err := db.readLogChannels(w, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if w.unstored {
+		return w, nil
+	}
+	if err = w.openState(ctx, db, cfg, stateCfg); err != nil {
+		return nil, err
+	}
+	return w, nil
+}
+
+// readLogChannels reads the channel of each key of cfg into w under db.mu, and returns
+// the config of its state writer with no start. It returns ErrDBClosed when db is
+// closed.
+func (db *DB) readLogChannels(
+	w *logWriter,
+	cfg WriterConfig,
+) (state.WriterConfig, error) {
+	db.mu.RLock()
+	defer db.mu.RUnlock()
+	if db.closed.Load() {
+		return state.WriterConfig{}, ErrDBClosed
+	}
+	if clock, ok := db.channelOf(cfg.Clock); !ok {
+		return state.WriterConfig{}, channel.Wrap(cfg.Clock, channel.ErrNotFound)
+	} else if !clock.IsIndex {
+		return state.WriterConfig{}, channel.Wrap(cfg.Clock, errors.Wrap(
+			validate.ErrValidation,
+			"writer clock is not an index",
+		))
+	}
+	keys := make([]state.WriterKey, 0, len(cfg.Channels))
+	for _, key := range cfg.Channels {
+		ch, ok := db.channelOf(key)
+		if !ok {
+			return state.WriterConfig{}, channel.Wrap(key, channel.ErrNotFound)
+		}
+		if ch.Clock() != cfg.Clock {
+			return state.WriterConfig{}, channel.Wrap(key, errors.Wrapf(
+				validate.ErrValidation,
+				"channel is not timed by the writer clock <%d>",
+				cfg.Clock,
+			))
+		}
+		lk := &logKey{ch: ch, code: telem.CodeOf(ch.DataType)}
+		w.byKey[key] = lk
+		w.keys = append(w.keys, lk)
+		keys = append(keys, state.WriterKey{Key: key, DataType: uint8(lk.code)})
+	}
+	if _, ok := w.byKey[w.clock]; !ok {
+		return state.WriterConfig{}, errors.Wrap(
+			errors.ErrUnsupported,
+			"a writer of the pointer log writes its clock",
+		)
+	}
+	slices.SortStableFunc(w.keys, func(a, b *logKey) int {
+		return boolOrder(b.ch.Key == w.clock) - boolOrder(a.ch.Key == w.clock)
+	})
+	return state.WriterConfig{
+		Keys:  keys,
+		Clock: w.clock,
+		Drops: db.engine.state.Drops(),
+	}, nil
+}
+
+// openState opens the state writer of w on stateCfg, with the start and bound of cfg,
+// and takes over the open segments of its keys that the state hands over.
+func (w *logWriter) openState(
+	ctx context.Context,
+	db *DB,
+	cfg WriterConfig,
+	stateCfg state.WriterConfig,
+) error {
+	stateCfg.Start = cfg.Start
+	if stateCfg.Start.IsZero() {
+		stateCfg.Start = telem.NewTimeStamp(db.clock.Now())
+	}
+	stateCfg.Bounded = cfg.Bounded
+	stateCfg.Holder = cfg.Holder
+	st, err := db.engine.state.OpenWriter(ctx, stateCfg)
+	if err != nil {
+		return err
+	}
+	w.st = st
+	if err = w.takeOver(stateCfg.Start); err != nil {
+		for _, lk := range w.keys {
+			if lk.h != nil {
+				err = errors.Join(err, lk.h.Close())
+			}
+		}
+		return errors.Join(err, st.Close())
+	}
+	return nil
+}
+
+// takeOver appends to each open segment of the keys of w that the state hands over. It
+// seals a segment that is at a bound at start, and one that it cannot resume, which it
+// reports: a file that it cannot open, or a tail that fails its check or its read. The
+// key then starts a new segment.
+func (w *logWriter) takeOver(start telem.TimeStamp) error {
+	for _, lk := range w.keys {
+		seg, held, err := w.st.Held(lk.ch.Key)
+		if err != nil {
+			return err
+		}
+		if !held {
+			continue
+		}
+		var (
+			failed    string
+			resumeErr error
+		)
+		if !w.e.bounds.Reached(seg, start) {
+			if failed, resumeErr = w.resume(lk, seg); resumeErr == nil {
+				continue
+			}
+		}
+		seal, err := w.st.Seal(lk.ch.Key)
+		if err != nil {
+			return err
+		}
+		w.entry.Add(&seal)
+		w.pendingSeals = append(w.pendingSeals, seal)
+		if resumeErr != nil {
+			w.e.errorHandler(errors.Wrapf(
+				resumeErr,
+				"sealed segment %d of channel %d, whose %s",
+				seg.ID,
+				lk.ch.Key,
+				failed,
+			))
+		}
+	}
+	return nil
+}
+
+// resume continues seg, the held segment of lk, where its last commit ends, or from the
+// start when it has no commit. It returns an error, and holds no file, when it cannot
+// open the file of seg, or when the tail of seg fails its check or its read. It then
+// also returns what failed.
+func (w *logWriter) resume(lk *logKey, seg state.Segment) (failed string, err error) {
+	h, err := w.e.budget.OpenHeld(w.e.fs, segmentName(lk.ch.Key, seg.ID))
+	if err != nil {
+		return "file cannot be opened", err
+	}
+	cfg := w.segmentConfig(lk, seg.ID)
+	length := int64(seg.Length)
+	var sw *segment.Writer
+	if length == 0 {
+		failed = "writer cannot start"
+		sw, err = segment.NewWriter(h, cfg)
+	} else {
+		sw, err = resumeTail(h, segment.Committed{
+			Config:  cfg,
+			Key:     lk.ch.Key,
+			Length:  length,
+			TailCRC: seg.TailCRC,
+		})
+		failed = "tail fails its check"
+		if err != nil && !errors.Is(err, place.ErrCorrupt) {
+			failed = "tail cannot be read"
+		}
+	}
+	if err != nil {
+		return failed, errors.Join(err, h.Close())
+	}
+	lk.h, lk.w, lk.id, lk.committed = h, sw, seg.ID, length
+	return "", nil
+}
+
+// resumeTail checks the tail of c in h, and returns the writer of c at its committed
+// length.
+func resumeTail(h *segment.Handle, c segment.Committed) (*segment.Writer, error) {
+	_, damaged, _, err := c.Damage(h)
+	if err == nil && damaged {
+		err = place.ErrCorrupt
+	}
+	if err != nil {
+		return nil, err
+	}
+	return segment.Resume(h, c)
+}
+
+func (w *logWriter) segmentConfig(lk *logKey, id uint64) segment.Config {
+	return segment.Config{
+		DB:       w.e.db,
+		ID:       id,
+		DataType: uint8(lk.code),
+		Clock:    w.clock,
+		Variable: lk.ch.DataType.IsVariable(),
+	}
+}
+
+func boolOrder(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// write writes the series of fr for the keys of w, except the keys for which skip
+// returns true. A skipped clock skips every key.
+func (w *logWriter) write(
+	ctx context.Context,
+	fr Frame,
+	skip func(ChannelKey) bool,
+) (Frame, bool, error) {
+	w.excluded = w.excluded[:0]
+	w.frames++
+	clock, n, err := w.validate(fr)
+	if err != nil || n == 0 {
+		return fr, false, err
+	}
+	if skip != nil && skip(w.clock) {
+		for _, k := range fr.RawKeys() {
+			if _, ok := w.byKey[k]; ok {
+				w.excluded = append(w.excluded, k)
+			}
+		}
+		return fr.ExcludeKeys(w.excluded), true, nil
+	}
+	first, last, err := w.checkOrder(clock)
+	if err != nil {
+		return fr, false, err
+	}
+	if refused, err := w.stretch(ctx, n, skip); err != nil || refused {
+		return fr, refused, err
+	}
+	alignment := telem.NewAlignment(w.number, w.next)
+	tr := telem.TimeRange{Start: first, End: last + 1}
+	for i, k := range fr.RawKeys() {
+		lk, ok := w.byKey[k]
+		if !ok || fr.ShouldExcludeRaw(i) {
+			continue
+		}
+		if k != w.clock && skip != nil && skip(k) {
+			lk.closeRange()
+			w.excluded = append(w.excluded, k)
+			continue
+		}
+		w.track(lk, alignment, uint32(n), first, last)
+		s := fr.RawSeriesAt(i)
+		if !w.unstored {
+			if err = w.append(ctx, lk, s.Data); err != nil {
+				w.putBack()
+				return fr, false, err
+			}
+		}
+		s.Alignment, s.TimeRange = alignment, tr
+		fr.SetRawSeriesAt(i, s)
+	}
+	if w.samples == 0 {
+		w.from, w.first = w.next, first
+	}
+	w.end, w.last = last, last
+	w.samples += uint32(n)
+	w.next += uint32(n)
+	return fr.ExcludeKeys(w.excluded), len(w.excluded) > 0, nil
+}
+
+// stretch makes room for n samples in the stretch of w. It starts a new stretch when w
+// has none, or when n samples would pass the 2^32 - 1 samples of one, after a commit of
+// the uncommitted range with skip. It returns true when skip refuses that commit.
+func (w *logWriter) stretch(
+	ctx context.Context,
+	n int64,
+	skip func(ChannelKey) bool,
+) (bool, error) {
+	if w.number != 0 && uint64(w.next)+uint64(n) > math.MaxUint32 {
+		if _, refused, err := w.commit(ctx, skip); err != nil || refused {
+			return refused, err
+		}
+		w.number = 0
+	}
+	if w.number != 0 {
+		return false, nil
+	}
+	w.next, w.since = 0, 0
+	if w.unstored {
+		a, err := w.e.unstored.Next()
+		w.number = a.DomainIndex()
+		return false, err
+	}
+	var err error
+	w.number, err = w.st.NewAlignment()
+	return false, err
+}
+
+// validate checks the series of fr for the keys of w: exactly one per key, of the key's
+// type, and all of one length. It returns the clock series and the length, or zero when
+// fr holds no series of w.
+func (w *logWriter) validate(fr Frame) (telem.Series, int64, error) {
+	var (
+		clock telem.Series
+		n     int64 = -1
+		count int
+	)
+	for i, k := range fr.RawKeys() {
+		lk, ok := w.byKey[k]
+		if !ok || fr.ShouldExcludeRaw(i) {
+			continue
+		}
+		s := fr.RawSeriesAt(i)
+		// The clock takes int64 stamps too, as the index writer of the old layout does.
+		if err := lk.ch.ValidateSeries(s); err != nil {
+			return clock, 0, channel.Wrap(k, err)
+		}
+		if lk.frame == w.frames {
+			return clock, 0, oneSeriesPerChannelError(lk.ch)
+		}
+		lk.frame = w.frames
+		if n == -1 {
+			n = s.Len()
+		} else if s.Len() != n {
+			return clock, 0, sameLengthForAllSeriesError(lk.ch, n, s)
+		}
+		if k == w.clock {
+			clock = s
+		}
+		count++
+	}
+	if n <= 0 {
+		return clock, 0, nil
+	}
+	if count != len(w.keys) {
+		return clock, 0, w.missingError()
+	}
+	return clock, n, nil
+}
+
+// missingError returns the error for a frame of the current write that leaves out a key
+// of w.
+func (w *logWriter) missingError() error {
+	for _, lk := range w.keys {
+		if lk.frame == w.frames {
+			continue
+		}
+		data := make([]ChannelKey, 0, len(w.keys)-1)
+		for _, d := range w.keys[1:] {
+			data = append(data, d.ch.Key)
+		}
+		return missingChannelError(w.keys[0].ch.Key, lk.ch.Key, data)
+	}
+	return nil
+}
+
+// checkOrder returns the first and last stamps of the clock series s. For a writer that
+// stores samples, they must rise strictly, from after the last stamp of the stretch.
+func (w *logWriter) checkOrder(
+	s telem.Series,
+) (first, last telem.TimeStamp, err error) {
+	prev := w.last
+	for i := range int(s.Len()) {
+		stamp := s.ValueAt[telem.TimeStamp](i)
+		if !w.unstored && (i > 0 || w.number != 0) && stamp <= prev {
+			return 0, 0, channel.Wrap(w.clock, errors.Wrapf(
+				validate.ErrValidation,
+				"index out of order: timestamp %v at sample %d must be after %v",
+				stamp,
+				i,
+				prev,
+			))
+		}
+		// A time range ends after its last stamp, so none holds the largest one.
+		if stamp == telem.TimeStampMax {
+			return 0, 0, channel.Wrap(w.clock, errors.Wrapf(
+				validate.ErrValidation,
+				"stamp %v must be before %v",
+				stamp,
+				telem.TimeStampMax,
+			))
+		}
+		if i == 0 {
+			first = stamp
+		}
+		prev = stamp
+	}
+	return first, prev, nil
+}
+
+// append appends p to the open segment of lk, which it creates first when lk has none.
+func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
+	if !w.waited {
+		select {
+		case <-w.e.ready:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		w.waited = true
+	}
+	if lk.w == nil {
+		id, err := w.st.NewSegment(lk.ch.Key)
+		if err != nil {
+			return err
+		}
+		h, err := w.e.budget.CreateHeld(w.e.fs, segmentName(lk.ch.Key, id))
+		if err != nil {
+			return err
+		}
+		sw, err := segment.NewWriter(h, w.segmentConfig(lk, id))
+		if err != nil {
+			return errors.Join(err, h.Close())
+		}
+		// The log holds no Create of a segment whose file the writer cannot use.
+		w.entry.Add(&log.Create{
+			Segment:  id,
+			Key:      lk.ch.Key,
+			Clock:    w.clock,
+			Version:  segmentVersion,
+			DataType: uint8(lk.code),
+		})
+		lk.h, lk.w, lk.id, lk.committed = h, sw, id, 0
+	}
+	if err := lk.w.Write(p); err != nil {
+		return err
+	}
+	lk.dirty = true
+	return nil
+}
+
+// track adds n samples at alignment a, stamped from first to last, to the ranges of lk.
+// It runs before their bytes reach the segment of lk.
+func (w *logWriter) track(
+	lk *logKey,
+	a telem.Alignment,
+	n uint32,
+	first, last telem.TimeStamp,
+) {
+	if i := len(lk.ranges) - 1; i >= 0 && !lk.ranges[i].closed &&
+		lk.ranges[i].alignment.AddSamples(lk.ranges[i].samples) == a {
+		lk.ranges[i].samples += n
+		lk.ranges[i].last = last
+		return
+	}
+	lk.closeRange()
+	lk.ranges = append(lk.ranges, keyRange{
+		frame:     w.frames,
+		alignment: a,
+		samples:   n,
+		first:     first,
+		last:      last,
+	})
+}
+
+// closeRange closes the open range of lk at the end of the bytes in its segment.
+func (lk *logKey) closeRange() {
+	i := len(lk.ranges) - 1
+	if i < 0 || lk.ranges[i].closed {
+		return
+	}
+	r := &lk.ranges[i]
+	r.closed = true
+	if lk.w != nil {
+		r.slot.Segment = lk.id
+		r.slot.Length, r.slot.TailCRC = lk.w.Pending()
+	}
+}
+
+// putBack puts every segment back to its last commit, and ends the stretch.
+func (w *logWriter) putBack() {
+	for _, lk := range w.keys {
+		if lk.w != nil {
+			lk.w.PutBack()
+		}
+		lk.ranges = lk.ranges[:0]
+	}
+	w.samples, w.number = 0, 0
+}
+
+// commit makes uncommitted samples visible, and returns the end of the last commit of
+// the clock's samples. When skip holds the clock with samples, it commits nothing.
+// Otherwise it commits the samples of each key that skip does not hold, and keeps the
+// samples of a held key for a later commit. It returns true when skip holds a key with
+// samples. It reports to history each key whose committed samples lie before data that
+// readers see.
+func (w *logWriter) commit(
+	ctx context.Context,
+	skip func(ChannelKey) bool,
+) (telem.TimeStamp, bool, error) {
+	clock := w.keys[0]
+	if skip != nil && len(clock.ranges) > 0 && skip(w.clock) {
+		return w.lastCommit, true, nil
+	}
+	held := false
+	w.batch = w.batch[:0]
+	for _, lk := range w.keys {
+		if len(lk.ranges) == 0 {
+			continue
+		}
+		if lk != clock && skip != nil && skip(lk.ch.Key) {
+			held = true
+			continue
+		}
+		lk.closeRange()
+		w.batch = append(w.batch, lk)
+	}
+	if len(w.batch) == 0 {
+		return w.lastCommit, held, nil
+	}
+	if !w.unstored {
+		if err := w.commitRanges(ctx); err != nil {
+			w.putBack()
+			return 0, false, err
+		}
+	}
+	for _, lk := range w.batch {
+		if lk.w != nil && lk.w.Len() != lk.committed {
+			length, _ := lk.w.Commit()
+			lk.committed = int64(length)
+		}
+		lk.ranges = lk.ranges[:0]
+	}
+	if w.samples > 0 {
+		end := w.end + 1
+		w.samples, w.lastCommit, w.since = 0, end, end
+	}
+	err := w.sealFull(ctx)
+	if err == nil && int64(len(w.entry.Bytes())) > w.e.entryLimit {
+		err = w.sync(ctx)
+	}
+	return w.lastCommit, held, err
+}
+
+// commitRanges commits the ranges of the keys of batch, with one record for each range
+// that keys share, in the order of the writes that started them. The state makes all of
+// the records visible or none, and the entry takes them only once it does.
+func (w *logWriter) commitRanges(ctx context.Context) error {
+	w.records = w.records[:0]
+	for _, lk := range w.batch {
+		for i := range lk.ranges {
+			rec := w.record(&lk.ranges[i])
+			rec.commit.Slots = append(rec.commit.Slots, lk.ranges[i].slot)
+			rec.keys = append(rec.keys, lk.ch.Key)
+		}
+	}
+	slices.SortStableFunc(w.records, func(a, b logRecord) int {
+		return cmp.Compare(a.frame, b.frame)
+	})
+	w.commits = w.commits[:0]
+	for i := range w.records {
+		rec := &w.records[i]
+		slices.SortFunc(rec.commit.Slots, func(a, b log.Slot) int {
+			return cmp.Compare(a.Segment, b.Segment)
+		})
+		c := w.commitOf(&rec.commit)
+		rec.backfilled = rec.backfilled[:0]
+		for _, key := range rec.keys {
+			if w.e.storedAfter(key, telem.TimeStamp(c.Last)) {
+				rec.backfilled = append(rec.backfilled, key)
+			}
+		}
+		w.commits = append(w.commits, c)
+	}
+	if err := w.st.Commit(w.commits...); err != nil {
+		return err
+	}
+	w.reclaim()
+	for i, c := range w.commits {
+		// A commit that goes on in a stretch changes the time from the end of the
+		// commit before it, as the domain of the old layout does.
+		start := telem.TimeStamp(c.First)
+		if w.samples > 0 && start == w.first && w.since != 0 {
+			start = w.since
+		}
+		for _, key := range w.records[i].backfilled {
+			w.history(ctx, HistoryChange{
+				Key:       key,
+				TimeRange: start.Range(telem.TimeStamp(c.Last) + 1),
+			})
+		}
+		w.entry.Add(c)
+		w.logged = append(w.logged, c)
+	}
+	return nil
+}
+
+// commitOf returns a Commit that holds the fields of rec, from free when it holds one.
+func (w *logWriter) commitOf(rec *log.Commit) *log.Commit {
+	var c *log.Commit
+	if n := len(w.free); n > 0 {
+		c, w.free = w.free[n-1], w.free[:n-1]
+	} else {
+		c = new(log.Commit)
+	}
+	slots := c.Slots[:0]
+	slots = append(slots, rec.Slots...)
+	*c = *rec
+	c.Slots = slots
+	return c
+}
+
+// reclaim frees the spent Commits after a state commit that succeeded. The state runs
+// its calls in order, so the commit ran after each request that reads the records of an
+// entry that the log answered before it. A commit that the state refuses can return
+// while the state still runs those requests, so an error frees nothing. A build with
+// invariants empties each freed Commit, so a later read of it fails the state.
+func (w *logWriter) reclaim() {
+	if invariants.Enabled {
+		for _, c := range w.spent {
+			*c = log.Commit{Slots: c.Slots[:0]}
+		}
+	}
+	w.free = append(w.free, w.spent...)
+	clear(w.spent)
+	w.spent = w.spent[:0]
+}
+
+// resetEntry empties the entry, and makes its Commits spent.
+func (w *logWriter) resetEntry() {
+	w.entry.Reset()
+	w.spent = append(w.spent, w.logged...)
+	clear(w.logged)
+	w.logged = w.logged[:0]
+}
+
+// record returns the record in progress of r, which it starts when no record holds the
+// range of r.
+func (w *logWriter) record(r *keyRange) *logRecord {
+	for i := range w.records {
+		rec := &w.records[i]
+		if rec.frame == r.frame && rec.commit.Alignment == uint64(r.alignment) &&
+			rec.commit.Samples == r.samples {
+			return rec
+		}
+	}
+	if len(w.records) < cap(w.records) {
+		w.records = w.records[:len(w.records)+1]
+	} else {
+		w.records = append(w.records, logRecord{})
+	}
+	rec := &w.records[len(w.records)-1]
+	rec.frame = r.frame
+	rec.commit = log.Commit{
+		Samples:   r.samples,
+		Alignment: uint64(r.alignment),
+		First:     int64(r.first),
+		Last:      int64(r.last),
+		Slots:     rec.commit.Slots[:0],
+	}
+	rec.keys = rec.keys[:0]
+	return rec
+}
+
+// sealFull seals each segment that its last commit took to a bound, so the next write
+// creates another. It syncs before the first seal, because a take back after a later
+// failed sync takes back no samples of a segment that w sealed.
+func (w *logWriter) sealFull(ctx context.Context) error {
+	synced := false
+	for _, lk := range w.keys {
+		// A seal ends the segment at its committed length, so a key with uncommitted
+		// samples keeps its segment.
+		if lk.w == nil || len(lk.ranges) > 0 || !w.full(lk) {
+			continue
+		}
+		if !synced {
+			if err := w.sync(ctx); err != nil {
+				return err
+			}
+			synced = true
+		}
+		if err := w.seal(lk); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// full returns true when the segment of lk is at a bound at its last stamp. A Drop of
+// the key can take the segment out of the state at any time, and it is then not full.
+func (w *logWriter) full(lk *logKey) bool {
+	ch := w.e.state.Channel(lk.ch.Key)
+	if ch == nil {
+		return false
+	}
+	seg, ok := ch.OpenSegment(lk.id)
+	if !ok {
+		return false
+	}
+	last, ok := seg.Pointers.Last()
+	if !ok {
+		return w.e.bounds.Reached(seg, 0)
+	}
+	return w.e.bounds.Reached(seg, last.Last)
+}
+
+func (w *logWriter) seal(lk *logKey) error {
+	seal, err := w.st.Seal(lk.ch.Key)
+	if err != nil {
+		return err
+	}
+	w.entry.Add(&seal)
+	w.pendingSeals = append(w.pendingSeals, seal)
+	w.sealed = append(w.sealed, lk.h)
+	lk.h, lk.w = nil, nil
+	return nil
+}
+
+// endStretch commits, then makes the next write start a new stretch. When skip holds a
+// key, it commits nothing, keeps the stretch, and returns true.
+func (w *logWriter) endStretch(
+	ctx context.Context,
+	skip func(ChannelKey) bool,
+) (bool, error) {
+	if _, skipped, err := w.commit(ctx, skip); err != nil || skipped {
+		return skipped, err
+	}
+	w.number = 0
+	return false, nil
+}
+
+// sync syncs every segment with unsynced bytes, then logs the records since the last
+// sync and waits until they are durable. A failed segment sync, or an entry that the
+// log refuses, takes the samples that no durable record covers out of view, reports
+// their time ranges to history, and logs the Seal of each segment at its durable
+// length. A full log refuses those Seals too, and the state then holds them.
+func (w *logWriter) sync(ctx context.Context) error {
+	handles := slices.Clone(w.sealed)
+	for _, lk := range w.keys {
+		if lk.dirty && lk.h != nil {
+			handles = append(handles, lk.h)
+		}
+	}
+	err := w.e.budget.Sync(handles)
+	if err != nil {
+		w.resetEntry()
+		// Each goes in as a copy, since the log hands the records of an entry to the
+		// state.
+		for _, seal := range w.pendingSeals {
+			w.entry.Add(&seal)
+		}
+		err = errors.Join(err, w.takeBack(ctx))
+	} else {
+		for _, lk := range w.keys {
+			lk.dirty = false
+		}
+	}
+	flushErr := w.flush()
+	switch {
+	case flushErr == nil || err != nil:
+	case errors.Is(flushErr, log.ErrSyncFailed):
+		taken, takeErr := w.st.TakeBackUnknown()
+		w.reportTaken(ctx, taken)
+		flushErr = errors.Join(flushErr, takeErr)
+	default:
+		// The log took none of the entry, so the clock write goes back.
+		flushErr = errors.Join(flushErr, w.takeBack(ctx), w.flush())
+	}
+	err = errors.Join(err, flushErr)
+	for _, h := range w.sealed {
+		err = errors.Join(err, h.Close())
+	}
+	w.sealed = w.sealed[:0]
+	return err
+}
+
+// takeBack takes back the samples of w that no durable record covers after a lost
+// entry, reports their time ranges to history, and adds the Seals of their segments to
+// the entry.
+func (w *logWriter) takeBack(ctx context.Context) error {
+	seals, taken, err := w.st.TakeBack()
+	w.reportTaken(ctx, taken)
+	for i := range seals {
+		w.entry.Add(&seals[i])
+	}
+	w.pendingSeals = append(w.pendingSeals, seals...)
+	return err
+}
+
+// reportTaken reports to history each time range that a take back took out of view.
+func (w *logWriter) reportTaken(ctx context.Context, taken []state.Taken) {
+	for _, t := range taken {
+		w.history(ctx, HistoryChange{Key: t.Key, TimeRange: t.TimeRange})
+	}
+}
+
+// flush logs the records since the last sync and waits until they are durable. The
+// state holds the Seals of an entry that the log refuses.
+func (w *logWriter) flush() error {
+	if w.entry.Len() == 0 {
+		return nil
+	}
+	ack := w.e.log.Append(&w.entry)
+	w.resetEntry()
+	w.pendingSeals = w.pendingSeals[:0]
+	_, err := ack.Wait()
+	return err
+}
+
+// close seals each held segment that a delete emptied, syncs, releases the claims of w,
+// and closes its segment files. An unstored writer holds none of them. After the engine
+// closes, close only closes the files, and returns ErrDBClosed.
+func (w *logWriter) close() error {
+	if w.e.closed.Load() {
+		return errors.Join(ErrDBClosed, w.closeFiles())
+	}
+	if w.unstored {
+		return nil
+	}
+	err := w.sealEmpty()
+	err = errors.Join(err, w.sync(context.Background()))
+	err = errors.Join(err, w.st.Close(), w.closeFiles())
+	// A Delete of a key that w claims waits for this close.
+	w.e.askDelete()
+	return err
+}
+
+// sealEmpty seals each open segment that w holds and a delete emptied, so its file goes
+// once the Seal is durable: no switch comes to seal it on a full disk.
+func (w *logWriter) sealEmpty() error {
+	seals, err := w.st.SealEmpty()
+	if err != nil {
+		return err
+	}
+	for i := range seals {
+		w.entry.Add(&seals[i])
+		w.pendingSeals = append(w.pendingSeals, seals[i])
+		for _, lk := range w.keys {
+			if lk.h != nil && lk.id == seals[i].Segment {
+				w.sealed = append(w.sealed, lk.h)
+				lk.h, lk.w = nil, nil
+			}
+		}
+	}
+	return nil
+}
+
+// closeFiles closes the segment files of w.
+func (w *logWriter) closeFiles() error {
+	var err error
+	for _, h := range w.sealed {
+		err = errors.Join(err, h.Close())
+	}
+	w.sealed = w.sealed[:0]
+	for _, lk := range w.keys {
+		if lk.h != nil {
+			err = errors.Join(err, lk.h.Close())
+		}
+	}
+	return err
+}

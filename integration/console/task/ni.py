@@ -105,7 +105,6 @@ class NITask(TaskPage):
             # Configuring renames the device, and the field shows the new name late.
             layout.wait_for_dropdown_value("Device", dev_name)
 
-        # Create channel using provided class
         channel = chan_type(self.layout, name, device, *args, **kwargs)
 
         self.channels.append(channel)

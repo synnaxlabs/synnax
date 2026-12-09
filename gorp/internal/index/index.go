@@ -93,11 +93,14 @@ type delta[K, V comparable] struct {
 	keys  []K
 	// peak is the most entries that one map of d held since the last reset. A cleared
 	// map keeps the room of its peak, so reset drops the maps by it.
-	peak int
+	peak     int
+	retained int
 }
 
-func newDelta[K, V comparable]() *delta[K, V] {
-	return &delta[K, V]{state: make(map[K]staged[V])}
+func newDelta[K, V comparable](retained int) func() *delta[K, V] {
+	return func() *delta[K, V] {
+		return &delta[K, V]{state: make(map[K]staged[V]), retained: retained}
+	}
 }
 
 func (d *delta[K, V]) isEmpty() bool { return len(d.state) == 0 }
@@ -105,7 +108,7 @@ func (d *delta[K, V]) isEmpty() bool { return len(d.state) == 0 }
 // reset empties d for the next scope and keeps its storage for reuse. It drops the
 // storage when it grew past retained, so that one large transaction does not hold it.
 func (d *delta[K, V]) reset() {
-	if max(d.peak, cap(d.arena), cap(d.keys)) > retained {
+	if max(d.peak, cap(d.arena), cap(d.keys)) > d.retained {
 		d.state, d.forward = make(map[K]staged[V]), nil
 		d.arena, d.keys = nil, nil
 	} else {
@@ -118,9 +121,8 @@ func (d *delta[K, V]) reset() {
 	d.peak = 0
 }
 
-// retained is the most entries that the storage of staged changes keeps room for
-// between scopes.
-const retained = 1024
+// DefaultRetained is the room for staged entries that Gorp gives its indexes.
+const DefaultRetained = 1024
 
 // set stages values for key. The delta owns values from then on.
 func (d *delta[K, V]) set(key K, values []V) {
@@ -183,6 +185,12 @@ func (d *delta[K, V]) unstage(key K) {
 	for _, v := range prev.values {
 		removeHolder(d.forward, v, key)
 	}
+}
+
+// changes reports whether the delta stages a change to key.
+func (d *delta[K, V]) changes(key K) bool {
+	_, ok := d.state[key]
+	return ok
 }
 
 // merge returns the keys holding any of values once the delta applies to committed.
@@ -310,18 +318,40 @@ func (o *overlay[S, D]) committing() (D, bool) {
 	return o.d, true
 }
 
-// mergeValues returns committed with the delta of scope applied for values. The result
-// is never nil.
-func mergeValues[S Scope, K, V comparable](
+// orderedKeys returns the keys that hold any of values once the delta of scope applies,
+// in the order of values. A key that holds more than one of values comes once, at the
+// first of them. committed appends to keys the keys that hold v in committed state. The
+// result is never nil.
+func orderedKeys[S Scope, K, V comparable](
 	o *overlay[S, *delta[K, V]],
 	scope S,
-	committed set.Set[K],
 	values []V,
+	committed func(keys []K, v V) []K,
 ) []K {
-	if d, ok := o.get(scope); ok {
-		return d.merge(committed, values)
+	keys := make([]K, 0, len(values))
+	seen := make(set.Set[K], len(values))
+	d, staged := o.get(scope)
+	for _, v := range values {
+		from := len(keys)
+		keys = committed(keys, v)
+		held := len(keys)
+		if staged {
+			keys = d.forward[v].appendTo(keys)
+		}
+		n := from
+		for i := from; i < len(keys); i++ {
+			k := keys[i]
+			// The delta decides the values of a key that it changes.
+			if i < held && staged && d.changes(k) || seen.Contains(k) {
+				continue
+			}
+			seen.Add(k)
+			keys[n] = k
+			n++
+		}
+		keys = keys[:n]
 	}
-	return committed.Slice()
+	return keys
 }
 
 // committingKeys returns the keys that the scope in its commit maps to any of values.

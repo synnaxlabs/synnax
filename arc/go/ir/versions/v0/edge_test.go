@@ -37,6 +37,7 @@ var _ = Describe("EdgeKind", func() {
 		Entry("continuous", v0.EdgeKindContinuous, "->"),
 		Entry("conditional", v0.EdgeKindConditional, "=>"),
 		Entry("unspecified", v0.EdgeKindUnspecified, "?>"),
+		Entry("outside the enum", v0.EdgeKind(99), "<invalid edge kind 99>"),
 	)
 
 	Describe("JSON Serialization", func() {

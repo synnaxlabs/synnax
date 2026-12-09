@@ -11,6 +11,13 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { ReactElement } from "react";
 
+/**
+ * Renames the selected item in place, such as the selected item of a tree or the
+ * highlighted result of the search palette. The tree and the palette provide it while
+ * they have the focus.
+ */
+export const RENAME_COMMAND = "rename";
+
 export interface RenameItemProps extends Omit<Menu.ItemProps, "itemKey"> {}
 
 export const RenameItem = (props: RenameItemProps): ReactElement => (

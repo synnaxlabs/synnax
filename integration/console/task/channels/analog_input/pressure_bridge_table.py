@@ -26,14 +26,9 @@ class PressureBridgeTable(Analog):
         excitation_value (float): Voltage excitation value
         physical_units (str): "Pascals", "PoundsPerSquareInch", etc.
         electrical_units (str): "mVoltsPerVolt", "VoltsPerVolt"
-
-    Base kwargs from Analog:
-        port (int): Physical port number
-        terminal_config (str): "Cfg_Default", "Diff", etc.
-        min_val (float): Minimum value
-        max_val (float): Maximum value
-        custom_scale (str): "none", "linear", "map", "table"
     """
+
+    chan_type = "Pressure bridge table"
 
     def __init__(
         self,
@@ -50,13 +45,7 @@ class PressureBridgeTable(Analog):
         electrical_units: sy.ni.ElectricalUnits | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Pressure bridge table",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Pressure units", pressure_units)
         self._configure_dropdown("Bridge configuration", bridge_configuration)

@@ -9,22 +9,14 @@
 
 package alamos
 
-import "context"
+import (
+	"context"
 
-// TraceCarrier is a propagation medium for traces, whether it be a protocol header,
-// persisted storage, or something else. TraceCarrier is passed to the Propagate and
-// Depropagate functions.
-type TraceCarrier interface {
-	// Set sets the given key to the given value.
-	Set(key, value string)
-	// Get gets the value for the given key.
-	Get(key string) string
-	// Keys lists the keys stored in this TraceCarrier.
-	Keys() []string
-}
+	"go.opentelemetry.io/otel/propagation"
+)
 
 // Propagate injects the current span into the given carrier, if it exists.
-func (t *Tracer) Propagate(ctx context.Context, carrier TraceCarrier) {
+func (t *Tracer) Propagate(ctx context.Context, carrier propagation.TextMapCarrier) {
 	if t != nil {
 		t.config.OtelPropagator.Inject(ctx, carrier)
 	}
@@ -34,7 +26,7 @@ func (t *Tracer) Propagate(ctx context.Context, carrier TraceCarrier) {
 // span attached.
 func (t *Tracer) Depropagate(
 	ctx context.Context,
-	carrier TraceCarrier,
+	carrier propagation.TextMapCarrier,
 ) context.Context {
 	if t == nil {
 		return ctx

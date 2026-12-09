@@ -17,7 +17,7 @@
 #include "driver/rack/rack.h"
 
 namespace driver::cmd::sub {
-int login(x::args::Parser &args) {
+int log_in(x::args::Parser &args) {
     // Root takes over or hands off the saved state before login reads it. It runs
     // before the prompts, so state that cannot be used fails at once.
     if (const auto err = rack::Config::secure_persisted_state(args)) {
@@ -45,7 +45,7 @@ int login(x::args::Parser &args) {
     config.username = x::cli::prompt("Username");
     config.password = x::cli::prompt("Password", std::nullopt, true);
 
-    const auto [cfg, err] = rack::Config::login(args, config);
+    const auto [cfg, err] = rack::Config::log_in(args, config);
     // Login can save the API key and then fail, so the key is secured either way.
     const auto sec_err = rack::Config::secure_persisted_state(args);
     if (err) LOG(ERROR) << "failed to enroll the rack: " << err;
@@ -53,7 +53,7 @@ int login(x::args::Parser &args) {
     if (err || sec_err) return 1;
     LOG(INFO) << x::log::GREEN() << "enrolled rack " << cfg.rack.name << " ("
               << cfg.rack.key << ") and saved its API key" << x::log::RESET();
-    LOG(INFO) << "start driver: " << x::log::BLUE() << "synnax-driver start -s"
+    LOG(INFO) << "start the Driver: " << x::log::BLUE() << "synnax-driver start -s"
               << x::log::RESET();
     return 0;
 }

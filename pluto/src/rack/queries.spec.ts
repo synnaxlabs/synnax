@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { rack, status } from "@synnaxlabs/client";
+import { rack, status, TimeStamp } from "@synnaxlabs/client";
 import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -48,7 +48,10 @@ describe("queries", () => {
         },
       );
       await waitFor(() => expect(result.current).not.toBeNull());
-      expect(result.current?.status).toBeDefined();
+      expect(result.current?.status).toMatchObject({
+        variant: "warning",
+        message: "Driver status unknown",
+      });
       expect(result.current?.status?.time.nanoseconds).toBeGreaterThan(0);
     });
 
@@ -59,7 +62,10 @@ describe("queries", () => {
         { wrapper },
       );
       await waitFor(() => expect(result1.current).not.toBeNull());
-      expect(result1.current?.status).toBeDefined();
+      expect(result1.current?.status).toMatchObject({
+        variant: "warning",
+        message: "Driver status unknown",
+      });
       expect(result1.current?.status?.time.nanoseconds).toBeGreaterThan(0);
       const rackStatus: rack.Status = status.create<typeof rack.statusDetailsZ>({
         owner: rack.resourceID(testRack.key),
@@ -335,6 +341,7 @@ describe("queries", () => {
       const created = await client.racks.retrieve({ name });
       const keys = await client.auth.apiKeys.retrieve([rack.resourceID(created.key)]);
       expect(keys).toHaveLength(1);
+      expect(keys[0].expires.equals(TimeStamp.MAX)).toBe(true);
       expect(token?.startsWith("syk_")).toBe(true);
     });
 

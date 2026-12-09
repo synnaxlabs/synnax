@@ -17,7 +17,6 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -29,8 +28,7 @@ var _ = Describe("OnHistoryChange", func() {
 	) {
 		var changes []telem.TimeRange
 		db := MustOpen(unary.Open(ctx, unary.Config{
-			FS:        fs.NewMem(),
-			MetaCodec: json.Codec,
+			FS: fs.NewMem(),
 			Channel: channel.Channel{
 				Key:      1,
 				DataType: telem.TimestampT,

@@ -25,6 +25,7 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/common/scan_task.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::common {
@@ -35,6 +36,40 @@ scan_config(const x::telem::Rate rate, const bool disabled = false) {
     cfg.rate = rate;
     cfg.disabled = disabled;
     return cfg;
+}
+
+/// @brief returns a shared list of the given devices.
+std::shared_ptr<std::vector<synnax::device::Device>>
+shared_devices(std::vector<synnax::device::Device> devices = {}) {
+    return std::make_shared<std::vector<synnax::device::Device>>(std::move(devices));
+}
+
+/// @brief creates a mock task context with no client and an open outbox.
+std::shared_ptr<task::MockContext> create_context() {
+    return std::make_shared<task::MockContext>(
+        nullptr,
+        ::driver::outbox::testutil::open({})
+    );
+}
+
+/// @brief builds a scan task at 1 Hz over the scanner and cluster API, on ctx.
+ScanTask create_scan_task(
+    std::unique_ptr<Scanner> scanner,
+    std::unique_ptr<ClusterAPI> cluster_api,
+    const std::shared_ptr<task::Context> &ctx =
+        std::make_shared<task::MockContext>(nullptr)
+) {
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    task.name = "Test Scan Task";
+    return {
+        std::move(scanner),
+        ctx,
+        task,
+        x::breaker::Config{},
+        scan_config(x::telem::HERTZ * 1),
+        std::move(cluster_api)
+    };
 }
 
 TEST(MergeDeviceProperties, ScannedOverridesRemote) {
@@ -140,11 +175,11 @@ public:
         return true;
     }
 
-    MockScanner(
+    explicit MockScanner(
         const std::vector<std::vector<synnax::device::Device>> &devices_,
-        const std::vector<x::errors::Error> &scan_errors_,
-        const std::vector<x::errors::Error> &start_errors_,
-        const std::vector<x::errors::Error> &stop_errors_
+        const std::vector<x::errors::Error> &scan_errors_ = {},
+        const std::vector<x::errors::Error> &start_errors_ = {},
+        const std::vector<x::errors::Error> &stop_errors_ = {}
     ):
         devices(devices_),
         scan_errors(scan_errors_),
@@ -237,6 +272,10 @@ public:
     x::errors::Error close() override { return x::errors::NIL; }
 
     void close_send() override { this->queue->close(); }
+
+    x::errors::Error set_channels(const std::vector<synnax::channel::Key> &) override {
+        return x::errors::NIL;
+    }
 };
 
 class MockClusterAPI : public ClusterAPI {
@@ -337,7 +376,7 @@ public:
         this->streamed_channels.push_back(config.channels);
         if (this->signals)
             return {std::make_unique<QueueStreamer>(this->signals), x::errors::NIL};
-        if (streamer_factory) return streamer_factory->open_streamer(config);
+        if (streamer_factory) return streamer_factory->open_streamer(config, nullptr);
         return {nullptr, x::errors::NIL};
     }
 
@@ -423,37 +462,15 @@ TEST(TestScanTask, testSingleScan) {
     dev2.name = "Device 2";
 
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1, dev2}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
-    auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
+    auto created_devices = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote_devices,
+        shared_devices(),
         created_devices
     );
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.scan().err);
 
@@ -475,39 +492,15 @@ TEST(TestScanTask, TestNoRecreateOnExistingRemote) {
     dev2.name = "Device 2";
 
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1, dev2}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
-    remote_devices->push_back(dev1);
-
-    auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
+    auto created_devices = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote_devices,
+        shared_devices({dev1}),
         created_devices
     );
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.init());
     ASSERT_NIL(scan_task.scan().err);
@@ -544,40 +537,16 @@ TEST(TestScanTask, TestTakeOverWhenRackChanges) {
         {dev1_moved},
         {dev1_moved_2}
     };
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
-    remote_devices->push_back(dev1);
-
-    auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
+    auto created_devices = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote_devices,
+        shared_devices({dev1}),
         created_devices
     );
     const auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.init());
     ASSERT_NIL(scan_task.scan().err);
@@ -613,40 +582,16 @@ TEST(TestScanTask, TestUpdateWhenLocationChanges) {
     dev1_renamed.configured = false;
 
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1_renamed}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
-    remote_devices->push_back(dev1);
-
-    auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
+    auto created_devices = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote_devices,
+        shared_devices({dev1}),
         created_devices
     );
     const auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.init());
     ASSERT_NIL(scan_task.scan().err);
@@ -682,36 +627,19 @@ TEST(TestScanTask, TestUpdateWhenModelChanges) {
     dev1_scanned.configured = false;
 
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1_scanned}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
-    remote_devices->push_back(dev1);
-
-    auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
+    auto created_devices = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote_devices,
+        shared_devices({dev1}),
         created_devices
     );
     const auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    ScanTask scan_task(
+    auto scan_task = create_scan_task(
         std::move(scanner),
-        ctx,
-        task,
-        x::breaker::Config{},
-        scan_config(x::telem::HERTZ * 1),
-        std::move(cluster_api)
+        std::move(cluster_api),
+        create_context()
     );
 
     ASSERT_NIL(scan_task.init());
@@ -743,38 +671,21 @@ TEST(TestScanTask, TestRetryFailedUpdate) {
         {dev1_moved},
         {dev1_moved},
     };
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
-    remote_devices->push_back(dev1);
-
-    auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
+    auto created_devices = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote_devices,
+        shared_devices({dev1}),
         created_devices
     );
     const auto *cluster_api_ptr = cluster_api.get();
     const x::errors::Error unreachable("unreachable", "Core unreachable");
     cluster_api->dispatch_errors = {unreachable};
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    ScanTask scan_task(
+    auto scan_task = create_scan_task(
         std::move(scanner),
-        ctx,
-        task,
-        x::breaker::Config{},
-        scan_config(x::telem::HERTZ * 1),
-        std::move(cluster_api)
+        std::move(cluster_api),
+        create_context()
     );
 
     ASSERT_NIL(scan_task.init());
@@ -798,11 +709,8 @@ TEST(TestScanTask, TestRetryFailedCreate) {
     synnax::device::Device dev;
     dev.key = "device1";
     dev.name = "Device 1";
-    const auto created = std::make_shared<std::vector<synnax::device::Device>>();
-    auto cluster_api = std::make_unique<MockClusterAPI>(
-        std::make_shared<std::vector<synnax::device::Device>>(),
-        created
-    );
+    const auto created = shared_devices();
+    auto cluster_api = std::make_unique<MockClusterAPI>(shared_devices(), created);
     const auto *cluster_api_ptr = cluster_api.get();
     const x::errors::Error unreachable("unreachable", "Core unreachable");
     cluster_api->create_errors = {unreachable};
@@ -811,12 +719,9 @@ TEST(TestScanTask, TestRetryFailedCreate) {
     task.name = "Test Scan Task";
     ScanTask scan_task(
         std::make_unique<MockScanner>(
-            std::vector<std::vector<synnax::device::Device>>{{dev}, {dev}, {dev}},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{}
+            std::vector<std::vector<synnax::device::Device>>{{dev}, {dev}, {dev}}
         ),
-        std::make_shared<task::MockContext>(nullptr),
+        create_context(),
         task,
         x::breaker::Config{},
         scan_config(x::telem::HERTZ * 1),
@@ -844,8 +749,8 @@ TEST(TestScanTask, TestNoStatusForAFailedCreate) {
         .owner = synnax::device::resource_id(dev.key),
     };
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        std::make_shared<std::vector<synnax::device::Device>>(),
-        std::make_shared<std::vector<synnax::device::Device>>()
+        shared_devices(),
+        shared_devices()
     );
     const auto *cluster_api_ptr = cluster_api.get();
     const x::errors::Error unreachable("unreachable", "Core unreachable");
@@ -855,12 +760,9 @@ TEST(TestScanTask, TestNoStatusForAFailedCreate) {
     task.name = "Test Scan Task";
     ScanTask scan_task(
         std::make_unique<MockScanner>(
-            std::vector<std::vector<synnax::device::Device>>{{dev}, {dev}},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{}
+            std::vector<std::vector<synnax::device::Device>>{{dev}, {dev}}
         ),
-        std::make_shared<task::MockContext>(nullptr),
+        create_context(),
         task,
         x::breaker::Config{},
         scan_config(x::telem::HERTZ * 1),
@@ -891,9 +793,9 @@ TEST(TestScanTask, TestTakeOverDeviceOnOtherRack) {
     scanned.configured = false;
     scanned.properties = {{"serial", "123"}};
 
-    const auto created = std::make_shared<std::vector<synnax::device::Device>>();
+    const auto created = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        std::make_shared<std::vector<synnax::device::Device>>(std::vector{stored}),
+        shared_devices({stored}),
         created
     );
     const auto *cluster_api_ptr = cluster_api.get();
@@ -903,12 +805,9 @@ TEST(TestScanTask, TestTakeOverDeviceOnOtherRack) {
     task.name = "Test Scan Task";
     ScanTask scan_task(
         std::make_unique<MockScanner>(
-            std::vector<std::vector<synnax::device::Device>>{{scanned}, {scanned}},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{}
+            std::vector<std::vector<synnax::device::Device>>{{scanned}, {scanned}}
         ),
-        std::make_shared<task::MockContext>(nullptr),
+        create_context(),
         task,
         x::breaker::Config{},
         scan_config(x::telem::HERTZ * 1),
@@ -945,9 +844,9 @@ TEST(TestScanTask, TestRetryFailedTakeOver) {
     stored.rack = 7;
     synnax::device::Device scanned = stored;
     scanned.rack = 1;
-    const auto created = std::make_shared<std::vector<synnax::device::Device>>();
+    const auto created = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        std::make_shared<std::vector<synnax::device::Device>>(std::vector{stored}),
+        shared_devices({stored}),
         created
     );
     const auto *cluster_api_ptr = cluster_api.get();
@@ -959,12 +858,9 @@ TEST(TestScanTask, TestRetryFailedTakeOver) {
     task.name = "Test Scan Task";
     ScanTask scan_task(
         std::make_unique<MockScanner>(
-            std::vector<std::vector<synnax::device::Device>>{{scanned}, {scanned}},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{}
+            std::vector<std::vector<synnax::device::Device>>{{scanned}, {scanned}}
         ),
-        std::make_shared<task::MockContext>(nullptr),
+        create_context(),
         task,
         x::breaker::Config{},
         scan_config(x::telem::HERTZ * 1),
@@ -993,10 +889,8 @@ TEST(TestScanTask, TestRecreateDeviceMissingFromCore) {
     stored.location = "old_location";
     synnax::device::Device scanned = stored;
     scanned.location = "new_location";
-    const auto remote = std::make_shared<std::vector<synnax::device::Device>>(
-        std::vector{stored}
-    );
-    const auto created = std::make_shared<std::vector<synnax::device::Device>>();
+    const auto remote = shared_devices({stored});
+    const auto created = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(remote, created);
     const auto *cluster_api_ptr = cluster_api.get();
     cluster_api->dispatch_errors = {x::errors::NOT_FOUND};
@@ -1005,16 +899,11 @@ TEST(TestScanTask, TestRecreateDeviceMissingFromCore) {
     task.rack = 1;
     task.name = "Test Scan Task";
     ScanTask scan_task(
-        std::make_unique<MockScanner>(
-            std::vector<std::vector<synnax::device::Device>>{
-                {scanned},
-                {scanned},
-                {scanned}
-            },
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{}
-        ),
+        std::make_unique<MockScanner>(std::vector<std::vector<synnax::device::Device>>{
+            {scanned},
+            {scanned},
+            {scanned}
+        }),
         std::make_shared<task::MockContext>(nullptr),
         task,
         x::breaker::Config{},
@@ -1059,10 +948,8 @@ TEST(TestScanTask, TestUserEditDuringFailedUpdate) {
     scanned.location = "new_location";
     scanned.properties = {{"serial", "1"}};
 
-    const auto remote = std::make_shared<std::vector<synnax::device::Device>>(
-        std::vector{stored}
-    );
-    const auto created = std::make_shared<std::vector<synnax::device::Device>>();
+    const auto remote = shared_devices({stored});
+    const auto created = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(remote, created);
     auto *cluster_api_ptr = cluster_api.get();
     cluster_api->signal_channels = {set_ch, delete_ch};
@@ -1084,15 +971,12 @@ TEST(TestScanTask, TestUserEditDuringFailedUpdate) {
             {scanned},
             {scanned},
             {scanned}
-        },
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
+        }
     );
     scanner->make = stored.make;
     ScanTask scan_task(
         std::move(scanner),
-        std::make_shared<task::MockContext>(nullptr),
+        create_context(),
         task,
         x::breaker::Config{},
         scan_config(x::telem::HERTZ * 50),
@@ -1131,10 +1015,8 @@ TEST(TestScanTask, TestDeleteDuringFailedUpdate) {
     synnax::device::Device scanned = stored;
     scanned.location = "new_location";
 
-    const auto remote = std::make_shared<std::vector<synnax::device::Device>>(
-        std::vector{stored}
-    );
-    const auto created = std::make_shared<std::vector<synnax::device::Device>>();
+    const auto remote = shared_devices({stored});
+    const auto created = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(remote, created);
     auto *cluster_api_ptr = cluster_api.get();
     cluster_api->signal_channels = {set_ch, delete_ch};
@@ -1152,16 +1034,11 @@ TEST(TestScanTask, TestDeleteDuringFailedUpdate) {
     task.rack = 1;
     task.name = "Test Scan Task";
     ScanTask scan_task(
-        std::make_unique<MockScanner>(
-            std::vector<std::vector<synnax::device::Device>>{
-                {scanned},
-                {scanned},
-                {scanned}
-            },
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{}
-        ),
+        std::make_unique<MockScanner>(std::vector<std::vector<synnax::device::Device>>{
+            {scanned},
+            {scanned},
+            {scanned}
+        }),
         std::make_shared<task::MockContext>(nullptr),
         task,
         x::breaker::Config{},
@@ -1196,40 +1073,16 @@ TEST(TestScanTask, TestNoUpdateWhenLocationSame) {
     dev1_scanned.configured = false;
 
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1_scanned}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
-    remote_devices->push_back(dev1);
-
-    auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
+    auto created_devices = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote_devices,
+        shared_devices({dev1}),
         created_devices
     );
     const auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.init());
     ASSERT_NIL(scan_task.scan().err);
@@ -1252,37 +1105,15 @@ TEST(TestScanTask, TestDeduplicateKeepsLastNewSlot) {
 
     // Old slot first, new slot last -> new_slot should win
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1_old, dev1_new}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
-    auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
+    auto created_devices = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote_devices,
+        shared_devices(),
         created_devices
     );
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.init());
     ASSERT_NIL(scan_task.scan().err);
@@ -1305,37 +1136,15 @@ TEST(TestScanTask, TestDeduplicateKeepsLastOldSlot) {
 
     // New slot first, old slot last -> old_slot should win
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1_new, dev1_old}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
-    auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
+    auto created_devices = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote_devices,
+        shared_devices(),
         created_devices
     );
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.init());
     ASSERT_NIL(scan_task.scan().err);
@@ -1368,40 +1177,16 @@ TEST(TestScanTask, TestDeduplicateOnUpdate) {
     dev1_new.location = "final_slot";
 
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1_old, dev1_new}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
-    remote_devices->push_back(existing_dev);
-
-    auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
+    auto created_devices = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote_devices,
+        shared_devices({existing_dev}),
         created_devices
     );
     const auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.init());
     ASSERT_NIL(scan_task.scan().err);
@@ -1440,38 +1225,16 @@ TEST(TestScanTask, TestStatePropagation) {
 
     // First scan will find both devices, second scan only dev1
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1, dev2}, {dev1}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
-    auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
+    auto created_devices = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote_devices,
+        shared_devices(),
         created_devices
     );
     auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     // First scan - both devices should be available
     ASSERT_NIL(scan_task.scan().err);
@@ -1517,22 +1280,17 @@ TEST(TestScanTask, DisconnectedDeviceWithoutStatus) {
     synnax::device::Device dev;
     dev.key = "device1";
     dev.name = "Device 1";
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>(
-        std::vector{dev}
-    );
+    auto remote_devices = shared_devices({dev});
     auto cluster_api = std::make_unique<MockClusterAPI>(
         remote_devices,
-        std::make_shared<std::vector<synnax::device::Device>>()
+        shared_devices()
     );
     const auto *cluster_api_ptr = cluster_api.get();
     ScanTask scan_task(
         std::make_unique<MockScanner>(
-            std::vector<std::vector<synnax::device::Device>>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{}
+            std::vector<std::vector<synnax::device::Device>>{}
         ),
-        std::make_shared<task::MockContext>(nullptr),
+        create_context(),
         synnax::task::Task{},
         x::breaker::Config{},
         scan_config(x::telem::HERTZ * 1),
@@ -1560,14 +1318,13 @@ TEST(TestScanTask, testCustomCommandDelegation) {
     auto *scanner_ptr = scanner.get();
     scanner_ptr->exec_return_value = true;
 
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
-    auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
+    auto created_devices = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote_devices,
+        shared_devices(),
         created_devices
     );
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = create_context();
 
     synnax::task::Task task;
     task.key = x::uuid::create();
@@ -1612,8 +1369,8 @@ inline std::unique_ptr<ScanTask> new_test_task(
     const std::vector<std::optional<x::json::json::object_t>> &data = {}
 ) {
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        std::make_shared<std::vector<synnax::device::Device>>(),
-        std::make_shared<std::vector<synnax::device::Device>>()
+        shared_devices(),
+        shared_devices()
     );
     // The signal thread dereferences the streamer, and the mock hands back a null
     // one unless it has a factory.
@@ -1657,7 +1414,7 @@ inline synnax::task::Task new_test_task_record() {
 /// @brief it should report itself as running while the scan loop is live, and as not
 /// running once it stops.
 TEST(TestScanTask, testRunningTransitions) {
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
 
@@ -1681,19 +1438,13 @@ TEST(TestScanTask, testDisabledRefusesStart) {
     const auto task = new_test_task_record();
     ScanTask scan_task(
         std::make_unique<MockScanner>(
-            std::vector<std::vector<synnax::device::Device>>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{}
+            std::vector<std::vector<synnax::device::Device>>{}
         ),
         ctx,
         task,
         x::breaker::Config{},
         scan_config(x::telem::HERTZ * 1, true),
-        std::make_unique<MockClusterAPI>(
-            std::make_shared<std::vector<synnax::device::Device>>(),
-            std::make_shared<std::vector<synnax::device::Device>>()
-        )
+        std::make_unique<MockClusterAPI>(shared_devices(), shared_devices())
     );
     synnax::task::Command cmd{
         .task = task.key,
@@ -1730,10 +1481,7 @@ TEST(TestScanTask, testDisabledAnswersWithItsStateAfterAScan) {
         task,
         x::breaker::Config{},
         scan_config(x::telem::HERTZ * 1, true),
-        std::make_unique<MockClusterAPI>(
-            std::make_shared<std::vector<synnax::device::Device>>(),
-            std::make_shared<std::vector<synnax::device::Device>>()
-        )
+        std::make_unique<MockClusterAPI>(shared_devices(), shared_devices())
     );
     synnax::task::Command scan{
         .task = task.key,
@@ -1775,7 +1523,7 @@ TEST(TestScanTask, testDisabledAnswersWithItsStateAfterAScan) {
 /// the retry.
 TEST(TestScanTask, testStartRecoversAfterFailedStart) {
     x::breaker::Breaker cancel;
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto start_err = x::errors::Error(x::errors::INTERNAL, "scanner unavailable");
     const auto scan_task = new_test_task(ctx, task, {}, {start_err});
@@ -1816,7 +1564,7 @@ TEST(TestScanTask, testStartRecoversAfterFailedStart) {
 /// status, since nothing else writes one.
 TEST(TestScanTask, testStartOnRunningTaskAcknowledges) {
     x::breaker::Breaker cancel;
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
     scan_task->start();
@@ -1847,7 +1595,7 @@ TEST(TestScanTask, testStartOnRunningTaskAcknowledges) {
 /// seeded at construction.
 TEST(TestScanTask, testStopOnStoppedTaskAcknowledges) {
     x::breaker::Breaker cancel;
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
 
@@ -1871,7 +1619,7 @@ TEST(TestScanTask, testStopOnStoppedTaskAcknowledges) {
 /// @brief it should answer a command type nothing handles with an error.
 TEST(TestScanTask, testUnknownCommandAnswersWithError) {
     x::breaker::Breaker cancel;
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
 
@@ -1896,7 +1644,7 @@ TEST(TestScanTask, testUnknownCommandAnswersWithError) {
 /// preceded it.
 TEST(TestScanTask, testScanWarningDoesNotClaimCommand) {
     x::breaker::Breaker cancel;
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task, {x::errors::Error("scan failed")});
 
@@ -1931,40 +1679,16 @@ TEST(TestScanTask, TestUpdateWhenParentDeviceChanges) {
 
     // Scanner returns the device with a parent
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1_with_parent}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
-    remote_devices->push_back(dev1);
-
-    auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
+    auto created_devices = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote_devices,
+        shared_devices({dev1}),
         created_devices
     );
     auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.init());
     ASSERT_NIL(scan_task.scan().err);
@@ -1997,40 +1721,16 @@ TEST(TestScanTask, TestNoUpdateWhenParentDeviceSame) {
         {dev1_scanned},
         {dev1_scanned}
     };
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
-    remote_devices->push_back(dev1);
-
-    auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
+    auto created_devices = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote_devices,
+        shared_devices({dev1}),
         created_devices
     );
     const auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.init());
     ASSERT_NIL(scan_task.scan().err);
@@ -2052,35 +1752,20 @@ TEST(TestScanTask, TestNoUpdateWhenScannerOmitsParent) {
     remote.parent = "chassis-1";
 
     auto scanner = std::make_unique<MockScanner>(
-        std::vector<std::vector<synnax::device::Device>>{{scanned}},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
+        std::vector<std::vector<synnax::device::Device>>{{scanned}}
     );
 
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
-    remote_devices->push_back(remote);
-
-    auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
+    auto created_devices = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote_devices,
+        shared_devices({remote}),
         created_devices
     );
     const auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    ScanTask scan_task(
+    auto scan_task = create_scan_task(
         std::move(scanner),
-        ctx,
-        task,
-        x::breaker::Config{},
-        scan_config(x::telem::HERTZ * 1),
-        std::move(cluster_api)
+        std::move(cluster_api),
+        create_context()
     );
 
     ASSERT_NIL(scan_task.init());
@@ -2104,35 +1789,20 @@ TEST(TestScanTask, TestUpdateKeepsStoredParent) {
     scanned.location = "slot-2";
 
     auto scanner = std::make_unique<MockScanner>(
-        std::vector<std::vector<synnax::device::Device>>{{scanned}},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
+        std::vector<std::vector<synnax::device::Device>>{{scanned}}
     );
 
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
-    remote_devices->push_back(remote);
-
-    auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
+    auto created_devices = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote_devices,
+        shared_devices({remote}),
         created_devices
     );
     auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    ScanTask scan_task(
+    auto scan_task = create_scan_task(
         std::move(scanner),
-        ctx,
-        task,
-        x::breaker::Config{},
-        scan_config(x::telem::HERTZ * 1),
-        std::move(cluster_api)
+        std::move(cluster_api),
+        create_context()
     );
 
     ASSERT_NIL(scan_task.init());
@@ -2226,12 +1896,9 @@ TEST(TestScanTask, testSignalMonitoringAddsDevicesToContext) {
         })
     );
 
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
-    remote_devices->push_back(signaled_dev);
-
-    auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
+    auto created_devices = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote_devices,
+        shared_devices({signaled_dev}),
         created_devices
     );
     cluster_api->streamer_factory = streamer_factory;
@@ -2241,7 +1908,7 @@ TEST(TestScanTask, testSignalMonitoringAddsDevicesToContext) {
     auto scanner = std::make_unique<DeviceCapturingScanner>(cfg);
     auto *scanner_ptr = scanner.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = create_context();
 
     synnax::task::Task task;
     task.key = x::uuid::create();
@@ -2282,12 +1949,9 @@ TEST(TestScanTask, testSignalMonitoringRemovesDevicesFromContext) {
     existing_dev.make = "test_make";
     existing_dev.rack = 1;
 
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
-    remote_devices->push_back(existing_dev);
-
-    auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
+    auto created_devices = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote_devices,
+        shared_devices({existing_dev}),
         created_devices
     );
     auto *cluster_api_ptr = cluster_api.get();
@@ -2298,7 +1962,7 @@ TEST(TestScanTask, testSignalMonitoringRemovesDevicesFromContext) {
     auto scanner = std::make_unique<DeviceCapturingScanner>(cfg);
     auto *scanner_ptr = scanner.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = create_context();
 
     synnax::task::Task task;
     task.key = x::uuid::create();
@@ -2360,12 +2024,9 @@ TEST(TestScanTask, testSignalMonitoringFiltersByMake) {
         })
     );
 
-    auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
-    remote_devices->push_back(wrong_make_dev);
-
-    auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
+    auto created_devices = shared_devices();
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote_devices,
+        shared_devices({wrong_make_dev}),
         created_devices
     );
     cluster_api->streamer_factory = streamer_factory;
@@ -2376,7 +2037,7 @@ TEST(TestScanTask, testSignalMonitoringFiltersByMake) {
     auto scanner = std::make_unique<DeviceCapturingScanner>(cfg);
     auto *scanner_ptr = scanner.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = create_context();
 
     synnax::task::Task task;
     task.key = x::uuid::create();
@@ -2409,7 +2070,7 @@ TEST(TestScanTask, PartialScanKeepsDevices) {
     dev.key = "device1";
     dev.name = "Device 1";
     const auto partial = x::errors::Error(PARTIAL_SCAN_ERROR, "eth1: cannot open");
-    const auto created = std::make_shared<std::vector<synnax::device::Device>>();
+    const auto created = shared_devices();
     ScanTask scan_task(
         std::make_unique<MockScanner>(
             std::vector<std::vector<synnax::device::Device>>{{dev}},
@@ -2417,14 +2078,11 @@ TEST(TestScanTask, PartialScanKeepsDevices) {
             std::vector<x::errors::Error>{},
             std::vector<x::errors::Error>{}
         ),
-        std::make_shared<task::MockContext>(nullptr),
+        create_context(),
         new_test_task_record(),
         x::breaker::Config{},
         scan_config(x::telem::HERTZ * 1),
-        std::make_unique<MockClusterAPI>(
-            std::make_shared<std::vector<synnax::device::Device>>(),
-            created
-        )
+        std::make_unique<MockClusterAPI>(shared_devices(), created)
     );
     const auto err = scan_task.scan().err;
     ASSERT_OCCURRED_AS(err, PARTIAL_SCAN_ERROR);
@@ -2436,7 +2094,7 @@ TEST(TestScanTask, PartialScanKeepsDevices) {
 /// @brief it should warn once while scans fail the same way, and report success once
 /// they recover.
 TEST(TestScanTask, ScanWarningIsSentOnceAndClears) {
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     const auto partial = x::errors::Error(PARTIAL_SCAN_ERROR, "eth1: cannot open");
     const auto scan_task = new_test_task(
         ctx,
@@ -2462,7 +2120,7 @@ TEST(TestScanTask, ScanWarningIsSentOnceAndClears) {
 /// @brief it should send the data of the scanner with a scan warning, and warn again
 /// when only the data changes.
 TEST(TestScanTask, ScanWarningCarriesTheDataOfTheScanner) {
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     const auto partial = x::errors::Error(PARTIAL_SCAN_ERROR, "eth1: cannot open");
     const x::json::json::object_t first{{"filtered", x::json::json::array({"eth1"})}};
     const x::json::json::object_t second{{"filtered", x::json::json::array()}};
@@ -2491,7 +2149,7 @@ TEST(TestScanTask, ScanWarningCarriesTheDataOfTheScanner) {
 /// @brief it should send the scan warning again after the scanner answers a command
 /// with its own status.
 TEST(TestScanTask, ScanWarningFollowsAnAnswerOfTheScanner) {
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto partial = x::errors::Error(PARTIAL_SCAN_ERROR, "eth1: cannot open");
     const auto scan_task = new_test_task(ctx, task, {partial, partial, partial});
@@ -2519,7 +2177,7 @@ TEST(TestScanTask, ScanWarningFollowsAnAnswerOfTheScanner) {
 /// @brief it should send the running status again after the scanner answers a command
 /// with its own status.
 TEST(TestScanTask, RunningStatusFollowsAnAnswerOfTheScanner) {
-    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto ctx = create_context();
     const auto task = new_test_task_record();
     const auto scan_task = new_test_task(ctx, task);
     scan_task->start();
@@ -2577,13 +2235,8 @@ TEST(TestScanTask, PassesScannerSignalsToScanner) {
     synnax::device::Device stored;
     stored.key = "device1";
     stored.rack = 1;
-    const auto remote = std::make_shared<std::vector<synnax::device::Device>>(
-        std::vector{stored}
-    );
-    auto cluster_api = std::make_unique<MockClusterAPI>(
-        remote,
-        std::make_shared<std::vector<synnax::device::Device>>()
-    );
+    const auto remote = shared_devices({stored});
+    auto cluster_api = std::make_unique<MockClusterAPI>(remote, shared_devices());
     auto *cluster_api_ptr = cluster_api.get();
     cluster_api->signal_channels = {thing_set};
     cluster_api->signals = std::make_shared<SignalQueue>();
@@ -2646,8 +2299,8 @@ public:
 /// @brief it should open no signal stream for a scanner without a make or signals.
 TEST(TestScanTask, OpensNoStreamWithoutSignals) {
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        std::make_shared<std::vector<synnax::device::Device>>(),
-        std::make_shared<std::vector<synnax::device::Device>>()
+        shared_devices(),
+        shared_devices()
     );
     auto *cluster_api_ptr = cluster_api.get();
     synnax::task::Task task;
@@ -2687,8 +2340,8 @@ TEST(TestScanTask, RoutesLegacyAndScannerSignals) {
     signaled.model = "test_model";
     signaled.location = "dev1";
     auto cluster_api = std::make_unique<MockClusterAPI>(
-        std::make_shared<std::vector<synnax::device::Device>>(std::vector{signaled}),
-        std::make_shared<std::vector<synnax::device::Device>>()
+        shared_devices({signaled}),
+        shared_devices()
     );
     auto *cluster_api_ptr = cluster_api.get();
     cluster_api->signal_channels = {set_ch, thing_set};

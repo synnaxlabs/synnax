@@ -39,3 +39,29 @@ var HTTPBlankHeaderMigration = migrate.NewEntry(
 		return d, nil
 	},
 )
+
+// HTTPEmptyPointerMigration drops the expected response of each stored HTTP health
+// check whose JSON pointer is empty. The Console stored an empty pointer by default,
+// and the Driver skipped such a check. The Driver now reads an empty pointer as the
+// whole body, so the migration keeps these devices on a check of any success.
+var HTTPEmptyPointerMigration = migrate.NewEntry(
+	"v63_http_health_check_empty_pointer",
+	func(_ context.Context, d Device) (Device, error) {
+		if d.Make != "http" {
+			return d, nil
+		}
+		hc, ok := d.Properties["health_check"].(map[string]any)
+		if !ok {
+			return d, nil
+		}
+		response, ok := hc["response"].(map[string]any)
+		if !ok || response["pointer"] != "" {
+			return d, nil
+		}
+		delete(hc, "response")
+		if _, ok := hc["validate_response"]; ok {
+			hc["validate_response"] = false
+		}
+		return d, nil
+	},
+)

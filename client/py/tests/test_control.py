@@ -92,6 +92,21 @@ def acknowledge_valve_cycle(
     return True
 
 
+def run_sequence_and_daq(
+    sequence: Callable[[threading.Event], None],
+    daq: Callable[[threading.Event], None],
+) -> None:
+    """Runs a sequence and a simulated DAQ in threads until both finish. Both get an
+    event that the DAQ sets once it is ready."""
+    ev = threading.Event()
+    t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
+    t2 = threading.Thread(target=daq, kwargs={"ev": ev})
+    t2.start()
+    t1.start()
+    t1.join()
+    t2.join()
+
+
 def assert_echoed(auto: Controller, ch: int | str, value: float) -> None:
     """Asserts that a command the controller wrote to ch comes back in its state.
 
@@ -144,15 +159,7 @@ class TestController:
             ) as auto:
                 acknowledge_valve_cycle(auto, press_en_cmd, press_en, ev)
 
-        ev = threading.Event()
-        t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
-        t2 = threading.Thread(target=daq, kwargs={"ev": ev})
-
-        t2.start()
-        t1.start()
-
-        t1.join()
-        t2.join()
+        run_sequence_and_daq(sequence, daq)
 
         assert assertions["seq_first_ack"]
         assert assertions["seq_second_ack"]
@@ -212,15 +219,7 @@ class TestController:
                     auto[press_en.key] = True
                     auto.sleep(5 * sy.TimeSpan.MILLISECOND)
 
-        ev = threading.Event()
-        t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
-        t2 = threading.Thread(target=daq, kwargs={"ev": ev})
-
-        t2.start()
-        t1.start()
-
-        t1.join()
-        t2.join()
+        run_sequence_and_daq(sequence, daq)
 
         assert assertions["seq_first_ack"]
         assert assertions["seq_second_ack"]
@@ -274,15 +273,7 @@ class TestController:
                     auto[press_en.key] = False
                     auto.sleep(5 * sy.TimeSpan.MILLISECOND)
 
-        ev = threading.Event()
-        t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
-        t2 = threading.Thread(target=daq, kwargs={"ev": ev})
-
-        t2.start()
-        t1.start()
-
-        t1.join()
-        t2.join()
+        run_sequence_and_daq(sequence, daq)
 
         assert assertions["seq_first_ack"]
         assert assertions["seq_second_ack"]
@@ -357,15 +348,7 @@ class TestController:
                     i += 1
                     auto.sleep(5 * sy.TimeSpan.MILLISECOND)
 
-        ev = threading.Event()
-        t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
-        t2 = threading.Thread(target=daq, kwargs={"ev": ev})
-
-        t2.start()
-        t1.start()
-
-        t1.join()
-        t2.join()
+        run_sequence_and_daq(sequence, daq)
 
         assert assertions["seq_first_ack"]
         assert assertions["seq_second_ack"]
@@ -438,15 +421,8 @@ class TestController:
                     auto.sleep(5 * sy.TimeSpan.MILLISECOND)
                 auto[press_en.key] = True
 
-        ev = threading.Event()
         observing = threading.Event()
-        t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
-        t2 = threading.Thread(target=daq, kwargs={"ev": ev})
-
-        t2.start()
-        t1.start()
-        t1.join()
-        t2.join()
+        run_sequence_and_daq(sequence, daq)
 
         assert assertions["seq_first_ack"]
         assert assertions["seq_second_ack"]
@@ -501,7 +477,7 @@ class TestController:
             assert "control_set_by_attribute" not in vars(auto)
 
     def test_acquire_raises_when_streamer_fails_to_open(
-        self, client: sy.Synnax, login_info: tuple[str, int, str, str]
+        self, client: sy.Synnax, fresh_client: sy.Synnax
     ) -> None:
         """Should raise the streamer's open error instead of hanging."""
         ch = client.channels.create(
@@ -509,10 +485,7 @@ class TestController:
             data_type=sy.DataType.FLOAT64,
             virtual=True,
         )
-        host, port, username, password = login_info
-        subject = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
-        )
+        subject = fresh_client
 
         async def delete_before_open(
             ctx: freighter.Context, next: freighter.AsyncNext
@@ -875,7 +848,7 @@ class TestControllerChannelResolution:
     def test_access_by_numeric_string_key(
         self, counted_client: tuple[sy.Synnax, RetrieveCounter]
     ) -> None:
-        """Should treat a numeric string as a channel key, as JSON object keys are"""
+        """Should look up a numeric string in the Core once, which reads it as a key"""
         client, counter = counted_client
         cmd = client.channels.create(
             name=f"test_{random_name()}", virtual=True, data_type=sy.DataType.FLOAT64
@@ -888,7 +861,7 @@ class TestControllerChannelResolution:
             ctrl.set_authority({key: 200})
             ctrl.set({key: 7.0})
             assert_echoed(ctrl, key, 7.0)
-            assert counter.count == 0
+            assert counter.count == 1
 
     def test_unacquired_channel_by_name(self, client: sy.Synnax) -> None:
         """Should retrieve a channel that was not acquired from the Core"""
@@ -904,6 +877,21 @@ class TestControllerChannelResolution:
             assert ctrl.get(other.name, 42) == 42
             with pytest.raises(sy.NotFoundError):
                 ctrl.get(f"test_{random_name()}")
+
+    def test_special_attribute(
+        self, counted_client: tuple[sy.Synnax, RetrieveCounter]
+    ) -> None:
+        """Should raise AttributeError for a special attribute without a retrieve"""
+        client, counter = counted_client
+        read = client.channels.create(
+            name=f"test_{random_name()}", virtual=True, data_type=sy.DataType.FLOAT64
+        )
+        with client.control.acquire(
+            name="resolution", read=[read.name], write=None
+        ) as ctrl:
+            counter.count = 0
+            assert not hasattr(ctrl, "__array__")
+            assert counter.count == 0
 
 
 @pytest.mark.control
@@ -1004,7 +992,7 @@ class TestRetrieve:
             retrieve_if_name_exists=True,
         )
         with client.open_writer(
-            start=sy.TimeStamp.now(), channels=[ch.key], name="philadelphia"
+            start=sy.Timestamp.now(), channels=[ch.key], name="philadelphia"
         ):
             state = client.control.retrieve(key=ch.key)
             assert state is not None
@@ -1019,7 +1007,7 @@ class TestRetrieve:
             virtual=True,
             retrieve_if_name_exists=True,
         )
-        with client.open_writer(start=sy.TimeStamp.now(), channels=[ch.key]):
+        with client.open_writer(start=sy.Timestamp.now(), channels=[ch.key]):
             state = client.control.retrieve(key=ch.key)
             assert state is not None
             assert client.auth.user is not None
@@ -1048,7 +1036,7 @@ class TestRetrieve:
             retrieve_if_name_exists=True,
         )
         with client.open_writer(
-            start=sy.TimeStamp.now(), channels=[ch.key], name="denver"
+            start=sy.Timestamp.now(), channels=[ch.key], name="denver"
         ):
             state = client.control.retrieve(name=ch.name)
             assert state is not None
@@ -1063,7 +1051,7 @@ class TestRetrieve:
             retrieve_if_name_exists=True,
         )
         with client.open_writer(
-            start=sy.TimeStamp.now(), channels=[ch.key], name="austin"
+            start=sy.Timestamp.now(), channels=[ch.key], name="austin"
         ):
             states = client.control.retrieve()
             assert any(s.resource == ch.key for s in states)
@@ -1083,7 +1071,7 @@ class TestRetrieve:
             retrieve_if_name_exists=True,
         )
         with client.open_writer(
-            start=sy.TimeStamp.now(), channels=[held.key], name="boulder"
+            start=sy.Timestamp.now(), channels=[held.key], name="boulder"
         ):
             states = client.control.retrieve(keys=[held.key, free.key])
             assert [s.resource for s in states] == [held.key]

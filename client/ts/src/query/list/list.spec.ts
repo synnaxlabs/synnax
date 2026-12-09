@@ -9,7 +9,7 @@
 
 import { sleep, TimeSpan } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ValidationError } from "@/index";
 import { query } from "@/query";
@@ -70,7 +70,7 @@ const createCore = (records: Rec[]) => {
 const byName: Order = { field: "name" };
 
 const setup = (records: Rec[], hooks: space.Hooks = {}) => {
-  const table = new query.Table<string, Rec>({ onError: () => {} });
+  const table = new query.Table<string, Rec>({ name: "documents", onError: () => {} });
   const { core, fetch } = createCore(records);
   const lists = new list.Lists<Q, Rec, string, Rec, Cursor, Order>(
     {
@@ -97,6 +97,27 @@ describe("Lists", () => {
       expect(names(window)).toEqual(["a", "b"]);
       expect(window.end).toEqual({ key: "3", name: "b" });
       expect(fetch).toHaveBeenCalledWith({ order: byName, limit: 2 }, undefined);
+    });
+
+    it("should hold the seq that the fetch answers", async () => {
+      const table = new query.Table<string, Rec>({
+        name: "documents",
+        onError: () => {},
+      });
+      const lists = new list.Lists<Q, Rec, string, Rec, Cursor, Order>(
+        {
+          name: "thing",
+          table,
+          fetch: async () => ({ records: [rec("1", "a"), rec("2", "b")], seq: 4 }),
+          compose: (r) => r,
+          matches,
+          cursor,
+          compare: compareCursors,
+        },
+        { teardownGrace: TimeSpan.ZERO },
+      );
+      await lists.list({ order: byName }).retrieve();
+      expect([table.seqOf("1"), table.seqOf("2")]).toEqual([4, 4]);
     });
 
     it("should end at null when the page holds every match", async () => {
@@ -159,6 +180,20 @@ describe("Lists", () => {
       list.onChange(vi.fn());
       table.set("2", rec("2", "b"));
       expect(names(await list.retrieve())).toEqual(["a", "b"]);
+    });
+
+    it("should fetch again on a change before a subscribe during its first fetch", async () => {
+      const { lists, table, fetch, core } = setup([rec("1", "a")]);
+      const list = lists.list({ order: byName });
+      fetch.mockImplementationOnce(async () => {
+        core.records.push(rec("2", "b"));
+        table.set("2", rec("2", "b"));
+        list.onChange(vi.fn());
+        return [rec("1", "a")];
+      });
+      await list.retrieve();
+      await expect.poll(() => names(list.getCached())).toEqual(["a", "b"]);
+      expect(fetch).toHaveBeenCalledTimes(2);
     });
 
     it("should fetch again on every read of an unmaintained window", async () => {
@@ -230,6 +265,29 @@ describe("Lists", () => {
     it("should return undefined from getCached before a fetch", () => {
       const { lists } = setup([rec("1", "a")]);
       expect(lists.list({ order: byName }).getCached()).toBeUndefined();
+    });
+  });
+
+  describe("matches", () => {
+    it("should match a cached record against the query with no fetch", () => {
+      const { lists, table, fetch } = setup([]);
+      table.set("1", rec("1", "a", 2));
+      table.set("2", rec("2", "b", 0));
+      const list = lists.list({ min: 1 });
+      expect(list.matches("1")).toBe(true);
+      expect(list.matches("2")).toBe(false);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("should return null for a key that the cache does not hold", () => {
+      const { lists } = setup([rec("1", "a")]);
+      expect(lists.list({ min: 1 }).matches("1")).toBeNull();
+    });
+
+    it("should return null for a search, which only the Core can match", () => {
+      const { lists, table } = setup([]);
+      table.set("1", rec("1", "a"));
+      expect(lists.list({ searchTerm: "a" }).matches("1")).toBeNull();
     });
   });
 
@@ -437,6 +495,30 @@ describe("Lists", () => {
       });
       table.set([rec("1", "e"), rec("3", "a"), rec("2", "c")]);
       expect(names(list.getCached())).toEqual(["a", "c", "e"]);
+    });
+
+    it("should deliver the stream writes of one batch once", async () => {
+      const records = [rec("1", "b"), rec("2", "d")];
+      const { table, list, handler } = await maintained(records, { order: byName });
+      handler.mockClear();
+      table.batch(() => {
+        table.mirrorSet("1", rec("1", "e"));
+        table.mirrorSet("3", rec("3", "a"));
+      });
+      expect(handler).toHaveBeenCalledOnce();
+      expect(names(list.getCached())).toEqual(["a", "d", "e"]);
+    });
+
+    it("should place a member that a batch moves after it deletes another", async () => {
+      const records = [rec("1", "a"), rec("2", "b")];
+      const { table, list, handler } = await maintained(records, { order: byName });
+      handler.mockClear();
+      table.batch(() => {
+        table.mirrorDelete(["1"]);
+        table.mirrorSet("2", rec("2", "c"));
+      });
+      expect(handler).toHaveBeenCalledOnce();
+      expect(names(list.getCached())).toEqual(["c"]);
     });
 
     it("should order a descending list from its largest value", async () => {
@@ -712,9 +794,13 @@ describe("Lists", () => {
   describe("watched tables", () => {
     const setupWatched = (records: Rec[], contentOnly = false) => {
       const statuses = new query.Table<string, { key: string; variant: string }>({
+        name: "documents",
         onError: () => {},
       });
-      const table = new query.Table<string, Rec>({ onError: () => {} });
+      const table = new query.Table<string, Rec>({
+        name: "documents",
+        onError: () => {},
+      });
       const { core, fetch } = createCore(records);
       const lists = new list.Lists<
         Q,
@@ -951,6 +1037,26 @@ describe("Lists", () => {
       expect(fetch).toHaveBeenLastCalledWith({ order: byName, limit: 2 }, undefined);
     });
 
+    it("should keep a window whole when a new epoch refetches it", async () => {
+      let bump = (_: number): void => {};
+      const { lists, fetch } = setup([rec("1", "a"), rec("2", "b"), rec("3", "c")], {
+        onEpoch: (callback) => {
+          bump = callback;
+          return () => {};
+        },
+      });
+      const list = lists.list({ order: byName, limit: 2 });
+      list.onChange(vi.fn());
+      await list.retrieve();
+      expect((await list.more(2)).end).toBeNull();
+      bump(2);
+      await expect.poll(() => fetch.mock.calls.length).toBe(3);
+      const window = await list.retrieve();
+      expect(names(window)).toEqual(["a", "b", "c"]);
+      expect(window.end).toBeNull();
+      expect(fetch).toHaveBeenLastCalledWith({ order: byName, limit: 4 }, undefined);
+    });
+
     it("should refetch a maintained window on a miss", async () => {
       let miss = (): void => {};
       const { lists, fetch } = setup([rec("1", "a"), rec("2", "b")], {
@@ -1132,8 +1238,59 @@ describe("Lists", () => {
       await list.retrieve();
       table.set("2", rec("2", "b"));
       expect(onError).toHaveBeenCalledWith(
-        new Error("failed to notify thing list subscriber"),
+        expect.objectContaining({
+          message: "Failed to show a change",
+          subject: "Documents",
+          description:
+            "Views of documents may not show the latest data. Reload the window to " +
+            "refresh them.",
+        }),
       );
+    });
+  });
+
+  describe("close", () => {
+    it("should notify no subscriber of a fetch that ends after a close", async () => {
+      const { lists, fetch } = setup([rec("1", "a")]);
+      const handler = vi.fn();
+      const list = lists.list({ order: byName });
+      list.onChange(handler);
+      const page = Promise.withResolvers<Rec[]>();
+      fetch.mockImplementationOnce(async () => await page.promise);
+      const reading = list.retrieve();
+      await expect.poll(() => fetch.mock.calls.length).toBe(1);
+      lists.close();
+      page.resolve([rec("1", "a")]);
+      expect(names(await reading)).toEqual(["a"]);
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("should fetch nothing after a close for a change during a search fetch", async () => {
+      const { lists, table, fetch } = setup([rec("1", "ab")]);
+      const list = lists.list({ searchTerm: "a" });
+      list.onChange(vi.fn());
+      const page = Promise.withResolvers<Rec[]>();
+      fetch.mockImplementationOnce(async () => await page.promise);
+      const reading = list.retrieve();
+      await expect.poll(() => fetch.mock.calls.length).toBe(1);
+      table.set("2", rec("2", "ac"));
+      lists.close();
+      page.resolve([rec("1", "ab")]);
+      await reading;
+      await sleep.sleep(TimeSpan.milliseconds(space.DEFAULT_DEBOUNCE.milliseconds * 2));
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("should set no timer when a subscriber leaves after a close", () => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const { lists } = setup([], { teardownGrace: TimeSpan.minutes(1) });
+      const release = lists.list({ order: byName }).onChange(vi.fn());
+      lists.close();
+      release();
+      expect(vi.getTimerCount()).toBe(0);
     });
   });
 });

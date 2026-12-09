@@ -46,12 +46,12 @@ func (y *MemFS) Open(fullName string, flag int) (File, error) {
 			return nil
 		}
 		if frag == "" {
-			return errors.New("memfs: empty file name")
+			return errors.New("memfs: empty filename")
 		}
 		if n := dir.children[frag]; n != nil {
 			// file exists
 			if flag&os.O_CREATE != 0 && flag&os.O_EXCL != 0 {
-				return errors.New("memfs: file already exists with O_EXCL")
+				return &os.PathError{Op: "open", Path: fullName, Err: syscall.EEXIST}
 			}
 			if n.isDir && flag&(os.O_WRONLY|os.O_RDWR) != 0 {
 				return &os.PathError{Op: "open", Path: fullName, Err: syscall.EISDIR}
@@ -100,7 +100,7 @@ func (y *MemFS) Sub(name string) (FS, error) {
 			if final {
 				return nil
 			}
-			return errors.New("memfs: empty file name")
+			return errors.New("memfs: empty filename")
 		}
 		child := dir.children[frag]
 		if child == nil {
@@ -147,7 +147,7 @@ func (y *MemFS) Remove(fullName string) error {
 			return nil
 		}
 		if frag == "" {
-			return errors.New("memfs: empty file name")
+			return errors.New("memfs: empty filename")
 		}
 		if _, ok := dir.children[frag]; !ok {
 			return nil
@@ -186,7 +186,7 @@ func (y *MemFS) Rename(oldName, newName string) error {
 			return nil
 		}
 		if frag == "" {
-			return errors.New("memfs: empty file name")
+			return errors.New("memfs: empty filename")
 		}
 		target, targetFrag = dir, frag
 		return nil
@@ -198,7 +198,7 @@ func (y *MemFS) Rename(oldName, newName string) error {
 			return nil
 		}
 		if frag == "" {
-			return errors.New("memfs: empty file name")
+			return errors.New("memfs: empty filename")
 		}
 		n := dir.children[frag]
 		if n == nil {
@@ -230,7 +230,7 @@ func (y *MemFS) SyncDir(name string) error {
 	return err
 }
 
-// List returns a list of files in the directory sorted by file name.
+// List returns a list of files in the directory sorted by filename.
 func (y *MemFS) List(dirname string) ([]os.FileInfo, error) {
 	if !strings.HasSuffix(dirname, sep) {
 		dirname += sep
@@ -511,8 +511,8 @@ func (f *memFile) WriteAt(p []byte, ofs int64) (int, error) {
 	defer f.n.mu.Unlock()
 	f.n.touch()
 
-	for len(f.n.mu.data) < int(ofs)+len(p) {
-		f.n.mu.data = append(f.n.mu.data, 0)
+	if end := int(ofs) + len(p); end > len(f.n.mu.data) {
+		f.n.mu.data = append(f.n.mu.data, make([]byte, end-len(f.n.mu.data))...)
 	}
 
 	n := copy(f.n.mu.data[int(ofs):int(ofs)+len(p)], p)
@@ -527,12 +527,10 @@ func (f *memFile) WriteAt(p []byte, ofs int64) (int, error) {
 	return len(p), nil
 }
 
-// Truncate resizes the file to the given size in bytes. It is important to note that
-// the file offset is NOT changed: i.e. if the file handle was used to write 10 bytes
-// and the file is then truncated to 5 bytes, the file offset will still be at 10 bytes,
-// rendering the next read to EOF and write to leave null bytes between. This is the
-// default behavior of the os.File implementation, and the memFS implementation has been
-// adapted to match this behavior.
+// Truncate resizes the file to the given size in bytes. The write offset does not
+// change: if the file handle wrote 10 bytes and the file is then truncated to 5 bytes,
+// the next write leaves null bytes between. The read offset is separate from the write
+// offset, unlike os.File, which has one offset for both.
 func (f *memFile) Truncate(size int64) error {
 	if !f.write {
 		return errors.New(

@@ -29,6 +29,10 @@ export interface Draft {
   replaces?: string;
   /** branches is the key of the pipe a branch leaves, whose look the draft takes. */
   branches?: string;
+  /** tees are where new tees form when the person lets go. */
+  tees?: xy.XY[];
+  /** heals is the key of the junction that goes away when the person lets go. */
+  heals?: string;
 }
 
 /**
@@ -42,9 +46,13 @@ export interface Store {
   line: (key: string) => Line | undefined;
   /** meet returns where the lines at a junction meet, from its center. */
   meet: (key: string) => xy.XY | undefined;
-  /** commit swaps in new lines, and where they meet at each junction. Lines that did
-   * not change keep their identity. */
-  commit: (next: Line[], meets?: Map<string, xy.XY>) => void;
+  /** unrouted returns whether the last commit found no path for the line. */
+  unrouted: (key: string) => boolean;
+  /** commit swaps in new lines, where they meet at each junction, and the lines with no
+   * path. Lines that did not change keep their identity. */
+  commit: (next: Line[], meets?: Map<string, xy.XY>, unrouted?: Set<string>) => void;
+  /** subscribeCommit notifies after each commit, also one that changes no line. */
+  subscribeCommit: (onCommit: () => void) => () => void;
   /** subscribeInput notifies when the draft or a dragged path changes. */
   subscribeInput: (onChange: () => void) => () => void;
   draft: () => Draft | null;
@@ -62,20 +70,29 @@ export interface Store {
   slide: (key: string, positions: schematic.EdgeLabelPosition[]) => void;
   /** release drops the dragged path and the slid labels of a line. */
   release: (key: string) => void;
+  /** subscribeHot notifies when the junction under the pointer changes. */
+  subscribeHot: (onChange: () => void) => () => void;
+  /** hot is the key of the junction under the pointer, whose lines follow its drag. */
+  hot: () => string | null;
+  setHot: (key: string | null) => void;
 }
 
 export const createStore = (): Store => {
   let lines: Line[] = [];
   let byKey = new Map<string, Line>();
   let meets = new Map<string, xy.XY>();
+  let pathless = new Set<string>();
   let draft: Draft | null = null;
   let draftSignature = "null";
   let guides: Pen.Guide[] = [];
   let guidesSignature = "[]";
   const guideListeners = new Set<() => void>();
+  let hot: string | null = null;
+  const hotListeners = new Set<() => void>();
   const dragged = new Map<string, xy.XY[]>();
   const slid = new Map<string, schematic.EdgeLabelPosition[]>();
   const outputs = new Set<() => void>();
+  const commits = new Set<() => void>();
   const inputs = new Set<() => void>();
   const listen = (set: Set<() => void>, f: () => void): (() => void) => {
     set.add(f);
@@ -87,7 +104,9 @@ export const createStore = (): Store => {
     get: () => lines,
     line: (key) => byKey.get(key),
     meet: (key) => meets.get(key),
-    commit: (next, nextMeets = new Map()) => {
+    unrouted: (key) => pathless.has(key),
+    commit: (next, nextMeets = new Map(), unrouted = new Set()) => {
+      pathless = unrouted;
       // A junction whose meet stays keeps the same point, so its grip draws again only
       // when it moves.
       let changed = next.length !== lines.length || nextMeets.size !== meets.size;
@@ -106,12 +125,15 @@ export const createStore = (): Store => {
         nextByKey.set(line.key, kept);
         return kept;
       });
-      if (!changed) return;
-      lines = nextLines;
-      byKey = nextByKey;
-      meets = keptMeets;
-      notify(outputs);
+      if (changed) {
+        lines = nextLines;
+        byKey = nextByKey;
+        meets = keptMeets;
+        notify(outputs);
+      }
+      notify(commits);
     },
+    subscribeCommit: (f) => listen(commits, f),
     subscribeInput: (f) => listen(inputs, f),
     draft: () => draft,
     setDraft: (next) => {
@@ -144,6 +166,13 @@ export const createStore = (): Store => {
       const a = dragged.delete(key);
       const b = slid.delete(key);
       if (a || b) notify(inputs);
+    },
+    subscribeHot: (f) => listen(hotListeners, f),
+    hot: () => hot,
+    setHot: (next) => {
+      if (next === hot) return;
+      hot = next;
+      notify(hotListeners);
     },
   };
 };

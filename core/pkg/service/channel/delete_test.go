@@ -57,30 +57,17 @@ var _ = Describe("Planned delete", Ordered, func() {
 		Expect(exists(ctx, keys...)).To(BeFalse())
 	})
 
-	It("Should find the keys of named channels and skip an unknown name", func(
-		ctx SpecContext,
-	) {
-		a := create(ctx, channel.Channel{
-			Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true,
-		})
-		b := create(ctx, channel.Channel{
-			Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true,
-		})
-		Expect(svc.KeysByNames(ctx, db, a.Name, UniqueChannelName(), b.Name)).
-			To(ConsistOf(a.Key(), b.Key()))
-	})
-
 	It("Should refuse to plan the delete of a built-in channel", func(ctx SpecContext) {
-		builtIn := channel.Channel{
+		builtin := channel.Channel{
 			Name:        UniqueChannelName(),
 			DataType:    telem.TimestampT,
 			IsIndex:     true,
 			Leaseholder: 1,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Declare(ctx, &builtIn)
+			return svc.NewWriter(tx).Declare(ctx, &builtin)
 		})).To(Succeed())
-		Expect(svc.PlanDelete(ctx, db, channel.Keys{builtIn.Key()})).
+		Expect(svc.PlanDelete(ctx, db, channel.Keys{builtin.Key()})).
 			Error().To(And(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("can't delete built-in channel")),

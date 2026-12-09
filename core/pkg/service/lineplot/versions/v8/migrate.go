@@ -100,8 +100,8 @@ func yAxisChannels(c Channels, k YAxisKey) []channel.Key {
 	panic(errors.Newf("lineplot: unknown y-axis %q", k))
 }
 
-// builtInSpans are the rolling windows the Console offered as range keys before v8.
-var builtInSpans = map[string]telem.TimeSpan{
+// builtinSpans are the rolling windows the Console offered as range keys before v8.
+var builtinSpans = map[string]telem.TimeSpan{
 	"recent":     30 * telem.Second,
 	"rolling1m":  telem.Minute,
 	"rolling5m":  5 * telem.Minute,
@@ -163,7 +163,7 @@ func migrateRanges(old v7.Ranges) []ranger.Ref {
 			continue
 		}
 		seen.Add(key)
-		if span, ok := builtInSpans[key]; ok {
+		if span, ok := builtinSpans[key]; ok {
 			refs = append(refs, windowRef(telem.Window{
 				Variant: telem.DynamicWindow{TimeSpan: span},
 			}))

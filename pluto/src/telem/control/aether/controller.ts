@@ -28,6 +28,7 @@ import {
   type CrudeSeries,
   type destructor,
   errors,
+  id,
   unique,
 } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -113,6 +114,8 @@ export class Controller
   /** Set while an acquisition the user asked for is in flight. The disabled bar does
    * not apply to it: taking control is what clears the bar. */
   private acquireExplicit = false;
+  /** Failed channel lookups share one status, so a burst of failures shows once. */
+  private readonly lookupStatusKey = id.create();
 
   constructor(
     props: aether.ComponentConstructorProps,
@@ -147,7 +150,7 @@ export class Controller
    * Core is left out, so one stale symbol does not block control of the rest.
    * @returns The errors for the channels that no longer exist.
    */
-  private async updateNeedsControlOf(): Promise<Error[]> {
+  private async doUpdateNeedsControlOf(): Promise<Error[]> {
     const { client } = this.internal;
     if (client == null) return [];
 
@@ -182,6 +185,21 @@ export class Controller
     });
   }
 
+  private updateNeedsControlOf(): void {
+    void this.doUpdateNeedsControlOf().catch((err: unknown) => {
+      // A closing schematic removes its symbols before the controller, so their lookups
+      // fail after the operator has left it.
+      if (this.deleted) return;
+      this.internal.addStatus({
+        ...cstatus.fromException(err, {
+          message: "Failed to retrieve the channels to control",
+          name: this.state.name,
+        }),
+        key: this.lookupStatusKey,
+      });
+    });
+  }
+
   private async doAcquire(): Promise<void> {
     if (this.acquirePromise != null) return await this.acquirePromise;
     this.acquirePromise = this.doAcquireImpl();
@@ -205,7 +223,7 @@ export class Controller
       });
 
     try {
-      const missing = await this.updateNeedsControlOf();
+      const missing = await this.doUpdateNeedsControlOf();
       if (missing.length > 0)
         addStatus({
           variant: "warning",
@@ -321,7 +339,7 @@ export class Controller
 
   deleteTelem(t: AetherControllerTelem): void {
     this.registry.delete(t);
-    void this.updateNeedsControlOf();
+    this.updateNeedsControlOf();
   }
 
   /** @implements telem.Factory to create telemetry that is bound to this controller. */
@@ -348,7 +366,7 @@ export class Controller
       }
     };
     const t = f();
-    if (t != null) void this.updateNeedsControlOf();
+    if (t != null) this.updateNeedsControlOf();
     return t;
   }
 }

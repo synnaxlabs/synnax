@@ -18,14 +18,17 @@ const sugarType = (type: string, emitter: string): string =>
   DRIFT_ACTION_INDICATOR.concat(emitter, DRIFT_PREFIX_SPLITTER, type);
 
 const desugarType = (type: string): [string, string] => {
-  const [prefix, embedded] = type.split(DRIFT_PREFIX_SPLITTER);
-  if (embedded == null) return [type, ""];
-  const [, winKey] = prefix.split(DRIFT_ACTION_INDICATOR);
-  return [embedded, winKey];
+  if (!type.startsWith(DRIFT_ACTION_INDICATOR)) return [type, ""];
+  const end = type.indexOf(DRIFT_PREFIX_SPLITTER);
+  if (end === -1) return [type, ""];
+  return [
+    type.slice(end + DRIFT_PREFIX_SPLITTER.length),
+    type.slice(DRIFT_ACTION_INDICATOR.length, end),
+  ];
 };
 
 /**
- * Sugars an action, embedding the window key in the type.
+ * Sugars an action, embedding the window label in the type.
  *
  * @returns - The sugared action.
  */
@@ -40,7 +43,7 @@ export const sugar = <A extends BaseAction = UnknownAction>(
 /**
  * @returns - {
  *    emitted: Whether the action was emitted by another window.
- *    emitter: The window key that emitted the action.
+ *    emitter: The label of the window that emitted the action.
  *    action: The desugared action.
  * }
  */

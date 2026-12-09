@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
-import "schemas/synnax/device"
 import "schemas/synnax/ni_device"
 import "schemas/synnax/task"
 import "schemas/x/spatial"
@@ -354,7 +353,7 @@ ThermocoupleType enum {
 }
 
 CJC union on source {
-    built_in {
+    builtin {
         @doc value "reads the reference temperature from the device's own sensor."
     }
     const_val {
@@ -660,8 +659,8 @@ BaseAIChannel struct {
     port     uint16 = 0 {
         @doc value "is the physical port the channel reads from."
     }
-    device   device.Key = "" {
-        @doc value     "is the key of the device the channel belongs to."
+    device   ni_device.Key? {
+        @doc value     "is the key of the device the channel belongs to, if any."
         @ref kind      use
         @ref on_delete restrict
     }
@@ -814,7 +813,7 @@ AIChannel union on type ni_device.AIChannelType extends BaseAIChannel {
         thermocouple_type ThermocoupleType = j {
             @doc value "selects the thermocouple alloy type."
         }
-        cjc               CJC = built_in {
+        cjc               CJC = builtin {
             @doc value "is the cold-junction compensation applied to the reading."
         }
 
@@ -1183,8 +1182,8 @@ BaseCIChannel struct {
     port     uint16 = 0 {
         @doc value "is the physical counter the channel uses."
     }
-    device   device.Key = "" {
-        @doc value     "is the key of the device the counter belongs to."
+    device   ni_device.Key? {
+        @doc value     "is the key of the device the counter belongs to, if any."
         @ref kind      use
         @ref on_delete restrict
     }
@@ -1450,6 +1449,11 @@ BaseAOChannel struct {
     port     uint16 = 0 {
         @doc value "is the physical port the channel writes to."
     }
+    device   ni_device.Key? {
+        @doc value     "is the key of the device the channel belongs to, if any."
+        @ref kind      use
+        @ref on_delete restrict
+    }
 
     @doc value  "carries the fields every NI analog output channel shares."
     @go marshal
@@ -1508,6 +1512,11 @@ DIChannel struct {
     port     uint16 = 0 {
         @doc value "is the physical port the channel reads from."
     }
+    device   ni_device.Key? {
+        @doc value     "is the key of the device the channel belongs to, if any."
+        @ref kind      use
+        @ref on_delete restrict
+    }
     line     uint8 = 0 {
         @doc value "is the digital line within the port the channel reads from."
     }
@@ -1544,6 +1553,11 @@ DOChannel struct {
     }
     port               uint16 = 0 {
         @doc value "is the physical port the channel writes to."
+    }
+    device             ni_device.Key? {
+        @doc value     "is the key of the device the channel belongs to, if any."
+        @ref kind      use
+        @ref on_delete restrict
     }
     line               uint8 = 0 {
         @doc value "is the digital line within the port the channel writes to."
@@ -1585,8 +1599,8 @@ CounterReadConfig struct extends task.ReadConfig {
     @retrieve references
 }
 
-WriteConfig struct extends task.WriteConfig {
-    state_rate telem.Rate = 10 {
+WriteConfig struct extends task.PersistConfig {
+    state_rate telem.Rate = 10Hz {
         @doc value "is the rate at which output state is reported to Synnax, in Hertz."
         @ts type   "number"
     }
@@ -1610,11 +1624,6 @@ AnalogWriteConfig struct extends WriteConfig {
 }
 
 DigitalReadConfig struct extends task.ReadConfig {
-    device   device.Key = "" {
-        @doc value     "is the key of the device the task acquires from."
-        @ref kind      use
-        @ref on_delete restrict
-    }
     channels DIChannel[] {
         @doc value "are the digital input channels the task acquires."
     }

@@ -13,7 +13,7 @@ import { describe, expect, it, test } from "vitest";
 import { NotFoundError } from "@/index";
 import { query } from "@/query";
 import { table } from "@/table";
-import { createTestClient, expectDeleted } from "@/testutil";
+import { createTestClient, expectDeleted, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
 
@@ -929,5 +929,22 @@ describe("store", () => {
       .toBe(true);
     const cached = expectDeleted(client.tables.watch(created.key).getCached());
     expect(cached.corpse.name).toEqual(created.name);
+  });
+
+  describe("cache", () => {
+    it("should report a table that another client deletes", async () => {
+      const created = await client.tables.create({
+        project: (await client.projects.create({ name: "Table" })).key,
+        name: "Table",
+      });
+      const other = createTestClient();
+      await other.tables.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.tables.onDelete((key) => deleted.push(key));
+      await client.tables.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
+    });
   });
 });

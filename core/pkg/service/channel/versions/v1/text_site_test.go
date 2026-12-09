@@ -1,0 +1,112 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package v1_test
+
+import (
+	"context"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
+	"github.com/synnaxlabs/x/kv"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
+)
+
+var _ = Describe("Text sites", func() {
+	var (
+		calc = resource.ID{Type: resource.TypeChannel, Key: "1048578"}
+		// beside is kept because another reference of its text is captured.
+		beside = v1.Reference{
+			Name:    "pt",
+			NewName: "pt_2",
+			Line:    1,
+			Column:  7,
+			Bound:   true,
+			Kept:    true,
+		}
+		captured = v1.Reference{
+			Name:     "pt",
+			NewName:  "pt_2",
+			Line:     2,
+			Column:   0,
+			Bound:    true,
+			Captured: true,
+			Kept:     true,
+		}
+		earlier = v1.TextSite{
+			Holder:        calc,
+			Name:          "pt",
+			NewName:       "pt_2",
+			Line:          1,
+			Column:        7,
+			BesideCapture: true,
+		}
+		later = v1.TextSite{
+			Holder:   calc,
+			Function: "f",
+			Name:     "pt",
+			NewName:  "pt_2",
+			Line:     2,
+			Column:   0,
+			Captured: true,
+		}
+	)
+	// stage stages refs as references of calc in the graph function named function.
+	stage := func(
+		ctx context.Context,
+		tx kv.ReadWriter,
+		function string,
+		refs ...v1.Reference,
+	) {
+		GinkgoHelper()
+		Expect(v1.StageKept(ctx, tx, calc, function, v1.Result{References: refs})).
+			To(Succeed())
+	}
+
+	It("Should return each staged site in key order", func(ctx SpecContext) {
+		store := DeferClose(memkv.New())
+		stage(ctx, store, "f", captured)
+		stage(ctx, store, "", beside)
+		Expect(v1.StagedTextSites(store)).To(Equal([]v1.TextSite{earlier, later}))
+	})
+
+	It("Should stage only the kept references of a text", func(ctx SpecContext) {
+		store := DeferClose(memkv.New())
+		rewritten := v1.Reference{Name: "pt", NewName: "pt_2", Line: 3, Bound: true}
+		stage(ctx, store, "", rewritten, beside)
+		Expect(v1.StagedTextSites(store)).To(Equal([]v1.TextSite{earlier}))
+	})
+
+	It("Should read no staged site as a staged rename", func(ctx SpecContext) {
+		store := DeferClose(memkv.New())
+		stage(ctx, store, "", beside)
+		Expect(v1.StagedRenames(store)).To(BeEmpty())
+	})
+
+	It("Should delete each staged site", func(ctx SpecContext) {
+		store := DeferClose(memkv.New())
+		stage(ctx, store, "", beside)
+		stage(ctx, store, "f", captured)
+		Expect(v1.ClearTextSites(ctx, store)).To(Succeed())
+		Expect(v1.StagedTextSites(store)).To(BeEmpty())
+	})
+
+	It("Should fail on a staged site whose value does not decode", func(
+		ctx SpecContext,
+	) {
+		store := DeferClose(memkv.New())
+		Expect(store.Set(ctx, []byte("sy_v63_staged_text_site/x"), []byte("{"))).
+			To(Succeed())
+		Expect(v1.StagedTextSites(store)).Error().
+			To(MatchError(ContainSubstring(`staged text site "x"`)))
+	})
+})

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package auth holds the protobuf types of the authentication routes that the Core
+// serves over gRPC. It also translates resource IDs to and from their protobuf form.
 package auth
 
 import "github.com/synnaxlabs/synnax/pkg/service/resource"

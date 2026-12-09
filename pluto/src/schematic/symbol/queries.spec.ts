@@ -22,6 +22,15 @@ import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const path = Symbol.formPath;
 
+const createData = (markup = "<svg></svg>"): schematic.symbol.New["data"] => ({
+  drawing: { type: "svg", markup },
+  states: [],
+  handles: [],
+  scale: 1,
+  strokeScaled: false,
+  previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
+});
+
 describe("Symbol queries", () => {
   let controller: AbortController;
   const client = createTestClient();
@@ -45,14 +54,7 @@ describe("Symbol queries", () => {
         scope: "schematic_symbol",
         name: "test-symbols-parent",
       });
-      const data: schematic.symbol.New["data"] = {
-        drawing: { type: "svg", markup: "<svg></svg>" },
-        states: [],
-        handles: [],
-        scale: 1,
-        strokeScaled: false,
-        previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-      };
+      const data = createData();
       const b = await client.schematics.symbols.create({
         name: "b",
         group: parent.key,
@@ -81,14 +83,7 @@ describe("Symbol queries", () => {
     it("should retrieve a single symbol by key", async () => {
       const symbol = await client.schematics.symbols.create({
         name: "retrieve-test",
-        data: {
-          drawing: { type: "svg", markup: "<svg>test</svg>" },
-          states: [],
-          handles: [],
-          scale: 1,
-          strokeScaled: false,
-          previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-        },
+        data: createData("<svg>test</svg>"),
       });
 
       const { result } = await renderHookSuspended(
@@ -252,14 +247,7 @@ describe("Symbol queries", () => {
       const symbol = await client.schematics.symbols.create({
         name: "warm-symbol",
         group: parent.key,
-        data: {
-          drawing: { type: "svg", markup: "<svg>warm</svg>" },
-          states: [],
-          handles: [],
-          scale: 1,
-          strokeScaled: false,
-          previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-        },
+        data: createData("<svg>warm</svg>"),
       });
       // The cache answers only queries it maintains, so the read needs a live
       // subscriber before it is within reach of getCached.
@@ -289,14 +277,7 @@ describe("Symbol queries", () => {
       const symbol = await client.schematics.symbols.create({
         name: "original-name",
         group: parent.key,
-        data: {
-          drawing: { type: "svg", markup: "<svg>original</svg>" },
-          states: [],
-          handles: [],
-          scale: 1,
-          strokeScaled: false,
-          previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-        },
+        data: createData("<svg>original</svg>"),
       });
 
       const { result } = await renderHookSuspended(
@@ -343,14 +324,7 @@ describe("Symbol queries", () => {
     it("should rename an existing symbol", async () => {
       const symbol = await client.schematics.symbols.create({
         name: "original-name",
-        data: {
-          drawing: { type: "svg", markup: "<svg></svg>" },
-          states: [],
-          handles: [],
-          scale: 1,
-          strokeScaled: false,
-          previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-        },
+        data: createData(),
       });
 
       const { result } = renderHook(Symbol.useRename, { wrapper });
@@ -370,14 +344,7 @@ describe("Symbol queries", () => {
     it("should apply the rename optimistically", async () => {
       const symbol = await client.schematics.symbols.create({
         name: "original-name",
-        data: {
-          drawing: { type: "svg", markup: "<svg></svg>" },
-          states: [],
-          handles: [],
-          scale: 1,
-          strokeScaled: false,
-          previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-        },
+        data: createData(),
       });
       const { result } = renderHook(() => Symbol.useRename(), { wrapper });
       await act(async () => {
@@ -393,14 +360,7 @@ describe("Symbol queries", () => {
     it("should delete an existing symbol", async () => {
       const symbol = await client.schematics.symbols.create({
         name: "to-be-deleted",
-        data: {
-          drawing: { type: "svg", markup: "<svg></svg>" },
-          states: [],
-          handles: [],
-          scale: 1,
-          strokeScaled: false,
-          previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-        },
+        data: createData(),
       });
 
       const { result } = renderHook(Symbol.useDelete, { wrapper });
@@ -420,14 +380,7 @@ describe("Symbol queries", () => {
   });
 
   describe("useDeleteGroup", () => {
-    const SYMBOL_DATA: schematic.symbol.New["data"] = {
-      drawing: { type: "svg", markup: "<svg></svg>" },
-      states: [],
-      handles: [],
-      scale: 1,
-      strokeScaled: false,
-      previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
-    };
+    const SYMBOL_DATA = createData();
 
     const createPopulatedGroup = async () => {
       const grp = await client.groups.create({

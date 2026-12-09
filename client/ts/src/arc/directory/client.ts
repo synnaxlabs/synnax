@@ -107,6 +107,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(
         cfg.unary,
         "/arc/directory/dispatch",
@@ -147,7 +148,8 @@ export class Client extends query.Retriever<
    */
   async retrieveAncestors(keys: Key | Key[]): Promise<Directory[]> {
     await this.store.track(async (since) => {
-      this.store.ingest(await this.execRetrieve({}), { since });
+      const { records, seq } = await this.execRetrieve({});
+      this.store.ingest(records, { since, seq });
     });
     const ancestors = this.getCachedAncestors(keys);
     if (ancestors != null) return ancestors;
@@ -285,13 +287,13 @@ export class Client extends query.Retriever<
 
   private async execRetrieve(
     req: z.input<typeof retrieveRequestZ>,
-  ): Promise<Directory[]> {
+  ): Promise<query.Answer<Directory>> {
     const res = await this.cfg.unary.send(
       "/arc/directory/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.directories;
+    return { records: res.directories, seq: res.seq };
   }
 }

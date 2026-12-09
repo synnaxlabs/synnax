@@ -234,22 +234,29 @@ func RetrieveResponseToPB(r rack.RetrieveResponse) (*RetrieveResponse, error) {
 		return nil, err
 	}
 	pb := &RetrieveResponse{
+		Seq:   r.Seq,
 		Racks: racksVal,
 	}
 	return pb, nil
 }
 
 // RetrieveResponseFromPB converts RetrieveResponse to RetrieveResponse.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func RetrieveResponseFromPB(pb *RetrieveResponse) (rack.RetrieveResponse, error) {
 	var r rack.RetrieveResponse
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Racks, err = rackpb.RacksFromPB(pb.Racks)
 	if err != nil {
 		return rack.RetrieveResponse{}, err
 	}
+	r.Seq = pb.Seq
+	defaults.FillGroups(&r)
 	return r, nil
 }
 

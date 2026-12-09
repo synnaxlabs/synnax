@@ -123,8 +123,7 @@ var _ = Describe("Workspace to project migration", func() {
 			wsAToLP := rel(wsAID, lpID)
 			groupToLP := rel(groupID, lpID)
 			for _, r := range []ontology.Relationship{groupToWSA, groupToWSB, wsAToLP, groupToLP} {
-				rr := r
-				Expect(relTable.NewCreate().Entry(&rr).Exec(ctx, db)).To(Succeed())
+				Expect(relTable.NewCreate().Entry(&r).Exec(ctx, db)).To(Succeed())
 			}
 
 			runMigrations(ctx, db)
@@ -251,8 +250,7 @@ var _ = Describe("Remove author relationships migration", func() {
 			groupToProject := parentOf(groupID, projectID)
 			projectToLP := parentOf(projectID, lpID)
 			for _, r := range []ontology.Relationship{authorToProject, groupToProject, projectToLP} {
-				rr := r
-				Expect(relTable.NewCreate().Entry(&rr).Exec(ctx, db)).To(Succeed())
+				Expect(relTable.NewCreate().Entry(&r).Exec(ctx, db)).To(Succeed())
 			}
 
 			runMigrations(ctx, db)

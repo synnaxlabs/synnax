@@ -21,12 +21,113 @@ import (
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
+	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
 
 // This is a compile-time assertion to ensure that this generated file
 // is compatible with the grpc package it is being compiled against.
 // Requires gRPC-Go v1.64.0 or later.
 const _ = grpc.SupportPackageIsVersion9
+
+const (
+	OPCUAServerCreateService_Exec_FullMethodName = "/grpc.opcua_server.OPCUAServerCreateService/Exec"
+)
+
+// OPCUAServerCreateServiceClient is the client API for OPCUAServerCreateService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type OPCUAServerCreateServiceClient interface {
+	Exec(ctx context.Context, in *CreateRequest, opts ...grpc.CallOption) (*CreateResponse, error)
+}
+
+type oPCUAServerCreateServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewOPCUAServerCreateServiceClient(cc grpc.ClientConnInterface) OPCUAServerCreateServiceClient {
+	return &oPCUAServerCreateServiceClient{cc}
+}
+
+func (c *oPCUAServerCreateServiceClient) Exec(ctx context.Context, in *CreateRequest, opts ...grpc.CallOption) (*CreateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateResponse)
+	err := c.cc.Invoke(ctx, OPCUAServerCreateService_Exec_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// OPCUAServerCreateServiceServer is the server API for OPCUAServerCreateService service.
+// All implementations should embed UnimplementedOPCUAServerCreateServiceServer
+// for forward compatibility.
+type OPCUAServerCreateServiceServer interface {
+	Exec(context.Context, *CreateRequest) (*CreateResponse, error)
+}
+
+// UnimplementedOPCUAServerCreateServiceServer should be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedOPCUAServerCreateServiceServer struct{}
+
+func (UnimplementedOPCUAServerCreateServiceServer) Exec(context.Context, *CreateRequest) (*CreateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
+}
+func (UnimplementedOPCUAServerCreateServiceServer) testEmbeddedByValue() {}
+
+// UnsafeOPCUAServerCreateServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to OPCUAServerCreateServiceServer will
+// result in compilation errors.
+type UnsafeOPCUAServerCreateServiceServer interface {
+	mustEmbedUnimplementedOPCUAServerCreateServiceServer()
+}
+
+func RegisterOPCUAServerCreateServiceServer(s grpc.ServiceRegistrar, srv OPCUAServerCreateServiceServer) {
+	// If the following call panics, it indicates UnimplementedOPCUAServerCreateServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&OPCUAServerCreateService_ServiceDesc, srv)
+}
+
+func _OPCUAServerCreateService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OPCUAServerCreateServiceServer).Exec(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OPCUAServerCreateService_Exec_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OPCUAServerCreateServiceServer).Exec(ctx, req.(*CreateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// OPCUAServerCreateService_ServiceDesc is the grpc.ServiceDesc for OPCUAServerCreateService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var OPCUAServerCreateService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "grpc.opcua_server.OPCUAServerCreateService",
+	HandlerType: (*OPCUAServerCreateServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Exec",
+			Handler:    _OPCUAServerCreateService_Exec_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "core/pkg/transport/grpc/opcua/server/server.proto",
+}
 
 const (
 	OPCUAServerRetrieveService_Exec_FullMethodName = "/grpc.opcua_server.OPCUAServerRetrieveService/Exec"
@@ -222,6 +323,106 @@ var OPCUAServerDispatchService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Exec",
 			Handler:    _OPCUAServerDispatchService_Exec_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "core/pkg/transport/grpc/opcua/server/server.proto",
+}
+
+const (
+	OPCUAServerDeleteService_Exec_FullMethodName = "/grpc.opcua_server.OPCUAServerDeleteService/Exec"
+)
+
+// OPCUAServerDeleteServiceClient is the client API for OPCUAServerDeleteService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type OPCUAServerDeleteServiceClient interface {
+	Exec(ctx context.Context, in *DeleteRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+}
+
+type oPCUAServerDeleteServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewOPCUAServerDeleteServiceClient(cc grpc.ClientConnInterface) OPCUAServerDeleteServiceClient {
+	return &oPCUAServerDeleteServiceClient{cc}
+}
+
+func (c *oPCUAServerDeleteServiceClient) Exec(ctx context.Context, in *DeleteRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, OPCUAServerDeleteService_Exec_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// OPCUAServerDeleteServiceServer is the server API for OPCUAServerDeleteService service.
+// All implementations should embed UnimplementedOPCUAServerDeleteServiceServer
+// for forward compatibility.
+type OPCUAServerDeleteServiceServer interface {
+	Exec(context.Context, *DeleteRequest) (*emptypb.Empty, error)
+}
+
+// UnimplementedOPCUAServerDeleteServiceServer should be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedOPCUAServerDeleteServiceServer struct{}
+
+func (UnimplementedOPCUAServerDeleteServiceServer) Exec(context.Context, *DeleteRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
+}
+func (UnimplementedOPCUAServerDeleteServiceServer) testEmbeddedByValue() {}
+
+// UnsafeOPCUAServerDeleteServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to OPCUAServerDeleteServiceServer will
+// result in compilation errors.
+type UnsafeOPCUAServerDeleteServiceServer interface {
+	mustEmbedUnimplementedOPCUAServerDeleteServiceServer()
+}
+
+func RegisterOPCUAServerDeleteServiceServer(s grpc.ServiceRegistrar, srv OPCUAServerDeleteServiceServer) {
+	// If the following call panics, it indicates UnimplementedOPCUAServerDeleteServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&OPCUAServerDeleteService_ServiceDesc, srv)
+}
+
+func _OPCUAServerDeleteService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OPCUAServerDeleteServiceServer).Exec(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OPCUAServerDeleteService_Exec_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OPCUAServerDeleteServiceServer).Exec(ctx, req.(*DeleteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// OPCUAServerDeleteService_ServiceDesc is the grpc.ServiceDesc for OPCUAServerDeleteService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var OPCUAServerDeleteService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "grpc.opcua_server.OPCUAServerDeleteService",
+	HandlerType: (*OPCUAServerDeleteServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Exec",
+			Handler:    _OPCUAServerDeleteService_Exec_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

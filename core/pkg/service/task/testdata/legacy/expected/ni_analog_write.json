@@ -11,6 +11,7 @@
         "type": "linear",
         "y_intercept": 1.25
       },
+      "device": "cbab5cea-e5f1-53ef-b113-deabb2007cf2",
       "disabled": false,
       "key": "ch-ao-voltage",
       "port": 0,
@@ -34,6 +35,7 @@
         "scaled_units": "percent-open",
         "type": "map"
       },
+      "device": "cbab5cea-e5f1-53ef-b113-deabb2007cf2",
       "disabled": true,
       "key": "ch-ao-current",
       "port": 1,
@@ -47,6 +49,7 @@
     },
     {
       "amplitude": 3.75,
+      "device": "cbab5cea-e5f1-53ef-b113-deabb2007cf2",
       "disabled": false,
       "frequency": 12.5,
       "key": "ch-ao-func-gen",
@@ -57,6 +60,5 @@
     }
   ],
   "data_saving_disabled": true,
-  "device": "fixture-ni-write-device",
   "state_rate": 123.5
 }

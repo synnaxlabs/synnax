@@ -12,13 +12,21 @@
 from abc import abstractmethod
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from typing import override
 
 from examples.mqtt_sim import MQTTSim
+from examples.simulators.device_sim import DeviceSim
 
 import synnax as sy
 from synnax import mqtt
 from tests.driver.simulator_case import CORE_RACK_NAME, SimulatorCase
-from tests.driver.task import ReadTaskCase, WriteTaskCase
+from tests.driver.task import (
+    ReadTaskCase,
+    WriteTaskCase,
+    create_json_read,
+    create_json_write,
+)
+from x import net
 from x.telem import SampleValue, to_float
 
 WRITE_TIMEOUT = 20 * sy.TimeSpan.SECOND
@@ -40,24 +48,13 @@ def create_plain_entry(
     :param index: The field of bindings whose channel indexes the others. None stamps
         each sample with its arrival time.
     """
-    message = sy.icd.Message(
-        name=topic, payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings])
-    )
-    ic = client.icds.create(name=topic, messages=[message])
+    icd, message = create_json_read(client, topic, bindings, index)
     return mqtt.PlainReadEntry(
         topic=topic,
         qos=qos,
         retained_ignored=retained_ignored,
-        icd=ic.key,
-        messages=[
-            sy.icd.ReadMessage(
-                message=message.key,
-                index=None if index is None else index.key,
-                bindings=[
-                    sy.icd.ReadBinding(field=f.key, channel=ch) for f, ch in bindings
-                ],
-            )
-        ],
+        icd=icd,
+        messages=[message],
     )
 
 
@@ -74,29 +71,15 @@ def create_plain_target(
     :param bindings: Each field that a command channel fills, with the channel.
     :param fields: The other fields of the message. Each sends its default.
     """
-    message = sy.icd.Message(
-        name=topic,
-        payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings] + (fields or [])),
-    )
-    ic = client.icds.create(name=topic, messages=[message])
-    return mqtt.PlainWriteTarget(
-        topic=topic,
-        icd=ic.key,
-        message=sy.icd.WriteMessage(
-            message=message.key,
-            bindings=[
-                sy.icd.ChannelWriteBinding(field=f.key, channel=ch)
-                for f, ch in bindings
-            ],
-        ),
-    )
+    icd, message = create_json_write(client, topic, bindings, fields)
+    return mqtt.PlainWriteTarget(topic=topic, icd=icd, message=message)
 
 
 @contextmanager
 def run_reader(
     client: sy.Synnax,
     *,
-    device: str,
+    device: mqtt.broker.Key,
     name: str,
     channel: str,
     data_type: sy.DataType,
@@ -105,7 +88,7 @@ def run_reader(
     """Run a read task of one entry that writes to a new virtual channel. On exit,
     delete the task and the channel.
 
-    :param device: The key of the broker device to read from.
+    :param device: The key of the broker to read from.
     :param name: The name of the read task.
     :param channel: The name of the virtual channel.
     :param data_type: The data type of the virtual channel.
@@ -146,10 +129,10 @@ def write_until(
     timer = sy.Timer()
     with client.open_streamer([watched.key]) as streamer:
         with client.open_writer(
-            start=sy.TimeStamp.now(), channels=[channel.index, channel.key]
+            start=sy.Timestamp.now(), channels=[channel.index, channel.key]
         ) as writer:
             while timer.elapsed() < WRITE_TIMEOUT:
-                writer.write({channel.index: sy.TimeStamp.now(), channel.key: value})
+                writer.write({channel.index: sy.Timestamp.now(), channel.key: value})
                 frame = streamer.read(timeout=1)
                 if frame is None or watched.key not in frame:
                     continue
@@ -162,11 +145,76 @@ def write_until(
     )
 
 
-class MQTTReadTaskCase(SimulatorCase, ReadTaskCase[mqtt.ReadTask]):
-    """Base class for MQTT read task tests."""
+class MQTTBrokerCase(SimulatorCase):
+    """Runs the mock MQTT plant and connects its broker on the rack of the Driver
+    inside the Core."""
 
     sim_classes = [MQTTSim]
     rack_name = CORE_RACK_NAME
+
+    broker: mqtt.broker.Broker | None = None
+
+    @override
+    def _connect_device_for(self, sim_cls: type[DeviceSim]) -> None:
+        # The MQTT sim has a typed broker, not a device. It connects here, before the
+        # task setup that needs the broker.
+        if issubclass(sim_cls, MQTTSim):
+            self.broker = self._connect_broker()
+        else:
+            super()._connect_device_for(sim_cls)
+
+    def _connect_broker(self) -> mqtt.broker.Broker:
+        """Get or create the broker of the simulator on the device rack."""
+        rack = self.device_rack().key
+        try:
+            existing = self.client.mqtt.brokers.retrieve(name=MQTTSim.device_name)
+        except sy.NotFoundError:
+            return self.client.mqtt.brokers.create(
+                mqtt.broker.Broker(
+                    rack=rack,
+                    name=MQTTSim.device_name,
+                    address=net.Address(host=MQTTSim.host, port=MQTTSim.port),
+                )
+            )
+        # A sim broker only exists for its sim, so one found here is a leftover from a
+        # killed teardown; adopt it so this run's teardown reclaims it.
+        if existing.rack != rack:
+            self.client.mqtt.brokers.dispatch(
+                existing.key,
+                mqtt.broker.set(mqtt.broker.SetPayload(path=["rack"], value=rack)),
+            )
+        return existing
+
+    def broker_key(self) -> mqtt.broker.Key:
+        """Return the key of the broker of the simulator."""
+        assert self.broker is not None
+        return self.broker.key
+
+    def delete_test_servers(self) -> None:
+        super().delete_test_servers()
+        self.delete_broker()
+
+    def delete_broker(self) -> None:
+        """Delete the broker of the simulator. Its bindings keep their channels from
+        deletion, so a teardown that deletes channels calls this first."""
+        if self.broker is None:
+            return
+        self.client.mqtt.brokers.delete(self.broker.key)
+        self.broker = None
+
+    def teardown(self) -> None:
+        """Run the remaining teardown, which deletes the tasks, then delete the
+        broker."""
+        try:
+            super().teardown()
+        finally:
+            with self._try_to("delete the MQTT broker"):
+                self.delete_broker()
+
+
+class MQTTReadTaskCase(MQTTBrokerCase, ReadTaskCase[mqtt.ReadTask]):
+    """Base class for MQTT read task tests."""
+
     EVENT_DRIVEN = True
     # The rate at which the simulator publishes each topic.
     SAMPLE_RATE = 10 * sy.Rate.HZ
@@ -178,17 +226,11 @@ class MQTTReadTaskCase(SimulatorCase, ReadTaskCase[mqtt.ReadTask]):
         """Create the channels of the task and return its entries."""
         ...
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> mqtt.ReadTask:
+    @override
+    def create_task(self) -> mqtt.ReadTask:
         return mqtt.ReadTask(
-            name=task_name,
-            device=device.key,
+            name=self.task_name,
+            device=self.broker_key(),
             entries=self.create_channels(self.client),
         )
 
@@ -204,11 +246,8 @@ class MQTTReadTaskCase(SimulatorCase, ReadTaskCase[mqtt.ReadTask]):
         return keys
 
 
-class MQTTWriteTaskCase(SimulatorCase, WriteTaskCase[mqtt.WriteTask]):
+class MQTTWriteTaskCase(MQTTBrokerCase, WriteTaskCase[mqtt.WriteTask]):
     """Base class for MQTT write task tests."""
-
-    sim_classes = [MQTTSim]
-    rack_name = CORE_RACK_NAME
 
     @staticmethod
     @abstractmethod
@@ -216,17 +255,11 @@ class MQTTWriteTaskCase(SimulatorCase, WriteTaskCase[mqtt.WriteTask]):
         """Create the command channels of the task and return its targets."""
         ...
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> mqtt.WriteTask:
+    @override
+    def create_task(self) -> mqtt.WriteTask:
         return mqtt.WriteTask(
-            name=task_name,
-            device=device.key,
+            name=self.task_name,
+            device=self.broker_key(),
             targets=self.create_channels(self.client),
         )
 

@@ -12,8 +12,14 @@ syntax = "proto3";
 package grpc.opcua_server;
 
 import "core/pkg/api/opcua/server/pb/opcua_server.proto";
+import "core/pkg/service/opcua/server/pb/opcua_server.proto";
+import "google/protobuf/empty.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/transport/grpc/opcua/server";
+
+service OPCUAServerCreateService {
+  rpc Exec(CreateRequest) returns (CreateResponse);
+}
 
 service OPCUAServerRetrieveService {
   rpc Exec(api.opcua_server.pb.RetrieveRequest) returns (api.opcua_server.pb.RetrieveResponse);
@@ -21,6 +27,18 @@ service OPCUAServerRetrieveService {
 
 service OPCUAServerDispatchService {
   rpc Exec(DispatchRequest) returns (DispatchResponse);
+}
+
+service OPCUAServerDeleteService {
+  rpc Exec(DeleteRequest) returns (google.protobuf.Empty);
+}
+
+message CreateRequest {
+  repeated service.opcua_server.pb.Server servers = 1;
+}
+
+message CreateResponse {
+  repeated service.opcua_server.pb.Server servers = 1;
 }
 
 // DispatchRequest applies actions to one server.
@@ -36,4 +54,8 @@ message DispatchRequest {
 // dispatch.
 message DispatchResponse {
   repeated bytes actions = 1;
+}
+
+message DeleteRequest {
+  repeated string keys = 1;
 }

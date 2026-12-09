@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package console serves the web Console UI from the Core. It also serves the update
+// manifest of the desktop Console.
 package console
 
 import (

@@ -28,6 +28,7 @@ cc_library(
         "//vendor/wasmtime",
         "//x/cpp/errors",
         "//x/cpp/telem",
+        "@abseil-cpp//absl/log",
     ],
 )
 
@@ -37,11 +38,17 @@ cc_test(
     tags = ["requires-core"],
     deps = [
         ":wasm",
+        "//arc/cpp/runtime/errors",
         "//arc/cpp/runtime/testutil:compile",
         "//arc/cpp/stl",
+        "//arc/cpp/stl/series:state",
+        "//arc/cpp/stl/stateful",
+        "//arc/cpp/stl/stateful:state",
         "//arc/cpp/stl/strings",
         "//client/cpp:synnax",
         "//client/cpp/testutil",
+        "//x/cpp/errors",
+        "//x/cpp/json",
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",

@@ -55,6 +55,7 @@ var _ = Describe("Commander", func() {
 			Message: "Listed files",
 		}))
 		DeferCleanup(func() { Expect(c.Stop()).To(Succeed()) })
+		StartRun(c.Run)
 		return c
 	}
 
@@ -74,6 +75,15 @@ var _ = Describe("Commander", func() {
 		}).Should(Succeed())
 		return stat
 	}
+
+	Describe("Run", func() {
+		It("Should return nil at once", func(ctx SpecContext) {
+			c := open(func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
+				return nil, nil
+			})
+			Expect(c.Run(ctx)).To(Succeed())
+		})
+	})
 
 	Describe("NewCommander", func() {
 		It("Should require a status handler, an exec function, and a message", func() {

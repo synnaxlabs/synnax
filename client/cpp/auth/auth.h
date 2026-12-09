@@ -12,9 +12,12 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "google/protobuf/empty.pb.h"
@@ -30,8 +33,7 @@
 #include "core/pkg/transport/grpc/auth/auth.pb.h"
 
 namespace synnax::auth {
-/// @brief auth metadata key. NOTE: This must be lowercase, gRPC will panic on
-/// capitalized or uppercase keys.
+/// @brief auth metadata key. It must be lowercase, as gRPC panics on uppercase keys.
 const std::string HEADER_KEY = "authorization";
 /// @brief auth token prefix that will be parsed by the cluster.
 const std::string HEADER_VALUE_PREFIX = "Bearer ";
@@ -106,9 +108,9 @@ session_from_pb(const grpc::auth::Session &pb) {
     };
 }
 
-/// @brief auth::Middleware logs in with a username and password, holds the session,
-/// and attaches its token to every request. Middleware has no preference on order when
-/// provided to use. It is safe to use concurrently.
+/// @brief auth::Middleware logs in with its proof, a password or an API key, holds the
+/// session, and attaches its token to every request. Middleware has no preference on
+/// order when provided to use. It is safe to use concurrently.
 class Middleware final : public freighter::PassthroughMiddleware {
     /// @brief how long a logout waits for the Core before giving up. The client's
     /// destructor logs out, so an unanswered request must not hang it.
@@ -152,6 +154,10 @@ class Middleware final : public freighter::PassthroughMiddleware {
     grpc::auth::Proof proof;
     /// Guards token and session.
     std::mutex mu;
+    /// Guards logging_in, so that one thread logs in at a time.
+    std::mutex login_mu;
+    std::condition_variable login_cv;
+    bool logging_in = false;
 
     std::string current_token() {
         std::lock_guard lock(mu);
@@ -166,6 +172,68 @@ class Middleware final : public freighter::PassthroughMiddleware {
         this->authenticated = false;
         this->token.clear();
         this->session = Session();
+    }
+
+    /// A request has a canceler or a deadline, never both, so the login takes the one
+    /// it has.
+    x::errors::Error create_session(
+        const std::optional<std::chrono::system_clock::time_point> deadline,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) {
+        grpc::auth::SessionCreateRequest req;
+        *req.mutable_proof() = this->proof;
+        const std::string target = "/auth/session/create";
+        grpc::auth::SessionCreateResponse res;
+        x::errors::Error err;
+        if (canceler != nullptr)
+            std::tie(res, err) = create_client->send_cancellable(target, req, canceler);
+        else if (deadline.has_value())
+            std::tie(res, err) = create_client->send_until(target, req, *deadline);
+        else
+            std::tie(res, err) = create_client->send(target, req);
+        if (err) return err;
+        auto [session, session_err] = session_from_pb(res.session());
+        if (session_err) return session_err;
+        std::lock_guard lock(this->mu);
+        this->token = res.token();
+        this->session = session;
+        this->authenticated = true;
+        return x::errors::NIL;
+    }
+
+    /// Logs in. When only_if_needed is set, it first waits for a login in flight and
+    /// does not log in again if that login opened a session.
+    x::errors::Error log_in(
+        const std::optional<std::chrono::system_clock::time_point> deadline,
+        const std::shared_ptr<freighter::Canceler> &canceler,
+        const bool only_if_needed
+    ) {
+        // Guarded by login_mu. The hold comes before login_mu is locked, as cancel
+        // calls the held function under the canceler's own lock.
+        bool cancelled = false;
+        std::optional<freighter::Canceler::Hold> held;
+        if (canceler != nullptr) {
+            held = canceler->hold([this, &cancelled] {
+                std::lock_guard lock(this->login_mu);
+                cancelled = true;
+                this->login_cv.notify_all();
+            });
+            if (!held.has_value()) return x::errors::CANCELLED;
+        }
+        std::unique_lock lock(this->login_mu);
+        this->login_cv.wait(lock, [&] { return !this->logging_in || cancelled; });
+        const auto was_cancelled = cancelled;
+        const auto skip = !was_cancelled && only_if_needed && this->authenticated;
+        if (!was_cancelled && !skip) this->logging_in = true;
+        lock.unlock();
+        held.reset();
+        if (was_cancelled) return x::errors::CANCELLED;
+        if (skip) return x::errors::NIL;
+        const auto err = this->create_session(deadline, canceler);
+        lock.lock();
+        this->logging_in = false;
+        this->login_cv.notify_all();
+        return err;
     }
 
 public:
@@ -188,18 +256,14 @@ public:
 
     /// @brief opens a session with the proof provided when constructing the Synnax
     /// client.
-    x::errors::Error authenticate() {
-        std::lock_guard lock(mu);
-        grpc::auth::SessionCreateRequest req;
-        *req.mutable_proof() = this->proof;
-        auto [res, err] = create_client->send("/auth/session/create", req);
-        if (err) return err;
-        auto [session, session_err] = session_from_pb(res.session());
-        if (session_err) return session_err;
-        this->token = res.token();
-        this->session = session;
-        this->authenticated = true;
-        return x::errors::NIL;
+    /// @param deadline the time at which the login gives up. Unset means no limit.
+    /// @param canceler ends the login from another thread, which then returns
+    /// x::errors::CANCELLED. Null means the login cannot be cancelled.
+    x::errors::Error authenticate(
+        const std::optional<std::chrono::system_clock::time_point> deadline = {},
+        const std::shared_ptr<freighter::Canceler> &canceler = nullptr
+    ) {
+        return this->log_in(deadline, canceler, false);
     }
 
     /// @brief returns the session the client holds. Only valid once authenticated.
@@ -213,7 +277,7 @@ public:
     /// Ending the client's own session forgets it, and a later request logs in again.
     x::errors::Error delete_sessions(const std::vector<SessionKey> &keys) {
         if (!this->authenticated)
-            if (const auto err = this->authenticate()) return err;
+            if (const auto err = this->log_in({}, nullptr, true)) return err;
         const auto sent = this->current_token();
         const auto own = this->current_session().key;
         grpc::auth::SessionDeleteRequest req;
@@ -229,7 +293,7 @@ public:
     /// @brief ends the client's own session and forgets it. A later request logs in
     /// again. Does nothing when no session is open, and a session the Core already
     /// ended counts as logged out.
-    x::errors::Error logout() {
+    x::errors::Error log_out() {
         if (!this->authenticated) return x::errors::NIL;
         const auto sent = this->current_token();
         grpc::auth::SessionDeleteRequest req;
@@ -240,12 +304,16 @@ public:
         return x::errors::NIL;
     }
 
+    /// @brief deprecated alias of log_out. The next minor release removes it.
+    [[deprecated("Use log_out.")]] x::errors::Error logout() { return this->log_out(); }
+
     /// @brief implements `freighter::Middleware`, ensuring that all requests to the
     /// Synnax Core are appropriately authenticated.
     std::pair<freighter::Context, x::errors::Error>
     operator()(freighter::Context context, freighter::Next &next) override {
         if (!this->authenticated)
-            if (const auto err = this->authenticate()) return {context, err};
+            if (const auto err = this->log_in(context.deadline, context.canceler, true))
+                return {context, err};
         const auto sent = this->current_token();
         context.set(HEADER_KEY, HEADER_VALUE_PREFIX + sent);
         auto [res_ctx, err] = next(context);

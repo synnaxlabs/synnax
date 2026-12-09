@@ -10,10 +10,10 @@
 package cesium_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -24,28 +24,88 @@ func BenchmarkOpenWriter(b *testing.B) {
 	createBenchChannels(b, db, keys)
 	b.ReportAllocs()
 	for b.Loop() {
-		w := openBenchWriter(b, db, keys, control.AuthorityAbsolute)
+		w := openBenchWriter(b, db, keys)
 		if err := w.Close(); err != nil {
 			b.Fatal(err)
 		}
 	}
 }
 
-// BenchmarkCreateChannel creates a data channel on an existing index.
-func BenchmarkCreateChannel(b *testing.B) {
-	db := openBenchDB(b, true)
-	createBenchChannels(b, db, []cesium.ChannelKey{1, 2})
+// BenchmarkOpenWriterTakeover opens a writer on the pointer log that takes over the
+// open segments of an index and a string channel, whose last session wrote 30,000
+// one-byte strings, and closes it.
+func BenchmarkOpenWriterTakeover(b *testing.B) {
+	db := openBenchDB(b, true, cesium.WithPointerLog())
+	keys := []cesium.ChannelKey{1, 2}
+	if err := db.CreateChannel(
+		b.Context(),
+		cesium.Channel{Key: keys[0], IsIndex: true, DataType: telem.TimestampT},
+		cesium.Channel{Key: keys[1], Index: keys[0], DataType: telem.StringT},
+	); err != nil {
+		b.Fatal(err)
+	}
+	const n = 30_000
+	stamps, texts := make([]telem.TimeStamp, n), make([]string, n)
+	for i := range stamps {
+		stamps[i], texts[i] = telem.SecondTS+telem.TimeStamp(i), "x"
+	}
+	w := openBenchWriter(b, db, keys)
+	fr := telem.MultiFrame(keys, []telem.Series{
+		telem.NewSeries(stamps),
+		telem.NewSeriesV(texts...),
+	})
+	if _, _, err := w.Write(b.Context(), fr, nil); err != nil {
+		b.Fatal(err)
+	}
+	if _, _, err := w.Commit(b.Context(), nil); err != nil {
+		b.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		b.Fatal(err)
+	}
+	cfg := cesium.WriterConfig{
+		Channels: keys,
+		Clock:    keys[0],
+		Start:    telem.SecondTS + n,
+	}
 	b.ReportAllocs()
-	key := cesium.ChannelKey(3)
 	for b.Loop() {
-		if err := db.CreateChannel(b.Context(), cesium.Channel{
-			Key:      key,
-			Index:    1,
-			DataType: telem.Float32T,
-		}); err != nil {
+		w, err := db.OpenWriter(b.Context(), cfg)
+		if err != nil {
 			b.Fatal(err)
 		}
-		key++
+		if err := w.Close(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkCreateChannel creates data channels on an existing index in one call, in
+// memory or on the OS file system.
+func BenchmarkCreateChannel(b *testing.B) {
+	for _, mem := range []bool{true, false} {
+		for _, n := range []int{1, 1_000} {
+			b.Run(fmt.Sprintf("mem=%v/channels=%d", mem, n), func(b *testing.B) {
+				db := openBenchDB(b, mem)
+				createBenchChannels(b, db, []cesium.ChannelKey{1, 2})
+				channels := make([]cesium.Channel, n)
+				key := cesium.ChannelKey(3)
+				b.ReportAllocs()
+				for b.Loop() {
+					for i := range channels {
+						channels[i] = cesium.Channel{
+							Key:      key,
+							Index:    1,
+							DataType: telem.Float32T,
+						}
+						key++
+					}
+					if err := db.CreateChannel(b.Context(), channels...); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		}
 	}
 }
 
@@ -59,7 +119,7 @@ func BenchmarkDeleteTimeRange(b *testing.B) {
 	start := telem.SecondTS
 	for range b.N {
 		b.StopTimer()
-		if err := db.Write(b.Context(), start, benchFrame(keys, start)); err != nil {
+		if err := write(b.Context(), db, start, benchFrame(keys, start)); err != nil {
 			b.Fatal(err)
 		}
 		b.StartTimer()

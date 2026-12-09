@@ -22,10 +22,10 @@ import (
 )
 
 // FolderNameRuleMigration renames each stored channel folder whose name a path cannot
-// hold (resource.NeedsRename), or whose name in NFC an earlier folder in the same
-// parent holds, and stages each rename (resource.StageRename). Names in NFC come first,
-// then the rest, each by key, which is a random order for v4 UUIDs. A new name is
-// resource.SanitizeName of the old one, or "folder" when that is empty, with the first
+// hold, or whose name in NFC an earlier folder in the same parent holds, and stages
+// each rename (StageRename). Names in NFC come first, then the rest, each by key, which
+// is a random order for v4 UUIDs. A new name is the old one with each '.' as '_' and
+// each invalid byte as U+FFFD, in NFC, or "folder" when that is empty, with the first
 // suffix (_2, _3) that no other folder in the same parent holds. It writes each name
 // that it keeps in NFC, with no staged rename. It leaves each top-level MetricsFolder
 // to the clash pass, which knows the one that the Core uses, and each folder of another
@@ -57,27 +57,27 @@ func migrateFolderNameRule(
 	var changed []groupv1.Group
 	for i, g := range groups {
 		if !moves[i] {
-			if nfc := resource.NormalizeName(g.Name); nfc != g.Name {
+			if nfc := normalizeName(g.Name); nfc != g.Name {
 				g.Name = nfc
 				changed = append(changed, g)
 			}
 			continue
 		}
 		parent := folderParent(g)
-		base := resource.SanitizeName(g.Name)
+		base := sanitizeName(g.Name)
 		if base == "" {
 			base = "folder"
 		}
-		name := resource.FreeName(base, func(name string) bool {
+		name := FreeName(base, func(name string) bool {
 			return taken.Contains(folderSibling{parent: parent, name: name})
 		})
 		taken.Add(folderSibling{parent: parent, name: name})
-		if err := resource.StageRename(
+		if err := StageRename(
 			ctx,
 			tx,
 			g.ResourceID(),
 			g.Name,
-			resource.RenameReason(g.Name),
+			renameReason(g.Name),
 		); err != nil {
 			return err
 		}
@@ -91,7 +91,7 @@ func migrateFolderNameRule(
 // name before the folders after it.
 func claimFolderOrder(a, b groupv1.Group) int {
 	// On a tie in NFC, the name that is in NFC keeps it.
-	if aNFC, bNFC := resource.InNFC(a.Name), resource.InNFC(b.Name); aNFC != bNFC {
+	if aNFC, bNFC := inNFC(a.Name), inNFC(b.Name); aNFC != bNFC {
 		if aNFC {
 			return -1
 		}
@@ -110,13 +110,13 @@ func markFolderMoves(groups []groupv1.Group) ([]bool, set.Set[folderSibling]) {
 		metrics = folderSibling{name: MetricsFolder}
 	)
 	for i, g := range groups {
-		if resource.NeedsRename(g.Name) {
+		if needsRename(g.Name) {
 			moves[i] = true
 			continue
 		}
 		at := folderSibling{
 			parent: folderParent(g),
-			name:   resource.NormalizeName(g.Name),
+			name:   normalizeName(g.Name),
 		}
 		if at == metrics {
 			taken.Add(at)

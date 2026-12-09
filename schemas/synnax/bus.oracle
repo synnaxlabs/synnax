@@ -1,0 +1,111 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/channel"
+import "schemas/synnax/icd"
+import "schemas/x/telem"
+
+@cpp output "client/cpp/bus"
+@go output  "core/pkg/service/bus"
+@py output  "client/py/synnax/bus"
+@ts output  "client/ts/src/bus"
+
+ReadChannels struct {
+    index    channel.Key = 0 {
+        @doc value "is the index channel of the message's fields."
+    }
+    channels map<string, channel.Key> = {} {
+        @doc value        """
+            maps the pointer of each JSON field, and the key of each other field, to the
+            channel that holds it.
+        """
+        @ts preserve_keys
+    }
+
+    @cpp omit
+    @doc value "holds the channels that a deploy made for one message."
+}
+
+Poll struct {
+    query bytes      {
+        @doc value           """
+            is the request that the device must receive before it answers. The task
+            frames it with the framing of the ICD.
+        """
+        @validate min_length 1
+    }
+    rate  telem.Rate = 1Hz {
+        @doc value    "is how often the task sends the query, in Hertz."
+        @ts type      "number"
+        @validate gt  0Hz
+        @validate max 1000MHz
+    }
+
+    @doc value  "is a query that a read task sends at a fixed rate."
+    @go marshal
+}
+
+ReadEntry struct {
+    key      string = create {
+        @doc value "uniquely identifies the entry within the task."
+        @key
+    }
+    disabled bool = false {
+        @doc value "is true when the entry is excluded from the task."
+    }
+    icd      icd.Key           {
+        @doc value     "is the key of the ICD that holds the messages of the entry."
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    messages icd.ReadMessage[] = [] {
+        @doc value """
+            are the messages the device sends. Each frame is read as the message whose
+            match rule it meets.
+        """
+    }
+    poll     Poll?             {
+        @doc value """
+            is the query that asks the device to send. Absent when the device sends on
+            its own.
+        """
+    }
+
+    @doc value  "reads the messages of one device on a serial port or a socket."
+    @go marshal
+}
+
+WriteTarget struct {
+    key      string = create {
+        @doc value "uniquely identifies the target within the task."
+        @key
+    }
+    disabled bool = false {
+        @doc value "is true when the target is excluded from the task."
+    }
+    icd      icd.Key          {
+        @doc value     "is the key of the ICD that holds the message."
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    message  icd.WriteMessage {
+        @doc value "is the message the target sends."
+    }
+    period   telem.TimeSpan?  {
+        @doc value   """
+            is how often the target sends the message, with the last command of each
+            bound channel. Absent when the target sends one message for each command.
+        """
+        @ts type     telem.NumericTimeSpan
+        @validate gt 0s
+    }
+
+    @doc value  "sends one message to one device on a serial port or a socket."
+    @go marshal
+}

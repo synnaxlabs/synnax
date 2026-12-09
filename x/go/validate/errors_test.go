@@ -59,7 +59,10 @@ var _ = Describe("Errors", func() {
 		})
 
 		Describe("Encoding + Decoding", func() {
-			codec := errors.NewCodec(query.ErrorProvider(), validate.ErrorProvider())
+			var codec *errors.Codec
+			BeforeEach(func() {
+				codec = errors.NewCodec(query.ErrorProvider(), validate.ErrorProvider())
+			})
 			It("Should correctly encode and decode", func() {
 				base := errors.New("cat")
 				pathed := validate.PathedError(base, "field")
@@ -110,7 +113,10 @@ var _ = Describe("Errors", func() {
 	})
 
 	Describe("Encoding + Decoding", func() {
-		codec := errors.NewCodec(query.ErrorProvider(), validate.ErrorProvider())
+		var codec *errors.Codec
+		BeforeEach(func() {
+			codec = errors.NewCodec(query.ErrorProvider(), validate.ErrorProvider())
+		})
 		It("Should send the message of a wrap", func() {
 			err := errors.Wrap(validate.ErrValidation, "channel name already exists")
 			encoded := codec.Encode(err, false)

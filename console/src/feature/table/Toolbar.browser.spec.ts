@@ -303,7 +303,7 @@ describe("table/Toolbar", () => {
     expect(swatches).toHaveLength(2);
     fireEvent.click(swatches[0]);
     fireEvent.change(screen.getByLabelText("Hex"), { target: { value: "0000ff" } });
-    fireEvent.keyDown(document.body, { code: "Escape" });
+    fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
     await waitFor(async () => {
       const t = await client.tables.retrieve(key);
       expect(["a", "b"].map((k) => hexOf(configOf(t, k)?.fillColor))).toEqual([

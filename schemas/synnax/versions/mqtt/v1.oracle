@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/device/v0"
 import "schemas/synnax/versions/task/v2"
+import "schemas/x/versions/control/v0"
 import "schemas/x/versions/payload/v0"
 import "schemas/x/versions/telem/v0"
 
@@ -87,7 +88,7 @@ ReadField struct {
     channel     channel.Key = 0 {
         @doc value "is the Synnax channel the extracted value is written to."
     }
-    pointer     string = "" {
+    pointer     payload.Pointer = "" {
         @doc value """
             is the JSON Pointer to the value within the payload. An empty pointer takes
             the whole payload.
@@ -201,7 +202,7 @@ ReadConfig struct extends task.PersistConfig {
 }
 
 ChannelField struct {
-    pointer     string = "" {
+    pointer     payload.Pointer = "" {
         @doc value """
             is the JSON Pointer where the channel value is placed in the payload. An
             empty pointer sends the bare value as the entire payload, in which case the
@@ -242,7 +243,7 @@ BaseWriteField struct {
         @doc value "uniquely identifies the field within the target."
         @key
     }
-    pointer string = "" {
+    pointer payload.Pointer = "" {
         @doc value "is the JSON Pointer where the value is placed in the payload."
     }
 
@@ -417,13 +418,13 @@ EdgeConfig struct extends task.StartConfig {
     edge_node string = "" {
         @doc value "is the Sparkplug edge node ID."
     }
-    authority uint8 = 0 {
+    authority control.Authority = 0 {
         @doc value """
             is the control authority, from 0 to 255, of the writes that inbound tag
             commands make.
         """
     }
-    tags      EdgeTag[]  {
+    tags      EdgeTag[]         {
         @doc value "contains the tags the edge node publishes."
     }
 

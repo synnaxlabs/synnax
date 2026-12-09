@@ -156,6 +156,7 @@ one shared behavior, and it stays in the status service (§4.2).
 | Serial      | `serial.Port`      | `serial_port`      | connected  |
 | TCP         | `tcp.Server`       | `tcp_server`       | connected  |
 | UDP         | `udp.Socket`       | `udp_socket`       | connected  |
+| CAN         | `can.Bus`          | `can_bus`          | connected  |
 
 An `ni.Device` is a module in a chassis or a standalone USB or PCIe device; the two
 differ only in whether `chassis` is set. A chassis carries identity only: no task
@@ -217,7 +218,10 @@ Device struct {
 the port maps are the configuration group. The port maps are the typed form of today's
 `analogInput.channels` and friends (`console/src/feature/ni/device/types.ts:18-63`).
 
-Every channel binding of a resource is `@ref kind use` and `@ref on_delete restrict`.
+Every channel binding of a resource is `@ref kind use` and `@ref on_delete restrict`,
+because a binding does work that a delete would break. A loose reference is
+`@ref on_delete detach`, as for groups, labels, log channels (`log.oracle:44`), and the
+PagerDuty alert status (`pagerduty.oracle:26`).
 
 Field groups per make:
 
@@ -259,6 +263,14 @@ Field groups per make:
 - **TCP server**: `address net.Endpoint`; TCP has no default port.
 - **UDP socket**: `local net.BindAddress`, `remote net.Endpoint?`. Absent replaces the
   `""` and `0` sentinels. The writer refuses an absent `local.port` with no `remote`.
+- **CAN bus**: `interface`, the name of the network interface that the Driver opens,
+  such as SocketCAN's `can0`, and `backend`, `bitrate`, `fd?`, and `listen_only`:
+  today's `can.Properties` without `port`. `rack` names the Driver that opens it.
+- **Serial port, TCP server, UDP socket, CAN bus**: also
+  `reads map<string, bus.ReadChannels>`, keyed `<entry>#<message>`. It holds the
+  channels that a read task deploy made, which the next deploy reuses. Each channel key
+  in it is `@ref direction write`, `@ref kind use`, and `@ref on_delete detach`: a
+  delete drops its entry, and the next deploy makes a new channel.
 - **`net.Endpoint` and `net.BindAddress`**: new `x/net` types. `Endpoint` is a
   `net.Address` with a required `port`. `BindAddress` has an optional `host` that only
   takes an IP address, and an optional `port`; an absent `host` binds every interface.
@@ -267,11 +279,12 @@ Field groups per make:
 
 A connected resource has no scanned identity: the connect form writes its identity
 group, `rack` included. Serial, TCP, and UDP resources hold no TLS and no channel
-bindings: their task configs hold the ICD entries. No index makes `path` unique: the
-Driver claims a port when it opens (`driver/serial/ports.h`), because a path moves when
-USB re-enumerates. `driver/serial/list.h` fills the connect form and writes no resource.
-The OPC UA certificate pin is a `pin` action on `dispatch` that moves `server_trust`
-from `first_use` to `pinned`, and only a `pin` pins a certificate. `configured` does not
+bindings: their task configs hold the ICD entries and the bindings, and `reads` holds
+only the channels that a deploy can reuse. No index makes `path` unique: the Driver
+claims a port when it opens (`driver/serial/ports.h`), because a path moves when USB
+re-enumerates. `driver/serial/list.h` fills the connect form and writes no resource. The
+OPC UA certificate pin is a `pin` action on `dispatch` that moves `server_trust` from
+`first_use` to `pinned`, and only a `pin` pins a certificate. `configured` does not
 exist. A discovered resource is unconfigured while `identifier` is empty.
 
 Task configs reference a resource by its typed key: `ni.Device.Key` on NI channels
@@ -333,11 +346,12 @@ connects. Each entry of `reads`, `writes`, and `unresolved` has a string `key`, 
 channel key, which `@validate unique channel` keeps unique. Validation refuses an entry
 whose `key` is not its `channel`, so a `patch.Set` on `channel` alone fails. For each
 resolved binding, the scan task sends one dispatch with a `resolve` action that holds
-`key`, `from`, and `node`. `Apply` moves the parked binding with `key` to `node`, into
-`reads` when the entry is a `read` and into `writes` when it is a `write`. It does
-nothing when no parked binding has `key`, or when the parked node is no longer `from`,
-so a user edit made after the scan read the binding survives. It refuses the action when
-the target list already has `key`. The binding then stays parked, the scan task sets a
+`key`, `from`, `node`, and the `endpoint` it connected to. `Apply` moves the parked
+binding with `key` to `node`, into `reads` when the entry is a `read` and into `writes`
+when it is a `write`. It does nothing when no parked binding has `key`, when the parked
+node is no longer `from`, or when the endpoint of the server is no longer `endpoint`, so
+a user edit made after the scan read the server survives. It refuses the action when the
+target list already has `key`. The binding then stays parked, the scan task sets a
 warning status, and the other bindings still resolve, since each has its own dispatch.
 These fields are in the configuration group, so the scan task and the user both write
 them. Clients write a keyed list one entry at a time, with `patch.Insert`,
@@ -562,7 +576,11 @@ Step 2 moves every plaintext credential into a secret, and fixes MQTT, Kafka, an
   `host` and `port` are `address`. UDP `local_address` and `local_port` become `local`,
   a `""` address and `0` port become absent, and `remote` becomes a `net.Endpoint`. A
   host that fails its `net` pattern is quarantined, and so is a UDP local host that is
-  not an IP address.
+  not an IP address. Legacy `read` becomes `reads` as it is, and an entry whose channel
+  no longer exists drops with a warning.
+- **CAN**: no stable release up to 0.62 has it. The CAN cut still moves each legacy
+  `can` row: `port` is `interface`, `read` and `write` are `reads` and `writes`, and the
+  rest carry over. CAN task configs take the bus key.
 
 Between the typed services landing and this migration landing, a development Core with
 0.59 rows shows them only through the legacy path. Writes through that path in the
@@ -570,11 +588,11 @@ candidate era are not carried forward; the migration reads the latest stable sha
 
 ### 4.9 Access control
 
-`ontology.ResourceType` gains the fourteen types. The builtin role lists that name
+`ontology.ResourceType` gains the fifteen types. The builtin role lists that name
 `resource.TypeDevice` (`core/pkg/service/access/rbac/builtin/builtin.go:33,97,148`) name
-all fourteen; provisioning rewrites them on the next boot. The migration expands a
-custom policy object `{type: "device"}` into the fourteen typed objects and maps a
-per-key `device:<key>` object to its typed successor.
+all fifteen; provisioning rewrites them on the next boot. The migration expands a custom
+policy object `{type: "device"}` into the fifteen typed objects and maps a per-key
+`device:<key>` object to its typed successor.
 
 ### 4.10 Testing
 
@@ -645,7 +663,11 @@ green at every step. The migration brings 0.59 data forward near the end.
   with `patch.Insert`, `patch.Remove`, and `patch.Set` on `<list>/<key>`.
 - **Phases 20a to 20c: Console.** MQTT, Kafka, and Sift. Phase 20 waits for them.
 - **Phases 20d to 20f: Console.** Serial, TCP, and UDP connect forms and tree items. The
-  20d form reads the serial ports from the scan task of Phase 14d.
+  20d form reads the serial ports from the scan task of Phase 14d. Each phase adds
+  `reads` to its resource, and the read task deploy writes it.
+- **Phases 20g to 20m: CAN bus.** The schema and service, the TypeScript, Python, and
+  C++ clients, the Driver, the Console, and the cut. The cut lands before Phase 23 drops
+  the legacy rows that no cut moved.
 - **Phase 21: Migration.** §4.8 steps 1 to 3 and the policy rewrite.
 - **Phase 22: Task config references.** Typed device keys on every config, with the
   config migrations of §4.8 step 4 computing the same keys.
@@ -668,11 +690,11 @@ reference, and policy carried forward. A client older than Phase 23 gets a not-f
 
 1. **No generic device table**: Only `key`, `rack`, and `name` mean the same thing for
    every resource; the rest are placeholders for most makes, and every consumer
-   dispatches on `make` (§1.1). The trade is real: fourteen ontology types instead of
-   one, fourteen client namespaces, and a custom policy migration.
+   dispatches on `make` (§1.1). The trade is real: fifteen ontology types instead of
+   one, fifteen client namespaces, and a custom policy migration.
 2. **No `device.Base` struct**: `key`, `rack`, and `name` are cheap to repeat, and a
    base would force one `Status` shape on every type. The trade is real: three fields
-   are declared fourteen times.
+   are declared fifteen times.
 3. **UUID keys, serial as a field**: Natural keys made the scanner's upsert free but put
    hardware identity in the key, which the pre-0.54 key normalization migration shows is
    fragile. The trade is real: one indexed lookup per found device.
@@ -696,7 +718,7 @@ reference, and policy carried forward. A client older than Phase 23 gets a not-f
 11. **Naming by what the thing is**: `opcua.Server`, not `opcua.Device`. The `model`
     constants `HTTP server` and `OPC UA` existed only to fill a generic column.
 12. **No generic device store**: A `device.Service[D]` needed 8 hooks, did not fit
-    racks, and left the same code in every other resource. The trade is real: fourteen
+    racks, and left the same code in every other resource. The trade is real: fifteen
     hand-written writers until a project deduplicates all resources.
 13. **Patch dispatch, not a group `Update` union**: The other dispatch resources write
     through patch actions. A whole-group update loses one of two concurrent edits to
@@ -705,6 +727,10 @@ reference, and policy carried forward. A client older than Phase 23 gets a not-f
 14. **An absent Kafka `record_key` is the catch-all**: The shipped `""` ("Any key")
     record reads every unclaimed key, and the migration keeps that. The trade is real:
     no read binds only keyless records.
+15. **Bus `reads` detaches**: `reads` is a cache of channels to reuse, not a binding.
+    The read task config holds the binding, which restricts. With `restrict`, a user
+    could not delete a channel that no task reads, and no form edits `reads`. The trade
+    is real: a deploy after such a delete makes a new channel with a new key.
 
 ## 9 Open questions
 

@@ -21,6 +21,20 @@
 #include "x/cpp/testutil/testutil.h"
 
 namespace synnax::framer {
+/// @brief encodes frame with a codec of channels and data_types, and expects the decode
+/// to equal frame.
+void assert_round_trip(
+    const std::vector<channel::Key> &channels,
+    const std::vector<x::telem::DataType> &data_types,
+    const x::telem::Frame &frame
+) {
+    Codec codec(channels, data_types);
+    std::vector<uint8_t> encoded;
+    ASSERT_NIL(codec.encode(frame, encoded));
+    const auto decoded = ASSERT_NIL_P(codec.decode(encoded));
+    assert_frames_equal(frame, decoded);
+}
+
 x::telem::Frame create_test_frame() {
     auto frame = x::telem::Frame(3);
     auto s1 = x::telem::Series(std::vector{1.0f, 2.0f, 3.0f});
@@ -41,92 +55,53 @@ x::telem::Frame create_test_frame() {
     return frame;
 }
 
-x::telem::Frame create_equal_properties_frame() {
-    auto frame = x::telem::Frame(3);
-
-    auto tr = x::telem::TimeRange{x::telem::TimeStamp(1000), x::telem::TimeStamp(2000)};
-    x::telem::Alignment alignment(10);
-
-    auto s1 = x::telem::Series(std::vector{1.0f, 2.0f, 3.0f});
-    s1.alignment = alignment;
-    s1.time_range = tr;
-    frame.emplace(65537, std::move(s1));
-
-    auto s2 = x::telem::Series(std::vector{4.0f, 5.0f, 6.0f});
-    s2.alignment = alignment;
-    s2.time_range = tr;
-    frame.emplace(65538, std::move(s2));
-
-    auto s3 = x::telem::Series(std::vector{7.0f, 8.0f, 9.0f});
-    s3.alignment = alignment;
-    s3.time_range = tr;
-    frame.emplace(65539, std::move(s3));
-
-    return frame;
-}
-
-x::telem::Frame create_zero_properties_frame() {
-    auto frame = x::telem::Frame(3);
-
-    auto tr = x::telem::TimeRange{x::telem::TimeStamp(0), x::telem::TimeStamp(0)};
-    x::telem::Alignment alignment(0);
-
-    auto s1 = x::telem::Series(std::vector{1.0f, 2.0f, 3.0f});
-    s1.alignment = alignment;
-    s1.time_range = tr;
-    frame.emplace(65537, std::move(s1));
-
-    auto s2 = x::telem::Series(std::vector{4.0f, 5.0f, 6.0f});
-    s2.alignment = alignment;
-    s2.time_range = tr;
-    frame.emplace(65538, std::move(s2));
-
-    auto s3 = x::telem::Series(std::vector{7.0f, 8.0f, 9.0f});
-    s3.alignment = alignment;
-    s3.time_range = tr;
-    frame.emplace(65539, std::move(s3));
-
-    return frame;
-}
-
-x::telem::Frame create_diff_lengths_frame() {
-    auto frame = x::telem::Frame(3);
-
-    auto tr = x::telem::TimeRange{x::telem::TimeStamp(1000), x::telem::TimeStamp(2000)};
-    x::telem::Alignment alignment(10);
-
-    auto s1 = x::telem::Series(std::vector{1.0f, 2.0f, 3.0f});
-    s1.alignment = alignment;
-    s1.time_range = tr;
-    frame.emplace(65537, std::move(s1));
-
-    auto s2 = x::telem::Series(std::vector{4.0f, 5.0f, 6.0f, 7.0f});
-    s2.alignment = alignment;
-    s2.time_range = tr;
-    frame.emplace(65538, std::move(s2));
-
-    auto s3 = x::telem::Series(std::vector{7.0f, 8.0f});
-    s3.alignment = alignment;
-    s3.time_range = tr;
-    frame.emplace(65539, std::move(s3));
-
-    return frame;
-}
-
-x::telem::Frame create_large_equal_frame() {
-    constexpr size_t NUM_CHANNELS = 500;
-    auto frame = x::telem::Frame(NUM_CHANNELS);
-    const auto tr = x::telem::TimeRange{
-        x::telem::TimeStamp(1000),
-        x::telem::TimeStamp(2000)
-    };
-    for (size_t i = 0; i < NUM_CHANNELS; i++) {
-        auto series = x::telem::Series(std::vector{1.0f, 2.0f, 3.0f});
-        series.alignment = x::telem::Alignment(10);
+/// @returns a frame that holds a float32 series of each entry of values, under keys
+/// that count up from 65537. Each series has the time range tr and the given alignment.
+x::telem::Frame create_float_frame(
+    const std::vector<std::vector<float>> &values,
+    const x::telem::TimeRange &tr,
+    const x::telem::Alignment alignment
+) {
+    auto frame = x::telem::Frame(values.size());
+    for (size_t i = 0; i < values.size(); i++) {
+        auto series = x::telem::Series(values[i]);
+        series.alignment = alignment;
         series.time_range = tr;
         frame.emplace(65537 + i, std::move(series));
     }
     return frame;
+}
+
+x::telem::Frame create_equal_properties_frame() {
+    return create_float_frame(
+        {{1.0f, 2.0f, 3.0f}, {4.0f, 5.0f, 6.0f}, {7.0f, 8.0f, 9.0f}},
+        x::telem::TimeRange{x::telem::TimeStamp(1000), x::telem::TimeStamp(2000)},
+        x::telem::Alignment(10)
+    );
+}
+
+x::telem::Frame create_zero_properties_frame() {
+    return create_float_frame(
+        {{1.0f, 2.0f, 3.0f}, {4.0f, 5.0f, 6.0f}, {7.0f, 8.0f, 9.0f}},
+        x::telem::TimeRange{x::telem::TimeStamp(0), x::telem::TimeStamp(0)},
+        x::telem::Alignment(0)
+    );
+}
+
+x::telem::Frame create_diff_lengths_frame() {
+    return create_float_frame(
+        {{1.0f, 2.0f, 3.0f}, {4.0f, 5.0f, 6.0f, 7.0f}, {7.0f, 8.0f}},
+        x::telem::TimeRange{x::telem::TimeStamp(1000), x::telem::TimeStamp(2000)},
+        x::telem::Alignment(10)
+    );
+}
+
+x::telem::Frame create_large_equal_frame() {
+    return create_float_frame(
+        std::vector(500, std::vector{1.0f, 2.0f, 3.0f}),
+        x::telem::TimeRange{x::telem::TimeStamp(1000), x::telem::TimeStamp(2000)},
+        x::telem::Alignment(10)
+    );
 }
 
 /// @brief it should correctly encode and decode codec flags.
@@ -154,23 +129,28 @@ TEST(CodecTests, FlagsEncodingDecoding) {
     ASSERT_EQ(decoded.extended, flags.extended);
 }
 
-/// @brief it should reject a frame that carries alignment multiples.
-TEST(CodecTests, RejectsAlignmentMultiples) {
-    const std::vector<channel::Key> channels = {1};
-    const std::vector data_types = {x::telem::UINT8_T};
+/// @brief it should carry the alignment multiple of each series.
+TEST(CodecTests, AlignmentMultiples) {
+    const std::vector<channel::Key> channels = {1, 2};
+    const std::vector data_types = {x::telem::UINT8_T, x::telem::UINT8_T};
     std::vector<uint8_t> encoded;
     Codec codec(channels, data_types);
-    codec.encode(
-        x::telem::Frame(1, x::telem::Series(std::vector<uint8_t>{1, 2})),
-        encoded
-    );
-    encoded[0] = x::binary::set_bit(encoded[0], FlagPosition::MultiplesPresent, true);
-    const auto [_, err] = codec.decode(encoded);
-    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
-    ASSERT_EQ(
-        err.data(),
-        "remote sent alignment multiples, which this codec does not support"
-    );
+    auto downsampled = x::telem::Series(std::vector<uint8_t>{1, 2});
+    downsampled.alignment = x::telem::Alignment(3, 4);
+    downsampled.alignment_multiple = 2;
+    auto plain = x::telem::Series(std::vector<uint8_t>{3, 4});
+    plain.alignment = x::telem::Alignment(3, 4);
+    x::telem::Frame frame(2);
+    frame.emplace(1, std::move(downsampled));
+    frame.emplace(2, std::move(plain));
+    ASSERT_NIL(codec.encode(frame, encoded));
+    ASSERT_TRUE(x::binary::get_bit(encoded[0], FlagPosition::MultiplesPresent));
+    const auto decoded = ASSERT_NIL_P(codec.decode(encoded));
+    ASSERT_EQ(decoded.at<uint8_t>(1, 1), 2);
+    ASSERT_EQ(decoded.series->at(0).alignment, x::telem::Alignment(3, 4));
+    ASSERT_EQ(decoded.series->at(0).alignment_multiple, 2);
+    ASSERT_EQ(decoded.series->at(1).alignment_multiple, 0);
+    ASSERT_EQ(decoded.at<uint8_t>(2, 0), 3);
 }
 
 /// @brief it should set the extended bit, which shipped decoders reject, in the first
@@ -196,11 +176,7 @@ TEST(CodecTests, EncodeDecodeVariedFrame) {
         x::telem::INT32_T
     };
     const std::vector<channel::Key> channels = {65537, 65538, 65539};
-    Codec codec(channels, data_types);
-    std::vector<uint8_t> encoded;
-    codec.encode(original_frame, encoded);
-    const x::telem::Frame decoded_frame = ASSERT_NIL_P(codec.decode(encoded));
-    assert_frames_equal(original_frame, decoded_frame);
+    assert_round_trip(channels, data_types, original_frame);
 }
 
 /// @brief it should correctly decode and encode a frame with only one channel present.
@@ -217,11 +193,7 @@ TEST(CodecTests, OnlyOneChannelPresent) {
         3,
         x::telem::Series(std::vector<uint8_t>{1, 2, 3, 4, 5})
     );
-    std::vector<uint8_t> encoded;
-    Codec codec(channels, data_types);
-    codec.encode(frame, encoded);
-    const x::telem::Frame decoded_frame = ASSERT_NIL_P(codec.decode(encoded));
-    assert_frames_equal(frame, decoded_frame);
+    assert_round_trip(channels, data_types, frame);
 }
 
 /// @brief it should round-trip a frame that repeats one key of a two-channel codec.
@@ -246,11 +218,7 @@ TEST(CodecTests, BoolSingleSample) {
     const std::vector data_types = {x::telem::BOOLEAN_T};
     uint8_t one = 1;
     auto frame = x::telem::Frame(1, x::telem::Series(&one, 1, x::telem::BOOLEAN_T));
-    std::vector<uint8_t> encoded;
-    Codec codec(channels, data_types);
-    ASSERT_NIL(codec.encode(frame, encoded));
-    const x::telem::Frame decoded = ASSERT_NIL_P(codec.decode(encoded));
-    assert_frames_equal(frame, decoded);
+    assert_round_trip(channels, data_types, frame);
 }
 
 /// @brief it should correctly round-trip a BoolT series at an exact byte boundary.
@@ -262,11 +230,7 @@ TEST(CodecTests, BoolExactByteBoundary) {
         1,
         x::telem::Series(samples.data(), samples.size(), x::telem::BOOLEAN_T)
     );
-    std::vector<uint8_t> encoded;
-    Codec codec(channels, data_types);
-    ASSERT_NIL(codec.encode(frame, encoded));
-    const x::telem::Frame decoded = ASSERT_NIL_P(codec.decode(encoded));
-    assert_frames_equal(frame, decoded);
+    assert_round_trip(channels, data_types, frame);
 }
 
 /// @brief it should correctly round-trip a BoolT series one sample past a byte
@@ -279,11 +243,7 @@ TEST(CodecTests, BoolOnePastByteBoundary) {
         1,
         x::telem::Series(samples.data(), samples.size(), x::telem::BOOLEAN_T)
     );
-    std::vector<uint8_t> encoded;
-    Codec codec(channels, data_types);
-    ASSERT_NIL(codec.encode(frame, encoded));
-    const x::telem::Frame decoded = ASSERT_NIL_P(codec.decode(encoded));
-    assert_frames_equal(frame, decoded);
+    assert_round_trip(channels, data_types, frame);
 }
 
 /// @brief it should correctly round-trip a BoolT series mixed with other types.
@@ -303,11 +263,7 @@ TEST(CodecTests, BoolMixedWithOtherTypes) {
     );
     frame.emplace(2, x::telem::Series(std::vector<float>{1.5f, 2.5f, 3.5f}));
     frame.emplace(3, x::telem::Series(std::vector<uint8_t>{7, 8, 9}));
-    std::vector<uint8_t> encoded;
-    Codec codec(channels, data_types);
-    ASSERT_NIL(codec.encode(frame, encoded));
-    const x::telem::Frame decoded = ASSERT_NIL_P(codec.decode(encoded));
-    assert_frames_equal(frame, decoded);
+    assert_round_trip(channels, data_types, frame);
 }
 
 /// @brief it should encode and decode a frame with equal properties.
@@ -319,11 +275,7 @@ TEST(CodecTests, EncodeDecodeEqualPropertiesFrame) {
         x::telem::FLOAT32_T
     };
     const std::vector<channel::Key> channels = {65537, 65538, 65539};
-    Codec codec(channels, data_types);
-    std::vector<uint8_t> encoded;
-    codec.encode(original_frame, encoded);
-    const x::telem::Frame decoded_frame = ASSERT_NIL_P(codec.decode(encoded));
-    assert_frames_equal(original_frame, decoded_frame);
+    assert_round_trip(channels, data_types, original_frame);
 }
 
 /// @brief it should encode and decode a frame with zero properties using optimized
@@ -336,11 +288,7 @@ TEST(CodecTests, EncodeDecodeZeroPropertiesFrame) {
         x::telem::FLOAT32_T
     };
     const std::vector<channel::Key> channels = {65537, 65538, 65539};
-    Codec codec(channels, data_types);
-    std::vector<uint8_t> encoded;
-    codec.encode(original_frame, encoded);
-    const x::telem::Frame decoded_frame = ASSERT_NIL_P(codec.decode(encoded));
-    assert_frames_equal(original_frame, decoded_frame);
+    assert_round_trip(channels, data_types, original_frame);
 }
 
 /// @brief it should encode and decode a frame with different length series.
@@ -352,11 +300,7 @@ TEST(CodecTests, EncodeDecodeDifferentLengthsFrame) {
         x::telem::FLOAT32_T
     };
     const std::vector<channel::Key> channels = {65537, 65538, 65539};
-    Codec codec(channels, data_types);
-    std::vector<uint8_t> encoded;
-    codec.encode(original_frame, encoded);
-    const x::telem::Frame decoded_frame = ASSERT_NIL_P(codec.decode(encoded));
-    assert_frames_equal(original_frame, decoded_frame);
+    assert_round_trip(channels, data_types, original_frame);
 }
 
 /// @brief it should encode and decode a frame with a subset of channels.
@@ -369,11 +313,7 @@ TEST(CodecTests, EncodeDecodeChannelSubset) {
         x::telem::FLOAT32_T
     };
     const std::vector<channel::Key> channels = {65537, 65538, 65539, 65540};
-    Codec codec(channels, data_types);
-    std::vector<uint8_t> encoded;
-    codec.encode(original_frame, encoded);
-    const x::telem::Frame decoded_frame = ASSERT_NIL_P(codec.decode(encoded));
-    assert_frames_equal(original_frame, decoded_frame);
+    assert_round_trip(channels, data_types, original_frame);
 }
 
 /// @brief it should handle a large frame to ensure robustness.
@@ -386,11 +326,7 @@ TEST(CodecTests, LargeFrame) {
     frame.emplace(65537, std::move(large_series));
     const std::vector data_types = {x::telem::FLOAT32_T};
     std::vector<channel::Key> channels = {65537};
-    Codec codec(channels, data_types);
-    std::vector<uint8_t> encoded;
-    codec.encode(frame, encoded);
-    const x::telem::Frame decoded_frame = ASSERT_NIL_P(codec.decode(encoded));
-    assert_frames_equal(frame, decoded_frame);
+    assert_round_trip(channels, data_types, frame);
 }
 
 /// @brief it should carry a series of another data type with a type override.

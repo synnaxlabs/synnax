@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -89,7 +90,6 @@ func readConfigOf(ic icd.ICD, reads ...map[string]any) msgpack.EncodedJSON {
 	return msgpack.EncodedJSON{"endpoints": endpoints}
 }
 
-// taskStatus returns the status of the task with the given key.
 func taskStatus(ctx context.Context, key task.Key) task.Status {
 	GinkgoHelper()
 	var st task.Status
@@ -98,6 +98,22 @@ func taskStatus(ctx context.Context, key task.Key) task.Status {
 		Entry(&st).
 		Exec(ctx, db)).To(Succeed())
 	return st
+}
+
+func setEndpoints(endpoints ...map[string]any) []patch.Cursor {
+	GinkgoHelper()
+	return []patch.Cursor{MustSucceed(patch.Begin(patch.Set{
+		Path: []string{"config", "endpoints"}, Value: endpoints,
+	})).Next()}
+}
+
+func removeMessage(ctx context.Context, ic icd.ICD, key icd.Key) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return icdSvc.NewWriter(tx).Apply(ctx, ic.Key, icd.NewRemoveAction(
+			icd.RemovePayload{Path: []string{"messages"}, Key: key.String()},
+		))
+	})).To(Succeed())
 }
 
 var _ = Describe("Read config", func() {
@@ -113,6 +129,7 @@ var _ = Describe("Read config", func() {
 			Enumeration: enumerationSvc,
 			Status:      statusSvc,
 			Secret:      secretSvc,
+			Certificate: certSvc,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
@@ -196,6 +213,29 @@ var _ = Describe("Read config", func() {
 		))
 	})
 
+	It("Should name an endpoint with an empty path that reads a message its ICD lacks "+
+		"as a new endpoint",
+		func(ctx SpecContext) {
+			f := createFormat(ctx)
+			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
+			ep := endpointOf(f.ic, readMessage(lacked, binding(lacked, 0, f.value)))
+			ep["path"] = ""
+			Expect(svc.Read.Prepare(
+				ctx,
+				db,
+				uuid.New(),
+				"Pump",
+				msgpack.EncodedJSON{"endpoints": []any{ep}},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(HavePrefix(
+					"endpoints.0.messages.0.message: new GET endpoint: the ICD Plant "+
+						"does not have the message",
+				)),
+			))
+		},
+	)
+
 	DescribeTable("Should reject an endpoint with the path of the problem",
 		func(
 			ctx SpecContext,
@@ -215,7 +255,8 @@ var _ = Describe("Read config", func() {
 		Entry("a message that the ICD lacks", func(f format) []map[string]any {
 			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
 			return []map[string]any{readMessage(lacked, binding(lacked, 0, f.value))}
-		}, "endpoints.0.messages.0.message", "does not exist in ICD Plant"),
+		}, "endpoints.0.messages.0.message",
+			"endpoint GET /values: the ICD Plant does not have the message"),
 		Entry("a field that the message lacks", func(f format) []map[string]any {
 			return []map[string]any{readMessage(f.m, map[string]any{
 				"field": uuid.New(), "channel": f.value.Key(),
@@ -278,6 +319,37 @@ var _ = Describe("Read config", func() {
 			},
 		),
 	)
+
+	Describe("A save after an ICD edit removes the message of an endpoint", func() {
+		var (
+			f      format
+			key    task.Key
+			stored map[string]any
+		)
+		BeforeEach(func(ctx SpecContext) {
+			f = createFormat(ctx)
+			stored = endpointOf(f.ic, readMessage(f.m, binding(f.m, 1, f.value)))
+			key = MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"endpoints": []any{stored},
+			}))
+			removeMessage(ctx, f.ic, f.m.Key)
+		})
+
+		It("Should accept the endpoint that the edit broke", func(ctx SpecContext) {
+			stored["path"] = "/status"
+			MustSucceed2(svc.Read.Edit(ctx, db, key, "", setEndpoints(stored)))
+		})
+
+		It("Should refuse a new endpoint with the same break", func(ctx SpecContext) {
+			added := endpointOf(f.ic, readMessage(f.m, binding(f.m, 1, f.value)))
+			Expect(svc.Read.Edit(ctx, db, key, "", setEndpoints(stored, added))).
+				Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("endpoints.1.messages.0.message: "+
+					"endpoint GET /values: the ICD Plant does not have the message")),
+			))
+		})
+	})
 
 	Describe("Config hash", func() {
 		var (
@@ -373,12 +445,14 @@ var _ = Describe("Read config", func() {
 					Path: []string{"messages", f.m.Key.String(), "payload", "fields"},
 					Key:  fieldKey(f.m, 1).String(),
 				})
-			}, "endpoints.0.messages.0: binds no fields"),
+			}, `The task reads no fields of message "Status". Change the config, `+
+				"then deploy the task."),
 			Entry("removing the message that it reads", func() icd.Action {
 				return icd.NewRemoveAction(icd.RemovePayload{
 					Path: []string{"messages"}, Key: f.m.Key.String(),
 				})
-			}, "endpoints.0.messages.0.message: message "),
+			}, "Endpoint GET /values: the ICD Plant does not have the message. Change "+
+				"the config, then deploy the task."),
 		)
 
 		It("Should not change when the name of the ICD changes", func(ctx SpecContext) {

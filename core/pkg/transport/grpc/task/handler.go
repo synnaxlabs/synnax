@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package task serves the task API routes over gRPC. It translates requests and
+// responses between protobuf and API types.
 package task
 
 import (
@@ -59,20 +61,18 @@ type (
 	createRequestTranslator    struct{}
 	createResponseTranslator   struct{}
 	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
 	deleteRequestTranslator    struct{}
 	dispatchRequestTranslator  struct{}
 	dispatchResponseTranslator struct{}
 )
 
 var (
-	_ grpc.Translator[task.CreateRequest, *CreateRequest]          = createRequestTranslator{}
-	_ grpc.Translator[task.CreateResponse, *CreateResponse]        = createResponseTranslator{}
-	_ grpc.Translator[task.RetrieveRequest, *RetrieveRequest]      = retrieveRequestTranslator{}
-	_ grpc.Translator[task.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
-	_ grpc.Translator[task.DeleteRequest, *DeleteRequest]          = deleteRequestTranslator{}
-	_ grpc.Translator[task.DispatchRequest, *DispatchRequest]      = dispatchRequestTranslator{}
-	_ grpc.Translator[task.DispatchResponse, *emptypb.Empty]       = dispatchResponseTranslator{}
+	_ grpc.Translator[task.CreateRequest, *CreateRequest]     = createRequestTranslator{}
+	_ grpc.Translator[task.CreateResponse, *CreateResponse]   = createResponseTranslator{}
+	_ grpc.Translator[task.RetrieveRequest, *RetrieveRequest] = retrieveRequestTranslator{}
+	_ grpc.Translator[task.DeleteRequest, *DeleteRequest]     = deleteRequestTranslator{}
+	_ grpc.Translator[task.DispatchRequest, *DispatchRequest] = dispatchRequestTranslator{}
+	_ grpc.Translator[task.DispatchResponse, *emptypb.Empty]  = dispatchResponseTranslator{}
 )
 
 func (createRequestTranslator) Forward(
@@ -140,20 +140,6 @@ func (retrieveRequestTranslator) Backward(
 		return task.RetrieveRequest{}, err
 	}
 	return pb.RetrieveRequestFromPB(r.Request)
-}
-
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	res task.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(res)
-}
-
-func (retrieveResponseTranslator) Backward(
-	_ context.Context,
-	res *pb.RetrieveResponse,
-) (task.RetrieveResponse, error) {
-	return pb.RetrieveResponseFromPB(res)
 }
 
 func (deleteRequestTranslator) Forward(
@@ -246,10 +232,12 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	}
 	t.TaskCreate = create
 	retrieve := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &TaskRetrieveService_ServiceDesc,
-		Errors:             errs,
+		RequestTranslator: retrieveRequestTranslator{},
+		ResponseTranslator: grpc.ForwardFunc[task.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &TaskRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	t.TaskRetrieve = retrieve
 	del := &deleteServer{

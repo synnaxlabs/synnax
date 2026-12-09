@@ -25,8 +25,7 @@ import (
 // string data. StringZ supports validation of regular strings and UUIDs.
 type StringZ struct{ baseZ }
 
-// String creates a new string schema. This is the entry point for creating string
-// validation schemas.
+// String creates a new string schema.
 func String() StringZ {
 	s := StringZ{
 		dataType: StringT, expectedType: reflect.TypeFor[string](),
@@ -63,16 +62,14 @@ func (s StringZ) validateDestinationValue(dest reflect.Value) error {
 	return NewInvalidDestinationTypeError(string(s.dataType), dest)
 }
 
-// UUID marks the string field as a UUID. This enables UUID-specific validation and
-// conversion. The field will be validated to ensure it's a valid UUID format.
+// UUID marks the string field as a UUID.
 func (s StringZ) UUID() StringZ {
 	s.expectedType = reflect.TypeFor[uuid.UUID]()
 	s.dataType = UUIDT
 	return s
 }
 
-// UUID creates a new UUID schema. This is a convenience function that creates a string
-// schema with UUID validation.
+// UUID creates a new UUID schema.
 func UUID() StringZ { return String().UUID() }
 
 // Dump converts the given data to a string according to the schema. It validates the
@@ -157,7 +154,6 @@ func (s StringZ) Parse(data, dest any) error {
 		}
 	}
 	destVal = destVal.Elem()
-	// If the destination is a pointer, we need to allocate it
 	if destVal.Kind() == reflect.Pointer {
 		if destVal.IsNil() {
 			destVal.Set(reflect.New(destVal.Type().Elem()))

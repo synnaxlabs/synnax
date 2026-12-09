@@ -13,8 +13,8 @@ import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
 An NI digital write task writes the values of command channels to the digital output
-lines of one NI device. For example, a valve on a schematic can switch `port0/line0` of
-a USB-6343 through a relay.
+lines of NI devices. For example, a valve on a schematic can switch `port0/line0` of a
+USB-6343 through a relay.
 
 Each line has a command channel and a
 [state channel](/reference/hardware/tasks#write-tasks). Send 1 to turn a line on and 0
@@ -45,8 +45,9 @@ every frame.
 2. Set **State update rate**.
 3. The task starts with one channel. To add more, click **Add channel**, or click a free
    line in the map above the channel list. See [ports](/reference/hardware/tasks#ports).
-4. In the channel list, enter the **Port** and the **Line** of each channel.
-5. Click <Icon.Play /> (**Start**).
+4. In the channel list, select the **Device** and enter the **Port** and the **Line** of
+   each channel. A new channel copies the device of the selected channel.
+5. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates the channels. For a device with the identifier `dev1`, port 0, line
 0 gives the command channel `dev1_do_0_0_cmd` with the index `dev1_do_0_0_cmd_time`, and
@@ -66,7 +67,7 @@ Python does not create channels. Create them first.
 import synnax as sy
 from synnax import ni
 
-dev = client.devices.retrieve(key="<device key>")
+dev = client.ni.devices.retrieve(key="<device key>")
 state_time = client.channels.create(
     name="dev1_do_state_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -82,9 +83,14 @@ cmd = client.channels.create(
 
 task = ni.DigitalWriteTask(
     name="Valves",
-    device=dev.key,
     channels=[
-        ni.DOChannel(port=0, line=0, cmd_channel=cmd.key, state_channel=state.key)
+        ni.DOChannel(
+            device=dev.key,
+            port=0,
+            line=0,
+            cmd_channel=cmd.key,
+            state_channel=state.key,
+        )
     ],
 )
 client.tasks.configure(task)
@@ -99,15 +105,15 @@ TypeScript does not create channels. Create them first, as in the Python example
 ```typescript
 import { ni } from "@synnaxlabs/client";
 
-const dev = await client.devices.retrieve({ key: "<device key>" });
+const dev = await client.ni.devices.retrieve({ key: "<device key>" });
 const task = await client.tasks.create({
   name: "Valves",
   rack: dev.rack,
   type: "ni_digital_write",
   config: ni.digitalWriteConfigZ.parse({
-    device: dev.key,
     channels: [
       {
+        device: dev.key,
         port: 0,
         line: 0,
         cmdChannel: cmd.key,
@@ -128,7 +134,6 @@ await task.start();
 
 | Console label     | Python field           | Default | Notes                                                     |
 | ----------------- | ---------------------- | ------- | --------------------------------------------------------- |
-| Device            | `device`               |         | The key of the device.                                    |
 | State update rate | `state_rate`           | 10 Hz   | How often the task writes the state channels.             |
 | Data saving       | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
 | Auto start        | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
@@ -140,10 +145,11 @@ await task.start();
 Each channel has a `cmd_channel` and a `state_channel`. The table shows the Console
 label of each setting, with its Python field under it.
 
-| Setting                    | Default | Notes                 |
-| -------------------------- | ------- | --------------------- |
-| Port <small>`port`</small> | `0`     | The port.             |
-| Line <small>`line`</small> | `0`     | The line in the port. |
+| Setting                        | Default | Notes                     |
+| ------------------------------ | ------- | ------------------------- |
+| Device <small>`device`</small> |         | The key of the NI device. |
+| Port <small>`port`</small>     | `0`     | The port.                 |
+| Line <small>`line`</small>     | `0`     | The line in the port.     |
 
 <Divider.Divider x />
 

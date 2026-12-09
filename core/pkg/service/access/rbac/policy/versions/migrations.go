@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package versions holds the ordered Gorp migrations that upgrade stored policies.
 package versions
 
 import (
@@ -25,4 +26,5 @@ var Migrations = []gorp.Migration{
 	v1.NameMigration,
 	v2.Migration,
 	v2.RoleMigration,
+	v2.RangeAliasMigration,
 }

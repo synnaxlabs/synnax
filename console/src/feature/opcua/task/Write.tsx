@@ -12,7 +12,7 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access } from "@synnaxlabs/pluto";
-import { caseconv, deep, errors, primitive } from "@synnaxlabs/x";
+import { deep, errors, primitive } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/opcua/device";
@@ -24,7 +24,6 @@ import {
   type WriteSchemas,
 } from "@/feature/opcua/task/types";
 import { ContextMenu } from "@/platform/context-menu";
-import { Device as PlatformDevice } from "@/platform/device";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<WriteSchemas>>();
@@ -76,11 +75,8 @@ const ContextMenuItem: React.FC<ContextMenuItemProps> = ({
 
 const contextMenuItems = Component.renderProp(ContextMenuItem);
 
-const getChannelByNodeID = (props: Device.Properties, nodeId: string) =>
-  props.write.channels[nodeId] ?? props.write.channels[caseconv.snakeToCamel(nodeId)];
-
-const resolve = (device: Device.Device, { nodeId }: WriteChannel) => ({
-  cmdChannel: getChannelByNodeID(device.properties, nodeId) ?? 0,
+const resolve = (bindings: Device.Bindings, ch: WriteChannel) => ({
+  cmdChannel: Device.commandChannel(bindings, ch),
 });
 
 const TaskForm: FC = createForm<WriteChannel>({
@@ -95,15 +91,13 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
 ) => {
-  const dev = await client.devices.retrieve({
-    key: config.device,
-    schemas: Device.SCHEMAS,
-  });
-  const before = deep.copy(dev.properties);
+  if (config.device == null) throw new Error("Select a server for the task");
+  const target = await Device.retrieveTarget(client, config.device);
+  const before = deep.copy(target.bindings);
   try {
     const commandsToCreate: WriteChannel[] = [];
     for (const channel of config.channels) {
-      const key = getChannelByNodeID(dev.properties, channel.nodeId);
+      const key = Device.commandChannel(target.bindings, channel);
       if (!key) {
         commandsToCreate.push(channel);
         continue;
@@ -116,11 +110,6 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
       }
     }
     if (commandsToCreate.length > 0) {
-      if (
-        dev.properties.write.channels == null ||
-        Array.isArray(dev.properties.write.channels)
-      )
-        dev.properties.write.channels = {};
       const commandIndexes = await client.channels.create(
         commandsToCreate.map(({ name, nodeName }) => ({
           name: primitive.isNonZero(name)
@@ -139,19 +128,18 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
           index: commandIndexes[i].key,
         })),
       );
-      commands.forEach(({ key }, i) => {
-        const nodeID = commandsToCreate[i].nodeId;
-        dev.properties.write.channels[nodeID] = key;
-      });
+      commands.forEach(({ key }, i) =>
+        Device.bindCommand(target.bindings, commandsToCreate[i], key),
+      );
     }
     config.channels = config.channels.map((c) => ({
       ...c,
-      cmdChannel: getChannelByNodeID(dev.properties, c.nodeId),
+      cmdChannel: Device.commandChannel(target.bindings, c),
     }));
   } finally {
-    await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
+    await Device.writeBindings(client, target.key, before, target.bindings);
   }
-  return [config, dev.rack];
+  return [config, target.rack];
 };
 
 export const Write = Task.wrapForm({

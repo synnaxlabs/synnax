@@ -110,7 +110,7 @@ var _ = Describe("Go ImEx Plugin", func() {
 
 	Describe("Options validation", func() {
 		It("Should error when no runtime import path is configured", func() {
-			bare := imex.New(imex.Options{FileNamePattern: "imex.gen.go"})
+			bare := imex.New(imex.Options{FilenamePattern: "imex.gen.go"})
 			Expect(bare.Generate(nil)).Error().To(MatchError(
 				ContainSubstring("go/imex requires Options.RuntimeImportPath"),
 			))
@@ -592,7 +592,7 @@ Symbol struct {
 
 		It("Should import the configured runtime package", func() {
 			custom := imex.New(imex.Options{
-				FileNamePattern:    "imex.gen.go",
+				FilenamePattern:    "imex.gen.go",
 				RuntimeImportPath:  "github.com/acme/portable/imex",
 				ResourceImportPath: "github.com/acme/portable/resource",
 			})

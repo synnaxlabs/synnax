@@ -81,11 +81,11 @@ channel as its record key.
 4. Set the **Record key** of each target, then click **Add field** for each value in the
    message.
 5. A new field sends the commands of a channel. To send a fixed value, select **Value**.
-6. Click <Icon.Play /> (**Start**).
+6. Click <Icon.Play /> (**Deploy and start**).
 
 Each new target sends a message named after its topic, with the fields that most records
 of the topic hold. When one record key sent those records, the target takes it as its
-record key. The first target creates an ICD named after the device, and each new target
+record key. The first target creates an ICD named after the cluster, and each new target
 adds a message to it. To send a message of another ICD, select it in **Message format**.
 
 When you start the task, the Console creates a command channel for each field that sends
@@ -93,8 +93,8 @@ commands. For a cluster named "Plant cluster", the topic `plant.pumps`, the reco
 `pump-1`, and the field `speed`, it creates `Plant_cluster_plant_pumps_pump_1_speed_cmd`
 and its index `Plant_cluster_plant_pumps_pump_1_speed_cmd_time`. Two targets share a
 command channel when they send the same field of the same ICD message to the same topic
-with the same record key, in one task or several. To rename a channel, edit **Channel**
-after you start.
+with the same record key in one task. To rename a channel, edit **Channel** after you
+start.
 
   </Fragment>
   <Fragment slot="python">
@@ -106,7 +106,7 @@ first.
 import synnax as sy
 from synnax import kafka
 
-cluster = client.devices.retrieve(name="Plant cluster")
+cluster = client.kafka.clusters.retrieve(name="Plant cluster")
 cmd_time = client.channels.create(
     name="pump1_speed_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -155,7 +155,7 @@ first.
 ```typescript
 import { icd, kafka } from "@synnaxlabs/client";
 
-const [cluster] = await client.devices.retrieve({
+const [cluster] = await client.kafka.clusters.retrieve({
   where: { name: { eq: "Plant cluster" } },
 });
 const cmdTime = await client.channels.create({
@@ -322,7 +322,7 @@ the index channel in the same frame as its command channel.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"targets: the task has no enabled targets"}>
+<Problem.Item message={"The task has no enabled targets"}>
 <Problem.Cause>
 
 The task has no targets, or each target is disabled.
@@ -337,9 +337,9 @@ Add a target, or enable one.
 
 <Problem.Item
   message={[
-    "required",
-    "must be 1 to 249 letters, digits, periods, underscores, or hyphens",
-    'cannot be "." or ".."',
+    "The topic is empty",
+    'Topic "..." must be 1 to 249 letters, digits, periods, underscores, or hyphens',
+    'The topic cannot be "." or ".."',
   ]}
 >
 <Problem.Cause>
@@ -355,7 +355,7 @@ Change the topic of the target.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"target ...: channel ... does not exist"}>
+<Problem.Item message={"Target ...: channel ... does not exist"}>
 <Problem.Cause>
 
 The command channel of a target was deleted, or a channel binding has no channel

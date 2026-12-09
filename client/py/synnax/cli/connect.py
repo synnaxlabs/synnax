@@ -13,7 +13,7 @@ from pathlib import Path
 
 from keyring.errors import KeyringError
 
-from freighter.exceptions import Timeout, Unreachable
+from freighter.exceptions import NoTLS, Timeout, Unreachable
 from synnax import Synnax
 from synnax.auth import api_key_id
 from synnax.cli.prompt import Prompt
@@ -30,9 +30,9 @@ def _prompt_client_options(prompt: Prompt) -> Options:
     port = prompt.ask_int("Port", default=9090)
     username = prompt.ask("Username", default="synnax")
     password = prompt.secret("Password")
-    secure = prompt.confirm("Secure connection?")
+    insecure = prompt.confirm("Connect without TLS?")
     ca_cert = None
-    if secure:
+    if not insecure:
         path = prompt.ask("CA certificate path (empty for system roots)")
         if path:
             ca_cert = str(Path(path).expanduser().resolve())
@@ -41,7 +41,7 @@ def _prompt_client_options(prompt: Prompt) -> Options:
         port=port,
         username=username,
         password=password,
-        secure=secure,
+        insecure=insecure,
         ca_cert=ca_cert,
     )
 
@@ -49,10 +49,11 @@ def _prompt_client_options(prompt: Prompt) -> Options:
 def _save_api_key(
     client: Synnax, *, opts: Options, clusters: Clusters, prompt: Prompt
 ) -> None:
-    """Creates an API key for the logged-in user and saves it with opts in place of
-    the username and password. Deletes the key when it is not saved, and, once the new
-    one is saved, deletes the key it replaces when the same account on the same Core
-    owns it. Warns when that last deletion fails, because the login has succeeded.
+    """Creates an API key for the logged-in user, as long-lived as the Core allows,
+    and saves it with opts in place of the username and password. Deletes the key
+    when it is not saved, and, once the new one is saved, deletes the key it replaces
+    when the same account on the same Core owns it. Warns when that last deletion
+    fails, because the login has succeeded.
     """
     previous = clusters.get()
     token, key = client.auth.api_keys.create(
@@ -64,7 +65,7 @@ def _save_api_key(
                 options=Options(
                     host=opts.host,
                     port=opts.port,
-                    secure=opts.secure,
+                    insecure=opts.insecure,
                     ca_cert=opts.ca_cert,
                     api_key=token,
                 )
@@ -99,8 +100,14 @@ def _save_api_key(
 def _connect(prompt: Prompt, *, opts: Options) -> Synnax | None:
     try:
         client = Synnax(**opts.model_dump())
-    except Unreachable:
-        prompt.error(f"Cannot reach Core at {host_port(opts.host, opts.port)}")
+    except NoTLS:
+        prompt.error(
+            f"The Core at {host_port(opts.host, opts.port)} does not use TLS. If it "
+            'runs with --insecure, answer y to "Connect without TLS?".'
+        )
+        return None
+    except Unreachable as e:
+        prompt.error(str(e))
         return None
     except Timeout:
         prompt.error(f"No response from Core at {host_port(opts.host, opts.port)}")
@@ -117,7 +124,7 @@ def _connect(prompt: Prompt, *, opts: Options) -> Synnax | None:
     return client
 
 
-def login(prompt: Prompt, clusters: Clusters) -> bool:
+def log_in(prompt: Prompt, clusters: Clusters) -> bool:
     """Prompts for connection parameters, connects, and saves an API key for the
     logged-in user to clusters. Prints why a login fails.
 

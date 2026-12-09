@@ -24,7 +24,10 @@ import (
 )
 
 var _ = Describe("Recovery Interceptors", func() {
-	panicMessage := "sy.internal---" + recovery.ErrPanic.Error()
+	var panicMessage string
+	BeforeEach(func() {
+		panicMessage = "sy.internal---" + recovery.ErrPanic.Error()
+	})
 	Describe("Unary", func() {
 		It(
 			"should recover a panic and return ErrPanic in a codes.Internal status",

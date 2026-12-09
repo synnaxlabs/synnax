@@ -18,6 +18,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/synnaxlabs/alamos"
@@ -40,9 +41,9 @@ import (
 	"go.uber.org/zap"
 )
 
-// OnRename is invoked by the LSP when a Rename request resolves to a known symbol. It
-// runs before the server computes source-text edits and lets the caller propagate the
-// rename to the resource the symbol refers to (e.g., the underlying Synnax channel).
+// OnRename is invoked by the LSP after it computes the source-text edits of a rename,
+// when there is at least one. It lets the caller propagate the rename to the resource
+// the symbol refers to (e.g., the underlying Synnax channel).
 // Returning an error aborts the rename and surfaces the error to the client. Callbacks
 // should return nil for symbols they do not handle.
 type OnRename func(_ context.Context, _ *symbol.Symbol, oldName, newName string) error
@@ -62,9 +63,9 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	AllowDashedNames bool
-	// OnRename is invoked when a rename request targets a symbol the LSP itself cannot
-	// fully relocate by text edits alone (e.g., a channel). When nil, rename is
-	// restricted to source-defined symbols.
+	// OnRename is invoked after the text edits of each rename, so the caller can rename
+	// the resource that the symbol refers to (e.g., a channel). When nil, a rename
+	// changes only the source text.
 	//
 	// [OPTIONAL]
 	OnRename OnRename
@@ -154,15 +155,21 @@ var ErrAnalysisPanic = errors.New("internal error while analyzing the program")
 // Server implements the Language Server Protocol for arc.
 type Server struct {
 	protocol.UnimplementedServer
-	capabilities             protocol.ServerCapabilities
-	client                   protocol.Client
-	documents                map[uri.URI]*document
-	cfg                      Config
-	mu                       sync.RWMutex
+	capabilities protocol.ServerCapabilities
+	client       protocol.Client
+	documents    map[uri.URI]*document
+	cfg          Config
+	mu           sync.RWMutex
+	// generation counts external changes. An analysis that read an older generation
+	// used old external state, and the republish of the newer generation replaces it.
+	generation               uint64
 	republishMu              sync.Mutex
 	cancelRepublish          context.CancelFunc
 	externalChangeDisconnect observe.Disconnect
 	republishWG              sync.WaitGroup
+	// semanticTokensRefreshable is whether the client declared in initialize that it
+	// takes a semantic tokens refresh request.
+	semanticTokensRefreshable atomic.Bool
 }
 
 var _ protocol.Server = (*Server)(nil)
@@ -257,6 +264,9 @@ func (s *Server) SetClient(client protocol.Client) {
 				)
 				s.cancelRepublish = cancel
 				s.republishMu.Unlock()
+				s.mu.Lock()
+				s.generation++
+				s.mu.Unlock()
 				s.republishWG.Go(func() { s.republishAllDiagnostics(ctx) })
 			},
 		)
@@ -287,6 +297,11 @@ func (s *Server) Initialize(
 	params *protocol.InitializeParams,
 ) (*protocol.InitializeResult, error) {
 	s.cfg.L.Debug("initializing Arc LSP", zap.String("client", params.ClientInfo.Name))
+	ws := params.Capabilities.Workspace
+	s.semanticTokensRefreshable.Store(
+		ws != nil && ws.SemanticTokens != nil &&
+			ws.SemanticTokens.RefreshSupport != nil && *ws.SemanticTokens.RefreshSupport,
+	)
 	return &protocol.InitializeResult{
 		Capabilities: s.capabilities,
 		ServerInfo: protocol.ServerInfo{
@@ -361,6 +376,7 @@ func (s *Server) DidOpen(
 		Content:   params.TextDocument.Text,
 		metadata:  metadata,
 		wordChars: s.wordChars,
+		tokens:    &tokenCache{cfg: s.parserConfig()},
 	}
 	// ctx ends when DidOpen returns, but analysis runs until the document closes.
 	deb, err := debounce.New(context.WithoutCancel(ctx), debounce.Config{
@@ -415,14 +431,16 @@ func (s *Server) DidSave(
 
 	s.mu.RLock()
 	doc, ok := s.documents[docURI]
+	s.mu.RUnlock()
 	if !ok {
-		s.mu.RUnlock()
 		return nil
 	}
+	// A change after the read triggers the debouncer again, so its content gets an
+	// analysis.
+	doc.debouncer.Stop()
+	s.mu.RLock()
 	content := doc.Content
 	s.mu.RUnlock()
-
-	doc.debouncer.Stop()
 	s.publishDiagnostics(ctx, docURI, content)
 	return nil
 }
@@ -470,21 +488,51 @@ func (s *Server) runAnalysis(
 	s.mu.RLock()
 	content := doc.Content
 	meta := *doc.metadata
+	generation := s.generation
 	s.mu.RUnlock()
 
 	pDiagnostics, docIR, docDiag := s.analyze(ctx, content, meta)
 	if ctx.Err() != nil {
 		return
 	}
-
-	s.mu.Lock()
-	if _, ok := s.documents[docURI]; ok {
-		doc.IR = docIR
-		doc.Diagnostics = docDiag
-		doc.analyzed = content
+	if !s.storeAnalysis(doc, docURI, content, generation, docIR, docDiag) {
+		return
 	}
-	s.mu.Unlock()
+	s.sendDiagnostics(ctx, docURI, pDiagnostics)
+	s.refreshSemanticTokens(ctx, docURI)
+}
 
+// storeAnalysis sets the analysis of content on doc, and returns false without a change
+// when doc closed, or its content or the external state changed after the analysis read
+// them. The analysis of the new state publishes its own diagnostics.
+func (s *Server) storeAnalysis(
+	doc *document,
+	docURI uri.URI,
+	content string,
+	generation uint64,
+	docIR ir.IR,
+	docDiag diagnostics.Diagnostics,
+) bool {
+	// Lex content here instead of in the next request by position.
+	doc.tokens.of(content)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.documents[docURI] != doc ||
+		doc.Content != content ||
+		s.generation != generation {
+		return false
+	}
+	doc.IR = docIR
+	doc.Diagnostics = docDiag
+	doc.analyzed = content
+	return true
+}
+
+func (s *Server) sendDiagnostics(
+	ctx context.Context,
+	docURI uri.URI,
+	pDiagnostics []protocol.Diagnostic,
+) {
 	if err := s.client.PublishDiagnostics(ctx, &protocol.PublishDiagnosticsParams{
 		URI:         docURI,
 		Diagnostics: pDiagnostics,
@@ -495,12 +543,10 @@ func (s *Server) runAnalysis(
 			zap.String("uri", string(docURI)),
 		)
 	}
-
-	s.refreshSemanticTokens(ctx, docURI)
 }
 
 func (s *Server) refreshSemanticTokens(ctx context.Context, docURI uri.URI) {
-	if s.client == nil {
+	if s.client == nil || !s.semanticTokensRefreshable.Load() {
 		return
 	}
 	if err := s.client.SemanticTokensRefresh(ctx); err != nil &&
@@ -608,27 +654,12 @@ func (s *Server) publishDiagnostics(
 		return
 	}
 	meta := *doc.metadata
+	generation := s.generation
 	s.mu.RUnlock()
 
 	pDiagnostics, docIR, docDiag := s.analyze(ctx, content, meta)
-
-	s.mu.Lock()
-	if _, stillOpen := s.documents[docURI]; stillOpen {
-		doc.IR = docIR
-		doc.Diagnostics = docDiag
-		doc.analyzed = content
-	}
-	s.mu.Unlock()
-
-	if err := s.client.PublishDiagnostics(ctx, &protocol.PublishDiagnosticsParams{
-		URI:         docURI,
-		Diagnostics: pDiagnostics,
-	}); err != nil && !errors.IsAny(err, io.ErrClosedPipe, context.Canceled) {
-		s.cfg.L.Error(
-			"failed to publish diagnostics",
-			zap.Error(err),
-			zap.String("uri", string(docURI)),
-		)
+	if s.storeAnalysis(doc, docURI, content, generation, docIR, docDiag) {
+		s.sendDiagnostics(ctx, docURI, pDiagnostics)
 	}
 }
 
@@ -641,6 +672,11 @@ func (s *Server) republishAllDiagnostics(ctx context.Context) {
 		docs[docURI] = doc.Content
 	}
 	s.mu.RUnlock()
+	// A document opens only after initialized, so a refresh with none open could reach
+	// the client before the initialize result.
+	if len(docs) == 0 {
+		return
+	}
 	for docURI, content := range docs {
 		if ctx.Err() != nil {
 			return

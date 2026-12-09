@@ -15,7 +15,7 @@ Before running this example:
 1. Start the mock HTTP server:
    uv run python examples/http_sim/server.py
 
-2. Connect the HTTP device in Synnax:
+2. Connect the HTTP server in Synnax:
    uv run python examples/http_sim/connect_server.py
 
 3. Run this script:
@@ -32,8 +32,7 @@ from synnax import http
 
 client = sy.Synnax()
 
-# Retrieve the HTTP device
-dev = client.devices.retrieve(name="HTTP Server")
+srv = client.http.servers.retrieve(name="HTTP Server")
 
 # Create an index channel for command timestamps
 http_cmd_time = client.channels.create(
@@ -61,7 +60,7 @@ ic = client.icds.create(name="HTTP Server", messages=[message])
 # Create the HTTP Write Task. A command on setpoint_cmd sends the message.
 tsk = http.WriteTask(
     name="HTTP Py - Write Task",
-    device=dev.key,
+    device=srv.key,
     endpoints=[
         http.WriteEndpoint(
             method="PUT",
@@ -95,7 +94,7 @@ print("-" * 70)
 with (
     tsk.run(),
     client.open_writer(
-        start=sy.TimeStamp.now(),
+        start=sy.Timestamp.now(),
         channels=[http_cmd_time.key, setpoint_cmd.key],
         enable_auto_commit=True,
     ) as writer,
@@ -105,7 +104,7 @@ with (
         print(f"{i + 1:<8} {setpoint_val:>12.1f}")
         writer.write(
             {
-                http_cmd_time.key: sy.TimeStamp.now(),
+                http_cmd_time.key: sy.Timestamp.now(),
                 setpoint_cmd.key: setpoint_val,
             }
         )

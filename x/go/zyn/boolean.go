@@ -103,7 +103,6 @@ func (b BoolZ) Parse(data, dest any) error {
 		return err
 	}
 	destVal = destVal.Elem()
-	// If the destination is a pointer, we need to allocate it
 	if destVal.Kind() == reflect.Pointer {
 		if destVal.IsNil() {
 			destVal.Set(reflect.New(destVal.Type().Elem()))
@@ -133,8 +132,7 @@ func (b BoolZ) Parse(data, dest any) error {
 	return nil
 }
 
-// Bool creates a new boolean schema. This is the entry point for creating boolean
-// validation schemas.
+// Bool creates a new boolean schema.
 func Bool() BoolZ {
 	z := BoolZ{dataType: BoolT, expectedType: reflect.TypeFor[bool]()}
 	return z

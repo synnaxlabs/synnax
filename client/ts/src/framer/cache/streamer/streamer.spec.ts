@@ -865,6 +865,79 @@ describe("Multiplexed", () => {
         true,
       );
     });
+
+    it("should log a failed handler to the console with no instrumentation", async () => {
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const streamer = new cacheStreamer.Multiplexed({
+        ...createCache(),
+        openStreamer: createStreamOpener([pendingStreamer([1])]),
+      });
+
+      const broken = streamer.demand([1], () => {});
+      broken.onStatusChange(() => {
+        throw new Error("broken status handler");
+      });
+      await vi.advanceTimersByTimeAsync(300);
+      broken.close();
+
+      expect(consoleSpy).toHaveBeenCalledWith(
+        "status handler failed",
+        new Error("broken status handler"),
+      );
+      consoleSpy.mockRestore();
+    });
+
+    it("should run the remaining drop handlers when one throws", async () => {
+      const hooks: cacheStreamer.Hooks[] = [];
+      const { instrumentation, errorSpy } = createErrorSpy();
+      const streamer = new cacheStreamer.Multiplexed({
+        ...createCache(),
+        openStreamer: createStreamOpener([pendingStreamer([1])], hooks),
+        instrumentation,
+      });
+      const broken = streamer.demand([1], () => {});
+      broken.onDrop(() => {
+        throw new Error("broken drop handler");
+      });
+      const good = streamer.demand([1], () => {});
+      let drops = 0;
+      good.onDrop(() => drops++);
+      await vi.advanceTimersByTimeAsync(200);
+      hooks[0].onDrop(new Error("conn lost"));
+
+      expect(drops).toBe(1);
+      expect(errorSpy).toHaveBeenCalledWith(
+        "drop handler failed",
+        { error: new Error("broken drop handler") },
+        true,
+      );
+      broken.close();
+      good.close();
+      await streamer.close();
+    });
+
+    it("should log a failed run loop to the console with no instrumentation", async () => {
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const failing = new MockStreamer([1], async () => {
+        throw new Error("read failed");
+      });
+      const replacement = pendingStreamer([1]);
+      const streamer = new cacheStreamer.Multiplexed({
+        ...createCache(),
+        openStreamer: createStreamOpener([failing, replacement]),
+      });
+      const sub = streamer.demand([1], () => {});
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(consoleSpy).toHaveBeenCalledWith(
+        "streamer run loop failed",
+        new Error("read failed"),
+      );
+      expect(replacement.iteratorVi).toHaveBeenCalled();
+      sub.close();
+      await streamer.close();
+      consoleSpy.mockRestore();
+    });
   });
 
   describe("connection health", () => {
@@ -1199,6 +1272,46 @@ describe("Multiplexed", () => {
         [1, lost, true],
         [2, lost, true],
       ]);
+      sub.close();
+      await streamer.close();
+    });
+
+    it("should wake the joins once every span of a marker applies", async () => {
+      const cache = createCache();
+      const { store, joins } = cache;
+      joins.join(2, 1);
+      store.setChannel(
+        new channel.Channel({
+          key: 1,
+          name: "time",
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+        }).payload,
+      );
+      store.setChannel(
+        new channel.Channel({
+          key: 2,
+          name: "data",
+          dataType: DataType.FLOAT32,
+          index: 1,
+        }).payload,
+      );
+      const hooks: cacheStreamer.Hooks[] = [];
+      const woken: join.Wait[][] = [];
+      const streamer = new cacheStreamer.Multiplexed({
+        ...cache,
+        onWait: (indexes) => {
+          if (indexes.size > 0) woken.push(joins.waiting(1));
+        },
+        openStreamer: createStreamOpener([pendingStreamer([1, 2])], hooks),
+      });
+      const sub = streamer.demand([1, 2], () => {});
+      await vi.advanceTimersByTimeAsync(200);
+      hooks[0].onMissed(
+        new Map([[1, new TimeRange(TimeStamp.seconds(5), TimeStamp.seconds(6))]]),
+      );
+      await vi.advanceTimersByTimeAsync(10);
+      expect(woken).toEqual([joins.waiting(1)]);
       sub.close();
       await streamer.close();
     });

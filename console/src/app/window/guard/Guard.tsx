@@ -12,15 +12,18 @@ import type { PropsWithChildren, ReactElement } from "react";
 import { Settings } from "@/app/settings";
 import { Account } from "@/feature/account";
 import { Auth } from "@/feature/auth";
+import { Core } from "@/feature/core";
 import { Embedded } from "@/feature/embedded";
 import { License } from "@/feature/license";
 import { Project } from "@/feature/project";
 import { Version } from "@/feature/version";
-import { Core } from "@/platform/core";
+import { Core as PlatformCore } from "@/platform/core";
 
 const ConsoleGuard = ({ children }: PropsWithChildren): ReactElement => {
   // a provider link reloads the page, so its return opens the Settings it left
-  const [settingsOpen, setSettingsOpen] = Project.useSettingsOpen(Core.isLinkReturn);
+  const [settingsOpen, setSettingsOpen] = Project.useSettingsOpen(
+    PlatformCore.isLinkReturn,
+  );
   return (
     <Auth.Guard>
       <Version.Guard location={window.location}>
@@ -30,6 +33,7 @@ const ConsoleGuard = ({ children }: PropsWithChildren): ReactElement => {
               Settings={Settings.Splash}
               settingsOpen={settingsOpen}
               onSettingsOpenChange={setSettingsOpen}
+              connectionMenu={<Core.Menu />}
             >
               {children}
             </Project.Guard>
@@ -49,6 +53,7 @@ const DesktopGuard = ({ children }: PropsWithChildren): ReactElement => {
           Settings={Settings.Splash}
           settingsOpen={settingsOpen}
           onSettingsOpenChange={setSettingsOpen}
+          connectionMenu={<Core.Menu />}
         >
           {children}
         </Project.Guard>

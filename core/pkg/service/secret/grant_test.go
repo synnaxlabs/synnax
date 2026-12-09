@@ -212,8 +212,8 @@ var _ = Describe("Grants", func() {
 		)
 		DescribeTable(
 			"Should drop the line endings at the end of a file secret",
-			func(ctx SpecContext, fileName, value string) {
-				s := e.createFile(ctx, "Token", fileName, coreRack)
+			func(ctx SpecContext, filename, value string) {
+				s := e.createFile(ctx, "Token", filename, coreRack)
 				Expect(e.svc.Reveal(ctx, e.db, s.Base().Key)).To(Equal(
 					map[secret.Key][]byte{s.Base().Key: []byte(value)},
 				))

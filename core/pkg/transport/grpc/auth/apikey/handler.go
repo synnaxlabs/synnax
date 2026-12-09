@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package apikey serves the API key routes over gRPC. It translates requests and
+// responses between protobuf and API types.
 package apikey
 
 import (
@@ -17,6 +19,7 @@ import (
 	"github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
+	svcapikey "github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	grpcauth "github.com/synnaxlabs/synnax/pkg/transport/grpc/auth"
 	"github.com/synnaxlabs/x/errors"
@@ -85,11 +88,21 @@ func (createRequestTranslator) Backward(
 	_ context.Context,
 	r *grpcauth.APIKeyCreateRequest,
 ) (apikey.CreateRequest, error) {
-	return apikey.CreateRequest{
+	req := apikey.CreateRequest{
 		Subject: grpcauth.SubjectBackward(r.Subject),
 		Name:    r.Name,
-		Expires: telem.TimeStamp(r.Expires),
-	}, nil
+	}
+	switch e := r.Expiry.(type) {
+	case nil, *grpcauth.APIKeyCreateRequest_Longest:
+		req.Expiry.Variant = svcapikey.LongestExpiry{}
+	case *grpcauth.APIKeyCreateRequest_Lifetime:
+		req.Expiry.Variant = svcapikey.LifetimeExpiry{Value: telem.TimeSpan(e.Lifetime)}
+	case *grpcauth.APIKeyCreateRequest_At:
+		req.Expiry.Variant = svcapikey.AtExpiry{Value: telem.TimeStamp(e.At)}
+	default:
+		return apikey.CreateRequest{}, errors.Newf("unknown API key expiry %T", e)
+	}
+	return req, nil
 }
 
 func (createResponseTranslator) Forward(
