@@ -2,6 +2,24 @@
 
 Find tests that failed and then passed on a retry, and fix the cause.
 
+## Repeat flakes first
+
+The "Repeat flakes" section at the end of this prompt holds `.github/flakes.json` from
+`main`: the tests that flaked again after a fix. Work them before the steps below, from
+the top. For each, read the earlier fixes (`git log --oneline -- <file>`).
+
+A second fix of a flake must remove its cause: replace the wall-clock wait with an
+injected clock or a wait on the event, or remove the race. Run the test in a loop under
+load (as in `ginkgo --repeat=50 --race` or `vitest --repeat=50`) and paste the command
+and its result in the PR body. When you cannot remove the cause, open no PR, and put the
+test, the cause you suspect, and the runs in the report. This rule also holds for a test
+outside the list whose file already has a flake fix
+(`git log --oneline -i --grep=flak -- <file>`).
+
+When the section says the list is not on main, go on to the steps below.
+
+## Other flakes
+
 1. List the CI runs of the last 14 days that passed on a later attempt. The API returns
    at most 1,000 runs per query, so query one `$day` (`YYYY-MM-DD`) at a time. When
    `total_count` is over 1,000, split the day into `created=<start>..<end>` ranges.

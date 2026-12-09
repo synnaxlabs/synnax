@@ -116,6 +116,15 @@ jobs:
               else
                 cat ".github/agents/nightly/$theme.md"
               fi
+              if [ "$theme" = flake-hunt ]; then
+                printf '\n## Repeat flakes\n\n'
+                if [ -f .github/flakes.json ]; then
+                  head -c 20000 .github/flakes.json | sed 's/^/    /'
+                  echo
+                else
+                  echo 'The list is not on main yet.'
+                fi
+              fi
               units=()
               if [ "$theme" = slop ]; then
                 git diff --numstat --no-renames \
