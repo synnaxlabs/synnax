@@ -46,11 +46,14 @@ func Retrieve[RQ, RS freighter.Payload](
 
 // Replayable returns the route of each server that Retrieve or Create bound, sorted by
 // path and with no repeats. A route that Create bound is keyed. A server that does not
-// know its path, such
-// as a gRPC server, has no route.
+// know its path, such as a gRPC server, has no route. Callers must not change the
+// returned slice.
 func (s *Service) Replayable() []Route {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.replayable != nil {
+		return s.replayable
+	}
 	routes := make([]Route, 0, len(s.reads)+len(s.accepting))
 	add := func(servers set.Set[freighter.Transport], keyed bool) {
 		for t := range servers {
@@ -62,5 +65,6 @@ func (s *Service) Replayable() []Route {
 	add(s.reads, false)
 	add(s.accepting, true)
 	slices.SortFunc(routes, func(a, b Route) int { return cmp.Compare(a.Path, b.Path) })
-	return slices.Compact(routes)
+	s.replayable = slices.Compact(routes)
+	return s.replayable
 }

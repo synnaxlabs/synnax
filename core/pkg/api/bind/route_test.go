@@ -108,6 +108,16 @@ var _ = Describe("Replayable", func() {
 		}))
 	})
 
+	It("Should list a route bound after an earlier call", func() {
+		bind.Retrieve(binder, routed("/label/retrieve"), retrieve)
+		Expect(binder.Replayable()).To(HaveLen(1))
+		bind.Create(binder, routed("/label/create"), create, replay())
+		Expect(binder.Replayable()).To(Equal([]bind.Route{
+			{Path: "/label/create", Keyed: true},
+			{Path: "/label/retrieve"},
+		}))
+	})
+
 	It("Should list a route bound on two transports once", func() {
 		bind.Retrieve(binder, routed("/label/retrieve"), retrieve)
 		bind.Retrieve(binder, routed("/label/retrieve"), retrieve)
