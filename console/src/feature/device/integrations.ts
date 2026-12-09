@@ -49,11 +49,11 @@ export type Integration = Network | Hardware;
 
 export const NETWORK: Network[] = [
   {
-    ...(FLAGS.typedOPCUAServers ? OPCUA.Server.NETWORK : OPCUA.Device.NETWORK),
+    ...OPCUA.Server.NETWORK,
     ContextMenuItems: OPCUA.ContextMenuItems,
     RackMenuItems: OPCUA.Device.RackMenuItems,
   },
-  { ...Modbus.Device.NETWORK, ContextMenuItems: Modbus.ContextMenuItems },
+  { ...Modbus.Server.NETWORK, ContextMenuItems: Modbus.ContextMenuItems },
   { ...HTTP.Device.NETWORK, ContextMenuItems: HTTP.ContextMenuItems },
   { ...Kafka.Device.NETWORK, ContextMenuItems: Kafka.ContextMenuItems },
   { ...MQTT.Device.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },
@@ -108,9 +108,6 @@ const typed = (h: Hardware): Hardware => {
 export const FIND_HARDWARE: Hardware[] = HARDWARE.map(typed);
 
 const TYPED_CONNECTS: Record<string, Network["Connect"]> = {
-  ...(FLAGS.typedModbusServers
-    ? { [Modbus.Device.INTEGRATION_KEY]: Modbus.Server.Connect }
-    : {}),
   ...(FLAGS.typedTCPServers
     ? { [TCP.Device.INTEGRATION_KEY]: TCP.Server.Connect }
     : {}),
@@ -123,10 +120,9 @@ const TYPED_CONNECTS: Record<string, Network["Connect"]> = {
 };
 
 /**
- * The integrations that the connect picker connects by address. With
- * `typedModbusServers` or `typedTCPServers` on, a new Modbus or TCP server goes to its
- * typed server table. With `typedSerialPorts` or `typedUDPSockets` on, a new serial
- * port or UDP socket goes to its typed table.
+ * The integrations that the connect picker connects by address. With `typedTCPServers`
+ * on, a new TCP server goes to its typed server table. With `typedSerialPorts` or
+ * `typedUDPSockets` on, a new serial port or UDP socket goes to its typed table.
  */
 export const CONNECT_NETWORK: Network[] = NETWORK.map((n) => {
   const Connect = TYPED_CONNECTS[n.key];

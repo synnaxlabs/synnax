@@ -13,6 +13,7 @@
 
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/serial/port/port.h"
+#include "client/cpp/serial/port/proto.gen.h"
 
 namespace synnax::serial::port {
 Client::Client(

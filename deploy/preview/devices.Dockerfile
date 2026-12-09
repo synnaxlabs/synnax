@@ -32,6 +32,9 @@ COPY x/py/pyproject.toml x/py/
 RUN uv export --frozen --package synnax --all-groups --no-hashes --no-emit-workspace \
     --no-annotate --output-file /tmp/constraints.txt
 
+# The packages copy the license files from the repository root when they build.
+COPY LICENSE ./
+COPY licenses/BSL.txt licenses/APL.txt licenses/
 COPY x/py x/py
 COPY alamos/py alamos/py
 COPY freighter/py freighter/py

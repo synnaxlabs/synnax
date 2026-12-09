@@ -5745,13 +5745,10 @@ func MinF64(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, float64](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, float64](output.Data)
 
-	// Find minimum in new input samples
 	newMin := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] < newMin {
@@ -5759,14 +5756,8 @@ func MinF64(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMin < outData[0] {
 		outData[0] = newMin
-	} else {
-		// Compare with previous minimum
-		if newMin < outData[0] {
-			outData[0] = newMin
-		}
 	}
 
 	return prevCount + inputLen
@@ -5781,13 +5772,10 @@ func MaxF64(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, float64](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, float64](output.Data)
 
-	// Find maximum in new input samples
 	newMax := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] > newMax {
@@ -5795,14 +5783,8 @@ func MaxF64(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMax > outData[0] {
 		outData[0] = newMax
-	} else {
-		// Compare with previous maximum
-		if newMax > outData[0] {
-			outData[0] = newMax
-		}
 	}
 
 	return prevCount + inputLen
@@ -5844,13 +5826,10 @@ func MinF32(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, float32](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, float32](output.Data)
 
-	// Find minimum in new input samples
 	newMin := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] < newMin {
@@ -5858,14 +5837,8 @@ func MinF32(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMin < outData[0] {
 		outData[0] = newMin
-	} else {
-		// Compare with previous minimum
-		if newMin < outData[0] {
-			outData[0] = newMin
-		}
 	}
 
 	return prevCount + inputLen
@@ -5880,13 +5853,10 @@ func MaxF32(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, float32](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, float32](output.Data)
 
-	// Find maximum in new input samples
 	newMax := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] > newMax {
@@ -5894,14 +5864,8 @@ func MaxF32(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMax > outData[0] {
 		outData[0] = newMax
-	} else {
-		// Compare with previous maximum
-		if newMax > outData[0] {
-			outData[0] = newMax
-		}
 	}
 
 	return prevCount + inputLen
@@ -5940,13 +5904,10 @@ func MinI64(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, int64](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, int64](output.Data)
 
-	// Find minimum in new input samples
 	newMin := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] < newMin {
@@ -5954,14 +5915,8 @@ func MinI64(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMin < outData[0] {
 		outData[0] = newMin
-	} else {
-		// Compare with previous minimum
-		if newMin < outData[0] {
-			outData[0] = newMin
-		}
 	}
 
 	return prevCount + inputLen
@@ -5976,13 +5931,10 @@ func MaxI64(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, int64](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, int64](output.Data)
 
-	// Find maximum in new input samples
 	newMax := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] > newMax {
@@ -5990,14 +5942,8 @@ func MaxI64(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMax > outData[0] {
 		outData[0] = newMax
-	} else {
-		// Compare with previous maximum
-		if newMax > outData[0] {
-			outData[0] = newMax
-		}
 	}
 
 	return prevCount + inputLen
@@ -6036,13 +5982,10 @@ func MinI32(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, int32](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, int32](output.Data)
 
-	// Find minimum in new input samples
 	newMin := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] < newMin {
@@ -6050,14 +5993,8 @@ func MinI32(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMin < outData[0] {
 		outData[0] = newMin
-	} else {
-		// Compare with previous minimum
-		if newMin < outData[0] {
-			outData[0] = newMin
-		}
 	}
 
 	return prevCount + inputLen
@@ -6072,13 +6009,10 @@ func MaxI32(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, int32](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, int32](output.Data)
 
-	// Find maximum in new input samples
 	newMax := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] > newMax {
@@ -6086,14 +6020,8 @@ func MaxI32(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMax > outData[0] {
 		outData[0] = newMax
-	} else {
-		// Compare with previous maximum
-		if newMax > outData[0] {
-			outData[0] = newMax
-		}
 	}
 
 	return prevCount + inputLen
@@ -6132,13 +6060,10 @@ func MinI16(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, int16](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, int16](output.Data)
 
-	// Find minimum in new input samples
 	newMin := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] < newMin {
@@ -6146,14 +6071,8 @@ func MinI16(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMin < outData[0] {
 		outData[0] = newMin
-	} else {
-		// Compare with previous minimum
-		if newMin < outData[0] {
-			outData[0] = newMin
-		}
 	}
 
 	return prevCount + inputLen
@@ -6168,13 +6087,10 @@ func MaxI16(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, int16](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, int16](output.Data)
 
-	// Find maximum in new input samples
 	newMax := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] > newMax {
@@ -6182,14 +6098,8 @@ func MaxI16(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMax > outData[0] {
 		outData[0] = newMax
-	} else {
-		// Compare with previous maximum
-		if newMax > outData[0] {
-			outData[0] = newMax
-		}
 	}
 
 	return prevCount + inputLen
@@ -6228,13 +6138,10 @@ func MinI8(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, int8](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, int8](output.Data)
 
-	// Find minimum in new input samples
 	newMin := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] < newMin {
@@ -6242,14 +6149,8 @@ func MinI8(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMin < outData[0] {
 		outData[0] = newMin
-	} else {
-		// Compare with previous minimum
-		if newMin < outData[0] {
-			outData[0] = newMin
-		}
 	}
 
 	return prevCount + inputLen
@@ -6264,13 +6165,10 @@ func MaxI8(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, int8](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, int8](output.Data)
 
-	// Find maximum in new input samples
 	newMax := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] > newMax {
@@ -6278,14 +6176,8 @@ func MaxI8(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMax > outData[0] {
 		outData[0] = newMax
-	} else {
-		// Compare with previous maximum
-		if newMax > outData[0] {
-			outData[0] = newMax
-		}
 	}
 
 	return prevCount + inputLen
@@ -6324,13 +6216,10 @@ func MinU64(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, uint64](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, uint64](output.Data)
 
-	// Find minimum in new input samples
 	newMin := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] < newMin {
@@ -6338,14 +6227,8 @@ func MinU64(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMin < outData[0] {
 		outData[0] = newMin
-	} else {
-		// Compare with previous minimum
-		if newMin < outData[0] {
-			outData[0] = newMin
-		}
 	}
 
 	return prevCount + inputLen
@@ -6360,13 +6243,10 @@ func MaxU64(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, uint64](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, uint64](output.Data)
 
-	// Find maximum in new input samples
 	newMax := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] > newMax {
@@ -6374,14 +6254,8 @@ func MaxU64(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMax > outData[0] {
 		outData[0] = newMax
-	} else {
-		// Compare with previous maximum
-		if newMax > outData[0] {
-			outData[0] = newMax
-		}
 	}
 
 	return prevCount + inputLen
@@ -6420,13 +6294,10 @@ func MinU32(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, uint32](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, uint32](output.Data)
 
-	// Find minimum in new input samples
 	newMin := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] < newMin {
@@ -6434,14 +6305,8 @@ func MinU32(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMin < outData[0] {
 		outData[0] = newMin
-	} else {
-		// Compare with previous minimum
-		if newMin < outData[0] {
-			outData[0] = newMin
-		}
 	}
 
 	return prevCount + inputLen
@@ -6456,13 +6321,10 @@ func MaxU32(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, uint32](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, uint32](output.Data)
 
-	// Find maximum in new input samples
 	newMax := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] > newMax {
@@ -6470,14 +6332,8 @@ func MaxU32(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMax > outData[0] {
 		outData[0] = newMax
-	} else {
-		// Compare with previous maximum
-		if newMax > outData[0] {
-			outData[0] = newMax
-		}
 	}
 
 	return prevCount + inputLen
@@ -6516,13 +6372,10 @@ func MinU16(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, uint16](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, uint16](output.Data)
 
-	// Find minimum in new input samples
 	newMin := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] < newMin {
@@ -6530,14 +6383,8 @@ func MinU16(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMin < outData[0] {
 		outData[0] = newMin
-	} else {
-		// Compare with previous minimum
-		if newMin < outData[0] {
-			outData[0] = newMin
-		}
 	}
 
 	return prevCount + inputLen
@@ -6552,13 +6399,10 @@ func MaxU16(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, uint16](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, uint16](output.Data)
 
-	// Find maximum in new input samples
 	newMax := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] > newMax {
@@ -6566,14 +6410,8 @@ func MaxU16(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMax > outData[0] {
 		outData[0] = newMax
-	} else {
-		// Compare with previous maximum
-		if newMax > outData[0] {
-			outData[0] = newMax
-		}
 	}
 
 	return prevCount + inputLen
@@ -6612,13 +6450,10 @@ func MinU8(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, uint8](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, uint8](output.Data)
 
-	// Find minimum in new input samples
 	newMin := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] < newMin {
@@ -6626,14 +6461,8 @@ func MinU8(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMin < outData[0] {
 		outData[0] = newMin
-	} else {
-		// Compare with previous minimum
-		if newMin < outData[0] {
-			outData[0] = newMin
-		}
 	}
 
 	return prevCount + inputLen
@@ -6648,13 +6477,10 @@ func MaxU8(input telem.Series, prevCount int64, output *telem.Series) int64 {
 
 	inData := unsafe.CastSlice[uint8, uint8](input.Data)
 
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, uint8](output.Data)
 
-	// Find maximum in new input samples
 	newMax := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] > newMax {
@@ -6662,14 +6488,8 @@ func MaxU8(input telem.Series, prevCount int64, output *telem.Series) int64 {
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMax > outData[0] {
 		outData[0] = newMax
-	} else {
-		// Compare with previous maximum
-		if newMax > outData[0] {
-			outData[0] = newMax
-		}
 	}
 
 	return prevCount + inputLen

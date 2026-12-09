@@ -191,6 +191,10 @@ jobs:
             scripts/check_clang_format.sh "$directory"
           done
 
+      - name: Check client includes
+        if: runner.os == 'Linux' && inputs.directories != ''
+        run: python3 scripts/check_client_includes_cpp.py
+
       - name: Choose the test tags
         id: tags
         shell: bash
@@ -222,9 +226,9 @@ jobs:
           exec bazel test ${{ inputs.sanitizers && '--config=asan' || '' }} \
             --test_output=errors "${args[@]}"
 
-      # The Ubuntu C++ bots have 4 vCPUs, 32 GB, and no swap. A sanitized compile takes
-      # up to 3.5 GB and the Bazel server up to 4 GB, so four compiles fit beside the
-      # Core service container.
+      # The Ubuntu C++ bots have 4 vCPUs, 32 GB, and swap only in RAM. A sanitized
+      # compile takes up to 3.5 GB and the Bazel server up to 4 GB, so four compiles fit
+      # beside the Core service container.
       - name: Test (Ubuntu)
         if: runner.os == 'Linux'
         shell: bash
@@ -295,7 +299,7 @@ jobs:
   lint:
     name: Lint
     if: inputs.clang_tidy
-    runs-on: ubuntu-build-bot
+    runs-on: ubuntu-cpp-bot
     timeout-minutes: 60
     steps:
       - name: Checkout repository
@@ -326,9 +330,9 @@ jobs:
           disk-cache: false
           repository-cache: false
 
-      # A clang-tidy action peaks near 2.7 GB and the Bazel server near 1 GB. The build
-      # bots have no swap and other processes can hold memory, so the job count comes
-      # from the memory free at the start, up to four.
+      # A clang-tidy action peaks near 2.7 GB and the Bazel server near 1 GB. The bots
+      # swap only in RAM and other processes can hold memory, so the job count comes
+      # from the memory free at the start, up to four, one for each vCPU.
       - name: Lint
         env:
           TARGETS: ${{ inputs.targets }}

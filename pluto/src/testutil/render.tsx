@@ -17,7 +17,13 @@ import {
   type RenderResult as RTLRenderResult,
   waitFor,
 } from "@testing-library/react";
-import { type FC, type PropsWithChildren, type ReactElement, useEffect } from "react";
+import {
+  type FC,
+  type PropsWithChildren,
+  type ReactElement,
+  type RefObject,
+  useEffect,
+} from "react";
 
 import { Aether } from "@/aether";
 import type { aether } from "@/aether/aether";
@@ -26,6 +32,7 @@ import {
   type MountedProviders,
   type ProviderOptions,
 } from "@/testutil/providers";
+import { Canvas } from "@/vis/canvas";
 import type { canvasTest } from "@/vis/render/testutil";
 
 /** Options for {@link render}: provider toggles plus standard RTL render options
@@ -59,9 +66,19 @@ export interface RenderHookResult<Result, Props>
 
 const mount = (options: ProviderOptions): [FC<PropsWithChildren>, Mounted] => {
   const stack = buildStack(options);
+  // With a render context on, a pointer sends to it as a canvas's does, with canvas
+  // pixels starting at the top left of the document body.
+  const body: RefObject<HTMLElement | null> | null =
+    stack.providers.render == null ? null : { current: document.body };
   const Wrapper: FC<PropsWithChildren> = ({ children }) => (
-    <Aether.Provider worker={stack.driver.mainSide}>
-      <Aether.Composite path={stack.basePath}>{children}</Aether.Composite>
+    <Aether.Provider worker={stack.driver.mainSide} strictWriters>
+      <Aether.Composite path={stack.basePath}>
+        {body == null ? (
+          children
+        ) : (
+          <Canvas.Pointer container={body}>{children}</Canvas.Pointer>
+        )}
+      </Aether.Composite>
     </Aether.Provider>
   );
   const { driver, providers, recorder } = stack;

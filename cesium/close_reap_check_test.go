@@ -111,6 +111,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 				"",
 				cesium.WithFS(fs),
 				cesium.WithPointerLog(),
+				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(handler),
 			))
 			var runCtx context.Context
@@ -232,6 +233,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 					"",
 					cesium.WithFS(e.mem),
 					cesium.WithPointerLog(),
+					cesium.WithLogFileSize(minLogFileSize),
 					cesium.WithErrorHandler(func(err error) { reopened <- err }),
 				))
 				runCtx, cancel := context.WithCancel(ctx)

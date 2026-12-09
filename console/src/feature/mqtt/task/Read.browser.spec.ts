@@ -4342,7 +4342,7 @@ describe("MQTT read form", () => {
         holdRequests(client, "/task/dispatch");
         for (const topic of ["plant/a", "plant/ab", "plant/abc"])
           await edit("Topic", topic);
-        await screen.findByText("Listening for 3 seconds");
+        await screen.findByText("Listening for up to 3 seconds");
         expect(screen.queryByText("1.5")).toBeNull();
         const cmd = await scanner.answer(sampled("text", "7,8"));
         expect(cmd.args).toMatchObject({ topics: ["plant/abc"] });
@@ -5667,7 +5667,7 @@ describe("MQTT read form", () => {
       const dialog = await openAddData();
       fireEvent.click(dialog.getByRole("button", { name: "Sparkplug B" }));
       fireEvent.click(await dialog.findByRole("button", { name: "Add a tag by name" }));
-      const group = await screen.findByPlaceholderText("plant");
+      const group = await screen.findByLabelText(/^Group/);
       await waitFor(() => expect(document.activeElement).toBe(group));
     });
 
@@ -5680,7 +5680,7 @@ describe("MQTT read form", () => {
       expect(screen.getByText("Group")).toBeTruthy();
       expect(screen.getByText("Data type")).toBeTruthy();
       expect(screen.queryByText("Timestamp")).toBeNull();
-      const tag = screen.getByPlaceholderText("oven/temperature");
+      const tag = screen.getByLabelText(/^Tag( \*)?$/);
       fireEvent.change(tag, { target: { value: "zone 1/temperature" } });
       await waitFor(async () =>
         expect(await retrieveEntries(draft.key)).toMatchObject([

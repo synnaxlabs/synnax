@@ -264,7 +264,7 @@ class TestExecutionClient:
         """Should reject a conductor range that comes without a client."""
         conductor_range = sy.Range(
             name="conductor",
-            time_range=sy.TimeStamp.now().span_range(sy.TimeSpan.SECOND),
+            time_range=sy.Timestamp.now().span_range(sy.TimeSpan.SECOND),
         )
         with pytest.raises(ValueError, match="needs a client"):
             client(cases_dir, sequence("a", "plain"), conductor_range=conductor_range)

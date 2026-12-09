@@ -52,8 +52,9 @@ func newTimedFactory(rebirthInterval, birthGrace time.Duration) driver.Factory {
 		Channel: channelSvc,
 		Framer:  framerSvc,
 		DB:      db, Status: statusSvc, ICD: icdSvc,
-		RebirthInterval: rebirthInterval,
-		BirthGrace:      birthGrace,
+		RebirthInterval:   rebirthInterval,
+		BirthGrace:        birthGrace,
+		ReconnectInterval: testReconnectInterval,
 	}))
 }
 
@@ -263,7 +264,10 @@ var _ = Describe("Sparkplug B host session", func() {
 
 		It("Should hold a rebirth request until the rebirth interval has passed",
 			func(ctx SpecContext) {
-				factory = newTimedFactory(300*time.Millisecond, time.Second)
+				// The second task must start inside the interval that follows the
+				// first request, after a start and a write, which take hundreds of
+				// milliseconds on a loaded runner.
+				factory = newTimedFactory(time.Second, 2*time.Second)
 				_, a := createIndexed(ctx, telem.Float64T)
 				_, b := createIndexed(ctx, telem.Float64T)
 				node.setTags("", tagValue{
@@ -291,12 +295,12 @@ var _ = Describe("Sparkplug B host session", func() {
 					150*time.Millisecond,
 					10*time.Millisecond,
 				).Should(Equal(1))
-				Eventually(node.births, 2*time.Second).Should(Equal(2))
+				Eventually(node.births, 3*time.Second).Should(Equal(2))
 				requests := node.rebirthRequests()
 				Expect(requests).To(HaveLen(2))
 				sent := func(c command) uint64 { return c.payload.GetTimestamp() }
 				Expect(sent(requests[1]) - sent(requests[0])).
-					To(BeNumerically(">=", 250))
+					To(BeNumerically(">=", 950))
 				Eventually(func() int64 { return stored(ctx, b[0]).Len() }).
 					Should(BeEquivalentTo(1))
 				// The held request is no missing birth.

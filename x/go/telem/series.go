@@ -13,6 +13,7 @@
 package telem
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"fmt"
 	"iter"
@@ -244,7 +245,7 @@ func (s Series) Last() Series {
 	}
 }
 
-// CopyValue copies the sample from src at the index srcIdx to the index srcIdx in src.
+// CopyValue copies the sample at srcIdx in src to dstIdx in dst.
 // dst and src must have the same DataType, and that DataType cannot be of variable
 // density.
 func CopyValue(dst, src Series, dstIdx, srcIdx int) {
@@ -288,8 +289,8 @@ func (s Series) String() string {
 
 // Downsample returns a copy of the series that keeps the samples whose alignment is a
 // multiple of factor, so series that share an alignment space keep the same samples.
-// The copy has the alignment of its first sample. A factor below 2 returns the series
-// unchanged.
+// The copy has the alignment of its first sample and an alignment multiple of factor.
+// A factor below 2 returns the series unchanged.
 func (s Series) Downsample(factor uint32) Series {
 	if factor <= 1 || len(s.Data) == 0 {
 		return s
@@ -298,10 +299,11 @@ func (s Series) Downsample(factor uint32) Series {
 		f    = int64(factor)
 		skip = (f - int64(s.Alignment.SampleIndex())%f) % f
 		out  = Series{
-			TimeRange: s.TimeRange,
-			DataType:  s.DataType,
-			Alignment: s.Alignment.AddSamples(uint32(skip)),
-			Clock:     s.Clock,
+			TimeRange:         s.TimeRange,
+			DataType:          s.DataType,
+			Alignment:         s.Alignment.AddSamples(uint32(skip)),
+			AlignmentMultiple: factor,
+			Clock:             s.Clock,
 		}
 	)
 	if s.DataType.IsVariable() {
@@ -421,7 +423,7 @@ var AlignmentBoundsZero = AlignmentBounds{}
 type MultiSeries struct{ Series []Series }
 
 func sortSeriesByAlignment(s1, s2 Series) int {
-	return int(s1.Alignment - s2.Alignment)
+	return cmp.Compare(s1.Alignment, s2.Alignment)
 }
 
 // NewMultiSeries constructs a new MultiSeries from the given set of Series, sorted by
@@ -434,9 +436,8 @@ func NewMultiSeries(series []Series) MultiSeries {
 	return MultiSeries{Series: series}
 }
 
-// NewMultiSeriesV constructs a new MultiSeries from the given set of variadic Series.
-// The series are sorted by their alignment, and the data type of the series must be the
-// same. If the data types are different, a panic will occur.
+// NewMultiSeriesV constructs a new MultiSeries from the given variadic Series, sorted
+// by their alignment.
 func NewMultiSeriesV(series ...Series) MultiSeries { return NewMultiSeries(series) }
 
 // AlignmentBounds returns the alignment bounds of the MultiSeries. The lower bound is

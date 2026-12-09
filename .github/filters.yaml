@@ -12,7 +12,8 @@
 # directly, and its own sources, so a change to any of them runs its tests. YAML
 # resolves an alias only after its anchor, so entries sit in dependency order. A test
 # that needs a running Core also keys on core in ci.yaml rather than here, which keeps
-# the *_build keys free of server dependencies.
+# the *_build keys free of server dependencies. The tls key is the exception: it lists
+# the Core paths that serve TLS, so other Core changes do not run it.
 
 actionlint:
   - .github/actionlint.yaml
@@ -34,6 +35,7 @@ cpp: &cpp
   - .clang-tidy
   - .github/actions/setup-uv/**
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_timeout.sh
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
   - scripts/check_clang_format.sh
@@ -44,7 +46,7 @@ cpp: &cpp
 
 go: &go
   - .github/scripts/go_mod_download.sh
-  - .github/scripts/pin_mtimes.py
+  - .github/scripts/go_shard_suites.sh
   - .github/workflows/test.go.yaml
   - .golangci.yaml
   - scripts/check_go_generate.sh
@@ -59,6 +61,7 @@ py: &py
 ts: &ts
   - .github/actions/setup-browsers/**
   - .github/actions/setup-pnpm/**
+  - .github/scripts/apt_lock_timeout.sh
   - .github/workflows/test.ts.yaml
   - configs/**
   - knip.json
@@ -231,6 +234,7 @@ console: &console
 desktop_shell:
   - *console
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_timeout.sh
 
 site_common: &site_common
   - *lyra
@@ -343,6 +347,7 @@ py_packages:
   - .github/scripts/pin_internal_deps.sh
   - .github/workflows/test.py.packages.yaml
   - scripts/check_wheels_py.sh
+  - "*/py/hatch_build.py"
 
 lint_integration:
   - *client_py
@@ -404,6 +409,7 @@ driver: &driver
 # Every path that changes a C++ CodeQL analysis.
 codeql_cpp:
   - *driver
+  - .github/codeql/c-cpp.yaml
   - .github/workflows/codeql.yaml
 
 # Every path that changes a Go CodeQL analysis.
@@ -523,11 +529,41 @@ runners:
   - *py
   - scripts/runners/**
 
+# Only the code that serves TLS from the Core or trusts its CA in a client, and the
+# toolchains and pins that code runs on. Nightly runs the tests on every change.
 tls:
-  - *client_py
-  - *client_ts
+  - .github/actions/setup-pnpm/**
+  - .github/actions/setup-uv/**
   - .github/workflows/build.core.cross.yaml
   - .github/workflows/test.tls.yaml
+  - .python-version
+  - client/py/pyproject.toml
+  - client/py/synnax/config/**
+  - client/py/synnax/options.py
+  - client/py/synnax/synnax.py
+  - client/py/synnax/transport.py
+  - client/ts/smoke/smoke.mjs
+  - client/ts/src/client.ts
+  - client/ts/src/env/**
+  - client/ts/src/transport/**
+  - core/cmd/cert/**
+  - core/cmd/listener/**
+  - core/cmd/start/**
+  - core/go.mod
+  - core/go.sum
+  - core/pkg/security/**
+  - core/pkg/server/**
+  - freighter/go/http/http.go
+  - freighter/py/freighter/http.py
+  - freighter/py/freighter/websocket.py
+  - freighter/ts/src/connector.ts
+  - freighter/ts/src/errors.ts
+  - freighter/ts/src/http.ts
+  - freighter/ts/src/websocket.ts
+  - package.json
+  - pnpm-lock.yaml
+  - pnpm-workspace.yaml
+  - uv.lock
 
 console_deps:
   - console/src-tauri/.cargo/audit.toml
@@ -552,6 +588,7 @@ integration:
   - *py
   - *x_py
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_timeout.sh
   - .github/scripts/check_artifact_cache.sh
   - .github/workflows/build.synnax.yaml
   - .github/workflows/test.integration.worker.yaml

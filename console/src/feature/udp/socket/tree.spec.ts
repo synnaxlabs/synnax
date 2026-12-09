@@ -8,11 +8,20 @@
 // included in the file licenses/APL.txt.
 
 import { udp } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import { assertDefined } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 
 import { UDP } from "@/feature/udp";
 import { createRack, createTypedSocket } from "@/feature/udp/testutil";
 import { Tree } from "@/platform/tree";
-import { describeResourceItem } from "@/platform/tree/testutil";
+import {
+  createResource,
+  describeResourceItem,
+  renderTreeContextMenu,
+} from "@/platform/tree/testutil";
 
 describeResourceItem("UDP socket tree item", {
   noun: "socket",
@@ -32,4 +41,25 @@ describeResourceItem("UDP socket tree item", {
       key,
       udp.socket.set({ path: ["name"], value: name }),
     ),
+});
+
+describe("UDP socket tree context menu", () => {
+  it("should copy the socket as JSON", async () => {
+    const client = createTestClient();
+    const writeText = stubClipboardWriteText();
+    const rack = await createRack(client);
+    const record = await createTypedSocket(client, rack.key);
+    const { ContextMenu } = UDP.Socket.TREE_ITEMS.udp_socket;
+    assertDefined(ContextMenu);
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: [createResource(udp.socket.resourceID(record.key), record.name)],
+    });
+    fireEvent.click(await screen.findByText("Copy as JSON"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(JSON.parse(String(writeText.mock.calls[0][0]))).toMatchObject({
+      key: record.key,
+      name: record.name,
+    });
+  });
 });

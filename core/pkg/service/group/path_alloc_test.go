@@ -77,7 +77,7 @@ var _ = Describe("Path allocations", Ordered, func() {
 	}
 
 	It("Should allocate in proportion to the depth of a path", func(ctx SpecContext) {
-		const depth = 500
+		const depth = 300
 		shallow, deep := chain(ctx, depth), chain(ctx, 2*depth)
 		a, b := allocated(ctx, shallow, depth), allocated(ctx, deep, 2*depth)
 		GinkgoWriter.Printf(

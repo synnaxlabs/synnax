@@ -1018,18 +1018,18 @@ describe("Task", async () => {
         type: "pagerduty_alert",
       });
       await client.tasks.delete(t.key);
-      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-      onTestFinished(() => consoleError.mockRestore());
-      await expect(
-        client.tasks.executeCommandSync({
+      const err = await client.tasks
+        .executeCommandSync({
           task: t.key,
           type: "test",
           timeout: TimeSpan.milliseconds(1),
           statusDataZ: z.unknown(),
-        }),
-      ).rejects.toThrow(
+        })
+        .catch((e: unknown) => e);
+      expect(err).toEqual(
         new Error(`Command to task with key ${t.key} timed out after 1ms`),
       );
+      expect(err).toHaveProperty("cause", expect.any(Error));
     });
   });
 

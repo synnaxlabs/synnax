@@ -36,12 +36,5 @@ directory:
 pnpm lint
 ```
 
-If you create changes to the API for the client, generate a new API document by running
-the following command in the `client/ts` directory:
-
-```bash
-pnpm genApi
-```
-
 Finally, if changes to the code warrant changing the documentation website, please edit
 the pages on the [TypeScript client](../../site/docs/src/docs/reference/client/)

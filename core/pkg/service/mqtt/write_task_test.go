@@ -523,8 +523,26 @@ var _ = Describe("Write task", func() {
 	})
 
 	Describe("Errors while running", func() {
+		It("Should connect again at the reconnect interval of the factory",
+			func(ctx SpecContext) {
+				ch := createVirtual(ctx, telem.Float64T)
+				field := jsonField("v", "/v", icd.FloatJSONField{})
+				target := fieldTarget(ctx, "plant/reconnect", ch, field)
+				start(ctx, writeConfig(dev, target))
+				Eventually(broker.clientCount).Should(Equal(1))
+				// Each attempt waits twice as long as the one before it. The attempts
+				// of the test interval come 0.2, 0.6, and 1.4 s after the drop. With
+				// the default of 1 s, only one attempt comes in the first 2 s.
+				broker.refusing.Store(true)
+				broker.dropClients()
+				Eventually(broker.refused.Load, 2*time.Second).
+					Should(BeNumerically(">=", 3))
+			},
+		)
+
 		It("Should warn with a count of the commands it drops and keep running",
 			func(ctx SpecContext) {
+				factory = newShortHoldFactory()
 				ch := createVirtual(ctx, telem.Float64T)
 				t, _ := start(ctx, writeConfig(dev, fieldTarget(
 					ctx, "plant/nan", ch, jsonField("v", "/v", icd.FloatJSONField{}),
@@ -547,7 +565,7 @@ var _ = Describe("Write task", func() {
 						g.Expect(taskStatus(ctx, t).Variant).
 							To(Equal(status.VariantSuccess))
 					},
-					2*driver.SkipHold, 100*time.Millisecond,
+					4*shortSkipHold, 100*time.Millisecond,
 				)
 			},
 		)
@@ -576,6 +594,7 @@ var _ = Describe("Write task", func() {
 
 		It("Should clear the warning of a dropped command with no new command",
 			func(ctx SpecContext) {
+				factory = newShortHoldFactory()
 				ch := createVirtual(ctx, telem.Float64T)
 				t, _ := start(ctx, writeConfig(dev, fieldTarget(
 					ctx, "plant/hold", ch, jsonField("v", "/v", icd.FloatJSONField{}),
@@ -586,7 +605,7 @@ var _ = Describe("Write task", func() {
 				})
 				Eventually(
 					func() status.Variant { return taskStatus(ctx, t).Variant },
-					2*driver.SkipHold, 100*time.Millisecond,
+					4*shortSkipHold, 100*time.Millisecond,
 				).Should(Equal(status.VariantSuccess))
 				Expect(payloads("plant/hold")).To(BeEmpty())
 			},
@@ -680,6 +699,8 @@ var _ = Describe("Write task", func() {
 			command(ctx, ch, telem.NewSeriesV(1.0), func(g Gomega) {
 				g.Expect(stall.stalled.Load()).To(BeTrue())
 			})
+			// The broker refuses the reconnect, so the warning holds until the check.
+			broker.refusing.Store(true)
 			broker.dropClients()
 			Eventually(func(g Gomega) {
 				stat := taskStatus(ctx, t)
@@ -687,6 +708,7 @@ var _ = Describe("Write task", func() {
 				g.Expect(stat.Description).To(ContainSubstring("not connected"))
 				g.Expect(stat.Details.Running).To(BeTrue())
 			}, 3*time.Second).Should(Succeed())
+			broker.refusing.Store(false)
 			stall.release()
 			Eventually(
 				func() status.Variant { return taskStatus(ctx, t).Variant },

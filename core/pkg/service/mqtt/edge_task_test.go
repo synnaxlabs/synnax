@@ -221,6 +221,8 @@ var _ = Describe("Edge task", func() {
 					g.Expect(stall.stalled.Load()).To(BeTrue())
 				},
 			)
+			// The broker refuses the reconnect, so the warning holds until the check.
+			broker.refusing.Store(true)
 			broker.dropClients()
 			Eventually(func(g Gomega) {
 				stat := taskStatus(ctx, t)
@@ -228,6 +230,7 @@ var _ = Describe("Edge task", func() {
 				g.Expect(stat.Description).To(ContainSubstring("not connected"))
 				g.Expect(stat.Details.Running).To(BeTrue())
 			}, 3*time.Second).Should(Succeed())
+			broker.refusing.Store(false)
 			stall.release()
 			Eventually(host.births, 10*time.Second).Should(HaveLen(2))
 			expectStatus(ctx, t, status.VariantSuccess, "")
@@ -239,6 +242,9 @@ var _ = Describe("Edge task", func() {
 	It("Should release a publish that the broker never answers",
 		func(ctx SpecContext) {
 			stall := newPublishStall(false)
+			// The publish watcher must outlive the stream call below, which ends after
+			// the stall.
+			stall.operationTimeout = 3 * time.Second
 			factory = stall.factory()
 			ch := createVirtual(ctx, telem.Float64T)
 			start(ctx, edgeConfig(dev, edgeTag("temp", ch, "double")))
@@ -254,7 +260,8 @@ var _ = Describe("Edge task", func() {
 				},
 			)
 			Expect(publishWatchers()).To(BeNumerically(">", 0))
-			Eventually(publishWatchers, 15*time.Second).Should(BeZero())
+			// Twice the timeout: a session with the default 10 s timeout fails it.
+			Eventually(publishWatchers, 6*time.Second).Should(BeZero())
 		},
 		SpecTimeout(30*time.Second),
 	)
@@ -592,7 +599,7 @@ var _ = Describe("Edge task", func() {
 		It("Should write the commands that it holds when the connection drops",
 			func(ctx SpecContext) {
 				_, cmdData := createIndexed(ctx, telem.Float64T)
-				start(ctx, edgeConfig(dev, commandTag(
+				_, t := start(ctx, edgeConfig(dev, commandTag(
 					createVirtual(ctx, telem.Float64T), cmdData[0],
 				)))
 				values := make([]float64, 16)
@@ -608,6 +615,10 @@ var _ = Describe("Edge task", func() {
 				broker.stop()
 				Eventually(func() telem.Series { return stored(ctx, cmdData[0]) }).
 					Should(MatchSeriesData(telem.NewSeriesV(values...)))
+				// A stop that comes before the task sees the drop publishes an NDEATH
+				// on the dropped connection, which can hold the stop for the write
+				// timeout of the client.
+				expectStatus(ctx, t, status.VariantWarning, "broker is not connected")
 			},
 		)
 
@@ -843,6 +854,20 @@ var _ = Describe("Edge task", func() {
 	})
 
 	Describe("Session", func() {
+		It("Should connect again at the reconnect interval of the factory",
+			func(ctx SpecContext) {
+				_, data := createIndexed(ctx, telem.Float64T)
+				start(ctx, edgeConfig(dev, edgeTag("temp", data[0], "double")))
+				// Each attempt waits twice as long as the one before it. The attempts
+				// of the test interval come 0.2, 0.6, and 1.4 s after the drop. With
+				// the default of 1 s, only one attempt comes in the first 2 s.
+				broker.refusing.Store(true)
+				broker.dropClients()
+				Eventually(broker.refused.Load, 2*time.Second).
+					Should(BeNumerically(">=", 3))
+			},
+		)
+
 		It("Should publish an NDEATH with the bdSeq of the session on a clean stop",
 			func(ctx SpecContext) {
 				ch := createVirtual(ctx, telem.Float64T)

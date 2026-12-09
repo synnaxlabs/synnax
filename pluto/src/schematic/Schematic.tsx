@@ -15,7 +15,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
-import { box, TimeSpan, unique, xy } from "@synnaxlabs/x";
+import { box, unique, xy } from "@synnaxlabs/x";
 import type { IsValidConnection } from "@xyflow/react";
 import {
   type MouseEvent,
@@ -128,7 +128,6 @@ const Convert = (): null => {
   return null;
 };
 
-const AUTO_RENDER_INTERVAL = TimeSpan.seconds(1).milliseconds;
 const DRAG_HANDLE_SELECTOR = `.${Node.Grid.DRAG_HANDLE_CLASS}`;
 const CONTROL_STATE_SELECTOR = `.${Node.Control.STATE_CLASS}`;
 const STALE_BADGE_SELECTOR = `.${Staleness.BADGE_CLASS}`;
@@ -630,7 +629,6 @@ export const Schematic = ({
             className,
           )}
           dragHandleSelector={DRAG_HANDLE_SELECTOR}
-          autoRenderInterval={AUTO_RENDER_INTERVAL}
           onNodesChange={handleNodesChange}
           onEdgesChange={handleEdgesChange}
           viewport={viewport}

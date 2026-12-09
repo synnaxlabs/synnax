@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"math/rand/v2"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -130,7 +131,7 @@ var _ = Describe("Pointer log storage fault breaker", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(log.MinFileSize),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		runCtx, cancel := context.WithCancel(context.Background())
@@ -232,7 +233,7 @@ var _ = Describe("Pointer log breaker", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(log.MinFileSize),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		opened, run, closed := db, GoRun(GinkgoT().Context(), db.Run), false
@@ -247,6 +248,19 @@ var _ = Describe("Pointer log breaker", func() {
 		}
 		closeDB = stopAndClose
 		DeferCleanup(stopAndClose)
+	}
+	// newestLog returns the generation of the newest log file in fs.
+	newestLog := func() uint64 {
+		GinkgoHelper()
+		var newest uint64
+		for _, info := range MustSucceed(fs.List("")) {
+			name, ok := strings.CutSuffix(info.Name(), ".log")
+			if !ok {
+				continue
+			}
+			newest = max(newest, MustSucceed(strconv.ParseUint(name, 16, 64)))
+		}
+		return newest
 	}
 	BeforeEach(func(ctx SpecContext) {
 		fail.Store(false)
@@ -464,17 +478,20 @@ var _ = Describe("Pointer log breaker", func() {
 				Expect(failed.Sync()).To(MatchError(errBrkSync))
 				fail.Store(false)
 				Expect(failed.Close()).To(MatchError(errBrkSync))
+				before := newestLog()
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: wide,
 					Clock:    idx,
 					Start:    (second + 1) * telem.SecondTS,
 				}))
-				// Four entries of about 15 MB pass three quarters of log 1.
-				for range 5 {
-					commits(w, 9_000)
+				// Two rounds of 4,500 commits hold about 14 MB of records, more than an
+				// 8 MiB log.
+				for range Sweep(2, 5) {
+					commits(w, Sweep(4_500, 9_000))
 					Expect(w.Sync()).To(Succeed())
 				}
 				Expect(w.Close()).To(Succeed())
+				Expect(newestLog()).To(BeNumerically(">", before))
 				closeDB()
 				open(ctx)
 				Expect(read(ctx).Series).To(BeEmpty())
@@ -525,15 +542,17 @@ var _ = Describe("Pointer log breaker", func() {
 				Expect(commits(failed, 10_500)).To(MatchError(errBrkSync))
 				fail.Store(false)
 				Expect(failed.Close()).To(MatchError(errBrkSync))
+				before := newestLog()
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: wide,
 					Clock:    idx,
 					Start:    (second + 1) * telem.SecondTS,
 				}))
-				for range 5 {
-					Expect(commits(w, 9_000)).To(Succeed())
+				for range Sweep(2, 5) {
+					Expect(commits(w, Sweep(4_500, 9_000))).To(Succeed())
 				}
 				Expect(w.Close()).To(Succeed())
+				Expect(newestLog()).To(BeNumerically(">", before))
 				closeDB()
 				open(ctx)
 				Expect(read(ctx).Series).To(BeEmpty())

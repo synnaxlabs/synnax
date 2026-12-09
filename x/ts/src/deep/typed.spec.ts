@@ -35,6 +35,21 @@ describe("typed paths", () => {
   // A path holds a child path at every key, so an index never misses.
   const path = deep.path<Values>();
 
+  describe("target", () => {
+    it("should stringify as the path it was created from", () => {
+      expect(String(deep.target("channels.0.port"))).toEqual("channels.0.port");
+    });
+
+    it("should extend the path with each field", () => {
+      expect(String(deep.target("channels.0").port)).toEqual("channels.0.port");
+    });
+
+    it("should create a root from an empty path", () => {
+      expect(String(deep.target(""))).toEqual("");
+      expect(String(deep.target("").name)).toEqual("name");
+    });
+  });
+
   describe("path", () => {
     it("should stringify a root as an empty path", () => {
       expect(String(path)).toEqual("");

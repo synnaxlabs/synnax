@@ -86,6 +86,21 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 8s.
 	BirthGrace time.Duration
+	// SkipHold is how long a task warns after it last skips a message or drops a
+	// command.
+	//
+	// [OPTIONAL] - Defaults to driver.SkipHold.
+	SkipHold time.Duration
+	// OperationTimeout bounds one connect, subscribe, unsubscribe, or publish of a
+	// client, and the dial of a connection test.
+	//
+	// [OPTIONAL] - Defaults to 10s.
+	OperationTimeout time.Duration
+	// ReconnectInterval is the first wait between two attempts of a client to connect.
+	// Each failed attempt doubles it, up to 30 seconds.
+	//
+	// [OPTIONAL] - Defaults to 1s.
+	ReconnectInterval time.Duration
 	// NewClient builds the client of each connection of a read, write, or edge task.
 	//
 	// [OPTIONAL] - Defaults to paho.NewClient.
@@ -100,11 +115,14 @@ var (
 	_ config.Config[FactoryConfig] = FactoryConfig{}
 	// DefaultFactoryConfig is the default configuration for the MQTT task factory.
 	DefaultFactoryConfig = FactoryConfig{
-		QueueSize:       4096,
-		RebirthInterval: sparkplug.DefaultRebirthInterval,
-		BirthGrace:      sparkplug.DefaultRebirthInterval + 3*time.Second,
-		NewClient:       paho.NewClient,
-		Now:             telem.Now,
+		QueueSize:         4096,
+		RebirthInterval:   sparkplug.DefaultRebirthInterval,
+		BirthGrace:        sparkplug.DefaultRebirthInterval + 3*time.Second,
+		SkipHold:          driver.SkipHold,
+		OperationTimeout:  10 * time.Second,
+		ReconnectInterval: time.Second,
+		NewClient:         paho.NewClient,
+		Now:               telem.Now,
 	}
 )
 
@@ -120,6 +138,9 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.QueueSize = override.Numeric(c.QueueSize, other.QueueSize)
 	c.RebirthInterval = override.Numeric(c.RebirthInterval, other.RebirthInterval)
 	c.BirthGrace = override.Numeric(c.BirthGrace, other.BirthGrace)
+	c.SkipHold = override.Numeric(c.SkipHold, other.SkipHold)
+	c.OperationTimeout = override.Numeric(c.OperationTimeout, other.OperationTimeout)
+	c.ReconnectInterval = override.Numeric(c.ReconnectInterval, other.ReconnectInterval)
 	c.NewClient = override.Nil(c.NewClient, other.NewClient)
 	c.Now = override.Nil(c.Now, other.Now)
 	return c
@@ -136,11 +157,20 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("icd", c.ICD)
 	v.Positive("queue_size", c.QueueSize)
 	v.Positive("rebirth_interval", c.RebirthInterval)
+	v.Positive("operation_timeout", c.OperationTimeout)
+	v.Positive("reconnect_interval", c.ReconnectInterval)
+	v.Ternaryf(
+		"reconnect_interval",
+		c.ReconnectInterval > maxReconnectInterval,
+		"must be at most %s",
+		maxReconnectInterval,
+	)
 	v.Ternary(
 		"birth_grace",
 		c.BirthGrace <= c.RebirthInterval,
 		"must be longer than rebirth_interval",
 	)
+	v.Positive("skip_hold", c.SkipHold)
 	return v.Error()
 }
 
@@ -184,6 +214,8 @@ func OpenFactory(cfgs ...FactoryConfig) (*Factory, error) {
 			cfg.DB,
 			cfg.Device,
 			cfg.RebirthInterval,
+			cfg.OperationTimeout,
+			cfg.ReconnectInterval,
 			cfg.NewClient,
 		),
 		reporter: driver.ConfigReporter{
@@ -373,6 +405,7 @@ func (f *Factory) configureRead(
 		broker:     dev.Key,
 		queueSize:  f.cfg.QueueSize,
 		birthGrace: f.cfg.BirthGrace,
+		skipHold:   f.cfg.SkipHold,
 		topics:     make(map[string]*readTopic),
 		tags:       make(map[tagID]readTag),
 		lastStamp:  make(map[channel.Key]telem.TimeStamp),
@@ -562,6 +595,7 @@ func (f *Factory) configureWrite(
 		Channel:         f.cfg.Channel,
 		Channels:        keys.Unique(),
 		Task:            t,
+		SkipHold:        f.cfg.SkipHold,
 	})
 	if err != nil {
 		return nil, cfg.AutoStart, err
@@ -663,18 +697,20 @@ func (f *Factory) configureEdge(
 		return nil, cfg.AutoStart, err
 	}
 	edge := &edgeNode{
-		ins:       f.cfg.Child(t.Key.String()),
-		broker:    dev.Key,
-		db:        f.cfg.DB,
-		devices:   f.cfg.Device,
-		newClient: f.cfg.NewClient,
-		command:   sparkplug.CommandTopic(node, "").String(),
-		tags:      make(map[channel.Key][]publishedTag),
-		byName:    make(map[string]publishedTag),
-		framer:    f.cfg.Framer,
-		task:      t,
-		authority: cfg.Authority,
-		clock:     telem.MonoClock{Source: f.cfg.Now},
+		ins:               f.cfg.Child(t.Key.String()),
+		broker:            dev.Key,
+		db:                f.cfg.DB,
+		devices:           f.cfg.Device,
+		newClient:         f.cfg.NewClient,
+		operationTimeout:  f.cfg.OperationTimeout,
+		reconnectInterval: f.cfg.ReconnectInterval,
+		command:           sparkplug.CommandTopic(node, "").String(),
+		tags:              make(map[channel.Key][]publishedTag),
+		byName:            make(map[string]publishedTag),
+		framer:            f.cfg.Framer,
+		task:              t,
+		authority:         cfg.Authority,
+		clock:             telem.MonoClock{Source: f.cfg.Now},
 	}
 	declared, streamKeys, err := edge.addTags(node, cfg.Tags, channels)
 	if err != nil {
@@ -691,6 +727,7 @@ func (f *Factory) configureEdge(
 		Channel:         f.cfg.Channel,
 		Channels:        streamKeys.Unique(),
 		Task:            t,
+		SkipHold:        f.cfg.SkipHold,
 	})
 	if err != nil {
 		return nil, cfg.AutoStart, err
@@ -773,10 +810,11 @@ func (f *Factory) configureScan(t task.Task) (autoStarter, bool, error) {
 	scanCfg := driver.DeviceScanTaskConfig{
 		Instrumentation: f.cfg.Child("scan"),
 		Scanner: &scanner{
-			ins:    f.cfg.Instrumentation,
-			pool:   f.pool,
-			db:     f.cfg.DB,
-			device: f.cfg.Device,
+			ins:              f.cfg.Instrumentation,
+			pool:             f.pool,
+			db:               f.cfg.DB,
+			device:           f.cfg.Device,
+			operationTimeout: f.cfg.OperationTimeout,
 		},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,

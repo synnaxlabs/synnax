@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -383,14 +384,14 @@ TEST_F(RackConfigTest, LoginSkipsSavedKeyWithCACert) {
     ASSERT_NE(second.rack.key, first.rack.key);
 }
 
-/// @brief it should keep the saved rack when SYNNAX_CA_CERT is set and both the saved
-/// and the new connection set secure.
+/// @brief it should keep the saved rack when SYNNAX_CLIENT_CA_CERT is set and both the
+/// saved and the new connection set secure.
 TEST_F(RackConfigTest, LoginIgnoresClientCACertWhenSecureIsSet) {
     auto conn = test_client_config();
     conn.secure = false;
     const auto first = ASSERT_NIL_P(Config::log_in(args, conn));
-    x::env::set("SYNNAX_CA_CERT", "/etc/synnax/ca.pem");
-    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CA_CERT"); });
+    x::env::set("SYNNAX_CLIENT_CA_CERT", "/etc/synnax/ca.pem");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CLIENT_CA_CERT"); });
     const auto second = ASSERT_NIL_P(Config::log_in(args, conn));
     ASSERT_EQ(second.rack.key, first.rack.key);
 }
@@ -880,6 +881,63 @@ TEST_F(RackConfigTest, RefuseNonPositiveOutboxSetting) {
         x::env::unset("SYNNAX_DRIVER_OUTBOX_RETRY_INTERVAL");
     });
     ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
+}
+
+/// @brief it should keep the keepalive of the client by default.
+TEST_F(RackConfigTest, DefaultKeepalive) {
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    const freighter::grpc::Keepalive def;
+    ASSERT_EQ(cfg.connection.keepalive.time, def.time);
+    ASSERT_EQ(cfg.connection.keepalive.timeout, def.timeout);
+}
+
+/// @brief it should load the keepalive from the outage section of the config file.
+TEST_F(RackConfigTest, LoadKeepaliveFromFile) {
+    const std::string config_path = DIR + "/keepalive-config.json";
+    std::ofstream(config_path)
+        << R"({"outage": {"keepalive_time": 5, "keepalive_timeout": "2500ms"}})";
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    x::args::Parser config_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    );
+    const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
+    ASSERT_EQ(cfg.connection.keepalive.time, std::chrono::seconds(5));
+    ASSERT_EQ(cfg.connection.keepalive.timeout, std::chrono::milliseconds(2500));
+}
+
+/// @brief it should load the keepalive from environment variables.
+TEST_F(RackConfigTest, LoadKeepaliveFromEnvironmentVariables) {
+    const std::vector<std::pair<std::string, std::string>> vars = {
+        {"SYNNAX_DRIVER_KEEPALIVE_TIME", "1m"},
+        {"SYNNAX_DRIVER_KEEPALIVE_TIMEOUT", "7"},
+    };
+    for (const auto &[k, v]: vars)
+        x::env::set(k, v);
+    x::defer::defer unset_env([&] {
+        for (const auto &[k, _]: vars)
+            x::env::unset(k);
+    });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.connection.keepalive.time, std::chrono::minutes(1));
+    ASSERT_EQ(cfg.connection.keepalive.timeout, std::chrono::seconds(7));
+}
+
+/// @brief it should refuse a keepalive time that the Core would refuse, a keepalive
+/// timeout under a millisecond, and either one over 24 days.
+TEST_F(RackConfigTest, RefuseOutOfRangeKeepalive) {
+    for (const auto &[name, value]: std::vector<std::pair<std::string, std::string>>{
+             {"SYNNAX_DRIVER_KEEPALIVE_TIME", "4.999"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIME", "0"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIMEOUT", "0"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIMEOUT", "500us"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIME", "30d"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIMEOUT", "25d"},
+         }) {
+        x::env::set(name, value);
+        ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
+        x::env::unset(name);
+    }
 }
 
 /// @brief it should load the secrets folder from the config file as an absolute path.

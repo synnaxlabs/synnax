@@ -65,7 +65,8 @@ struct Config {
     size_t output_queue_capacity = 1024;
     /// @brief Loop configuration. Fields with default values are auto-selected.
     loop::Config loop;
-    /// @brief Additional node factories provided by the caller (e.g. set_status).
+    /// @brief Additional node factories provided by the caller (e.g. the Driver's
+    /// status module).
     /// This allows external code to register custom node types without the
     /// runtime needing a dedicated config field for each one.
     std::vector<std::shared_ptr<node::Factory>> factories;

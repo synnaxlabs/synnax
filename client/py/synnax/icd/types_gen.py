@@ -142,7 +142,7 @@ class ConstantTimestampDefault(BaseModel):
     """Is one fixed timestamp."""
 
     type: Literal["constant"] = "constant"
-    value: telem.TimeStamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    value: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
 
 
 class NowTimestampDefault(BaseModel):
@@ -217,7 +217,7 @@ class TimestampWriteValue(BaseModel):
     """Is a fixed timestamp."""
 
     type: Literal["timestamp"] = "timestamp"
-    value: telem.TimeStamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    value: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
 
 
 class JSONWriteValue(BaseModel):

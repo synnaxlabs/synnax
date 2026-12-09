@@ -177,7 +177,8 @@ func newBurstFactory(b *testBroker, topic string, burst int) driver.Factory {
 		Channel: channelSvc,
 		Framer:  framerSvc,
 		DB:      db, Status: statusSvc, ICD: icdSvc,
-		QueueSize: 1,
+		QueueSize:         1,
+		ReconnectInterval: testReconnectInterval,
 		NewClient: func(opts *paho.ClientOptions) paho.Client {
 			c := &burstClient{broker: b, topic: topic, burst: burst}
 			deliver := opts.DefaultPublishHandler
@@ -427,6 +428,25 @@ var _ = Describe("Read task", func() {
 				Eventually(func() int64 { return stored(ctx, data[1]).Len() }).
 					Should(BeEquivalentTo(1))
 				Expect(stored(ctx, data[0]).Len()).To(BeEquivalentTo(1))
+			},
+		)
+
+		It("Should clear the warning of a skipped message after the skip hold",
+			func(ctx SpecContext) {
+				factory = newShortHoldFactory()
+				_, data := createIndexed(ctx, telem.Float64T)
+				t := start(ctx, readConfig(ctx, dev, plainEntry(
+					"plant/hold", field("v", data[0], "/v"),
+				)))
+				broker.publish("plant/hold", `{}`, false)
+				Eventually(func() status.Variant { return taskStatus(ctx, t).Variant }).
+					Should(Equal(status.VariantWarning))
+				broker.publish("plant/hold", `{"v":1}`, false)
+				Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
+					Should(BeEquivalentTo(1))
+				Eventually(func() status.Variant { return taskStatus(ctx, t).Variant }).
+					WithTimeout(4 * shortSkipHold).
+					Should(Equal(status.VariantSuccess))
 			},
 		)
 

@@ -13,6 +13,7 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 cc_library(
     name = "synnax",
     srcs = [
+        "synnax.cpp",
         "transport.cpp",
         "//client/cpp/version",
     ],
@@ -55,9 +56,12 @@ cc_library(
         "//client/cpp/status",
         "//client/cpp/tcp:client",
         "//client/cpp/tcp/server",
+        "//client/cpp/udp:client",
+        "//client/cpp/udp/socket",
         "//core/pkg/transport/grpc:api_grpc",
         "//freighter/cpp:freighter",
         "//freighter/cpp/grpc",
+        "//freighter/cpp/grpc:keepalive",
         "//x/cpp/env",
         "//x/cpp/errors",
         "//x/cpp/json",
@@ -81,6 +85,7 @@ cc_test(
     deps = [
         "//client/cpp:synnax",
         "//core/pkg/transport/grpc:api_grpc",
+        "//freighter/cpp/grpc",
         "//freighter/cpp/grpc/testutil:server",
         "//freighter/cpp/grpc/testutil:service_grpc",
         "//x/cpp/defer",
@@ -88,6 +93,9 @@ cc_test(
         "//x/cpp/fs",
         "//x/cpp/json",
         "//x/cpp/testutil",
+        "@abseil-cpp//absl/log:log_entry",
+        "@abseil-cpp//absl/log:log_sink",
+        "@abseil-cpp//absl/log:log_sink_registry",
         "@googletest//:gtest_main",
     ],
 )
