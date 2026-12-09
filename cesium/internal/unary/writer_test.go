@@ -1494,6 +1494,86 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					},
 				)
 				Specify(
+					"End of a domain whose last write holds samples that the index "+
+						"does not stamp",
+					func(ctx SpecContext) {
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11),
+						)).To(Succeed())
+						w := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						a := telem.NewAlignment(5, 0)
+						MustSucceed2(w.AppendAtUnless(
+							telem.NewSeries([]int64{0, 1, 2}),
+							a,
+							0,
+							nil,
+						))
+						Expect(w.EndDomainUnless(ctx, nil)).Error().
+							To(MatchError(index.ErrDiscontinuous))
+						Expect(dataDB.WriteCursor(10 * telem.SecondTS)).
+							To(Equal(a.AddSamples(3)))
+						Expect(MustSucceed(
+							ReadUnary(ctx, dataDB, telem.TimeRangeMax),
+						).Count()).To(Equal(0))
+					},
+				)
+				Specify(
+					"Restart over the samples of another holder after a write of the "+
+						"writer, at the next position of the domain",
+					func(ctx SpecContext) {
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11, 12),
+						)).To(Succeed())
+						w1 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						w2 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						a := telem.NewAlignment(5, 0)
+						MustSucceed2(w2.WriteAtUnless(
+							telem.NewSeries([]int64{100}),
+							a,
+							0,
+							nil,
+						))
+						MustSucceed2(w1.WriteAtUnless(
+							telem.NewSeries([]int64{110}),
+							a.AddSamples(1),
+							0,
+							nil,
+						))
+						Expect(MustSucceed2(w2.RestartAtUnless(
+							ctx,
+							11*telem.SecondTS,
+							telem.NewSeries([]int64{120}),
+							telem.NewAlignment(6, 1),
+							0,
+							nil,
+						))).To(Equal(a.AddSamples(2)))
+						Expect(
+							MustSucceed(w1.Commit(ctx)),
+						).To(Equal(12*telem.SecondTS + 1))
+						f := MustSucceed(ReadUnary(ctx, dataDB, telem.TimeRangeMax))
+						var values []int64
+						for s := range f.Series() {
+							values = append(values, s.Unmarshal[int64]()...)
+						}
+						Expect(values).To(Equal([]int64{100, 110, 120}))
+					},
+				)
+				Specify(
 					"Restart past a gap after one sample at a stamp that no index "+
 						"domain holds",
 					func(ctx SpecContext) {
@@ -2792,6 +2872,52 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								(10 * telem.SecondTS).Range(11*telem.SecondTS),
 							))).To(BeTrue())
 						},
+					)
+					DescribeTable(
+						"Commit of the samples before the last write",
+						func(ctx SpecContext, held bool, stored []telem.TimeStamp) {
+							w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+							)
+							MustSucceed2(
+								w.WriteUnless(telem.NewSeriesSecondsTSV(12), nil),
+							)
+							called := false
+							Expect(w.CommitBeforeLastWriteUnless(
+								ctx,
+								func(channel.Key) bool { return held },
+								func() error {
+									called = true
+									return nil
+								},
+							)).To(Equal(held))
+							Expect(called).To(Equal(!held))
+							f := MustSucceed(ReadUnary(ctx, db, telem.TimeRangeMax))
+							var stamps []telem.TimeStamp
+							for s := range f.Series() {
+								stamps = append(
+									stamps,
+									s.Unmarshal[telem.TimeStamp]()...)
+							}
+							Expect(stamps).To(Equal(stored))
+							Expect(
+								MustSucceed(w.Commit(ctx)),
+							).To(Equal(12*telem.SecondTS + 1))
+							Expect(w.Close()).To(Succeed())
+						},
+						Entry(
+							"when skip does not hold the channel",
+							false,
+							[]telem.TimeStamp{10 * telem.SecondTS, 11 * telem.SecondTS},
+						),
+						Entry(
+							"when skip holds the channel",
+							true,
+							[]telem.TimeStamp(nil),
+						),
 					)
 					Specify(
 						"Held commit of a series written after a commit at the "+
