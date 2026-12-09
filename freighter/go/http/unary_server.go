@@ -322,7 +322,7 @@ func (s *unaryServer[RQ, RS]) ServeHTTP(w nethttp.ResponseWriter, r *nethttp.Req
 		w.WriteHeader(nethttp.StatusUnsupportedMediaType)
 		return
 	}
-	encoder, ok := s.negotiateEncoder(r.Header.Get(headerAccept))
+	encoder, ok := s.negotiateEncoder(r.Header.Values(headerAccept))
 	if !ok {
 		w.WriteHeader(nethttp.StatusNotAcceptable)
 		return
@@ -479,7 +479,7 @@ func (s *unaryServer[RQ, RS]) writeHTTPError(
 	}
 }
 
-func (s *unaryServer[RQ, RS]) negotiateEncoder(accept string) (http.Encoder, bool) {
+func (s *unaryServer[RQ, RS]) negotiateEncoder(accept []string) (http.Encoder, bool) {
 	offers := lo.Map(s.responseEncoders, func(e http.Encoder, _ int) string {
 		return e.ContentType()
 	})
@@ -495,8 +495,8 @@ func (s *unaryServer[RQ, RS]) negotiateEncoder(accept string) (http.Encoder, boo
 // requestAcceptsGzip reports whether the Accept-Encoding of r accepts gzip. A request
 // without the header may come from a client that cannot decode gzip.
 func requestAcceptsGzip(r *nethttp.Request) bool {
-	header := r.Header.Get(headerAcceptEncoding)
-	return header != "" &&
+	header := r.Header.Values(headerAcceptEncoding)
+	return len(header) > 0 &&
 		http.Negotiate(
 			header,
 			[]string{gzipEncoding},
