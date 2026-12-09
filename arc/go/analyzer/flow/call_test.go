@@ -635,6 +635,15 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 				0.0 -> valve
 			}
 		}
+		sequence fill(limit f64) {
+			stage open {
+				pressure > limit => next
+			}
+			stage close {
+				0.0 -> valve
+			}
+		}
+		x := hotfire
 	`
 	channels := []symbol.Symbol{
 		{
@@ -651,6 +660,7 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 			ID:   3,
 		},
 		{Name: "valve", Kind: symbol.KindChannel, Type: types.Chan(types.F64()), ID: 4},
+		{Name: "q.s1", Kind: symbol.KindChannel, Type: types.Chan(types.F64()), ID: 5},
 	}
 	analyze := func(
 		bCtx SpecContext,
@@ -714,6 +724,38 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 				}
 			}
 		`),
+		Entry("the name of a top-level sequence", `start => monitor(hotfire)`),
+		Entry("a variable that names a copy of a sequence", `start => monitor(x)`),
+		Entry("a member of a variable", `start => watch(x.s2)`),
+		Entry("a call of a sequence with parameters", `start => monitor(fill(10.0))`),
+		Entry("the declaration of a variable", `
+			a := monitor(hotfire)
+			start => a
+		`),
+		Entry("a member of the parameter after an arrow", `
+			stage jump(hf sequence) {
+				skip => hf.s1
+			}
+			start => jump(hotfire)
+		`),
+		Entry("a member of a parameter as an argument", `
+			stage outer(r sequence) {
+				inline watch(r.s2)
+			}
+			start => outer(hotfire)
+		`),
+		Entry("the parameter after inline", `
+			stage again(r sequence) {
+				inline r
+			}
+			start => again(hotfire)
+		`),
+		Entry("a member of the parameter after inline", `
+			stage again(r sequence) {
+				inline r.s1
+			}
+			start => again(hotfire)
+		`),
 	)
 
 	DescribeTable("Invalid",
@@ -772,6 +814,43 @@ var _ = Describe("A stage or sequence as a parameter", func() {
 				t => next
 			}
 		`, "channel expected: t is not a channel"),
+		Entry(
+			"a variable that names a copy of a sequence, for a stage parameter",
+			`start => watch(x)`,
+			"invalid argument value: argument for parameter 'target' of stage 'watch' "+
+				"must be a stage",
+		),
+		Entry(
+			"a call of a sequence, for a stage parameter",
+			`start => watch(fill(10.0))`,
+			"invalid argument value: argument for parameter 'target' of stage 'watch' "+
+				"must be a stage",
+		),
+		Entry(
+			"a sequence with parameters and no call",
+			`start => monitor(fill)`,
+			"invalid transition target: fill has parameters",
+		),
+		Entry(
+			"a call of a sequence with a missing argument",
+			`start => monitor(fill())`,
+			"missing required argument: parameter 'limit' of sequence 'fill'",
+		),
+		Entry("a call of the parameter", `
+			stage bad(r sequence) {
+				start => r(1.0)
+			}
+		`, "not callable: 'r' names a parameter of a sequence and takes no arguments"),
+		Entry("a call of the parameter after inline", `
+			stage bad(r stage) {
+				inline r(1.0)
+			}
+		`, "not callable: 'r' names a parameter of a stage and takes no arguments"),
+		Entry("a channel at the path of a member of the parameter", `
+			stage bad(q sequence) {
+				start => q.s1
+			}
+		`, "member and channel share a name: q.s1 (parameter q)"),
 	)
 })
 

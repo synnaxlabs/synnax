@@ -837,10 +837,14 @@ func (s *Symbol) resolvePath(
 		keyword = n.KeywordSegment()
 	)
 	variable, tail, memberErr := s.copyVariable(ctx, n, opts)
+	param := s.BodyInput(n.Head)
 	switch {
+	case param != nil:
+		// Only a call knows the stage or sequence, so the call checks the member.
+		member = param
 	case memberErr != nil:
 	case variable != nil && tail != "":
-		member = variable.Target.bodyMember(tail)
+		member = variable.Target.BodyMember(tail)
 	case module != nil && !strings.Contains(n.Tail, "."):
 		member, memberErr = module.Resolve(ctx, n.Tail)
 	}
@@ -859,6 +863,9 @@ func (s *Symbol) resolvePath(
 				Path:     path,
 				Variable: strings.TrimSuffix(path, "."+tail),
 			}
+		}
+		if param != nil {
+			clash = &pathClashError{Path: path, Parameter: n.Head}
 		}
 		return nil, codes.PathClash.Mark(clash)
 	case member != nil:
@@ -962,8 +969,8 @@ func (s *Symbol) BodyMembers() []*Symbol {
 	return lo.Filter(s.children, func(c *Symbol, _ int) bool { return c.isNamedBody() })
 }
 
-// bodyMember returns the named stage or sequence at the dotted path under s, or nil.
-func (s *Symbol) bodyMember(path string) *Symbol {
+// BodyMember returns the named stage or sequence at the dotted path under s, or nil.
+func (s *Symbol) BodyMember(path string) *Symbol {
 	for segment := range strings.SplitSeq(path, ".") {
 		s = s.findChild(func(c *Symbol) bool {
 			return c.Name == segment && c.isNamedBody()

@@ -331,6 +331,67 @@ a == 1 => z`,
 				{{"main[arm[y].x]", "second"}, {"main[arm[z].x]", "first"}},
 			},
 		),
+		Entry("a sequence that a call passes with no name", `sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+stage monitor(hf sequence) {
+    b == 1 => hf
+}
+a == 1 => monitor(main)`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{{{"monitor"}}, {{"main", "first"}}, {{"main", "second"}}},
+		),
+		Entry("a sequence that a call passes with the name of the parameter",
+			`sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+y := main
+stage monitor(hf sequence) {
+    b == 1 => hf
+}
+a == 1 => monitor(main)
+a == 1 => y`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"main[y]", "first"}, {"monitor"}},
+				{{"main[y]", "first"}, {"main[hf]", "first"}},
+				{{"main[y]", "second"}, {"main[hf]", "second"}},
+			},
+		),
+		Entry("a sequence that each of two calls passes with the line of each call",
+			`sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+stage monitor(t chan u8, hf sequence) {
+    t == 1 => hf
+}
+a == 1 => monitor(b, main)
+a == 1 => monitor(go, main)`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"monitor[12]"}, {"monitor[13]"}},
+				{{"monitor[13]"}, {"main[monitor[12].hf]", "first"}},
+				{
+					{"main[monitor[12].hf]", "second"},
+					{"main[monitor[13].hf]", "first"},
+				},
+			},
+		),
 		Entry("one line that exits and comes back", `sequence main {
     stage first {
         go == 1 => abort

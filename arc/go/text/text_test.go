@@ -12984,5 +12984,323 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				start => main
 			`, "t)"),
 		)
+
+		const hotfire = `
+			stage high_level_monitor(hf sequence) {
+				pressure > 80.0 => hf.s1
+				pressure > 90.0 => hf.s2
+			}
+			sequence hotfire {
+				stage s1 {
+					1.0 -> valve
+				}
+				stage s2 {
+					0.0 -> valve
+				}
+			}
+		`
+
+		It("Should give the call one copy of a sequence that it passes by name", func(
+			ctx SpecContext,
+		) {
+			inter := analyze(ctx, hotfire+`start => high_level_monitor(hotfire)`)
+			owned := findTopLevelScope(inter, "hf")
+			Expect(owned.Activations).To(HaveLen(2))
+			Expect(owned.Activations[0].Path).To(Equal([]string{"s1"}))
+			Expect(owned.Activations[1].Path).To(Equal([]string{"s2"}))
+			Expect(owned.Liveness).To(Equal(ir.LivenessGated))
+			Expect(copiesOf(inter, "$hf_")).To(HaveLen(1))
+			holder := findTopLevelScope(inter, "high_level_monitor")
+			Expect(holder.Transitions).To(HaveLen(2))
+			for i, t := range holder.Transitions {
+				Expect(t.Target.Variant).To(Equal(ir.ExitTarget{}))
+				Expect(t.On).To(Equal(owned.Activations[i].On))
+			}
+		})
+
+		It("Should give each call its own copy", func(ctx SpecContext) {
+			inter := analyze(ctx, hotfire+`
+				start => high_level_monitor(hotfire)
+				abort_cmd => high_level_monitor(hotfire)
+			`)
+			Expect(copiesOf(inter, "$hf_")).To(HaveLen(2))
+			Expect(findTopLevelScope(inter, "$hf_0").Activations).To(HaveLen(2))
+			Expect(findTopLevelScope(inter, "$hf_1").Activations).To(HaveLen(2))
+		})
+
+		It("Should start the variable that a call passes", func(ctx SpecContext) {
+			inter := analyze(ctx, hotfire+`
+				x := hotfire
+				start => high_level_monitor(x)
+			`)
+			Expect(copiesOf(inter, "$hf_")).To(BeEmpty())
+			started := findTopLevelScope(inter, "x")
+			Expect(started.Activations).To(HaveLen(2))
+			Expect(started.Activations[0].Path).To(Equal([]string{"s1"}))
+			Expect(
+				findTopLevelScope(inter, "high_level_monitor").Transitions,
+			).To(HaveLen(2))
+		})
+
+		It("Should start a member of a variable that a call passes", func(
+			ctx SpecContext,
+		) {
+			inter := analyze(ctx, watch+hotfire+`
+				x := hotfire
+				start => watch(x.s2)
+			`)
+			started := findTopLevelScope(inter, "x")
+			Expect(started.Activations).To(HaveLen(1))
+			Expect(started.Activations[0].Path).To(Equal([]string{"s2"}))
+		})
+
+		It("Should start the whole copy for the name of the parameter", func(
+			ctx SpecContext,
+		) {
+			inter := analyze(
+				ctx,
+				watch+declaration+`start => monitor(main(50.0, valve))`,
+			)
+			owned := findTopLevelScope(inter, "run")
+			Expect(owned.Activations).To(HaveLen(1))
+			Expect(owned.Activations[0].Path).To(BeEmpty())
+			written := lo.FlatMap(
+				nodesOf(inter, owned),
+				func(n ir.Node, _ int) []uint32 {
+					return lo.Keys(n.Channels.Write)
+				},
+			)
+			Expect(written).To(ContainElement(uint32(103)))
+		})
+
+		It("Should give a parameter that a call passes on the same copy", func(
+			ctx SpecContext,
+		) {
+			inter := analyze(ctx, hotfire+`
+				stage outer(run sequence) {
+					inline high_level_monitor(run)
+				}
+				start => outer(hotfire)
+			`)
+			Expect(copiesOf(inter, "$hotfire_")).To(BeEmpty())
+			Expect(findTopLevelScope(inter, "run").Activations).To(HaveLen(2))
+			Expect(findTopLevelScope(inter, "outer").Transitions).To(HaveLen(2))
+		})
+
+		DescribeTable("Should run a new copy in place for the parameter after inline",
+			func(ctx SpecContext, line string, start ...string) {
+				inter := analyze(ctx, hotfire+`
+					stage again(run sequence) {
+						`+line+`
+					}
+					start => again(hotfire)
+				`)
+				holder := findTopLevelScope(inter, "again")
+				inPlace := copiesOf(ir.IR{Root: holder}, "$hotfire_")
+				Expect(inPlace).To(HaveLen(1))
+				Expect(inPlace[0].Start).To(HaveExactElements(start))
+				Expect(findTopLevelScope(inter, "run").Activations).To(BeEmpty())
+			},
+			Entry("the parameter", `inline run`),
+			Entry("a member of the parameter", `inline run.s2`, "s2"),
+		)
+
+		It("Should allow a stage that runs its parameter in place at two depths", func(
+			ctx SpecContext,
+		) {
+			inter := analyze(ctx, `
+				stage wrap(p stage) {
+					inline p
+				}
+				stage leaf {
+					1.0 -> valve
+				}
+				stage mid {
+					inline wrap(leaf)
+				}
+				start => wrap(mid)
+			`)
+			Expect(copiesOf(inter, "$p_")).To(HaveLen(3))
+			mid := copiesOf(inter, "$mid_")
+			Expect(mid).To(HaveLen(1))
+			inner := copiesOf(ir.IR{Root: mid[0]}, "$wrap_")
+			Expect(inner).To(HaveLen(1))
+			Expect(copiesOf(ir.IR{Root: inner[0]}, "$leaf_")).To(HaveLen(1))
+		})
+
+		It("Should allow a body in place to exit to a call that runs it again", func(
+			ctx SpecContext,
+		) {
+			inter := analyze(ctx, `
+				x := again
+				stage wrap(p stage) {
+					inline p
+				}
+				stage again {
+					1.0 -> valve
+					abort_cmd => wrap(x)
+				}
+				start => wrap(x)
+			`)
+			Expect(copiesOf(inter, "$again_")).To(HaveLen(3))
+		})
+
+		It("Should allow a variable of a parameter in a stage at two depths", func(
+			ctx SpecContext,
+		) {
+			inter := analyze(ctx, `
+				stage wrap(p stage) {
+					y := hold(p)
+					abort_cmd => y
+				}
+				stage hold(q stage) {
+					inline q
+				}
+				stage mid {
+					inline wrap(leaf)
+				}
+				stage leaf {
+					1.0 -> valve
+				}
+				start => wrap(mid)
+			`)
+			Expect(copiesOf(inter, "$y_")).To(HaveLen(3))
+		})
+
+		DescribeTable(
+			"Should report what only a call shows, at the argument",
+			func(ctx SpecContext, source, code, message, at string) {
+				parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
+				_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+				errs := diagnostics.Errors()
+				Expect(errs).To(HaveLen(1), diagnostics.String())
+				Expect(string(errs[0].Code)).To(Equal(code))
+				Expect(errs[0].Message).To(Equal(message))
+				start := errs[0].Range.Start
+				line := strings.Split(source, "\n")[start.Line]
+				Expect(line[start.Character:]).To(HavePrefix(at))
+			},
+			Entry("a member that the sequence does not have", hotfire+`
+				stage bad(hf sequence) {
+					start => hf.nope
+				}
+				abort_cmd => bad(hotfire)
+			`, "E4011", "hotfire.nope does not exist", "hotfire)"),
+			Entry("a member that the body of a variable does not have", hotfire+`
+				stage bad(hf sequence) {
+					start => hf.nope
+				}
+				x := hotfire
+				abort_cmd => bad(x)
+			`, "E4011", "x.nope does not exist", "x)"),
+			Entry("a member of a step", `
+				stage bad(t stage) {
+					start => t.m
+				}
+				sequence main {
+					stage press {
+						inline bad(vent)
+					}
+					stage vent {
+						0.0 -> valve
+					}
+				}
+				abort_cmd => main
+			`, "E4011", "vent.m does not exist", "vent)"),
+			Entry("a step after inline", `
+				stage bad(t stage) {
+					inline t
+				}
+				sequence main {
+					stage press {
+						inline bad(vent)
+					}
+					stage vent {
+						0.0 -> valve
+					}
+				}
+				abort_cmd => main
+			`, "E5005", "invalid transition target: cannot inline 'vent', which is "+
+				"not declared at the top level or in a module", "vent)"),
+			Entry("a stage that passes itself", watch+`
+				stage loop {
+					inline watch(loop)
+				}
+				start => loop
+			`, "E3011", "circular function call: stage 'loop' cannot hold an inline "+
+				"copy of itself", "loop)"),
+			Entry(
+				"a sequence that a call owns and that exits back to the call",
+				hotfire+`
+				sequence run {
+					stage s1 {
+						abort_cmd => safe
+					}
+				}
+				stage safe {
+					start => high_level_monitor(run)
+				}
+				start => safe
+			`,
+				"E3011",
+				"circular function call: sequence 'run' cannot hold an inline "+
+					"copy of itself",
+				"run)",
+			),
+			Entry("a variable in a stage whose body exits back to the stage", `
+				stage a {
+					x := c
+					start => x
+				}
+				stage c {
+					abort_cmd => a
+				}
+				start => a
+			`, "E3011", "circular function call: stage 'c' cannot hold an inline copy "+
+				"of itself", "x := c"),
+			Entry("a stage that runs in place the variable that names it", `
+				x := c
+				stage wrap(p stage) {
+					inline p
+				}
+				stage c {
+					inline wrap(x)
+				}
+				start => x
+			`, "E3011", "circular function call: stage 'c' cannot hold an inline copy "+
+				"of itself", "x)"),
+			Entry("two variables whose stages run each other through a parameter", `
+				xc := c
+				xd := d
+				stage wrap(p stage) {
+					y := hold(p)
+					abort_cmd => y
+				}
+				stage hold(q stage) {
+					inline q
+				}
+				stage c {
+					inline wrap(xd)
+				}
+				stage d {
+					inline wrap(xc)
+				}
+				start => wrap(xc)
+			`, "E3011", "circular function call: stage 'hold' cannot hold an inline "+
+				"copy of itself", "y := hold(p)"),
+			Entry("two stages that exit to each other with a new copy each time", `
+				stage leaf {
+					1.0 -> valve
+				}
+				stage b(p stage) {
+					start => d(leaf)
+				}
+				stage d(q stage) {
+					abort_cmd => b(leaf)
+				}
+				start => b(leaf)
+			`, "E3011", "circular function call: stage 'd' cannot start itself with a "+
+				"different argument", "d(leaf)"),
+		)
 	})
 })

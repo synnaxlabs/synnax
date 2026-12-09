@@ -47,10 +47,15 @@ type pathClashError struct {
 	Module string
 	// Variable is the name of the variable whose body holds the member.
 	Variable string
+	// Parameter is the name of the parameter whose argument holds the member.
+	Parameter string
 }
 
 // Error implements the error interface.
 func (e *pathClashError) Error() string {
+	if e.Parameter != "" {
+		return fmt.Sprintf("%s (parameter %s)", e.Path, e.Parameter)
+	}
 	if e.Variable != "" {
 		return fmt.Sprintf("%s (variable %s)", e.Path, e.Variable)
 	}
@@ -59,6 +64,9 @@ func (e *pathClashError) Error() string {
 
 // GetHint implements the hint interface of diagnostics.
 func (e *pathClashError) GetHint() string {
+	if e.Parameter != "" {
+		return "rename the parameter, or rename the channel"
+	}
 	if e.Variable != "" {
 		return "rename the variable, or rename the channel"
 	}

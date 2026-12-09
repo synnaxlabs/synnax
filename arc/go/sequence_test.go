@@ -13084,5 +13084,168 @@ var _ = Describe("Sequence", func() {
 				    inline watch(t)
 				}`, `outer(s2)`),
 		)
+
+		Describe("A top-level stage or sequence as an argument", func() {
+			const monitor = `
+			stage monitor(hf sequence) {
+			    tank -> out_b
+			    gate == 1 => hf.s1
+			    gate == 2 => hf.s2
+			}
+			sequence hotfire(v chan u8) {
+			    stage s1 {
+			        1 -> v
+			    }
+			    stage s2 {
+			        2 -> v
+			    }
+			}`
+			// set ingests value on the u8 channel key and lets the program settle.
+			set := func(h *runtimeHarness, ctx SpecContext, key uint32, value uint8) {
+				h.Ingest(key, telem.NewSeriesV(value))
+				for range 5 {
+					advance(h, ctx, telem.Millisecond)
+				}
+			}
+
+			DescribeTable("Should start the sequence that a call passes at a member",
+				func(ctx SpecContext, source string) {
+					h := open(ctx, monitor+source)
+					trigger(h, ctx, startA)
+					level(h, ctx, 5)
+					out, _ := h.Flush()
+					Expect(written(out, outB)).To(BeTrue())
+					Expect(written(out, valveA)).To(BeFalse())
+
+					set(h, ctx, gate, 1)
+					out, _ = h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+				},
+				Entry("a call of a sequence", `
+				start_a == 1 => monitor(hotfire(valve_a))`),
+				Entry("a variable", `
+				x := hotfire(valve_a)
+				start_a == 1 => monitor(x)`),
+				Entry("a parameter that an inline call passes on", `
+				stage outer(run sequence) {
+				    inline monitor(run)
+				}
+				start_a == 1 => outer(hotfire(valve_a))`),
+			)
+
+			DescribeTable(
+				"Should end the stage on the line that starts its parameter, and move "+
+					"the same copy on the next start",
+				func(ctx SpecContext, source string) {
+					h := open(ctx, monitor+source)
+					trigger(h, ctx, startA)
+					set(h, ctx, gate, 1)
+					h.Flush()
+
+					level(h, ctx, 6)
+					out, _ := h.Flush()
+					Expect(written(out, outB)).To(BeFalse())
+
+					set(h, ctx, gate, 2)
+					out, _ = h.Flush()
+					Expect(written(out, valveA)).To(BeFalse())
+
+					trigger(h, ctx, startA)
+					set(h, ctx, gate, 2)
+					out, _ = h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(uint8(2)))
+				},
+				Entry("a call of a sequence", `
+				start_a == 1 => monitor(hotfire(valve_a))`),
+				Entry("a variable", `
+				x := hotfire(valve_a)
+				start_a == 1 => monitor(x)`),
+			)
+
+			It("Should give each call its own copy, and a variable its one copy", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, monitor+`
+				x := hotfire(valve_b)
+				start_a == 1 => monitor(hotfire(valve_a))
+				start_b == 1 => monitor(x)`)
+				trigger(h, ctx, startA)
+				set(h, ctx, gate, 1)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+				Expect(written(out, valveB)).To(BeFalse())
+
+				trigger(h, ctx, startB)
+				set(h, ctx, gate, 2)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveB)).To(Equal(uint8(2)))
+				Expect(written(out, valveA)).To(BeFalse())
+			})
+
+			It("Should start the whole copy for the name of the parameter", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, fill+`
+				stage begin(run sequence) {
+				    gate == 1 => run
+				}
+				start_a == 1 => begin(fill(10, valve_a))`)
+				trigger(h, ctx, startA)
+				out, _ := h.Flush()
+				Expect(written(out, valveA)).To(BeFalse())
+
+				trigger(h, ctx, gate)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				level(h, ctx, 15)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			})
+
+			DescribeTable(
+				"Should run a new copy in place for the parameter after inline",
+				func(ctx SpecContext, line string, first uint8) {
+					h := open(ctx, fill+`
+					stage again(run sequence) {
+					    `+line+`
+					}
+					start_a == 1 => again(fill(10, valve_a))`)
+					trigger(h, ctx, startA)
+					out, _ := h.Flush()
+					Expect(lastU8(out, valveA)).To(Equal(first))
+
+					level(h, ctx, 15)
+					out, _ = h.Flush()
+					if first == 1 {
+						Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+					}
+				},
+				Entry("the parameter", `inline run`, uint8(1)),
+				Entry("a member of the parameter", `inline run.close`, uint8(0)),
+			)
+
+			It("Should start a stage that a call passes to a stage parameter", func(
+				ctx SpecContext,
+			) {
+				h := open(ctx, `
+				stage watch(target stage) {
+				    gate == 1 => target
+				}
+				stage vent {
+				    0 -> valve_a
+				    tank -> out_a
+				}
+				start_a == 1 => watch(vent)`)
+				trigger(h, ctx, startA)
+				trigger(h, ctx, gate)
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+				level(h, ctx, 7)
+				out, _ = h.Flush()
+				Expect(lastF32(out, outA)).To(Equal(float32(7)))
+			})
+		})
 	})
 })

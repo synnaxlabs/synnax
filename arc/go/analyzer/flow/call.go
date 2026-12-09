@@ -225,6 +225,13 @@ func inlineTarget(
 	case parser.IFunctionContext:
 		target.Head, target.Tail = parser.FunctionNameParts(n)
 	}
+	if param := ctx.Scope.BodyInput(target.Head); param != nil {
+		// Only a call knows the stage or sequence, so the call checks the member.
+		if _, call := node.(parser.IFunctionContext); call {
+			ctx.Diagnostics.Add(notCallable(node, param, target.Head))
+		}
+		return nil
+	}
 	variable, path, err := ctx.Scope.CopyVariable(ctx, target)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, node))
@@ -286,6 +293,14 @@ func notCallable(
 	sym *symbol.Symbol,
 	name string,
 ) diagnostics.Diagnostic {
+	if sym.IsBodyInput() {
+		return codes.NotCallable.Atf(
+			node,
+			"'%s' names a parameter of a %s and takes no arguments",
+			name,
+			sym.Type,
+		)
+	}
 	if !sym.NamesBodyCopy() {
 		return codes.NotCallable.Atf(node, "%s is not a function", name)
 	}
@@ -370,12 +385,24 @@ func checkPassedBody[T antlr.ParserRuleContext](
 	param types.Param,
 	arg symbol.Argument,
 ) bool {
-	var passed types.Type
-	if n := parser.ExpressionName(arg.Expr); n.Head != "" {
+	var (
+		passed types.Type
+		before = len(*ctx.Diagnostics)
+	)
+	if body := AnalyzeBodyCopy(ctx.Child(arg.Expr)); body != nil {
+		if len(*ctx.Diagnostics) > before {
+			return false
+		}
+		passed = body.Type
+	} else if n := parser.ExpressionName(arg.Expr); n.Head != "" {
 		sym, err := ctx.Scope.ResolveName(ctx, n)
 		if err != nil {
 			ctx.Diagnostics.Add(diagnostics.Error(err, arg.AST))
 			return false
+		}
+		if sym.IsBodyInput() && n.Tail != "" {
+			// Only a call knows the stage or sequence, so the call checks the member.
+			return true
 		}
 		passed = sym.Type
 	}
