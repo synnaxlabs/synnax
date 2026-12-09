@@ -478,6 +478,16 @@ func (c *Codec) panicIfNotUpdated(opName string) {
 	}
 }
 
+// encodeState returns the newest state. It panics when UpdateDecodeOnly made the
+// state, since such a state has no types to encode with.
+func (c *Codec) encodeState() *state {
+	s := c.mu.states[c.mu.seqNum]
+	if s.decodeOnly {
+		panic("framer codec: Encode called on a state from UpdateDecodeOnly")
+	}
+	return s
+}
+
 // mergeable returns true when s2 can join s1 in one series: both have the same clock,
 // data type, and alignment multiple, and s2 starts at the alignment where s1 ends. A
 // type with no density never merges, since its alignment bounds cannot be computed.
@@ -644,10 +654,7 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 	c.processUpdates()
 	c.panicIfNotUpdated("Encode")
 	c.prune(c.mu.seqNum)
-	currState := c.mu.states[c.mu.seqNum]
-	if currState.decodeOnly {
-		panic("framer codec: Encode called on a state from UpdateDecodeOnly")
-	}
+	currState := c.encodeState()
 	diff := c.sortSeries(src, currState)
 	mergedSeries := c.mergeContiguousSeries(
 		c.encodeSorter.keys,
