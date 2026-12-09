@@ -25,12 +25,10 @@ export type Track = z.infer<typeof trackZ>;
 export const tracksZ = z.record(z.string(), trackZ);
 export type Tracks = z.infer<typeof tracksZ>;
 
-/** The key of the range strip's track. */
-export const STRIP_KEY = "range-strip";
-
-// An axis sits next to the plot, and the strip sits outside the top axes.
-const AXIS_ORDER = 1;
-const STRIP_ORDER = 3;
+/** The order of an axis track, next to the plot. */
+export const AXIS_ORDER = 1;
+/** The order of a range strip track, outside the axes on its side. */
+export const STRIP_ORDER = 3;
 
 // A size that shrinks by this many pixels or fewer keeps its track, so the plot does
 // not move each time a tick label narrows.
@@ -73,18 +71,25 @@ export interface Axis {
   label: number;
 }
 
-export interface LayoutProps {
+/** The height that one range strip takes above the plot, in pixels. */
+export interface Strip {
+  /** The key of the strip's track. */
+  key: string;
+  size: number;
+}
+
+export interface PlaceProps {
   /** The axes, in the order the grid places axes that share a side. */
   axes: Axis[];
-  /** The height of the range strip, or undefined when the plot has none. */
-  strip?: number;
+  /** The range strips, each outside the top axes. */
+  strips?: Strip[];
   /** The box that holds the plot and its tracks. */
   container: box.Box;
   /** The tracks of the last layout. */
   prev: Tracks;
 }
 
-export interface Layout {
+export interface Placement {
   tracks: Tracks;
   plot: box.Box;
 }
@@ -93,10 +98,15 @@ const isX = (loc: location.Outer): boolean => loc === "top" || loc === "bottom";
 
 /**
  * @returns the tracks beside the plot and the box of the plot. Tick sizes and x axis
- * label sizes settle against the last layout. A y axis label and the strip take their
+ * label sizes settle against the last layout. A y axis label and a strip take their
  * size at once, as their text and lanes change only on an edit or a new range.
  */
-export const layout = ({ axes, strip, container, prev }: LayoutProps): Layout => {
+export const place = ({
+  axes,
+  strips = [],
+  container,
+  prev,
+}: PlaceProps): Placement => {
   const tracks: Tracks = {};
   axes.forEach(({ key, loc, ticks: nextTicks, label: nextLabel }) => {
     const p = prev[key];
@@ -104,14 +114,8 @@ export const layout = ({ axes, strip, container, prev }: LayoutProps): Layout =>
     const label = isX(loc) ? settle(p?.label, nextLabel) : nextLabel;
     tracks[key] = { key, loc, order: AXIS_ORDER, size: ticks + label, ticks, label };
   });
-  if (strip != null)
-    tracks[STRIP_KEY] = {
-      key: STRIP_KEY,
-      loc: "top",
-      order: STRIP_ORDER,
-      size: strip,
-      ticks: 0,
-      label: 0,
-    };
+  strips.forEach(({ key, size }) => {
+    tracks[key] = { key, loc: "top", order: STRIP_ORDER, size, ticks: 0, label: 0 };
+  });
   return { tracks, plot: grid.visualizationBox(tracks, container) };
 };

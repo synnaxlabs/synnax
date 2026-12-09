@@ -89,6 +89,24 @@ describe("line plot render counts", () => {
     },
   );
 
+  it("should settle after a track changes, then draw no frame over 60 idle frames", async () => {
+    const m = await mount(1);
+    const plot = m.stack.driver.find<lineplot.LinePlot>(m.plot.path);
+    const before = plot.state.tracks;
+    m.stack.driver.update([...m.plot.path, "x1", "y1"], lineplot.YAxis.TYPE, {
+      location: "left",
+      label: "Pressure",
+    });
+    m.frame(5);
+    expect(plot.state.tracks).not.toEqual(before);
+    m.stats();
+    m.frame(60);
+    const { frames, idleFrames } = m.stats();
+    expect(frames).toHaveLength(0);
+    expect(idleFrames).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it.each(LINE_COUNTS)(
     "should upload only the edge segments in a static frame with %i lines",
     async (lines) => {

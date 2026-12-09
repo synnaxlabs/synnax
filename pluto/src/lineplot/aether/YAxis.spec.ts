@@ -81,7 +81,7 @@ const frame = (m: Mount, canvases: render.CanvasVariant[]): lineplot.XAxisLayout
   const x = m.xAxis;
   const region = box.construct(0, 0, 800, 600);
   const layout = x.layout({
-    grid: {},
+    tracks: {},
     plot: region,
     viewport: box.DECIMAL,
     container: region,
@@ -165,7 +165,7 @@ describe("YAxis", () => {
   describe("layout", () => {
     const REGION = box.construct(0, 0, 800, 600);
     const ctx = (canvases: render.CanvasVariant[]): lineplot.YAxisLayoutContext => ({
-      grid: {},
+      tracks: {},
       plot: REGION,
       viewport: box.DECIMAL,
       container: REGION,
@@ -190,12 +190,17 @@ describe("YAxis", () => {
       expect(m.axis.layout(ctx(["upper2d"])).children).toHaveLength(0);
     });
 
-    it("should store the size of its ticks only after it draws", () => {
-      const m = mount();
-      m.axis.layout(ctx(["lower2d"]));
-      expect(m.axis.state.size).toBe(0);
-      canvasTest.frame(m.axis, ctx(["lower2d"]));
-      expect(m.axis.state.size).toBeGreaterThan(0);
+    it("should size its track from the ticks it lays out and its label", () => {
+      const m = mount({ axis: { label: "Pressure" } });
+      const sizes = m.axis.sizes(m.axis.layout(ctx(["lower2d"])).axis);
+      expect(sizes).toEqual({
+        key: `${lineplot.YAxis.TYPE}-y1`,
+        loc: "left",
+        ticks: expect.any(Number),
+        label: canvasTest.TEXT_HEIGHT + 9,
+      });
+      expect(sizes?.ticks).toBeGreaterThan(0);
+      expect(m.axis.sizes(m.axis.layout(ctx(["gl"])).axis)).toBeNull();
     });
 
     it("should lay out each y axis on its x axis, and only the lines that draw", () => {
@@ -767,7 +772,7 @@ describe("XAxis", () => {
       const plot = box.construct(0, 0, 800, 600);
       canvasTest.frame(x, {
         ...props(),
-        grid: {},
+        tracks: {},
         plot,
         container: plot,
         region: plot,

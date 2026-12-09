@@ -52,10 +52,20 @@ import { grid } from "@/vis/grid";
 
 type HTMLDivProps = DetailedHTMLProps<HTMLAttributes<HTMLDivElement>, HTMLDivElement>;
 
+/**
+ * A region of the plot frame. An entry with no size is the track of an axis or a range
+ * strip, which the plot sizes. An entry with a size sits outside those tracks.
+ */
+export interface GridEntry extends Omit<grid.Region, "size"> {
+  size?: number;
+}
+
 export interface ContextValue {
   id: string;
-  setGridEntry: (meta: grid.Region) => void;
+  setGridEntry: (meta: GridEntry) => void;
   removeGridEntry: (key: string) => void;
+  /** @returns the track that the plot sized for key in its last frame, if any. */
+  track: (key: string) => lineplot.frame.Track | undefined;
   setLine: (meta: LineSpec) => void;
   removeLine: (key: string) => void;
   lines: LineSpec[];
@@ -112,7 +122,7 @@ export const useViewport = (handle: Viewport.UseHandler, component: string): voi
   useEffect(() => addViewportHandler(handle), [addViewportHandler, handle]);
 };
 
-export const useGridEntry = (meta: grid.Region, component: string): CSSProperties => {
+export const useGridEntry = (meta: GridEntry, component: string): CSSProperties => {
   const { setGridEntry, removeGridEntry } = useContext(component);
   const { key } = meta;
   useEffectCompare(
@@ -253,7 +263,6 @@ export const Frame = ({
     initialState: {
       container: box.ZERO,
       viewport: box.DECIMAL,
-      grid: {},
       openBreaks: initialOpenBreaks,
       ...memoProps,
     },
@@ -263,13 +272,26 @@ export const Frame = ({
       if (next.open !== open || next.closed !== closed) onBreakCountsChange?.(next);
     },
   });
-  const { grid, loading, fetching, breaks, openBreaks } = state;
+  const { tracks, loading, fetching, breaks, openBreaks } = state;
+  const [entries, setEntries] = useState<Record<string, GridEntry>>({});
+  const [region, setRegion] = useState<box.Box>(box.ZERO);
 
   // One resize handler serves the container and the plotting region. The container
   // resizes only when the plotting region does, so this saves an observer.
-  const handleResize = (container: box.Box) => {
-    if (visible) setState((prev) => ({ ...prev, container }));
+  const handleResize = (next: box.Box) => {
+    if (visible) setRegion(next);
   };
+
+  // The plot sizes the tracks inside the container: the frame less the entries that
+  // main sizes, such as the title.
+  const container = containerOf(region, entries);
+  useEffectCompare(
+    () => setState((prev) => ({ ...prev, container })),
+    ([a], [b]) => box.equals(a, b),
+    [container],
+  );
+  const tracksRef = useSyncedRef(tracks);
+  const track = (key: string) => tracksRef.current[key];
 
   const regionRef = Canvas.useRegion(handleResize, { debounce });
   const pointerRef = Canvas.usePointer(path, tracksPointer);
@@ -440,18 +462,14 @@ export const Frame = ({
     }, "Failed to open a break");
   };
 
-  const setGridEntry = (meta: grid.Region) => {
-    setState((prev) => ({
-      ...prev,
-      grid: { ...prev.grid, [meta.key]: meta },
-    }));
-  };
+  const setGridEntry = (meta: GridEntry) =>
+    setEntries((prev) => ({ ...prev, [meta.key]: meta }));
 
   const removeGridEntry = (key: string) =>
-    setState((prev) => {
-      const grid = { ...prev.grid };
-      delete grid[key];
-      return { ...prev, grid };
+    setEntries((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
     });
 
   const setLine = (meta: LineSpec) => {
@@ -461,7 +479,7 @@ export const Frame = ({
   const removeLine = (key: string) =>
     setLines((prev) => prev.filter(({ key: k }) => k !== key));
 
-  const cssGrid = buildPlotGrid(grid);
+  const cssGrid = buildPlotGrid(sizeEntries(entries, tracks));
 
   const frameStyle = { ...style, ...cssGrid };
 
@@ -506,6 +524,7 @@ export const Frame = ({
     lines,
     setGridEntry,
     removeGridEntry,
+    track,
     setLine,
     removeLine,
     setViewport,
@@ -538,6 +557,33 @@ export const Frame = ({
       </Context>
     </div>
   );
+};
+
+// containerOf returns the box inside the entries of the frame that main sizes.
+const containerOf = (frame: box.Box, entries: Record<string, GridEntry>): box.Box => {
+  if (box.areaIsZero(frame)) return box.ZERO;
+  const sized: grid.Grid = {};
+  Object.values(entries).forEach(({ size, ...rest }) => {
+    if (size != null) sized[rest.key] = { ...rest, size };
+  });
+  return grid.visualizationBox(sized, frame);
+};
+
+// sizeEntries returns the regions of the frame: each entry with its size, or with the
+// size of its track. The tracks come first, in the order that the plot placed them, so
+// main and the plot order the tracks on one side the same way.
+const sizeEntries = (
+  entries: Record<string, GridEntry>,
+  tracks: lineplot.frame.Tracks,
+): grid.Grid => {
+  const g: grid.Grid = {};
+  const add = (e: GridEntry | undefined): void => {
+    if (e == null || e.key in g) return;
+    g[e.key] = { ...e, size: e.size ?? tracks[e.key]?.size ?? 0 };
+  };
+  Object.keys(tracks).forEach((key) => add(entries[key]));
+  Object.values(entries).forEach(add);
+  return g;
 };
 
 const regionsSize = (loc: location.Outer, g: grid.Grid): string =>

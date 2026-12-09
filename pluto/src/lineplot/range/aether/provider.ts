@@ -43,8 +43,6 @@ export const providerStateZ = z.object({
   menuOpen: z.boolean().default(false),
   hovered: selectedStateZ.or(z.null()),
   count: z.number(),
-  /** The strip's height in pixels, or 0 when no range is in view. */
-  height: z.number().default(0),
 });
 export type ProviderState = z.infer<typeof providerStateZ>;
 
@@ -293,7 +291,7 @@ export class Provider
 
   afterDraw(layout: Layout, hit: Hit | null): void {
     const { internal: i } = this;
-    const { props, windows, count, height } = layout;
+    const { props, windows, count } = layout;
     const { coordinates, timeRange, newest } = props;
     i.windows = windows;
     const ranges = i.retrieve.value;
@@ -338,8 +336,7 @@ export class Provider
     if (hoveredState != null) this.setState((s) => ({ ...s, hovered: hoveredState }));
     else if (shown != null && !menuOpen)
       this.setState((s) => ({ ...s, hovered: null }));
-    if (this.state.count !== count || this.state.height !== height)
-      this.setState((s) => ({ ...s, count, height }));
+    if (this.state.count !== count) this.setState((s) => ({ ...s, count }));
   }
 
   // hovered returns the bar that the strip draws as hovered: the held bar while the

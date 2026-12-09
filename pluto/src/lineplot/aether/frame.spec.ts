@@ -58,12 +58,12 @@ describe("lineplot.frame", () => {
     });
   });
 
-  describe("layout", () => {
+  describe("place", () => {
     const y1: lineplot.frame.Axis = { key: "y-1", loc: "left", ticks: 30, label: 19 };
     const x1: lineplot.frame.Axis = { key: "x-1", loc: "bottom", ticks: 20, label: 25 };
 
     it("should give each axis a track of its tick and label sizes", () => {
-      const { tracks } = frame.layout({
+      const { tracks } = frame.place({
         axes: [y1, x1],
         container: CONTAINER,
         prev: {},
@@ -80,17 +80,17 @@ describe("lineplot.frame", () => {
     });
 
     it("should place the plot inside the tracks", () => {
-      const { plot } = frame.layout({ axes: [y1, x1], container: CONTAINER, prev: {} });
+      const { plot } = frame.place({ axes: [y1, x1], container: CONTAINER, prev: {} });
       expect(plot).toEqual(box.construct({ x: 59, y: 20 }, 351, 255));
     });
 
     it("should keep a tick size that shrinks by 7 pixels or fewer", () => {
-      const { tracks: prev } = frame.layout({
+      const { tracks: prev } = frame.place({
         axes: [y1],
         container: CONTAINER,
         prev: {},
       });
-      const { tracks } = frame.layout({
+      const { tracks } = frame.place({
         axes: [{ ...y1, ticks: 24 }],
         container: CONTAINER,
         prev,
@@ -100,12 +100,12 @@ describe("lineplot.frame", () => {
     });
 
     it("should keep an x axis label size that shrinks by 7 pixels or fewer", () => {
-      const { tracks: prev } = frame.layout({
+      const { tracks: prev } = frame.place({
         axes: [x1],
         container: CONTAINER,
         prev: {},
       });
-      const { tracks } = frame.layout({
+      const { tracks } = frame.place({
         axes: [{ ...x1, label: 20 }],
         container: CONTAINER,
         prev,
@@ -114,12 +114,12 @@ describe("lineplot.frame", () => {
     });
 
     it("should shrink a y axis label at once", () => {
-      const { tracks: prev } = frame.layout({
+      const { tracks: prev } = frame.place({
         axes: [y1],
         container: CONTAINER,
         prev: {},
       });
-      const { tracks } = frame.layout({
+      const { tracks } = frame.place({
         axes: [{ ...y1, label: 15 }],
         container: CONTAINER,
         prev,
@@ -128,37 +128,46 @@ describe("lineplot.frame", () => {
       expect(tracks["y-1"].size).toBe(45);
     });
 
-    it("should place the strip outside the top axes", () => {
+    it("should place each strip outside the top axes", () => {
       const x2: lineplot.frame.Axis = { key: "x-2", loc: "top", ticks: 20, label: 0 };
-      const { tracks, plot } = frame.layout({
+      const { tracks, plot } = frame.place({
         axes: [x2],
-        strip: 26,
+        strips: [{ key: "strip-1", size: 26 }],
         container: CONTAINER,
         prev: {},
       });
-      expect(tracks[frame.STRIP_KEY]).toMatchObject({ loc: "top", size: 26 });
-      expect(tracks[frame.STRIP_KEY].order).toBeGreaterThan(tracks["x-2"].order);
+      expect(tracks["strip-1"]).toMatchObject({ loc: "top", size: 26 });
+      expect(tracks["strip-1"].order).toBeGreaterThan(tracks["x-2"].order);
       expect(box.top(plot)).toBe(box.top(CONTAINER) + 46);
     });
 
     it("should give a strip with no lanes a track of no size", () => {
-      const { tracks } = frame.layout({
+      const { tracks } = frame.place({
         axes: [],
-        strip: 0,
+        strips: [{ key: "strip-1", size: 0 }],
         container: CONTAINER,
         prev: {},
       });
-      expect(tracks[frame.STRIP_KEY].size).toBe(0);
+      expect(tracks["strip-1"].size).toBe(0);
     });
 
-    it("should give a plot with no strip no strip track", () => {
-      const { tracks } = frame.layout({ axes: [x1], container: CONTAINER, prev: {} });
-      expect(tracks[frame.STRIP_KEY]).toBeUndefined();
+    it("should give each strip a track of its own", () => {
+      const { tracks, plot } = frame.place({
+        axes: [],
+        strips: [
+          { key: "strip-1", size: 26 },
+          { key: "strip-2", size: 10 },
+        ],
+        container: CONTAINER,
+        prev: {},
+      });
+      expect(Object.keys(tracks)).toEqual(["strip-1", "strip-2"]);
+      expect(box.top(plot)).toBe(box.top(CONTAINER) + 36);
     });
 
     it("should keep the order of axes that share a side", () => {
       const y2: lineplot.frame.Axis = { key: "y-2", loc: "left", ticks: 20, label: 0 };
-      const { tracks } = frame.layout({
+      const { tracks } = frame.place({
         axes: [y1, y2],
         container: CONTAINER,
         prev: {},
@@ -167,12 +176,12 @@ describe("lineplot.frame", () => {
     });
 
     it("should drop the track of an axis that is gone", () => {
-      const { tracks: prev } = frame.layout({
+      const { tracks: prev } = frame.place({
         axes: [y1, x1],
         container: CONTAINER,
         prev: {},
       });
-      const { tracks } = frame.layout({ axes: [x1], container: CONTAINER, prev });
+      const { tracks } = frame.place({ axes: [x1], container: CONTAINER, prev });
       expect(tracks["y-1"]).toBeUndefined();
     });
   });

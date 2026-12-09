@@ -65,9 +65,9 @@ const UPPER = ["upper2d"] as const;
 const pointers = new WeakMap<range.Provider, xy.XY | null>();
 
 // draw runs one frame of provider with its pointer.
-const draw = (provider: range.Provider, props: range.ProviderProps): void => {
+const draw = (provider: range.Provider, props: range.ProviderProps): range.Layout => {
   const pointer = pointers.get(provider) ?? null;
-  canvasTest.frame(provider, { ...props, canvases: UPPER, pointer }, pointer);
+  return canvasTest.frame(provider, { ...props, canvases: UPPER, pointer }, pointer);
 };
 
 interface Mounted {
@@ -113,15 +113,15 @@ const createAnchor = (anchors: TimeRange = ANCHORS): TimeStamp =>
 // runner.
 const pollDrawn = <T>(draw: () => T) => expect.poll(draw, { timeout: 10_000 });
 
-const pollRendered = (
-  provider: range.Provider,
-  props: range.ProviderProps,
-  field: "count" | "height" = "count",
-) =>
+const pollRendered = (provider: range.Provider, props: range.ProviderProps) =>
   pollDrawn(() => {
     draw(provider, props);
-    return provider.state[field];
+    return provider.state.count;
   });
+
+// pollHeight draws until the strip takes height.
+const pollHeight = (provider: range.Provider, props: range.ProviderProps) =>
+  pollDrawn(() => draw(provider, props).height);
 
 /** Creates the ranges, and deletes them once the test finishes. */
 const create = async (ranges: rangerClient.New[]): Promise<rangerClient.Range[]> => {
@@ -210,7 +210,7 @@ describe("Provider", () => {
     ]);
     const { provider, point } = mount();
     const props = renderProps(new TimeRange(start, start.add(TimeSpan.seconds(10))));
-    await pollRendered(provider, props, "height").toEqual(72);
+    await pollHeight(provider, props).toEqual(72);
     // The 2 to 6 second range holds the middle lane, from 46 to 26 px above the plot.
     point({ x: 300, y: -36 });
     draw(provider, props);
@@ -284,10 +284,8 @@ describe("Provider", () => {
       draw(provider, renderProps(bounds, shown));
       return provider.state.count;
     }).toEqual(3);
-    draw(provider, renderProps(bounds));
-    expect(provider.state.height).toEqual(28);
-    draw(provider, renderProps(bounds, shown));
-    expect(provider.state.height).toEqual(28);
+    expect(draw(provider, renderProps(bounds)).height).toEqual(28);
+    expect(draw(provider, renderProps(bounds, shown)).height).toEqual(28);
   });
 
   it("draws no bar for a range with no color", async () => {
@@ -373,7 +371,7 @@ describe("Provider", () => {
     ]);
     const { provider, point } = mount();
     const props = renderProps(new TimeRange(start, start.add(TimeSpan.seconds(30))));
-    await pollRendered(provider, props, "height").toEqual(72);
+    await pollHeight(provider, props).toEqual(72);
     // The 5 to 10 second range holds the third lane, from 24 to 4 px above the plot.
     point({ x: 250, y: -14 });
     draw(provider, props);
@@ -391,7 +389,7 @@ describe("Provider", () => {
     ]);
     const { provider, point } = mount();
     const props = renderProps(new TimeRange(start, start.add(TimeSpan.seconds(10))));
-    await pollRendered(provider, props, "height").toEqual(84);
+    await pollHeight(provider, props).toEqual(84);
     // The innermost range holds the last thin lane, from 8 to 4 px above the plot.
     point({ x: 500, y: -6 });
     draw(provider, props);

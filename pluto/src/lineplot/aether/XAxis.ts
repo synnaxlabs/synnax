@@ -27,6 +27,7 @@ import {
   spans,
   type Trace,
 } from "@/lineplot/aether/coordinates";
+import type { Strip } from "@/lineplot/aether/frame";
 import { YAxis, type YAxisLayout } from "@/lineplot/aether/YAxis";
 import { range } from "@/lineplot/range/aether";
 import { axis } from "@/vis/axis";
@@ -94,6 +95,8 @@ export interface XAxisLayout {
   axis: axis.Layout | null;
   /** The height of the tallest range strip, which the bands of the breaks cross. */
   strip: number;
+  /** The height of each range strip, 0 for a hidden one, or none in a tool frame. */
+  strips: Strip[];
   yAxes: Array<{ element: YAxis; layout: YAxisLayout }>;
   /**
    * Each y axis followed by its lines and rules, then the range strips, of the
@@ -134,6 +137,7 @@ export class XAxis
       plot,
       axis: this.layoutAxis(ctx, segments[0].decimalToDataScale, segments, openBreaks),
       strip: 0,
+      strips: [],
       yAxes: [],
       children: [],
       error: err,
@@ -165,7 +169,9 @@ export class XAxis
       if (!render.drawsOn(el.passes, canvases)) return;
       try {
         const r = el.layout(rangeCtx);
-        if (el.state.visible) layout.strip = Math.max(layout.strip, r.height);
+        const size = el.state.visible ? r.height : 0;
+        layout.strip = Math.max(layout.strip, size);
+        layout.strips.push({ key: `${el.type}-${el.key}`, size });
         layout.children.push(render.entry(el, r));
       } catch (e) {
         layout.error ??= e as Error;
@@ -177,10 +183,6 @@ export class XAxis
   draw(layout: XAxisLayout, { pass }: render.DrawContext<never>): void {
     if (pass === AXES) this.drawAxis(layout.axis);
     else this.drawBreaks(layout);
-  }
-
-  afterDraw(layout: XAxisLayout): void {
-    this.storeSize(layout.axis);
   }
 
   /**
