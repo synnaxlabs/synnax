@@ -17,6 +17,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/arc/arc.h"
+#include "client/cpp/auth/session/session.h"
 #include "client/cpp/certificate/certificate.h"
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/connection/checker.h"
@@ -220,6 +221,8 @@ public:
     std::shared_ptr<auth::Middleware> auth;
     /// @brief Client for creating, listing, and deleting API keys.
     auth::apikey::Client api_keys;
+    /// @brief Client for ending sessions.
+    auth::session::Client sessions;
     /// @brief Connectivity checker that polls the Core for health and clock skew.
     std::shared_ptr<connection::Checker> connectivity;
     /// @brief Client for creating, retrieving, and performing operations on ranges from
@@ -286,6 +289,7 @@ public:
             std::move(this->t.auth_api_key_retrieve),
             std::move(this->t.auth_api_key_delete)
         ),
+        sessions(std::move(this->t.auth_sessions_delete)),
         connectivity(
             std::make_shared<connection::Checker>(
                 std::move(this->t.connectivity_check),

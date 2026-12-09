@@ -272,10 +272,10 @@ public:
         return this->session;
     }
 
-    /// @brief ends the given sessions. Unknown keys are ignored. Returns an
-    /// access-denied error when the client may not end another subject's sessions.
-    /// Ending the client's own session forgets it, and a later request logs in again.
-    x::errors::Error delete_sessions(const std::vector<SessionKey> &keys) {
+    /// @brief deprecated: use Synnax::sessions.del. Removed in 0.64. Ends the given
+    /// sessions. Ending the client's own session forgets it.
+    [[deprecated("Use Synnax::sessions.del. Removed in 0.64.")]] x::errors::Error
+    delete_sessions(const std::vector<SessionKey> &keys) {
         if (!this->authenticated)
             if (const auto err = this->log_in({}, nullptr, true)) return err;
         const auto sent = this->current_token();

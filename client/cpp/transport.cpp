@@ -73,6 +73,10 @@ Transport::Transport(
         grpc::auth::SessionDeleteRequest,
         google::protobuf::Empty,
         grpc::auth::AuthSessionDeleteService>>(pool, base_target);
+    this->auth_sessions_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::auth::SessionDeleteRequest,
+        google::protobuf::Empty,
+        grpc::auth::AuthSessionDeleteService>>(pool, base_target);
     this->auth_api_key_create = std::make_unique<freighter::grpc::UnaryClient<
         grpc::auth::APIKeyCreateRequest,
         grpc::auth::APIKeyCreateResponse,
@@ -380,6 +384,7 @@ Transport::Transport(
 };
 
 void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
+    auth_sessions_delete->use(mw);
     auth_api_key_create->use(mw);
     auth_api_key_retrieve->use(mw);
     auth_api_key_delete->use(mw);

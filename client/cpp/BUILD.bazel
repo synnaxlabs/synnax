@@ -25,6 +25,7 @@ cc_library(
         "//client/cpp/arc",
         "//client/cpp/auth",
         "//client/cpp/auth/apikey",
+        "//client/cpp/auth/session",
         "//client/cpp/certificate",
         "//client/cpp/channel",
         "//client/cpp/connection",
