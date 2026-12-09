@@ -48,6 +48,7 @@ var _ = Describe("Service", func() {
 		p := bus.Bus{
 			Rack:      svc.Rack.EmbeddedKey,
 			Name:      "Engine bus",
+			Backend:   bus.BackendSocketcan,
 			Interface: "can0",
 			Bitrate:   500000,
 		}

@@ -38,6 +38,7 @@ var _ = Describe("Signals", Ordered, func() {
 		return bus.Bus{
 			Rack:      env.Rack.EmbeddedKey,
 			Name:      "Engine bus",
+			Backend:   bus.BackendSocketcan,
 			Interface: "can0",
 			Bitrate:   500000,
 		}

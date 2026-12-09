@@ -26,6 +26,7 @@ var _ = Describe("Actions", func() {
 			Key:       uuid.New(),
 			Rack:      1,
 			Name:      "Engine bus",
+			Backend:   bus.BackendSocketcan,
 			Interface: "can0",
 			Bitrate:   500000,
 		}
