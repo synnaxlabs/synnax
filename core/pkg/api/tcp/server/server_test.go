@@ -137,9 +137,12 @@ var _ = Describe("Service", func() {
 				}
 				grantWrites(ctx, svc.Rack.EmbeddedKey)
 				grantRetrieve(ctx)
-				req := apiserver.CreateRequest{Servers: []server.Server{newServer()}}
-				res := MustSucceed(create(keyed(ctx), req))
-				again := MustSucceed(create(keyed(ctx), req))
+				s := newServer()
+				req := func() apiserver.CreateRequest {
+					return apiserver.CreateRequest{Servers: []server.Server{s}}
+				}
+				res := MustSucceed(create(keyed(ctx), req()))
+				again := MustSucceed(create(keyed(ctx), req()))
 				Expect(again.Servers[0].Key).To(Equal(res.Servers[0].Key))
 				Expect(create(keyed(ctx), apiserver.CreateRequest{})).Error().
 					To(MatchError(idempotency.ErrMismatch))

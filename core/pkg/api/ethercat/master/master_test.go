@@ -159,9 +159,11 @@ var _ = Describe("Service", func() {
 				grantRetrieve(ctx)
 				m := newMaster()
 				m.Key = uuid.Nil()
-				req := apimaster.CreateRequest{Masters: []master.Master{m}}
-				res := MustSucceed(create(keyed(ctx), req))
-				again := MustSucceed(create(keyed(ctx), req))
+				req := func() apimaster.CreateRequest {
+					return apimaster.CreateRequest{Masters: []master.Master{m}}
+				}
+				res := MustSucceed(create(keyed(ctx), req()))
+				again := MustSucceed(create(keyed(ctx), req()))
 				Expect(again.Masters[0].Key).To(Equal(res.Masters[0].Key))
 				Expect(create(keyed(ctx), apimaster.CreateRequest{})).Error().
 					To(MatchError(idempotency.ErrMismatch))

@@ -138,9 +138,12 @@ var _ = Describe("Service", func() {
 				}
 				grantWrites(ctx, svc.Rack.EmbeddedKey)
 				grantRetrieve(ctx)
-				req := apisocket.CreateRequest{Sockets: []socket.Socket{newSocket()}}
-				res := MustSucceed(create(keyed(ctx), req))
-				again := MustSucceed(create(keyed(ctx), req))
+				s := newSocket()
+				req := func() apisocket.CreateRequest {
+					return apisocket.CreateRequest{Sockets: []socket.Socket{s}}
+				}
+				res := MustSucceed(create(keyed(ctx), req()))
+				again := MustSucceed(create(keyed(ctx), req()))
 				Expect(again.Sockets[0].Key).To(Equal(res.Sockets[0].Key))
 				Expect(create(keyed(ctx), apisocket.CreateRequest{})).Error().
 					To(MatchError(idempotency.ErrMismatch))

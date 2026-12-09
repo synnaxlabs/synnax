@@ -400,9 +400,11 @@ var _ = Describe("Service", func() {
 				grantRetrieve(ctx)
 				s := newCluster()
 				s.Key = uuid.Nil()
-				req := apicluster.CreateRequest{Clusters: []cluster.Cluster{s}}
-				res := MustSucceed(create(keyed(ctx), req))
-				again := MustSucceed(create(keyed(ctx), req))
+				req := func() apicluster.CreateRequest {
+					return apicluster.CreateRequest{Clusters: []cluster.Cluster{s}}
+				}
+				res := MustSucceed(create(keyed(ctx), req()))
+				again := MustSucceed(create(keyed(ctx), req()))
 				Expect(again.Clusters[0].Key).To(Equal(res.Clusters[0].Key))
 				Expect(create(keyed(ctx), apicluster.CreateRequest{})).Error().
 					To(MatchError(idempotency.ErrMismatch))
