@@ -48,7 +48,13 @@ var _ = Describe("Hold vectors", func() {
 		To(Succeed())
 	for _, v := range file.Cases {
 		It("Should "+v.Name, func() {
-			j := newJoin(2, 0, 0)
+			// With a look-back, output starts at y's first stamp, so the look-back
+			// comes before From, as the samples before a calculation's start do.
+			from := telem.TimeStamp(0)
+			if len(v.Back.Seconds) > 0 {
+				from = telem.TimeStamp(v.Y[0] * float64(telem.Second))
+			}
+			j := newJoin(2, 0, from)
 			index := make([]float64, len(v.Y))
 			for k := range index {
 				index[k] = float64(k)
