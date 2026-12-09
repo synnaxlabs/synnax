@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import pydantic
 import pytest
 
 import synnax as sy
@@ -31,7 +32,7 @@ class TestBusClient:
     )
     def test_invalid(self, change: dict[str, object]) -> None:
         """Should reject an invalid bus."""
-        with pytest.raises(ValueError):
+        with pytest.raises(pydantic.ValidationError):
             can.bus.Bus.model_validate(
                 {"rack": 1, "name": "Engine bus", "interface": "can0", **change}
             )
