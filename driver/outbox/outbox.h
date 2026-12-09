@@ -213,9 +213,12 @@ class Outbox {
     /// a write failed. Their writers stay in writers, so a saved offset never passes
     /// the end of the file.
     std::set<std::uint64_t> short_segments;
-    /// @brief lets one thread at a time write unwritten calls, so they reach their
-    /// segments in push order. Lock it before mu.
-    std::mutex write_mu;
+    /// @brief the number of calls put in unwritten, and the number the write thread
+    /// took out of it and wrote.
+    std::uint64_t pushed_calls = 0;
+    std::uint64_t written_calls = 0;
+    /// @brief signals each batch that the write thread wrote.
+    std::condition_variable written_cv;
     std::deque<Call> calls;
     std::uint64_t next_seq = 0;
     /// @brief the newest queued set of a status.
@@ -326,9 +329,8 @@ class Outbox {
     void commit(std::uint64_t seq);
     void run_syncs();
     void run_writes();
-    /// @brief writes the unwritten calls to their segments, and returns once the calls
-    /// queued before the call are written.
-    void write_unwritten();
+    /// @brief waits until the write thread wrote the calls pushed before the call.
+    void wait_written();
     /// @brief closes the segments that left the tail, syncs the tail, opens a spare,
     /// compacts, and saves the offset when due. stopping closes the tail and the spare.
     void sync_once(

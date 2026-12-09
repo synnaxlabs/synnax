@@ -483,6 +483,7 @@ x::errors::Error Outbox::push(pb::Call request, Call call) {
         this->segments[this->tail.key] = end;
         this->unwritten_bytes += size;
         wake_writer = this->unwritten.empty();
+        ++this->pushed_calls;
         this->unwritten.push_back(
             {.segment = this->tail, .payload = std::move(payload)}
         );
@@ -504,53 +505,51 @@ x::errors::Error Outbox::push(pb::Call request, Call call) {
 }
 
 void Outbox::run_writes() {
+    std::unique_lock lock(this->mu);
     while (true) {
-        {
-            std::unique_lock lock(this->mu);
-            this->write_cv.wait(lock, [this] {
-                return this->write_stopped || !this->unwritten.empty();
-            });
-            if (this->write_stopped && this->unwritten.empty()) return;
+        this->write_cv.wait(lock, [this] {
+            return this->write_stopped || !this->unwritten.empty();
+        });
+        if (this->unwritten.empty()) return;
+        std::vector<Unwritten> batch;
+        std::swap(batch, this->unwritten);
+        lock.unlock();
+        std::uint64_t written = 0;
+        std::shared_ptr<journal::Writer> failed;
+        for (const auto &call: batch) {
+            written += journal::RECORD_PREFIX_SIZE + call.payload.size();
+            // The writer refuses the later calls of the segment, which stay in memory.
+            if (call.segment.writer == failed) continue;
+            const auto err = call.segment.writer->write(
+                {.type = CALL_TYPE, .payload = call.payload}
+            );
+            if (err) {
+                LOG(ERROR) << "[outbox] failed to write a call to "
+                           << this->segment_path(call.segment.key) << ": " << err;
+                failed = call.segment.writer;
+                {
+                    std::lock_guard fail_lock(this->mu);
+                    this->short_segments.insert(call.segment.key);
+                    if (this->tail.writer == failed) {
+                        this->closing.push_back(this->tail);
+                        this->tail.writer = nullptr;
+                    }
+                }
+                this->sync_cv.notify_one();
+            }
+            this->cfg.on_write(err);
         }
-        this->write_unwritten();
+        lock.lock();
+        this->unwritten_bytes -= written;
+        this->written_calls += batch.size();
+        this->written_cv.notify_all();
     }
 }
 
-void Outbox::write_unwritten() {
-    std::lock_guard write_lock(this->write_mu);
-    std::vector<Unwritten> batch;
-    {
-        std::lock_guard lock(this->mu);
-        std::swap(batch, this->unwritten);
-    }
-    if (batch.empty()) return;
-    std::uint64_t written = 0;
-    std::shared_ptr<journal::Writer> failed;
-    for (auto &call: batch) {
-        written += journal::RECORD_PREFIX_SIZE + call.payload.size();
-        // The writer refuses the later calls of the segment, which stay in memory.
-        if (call.segment.writer == failed) continue;
-        const auto err = call.segment.writer->write(
-            {.type = CALL_TYPE, .payload = call.payload}
-        );
-        if (err) {
-            LOG(ERROR) << "[outbox] failed to write a call to "
-                       << this->segment_path(call.segment.key) << ": " << err;
-            failed = call.segment.writer;
-            {
-                std::lock_guard lock(this->mu);
-                this->short_segments.insert(call.segment.key);
-                if (this->tail.writer == failed) {
-                    this->closing.push_back(this->tail);
-                    this->tail.writer = nullptr;
-                }
-            }
-            this->sync_cv.notify_one();
-        }
-        this->cfg.on_write(err);
-    }
-    std::lock_guard lock(this->mu);
-    this->unwritten_bytes -= written;
+void Outbox::wait_written() {
+    std::unique_lock lock(this->mu);
+    const auto target = this->pushed_calls;
+    this->written_cv.wait(lock, [&] { return this->written_calls >= target; });
 }
 
 void Outbox::post(std::function<void()> fn) {
@@ -799,7 +798,7 @@ void Outbox::sync_once(
     std::optional<std::uint64_t> spare_key;
     bool compacting = false;
     // A segment closes and syncs only after the calls pushed to it are written.
-    this->write_unwritten();
+    this->wait_written();
     {
         std::lock_guard lock(this->mu);
         std::swap(to_close, this->closing);
@@ -890,7 +889,7 @@ void Outbox::sync_once(
 }
 
 bool Outbox::close_segments(const std::vector<Segment> &segments) {
-    if (!segments.empty()) this->write_unwritten();
+    if (!segments.empty()) this->wait_written();
     for (const auto &segment: segments) {
         if (segment.writer == nullptr) continue;
         const auto err = segment.writer->close();
