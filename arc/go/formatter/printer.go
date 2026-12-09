@@ -1108,6 +1108,11 @@ func (p *printer) needsNewlineBefore(tokType int) bool {
 		p.lastTokenType == parser.ArcLexerINLINE {
 		return false
 	}
+	// In a parameter list, stage and sequence are the type of a parameter.
+	if depth := len(p.parenContextStack); depth > 0 &&
+		p.parenContextStack[depth-1] == parenContextInputList {
+		return false
+	}
 	switch tokType {
 	case parser.ArcLexerEXPORT, parser.ArcLexerFUNC, parser.ArcLexerSEQUENCE,
 		parser.ArcLexerAUTHORITY:

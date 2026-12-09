@@ -64,6 +64,9 @@ type ArcParserVisitor interface {
 	// Visit a parse tree produced by ArcParser#input.
 	VisitInput(ctx *InputContext) interface{}
 
+	// Visit a parse tree produced by ArcParser#bodyType.
+	VisitBodyType(ctx *BodyTypeContext) interface{}
+
 	// Visit a parse tree produced by ArcParser#sequenceDeclaration.
 	VisitSequenceDeclaration(ctx *SequenceDeclarationContext) interface{}
 

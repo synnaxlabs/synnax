@@ -439,13 +439,22 @@ func collectParameters[T antlr.ParserRuleContext](
 		return nil
 	}
 	for _, input := range inputList.AllInput() {
-		t, lit := input.Type_(), input.Literal()
-		if lit == nil || t == nil || t.ChannelType() == nil {
+		lit := input.Literal()
+		if lit == nil {
+			continue
+		}
+		var noun string
+		if t := input.Type_(); t != nil && t.ChannelType() != nil {
+			noun = "channel"
+		} else if t := input.BodyType(); t != nil {
+			noun = t.GetText()
+		} else {
 			continue
 		}
 		ctx.Diagnostics.Add(codes.BodyDeclaration.Atf(
 			lit,
-			"channel parameter '%s' cannot have a default",
+			"%s parameter '%s' cannot have a default",
+			noun,
 			input.IDENTIFIER().GetText(),
 		))
 	}

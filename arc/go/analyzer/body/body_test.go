@@ -1433,6 +1433,21 @@ var _ = Describe("Parameters", func() {
 				}
 			}
 		`),
+		Entry("a stage with a stage and a sequence parameter", `
+			stage watch(target stage, run sequence) {
+				1.0 -> valve_cmd
+			}
+		`),
+		Entry("a sequence with a stage and a sequence parameter", `
+			sequence main(limit f64, target stage, run sequence) {
+				stage press {
+					pressure > limit => next
+				}
+				stage vent {
+					0.0 -> valve_cmd
+				}
+			}
+		`),
 	)
 
 	DescribeTable("Invalid",
@@ -1573,6 +1588,22 @@ var _ = Describe("Parameters", func() {
 			}
 		`, "invalid stage or sequence declaration: channel parameter 'valve' "+
 			"cannot have a default"),
+		Entry("a default on a stage parameter", `
+			stage watch(target stage = 1) {
+			}
+		`, "invalid stage or sequence declaration: stage parameter 'target' "+
+			"cannot have a default"),
+		Entry("a default on a sequence parameter", `
+			sequence main(run sequence = 1) {
+				stage press {
+				}
+			}
+		`, "invalid stage or sequence declaration: sequence parameter 'run' "+
+			"cannot have a default"),
+		Entry("a stage parameter after an optional one", `
+			stage watch(limit f64 = 1.0, target stage) {
+			}
+		`, "required input parameter target cannot follow optional input parameters"),
 		Entry("a required parameter after an optional one", `
 			sequence main(limit f64 = 1.0, valve chan f64) {
 				stage press {

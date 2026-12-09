@@ -430,6 +430,16 @@ var _ = Describe("Formatter", func() {
 			"export stage hold(out chan f32, value f32 = 7.5) {\n    value -> out\n    1 -> out\n}\n",
 		),
 		Entry(
+			"stage and sequence as the types of parameters",
+			"sequence run(target stage,hf sequence){stage a{}}",
+			"sequence run(target stage, hf sequence) {\n    stage a {}\n}\n",
+		),
+		Entry(
+			"stage and sequence as the types of parameters longer than a line",
+			"stage watch(first_target stage, second_target stage, hotfire_run sequence, backup_run sequence) {}",
+			"stage watch(\n    first_target stage,\n    second_target stage,\n    hotfire_run sequence,\n    backup_run sequence,\n) {}\n",
+		),
+		Entry(
 			"stage with parameters and an empty body",
 			"stage hold(out chan f32){}",
 			"stage hold(out chan f32) {}\n",

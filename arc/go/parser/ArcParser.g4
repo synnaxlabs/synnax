@@ -117,7 +117,13 @@ inputList
     ;
 
 input
-    : IDENTIFIER type (ASSIGN literal)?
+    : IDENTIFIER (type | bodyType) (ASSIGN literal)?
+    ;
+
+// The type of a parameter that takes a stage or a sequence.
+bodyType
+    : STAGE
+    | SEQUENCE
     ;
 
 // =============================================================================

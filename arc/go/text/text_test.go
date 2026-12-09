@@ -11439,6 +11439,27 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		Expect(inter.Root.Strata).To(BeEmpty())
 	})
 
+	It("Should lower nothing at a declaration with a stage or sequence parameter", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, `
+			stage watch(target stage, run sequence) {
+				1.0 -> valve
+			}
+			sequence main(limit f64, target stage, run sequence) {
+				stage press {
+					pressure > limit => next
+				}
+				stage vent {
+					0.0 -> valve
+				}
+			}
+		`)
+		Expect(inter.Nodes).To(BeEmpty())
+		Expect(inter.Edges).To(BeEmpty())
+		Expect(inter.Root.Strata).To(BeEmpty())
+	})
+
 	DescribeTable("Should report an error in a declaration one time",
 		func(ctx SpecContext, source, message string) {
 			parsed := MustSucceed(text.Parse(text.Text{Raw: source}))
