@@ -512,6 +512,7 @@ ci_scripts:
   - *py
   - .agents/skills/**
   - .github/agents/**
+  - .github/flakes.json
   - .github/scripts/**
   - .github/workflows/**
   - deploy/preview/**

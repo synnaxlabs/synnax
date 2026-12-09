@@ -25,6 +25,9 @@ Modules reference siblings via relative-path `replace` directives in each `go.mo
   changed to `-`, so PRs with other callers do not conflict. The check fails on a
   subfolder or a file that is not JSON. The check then fails on the caller's PR until
   that PR deletes the file.
+- Suites: `cd x/go && go run ./cmd/ginkgosuite ../../core` prints each package with
+  Ginkgo specs but no `RunSpecs` call. Its specs never run. The lint job of each module
+  runs it.
 - Modernize: `CGO_ENABLED=0 GOOS=<os> go fix ./...` applies the modernizer fixes for one
   GOOS. CI fails when `go fix -diff ./...` prints a diff for any GOOS that lint checks,
   so run it for `linux`, `windows`, and `darwin`.

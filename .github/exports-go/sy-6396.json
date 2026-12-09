@@ -1,9 +1,0 @@
-[
-  {
-    "module": "arc/go",
-    "package": "github.com/synnaxlabs/arc/join",
-    "receiver": "Join",
-    "name": "Load",
-    "caller": "https://linear.app/synnax/issue/SY-6396"
-  }
-]

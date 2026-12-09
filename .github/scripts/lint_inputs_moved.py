@@ -40,8 +40,8 @@ PATHS = (
     "MODULE.bazel",
     "scripts/clang_tidy_wrapper.sh",
 )
-# The custom golangci-lint analyzers.
-DIRS = ("x/go/analyzers/",)
+# The custom golangci-lint analyzers and the check for Ginkgo specs without a suite.
+DIRS = ("x/go/analyzers/", "x/go/ginkgosuite/", "x/go/cmd/ginkgosuite/")
 
 HEAD_REF = re.compile(r"/pr-(\d+)-[0-9a-f]+$")
 

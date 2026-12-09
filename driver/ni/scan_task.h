@@ -52,6 +52,9 @@ class Scanner final : public common::Scanner {
     NISysCfgSessionHandle session = nullptr;
     /// @brief ni filter we use to only find certain ni devices. Null while closed.
     NISysCfgFilterHandle filter = nullptr;
+    /// @brief the comma-separated System Configuration experts that each search asks,
+    /// set when the session opens.
+    std::string experts;
     /// @brief the chassis and devices of the rack.
     std::unique_ptr<Resources> resources;
     /// @brief keys of devices already logged as ignored by the model filter.
