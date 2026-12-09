@@ -443,7 +443,7 @@ func generateRetrieveFile(
 		outputPath, structs, roots, table, rt, repoRoot, overrides,
 	)
 	if err == nil && len(conflicts) > 0 {
-		err = errors.Newf(
+		return nil, errors.Newf(
 			"unresolvable import alias conflicts in %s: %v", outputPath, conflicts,
 		)
 	}
