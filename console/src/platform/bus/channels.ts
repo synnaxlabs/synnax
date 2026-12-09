@@ -10,7 +10,7 @@
 import type { channel, rack, Synnax } from "@synnaxlabs/client";
 import { deep } from "@synnaxlabs/x";
 
-import type { ChannelStore, Channels } from "@/platform/bus/device";
+import type { Channels, ChannelStore } from "@/platform/bus/device";
 
 /** The command channel of a bound field, as a typed record stores it. */
 export interface WriteChannel {
