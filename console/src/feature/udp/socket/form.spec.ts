@@ -21,6 +21,19 @@ import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
 
+describe("UDP.Socket.formSchema", () => {
+  it("should require a Driver", () => {
+    const result = UDP.Socket.formSchema.safeParse({
+      ...UDP.Socket.INITIAL_VALUES,
+      name: "socket",
+      localPort: 5000,
+    });
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({ path: ["rack"], message: "Driver is required" }),
+    ]);
+  });
+});
+
 describe("UDP.Socket.useForm", () => {
   it("should show changes that another client makes to the socket", async () => {
     const rack = await createRack(client);
