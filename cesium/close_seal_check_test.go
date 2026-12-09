@@ -1,0 +1,90 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium_test
+
+import (
+	"path"
+	"strings"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Check: a writer that holds a segment that a delete emptied", func() {
+	It("Should seal the segment at the close of the writer, so its files go with no "+
+		"switch of the log", func(ctx SpecContext) {
+		fs := xfs.NewMem()
+		db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
+		stop := StartRun(db.Run)
+		keys := []cesium.ChannelKey{metaIndexCh.Key, metaDataCh.Key}
+		Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
+		// segments returns the segment files in the directories of keys.
+		segments := func() []string {
+			GinkgoHelper()
+			var out []string
+			for _, key := range keys {
+				dir := channelKeyToPath(key)
+				for _, name := range entryNames(fs, dir) {
+					if strings.HasSuffix(name, ".seg") {
+						out = append(out, path.Join(dir, name))
+					}
+				}
+			}
+			return out
+		}
+		values := func() []float64 {
+			GinkgoHelper()
+			var out []float64
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
+			for _, s := range fr.Get(metaDataCh.Key).Series {
+				out = append(out, s.Unmarshal[float64]()...)
+			}
+			return out
+		}
+		open := func(start telem.TimeStamp) *cesium.Writer {
+			GinkgoHelper()
+			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    metaIndexCh.Key,
+				Start:    start * telem.SecondTS,
+			}))
+		}
+		first := open(10)
+		MustSucceed2(first.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11, 12),
+			telem.NewSeriesV(1.0, 2.0, 3.0),
+		}), nil))
+		MustSucceed2(first.Commit(ctx, nil))
+		Expect(first.Close()).To(Succeed())
+		written := segments()
+		Expect(written).ToNot(BeEmpty())
+		// The next writer takes over the open segments of the first, which a delete
+		// then empties.
+		next := open(20)
+		Expect(db.DeleteTimeRange(ctx, keys, telem.NewRangeSeconds(0, 15))).
+			To(Succeed())
+		Expect(values()).To(BeEmpty())
+		Expect(next.Close()).To(Succeed())
+		Eventually(segments).
+			WithTimeout(5 * time.Second).
+			ShouldNot(ContainElement(BeElementOf(written)))
+		Expect(values()).To(BeEmpty())
+		stop()
+		Expect(db.Close()).To(Succeed())
+		db = openDBOnFS(ctx, fs, cesium.WithPointerLog())
+		Expect(values()).To(BeEmpty())
+		Expect(db.Close()).To(Succeed())
+	})
+})
