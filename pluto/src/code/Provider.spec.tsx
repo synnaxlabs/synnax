@@ -39,10 +39,28 @@ vi.mock("@codingame/monaco-vscode-api/extensions", () => ({
   ExtensionHostKind: { LocalProcess: 1 },
   registerExtension: () => ({ registerFileUrl: () => {}, whenReady: async () => {} }),
 }));
+// An editor with only the surface that Code.Editor drives when it opens.
+const createEditor = (container: HTMLElement) => {
+  const widgets = document.createElement("div");
+  widgets.className = "overflowingContentWidgets";
+  container.append(widgets);
+  const disposable = { dispose: () => {} };
+  return {
+    getDomNode: () => container,
+    getModel: () => null,
+    getPosition: () => null,
+    onDidChangeModelContent: () => disposable,
+    onDidChangeCursorPosition: () => disposable,
+    onContextMenu: () => disposable,
+    dispose: () => {},
+  };
+};
 vi.mock("@codingame/monaco-vscode-editor-api", () => ({
   editor: {
     registerLinkOpener,
     addKeybindingRules: () => ({ dispose: () => {} }),
+    create: createEditor,
+    setTheme: () => {},
   },
 }));
 vi.mock("@codingame/monaco-vscode-extension-api/localExtensionHost", () => ({}));
@@ -168,6 +186,25 @@ describe("Code", () => {
         ),
       );
       await waitFor(() => expect(languageServer).toHaveBeenCalledOnce());
+    });
+
+    it("should start Monaco again when an editor reloads after a failed start", async () => {
+      // The boundary logs the failed start.
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      initialize.mockRejectedValueOnce(new Error("failed to load a chunk"));
+      const { Provider, Editor } = await loadProvider();
+      await act(async () =>
+        render(
+          <Provider>
+            <Editor language="test" />
+          </Provider>,
+        ),
+      );
+      const reload = await screen.findByText("Reload");
+      expect(initialize).toHaveBeenCalledOnce();
+      await act(async () => reload.click());
+      await waitFor(() => expect(initialize).toHaveBeenCalledTimes(2));
+      expect(await screen.findByRole("textbox")).toBeDefined();
     });
 
     describe("openLink", () => {

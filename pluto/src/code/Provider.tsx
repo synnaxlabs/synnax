@@ -131,6 +131,7 @@ interface ContextValue {
   ensure: () => Promise<Monaco>;
   preload: () => Promise<Monaco>;
   getLanguage: (name: string) => Language | undefined;
+  retry: () => void;
 }
 
 // One rejected promise, not one per call: use() re-renders on an uncached promise, so a
@@ -146,6 +147,7 @@ const ZERO_CONTEXT_VALUE: ContextValue = {
   ensure: () => NOT_MOUNTED,
   preload: () => NOT_MOUNTED,
   getLanguage: () => undefined,
+  retry: () => {},
 };
 
 const [Context, useContext] = context.create<ContextValue>({
@@ -175,6 +177,7 @@ export const Provider = ({
   const [monaco, setMonaco] = useState<Monaco | null>(null);
   const [keybindings, setKeybindings] = useState<IKeybindingService | null>(null);
   const initRef = useRef<Promise<Monaco> | null>(null);
+  const failedRef = useRef(false);
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
 
@@ -187,14 +190,27 @@ export const Provider = ({
   const ensure = (): Promise<Monaco> => {
     if (initRef.current == null)
       initRef.current = (async () => {
-        const m = await initializeMonaco(languages, handleLink);
-        // Set before an editor can exist, so the page keys reach the page from its
-        // first key press.
-        setKeybindings(await resolveKeybindings());
-        setMonaco(m);
-        return m;
+        try {
+          const m = await initializeMonaco(languages, handleLink);
+          // Set before an editor can exist, so the page keys reach the page from its
+          // first key press.
+          setKeybindings(await resolveKeybindings());
+          setMonaco(m);
+          return m;
+        } catch (e) {
+          failedRef.current = true;
+          throw errors.fromUnknown(e);
+        }
       })();
     return initRef.current;
+  };
+
+  // use() needs the same rejected promise until a boundary catches it, so only a
+  // boundary reset drops a failed start.
+  const retry = (): void => {
+    if (!failedRef.current) return;
+    failedRef.current = false;
+    initRef.current = null;
   };
 
   // Leaves monaco unset, so the language servers wait for the first editor.
@@ -203,7 +219,7 @@ export const Provider = ({
   const languageMap = new Map(languages.map((l) => [l.name, l]));
   const getLanguage = (name: string) => languageMap.get(name);
 
-  const value: ContextValue = { ensure, preload, getLanguage };
+  const value: ContextValue = { ensure, preload, getLanguage, retry };
 
   usePageKeys(monaco, keybindings);
 
@@ -254,6 +270,11 @@ const LanguageServerRunner = ({
  * triggering its lazy initialization on first use. It throws to the nearest error
  * boundary if initialization fails. */
 export const useMonaco = (): Monaco => use(useContext().ensure());
+
+/** useRetry returns a function that makes the next useMonaco call start Monaco again
+ * when its last start failed. Call it when the error boundary of a useMonaco caller
+ * resets. */
+export const useRetry = (): (() => void) => useContext().retry;
 
 // The longest usePreload waits for an idle moment. WebKit has no idle callbacks, so
 // there it always waits this long.
