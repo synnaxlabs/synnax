@@ -14,6 +14,7 @@ import (
 	"crypto/rand"
 	"encoding/json/v2"
 	"strings"
+	"sync"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -116,6 +118,43 @@ var _ = Describe("ImEx paths", func() {
 		Expect(rawOf(b)).To(Equal(text))
 		Expect(b.Reads).To(Equal([]channel.Key{ch.Key()}))
 		Expect(b.Writes).To(BeEmpty())
+	})
+
+	It("Should give the caches the lists of an Arc that an older file reads by a bare "+
+		"name", func(ctx SpecContext) {
+		var (
+			mu      sync.Mutex
+			batches []actions.Scoped[arc.Key, arc.Action]
+		)
+		DeferCleanup(svc.OnAction(
+			func(_ context.Context, b actions.Scoped[arc.Key, arc.Action]) {
+				mu.Lock()
+				defer mu.Unlock()
+				batches = append(batches, b)
+			},
+		))
+		name := channeltestutil.UniqueChannelName()
+		ch := createIn(ctx, "Stand "+rand.Text(), name)
+		b := importText(ctx, 4, "arc", "paths", "func f() f32 { return "+name+" }")
+		Expect(b.Reads).To(Equal([]channel.Key{ch.Key()}))
+		mu.Lock()
+		defer mu.Unlock()
+		// A cache applies the actions in order, so the last create is the Arc it holds.
+		var last *arc.Arc
+		for _, batch := range batches {
+			if batch.Key != b.Key {
+				continue
+			}
+			Expect(batch.DispatchKey).To(BeEmpty())
+			for _, a := range batch.Actions {
+				if a.Type == arc.ActionTypeCreate {
+					last = &a.Create.Arc
+				}
+			}
+		}
+		Expect(last).ToNot(BeNil())
+		Expect(last.Base().Reads).To(Equal([]channel.Key{ch.Key()}))
+		Expect(last.Base().Writes).To(BeEmpty())
 	})
 
 	It("Should list the channel in a folder that an older file that does not parse "+
