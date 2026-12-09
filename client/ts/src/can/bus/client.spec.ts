@@ -280,6 +280,21 @@ describe("CAN bus", async () => {
       expect(retrieved.rack).toBe(rack.key);
     });
 
+    it("should clear CAN FD from the cached bus and the Core", async () => {
+      const s = await create();
+      await client.can.buses.dispatch(
+        s.key,
+        can.bus.set({ path: ["fd"], value: { dataBitrate: 2000000 } }),
+      );
+      await client.can.buses.retrieve({ key: s.key });
+      await client.can.buses.dispatch(
+        s.key,
+        can.bus.set({ path: ["fd"], value: null }),
+      );
+      expect(expectLive(client.can.buses.watch(s.key).getCached()).fd).toBeUndefined();
+      expect((await client.can.buses.retrieve({ key: s.key })).fd).toBeUndefined();
+    });
+
     it("should throw a NotFoundError for a missing bus", async () => {
       await expect(
         client.can.buses.dispatch(

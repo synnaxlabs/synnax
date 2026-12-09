@@ -174,10 +174,7 @@ export const applyField = <S extends object>(
   if (result.inverse.length === 0) return result;
   const draft = state as record.Unknown;
   const value = snapshotDraft(draft[field]);
-  // The Core sends a cleared field, such as a nil pointer, as null. A field that
-  // accepts undefined parses it as unset, so it takes its default or is removed.
-  const unset = value === null && fieldZ.safeParse(undefined).success;
-  const next: unknown = zod.parse(fieldZ, unset ? undefined : value, { label: field });
+  const next: unknown = zod.parse(fieldZ, value, { label: field });
   if (next === undefined) delete draft[field];
   // The parse copies the field but shares its frozen values, so writing back an equal
   // copy would leave a later action in the batch unable to edit them.
