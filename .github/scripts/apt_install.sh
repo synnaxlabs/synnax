@@ -38,6 +38,10 @@ if ((${#missing[@]} == 0)); then
     echo "Already installed: $*"
     exit 0
 fi
+"$(dirname "$0")/apt_lock_timeout.sh"
+# The download limit must not count the wait for the dpkg lock, so the job waits first.
+# A lock that stays held fails here with the lock error of apt, not a mirror error.
+sudo apt-get check -qq
 download "the package lists" update
 download "the packages" install -y --download-only "${missing[@]}"
 sudo apt-get install -y "${missing[@]}"
