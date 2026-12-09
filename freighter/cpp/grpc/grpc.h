@@ -301,6 +301,8 @@ class Stream final
         /// @brief the response of the read in flight.
         RS read;
         bool writing = false;
+        /// @brief true while a send waits for room in queued.
+        bool send_waiting = false;
         bool reading = false;
         bool read_ok = false;
         /// @brief true once a write fails, or the call fails before it starts.
@@ -334,8 +336,7 @@ class Stream final
                 this->spare.push_back(std::move(this->sending));
             this->sending = std::move(this->queued.front());
             this->queued.pop_front();
-            // Wakes a waiting send once half the queue is free, not after each write.
-            if (this->queued.size() == MAX_QUEUED_SENDS / 2) this->cv.notify_all();
+            if (this->send_waiting) this->cv.notify_all();
             lock.unlock();
             this->StartWrite(&this->sending);
         }
@@ -470,10 +471,12 @@ public:
     /// @brief implements Stream::send.
     std::pair<RQ, x::errors::Error> send(RQ &&request) const override {
         std::unique_lock lock(this->reactor.mu);
+        this->reactor.send_waiting = true;
         this->reactor.cv.wait(lock, [this] {
             return this->reactor.broken ||
                    this->reactor.queued.size() < MAX_QUEUED_SENDS;
         });
+        this->reactor.send_waiting = false;
         return this->enqueue(lock, std::move(request));
     }
 
