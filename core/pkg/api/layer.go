@@ -1283,7 +1283,7 @@ func (l *Layer) BindTo(t Transport) {
 
 	// CAN BUS
 	t.CANBusCreate.BindHandler(bind.Write(l.binder, l.CANBus.Create))
-	t.CANBusRetrieve.BindHandler(bind.Read(l.binder, l.CANBus.Retrieve))
+	bind.Retrieve(l.binder, t.CANBusRetrieve, l.CANBus.Retrieve)
 	t.CANBusDispatch.BindHandler(bind.Write(l.binder, l.CANBus.Dispatch))
 	t.CANBusDelete.BindHandler(bind.Write(l.binder, l.CANBus.Delete))
 
