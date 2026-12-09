@@ -10,10 +10,13 @@
 package connectivity_test
 
 import (
+	"context"
 	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apiconnectivity "github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/connectivity"
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/protobuf/proto"
@@ -83,5 +86,61 @@ var _ = Describe("CheckResponse", func() {
 			ReplayableHash: "0123456789abcdef",
 		}))
 		Expect(proto.Unmarshal(data, &emptypb.Empty{})).To(Succeed())
+	})
+
+	Describe("Exec", func() {
+		var (
+			client   connectivity.ConnectivityServiceClient
+			received apiconnectivity.CheckRequest
+			res      apiconnectivity.CheckResponse
+		)
+		BeforeEach(func() {
+			client = connectivity.NewConnectivityServiceClient(conn)
+			transport.ConnectivityCheck.BindHandler(func(
+				_ context.Context,
+				req apiconnectivity.CheckRequest,
+			) (apiconnectivity.CheckResponse, error) {
+				received = req
+				return res, nil
+			})
+		})
+
+		It("Should decode the hash and encode the routes and hash", func(
+			ctx SpecContext,
+		) {
+			res = apiconnectivity.CheckResponse{
+				ClusterKey:  "cluster",
+				NodeVersion: "0.60.0",
+				NodeTime:    7,
+				ReplayableRoutes: []bind.Route{
+					{Path: "/label/create", Keyed: true},
+					{Path: "/label/retrieve"},
+				},
+				ReplayableHash: "0123456789abcdef",
+			}
+			out := MustSucceed(client.Exec(ctx, &connectivity.CheckRequest{
+				ReplayableHash: "fedcba9876543210",
+			}))
+			Expect(received.ReplayableHash).To(Equal("fedcba9876543210"))
+			Expect(out.GetClusterKey()).To(Equal("cluster"))
+			Expect(out.GetNodeVersion()).To(Equal("0.60.0"))
+			Expect(out.GetNodeTime()).To(Equal(int64(7)))
+			Expect(out.GetReplayableHash()).To(Equal("0123456789abcdef"))
+			routes := out.GetReplayableRoutes()
+			Expect(routes).To(HaveLen(2))
+			Expect(routes[0].GetPath()).To(Equal("/label/create"))
+			Expect(routes[0].GetKeyed()).To(BeTrue())
+			Expect(routes[1].GetPath()).To(Equal("/label/retrieve"))
+			Expect(routes[1].GetKeyed()).To(BeFalse())
+		})
+
+		It("Should encode no routes on a hit", func(ctx SpecContext) {
+			res = apiconnectivity.CheckResponse{ReplayableHash: "0123456789abcdef"}
+			out := MustSucceed(client.Exec(ctx, &connectivity.CheckRequest{
+				ReplayableHash: "0123456789abcdef",
+			}))
+			Expect(out.GetReplayableRoutes()).To(BeEmpty())
+			Expect(out.GetReplayableHash()).To(Equal("0123456789abcdef"))
+		})
 	})
 })
