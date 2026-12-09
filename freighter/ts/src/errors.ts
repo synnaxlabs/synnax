@@ -46,8 +46,8 @@ export interface UnreachableParams {
    * failure). Preserved on Error.cause for stack-trace continuity. */
   cause?: unknown;
   /**
-   * True unless the failure proves that the target did not receive the request, so a
-   * resend could repeat it.
+   * False only when the failure proves that the target did not receive the request.
+   * Defaults to true, so a resend could repeat it.
    */
   delivered?: boolean;
   /** A possible cause and what to do, which the message ends with. */
@@ -58,8 +58,8 @@ export interface UnreachableParams {
 export class Unreachable extends FreighterError.sub("unreachable") {
   url: url.URL;
   /**
-   * True unless the failure proves that the target did not receive the request, so a
-   * resend could repeat it.
+   * False only when the failure proves that the target did not receive the request.
+   * Defaults to true, so a resend could repeat it.
    */
   readonly delivered: boolean;
   /** A possible cause and what to do, which the message ends with. */
@@ -70,7 +70,7 @@ export class Unreachable extends FreighterError.sub("unreachable") {
       message = "Unreachable",
       url: endpoint = url.URL.UNKNOWN,
       cause,
-      delivered = false,
+      delivered = true,
       hint,
     } = params;
     super(
