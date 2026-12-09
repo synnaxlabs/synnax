@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -37,6 +38,18 @@ import (
 // testType is the task type the suite registers its store under. The record type
 // is the Arc task config, picked because it has schema defaults and validation.
 const testType = "arc_task"
+
+// countKeys returns the number of keys in the suite's DB that start with prefix.
+func countKeys(prefix string) int {
+	GinkgoHelper()
+	iter := MustSucceed(db.OpenIterator(kv.IterPrefix([]byte(prefix))))
+	n := 0
+	for ok := iter.First(); ok; ok = iter.Next() {
+		n++
+	}
+	Expect(iter.Close()).To(Succeed())
+	return n
+}
 
 var _ = Describe("Service", func() {
 	var (
@@ -69,6 +82,13 @@ var _ = Describe("Service", func() {
 	}
 
 	Describe("OpenService", func() {
+		It("Should store records and migrations under the name of the record type",
+			func(ctx SpecContext) {
+				createTask(ctx)
+				Expect(countKeys("gorp.arc_config")).To(BeNumerically(">=", 1))
+				Expect(countKeys("gorp.migration.arc_config")).To(Equal(1))
+			})
+
 		It("Should reject a config missing the DB", func(ctx SpecContext) {
 			Expect(config.OpenService(
 				ctx,

@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -85,6 +86,9 @@ var _ = Describe("Codec", func() {
 				Entries:            []v3.ReadEntry{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.ReadConfig]()).To(Equal("mqtt_read_config"))
+		})
 	})
 	Describe("ReadEntry", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -179,6 +183,9 @@ var _ = Describe("Codec", func() {
 				Targets:   []v3.WriteTarget{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.WriteConfig]()).To(Equal("mqtt_write_config"))
+		})
 	})
 	Describe("WriteTarget", func() {
 		DescribeTable("should round-trip encode and decode",

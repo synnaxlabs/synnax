@@ -24,6 +24,7 @@ import (
 	http "github.com/synnaxlabs/x/http/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -90,6 +91,9 @@ var _ = Describe("Codec", func() {
 				NaNFillEnabled:     true,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v5.ReadConfig]()).To(Equal("http_read_config"))
+		})
 	})
 	Describe("ReadEndpoint", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -201,6 +205,9 @@ var _ = Describe("Codec", func() {
 				Endpoints: []v5.WriteEndpoint{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v5.WriteConfig]()).To(Equal("http_write_config"))
+		})
 	})
 	Describe("WriteEndpoint", func() {
 		DescribeTable("should round-trip encode and decode",

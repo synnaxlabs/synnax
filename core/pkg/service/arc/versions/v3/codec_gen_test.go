@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -110,6 +111,9 @@ var _ = Describe("Codec", func() {
 				},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.Arc]()).To(Equal("Arc"))
+		})
 	})
 })
 

@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -51,6 +52,9 @@ var _ = Describe("Codec", func() {
 				Remote: nil,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Socket]()).To(Equal("udp_socket"))
+		})
 	})
 })
 

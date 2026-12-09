@@ -26,6 +26,7 @@ import (
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -335,6 +336,9 @@ var _ = Describe("Codec", func() {
 				Writes: []v0.Write{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Server]()).To(Equal("http_server"))
+		})
 	})
 	Describe("Write", func() {
 		DescribeTable("should round-trip encode and decode",

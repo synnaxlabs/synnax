@@ -24,6 +24,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/secret/grant/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -31,6 +32,18 @@ import (
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// countKeys returns the number of keys in db that start with prefix.
+func countKeys(db *gorp.DB, prefix string) int {
+	GinkgoHelper()
+	iter := MustSucceed(db.OpenIterator(kv.IterPrefix([]byte(prefix))))
+	n := 0
+	for ok := iter.First(); ok; ok = iter.Next() {
+		n++
+	}
+	Expect(iter.Close()).To(Succeed())
+	return n
+}
 
 var _ = Describe("ServiceConfig", func() {
 	full := func() grant.ServiceConfig {
@@ -118,6 +131,13 @@ var _ = Describe("Service", func() {
 			Expect(grant.OpenService(ctx, grant.ServiceConfig{})).Error().
 				To(MatchError(ContainSubstring("db: must be non-nil")))
 		})
+
+		It("Should store grants and their migrations under the name Grant",
+			func(ctx SpecContext) {
+				create(ctx)
+				Expect(countKeys(db, "gorp.Grant")).To(Equal(1))
+				Expect(countKeys(db, "gorp.migration.Grant")).To(Equal(1))
+			})
 	})
 
 	Describe("Writer", func() {

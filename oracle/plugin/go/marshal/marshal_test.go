@@ -1765,6 +1765,73 @@ var _ = Describe("Version-Laid-Out Packages", func() {
 			ToContain("package v3_test")
 	})
 
+	It("Should pin the stored name of each @go entry type", func() {
+		source := `
+			@go output "out/versions/v3"
+			@pb
+
+			Entry struct {
+				key uuid @key
+				@go entry
+				@go marshal
+			}
+
+			Named struct {
+				key uuid @key
+				@go entry "named_table"
+				@go marshal
+			}
+
+			Value struct {
+				name string
+				@go marshal
+			}
+		`
+		resp := MustGenerate(source, "test", loader, marshalPlugin)
+		gen := MustContentOf(resp, "out/versions/v3/codec_gen_test.go")
+		Expect(gen).To(ContainSubstring(`"github.com/synnaxlabs/x/types"`))
+		Expect(gen).To(ContainSubstring(
+			`Expect(types.Name[v3.Entry]()).To(Equal("Entry"))`,
+		))
+		Expect(gen).To(ContainSubstring(
+			`Expect(types.Name[v3.Named]()).To(Equal("named_table"))`,
+		))
+		Expect(gen).ToNot(ContainSubstring("types.Name[v3.Value]"))
+	})
+
+	It("Should not import types when no type is a @go entry", func() {
+		source := `
+			@go output "out/versions/v3"
+			@pb
+
+			Value struct {
+				name string
+				@go marshal
+			}
+		`
+		resp := MustGenerate(source, "test", loader, marshalPlugin)
+		Expect(MustContentOf(resp, "out/versions/v3/codec_gen_test.go")).
+			ToNot(ContainSubstring(`"github.com/synnaxlabs/x/types"`))
+	})
+
+	It("Should reject a generic @go entry with no table name", func() {
+		source := `
+			@go output "out/versions/v3"
+			@pb
+
+			Entry struct<D> {
+				key uuid @key
+				details D
+				@go entry
+				@go marshal
+			}
+		`
+		req := MustGenerateRequest(source, "test", loader)
+		Expect(marshalPlugin.Generate(req)).Error().To(MatchError(
+			ContainSubstring("generic @go entry Entry needs a table name"),
+		))
+	})
+
 	It("Should leave non-versioned packages at the package root", func() {
 		source := `
 			@go output "core/pkg/test"
