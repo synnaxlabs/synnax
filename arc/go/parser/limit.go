@@ -24,6 +24,25 @@ const (
 	maxDepth = 2500
 )
 
+// checkNesting returns the first bracket that is nested more than maxDepth/2 levels
+// deep, or nil. Each level of '(', '[' or '{' nests at least two grammar rules, so the
+// parse would stop at that depth too. Prediction reads the whole of a deep nest before
+// the parse enters it, at a cost that grows faster than the nest's length.
+func checkNesting(stream *antlr.CommonTokenStream) *depthExceeded {
+	depth := 0
+	for _, t := range stream.GetAllTokens() {
+		switch t.GetTokenType() {
+		case ArcLexerLPAREN, ArcLexerLBRACKET, ArcLexerLBRACE:
+			if depth++; depth > maxDepth/2 {
+				return &depthExceeded{token: t}
+			}
+		case ArcLexerRPAREN, ArcLexerRBRACKET, ArcLexerRBRACE:
+			depth = max(depth-1, 0)
+		}
+	}
+	return nil
+}
+
 // depthExceeded is the panic value of depthLimit. The parse entry recovers it.
 type depthExceeded struct{ token antlr.Token }
 
