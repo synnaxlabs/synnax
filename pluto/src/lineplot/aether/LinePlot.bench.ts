@@ -103,7 +103,7 @@ const mount = async (
   const linePaths = core.data.map((ch) => {
     const path = [...yAxis, `l${ch.key}`];
     stack.driver.update(path, line.Line.TYPE, {
-      x: telem.channelData({ ...props, channel: ch.key, useIndexOfChannel: true }),
+      x: telem.channelData({ ...props, channel: ch.key, time: true }),
       y: telem.channelData({ ...props, channel: ch.key }),
       color: "#ff0000",
     });

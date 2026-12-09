@@ -26,6 +26,14 @@
 
 namespace driver::rack {
 namespace {
+/// @brief returns a mock task context with no client and an open outbox.
+std::shared_ptr<task::MockContext> mock_context() {
+    return std::make_shared<task::MockContext>(
+        nullptr,
+        ::driver::outbox::testutil::open({})
+    );
+}
+
 /// @returns a factory of the integrations that cfg runs, with no client.
 std::unique_ptr<task::Factory> new_factory(const Config &cfg) {
     return cfg.new_factory(nullptr, std::make_shared<x::thread::rt::Manager>());
@@ -56,10 +64,7 @@ TEST(RackFactoriesTest, BuildsFactoriesForBuiltIntegrations) {
     };
     const Config cfg{.integrations = {ni::INTEGRATION_NAME, labjack::INTEGRATION_NAME}};
     const auto factory = new_factory(cfg);
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = mock_context();
     const auto built = built_integrations();
     for (const auto &[integration, type]: scanners) {
         if (std::ranges::find(built, integration) == built.end()) continue;
@@ -125,10 +130,7 @@ TEST(RackFactoriesTest, DisabledScannerAtBootNeverShowsAsStarting) {
 TEST(RackFactoriesTest, DisabledIntegrationNamesItself) {
     const Config cfg{.integrations = {}};
     const auto factory = new_factory(cfg);
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = mock_context();
     for (const auto &type: {std::string("modbus_read"), arc::TASK_TYPE}) {
         const auto [tsk, handled] = configure(
             *factory,
@@ -161,10 +163,7 @@ TEST(RackFactoriesTest, DisabledIntegrationNamesItself) {
 TEST(RackFactoriesTest, UnknownTypeIsNotHandled) {
     const Config cfg{.integrations = {}};
     const auto factory = new_factory(cfg);
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = mock_context();
     const auto [tsk, handled] = configure(
         *factory,
         ctx,
@@ -182,10 +181,7 @@ TEST(RackFactoriesTest, IncompatibleCoreRefusesEveryIntegration) {
     Config cfg{.integrations = built_integrations()};
     cfg.incompatible_core_version = "99.1.0";
     const auto factory = new_factory(cfg);
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = mock_context();
     const auto built = built_integrations();
     for (const auto &integration: built) {
         const auto type = integration + "_read";
@@ -219,10 +215,7 @@ TEST(RackFactoriesTest, IncompatibleCoreStopsTasksAtBoot) {
     Config cfg{.integrations = built_integrations()};
     cfg.incompatible_core_version = "99.1.0";
     const auto factory = new_factory(cfg);
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = mock_context();
     const auto [tsk, handled] = configure(
         *factory,
         ctx,
@@ -248,10 +241,7 @@ TEST(RackFactoriesTest, IncompatibleCoreStopsTasksAtBoot) {
 TEST(RackFactoriesTest, DisabledIntegrationLogsAtBoot) {
     const Config cfg{.integrations = {}};
     const auto factory = new_factory(cfg);
-    const auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    const auto ctx = mock_context();
     const auto [tsk, handled] = configure(
         *factory,
         ctx,

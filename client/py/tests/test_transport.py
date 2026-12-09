@@ -239,7 +239,7 @@ class TestTLS:
         """Should trust a Core certificate that ca_cert signs."""
         await _connect(tls_endpoints, ca_cert)
 
-    async def test_hybrid_key_exchange(
+    async def test_x25519mlkem768(
         self,
         tls_endpoints: tuple[URL, URL],
         server_ctx: ssl.SSLContext,
