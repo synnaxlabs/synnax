@@ -298,7 +298,7 @@ public:
             std::make_shared<connection::Checker>(
                 std::move(this->t.connectivity_check),
                 30 * x::telem::SECOND,
-                SYNNAX_CLIENT_VERSION,
+                synnax::version::get(),
                 cfg.host,
                 cfg.clock_skew_threshold
             )

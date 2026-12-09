@@ -12,7 +12,6 @@ import { expect } from "vitest";
 
 import type Synnax from "@/client";
 import { query } from "@/query";
-import { createTestClient } from "@/testutil/client";
 import { waitForStreamLive } from "@/testutil/connection";
 
 /** Asserts the cached answer is live (present and not deleted) and returns it. */
@@ -52,16 +51,17 @@ interface NameWatcher {
  * Watches a live list of the records with the names, creates them, and returns their
  * names in the order that the list holds them. Each name gets a unique prefix, so the
  * list holds no records of other specs. The result leaves the prefix out.
+ * @param client - The client that watches and creates the records.
  * @param resource - Returns the resource client to watch.
  * @param create - Creates the records with the prefixed names.
  */
 export const namesInOrder = async (
+  client: Synnax,
   resource: (client: Synnax) => NameWatcher,
   create: (client: Synnax, names: string[]) => Promise<unknown>,
   names: string[],
   order?: NameOrder,
 ): Promise<string[]> => {
-  const client = createTestClient();
   await client.connect();
   await waitForStreamLive(client.connection);
   const prefix = id.create();

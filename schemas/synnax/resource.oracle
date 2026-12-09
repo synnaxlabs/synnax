@@ -124,6 +124,9 @@ Type enum {
     serial_port      = "serial_port" {
         @doc value "identifies a serial port."
     }
+    can_bus          = "can_bus" {
+        @doc value "identifies a CAN bus."
+    }
 
     @doc value           "is the type of the resource."
     @pb legacy_numbers
