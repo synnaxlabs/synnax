@@ -117,12 +117,14 @@ const TYPED_CONNECTS: Record<string, Network["Connect"]> = {
   ...(FLAGS.typedUDPSockets
     ? { [UDP.Device.INTEGRATION_KEY]: UDP.Socket.Connect }
     : {}),
+  ...(FLAGS.typedCANBuses ? { [CAN.Device.INTEGRATION_KEY]: CAN.Bus.Connect } : {}),
 };
 
 /**
  * The integrations that the connect picker connects by address. With `typedTCPServers`
- * on, a new TCP server goes to its typed server table. With `typedSerialPorts` or
- * `typedUDPSockets` on, a new serial port or UDP socket goes to its typed table.
+ * on, a new TCP server goes to its typed server table. With `typedSerialPorts`,
+ * `typedUDPSockets`, or `typedCANBuses` on, a new serial port, UDP socket, or CAN bus
+ * goes to its typed table.
  */
 export const CONNECT_NETWORK: Network[] = NETWORK.map((n) => {
   const Connect = TYPED_CONNECTS[n.key];
