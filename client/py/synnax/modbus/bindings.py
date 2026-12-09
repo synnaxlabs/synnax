@@ -32,8 +32,16 @@ from synnax.modbus.types_gen import (
 )
 
 
-def _whole(data_type: telem.DataType) -> server.WholeValue:
-    return server.WholeValue.model_validate({"data_type": str(data_type)})
+def _whole(
+    ch: HoldingRegisterReadChannel | InputRegisterReadChannel,
+) -> server.WholeValue:
+    return server.WholeValue.model_validate(
+        {
+            "data_type": str(ch.data_type),
+            "bytes_swapped": ch.bytes_swapped,
+            "words_swapped": ch.words_swapped,
+        }
+    )
 
 
 def _read_location(ch: ReadChannel) -> server.Location:
@@ -44,16 +52,16 @@ def _read_location(ch: ReadChannel) -> server.Location:
         case DiscreteInputReadChannel():
             return server.DiscreteInputLocation(address=a)
         case HoldingRegisterReadChannel():
-            v = _whole(ch.data_type)
+            v = _whole(ch)
             return server.HoldingRegisterLocation(address=a, value=v)
         case InputRegisterReadChannel():
-            v = _whole(ch.data_type)
+            v = _whole(ch)
             return server.InputRegisterLocation(address=a, value=v)
         case HoldingRegisterStringReadChannel():
-            s = server.StringValue(length=ch.length)
+            s = server.StringValue(length=ch.length, bytes_swapped=ch.bytes_swapped)
             return server.HoldingRegisterLocation(address=a, value=s)
         case InputRegisterStringReadChannel():
-            s = server.StringValue(length=ch.length)
+            s = server.StringValue(length=ch.length, bytes_swapped=ch.bytes_swapped)
             return server.InputRegisterLocation(address=a, value=s)
         case HoldingRegisterBitReadChannel():
             b = server.BitValue(bit=ch.bit)
@@ -140,13 +148,16 @@ def write(
         loc = _read_location(r)
         target = _read_key(loc)
         index = indexes[r.channel]
+        read = server.Read(location=loc, index=index, channel=r.channel)
+        if read in next_reads:
+            continue
         next_reads = [
             b
             for b in next_reads
             if b.channel != r.channel
             and (_read_key(b.location) != target or b.index != index)
         ]
-        next_reads.append(server.Read(location=loc, index=index, channel=r.channel))
+        next_reads.append(read)
     next_writes = list(srv.writes)
     for w in writes:
         if w.channel == 0:

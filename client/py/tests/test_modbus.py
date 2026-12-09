@@ -861,6 +861,43 @@ class TestModbusBindings:
         ).write_bindings(client._transport.unary)
         srv = client.modbus.servers.retrieve(modbus_server)
         assert [r.channel for r in srv.reads] == [chs[1].key]
+        assert srv.reads[0].location == sy.modbus.server.HoldingRegisterLocation(
+            address=3, value=sy.modbus.server.WholeValue(data_type="uint16")
+        )
+
+    def test_bind_keeps_channel_swaps(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should store the swap overrides of the task channel on the read."""
+        _, chs = self._channels(client, 2)
+        sy.modbus.ReadTask(
+            device=modbus_server,
+            channels=[
+                sy.modbus.HoldingRegisterReadChannel(
+                    channel=chs[0].key,
+                    address=3,
+                    data_type=sy.DataType.UINT32,
+                    bytes_swapped=True,
+                    words_swapped=False,
+                ),
+                sy.modbus.InputRegisterStringReadChannel(
+                    channel=chs[1].key, address=7, length=4, bytes_swapped=True
+                ),
+            ],
+        ).write_bindings(client._transport.unary)
+        srv = client.modbus.servers.retrieve(modbus_server)
+        assert [r.location for r in srv.reads] == [
+            sy.modbus.server.HoldingRegisterLocation(
+                address=3,
+                value=sy.modbus.server.WholeValue(
+                    data_type="uint32", bytes_swapped=True, words_swapped=False
+                ),
+            ),
+            sy.modbus.server.InputRegisterLocation(
+                address=7,
+                value=sy.modbus.server.StringValue(length=4, bytes_swapped=True),
+            ),
+        ]
 
     def test_rebind_replaces_overlapping_writes(
         self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
