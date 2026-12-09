@@ -39,7 +39,8 @@ device on the network can take about a minute.
 
 - **Name** -> the model and the last four digits of the serial number, such as
   `T7-8422`.
-- **Location** -> the connection, such as `LJM_ctUSB` or `LJM_ctETHERNET`.
+- **Connection** -> how the device is connected, such as `LJM_ctUSB` or
+  `LJM_ctETHERNET`.
 
 If the Console is open when the Driver finds the device, it also shows the notification
 "LabJack T7 connected", with a **Configure** button.
@@ -76,7 +77,13 @@ Find the LabJack devices that the Driver found:
 
 ```python
 for dev in client.labjack.devices.retrieve():
-    print(dev.key, dev.name, dev.model, dev.serial)
+    print(dev.key, dev.name, dev.model, dev.serial, dev.connection)
+```
+
+To find one device, pass its key or its serial number:
+
+```python
+dev = client.labjack.devices.retrieve(serial=470012345, one=True)
 ```
 
 Configure devices in the Console.
@@ -88,7 +95,14 @@ Find the LabJack devices that the Driver found:
 
 ```typescript
 const devices = await client.labjack.devices.retrieve({});
-for (const dev of devices) console.log(dev.key, dev.name, dev.model, dev.serial);
+for (const dev of devices)
+  console.log(dev.key, dev.name, dev.model, dev.serial, dev.connection);
+```
+
+To find one device, pass its key or its serial number:
+
+```typescript
+const dev = await client.labjack.devices.retrieve({ serial: 470012345, one: true });
 ```
 
 Configure devices in the Console.

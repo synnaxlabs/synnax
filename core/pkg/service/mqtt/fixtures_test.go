@@ -99,9 +99,12 @@ type publishStall struct {
 	stalled atomic.Bool
 	// blocks makes the stalled publish block until release, in place of returning a
 	// token that never completes.
-	blocks  bool
-	release func()
-	waiter  chan struct{}
+	blocks bool
+	// operationTimeout is the operation timeout of the factory. Zero keeps the
+	// default.
+	operationTimeout time.Duration
+	release          func()
+	waiter           chan struct{}
 }
 
 func newPublishStall(blocks bool) *publishStall {
@@ -122,7 +125,8 @@ func (s *publishStall) factory() driver.Factory {
 		Channel:     channelSvc,
 		Framer:      framerSvc,
 		DB:          db, Status: statusSvc, ICD: icdSvc,
-		QueueSize: 64,
+		QueueSize:        64,
+		OperationTimeout: s.operationTimeout,
 		NewClient: func(opts *paho.ClientOptions) paho.Client {
 			return &stallingClient{Client: paho.NewClient(opts), stall: s}
 		},

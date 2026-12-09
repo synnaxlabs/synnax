@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/modbus/server/proto.gen.h"
 #include "client/cpp/modbus/server/server.h"
 
 namespace synnax::modbus::server {

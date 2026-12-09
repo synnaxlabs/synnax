@@ -28,6 +28,7 @@ cc_library(
         "//client/cpp/device",
         "//client/cpp/rack",
         "//client/cpp/serial/port",
+        "//client/cpp/task",
         "//driver/bypass",
         "//driver/control",
         "//driver/outbox",

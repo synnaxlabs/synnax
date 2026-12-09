@@ -29,6 +29,7 @@
 
 #include "client/cpp/color/types.gen.h"
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/ranger/proto.gen.h"
 #include "freighter/cpp/testutil/testutil.h"
 #include "x/cpp/color/color.h"
 #include "x/cpp/telem/telem.h"
