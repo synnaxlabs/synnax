@@ -298,7 +298,7 @@ describe("auth", () => {
           auth.createTokenlessClient({
             host: testClientParams().host,
             port: Number(testClientParams().port),
-            secure: false,
+            insecure: true,
           }),
           {
             token: "syi_token",
