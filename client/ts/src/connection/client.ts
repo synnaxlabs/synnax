@@ -54,20 +54,41 @@ const IDEMPOTENCY_KEY = "idempotency-key";
 
 const routeZ = z.object({ path: z.string(), keyed: z.boolean() });
 
+const checkReqZ = z.object({ replayableHash: z.string() });
+
 const checkResZ = z.object({
   clusterKey: z.string(),
   nodeVersion: z.string(),
   nodeKey: z.number(),
   nodeTime: TimeStamp.z,
   license: license.stateZ.default("ok"),
-  // A Core before replayable routes leaves the field out.
+  // The Core leaves the routes out when the request held their hash. A Core before
+  // replayable routes leaves out both fields.
   replayableRoutes: z.array(routeZ).nullish(),
+  replayableHash: z.string().nullish(),
 });
+
+/** The routes that a Core can replay, as of its last answered check. */
+interface Replay {
+  /** The hash of the routes, which the next check sends. */
+  hash: string;
+  /** Maps the path of each route to whether it is keyed. */
+  routes: Map<string, boolean>;
+}
+
+const NO_REPLAY: Replay = { hash: "", routes: new Map() };
+
+const nextReplay = (held: Replay, res: z.infer<typeof checkResZ>): Replay => {
+  const { replayableHash: hash, replayableRoutes: routes } = res;
+  if (hash == null) return NO_REPLAY;
+  if (routes != null)
+    return { hash, routes: new Map(routes.map(({ path, keyed }) => [path, keyed])) };
+  return hash === held.hash ? held : NO_REPLAY;
+};
 
 interface CheckResult {
   info: Info;
-  /** Maps the path of each route that the Core can replay to whether it is keyed. */
-  replayable: Map<string, boolean>;
+  replay: Replay;
 }
 
 /**
@@ -77,10 +98,18 @@ interface CheckResult {
  * @throws {AuthError} if the cluster rejects the client's credentials.
  * @throws {Unreachable} if the cluster cannot be reached.
  */
-const sendCheck = async (unary: UnaryClient): Promise<CheckResult> => {
+const sendCheck = async (
+  unary: UnaryClient,
+  held: Replay = NO_REPLAY,
+): Promise<CheckResult> => {
   const skew = new ClockSkewCalculator();
   skew.start();
-  const res = await unary.send(CHECK_ENDPOINT, undefined, z.void(), checkResZ);
+  const res = await unary.send(
+    CHECK_ENDPOINT,
+    { replayableHash: held.hash },
+    checkReqZ,
+    checkResZ,
+  );
   skew.end(res.nodeTime);
   return {
     info: {
@@ -91,9 +120,7 @@ const sendCheck = async (unary: UnaryClient): Promise<CheckResult> => {
       roundTrip: skew.roundTrip,
       license: res.license,
     },
-    replayable: new Map(
-      (res.replayableRoutes ?? []).map(({ path, keyed }) => [path, keyed]),
-    ),
+    replay: nextReplay(held, res),
   };
 };
 
@@ -264,7 +291,7 @@ export class Client implements Handle {
   private generation = 0;
   private probeCountdown = 0;
   private brk: breaker.Breaker | null = null;
-  private replayable = new Map<string, boolean>();
+  private replay = NO_REPLAY;
   private versionWarned = false;
   // The Core this host last warned about clock skew with, or null when in sync.
   private skewedCluster: string | null = null;
@@ -349,7 +376,7 @@ export class Client implements Handle {
    * that lists no routes, it allows no request.
    */
   readonly replays: Replayable = (target, params) => {
-    const keyed = this.replayable.get(target);
+    const keyed = this.replay.routes.get(target);
     if (keyed == null) return false;
     return !keyed || hasIdempotencyKey(params);
   };
@@ -489,9 +516,9 @@ export class Client implements Handle {
     const prevKey = this.current.details.clusterKey;
     this.dispatch({ type: "check.started" });
     try {
-      const { info, replayable } = await sendCheck(this.unary);
+      const { info, replay } = await sendCheck(this.unary, this.replay);
       if (generation !== this.generation || this.closed) return false;
-      this.replayable = replayable;
+      this.replay = replay;
       this.attempts = 0;
       this.dispatch({ type: "check.success", info });
       this.warn(this.current.details);

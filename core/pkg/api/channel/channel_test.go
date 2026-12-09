@@ -178,6 +178,95 @@ var _ = Describe("Service", func() {
 				},
 			)
 
+			It(
+				"Should need only retrieve to replay a create that found a channel",
+				func(
+					ctx SpecContext,
+				) {
+					stored := createChannel(ctx, telem.Float32T)
+					reader := MustSucceed(rbactestutil.CreateUser(
+						ctx,
+						db,
+						rbacSvc,
+						userSvc,
+						user.User{Name: "reader-" + uuid.New().String()},
+					))
+					grantOn(
+						ctx,
+						reader.ResourceID(),
+						[]access.Action{access.ActionRetrieve},
+						channel.ResourceID(stored.Key()),
+					)
+					req := func() apichannel.CreateRequest {
+						return apichannel.CreateRequest{
+							Channels: []apichannel.Channel{{
+								Name:     stored.Name,
+								DataType: telem.Float32T,
+								Virtual:  true,
+							}},
+							RetrieveIfNameExists: true,
+						}
+					}
+					keyed := KeyedCtx(AuthedCtx(ctx, reader), key)
+					first := MustSucceed(createChannels(keyed, req()))
+					Expect(first.Channels[0].Key).To(Equal(stored.Key()))
+					Expect(createChannels(keyed, req())).To(Equal(first))
+				},
+			)
+
+			It(
+				"Should check the data of a found channel that a made calculation reads",
+				func(
+					ctx SpecContext,
+				) {
+					stored := createChannel(ctx, telem.Float32T)
+					p := MustSucceed(rbactestutil.Grant(
+						ctx,
+						db,
+						rbacSvc,
+						userSvc,
+						u.Key,
+						[]access.Action{access.ActionRetrieve},
+						framer.ResourceIDs(channel.Keys{stored.Key()})...,
+					))
+					name := UniqueChannelName()
+					req := func() apichannel.CreateRequest {
+						return apichannel.CreateRequest{
+							Channels: []apichannel.Channel{
+								{
+									Name:     stored.Name,
+									DataType: telem.Float32T,
+									Virtual:  true,
+								},
+								{
+									Name:     name,
+									DataType: telem.Float32T,
+									Virtual:  true,
+									Expression: fmt.Sprintf(
+										"return %s * 2",
+										stored.Name,
+									),
+								},
+							},
+							RetrieveIfNameExists: true,
+						}
+					}
+					keyed := KeyedCtx(AuthedCtx(ctx, u), key)
+					MustSucceed(createChannels(keyed, req()))
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return rbacSvc.Policy.NewWriter(tx, false).Delete(ctx, p.Key)
+					})).To(Succeed())
+					Expect(createChannels(keyed, req())).Error().To(SatisfyAll(
+						MatchError(access.ErrDenied),
+						MatchError(ContainSubstring(
+							"%s cannot retrieve %s",
+							u.ResourceID(),
+							framer.ResourceIDs(channel.Keys{stored.Key()})[0],
+						)),
+					))
+				},
+			)
+
 			It("Should return a mismatch for another request", func(ctx SpecContext) {
 				MustSucceed(send(ctx, UniqueChannelName()))
 				Expect(send(ctx, UniqueChannelName())).Error().

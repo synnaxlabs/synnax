@@ -239,7 +239,9 @@ class Transport:
             registry=registry,
             ssl_context=ssl_context,
             timeout=Timeout(connect=open_timeout.seconds, read=read_timeout.seconds),
-            retries=Retry(total=max_retries),
+            # urllib3 sends a POST again after an SSL or proxy failure, which can
+            # come after the Core received the request.
+            retries=Retry(total=max_retries, other=0),
         )
         self.unary = _ReplayingUnaryClient(http, replayable, max_retries, sleep)
         self.file_transport = http

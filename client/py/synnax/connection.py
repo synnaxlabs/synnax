@@ -18,7 +18,6 @@ from typing import Literal
 from pydantic import BaseModel
 
 from freighter import UnaryClient
-from freighter.transport import Empty
 from synnax import license as license_
 from x.telem import CrudeTimeSpan, TimeSpan, Timestamp
 from x.telem.clock_skew import ClockSkewCalculator
@@ -56,13 +55,19 @@ class Route(BaseModel):
     again."""
 
 
+class _CheckRequest(BaseModel):
+    replayable_hash: str = ""
+
+
 class _CheckResponse(BaseModel):
     cluster_key: str = ""
     node_version: str = ""
     node_time: Timestamp = Timestamp(0)
     license: license_.State = "ok"
-    # A Core before replayable routes leaves the field out.
+    # The Core leaves the routes out when the request held their hash. A Core before
+    # replayable routes leaves out both fields.
     replayable_routes: list[Route] | None = None
+    replayable_hash: str | None = None
 
 
 class Replayable:
@@ -72,13 +77,25 @@ class Replayable:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._hash = ""
         self._keyed: dict[str, bool] = {}
 
-    def set(self, routes: list[Route]) -> None:
-        """Replaces the routes with routes."""
-        keyed = {r.path: r.keyed for r in routes}
+    @property
+    def hash(self) -> str:
+        """The hash of the routes held, which the next check sends."""
         with self._lock:
-            self._keyed = keyed
+            return self._hash
+
+    def update(self, route_hash: str | None, routes: list[Route] | None) -> None:
+        """Takes the routes and hash that a check answered with. The Core leaves out
+        routes when the check held their hash. A Core that sends no hash, or that sends
+        another hash with no routes, leaves no routes held."""
+        with self._lock:
+            if routes is not None and route_hash is not None:
+                self._hash = route_hash
+                self._keyed = {r.path: r.keyed for r in routes}
+            elif route_hash is None or route_hash != self._hash:
+                self._hash, self._keyed = "", {}
 
     def allows(self, target: str, params: Mapping[str, str] | None = None) -> bool:
         """Reports whether a request to target is safe to send again. A keyed route
@@ -203,7 +220,11 @@ class Checker:
         skew_calc = ClockSkewCalculator()
         skew_calc.start()
         try:
-            res = self._client.send("/connectivity/check", Empty(), _CheckResponse)
+            res = self._client.send(
+                "/connectivity/check",
+                _CheckRequest(replayable_hash=self.replayable.hash),
+                _CheckResponse,
+            )
         except Exception as e:
             with self._lock:
                 self._state.status = "failed"
@@ -212,7 +233,7 @@ class Checker:
                 state = dataclasses.replace(self._state)
         else:
             skew_calc.end(res.node_time)
-            self.replayable.set(res.replayable_routes or [])
+            self.replayable.update(res.replayable_hash, res.replayable_routes)
             with self._lock:
                 self._state.clock_skew = skew_calc.skew
                 self._state.clock_skew_exceeded = skew_calc.exceeds(

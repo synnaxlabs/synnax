@@ -1100,6 +1100,17 @@ var _ = Describe("HTTP", func() {
 			))
 		})
 
+		It("Should leave out the routes for a client that holds their hash", func() {
+			var first, res connectivity.CheckResponse
+			Expect(call("/api/v1/connectivity/check", "", struct{}{}, &first)).
+				To(Equal(http.StatusOK))
+			req := connectivity.CheckRequest{ReplayableHash: first.ReplayableHash}
+			Expect(call("/api/v1/connectivity/check", "", req, &res)).
+				To(Equal(http.StatusOK))
+			Expect(res.ReplayableRoutes).To(BeNil())
+			Expect(res.ReplayableHash).To(Equal(first.ReplayableHash))
+		})
+
 		It("Should create, list, log in with, and delete a key", func() {
 			rootToken := logIn(
 				auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},

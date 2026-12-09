@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
+import os
 import platform
 import socket
 import ssl
@@ -239,6 +240,44 @@ class TestTLS:
     async def test_ca_cert(self, tls_endpoints: tuple[URL, URL], ca_cert: str) -> None:
         """Should trust a Core certificate that ca_cert signs."""
         await _connect(tls_endpoints, ca_cert)
+
+    async def test_no_resend_after_send(
+        self, server_ctx: ssl.SSLContext, ca_cert: str
+    ) -> None:
+        """Should not send a request again when the connection fails after the Core
+        received it, unless replayable allows its target."""
+        listener = socket.create_server((_HOST, 0))
+        received: list[bytes] = []
+
+        def serve() -> None:
+            while True:
+                try:
+                    conn, _ = listener.accept()
+                except OSError:
+                    return
+                with server_ctx.wrap_socket(conn, server_side=True) as tls:
+                    received.append(tls.recv(65536))
+                    # Bytes outside a TLS record fail the client's read with an
+                    # SSL error.
+                    with socket.socket(fileno=os.dup(tls.fileno())) as raw:
+                        raw.sendall(b"\x00" * 64)
+
+        threading.Thread(target=serve, daemon=True).start()
+        client = Transport(
+            url=URL(host=_HOST, port=listener.getsockname()[1]),
+            instrumentation=NOOP,
+            registry=create_registry(),
+            secure=True,
+            ca_cert=ca_cert,
+            max_retries=2,
+            sleep=lambda _: None,
+        )
+        try:
+            with pytest.raises(Unreachable):
+                client.unary.send("/label/create", Empty(), Empty)
+        finally:
+            listener.close()
+        assert len(received) == 1
 
     async def test_x25519mlkem768(
         self,

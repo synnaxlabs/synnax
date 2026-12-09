@@ -16,22 +16,40 @@ import (
 
 	"github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
-	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 type (
 	server = grpc.UnaryServer[
-		struct{},
-		*emptypb.Empty,
+		connectivity.CheckRequest,
+		*CheckRequest,
 		connectivity.CheckResponse,
 		*CheckResponse,
 	]
 )
+
+type requestTranslator struct{}
+
+var _ grpc.Translator[connectivity.CheckRequest, *CheckRequest] = (*requestTranslator)(
+	nil,
+)
+
+func (requestTranslator) Forward(
+	_ context.Context,
+	r connectivity.CheckRequest,
+) (*CheckRequest, error) {
+	return &CheckRequest{ReplayableHash: r.ReplayableHash}, nil
+}
+
+func (requestTranslator) Backward(
+	_ context.Context,
+	r *CheckRequest,
+) (connectivity.CheckRequest, error) {
+	return connectivity.CheckRequest{ReplayableHash: r.ReplayableHash}, nil
+}
 
 type responseTranslator struct{}
 
@@ -52,6 +70,7 @@ func (responseTranslator) Forward(
 		NodeVersion:      r.NodeVersion,
 		NodeTime:         int64(r.NodeTime),
 		ReplayableRoutes: routes,
+		ReplayableHash:   r.ReplayableHash,
 	}, nil
 }
 
@@ -59,23 +78,25 @@ func (responseTranslator) Backward(
 	_ context.Context,
 	r *CheckResponse,
 ) (connectivity.CheckResponse, error) {
-	routes := make([]bind.Route, len(r.ReplayableRoutes))
+	var routes []bind.Route
+	if r.ReplayableRoutes != nil {
+		routes = make([]bind.Route, len(r.ReplayableRoutes))
+	}
 	for i, rt := range r.ReplayableRoutes {
 		routes[i] = bind.Route{Path: rt.Path, Keyed: rt.Keyed}
 	}
 	return connectivity.CheckResponse{
-		ClusterInfo: auth.ClusterInfo{
-			ClusterKey:  r.ClusterKey,
-			NodeVersion: r.NodeVersion,
-			NodeTime:    telem.TimeStamp(r.NodeTime),
-		},
+		ClusterKey:       r.ClusterKey,
+		NodeVersion:      r.NodeVersion,
+		NodeTime:         telem.TimeStamp(r.NodeTime),
 		ReplayableRoutes: routes,
+		ReplayableHash:   r.ReplayableHash,
 	}, nil
 }
 
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	s := &server{
-		RequestTranslator:  grpc.EmptyTranslator{},
+		RequestTranslator:  requestTranslator{},
 		ResponseTranslator: responseTranslator{},
 		ServiceDesc:        &ConnectivityService_ServiceDesc,
 		Errors:             errs,

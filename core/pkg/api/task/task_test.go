@@ -402,6 +402,23 @@ var _ = Describe("Create", func() {
 			Expect(send(ctx, "Created")).Error().To(MatchError(query.ErrNotFound))
 		})
 
+		It("Should fail a retry whose stored status does not decode", func(
+			ctx SpecContext,
+		) {
+			MustSucceed(send(ctx, "Created"))
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Status.NewWriter(tx).Set(ctx, &status.Status[string]{
+					Owner:   new(t.ResourceID()),
+					Name:    "Created",
+					Variant: status.VariantError,
+					Time:    telem.Now(),
+					Details: "not task details",
+				})
+			})).To(Succeed())
+			Expect(send(ctx, "Created")).Error().
+				To(MatchError(ContainSubstring("msgpack")))
+		})
+
 		It("Should deny a retry without retrieve on the task", func(ctx SpecContext) {
 			u = createUser(ctx)
 			grantAll(ctx, u, createNeeds(t)...)
