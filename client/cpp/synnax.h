@@ -40,7 +40,7 @@
 #include "client/cpp/transport.h"
 #include "client/cpp/udp/client.h"
 #include "client/cpp/version/version.h"
-#include "freighter/cpp/grpc/grpc.h"
+#include "freighter/cpp/grpc/keepalive.h"
 #include "x/cpp/env/env.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
@@ -111,6 +111,8 @@ struct Config {
     /// @brief an API key to log in with. When set, the username and password are
     /// ignored.
     std::string api_key;
+    /// @brief how the client finds a Core that stops answering while calls run.
+    freighter::grpc::Keepalive keepalive;
 
     /// @brief overrides each field that parser sets. secure and ca_cert are a pair: a
     /// parser that sets either one replaces both.
@@ -205,19 +207,13 @@ namespace details {
 /// @brief returns the connection pool for cfg, with SYNNAX_CLIENT_CA_CERT applied as
 /// the lowest source of the TLS pair. A pool for an invalid TLS configuration fails
 /// every call with the reason.
-inline std::shared_ptr<freighter::grpc::Pool> new_pool(Config cfg) {
-    cfg.override_tls_default();
-    const auto [tls, tls_err] = cfg.tls();
-    if (tls_err) return std::make_shared<freighter::grpc::Pool>(tls_err);
-    if (!tls.enabled) return std::make_shared<freighter::grpc::Pool>();
-    auto [creds, err] = freighter::grpc::ssl_credentials(tls.ca_cert);
-    if (err) return std::make_shared<freighter::grpc::Pool>(err);
-    return std::make_shared<freighter::grpc::Pool>(creds);
-}
+std::shared_ptr<freighter::grpc::Pool> new_pool(Config cfg);
 }
 
 /// @brief Client to perform operations against a Synnax Core.
 class Synnax {
+    /// @brief the version of this client and the last version the Core reported.
+    std::shared_ptr<connection::Versions> versions;
     details::Transport t;
 
 public:
@@ -275,7 +271,8 @@ public:
     /// sets neither secure nor ca_cert, the client reads the CA certificate from
     /// SYNNAX_CLIENT_CA_CERT.
     explicit Synnax(const Config &cfg):
-        t(cfg.port, cfg.host, details::new_pool(cfg)),
+        versions(std::make_shared<connection::Versions>(synnax::version::get())),
+        t(cfg.port, cfg.host, details::new_pool(cfg), this->versions),
         channels(this->t.chan_retrieve, this->t.chan_create),
         auth([&]() -> std::shared_ptr<auth::Middleware> {
             auto mw = std::make_shared<auth::Middleware>(
@@ -296,7 +293,7 @@ public:
             std::make_shared<connection::Checker>(
                 std::move(this->t.connectivity_check),
                 30 * x::telem::SECOND,
-                SYNNAX_CLIENT_VERSION,
+                this->versions,
                 cfg.host,
                 cfg.clock_skew_threshold
             )
@@ -315,7 +312,8 @@ public:
         telem(
             std::move(this->t.frame_stream),
             std::move(this->t.frame_write),
-            channel::Client(this->t.chan_retrieve, this->t.chan_create)
+            channel::Client(this->t.chan_retrieve, this->t.chan_create),
+            this->versions
         ),
         racks(
             std::move(this->t.rack_create_client),

@@ -194,9 +194,22 @@ class TestClustersConfig:
         assert got is not None
         assert got.options == opts
 
+    @pytest.mark.parametrize("insecure", [True, False])
+    def test_set_saves_both_tls_fields(
+        self, clusters: Clusters, insecure: bool
+    ) -> None:
+        """Should save insecure, and secure for Synnax 0.62, which reads only secure."""
+        opts = Options(host="h", port=1, insecure=insecure, api_key="k")
+        clusters.set(Cluster(options=opts))
+        saved = clusters.internal.get("clusters.default.options")
+        assert (saved["insecure"], saved["secure"]) == (insecure, not insecure)
+        got = clusters.get()
+        assert got is not None
+        assert got.options == opts
+
     def test_get_keeps_ca_cert(self, clusters: Clusters) -> None:
         """Should keep the CA certificate saved with an API key."""
-        opts = Options(host="h", port=1, secure=True, ca_cert="/ca.pem", api_key="k")
+        opts = Options(host="h", port=1, ca_cert="/ca.pem", api_key="k")
         clusters.set(Cluster(options=opts))
         got = clusters.get()
         assert got is not None
@@ -241,6 +254,25 @@ class TestLogin:
         assert saved.options.api_key.startswith("syk_")
         assert saved.options.username == ""
         assert ("synnax", "default") not in keyring.values
+        delete_new_keys(client, before)
+
+    def test_key_never_expires_without_a_limit(
+        self,
+        clusters: Clusters,
+        login_info: tuple[str, int, str, str],
+        client: sy.Synnax,
+    ) -> None:
+        """Should save a key that never expires when the Core sets no limit."""
+        host, port, username, password = login_info
+        before = {k.key for k in client.auth.api_keys.retrieve()}
+        assert connect.log_in(
+            Scripted(host, port, username, password, "y").prompt, clusters
+        )
+        saved = clusters.get()
+        assert saved is not None
+        key = sy.auth.api_key_id(saved.options.api_key)
+        [record] = [k for k in client.auth.api_keys.retrieve() if k.key == key]
+        assert record.expires == sy.Timestamp.MAX
         delete_new_keys(client, before)
 
     def test_replaces_previous_key(

@@ -24,16 +24,17 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	xuuid "github.com/synnaxlabs/x/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -47,7 +48,7 @@ var _ = Describe("Stream task", func() {
 	var (
 		f      *sift.Factory
 		server *fake.Server
-		dev    device.Device
+		dev    environment.Environment
 		idx    channel.Channel
 		ch     channel.Channel
 		t      task.Task
@@ -57,7 +58,7 @@ var _ = Describe("Stream task", func() {
 	BeforeEach(func(ctx SpecContext) {
 		f = MustOpen(sift.OpenFactory(factoryConfig()))
 		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
-		dev = createDevice(ctx, sift.Properties{
+		dev = createEnvironment(ctx, sift.Properties{
 			URI:    server.Address(),
 			APIKey: createAPIKey(ctx, fakeKey),
 		})
@@ -717,6 +718,8 @@ var _ = Describe("Stream task", func() {
 			})
 
 		It("Should warn about a run while Sift retries it", func(ctx SpecContext) {
+			clock := timetestutil.NewClock(time.Now())
+			f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
 			server.FailRuns(grpcstatus.Error(codes.Unavailable, "runs are down"))
 			start(ctx, streamConfig(l.Key))
 			endedRange(ctx, l.Key)
@@ -725,7 +728,9 @@ var _ = Describe("Stream task", func() {
 				HaveField("Message", "Failed to set Sift run"),
 				HaveField("Description", ContainSubstring("runs are down")),
 			))
-			Eventually(server.Runs).WithTimeout(5 * time.Second).Should(HaveLen(1))
+			Eventually(advancing(clock, func(g Gomega) {
+				g.Expect(server.Runs()).To(HaveLen(1))
+			})).WithTimeout(10 * time.Second).Should(Succeed())
 			Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
 				HaveField("Variant", status.VariantSuccess),
 				HaveField("Message", "Started task"),
@@ -781,6 +786,8 @@ var _ = Describe("Stream task", func() {
 
 	It("Should send after a restart the values of a channel written without its index",
 		func(ctx SpecContext) {
+			clock := timetestutil.NewClock(time.Now())
+			f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
 			other := createData(ctx, idx)
 			cfg := streamConfig()
 			cfg["channels"] = []channel.Key{ch.Key(), other.Key()}
@@ -820,6 +827,8 @@ var _ = Describe("Stream task", func() {
 
 	It("Should warn while Sift is down and clear the warning once it recovers",
 		func(ctx SpecContext) {
+			clock := timetestutil.NewClock(time.Now())
+			f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
 			start(ctx, streamConfig())
 			send(ctx, 1)
 			Eventually(values).Should(ConsistOf(1.0))
@@ -830,15 +839,17 @@ var _ = Describe("Stream task", func() {
 				HaveField("Message", "Failed to send data to Sift"),
 				HaveField("Description", ContainSubstring("Sift is down")),
 			))
-			Eventually(taskStatus).WithArguments(ctx, t).
-				WithTimeout(5 * time.Second).
-				Should(HaveField("Variant", status.VariantSuccess))
+			Eventually(advancing(clock, func(g Gomega) {
+				g.Expect(taskStatus(ctx, t)).
+					To(HaveField("Variant", status.VariantSuccess))
+			})).WithTimeout(10 * time.Second).Should(Succeed())
 			Expect(values()).To(ConsistOf(1.0, 2.0))
 		})
 
 	It("Should keep the warning when a channel without its index arrives",
 		func(ctx SpecContext) {
-			cfg := factoryConfig()
+			clock := timetestutil.NewClock(time.Now())
+			cfg := heldRetryConfig(clock)
 			// The writes below must arrive before the engine waits for Sift to confirm.
 			cfg.CheckpointInterval = 500 * telem.Millisecond
 			f = MustOpen(sift.OpenFactory(cfg))
@@ -858,8 +869,9 @@ var _ = Describe("Stream task", func() {
 			server.Pause()
 			DeferCleanup(server.Resume)
 			streams := server.Streams()
-			Eventually(server.Streams).WithTimeout(3 * time.Second).
-				Should(BeNumerically(">", streams))
+			Eventually(advancing(clock, func(g Gomega) {
+				g.Expect(server.Streams()).To(BeNumerically(">", streams))
+			})).WithTimeout(10 * time.Second).Should(Succeed())
 			keys := channel.Keys{other.Key()}
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				Keys:           keys,
@@ -886,15 +898,18 @@ var _ = Describe("Stream task", func() {
 				HaveField("Message", "Failed to send data to Sift"),
 			))
 			server.Resume()
-			Eventually(taskStatus).WithArguments(ctx, t).
-				WithTimeout(2 * time.Second).
-				Should(HaveField("Variant", status.VariantSuccess))
+			Eventually(advancing(clock, func(g Gomega) {
+				g.Expect(taskStatus(ctx, t)).
+					To(HaveField("Variant", status.VariantSuccess))
+			})).WithTimeout(2 * time.Second).Should(Succeed())
 			Eventually(values).WithTimeout(2 * time.Second).
 				Should(HaveExactElements(sent...))
 		})
 
 	It("Should clear the warning once Sift answers a task with nothing to send",
 		func(ctx SpecContext) {
+			clock := timetestutil.NewClock(time.Now())
+			f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
 			server.FailConfigs(grpcstatus.Error(codes.Unavailable, "Sift is down"))
 			t.Config = toJSON(streamConfig())
 			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
@@ -902,14 +917,15 @@ var _ = Describe("Stream task", func() {
 			StartRun(dt.Run)
 			Eventually(taskStatus).WithArguments(ctx, t).
 				Should(HaveField("Message", "Failed to send data to Sift"))
-			Eventually(taskStatus).WithArguments(ctx, t).
-				WithTimeout(5 * time.Second).
-				Should(HaveField("Variant", status.VariantSuccess))
+			Eventually(advancing(clock, func(g Gomega) {
+				g.Expect(taskStatus(ctx, t)).
+					To(HaveField("Variant", status.VariantSuccess))
+			})).WithTimeout(10 * time.Second).Should(Succeed())
 			Expect(server.Streams()).To(BeZero())
 		})
 
 	It("Should fail when Sift rejects the API key", func(ctx SpecContext) {
-		dev = createDevice(ctx, sift.Properties{
+		dev = createEnvironment(ctx, sift.Properties{
 			URI:    server.Address(),
 			APIKey: createAPIKey(ctx, "wrong"),
 		})
@@ -924,20 +940,25 @@ var _ = Describe("Stream task", func() {
 		))
 	})
 
-	It("Should fail to auto-start when the device is on another rack", func(
+	It("Should fail to auto-start when the environment is on another rack", func(
 		ctx SpecContext,
 	) {
-		other := rack.Rack{Name: "other"}
+		other := rack.Rack{
+			Name:         "other",
+			Integrations: []string{environment.Integration},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &other)
 		})).To(Succeed())
-		dev.Key = uuid.New().String()
+		dev.Key = uuid.New()
+		dev.Name = "other-" + uuid.New().String()[:8]
 		dev.Rack = other.Key
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+			return siftSvc.Environments.NewWriter(tx).Create(ctx, &dev)
 		})).To(Succeed())
+		deleteAfterSpec(dev)
 		t.Config = toJSON(streamConfig())
-		msg := "device " + dev.Name + " belongs to another rack"
+		msg := "Sift environment " + dev.Name + " belongs to another rack"
 		Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().
 			To(MatchError(msg))
 		Expect(taskStatus(ctx, t)).To(SatisfyAll(
@@ -963,8 +984,10 @@ var _ = Describe("Stream task", func() {
 				description+" Change the config, then deploy the task.",
 			))
 		},
-		Entry("no device",
-			"device", "device: the task has no device", "The task has no device.",
+		Entry("no environment",
+			"device",
+			"device: the task has no Sift environment",
+			"The task has no Sift environment.",
 		),
 		Entry("no asset",
 			"asset", "asset: the task has no asset", "The task has no asset.",

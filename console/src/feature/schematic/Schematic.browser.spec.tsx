@@ -1531,8 +1531,8 @@ describe("Schematic tab content", () => {
       });
     });
 
-    // The keys hold a key listener, so a hook that re-renders on each drag frame
-    // would drop and add that listener on each frame.
+    // The keys hold a key listener, so a hook that re-renders on each drag frame would
+    // drop and add that listener on each frame.
     it("should not re-render the arrange keys when a symbol moves", async () => {
       const { Counted, counts, reset } = createRenderCounter();
       // The keys mount inside the canvas, since an order change and a flip read where

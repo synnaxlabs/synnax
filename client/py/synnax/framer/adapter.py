@@ -123,10 +123,10 @@ class ReadFrameAdapter:
     def adapt(self, fr: Frame) -> Frame:
         """Sorts the frame's series into the order of the requested channels and
         records the channel names in the frame, the index of each channel (the clock of
-        its series), and the time series of each clock that a kept series names. When
-        any channel was requested by path, the frame is keyed by the lookup that names
-        each requested channel, and by name for each index that the adapter adds. A
-        channel named by the text of its key is keyed by its key.
+        its last series), and the time series of each clock that a kept series names.
+        When any channel was requested by path, the frame is keyed by the lookup that
+        names each requested channel, and by name for each index that the adapter adds.
+        A channel named by the text of its key is keyed by its key.
         """
         # The Core can send channels the client has not adapted yet, so purge them.
         items = sorted(
@@ -145,17 +145,13 @@ class ReadFrameAdapter:
         ]
         fr.series = [s for _, s in items]
         fr.names.update(self._names)
-        indexes: dict[channel.Key, int] = {}
-        for k, s in items:
-            if not isinstance(k, channel.Key) or k not in self._paired or s.clock == 0:
-                continue
-            held = indexes.setdefault(k, s.clock)
-            if held != s.clock:
-                raise ValueError(
-                    f"channel {k} has series on clocks {held} and {s.clock}, so its "
-                    "samples do not pair with one index"
-                )
-        fr.indexes.update(indexes)
+        fr.indexes.update(
+            {
+                k: s.clock
+                for k, s in items
+                if isinstance(k, channel.Key) and k in self._paired and s.clock != 0
+            }
+        )
         for time in times:
             fr._add_time(time)
         return fr

@@ -21,6 +21,7 @@
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/pointer.h"
+#include "x/cpp/telem/sample_value.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 
@@ -36,15 +37,26 @@ std::optional<std::string_view> kind_of(const x::telem::DataType &dt);
 /// boolean also converts to a float, and an unsigned number or boolean to any integer.
 bool converts(std::string_view k, const x::telem::DataType &dt);
 
-/// @brief Number is how an encoder reads the samples of a field's channel.
+/// @brief Number is how an encoder reads a command sample.
 enum class Number : std::uint8_t { FLOAT32, FLOAT64, SIGNED, UNSIGNED };
 
-/// @brief returns how an encoder reads the samples of a dt channel. kind is the kind of
-/// the field that the channel writes to, and scaled is whether the field scales.
+/// @brief checks that a dt channel can write to a number field of kind. scaled is
+/// whether the field scales.
 /// @returns CONFIG_ERROR when dt does not hold numbers, or when the field scales and dt
 /// does not hold floats.
+x::errors::Error
+check_number_channel(const x::telem::DataType &dt, std::string_view kind, bool scaled);
+
+/// @brief returns how an encoder reads v, a command sample in the data type of its
+/// series, for a field that scales when scaled. A field that scales reads each number
+/// as a float64.
+/// @returns VALIDATION when v is not a number.
 std::pair<Number, x::errors::Error>
-number_of(const x::telem::DataType &dt, std::string_view kind, bool scaled);
+number_of(const x::telem::SampleValue &v, bool scaled);
+
+/// @brief returns sample i of s as an encoder reads a command: a uuid as its canonical
+/// text, which no number field takes, and any other sample as it is.
+x::telem::SampleValue command_at(const x::telem::Series &s, std::size_t i);
 
 /// @brief writes v to dst, which holds float32 when narrow and float64 otherwise.
 /// @returns VALIDATION when narrow and v is finite but overflows float32.

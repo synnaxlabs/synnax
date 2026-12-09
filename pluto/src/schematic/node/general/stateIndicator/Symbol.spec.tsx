@@ -12,7 +12,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { render } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Aether } from "@/aether";
 import { aether } from "@/aether/aether";
@@ -49,7 +49,7 @@ describe("StateIndicator.Symbol", () => {
     });
     const onConfigChange = vi.fn();
     render(
-      <Aether.Provider worker={mainSide}>
+      <Aether.Provider worker={mainSide} strictWriters>
         <ReactFlowProvider>
           <Haul.Provider>
             <div data-id="s1">

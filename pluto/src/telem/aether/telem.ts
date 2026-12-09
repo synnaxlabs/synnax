@@ -18,7 +18,7 @@ import {
   TimeStamp,
   zod,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 const transferrable = z.instanceof(ArrayBuffer);
 
@@ -105,6 +105,11 @@ export interface Result<V> {
   edge?: Edge;
   /** The end of the newest sample's span. */
   end?: TimeStamp;
+  /**
+   * The stretch of each series in data, in its order: the alignment number of its
+   * samples on its clock. Undefined when one is unknown.
+   */
+  stretches?: bigint[];
   /**
    * The count of samples that arrived at the source. A history change leaves it
    * unchanged, so a count that grows marks an arrival.

@@ -18,7 +18,7 @@ import { caseconv, id, type record } from "@synnaxlabs/x";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Device } from "@/device";
 import { Errors } from "@/errors";
@@ -28,6 +28,21 @@ import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 const path = Device.formPath;
 
 const client = createTestClient();
+
+/** Creates a rack and a device on it. */
+const createDevice = async () => {
+  const rack = await client.racks.create({ name: "test" });
+  const dev = await client.devices.create({
+    key: id.create(),
+    name: "test",
+    rack: rack.key,
+    location: "test",
+    make: "test",
+    model: "test",
+    properties: {},
+  });
+  return { rack, dev };
+};
 
 describe("queries", () => {
   let wrapper: React.FC<PropsWithChildren>;
@@ -57,16 +72,7 @@ describe("queries", () => {
     });
 
     it("should pass an identity-stable query to the client on every render", async () => {
-      const rack = await client.racks.create({ name: "test" });
-      const dev = await client.devices.create({
-        key: id.create(),
-        name: "test",
-        rack: rack.key,
-        location: "test",
-        make: "test",
-        model: "test",
-        properties: {},
-      });
+      const { dev } = await createDevice();
       // A suspended mount discards its memoized query, so the status is cached first.
       await client.devices.retrieve({ key: dev.key, includeStatus: true });
       const spy = vi.spyOn(client.devices, "watch");
@@ -85,16 +91,7 @@ describe("queries", () => {
     });
 
     it("should update the query when the device is updated", async () => {
-      const rack = await client.racks.create({ name: "test" });
-      const dev = await client.devices.create({
-        key: id.create(),
-        name: "test",
-        rack: rack.key,
-        location: "test",
-        make: "test",
-        model: "test",
-        properties: {},
-      });
+      const { dev } = await createDevice();
       const { result } = await renderHookSuspended(() => Device.use({ key: dev.key }), {
         wrapper,
       });
@@ -144,16 +141,7 @@ describe("queries", () => {
     });
 
     it("should not set status to undefined when the device is updated", async () => {
-      const rack = await client.racks.create({ name: "test" });
-      const dev = await client.devices.create({
-        key: id.create(),
-        name: "test",
-        rack: rack.key,
-        location: "test",
-        make: "test",
-        model: "test",
-        properties: {},
-      });
+      const { rack, dev } = await createDevice();
       const { result } = await renderHookSuspended(() => Device.use({ key: dev.key }), {
         wrapper,
       });
@@ -181,16 +169,7 @@ describe("queries", () => {
     });
 
     it("should correctly retrieve the devices status even when the query is cached", async () => {
-      const rack = await client.racks.create({ name: "test" });
-      const dev = await client.devices.create({
-        key: id.create(),
-        name: "test",
-        rack: rack.key,
-        location: "test",
-        make: "test",
-        model: "test",
-        properties: {},
-      });
+      const { rack, dev } = await createDevice();
       const { result: result1 } = await renderHookSuspended(
         () => Device.use({ key: dev.key }),
         { wrapper },

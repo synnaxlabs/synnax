@@ -56,6 +56,7 @@ import (
 type CoreConfig struct {
 	insecure             *bool
 	fips                 *bool
+	weakPasswordHashes   *bool
 	debug                *bool
 	autoCert             *bool
 	validateChannelNames *bool
@@ -81,6 +82,7 @@ type CoreConfig struct {
 	slowConsumerTimeout  time.Duration
 	streamPartSize       int
 	sessionIdleTimeout   time.Duration
+	apiKeyMaxLifetime    time.Duration
 	taskWorkerCount      uint8
 	secretsKey           secret.EncryptionKey
 }
@@ -89,7 +91,8 @@ var _ config.Config[CoreConfig] = CoreConfig{}
 
 func defaultCoreConfig() CoreConfig {
 	return CoreConfig{
-		certFactoryConfig: cert.DefaultFactoryConfig(),
+		certFactoryConfig:  cert.DefaultFactoryConfig(),
+		weakPasswordHashes: new(false),
 		// a Core installed before these flags existed starts without them
 		sessionIdleTimeout: auth.DefaultIdleTimeout,
 		streamPartSize:     defaultStreamPartSize,
@@ -152,6 +155,7 @@ func (c CoreConfig) Validate() error {
 	v.NonZero("slow_consumer_timeout", c.slowConsumerTimeout)
 	v.Positive("stream_part_size", c.streamPartSize)
 	v.Positive("session_idle_timeout", c.sessionIdleTimeout)
+	v.GreaterThanEq("api_key_max_lifetime", c.apiKeyMaxLifetime, 0)
 	v.NotNil("no_driver", c.noDriver)
 	v.NotNil("update_backup_disabled", c.updateBackupDisabled)
 	v.NotEmptySlice("auth_methods", c.authMethods)
@@ -206,6 +210,10 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			c.sessionIdleTimeout,
 			other.sessionIdleTimeout,
 		),
+		apiKeyMaxLifetime: override.Numeric(
+			c.apiKeyMaxLifetime,
+			other.apiKeyMaxLifetime,
+		),
 		noDriver: override.Nil(c.noDriver, other.noDriver),
 		updateBackupDisabled: override.Nil(
 			c.updateBackupDisabled,
@@ -245,6 +253,10 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			other.validateChannelNames,
 		),
 		keyExchange: override.String(c.keyExchange, other.keyExchange),
+		weakPasswordHashes: override.Nil(
+			c.weakPasswordHashes,
+			other.weakPasswordHashes,
+		),
 	}
 }
 
@@ -258,12 +270,15 @@ func (c CoreConfig) resolveSecretsKey() (secret.EncryptionKey, error) {
 		return c.secretsKey, nil
 	}
 	if c.secretsKeyFile != "" {
-		return secret.LoadEncryptionKey(c.secretsKeyFile)
+		return secret.LoadEncryptionKey(c.Instrumentation, c.secretsKeyFile)
 	}
 	if *c.memBacked {
 		return secret.NewEncryptionKey(), nil
 	}
-	return secret.LoadEncryptionKey(filepath.Join(c.dataPath, secretsKeyFilename))
+	return secret.LoadEncryptionKey(
+		c.Instrumentation,
+		filepath.Join(c.dataPath, secretsKeyFilename),
+	)
 }
 
 // stopTimeout bounds the whole stop of the layer lifetimes at shutdown: the wait for
@@ -448,7 +463,9 @@ func BootupCore(
 		Storage:            storageLayer,
 		RootCredentials:    cfg.rootCredentials,
 		FIPS:               cfg.fips,
+		WeakPasswordHashes: cfg.weakPasswordHashes,
 		SessionIdleTimeout: cfg.sessionIdleTimeout,
+		APIKeyMaxLifetime:  cfg.apiKeyMaxLifetime,
 		AuthMethods:        cfg.authMethods,
 		OIDCProviders:      cfg.oidcProviders,
 		License: license.ServiceConfig{

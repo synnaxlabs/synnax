@@ -27,6 +27,9 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// minLogFileSize is log.MinFileSizeAt of the default delete reserve, as a constant.
+const minLogFileSize = 8 * log.DeleteReserve
+
 func openDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesium.DB {
 	GinkgoHelper()
 	return MustSucceed(cesium.Open(ctx,
@@ -34,7 +37,7 @@ func openDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesium.DB
 		append([]cesium.Option{
 			cesium.WithFS(fs),
 			cesium.WithInstrumentation(PanicLogger()),
-			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			cesium.WithLogFileSize(minLogFileSize),
 		}, opts...)...,
 	))
 }
@@ -44,6 +47,22 @@ func mustOpenDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesiu
 	db := DeferClose(openDBOnFS(ctx, fs, opts...))
 	StartRun(db.Run)
 	return db
+}
+
+// createWithIndex creates an index channel with key index and a data channel with key
+// data and type dt on it.
+func createWithIndex(
+	ctx context.Context,
+	db *cesium.DB,
+	index, data cesium.ChannelKey,
+	dt telem.DataType,
+) {
+	GinkgoHelper()
+	Expect(db.CreateChannel(
+		ctx,
+		cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
+		cesium.Channel{Key: data, Index: index, DataType: dt},
+	)).To(Succeed())
 }
 
 func channelKeyToPath(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }

@@ -15,6 +15,7 @@
 #include "client/cpp/certificate/certificate.h"
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/connection/checker.h"
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/control/control.h"
 #include "client/cpp/device/device.h"
 #include "client/cpp/enumeration/enumeration.h"
@@ -35,14 +36,19 @@
 #include "client/cpp/status/status.h"
 #include "client/cpp/tcp/server/server.h"
 #include "client/cpp/udp/socket/socket.h"
-#include "freighter/cpp/grpc/grpc.h"
+#include "freighter/cpp/freighter.h"
+
+namespace freighter::grpc {
+class Pool;
+}
 
 namespace synnax::details {
 struct Transport {
     Transport(
         uint16_t port,
         const std::string &ip,
-        const std::shared_ptr<freighter::grpc::Pool> &pool
+        const std::shared_ptr<freighter::grpc::Pool> &pool,
+        const std::shared_ptr<connection::Versions> &versions
     );
 
     void use(const std::shared_ptr<freighter::Middleware> &) const;

@@ -22,6 +22,9 @@ Modules reference siblings via relative-path `replace` directives in each `go.mo
   A PR that brings a pair to zero adds it there. The file's `pending` list names an
   identifier and the PR that adds its first caller, so the identifier can land before
   its caller. The check then fails on the caller's PR until that PR deletes the entry.
+- Suites: `cd x/go && go run ./cmd/ginkgosuite ../../core` prints each package with
+  Ginkgo specs but no `RunSpecs` call. Its specs never run. The lint job of each module
+  runs it.
 - Modernize: `CGO_ENABLED=0 GOOS=<os> go fix ./...` applies the modernizer fixes for one
   GOOS. CI fails when `go fix -diff ./...` prints a diff for any GOOS that lint checks,
   so run it for `linux`, `windows`, and `darwin`.
@@ -290,15 +293,14 @@ package, move its logic into a package that `main` imports.
 
 ### Rule 10: Every suite wires goroutine leak detection
 
-Every `*_suite_test.go` must call one of the two leak checkers from
-`github.com/synnaxlabs/x/testutil`:
+Every `*_suite_test.go` must call the leak checkers from
+`github.com/synnaxlabs/x/testutil`. The `goroutineleak` linter enforces both:
 
 - `var _ = ShouldNotLeakGoroutinesPerSpec()` at file scope (bottom of the file, after
-  `RunSpecs`) — the default. Snapshots goroutines before each spec and asserts none leak
-  after, catching leaks with per-spec precision.
-- `ShouldNotLeakGoroutines()` called inside `BeforeSuite` — only when the suite needs a
-  single suite-wide snapshot (e.g. shared expensive setup whose goroutines shouldn't
-  count as steady-state per spec).
+  `RunSpecs`). Snapshots goroutines before each spec and asserts none leak after,
+  catching leaks with per-spec precision.
+- `ShouldNotLeakGoroutines()` as the first statement of every `BeforeSuite` and
+  `BeforeAll`, so the snapshot is taken before the node creates its fixtures.
 
 ```go
 func TestChannel(t *testing.T) {

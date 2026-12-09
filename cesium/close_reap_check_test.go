@@ -20,7 +20,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -112,7 +111,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 				"",
 				cesium.WithFS(fs),
 				cesium.WithPointerLog(),
-				cesium.WithLogFileSize(log.MinFileSize),
+				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(handler),
 			))
 			var runCtx context.Context
@@ -152,10 +151,10 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 			MustSucceed2(e.faulted.Commit(ctx, nil))
 			return e
 		}
-		// discard makes a failed directory sync discard both new segments of faulted
-		// as dead segments, and the next durable entry of clean cover their record.
-		// Their unlink can run from the sync on, or at the latest at the Close of a
-		// writer, so a spec sets its removal faults before discard.
+		// discard makes a failed directory sync discard both new segments of faulted as
+		// dead segments, and the next durable entry of clean cover their record. Their
+		// unlink can run from the sync on, or at the latest at the Close of a writer,
+		// so a spec sets its removal faults before discard.
 		discard := func(ctx context.Context, e *reapEnv) {
 			GinkgoHelper()
 			e.faults.dirs.Store(true)
@@ -234,7 +233,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 					"",
 					cesium.WithFS(e.mem),
 					cesium.WithPointerLog(),
-					cesium.WithLogFileSize(log.MinFileSize),
+					cesium.WithLogFileSize(minLogFileSize),
 					cesium.WithErrorHandler(func(err error) { reopened <- err }),
 				))
 				runCtx, cancel := context.WithCancel(ctx)

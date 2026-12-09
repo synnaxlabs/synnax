@@ -20,8 +20,13 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
+#include "client/cpp/device/device.h"
+#include "client/cpp/ethercat/slave/slave.h"
+#include "client/cpp/task/task.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/common/scan_task.h"
@@ -161,7 +166,7 @@ private:
     std::unordered_map<std::string, Unidentified> unidentified;
     /// @brief a switch to Synnax only of a module.
     struct Switch {
-        x::telem::TimeStamp at;
+        x::telem::Timestamp at;
         uint64_t serial = 0;
         std::string network;
         uint16_t position = 0;

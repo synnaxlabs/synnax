@@ -19,9 +19,10 @@ import {
   TimeRange,
   TimeSpan,
   TimeStamp,
+  type xy,
 } from "@synnaxlabs/x";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { aetherTest } from "@/aether/testutil";
@@ -56,12 +57,17 @@ class StubLine extends aether.Leaf<typeof stubLineStateZ> {
 
 interface Mount {
   plot: lineplot.LinePlot;
+  /** The Aether path of the plot. */
+  path: string[];
   recorder: canvasTest.Recorder;
   setLineLoading: (loading: boolean) => void;
   setLineFetching: (fetching: boolean) => void;
   pump: () => void;
   hide: () => void;
   remove: () => void;
+  /** Moves the pointer over the element of the component at path, or off the canvas
+   * with null. */
+  point: (path: string[] | null) => void;
 }
 
 describe("LinePlot", () => {
@@ -99,6 +105,7 @@ describe("LinePlot", () => {
     teardowns.push(() => stack.driver.delete([aetherTest.ROOT_KEY]));
     return {
       plot: stack.driver.find<lineplot.LinePlot>(base),
+      path: base,
       recorder,
       setLineLoading: (loading) =>
         stack.driver.update([...base, "x1", "y1", "l1"], StubLine.TYPE, { loading }),
@@ -116,6 +123,12 @@ describe("LinePlot", () => {
           visible: false,
         }),
       remove: () => stack.driver.delete(base),
+      point: (path) =>
+        stack.providers.render?.pointer.set(
+          path == null
+            ? { position: null, target: null }
+            : { position: { x: 10, y: 10 }, target: path },
+        ),
     };
   };
 
@@ -162,6 +175,59 @@ describe("LinePlot", () => {
     });
   });
 
+  describe("pointer", () => {
+    const TOOL_RENDER = expect.objectContaining({
+      key: `${lineplot.LinePlot.TYPE}-plot`,
+      priority: "low",
+      canvases: ["upper2d"],
+    });
+
+    it("should draw its tools again as the pointer moves over it or a child", () => {
+      const m = mount(false);
+      m.recorder.clear();
+      m.point(m.path);
+      m.point([...m.path, "x1"]);
+      expect(m.recorder.loopCalls.map((c) => c.args[0])).toEqual([
+        TOOL_RENDER,
+        TOOL_RENDER,
+      ]);
+    });
+
+    it("should draw its tools again once as the pointer leaves it", () => {
+      const m = mount(false);
+      m.point(m.path);
+      m.recorder.clear();
+      m.point(null);
+      m.point(["other"]);
+      expect(m.recorder.loopCalls.map((c) => c.args[0])).toEqual([TOOL_RENDER]);
+    });
+
+    it("should not draw for a pointer over another component", () => {
+      const m = mount(false);
+      m.recorder.clear();
+      m.point(["other"]);
+      expect(m.recorder.loopCalls).toEqual([]);
+    });
+
+    it("should not draw while hidden", () => {
+      const m = mount(false);
+      m.hide();
+      m.recorder.clear();
+      m.point(m.path);
+      m.point(null);
+      expect(m.recorder.loopCalls).toEqual([]);
+    });
+
+    it("should not draw once deleted", () => {
+      const m = mount(false);
+      m.point(m.path);
+      m.remove();
+      m.recorder.clear();
+      m.point(null);
+      expect(m.recorder.loopCalls).toEqual([]);
+    });
+  });
+
   describe("after the WebGL context is restored", () => {
     it("should request a render of every canvas until deleted", () => {
       const m = mount(false);
@@ -172,6 +238,7 @@ describe("LinePlot", () => {
           key: `${lineplot.LinePlot.TYPE}-plot`,
           priority: "high",
           canvases: ["upper2d", "lower2d", "gl"],
+          reason: "layout",
         }),
       ]);
       m.remove();
@@ -219,6 +286,8 @@ interface GLPlot {
   texts: () => string[];
   /** @returns the count of 2D line segments that the last render drew. */
   lines: () => number;
+  /** Moves the pointer over the plot, in canvas pixels. */
+  point: (position: xy.XY) => void;
 }
 
 // mountGLPlot mounts a plot whose lines draw through a recording GL context.
@@ -273,6 +342,8 @@ const mountGLPlot = (teardowns: (() => void)[]): GLPlot => {
         .filter((c) => c.op === "fillText")
         .map((c) => String(c.args[0])),
     lines: () => recorder.upper2d.calls.filter((c) => c.op === "lineTo").length,
+    point: (position) =>
+      stack.providers.render?.pointer.set({ position, target: base }),
   };
 };
 
@@ -296,7 +367,8 @@ describe("LinePlot with a tooltip", () => {
       [...dense.map(() => 0), 7, 7, 10, 7, 7, 7, 7, -10, 7, 7],
     );
     p.render();
-    p.set(["tooltip"], tooltip.Tooltip.TYPE, { position: { x: 500, y: 250 } });
+    p.set(["tooltip"], tooltip.Tooltip.TYPE, {});
+    p.point({ x: 500, y: 250 });
     p.render();
     expect(p.texts()).toContain("10");
     expect(p.texts()).not.toContain("7");
@@ -402,8 +474,9 @@ describe("LinePlot breaks", () => {
 
   it("should list the time that a break hides under the tooltip", () => {
     const p = mount();
+    p.set(["tooltip"], tooltip.Tooltip.TYPE, {});
     const textsAt = (x: number): string[] => {
-      p.set(["tooltip"], tooltip.Tooltip.TYPE, { position: { x, y: 250 } });
+      p.point({ x, y: 250 });
       p.render();
       return p.texts();
     };
@@ -417,7 +490,6 @@ describe("LinePlot breaks", () => {
       p.set(["measure"], measure.Measure.TYPE, {
         one: { x: 100, y: 250 },
         two: { x: two, y: 250 },
-        hover: null,
       });
       p.render();
       return p.lines();
@@ -439,7 +511,6 @@ describe("LinePlot breaks", () => {
     p.set(["measure"], measure.Measure.TYPE, {
       one: { x: 1, y: 250 },
       two: { x: 999, y: 250 },
-      hover: null,
     });
     p.render();
     expect(p.texts()).toContain("ΔX");
@@ -580,7 +651,7 @@ describe("LinePlot against a Core", () => {
       location: "left",
     });
     stack.driver.update([...base, "x1", "y1", "l1"], line.Line.TYPE, {
-      x: telem.channelData({ ...props, useIndexOfChannel: true }),
+      x: telem.channelData({ ...props, time: true }),
       y: telem.channelData(props),
       color: "#ff0000",
     });

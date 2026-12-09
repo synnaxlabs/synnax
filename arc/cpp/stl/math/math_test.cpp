@@ -809,8 +809,8 @@ TEST(MathMaxTest, SumsAlignmentFromResetSignal) {
     auto data_series = x::telem::Series(std::vector<double>{10.0, 20.0, 30.0});
     data_series.alignment = x::telem::Alignment(100);
     data_series.time_range = x::telem::TimeRange(
-        x::telem::TimeStamp(50 * sec),
-        x::telem::TimeStamp(150 * sec)
+        x::telem::Timestamp(50 * sec),
+        x::telem::Timestamp(150 * sec)
     );
     source.output(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(data_series)
@@ -824,8 +824,8 @@ TEST(MathMaxTest, SumsAlignmentFromResetSignal) {
     auto reset_series = x::telem::Series(false);
     reset_series.alignment = x::telem::Alignment(75);
     reset_series.time_range = x::telem::TimeRange(
-        x::telem::TimeStamp(25 * sec),
-        x::telem::TimeStamp(175 * sec)
+        x::telem::Timestamp(25 * sec),
+        x::telem::Timestamp(175 * sec)
     );
     reset.output(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(reset_series)
@@ -840,11 +840,11 @@ TEST(MathMaxTest, SumsAlignmentFromResetSignal) {
 
     auto checker = setup.make_target_node();
     EXPECT_EQ(checker.output(0)->alignment, x::telem::Alignment(175));
-    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::TimeStamp(25 * sec));
-    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::TimeStamp(175 * sec));
+    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::Timestamp(25 * sec));
+    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::Timestamp(175 * sec));
     EXPECT_EQ(checker.output_time(0)->alignment, x::telem::Alignment(175));
-    EXPECT_EQ(checker.output_time(0)->time_range.start, x::telem::TimeStamp(25 * sec));
-    EXPECT_EQ(checker.output_time(0)->time_range.end, x::telem::TimeStamp(175 * sec));
+    EXPECT_EQ(checker.output_time(0)->time_range.start, x::telem::Timestamp(25 * sec));
+    EXPECT_EQ(checker.output_time(0)->time_range.end, x::telem::Timestamp(175 * sec));
 }
 
 TEST(MathMaxTest, ExecutesBeforeResetSignalSendsData) {
@@ -874,8 +874,8 @@ TEST(MathDerivativeTest, ComputesPointwiseDerivative) {
     auto data_series = x::telem::Series(std::vector<double>{10.0, 20.0, 40.0});
     data_series.alignment = x::telem::Alignment(250);
     data_series.time_range = x::telem::TimeRange(
-        x::telem::TimeStamp(sec),
-        x::telem::TimeStamp(4 * sec)
+        x::telem::Timestamp(sec),
+        x::telem::Timestamp(4 * sec)
     );
     source.output(0) = x::mem::make_local_shared<x::telem::Series>(
         std::move(data_series)
@@ -896,8 +896,8 @@ TEST(MathDerivativeTest, ComputesPointwiseDerivative) {
     EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(1), 10.0);
     EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(2), 10.0);
     EXPECT_EQ(checker.output(0)->alignment, x::telem::Alignment(250));
-    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::TimeStamp(sec));
-    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::TimeStamp(4 * sec));
+    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::Timestamp(sec));
+    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::Timestamp(4 * sec));
     EXPECT_EQ(checker.output_time(0)->alignment, x::telem::Alignment(250));
 }
 
@@ -1679,7 +1679,7 @@ TEST(MathArithmeticTest, TakesTimeFromTheEdgeFedInputNotTheLiteral) {
     auto lhs = ASSERT_NIL_P(state->node("lhs"));
     write_lhs_f64(lhs, {1.0}, {777 * sec});
     auto ctx = make_context();
-    ctx.cycle.now = x::telem::TimeStamp(1234 * sec);
+    ctx.cycle.now = x::telem::Timestamp(1234 * sec);
     ASSERT_NIL(node->next(ctx));
     auto checker = ASSERT_NIL_P(state->node("target"));
     ASSERT_EQ(checker.output_time(0)->size(), 1);
@@ -1701,7 +1701,7 @@ TEST(MathArithmeticTest, StampsTheCycleWhenEveryInputIsALiteral) {
     );
     const auto sec = x::telem::SECOND.nanoseconds();
     auto ctx = make_context();
-    ctx.cycle.now = x::telem::TimeStamp(1234 * sec);
+    ctx.cycle.now = x::telem::Timestamp(1234 * sec);
     ASSERT_NIL(node->next(ctx));
     auto checker = ASSERT_NIL_P(state->node("target"));
     ASSERT_EQ(checker.output_time(0)->size(), 1);
@@ -1748,7 +1748,7 @@ TEST_P(MathLiteralInputTest, StampsTheCycleWhenTheInputIsALiteral) {
     );
     const auto sec = x::telem::SECOND.nanoseconds();
     auto ctx = make_context();
-    ctx.cycle.now = x::telem::TimeStamp(1234 * sec);
+    ctx.cycle.now = x::telem::Timestamp(1234 * sec);
     ASSERT_NIL(node->next(ctx));
     auto checker = ASSERT_NIL_P(state->node("target"));
     ASSERT_EQ(checker.output_time(0)->size(), 1);
@@ -1833,8 +1833,8 @@ TEST(MathArithmeticTest, PropagatesAlignmentFromBothInputs) {
     ASSERT_NIL(node->next(ctx));
     auto checker = setup.make_target_node();
     EXPECT_EQ(checker.output(0)->alignment, x::telem::Alignment(150));
-    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::TimeStamp(5000));
-    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::TimeStamp(30000));
+    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::Timestamp(5000));
+    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::Timestamp(30000));
     EXPECT_EQ(checker.output_time(0)->alignment, x::telem::Alignment(150));
 }
 
@@ -1875,8 +1875,8 @@ TEST(MathArithmeticTest, NegPropagatesAlignmentFromInput) {
     ASSERT_NIL(node->next(ctx));
     auto checker = setup.make_target_node();
     EXPECT_EQ(checker.output(0)->alignment, x::telem::Alignment(200));
-    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::TimeStamp(100000));
-    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::TimeStamp(300000));
+    EXPECT_EQ(checker.output(0)->time_range.start, x::telem::Timestamp(100000));
+    EXPECT_EQ(checker.output(0)->time_range.end, x::telem::Timestamp(300000));
 }
 
 // ───────────────── MultiFactory Qualified Routing ─────────────────

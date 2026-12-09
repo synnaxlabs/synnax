@@ -30,7 +30,7 @@ import {
   TimeStamp,
   windowZ,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { status } from "@/status/aether";
 import type { CreateOptions } from "@/telem/aether/factory";
@@ -289,22 +289,11 @@ class ChannelValue<V>
 
 type SelectedChannelProperties = Pick<channel.Payload, "key" | "dataType" | "isIndex">;
 
-// A channel with no index draws itself, so the cache reports why it cannot draw.
-const fetchChannelProperties = async (
-  client: Client,
-  ch: channel.Key | channel.Name,
-  fetchIndex: boolean,
-): Promise<SelectedChannelProperties> => {
-  const c = await client.channels.retrieve(ch);
-  if (!fetchIndex || c.isIndex || c.index === 0)
-    return { key: c.key, dataType: c.dataType, isIndex: c.isIndex };
-  return { key: c.index, dataType: DataType.TIMESTAMP, isIndex: true };
-};
-
 const channelDataPropsZ = z.object({
   channel: z.number().or(z.string()),
-  useIndexOfChannel: z.boolean().default(false),
-  /** The line's x channel, or zero when x is the index of the line's y channel. */
+  /** True when the source serves the time of the channel's samples, not the samples. */
+  time: z.boolean().default(false),
+  /** The line's x channel, or zero when x is the time of the line's y channel. */
   xChannel: z.number().or(z.string()).default(0),
   /** The home view: a fixed range, or a span that ends at the newest sample. */
   window: windowZ,
@@ -402,12 +391,8 @@ export class ChannelData
    */
   update(props: unknown): boolean {
     const next = this.parseProps(props);
-    const { channel, useIndexOfChannel, xChannel } = this.props;
-    if (
-      next.channel !== channel ||
-      next.useIndexOfChannel !== useIndexOfChannel ||
-      next.xChannel !== xChannel
-    )
+    const { channel, time, xChannel } = this.props;
+    if (next.channel !== channel || next.time !== time || next.xChannel !== xChannel)
       return false;
     this.setProps(next);
     const key = this.channel?.key;
@@ -437,21 +422,25 @@ export class ChannelData
         status: sourceStatus(this.loading, this.failures),
         aggregation: this.aggregation(),
       };
-    const { series, end, streaming } =
+    const snapshot =
       extremesKept && !this.xy
         ? this.readBounds(client, ch.key, view)
         : this.readDraw(client, ch.key, view, points != null, span);
+    const { end, streaming, stretches } = snapshot;
     this.streaming = streaming === true;
     const status = this.status();
     this.failures.observe(status);
-    const timestamps = ch.dataType.equals(DataType.TIMESTAMP) && !this.xy;
+    const { time } = this.props;
+    const series = this.served(snapshot);
+    const timestamps = (time || ch.dataType.equals(DataType.TIMESTAMP)) && !this.xy;
     // Cesium finds time in an index channel by binary search, so its samples ascend.
     return {
       data: [timestamps ? this.windowBounds(end) : series.bounds, series],
       status,
       aggregation: this.aggregation(),
-      sorted: ch.isIndex,
+      sorted: time || ch.isIndex,
       edge: timestamps ? this.edge() : undefined,
+      stretches,
     };
   }
 
@@ -487,8 +476,15 @@ export class ChannelData
     }
     const snapshot = this.draw.value(key);
     this.drawStatus = snapshot.status;
-    this.hold(snapshot.series);
+    this.hold(this.served(snapshot));
     return snapshot;
+  }
+
+  // Returns the series of the snapshot that the source serves: its samples, or their
+  // time, which is empty while unknown.
+  private served({ series, time }: framer.Snapshot): MultiSeries {
+    if (!this.props.time) return series;
+    return time ?? new MultiSeries();
   }
 
   private drawChanged(
@@ -641,15 +637,15 @@ export class ChannelData
       this.onStatusChange?.(DISCONNECTED_STATUS);
       return this.observer.notify();
     }
-    const { channel, useIndexOfChannel, xChannel } = this.props;
+    const { channel, xChannel } = this.props;
     while (generation === this.generation)
       try {
-        const ch = await fetchChannelProperties(client, channel, useIndexOfChannel);
+        const { key, dataType, isIndex } = await client.channels.retrieve(channel);
         const xy =
           !primitive.isZero(xChannel) &&
           !(await client.channels.retrieve(xChannel)).isIndex;
         if (generation !== this.generation) return;
-        [this.channel, this.xy] = [ch, xy];
+        [this.channel, this.xy] = [{ key, dataType, isIndex }, xy];
         this.breaker.reset();
         this.failures.reset();
         return this.observer.notify();
@@ -712,6 +708,10 @@ export const channelData = (props: ChannelDataProps): SeriesSourceSpec => ({
   variant: "source",
   valueType: "series",
 });
+
+/** @returns the spec of a source that serves the time of the samples of y. */
+export const timeOf = (y: ChannelDataProps): SeriesSourceSpec =>
+  channelData({ ...y, time: true });
 
 export const streamChannelValue = (
   props: Omit<StreamChannelValueProps, "units">,

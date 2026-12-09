@@ -15,8 +15,13 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
+#include "client/cpp/device/device.h"
+#include "client/cpp/task/task.h"
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/lib/lazy.h"
+#include "x/cpp/telem/series.h"
 
 #include "driver/common/scan_task.h"
 #include "driver/ni/daqmx/sugared.h"
@@ -47,6 +52,9 @@ class Scanner final : public common::Scanner {
     NISysCfgSessionHandle session = nullptr;
     /// @brief ni filter we use to only find certain ni devices. Null while closed.
     NISysCfgFilterHandle filter = nullptr;
+    /// @brief the comma-separated System Configuration experts that each search asks,
+    /// set when the session opens.
+    std::string experts;
     /// @brief the chassis and devices of the rack.
     std::unique_ptr<Resources> resources;
     /// @brief keys of devices already logged as ignored by the model filter.

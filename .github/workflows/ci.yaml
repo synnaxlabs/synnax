@@ -12,8 +12,11 @@
 # full, which runs every job whatever changed, on every OS the job supports. A pull
 # request and a merge group skip the macOS C++ tests, because the two macOS bots cannot
 # keep up with them. They also skip the WebKit and Firefox tests, which add six minutes
-# to the Console and client jobs. A merge group also skips the Windows C++ tests, which
-# the pull request already ran, because the Windows bots cannot keep up with the queue.
+# to the Console and client jobs. A merge group also skips the Windows C++ tests,
+# because the Windows bots cannot keep up with the queue. The pull request already ran
+# them, unless it came from a fork, which runs no C++ job. It skips Go lint, go fix,
+# and clang-tidy too, which the pull request already ran, unless a lint input changed
+# on main after the pull request branched.
 # A Core change starts the Arc, client, and Driver C++ tests in a merge group, and in a
 # pull request only when it targets a release branch, which has no merge queue.
 
@@ -107,7 +110,10 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      'ubuntu-latest' || fromJSON('["self-hosted", "control"]') }}
     outputs:
       actionlint: ${{ steps.filter.outputs.actionlint }}
       alamos_go: ${{ steps.filter.outputs.alamos_go }}
@@ -148,9 +154,11 @@ jobs:
       freighter_integration: ${{ steps.filter.outputs.freighter_integration }}
       freighter_py: ${{ steps.filter.outputs.freighter_py }}
       freighter_ts: ${{ steps.filter.outputs.freighter_ts }}
+      go_bench: ${{ steps.filter.outputs.go_bench }}
       gorp: ${{ steps.filter.outputs.gorp }}
       integration: ${{ steps.filter.outputs.integration }}
       knip: ${{ steps.filter.outputs.knip }}
+      lint_inputs_moved: ${{ steps.lint.outputs.moved }}
       lint_integration: ${{ steps.filter.outputs.lint_integration }}
       lyra: ${{ steps.filter.outputs.lyra }}
       oracle: ${{ steps.filter.outputs.oracle }}
@@ -205,7 +213,7 @@ jobs:
         env:
           BASE: ${{ steps.base.outputs.sha }}
         run: |
-          jobs=$(uv run --locked --project .github/scripts \
+          jobs=$(uv run --locked --no-dev --project .github/scripts \
             python .github/scripts/changed_jobs.py "$BASE")
           echo "$jobs"
           echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
@@ -215,10 +223,26 @@ jobs:
         env:
           BASE: ${{ steps.base.outputs.sha }}
         run: |
-          spec_only=$(uv run --locked --project .github/scripts \
+          spec_only=$(uv run --locked --no-dev --project .github/scripts \
             python .github/scripts/spec_only.py "$BASE")
           echo "$spec_only"
           echo "spec_only=$spec_only" >> "$GITHUB_OUTPUT"
+
+      # A pull request need not be up to date, so a merge group lints when a lint input
+      # changed on main after the pull request branched.
+      - name: Find whether a lint input moved
+        id: lint
+        if: github.event_name == 'merge_group'
+        env:
+          BASE: ${{ github.event.merge_group.base_sha }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          PARENT: ${{ steps.base.outputs.sha }}
+        run: |
+          moved=$(uv run --locked --no-dev --project .github/scripts \
+            python .github/scripts/lint_inputs_moved.py "$HEAD_REF" "$BASE" "$PARENT")
+          echo "$moved"
+          echo "moved=$moved" >> "$GITHUB_OUTPUT"
 
   actionlint:
     name: GitHub Actions
@@ -238,6 +262,7 @@ jobs:
     with:
       coverage_flag: alamos-go
       directory: alamos/go
+      lint_inputs_moved: &lint ${{ needs.changes.outputs.lint_inputs_moved == 'true' }}
       macos: &full ${{ inputs.full == true }}
       windows: *full
     secrets:
@@ -308,6 +333,7 @@ jobs:
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: arc-cpp
       directories: arc/cpp
+      lint_inputs_moved: *lint
       macos: *full
       targets: //arc/cpp/...
       test_flags: --spawn_strategy=local --jobs=1
@@ -329,6 +355,7 @@ jobs:
       coverage_flag: arc-go
       directory: arc/go
       install_antlr4: true
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
@@ -370,6 +397,8 @@ jobs:
     with:
       coverage_flag: cesium
       directory: cesium
+      full_sweep: *full
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
@@ -403,6 +432,7 @@ jobs:
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: client-cpp
       directories: client/cpp client/clib
+      lint_inputs_moved: *lint
       macos: *full
       targets: //client/cpp/... //client/clib/...
       test_flags: --nocache_test_results
@@ -520,12 +550,12 @@ jobs:
       contains(fromJSON(needs.changes.outputs.ci), 'core')
     uses: ./.github/workflows/test.go.yaml
     with:
-      cached: ${{ !inputs.full }}
       coverage_flag: core
       directory: core
-      os_specific: true
+      full_sweep: *full
+      lint_inputs_moved: *lint
       macos: *full
-      # warm.go.yaml saves a go test cache for each shard, so it sets the same count.
+      # warm.go.yaml saves a lint cache for each shard, so it sets the same count.
       shards: 4
       warmed: true
       windows: *full
@@ -555,17 +585,39 @@ jobs:
 
   # Pull requests only: a merge group's change already passed it, and a full run has no
   # base to compare against. The bench/accepted label turns a regression into a warning.
+  # It runs without a Core when the PR builds no Core image.
   cpp-bench:
     name: C++ benchmarks
+    needs: [changes, core-image]
+    if:
+      ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.result ==
+      'success' && (needs.changes.outputs.cpp_bench == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'cpp-bench')) }}
+    # The job reads the labels of the pull request and pulls the Core image.
+    permissions:
+      contents: read
+      packages: read
+      pull-requests: read
+    uses: ./.github/workflows/bench.cpp.yaml
+    with:
+      base: ${{ needs.changes.outputs.base }}
+      core_image: ${{ needs.core-image.outputs.image }}
+    secrets:
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  # Pull requests only, as for the C++ benchmarks. The bench/accepted label turns a
+  # regression into a warning.
+  go-bench:
+    name: Go benchmarks
     needs: changes
     if:
-      github.event_name == 'pull_request' && (needs.changes.outputs.cpp_bench == 'true'
-      || contains(fromJSON(needs.changes.outputs.ci), 'cpp-bench'))
+      github.event_name == 'pull_request' && (needs.changes.outputs.go_bench == 'true'
+      || contains(fromJSON(needs.changes.outputs.ci), 'go-bench'))
     # The job reads the labels of the pull request.
     permissions:
       contents: read
       pull-requests: read
-    uses: ./.github/workflows/bench.cpp.yaml
+    uses: ./.github/workflows/bench.go.yaml
     with:
       base: ${{ needs.changes.outputs.base }}
 
@@ -637,7 +689,10 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      'ubuntu-latest' || fromJSON('["self-hosted", "control"]') }}
     timeout-minutes: 10
     steps:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5
@@ -842,6 +897,7 @@ jobs:
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: driver
       directories: driver
+      lint_inputs_moved: *lint
       macos: *full
       targets: //driver/... //vendor/open62541:patch_test
       test_flags: --spawn_strategy=local --local_test_jobs=1
@@ -867,6 +923,7 @@ jobs:
     uses: ./.github/workflows/test.cpp.yaml
     with:
       core_image: ${{ needs.core-image.outputs.image }}
+      lint_inputs_moved: *lint
       sanitizers: false
       targets: >-
         //arc/cpp/runtime/loop:race_test //client/cpp/framer:framer_test
@@ -1079,6 +1136,7 @@ jobs:
       clang_tidy: true
       coverage_flag: freighter-cpp
       directories: freighter/cpp
+      lint_inputs_moved: *lint
       macos: *full
       targets: //freighter/cpp/...
       windows: &windows ${{ github.event_name != 'merge_group' }}
@@ -1096,6 +1154,7 @@ jobs:
     with:
       coverage_flag: freighter-go
       directory: freighter/go
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
@@ -1125,6 +1184,7 @@ jobs:
     with:
       coverage_flag: freighter-integration
       directory: freighter/integration
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
@@ -1196,6 +1256,7 @@ jobs:
     with:
       coverage_flag: gorp
       directory: gorp
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
@@ -1312,6 +1373,7 @@ jobs:
       directory: oracle
       install_antlr4: true
       install_pnpm: true
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
@@ -1351,6 +1413,8 @@ jobs:
       == 'true' || contains(fromJSON(needs.changes.outputs.ci), 'pluto')
     uses: ./.github/workflows/test.ts.yaml
     with:
+      # The bench calls Node APIs, so it fails when a browser project runs benches.
+      bench: src/telem/aether/remote.bench.ts
       browsers: true
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: pluto
@@ -1467,6 +1531,7 @@ jobs:
     if: inputs.full
     uses: ./.github/workflows/test.cpp.yaml
     with:
+      lint_inputs_moved: *lint
       macos: true
       sanitizers: false
       targets: //vendor/soem:all
@@ -1533,9 +1598,11 @@ jobs:
     name: TLS
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.tls == 'true' || needs.changes.outputs.core
-      == 'true' || contains(fromJSON(needs.changes.outputs.ci), 'tls')
+      inputs.full || needs.changes.outputs.tls == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'tls')
     uses: ./.github/workflows/test.tls.yaml
+    with:
+      full: *full
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
@@ -1601,6 +1668,7 @@ jobs:
       clang_tidy: true
       coverage_flag: x-cpp
       directories: x/cpp
+      lint_inputs_moved: *lint
       macos: *full
       targets: //x/cpp/...
       windows: *windows
@@ -1618,7 +1686,7 @@ jobs:
     with:
       coverage_flag: x-go
       directory: x/go
-      os_specific: true
+      lint_inputs_moved: *lint
       macos: *full
       shards: 2
       windows: *full
@@ -1679,8 +1747,9 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # A merge group cancels its run on the first failed job. The cancel frees the runners
-  # that the other jobs hold, and OK then fails at once, so the queue ejects the group.
-  # A job that no runner takes ends as cancelled, and counts as failed.
+  # that the other jobs hold, and OK then fails at once. On the first attempt, Merge -
+  # Rerun then reruns the failed jobs one time, so a flaky job keeps the groups behind. A
+  # job that no runner takes ends as cancelled, and counts as failed.
   fail-fast:
     name: Fail fast
     if: github.event_name == 'merge_group'
@@ -1696,6 +1765,7 @@ jobs:
       # budget that every job of the repository shares.
       - name: Cancel the run when a job fails
         env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}
         run: |
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -1732,6 +1802,12 @@ jobs:
             if [ -n "$failed" ]; then
               echo "$failed"
               echo "::error::A job failed, so the run is cancelled."
+              # Merge - Rerun reruns the failed jobs after the run completes.
+              if [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
+                gh workflow run merge.rerun.yaml -R "$GITHUB_REPOSITORY" \
+                  --ref "$DEFAULT_BRANCH" -f run="$GITHUB_RUN_ID" ||
+                  echo "::warning::Could not start Merge - Rerun."
+              fi
               gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
               exit 1
             fi
@@ -1792,6 +1868,7 @@ jobs:
       - freighter-py
       - freighter-py-lowest
       - freighter-ts
+      - go-bench
       - gorp
       - integration
       - knip
@@ -1822,7 +1899,10 @@ jobs:
       - x-py
       - x-py-lowest
       - x-ts
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      'ubuntu-latest' || fromJSON('["self-hosted", "control"]') }}
     timeout-minutes: 10
     steps:
       - name: Fail on a failed or cancelled job
@@ -1841,7 +1921,7 @@ jobs:
       ${{ failure() && github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository && github.actor
       != 'dependabot[bot]' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       actions: write
       contents: read

@@ -18,6 +18,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/synnax.h"
+#include "freighter/cpp/grpc/grpc.h"
 #include "freighter/cpp/grpc/testutil/freighter/cpp/grpc/testutil/service.grpc.pb.h"
 #include "freighter/cpp/grpc/testutil/server.h"
 #include "x/cpp/defer/defer.h"
@@ -227,7 +228,8 @@ TEST(TransportMiddleware, ConnectivityCheckSkipsMiddleware) {
     synnax::details::Transport t(
         1,
         "localhost",
-        std::make_shared<freighter::grpc::Pool>()
+        std::make_shared<freighter::grpc::Pool>(),
+        std::make_shared<synnax::connection::Versions>(synnax::version::get())
     );
     auto mw = std::make_shared<CountingMiddleware>();
     t.use(mw);
@@ -242,7 +244,8 @@ TEST(TransportMiddleware, OtherClientsRunMiddleware) {
     synnax::details::Transport t(
         1,
         "localhost",
-        std::make_shared<freighter::grpc::Pool>()
+        std::make_shared<freighter::grpc::Pool>(),
+        std::make_shared<synnax::connection::Versions>(synnax::version::get())
     );
     auto mw = std::make_shared<CountingMiddleware>();
     t.use(mw);
@@ -258,7 +261,8 @@ TEST(TransportMiddleware, MiddlewareRunsPerCall) {
     synnax::details::Transport t(
         1,
         "localhost",
-        std::make_shared<freighter::grpc::Pool>()
+        std::make_shared<freighter::grpc::Pool>(),
+        std::make_shared<synnax::connection::Versions>(synnax::version::get())
     );
     auto mw = std::make_shared<CountingMiddleware>();
     t.use(mw);

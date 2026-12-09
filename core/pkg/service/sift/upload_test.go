@@ -21,10 +21,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	xuuid "github.com/synnaxlabs/x/uuid"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -46,7 +47,7 @@ var _ = Describe("Upload", func() {
 		server *fake.Server
 		t      task.Task
 		dt     driver.Task
-		dev    device.Device
+		dev    environment.Environment
 		idx    channel.Channel
 		ch     channel.Channel
 		rng    ranger.Range
@@ -58,13 +59,25 @@ var _ = Describe("Upload", func() {
 		StartRun(dt.Run)
 	}
 
+	// holdRetries configures the task again under a factory whose retries wait on the
+	// returned clock, so the spec can see or act on an upload while it waits to retry.
+	holdRetries := func(ctx context.Context) *timetestutil.Clock {
+		GinkgoHelper()
+		Expect(dt.Stop()).To(Succeed())
+		clock := timetestutil.NewClock(time.Now())
+		f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
+		configure(ctx)
+		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		return clock
+	}
+
 	BeforeEach(func(ctx SpecContext) {
 		f = MustOpen(sift.OpenFactory(factoryConfig()))
 		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
 		t = newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1})
 		configure(ctx)
 		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
-		dev = createDevice(ctx, sift.Properties{
+		dev = createEnvironment(ctx, sift.Properties{
 			URI:    server.Address(),
 			APIKey: createAPIKey(ctx, fakeKey),
 		})
@@ -81,15 +94,37 @@ var _ = Describe("Upload", func() {
 	upload := func(ctx context.Context) status.Key {
 		GinkgoHelper()
 		stat := execCommand(ctx, dt, t, "upload", map[string]any{
-			"device":   dev.Key,
-			"range":    rng.Key,
-			"channels": []channel.Key{ch.Key()},
-			"asset":    "stand",
+			"environment": dev.Key,
+			"range":       rng.Key,
+			"channels":    []channel.Key{ch.Key()},
+			"asset":       "stand",
 		})
 		Expect(stat.Variant).To(Equal(status.VariantSuccess))
 		key, ok := stat.Details.Data["status"].(string)
 		Expect(ok).To(BeTrue())
 		return key
+	}
+
+	// onOtherRack creates an environment like dev on a new rack, and deletes it after
+	// the spec.
+	onOtherRack := func(ctx context.Context) environment.Environment {
+		GinkgoHelper()
+		other := rack.Rack{
+			Name:         "other",
+			Integrations: []string{environment.Integration},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return rackSvc.NewWriter(tx).Create(ctx, &other)
+		})).To(Succeed())
+		moved := dev
+		moved.Key = uuid.New()
+		moved.Name = "other-" + uuid.New().String()[:8]
+		moved.Rack = other.Key
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return siftSvc.Environments.NewWriter(tx).Create(ctx, &moved)
+		})).To(Succeed())
+		deleteAfterSpec(moved)
+		return moved
 	}
 
 	statusOf := func(ctx context.Context, key status.Key) AsyncAssertion {
@@ -122,10 +157,10 @@ var _ = Describe("Upload", func() {
 
 	It("Should send a plain time span without a run", func(ctx SpecContext) {
 		stat := execCommand(ctx, dt, t, "upload", map[string]any{
-			"device":     dev.Key,
-			"time_range": telem.TimeRange{Start: at(2), End: at(4)},
-			"channels":   []channel.Key{ch.Key()},
-			"asset":      "stand",
+			"environment": dev.Key,
+			"time_range":  telem.TimeRange{Start: at(2), End: at(4)},
+			"channels":    []channel.Key{ch.Key()},
+			"asset":       "stand",
 		})
 		Expect(stat.Variant).To(Equal(status.VariantSuccess))
 		key, ok := stat.Details.Data["status"].(string)
@@ -189,22 +224,25 @@ var _ = Describe("Upload", func() {
 		)
 	})
 
-	It("Should run the uploads of one device one at a time", func(ctx SpecContext) {
-		server.Pause()
-		first := upload(ctx)
-		statusOf(ctx, first).Should(HaveField("Message", "Uploading to Sift"))
-		second := upload(ctx)
-		Consistently(func() (sift.UploadStatus, error) {
-			return uploadStatus(ctx, second)
-		}).WithTimeout(200 * time.Millisecond).
-			Should(HaveField("Message", "Waiting to upload to Sift"))
-		server.Resume()
-		statusOf(ctx, first).Should(HaveField("Variant", status.VariantSuccess))
-		statusOf(ctx, second).Should(HaveField("Variant", status.VariantSuccess))
-		Expect(server.Runs()).To(HaveLen(1))
-	})
+	It(
+		"Should run the uploads of one environment one at a time",
+		func(ctx SpecContext) {
+			server.Pause()
+			first := upload(ctx)
+			statusOf(ctx, first).Should(HaveField("Message", "Uploading to Sift"))
+			second := upload(ctx)
+			Consistently(func() (sift.UploadStatus, error) {
+				return uploadStatus(ctx, second)
+			}).WithTimeout(200 * time.Millisecond).
+				Should(HaveField("Message", "Waiting to upload to Sift"))
+			server.Resume()
+			statusOf(ctx, first).Should(HaveField("Variant", status.VariantSuccess))
+			statusOf(ctx, second).Should(HaveField("Variant", status.VariantSuccess))
+			Expect(server.Runs()).To(HaveLen(1))
+		},
+	)
 
-	It("Should start the waiting uploads of a device oldest first",
+	It("Should start the waiting uploads of an environment oldest first",
 		func(ctx SpecContext) {
 			server.Pause()
 			want := append(make([]string, 0, 4), rng.Name)
@@ -226,18 +264,9 @@ var _ = Describe("Upload", func() {
 			}).WithTimeout(10 * time.Second).Should(Equal(want))
 		})
 
-	It("Should not run the uploads of a device on another rack",
+	It("Should not run the uploads of an environment on another rack",
 		func(ctx SpecContext) {
-			other := rack.Rack{Name: "other"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return rackSvc.NewWriter(tx).Create(ctx, &other)
-			})).To(Succeed())
-			moved := dev
-			moved.Key = uuid.New().String()
-			moved.Rack = other.Key
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return deviceSvc.NewWriter(tx).Create(ctx, &moved)
-			})).To(Succeed())
+			moved := onOtherRack(ctx)
 			foreign := createRange(ctx, telem.TimeRange{Start: at(1), End: at(5)})
 			s := sift.UploadStatus{
 				Key:     "sift_upload:" + uuid.NewV7().String(),
@@ -270,19 +299,9 @@ var _ = Describe("Upload", func() {
 				To(HaveField("Message", "Waiting to upload to Sift"))
 		})
 
-	It("Should start a waiting upload whose device moves to this rack",
+	It("Should start a waiting upload whose environment moves to this rack",
 		func(ctx SpecContext) {
-			other := rack.Rack{Name: "other"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return rackSvc.NewWriter(tx).Create(ctx, &other)
-			})).To(Succeed())
-			moved := dev
-			moved.Key = uuid.New().String()
-			moved.Rack = other.Key
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return deviceSvc.NewWriter(tx).Create(ctx, &moved)
-			})).To(Succeed())
-			deleteAfterSpec(moved)
+			moved := onOtherRack(ctx)
 			s := sift.UploadStatus{
 				Key:     "sift_upload:" + uuid.NewV7().String(),
 				Name:    rng.Name,
@@ -301,9 +320,12 @@ var _ = Describe("Upload", func() {
 				return statusSvc.NewWriter(tx).Set(ctx, &s)
 			})).To(Succeed())
 			Consistently(server.Runs, 300*time.Millisecond).Should(BeEmpty())
-			move := device.NewSetRackAction(device.SetRackPayload{Rack: dev.Rack})
+			move := environment.NewSetAction(environment.SetPayload{
+				Path:  []string{"rack"},
+				Value: dev.Rack,
+			})
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return deviceSvc.NewWriter(tx).Apply(ctx, moved.Key, move)
+				return siftSvc.Environments.NewWriter(tx).Apply(ctx, moved.Key, move)
 			})).To(Succeed())
 			statusOf(ctx, s.Key).Should(HaveField("Variant", status.VariantSuccess))
 		})
@@ -346,6 +368,7 @@ var _ = Describe("Upload", func() {
 
 	It("Should not write back the status of an upload deleted as it ends",
 		func(ctx SpecContext) {
+			clock := holdRetries(ctx)
 			server.FailRuns(grpcstatus.Error(codes.Unavailable, "runs are down"))
 			key := upload(ctx)
 			statusOf(ctx, key).Should(HaveField("Variant", status.VariantWarning))
@@ -353,7 +376,9 @@ var _ = Describe("Upload", func() {
 			// waits for the delete to commit.
 			tx := DeferClose(db.OpenTx())
 			Expect(statusSvc.NewWriter(tx).Delete(ctx, key)).To(Succeed())
-			Eventually(server.Runs).WithTimeout(10 * time.Second).Should(HaveLen(1))
+			Eventually(advancing(clock, func(g Gomega) {
+				g.Expect(server.Runs()).To(HaveLen(1))
+			})).WithTimeout(10 * time.Second).Should(Succeed())
 			// Lets the upload reach the final status write.
 			Consistently(server.Runs, 100*time.Millisecond).Should(HaveLen(1))
 			Expect(tx.Commit(ctx)).To(Succeed())
@@ -382,6 +407,7 @@ var _ = Describe("Upload", func() {
 		})
 
 	It("Should warn while it retries a temporary Sift failure", func(ctx SpecContext) {
+		clock := holdRetries(ctx)
 		server.Fail(grpcstatus.Error(codes.Unavailable, "Sift is down"))
 		key := upload(ctx)
 		statusOf(ctx, key).Should(SatisfyAll(
@@ -389,7 +415,10 @@ var _ = Describe("Upload", func() {
 			HaveField("Message", "Retrying upload to Sift"),
 			HaveField("Description", ContainSubstring("Sift is down")),
 		))
-		statusOf(ctx, key).Should(HaveField("Variant", status.VariantSuccess))
+		Eventually(advancing(clock, func(g Gomega) {
+			g.Expect(uploadStatus(ctx, key)).
+				To(HaveField("Variant", status.VariantSuccess))
+		})).WithTimeout(10 * time.Second).Should(Succeed())
 		Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
 	})
 
@@ -428,6 +457,7 @@ var _ = Describe("Upload", func() {
 
 	It("Should resume from its saved positions an upload that was retrying",
 		func(ctx SpecContext) {
+			clock := holdRetries(ctx)
 			server.FailRuns(
 				grpcstatus.Error(codes.Unavailable, "runs are down"),
 				grpcstatus.Error(codes.Unavailable, "runs are down"),
@@ -445,31 +475,36 @@ var _ = Describe("Upload", func() {
 			))
 			received := server.Received()
 			configure(ctx)
-			statusOf(ctx, key).Should(SatisfyAll(
-				HaveField("Variant", status.VariantSuccess),
-				HaveField("Description", "Sent 4 samples to asset stand."),
-			))
+			Eventually(advancing(clock, func(g Gomega) {
+				g.Expect(uploadStatus(ctx, key)).To(SatisfyAll(
+					HaveField("Variant", status.VariantSuccess),
+					HaveField("Description", "Sent 4 samples to asset stand."),
+				))
+			})).WithTimeout(10 * time.Second).Should(Succeed())
 			Expect(server.Received()).To(Equal(received))
 			Expect(server.Runs()).To(HaveLen(1))
 		})
 
-	It("Should fail a waiting upload whose device is deleted", func(ctx SpecContext) {
-		server.Pause()
-		first := upload(ctx)
-		statusOf(ctx, first).Should(HaveField("Message", "Uploading to Sift"))
-		second := upload(ctx)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return deviceSvc.NewWriter(tx).Delete(ctx, dev.Key)
-		})).To(Succeed())
-		server.Resume()
-		statusOf(ctx, second).Should(SatisfyAll(
-			HaveField("Variant", status.VariantError),
-			HaveField("Message", "Failed to upload to Sift"),
-			HaveField("Description", ContainSubstring(
-				fmt.Sprintf("Devices with keys [%s] not found", dev.Key),
-			)),
-		))
-	})
+	It(
+		"Should fail a waiting upload whose environment is deleted",
+		func(ctx SpecContext) {
+			server.Pause()
+			first := upload(ctx)
+			statusOf(ctx, first).Should(HaveField("Message", "Uploading to Sift"))
+			second := upload(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return siftSvc.Environments.NewWriter(tx).Delete(ctx, dev.Key)
+			})).To(Succeed())
+			server.Resume()
+			statusOf(ctx, second).Should(SatisfyAll(
+				HaveField("Variant", status.VariantError),
+				HaveField("Message", "Failed to upload to Sift"),
+				HaveField("Description", ContainSubstring(
+					dev.Key.String(),
+				)),
+			))
+		},
+	)
 
 	It("Should hand the uploads to a scan task configured while the last one stops",
 		func(ctx SpecContext) {
@@ -527,7 +562,7 @@ var _ = Describe("Upload", func() {
 	})
 
 	It("Should fail an upload that Sift rejects", func(ctx SpecContext) {
-		dev = createDevice(ctx, sift.Properties{
+		dev = createEnvironment(ctx, sift.Properties{
 			URI:    server.Address(),
 			APIKey: createAPIKey(ctx, "wrong"),
 		})
@@ -541,10 +576,10 @@ var _ = Describe("Upload", func() {
 
 	It("Should reject upload arguments that do not decode", func(ctx SpecContext) {
 		stat := execCommand(ctx, dt, t, "upload", map[string]any{
-			"device":   dev.Key,
-			"range":    "not-a-uuid",
-			"channels": []channel.Key{ch.Key()},
-			"asset":    "stand",
+			"environment": dev.Key,
+			"range":       "not-a-uuid",
+			"channels":    []channel.Key{ch.Key()},
+			"asset":       "stand",
 		})
 		Expect(stat.Variant).To(Equal(status.VariantError))
 		Expect(stat.Message).To(Equal("Failed to upload to Sift"))
@@ -555,7 +590,7 @@ var _ = Describe("Upload", func() {
 		))
 	})
 
-	missingDevice, missingRange := uuid.New().String(), uuid.New()
+	missingEnvironment, missingRange := uuid.New(), uuid.New()
 
 	DescribeTable("Should reject an invalid upload",
 		func(ctx SpecContext, args func() map[string]any, msg string) {
@@ -564,78 +599,62 @@ var _ = Describe("Upload", func() {
 			Expect(stat.Message).To(Equal("Failed to upload to Sift"))
 			Expect(stat.Description).To(ContainSubstring(msg))
 		},
-		Entry("no device", func() map[string]any {
+		Entry("no environment", func() map[string]any {
 			return map[string]any{
 				"range":    rng.Key,
 				"channels": []channel.Key{ch.Key()},
 				"asset":    "stand",
 			}
-		}, "device: required"),
-		Entry("a device that does not exist", func() map[string]any {
+		}, "environment: required"),
+		Entry("an environment that does not exist", func() map[string]any {
 			return map[string]any{
-				"device":   missingDevice,
-				"range":    rng.Key,
-				"channels": []channel.Key{ch.Key()},
-				"asset":    "stand",
+				"environment": missingEnvironment,
+				"range":       rng.Key,
+				"channels":    []channel.Key{ch.Key()},
+				"asset":       "stand",
 			}
-		}, fmt.Sprintf("Devices with keys [%s] not found", missingDevice)),
-		Entry("a device that is not a Sift device", func() map[string]any {
-			GinkgoHelper()
-			ctx := context.Background()
-			other := dev
-			other.Key = uuid.New().String()
-			other.Make = "other"
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return deviceSvc.NewWriter(tx).Create(ctx, &other)
-			})).To(Succeed())
-			return map[string]any{
-				"device":   other.Key,
-				"range":    rng.Key,
-				"channels": []channel.Key{ch.Key()},
-				"asset":    "stand",
-			}
-		}, "is not a Sift device"),
+		}, missingEnvironment.String()),
 		Entry("a range that does not exist", func() map[string]any {
 			return map[string]any{
-				"device":   dev.Key,
-				"range":    missingRange,
-				"channels": []channel.Key{ch.Key()},
-				"asset":    "stand",
+				"environment": dev.Key,
+				"range":       missingRange,
+				"channels":    []channel.Key{ch.Key()},
+				"asset":       "stand",
 			}
 		}, fmt.Sprintf("Ranges with keys [%s] not found", missingRange)),
 		Entry("no asset", func() map[string]any {
 			return map[string]any{
-				"device":   dev.Key,
-				"range":    rng.Key,
-				"channels": []channel.Key{ch.Key()},
+				"environment": dev.Key,
+				"range":       rng.Key,
+				"channels":    []channel.Key{ch.Key()},
 			}
 		}, "asset: required"),
 		Entry("no channels", func() map[string]any {
 			return map[string]any{
-				"device": dev.Key,
-				"range":  rng.Key,
-				"asset":  "stand",
+				"environment": dev.Key,
+				"range":       rng.Key,
+				"asset":       "stand",
 			}
 		}, "channels: must be non-empty"),
 		Entry("no range or time range", func() map[string]any {
 			return map[string]any{
-				"device":   dev.Key,
-				"channels": []channel.Key{ch.Key()},
-				"asset":    "stand",
+				"environment": dev.Key,
+				"channels":    []channel.Key{ch.Key()},
+				"asset":       "stand",
 			}
 		}, "a range or a time range is required"),
 		Entry("a range and a time range", func() map[string]any {
 			return map[string]any{
-				"device":     dev.Key,
-				"range":      rng.Key,
-				"time_range": telem.TimeRange{Start: at(1), End: at(2)},
-				"channels":   []channel.Key{ch.Key()},
-				"asset":      "stand",
+				"environment": dev.Key,
+				"range":       rng.Key,
+				"time_range":  telem.TimeRange{Start: at(1), End: at(2)},
+				"channels":    []channel.Key{ch.Key()},
+				"asset":       "stand",
 			}
 		}, "cannot be set with a range"),
 		Entry("a time range in the future", func() map[string]any {
 			return map[string]any{
-				"device": dev.Key,
+				"environment": dev.Key,
 				"time_range": telem.TimeRange{
 					Start: telem.Now().Add(telem.Hour),
 					End:   telem.Now().Add(2 * telem.Hour),
@@ -656,30 +675,21 @@ var _ = Describe("Upload", func() {
 				return channelSvc.NewWriter(tx).Create(ctx, &virtual)
 			})).To(Succeed())
 			return map[string]any{
-				"device":   dev.Key,
-				"range":    rng.Key,
-				"channels": []channel.Key{virtual.Key()},
-				"asset":    "stand",
+				"environment": dev.Key,
+				"range":       rng.Key,
+				"channels":    []channel.Key{virtual.Key()},
+				"asset":       "stand",
 			}
 		}, "is virtual, and the Core stores no data for virtual channels"),
-		Entry("a device on another rack", func() map[string]any {
+		Entry("an environment on another rack", func() map[string]any {
 			GinkgoHelper()
 			ctx := context.Background()
-			other := rack.Rack{Name: "other"}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return rackSvc.NewWriter(tx).Create(ctx, &other)
-			})).To(Succeed())
-			moved := dev
-			moved.Key = uuid.New().String()
-			moved.Rack = other.Key
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return deviceSvc.NewWriter(tx).Create(ctx, &moved)
-			})).To(Succeed())
+			moved := onOtherRack(ctx)
 			return map[string]any{
-				"device":   moved.Key,
-				"range":    rng.Key,
-				"channels": []channel.Key{ch.Key()},
-				"asset":    "stand",
+				"environment": moved.Key,
+				"range":       rng.Key,
+				"channels":    []channel.Key{ch.Key()},
+				"asset":       "stand",
 			}
 		}, "belongs to another rack"),
 		Entry("a range that has not started", func() map[string]any {
@@ -688,10 +698,10 @@ var _ = Describe("Upload", func() {
 				End:   telem.Now().Add(2 * telem.Hour),
 			})
 			return map[string]any{
-				"device":   dev.Key,
-				"range":    future.Key,
-				"channels": []channel.Key{ch.Key()},
-				"asset":    "stand",
+				"environment": dev.Key,
+				"range":       future.Key,
+				"channels":    []channel.Key{ch.Key()},
+				"asset":       "stand",
 			}
 		}, "starts in the future, so it has no data yet"),
 		Entry("a range with no time span", func() map[string]any {
@@ -701,10 +711,10 @@ var _ = Describe("Upload", func() {
 				End:   now,
 			})
 			return map[string]any{
-				"device":   dev.Key,
-				"range":    empty.Key,
-				"channels": []channel.Key{ch.Key()},
-				"asset":    "stand",
+				"environment": dev.Key,
+				"range":       empty.Key,
+				"channels":    []channel.Key{ch.Key()},
+				"asset":       "stand",
 			}
 		}, "has no time span to upload"),
 	)
