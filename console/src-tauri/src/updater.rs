@@ -9,7 +9,10 @@
 
 use std::cmp::Ordering;
 use std::io;
+use std::path::PathBuf;
 use std::str::FromStr;
+
+use desktop::tls_proxy;
 
 use serde::Serialize;
 use tauri::{Manager, ResourceId, Runtime, Url, Webview};
@@ -118,17 +121,25 @@ fn takes(current: &Version, release: &Version, core: &Version, secure: bool) -> 
 /// newer release qualifies, except that a secure connection also takes a release at an
 /// older minor and sets downgrade. Returns None when the endpoint serves no manifest, or
 /// none for this platform. The `updater_download` and `updater_install` commands take the
-/// update by its rid.
+/// update by its rid. With cnsa2, the check and the download use the TLS of the CNSA 2.0
+/// proxy.
 #[tauri::command]
 pub async fn updater_check<R: Runtime>(
     webview: Webview<R>,
     endpoint: Url,
     core_version: String,
     secure: bool,
+    cnsa2: bool,
 ) -> Result<Option<Metadata>, Error> {
     let core_version: Version = core_version.parse()?;
-    let updater = webview
-        .updater_builder()
+    let mut builder = webview.updater_builder();
+    if cnsa2 {
+        let ca = std::env::var_os(tls_proxy::CA_CERT_VAR).map(PathBuf::from);
+        let tls = tls_proxy::config(ca.as_deref())?;
+        builder =
+            builder.configure_client(move |client| client.tls_backend_preconfigured(tls.clone()));
+    }
+    let updater = builder
         .endpoints(vec![endpoint])?
         .version_comparator(move |current, release| {
             let remote = release.version;

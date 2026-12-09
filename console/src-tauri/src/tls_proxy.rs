@@ -670,6 +670,21 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn gives_the_updater_client_the_cnsa_2_algorithms() {
+        let core = start_core(provider()).await;
+        let provider = Arc::new(provider());
+        let config = config_with(provider.clone(), verifier(CA, &provider)).unwrap();
+        let client = reqwest::Client::builder()
+            .tls_backend_preconfigured(config)
+            .build()
+            .unwrap();
+        let url = format!("https://localhost:{}/console/update/latest.json", core.port);
+        let res = client.get(url).send().await.unwrap();
+        assert_eq!(res.headers()["x-group"], "MLKEM1024");
+        assert_eq!(res.headers()["x-suite"], "TLS13_AES_256_GCM_SHA384");
+    }
+
     #[test]
     fn reads_the_extra_ca_file() {
         let dir = tempfile::tempdir().unwrap();

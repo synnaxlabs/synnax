@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Core } from "@/platform/core";
 import {
@@ -25,6 +25,16 @@ import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
 import { type ConsolePreloadedState, getBySelector } from "@/testutil";
 
+const mocks = vi.hoisted((): { engine: "web" | "tauri"; coreSelectable: boolean } => ({
+  engine: "web",
+  coreSelectable: true,
+}));
+
+vi.mock("@/session/runtime", async (importOriginal) => {
+  const { mockRuntimeEngine } = await import("@/testutil/runtime");
+  return await mockRuntimeEngine(importOriginal, mocks);
+});
+
 const openConnect = async (
   args: [] | [Core.ConnectModalParams],
   preloadedState: ConsolePreloadedState = createCoreState([]),
@@ -39,6 +49,9 @@ const openConnect = async (
 // The form asks whether the Core uses TLS, so the box is checked for insecure false.
 const secureBox = (): HTMLInputElement =>
   getBySelector<HTMLInputElement>(document.body, ".lyra-field__secure input");
+
+const cnsa2Box = (): HTMLInputElement | null =>
+  document.body.querySelector<HTMLInputElement>(".lyra-field__cnsa2 input");
 
 describe("useConnectModal", () => {
   describe("edit mode", () => {
@@ -85,6 +98,50 @@ describe("useConnectModal", () => {
           Object.values(store.getState()[Session.Core.SLICE_NAME].cores),
         ).toHaveLength(2),
       );
+    });
+  });
+
+  describe("CNSA 2.0", () => {
+    afterEach(() => {
+      mocks.engine = "web";
+    });
+
+    it("should not offer CNSA 2.0 in a browser", async () => {
+      await openConnect([]);
+      if (!secureBox().checked) fireEvent.click(secureBox());
+      expect(cnsa2Box()).toBeNull();
+    });
+
+    it("should offer CNSA 2.0 on desktop only for a secure Core", async () => {
+      mocks.engine = "tauri";
+      await openConnect([]);
+      if (secureBox().checked) fireEvent.click(secureBox());
+      await waitFor(() => expect(cnsa2Box()).toBeNull());
+      fireEvent.click(secureBox());
+      await waitFor(() => expect(cnsa2Box()).not.toBeNull());
+    });
+
+    it("should save CNSA 2.0 for a secure Core", async () => {
+      mocks.engine = "tauri";
+      const { store } = await openConnect([]);
+      fillConnectForm("CNSA", "localhost", "9093");
+      if (!secureBox().checked) fireEvent.click(secureBox());
+      await waitFor(() => expect(cnsa2Box()).not.toBeNull());
+      fireEvent.click(cnsa2Box() as HTMLInputElement);
+      fireEvent.click(findButton("Connect"));
+      await waitFor(() => {
+        const created = Object.values(
+          store.getState()[Session.Core.SLICE_NAME].cores,
+        ).find((c) => c.name === "CNSA");
+        expect(created?.cnsa2).toBe(true);
+      });
+    });
+
+    it("should check CNSA 2.0 for an edited CNSA 2.0 Core", async () => {
+      mocks.engine = "tauri";
+      const alpha = createCore("Alpha", { insecure: false, cnsa2: true });
+      await openConnect([{ coreKey: alpha.key }], createCoreState([alpha]));
+      await waitFor(() => expect(cnsa2Box()?.checked).toBe(true));
     });
   });
 

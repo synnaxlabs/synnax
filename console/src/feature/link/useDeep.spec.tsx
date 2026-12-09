@@ -132,6 +132,7 @@ const createCoreState = (): Session.Core.SliceState => ({
       username: "synnax",
       password: "seldon",
       insecure: true,
+      cnsa2: false,
     },
     [OTHER_CORE_KEY]: {
       key: OTHER_CORE_KEY,
@@ -140,6 +141,7 @@ const createCoreState = (): Session.Core.SliceState => ({
       username: "synnax",
       password: "seldon",
       insecure: true,
+      cnsa2: false,
     },
     [THIRD_CORE_KEY]: {
       key: THIRD_CORE_KEY,
@@ -148,6 +150,7 @@ const createCoreState = (): Session.Core.SliceState => ({
       username: "synnax",
       password: "seldon",
       insecure: true,
+      cnsa2: false,
     },
   },
   order: [CORE_KEY, OTHER_CORE_KEY, THIRD_CORE_KEY],

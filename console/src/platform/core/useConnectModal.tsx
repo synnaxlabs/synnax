@@ -15,6 +15,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { deep } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 import * as z from "zod";
 
 import { CSS } from "@/platform/css";
@@ -31,13 +32,29 @@ export interface ConnectModalParams {
 // The form asks whether the Core uses TLS, the opposite of the stored insecure.
 const FORM_SCHEMA = Session.Core.coreZ
   .pick({ name: true, host: true, port: true })
-  .extend({ secure: z.boolean() });
+  .extend({ secure: z.boolean(), cnsa2: z.boolean() });
 
 const ZERO_VALUES: z.infer<typeof FORM_SCHEMA> = {
   name: "",
   host: "",
   port: 9090,
   secure: false,
+  cnsa2: false,
+};
+
+/**
+ * CNSA 2.0 applies only to TLS, and only the desktop Console has the proxy that offers
+ * its algorithms.
+ */
+const CNSA2Field = (): ReactElement => {
+  const secure = Form.useFieldValue(path.secure);
+  return (
+    <Form.CheckboxField
+      path={path.cnsa2}
+      label="CNSA 2.0"
+      visible={Session.Runtime.ENGINE === "tauri" && secure}
+    />
+  );
 };
 
 const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, void>) => {
@@ -53,6 +70,7 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
             host: existing.host,
             port: existing.port,
             secure: !existing.insecure,
+            cnsa2: existing.cnsa2,
           }
         : { ...ZERO_VALUES },
   });
@@ -61,8 +79,8 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
   // save must not wait on (or be gated by) a live connectivity check.
   const handleSubmit = (): void => {
     if (!methods.validate()) return;
-    const { secure, ...address } = methods.value();
-    const data = { ...address, insecure: !secure };
+    const { secure, cnsa2, ...address } = methods.value();
+    const data = { ...address, insecure: !secure, cnsa2: secure && cnsa2 };
     if (isEdit && existing != null)
       dispatch(
         Session.Core.set({
@@ -97,6 +115,7 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
             <Form.NumericField path={path.port} />
             <Form.CheckboxField path={path.secure} />
           </Flex.Box>
+          <CNSA2Field />
         </Modal.Body>
       </Form.Form>
       <Modal.Footer>
