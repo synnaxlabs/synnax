@@ -339,11 +339,15 @@ private:
 
     /// @brief implements common::Sink to stop the hardware and release it. A clocked
     /// sink first writes the pending values and waits for the tick that applies them.
+    /// @returns the error of a clocked write that no write() returned, if any, and
+    /// else the error of stopping the hardware.
     x::errors::Error stop() override {
         if (this->hw_writer == nullptr) return x::errors::NIL;
         this->stop_loop();
         const auto err = this->hw_writer->stop();
         this->hw_writer.reset();
+        std::lock_guard lock(this->mu);
+        if (auto held = std::exchange(this->held_err, x::errors::NIL)) return held;
         return err;
     }
 

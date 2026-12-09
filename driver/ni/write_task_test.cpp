@@ -1047,6 +1047,26 @@ TEST(WriteTaskSinkTest, testClockedWriteErrorShowsAtOnce) {
     EXPECT_EQ(written->at(2), (std::vector<double>{4, 0}));
 }
 
+/// @brief it should return from stop the error of a clocked write that no later
+/// write returned, such as a safe-state command sent right before the stop.
+TEST(WriteTaskSinkTest, testClockedStopReturnsErrorOfLastWrite) {
+    const auto written = std::make_shared<std::vector<std::vector<double>>>();
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>(
+        written,
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{daqmx::DEVICE_DISCONNECTED}
+    );
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto safe = command(1, 0);
+    ASSERT_NIL(s.write(safe));
+    ASSERT_OCCURRED_AS(s.stop(), daqmx::TEMPORARILY_UNREACHABLE);
+    EXPECT_TRUE(s.held_warning().empty());
+}
+
 /// @brief it should put back the value and state of an output that a clocked write
 /// refused, and write a command staged during that write with the last written values
 /// of the other outputs.
