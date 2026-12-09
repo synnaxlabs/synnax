@@ -772,7 +772,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		Entry("of an unstored writer after the DB closes", true, true),
 	)
 
-	It("Should refuse a writer of two clocks, and a writer without its clock", func(
+	It("Should refuse a writer of two clocks", func(
 		ctx SpecContext,
 	) {
 		other := GenerateChannelKey()
@@ -787,11 +787,6 @@ var _ = Describe("Writer on the pointer log", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("channel is not timed by the writer clock")),
 		))
-		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-			Clock:    idx,
-			Channels: []cesium.ChannelKey{data},
-			Start:    10 * telem.SecondTS,
-		})).Error().To(MatchError(xerrors.ErrUnsupported))
 	})
 
 	It("Should refuse a writer whose clock is not an index, or does not exist", func(

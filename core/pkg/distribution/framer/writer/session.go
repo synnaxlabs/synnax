@@ -172,7 +172,7 @@ func (s *session) exec(
 		if authorized, err = s.endDomain(ctx, req.Config.Keys); err != nil {
 			return 0, false, err
 		}
-		if err = s.maybeSync(); err != nil {
+		if err = s.maybeSync(ctx); err != nil {
 			return 0, false, err
 		}
 		return 0, authorized, nil
@@ -221,7 +221,7 @@ func (s *session) write(
 		refused = refused || clockRefused
 	}
 	if s.autoCommit {
-		if err = s.maybeSync(); err != nil {
+		if err = s.maybeSync(ctx); err != nil {
 			return false, err
 		}
 	}
@@ -268,7 +268,7 @@ func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 		refused = refused || clockRefused
 		end = max(end, clockEnd)
 	}
-	if syncErr := s.maybeSync(); syncErr != nil {
+	if syncErr := s.maybeSync(ctx); syncErr != nil {
 		return 0, false, syncErr
 	}
 	if refused {
@@ -302,8 +302,10 @@ func (s *session) fail(err error) error {
 }
 
 // maybeSync syncs the Cesium writers on every commit when the session does not auto
-// commit, and otherwise once persistInterval has passed since the last sync.
-func (s *session) maybeSync() error {
+// commit, and otherwise once persistInterval has passed since the last sync. A sync of
+// a
+// writer of data against stored stamps ends with the error of ctx when ctx ends first.
+func (s *session) maybeSync(ctx context.Context) error {
 	if s.autoCommit && s.persistInterval > 0 {
 		now := s.clock.Now()
 		if now.Sub(s.lastSync) < s.persistInterval.Duration() {
@@ -312,7 +314,7 @@ func (s *session) maybeSync() error {
 		s.lastSync = now
 	}
 	for _, w := range s.ws {
-		if err := w.Sync(); err != nil {
+		if err := w.Sync(ctx); err != nil {
 			return err
 		}
 	}

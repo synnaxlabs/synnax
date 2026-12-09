@@ -437,7 +437,7 @@ func (c *clockWriter) commit(
 // durable, as the session's commit reported them committed. A session whose own writer
 // does not write the clock syncs the entry's writer first, since the sync of its own
 // writer waits until the stamps of its commits are durable.
-func (c *clockWriter) Sync() error {
+func (c *clockWriter) Sync(ctx context.Context) error {
 	if c.shares && c.unsynced() {
 		return c.syncEntry()
 	}
@@ -453,7 +453,7 @@ func (c *clockWriter) Sync() error {
 	case c.shares:
 		return c.entry.sync()
 	}
-	return w.Sync()
+	return w.SyncContext(ctx)
 }
 
 // unsynced reports whether a transfer committed samples of the session that no sync of

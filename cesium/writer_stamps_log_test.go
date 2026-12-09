@@ -11,6 +11,8 @@ package cesium_test
 
 import (
 	"context"
+	"fmt"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -221,7 +223,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(
 				"channel <%d>: writer needs a start to write the channel without its "+
-					"index <%d>",
+					"index: channel <%d>: index not written",
 				data,
 				idx,
 			)),
@@ -234,7 +236,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			w := openData(ctx, 10*telem.SecondTS)
 			tr := (10 * telem.SecondTS).Range(12 * telem.SecondTS)
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, tr)).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
+				matchHeld(idx, tr),
 				MatchError(ContainSubstring("reaches the claim of another writer")),
 			))
 			Expect(w.Close()).To(Succeed())
@@ -257,5 +259,80 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(stored).To(HaveLen(1))
 		Expect(stored[0]).To(MatchSeriesDataV[int64](1, 2))
 		Expect(stored[0].Alignment).To(Equal(streamed.Alignment))
+	})
+
+	// openClock opens a writer of the clock from 10 seconds, and commits its stamps at
+	// 10 and 11 seconds with no sync.
+	openClock := func(ctx context.Context) *cesium.Writer {
+		GinkgoHelper()
+		clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
+			Channels: []cesium.ChannelKey{idx},
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(clock.Write(ctx, telem.UnaryFrame(
+			idx,
+			telem.NewSeriesSecondsTSV(10, 11),
+		), nil))
+		MustSucceed2(clock.Commit(ctx, nil))
+		return clock
+	}
+
+	It("Should wait at a sync until the stamps are durable, and end at its context "+
+		"with the data still visible", func(ctx SpecContext) {
+		clock := openClock(ctx)
+		w := openData(ctx, 10*telem.SecondTS)
+		MustSucceed2(w.Write(ctx, values(1, 2), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer cancel()
+		Expect(w.SyncContext(short)).To(SatisfyAll(
+			MatchError(context.DeadlineExceeded),
+			MatchError(ContainSubstring(fmt.Sprintf(
+				"clock %d has not made the stamps from %d to %d durable",
+				idx,
+				10*telem.SecondTS,
+				11*telem.SecondTS,
+			))),
+		))
+		Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
+		Expect(clock.Sync()).To(Succeed())
+		Expect(w.Sync()).To(Succeed())
+		Expect(w.Close()).To(Succeed())
+		Expect(clock.Close()).To(Succeed())
+		Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
+	})
+
+	It("Should take back the data at a close whose stamps are not durable", func(
+		ctx SpecContext,
+	) {
+		clock := openClock(ctx)
+		w := openData(ctx, 10*telem.SecondTS)
+		MustSucceed2(w.Write(ctx, values(1, 2), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(MatchError(ContainSubstring(fmt.Sprintf(
+			"clock %d has not made the stamps from %d to %d durable",
+			idx,
+			10*telem.SecondTS,
+			11*telem.SecondTS,
+		))))
+		Expect(read(ctx, data)).To(BeEmpty())
+		Expect(clock.Close()).To(Succeed())
+	})
+
+	It("Should keep no stretch of its clock at the close of a writer of data", func(
+		ctx SpecContext,
+	) {
+		writeClock(ctx, 10, 11, 12)
+		number := read(ctx, idx)[0].Alignment.DomainIndex()
+		w := openData(ctx, 10*telem.SecondTS)
+		MustSucceed2(w.Write(ctx, values(1, 2, 3), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		writeClock(ctx, 13, 14)
+		for _, s := range read(ctx, idx) {
+			Expect(s.Alignment.DomainIndex()).To(Equal(number),
+				"the clock goes on with the stretch that its own writer kept")
+		}
 	})
 })
