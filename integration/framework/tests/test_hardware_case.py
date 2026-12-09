@@ -98,6 +98,16 @@ class _Case(HardwareCase):
 
     def __init__(self, client: Any) -> None:
         self.client = client
+        self._test_rack_keys = []
+        self._test_device_keys = []
+        self._test_ni_device_keys = []
+        self._test_opcua_server_keys = []
+        self._test_modbus_server_keys = []
+        self._test_http_server_keys = []
+        self._test_serial_port_keys = []
+        self._test_tcp_server_keys = []
+        self._test_task_keys = []
+        self._test_icd_keys = []
 
     def run(self) -> None:
         pass
@@ -164,6 +174,8 @@ class Case(HardwareCase):
         self._test_opcua_server_keys = []
         self._test_modbus_server_keys = []
         self._test_http_server_keys = []
+        self._test_serial_port_keys = []
+        self._test_tcp_server_keys = []
         self._test_task_keys = []
         self._test_icd_keys = []
 
@@ -331,3 +343,27 @@ class TestDeleteTestHTTPServers:
         assert calls == [("task", [task]), ("server", servers)]
         case.delete_test_http_servers([])
         assert calls == [("task", [task]), ("server", servers)]
+
+
+class TestTeardown:
+    """Deletes the records that a case tracks."""
+
+    def test_should_delete_the_tracked_serial_ports(self) -> None:
+        tracked, kept = uuid4(), uuid4()
+        client = _Client(racks=[1])
+        client.add("serial.ports", tracked, rack=1)
+        client.add("serial.ports", kept, rack=1)
+        case = _Case(client)
+        case.track_test_serial_ports([tracked])
+        case.teardown()
+        assert client.keys("serial.ports", rack=1) == [kept]
+
+    def test_should_delete_the_tracked_tcp_servers(self) -> None:
+        tracked, kept = uuid4(), uuid4()
+        client = _Client(racks=[1])
+        client.add("tcp.servers", tracked, rack=1)
+        client.add("tcp.servers", kept, rack=1)
+        case = _Case(client)
+        case.track_test_tcp_servers([tracked])
+        case.teardown()
+        assert client.keys("tcp.servers", rack=1) == [kept]

@@ -108,7 +108,10 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      'ubuntu-latest' || fromJSON('["self-hosted", "control"]') }}
     outputs:
       actionlint: ${{ steps.filter.outputs.actionlint }}
       alamos_go: ${{ steps.filter.outputs.alamos_go }}
@@ -206,7 +209,7 @@ jobs:
         env:
           BASE: ${{ steps.base.outputs.sha }}
         run: |
-          jobs=$(uv run --locked --project .github/scripts \
+          jobs=$(uv run --locked --no-dev --project .github/scripts \
             python .github/scripts/changed_jobs.py "$BASE")
           echo "$jobs"
           echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
@@ -216,7 +219,7 @@ jobs:
         env:
           BASE: ${{ steps.base.outputs.sha }}
         run: |
-          spec_only=$(uv run --locked --project .github/scripts \
+          spec_only=$(uv run --locked --no-dev --project .github/scripts \
             python .github/scripts/spec_only.py "$BASE")
           echo "$spec_only"
           echo "spec_only=$spec_only" >> "$GITHUB_OUTPUT"
@@ -524,6 +527,7 @@ jobs:
     with:
       coverage_flag: core
       directory: core
+      full_sweep: *full
       macos: *full
       # warm.go.yaml saves a lint cache for each shard, so it sets the same count.
       shards: 4
@@ -555,19 +559,25 @@ jobs:
 
   # Pull requests only: a merge group's change already passed it, and a full run has no
   # base to compare against. The bench/accepted label turns a regression into a warning.
+  # It runs without a Core when the PR builds no Core image.
   cpp-bench:
     name: C++ benchmarks
-    needs: changes
+    needs: [changes, core-image]
     if:
-      github.event_name == 'pull_request' && (needs.changes.outputs.cpp_bench == 'true'
-      || contains(fromJSON(needs.changes.outputs.ci), 'cpp-bench'))
-    # The job reads the labels of the pull request.
+      ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.result ==
+      'success' && (needs.changes.outputs.cpp_bench == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'cpp-bench')) }}
+    # The job reads the labels of the pull request and pulls the Core image.
     permissions:
       contents: read
+      packages: read
       pull-requests: read
     uses: ./.github/workflows/bench.cpp.yaml
     with:
       base: ${{ needs.changes.outputs.base }}
+      core_image: ${{ needs.core-image.outputs.image }}
+    secrets:
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   # Fails on a Go function that no main package or test of any module reaches, unless
   # .github/dead-code-go.json lists it, and on a listed function that is no longer dead.
@@ -637,7 +647,10 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      'ubuntu-latest' || fromJSON('["self-hosted", "control"]') }}
     timeout-minutes: 10
     steps:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5
@@ -1823,7 +1836,10 @@ jobs:
       - x-py
       - x-py-lowest
       - x-ts
-    runs-on: ubuntu-latest
+    runs-on:
+      ${{ github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      'ubuntu-latest' || fromJSON('["self-hosted", "control"]') }}
     timeout-minutes: 10
     steps:
       - name: Fail on a failed or cancelled job
@@ -1842,7 +1858,7 @@ jobs:
       ${{ failure() && github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository && github.actor
       != 'dependabot[bot]' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     permissions:
       actions: write
       contents: read

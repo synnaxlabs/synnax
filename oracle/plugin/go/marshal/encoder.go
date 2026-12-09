@@ -309,14 +309,17 @@ type encoderBuilder struct {
 	parentPath  string
 	imports     map[string]string
 	// aliases forces the alias of each import path it holds.
-	aliases       map[string]string
-	scope         pinScope
-	encodeLines   []string
-	decodeLines   []string
-	needsMath     bool
-	needsJSON     bool
-	usesErr       bool
-	depth         int
+	aliases     map[string]string
+	scope       pinScope
+	encodeLines []string
+	decodeLines []string
+	needsMath   bool
+	needsJSON   bool
+	usesErr     bool
+	depth       int
+	// mapDepth counts the map loops open around the current value, so a nested map's
+	// key and value variables do not shadow the outer ones.
+	mapDepth      int
 	inBlock       int
 	skipNilCheck  bool
 	hasTypeParams bool
@@ -1030,32 +1033,39 @@ func (b *encoderBuilder) processMap(
 	// guard, the map is already known non-nil.
 	known := b.openNilable(ind, getPath)
 
+	key, val := "key", "val"
+	if b.mapDepth > 0 {
+		key = fmt.Sprintf("key%d", b.mapDepth)
+		val = fmt.Sprintf("val%d", b.mapDepth)
+	}
 	b.encodeLines = append(b.encodeLines,
 		ind+fmt.Sprintf("\tw.Uint32(uint32(len(%s)))", getPath),
-		ind+fmt.Sprintf("\tfor key, val := range %s {", getPath),
+		ind+fmt.Sprintf("\tfor %s, %s := range %s {", key, val, getPath),
 	)
 	b.decodeLines = append(b.decodeLines,
 		ind+"\tn, err := r.CollectionLen(); if err != nil { return err }",
 		ind+fmt.Sprintf("\t%s = make(map[%s]%s, n)", setPath, goKeyType, goValType),
 		ind+"\tfor range n {",
-		ind+"\t\tvar key "+goKeyType,
-		ind+"\t\tvar val "+goValType,
+		ind+"\t\tvar "+key+" "+goKeyType,
+		ind+"\t\tvar "+val+" "+goValType,
 	)
 
 	b.depth++
+	b.mapDepth++
 	b.inBlock++
-	if err := b.processValueByType(keyType, keyRef, "key", "key"); err != nil {
+	if err := b.processValueByType(keyType, keyRef, key, key); err != nil {
 		return errors.Wrapf(err, "map key")
 	}
-	if err := b.processValueByType(valType, valRef, "val", "val"); err != nil {
+	if err := b.processValueByType(valType, valRef, val, val); err != nil {
 		return errors.Wrapf(err, "map value")
 	}
 	b.inBlock--
+	b.mapDepth--
 	b.depth--
 
 	b.encodeLines = append(b.encodeLines, ind+"\t}")
 	b.decodeLines = append(b.decodeLines,
-		ind+"\t\t"+setPath+"[key] = val",
+		ind+"\t\t"+setPath+"["+key+"] = "+val,
 		ind+"\t}",
 	)
 	b.closeNilable(ind, known)

@@ -10,6 +10,11 @@
 package marshal_test
 
 import (
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"strings"
 	"testing"
 
@@ -33,6 +38,18 @@ func unversionedOptions() marshal.Options {
 	opts := marshal.DefaultOptions()
 	opts.RequireVersioned = false
 	return opts
+}
+
+// typeCheck type-checks the generated codec together with the declarations it attaches
+// methods to.
+func typeCheck(generated, declarations string) error {
+	GinkgoHelper()
+	fset := token.NewFileSet()
+	gen := MustSucceed(parser.ParseFile(fset, "codec.gen.go", generated, 0))
+	decl := MustSucceed(parser.ParseFile(fset, "types.gen.go", declarations, 0))
+	cfg := types.Config{Importer: importer.ForCompiler(fset, "source", nil)}
+	_, err := cfg.Check("test", fset, []*ast.File{gen, decl}, nil)
+	return err
 }
 
 var _ = Describe("Go Marshal Plugin", func() {
@@ -692,6 +709,28 @@ var _ = Describe("Go Marshal Plugin", func() {
 		})
 
 		Context("map field nil preservation", func() {
+			It("Should generate a codec that compiles for a map of maps", func() {
+				source := `
+					@go output "core/pkg/test"
+					@go marshal
+					@pb
+
+					Test struct {
+						nested map<string, map<string, int32>>
+					}
+				`
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				Expect(typeCheck(
+					MustContentOf(resp, "codec.gen.go"),
+					`package test
+
+type Test struct {
+	Nested map[string]map[string]int32
+}
+`,
+				)).To(Succeed())
+			})
+
 			It(
 				"Should dispatch union map values through the wrapper codec",
 				func() {
