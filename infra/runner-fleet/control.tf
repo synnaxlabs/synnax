@@ -23,8 +23,8 @@
 # Put it with `aws secretsmanager put-secret-value --secret-id
 # synnax-control-runner/github-app --secret-string file://app.json`.
 
-# Each control job is short, but checkout and setup use CPU, and 24 slots on 2 vCPU ran
-# at a load average of 80.
+# Each of the control_runners slots runs checkout and setup, which use CPU: size the
+# host by vCPU, not by memory.
 variable "control_instance_type" {
   type    = string
   default = "c7a.2xlarge"
