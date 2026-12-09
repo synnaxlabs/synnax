@@ -129,6 +129,16 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
   or writes a report under a GitHub App bot identity. `--dry-run` pushes nothing. The
   module docstring in `agent/agent.py` lists the flags and the environment.
 
+An agent in an isolated worktree runs these by path with literal arguments, so the
+worktree guard accepts them:
+
+- `agent/git-sync-pr <pr>` — from the PR's head branch: fetches, merges the remote head
+  and then the base (the parent, for a stacked child), and pushes with no force. It
+  refuses to push when someone pushed after the fetch; run it again. Its last line gives
+  the pushed head SHA.
+- `agent/gh-thread-reply <pr> <thread id> <body file>` — replies to a review thread of
+  that PR with the file's text. `agent/gh-thread-resolve <thread id>` resolves one.
+
 ## Toolchain bootstrap
 
 - `install_antlr4.sh` — installs a pinned, checksum-verified antlr4 4.13.2 onto PATH,

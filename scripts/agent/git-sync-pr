@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Brings a PR branch up to date without a force-push. Run it from the checkout of the
+# PR's head branch. It fetches the head and the base, merges the remote head (pushes by
+# other agents or the owner) and then the base into the local branch, and pushes with a
+# plain push. It refuses to push when the remote head moved after the fetch. On success,
+# the last line gives the pushed head SHA.
+#
+# Usage: git-sync-pr <pr number>
+
+set -euo pipefail
+
+usage() {
+    echo "usage: git-sync-pr <pr number>" >&2
+    exit 2
+}
+
+[[ $# -eq 1 && $1 =~ ^[0-9]+$ ]] || usage
+pr=$1
+
+info=$(gh pr view "$pr" --json headRefName,baseRefName,isCrossRepository \
+    --jq '"\(.headRefName) \(.baseRefName) \(.isCrossRepository)"')
+read -r head base cross <<< "$info"
+if [[ $cross == true ]]; then
+    echo "PR #$pr comes from a fork. Push to it by hand." >&2
+    exit 1
+fi
+
+branch=$(git symbolic-ref --quiet --short HEAD || true)
+if [[ $branch != "$head" ]]; then
+    echo "The checkout is on '${branch:-a detached HEAD}', not '$head'." >&2
+    echo "Run: git switch $head" >&2
+    exit 1
+fi
+if ! git diff --quiet HEAD || ! git diff --cached --quiet; then
+    echo "The checkout has changes that are not committed. Commit them first." >&2
+    exit 1
+fi
+
+git fetch --quiet origin "+refs/heads/$head:refs/remotes/origin/$head" \
+    "+refs/heads/$base:refs/remotes/origin/$base"
+fetched=$(git rev-parse "origin/$head")
+
+for ref in "origin/$head" "origin/$base"; do
+    if ! git merge --quiet --no-edit "$ref"; then
+        echo "Merging $ref has conflicts. Resolve them, run 'git add' on the files," >&2
+        echo "run 'git commit --no-edit', then run git-sync-pr $pr again." >&2
+        exit 1
+    fi
+done
+
+remote=$(git ls-remote origin "refs/heads/$head" | cut -f1)
+if [[ $remote != "$fetched" ]]; then
+    echo "origin/$head moved from $fetched to $remote after the fetch." >&2
+    echo "Someone else pushed. Nothing is pushed. Run git-sync-pr $pr again." >&2
+    exit 1
+fi
+
+if ! git push --quiet origin "HEAD:refs/heads/$head"; then
+    echo "The push was refused. Do not force-push. Run git-sync-pr $pr again." >&2
+    exit 1
+fi
+echo "Pushed $head at $(git rev-parse HEAD)"
