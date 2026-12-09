@@ -168,6 +168,32 @@ class GatedKV implements Persist.SugaredKV {
   clear: Persist.SugaredKV["clear"] = async () => await this.store.clear();
 }
 
+/** A gated store whose clear rejects, standing in for a lost disk. */
+class ClearFailingGatedKV extends GatedKV {
+  override clear: Persist.SugaredKV["clear"] = async () => {
+    throw new Error("clear failed");
+  };
+}
+
+/** Holds writes while held is set, standing in for a slow disk. */
+class WriteGatedKV extends MemoryKV {
+  held = false;
+  readonly hit = vi.fn();
+  private readonly gate = Promise.withResolvers<void>();
+
+  release(): void {
+    this.gate.resolve();
+  }
+
+  override async setMany(entries: Persist.Entry[]): Promise<void> {
+    if (this.held) {
+      this.hit();
+      await this.gate.promise;
+    }
+    await super.setMany(entries);
+  }
+}
+
 /** Lists every work value written to a project's ring in c1, in write order. */
 const works = (store: CountingKV, project: string): Array<string | undefined> =>
   store.writes
@@ -1086,6 +1112,64 @@ describe("Persist.middleware", () => {
     expect((await driver.composed())?.work.value).toBe("16.2.0");
   });
 
+  it("should not save an action dispatched after a clear, before the reload", async () => {
+    const store = new MemoryKV();
+    const reload = vi.fn();
+    const driver = await createDriver(store, {
+      reload,
+      debounceInterval: TimeSpan.milliseconds(20),
+    });
+    await enter(driver, CTX);
+    await edit(driver, "16.2.0");
+    driver.dispatch(Persist.clearState());
+    await vi.waitFor(() => expect(reload).toHaveBeenCalled());
+    driver.dispatch(
+      { type: "work/edit" },
+      { ...driver.getState(), work: { value: "16.2.1" } },
+    );
+    await Persist.flush((action) => driver.dispatch(action));
+    await sleep.sleep(TimeSpan.milliseconds(60));
+    expect(await store.length()).toBe(0);
+  });
+
+  it("should clear behind a write already in the queue", async () => {
+    const store = new WriteGatedKV();
+    const reload = vi.fn();
+    const driver = await createDriver(store, { reload });
+    await enter(driver, CTX);
+    await edit(driver, "16.2.0");
+    store.held = true;
+    driver.dispatch(
+      { type: "work/edit" },
+      { ...driver.getState(), work: { value: "16.2.1" } },
+    );
+    const flush = Persist.flush((action) => driver.dispatch(action));
+    await vi.waitFor(() => expect(store.hit).toHaveBeenCalled());
+    driver.dispatch(Persist.clearState());
+    store.release();
+    await flush;
+    await vi.waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(await store.length()).toBe(0);
+  });
+
+  it("should save again after a revert fails", async () => {
+    const onError = vi.fn<(error: Error) => void>();
+    const store = new FailingKV();
+    const driver = await createDriver(store, { onError });
+    await enter(driver, CTX);
+    await edit(driver, "16.2.0");
+    await edit(driver, "16.2.1");
+    store.failOn = /\.slot$/;
+    driver.dispatch(Persist.revertState());
+    await vi.waitFor(() =>
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "failed to revert state" }),
+      ),
+    );
+    store.failOn = null;
+    await edit(driver, "16.2.2");
+  });
+
   it("should load the target context and dispatch hydrate on a context switch", async () => {
     const driver = await createDriver(new MemoryKV());
     await enter(driver, CTX);
@@ -1497,6 +1581,24 @@ describe("Persist.middleware", () => {
         .flat()
         .filter(({ key }) => key === "project.c1.p2.slot");
       expect(pointers).toEqual([]);
+    });
+
+    it("should save again after a clear queued behind the swap fails", async () => {
+      const store = new CountingKV();
+      const p2 = new ClearFailingGatedKV(store, P2_STATE);
+      const onError = vi.fn<(error: Error) => void>();
+      const driver = await createDriver(store, { openKV: () => p2, onError });
+      await swapToHeldP2(driver, p2);
+      driver.dispatch(Persist.clearState());
+      p2.release();
+      await driver.settle();
+      await vi.waitFor(() =>
+        expect(onError).toHaveBeenCalledWith(
+          expect.objectContaining({ message: "failed to clear state" }),
+        ),
+      );
+      await commit(driver, "p2-late");
+      expect(works(store, "p2")).toContain("p2-late");
     });
 
     it("should not flush the store's slices under the target a newer swap supersedes", async () => {
