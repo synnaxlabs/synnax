@@ -15,7 +15,7 @@ import {
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import { crdt, deep, id } from "@synnaxlabs/x";
-import { act, render, renderHook, waitFor, within } from "@testing-library/react";
+import { act, renderHook, waitFor, within } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import {
   afterEach,
@@ -29,9 +29,12 @@ import {
 } from "vitest";
 
 import { Arc } from "@/arc";
-import { Errors } from "@/errors";
 import { Flux } from "@/flux";
-import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
+import {
+  createAsyncSynnaxWrapper,
+  renderHookSuspended,
+  renderSuspendable,
+} from "@/testutil";
 
 const path = Arc.formPath;
 
@@ -96,16 +99,7 @@ describe("Arc queries", () => {
       Arc.useEnsure({ key });
       return <div data-testid="loaded" />;
     };
-    let utils!: ReturnType<typeof render>;
-    await act(async () => {
-      utils = render(
-        <Wrapper>
-          <Errors.SuspenseBoundary loading={null}>
-            <Bootstrap />
-          </Errors.SuspenseBoundary>
-        </Wrapper>,
-      );
-    });
+    const utils = await renderSuspendable(<Bootstrap />, Wrapper);
     await within(utils.container).findByTestId("loaded");
   };
 
@@ -619,16 +613,11 @@ describe("Arc queries", () => {
         Arc.useEnsure({ key: a.key });
         return <div data-testid="ready" />;
       };
-      let utils!: ReturnType<typeof render>;
-      await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary loading={<div data-testid="fallback" />}>
-              <Probe />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-        );
-      });
+      const utils = await renderSuspendable(
+        <Probe />,
+        Wrapper,
+        <div data-testid="fallback" />,
+      );
       expect(utils.queryByTestId("fallback")).toBeNull();
       expect(utils.queryByTestId("ready")).toBeTruthy();
     });
