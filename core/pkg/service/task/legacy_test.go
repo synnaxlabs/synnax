@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
+	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -829,17 +830,37 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			}
 			return nil
 		})).To(Succeed())
+		httpSvc := MustOpen(http.OpenService(ctx, http.ServiceConfig{
+			DB:          db,
+			Channel:     channelSvc,
+			ICD:         icdSvc,
+			Enumeration: enumerationSvc,
+			Status:      statusSvc,
+			Secret:      secretSvc,
+			Certificate: certSvc,
+		}))
+		// HTTP configs key each server by its typed key, so the HTTP fixtures need the
+		// servers that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := httpSvc.Servers.NewWriter(tx)
+			for d := range devices {
+				srv := httpserver.Server{
+					Key:     device.TypedKey(d),
+					Rack:    rackSvc.EmbeddedKey,
+					Name:    d,
+					Address: net.Address{Host: "localhost"},
+				}
+				srv.SetDefaults()
+				if err := w.Create(ctx, &srv); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
 		stores := slices.Concat(
 			MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db})).Stores(),
 			ethercatSvc.Stores(),
-			MustOpen(http.OpenService(ctx, http.ServiceConfig{
-				DB:          db,
-				Channel:     channelSvc,
-				ICD:         icdSvc,
-				Enumeration: enumerationSvc,
-				Status:      statusSvc,
-				Secret:      secretSvc,
-			})).Stores(),
+			httpSvc.Stores(),
 			kafkaSvc.Stores(),
 			ljSvc.Stores(),
 			modbusSvc.Stores(),

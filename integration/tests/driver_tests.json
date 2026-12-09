@@ -85,8 +85,7 @@
         { "case": "driver/http_read" },
         { "case": "driver/http_write" },
         { "case": "driver/http_invalid" },
-        { "case": "driver/http_deploy" },
-        { "case": "console/device/http_legacy_device" }
+        { "case": "driver/http_deploy" }
       ]
     },
     {

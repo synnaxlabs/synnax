@@ -548,7 +548,7 @@ const commandChannels = (
 
 /** The config of a task that writes to one device, or to none yet. */
 interface DeviceConfig {
-  device?: device.Key;
+  device?: device.Key | null;
 }
 
 /** Reads the writes of the tasks of one type. */
@@ -627,7 +627,8 @@ export const useCommandChannels = (): ((
  * takes, in order: the one it has, the one that record holds at its key, the one that
  * record holds at its address for a field of its name that no target has and no other
  * task uses, or a new one. Changes the bindings of targets and the channels of record
- * in place.
+ * in place, each as it gets its channel, so a failure keeps the channels given before
+ * it.
  * @param others - The writes of the other tasks on the device.
  */
 export const configureChannels = async (
@@ -642,10 +643,10 @@ export const configureChannels = async (
     targets.map(({ icd }) => icd),
   );
   const channels = commandChannels(targets, messages, record, others);
-  const keys = await Task.configureCommandChannels(
+  await Task.configureCommandChannels(
     client,
     record,
     channels.map(([, spec]) => spec),
+    (i, key) => (channels[i][0].channel = key),
   );
-  channels.forEach(([binding], i) => (binding.channel = keys[i]));
 };
