@@ -105,17 +105,26 @@ describe("Hold against a Core, at the start of the window", () => {
       window,
     });
     const props = { points: 1_000 };
-    await until([x, y], () =>
-      [x, y].every((s) => {
-        const r = s.value(props);
-        return r.data[1].length > 0 && r.status.variant !== "loading";
-      }),
-    );
-    const xr = x.value(props);
+    // A line asks x for its look-back while it holds x. A draw read of x that does not
+    // ask closes it, so each read of x asks.
+    const xProps = { ...props, lookBack: pair.LOOK_BACK };
+    const loaded = (r: telem.Result<[unknown, MultiSeries]>) =>
+      r.data[1].length > 0 && r.status.variant !== "loading";
+    await until([x, y], () => {
+      const xr = x.value(xProps);
+      return loaded(xr) && xr.lookBack != null && loaded(y.value(props));
+    });
+    const xr = x.value(xProps);
     const yr = y.value(props);
     expect(xr.time).toBeDefined();
     expect(yr.time).toBeDefined();
-    const held = new pair.Hold().x(xr.data[1], xr.time, yr.data[1], yr.time);
+    const held = new pair.Hold().x(
+      xr.data[1],
+      xr.time,
+      yr.data[1],
+      yr.time,
+      xr.lookBack,
+    );
     const clock = yr.data[1].series[0].clock;
     // The y samples before 0.5 s hold x's sample at -0.5 s, whose value is 9.
     expect(heldValues(held, clock).slice(0, 5)).toEqual([9, 9, 9, 9, 9]);
