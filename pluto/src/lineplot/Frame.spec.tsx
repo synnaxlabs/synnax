@@ -53,6 +53,70 @@ describe("LinePlot.Frame", () => {
     const resizes = stubResizeObserver();
     afterEach(() => vi.restoreAllMocks());
 
+    // mountSized mounts a frame with a title and a left y axis, and sizes it 400 by
+    // 300.
+    const mountSized = async () => {
+      const roots: aether.Root[] = [];
+      const wrapper = await createAsyncSynnaxWrapper({
+        client: null,
+        additionalRegistry: { ...lineplot.REGISTRY, ...range.REGISTRY },
+        renderContext: canvasTest.record(),
+        onRoot: (r) => roots.push(r),
+      });
+      const { container } = render(
+        <>
+          <div className="pluto-canvas--lower2d" />
+          <LinePlot.Frame aetherKey="plot">
+            <LinePlot.Title value="Pressure" />
+            <LinePlot.YAxis aetherKey="y1" axisKey="y1" location="left" />
+          </LinePlot.Frame>
+        </>,
+        { wrapper },
+      );
+      const frame = container.querySelector<HTMLElement>(".pluto-line-plot");
+      assert(frame != null);
+      vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(
+        DOMRect.fromRect({ x: 0, y: 0, width: 400, height: 300 }),
+      );
+      act(() => resizes.forEach((r) => r()));
+      const plot = await waitFor(() => {
+        const found = roots.flatMap(all).find((c) => c instanceof lineplot.LinePlot);
+        assert(found instanceof lineplot.LinePlot);
+        expect(box.width(found.state.container)).toBe(400);
+        return found;
+      });
+      return { frame, plot };
+    };
+
+    it("should send the plot the frame less the title", async () => {
+      const { plot } = await mountSized();
+      const { container } = plot.state;
+      expect(box.top(container)).toBeGreaterThan(0);
+      expect(box.bottom(container)).toBe(300);
+      expect(box.left(container)).toBe(0);
+      expect(box.right(container)).toBe(400);
+    });
+
+    it("should size the grid from the tracks that the plot sets", async () => {
+      const { frame, plot } = await mountSized();
+      const title = box.top(plot.state.container);
+      const key = `${lineplot.YAxis.TYPE}-y1`;
+      act(() =>
+        plot.setState((p) => ({
+          ...p,
+          tracks: {
+            [key]: { key, loc: "left", order: 1, size: 61, ticks: 40, label: 21 },
+          },
+        })),
+      );
+      await waitFor(() => {
+        expect(frame.style.getPropertyValue("--pluto-line-plot-left")).toBe("61px");
+        expect(frame.style.gridTemplateColumns).toContain("61px");
+      });
+      expect(frame.style.getPropertyValue("--pluto-line-plot-top")).toBe(`${title}px`);
+      expect(box.left(plot.state.container)).toBe(0);
+    });
+
     it("should size the plot when visible is not given", async () => {
       const roots: aether.Root[] = [];
       const wrapper = await createAsyncSynnaxWrapper({

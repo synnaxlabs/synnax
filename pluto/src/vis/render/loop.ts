@@ -266,12 +266,13 @@ export class Loop {
     if (frame.size > 0 || removed.length > 0) {
       const timed = stats.enabled;
       if (timed) stats.beginFrame(this.now());
+      // A render that asks for a frame gets the next one.
+      frame.forEach((req) => requests.delete(req.key));
       try {
         removed.forEach((r) => r.forEach(({ box: b }, c) => this.clearRegion(b, [c])));
         this.clearRequests(frame);
         this.renderSync(frame, timed);
       } finally {
-        frame.forEach((req) => requests.delete(req.key));
         if (timed) stats.endFrame(this.now(), frame.size, requests.size);
       }
       if (!this.glLost) this.afterRender?.();

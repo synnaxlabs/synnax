@@ -998,13 +998,17 @@ describe("LinePlot tracks", () => {
 
   it("should give each range strip a track of its height, and none while it hides", () => {
     const p = mount(1, true);
-    const layout = range.Provider.prototype.layout;
-    vi.spyOn(range.Provider.prototype, "layout").mockImplementation(function (
-      this: range.Provider,
-      ctx,
-    ) {
-      return { ...layout.call(this, ctx), height: 28 };
-    });
+    vi.spyOn(range.Provider.prototype, "layout").mockImplementation((props) => ({
+      props,
+      now: TimeStamp.now(),
+      bars: [],
+      lanes: 1,
+      height: 28,
+      count: 0,
+      windows: [],
+      delay: undefined,
+      held: null,
+    }));
     const setStrip = (visible: boolean): void => {
       p.set(["x1", "ranges"], range.Provider.TYPE, {
         hovered: null,

@@ -105,6 +105,20 @@ describe("Loop", () => {
       expect(diagram.render).toHaveBeenCalledOnce();
     });
 
+    it("should draw a request that a render makes for its own key in the next frame", () => {
+      const { loop } = create();
+      const plot = request("plot", ["gl"]);
+      plot.render.mockImplementationOnce(() => loop.set(plot));
+      loop.set(plot);
+      vi.advanceTimersToNextFrame();
+      expect(plot.render).toHaveBeenCalledOnce();
+      vi.advanceTimersToNextFrame();
+      expect(plot.render).toHaveBeenCalledTimes(2);
+      vi.advanceTimersToNextFrame();
+      expect(plot.render).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
     it("should ask for no frame while it only holds GL requests", () => {
       const { loop } = create();
       loop.glLost = true;

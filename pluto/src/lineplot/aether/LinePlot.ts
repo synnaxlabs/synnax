@@ -384,8 +384,8 @@ export class LinePlot
     });
   }
 
-  // frame lays out each tool that draws on canvases, gives the hit at the pointer to its
-  // element, draws the axes and tools pass by pass, and runs their side effects. It
+  // frame lays out each tool that draws on canvases, gives the hit at the pointer to
+  // its element, draws the axes and tools pass by pass, and runs their side effects. It
   // adds each error that it meets to errors.
   private frame(
     { plot, axes }: Placed,
