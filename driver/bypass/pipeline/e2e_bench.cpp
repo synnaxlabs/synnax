@@ -42,6 +42,11 @@
 #include "driver/control/state.h"
 #include "driver/pipeline/acquisition.h"
 
+namespace driver::bypass::pipeline {
+std::atomic<size_t> bench_waits = 0;
+std::atomic<int64_t> bench_max_pace{0}, bench_max_budget{0}, bench_max_lock{0};
+}
+
 namespace {
 using Clock = std::chrono::steady_clock;
 
@@ -179,10 +184,16 @@ public:
 
 class SlowFactory final : public driver::pipeline::WriterFactory {
     std::shared_ptr<driver::pipeline::WriterFactory> inner;
+    std::chrono::milliseconds stall;
+    std::chrono::milliseconds period;
 
 public:
-    explicit SlowFactory(std::shared_ptr<driver::pipeline::WriterFactory> inner):
-        inner(std::move(inner)) {}
+    SlowFactory(
+        std::shared_ptr<driver::pipeline::WriterFactory> inner,
+        const std::chrono::milliseconds stall,
+        const std::chrono::milliseconds period
+    ):
+        inner(std::move(inner)), stall(stall), period(period) {}
 
     std::pair<std::unique_ptr<driver::pipeline::Writer>, x::errors::Error> open_writer(
         const synnax::framer::WriterConfig &config,
@@ -191,11 +202,7 @@ public:
         auto [writer, err] = this->inner->open_writer(config, canceler);
         if (err) return {nullptr, err};
         return {
-            std::make_unique<SlowWriter>(
-                std::move(writer),
-                std::chrono::milliseconds(200),
-                std::chrono::milliseconds(1000)
-            ),
+            std::make_unique<SlowWriter>(std::move(writer), this->stall, this->period),
             x::errors::NIL,
         };
     }
@@ -208,7 +215,9 @@ struct Case {
     /// @brief frames per second, or 0 to write as fast as possible.
     double rate;
     std::chrono::milliseconds duration;
-    bool slow = false;
+    /// @brief how long the Core stops taking frames once each period, or 0 for never.
+    std::chrono::milliseconds stall{0};
+    std::chrono::milliseconds period{0};
 };
 
 double percentile(std::vector<int64_t> &values, const double p) {
@@ -275,7 +284,8 @@ void run(
 
     std::shared_ptr<driver::pipeline::WriterFactory>
         server = std::make_shared<driver::pipeline::SynnaxWriterFactory>(client);
-    if (c.slow) server = std::make_shared<SlowFactory>(server);
+    if (c.stall.count() > 0)
+        server = std::make_shared<SlowFactory>(server, c.stall, c.period);
     const auto sends = std::make_shared<Sends>();
     server = std::make_shared<TimedFactory>(server, stamp.key, sends);
     driver::bypass::pipeline::WriterFactory factory(
@@ -297,6 +307,10 @@ void run(
                                   : factory.open_writer(cfg, nullptr);
     if (w_err) throw std::runtime_error(w_err.message());
 
+    driver::bypass::pipeline::bench_waits = 0;
+    driver::bypass::pipeline::bench_max_pace = 0;
+    driver::bypass::pipeline::bench_max_budget = 0;
+    driver::bypass::pipeline::bench_max_lock = 0;
     const auto rss_before = resident_bytes();
     size_t rss_peak = rss_before;
     std::vector<int64_t> write_times;
@@ -357,7 +371,15 @@ void run(
               << run_index << ",\"sent\":" << sent << ",\"received\":" << received
               << stats("e2e", latencies) << stats("queue", queued)
               << stats("send", sending) << stats("relay", relayed)
-              << stats("write", write_times) << ",\"fps\":" << fps
+              << stats("write", write_times)
+              << ",\"waits\":" << driver::bypass::pipeline::bench_waits.load()
+              << ",\"max_pace_us\":"
+              << driver::bypass::pipeline::bench_max_pace.load() / 1000
+              << ",\"max_budget_us\":"
+              << driver::bypass::pipeline::bench_max_budget.load() / 1000
+              << ",\"max_lock_us\":"
+              << driver::bypass::pipeline::bench_max_lock.load() / 1000
+              << ",\"fps\":" << fps
               << ",\"sps\":" << fps * static_cast<double>(c.channels * c.samples)
               << ",\"rss_growth_mb\":"
               << static_cast<double>(rss_peak - rss_before) / (1024.0 * 1024.0) << "}"
@@ -378,7 +400,20 @@ int main(int argc, char **argv) {
             {"10x1@max", 10, 1, 0, std::chrono::seconds(2)},
             {"100x4@max", 100, 4, 0, std::chrono::seconds(2)},
             {"100x1000@max", 100, 1000, 0, std::chrono::seconds(2)},
-            {"100x4@1kHz slow Core", 100, 4, 1000, std::chrono::seconds(3), true},
+            {"100x4@1kHz slow Core",
+             100,
+             4,
+             1000,
+             std::chrono::seconds(3),
+             std::chrono::milliseconds(200),
+             std::chrono::milliseconds(1000)},
+            {"100x4@1kHz outage",
+             100,
+             4,
+             1000,
+             std::chrono::seconds(6),
+             std::chrono::milliseconds(2000),
+             std::chrono::milliseconds(2000)},
         };
         for (int r = 0; r < runs; r++)
             for (const auto &c: cases)
