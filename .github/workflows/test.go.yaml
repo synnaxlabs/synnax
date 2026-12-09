@@ -45,6 +45,13 @@ on:
         required: false
         type: boolean
         default: false
+      lint_inputs_moved:
+        description:
+          Whether a lint input changed on main after the pull request branched. A merge
+          group lints only then.
+        required: false
+        type: boolean
+        default: false
       macos:
         description: Whether to test on macOS
         required: false
@@ -100,14 +107,14 @@ jobs:
   # runner's cache to one GOOS. Other runs lint only for Linux, and that job also
   # type-checks a module with no OS-specific code for Windows and macOS. Without a
   # limit, a hung lint holds the runner for up to 6 hours. The merge queue skips lint,
-  # because the pull request ran it. A pull request need not be up to date, so a lint
-  # config or Go version that merges after its last push, or a Windows or macOS
-  # type-check error, shows only in Nightly.
+  # because the pull request ran it, unless a lint input changed on main after the pull
+  # request branched. When the queue skips it, a Windows or macOS type-check error shows
+  # only in Nightly.
   lint:
     name:
       Lint (${{ matrix.goos }}${{ inputs.shards > 1 && format(', {0}/{1}', matrix.shard,
       inputs.shards) || '' }})
-    if: github.event_name != 'merge_group'
+    if: github.event_name != 'merge_group' || inputs.lint_inputs_moved
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -335,7 +342,7 @@ jobs:
   # queue skips it, as it does lint.
   fix:
     name: Go fix (${{ matrix.goos }})
-    if: github.event_name != 'merge_group'
+    if: github.event_name != 'merge_group' || inputs.lint_inputs_moved
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:

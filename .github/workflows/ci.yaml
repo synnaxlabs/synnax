@@ -15,7 +15,8 @@
 # to the Console and client jobs. A merge group also skips the Windows C++ tests,
 # because the Windows bots cannot keep up with the queue. The pull request already ran
 # them, unless it came from a fork, which runs no C++ job. It skips Go lint, go fix,
-# and clang-tidy too, which the pull request already ran.
+# and clang-tidy too, which the pull request already ran, unless a lint input changed
+# on main after the pull request branched.
 # A Core change starts the Arc, client, and Driver C++ tests in a merge group, and in a
 # pull request only when it targets a release branch, which has no merge queue.
 
@@ -156,6 +157,7 @@ jobs:
       gorp: ${{ steps.filter.outputs.gorp }}
       integration: ${{ steps.filter.outputs.integration }}
       knip: ${{ steps.filter.outputs.knip }}
+      lint_inputs_moved: ${{ steps.lint.outputs.moved }}
       lint_integration: ${{ steps.filter.outputs.lint_integration }}
       lyra: ${{ steps.filter.outputs.lyra }}
       oracle: ${{ steps.filter.outputs.oracle }}
@@ -225,6 +227,22 @@ jobs:
           echo "$spec_only"
           echo "spec_only=$spec_only" >> "$GITHUB_OUTPUT"
 
+      # A pull request need not be up to date, so a merge group lints when a lint input
+      # changed on main after the pull request branched.
+      - name: Find whether a lint input moved
+        id: lint
+        if: github.event_name == 'merge_group'
+        env:
+          BASE: ${{ github.event.merge_group.base_sha }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          PARENT: ${{ steps.base.outputs.sha }}
+        run: |
+          moved=$(uv run --locked --project .github/scripts \
+            python .github/scripts/lint_inputs_moved.py "$HEAD_REF" "$BASE" "$PARENT")
+          echo "$moved"
+          echo "moved=$moved" >> "$GITHUB_OUTPUT"
+
   actionlint:
     name: GitHub Actions
     needs: changes
@@ -243,6 +261,7 @@ jobs:
     with:
       coverage_flag: alamos-go
       directory: alamos/go
+      lint_inputs_moved: &lint ${{ needs.changes.outputs.lint_inputs_moved == 'true' }}
       macos: &full ${{ inputs.full == true }}
       windows: *full
     secrets:
@@ -313,6 +332,7 @@ jobs:
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: arc-cpp
       directories: arc/cpp
+      lint_inputs_moved: *lint
       macos: *full
       targets: //arc/cpp/...
       test_flags: --spawn_strategy=local --jobs=1
@@ -334,6 +354,7 @@ jobs:
       coverage_flag: arc-go
       directory: arc/go
       install_antlr4: true
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
@@ -376,6 +397,7 @@ jobs:
       coverage_flag: cesium
       directory: cesium
       full_sweep: *full
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
@@ -409,6 +431,7 @@ jobs:
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: client-cpp
       directories: client/cpp client/clib
+      lint_inputs_moved: *lint
       macos: *full
       targets: //client/cpp/... //client/clib/...
       test_flags: --nocache_test_results
@@ -529,6 +552,7 @@ jobs:
       coverage_flag: core
       directory: core
       full_sweep: *full
+      lint_inputs_moved: *lint
       macos: *full
       # warm.go.yaml saves a lint cache for each shard, so it sets the same count.
       shards: 4
@@ -856,6 +880,7 @@ jobs:
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: driver
       directories: driver
+      lint_inputs_moved: *lint
       macos: *full
       targets: //driver/... //vendor/open62541:patch_test
       test_flags: --spawn_strategy=local --local_test_jobs=1
@@ -881,6 +906,7 @@ jobs:
     uses: ./.github/workflows/test.cpp.yaml
     with:
       core_image: ${{ needs.core-image.outputs.image }}
+      lint_inputs_moved: *lint
       sanitizers: false
       targets: >-
         //arc/cpp/runtime/loop:race_test //client/cpp/framer:framer_test
@@ -1093,6 +1119,7 @@ jobs:
       clang_tidy: true
       coverage_flag: freighter-cpp
       directories: freighter/cpp
+      lint_inputs_moved: *lint
       macos: *full
       targets: //freighter/cpp/...
       windows: &windows ${{ github.event_name != 'merge_group' }}
@@ -1110,6 +1137,7 @@ jobs:
     with:
       coverage_flag: freighter-go
       directory: freighter/go
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
@@ -1139,6 +1167,7 @@ jobs:
     with:
       coverage_flag: freighter-integration
       directory: freighter/integration
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
@@ -1210,6 +1239,7 @@ jobs:
     with:
       coverage_flag: gorp
       directory: gorp
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
@@ -1326,6 +1356,7 @@ jobs:
       directory: oracle
       install_antlr4: true
       install_pnpm: true
+      lint_inputs_moved: *lint
       macos: *full
       windows: *full
     secrets:
@@ -1481,6 +1512,7 @@ jobs:
     if: inputs.full
     uses: ./.github/workflows/test.cpp.yaml
     with:
+      lint_inputs_moved: *lint
       macos: true
       sanitizers: false
       targets: //vendor/soem:all
@@ -1617,6 +1649,7 @@ jobs:
       clang_tidy: true
       coverage_flag: x-cpp
       directories: x/cpp
+      lint_inputs_moved: *lint
       macos: *full
       targets: //x/cpp/...
       windows: *windows
@@ -1634,6 +1667,7 @@ jobs:
     with:
       coverage_flag: x-go
       directory: x/go
+      lint_inputs_moved: *lint
       macos: *full
       shards: 2
       windows: *full
