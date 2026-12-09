@@ -19,7 +19,7 @@ import {
   type destructor,
   type MultiSeries,
   POINTS_PER_GROUP,
-  scale,
+  type scale,
   type Series,
   type SeriesDigest,
   TimeSpan,
@@ -41,6 +41,8 @@ import {
   EDGE_SEGMENT_VALUES,
   edgeSegments,
   finiteRuns,
+  type Place,
+  placeOf,
 } from "@/vis/line/aether/draw";
 import FRAG_SHADER from "@/vis/line/aether/frag.glsl?raw";
 import { pair } from "@/vis/line/aether/pair";
@@ -191,10 +193,18 @@ const EDGE_ATTRS = [
   ATTR.yAfter,
 ];
 const EDGE_STRIDE = EDGE_SEGMENT_VALUES * Float32Array.BYTES_PER_ELEMENT;
+// The count of samples at each end of a run that the CPU places for the vertex shader:
+// the 3 that an edge segment reads, and one more for when the third equals the fourth.
+const RUN_END_SAMPLES = 4;
+
+// samePlace is true when places a and b of the x and y values in order are equal.
+const samePlace = (values: Float32Array, a: number, b: number): boolean =>
+  values[2 * a] === values[2 * b] && values[2 * a + 1] === values[2 * b + 1];
 
 export class GLProgram extends render.GLProgram {
   private readonly vao: WebGLVertexArrayObject;
   private segmentBuffer?: WebGLBuffer;
+  private readonly runEnds = new Float32Array(4 * RUN_END_SAMPLES);
 
   constructor(ctx: render.Context, vertShader: string, fragShader: string) {
     super(ctx, vertShader, fragShader);
@@ -246,6 +256,7 @@ export class GLProgram extends render.GLProgram {
     });
   }
 
+  /** Sets the scale from the samples of the next draws to clip space. */
   bindScale(
     dataScaleTransform: scale.XYTransformT,
     regionTransform: scale.XYTransformT,
@@ -261,22 +272,37 @@ export class GLProgram extends render.GLProgram {
 
   /**
    * Draws one quad per segment of each finite run of op that has a segment of the run
-   * on each side. The first and last segment of a run are edge segments.
+   * on each side. The first and last segment of a run are edge segments. The samples
+   * at each end of a run take their places in clip space from place, as the edge
+   * segments do.
    */
-  draw(op: DrawOperation): void {
+  draw(op: DrawOperation, place: Place): void {
     const { x, y, xOffset, yOffset } = op;
     this.renderCtx.gl.vertexAttrib2f(ATTR.joined, 1, 1);
     for (const [first, count] of finiteRuns(op)) {
       if (count < 4) continue;
+      const ends = this.runEnds;
+      for (let k = 0; k < 2 * RUN_END_SAMPLES; k++) {
+        const j = k < RUN_END_SAMPLES ? k : count - 2 * RUN_END_SAMPLES + k;
+        const p = placeOf(op, first + j, place);
+        ends[2 * k] = p.x;
+        ends[2 * k + 1] = p.y;
+      }
+      // A sample placed apart from an equal neighbor would draw a short segment to it.
+      this.uniformInt("u_count", count);
+      this.uniformInt("u_head", samePlace(ends, 2, 3) ? 4 : 3);
+      this.uniformInt("u_tail", samePlace(ends, 4, 5) ? 4 : 3);
+      this.uniformXYArray("u_ends", ends);
       this.bindSamples(x, X_ATTRS, xOffset + first);
       this.bindSamples(y, Y_ATTRS, yOffset + first);
       this.drawSegments(count - 3);
     }
   }
 
-  /** Draws the edge segments that {@link edgeSegments} returns. */
+  /** Draws the edge segments that {@link edgeSegments} returns, in clip space. */
   segments(values: Float32Array): void {
     const { gl, buffers } = this.renderCtx;
+    this.uniformInt("u_count", 0);
     this.segmentBuffer ??= buffers.gl.createBuffer() ?? undefined;
     if (this.segmentBuffer == null)
       throw new UnexpectedError("Failed to create buffer from WebGL context");
@@ -702,23 +728,28 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
       gl.enable(gl.BLEND);
       gl.blendEquation(gl.FUNC_ADD);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      const regionTransform = ctx.renderCtx.scaleRegion(props.region).transform;
+      const regionScale = ctx.renderCtx.scaleRegion(props.region);
+      // The edge segments and the samples at the ends of each run take their places in
+      // clip space on the CPU, in float64.
+      const place: Place = {
+        pos: (sample) => regionScale.pos(dataToDecimalScale.pos(sample)),
+      };
+      const region = regionScale.transform;
       // Each op draws with the program of its y GL data type, one pass per type.
       const first = ops[0].y.glDataType;
-      this.drawPass(ctx, ops, first, dataToDecimalScale, regionTransform);
+      this.drawPass(ctx, ops, first, dataToDecimalScale, region, place);
       for (let i = 1; i < ops.length; i++) {
         const dt = ops[i].y.glDataType;
         if (dt.equals(first)) continue;
         let drawn = false;
         for (let j = 1; j < i && !drawn; j++) drawn = ops[j].y.glDataType.equals(dt);
-        if (!drawn) this.drawPass(ctx, ops, dt, dataToDecimalScale, regionTransform);
+        if (!drawn) this.drawPass(ctx, ops, dt, dataToDecimalScale, region, place);
       }
-      const edges = edgeSegments(chain(ops), dataToDecimalScale);
+      const edges = edgeSegments(chain(ops), place);
       if (edges.length > 0) {
         const edgeProg = ctx.getProgram(DataType.FLOAT32);
         const clearEdgeProg = edgeProg.setAsActive();
         edgeProg.bindState(this.state, this.internal.background);
-        edgeProg.bindScale(scale.XY.IDENTITY.transform, regionTransform);
         edgeProg.segments(edges);
         clearEdgeProg();
       }
@@ -735,7 +766,8 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     ops: DrawOperation[],
     dt: DataType,
     dataToDecimalScale: scale.XY,
-    regionTransform: scale.XYTransformT,
+    region: scale.XYTransformT,
+    place: Place,
   ): void {
     const prog = ctx.getProgram(dt);
     const clearProg = prog.setAsActive();
@@ -743,8 +775,8 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     for (let i = 0; i < ops.length; i++) {
       const op = ops[i];
       if (!op.y.glDataType.equals(dt)) continue;
-      prog.bindScale(offsetScale(dataToDecimalScale, op).transform, regionTransform);
-      prog.draw(op);
+      prog.bindScale(offsetScale(dataToDecimalScale, op).transform, region);
+      prog.draw(op, place);
     }
     clearProg();
   }

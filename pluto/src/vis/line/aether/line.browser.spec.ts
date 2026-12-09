@@ -236,25 +236,33 @@ describe("line", () => {
         expect(uncoveredOnPath(drawn, x, y)).toEqual([]);
       });
 
-      it("should cover each pixel of a turn as much as its nearer segment does", () => {
-        const dpr = 2;
-        const x = [20, 60, 100, 140, 180];
-        const y = [30, 70, 30, 70, 30];
-        const turned = draw({ x, y, strokeWidth: 2, dpr });
-        const alone = x
-          .slice(1)
-          .map((_, i) =>
-            draw({ x: x.slice(i, i + 2), y: y.slice(i, i + 2), strokeWidth: 2, dpr }),
-          );
-        const differ: xy.XY[] = [];
-        for (let px = 0; px < turned.width; px++)
-          for (let py = 0; py < turned.height; py++) {
-            const nearer = Math.max(...alone.map((d) => d.coverage(px, py)));
-            if (Math.abs(byte(turned.coverage(px, py)) - byte(nearer)) > 1)
-              differ.push({ x: px, y: py });
-          }
-        expect(differ).toEqual([]);
-      });
+      // Off the grid, the bisector of each turn runs through a column of pixel centers,
+      // where the segments on each side of the turn are the same distance away.
+      it.each([
+        { grid: "on", dx: 0, dy: 0 },
+        { grid: "off", dx: 0.25, dy: 0.7 },
+      ])(
+        "should cover each pixel of a turn $grid the pixel grid as much as its nearer segment does",
+        ({ dx, dy }) => {
+          const dpr = 2;
+          const x = [20, 60, 100, 140, 180].map((v) => v + dx);
+          const y = [30, 70, 30, 70, 30].map((v) => v + dy);
+          const turned = draw({ x, y, strokeWidth: 2, dpr });
+          const alone = x
+            .slice(1)
+            .map((_, i) =>
+              draw({ x: x.slice(i, i + 2), y: y.slice(i, i + 2), strokeWidth: 2, dpr }),
+            );
+          const differ: xy.XY[] = [];
+          for (let px = 0; px < turned.width; px++)
+            for (let py = 0; py < turned.height; py++) {
+              const nearer = Math.max(...alone.map((d) => d.coverage(px, py)));
+              if (Math.abs(byte(turned.coverage(px, py)) - byte(nearer)) > 1)
+                differ.push({ x: px, y: py });
+            }
+          expect(differ).toEqual([]);
+        },
+      );
 
       // Only a segment of zero length keeps the outer side of a turn at a repeated
       // sample. Both neighbors keep the inner side, so it can blend twice.
@@ -357,6 +365,20 @@ describe("line", () => {
           const { x, y } = dense(20, 180, f);
           const pairs = (v: number[]) => v.flatMap((s) => [s, s]);
           expect(differ(pairs(x), pairs(y))).toEqual([]);
+        },
+      );
+
+      // Four samples per CSS pixel reduce in groups of 8. 441 samples hold 55 groups
+      // and a partial group of one sample, which reduces into a tail. A flat group
+      // reduces to two equal points.
+      it.each([
+        { line: "flat", f: () => 50.3 },
+        { line: "slanted", f: slope },
+      ])(
+        "should draw a $line line that reduces to groups and a tail as with two samples",
+        ({ f }) => {
+          const x = Array.from({ length: 441 }, (_, i) => 45 + i * 0.25);
+          expect(differ(x, x.map(f))).toEqual([]);
         },
       );
     });

@@ -34,6 +34,11 @@ export interface DrawOperation {
   clock: number;
   /** The stretch of the op's y series, or undefined when it is unknown. */
   stretch?: bigint;
+  /**
+   * True when the op starts at the last sample of the op before it in time, as the tail
+   * of a reduced op does. The two hold the same span, so only this joins them.
+   */
+  continues?: boolean;
 }
 
 /**
@@ -127,10 +132,10 @@ export interface Chain {
 
 /**
  * @returns ops in time order, and whether the line joins each op to the next. Ops that
- * touch always join. Ops of one clock and one known stretch also join across a gap. Ops
- * that overlap hold the same span twice, so a joining segment would run back in time.
- * Ops do not join when the last sample of the first or the first sample of the second
- * is not finite.
+ * touch always join, as does an op to the op it continues. Ops of one clock and one
+ * known stretch also join across a gap. Other ops that overlap hold the same span
+ * twice, so a joining segment would run back in time. Ops do not join when the last
+ * sample of the first or the first sample of the second is not finite.
  */
 export const chain = (ops: DrawOperation[]): Chain => {
   const sorted = ops.toSorted((a, b) => TimeStamp.sort(a.span.start, b.span.start));
@@ -140,11 +145,24 @@ export const chain = (ops: DrawOperation[]): Chain => {
   const joined = sorted.map((a, i) => {
     const b = sorted[i + 1];
     return (
-      b != null && joins(a, b) && finite(a, Math.max(a.count - 1, 0)) && finite(b, 0)
+      b != null &&
+      (b.continues === true || joins(a, b)) &&
+      finite(a, Math.max(a.count - 1, 0)) &&
+      finite(b, 0)
     );
   });
   return { ops: sorted, joined };
 };
+
+/** Places a sample of data, as a scale does. */
+export type Place = Pick<scale.XY, "pos">;
+
+/** @returns the place of sample i of op. */
+export const placeOf = (op: DrawOperation, i: number, place: Place): xy.XY =>
+  place.pos({
+    x: Number(op.x.at(op.xOffset + i, true)),
+    y: Number(op.y.at(op.yOffset + i, true)),
+  });
 
 /** The count of float32 values of each segment that {@link edgeSegments} returns. */
 export const EDGE_SEGMENT_VALUES = 10;
@@ -152,16 +170,13 @@ export const EDGE_SEGMENT_VALUES = 10;
 /**
  * @returns the segments of a chain that a draw from the samples of one series cannot
  * hold: the first and last segment of each finite run, and the segment joining each op
- * to the next. Each segment holds the decimal x and y of the sample before it, of its
- * start, of its end, and of the sample after it, then 1 if the line goes on to the
- * sample before it and 1 if it goes on to the sample after it, else 0. A sample the
- * line does not go on to repeats the end beside it.
+ * to the next. Each segment holds the x and y, from {@link placeOf}, of the sample
+ * before it, of its start, of its end, and of the sample after it, then 1 if the line
+ * goes on to the sample before it and 1 if it goes on to the sample after it, else 0. A
+ * sample the line does not go on to repeats the end beside it.
  */
-export const edgeSegments = ({ ops, joined }: Chain, s: scale.XY): Float32Array => {
-  const at = (op: DrawOperation, i: number): xy.XY => ({
-    x: s.x.pos(Number(op.x.at(op.xOffset + i, true))),
-    y: s.y.pos(Number(op.y.at(op.yOffset + i, true))),
-  });
+export const edgeSegments = ({ ops, joined }: Chain, place: Place): Float32Array => {
+  const at = (op: DrawOperation, i: number): xy.XY => placeOf(op, i, place);
   const finite = ({ x, y }: xy.XY): boolean => Number.isFinite(x) && Number.isFinite(y);
   const last = (op: DrawOperation): xy.XY => at(op, Math.max(op.count - 1, 0));
   // The samples of the line before and after sample j of ops[i], where it goes on.

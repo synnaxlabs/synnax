@@ -942,15 +942,15 @@ describe("line", () => {
         const tail = indexes(N / 2, N / 2 + 9).map(wave);
         write(y, [...tail, -5]);
         m.line.render(showing(0, N - 1));
-        // The tail is a run of three samples, too short to draw from its series. It
-        // draws as two edge segments, after the first and last segment of the groups.
+        // The tail is a run of two samples, too short to draw from its series. It draws
+        // as one edge segment, after the first and last segment of the groups and the
+        // segment that joins them to the tail.
         expect(m.runs().slice(ran)).toEqual([[0, N / 16]]);
         expect(m.edges().at(-1)).toBe(4);
         const top = N / 2 + tail.indexOf(Math.max(...tail));
         const [xs, ys] = uploads(m).slice(before);
-        // The tail starts at the last complete point.
-        expect(xs).toEqual([Math.max(...uploads(m)[before - 2]), top, N / 2 + 9]);
-        expect(ys.slice(1)).toEqual([Math.fround(Math.max(...tail)), -5]);
+        expect(xs).toEqual([top, N / 2 + 9]);
+        expect(ys).toEqual([Math.fround(Math.max(...tail)), -5]);
         write(x, indexes(N / 2 + 10, N / 2 + 16));
         write(y, indexes(N / 2 + 10, N / 2 + 16).map(wave));
         const grown = uploads(m).length;

@@ -54,9 +54,19 @@ export class GLProgram {
     this.renderCtx.gl.uniform2fv(this.getUniformLoc(name), xy.couple(value));
   }
 
+  /** Sets a uniform array of XY coordinate values, from its x and y values in order. */
+  uniformXYArray(name: string, values: Float32Array): void {
+    this.renderCtx.gl.uniform2fv(this.getUniformLoc(name), values);
+  }
+
   /** Sets a uniform float value. */
   uniformFloat(name: string, value: number): void {
     this.renderCtx.gl.uniform1f(this.getUniformLoc(name), value);
+  }
+
+  /** Sets a uniform int value. */
+  uniformInt(name: string, value: number): void {
+    this.renderCtx.gl.uniform1i(this.getUniformLoc(name), value);
   }
 
   /** Sets a uniform color value. */

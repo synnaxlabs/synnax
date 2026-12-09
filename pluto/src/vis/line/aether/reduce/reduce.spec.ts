@@ -60,19 +60,9 @@ const spanned = (
 const reduceOne = (o: line.DrawOperation, aggregation: Aggregation, size: number) =>
   new reduce.Reducer().reduce([o], aggregation, size);
 
-// Returns the x or y points of ops in order, once each. A tail repeats the last point
-// of the op before it.
+// Returns the x or y points of ops in order.
 const values = (ops: line.DrawOperation[], key: "x" | "y"): number[] =>
-  ops.flatMap((o, i) => {
-    const points = Array.from(o[key], Number);
-    const prev = ops[i - 1];
-    const repeats =
-      prev != null &&
-      o.x.alignment === prev.x.alignmentBounds.upper - prev.x.alignmentMultiple &&
-      o.x.at(0) === prev.x.at(-1) &&
-      o.y.at(0) === prev.y.at(-1);
-    return repeats ? points.slice(1) : points;
-  });
+  ops.flatMap((o) => Array.from(o[key], Number));
 
 describe("groupSize", () => {
   const N = 8000;
@@ -456,13 +446,15 @@ describe("reduce.Reducer", () => {
     expect(reduceOne(o, "min_max", 1)[0]).toBe(o);
   });
 
-  it("should start a partial group's tail at the last complete point", () => {
+  it("should reduce a partial group to a tail that continues the groups", () => {
     const o = spanned(op(ramp(6), ramp(6)), 0, 6);
     const [complete, tail] = reduceOne(o, "min_max", 4);
     expect(Array.from(complete.y)).toEqual([0, 3]);
-    expect(Array.from(tail.y)).toEqual([3, 4, 5]);
-    expect(tail.y.alignment).toBe(2n);
+    expect(Array.from(tail.y)).toEqual([4, 5]);
+    expect(tail.y.alignment).toBe(4n);
     expect([complete.span, tail.span]).toEqual([o.span, o.span]);
+    expect([complete.continues, tail.continues]).toEqual([undefined, true]);
+    expect(line.chain([complete, tail]).joined).toEqual([true, false]);
   });
 
   it("should bridge from the tail of an op to the op after it", () => {

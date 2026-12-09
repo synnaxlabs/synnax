@@ -508,6 +508,14 @@ describe("chain", () => {
       expect(vertices([b, a])).toEqual([1, 3, 5, 7]);
     });
 
+    // A reduced op and its tail hold the same span.
+    it("should join an op to the op that continues it in the same span", () => {
+      const a = op(timed(0, 10, 0, 1), timed(0, 10, 2, 3), 2);
+      const b = op(timed(0, 10, 5, 6), timed(0, 10, 7, 4), 2);
+      expect(vertices([a, b])).toEqual([]);
+      expect(vertices([a, { ...b, continues: true }])).toEqual([1, 3, 5, 7]);
+    });
+
     it("should not join two ops with time between them", () => {
       const a = op(timed(0, 10, 0, 1), timed(0, 10, 2, 3), 2);
       const b = op(timed(11, 20, 5, 6), timed(11, 20, 7, 4), 2);
