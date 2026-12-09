@@ -102,11 +102,13 @@ status::Health
 spool_failure(const std::filesystem::path &dir, const x::errors::Error &err);
 
 /// @brief returns the warning of a spool in dir whose drainer lost frames or segments,
-/// or whose segments the spool set aside.
+/// or whose segments the spool set aside. It also describes the cut bytes of segments
+/// that a crash or a power loss damaged, so this warning keeps them.
 status::Health spool_lost(
     const std::filesystem::path &dir,
     const spool::Losses &lost,
-    const std::vector<spool::BadSegment> &bad
+    const std::vector<spool::BadSegment> &bad,
+    std::uint64_t cut
 );
 
 /// @brief returns the warning of a spool in dir that cut bytes of segments that a

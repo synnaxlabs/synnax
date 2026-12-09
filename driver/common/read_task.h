@@ -161,7 +161,7 @@ class ReadTask final : public driver::task::Task {
             this->writer_open = false;
             this->wait.reset();
             this->waiting_warned = false;
-            this->p.state.set_background_warning({});
+            this->p.state.set_background_warning(common::Background::CoreWait, {});
         }
 
         void writer_opened() override {
@@ -172,7 +172,7 @@ class ReadTask final : public driver::task::Task {
         void waiting_for_core(const x::errors::Error &err) override {
             const auto warning = this->wait.failed(err, x::telem::TimeStamp::now());
             this->waiting_warned = !warning.empty();
-            this->p.state.set_background_warning(warning);
+            this->p.state.set_background_warning(common::Background::CoreWait, warning);
         }
 
         void interrupt() override { this->internal->interrupt(); }
@@ -196,7 +196,7 @@ class ReadTask final : public driver::task::Task {
             if (this->waiting_warned &&
                 this->wait.recovered(x::telem::TimeStamp::now())) {
                 this->waiting_warned = false;
-                this->p.state.set_background_warning({});
+                this->p.state.set_background_warning(common::Background::CoreWait, {});
             }
             auto [err, warning] = this->internal->read(breaker, fr);
             // Three cases.
@@ -300,7 +300,10 @@ public:
                 ctx,
                 task.key,
                 [this](const std::string &message, const std::string &description) {
-                    this->state.set_background_warning({message, description});
+                    this->state.set_background_warning(
+                        common::Background::Forwarder,
+                        {message, description}
+                    );
                 }
             )
         ) {}
