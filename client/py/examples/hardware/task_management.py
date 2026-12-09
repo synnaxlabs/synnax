@@ -41,7 +41,7 @@ client = sy.Synnax()
 
 # Retrieve the Modbus device from Synnax
 # Update this with the name you gave the device in the Synnax Console
-dev = client.devices.retrieve(name="Modbus Server")
+dev = client.modbus.servers.retrieve(name="Modbus Server")
 
 print("=" * 70)
 print("Modbus Task Management Example")
@@ -158,9 +158,9 @@ print()
 # Verify the modified task is running by reading some data
 print("  Verifying modified task is running (5 second test)...")
 with client.open_streamer([input_reg_0.key, input_reg_1.key]) as streamer:
-    start_time = sy.TimeStamp.now()
+    start_time = sy.Timestamp.now()
     sample_count = 0
-    while sy.TimeStamp.now().span(start_time).seconds < 5:
+    while sy.Timestamp.now().span(start_time).seconds < 5:
         frame = streamer.read()
         if input_reg_0.key in frame:
             sample_count += len(frame[input_reg_0.key])

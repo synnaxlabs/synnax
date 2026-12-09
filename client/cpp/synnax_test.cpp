@@ -7,13 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <mutex>
 #include <sstream>
 #include <string>
 
+#include "absl/log/log_entry.h"
+#include "absl/log/log_sink.h"
+#include "absl/log/log_sink_registry.h"
 #include "google/protobuf/empty.pb.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/synnax.h"
+#include "freighter/cpp/grpc/grpc.h"
 #include "freighter/cpp/grpc/testutil/freighter/cpp/grpc/testutil/service.grpc.pb.h"
 #include "freighter/cpp/grpc/testutil/server.h"
 #include "x/cpp/defer/defer.h"
@@ -294,7 +299,10 @@ protected:
         freighter::grpc::testutil::tls_credentials(LEAF_CERT_PATH, LEAF_KEY_PATH)
     };
 
-    void SetUp() override { x::env::unset("SYNNAX_CA_CERT"); }
+    void SetUp() override {
+        x::env::unset("SYNNAX_CLIENT_CA_CERT");
+        x::env::unset("SYNNAX_CA_CERT");
+    }
 
     /// @brief sends one request to the TLS server through the pool for cfg.
     [[nodiscard]] std::pair<test::Message, x::errors::Error>
@@ -340,8 +348,17 @@ TEST_F(ConfigTLS, CACertWithSecureFalseIsError) {
     ASSERT_OCCURRED_AS_P(send(cfg), x::errors::VALIDATION);
 }
 
-/// @brief it should read SYNNAX_CA_CERT when secure and ca_cert are unset.
+/// @brief it should read SYNNAX_CLIENT_CA_CERT when secure and ca_cert are unset.
 TEST_F(ConfigTLS, CACertFromEnvironmentUsesTLS) {
+    x::env::set("SYNNAX_CLIENT_CA_CERT", CA_CERT_PATH);
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CLIENT_CA_CERT"); });
+    const synnax::Config cfg;
+    const auto res = ASSERT_NIL_P(send(cfg));
+    EXPECT_EQ(res.payload(), "Read request: ping");
+}
+
+/// @brief it should read the deprecated SYNNAX_CA_CERT when it is set alone.
+TEST_F(ConfigTLS, DeprecatedCACertFromEnvironmentUsesTLS) {
     x::env::set("SYNNAX_CA_CERT", CA_CERT_PATH);
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_CA_CERT"); });
     const synnax::Config cfg;
@@ -349,10 +366,72 @@ TEST_F(ConfigTLS, CACertFromEnvironmentUsesTLS) {
     EXPECT_EQ(res.payload(), "Read request: ping");
 }
 
+/// @brief it should ignore SYNNAX_CA_CERT when SYNNAX_CLIENT_CA_CERT is set.
+TEST_F(ConfigTLS, ClientCACertOverridesDeprecatedCACert) {
+    x::env::set("SYNNAX_CLIENT_CA_CERT", CA_CERT_PATH);
+    x::env::set("SYNNAX_CA_CERT", "ca.crt");
+    x::defer::defer unset_env([] {
+        x::env::unset("SYNNAX_CLIENT_CA_CERT");
+        x::env::unset("SYNNAX_CA_CERT");
+    });
+    EXPECT_EQ(synnax::env_ca_cert(), CA_CERT_PATH);
+    const auto res = ASSERT_NIL_P(send(synnax::Config{}));
+    EXPECT_EQ(res.payload(), "Read request: ping");
+}
+
+/// @brief it should read SYNNAX_CA_CERT when SYNNAX_CLIENT_CA_CERT is empty, because
+/// Windows cannot tell an empty variable from an unset one.
+TEST_F(ConfigTLS, EmptyClientCACertFallsBackToDeprecatedCACert) {
+    x::env::set("SYNNAX_CLIENT_CA_CERT", "");
+    x::env::set("SYNNAX_CA_CERT", CA_CERT_PATH);
+    x::defer::defer unset_env([] {
+        x::env::unset("SYNNAX_CLIENT_CA_CERT");
+        x::env::unset("SYNNAX_CA_CERT");
+    });
+    EXPECT_EQ(synnax::env_ca_cert(), CA_CERT_PATH);
+}
+
+namespace {
+/// @brief counts the log lines that contain a substring while in scope.
+class CountSink final : public absl::LogSink {
+    std::string substr;
+    std::mutex mu;
+    int matches = 0;
+
+public:
+    explicit CountSink(std::string substr): substr(std::move(substr)) {
+        absl::AddLogSink(this);
+    }
+
+    ~CountSink() override { absl::RemoveLogSink(this); }
+
+    void Send(const absl::LogEntry &entry) override {
+        std::lock_guard lock(this->mu);
+        if (entry.text_message().contains(this->substr)) this->matches++;
+    }
+
+    [[nodiscard]] int count() {
+        std::lock_guard lock(this->mu);
+        return this->matches;
+    }
+};
+}
+
+/// @brief it should log the SYNNAX_CA_CERT warning at most once per process. Other
+/// tests in this binary can log it first, so the count can be zero.
+TEST_F(ConfigTLS, DeprecatedCACertWarnsOnce) {
+    x::env::set("SYNNAX_CA_CERT", CA_CERT_PATH);
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CA_CERT"); });
+    CountSink sink("SYNNAX_CA_CERT is deprecated");
+    for (int i = 0; i < 3; i++)
+        EXPECT_EQ(synnax::env_ca_cert(), CA_CERT_PATH);
+    EXPECT_LE(sink.count(), 1);
+}
+
 /// @brief it should resolve TLS from the fields alone, without the environment.
 TEST(ConfigTLSPure, IgnoresEnvironment) {
-    x::env::set("SYNNAX_CA_CERT", "/etc/synnax/ca.pem");
-    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CA_CERT"); });
+    x::env::set("SYNNAX_CLIENT_CA_CERT", "/etc/synnax/ca.pem");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CLIENT_CA_CERT"); });
     const synnax::Config cfg;
     const auto tls = ASSERT_NIL_P(cfg.tls());
     EXPECT_FALSE(tls.enabled);
@@ -361,27 +440,25 @@ TEST(ConfigTLSPure, IgnoresEnvironment) {
 /// @brief it should take the CA certificate from the environment only when neither
 /// secure nor ca_cert is set.
 TEST(ConfigOverrideTLSDefault, AppliesOnlyWhenPairIsUnset) {
-    x::env::set("TEST_TLS_DEFAULT_CA_CERT", "/etc/synnax/env.pem");
-    x::defer::defer unset_env([] { x::env::unset("TEST_TLS_DEFAULT_CA_CERT"); });
-    x::env::Parser env("TEST_TLS_DEFAULT");
+    x::env::set("SYNNAX_CLIENT_CA_CERT", "/etc/synnax/env.pem");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CLIENT_CA_CERT"); });
     synnax::Config unset;
-    unset.override_tls_default(env);
+    unset.override_tls_default();
     EXPECT_EQ(unset.ca_cert, "/etc/synnax/env.pem");
     synnax::Config secure;
     secure.secure = false;
-    secure.override_tls_default(env);
+    secure.override_tls_default();
     EXPECT_EQ(secure.ca_cert, "");
     synnax::Config ca;
     ca.ca_cert = "/etc/synnax/ca.pem";
-    ca.override_tls_default(env);
+    ca.override_tls_default();
     EXPECT_EQ(ca.ca_cert, "/etc/synnax/ca.pem");
-    ASSERT_NIL(env.error());
 }
 
-/// @brief it should ignore SYNNAX_CA_CERT when the config sets secure.
+/// @brief it should ignore SYNNAX_CLIENT_CA_CERT when the config sets secure.
 TEST_F(ConfigTLS, SecureFromConfigIgnoresEnvironmentCACert) {
-    x::env::set("SYNNAX_CA_CERT", CA_CERT_PATH);
-    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CA_CERT"); });
+    x::env::set("SYNNAX_CLIENT_CA_CERT", CA_CERT_PATH);
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_CLIENT_CA_CERT"); });
     synnax::Config cfg;
     cfg.secure = false;
     const auto tls = ASSERT_NIL_P(cfg.tls());

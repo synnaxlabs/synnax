@@ -85,7 +85,7 @@ class CalcTypeCascade(ConsoleCase):
     def _write_raw(self, writer: sy.Writer) -> None:
         writer.write(
             {
-                self.ts_key: sy.TimeStamp.now(),
+                self.ts_key: sy.Timestamp.now(),
                 self.client.channels.retrieve(self.raw["sensor"]).key: np.array(
                     [150.0], dtype=np.float32
                 ),
@@ -133,7 +133,7 @@ class CalcTypeCascade(ConsoleCase):
             for label in ["scaled", "monitor", "combined"]
         ]
         with self.client.open_streamer(calc_keys) as streamer:
-            start = sy.TimeStamp.now()
+            start = sy.Timestamp.now()
             with self.client.open_writer(start, self.writer_keys) as writer:
                 self._write_raw(writer)
 
@@ -179,7 +179,7 @@ class CalcTypeCascade(ConsoleCase):
 
         monitor_ch = self.client.channels.retrieve(self.calcs["monitor"])
         with self.client.open_streamer(monitor_ch.key) as streamer:
-            start = sy.TimeStamp.now()
+            start = sy.Timestamp.now()
             with self.client.open_writer(start, self.writer_keys) as writer:
 
                 def computed() -> float | None:

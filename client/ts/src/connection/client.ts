@@ -34,10 +34,10 @@ import {
   type Status,
 } from "@/connection/status";
 import {
-  AccessDeniedError,
   AuthError,
   DisconnectedError,
   errorsMiddleware,
+  InternalError,
 } from "@/errors";
 import { license } from "@/license";
 import { Transport } from "@/transport";
@@ -159,8 +159,6 @@ export type FactEvent = Extract<
 /** Heartbeats between re-probes of a denied change stream. */
 const DEFAULT_DENIED_STREAM_PROBE_AFTER = 10;
 
-const STREAM_DENIED = "cannot stream changes: live updates are unavailable";
-
 export interface ClientParams {
   /**
    * Check transport. Must carry the full middleware chain, auth included, so
@@ -205,6 +203,12 @@ export interface ClientParams {
   };
   /** Receives errors with no caller to throw to. Defaults to console logging. */
   onInternalError?: (error: Error) => void;
+  /**
+   * Receives each warning about clock skew or an incompatible Core version, and the
+   * notice that the clock is in sync again. An error it throws goes to
+   * onInternalError. Defaults to console.warn.
+   */
+  onWarning?: (message: string) => void;
 }
 
 /**
@@ -223,6 +227,7 @@ export class Client implements Handle {
   private readonly deniedStreamProbeAfter: number;
   private readonly stream?: ClientParams["stream"];
   private readonly onInternalError: (error: Error) => void;
+  private readonly onWarning: (message: string) => void;
   private readonly observer = new observe.Observer<Status>();
   private readonly notifier = new sync.Notifier();
   private readonly loop: Promise<void>;
@@ -251,6 +256,7 @@ export class Client implements Handle {
     deniedStreamProbeAfter = DEFAULT_DENIED_STREAM_PROBE_AFTER,
     stream,
     onInternalError = console.error,
+    onWarning = console.warn,
   }: ClientParams) {
     this.unary = unary;
     this.tokenless = tokenless;
@@ -267,9 +273,16 @@ export class Client implements Handle {
     this.deniedStreamProbeAfter = deniedStreamProbeAfter;
     this.stream = stream;
     this.onInternalError = onInternalError;
+    this.onWarning = (message) => {
+      try {
+        onWarning(message);
+      } catch (err) {
+        this.onInternalError(new Error("onWarning failed", { cause: err }));
+      }
+    };
     this.current = lifecycle.createInitialStatus(this.config);
     this.loop = this.run().catch((err: unknown) =>
-      this.onInternalError(new Error("connection check loop failed", { cause: err })),
+      this.onInternalError(new InternalError("connectionCheck", { cause: err })),
     );
   }
 
@@ -304,16 +317,10 @@ export class Client implements Handle {
 
   /** Folds an outside fact into the connection status. */
   notify(event: FactEvent): void {
-    const wasDenied = this.current.details.streamDenied;
     this.dispatch(event);
-    if (event.type === "stream.denied") {
+    // The denied status reports the refusal, so it is not an internal error.
+    if (event.type === "stream.denied")
       this.probeCountdown = this.deniedStreamProbeAfter;
-      // every probe hits the same refusal; only the first is news
-      if (!wasDenied)
-        this.onInternalError(
-          new AccessDeniedError(STREAM_DENIED, { cause: event.error }),
-        );
-    }
     // a reopened stream may lead to a replaced cluster, and new credentials
     // deserve an immediate verdict: both check right away
     if (event.type === "stream.live" || event.type === "credentials.replaced")
@@ -373,19 +380,30 @@ export class Client implements Handle {
       prev.details.clusterKey !== "" &&
       next.details.clusterKey !== prev.details.clusterKey
     )
-      this.resetStream().catch((err: unknown) =>
-        this.onInternalError(
-          new Error("failed to reset cache after cluster replacement", { cause: err }),
-        ),
-      );
+      void this.resetStream();
     this.setMode(modeFor(next));
   }
 
-  /** Drops everything cached from the replaced cluster, then brings the stream up. */
+  /**
+   * Drops everything cached from the replaced cluster, then brings the stream up. Never
+   * rejects: it reports each failure as an internal error.
+   */
   private async resetStream(): Promise<void> {
-    await this.stream?.reset();
+    try {
+      await this.stream?.reset();
+    } catch (err) {
+      this.onInternalError(new InternalError("previousCore", { cause: err }));
+      return;
+    }
     // an unlicensed Core refuses the stream; the check after activation brings it up
-    if (this.current.details.license === "ok") await this.stream?.ensure();
+    if (this.current.details.license !== "ok") return;
+    try {
+      await this.stream?.ensure();
+    } catch (err) {
+      // the auth observer or the transition into denied already reported it
+      if (AuthError.matches(err)) return;
+      this.onInternalError(new InternalError("liveUpdates", { cause: err }));
+    }
   }
 
   /** Discards in-flight checks and wakes the loop for an immediate check. */
@@ -451,9 +469,7 @@ export class Client implements Handle {
         this.stream?.ensure().catch((err: unknown) => {
           // the auth observer or the transition into denied already reported it
           if (AuthError.matches(err)) return;
-          this.onInternalError(
-            new Error("failed to bring up change stream", { cause: err }),
-          );
+          this.onInternalError(new InternalError("liveUpdates", { cause: err }));
         });
       return this.current.variant === "loading";
     } catch (err) {
@@ -533,21 +549,21 @@ export class Client implements Handle {
     if (clockSkewExceeded && this.skewedCluster !== clusterKey) {
       this.skewedCluster = clusterKey;
       const direction = clockSkew.valueOf() > 0n ? "ahead of" : "behind";
-      console.warn(
+      this.onWarning(
         `Measured excessive clock skew between this host and the Synnax Core. ` +
           `This host is ${direction} the Synnax Core by approximately ` +
           `${clockSkew.abs().toString()}.`,
       );
     } else if (!clockSkewExceeded && this.skewedCluster != null) {
       this.skewedCluster = null;
-      console.info("The clock of this host is back in sync with the Synnax Core.");
+      this.onWarning("The clock of this host is back in sync with the Synnax Core.");
     }
     if (clientServerCompatible || this.versionWarned) return;
     this.versionWarned = true;
     const clientIsNewer =
       nodeVersion == null || semver.newer(clientVersion, nodeVersion);
     const toUpgrade = clientIsNewer ? "Core" : "client";
-    console.warn(
+    this.onWarning(
       `The Synnax Core version ${nodeVersion != null ? `${nodeVersion} ` : ""}is too ` +
         `${clientIsNewer ? "old" : "new"} for client version ${clientVersion}.\n` +
         `  This may cause compatibility issues. We recommend updating the ${toUpgrade}. For more information, see\n` +

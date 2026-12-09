@@ -74,29 +74,6 @@ func (e Entry) Validate() error {
 	return v.Error()
 }
 
-// Hidden counts, by effect, the entries that the caller cannot see: their records, or a
-// folder on their paths. Counts name no record.
-type Hidden struct {
-	// Restrict is the number of hidden entries that stop the change.
-	Restrict uint32 `json:"restrict" msgpack:"restrict"`
-	// Cascade is the number of hidden entries that the change deletes.
-	Cascade uint32 `json:"cascade" msgpack:"cascade"`
-	// Detach is the number of hidden entries that lose a record.
-	Detach uint32 `json:"detach" msgpack:"detach"`
-	// Rename is the number of hidden entries that the change renames.
-	Rename uint32 `json:"rename" msgpack:"rename"`
-	// Delete is the number of hidden entries whose effect is delete.
-	Delete uint32 `json:"delete" msgpack:"delete"`
-	// Drop is the number of hidden entries whose effect is drop.
-	Drop uint32 `json:"drop" msgpack:"drop"`
-	// Retarget is the number of hidden entries whose effect is retarget.
-	Retarget uint32 `json:"retarget" msgpack:"retarget"`
-	// Keep is the number of hidden entries whose effect is keep.
-	Keep uint32 `json:"keep" msgpack:"keep"`
-	// UpdateText is the number of hidden entries whose effect is update_text.
-	UpdateText uint32 `json:"update_text" msgpack:"update_text"`
-}
-
 // Plan is every record that a change touches, with the picks for each.
 type Plan struct {
 	// Entries are the records that the change touches, sorted by record.
@@ -104,11 +81,8 @@ type Plan struct {
 	// Kept is the number of records that hold a deleted record and keep it with no
 	// change. They need no pick, so they are not entries.
 	Kept uint32 `json:"kept" msgpack:"kept"`
-	// Hidden counts the entries that the caller cannot see: their records, or a folder
-	// on their paths. One pick covers each of them that offers it.
-	Hidden Hidden `json:"hidden" msgpack:"hidden"`
-	// Token is the hex form of a hash of the change, each visible entry, and the hidden
-	// counts, with the caller's picks. Apply refuses a token that no longer matches.
+	// Token is the hex form of a hash of the change and each entry, with the caller's
+	// picks. Apply refuses a token that no longer matches.
 	Token string `json:"token" msgpack:"token"`
 	// Records are the records that the change names.
 	Records []resource.ID `json:"records" msgpack:"records"`

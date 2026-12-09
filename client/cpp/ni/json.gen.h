@@ -553,13 +553,13 @@ inline x::json::json CommandedAOChannel::to_json() const {
     return j;
 }
 
-inline BuiltInCJC BuiltInCJC::parse(x::json::Parser parser) {
-    BuiltInCJC result;
+inline BuiltinCJC BuiltinCJC::parse(x::json::Parser parser) {
+    BuiltinCJC result;
     result.source = parser.field<std::string>("source");
     return result;
 }
 
-inline x::json::json BuiltInCJC::to_json() const {
+inline x::json::json BuiltinCJC::to_json() const {
     x::json::json j = x::json::json::object();
     j["source"] = this->source;
     return j;
@@ -1134,7 +1134,7 @@ inline AIThermocoupleChannel AIThermocoupleChannel::parse(x::json::Parser parser
     result.units = parser.field<std::string>("units", "DegC");
     result.thermocouple_type = parser.field<std::string>("thermocouple_type", "J");
     result.cjc = parser.has("cjc") ? parse_cjc(parser.child("cjc"))
-                                   : CJC{std::in_place_type<BuiltInCJC>};
+                                   : CJC{std::in_place_type<BuiltinCJC>};
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -2074,7 +2074,7 @@ inline x::json::json AOVoltageChannel::to_json() const {
 
 inline CJC parse_cjc(x::json::Parser parser) {
     const auto discriminator = parser.field<std::string>("source");
-    if (discriminator == "built_in") return BuiltInCJC::parse(parser);
+    if (discriminator == "builtin") return BuiltinCJC::parse(parser);
     if (discriminator == "const_val") return ConstValCJC::parse(parser);
     if (discriminator == "chan") return ChanCJC::parse(parser);
     parser.field_err("source", "unknown CJC source: " + discriminator);

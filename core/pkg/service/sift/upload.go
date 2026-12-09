@@ -406,6 +406,7 @@ func (u *uploader) send(ctx context.Context, s *UploadStatus) error {
 		Asset:              d.Asset,
 		Keys:               d.Channels,
 		CheckpointInterval: u.cfg.CheckpointInterval,
+		Retry:              u.cfg.Retry,
 		OnCheckpoint: func(ctx context.Context, cp ingest.Checkpoint) error {
 			d.Positions = toPositions(cp.Positions)
 			d.Samples += cp.Samples

@@ -15,20 +15,20 @@ import pytest
 import synnax as sy
 from synnax.task.types_gen import resource_id as task_resource_id
 from tests.conftest import HOST, PORT
+from x import net
 from x.strings import random_name
 from x.testutil import assert_eventually
 
 
 def create_read_task(client: sy.Synnax, ch: sy.Channel) -> sy.Task:
     rack = client.racks.create(name=f"test_{random_name()}")
-    device = client.devices.create(
-        sy.Device(
-            key=f"test_{random_name()}",
-            name="plc",
+    device = client.modbus.servers.create(
+        sy.modbus.server.Server(
             rack=rack.key,
-            location="127.0.0.1:502",
-            make="modbus",
-            model="modbus",
+            name="plc",
+            connection=sy.modbus.server.TCPConnection(
+                address=net.Address(host="127.0.0.1")
+            ),
         )
     )
     return client.tasks.create(
@@ -36,7 +36,7 @@ def create_read_task(client: sy.Synnax, ch: sy.Channel) -> sy.Task:
         type="modbus_read",
         rack=rack.key,
         config={
-            "device": device.key,
+            "device": str(device.key),
             "channels": [{"type": "coil", "key": "coil", "channel": ch.key}],
         },
     )
@@ -100,9 +100,12 @@ class TestImpact:
         assert now.token != stale.token
         assert client.channels.retrieve(virtual_channel.key).key == virtual_channel.key
 
-    def test_hidden(self, client: sy.Synnax, virtual_channel: sy.Channel) -> None:
-        """Should count a record that the caller cannot see as hidden"""
-        create_read_task(client, virtual_channel)
+    def test_hidden_holder(
+        self, client: sy.Synnax, virtual_channel: sy.Channel
+    ) -> None:
+        """Should refuse a plan that holds a record that the caller cannot retrieve,
+        with a denial that names no record"""
+        task = create_read_task(client, virtual_channel)
         role = client.access.roles.create(sy.Role(name=f"impact_{random_name()}"))
         client.access.policies.create(
             sy.Policy(
@@ -118,21 +121,18 @@ class TestImpact:
             username, password, subject=sy.user.resource_id(user.key)
         )
         user_client = sy.Synnax(
-            host=HOST, port=PORT, username=username, password=password, secure=False
+            host=HOST, port=PORT, username=username, password=password, insecure=True
         )
-        plan = user_client.impact.plan(delete_of(virtual_channel))
-        assert plan.entries == []
-        assert plan.hidden == sy.impact.Hidden(
-            restrict=1,
-            cascade=0,
-            detach=0,
-            rename=0,
-            delete=0,
-            drop=0,
-            retarget=0,
-            keep=0,
-            update_text=0,
-        )
+        with pytest.raises(sy.AccessDenied) as planned:
+            user_client.impact.plan(delete_of(virtual_channel))
+        assert str(task.key) not in str(planned.value)
+        picks = [
+            sy.impact.Pick(record=task_resource_id(task.key), effect="delete"),
+        ]
+        with pytest.raises(sy.AccessDenied) as applied:
+            user_client.impact.apply(delete_of(virtual_channel), picks=picks)
+        assert str(task.key) not in str(applied.value)
+        assert client.channels.retrieve(virtual_channel.key).key == virtual_channel.key
 
     def test_folder_delete(self, client: sy.Synnax) -> None:
         """Should plan and apply the delete of an empty channel folder"""

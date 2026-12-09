@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/task/task.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/telem/telem.h"
 

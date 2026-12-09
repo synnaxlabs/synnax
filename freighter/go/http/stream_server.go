@@ -141,9 +141,8 @@ func (s *streamServer[RQ, RS]) fiberHandler(upgradeCtx fiber.Ctx) error {
 	if !fiberws.IsWebSocketUpgrade(upgradeCtx) {
 		return fiber.ErrUpgradeRequired
 	}
-	// Parse the incoming request context. Used to pull various headers and parameters
-	// from the request (e.g., content-type or authorization). upgradeCtx is only valid
-	// for the lifetime of this function, but its user context outlives it.
+	// upgradeCtx is only valid for the lifetime of this function, but its user context
+	// outlives it.
 	iCtx := parseRequestCtx(
 		upgradeCtx.Context(),
 		upgradeCtx,
@@ -158,7 +157,6 @@ func (s *streamServer[RQ, RS]) fiberHandler(upgradeCtx fiber.Ctx) error {
 	if !ok {
 		return upgradeCtx.SendStatus(fiber.StatusUnsupportedMediaType)
 	}
-	// Upgrade the connection to a WebSocket connection.
 	return fiberws.New(
 		func(c *fiberws.Conn) { s.handleSocket(iCtx, newCodec, c) },
 		fiberws.Config{Subprotocols: []string{subprotocol}},
@@ -221,7 +219,6 @@ func (s *streamServer[RQ, RS]) handleSocket(
 					return oCtx, err
 				}
 			}
-			// Send a confirmation message to the client that the stream is open.
 			if err = stream.send(WSMessage[RS]{Type: WSMessageTypeOpen}); err != nil {
 				return oCtx, err
 			}

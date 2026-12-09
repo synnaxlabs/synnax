@@ -68,8 +68,8 @@ const renderAs = async (
   });
 };
 
-const type = async (placeholder: string, value: string): Promise<void> => {
-  fireEvent.change(await screen.findByPlaceholderText(placeholder), {
+const type = async (label: string, value: string): Promise<void> => {
+  fireEvent.change(await screen.findByLabelText(new RegExp(`^${label}`)), {
     target: { value },
   });
 };
@@ -163,7 +163,7 @@ describe("User.ProfileSettings", () => {
     const as = createScriptClient(token);
     await renderAs(as, <User.ProfileSettings />);
     expect(await screen.findByText("Create password")).toBeTruthy();
-    expect(screen.queryByPlaceholderText("Current password")).toBeNull();
+    expect(screen.queryByLabelText(/^Current password/)).toBeNull();
   });
 });
 
@@ -207,7 +207,7 @@ describe("User.ProfileSettings sign-in", () => {
   it("should show an Engineer their password form and provider accounts", async () => {
     await renderEngineer();
     expect(screen.getByText("Sign-in")).toBeTruthy();
-    expect(await screen.findByPlaceholderText("Current password")).toBeTruthy();
+    expect(await screen.findByLabelText(/^Current password/)).toBeTruthy();
     // the providers load after the links
     expect(await screen.findByText(`Link ${UNLINKED.provider}`)).toBeTruthy();
     expect(screen.getByText(LINKED.provider)).toBeTruthy();
@@ -227,7 +227,7 @@ describe("User.ProfileSettings sign-in", () => {
     answerMethods(["password", "api_key"]);
     const { as } = await logInAs("Engineer");
     await renderAs(as, <User.ProfileSettings />);
-    await screen.findByPlaceholderText("Current password");
+    await screen.findByLabelText(/^Current password/);
     expect(screen.queryByText("Provider accounts")).toBeNull();
   });
 });

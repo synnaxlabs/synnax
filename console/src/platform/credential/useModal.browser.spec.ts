@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type auth, rack, user } from "@synnaxlabs/client";
+import { type auth, rack, TimeSpan, TimeStamp, user } from "@synnaxlabs/client";
 import {
   createEmptyRole,
   createTestClient,
@@ -18,8 +18,8 @@ import {
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { uuid } from "@synnaxlabs/x";
 import { expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { answerMethods } from "@/platform/core/testutil";
 import { Credential } from "@/platform/credential";
@@ -39,8 +39,8 @@ import {
 } from "@/testutil";
 
 // Fields render once the caller's permissions load, so wait for them.
-const type = async (placeholder: string, value: string): Promise<void> => {
-  fireEvent.change(await screen.findByPlaceholderText(placeholder), {
+const type = async (label: string, value: string): Promise<void> => {
+  fireEvent.change(await screen.findByLabelText(new RegExp(`^${label}`)), {
     target: { value },
   });
 };
@@ -50,6 +50,51 @@ const createKey = async (name: string): Promise<void> => {
   fireEvent.click(await screen.findByText("Create key"));
   await type("Key name", name);
   fireEvent.click(findButton("Create"));
+};
+
+// Formats a local time the way the date editor reads it: "YYYY-MM-DD HH:MM:SS".
+const localTime = (d: Date): string => {
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return (
+    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ` +
+    `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  );
+};
+
+// Types an instant into the custom expiry date and commits it.
+const setExpiryDate = async (value: string): Promise<void> => {
+  fireEvent.click(await screen.findByLabelText("Expiry date"));
+  // The open editor holds the instant as "YYYY-MM-DD HH:MM...".
+  const field = await screen.findByDisplayValue(/^\d{4}-\d{2}-\d{2} /);
+  fireEvent.change(field, { target: { value } });
+  fireEvent.keyDown(field, { key: "Enter" });
+};
+
+interface TestClock {
+  /** The clock that the modals read. */
+  now: () => TimeStamp;
+  /** Moves the clock forward and runs the timers that the move makes due. */
+  advance: (span: TimeSpan) => Promise<void>;
+}
+
+// A clock that starts at the real time and moves only when a spec advances it. Timers
+// stay fake for the rest of the spec, so a label changes the moment its time comes.
+const createTestClock = (): TestClock => {
+  const start = TimeStamp.now();
+  let offset = TimeSpan.ZERO;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  return {
+    now: () => start.add(offset),
+    advance: async (span) => {
+      offset = offset.add(span);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(span.milliseconds);
+      });
+    },
+  };
 };
 
 const expectPassword = async (username: string, password: string): Promise<void> => {
@@ -88,6 +133,181 @@ describe("useModal", () => {
     expect(await client.auth.apiKeys.retrieve([id])).toHaveLength(0);
   });
 
+  it("should expire a new key in 90 days unless the user picks another", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    await screen.findByText("No API keys");
+    const before = TimeStamp.now();
+    await createKey(uniqueName("key"));
+    await screen.findByText(/^syk_/);
+    const [created] = await client.auth.apiKeys.retrieve([id]);
+    const lifetime = before.span(created.expires);
+    expect(lifetime.days).toBeGreaterThanOrEqual(90);
+    expect(lifetime.days).toBeLessThan(90 + TimeSpan.MINUTE.days);
+    fireEvent.click(findButton("Done"));
+    await screen.findByText("in 90 days");
+  });
+
+  it("should count the expiry from the clock that the dialog reads", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    const id = user.resourceID(subject.key);
+    const now = TimeStamp.now().add(TimeSpan.days(10));
+    await openModal(Credential.useModal, {
+      client,
+      params: { subject: id },
+      clock: () => now,
+    });
+    await screen.findByText("No API keys");
+    await createKey(uniqueName("key"));
+    await screen.findByText(/^syk_/);
+    const [created] = await client.auth.apiKeys.retrieve([id]);
+    expect(created.expires.equals(now.add(TimeSpan.days(90)))).toBe(true);
+  });
+
+  it("should create a key with no expiry", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    await screen.findByText("No API keys");
+    fireEvent.click(await screen.findByText("Create key"));
+    await type("Key name", uniqueName("key"));
+    fireEvent.click(await screen.findByText("No expiry"));
+    fireEvent.click(findButton("Create"));
+    await screen.findByText(/^syk_/);
+    const [created] = await client.auth.apiKeys.retrieve([id]);
+    expect(created.expires.equals(TimeStamp.MAX)).toBe(true);
+    fireEvent.click(findButton("Done"));
+    await screen.findByText("Never");
+  });
+
+  it("should create a key that expires in 30 days", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    await screen.findByText("No API keys");
+    fireEvent.click(await screen.findByText("Create key"));
+    await type("Key name", uniqueName("key"));
+    fireEvent.click(await screen.findByText("30 days"));
+    fireEvent.click(findButton("Create"));
+    await screen.findByText(/^syk_/);
+    fireEvent.click(findButton("Done"));
+    await screen.findByText("in 30 days");
+  });
+
+  it("should create a key that expires at a custom time", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    await screen.findByText("No API keys");
+    fireEvent.click(await screen.findByText("Create key"));
+    await type("Key name", uniqueName("key"));
+    fireEvent.click(await screen.findByText("Custom"));
+    await setExpiryDate("2020-01-01 00:00");
+    await screen.findByText("Expiry must be in the future");
+    fireEvent.click(findButton("Create"));
+    expect(await client.auth.apiKeys.retrieve([id])).toHaveLength(0);
+    await setExpiryDate("2099-01-01 00:00");
+    await waitFor(() =>
+      expect(screen.queryByText("Expiry must be in the future")).toBeNull(),
+    );
+    fireEvent.click(findButton("Create"));
+    await screen.findByText(/^syk_/);
+    const [created] = await client.auth.apiKeys.retrieve([id]);
+    expect(created.expires.equals(new TimeStamp(new Date(2099, 0, 1)))).toBe(true);
+  });
+
+  it("should show the hours or minutes left on a key that expires soon", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    const id = user.resourceID(subject.key);
+    const soon = async (left: TimeSpan): Promise<void> => {
+      await client.auth.apiKeys.create({
+        subject: id,
+        name: uniqueName("key"),
+        expires: TimeStamp.now().add(left),
+      });
+    };
+    await soon(TimeSpan.hours(5));
+    await soon(TimeSpan.minutes(30));
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    await screen.findByText("in 5 hours");
+    await screen.findByText("in 30 minutes");
+  });
+
+  it("should mark a key expired when it expires while the table is open", async () => {
+    const clock = createTestClock();
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    const id = user.resourceID(subject.key);
+    await client.auth.apiKeys.create({
+      subject: id,
+      name: uniqueName("key"),
+      expires: clock.now().add(TimeSpan.minutes(5)),
+    });
+    await openModal(Credential.useModal, {
+      client,
+      params: { subject: id },
+      clock: clock.now,
+    });
+    await screen.findByText("in 5 minutes");
+    await clock.advance(TimeSpan.minutes(5));
+    await screen.findByText("Expired");
+  });
+
+  it("should show an error when the custom time passes", async () => {
+    const clock = createTestClock();
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, {
+      client,
+      params: { subject: id },
+      clock: clock.now,
+    });
+    await screen.findByText("No API keys");
+    fireEvent.click(await screen.findByText("Create key"));
+    await type("Key name", uniqueName("key"));
+    fireEvent.click(await screen.findByText("Custom"));
+    await setExpiryDate(localTime(clock.now().add(TimeSpan.minutes(1)).date()));
+    expect(screen.queryByText("Expiry must be in the future")).toBeNull();
+    await clock.advance(TimeSpan.minutes(1));
+    await screen.findByText("Expiry must be in the future");
+  });
+
+  it("should mark an expired key", async () => {
+    const clock = createTestClock();
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    const id = user.resourceID(subject.key);
+    await client.auth.apiKeys.create({
+      subject: id,
+      name: uniqueName("key"),
+      expires: clock.now().add(TimeSpan.minutes(1)),
+    });
+    await clock.advance(TimeSpan.minutes(2));
+    await openModal(Credential.useModal, {
+      client,
+      params: { subject: id },
+      clock: clock.now,
+    });
+    await screen.findByText("Expired");
+  });
+
   it("should stay open while a key saves", async () => {
     const client = createTestClient();
     const { key: role } = await createEmptyRole(client);
@@ -106,7 +326,7 @@ describe("useModal", () => {
     await createKey(name);
     expect(findButton("Cancel").getAttribute("aria-disabled")).toBe("true");
     await pressEscape();
-    expect(screen.queryByPlaceholderText("Key name")).not.toBeNull();
+    expect(screen.queryByLabelText(/^Key name/)).not.toBeNull();
     release();
     await screen.findByText(`Copy the key for ${name}`);
     await pressEscape();
@@ -119,7 +339,7 @@ describe("useModal", () => {
     const id = rack.resourceID(r.key);
     await openModal(Credential.useModal, { client, params: { subject: id } });
     await screen.findByText("No API keys");
-    expect(screen.queryByPlaceholderText("New password")).toBeNull();
+    expect(screen.queryByLabelText(/^New password/)).toBeNull();
     const name = uniqueName("key");
     await createKey(name);
     await screen.findByText(`Copy the key for ${name}`);
@@ -194,7 +414,7 @@ describe("useModal", () => {
     await type("New password", "changed123");
     fireEvent.click(findButton("Set password"));
     await pressEscape();
-    expect(screen.queryByPlaceholderText("New password")).not.toBeNull();
+    expect(screen.queryByLabelText(/^New password/)).not.toBeNull();
     release();
     expect(await screen.findByText("Successfully changed password")).toBeTruthy();
   });
@@ -210,7 +430,7 @@ describe("useModal", () => {
       client,
       params: { subject: user.resourceID(subject.key) },
     });
-    expect(screen.queryByPlaceholderText("Current password")).toBeNull();
+    expect(screen.queryByLabelText(/^Current password/)).toBeNull();
     await type("New password", "changed123");
     fireEvent.click(findButton("Set password"));
     expect(await screen.findByText("Successfully changed password")).toBeTruthy();
@@ -234,7 +454,7 @@ describe("useModal", () => {
     await type("Username", uniqueName("renamed"));
     fireEvent.click(findButton("Set username"));
     await screen.findByText("Successfully changed username");
-    expect(screen.getByPlaceholderText("New password")).toHaveProperty(
+    expect(screen.getByLabelText(/^New password/)).toHaveProperty(
       "value",
       "changed123",
     );
@@ -267,7 +487,7 @@ describe("useModal", () => {
     await type("Username", username);
     await type("Password", "created123");
     fireEvent.click(findButton("Create password"));
-    await screen.findByPlaceholderText("New password");
+    await screen.findByLabelText(/^New password/);
     expect(screen.queryByText("Create password")).toBeNull();
     expect(await screen.findByText("Successfully created password")).toBeTruthy();
     const [created] = await client.auth.passwords.retrieve({ subjects: [id] });
@@ -294,7 +514,7 @@ describe("useModal", () => {
     const id = user.resourceID(subject.key);
     await openModal(Credential.useModal, { client, params: { subject: id } });
     // the password form shows once the methods answer arrives
-    await screen.findByPlaceholderText("Password");
+    await screen.findByLabelText(/^Password/);
     expect(screen.queryByText("Provider accounts")).toBeNull();
   });
 
@@ -316,8 +536,8 @@ describe("useModal", () => {
     const { subject } = self.auth;
     if (subject == null) throw new Error("not logged in");
     await openModal(Credential.useModal, { client: self, params: { subject } });
-    await screen.findByPlaceholderText("New password");
-    expect(screen.queryByPlaceholderText("Username")).toBeNull();
+    await screen.findByLabelText(/^New password/);
+    expect(screen.queryByLabelText(/^Username/)).toBeNull();
   });
 
   it("should show the username to a viewer who may update the user", async () => {
@@ -333,7 +553,7 @@ describe("useModal", () => {
       update: [id],
     });
     await openModal(Credential.useModal, { client: viewer, params: { subject: id } });
-    expect(await screen.findByPlaceholderText("Username")).toBeTruthy();
+    expect(await screen.findByLabelText(/^Username/)).toBeTruthy();
   });
 
   it("should update the stored Core username when users rename their own", async () => {

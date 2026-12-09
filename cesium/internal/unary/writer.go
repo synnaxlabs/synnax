@@ -143,6 +143,13 @@ type sharedWriter struct {
 	// highWaterMark is the last stamp that any holder persisted: of its series for an
 	// index, and of the index series written beside its series for a data channel.
 	highWaterMark telem.TimeStamp
+	// stamped is the session sample count at the last data write that gave a stamp. The
+	// samples past it have a stamp only in the index.
+	stamped int64
+	// first is the first writer that wrote in the session, and shared is true once
+	// another writer wrote in it too.
+	first  *Writer
+	shared bool
 	// sessionStart is the start of the resource's first domain since it last ended one.
 	// Commits that resolve their end from the session sample count anchor on it.
 	sessionStart telem.TimeStamp
@@ -183,6 +190,7 @@ func (w *sharedWriter) endDomain(ctx context.Context) error {
 		return err
 	}
 	w.tracker.reset()
+	w.stamped, w.first, w.shared = 0, nil, false
 	w.storeAlignment(a)
 	w.ends++
 	return nil
@@ -490,6 +498,13 @@ func (w *Writer) writeLocked(
 		return 0, err
 	}
 	dw.highWaterMark = mark
+	if dw.first == nil {
+		dw.first = w
+	}
+	dw.shared = dw.shared || dw.first != w
+	if last != 0 {
+		dw.stamped = dw.tracker.count(dw.Writer)
+	}
 	w.wroteAt, w.wroteIn = dw.commits, dw.ends
 	return a, nil
 }
@@ -577,9 +592,9 @@ func (w *Writer) stored(dw *sharedWriter, end telem.TimeStamp) bool {
 }
 
 // CommitHeldUnless commits the written series with end as the end of the domain, unless
-// skip returns true for the channel. The commit ends past the last stamp that a holder
-// of the claim wrote when that is after end. A zero end commits every written sample of
-// the domain through the last one. It leaves the commit when the series of the writer's
+// skip returns true for the channel. The commit ends past the stamp of the last sample
+// of the domain when that is after end. A zero end commits every written sample of the
+// domain through the last one. It leaves the commit when the series of the writer's
 // last write is stored through a non-zero end: the domain of the write ended, or a
 // commit of another holder after the write stored the domain that the writer shares
 // with the other holders of its claim, and the domain reaches end or starts at or after
@@ -670,9 +685,25 @@ func (w *Writer) commitWithEnd(
 	return end, skipped, left, nil
 }
 
+// lastStamp returns the stamp of sample n-1 of the session of dw, the last sample of
+// the domain, through the index. It returns zero when the index does not stamp that
+// sample yet.
+func (w *Writer) lastStamp(
+	ctx context.Context,
+	dw *sharedWriter,
+	n int64,
+) (telem.TimeStamp, error) {
+	approx, err := w.idx.Stamp(ctx, dw.sessionStart, n-1, index.MustBeContinuous)
+	if errors.Is(err, index.ErrDiscontinuous) || err == nil && !approx.Exact() {
+		return 0, nil
+	}
+	return approx.Lower, err
+}
+
 // commitTo commits the written series of dw with end as the end of the domain, and
 // returns that end. A zero end commits to the last written sample. The commit ends past
-// the last stamp that a holder of the claim wrote. The caller holds the claim's lock.
+// the last stamp that a holder of the claim gave, and, for data samples past it, past
+// the stamp of the last one once the index holds it. The caller holds the claim's lock.
 func (w *Writer) commitTo(
 	ctx context.Context,
 	dw *sharedWriter,
@@ -701,6 +732,16 @@ func (w *Writer) commitTo(
 	}
 	// Another holder of the claim may have written samples through a later stamp.
 	end = max(end, dw.highWaterMark+1)
+	// A sample that another writer of the session wrote with no stamp may lie past end.
+	if !w.Channel.IsIndex && dw.shared {
+		if n := dw.tracker.count(dw.Writer); n > dw.stamped {
+			last, err := w.lastStamp(ctx, dw, n)
+			if err != nil {
+				return 0, err
+			}
+			end = max(end, last+1)
+		}
+	}
 	if *w.cfg.Bounded {
 		if err := w.claim.Reach(end); err != nil {
 			return 0, err

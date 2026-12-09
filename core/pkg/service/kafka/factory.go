@@ -85,10 +85,26 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 5 seconds.
 	FetchMaxWait telem.TimeSpan
+	// MetadataMinAge is the least time between two metadata reads of the client of a
+	// read or write task, from 10 milliseconds to 5 minutes. A write task fails a
+	// record that the cluster does not take only at its next try, which waits for a
+	// metadata read.
+	//
+	// [OPTIONAL] - Defaults to 5 seconds.
+	MetadataMinAge telem.TimeSpan
 	// SkipHold is how long a read task warns after it last skips a record.
 	//
 	// [OPTIONAL] - Defaults to driver.SkipHold.
 	SkipHold telem.TimeSpan
+	// StageTimeout bounds one stage of a connection test, and the reach and metadata
+	// read of a browse or a sample.
+	//
+	// [OPTIONAL] - Defaults to 5 seconds.
+	StageTimeout telem.TimeSpan
+	// FetchTimeout bounds each fetch of the records of a browse or a sample.
+	//
+	// [OPTIONAL] - Defaults to 3 seconds.
+	FetchTimeout telem.TimeSpan
 	alamos.Instrumentation
 	// Typed is true when the scan task checks the typed Kafka clusters of its rack in
 	// place of the cluster devices, and read and write tasks take the key of a typed
@@ -101,9 +117,12 @@ type FactoryConfig struct {
 var (
 	_                    config.Config[FactoryConfig] = FactoryConfig{}
 	DefaultFactoryConfig                              = FactoryConfig{
-		PingTimeout:  10 * telem.Second,
-		FetchMaxWait: 5 * telem.Second,
-		SkipHold:     telem.TimeSpan(driver.SkipHold),
+		PingTimeout:    10 * telem.Second,
+		FetchMaxWait:   5 * telem.Second,
+		MetadataMinAge: 5 * telem.Second,
+		SkipHold:       telem.TimeSpan(driver.SkipHold),
+		StageTimeout:   5 * telem.Second,
+		FetchTimeout:   3 * telem.Second,
 	}
 )
 
@@ -122,7 +141,10 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.ICD = override.Nil(c.ICD, other.ICD)
 	c.PingTimeout = override.Numeric(c.PingTimeout, other.PingTimeout)
 	c.FetchMaxWait = override.Numeric(c.FetchMaxWait, other.FetchMaxWait)
+	c.MetadataMinAge = override.Numeric(c.MetadataMinAge, other.MetadataMinAge)
 	c.SkipHold = override.Numeric(c.SkipHold, other.SkipHold)
+	c.StageTimeout = override.Numeric(c.StageTimeout, other.StageTimeout)
+	c.FetchTimeout = override.Numeric(c.FetchTimeout, other.FetchTimeout)
 	return c
 }
 
@@ -140,8 +162,26 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("icd", c.ICD)
 	v.Positive("ping_timeout", c.PingTimeout)
 	v.Positive("fetch_max_wait", c.FetchMaxWait)
+	v.InBounds(
+		"metadata_min_age",
+		c.MetadataMinAge,
+		10*telem.Millisecond,
+		5*telem.Minute+1,
+	)
 	v.Positive("skip_hold", c.SkipHold)
+	v.Positive("stage_timeout", c.StageTimeout)
+	v.Positive("fetch_timeout", c.FetchTimeout)
 	return v.Error()
+}
+
+// probing returns conn with the stage and fetch timeouts of c, for a connection test, a
+// browse, or a sample.
+func (c FactoryConfig) probing(conn connection) probeConnection {
+	return probeConnection{
+		connection:   conn,
+		stageTimeout: c.StageTimeout.Duration(),
+		fetchTimeout: c.FetchTimeout.Duration(),
+	}
 }
 
 type factory struct {
