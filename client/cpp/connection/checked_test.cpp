@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <utility>
@@ -34,8 +35,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<Response, x::errors::Error>
-    send(const std::string &, google::protobuf::Empty &) override {
+    std::pair<Response, x::errors::Error> send_with(
+        const std::string &,
+        google::protobuf::Empty &,
+        const freighter::SendOptions &
+    ) override {
         Response res;
         res.add_channels()->set_concurrency(
             static_cast<::x::control::pb::Concurrency>(this->concurrency)
@@ -80,8 +84,11 @@ class Unreachable final
 public:
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<Response, x::errors::Error>
-    send(const std::string &, google::protobuf::Empty &) override {
+    std::pair<Response, x::errors::Error> send_with(
+        const std::string &,
+        google::protobuf::Empty &,
+        const freighter::SendOptions &
+    ) override {
         return {Response(), freighter::UNREACHABLE};
     }
 };
@@ -105,5 +112,48 @@ TEST(Checked, ForgetsTheCoreVersionWhenTheCoreIsUnreachable) {
 TEST(Checked, PassesAKnownReplyFromAnotherVersion) {
     const auto res = ASSERT_NIL_P(send(::x::control::pb::CONCURRENCY_SHARED, "0.61.2"));
     EXPECT_EQ(res.channels_size(), 1);
+}
+
+/// @brief a unary transport that keeps the options of the last send and answers with a
+/// channel this client does not know.
+class Recording final
+    : public freighter::UnaryClient<google::protobuf::Empty, Response> {
+public:
+    freighter::SendOptions opts;
+
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<Response, x::errors::Error> send_with(
+        const std::string &,
+        google::protobuf::Empty &,
+        const freighter::SendOptions &opts
+    ) override {
+        this->opts = opts;
+        Response res;
+        res.add_channels()->set_concurrency(
+            static_cast<::x::control::pb::Concurrency>(99)
+        );
+        return {res, x::errors::NIL};
+    }
+};
+
+/// @brief it should pass the per-call options to the inner transport and check the
+/// reply.
+TEST(Checked, PassesSendOptionsAndChecksTheReply) {
+    auto versions = std::make_shared<Versions>("0.63.0");
+    versions->set_core("0.61.2");
+    auto inner = std::make_unique<Recording>();
+    const auto *recording = inner.get();
+    Checked<google::protobuf::Empty, Response> client(std::move(inner), versions);
+    google::protobuf::Empty req;
+    const auto deadline = std::chrono::system_clock::now() + std::chrono::seconds(5);
+    const auto [_, err] = client.send_with(
+        "/channel/retrieve",
+        req,
+        {.deadline = deadline, .params = {{"key", "value"}}}
+    );
+    EXPECT_TRUE(err.matches(x::errors::DECODE));
+    EXPECT_EQ(recording->opts.deadline, deadline);
+    EXPECT_EQ(recording->opts.params.at("key"), "value");
 }
 }

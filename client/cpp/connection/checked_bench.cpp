@@ -43,8 +43,11 @@ public:
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
-    std::pair<Response, x::errors::Error>
-    send(const std::string &, google::protobuf::Empty &) override {
+    std::pair<Response, x::errors::Error> send_with(
+        const std::string &,
+        google::protobuf::Empty &,
+        const freighter::SendOptions &
+    ) override {
         return {this->res, x::errors::NIL};
     }
 };

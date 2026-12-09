@@ -9,7 +9,6 @@
 
 #pragma once
 
-#include <chrono>
 #include <memory>
 #include <string>
 #include <utility>
@@ -49,24 +48,12 @@ public:
         this->inner->use(std::move(middleware));
     }
 
-    std::pair<RS, x::errors::Error> send(const std::string &target, RQ &req) override {
-        return this->checked(this->inner->send(target, req));
-    }
-
-    std::pair<RS, x::errors::Error> send_until(
+    std::pair<RS, x::errors::Error> send_with(
         const std::string &target,
         RQ &req,
-        const std::chrono::system_clock::time_point deadline
+        const freighter::SendOptions &opts
     ) override {
-        return this->checked(this->inner->send_until(target, req, deadline));
-    }
-
-    std::pair<RS, x::errors::Error> send_cancellable(
-        const std::string &target,
-        RQ &req,
-        const std::shared_ptr<freighter::Canceler> &canceler
-    ) override {
-        return this->checked(this->inner->send_cancellable(target, req, canceler));
+        return this->checked(this->inner->send_with(target, req, opts));
     }
 };
 }
