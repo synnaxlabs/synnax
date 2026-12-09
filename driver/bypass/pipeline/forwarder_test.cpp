@@ -4104,9 +4104,7 @@ TEST_F(ForwarderSpoolTest, GivesARefusedReplayToTheDrainer) {
     ASSERT_NIL(forwarder.write(at(6, x::telem::TimeStamp::now() + x::telem::SECOND)));
     ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
     ASSERT_EQ(core->taken(), std::vector<float>{6});
-    ASSERT_EVENTUALLY_TRUE(
-        warned(*warnings, "The Core refused frames from the outage")
-    );
+    ASSERT_EVENTUALLY_TRUE(warned(*warnings, "The Core refused frames"));
     ASSERT_NIL(forwarder.close());
 }
 
@@ -4241,6 +4239,8 @@ class ControlCore final : public ::driver::pipeline::WriterFactory {
     std::uint64_t drops = 0;
     std::vector<float> values;
     std::vector<float> left_out;
+    /// @brief the start of the last frame that the Core took, as for a shared index.
+    x::telem::TimeStamp last{0};
 
     class Writer;
     std::vector<Writer *> open;
@@ -4253,6 +4253,8 @@ class ControlCore final : public ::driver::pipeline::WriterFactory {
         const std::uint64_t drop;
         x::control::Authority authority;
         bool closed = false;
+        /// @brief the refusal that ended the stream, if any.
+        x::errors::Error refusal;
 
         Writer(
             ControlCore &core,
@@ -4268,7 +4270,7 @@ class ControlCore final : public ::driver::pipeline::WriterFactory {
         }
 
         [[nodiscard]] bool ended() const {
-            return this->core.down || this->core.drops != this->drop;
+            return this->core.down || this->core.drops != this->drop || this->refusal;
         }
 
         x::errors::Error write(const x::telem::Frame &fr) override {
@@ -4277,10 +4279,23 @@ class ControlCore final : public ::driver::pipeline::WriterFactory {
             for (size_t i = 0; i < fr.size(); i++) {
                 if (fr.channels->at(i) != 1) continue;
                 const auto value = fr.series->at(i).at<float>(0);
-                if (this->core.controller() == this)
-                    this->core.values.push_back(value);
-                else
+                if (this->core.controller() != this) {
                     this->core.left_out.push_back(value);
+                    continue;
+                }
+                // As on the Core, a frame older than the last one on the index ends
+                // the stream.
+                const auto start = fr.series->at(i).time_range.start;
+                if (start < this->core.last) {
+                    this->refusal = x::errors::Error(
+                        x::errors::VALIDATION,
+                        "index out of order"
+                    );
+                    this->core.cv.notify_all();
+                    return this->refusal;
+                }
+                this->core.last = start;
+                this->core.values.push_back(value);
             }
             return x::errors::NIL;
         }
@@ -4314,6 +4329,7 @@ class ControlCore final : public ::driver::pipeline::WriterFactory {
             }
             this->core.cv.notify_all();
             // As with the client, close returns why the stream ended.
+            if (this->refusal) return this->refusal;
             return ended ? freighter::UNREACHABLE : x::errors::NIL;
         }
     };
@@ -4484,6 +4500,45 @@ TEST_F(ForwarderSpoolTest, DeliversTheFramesOfATakerAfterASecondOutage) {
     ASSERT_TRUE(core->uncontrolled().empty());
 }
 
+/// @brief it should go on after the Core refuses a frame of a writer that takes a
+/// shared index, when another writer sent a later frame first.
+TEST_F(ForwarderSpoolTest, GoesOnAfterTheCoreRefusesALateFrameOfATaker) {
+    const auto core = std::make_shared<ControlCore>();
+    const auto high_warnings = std::make_shared<Warnings>();
+    Forwarder low(
+        core,
+        {.channels = {1},
+         .authorities = {100},
+         .subject = {.key = "low", .name = "low"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    Forwarder high(
+        core,
+        {.channels = {1},
+         .authorities = {0},
+         .subject = {.key = "high", .name = "high"}},
+        {.warn = record(high_warnings),
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    ASSERT_NIL(low.opened());
+    ASSERT_NIL(high.opened());
+    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    ASSERT_NIL(low.write(at(0, base + x::telem::MILLISECOND * 10)));
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
+    ASSERT_NIL(high.set_authority({.keys = {}, .authorities = {200}}));
+    ASSERT_NIL(high.write(at(1, base + x::telem::MILLISECOND * 5)));
+    ASSERT_EVENTUALLY_TRUE(warned(*high_warnings, "The Core refused frames"));
+    ASSERT_NIL(high.write(at(1, base + x::telem::MILLISECOND * 20)));
+    ASSERT_EVENTUALLY_EQ(core->taken().size(), 2);
+    ASSERT_NIL(high.close());
+    ASSERT_NIL(low.close());
+    ASSERT_EQ(core->taken(), (std::vector<float>{0, 1}));
+}
+
 /// @brief it should spool a frame that a task wrote during an outage, when another
 /// task takes the channel before the forwarder stores the frame.
 TEST_F(ForwarderSpoolTest, KeepsAFrameWrittenBeforeAHandOffDuringAnOutage) {
@@ -4571,9 +4626,7 @@ TEST_F(ForwarderSpoolTest, GivesARefusedReplayCommitToTheDrainer) {
     ASSERT_NIL(forwarder.write(at(4, x::telem::TimeStamp::now())));
     ASSERT_EVENTUALLY_EQ(core->taken().size(), 4);
     ASSERT_EQ(core->taken(), (std::vector<float>{1, 2, 3, 4}));
-    ASSERT_EVENTUALLY_TRUE(
-        warned(*warnings, "The Core refused frames from the outage")
-    );
+    ASSERT_EVENTUALLY_TRUE(warned(*warnings, "The Core refused frames"));
     ASSERT_NIL(forwarder.close());
 }
 }

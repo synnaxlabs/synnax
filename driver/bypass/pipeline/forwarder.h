@@ -597,7 +597,7 @@ class Forwarder {
             this->refused_err = x::errors::NIL;
         if (this->refused_err) {
             this->show(
-                "The Core refused frames from the outage",
+                "The Core refused frames",
                 "The Driver gave them to its drainer, which tries each frame again and "
                 "counts the ones the Core refuses as lost. " +
                     this->refused_err.data()
@@ -984,6 +984,18 @@ class Forwarder {
         if (!this->retrying) return Woke::TIME;
         this->retrying = false;
         return Woke::RETRY;
+    }
+
+    /// @brief stores the queue in the segment of the outage and syncs it, so the next
+    /// Core writer sends it first.
+    void spool_queue() {
+        {
+            std::lock_guard lock(this->mu);
+            this->batch.swap(this->queue);
+        }
+        this->spool_batch();
+        if (this->segment == nullptr) return;
+        if (const auto err = this->segment->sync()) this->failed_sync(err);
     }
 
     /// @brief drops every waiting frame and counts it under cause.
@@ -1611,6 +1623,17 @@ class Forwarder {
         if ((err.matches(SPILL_STORED) || err.matches(SPILL_SHARED)) &&
             !this->expired())
             return true;
+        // The Core refused a live frame, such as one older than a frame that another
+        // writer sent on a shared index. The queue goes to the spool, so the replay
+        // gives the refused frames to the drainer, and the frames after them go on.
+        if (refused(err) && this->spool != nullptr && !this->expired()) {
+            LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                         << " spools its queue, since the Core refused a frame: "
+                         << err;
+            this->settle();
+            this->spool_queue();
+            return true;
+        }
         const bool transient = err.matches(SPILL_UNREAD) || err.matches(SPILL_SHARED) ||
                                err.matches(SPILL_STORED) ||
                                synnax::errors::classify(err) ==
