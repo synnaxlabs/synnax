@@ -61,7 +61,6 @@ UNION_PATHS=("${DRIVER_PATHS[@]}" "${CONSOLE_PATHS[@]}" "${CORE_PATHS[@]}")
 # ones, or its binaries are not interchangeable with the ones this build would make.
 DEBUG=${DEBUG:-false}
 SIGN_BINARIES=${SIGN_BINARIES:-false}
-FLAGS_ENABLED=${FLAGS_ENABLED:-false}
 
 # The API does not report a run's inputs, so signing is read back from its step.
 # Linux drivers are never signed, so that platform has no signing step.
@@ -368,10 +367,6 @@ component_matches() {
         driver)
             env_pat='^  BAZEL_[A-Z_]*: '
             env=$(expected_env)
-            ;;
-        console)
-            env_pat='^  VITE_FLAGS_ENABLED: '
-            env="VITE_FLAGS_ENABLED: ${FLAGS_ENABLED}"
             ;;
         core)
             # Integration builds stamp the Core one minor above the release Driver.

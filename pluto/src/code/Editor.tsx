@@ -28,7 +28,7 @@ import {
 } from "react";
 
 import type { EditorExtension } from "@/code/language";
-import { type Monaco, useLanguage, useMonaco } from "@/code/Provider";
+import { type Monaco, useLanguage, useMonaco, useRetry } from "@/code/Provider";
 import { text } from "@/code/text";
 import { useTheme } from "@/code/theme";
 import { CSS } from "@/css";
@@ -617,8 +617,11 @@ const LOADING = (
 /** Editor is a Monaco-backed code editor. It suspends while the Monaco runtime
  * initializes on first use, rendering `loading` until ready, and surfaces an
  * initialization failure to the boundary it provides. */
-export const Editor = ({ loading = LOADING, ...props }: EditorProps) => (
-  <Errors.SuspenseBoundary loading={loading}>
-    <EditorInternal {...props} />
-  </Errors.SuspenseBoundary>
-);
+export const Editor = ({ loading = LOADING, ...props }: EditorProps) => {
+  const retry = useRetry();
+  return (
+    <Errors.SuspenseBoundary loading={loading} onReset={retry}>
+      <EditorInternal {...props} />
+    </Errors.SuspenseBoundary>
+  );
+};

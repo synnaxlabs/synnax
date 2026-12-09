@@ -970,8 +970,8 @@ describe("Read", () => {
   });
   it("should keep the channels of an earlier message when a later one fails", async () => {
     const kept = await createIndexed("kept");
-    // The server stores the read of the later message on a channel that is no index,
-    // so a new channel of that message fails.
+    // The server stores the read of the later message on a channel that is no index, so
+    // a new channel of that message fails.
     const notIndex = await createIndexed("not_index");
     const u = createField("u");
     const ep = await createEndpoint({
