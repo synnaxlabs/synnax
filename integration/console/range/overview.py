@@ -265,12 +265,9 @@ class Overview(Surface):
 
         download_button = self.layout.page.get_by_role("button", name="Download").last
 
-        with self.layout.page.expect_download() as download_info:
-            click_past(download_button)
-
-        download = download_info.value
-        save_path = str(self.layout.results_dir / f"{range_name}.csv")
-        download.save_as(save_path)
+        save_path = self.layout.download(
+            lambda: click_past(download_button), f"{range_name}.csv", timeout=30000
+        )
         with open(save_path, encoding="utf-8") as f:
             return f.read()
 

@@ -58,29 +58,20 @@ task on the device starts, and closes the connection when the last task stops.
   <Fragment slot="python">
 
 ```python
-from uuid import uuid4
-
-import synnax as sy
 from synnax import tcp
+from x import net
 
 rack = client.racks.retrieve_embedded_rack("tcp")
-device = client.devices.create(
-    sy.Device(
-        key=str(uuid4()),
-        name="Gas analyzer",
+server = client.tcp.servers.create(
+    tcp.server.Server(
         rack=rack.key,
-        location="192.168.1.20:4001",
-        make="tcp",
-        model="tcp",
-        configured=True,
-        properties=tcp.Properties(host="192.168.1.20", port=4001).model_dump(
-            mode="json"
-        ),
+        name="Gas analyzer",
+        address=net.Endpoint(host="192.168.1.20", port=4001),
     )
 )
 ```
 
-Pass the key of a rack, or the device has no Driver.
+To get the device again, call `client.tcp.servers.retrieve(name="Gas analyzer")`.
 
   </Fragment>
 </Client.Tabs>
@@ -89,11 +80,11 @@ Pass the key of a rack, or the device has no Driver.
 
 ## Connection
 
-| Console label | Python field | Notes                                            |
-| ------------- | ------------ | ------------------------------------------------ |
-| Host          | `host`       | An IPv4 address, an IPv6 address, or a hostname. |
-| Port          | `port`       | The TCP port of the device, from 1 to 65535.     |
-| Connect from  | `rack`       | The Driver that connects to the device.          |
+| Console label | Python field   | Notes                                            |
+| ------------- | -------------- | ------------------------------------------------ |
+| Host          | `address.host` | An IPv4 address, an IPv6 address, or a hostname. |
+| Port          | `address.port` | The TCP port of the device, from 1 to 65535.     |
+| Connect from  | `rack`         | The Driver that connects to the device.          |
 
 All tasks on one device share one connection. The Driver waits up to 2 seconds for the
 connection to open. When the connection drops, the Driver connects again, and waits up

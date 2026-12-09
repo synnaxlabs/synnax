@@ -40,11 +40,23 @@ class TestParse:
             ]
         )
         assert sorted(cases) == [
-            ("h1", "base", "fiber", 1),
-            ("h1", "head", "nethttp", 1),
-            ("h1", "head", "nethttp", 16),
+            ("h1", 0, 0, 1, "base", "fiber"),
+            ("h1", 0, 0, 1, "head", "nethttp"),
+            ("h1", 0, 0, 16, "head", "nethttp"),
         ]
-        assert len(cases[("h1", "head", "nethttp", 1)]) == 2
+        assert len(cases[("h1", 0, 0, 1, "head", "nethttp")]) == 2
+
+    def test_groups_by_round_trip_and_connection_limit(self) -> None:
+        cases = parse(
+            [
+                result("head", 10, 50, proto="alpn") + " rtt_ms=50 conns=6",
+                result("head", 10, 50, proto="alpn") + " rtt_ms=0 conns=6",
+            ]
+        )
+        assert sorted(cases) == [
+            ("alpn", 0, 6, 1, "head", "nethttp"),
+            ("alpn", 50, 6, 1, "head", "nethttp"),
+        ]
 
     def test_rejects_a_line_with_a_missing_field(self) -> None:
         with pytest.raises(KeyError):
@@ -61,12 +73,28 @@ class TestTable:
             ]
         )
         assert (
-            table(cases)[2] == "| h1 | head | nethttp | 1 | 20 | 40 | 50 | 90 | 1020 |"
+            table(cases)[2]
+            == "| h1 | 0 | - | 1 | head | nethttp | - | 20 | 40 | 50 | 90 | 1020 |"
         )
+
+    def test_reports_the_versions_the_server_chose(self) -> None:
+        cases = parse(
+            [
+                result("head", 10, 50) + " negotiated=h2 conns=6",
+                result("head", 10, 50) + " negotiated=h1 conns=6",
+            ]
+        )
+        assert table(cases)[2].split(" | ")[2:7] == [
+            "6",
+            "1",
+            "head",
+            "nethttp",
+            "h1,h2",
+        ]
 
     def test_rounds_the_median_of_an_even_count(self) -> None:
         cases = parse([result("head", 10, 50), result("head", 13, 50)])
-        assert table(cases)[2].split(" | ")[4] == "12"
+        assert table(cases)[2].split(" | ")[7] == "12"
 
     def test_sorts_cases(self) -> None:
         cases = parse(
@@ -77,11 +105,11 @@ class TestTable:
                 result("head", 1, 1, clients=16),
             ]
         )
-        assert [line.split(" | ")[:4] for line in table(cases)[2:]] == [
-            ["| h1", "base", "nethttp", "64"],
-            ["| h1", "head", "nethttp", "16"],
-            ["| h1", "head", "nethttp", "64"],
-            ["| h2c", "head", "nethttp", "1"],
+        assert [line.split(" | ")[3:6] for line in table(cases)[2:]] == [
+            ["16", "head", "nethttp"],
+            ["64", "base", "nethttp"],
+            ["64", "head", "nethttp"],
+            ["1", "head", "nethttp"],
         ]
 
 
@@ -92,4 +120,8 @@ class TestMain:
         path = tmp_path / "results.txt"
         path.write_text(result("head", 10, 50) + "\n")
         assert main([str(path)]) == 0
-        assert capsys.readouterr().out.splitlines()[2].startswith("| h1 | head")
+        assert (
+            capsys.readouterr()
+            .out.splitlines()[2]
+            .startswith("| h1 | 0 | - | 1 | head")
+        )

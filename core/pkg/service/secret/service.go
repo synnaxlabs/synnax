@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
@@ -179,6 +180,12 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 
 // Idempotency returns the idempotency index of secrets.
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
+// Observe returns an observable that notifies on each committed change to the stored
+// secrets.
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Secret]] {
+	return s.table.Observe()
+}
 
 // NewRetrieve opens a query that retrieves secrets. The query never returns a value in
 // plain text.

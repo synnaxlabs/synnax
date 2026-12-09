@@ -126,7 +126,7 @@ describe("http", () => {
       async (code) => {
         await expect(failWith(code)).rejects.toThrow(NoTLS);
         await expect(failWith(code)).rejects.toThrow(
-          `The Core at ${ENDPOINT.host}:${ENDPOINT.port} does not use TLS`,
+          "https://127.0.0.1:8080/unary/echo does not use TLS",
         );
       },
     );
