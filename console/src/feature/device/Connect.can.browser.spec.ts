@@ -21,10 +21,10 @@ const client = createTestClient();
 
 describe("Device.useConnectModal", () => {
   it("should create a typed CAN bus from the picker", async () => {
-    const rack = await createRunningRack(client, CAN.Device.INTEGRATION_KEY);
+    const rack = await createRunningRack(client, CAN.Bus.INTEGRATION_KEY);
     await renderModalOpener(
       Device.useConnectModal,
-      [{ integration: CAN.Device.INTEGRATION_KEY, rack: rack.key }],
+      [{ integration: CAN.Bus.INTEGRATION_KEY, rack: rack.key }],
       { client },
     );
     fireEvent.change(await screen.findByPlaceholderText("Bus name"), {

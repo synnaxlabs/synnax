@@ -21,7 +21,6 @@ import tempfile
 import time
 from pathlib import Path
 from typing import override
-from uuid import uuid4
 
 import synnax as sy
 from examples.simulators.device_sim import DeviceSim
