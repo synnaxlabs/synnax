@@ -528,6 +528,23 @@ func (w *Writer) behind(dw *sharedWriter, a telem.Alignment) bool {
 		a.DomainIndex() == next.DomainIndex() && a < next
 }
 
+// startDomain starts the shared domain at the writer's start, with the first sample of
+// the session at a, or at the start of the published alignment domain for p derived.
+func (w *Writer) startDomain(dw *sharedWriter, a telem.Alignment, p placement) error {
+	// Move first, so that no delete can reach the domain setStart checks.
+	if err := w.claim.MoveStart(w.domainStart); err != nil {
+		return err
+	}
+	if err := dw.setStart(w.domainStart); err != nil {
+		return err
+	}
+	dw.origin = a
+	if p == derived {
+		dw.origin = telem.NewAlignment(dw.loadAlignment().DomainIndex(), 0)
+	}
+	return nil
+}
+
 // writeLocked is write for a caller that holds the claim's lock. It returns the
 // alignment of the first sample written.
 func (w *Writer) writeLocked(
@@ -556,16 +573,8 @@ func (w *Writer) writeLocked(
 		mark = max(mark, last)
 	}
 	if stored && dw.Len() == 0 {
-		// Move first, so that no delete can reach the domain setStart checks.
-		if err := w.claim.MoveStart(w.domainStart); err != nil {
+		if err := w.startDomain(dw, a, p); err != nil {
 			return 0, err
-		}
-		if err := dw.setStart(w.domainStart); err != nil {
-			return 0, err
-		}
-		dw.origin = a
-		if p == derived {
-			dw.origin = telem.NewAlignment(dw.loadAlignment().DomainIndex(), 0)
 		}
 	}
 	if p == derived {
