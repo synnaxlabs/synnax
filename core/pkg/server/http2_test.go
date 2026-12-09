@@ -16,6 +16,7 @@ import (
 	"crypto/x509"
 	"encoding/json/v2"
 	"net/http"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -30,6 +31,8 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
+	"golang.org/x/net/http2"
+	"golang.org/x/net/http2/hpack"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/health"
@@ -130,6 +133,70 @@ var _ = Describe("HTTP/2", func() {
 		}}
 		DeferCleanup(t.CloseIdleConnections)
 		post(ctx, &http.Client{Transport: t}, 3, 1)
+	})
+
+	It("Should keep each SETTINGS value it declares on a connection", func() {
+		// RFC 9218 §2.1: a client closes a connection on which the server changes
+		// SETTINGS_NO_RFC7540_PRIORITIES. The multiplexer and net/http each send
+		// SETTINGS here.
+		conn := MustSucceed(tls.Dial("tcp", base[len("https://"):], &tls.Config{
+			RootCAs:    anchors,
+			NextProtos: []string{"h2"},
+		}))
+		DeferCleanup(conn.Close)
+		Expect(conn.SetDeadline(time.Now().Add(5 * time.Second))).To(Succeed())
+		var block bytes.Buffer
+		enc := hpack.NewEncoder(&block)
+		for _, f := range []hpack.HeaderField{
+			{Name: ":method", Value: "GET"},
+			{Name: ":scheme", Value: "https"},
+			{Name: ":path", Value: "/api/missing"},
+			{Name: ":authority", Value: "localhost"},
+		} {
+			Expect(enc.WriteField(f)).To(Succeed())
+		}
+		MustSucceed(conn.Write([]byte(http2.ClientPreface)))
+		framer := http2.NewFramer(conn, conn)
+		Expect(framer.WriteSettings()).To(Succeed())
+		Expect(framer.WriteHeaders(http2.HeadersFrameParam{
+			StreamID:      1,
+			BlockFragment: block.Bytes(),
+			EndHeaders:    true,
+			EndStream:     true,
+		})).To(Succeed())
+		declared := map[http2.SettingID]uint32{}
+		settingsFrames := 0
+		for {
+			frame := MustSucceed(framer.ReadFrame())
+			switch f := frame.(type) {
+			case *http2.SettingsFrame:
+				if f.IsAck() {
+					continue
+				}
+				settingsFrames++
+				Expect(framer.WriteSettingsAck()).To(Succeed())
+				Expect(f.ForeachSetting(func(s http2.Setting) error {
+					if s.ID == http2.SettingNoRFC7540Priorities {
+						if prev, ok := declared[s.ID]; ok {
+							Expect(s.Val).To(Equal(prev))
+						}
+					}
+					declared[s.ID] = s.Val
+					return nil
+				})).To(Succeed())
+				if settingsFrames == 1 {
+					Expect(declared).To(HaveKeyWithValue(
+						http2.SettingNoRFC7540Priorities,
+						uint32(1),
+					))
+				}
+			case *http2.GoAwayFrame:
+				Fail("the server sent GOAWAY: " + f.ErrCode.String())
+			case *http2.HeadersFrame:
+				Expect(settingsFrames).To(Equal(2))
+				return
+			}
+		}
 	})
 
 	It("Should route a gRPC client by its content type", func(ctx SpecContext) {

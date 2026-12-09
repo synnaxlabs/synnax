@@ -62,10 +62,7 @@ func (g *GRPCBranch) Routing() BranchRouting {
 	return BranchRouting{
 		Policy: RoutingPolicyServeAlwaysPreferSecure,
 		SettingsMatchers: []cmux.MatchWriter{
-			cmux.HTTP2MatchHeaderFieldPrefixSendSettings(
-				"content-type",
-				"application/grpc",
-			),
+			matchHTTP2ContentType("application/grpc"),
 		},
 	}
 }
