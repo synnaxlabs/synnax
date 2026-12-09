@@ -25,8 +25,8 @@ constexpr std::size_t SAMPLES = 1000;
 /// @brief the byte size of one process image.
 constexpr std::size_t IMAGE = 16;
 
-/// @brief decodes one entry from SAMPLES process images into a series, as the EtherCAT
-/// reader does for each entry of a read.
+/// @brief decodes one entry from SAMPLES process images into a series of the channel
+/// type dt, as the EtherCAT reader does for each entry of a read.
 void decode(
     benchmark::State &state,
     const std::uint8_t bit_offset,
@@ -36,7 +36,7 @@ void decode(
     const Decoder decoder(bit_offset, bit_length, dt);
     std::vector<std::uint8_t> images(SAMPLES * IMAGE, 0xA5);
     std::vector<std::uint8_t> values(SAMPLES * decoder.type().density());
-    x::telem::Series series(decoder.type(), SAMPLES);
+    x::telem::Series series(dt, SAMPLES);
     for (auto _: state) {
         for (std::size_t s = 0; s < SAMPLES; s++)
             decoder.decode(
