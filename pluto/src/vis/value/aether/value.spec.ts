@@ -162,6 +162,18 @@ describe("value/aether/Value", () => {
       ]);
     });
 
+    it("should ask for a low frame when the background source emits", () => {
+      const { backgroundSource, recorder } = setup({
+        value: "1",
+        background: color.construct("#000000"),
+      });
+      recorder.clear();
+      backgroundSource?.setValue(color.construct("#ffffff"));
+      expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
+        expect.objectContaining({ priority: "low", reason: "data" }),
+      ]);
+    });
+
     it("should reflect a new value on the next explicit render", () => {
       const { source, recorder, draw } = setup({ value: "1" });
       source.setValue("999");
@@ -398,6 +410,18 @@ describe("value/aether/Value", () => {
       expect(component.state.stale).toBe(true);
       source.setValue("2");
       expect(component.state.stale).toBe(false);
+    });
+
+    it("should ask for a low frame when it goes stale", () => {
+      const { source, recorder } = setup({
+        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
+      });
+      source.setValue("1");
+      recorder.clear();
+      vi.advanceTimersByTime(1250);
+      expect(recorder.loopCalls.map((c) => c.args[0])).toEqual([
+        expect.objectContaining({ priority: "low", reason: "data" }),
+      ]);
     });
 
     it("should stay live before the source has ever sent", () => {

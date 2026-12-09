@@ -669,6 +669,31 @@ describe("Loop", () => {
       expect(vi.getTimerCount()).toBe(0);
     });
 
+    it("should leave a low request whose cost would take the frame past the budget", () => {
+      const { loop, timed, frame } = createTimed();
+      const set = () => ["a0", "a1"].forEach((k) => loop.set(timed(k, { cost: 6 })));
+      set();
+      frame();
+      set();
+      expect(frame()).toEqual(["a0"]);
+      expect(frame()).toEqual(["a1"]);
+    });
+
+    it("should cost a request by the last render of its key on the same canvases", () => {
+      const { loop, timed, frame } = createTimed();
+      const ALL: render.CanvasVariant[] = ["gl", "lower2d", "upper2d"];
+      const data = () => timed("plot", { cost: 6, canvases: ALL, region: REGION });
+      loop.set(data());
+      loop.set(timed("a0"));
+      frame();
+      loop.set(timed("plot", { priority: "high", cost: 1, canvases: ["upper2d"] }));
+      expect(frame()).toEqual(["plot"]);
+      loop.set(data());
+      loop.set(timed("a0"));
+      expect(frame()).toEqual(["plot"]);
+      expect(frame()).toEqual(["a0"]);
+    });
+
     it("should draw every high request past the budget", () => {
       const { loop, timed, frame } = createTimed();
       const setHigh = () =>
