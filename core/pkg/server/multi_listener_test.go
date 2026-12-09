@@ -216,16 +216,13 @@ var _ = Describe("MultiListener", func() {
 			Expect(reachable("127.0.0.1", addr)).To(BeTrue())
 			Expect(reachable("::1", addr)).To(BeTrue())
 		})
-		It(
-			"Should bind only the IPv4 loopback interface for the host 127.0.0.1",
-			func() {
-				skipWithoutIPv6()
-				addr := serveLoopback("127.0.0.1:0").Addresses()[0]
-				Expect(addr.Host()).To(Equal("127.0.0.1"))
-				Expect(reachable("127.0.0.1", addr)).To(BeTrue())
-				Expect(reachable("::1", addr)).To(BeFalse())
-			},
-		)
+		It("Should bind only IPv4 for the host 127.0.0.1", func() {
+			skipWithoutIPv6()
+			addr := serveLoopback("127.0.0.1:0").Addresses()[0]
+			Expect(addr.Host()).To(Equal("127.0.0.1"))
+			Expect(reachable("127.0.0.1", addr)).To(BeTrue())
+			Expect(reachable("::1", addr)).To(BeFalse())
+		})
 		It("Should serve IPv4 when the IPv6 loopback bind fails", func() {
 			skipWithoutIPv6()
 			occupier := MustSucceed(net.Listen("tcp", "[::1]:0"))

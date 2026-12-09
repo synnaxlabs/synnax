@@ -42,8 +42,7 @@ type Listener struct {
 	// Loopback binds the Listener to the loopback interface only. A Listener with the
 	// host localhost also binds the IPv6 loopback interface when the machine has one,
 	// because clients can resolve localhost to ::1 first. When false, the Listener
-	// binds
-	// the port on every interface.
+	// binds the port on every interface.
 	Loopback bool
 }
 
