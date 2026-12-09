@@ -78,7 +78,7 @@ EOF
 # Keeps the root-owned runner install at the latest release. Each release gets its own
 # folder, and /opt/actions-runner links to the newest. A slot mounts bin and externals
 # through the link when it starts, so an idle slot keeps the release it started with:
-# the update keeps the previous release and deletes only older ones.
+# the update deletes a release only when no slot mounts it.
 cat > /usr/local/bin/control-update.sh << 'EOF'
 #!/bin/bash
 set -euo pipefail
@@ -114,7 +114,10 @@ mv "$new" "$target"
 ln -sfn "$target" "$install.new"
 mv -T "$install.new" "$install"
 for d in "$install"-*; do
-    case $d in "$target" | "$previous") ;; *) rm -rf "$d" ;; esac
+    case $d in "$target" | "$previous") continue ;; esac
+    # A started slot mounts its release until it exits, however many updates pass.
+    if grep -qsF " $d/" /proc/[0-9]*/mountinfo; then continue; fi
+    rm -rf "$d"
 done
 EOF
 cat > /etc/systemd/system/control-update.service << 'EOF'
