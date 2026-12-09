@@ -2448,6 +2448,32 @@ TEST_F(ForwarderSpoolTest, SpillsOnlyWhatItsFilterKeeps) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should count the spilled frames that a failed sync of the spill segment
+/// lost as dropped.
+TEST_F(ForwarderSpoolTest, CountsSpilledFramesThatAFailedSyncLost) {
+    const auto server = std::make_shared<StuckFactory>();
+    const std::shared_ptr<spool::Spool> failing = ASSERT_NIL_P(
+        spool::Spool::open({
+            .dir = this->dir / "failing",
+            .on_sync = [](const x::errors::Error &) {
+                return x::errors::Error("test.disk", "disk failed");
+            },
+        })
+    );
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(2 * FRAME_SIZE),
+         .drain_timeout = SHORT_DRAIN,
+         .spool = failing,
+         .segment_header = segment_header()}
+    );
+    for (int i = 0; i < 10; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_NIL(forwarder.close());
+    EXPECT_GT(forwarder.dropped().unspooled, 0);
+}
+
 /// @brief it should spill the frames written before an authority change with the
 /// filter from before the change, also when the spill stores them after it.
 TEST_F(ForwarderSpoolTest, SpillsFramesBeforeAChangeWithTheFilterBeforeIt) {

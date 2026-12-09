@@ -155,6 +155,9 @@ class Writer {
     /// @brief the frames in the memory buffer of file, which a failed write of the
     /// buffer loses.
     std::uint64_t unflushed = 0;
+    /// @brief the frames that write accepted and a later failed write of the buffer
+    /// lost.
+    std::uint64_t lost_frames = 0;
     bool refused = false;
     bool closed = false;
     x::errors::Error failed;
@@ -215,6 +218,10 @@ public:
 
     /// @returns the keys of the segments this writer closed, oldest first.
     [[nodiscard]] const std::vector<std::uint64_t> &segments() const;
+
+    /// @returns the frames that write accepted, but that a later failed write of the
+    /// memory buffer of a held segment lost. Spool::refused counts them too.
+    [[nodiscard]] std::uint64_t lost() const;
 };
 
 /// @brief reads the frames of one segment from its committed read offset. Not safe for

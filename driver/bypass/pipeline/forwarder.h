@@ -88,7 +88,8 @@ struct Spill {
 };
 
 /// @brief a spill segment that the forwarder cannot read yet. The forwarder backs
-/// off, so no later frame goes to the Core before the frames of that segment.
+/// off and gives the segment to the drainer, as with an outage, so later frames can
+/// reach the Core before the frames of that segment.
 inline const x::errors::Error SPILL_UNREAD("bypass.spill_unread", "");
 
 /// @brief the bytes a queued Spill holds.
@@ -781,7 +782,7 @@ class Forwarder {
                 refused++;
                 // The next frame starts a new segment, so the spill takes frames
                 // again once the spool does.
-                this->close_spill_writer(run);
+                refused += this->close_spill_writer(run);
                 if (run.err) continue;
                 run.err = err;
                 LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
@@ -794,12 +795,15 @@ class Forwarder {
             run.cv.notify_all();
         }
         lock.unlock();
-        this->close_spill_writer(run);
+        if (const auto lost = this->close_spill_writer(run); lost > 0)
+            this->count_unspooled(lost);
     }
 
     /// @brief closes the held spool writer of run, if any, into run.keys.
-    void close_spill_writer(Spill &run) const {
-        if (run.writer == nullptr) return;
+    /// @returns the frames that the writer took but lost to a failed write of its
+    /// buffer.
+    size_t close_spill_writer(Spill &run) const {
+        if (run.writer == nullptr) return 0;
         if (const auto err = run.writer->close())
             LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                          << " failed to close its spill segment: " << err;
@@ -808,7 +812,9 @@ class Forwarder {
             run.writer->segments().begin(),
             run.writer->segments().end()
         );
+        const auto lost = static_cast<size_t>(run.writer->lost());
         run.writer = nullptr;
+        return lost;
     }
 
     void count_unspooled(const size_t frames) {
