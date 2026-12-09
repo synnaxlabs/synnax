@@ -12,7 +12,6 @@
 import { caseconv, filter, type optional, record, uuid, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { device } from "@/device";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
@@ -317,11 +316,6 @@ export const readConfigZ = persistConfigZ.extend({
   streamRate: z.number().min(0).default(5),
 });
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}
-
-export const writeConfigZ = persistConfigZ.extend({
-  device: device.keyZ.default(""),
-});
-export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("task");
 export const TYPE_RESOURCE_ID = resourceID("");

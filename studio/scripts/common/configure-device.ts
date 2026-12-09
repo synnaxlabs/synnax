@@ -42,9 +42,8 @@ export const enterIdentifier = async (
 export const configureDeviceScript =
   (device: fixtures.SimulatedDevice, configured: fixtures.SimulatedDevice) =>
   async (session: capture.CaptureSession): Promise<void> => {
-    const { name } = configured;
-    const { identifier } = configured.properties;
-    if (typeof identifier !== "string") throw new Error(`${name} has no identifier`);
+    const { name, identifier } = configured;
+    if (identifier == null) throw new Error(`${name} has no identifier`);
     const driver = await fixtures.simulatedDriver({ devices: [device] });
     try {
       const { page } = session;

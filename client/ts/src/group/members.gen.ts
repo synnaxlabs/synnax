@@ -25,7 +25,6 @@ export interface MemberRule {
 export const MEMBER_RULES = {
   channel: { scope: "channel", pinned: false },
   color: { scope: "color", pinned: false },
-  device: { scope: "device", pinned: true },
   lineplot: { scope: "project", pinned: false },
   log: { scope: "project", pinned: false },
   panel: { scope: "project", pinned: false },

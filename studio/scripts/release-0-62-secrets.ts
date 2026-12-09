@@ -62,15 +62,11 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await createAlertTask(client, pagerdutyRack.key, "Pressurant alerts", onCall.key);
     await createAlertTask(client, pagerdutyRack.key, "Facility alerts", facilities.key);
     const [siftRack] = await client.racks.retrieve({ integrations: "sift" });
-    await client.devices.create({
-      key: "sift",
-      name: "Sift",
-      make: "sift",
-      model: "sift",
-      location: "grpc-api.siftstack.com:443",
+    await client.sift.environments.create({
       rack: siftRack.key,
-      configured: true,
-      properties: { uri: "grpc-api.siftstack.com:443", api_key: sift.key },
+      name: "Sift",
+      address: { host: "grpc-api.siftstack.com", port: 443 },
+      apiKey: sift.key,
     });
     const panels = await client.panels.retrieve({});
     await client.panels.delete(

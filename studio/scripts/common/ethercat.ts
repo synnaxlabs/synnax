@@ -16,26 +16,16 @@ import { DRIVER, fieldItem, rackItem } from "./task";
 /** The EL3102 as the Driver finds it, with the modes that its ESI file lists. */
 const SLAVE: fixtures.SimulatedDevice = {
   ...fixtures.EL3102,
-  properties: {
-    ...fixtures.EL3102.properties,
-    op_modes: [
-      {
-        name: "SM-Synchron",
-        assign_activate: 0,
-        sync0_cycle: 0,
-        sync0_factor: 0,
-        sync0_shift: 0,
-        sync1_factor: 0,
-        sync1_shift: 0,
-      },
+  record: {
+    ...fixtures.EL3102.record,
+    opModes: [
+      { name: "SM-Synchron" },
       {
         name: "DC-Synchron",
-        assign_activate: 0x700,
-        sync0_cycle: 0,
-        sync0_factor: 1,
-        sync0_shift: 0,
-        sync1_factor: 1,
-        sync1_shift: 0,
+        assignActivate: 0x700,
+        sync0Cycle: 0,
+        sync0Factor: 1,
+        sync1Factor: 1,
       },
     ],
   },

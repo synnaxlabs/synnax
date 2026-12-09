@@ -7,12 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, type patch, type record } from "@synnaxlabs/x";
+import { type patch, type record } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { arc } from "@/arc";
-import { device } from "@/device";
 import { group } from "@/group";
 import type { Synnax } from "@/index";
 import { project } from "@/project";
@@ -83,24 +82,6 @@ const defineCase = <K extends record.Key, R extends Named & record.Keyed<K>, A>(
 });
 
 const CASES: Case[] = [
-  defineCase(
-    "device",
-    (c) => c.devices,
-    device.set,
-    async (c) => {
-      const { key: r } = await c.racks.create({ name: uniqueName("dispatch") });
-      return await c.devices.create({
-        key: id.create(),
-        rack: r,
-        location: "dev1",
-        name: uniqueName("dispatch"),
-        make: "ni",
-        model: "pxi",
-        properties: {},
-      });
-    },
-    "name: required",
-  ),
   defineCase(
     "rack",
     (c) => c.racks,

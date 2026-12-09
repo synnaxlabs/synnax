@@ -7,106 +7,125 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, rack, task } from "@synnaxlabs/client";
+import {
+  ethercat,
+  labjack,
+  modbus,
+  ni,
+  rack,
+  type resource,
+  type Synnax,
+  task,
+} from "@synnaxlabs/client";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
 
 import { connect, type ConnectionOptions } from "@/fixtures/client";
 
-/** A device the simulated Driver reports, minus the rack it is created on. */
-export interface SimulatedDevice extends Omit<device.New, "rack"> {
+interface Simulated<T extends string, R> {
+  type: T;
+  key: string;
+  name: string;
+  /** Identifier a user gives the device when they configure it. */
+  identifier?: string;
   /** Message of the device status. Defaults to "Device present". */
   message?: string;
+  /** Fields of the typed record, other than its rack, key, name, and identifier. */
+  record: R;
 }
+
+type Fields<N> = Omit<N, "rack" | "key" | "name" | "identifier">;
+
+/** A device the simulated Driver reports on the rack it is created on. */
+export type SimulatedDevice =
+  | Simulated<"ni", Fields<ni.device.New>>
+  | Simulated<"labjack", Fields<labjack.device.New>>
+  | Simulated<"modbus", Fields<modbus.server.New>>
+  | (Simulated<"ethercat", Omit<Fields<ethercat.slave.New>, "master">> & {
+      /** Network interface of the master that holds the slave. */
+      network: string;
+    });
 
 /** An NI USB-6343 the Driver found but nobody has configured yet. */
 export const NI_USB_6343: SimulatedDevice = {
-  key: "01F5A3C2",
+  type: "ni",
+  key: "4c1f0a52-8d3b-4e6f-9a17-01f5a3c20001",
   name: "NI USB-6343",
-  make: "NI",
-  model: "USB-6343",
-  location: "Dev1",
-  properties: {
-    is_simulated: false,
-    resource_name: "Dev1",
-    is_chassis: false,
+  record: {
+    serial: "01F5A3C2",
+    model: "USB-6343",
+    resourceName: "Dev1",
+    alias: "Dev1",
     hardware: {
       // Inputs 0 to 7 and 16 to 23 each pair with the input 8 above for Diff.
-      analog_inputs: Array.from({ length: 32 }, (_, port) =>
+      analogInputs: Array.from({ length: 32 }, (_, port) =>
         port % 16 < 8
           ? {
               port,
-              terminal_configs: ["RSE", "NRSE", "Diff"],
-              default_terminal_config: "Diff",
+              terminalConfigs: ["RSE", "NRSE", "Diff"],
+              defaultTerminalConfig: "Diff",
               negative: port + 8,
             }
           : {
               port,
-              terminal_configs: ["RSE", "NRSE"],
-              default_terminal_config: "RSE",
+              terminalConfigs: ["RSE", "NRSE"],
+              defaultTerminalConfig: "RSE",
             },
       ),
-      analog_outputs: [0, 1, 2, 3].map((port) => ({ port })),
-      counter_inputs: [0, 1, 2, 3].map((port) => ({ port })),
-      digital_ports: [
+      analogOutputs: [0, 1, 2, 3].map((port) => ({ port })),
+      counterInputs: [0, 1, 2, 3].map((port) => ({ port })),
+      digitalPorts: [
         { port: 0, lines: 32, input: true, output: true },
         { port: 1, lines: 8, input: true, output: true },
         { port: 2, lines: 8, input: true, output: true },
       ],
       terminals: Array.from({ length: 16 }, (_, i) => `PFI${i}`),
-      ai_max_single_channel_rate: 500_000,
-      ai_max_multi_channel_rate: 500_000,
+      aiMaxSingleChannelRate: 500_000,
+      aiMaxMultiChannelRate: 500_000,
     },
   },
 };
 
 /** A LabJack T7 on USB that nobody has configured yet. */
 export const LABJACK_T7: SimulatedDevice = {
-  key: "470018422",
+  type: "labjack",
+  key: "7a3e5b10-2c4d-4f8e-b6a1-470018422000",
   name: "LJM_dtT7-8422",
-  make: "LabJack",
-  model: "LJM_dtT7",
-  location: "LJM_ctUSB",
-  properties: { identifier: "" },
+  record: {
+    serial: 470018422,
+    model: "t7",
+    connection: "LJM_ctUSB",
+    ports: { model: "t7" },
+  },
 };
 
 /** A Modbus TCP server connected by hand. */
 export const MODBUS_PLC: SimulatedDevice = {
+  type: "modbus",
   key: "5b0f2d7e-6a1c-4f43-9a2e-1d6b8c4f9e21",
   name: "Pump skid PLC",
-  make: "Modbus",
-  model: "Modbus",
-  location: "192.168.1.20:502",
-  configured: true,
   message: "Device connected",
-  properties: {
-    connection: {
-      host: "192.168.1.20",
-      port: 502,
-      swap_bytes: false,
-      swap_words: false,
-    },
-    read: { index: 0, channels: {} },
-    write: { channels: {} },
+  record: {
+    connection: { transport: "tcp", address: { host: "192.168.1.20", port: 502 } },
   },
 };
 
 interface Entry {
   name: string;
-  pdo_index: number;
+  pdoIndex: number;
   index: number;
-  sub_index: number;
-  bit_length: number;
-  data_type: string;
+  subIndex: number;
+  bitLength: number;
+  dataType: string;
 }
 
 const entry = (
-  pdo_index: number,
+  pdoIndex: number,
   index: number,
-  sub_index: number,
+  subIndex: number,
   name: string,
-  data_type: string,
-  bit_length: number,
-): Entry => ({ name, pdo_index, index, sub_index, bit_length, data_type });
+  dataType: string,
+  bitLength: number,
+): Entry => ({ name, pdoIndex, index, subIndex, bitLength, dataType });
 
 /** The input entries of one EL3102 channel in its standard PDOs. */
 const el3102Standard = (status: number, compact: number, index: number): Entry[] => [
@@ -124,28 +143,18 @@ const el3102Standard = (status: number, compact: number, index: number): Entry[]
 
 /**
  * An EL3102 module that the Driver found on the en5 port but nobody has configured yet,
- * with the properties SOEM discovery writes from the ESI catalog.
+ * with the PDOs SOEM discovery reads from the ESI catalog.
  */
-export const EL3102: SimulatedDevice = {
-  key: "ethercat_en5_2_203305042_2",
+export const EL3102 = {
+  type: "ethercat",
+  key: "0e5c7d21-3b4a-4c8d-9f10-203305042002",
   name: "EL3102",
-  make: "ethercat",
-  model: "slave",
-  location: "en5.Slot 2",
+  network: "en5",
   message: "Discovered (28 inputs, 0 outputs)",
-  properties: {
-    vendor_id: 2,
-    product_code: 0x0c1e3052,
+  record: {
+    vendorId: 2,
+    productCode: 0x0c1e3052,
     revision: 0x00140000,
-    serial: 0,
-    name: "EL3102",
-    network: "en5",
-    network_name: "en5",
-    position: 2,
-    input_bits: 48,
-    output_bits: 0,
-    pdo_order_reliable: true,
-    enabled: true,
     pdos: {
       inputs: [
         entry(0x1a00, 0x3101, 0x01, "Status", "uint8", 8),
@@ -162,7 +171,7 @@ export const EL3102: SimulatedDevice = {
       outputs: [],
     },
   },
-};
+} satisfies SimulatedDevice;
 
 /** The output entry of one EL2004 channel, in its standard PDO. */
 const el2004Output = (channel: number): Entry =>
@@ -170,43 +179,28 @@ const el2004Output = (channel: number): Entry =>
 
 /**
  * An EL2004 digital output module that the Driver found on the en5 port, after the
- * EL3102, with the properties SOEM discovery writes from the ESI catalog.
+ * EL3102, with the PDOs SOEM discovery reads from the ESI catalog.
  */
-export const EL2004: SimulatedDevice = {
-  key: "ethercat_en5_2_131346514_3",
+export const EL2004 = {
+  type: "ethercat",
+  key: "6f2a9b43-1d5e-4a7c-8b20-131346514003",
   name: "EL2004",
-  make: "ethercat",
-  model: "slave",
-  location: "en5.Slot 3",
+  network: "en5",
   message: "Discovered (0 inputs, 4 outputs)",
-  properties: {
-    vendor_id: 2,
-    product_code: 0x07d43052,
+  record: {
+    vendorId: 2,
+    productCode: 0x07d43052,
     revision: 0x00110000,
-    serial: 0,
-    name: "EL2004",
-    network: "en5",
-    network_name: "en5",
-    position: 3,
-    input_bits: 0,
-    output_bits: 4,
-    pdo_order_reliable: true,
-    enabled: true,
     pdos: { inputs: [], outputs: [0, 1, 2, 3].map(el2004Output) },
   },
-};
+} satisfies SimulatedDevice;
 
 /** configured returns the device as a user leaves it after configuring it. */
 export const configured = (
   dev: SimulatedDevice,
   name: string,
   identifier: string,
-): SimulatedDevice => ({
-  ...dev,
-  name,
-  configured: true,
-  properties: { ...dev.properties, identifier },
-});
+): SimulatedDevice => ({ ...dev, name, identifier });
 
 /** rackStatus returns the status a Driver writes for its rack while it runs. */
 export const rackStatus = ({ key, name }: { key: rack.Key; name: string }) => ({
@@ -217,18 +211,80 @@ export const rackStatus = ({ key, name }: { key: rack.Key; name: string }) => ({
   details: { running: true },
 });
 
-/** deviceStatus returns the status a Driver on `rackKey` writes for a found device. */
-export const deviceStatus = (
+/**
+ * niDeviceStatus returns the status a Driver on `rackKey` writes for an NI device it
+ * found.
+ */
+export const niDeviceStatus = (
   rackKey: rack.Key,
-  { key, name }: { key: string; name: string },
-  message = "Device present",
+  { key, name }: { key: ni.device.Key; name: string },
 ) => ({
-  owner: device.resourceID(key),
+  owner: ni.device.resourceID(key),
   name,
   variant: "success" as const,
-  message,
-  details: { rack: rackKey, connected: true },
+  message: "Device present",
+  details: { rack: rackKey, device: key, connected: true },
 });
+
+/**
+ * createDevice creates `dev` on `rackKey`, under the EtherCAT master of `masters` for
+ * its network, and writes the status a Driver writes for a found device.
+ */
+const createDevice = async (
+  client: Synnax,
+  rackKey: rack.Key,
+  masters: Map<string, ethercat.master.Key>,
+  dev: SimulatedDevice,
+): Promise<void> => {
+  const { key, name, identifier = "", message = "Device present" } = dev;
+  const base = { rack: rackKey, key, name };
+  let owner: resource.ID;
+  let field: string;
+  switch (dev.type) {
+    case "ni":
+      await client.ni.devices.create({ ...dev.record, ...base, identifier });
+      owner = ni.device.resourceID(key);
+      field = "device";
+      break;
+    case "labjack":
+      await client.labjack.devices.create({ ...dev.record, ...base, identifier });
+      owner = labjack.device.resourceID(key);
+      field = "device";
+      break;
+    case "modbus":
+      await client.modbus.servers.create({ ...dev.record, ...base });
+      owner = modbus.server.resourceID(key);
+      field = "server";
+      break;
+    case "ethercat": {
+      let master = masters.get(dev.network);
+      if (master == null) {
+        ({ key: master } = await client.ethercat.masters.create({
+          rack: rackKey,
+          name: dev.network,
+          interface: dev.network,
+        }));
+        masters.set(dev.network, master);
+      }
+      await client.ethercat.slaves.create({
+        ...dev.record,
+        ...base,
+        identifier,
+        master,
+      });
+      owner = ethercat.slave.resourceID(key);
+      field = "slave";
+      break;
+    }
+  }
+  await client.statuses.set({
+    owner,
+    name,
+    variant: "success",
+    message,
+    details: { rack: rackKey, [field]: key, connected: true },
+  });
+};
 
 /**
  * taskStatus returns the status a Driver on `rackKey` writes once it starts or stops
@@ -304,14 +360,8 @@ export const simulatedDriver = async ({
       })),
     );
 
-  if (devices.length > 0)
-    await client.devices.create(
-      devices.map(({ message, ...dev }) => ({
-        ...dev,
-        rack: embedded.key,
-        status: deviceStatus(embedded.key, dev, message),
-      })),
-    );
+  const masters = new Map<string, ethercat.master.Key>();
+  for (const dev of devices) await createDevice(client, embedded.key, masters, dev);
 
   const streamer = await client.openStreamer([task.COMMAND_CHANNEL_NAME]);
   const answer = (async () => {

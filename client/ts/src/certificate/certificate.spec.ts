@@ -11,8 +11,8 @@ import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { certificate } from "@/certificate";
-import { device } from "@/device";
 import { NotFoundError, PathError, ValidationError } from "@/index";
+import { mqtt } from "@/mqtt";
 import { query } from "@/query";
 import { rack } from "@/rack";
 import {
@@ -193,25 +193,25 @@ describe("Certificate", () => {
         source: "stored",
         pem: PEM,
       });
-      const r = await client.racks.create({ name: "Uses" });
-      const dev = await client.devices.create({
-        key: id.create(),
+      const r = await client.racks.create({ name: "Uses", integrations: ["mqtt"] });
+      const broker = await client.mqtt.brokers.create({
         rack: r.key,
-        location: "opc.tcp://localhost:4840",
-        make: "opc",
-        model: "OPC UA",
-        name: "Uses server",
-        properties: { connection: { server_certificate: c.key } },
+        name: "Uses broker",
+        address: { host: "mqtt.example.com" },
+        transport: {
+          type: "tls",
+          serverTrust: { type: "certificate_authority", certificate: c.key },
+        },
       });
       const withUses = await client.certificates.retrieve({
         key: c.key,
         includeUses: true,
       });
-      expect(withUses.uses).toEqual([device.resourceID(dev.key)]);
+      expect(withUses.uses).toEqual([mqtt.broker.resourceID(broker.key)]);
       const cached = client.certificates.watch(c.key).getCached();
       assert(query.isLive(cached));
       expect(cached.uses).toBeUndefined();
-      await client.devices.delete(dev.key);
+      await client.mqtt.brokers.delete(broker.key);
       const after = await client.certificates.retrieve({
         key: c.key,
         includeUses: true,

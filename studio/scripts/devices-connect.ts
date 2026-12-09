@@ -75,7 +75,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.press("ControlOrMeta+a");
     await session.type(NI_DAQ.name);
     await session.hold(500);
-    await enterIdentifier(session, form, String(NI_DAQ.properties.identifier));
+    await enterIdentifier(session, form, NI_DAQ.identifier ?? "");
     await session.hold(600);
     await capture.clickButton(session, "Save");
     await session.waitFor(modal.getByText("Configured", { exact: true }));

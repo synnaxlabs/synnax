@@ -38,9 +38,8 @@ const rackOf = (ids: resource.ID[]): resource.ID | undefined =>
 
 /**
  * Returns whether {@link Client.moveRequests} can move the resources under the
- * destination. A resource under a rack stays under that rack, and a device under
- * another device stays there. Any other pinned type goes only into a group with no rack
- * or project above it.
+ * destination. A resource under a rack stays under that rack. A pinned type goes only
+ * into a group with no rack or project above it.
  */
 export const canMove = ({
   root,
@@ -52,10 +51,7 @@ export const canMove = ({
   const atTop = above.every((id) => id.type === "group" || resource.idsEqual(id, root));
   const rack = rackOf(above);
   return moved.every(({ id, ancestors }) => {
-    // A device is the one pinned type with a holder: its parent device or its rack.
-    if (id.type === "device") {
-      if (ancestors[0]?.type === "device") return false;
-    } else if (isMember(id.type) && MEMBER_RULES[id.type].pinned) return atTop;
+    if (isMember(id.type) && MEMBER_RULES[id.type].pinned) return atTop;
     const from = rackOf(ancestors);
     return from == null || rack == null ? from === rack : resource.idsEqual(from, rack);
   });

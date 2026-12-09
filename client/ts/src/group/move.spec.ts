@@ -9,7 +9,6 @@
 
 import { describe, expect, it } from "vitest";
 
-import { device } from "@/device";
 import { group } from "@/group";
 import { project } from "@/project";
 import { rack } from "@/rack";
@@ -21,7 +20,7 @@ describe("canMove", () => {
 
   it("should move a rack or project only into a group at the top", () => {
     const cases: [resource.ID, resource.ID, resource.ID][] = [
-      [rack.resourceID(2), device.TYPE_RESOURCE_ID, rack.resourceID(1)],
+      [rack.resourceID(2), rack.TYPE_RESOURCE_ID, rack.resourceID(1)],
       [project.resourceID("b"), project.TYPE_RESOURCE_ID, project.resourceID("a")],
     ];
     for (const [id, root, holder] of cases) {
@@ -33,24 +32,19 @@ describe("canMove", () => {
     }
   });
 
-  describe("device", () => {
-    const root = device.TYPE_RESOURCE_ID;
+  describe("under a rack", () => {
+    const root = rack.TYPE_RESOURCE_ID;
     const canMove = (from: resource.ID[], to: resource.ID[]): boolean =>
       group.canMove({
         root,
         destination,
         ancestors: [...to, root],
-        moved: [{ id: device.resourceID("d"), ancestors: [...from, root] }],
+        moved: [{ id: group.resourceID("m"), ancestors: [...from, root] }],
       });
 
-    it("should keep a device under its rack", () => {
+    it("should keep a group under its rack", () => {
       expect(canMove([rack.resourceID(1)], [rack.resourceID(1)])).toBe(true);
       expect(canMove([rack.resourceID(1)], [rack.resourceID(2)])).toBe(false);
-    });
-
-    it("should keep a device held by another device in place", () => {
-      const from = [device.resourceID("p"), rack.resourceID(1)];
-      expect(canMove(from, [rack.resourceID(1)])).toBe(false);
     });
   });
 
