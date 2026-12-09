@@ -10,7 +10,6 @@
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { id } from "@synnaxlabs/x";
 
-import { Device } from "@/feature/modbus/device";
 import {
   nextOpenChannel,
   READ_CHANNEL_SCHEMAS,
@@ -28,6 +27,17 @@ import {
 } from "@/feature/modbus/task/types";
 import type { Selector } from "@/platform/selector";
 import { Task } from "@/platform/task";
+
+// A typed server holds its connection, so every server is configured.
+const retrieveDevices: Task.CreateUseCreateParams["retrieveDevices"] = async (
+  client,
+  { rack, limit },
+) =>
+  (
+    await client.modbus.servers.retrieve(
+      rack == null ? { limit } : { where: { rack: { eq: rack } }, limit },
+    )
+  ).map(({ key }) => ({ key, configured: true }));
 
 export const getOpenReadChannel = (
   channels: ReadChannel[],
@@ -72,7 +82,7 @@ const getReadInitialValues: Task.GetInitialValues<ReadSchemas> = ({ deviceKey })
 
 export const useCreateRead = Task.createUseCreate({
   getInitialValues: getReadInitialValues,
-  deviceMake: Device.MAKE,
+  retrieveDevices,
 });
 
 export const ReadSelectable: Selector.Selectable = {
@@ -92,7 +102,7 @@ const getWriteInitialValues: Task.GetInitialValues<WriteSchemas> = ({ deviceKey 
 
 export const useCreateWrite = Task.createUseCreate({
   getInitialValues: getWriteInitialValues,
-  deviceMake: Device.MAKE,
+  retrieveDevices,
 });
 
 export const WriteSelectable: Selector.Selectable = {

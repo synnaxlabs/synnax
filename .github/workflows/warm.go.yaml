@@ -24,6 +24,7 @@ on:
       - freighter/go/**
       - gorp/**
       - x/go/**
+      - .github/scripts/go_shard_suites.sh
       - .github/scripts/pin_mtimes.py
       - .github/workflows/build.core.cross.yaml
       - .github/workflows/test.go.yaml

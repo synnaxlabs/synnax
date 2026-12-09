@@ -626,8 +626,8 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
         run: |
-          suites=$(go list -f "$SUITE" ./... |
-            awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
+          suites=$("$GITHUB_WORKSPACE/.github/scripts/go_shard_suites.sh" "$SHARD" \
+            "$SHARDS")
           read -ra flags <<< "$FLAGS"
           read -ra suites <<< "${suites//$'\n'/ }"
           go test "${flags[@]}" -timeout=30m "${suites[@]}"
@@ -642,9 +642,11 @@ jobs:
         run: go build ${{ runner.os != 'macOS' && '-race' || '' }} ./...
         working-directory: ${{ inputs.directory }}
 
-      # Each shard takes every nth suite in path order, which spreads the versions of
-      # one service across the shards. On Linux and Windows, one link per CPU of a --race
-      # --cover Core suite runs the runner out of memory.
+      # A run that restores a go test cache takes the suites of that cache's shard.
+      # Other runs restore the cache that only shard 1 saves, so each shard takes every
+      # nth suite in path order, and shard 1 builds most of the packages the others
+      # import. On Linux and Windows, one link per CPU of a --race --cover Core suite
+      # runs the runner out of memory.
       - name: Test
         if: ${{ !inputs.cached }}
         timeout-minutes: 150
@@ -658,9 +660,15 @@ jobs:
           REPORT: ginkgo.json
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
+          WARMED: ${{ inputs.warmed && runner.os == 'Linux' }}
         run: |
-          suites=$(go list -f "$SUITE" ./... |
-            awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
+          if [[ $WARMED == true ]]; then
+            suites=$("$GITHUB_WORKSPACE/.github/scripts/go_shard_suites.sh" "$SHARD" \
+              "$SHARDS")
+          else
+            suites=$(go list -f "$SUITE" ./... |
+              awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
+          fi
           read -ra flags <<< "$FLAGS"
           read -ra suites <<< "${suites//$'\n'/ }"
           if [[ $FILTERED == true ]]; then

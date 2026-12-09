@@ -60,6 +60,7 @@ import {
   answerCommandsUntil,
   awaitCommand,
   clickDeploy,
+  clickListButton,
   type CommandAnswer,
   deployAndAwaitTask,
   expectRedeployTooltip,
@@ -335,7 +336,7 @@ const createSampledRecord = (offset: number, value: object) => ({
 
 /** Clicks Add data. @returns queries scoped to the dialog. */
 const clickAddData = async () => {
-  fireEvent.click(await findListButton("Add data"));
+  await clickListButton("Add data");
   return within(await screen.findByRole("dialog"));
 };
 

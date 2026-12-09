@@ -754,20 +754,31 @@ var _ = Describe("Scan task", func() {
 			Expect(b.Format).To(Equal(payload.FormatText))
 		})
 
-		It("Should leave out the topics that do not fit in the answer",
+		// fillAnswer publishes retained topics whose shapes do not all fit in the
+		// answer of a browse.
+		fillAnswer := func() {
+			fields := make([]string, 256)
+			for i := range fields {
+				fields[i] = fmt.Sprintf(`"f%03d":"%s"`, i, strings.Repeat("x", 64))
+			}
+			body := "{" + strings.Join(fields, ",") + "}"
+			for i := range 60 {
+				broker.publish(fmt.Sprintf("plant/%02d", i), body, true)
+			}
+		}
+
+		It("Should answer once the answer is full and leave out what does not fit",
 			func(ctx SpecContext) {
-				fields := make([]string, 256)
-				for i := range fields {
-					fields[i] = fmt.Sprintf(`"f%03d":"%s"`, i, strings.Repeat("x", 64))
-				}
-				body := "{" + strings.Join(fields, ",") + "}"
-				for i := range 60 {
-					broker.publish(fmt.Sprintf("plant/%02d", i), body, true)
-				}
+				fillAnswer()
+				start := time.Now()
 				stat := browse(ctx, msgpack.EncodedJSON{
-					"filter": "plant/#", "duration": 3000,
+					"filter": "plant/#", "duration": 20000,
 				})
-				Expect(stat.Variant).To(Equal(status.VariantSuccess))
+				// A browse listens for at least 1 s before it ends early.
+				Expect(time.Since(start)).To(SatisfyAll(
+					BeNumerically(">=", time.Second),
+					BeNumerically("<", 10*time.Second),
+				))
 				Expect(stat.Details.Data["truncated"]).To(BeTrue())
 				Expect(stat.Details.Data["topics"]).To(
 					WithTransform(
@@ -775,6 +786,36 @@ var _ = Describe("Scan task", func() {
 						And(BeNumerically(">", 0), BeNumerically("<", 60)),
 					),
 				)
+			},
+		)
+
+		It("Should give the rate of a topic over the time that a browse listened",
+			func(ctx SpecContext) {
+				fillAnswer()
+				// The live topic sorts first, so the answer keeps it.
+				publishUntilDone(broker, "plant/!live", "ON")
+				start := time.Now()
+				stat := browse(ctx, msgpack.EncodedJSON{
+					"filter": "plant/#", "duration": 20000,
+				})
+				elapsed := time.Since(start)
+				var res struct {
+					Topics []struct {
+						Topic string  `json:"topic"`
+						Count int     `json:"count"`
+						Rate  float64 `json:"rate"`
+					} `json:"topics"`
+				}
+				Expect(stat.Details.Data.Unmarshal(&res)).To(Succeed())
+				Expect(res.Topics).ToNot(BeEmpty())
+				live := res.Topics[0]
+				Expect(live.Topic).To(Equal("plant/!live"))
+				Expect(live.Count).To(BeNumerically(">", 0))
+				// The browse listened for at least 1 s and at most elapsed.
+				Expect(live.Rate).To(SatisfyAll(
+					BeNumerically(">=", float64(live.Count)/elapsed.Seconds()),
+					BeNumerically("<=", float64(live.Count)),
+				))
 			},
 		)
 
@@ -1115,10 +1156,36 @@ var _ = Describe("Scan task", func() {
 			broker.publish("plant/a", "1", true)
 			broker.publish("plant/b", "2", true)
 			broker.publish("plant/c", "3", true)
-			stat := browse(ctx, msgpack.EncodedJSON{"duration": 200, "limit": 2})
+			start := time.Now()
+			stat := browse(ctx, msgpack.EncodedJSON{"duration": 20000, "limit": 2})
+			Expect(time.Since(start)).To(BeNumerically("<", 10*time.Second))
 			Expect(stat.Details.Data).To(HaveKeyWithValue("truncated", true))
 			Expect(stat.Details.Data["topics"]).To(HaveLen(2))
 		})
+
+		It("Should listen for the whole duration when the answer is not full",
+			func(ctx SpecContext) {
+				broker.publish("plant/a", "1", true)
+				start := time.Now()
+				stat := browse(ctx, msgpack.EncodedJSON{"duration": 1500})
+				Expect(time.Since(start)).To(BeNumerically(">=", 1500*time.Millisecond))
+				Expect(stat.Details.Data).To(HaveKeyWithValue("truncated", false))
+				Expect(stat.Details.Data["topics"]).To(HaveLen(1))
+			},
+		)
+
+		It("Should listen for the whole of a duration under 1 s when the list is full",
+			func(ctx SpecContext) {
+				broker.publish("plant/a", "1", true)
+				broker.publish("plant/b", "2", true)
+				broker.publish("plant/c", "3", true)
+				start := time.Now()
+				stat := browse(ctx, msgpack.EncodedJSON{"duration": 500, "limit": 2})
+				Expect(time.Since(start)).To(BeNumerically(">=", 500*time.Millisecond))
+				Expect(stat.Details.Data).To(HaveKeyWithValue("truncated", true))
+				Expect(stat.Details.Data["topics"]).To(HaveLen(2))
+			},
+		)
 
 		It("Should cut a long payload and leave out one that is not text",
 			func(ctx SpecContext) {
