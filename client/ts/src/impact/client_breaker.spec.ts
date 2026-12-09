@@ -18,7 +18,7 @@ import { Transport } from "@/transport";
 // A transport registers the decoders of every error the Core sends.
 beforeAll(
   () =>
-    new Transport({ url: new url.URL({ host: "localhost", port: 1 }), secure: false }),
+    new Transport({ url: new url.URL({ host: "localhost", port: 1 }), insecure: true }),
 );
 
 interface Sent {
