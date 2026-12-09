@@ -245,6 +245,7 @@ WriteConfig struct extends PersistConfig {
 
     @doc value "carries the configuration fields shared by hardware control tasks."
     @pb omit
+    @ts omit
 }
 
 ScanConfig struct extends KeyedConfig {

@@ -17,7 +17,6 @@ import "schemas/x/patch"
 @go output  "core/pkg/service/legacy/device"
 @pb
 @py output  "client/py/synnax/device"
-@ts output  "client/ts/src/device"
 
 Key = string {
     @cpp include "client/cpp/device/key.h"
@@ -100,11 +99,10 @@ Device struct<
         """
     }
     properties Properties {
-        @doc value        """
+        @doc value """
             contains device-specific configuration properties stored as JSON. Structure
             varies by device make and model.
         """
-        @ts preserve_case
     }
     status     Status?    {
         @doc value  "is the current operational status of the device."
@@ -157,7 +155,7 @@ Device struct<
     }
 
     @create
-    @doc value         """
+    @doc value     """
         is a physical piece of hardware connected to Synnax through the Driver system.
         Devices represent external equipment like LabJack, National Instruments, OPC UA
         servers, or Modbus devices.
@@ -165,9 +163,8 @@ Device struct<
     @go entry
     @go marshal
     @go migrate
-    @resource type     "device"
+    @resource type "device"
     @retrieve
-    @ts concrete_types
 }
 
 Where filter Device {
