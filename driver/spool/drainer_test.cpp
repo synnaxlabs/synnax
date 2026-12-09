@@ -257,6 +257,56 @@ TEST_F(DrainerTest, SetsAsideABadSegment) {
     ASSERT_TRUE(this->spool->segments().empty());
 }
 
+/// @brief it should report a damaged tail that it finds in a segment that a failed
+/// writer left without a close record.
+TEST_F(DrainerTest, ReportsADamagedTailItFindsWhileItRuns) {
+    const auto failing = std::make_shared<std::atomic<bool>>(false);
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        Spool::open({
+            .dir = this->dir,
+            .on_sync = [failing](const x::errors::Error &err) {
+                if (failing->load())
+                    return x::errors::Error("test.disk", "disk failed");
+                return err;
+            },
+        })
+    );
+    {
+        const auto writer = ASSERT_NIL_P(
+            this->spool->open_writer(this->header(this->cluster))
+        );
+        x::telem::Frame fr;
+        fr.emplace(this->index.key, x::telem::Series(x::telem::TimeStamp::now()));
+        fr.emplace(this->data.key, x::telem::Series(1.5f));
+        ASSERT_NIL(writer->write(fr));
+        *failing = true;
+        ASSERT_TRUE(static_cast<bool>(writer->close()));
+        *failing = false;
+    }
+    const auto key = this->spool->segments().at(0);
+    {
+        std::ofstream file(
+            this->dir / (std::to_string(key) + ".seg"),
+            std::ios::binary | std::ios::app
+        );
+        file.write("\x40\x00\x00", 3);
+    }
+    auto reported = std::make_shared<std::atomic<bool>>(false);
+    const Drainer drainer({
+        .spool = this->spool,
+        .client = this->client,
+        .cluster = this->cluster,
+        .poll_interval = x::telem::MILLISECOND * 5,
+        .on_loss = [reported](const Losses &, const std::vector<BadSegment> &) {
+            reported->store(true);
+        },
+    });
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(this->spool->cut(), 3);
+    ASSERT_EVENTUALLY_TRUE(reported->load());
+}
+
 /// @brief it should drop and count a frame with no timestamp, since the Core cannot
 /// place it.
 TEST_F(DrainerTest, CountsAFrameWithNoTimestamp) {
