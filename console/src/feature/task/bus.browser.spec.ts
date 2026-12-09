@@ -34,6 +34,7 @@ import {
 import type { Task } from "@/platform/task";
 import {
   awaitEditableForm,
+  clickListButton,
   deployAndAwaitTask,
   expectRedeployTooltip,
   findDetailsButton,
@@ -133,7 +134,7 @@ describe.each(MAKES)("$name read task form", ({ task, channels, createDevice }) 
 
   it("should add an entry that reads a message of an ICD named after the device", async () => {
     const { dev, key } = await renderRead();
-    fireEvent.click(await findListButton("Add entry"));
+    await clickListButton("Add entry");
     await screen.findByRole("treeitem", { name: new RegExp(dev.name) });
     const { config } = await waitFor(async () => {
       const tsk = await client.tasks.retrieve({ key, schemas: READ_SCHEMAS });
@@ -249,7 +250,7 @@ describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice
 
   /** Adds a target in the form and waits for the tree to show it. */
   const addTarget = async () => {
-    fireEvent.click(await findListButton("Add target"));
+    await clickListButton("Add target");
     await screen.findByRole("treeitem", { name: /^BINARY\s*Message 1/ });
   };
 

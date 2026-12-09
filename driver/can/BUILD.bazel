@@ -1,0 +1,227 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "frame",
+    srcs = ["frame.cpp"],
+    hdrs = ["frame.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp/can",
+        "//client/cpp/icd",
+        "//driver/bus:device",
+        "//driver/bus:sender",
+        "//driver/errors",
+        "//x/cpp/errors",
+    ],
+)
+
+cc_test(
+    name = "frame_test",
+    size = "small",
+    srcs = ["frame_test.cpp"],
+    deps = [
+        ":frame",
+        ":testutil",
+        "//client/cpp/can",
+        "//client/cpp/icd",
+        "//driver/bus:device",
+        "//driver/errors",
+        "//x/cpp/errors",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "link",
+    srcs = ["link.cpp"],
+    hdrs = ["link.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":frame",
+        "//client/cpp/can",
+        "//driver/transport",
+        "//x/cpp/errors",
+    ],
+)
+
+cc_test(
+    name = "link_test",
+    size = "small",
+    srcs = ["link_test.cpp"],
+    deps = [
+        ":link",
+        "//client/cpp/can",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "socketcan",
+    srcs = ["socketcan_linux.cpp"],
+    hdrs = ["socketcan.h"],
+    target_compatible_with = ["@platforms//os:linux"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":frame",
+        ":link",
+        "//client/cpp/can",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_test(
+    name = "socketcan_test",
+    size = "small",
+    srcs = ["socketcan_test.cpp"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        ":frame",
+        ":link",
+        ":socketcan",
+        "//client/cpp/can",
+        "//client/cpp/icd",
+        "//driver/transport",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "tasks",
+    srcs = [
+        "factory.cpp",
+        "read_task.cpp",
+    ],
+    hdrs = [
+        "can.h",
+        "tasks.h",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":frame",
+        "//client/cpp/bus",
+        "//client/cpp/can",
+        "//client/cpp/channel",
+        "//client/cpp/framer",
+        "//client/cpp/icd",
+        "//client/cpp/task",
+        "//driver/bus:device",
+        "//driver/bus:factory",
+        "//driver/bus:receiver",
+        "//driver/common",
+        "//driver/errors",
+        "//driver/icd",
+        "//driver/icd:retrieve",
+        "//driver/task",
+        "//driver/transport",
+        "//x/cpp/breaker",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_library(
+    name = "testutil",
+    testonly = True,
+    hdrs = ["testutil.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":frame",
+        ":tasks",
+        "//client/cpp/can",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_test(
+    name = "tasks_test",
+    size = "small",
+    srcs = ["tasks_test.cpp"],
+    deps = [
+        ":frame",
+        ":link",
+        ":tasks",
+        ":testutil",
+        "//client/cpp/can",
+        "//client/cpp/channel",
+        "//client/cpp/icd",
+        "//client/cpp/task",
+        "//driver/common",
+        "//driver/icd",
+        "//driver/pipeline/testutil",
+        "//driver/task",
+        "//driver/transport",
+        "//x/cpp/breaker",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "sender_test",
+    size = "small",
+    srcs = ["sender_test.cpp"],
+    deps = [
+        ":frame",
+        ":testutil",
+        "//client/cpp/bus",
+        "//client/cpp/channel",
+        "//client/cpp/icd",
+        "//driver/bus:sender",
+        "//driver/errors",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/payload",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "configure_test",
+    srcs = ["configure_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":frame",
+        ":tasks",
+        ":testutil",
+        "//client/cpp/bus",
+        "//client/cpp/can",
+        "//client/cpp/channel",
+        "//client/cpp/device",
+        "//client/cpp/icd",
+        "//client/cpp/task",
+        "//client/cpp/testutil",
+        "//driver/task",
+        "//x/cpp/breaker",
+        "//x/cpp/payload",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)

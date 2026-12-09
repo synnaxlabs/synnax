@@ -11,6 +11,7 @@ import type { channel, ethercat, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { strings } from "@synnaxlabs/x";
 
+import { CAN } from "@/feature/can";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -40,6 +41,7 @@ export const INTEGRATIONS: Task.Integration[] = [
   Serial.Task.INTEGRATION,
   TCP.Task.INTEGRATION,
   UDP.Task.INTEGRATION,
+  CAN.Task.INTEGRATION,
 ];
 
 const PLOT_CHANNELS: Record<string, Task.PlotChannels> = Object.fromEntries(

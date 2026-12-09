@@ -99,8 +99,8 @@ struct CodecFlags {
     bool equal_alignments = true;
     /// @brief whether every alignment is zero, so the frame stores none.
     bool zero_alignments = true;
-    /// @brief whether each series carries an alignment multiple. The codec does not
-    /// support multiples, so decode rejects frames that set this flag.
+    /// @brief whether each series carries its alignment multiple after its alignment.
+    /// Set only when a series has a multiple above one.
     bool multiples_present = false;
     /// @brief whether the extension flags follow the sequence number.
     bool extended = false;
@@ -200,8 +200,8 @@ public:
         channel_client(std::move(channel_client)) {}
 
     /// @brief updates the codec to use the given channels. An empty list leaves the
-    /// codec unchanged. If the channels do not exist, the codec will return a
-    /// query::NOT_FOUND error.
+    /// codec unchanged. If the channels do not exist, the codec will return an
+    /// x::errors::NOT_FOUND error.
     /// @param canceler ends the channel retrieve from another thread, which then
     /// returns x::errors::CANCELLED. Null means the update cannot be cancelled.
     x::errors::Error update(
@@ -212,7 +212,7 @@ public:
     /// @brief Encodes a frame into a byte array
     /// @param frame The frame to encode
     /// @param output The byte array to encode the frame into.
-    /// @return The encoded frame as a byte vector
+    /// @returns an error if the frame cannot be encoded.
     x::errors::Error encode(const x::telem::Frame &frame, std::vector<uint8_t> &output);
 
     /// @brief Decodes a frame from a byte vector.
@@ -254,9 +254,8 @@ private:
 };
 
 /// @brief used to stream frames of telemetry from a set of channels in real-time.
-/// Streamer cannot be constructed directly, and should instead be opened using the
-/// FrameClient.
-/// @see FrameClient
+/// Streamer cannot be constructed directly, and should instead be opened with
+/// Client::open_streamer().
 ///
 /// @note read() and set_channels() can be called concurrently with one another, but
 /// they cannot be called concurrently with close() or with themselves.
@@ -287,16 +286,15 @@ public:
 
     /// @brief closes the streamer and releases any resources associated with it. If
     /// any errors occurred during the stream, they will be returned. A streamer
-    /// MUST be closed after use, or the caller risks leaking resources. Calling any
-    /// method on a closed streamer will throw a runtime_error.
+    /// MUST be closed after use, or the caller risks leaking resources.
     /// @returns an error. error.ok() will be false if the streamer accumulated an
     /// error during operation.
     /// @note close() is not safe to call concurrently with itself or any other
     /// streamer methods.
     [[nodiscard]] x::errors::Error close() const;
 
-    /// @brief closes the sending end of the streamer. Subsequence calls to
-    /// receive() will exhaust the stream and eventually return an EOF.
+    /// @brief closes the sending end of the streamer. Later calls to read() drain the
+    /// stream and then return EOF.
     /// @note close_send() is safe to call concurrently with read(), but not with
     /// any other DB methods.
     void close_send() const;
@@ -359,9 +357,9 @@ struct WriterConfig {
 
     /// @brief sets whether the writer is configured to persist data, stream it, or
     /// both. Options are:
-    ///     - WriterPersistStream: persist data and stream it.
-    ///     - WriterPersistOnly: persist data only.
-    ///     - WriterStreamOnly: stream data only.
+    ///     - PersistStream: persist data and stream it.
+    ///     - PersistOnly: persist data only.
+    ///     - StreamOnly: stream data only.
     WriterMode mode = PersistStream;
 
     /// @brief sets whether auto commit is enabled for the writer. If true, samples
@@ -416,7 +414,7 @@ struct CommitResult {
 
 /// @brief used to write a new domain of telemetry frames to a set of channels in
 /// time order. Writer cannot be constructed directly, and should instead be opened
-/// using the FrameClient.
+/// with Client::open_writer().
 ///
 /// @note The writer uses a streaming protocol heavily optimized for performance.
 /// This comes at the cost of higher complexity.
@@ -441,21 +439,21 @@ public:
     /// For more information, see
     /// https://docs.synnaxlabs.com/reference/client/write-data.
     ///
-    /// @returns false if an error occurred in the write pipeline. After an error
-    /// occurs, the caller must acknowledge the error by calling error() or close() on
-    /// the writer.
+    /// @returns an error if the write failed. A write is asynchronous, so a failure
+    /// in the Core surfaces on a later call. After an error, every later call returns
+    /// it, and the caller must close the writer.
     x::errors::Error write(const x::telem::Frame &fr);
 
     /// @brief changes the authority of all channels in the writer to the given
     /// authority level.
-    /// @returns true if the authority was set successfully.
+    /// @returns an error if the authority could not be set.
     /// @param auth the authority level to set all channels to.
     [[nodiscard]] x::errors::Error set_authority(const x::control::Authority &auth);
 
     /// @brief changes the authority of the given channel to the given authority
     /// level. This does not affect the authority levels of any other channels in
     /// the writer.
-    /// @returns true if the authority was set successfully.
+    /// @returns an error if the authority could not be set.
     /// @param key the channel to set the authority of.
     /// @param authority the authority level to set the channel to.
     [[nodiscard]] x::errors::Error
@@ -463,7 +461,7 @@ public:
 
     /// @brief changes the authority of the given channels to the given authority
     /// levels.
-    /// @returns true if the authority was set successfully.
+    /// @returns an error if the authority could not be set.
     /// @param keys the channels to set the authority of.
     /// @param authorities the authority levels to set the channels to.
     /// @param ack if true, waits for server acknowledgment. If false, sends
@@ -489,7 +487,8 @@ public:
 
     /// @brief closes the writer and releases any resources associated with it. A
     /// writer MUST be closed after use, or the caller risks leaking resources.
-    /// Calling any method on a closed writer will throw a runtime_error.
+    /// Later calls to write, commit, and set_authority return the close error, or
+    /// WRITER_CLOSED. A second close returns the close error, or nil.
     [[nodiscard]] x::errors::Error close();
 
 private:

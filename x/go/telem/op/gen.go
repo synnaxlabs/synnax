@@ -186,13 +186,10 @@ func {{.Name}}{{$.Type.Name}}(input telem.Series, prevCount int64, {{if eq .Name
 	{{end}}
 	return count
 	{{else if eq .Name "Min"}}
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](output.Data)
 
-	// Find minimum in new input samples
 	newMin := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] < newMin {
@@ -200,25 +197,16 @@ func {{.Name}}{{$.Type.Name}}(input telem.Series, prevCount int64, {{if eq .Name
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMin < outData[0] {
 		outData[0] = newMin
-	} else {
-		// Compare with previous minimum
-		if newMin < outData[0] {
-			outData[0] = newMin
-		}
 	}
 
 	return prevCount + inputLen
 	{{else if eq .Name "Max"}}
-	// Check if we're starting fresh (either no previous samples or output was reset)
-	outputLen := output.Len()
-	freshStart := prevCount == 0 || outputLen == 0
+	freshStart := prevCount == 0 || output.Len() == 0
 	*output = output.Resized(1)
 	outData := unsafe.CastSlice[uint8, {{$.Type.GoType}}](output.Data)
 
-	// Find maximum in new input samples
 	newMax := inData[0]
 	for i := int64(1); i < inputLen; i++ {
 		if inData[i] > newMax {
@@ -226,14 +214,8 @@ func {{.Name}}{{$.Type.Name}}(input telem.Series, prevCount int64, {{if eq .Name
 		}
 	}
 
-	if freshStart {
-		// Fresh start
+	if freshStart || newMax > outData[0] {
 		outData[0] = newMax
-	} else {
-		// Compare with previous maximum
-		if newMax > outData[0] {
-			outData[0] = newMax
-		}
 	}
 
 	return prevCount + inputLen
@@ -534,7 +516,6 @@ func main() {
 	var buf strings.Builder
 	buf.WriteString(headerTemplate)
 
-	// Generate regular operations for all types
 	for _, typ := range types {
 		lo.Must0(tmpl.Execute(&buf, map[string]any{
 			"Type":       typ,
@@ -545,12 +526,10 @@ func main() {
 	// Generate modulo operations - integer types use %, float types use math.Mod
 	for _, typ := range types {
 		if typ.IsFloat {
-			// Float types use math.Mod
 			lo.Must0(floatModuloTmpl.Execute(&buf, map[string]any{
 				"Type": typ,
 			}))
 		} else {
-			// Integer types use %
 			lo.Must0(tmpl.Execute(&buf, map[string]any{
 				"Type":       typ,
 				"Operations": []Operation{moduloIntOp},
@@ -585,7 +564,6 @@ func main() {
 		}
 	}
 
-	// Generate reduction operations for all types
 	for _, typ := range types {
 		lo.Must0(reductionTmpl.Execute(&buf, map[string]any{
 			"Type":       typ,
@@ -593,14 +571,12 @@ func main() {
 		}))
 	}
 
-	// Generate derivative operations for all types
 	for _, typ := range types {
 		lo.Must0(derivativeTmpl.Execute(&buf, map[string]any{
 			"Type": typ,
 		}))
 	}
 
-	// Generate scalar arithmetic operations for all types
 	for _, typ := range types {
 		lo.Must0(scalarArithTmpl.Execute(&buf, map[string]any{
 			"Type":       typ,
@@ -608,7 +584,6 @@ func main() {
 		}))
 	}
 
-	// Generate reverse scalar arithmetic operations for all types
 	for _, typ := range types {
 		lo.Must0(reverseScalarArithTmpl.Execute(&buf, map[string]any{
 			"Type":       typ,
@@ -643,7 +618,6 @@ func main() {
 		}
 	}
 
-	// Generate scalar comparison operations for all types
 	for _, typ := range types {
 		lo.Must0(scalarCompTmpl.Execute(&buf, map[string]any{
 			"Type":       typ,

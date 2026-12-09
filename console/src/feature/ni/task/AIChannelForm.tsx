@@ -20,7 +20,7 @@ import { CustomScaleSection } from "@/feature/ni/task/CustomScaleForm";
 import { MinMaxValueFields } from "@/feature/ni/task/MinMaxValueFields";
 import { PortField } from "@/feature/ni/task/PortField";
 import { accepts, ANALOG_INPUT } from "@/feature/ni/task/ports";
-import { aiRangeUnits } from "@/feature/ni/task/rangeUnits";
+import { aiDeviceRanges, aiRangeUnits } from "@/feature/ni/task/rangeUnits";
 import {
   channelTypeItems,
   SelectAIChannelTypeField,
@@ -317,8 +317,13 @@ const TemperatureUnitsField = Form.buildSelectField<TemperatureUnits>({
   },
 });
 
+interface RangeSectionProps {
+  path: deep.Path<AIChannel>;
+  hardware?: ni.device.Hardware;
+}
+
 /** The Range section, or nothing for a channel type without a range. */
-const RangeSection = ({ path }: { path: deep.Path<AIChannel> }) => {
+const RangeSection = ({ path, hardware }: RangeSectionProps) => {
   const channel = Form.useFieldValue(path);
   if (!("range" in channel)) return null;
   return (
@@ -326,6 +331,7 @@ const RangeSection = ({ path }: { path: deep.Path<AIChannel> }) => {
       <MinMaxValueFields
         path={deep.variant(path, "type", channel.type)}
         {...aiRangeUnits(channel)}
+        ranges={aiDeviceRanges(channel, hardware)}
       />
     </Form.Section>
   );
@@ -398,7 +404,7 @@ const RTDTypeField = Form.buildSelectField<RTDType>({
 });
 
 const ZERO_CJCS: Record<CJCType, CJC> = {
-  built_in: { source: "built_in" },
+  builtin: { source: "builtin" },
   const_val: { source: "const_val", val: 0 },
   chan: { source: "chan", port: 0 },
 };
@@ -409,7 +415,7 @@ const SelectCJCSource = Form.buildSelectField<CJCType>({
     resourceName: "CJC source",
     children: (
       <>
-        <PSelect.Item itemKey="built_in">
+        <PSelect.Item itemKey="builtin">
           <Icon.Device />
           Built in
         </PSelect.Item>
@@ -1010,7 +1016,7 @@ export const AIChannelForm = ({ type, path, channelsPath }: AIChannelFormProps) 
         <TypeFields type={type} path={path} />
       </Form.Section>
       <CustomScaleSection path={path} />
-      <RangeSection path={path} />
+      <RangeSection path={path} hardware={device?.hardware} />
     </Form.Sections>
   );
 };

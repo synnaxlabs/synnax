@@ -15,9 +15,11 @@
 #include <string>
 #include <vector>
 
+#include "client/cpp/channel/channel.h"
+#include "client/cpp/ni/device/device.h"
 #include "client/cpp/ni/json.gen.h"
 #include "client/cpp/ni/types.gen.h"
-#include "client/cpp/synnax.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 
 #include "driver/ni/channel/scale.h"

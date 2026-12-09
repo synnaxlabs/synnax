@@ -14,6 +14,7 @@ import { Access, Panel as PPanel, Task as Base } from "@synnaxlabs/pluto";
 import { errors, unique } from "@synnaxlabs/x";
 import { cloneElement } from "react";
 
+import { CAN } from "@/feature/can";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -45,6 +46,7 @@ const FORMS: Task.Forms = {
   ...Serial.Task.FORMS,
   ...TCP.Task.FORMS,
   ...UDP.Task.FORMS,
+  ...CAN.Task.FORMS,
 };
 
 const Content: Panel.Content = () => {

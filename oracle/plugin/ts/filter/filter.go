@@ -162,22 +162,24 @@ type lineData struct {
 	Name string
 	// Check is the x/ts/src/filter function of a bare line, and empty for a typed line.
 	Check string
-	// Field is the record field a bare line reads.
-	Field string
-	// Optional is true when the record field can be absent, which no operator matches.
-	Optional bool
-	// Regex is true when the line's operator has a regex, which only the Core checks.
-	Regex bool
 	// Input is the Zod schema that reads the line from a partial record.
 	Input string
 	// Doc is the line's doc comment.
 	Doc string
 }
 
-// HasTyped reports whether the filter has a typed line.
-func (d templateData) HasTyped() bool {
-	return lo.SomeBy(d.Lines, func(l lineData) bool { return l.Check == "" })
+// TypedLines returns the typed lines of the filter.
+func (d templateData) TypedLines() []lineData {
+	return lo.Filter(d.Lines, func(l lineData, _ int) bool { return l.Check == "" })
 }
+
+// BareLines returns the bare lines of the filter.
+func (d templateData) BareLines() []lineData {
+	return lo.Filter(d.Lines, func(l lineData, _ int) bool { return l.Check != "" })
+}
+
+// HasTyped reports whether the filter has a typed line.
+func (d templateData) HasTyped() bool { return len(d.TypedLines()) > 0 }
 
 func generateFile(
 	where resolution.Type,
@@ -339,10 +341,9 @@ func (b lineBuilder) bareLine(
 	ld *lineData,
 	line, field resolution.Field,
 ) (resolution.Type, error) {
-	recordField, ok := lo.Find(b.fields, func(f resolution.Field) bool {
+	if !lo.ContainsBy(b.fields, func(f resolution.Field) bool {
 		return f.Name == line.Name
-	})
-	if !ok {
+	}) {
 		return resolution.Type{}, errors.Newf(
 			"the bare line %s names no field of %s, which the cache holds",
 			line.Name,
@@ -386,9 +387,6 @@ func (b lineBuilder) bareLine(
 			op.Name,
 		)
 	}
-	ld.Field = tstypes.FieldName(recordField.Name)
-	ld.Optional = recordField.Optional
-	ld.Regex = lo.Contains(ms, "regex")
 	ld.Input = b.operatorInput(opRef)
 	return op, nil
 }
@@ -453,7 +451,6 @@ func addCursor(
 	data.AddImport(typesPath, "Cursor")
 	if len(sorts) > 0 {
 		data.AddImport(typesPath, "Order")
-		data.AddImport(typesPath, "OrderField")
 	}
 	for _, sort := range sorts {
 		data.Orders = append(data.Orders, orderOf(sort, data, outputPath))
@@ -505,22 +502,22 @@ import {{ if .Namespace }}* as {{ .Namespace }}{{ else }}{ {{ range $i, $name :=
 import {{ if .Namespace }}* as {{ .Namespace }}{{ else }}{ {{ range $i, $name := .Names }}{{ if $i }}, {{ end }}{{ $name }}{{ end }} }{{ end }} from "{{ .Path }}";
 {{- end }}
 
-{{- $lines := "" }}
 {{- if .HasTyped }}
-{{- $lines = "lines, " }}
 
 /**
  * Lines checks the typed lines of a Where against a record. A null entry marks a line
  * that only the Core can check.
  */
-export interface Lines {
+export type Lines = filter.Lines<{{ .Record }}, Where, {{ range $i, $l := .TypedLines }}{{ if $i }} | {{ end }}"{{ $l.Name }}"{{ end }}>;
+{{- end }}
+
+const matcher = /* @__PURE__ */ filter.createMatcher<{{ .Record }}, Where, {{ with .BareLines }}{{ range $i, $l := . }}{{ if $i }} | {{ end }}"{{ $l.Name }}"{{ end }}{{ else }}never{{ end }}{{ if .HasTyped }}, keyof Lines{{ end }}>({
 {{- range .Lines }}
-{{- if not .Check }}
-  {{ .Name }}: ((record: {{ $.Record }}, value: NonNullable<Where["{{ .Name }}"]>) => boolean) | null;
+{{- if .Check }}
+  {{ .Name }}: filter.{{ .Check }},
 {{- end }}
 {{- end }}
-}
-{{- end }}
+});
 
 /**
  * @returns whether the record matches where. An absent where matches every record.
@@ -528,27 +525,13 @@ export interface Lines {
  * @throws {Error} if where is server-computed, since only the Core can check it.
 {{- end }}
  */
-export const matches = ({{ if .HasTyped }}lines: Lines, {{ end }}record: {{ .Record }}, where?: Where): boolean => {
-  if (where == null) return true;
-  if (where.and != null && !where.and.every((w) => matches({{ $lines }}record, w))) return false;
-  if (where.or != null && !where.or.some((w) => matches({{ $lines }}record, w))) return false;
-  if (where.not != null && matches({{ $lines }}record, where.not)) return false;
-{{- range .Lines }}
-{{- if .Check }}
-{{- if .Optional }}
-  if (where.{{ .Name }} != null && (record.{{ .Field }} == null || !filter.{{ .Check }}(where.{{ .Name }}, record.{{ .Field }}))) return false;
+{{- if .HasTyped }}
+export const matches: (lines: Lines, record: {{ .Record }}, where?: Where) => boolean =
+  matcher.matches;
 {{- else }}
-  if (where.{{ .Name }} != null && !filter.{{ .Check }}(where.{{ .Name }}, record.{{ .Field }})) return false;
+export const matches = (record: {{ .Record }}, where?: Where): boolean =>
+  matcher.matches({}, record, where);
 {{- end }}
-{{- else }}
-  if (where.{{ .Name }} != null) {
-    if (lines.{{ .Name }} == null) throw new Error("only the Core can check {{ .Name }}");
-    if (!lines.{{ .Name }}(record, where.{{ .Name }})) return false;
-  }
-{{- end }}
-{{- end }}
-  return true;
-};
 
 /**
 {{- if .HasTyped }}
@@ -559,18 +542,13 @@ export const matches = ({{ if .HasTyped }}lines: Lines, {{ end }}record: {{ .Rec
  * where is not server-computed.
 {{- end }}
  */
-export const serverComputed = ({{ if .HasTyped }}lines: Lines, {{ end }}where?: Where): boolean =>
-  where != null && (
-  where.and?.some((w) => serverComputed({{ $lines }}w)) === true ||
-  where.or?.some((w) => serverComputed({{ $lines }}w)) === true ||
-  (where.not != null && serverComputed({{ $lines }}where.not))
-{{- range .Lines }}
-{{- if .Regex }} ||
-  where.{{ .Name }}?.regex != null
-{{- else if not .Check }} ||
-  (where.{{ .Name }} != null && lines.{{ .Name }} == null)
+{{- if .HasTyped }}
+export const serverComputed: (lines: Lines, where?: Where) => boolean =
+  matcher.serverComputed;
+{{- else }}
+export const serverComputed = (where?: Where): boolean =>
+  matcher.serverComputed({}, where);
 {{- end }}
-{{- end }});
 
 const inputs = {
 {{- range .Lines }}
@@ -588,18 +566,10 @@ export type WhereInput = filter.Input<typeof inputs> & {
   not?: WhereInput;
 };
 
-const whereInputZ: z.ZodType<Where, WhereInput> = z.strictObject({
-  get and() {
-    return whereInputZ.array().exactOptional();
-  },
-  get or() {
-    return whereInputZ.array().exactOptional();
-  },
-  get not() {
-    return whereInputZ.exactOptional();
-  },
-  ...inputs,
-});
+const whereInputZ: z.ZodType<Where, WhereInput> = /* @__PURE__ */ filter.whereInputZ(
+  inputs,
+  () => whereInputZ,
+);
 
 /**
  * retrieveInputZ reads the fields of a WhereInput and the given options, side by side,
@@ -608,13 +578,7 @@ const whereInputZ: z.ZodType<Where, WhereInput> = z.strictObject({
  */
 export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
   z
-    .strictObject({
-      and: whereInputZ.array().exactOptional(),
-      or: whereInputZ.array().exactOptional(),
-      not: whereInputZ.exactOptional(),
-      ...inputs,
-      ...options,
-    })
+    .strictObject({ ...filter.treeInputShape(whereInputZ), ...inputs, ...options })
     .transform((input) =>
       filter.split(input, ["and", "or", "not"{{ range .Lines }}, "{{ .Name }}"{{ end }}]),
     );
@@ -631,29 +595,24 @@ const compareNumbers = (a: number | bigint, b: number | bigint): number =>
 {{- end }}
 {{- if .Orders }}
 
+const orderer = /* @__PURE__ */ filter.createOrderer(
+  (record: {{ .Record }}): Cursor => ({ key: record.key }),
+  {{ .KeyCompare }},
+  {
+{{- range .Orders }}
+    {{ .Name }}: /* @__PURE__ */ filter.orderBy(
+      (record: {{ $.Record }}): Cursor => ({ key: record.key, {{ .Cursor }}: record.{{ .Access }} }),
+      (cursor: Cursor) => cursor.{{ .Cursor }},
+      {{ .Compare }},
+    ),
+{{- end }}
+  },
+);
+
 /**
  * @returns the position of record in order, or in storage order when order is absent.
  */
-export const cursor = (record: {{ .Record }}, order?: Order): Cursor => {
-  if (order == null) return { key: record.key };
-  switch (order.field) {
-{{- range .Orders }}
-    case "{{ .Name }}":
-      return { key: record.key, {{ .Cursor }}: record.{{ .Access }} };
-{{- end }}
-  }
-};
-
-const compareValues = (field: OrderField, a: Cursor, b: Cursor): number => {
-  switch (field) {
-{{- range .Orders }}
-    case "{{ .Name }}":
-      if (a.{{ .Cursor }} == null || b.{{ .Cursor }} == null)
-        throw new Error("a cursor has no {{ .Name }}");
-      return {{ .Compare }}(a.{{ .Cursor }}, b.{{ .Cursor }});
-{{- end }}
-  }
-};
+export const cursor: (record: {{ .Record }}, order?: Order) => Cursor = orderer.cursor;
 
 /**
  * Orders two positions as the Core walks them: by the order's field, then in storage
@@ -663,11 +622,8 @@ const compareValues = (field: OrderField, a: Cursor, b: Cursor): number => {
  * they are the same position.
  * @throws {Error} if a or b holds no value for the order's field.
  */
-export const compareCursors = (a: Cursor, b: Cursor, order?: Order): number => {
-  if (order == null) return {{ .KeyCompare }}(a.key, b.key);
-  const c = compareValues(order.field, a, b) || {{ .KeyCompare }}(a.key, b.key);
-  return order.descending ? -c : c;
-};
+export const compareCursors: (a: Cursor, b: Cursor, order?: Order) => number =
+  orderer.compareCursors;
 {{- else }}
 
 /** @returns the position of record in storage order. */
@@ -689,12 +645,7 @@ export const compareCursors = (a: Cursor, b: Cursor): number =>
  * shortcutZ reads a key, a name, or a list of either into a request whose where holds
  * it. A list reads as keys only when every member is a key.
  */
-export const shortcutZ = z.union([
-  {{ . }}.transform((key) => ({ where: { key: { eq: key } } })),
-  z.string().transform((name) => ({ where: { name: { eq: name } } })),
-  {{ . }}.array().transform((keys) => ({ where: { key: { in: keys } } })),
-  z.string().array().transform((names) => ({ where: { name: { in: names } } })),
-]);
+export const shortcutZ = /* @__PURE__ */ filter.shortcutZ({{ . }});
 {{- end }}
 `),
 )

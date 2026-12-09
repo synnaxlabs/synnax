@@ -16,7 +16,6 @@ import {
   type Synnax,
   type task,
 } from "@synnaxlabs/client";
-import { uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -40,26 +39,22 @@ export const createVirtualChannel = async (client: Synnax): Promise<channel.Chan
     virtual: true,
   });
 
-/** Creates a Modbus read task, on a rack and device of its own, that reads channels. */
+/** Creates a Modbus read task, on a rack and server of its own, that reads channels. */
 export const createReadTask = async (
   client: Synnax,
   channels: channel.Key[],
 ): Promise<task.Task> => {
   const rack = await client.racks.create({ name: uniqueName("rack") });
-  const device = await client.devices.create({
-    key: uuid.create(),
+  const server = await client.modbus.servers.create({
     rack: rack.key,
-    location: "127.0.0.1:502",
     name: uniqueName("plc"),
-    make: "modbus",
-    model: "modbus",
-    properties: {},
+    connection: { transport: "tcp", address: { host: "127.0.0.1", port: 502 } },
   });
   return await rack.createTask({
     name: uniqueName("read"),
     type: "modbus_read",
     config: {
-      device: device.key,
+      device: server.key,
       channels: channels.map((ch, i) => ({
         type: "coil",
         key: `coil-${i}`,
@@ -143,11 +138,20 @@ export const entryEndOf = (el: Element): number => {
   );
 };
 
-/** Finds the selector of the pick for the record named name in the delete dialog. */
-export const findChoiceOf = async (name: string): Promise<HTMLElement> =>
-  await screen.findByRole("button", {
+/**
+ * Finds the selector of the pick for the record named name in the delete dialog, once
+ * the dialog shows. The dialog focuses its first pick control when it shows, which
+ * closes a selector opened before.
+ */
+export const findChoiceOf = async (name: string): Promise<HTMLElement> => {
+  const choice = await screen.findByRole("button", {
     name: (accessible) => accessible.startsWith(`${name} `),
   });
+  await waitFor(() =>
+    expect(document.querySelector(`.${CSS.BM("impact", "unpainted")}`)).toBeNull(),
+  );
+  return choice;
+};
 
 /** Picks option, by its name, in the selector of the record named name. */
 export const pickChoice = async (name: string, option: string): Promise<void> => {

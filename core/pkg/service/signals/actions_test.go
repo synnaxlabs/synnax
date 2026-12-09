@@ -210,3 +210,86 @@ var _ = Describe("Actions", func() {
 		)
 	})
 })
+
+var _ = Describe("PublishEntries", func() {
+	It("Should publish nothing when the provider is nil", func(ctx SpecContext) {
+		var sigs *signals.Provider
+		Expect(sigs.PublishEntries(
+			ctx,
+			nextName(),
+			uuidTable.Changes,
+			actions.NewState[uuid.UUID, action](db),
+			testResource[uuid.UUID],
+		)).To(Succeed())
+	})
+
+	It("Should publish the set, delete, and action channels", func(ctx SpecContext) {
+		sigs := MustSucceed(signals.New(signals.Config{
+			DB:      db,
+			Channel: channelSvc,
+			Framer:  nodeFramer,
+		}))
+		state := actions.NewState[uuid.UUID, action](db)
+		name := nextName()
+		Expect(sigs.PublishEntries(
+			ctx,
+			name,
+			uuidTable.Changes,
+			state,
+			testResource[uuid.UUID],
+		)).To(Succeed())
+		StartRun(sigs.Run)
+		sets := openStreamer(ctx, retrieveChannel(ctx, "sy_testuuidentry_set").Key())
+		deletes := openStreamer(
+			ctx,
+			retrieveChannel(ctx, "sy_testuuidentry_delete").Key(),
+		)
+		acts := openStreamer(ctx, retrieveChannel(ctx, name).Key())
+		e := testUUIDEntry{Key: uuid.New(), Name: "entries"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := uuidTable.NewCreate().Entry(&e).Exec(ctx, tx); err != nil {
+				return err
+			}
+			state.Dispatcher().Attach(tx, e.Key, action{Type: "create"})
+			return nil
+		})).To(Succeed())
+		Expect(receiveSamples(sets)).To(ConsistOf(
+			WithTransform(func(b []byte) string { return string(b) },
+				ContainSubstring(`"name":"entries"`)),
+		))
+		var res framer.StreamerResponse
+		Eventually(acts.Outlet(), 5*time.Second).Should(Receive(&res))
+		Expect(decodeBatches(res.Frame.SeriesAt(0))).To(ConsistOf(And(
+			HaveField("Key", e.Key),
+			HaveField("Actions", []action{{Type: "create"}}),
+		)))
+		Expect(uuidTable.NewDelete().
+			Where(gorp.MatchKeys[uuid.UUID, testUUIDEntry](e.Key)).
+			Exec(ctx, db)).To(Succeed())
+		Expect(receiveSamples(deletes)).To(Equal([][]byte{e.Key[:]}))
+	})
+
+	It("Should not publish the action channel when the table fails", func(
+		ctx SpecContext,
+	) {
+		sigs := MustSucceed(signals.New(signals.Config{
+			DB:      db,
+			Channel: channelSvc,
+			Framer:  nodeFramer,
+		}))
+		name := nextName()
+		Expect(sigs.PublishEntries(
+			ctx,
+			name,
+			(func(gorp.Commit) gorp.TxReader[uuid.UUID, testUUIDEntry])(nil),
+			actions.NewState[uuid.UUID, action](db),
+			testResource[uuid.UUID],
+		)).To(MatchError(ContainSubstring("changes")))
+		var chs []channel.Channel
+		Expect(channelSvc.NewRetrieve().
+			Where(channel.MatchNames(name)).
+			Entries(&chs).
+			Exec(ctx, db)).To(Succeed())
+		Expect(chs).To(BeEmpty())
+	})
+})
