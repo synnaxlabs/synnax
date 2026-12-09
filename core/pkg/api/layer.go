@@ -995,7 +995,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.KVDispatch.BindHandler(bind.Write(l.binder, l.KV.Dispatch))
 
 	// PROJECT
-	t.ProjectCreate.BindHandler(bind.Write(l.binder, l.Project.Create))
+	bind.Create(l.binder, t.ProjectCreate, l.Project.Create, l.Project.Replay())
 	t.ProjectDelete.BindHandler(bind.Write(l.binder, l.Project.Delete))
 	t.ProjectRetrieve.BindHandler(bind.Read(l.binder, l.Project.Retrieve))
 	t.ProjectDispatch.BindHandler(bind.Write(l.binder, l.Project.Dispatch))
@@ -1005,7 +1005,7 @@ func (l *Layer) BindTo(t Transport) {
 	)
 
 	// SCHEMATIC
-	t.SchematicCreate.BindHandler(bind.Write(l.binder, l.Schematic.Create))
+	bind.Create(l.binder, t.SchematicCreate, l.Schematic.Create, l.Schematic.Replay())
 	t.SchematicRetrieve.BindHandler(bind.Read(l.binder, l.Schematic.Retrieve))
 	t.SchematicDelete.BindHandler(bind.Write(l.binder, l.Schematic.Delete))
 	t.SchematicDispatch.BindHandler(bind.Write(l.binder, l.Schematic.Dispatch))
@@ -1027,7 +1027,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.SchematicSymbolRetrieveBuiltins.BindHandler(l.Symbol.RetrieveBuiltins)
 
 	// LINE PLOT
-	t.LinePlotCreate.BindHandler(bind.Write(l.binder, l.LinePlot.Create))
+	bind.Create(l.binder, t.LinePlotCreate, l.LinePlot.Create, l.LinePlot.Replay())
 	t.LinePlotDispatch.BindHandler(bind.Write(l.binder, l.LinePlot.Dispatch))
 	t.LinePlotRetrieve.BindHandler(bind.Read(l.binder, l.LinePlot.Retrieve))
 	t.LinePlotDelete.BindHandler(bind.Write(l.binder, l.LinePlot.Delete))
@@ -1048,13 +1048,13 @@ func (l *Layer) BindTo(t Transport) {
 	t.PanelDispatch.BindHandler(bind.Write(l.binder, l.Panel.Dispatch))
 
 	// LOG
-	t.LogCreate.BindHandler(bind.Write(l.binder, l.Log.Create))
+	bind.Create(l.binder, t.LogCreate, l.Log.Create, l.Log.Replay())
 	t.LogRetrieve.BindHandler(bind.Read(l.binder, l.Log.Retrieve))
 	t.LogDelete.BindHandler(bind.Write(l.binder, l.Log.Delete))
 	t.LogDispatch.BindHandler(bind.Write(l.binder, l.Log.Dispatch))
 
 	// TABLE
-	t.TableCreate.BindHandler(bind.Write(l.binder, l.Table.Create))
+	bind.Create(l.binder, t.TableCreate, l.Table.Create, l.Table.Replay())
 	t.TableRetrieve.BindHandler(bind.Read(l.binder, l.Table.Retrieve))
 	t.TableDelete.BindHandler(bind.Write(l.binder, l.Table.Delete))
 	t.TableDispatch.BindHandler(bind.Write(l.binder, l.Table.Dispatch))
