@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apiranger "github.com/synnaxlabs/synnax/pkg/api/ranger"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -454,6 +455,39 @@ var _ = Describe("Dispatch", func() {
 })
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = CreateUser(ctx, db, svc)
+			ranges := resource.ID{Type: resource.TypeRange}
+			grant(ctx, access.ActionCreate, u.ResourceID(), ranges)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), ranges)
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apiranger.CreateResponse, error) {
+			return create(KeyedCtx(AuthedCtx(ctx, u), key), apiranger.CreateRequest{
+				Ranges: []ranger.Range{
+					{Name: name, TimeRange: telem.NewRangeSeconds(1, 5)},
+				},
+			})
+		}
+
+		It("Should return the same range for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			second := MustSucceed(send(ctx, key))
+			Expect(second.Ranges).To(HaveLen(1))
+			Expect(second.Ranges[0].Key).To(Equal(first.Ranges[0].Key))
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It(
 		"Should stamp the dispatch key onto the create broadcast",
 		func(ctx SpecContext) {

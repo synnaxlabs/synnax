@@ -15,6 +15,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -78,6 +79,42 @@ type (
 		Ranges []Range `json:"ranges"`
 	}
 )
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Ranges, func(e ranger.Range, _ int) resource.ID {
+		return ranger.ResourceID(e.Key)
+	})
+}
+
+// Replay reads back the ranges of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, ranger.Key] {
+	return bind.Replay[CreateResponse, ranger.Key]{
+		Index: s.internal.Idempotency(),
+		Keys: func(res CreateResponse) []ranger.Key {
+			return lo.Map(
+				res.Ranges,
+				func(e ranger.Range, _ int) ranger.Key { return e.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[ranger.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.internal.NewRetrieve().
+				Where(ranger.MatchKeys(rec.Keys...)).
+				Entries(&res.Ranges).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
 
 // Create creates the ranges. It returns a validation error when a range with one of
 // their keys exists.

@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apipanel "github.com/synnaxlabs/synnax/pkg/api/panel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -44,6 +45,41 @@ func createPanel(ctx context.Context, name string) panel.Panel {
 
 var _ = Describe("Service", func() {
 	Describe("Create", func() {
+		Describe("With an idempotency key", func() {
+			var (
+				u   user.User
+				key string
+			)
+			BeforeEach(func(ctx SpecContext) {
+				u = newUser(ctx)
+				panels := resource.ID{Type: resource.TypePanel}
+				grant(ctx, u.ResourceID(), access.ActionCreate, panels)
+				grant(ctx, u.ResourceID(), access.ActionRetrieve, panels)
+				grant(ctx, u.ResourceID(), access.ActionUpdate, proj.ResourceID())
+				key = uuid.New().String()
+			})
+			send := func(ctx context.Context, name string) (apipanel.CreateResponse, error) {
+				return create(KeyedCtx(AuthedCtx(ctx, u), key), apipanel.CreateRequest{
+					Panels: []panel.Panel{{Name: name, Project: &proj.Key}},
+				})
+			}
+
+			It("Should return the same panel for a retry", func(ctx SpecContext) {
+				first := MustSucceed(send(ctx, key))
+				second := MustSucceed(send(ctx, key))
+				Expect(second.Panels).To(HaveLen(1))
+				Expect(second.Panels[0].Key).To(Equal(first.Panels[0].Key))
+			})
+
+			It("Should return a mismatch for another request", func(ctx SpecContext) {
+				MustSucceed(send(ctx, key))
+				Expect(
+					send(ctx, "other"),
+				).Error().
+					To(MatchError(idempotency.ErrMismatch))
+			})
+		})
+
 		It(
 			"Should reject the request when the subject has no create policy",
 			func(ctx SpecContext) {
