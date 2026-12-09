@@ -785,7 +785,7 @@ var _ = Describe("Sequence Analyzer", func() {
 						}
 					}
 				}
-			`, `a stage or sequence in a flow cannot have a name`),
+			`, `a stage or sequence cannot have a name here`),
 			Entry("named anonymous sequence", `
 				sequence main {
 					stage hold {
@@ -794,7 +794,7 @@ var _ = Describe("Sequence Analyzer", func() {
 						}
 					}
 				}
-			`, `a stage or sequence in a flow cannot have a name`),
+			`, `a stage or sequence cannot have a name here`),
 		)
 		DescribeTable(
 			"Should give a fix that removes the name of an anonymous routing case body",
@@ -914,21 +914,21 @@ var _ = Describe("Sequence Analyzer", func() {
 						start_cmd => stage my_stage { 1 -> abort_btn }
 					}
 				}
-			`, `a stage or sequence in a flow cannot have a name`),
+			`, `a stage or sequence cannot have a name here`),
 			Entry("named anonymous sequence", `
 				sequence main {
 					stage hold {
 						start_cmd => sequence my_seq { 1 -> abort_btn }
 					}
 				}
-			`, `a stage or sequence in a flow cannot have a name`),
+			`, `a stage or sequence cannot have a name here`),
 			Entry("named stage after inline", `
 				sequence main {
 					stage hold {
 						inline stage my_stage { 1 -> abort_btn }
 					}
 				}
-			`, `a stage or sequence in a flow cannot have a name`),
+			`, `a stage or sequence cannot have a name here`),
 		)
 
 		DescribeTable("Should report an item that needs inline",

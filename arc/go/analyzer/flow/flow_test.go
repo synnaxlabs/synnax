@@ -2084,7 +2084,7 @@ sequence main {
 				msgs = append(msgs, d.Message)
 			}
 			Expect(msgs).To(ContainElement(
-				"a stage or sequence in a flow cannot have a name",
+				"a stage or sequence cannot have a name here",
 			), "diagnostics: %v", msgs)
 		})
 
@@ -2128,7 +2128,7 @@ sequence main {
 					msgs = append(msgs, d.Message)
 				}
 				Expect(msgs).To(ContainElement(
-					"a stage or sequence in a flow cannot have a name",
+					"a stage or sequence cannot have a name here",
 				), "diagnostics: %v", msgs)
 			},
 		)
@@ -2526,7 +2526,7 @@ sequence main {
 					msgs = append(msgs, d.Message)
 				}
 				Expect(msgs).To(ContainElement(
-					"a stage or sequence in a flow cannot have a name",
+					"a stage or sequence cannot have a name here",
 				), "diagnostics: %v", msgs)
 			},
 		)
@@ -2544,7 +2544,7 @@ sequence main {
 					msgs = append(msgs, d.Message)
 				}
 				Expect(msgs).To(ContainElement(
-					"a stage or sequence in a flow cannot have a name",
+					"a stage or sequence cannot have a name here",
 				), "diagnostics: %v", msgs)
 			},
 		)

@@ -602,12 +602,13 @@ source() -> sink()`,
 
 sensor > 10 => main`,
 	}
-	// NamedFlowBody is a stage or sequence in a flow that has a name.
+	// NamedFlowBody is a named stage or sequence written after inline or in a flow.
 	NamedFlowBody = diagnostics.Kind{
 		Code:     "E5008",
 		Severity: protocol.DiagnosticSeverityError,
-		Message:  "a stage or sequence in a flow cannot have a name",
-		Problem:  "A stage or sequence in a flow has a name.",
+		Message:  "a stage or sequence cannot have a name here",
+		Problem: "A stage or sequence that is written after `inline` or in a flow " +
+			"has a name.",
 		Example: `sequence main {
     stage a {
         sensor -> select() -> {

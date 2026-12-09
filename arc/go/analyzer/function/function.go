@@ -101,7 +101,8 @@ func CollectInputs[T antlr.ParserRuleContext](
 				ctx.Diagnostics.Add(
 					invalidDefault(err, "input parameter", inputName, lit),
 				)
-				continue
+				// The zero value keeps the parameter optional, so a call has no error.
+				value.Value = types.Zero(inputType)
 			}
 			defaultValue = value.Value
 			seenOptional = true
@@ -111,7 +112,6 @@ func CollectInputs[T antlr.ParserRuleContext](
 				"required input parameter %s cannot follow optional input parameters",
 				inputName,
 			))
-			continue
 		}
 
 		*inputs = append(*inputs, types.Param{
@@ -155,7 +155,8 @@ func collectTriggers(
 			value, err := literal.Parse(ctx.Child(lit).AST, triggerType)
 			if err != nil {
 				ctx.Diagnostics.Add(invalidDefault(err, "parameter", triggerName, lit))
-				continue
+				// The zero value keeps the parameter optional, so a call has no error.
+				value.Value = types.Zero(triggerType)
 			}
 			defaultValue = value.Value
 			seenOptional = true
@@ -165,7 +166,6 @@ func collectTriggers(
 				"required parameter %s cannot follow optional parameters",
 				triggerName,
 			))
-			continue
 		}
 
 		*inputs = append(*inputs, types.Param{

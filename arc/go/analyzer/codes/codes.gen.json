@@ -289,8 +289,8 @@
   },
   "E5008": {
     "severity": "error",
-    "message": "a stage or sequence in a flow cannot have a name",
-    "problem": "A stage or sequence in a flow has a name.",
+    "message": "a stage or sequence cannot have a name here",
+    "problem": "A stage or sequence that is written after `inline` or in a flow has a name.",
     "example": "sequence main {\n    stage a {\n        sensor -> select() -> {\n            true: stage my_stage { 1 -> valve_cmd }\n        }\n    }\n    stage b {\n        1 -> valve_cmd\n    }\n}\n\nsensor > 1 => main"
   },
   "E5009": {
