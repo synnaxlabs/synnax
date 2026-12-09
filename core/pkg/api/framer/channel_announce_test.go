@@ -66,10 +66,11 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 			Tree:        svc.Tree,
 		}))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-			DB:      db,
-			RBAC:    svc.RBAC,
-			Held:    apiauth.HeldTables(),
-			Holders: svc.TaskHolders,
+			DB:                db,
+			RBAC:              svc.RBAC,
+			Held:              apiauth.HeldTables(),
+			Holders:           svc.TaskHolders,
+			IdempotencySecret: []byte("secret"),
 		}))
 		retrieve = bind.Read(binder, oldAPI.Retrieve)
 		calcAPI = MustSucceed(apicalculation.NewService(apicalculation.ServiceConfig{
