@@ -330,10 +330,39 @@ var _ = Describe("Writer", func() {
 			keys[i] = uint32(i + 1)
 		}
 		w := open(clockWriter(0, false, keys...))
-		Expect(a.reserves()).To(HaveExactElements(
-			log.Reserve{Segments: 45, Alignments: 19},
-		))
+		Expect(a.reserves()[0]).To(Equal(log.Reserve{Segments: 45, Alignments: 19}))
 		a.refuse(errors.New("log file is full"))
+		for i, k := range keys {
+			Expect(w.NewSegment(k)).To(Equal(uint64(5 + i)))
+		}
+	})
+
+	It("Should keep the first write of each opened writer from waiting for the log, "+
+		"when more writers open than one Reserve covers", func() {
+		start(head(5, 3))
+		writers := make([]*state.Writer, 40)
+		for i := range writers {
+			writers[i] = open(clockWriter(0, false, uint32(i+1)))
+		}
+		a.refuse(errors.New("log file is full"))
+		for i, w := range writers {
+			Expect(w.NewAlignment()).Error().To(Succeed())
+			Expect(w.NewSegment(uint32(i + 1))).Error().To(Succeed())
+		}
+	})
+
+	It("Should give the promise of a closed writer to the next one", func() {
+		start(head(5, 3))
+		first := open(clockWriter(0, false, 1))
+		a.refuse(errors.New("log file is full"))
+		Expect(first.Close()).To(Succeed())
+		// The Reserve of the first open covers 16 identities, so this open fits only
+		// with the identity that the first writer gave back.
+		keys := make([]uint32, 16)
+		for i := range keys {
+			keys[i] = uint32(i + 2)
+		}
+		w := open(clockWriter(0, false, keys...))
 		for i, k := range keys {
 			Expect(w.NewSegment(k)).To(Equal(uint64(5 + i)))
 		}
