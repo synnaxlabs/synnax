@@ -157,9 +157,14 @@ func (w *idxWriter) write(
 		if idx.written {
 			uWriter.SetDomainStart(idx.timeRange.Start)
 		}
-		_, keySkipped, err := uWriter.WriteAtUnless(series, alignment, idx.last, skip)
+		written, keySkipped, err := uWriter.WriteAtUnless(
+			series,
+			alignment,
+			idx.last,
+			skip,
+		)
 		if errors.Is(err, unary.ErrMisaligned) {
-			keySkipped, err = w.writeAfterGap(
+			written, keySkipped, err = w.writeAfterGap(
 				ctx,
 				uWriter,
 				series,
@@ -171,16 +176,19 @@ func (w *idxWriter) write(
 		if err != nil {
 			return fr, err
 		}
+		// A skipped series still takes its positions, so the next write of the group
+		// lands at its own stamps after control moves back to it.
+		if !incrementedSampleCount {
+			w.countSamples(alignment, series.Len())
+			incrementedSampleCount = true
+		}
 		if keySkipped {
 			*excluded = append(*excluded, key)
 			skipped = true
 			continue
 		}
-		if !incrementedSampleCount {
-			w.countSamples(alignment, series.Len())
-			incrementedSampleCount = true
-		}
-		series.Alignment = alignment
+		w.landed()
+		series.Alignment = written
 		if idx.written {
 			series.TimeRange = idx.timeRange
 		}
@@ -197,7 +205,8 @@ func (w *idxWriter) write(
 // series there. When the index does not stamp the samples of the domain or the first
 // sample of series yet, it writes series at the next position of the domain instead,
 // and sends a warning to the error handler, as those samples read at the wrong stamps.
-// It returns true when skip holds a channel.
+// It returns the alignment of the first sample written, and true when skip holds a
+// channel.
 func (w *idxWriter) writeAfterGap(
 	ctx context.Context,
 	uWriter *unaryWriterState,
@@ -205,13 +214,13 @@ func (w *idxWriter) writeAfterGap(
 	a telem.Alignment,
 	last telem.TimeStamp,
 	skip func(ChannelKey) bool,
-) (bool, error) {
-	skipped, err := w.restartAt(ctx, uWriter, series, a, last, skip)
+) (telem.Alignment, bool, error) {
+	written, skipped, err := w.restartAt(ctx, uWriter, series, a, last, skip)
 	if unstamped := err; errors.Is(unstamped, index.ErrDiscontinuous) ||
 		errors.Is(unstamped, domain.ErrRangeNotFound) {
-		_, skipped, err = uWriter.AppendAtUnless(series, a, last, skip)
+		written, skipped, err = uWriter.AppendAtUnless(series, a, last, skip)
 		if err != nil || skipped {
-			return skipped, err
+			return 0, skipped, err
 		}
 		w.warn(channel.Wrap(uWriter.Channel.Key, errors.Wrapf(
 			unstamped,
@@ -220,9 +229,12 @@ func (w *idxWriter) writeAfterGap(
 				"read at the wrong stamps",
 			w.start,
 		)))
-		return false, nil
+		return written, false, nil
 	}
-	return skipped, err
+	if err != nil || skipped {
+		return 0, skipped, err
+	}
+	return written, false, nil
 }
 
 // restartAt writes series, stamped with a, at the start of a new domain of the data
@@ -232,8 +244,8 @@ func (w *idxWriter) writeAfterGap(
 // each commit at once, as the data commit finds its end through the committed index. It
 // returns an error that wraps index.ErrDiscontinuous or domain.ErrRangeNotFound, and
 // changes no domain of a data channel, when the index does not stamp the samples of the
-// domain or the first stamp of the new domain yet. It returns true when skip holds a
-// channel.
+// domain or the first stamp of the new domain yet. It returns the alignment of the
+// first sample written, and true when skip holds a channel.
 func (w *idxWriter) restartAt(
 	ctx context.Context,
 	uWriter *unaryWriterState,
@@ -241,24 +253,33 @@ func (w *idxWriter) restartAt(
 	a telem.Alignment,
 	last telem.TimeStamp,
 	skip func(ChannelKey) bool,
-) (skipped bool, err error) {
+) (written telem.Alignment, skipped bool, err error) {
 	// A group that writes its index set the start of the new domain with the write.
 	var start telem.TimeStamp
 	if !w.writingToIdx {
 		start = w.start
 		if w.sampleCount > 0 {
 			if start, err = w.stamp(ctx, w.sampleCount); err != nil {
-				return false, err
+				return 0, false, err
 			}
 		}
 	}
 	restart := func() (err error) {
-		_, skipped, err = uWriter.RestartAtUnless(ctx, start, series, a, last, skip)
+		written, skipped, err = uWriter.RestartAtUnless(
+			ctx,
+			start,
+			series,
+			a,
+			last,
+			skip,
+		)
 		return err
 	}
 	if !w.writingToIdx {
-		err = restart()
-		return skipped, err
+		if err = restart(); err != nil || skipped {
+			return 0, skipped, err
+		}
+		return written, false, nil
 	}
 	_, indexSkipped, err := w.internal[w.idx.ch.Key].CommitIndexHeldUnless(
 		ctx,
@@ -267,7 +288,10 @@ func (w *idxWriter) restartAt(
 		skip,
 		restart,
 	)
-	return skipped || indexSkipped, err
+	if err != nil || skipped || indexSkipped {
+		return 0, skipped || indexSkipped, err
+	}
+	return written, false, nil
 }
 
 // holdBack ends the uncommitted data of a write that skipped a channel. The data that a
@@ -348,16 +372,15 @@ func (w *idxWriter) writeIndex(
 }
 
 // countSamples records the n samples of the first data series a write stamps with
-// alignment. A data channel's alignment is expressed in its index's sample space, so it
-// does not report a position measured from this writer's start. resolveCommitEnd needs
-// that measurement, so the group counts its own.
+// alignment, written or skipped. A data channel's alignment is expressed in its index's
+// sample space, so it does not report a position measured from this writer's start.
+// resolveCommitEnd needs that measurement, so the group counts its own.
 func (w *idxWriter) countSamples(alignment telem.Alignment, n int64) {
 	if w.writingToIdx {
 		w.sampleCount = int64(alignment.SampleIndex()) + n
 	} else {
 		w.sampleCount += n
 	}
-	w.landed()
 }
 
 // landed records that a write put samples in the group.

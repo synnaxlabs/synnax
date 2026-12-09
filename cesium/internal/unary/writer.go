@@ -345,13 +345,16 @@ func (w *Writer) AppendAtUnless(
 }
 
 // RestartAtUnless writes series as WriteAtUnless does, but when the shared domain holds
-// samples and a is not its next position, it first commits the domain through the stamp
+// samples and a is not its next position, it places series by its stamps from start.
+// When they overlap the stamps of the domain, as another holder wrote there since the
+// writer's last write, it writes series at the next position of the domain, with the
+// alignment of that position. Otherwise it first commits the domain through the stamp
 // of its last sample and ends it, so series starts a new domain. When start is not
 // zero, a new domain starts at start in place of the start given to SetDomainStart. It
 // holds the claim's lock through all of it, so no other holder writes between the
 // steps. It changes nothing and returns an error that wraps index.ErrDiscontinuous or
 // domain.ErrRangeNotFound when the index does not stamp the last sample of the domain
-// yet, and one that wraps domain.ErrWriteConflict when series overlaps the domain.
+// yet.
 func (w *Writer) RestartAtUnless(
 	ctx context.Context,
 	start telem.TimeStamp,
@@ -365,7 +368,12 @@ func (w *Writer) RestartAtUnless(
 			start = w.domainStart
 		}
 		if w.pastGap(dw, a) {
-			if err = w.endDomainBefore(ctx, dw, start, series.Len(), last); err != nil {
+			overlaps, err := w.endDomainBefore(ctx, dw, start, series.Len(), last)
+			if err != nil {
+				return err
+			}
+			if overlaps {
+				a, err = w.writeLocked(dw, series, a, last, derived)
 				return err
 			}
 		}
@@ -382,31 +390,30 @@ func (w *Writer) RestartAtUnless(
 }
 
 // endDomainBefore commits the domain of dw through the stamp of its last sample and
-// ends it, before a write of n samples from start. It changes nothing and returns an
-// error that wraps domain.ErrWriteConflict when the write overlaps the domain. The
-// caller holds the claim's lock.
+// ends it, before a write of n samples from start. It changes nothing and returns true
+// when the write overlaps the stamps of the domain. The caller holds the claim's lock.
 func (w *Writer) endDomainBefore(
 	ctx context.Context,
 	dw *sharedWriter,
 	start telem.TimeStamp,
 	n int64,
 	last telem.TimeStamp,
-) error {
+) (bool, error) {
 	end, err := w.commitEnd(ctx, dw, 0)
 	if err != nil {
-		return err
+		return false, err
 	}
 	written, err := w.writeRange(ctx, start, n, last)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if held := dw.Start.Range(end); written.OverlapsWith(held) {
-		return domain.NewRangeWriteConflictError(written, held)
+	if written.OverlapsWith(dw.sessionStart.Range(end)) {
+		return true, nil
 	}
 	if err = w.commitAt(ctx, dw, end, nil); err != nil {
-		return err
+		return false, err
 	}
-	return dw.endDomain(ctx)
+	return false, dw.endDomain(ctx)
 }
 
 // placement is where a write stores its series in the shared domain, and which
@@ -730,7 +737,10 @@ func (w *Writer) writeRange(
 	if errors.Is(err, index.ErrDiscontinuous) ||
 		errors.Is(err, domain.ErrRangeNotFound) {
 		end, err := w.idx.NextStart(ctx, start)
-		return start.Range(end), err
+		if err != nil {
+			return telem.TimeRange{}, err
+		}
+		return start.Range(end), nil
 	}
 	if err != nil {
 		return telem.TimeRange{}, err

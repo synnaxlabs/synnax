@@ -389,4 +389,77 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 			Expect(between(ctx, y, 2, 5)).To(BeEmpty())
 		},
 	)
+
+	Context("Writers that take turns on a channel without its index", func() {
+		var a, b *cesium.Writer
+		skipAll := func(cesium.ChannelKey) bool { return true }
+		BeforeEach(func(ctx SpecContext) {
+			db = mustOpenDBOnFS(ctx, fs.NewMem())
+			create(ctx)
+			Expect(write(ctx, db, 1*telem.SecondTS, telem.UnaryFrame(
+				idx,
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
+			))).To(Succeed())
+			a = open(ctx, 1*telem.SecondTS, false, d)
+			b = open(ctx, 1*telem.SecondTS, false, d)
+		})
+		// skipped writes fr with w while another writer holds the channel.
+		skipped := func(ctx SpecContext, w *cesium.Writer, fr cesium.Frame) {
+			GinkgoHelper()
+			_, ok := MustSucceed2(w.Write(ctx, fr, skipAll))
+			Expect(ok).To(BeTrue())
+		}
+
+		It("Should store each turn at its stamps when every writer writes each frame",
+			func(ctx SpecContext) {
+				mustWrite(ctx, a, dataOf(101, 102))
+				skipped(ctx, b, dataOf(201, 202))
+				skipped(ctx, a, dataOf(103))
+				mustWrite(ctx, b, dataOf(203))
+				skipped(ctx, b, dataOf(204))
+				mustWrite(ctx, a, dataOf(104))
+				mustCommit(ctx, a)
+				mustCommit(ctx, b)
+				closeWriters(a, b)
+				Expect(between(ctx, d, 1, 5)).To(Equal([]int64{101, 102, 203, 104}))
+			},
+		)
+
+		It("Should store each turn at its stamps when only the holder writes",
+			func(ctx SpecContext) {
+				mustWrite(ctx, a, dataOf(101))
+				mustWrite(ctx, b, dataOf(202))
+				mustWrite(ctx, a, dataOf(103))
+				mustCommit(ctx, a)
+				mustCommit(ctx, b)
+				closeWriters(a, b)
+				Expect(between(ctx, d, 1, 4)).To(Equal([]int64{101, 202, 103}))
+			},
+		)
+	})
+
+	It("Should show the index stamps of a write that restarts a shared data domain "+
+		"only once the write commits",
+		func(ctx SpecContext) {
+			db = mustOpenDBOnFS(ctx, fs.NewMem())
+			create(ctx)
+			Expect(write(ctx, db, 1*telem.SecondTS, telem.UnaryFrame(
+				idx,
+				telem.NewSeriesSecondsTSV(1, 2),
+			))).To(Succeed())
+			a := open(ctx, 1*telem.SecondTS, false, d)
+			mustWrite(ctx, a, dataOf(101))
+			b := open(ctx, 5*telem.SecondTS, false, idx, d)
+			mustWrite(ctx, b, indexed(d, 5, 6))
+			Expect(between(ctx, idx, 5, 7)).To(BeEmpty())
+			Expect(mustCommit(ctx, b)).To(Equal(6*telem.SecondTS + 1))
+			closeWriters(a, b)
+			Expect(between(ctx, idx, 5, 7)).To(Equal([]int64{
+				int64(5 * telem.SecondTS),
+				int64(6 * telem.SecondTS),
+			}))
+			Expect(between(ctx, d, 1, 2)).To(Equal([]int64{101}))
+			Expect(between(ctx, d, 5, 7)).To(Equal([]int64{5, 6}))
+		},
+	)
 })
