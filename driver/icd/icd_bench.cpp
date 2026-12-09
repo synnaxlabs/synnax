@@ -119,7 +119,7 @@ void read(benchmark::State &state, const std::size_t fields, const std::size_t b
         for (std::size_t i = 0; i < batch; i++)
             if (const auto [msg, err] = r.read(
                     payload,
-                    x::telem::TimeStamp(1),
+                    x::telem::Timestamp(1),
                     fr,
                     batch
                 );
