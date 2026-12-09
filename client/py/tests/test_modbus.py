@@ -829,6 +829,39 @@ class TestModbusBindings:
         srv = client.modbus.servers.retrieve(modbus_server)
         assert [r.channel for r in srv.reads] == [fast[0].key, slow[0].key]
 
+    def test_rebind_replaces_read_with_swap_override(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should replace the read of the same value and index when the stored read
+        carries swap overrides."""
+        index, chs = self._channels(client, 2)
+        stored = sy.modbus.server.Read(
+            location=sy.modbus.server.HoldingRegisterLocation(
+                address=3,
+                value=sy.modbus.server.WholeValue(
+                    data_type="uint16", bytes_swapped=True
+                ),
+            ),
+            index=index.key,
+            channel=chs[0].key,
+        )
+        client.modbus.servers.dispatch(
+            modbus_server,
+            sy.modbus.server.set(
+                sy.modbus.server.SetPayload(
+                    path=["reads"], value=[stored.model_dump(mode="json")]
+                )
+            ),
+        )
+        sy.modbus.ReadTask(
+            device=modbus_server,
+            channels=[
+                sy.modbus.HoldingRegisterReadChannel(channel=chs[1].key, address=3)
+            ],
+        ).write_bindings(client._transport.unary)
+        srv = client.modbus.servers.retrieve(modbus_server)
+        assert [r.channel for r in srv.reads] == [chs[1].key]
+
     def test_rebind_replaces_overlapping_writes(
         self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
     ) -> None:
