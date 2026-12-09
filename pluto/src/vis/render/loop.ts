@@ -204,7 +204,12 @@ export class Loop {
       const left: PendingCleanup[] = [];
       pending.forEach(({ cleanup, canvases }) => {
         const cleaned = canvases.filter((c) => req.canvases.includes(c));
-        if (cleaned.length > 0) cleanup({ ...req, canvases: cleaned });
+        if (cleaned.length > 0)
+          try {
+            cleanup({ ...req, canvases: cleaned });
+          } catch (e) {
+            this.handleError(e, "Failed to clean up render");
+          }
         const rest = canvases.filter((c) => !req.canvases.includes(c));
         if (rest.length > 0) left.push({ cleanup, canvases: rest });
       });

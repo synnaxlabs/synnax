@@ -47,6 +47,12 @@ var _ = Describe("Group commit", func() {
 				Append:   func(e *log.Entry) { l.Append(e) },
 				Executor: goExec,
 				OnHead:   func(g uint64, s *state.Snapshot) { cp.Head(g, s) },
+				Bounds: state.Bounds{
+					Length:   1 << 30,
+					Pointers: 4096,
+					Span:     7 * telem.Day,
+				},
+				Now: func() telem.TimeStamp { return 0 },
 			}, &state.Snapshot{}))
 			cp = MustSucceed(checkpoint.New(checkpoint.Config{
 				FS:      fs,
@@ -160,8 +166,8 @@ var _ = Describe("Group commit", func() {
 			for _, ch := range snap.Channels {
 				segs := slices.Collect(ch.All())
 				Expect(segs).To(HaveLen(1))
-				Expect(segs[0].Pointers).To(HaveLen(1))
-				Expect(segs[0].Pointers[0].Samples).To(Equal(uint32(commits)))
+				Expect(segs[0].Pointers.Len()).To(Equal(1))
+				Expect(segs[0].Pointers.At(0).Samples).To(Equal(uint32(commits)))
 			}
 		})
 })
