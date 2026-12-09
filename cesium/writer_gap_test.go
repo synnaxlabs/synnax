@@ -439,6 +439,26 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 		)
 	})
 
+	It("Should store the turns of writers without the index at their positions while "+
+		"an index writer stays open",
+		func(ctx SpecContext) {
+			db = mustOpenDBOnFS(ctx, fs.NewMem())
+			create(ctx)
+			c := open(ctx, 1*telem.SecondTS, false, idx)
+			mustWrite(ctx, c, telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(1, 2, 3)))
+			mustCommit(ctx, c)
+			a := open(ctx, 1*telem.SecondTS, false, d)
+			b := open(ctx, 1*telem.SecondTS, false, d)
+			mustWrite(ctx, a, dataOf(101))
+			mustWrite(ctx, b, dataOf(202))
+			mustWrite(ctx, a, dataOf(103))
+			mustCommit(ctx, b)
+			mustCommit(ctx, a)
+			closeWriters(a, b, c)
+			Expect(between(ctx, d, 1, 4)).To(Equal([]int64{101, 202, 103}))
+		},
+	)
+
 	It("Should show the index stamps of a write that restarts a shared data domain "+
 		"only once the write commits",
 		func(ctx SpecContext) {

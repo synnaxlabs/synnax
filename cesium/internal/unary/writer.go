@@ -144,6 +144,9 @@ type sharedWriter struct {
 	// highWaterMark is the last stamp that any holder persisted: of its series for an
 	// index, and of the index series written beside its series for a data channel.
 	highWaterMark telem.TimeStamp
+	// origin is the alignment of the first stored sample of the session, so the next
+	// stored position of the session is origin plus the tracker's count.
+	origin telem.Alignment
 	// stamped is the session sample count at the last data write that gave a stamp. The
 	// samples past it have a stamp only in the index.
 	stamped int64
@@ -560,13 +563,17 @@ func (w *Writer) writeLocked(
 		if err := dw.setStart(w.domainStart); err != nil {
 			return 0, err
 		}
+		dw.origin = a
+		if p == derived {
+			dw.origin = telem.NewAlignment(dw.loadAlignment().DomainIndex(), 0)
+		}
 	}
 	if p == derived {
 		// The tracker counts only stored samples, so an unstored writer derives from
 		// the published cursor alone.
 		a = dw.loadAlignment()
 		if stored {
-			a = telem.NewAlignment(a.DomainIndex(), uint32(dw.tracker.count(dw.Writer)))
+			a = dw.origin.AddSamples(uint32(dw.tracker.count(dw.Writer)))
 		}
 	}
 	// Publish where the next write lands before this one is on disk, so a channel
