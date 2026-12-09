@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, Synnax } from "@synnaxlabs/client";
+import type { can, device, rack, Synnax } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 
 import { Device } from "@/feature/can/device";
@@ -25,3 +25,18 @@ export const createCANDevice = async (client: Synnax): Promise<device.Device> =>
     },
     Device.SCHEMAS,
   );
+
+/** Creates a rack that runs the CAN integration on the live Core. */
+export const createBusRack = async (client: Synnax): Promise<rack.Rack> =>
+  await client.racks.create({
+    name: uniqueName("can_rack"),
+    integrations: [Device.INTEGRATION_KEY],
+  });
+
+/** Creates a typed CAN bus on the live Core. */
+export const createBus = async (client: Synnax, rack: rack.Key): Promise<can.bus.Bus> =>
+  await client.can.buses.create({
+    rack,
+    name: uniqueName("can_bus"),
+    interface: "can0",
+  });

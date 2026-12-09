@@ -42,6 +42,7 @@ const HARDWARE_RULE: Notifications.Rule = {
 const RULES: Notifications.Rules = {
   ethercat_master: HARDWARE_RULE,
   ethercat_slave: EtherCAT.Slave.NOTIFICATION_RULE,
+  can_bus: HARDWARE_RULE,
   http_server: HARDWARE_RULE,
   kafka_cluster: HARDWARE_RULE,
   labjack_device: LabJack.Device.NOTIFICATION_RULE,

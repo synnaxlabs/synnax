@@ -34,3 +34,6 @@ export const typedSerialPorts = false;
 // Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes UDP
 // sockets in their typed table. Turns on when the Driver reads them.
 export const typedUDPSockets = false;
+// Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes CAN
+// buses in their typed table. Turns on when the Driver reads them.
+export const typedCANBuses = false;
