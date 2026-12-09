@@ -14,6 +14,7 @@ import { failOnConsoleOutput } from "@synnaxlabs/x/testutil";
 import { configure } from "@testing-library/react";
 import { afterAll, beforeAll, vi } from "vitest";
 
+import { installInnerText } from "@/testutil/dom";
 import { installDragEvent } from "@/testutil/drag";
 
 configure({ asyncUtilTimeout: 5000 });
@@ -36,16 +37,7 @@ beforeAll(() => {
   HTMLElement.prototype.releasePointerCapture = () => {};
   HTMLElement.prototype.hasPointerCapture = () => false;
   Element.prototype.scrollIntoView = () => {};
-  // jsdom has no layout, so innerText reads and writes the text content.
-  Object.defineProperty(HTMLElement.prototype, "innerText", {
-    get(this: HTMLElement) {
-      return this.textContent;
-    },
-    set(this: HTMLElement, text: string) {
-      this.textContent = text;
-    },
-    configurable: true,
-  });
+  installInnerText();
   // jsdom has no font set. Fonts never load, so no load event fires.
   Object.defineProperty(document, "fonts", {
     value: new EventTarget(),

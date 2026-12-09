@@ -167,9 +167,8 @@ export const Editable = ({
   // until the caller's writes land, so the last committed text stands in until value
   // reaches it. A value outside the pending texts is a remote rename.
   const committedRef = useRef<{ pending: string[]; seen: string } | null>(null);
-  // The text the field showed when the edit started, or null outside an edit. The
-  // browser collapses spaces in what it shows, so an untouched edit can differ from
-  // the shown text.
+  // The field's text when the edit started, or null outside an edit. The browser
+  // collapses spaces in innerText, so an untouched edit can differ from the shown text.
   const startTextRef = useRef<string | null>(null);
   // Enter and Escape give the focus back here, such as to a list that answers the arrow
   // keys.
@@ -213,7 +212,7 @@ export const Editable = ({
     if (startText == null) return;
     startTextRef.current = null;
     const innerText = getInnerText(el);
-    const unchanged = innerText === getShownText() || innerText === startText;
+    const unchanged = innerText === getShownText() || el.textContent === startText;
     if (unchanged && (innerText.length > 0 || allowEmpty)) {
       // An unchanged commit is a cancel: without the event, an awaiting asyncEdit
       // caller would hang forever.
@@ -258,7 +257,7 @@ export const Editable = ({
     const { current: el } = ref;
     // An edit runs over plain text, so the tint marks go.
     el.replaceChildren(el.textContent);
-    startTextRef.current = getInnerText(el);
+    startTextRef.current = el.textContent;
     const active = document.activeElement;
     returnFocusRef.current = active instanceof HTMLElement ? active : null;
     el.focus();

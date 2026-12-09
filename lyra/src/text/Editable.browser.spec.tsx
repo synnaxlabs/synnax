@@ -108,5 +108,47 @@ describe("Editable", () => {
         expect(onChange).not.toHaveBeenCalled();
       },
     );
+
+    it("should not commit when a blur ends the edit", async () => {
+      const onChange = vi.fn();
+      const { container, getByRole } = await renderThemed(
+        <div>
+          <Text.Editable id={ID} value="Name " onChange={onChange} />
+          <button>Elsewhere</button>
+        </div>,
+      );
+      const el = container.querySelector(`#${ID}`) as HTMLElement;
+      await userEvent.dblClick(el);
+      await expect.poll(() => document.activeElement).toBe(el);
+      await userEvent.click(getByRole("button", { name: "Elsewhere" }));
+      await expect.poll(() => el.getAttribute("contenteditable")).toBe("false");
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should resolve asyncEdit as not renamed", async () => {
+      const onChange = vi.fn();
+      const { container } = await renderThemed(
+        <Text.Editable id={ID} value="Two  spaces" onChange={onChange} />,
+      );
+      const el = container.querySelector(`#${ID}`) as HTMLElement;
+      const result = Text.asyncEdit(ID);
+      await expect.poll(() => document.activeElement).toBe(el);
+      await userEvent.keyboard("{Enter}");
+      const [, renamed] = await result;
+      expect(renamed).toBe(false);
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should commit a retyped name without the extra spaces", async () => {
+      const onChange = vi.fn();
+      const { container } = await renderThemed(
+        <Text.Editable id={ID} value="Name " onChange={onChange} />,
+      );
+      const el = container.querySelector(`#${ID}`) as HTMLElement;
+      await userEvent.dblClick(el);
+      await expect.poll(() => document.activeElement).toBe(el);
+      await userEvent.keyboard("Name{Enter}");
+      await expect.poll(() => onChange.mock.calls).toEqual([["Name"]]);
+    });
   });
 });
