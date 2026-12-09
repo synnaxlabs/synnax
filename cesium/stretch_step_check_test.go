@@ -38,9 +38,9 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 			cesium.Channel{Key: data, Index: index, DataType: telem.Int64T},
 		)).To(Succeed())
 	})
-	// session writes a sample of each key at each of the seconds in one writer, then
-	// commits and closes.
-	session := func(ctx context.Context, seconds ...int) {
+	// sessionFrom writes a sample of each key at each of the seconds in one writer that
+	// starts at second start, then commits and closes.
+	sessionFrom := func(ctx context.Context, start int, seconds ...int) {
 		GinkgoHelper()
 		stamps := make([]telem.TimeStamp, len(seconds))
 		values := make([]int64, len(seconds))
@@ -50,7 +50,7 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    index,
-			Start:    stamps[0],
+			Start:    telem.TimeStamp(start) * telem.SecondTS,
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeries(stamps),
@@ -58,6 +58,11 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close()).To(Succeed())
+	}
+	// session writes as sessionFrom does, in a writer that starts at the first second.
+	session := func(ctx context.Context, seconds ...int) {
+		GinkgoHelper()
+		sessionFrom(ctx, seconds[0], seconds...)
 	}
 	// alignments returns the alignment of the stamp at each second.
 	alignments := func(ctx context.Context) map[int]telem.Alignment {
@@ -114,5 +119,17 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 	},
 		Entry("one step after", 13),
 		Entry("3 steps after", 15),
+	)
+
+	It(
+		"Should go on with the kept stretch in a session whose writer starts in "+
+			"the gap before its first stamp",
+		func(ctx SpecContext) {
+			session(ctx, 10, 11, 12)
+			sessionFrom(ctx, 13, 14, 15)
+			of := alignments(ctx)
+			Expect(of[14]).To(Equal(of[12].AddSamples(1)))
+			Expect(of[15]).To(Equal(of[12].AddSamples(2)))
+		},
 	)
 })
