@@ -83,7 +83,16 @@ VITEST_BROWSER = (
     "##[error]command (/home/runner/work/synnax/synnax/client/ts) pnpm run test"
     " exited (1)\n"
 )
-CONDUCTOR = "⏰ task/modbus_read (120.0s)\n💀 arc/control (3.1s)\n"
+RULE = "=" * 60
+CONDUCTOR = (
+    f"{RULE}\n✅ task/modbus_write (8.0s)\n⏰ task/modbus_read (120.0s)\n"
+    f"💀 arc/control (3.1s)\n{RULE}\nTEST EXECUTION SUMMARY\n{RULE}\n"
+)
+# The copyright check prints this when it fails.
+COPYRIGHT = (
+    "❌ 12 file(s) missing copyright header:\n  - x/go/a.go\n"
+    "##[error]Process completed with exit code 1.\n"
+)
 GO_DISK = (
     "go: write /tmp/go-build123/b001/exe/a.out: no space left on device\n"
     "##[error]Process completed with exit code 1.\n"
@@ -233,6 +242,9 @@ class TestReadTests:
 
     def test_should_not_name_an_error_line_of_an_integration_script(self) -> None:
         assert read("❌ Error: artifact download failed\n").kind == "unknown"
+
+    def test_should_not_name_a_failed_copyright_check(self) -> None:
+        assert read(COPYRIGHT).kind == "unknown"
 
     def test_should_call_a_full_disk_in_a_go_build_infra(self) -> None:
         verdict = read(GO_DISK)

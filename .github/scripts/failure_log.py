@@ -101,8 +101,9 @@ _PYTEST = re.compile(
 _ROOTDIR = re.compile(r"^rootdir: (.+)$")
 _GTEST = re.compile(r"^\[\s+FAILED\s+\] ([\w/]+\.[\w/]+)(?:,| \(| *$)")
 _BAZEL = re.compile(r"^(//[^\s:]+):(\S+)\s+(FAILED|TIMEOUT) in")
-# The integration scripts print `❌ Error: ...`, which names no test.
-_CONDUCTOR = re.compile(r"^(?:❌|⏰|💀) (\S+)(?<!:)(?:\s|$)")
+_CONDUCTOR = re.compile(r"^(?:❌|⏰|💀) (\S+)")
+_RULE = "=" * 60
+_SUMMARY = "TEST EXECUTION SUMMARY"
 _TAIL_LINES = 60
 
 
@@ -207,11 +208,19 @@ def _bazel(lines: list[str]) -> list[FailedTest]:
 
 
 def _conductor(lines: list[str]) -> list[FailedTest]:
-    return [
-        FailedTest(file="", name=f"integration {m.group(1)}")
-        for m in map(_CONDUCTOR.match, lines)
-        if m
-    ]
+    # The conductor prints one line per case between a rule and the rule above its
+    # summary. Other scripts print ❌ lines too, so only that block counts.
+    found = []
+    for end, line in enumerate(lines):
+        if line != _SUMMARY or end == 0 or lines[end - 1] != _RULE:
+            continue
+        start = next((i for i in range(end - 2, -1, -1) if lines[i] == _RULE), end - 1)
+        found += [
+            FailedTest(file="", name=f"integration {m.group(1)}")
+            for m in map(_CONDUCTOR.match, lines[start + 1 : end - 1])
+            if m
+        ]
+    return found
 
 
 def failed_tests(lines: list[str]) -> list[FailedTest]:
