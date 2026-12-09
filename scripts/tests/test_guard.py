@@ -420,6 +420,19 @@ class TestBodyEdit:
         (hook.path / "sub" / "c.md").write_text(f"New\n\n{BLOCK}")
         assert hook.run(command) is None
 
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "jq . pr.json | gh api -X PATCH repos/o/r/pulls/5 --input -",
+            "jq -c --indent 2 . pr.json | gh api -X PATCH repos/o/r/pulls/5 --input -",
+        ],
+    )
+    def test_should_read_the_file_a_jq_identity_filter_sends(
+        self, hook: Hook, command: str
+    ) -> None:
+        (hook.path / "pr.json").write_text(json.dumps({"body": f"New\n\n{BLOCK}"}))
+        assert hook.run(command) is None
+
     def test_should_allow_a_body_file_with_the_block(self, hook: Hook) -> None:
         (hook.path / "b.md").write_text(f"New text\n\n{BLOCK}")
         assert hook.run("gh pr edit 5 --body-file b.md") is None
