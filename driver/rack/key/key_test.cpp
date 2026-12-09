@@ -197,7 +197,7 @@ TEST(KeyRenewerTest, ReportsRefusedKey) {
     const auto token = rack_token(2 * x::telem::SECOND);
     const auto client = token_client(token);
     ASSERT_NIL(client->auth->authenticate());
-    const auto rotated = ASSERT_NIL_P(token_client(token)->api_keys.rotate());
+    const auto rotated = ASSERT_NIL_P(token_client(token)->auth->rotate_api_key());
     ASSERT_NIL(log_in(rotated.token));
     Saved saved;
     const auto alert = std::make_shared<status::Alert>();

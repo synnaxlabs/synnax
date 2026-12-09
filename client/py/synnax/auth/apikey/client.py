@@ -7,8 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from collections.abc import Callable
-
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
@@ -53,10 +51,6 @@ class _RetrieveResponse(BaseModel):
     keys: list[APIKey] = []
 
 
-class _RotateRequest(BaseModel):
-    token: str
-
-
 class _DeleteRequest(BaseModel):
     keys: list[Key] = []
 
@@ -64,30 +58,15 @@ class _DeleteRequest(BaseModel):
 _CREATE_ENDPOINT = "/auth/api-key/create"
 _RETRIEVE_ENDPOINT = "/auth/api-key/retrieve"
 _DELETE_ENDPOINT = "/auth/api-key/delete"
-_ROTATE_ENDPOINT = "/auth/api-key/rotate"
 
 
 class Client:
-    """Creates, lists, rotates, and deletes API keys."""
+    """Creates, lists, and deletes API keys."""
 
     _client: UnaryClient
-    _token: Callable[[], str]
-    _on_rotate: Callable[[str], None]
 
-    def __init__(
-        self,
-        transport: UnaryClient,
-        token: Callable[[], str],
-        on_rotate: Callable[[str], None],
-    ) -> None:
-        """
-        :param token: returns the API key token that the client logs in with, or an
-            empty string when it logs in another way.
-        :param on_rotate: logs in with the new token after each rotation.
-        """
+    def __init__(self, transport: UnaryClient) -> None:
         self._client = transport
-        self._token = token
-        self._on_rotate = on_rotate
 
     def create(
         self,
@@ -115,22 +94,6 @@ class Client:
             ),
             _CreateResponse,
         )
-        return res.token, res.key
-
-    def rotate(self) -> tuple[str, APIKey]:
-        """Gives the API key that the client logged in with a new secret, then logs in
-        with the new token, so the old token stops working. The key lasts as long as it
-        did before, at most the Core's lifetime limit. When that login fails, the
-        client keeps the old token, which still works, and the error is raised.
-
-        :returns: the new token, the only copy of the new secret, and the key.
-        :raises ValidationError: if the client did not log in with an API key.
-        :raises AuthError: if the key has expired.
-        """
-        res = self._client.send(
-            _ROTATE_ENDPOINT, _RotateRequest(token=self._token()), _CreateResponse
-        )
-        self._on_rotate(res.token)
         return res.token, res.key
 
     def retrieve(self, subjects: list[resource.ID] | None = None) -> list[APIKey]:

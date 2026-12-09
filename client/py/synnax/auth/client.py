@@ -70,9 +70,19 @@ class _SessionRenewResponse(BaseModel):
     user: User | None = None
 
 
+class _APIKeyRotateRequest(BaseModel):
+    token: str
+
+
+class _APIKeyRotateResponse(BaseModel):
+    token: str
+    key: apikey.APIKey
+
+
 _METHODS_ENDPOINT = "/auth/methods"
 _SESSION_CREATE_ENDPOINT = "/auth/session/create"
 _SESSION_RENEW_ENDPOINT = "/auth/session/renew"
+_API_KEY_ROTATE_ENDPOINT = "/auth/api-key/rotate"
 
 _AUTHORIZATION_HEADER = "Authorization"
 _RETRY_ON_ERRORS = (InvalidToken, ExpiredToken, SessionEnded)
@@ -104,7 +114,7 @@ class Client:
         self.user = None
         self.authenticated = False
         self._login_lock = threading.Lock()
-        self.api_keys = apikey.Client(transport, self._api_key, self._on_rotate)
+        self.api_keys = apikey.Client(transport)
         self.sessions = session.Client(transport)
         self.passwords = password.Client(transport, self._on_username)
         # Scoped to the caller's thread or task, so only the logout's own request
@@ -143,19 +153,32 @@ class Client:
         self.user = res.user
         return res.session
 
-    def _api_key(self) -> str:
-        return self.proof.key if isinstance(self.proof, APIKeyProof) else ""
+    def rotate_api_key(self) -> tuple[str, apikey.APIKey]:
+        """Gives the API key that the client logged in with a new secret, then logs in
+        with the new token, so the old token stops working. The key lasts as long as it
+        did before, at most the Core's lifetime limit. When that login fails, the
+        client keeps the old token, which still works, and the error is raised.
 
-    def _on_rotate(self, token: str) -> None:
+        :returns: the new token, the only copy of the new secret, and the key.
+        :raises ValidationError: if the client did not log in with an API key.
+        :raises AuthError: if the key has expired.
+        """
+        token = self.proof.key if isinstance(self.proof, APIKeyProof) else ""
+        res = self.client.send(
+            _API_KEY_ROTATE_ENDPOINT,
+            _APIKeyRotateRequest(token=token),
+            _APIKeyRotateResponse,
+        )
         # The old token logs in until the new token does, so log in with it now.
         with self._login_lock:
-            old, self.proof = self.proof, APIKeyProof(key=token)
+            old, self.proof = self.proof, APIKeyProof(key=res.token)
             try:
                 self.authenticate()
             except Exception:
-                # The old token still logs in, so a later rotate can try again with it.
+                # The old token still logs in, so a later rotation can try again.
                 self.proof = old
                 raise
+        return res.token, res.key
 
     def _on_username(self, key: password.Key, username: str) -> None:
         own = self.session is not None and self.session.credential == key

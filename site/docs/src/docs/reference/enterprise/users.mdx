@@ -119,8 +119,8 @@ The key table shows when each key expires. The key acts as its user, with the sa
 To use it, see [connect a client](/reference/client/connect). Deleting a key ends its
 sessions. To delete one, right-click it, select **Delete**, and confirm.
 
-A client that logged in with a key can rotate it: `client.auth.api_keys.rotate()` in
-Python or `client.auth.apiKeys.rotate()` in TypeScript. The Core gives the key a new
+A client that logged in with a key can rotate it: `client.auth.rotate_api_key()` in
+Python or `client.auth.rotateAPIKey()` in TypeScript. The Core gives the key a new
 secret, and the client logs in with the new token at once, which ends the old token. If
 the response is lost, the old token still works, so the client can rotate again.
 

@@ -22,7 +22,9 @@
 
 #include "google/protobuf/empty.pb.h"
 
+#include "client/cpp/auth/apikey/apikey.h"
 #include "client/cpp/auth/json.gen.h"
+#include "client/cpp/auth/subject.h"
 #include "client/cpp/auth/types.gen.h"
 #include "client/cpp/resource/id.h"
 #include "freighter/cpp/freighter.h"
@@ -76,17 +78,6 @@ inline grpc::auth::Proof api_key_proof(const std::string &key) {
     proof.set_method(METHOD_API_KEY);
     proof.set_key(key);
     return proof;
-}
-
-/// @brief returns the resource ID that a gRPC subject names.
-inline resource::ID subject_from_pb(const grpc::auth::Subject &pb) {
-    return resource::ID{.type = pb.type(), .key = pb.key()};
-}
-
-/// @brief writes the resource ID into a gRPC subject.
-inline void subject_to_pb(const resource::ID &id, grpc::auth::Subject *pb) {
-    pb->set_type(id.type);
-    pb->set_key(id.key);
 }
 
 /// @brief returns the session in a gRPC message. Returns an error when a key in the
@@ -151,9 +142,10 @@ class Middleware final : public freighter::PassthroughMiddleware {
     std::atomic<bool> authenticated = false;
     std::unique_ptr<SessionCreateClient> create_client;
     std::unique_ptr<SessionDeleteClient> delete_client;
+    std::unique_ptr<apikey::RotateClient> rotate_client;
     grpc::auth::Proof proof;
     /// Guards token, session, and proof.
-    mutable std::mutex mu;
+    std::mutex mu;
     /// Guards logging_in, so that one thread logs in at a time.
     std::mutex login_mu;
     std::condition_variable login_cv;
@@ -243,10 +235,12 @@ public:
     Middleware(
         std::unique_ptr<SessionCreateClient> create_client,
         std::unique_ptr<SessionDeleteClient> delete_client,
-        grpc::auth::Proof proof
+        grpc::auth::Proof proof,
+        std::unique_ptr<apikey::RotateClient> rotate_client = nullptr
     ):
         create_client(std::move(create_client)),
         delete_client(std::move(delete_client)),
+        rotate_client(std::move(rotate_client)),
         proof(std::move(proof)) {
         const auto header = std::make_shared<TokenHeader>([this] {
             return this->current_token();
@@ -255,19 +249,13 @@ public:
             this->delete_client->use(header);
             this->delete_client->use(std::make_shared<Deadline>(LOGOUT_TIMEOUT));
         }
+        if (this->rotate_client) this->rotate_client->use(header);
     }
 
     /// @brief replaces the proof that later logins send. The open session stays.
     void set_proof(grpc::auth::Proof proof) {
         std::lock_guard lock(mu);
         this->proof = std::move(proof);
-    }
-
-    /// @brief returns the API key in the proof that later logins send, or an empty
-    /// string when the proof is not an API key.
-    [[nodiscard]] std::string api_key() const {
-        std::lock_guard lock(mu);
-        return this->proof.key();
     }
 
     /// @brief opens a session with the proof provided when constructing the Synnax
@@ -304,6 +292,28 @@ public:
         if (err) return err;
         if (std::ranges::find(keys, own) != keys.end()) this->forget(sent);
         return x::errors::NIL;
+    }
+
+    /// @brief gives the API key that the client logged in with a new secret, and
+    /// returns the key with its new token. The key lasts as long as before, at most the
+    /// Core's maximum key lifetime. The session stays open, and later logins use the
+    /// old token until the caller sets the new one with set_proof. The old token logs
+    /// in until the new token does, so store the new token, then log in with it.
+    /// Returns a validation error when the client did not log in with an API key, and
+    /// ERR_INVALID_CREDENTIALS when the key has expired.
+    std::pair<apikey::New, x::errors::Error> rotate_api_key() {
+        if (!this->authenticated)
+            if (const auto err = this->log_in({}, nullptr, true)) return {{}, err};
+        const auto sent = this->current_token();
+        grpc::auth::APIKeyRotateRequest req;
+        {
+            std::lock_guard lock(this->mu);
+            req.set_token(this->proof.key());
+        }
+        auto [res, err] = this->rotate_client->send("/auth/api-key/rotate", req);
+        if (err.matches(ENDED_ERRORS)) this->forget(sent);
+        if (err) return {{}, err};
+        return apikey::new_from_pb(res);
     }
 
     /// @brief ends the client's own session and forgets it. A later request logs in

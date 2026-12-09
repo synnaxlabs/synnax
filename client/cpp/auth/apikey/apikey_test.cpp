@@ -87,7 +87,7 @@ TEST(TestAPIKeys, Rotate) {
     const auto keyed = keyed_client(created.token);
     ASSERT_NIL(keyed.auth->authenticate());
     const auto session = keyed.auth->current_session();
-    const auto rotated = ASSERT_NIL_P(keyed.api_keys.rotate());
+    const auto rotated = ASSERT_NIL_P(keyed.auth->rotate_api_key());
     ASSERT_EQ(rotated.key.key, created.key.key);
     ASSERT_NE(rotated.token, created.token);
     ASSERT_EQ(rotated.key.name, "rotated");
@@ -101,7 +101,7 @@ TEST(TestAPIKeys, Rotate) {
         ERR_INVALID_CREDENTIALS
     );
     keyed.auth->set_proof(api_key_proof(rotated.token));
-    const auto again = ASSERT_NIL_P(keyed.api_keys.rotate());
+    const auto again = ASSERT_NIL_P(keyed.auth->rotate_api_key());
     ASSERT_NE(again.token, rotated.token);
     keyed.auth->set_proof(api_key_proof(again.token));
     ASSERT_NIL(keyed.auth->log_out());
@@ -113,7 +113,7 @@ TEST(TestAPIKeys, Rotate) {
 /// @brief it should refuse to rotate when the client logged in with a password.
 TEST(TestAPIKeys, RotatePasswordSession) {
     const auto client = new_test_client();
-    ASSERT_OCCURRED_AS_P(client.api_keys.rotate(), x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS_P(client.auth->rotate_api_key(), x::errors::VALIDATION);
 }
 
 /// @brief it should reject a key the Core never issued.

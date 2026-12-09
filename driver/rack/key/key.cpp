@@ -109,7 +109,7 @@ Renewer::rotate(const synnax::auth::apikey::APIKey &key) {
     bool saved = false;
     for (size_t failures = 1; this->breaker.running(); failures++) {
         if (!rotated) {
-            auto [res, err] = this->client->api_keys.rotate();
+            auto [res, err] = this->client->auth->rotate_api_key();
             if (err.matches(synnax::auth::ERR_INVALID_CREDENTIALS)) {
                 refused();
                 return std::nullopt;

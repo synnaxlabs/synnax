@@ -53,6 +53,8 @@ const redeemInviteReqZ = z.object({
   cookie: z.boolean().optional(),
 });
 const renewResZ = z.object({ session: sessionZ, user: user.userZ.optional() });
+const rotateAPIKeyReqZ = z.object({ token: z.string() });
+const rotateAPIKeyResZ = z.object({ token: z.string(), key: apiKey.apiKeyZ });
 
 const oidcLoginZ = z.object({
   /** provider is the name of the provider. */
@@ -70,6 +72,7 @@ export interface OIDCLogin extends z.infer<typeof oidcLoginZ> {}
 const METHODS_ENDPOINT = "/auth/methods";
 const SESSION_CREATE_ENDPOINT = "/auth/session/create";
 const SESSION_RENEW_ENDPOINT = "/auth/session/renew";
+const API_KEY_ROTATE_ENDPOINT = "/auth/api-key/rotate";
 
 /** The routes the client sends to as it opens, keeps, and ends a session. */
 export const SESSION_ENDPOINTS = [
@@ -149,6 +152,13 @@ export const retrieveMethods = async (client: UnaryClient): Promise<Method[]> =>
  */
 export const retrieveProviders = async (client: UnaryClient): Promise<OIDCLogin[]> =>
   (await sendMethods(client)).providers;
+
+export interface RotatedAPIKey {
+  /** The token to log in with. It is the only copy of the key's new secret. */
+  token: string;
+  /** The rotated key. */
+  key: apiKey.APIKey;
+}
 
 export interface CreateSessionResult {
   /** The token of the new session. */
@@ -302,23 +312,7 @@ export class Client {
     this.cookie = authority.cookie ?? false;
     this.persistent = authority.persistent ?? false;
     this.observer = observer;
-    this.apiKeys = new apiKey.Client(
-      client,
-      () => this.apiKey,
-      async ({ token }) => {
-        const old = this.apiKey;
-        this.apiKey = token;
-        // the old token logs in until the new token does, so log in with it now
-        this.authState = { authenticated: false };
-        this.authenticating = this.login();
-        const err = await this.authenticating;
-        if (err == null) return;
-        // the old token still logs in, so a later rotate can try again with it
-        this.apiKey = old;
-        this.authenticating = undefined;
-        throw err;
-      },
-    );
+    this.apiKeys = new apiKey.Client(client);
     this.sessions = new session.Client(client);
     this.passwords = new password.Client(client, {
       cookie: this.cookie,
@@ -431,6 +425,34 @@ export class Client {
     )
       this.authState = { ...this.authState, session: res.session };
     return res.session;
+  }
+
+  /**
+   * Gives the API key that the client logged in with a new secret, then logs in with
+   * the new token, so the old token stops working. The key lasts as long as it did
+   * before, at most the Core's lifetime limit. When that login fails, the client keeps
+   * the old token, which still works, and rotateAPIKey throws.
+   * @throws {ValidationError} when the client did not log in with an API key.
+   * @throws {AuthError} when the key has expired.
+   */
+  async rotateAPIKey(): Promise<RotatedAPIKey> {
+    const rotated = await this.client.send(
+      API_KEY_ROTATE_ENDPOINT,
+      { token: this.apiKey ?? "" },
+      rotateAPIKeyReqZ,
+      rotateAPIKeyResZ,
+    );
+    const old = this.apiKey;
+    this.apiKey = rotated.token;
+    // the old token logs in until the new token does, so log in with it now
+    this.authState = { authenticated: false };
+    this.authenticating = this.login();
+    const err = await this.authenticating;
+    if (err == null) return rotated;
+    // the old token still logs in, so a later rotation can try again with it
+    this.apiKey = old;
+    this.authenticating = undefined;
+    throw err;
   }
 
   /**

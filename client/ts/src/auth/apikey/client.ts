@@ -86,38 +86,17 @@ const createResZ = z.object({ token: z.string(), key: apiKeyZ });
 const retrieveReqZ = z.object({ subjects: resource.idZ.array().optional() });
 const retrieveResZ = z.object({ keys: apiKeyZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
-const rotateReqZ = z.object({ token: z.string() });
 const emptyResZ = z.object({});
 
 const CREATE_ENDPOINT = "/auth/api-key/create";
 const RETRIEVE_ENDPOINT = "/auth/api-key/retrieve";
 const DELETE_ENDPOINT = "/auth/api-key/delete";
-const ROTATE_ENDPOINT = "/auth/api-key/rotate";
-
-export interface Rotated {
-  /** The token to log in with. It is the only copy of the key's new secret. */
-  token: string;
-  /** The rotated key. */
-  key: APIKey;
-}
 
 export class Client {
   private readonly client: UnaryClient;
-  private readonly token: () => string | undefined;
-  private readonly onRotate: (rotated: Rotated) => Promise<void>;
 
-  /**
-   * @param token - returns the API key token that the client logs in with, if any.
-   * @param onRotate - logs in with the new token after each rotation.
-   */
-  constructor(
-    client: UnaryClient,
-    token: () => string | undefined,
-    onRotate: (rotated: Rotated) => Promise<void>,
-  ) {
+  constructor(client: UnaryClient) {
     this.client = client;
-    this.token = token;
-    this.onRotate = onRotate;
   }
 
   /**
@@ -135,25 +114,6 @@ export class Client {
       createReqZ,
       createResZ,
     );
-  }
-
-  /**
-   * Gives the API key that the client logged in with a new secret, then logs in with
-   * the new token, so the old token stops working. The key lasts as long as it did
-   * before, at most the Core's lifetime limit. When that login fails, the client keeps
-   * the old token, which still works, and rotate throws.
-   * @throws {ValidationError} when the client did not log in with an API key.
-   * @throws {AuthError} when the key has expired.
-   */
-  async rotate(): Promise<Rotated> {
-    const rotated = await this.client.send(
-      ROTATE_ENDPOINT,
-      { token: this.token() ?? "" },
-      rotateReqZ,
-      createResZ,
-    );
-    await this.onRotate(rotated);
-    return rotated;
   }
 
   /**

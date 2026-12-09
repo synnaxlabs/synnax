@@ -9,7 +9,6 @@
 
 #pragma once
 
-#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -20,7 +19,7 @@
 
 #include "client/cpp/auth/apikey/json.gen.h"
 #include "client/cpp/auth/apikey/types.gen.h"
-#include "client/cpp/auth/auth.h"
+#include "client/cpp/auth/subject.h"
 #include "client/cpp/resource/id.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
@@ -83,28 +82,21 @@ new_from_pb(const grpc::auth::APIKeyCreateResponse &res) {
     return {New{res.token(), key}, x::errors::NIL};
 }
 
-/// @brief creates, lists, rotates, and deletes API keys.
+/// @brief creates, lists, and deletes API keys.
 class Client {
     std::unique_ptr<CreateClient> create_client;
     std::unique_ptr<RetrieveClient> retrieve_client;
     std::unique_ptr<DeleteClient> delete_client;
-    std::unique_ptr<RotateClient> rotate_client;
-    /// @brief returns the token that the client logs in with.
-    std::function<std::string()> token;
 
 public:
     Client(
         std::unique_ptr<CreateClient> create_client,
         std::unique_ptr<RetrieveClient> retrieve_client,
-        std::unique_ptr<DeleteClient> delete_client,
-        std::unique_ptr<RotateClient> rotate_client,
-        std::function<std::string()> token
+        std::unique_ptr<DeleteClient> delete_client
     ):
         create_client(std::move(create_client)),
         retrieve_client(std::move(retrieve_client)),
-        delete_client(std::move(delete_client)),
-        rotate_client(std::move(rotate_client)),
-        token(std::move(token)) {}
+        delete_client(std::move(delete_client)) {}
 
     /// @brief creates an API key for the subject, or for the caller when the subject
     /// is empty. Returns a validation error when the name is empty, a lifetime is not
@@ -126,23 +118,6 @@ public:
         auto [res, err] = this->create_client->send("/auth/api-key/create", req);
         if (err) return {{}, err};
         return new_from_pb(res);
-    }
-
-    /// @brief gives the API key that the client logged in with a new secret, and
-    /// returns the key with its new token. The key lasts as long as before, at most the
-    /// Core's maximum key lifetime. The client's session stays open, and later logins
-    /// use the old token until the caller sets the new one with Middleware::set_proof.
-    /// The old token logs in until the new token does, so store the new token, then
-    /// log in with it. Returns a validation error when the client did not log in with
-    /// an API key, and ERR_INVALID_CREDENTIALS when the key has expired.
-    [[nodiscard]] std::pair<New, x::errors::Error> rotate() const {
-        grpc::auth::APIKeyRotateRequest req;
-        req.set_token(this->token());
-        auto [res, err] = this->rotate_client->send("/auth/api-key/rotate", req);
-        if (err) return {{}, err};
-        auto [rotated, rotated_err] = new_from_pb(res);
-        if (rotated_err) return {{}, rotated_err};
-        return {rotated, x::errors::NIL};
     }
 
     /// @brief lists the caller's API keys, or those of the given subjects when the

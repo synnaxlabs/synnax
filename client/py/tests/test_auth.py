@@ -20,7 +20,11 @@ import synnax as sy
 from alamos import NOOP
 from freighter import URL, Context, Empty, Next
 from freighter.mock import MockUnaryClient
-from synnax.auth.client import _SessionCreateResponse
+from synnax.auth.client import (
+    _APIKeyRotateRequest,
+    _APIKeyRotateResponse,
+    _SessionCreateResponse,
+)
 from synnax.exceptions import create_registry
 from synnax.transport import Transport
 from tests.loop import ticks_while
@@ -455,10 +459,10 @@ class TestAPIKeys:
             "rotated", expiry=sy.auth.apikey.LifetimeExpiry(value=lifetime)
         )
         keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
-        new_token, new_key = keyed.auth.api_keys.rotate()
+        new_token, new_key = keyed.auth.rotate_api_key()
         assert new_key.key == key.key
         assert new_token != token
-        new_token, new_key = keyed.auth.api_keys.rotate()
+        new_token, new_key = keyed.auth.rotate_api_key()
         assert new_key.name == "rotated"
         assert new_key.subject == key.subject
         kept = sy.TimeSpan(new_key.expires - new_key.created)
@@ -496,17 +500,21 @@ class TestAPIKeys:
         keyed, keyed_transport = connect()
         keyed.sessions.retrieve()
         # A rotate with the old token replaces the new secret before keyed logs in.
-        racer = sy.auth.apikey.Client(connect()[1].unary, lambda: token, lambda _: None)
+        racer = connect()[1].unary
 
         def race(ctx: Context, _next: Next) -> Context:
             res = _next(ctx)
             if "/auth/api-key/rotate" in ctx.target:
-                racer.rotate()
+                racer.send(
+                    "/auth/api-key/rotate",
+                    _APIKeyRotateRequest(token=token),
+                    _APIKeyRotateResponse,
+                )
             return res
 
         keyed_transport.use(race)
         with pytest.raises(sy.AuthError):
-            keyed.api_keys.rotate()
+            keyed.rotate_api_key()
         assert keyed.proof == sy.auth.APIKeyProof(key=token)
         keyed.sessions.retrieve()
         assert keyed.session is not None
@@ -522,7 +530,7 @@ class TestAPIKeys:
             host=host, port=port, username=username, password=password, insecure=True
         )
         with pytest.raises(sy.ValidationError):
-            admin.auth.api_keys.rotate()
+            admin.auth.rotate_api_key()
         admin.close()
 
     def test_wrong_key(self, login_info: tuple[str, int, str, str]) -> None:

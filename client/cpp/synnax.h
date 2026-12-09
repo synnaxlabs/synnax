@@ -218,7 +218,7 @@ public:
     /// @brief Client for creating and retrieving channels from the Core.
     channel::Client channels;
     std::shared_ptr<auth::Middleware> auth;
-    /// @brief Client for creating, listing, rotating, and deleting API keys.
+    /// @brief Client for creating, listing, and deleting API keys.
     auth::apikey::Client api_keys;
     /// @brief Connectivity checker that polls the Core for health and clock skew.
     std::shared_ptr<connection::Checker> connectivity;
@@ -276,7 +276,8 @@ public:
                 std::move(this->t.auth_session_create),
                 std::move(this->t.auth_session_delete),
                 cfg.api_key.empty() ? auth::password_proof(cfg.username, cfg.password)
-                                    : auth::api_key_proof(cfg.api_key)
+                                    : auth::api_key_proof(cfg.api_key),
+                std::move(this->t.auth_api_key_rotate)
             );
             this->t.use(mw);
             return mw;
@@ -284,9 +285,7 @@ public:
         api_keys(
             std::move(this->t.auth_api_key_create),
             std::move(this->t.auth_api_key_retrieve),
-            std::move(this->t.auth_api_key_delete),
-            std::move(this->t.auth_api_key_rotate),
-            [mw = this->auth] { return mw->api_key(); }
+            std::move(this->t.auth_api_key_delete)
         ),
         connectivity(
             std::make_shared<connection::Checker>(
