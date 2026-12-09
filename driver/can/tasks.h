@@ -43,7 +43,7 @@ class Source final : public common::Source {
     /// @brief conn is the connection to the socket while the source runs.
     std::unique_ptr<transport::Connection> conn;
     /// @brief stamp is the time of the last frame.
-    x::telem::TimeStamp stamp;
+    x::telem::Timestamp stamp;
 
 public:
     /// @param open opens the socket.
