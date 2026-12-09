@@ -199,7 +199,7 @@ func (s *Service) read(p *provider) <-chan struct{} {
 	}
 	s.mu.Unlock()
 	if stopped {
-		p.end(nil, errStopped)
+		p.end(nil, p.stopped())
 	}
 	return reading
 }
@@ -222,6 +222,11 @@ func (s *Service) runRead(ctx context.Context, p *provider) {
 		s.cfg.L.Warn("OIDC provider unavailable", zap.Error(err))
 	}
 	p.end(d, err)
+}
+
+// stopped returns the error of a read of p that Run did not start.
+func (p *provider) stopped() error {
+	return errors.Wrapf(errStopped, "discover provider %q", p.Name)
 }
 
 // end ends the read in flight of p with its result.
@@ -325,7 +330,7 @@ func (s *Service) failQueued() {
 	}
 	s.mu.Unlock()
 	for _, p := range queued {
-		p.end(nil, errStopped)
+		p.end(nil, p.stopped())
 	}
 }
 

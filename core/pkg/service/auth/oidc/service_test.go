@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -109,6 +110,42 @@ var _ = Describe("Service", func() {
 				UserCreationDisabled: true,
 			},
 		)
+	})
+
+	Describe("Run", func() {
+		It("Should return an error from a second Run", func(ctx SpecContext) {
+			Expect(svc.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+		})
+		It("Should not close while Run runs", func() {
+			Expect(svc.Close()).To(MatchError(ContainSubstring("while Run runs")))
+		})
+		It("Should return an error from a Run after Close", func(ctx SpecContext) {
+			closed := MustSucceed(oidc.OpenService(ctx, oidc.ServiceConfig{
+				DB:          DeferClose(gorp.Wrap(memkv.New())),
+				User:        userSvc,
+				NewUserRole: viewer,
+			}))
+			Expect(closed.Close()).To(Succeed())
+			Expect(closed.Run(ctx)).To(MatchError(ContainSubstring("after close")))
+		})
+		It("Should fail a discovery once Run returns", func(ctx SpecContext) {
+			cfg := oidc.ServiceConfig{
+				DB: DeferClose(gorp.Wrap(memkv.New())),
+				Providers: []oidc.Provider{{
+					Name:     "idp",
+					Issuer:   provider.Issuer(),
+					ClientID: testutil.ClientID,
+				}},
+			}
+			cfg.User, cfg.NewUserRole = openUsers(ctx, cfg.DB)
+			stopped := MustOpen(oidc.OpenService(ctx, cfg))
+			cancelled, cancel := context.WithCancelCause(ctx)
+			cancel(errors.New("stop the OIDC service"))
+			Expect(stopped.Run(cancelled)).To(Succeed())
+			Expect(stopped.Verify(ctx, credentials("idp", "c", "v"))).Error().
+				To(MatchError(ContainSubstring(`discover provider "idp"`)))
+			Expect(stopped.Logins()).To(BeEmpty())
+		})
 	})
 
 	Describe("Config", func() {
