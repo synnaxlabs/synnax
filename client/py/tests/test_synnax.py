@@ -103,6 +103,17 @@ class TestTLS:
         for name in [n for n in os.environ if n.startswith("SYNNAX_")]:
             monkeypatch.delenv(name)
 
+    @pytest.fixture
+    def ca_cert(self, tmp_path: Path) -> Path:
+        """Writes a CA certificate and returns its path."""
+        # trustme does not install on Windows ARM, so only the specs that use it
+        # import it.
+        import trustme
+
+        path = tmp_path / "ca.crt"
+        trustme.CA().cert_pem.write_to_path(str(path))
+        return path
+
     def _fix(self, core: tuple[str, int], **kwargs: Any) -> str:
         with pytest.raises(sy.NoTLS) as e:
             sy.Synnax(max_retries=0, **kwargs)

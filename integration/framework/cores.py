@@ -96,8 +96,8 @@ class Process:
         TerminateProcess on Windows. Keeps the log and the data directory for start."""
         if self._popen.poll() is not None:
             return
-        # The Driver runs in a process group of its own, so it outlives the Core
-        # unless it is killed by itself.
+        # The Driver runs in a process group of its own, so it outlives the Core unless
+        # it is killed by itself.
         children = psutil.Process(self._popen.pid).children(recursive=True)
         self._popen.kill()
         for child in children:

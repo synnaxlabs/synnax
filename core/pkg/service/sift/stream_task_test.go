@@ -24,10 +24,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -48,7 +48,7 @@ var _ = Describe("Stream task", func() {
 	var (
 		f      *sift.Factory
 		server *fake.Server
-		dev    device.Device
+		dev    environment.Environment
 		idx    channel.Channel
 		ch     channel.Channel
 		t      task.Task
@@ -58,7 +58,7 @@ var _ = Describe("Stream task", func() {
 	BeforeEach(func(ctx SpecContext) {
 		f = MustOpen(sift.OpenFactory(factoryConfig()))
 		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
-		dev = createDevice(ctx, sift.Properties{
+		dev = createEnvironment(ctx, sift.Properties{
 			URI:    server.Address(),
 			APIKey: createAPIKey(ctx, fakeKey),
 		})
@@ -925,7 +925,7 @@ var _ = Describe("Stream task", func() {
 		})
 
 	It("Should fail when Sift rejects the API key", func(ctx SpecContext) {
-		dev = createDevice(ctx, sift.Properties{
+		dev = createEnvironment(ctx, sift.Properties{
 			URI:    server.Address(),
 			APIKey: createAPIKey(ctx, "wrong"),
 		})
@@ -940,20 +940,25 @@ var _ = Describe("Stream task", func() {
 		))
 	})
 
-	It("Should fail to auto-start when the device is on another rack", func(
+	It("Should fail to auto-start when the environment is on another rack", func(
 		ctx SpecContext,
 	) {
-		other := rack.Rack{Name: "other"}
+		other := rack.Rack{
+			Name:         "other",
+			Integrations: []string{environment.Integration},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &other)
 		})).To(Succeed())
-		dev.Key = uuid.New().String()
+		dev.Key = uuid.New()
+		dev.Name = "other-" + uuid.New().String()[:8]
 		dev.Rack = other.Key
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+			return siftSvc.Environments.NewWriter(tx).Create(ctx, &dev)
 		})).To(Succeed())
+		deleteAfterSpec(dev)
 		t.Config = toJSON(streamConfig())
-		msg := "device " + dev.Name + " belongs to another rack"
+		msg := "Sift environment " + dev.Name + " belongs to another rack"
 		Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().
 			To(MatchError(msg))
 		Expect(taskStatus(ctx, t)).To(SatisfyAll(
@@ -979,8 +984,10 @@ var _ = Describe("Stream task", func() {
 				description+" Change the config, then deploy the task.",
 			))
 		},
-		Entry("no device",
-			"device", "device: the task has no device", "The task has no device.",
+		Entry("no environment",
+			"device",
+			"device: the task has no Sift environment",
+			"The task has no Sift environment.",
 		),
 		Entry("no asset",
 			"asset", "asset: the task has no asset", "The task has no asset.",

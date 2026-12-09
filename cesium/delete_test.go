@@ -15,6 +15,8 @@ import (
 	"math"
 	"os"
 	"path"
+	"runtime"
+	"strings"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -246,19 +248,7 @@ var _ = Describe("Delete", func() {
 								dependent = GenerateChannelKey()
 								dependee  = GenerateChannelKey()
 							)
-							Expect(db.CreateChannel(
-								ctx,
-								cesium.Channel{
-									Key:      dependent,
-									IsIndex:  true,
-									DataType: telem.TimestampT,
-								},
-								cesium.Channel{
-									Key:      dependee,
-									Index:    dependent,
-									DataType: telem.Int64T,
-								},
-							)).To(Succeed())
+							createWithIndex(ctx, db, dependent, dependee, telem.Int64T)
 							Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 								[]cesium.ChannelKey{dependent, dependee},
 								[]telem.Series{
@@ -306,19 +296,13 @@ var _ = Describe("Delete", func() {
 									indexChannelKey = GenerateChannelKey()
 									dataChannelKey  = GenerateChannelKey()
 								)
-								Expect(db.CreateChannel(
+								createWithIndex(
 									ctx,
-									cesium.Channel{
-										Key:      indexChannelKey,
-										IsIndex:  true,
-										DataType: telem.TimestampT,
-									},
-									cesium.Channel{
-										Key:      dataChannelKey,
-										Index:    indexChannelKey,
-										DataType: telem.Int64T,
-									},
-								)).To(Succeed())
+									db,
+									indexChannelKey,
+									dataChannelKey,
+									telem.Int64T,
+								)
 								w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 									Channels: []cesium.ChannelKey{
 										dataChannelKey,
@@ -720,19 +704,7 @@ var _ = Describe("Delete", func() {
 						"Should delete a run of repeated timestamps as one",
 						func(ctx SpecContext, tr telem.TimeRange, expected []int64) {
 							idx, data := GenerateChannelKey(), GenerateChannelKey()
-							Expect(db.CreateChannel(
-								ctx,
-								cesium.Channel{
-									Key:      idx,
-									IsIndex:  true,
-									DataType: telem.TimestampT,
-								},
-								cesium.Channel{
-									Key:      data,
-									Index:    idx,
-									DataType: telem.Int64T,
-								},
-							)).To(Succeed())
+							createWithIndex(ctx, db, idx, data, telem.Int64T)
 							Expect(write(ctx, db, telem.SecondTS, telem.MultiFrame(
 								[]cesium.ChannelKey{idx, data},
 								[]telem.Series{
@@ -768,19 +740,7 @@ var _ = Describe("Delete", func() {
 				Describe("Simple Index-based channel", func() {
 					It("Should delete chunks of a channel", func(ctx SpecContext) {
 						By("Creating an indexed channel")
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      basic1Index,
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							},
-							cesium.Channel{
-								Key:      basic1,
-								Index:    basic1Index,
-								DataType: telem.Int64T,
-							},
-						)).To(Succeed())
+						createWithIndex(ctx, db, basic1Index, basic1, telem.Int64T)
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{basic1, basic1Index},
 							Clock:    basic1Index,
@@ -963,19 +923,13 @@ var _ = Describe("Delete", func() {
 								By(
 									"Creating an indexed channel and a channel indexed by it",
 								)
-								Expect(db.CreateChannel(
+								createWithIndex(
 									ctx,
-									cesium.Channel{
-										Key:      basic3Index,
-										IsIndex:  true,
-										DataType: telem.TimestampT,
-									},
-									cesium.Channel{
-										Key:      basic3,
-										Index:    basic3Index,
-										DataType: telem.Int64T,
-									},
-								)).To(Succeed())
+									db,
+									basic3Index,
+									basic3,
+									telem.Int64T,
+								)
 								w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 									Channels: []cesium.ChannelKey{basic3, basic3Index},
 									Clock:    basic3Index,
@@ -1602,6 +1556,22 @@ var _ = Describe("Background removal", func() {
 		})).To(Succeed())
 	})
 
+	// closeWaiting is true once Close waits for a wait group, which it does only after
+	// it marks the DB closed.
+	closeWaiting := func() bool {
+		buf := make([]byte, 1<<20)
+		buf = buf[:runtime.Stack(buf, true)]
+		for g := range strings.SplitSeq(string(buf), "\n\n") {
+			lines := strings.Split(g, "\n")
+			for i := 1; i+2 < len(lines); i++ {
+				if strings.HasPrefix(lines[i], "sync.(*WaitGroup).Wait(") &&
+					strings.Contains(lines[i+2], "cesium.(*DB).Close(") {
+					return true
+				}
+			}
+		}
+		return false
+	}
 	holdRemoval := func() (removing chan struct{}, release func()) {
 		removing, held := make(chan struct{}), make(chan struct{})
 		release = sync.OnceFunc(func() { close(held) })
@@ -1624,6 +1594,24 @@ var _ = Describe("Background removal", func() {
 		release()
 		Eventually(closed).Should(Receive(BeNil()))
 		Expect(fsys.Exists(channelKeyToPath(key))).To(BeFalse())
+	})
+
+	It("Should serve Metrics while Close waits for a removal", func(ctx SpecContext) {
+		removing, release := holdRemoval()
+		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+		Eventually(removing).Should(BeClosed())
+		closed := make(chan error, 1)
+		go func() { closed <- db.Close() }()
+		Eventually(func() error {
+			_, err := db.RetrieveChannel(ctx, key)
+			return err
+		}).Should(MatchError(cesium.ErrDBClosed))
+		metrics := make(chan cesium.Metrics, 1)
+		go func() { metrics <- db.Metrics() }()
+		Eventually(metrics).Should(Receive())
+		Consistently(closed).ShouldNot(Receive())
+		release()
+		Eventually(closed).Should(Receive(Succeed()))
 	})
 
 	It("Should leave the data after a failed removal and remove it on Open", func(
@@ -1714,16 +1702,15 @@ var _ = Describe("Background removal", func() {
 		})
 
 		It("Should remove an index deleted with its data channel when Close starts "+
-			"before the data channel's removal ends", func(ctx SpecContext) {
+			"before the data channel's removal ends", func() {
 			removing, release := holdRemoval()
 			Expect(db.Delete([]cesium.ChannelKey{key, data})).To(Succeed())
 			Eventually(removing).Should(BeClosed())
 			closed := make(chan error, 1)
 			go func() { closed <- db.Close() }()
-			Eventually(func() error {
-				_, err := db.RetrieveChannel(ctx, data)
-				return err
-			}).Should(MatchError(cesium.ErrDBClosed))
+			// Close is not safe to call with another DB method, so the spec reads the
+			// stacks to see Close wait for the removal.
+			Eventually(closeWaiting).Should(BeTrue())
 			release()
 			Eventually(closed).Should(Receive(Succeed()))
 			for _, k := range []cesium.ChannelKey{key, data} {
