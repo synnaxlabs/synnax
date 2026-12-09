@@ -61,7 +61,7 @@ private:
     /// opens together.
     std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> segment_channels;
     /// @brief the segments with drainer marks but no channels, which a query found.
-    mutable std::unordered_set<std::uint64_t> unlisted_;
+    mutable std::unordered_set<std::uint64_t> unlisted_segments;
     /// @brief marks.size(), which empty() reads without mu.
     std::atomic<std::size_t> count = 0;
     Owner next_owner = 1;
@@ -98,11 +98,11 @@ private:
     /// @brief true when the drainer can write the segment of m: no owner other than
     /// owner has a writer open on a channel of the segment, since the drainer opens
     /// one writer on all of them and the Core refuses it then. A segment with no
-    /// channels counts as written, and is recorded in unlisted_. Requires mu.
+    /// channels counts as written, and is recorded in unlisted_segments. Requires mu.
     [[nodiscard]] bool drains(const Owner owner, const Mark &m) const {
         const auto it = this->segment_channels.find(m.id);
         if (it == this->segment_channels.end()) {
-            if (this->unlisted_.insert(m.id).second)
+            if (this->unlisted_segments.insert(m.id).second)
                 LOG(ERROR) << "[spool.order] segment " << m.id
                            << " has drainer marks but no channels";
             return true;
@@ -199,7 +199,7 @@ public:
             return m.kind == Kind::SEGMENT && m.id == key;
         });
         this->segment_channels.erase(key);
-        this->unlisted_.erase(key);
+        this->unlisted_segments.erase(key);
         this->changed();
     }
 
@@ -207,7 +207,7 @@ public:
     /// which is a bug in the writer of the segment.
     [[nodiscard]] bool unlisted() const {
         std::lock_guard lock(this->mu);
-        return !this->unlisted_.empty();
+        return !this->unlisted_segments.empty();
     }
 
     /// @brief records channels as all the channels of the segment key.
@@ -307,7 +307,7 @@ public:
     ) {
         // is_blocked and stop run without mu, so they may take other locks.
         while (true) {
-            std::uint64_t seen;
+            std::uint64_t seen = 0;
             {
                 std::lock_guard lock(this->mu);
                 seen = this->generation;

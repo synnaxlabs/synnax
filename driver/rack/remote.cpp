@@ -177,10 +177,10 @@ x::errors::Error Config::load_remote() {
     auto [rack, err] = client.racks.retrieve(rack_key);
     if (err) return err;
     this->rack = rack;
-    this->rack.version = SYNNAX_DRIVER_VERSION;
+    this->rack.version = driver::version::get();
     this->remote_info.cluster_key = cluster_key;
     if (!synnax::connection::versions_compatible(
-            SYNNAX_DRIVER_VERSION,
+            driver::version::get(),
             core.node_version
         ))
         this->incompatible_core_version = core.node_version;
@@ -193,7 +193,7 @@ x::errors::Error Config::load_remote() {
     return client.racks.dispatch(
         this->rack.key,
         {
-            synnax::rack::set({.path = {"version"}, .value = SYNNAX_DRIVER_VERSION}),
+            synnax::rack::set({.path = {"version"}, .value = driver::version::get()}),
             synnax::rack::set(
                 {.path = {"integrations"}, .value = this->rack.integrations}
             ),
@@ -220,7 +220,7 @@ x::errors::Error Config::check_core(const Compatible &compatible) const {
         return x::errors::Error(
             NEEDS_UPDATE,
             "Core " + core.node_version + " runs another minor than Driver " +
-                SYNNAX_DRIVER_VERSION + "."
+                std::string(driver::version::get()) + "."
         );
     return x::errors::Error(
         CORE_CHANGED,

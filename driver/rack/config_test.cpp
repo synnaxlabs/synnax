@@ -126,7 +126,7 @@ TEST_F(RackConfigTest, WritesDriverVersionToRack) {
     const auto cfg = ASSERT_NIL_P(Config::load(args, brk));
     EXPECT_FALSE(cfg.incompatible_core_version.has_value());
     const auto rack = ASSERT_NIL_P(new_test_client().racks.retrieve(cfg.rack.key));
-    EXPECT_EQ(rack.version, SYNNAX_DRIVER_VERSION);
+    EXPECT_EQ(rack.version, driver::version::get());
 }
 
 /// @brief returns a config of a Driver that started against the test Core.
@@ -187,8 +187,8 @@ TEST_F(RackConfigTest, CheckCoreFindsANewMinor) {
     ASSERT_OCCURRED_AS(err, NEEDS_UPDATE);
     EXPECT_EQ(
         err.data(),
-        "Core " + version + " runs another minor than Driver " + SYNNAX_DRIVER_VERSION +
-            "."
+        "Core " + version + " runs another minor than Driver " +
+            std::string(driver::version::get()) + "."
     );
 }
 
@@ -231,7 +231,7 @@ TEST_F(RackConfigTest, IncompatibleCoreRunsOnlyRackStatus) {
     const auto owner = synnax::rack::resource_id(rack.key);
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         client->statuses.retrieve_by_owner(owner).first.message,
-        "Driver " + std::string(SYNNAX_DRIVER_VERSION) +
+        "Driver " + std::string(driver::version::get()) +
             " cannot work with Core 99.1.0",
         std::chrono::seconds(5),
         std::chrono::milliseconds(50)
@@ -540,7 +540,7 @@ TEST_F(RackConfigTest, LoadSetsRackIntegrationsAndVersion) {
     const auto cfg = ASSERT_NIL_P(Config::load(args, brk));
     const auto got = ASSERT_NIL_P(client.racks.retrieve(rack.key));
     EXPECT_EQ(got.name, "stale rack");
-    EXPECT_EQ(got.version, SYNNAX_DRIVER_VERSION);
+    EXPECT_EQ(got.version, driver::version::get());
     EXPECT_EQ(got.integrations, cfg.rack.integrations);
     EXPECT_EQ(std::ranges::find(got.integrations, "stale"), got.integrations.end());
 }
