@@ -577,7 +577,9 @@ describe("lineplot reducer", () => {
       "should keep relative time when undoing a setRanges that %s the range with a zero",
       (_, ranges) => {
         const state = relativeOver([keyRef(r1)]);
-        expect(roundTrip(state, lineplot.setRanges({ ranges }))).toEqual(state);
+        const action = lineplot.setRanges({ ranges });
+        expect(lineplot.reduceAll(state, [action]).targets).toContain("axis:x1");
+        expect(roundTrip(state, action)).toEqual(state);
       },
     );
 
