@@ -56,6 +56,25 @@ describe("canMove", () => {
     });
   });
 
+  describe("group", () => {
+    const root = device.TYPE_RESOURCE_ID;
+    const canMove = (from: resource.ID[], to: resource.ID[]): boolean =>
+      group.canMove({
+        root,
+        destination,
+        ancestors: [...to, root],
+        moved: [{ id: group.resourceID("h"), ancestors: [...from, root] }],
+      });
+
+    it("should move a group within its rack", () => {
+      expect(canMove([rack.resourceID(1)], [rack.resourceID(1)])).toBe(true);
+    });
+
+    it("should keep a group under its rack", () => {
+      expect(canMove([rack.resourceID(1)], [rack.resourceID(2)])).toBe(false);
+    });
+  });
+
   describe("typed device", () => {
     const root = device.TYPE_RESOURCE_ID;
     const canMove = (id: resource.ID, from: resource.ID[], to: resource.ID[]) =>
