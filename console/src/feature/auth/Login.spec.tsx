@@ -556,6 +556,16 @@ describe("Auth login", () => {
       ).toBeTruthy();
     });
 
+    it("should give the invite form the tall card on a Core without providers", async () => {
+      const { core } = await serveInvites({
+        methods: ["password", "oidc"],
+        providers: [],
+      });
+      const { container } = await renderLogin(core);
+      await typeInviteCode();
+      expect(container.querySelector(".console-login.console--tall")).not.toBeNull();
+    });
+
     it("should set the credentials and open the session", async () => {
       const { server, core } = await serveInvites({ methods: ["password", "oidc"] });
       // the session wrapper builds a client from the raw record, which a token-only
