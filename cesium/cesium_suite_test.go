@@ -49,6 +49,22 @@ func mustOpenDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesiu
 	return db
 }
 
+// createWithIndex creates an index channel with key index and a data channel with key
+// data and type dt on it.
+func createWithIndex(
+	ctx context.Context,
+	db *cesium.DB,
+	index, data cesium.ChannelKey,
+	dt telem.DataType,
+) {
+	GinkgoHelper()
+	Expect(db.CreateChannel(
+		ctx,
+		cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
+		cesium.Channel{Key: data, Index: index, DataType: dt},
+	)).To(Succeed())
+}
+
 func channelKeyToPath(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }
 
 // beMarked matches an error that ref marks.

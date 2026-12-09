@@ -83,3 +83,16 @@ export const mockBoundingClientRect = (
     y: 0,
     toJSON: () => "",
   });
+
+/** Makes innerText read and write the text content, as jsdom has no innerText. */
+export const installInnerText = (): void => {
+  Object.defineProperty(HTMLElement.prototype, "innerText", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.textContent;
+    },
+    set(this: HTMLElement, text: string) {
+      this.textContent = text;
+    },
+  });
+};
