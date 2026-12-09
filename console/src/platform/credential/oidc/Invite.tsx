@@ -207,7 +207,7 @@ const Codes = ({ subject, grants, onMessage }: CodesProps): ReactElement => {
             ) : (
               <CopyLinks
                 links={Core.createInviteLinks(core, token)}
-                browserRedeems={core.secure || passwordAccepted}
+                browserRedeems={!core.insecure || passwordAccepted}
               />
             ))}
         </Flex.Box>

@@ -176,7 +176,7 @@ export class UnsavedSessionError extends errors.createTyped(
  * @throws {UnsavedSessionError} when the desktop Console cannot save the token.
  */
 export const redeemInviteWithPassword = async (
-  core: Pick<Session.Core.Core, "key" | "host" | "port" | "secure">,
+  core: Pick<Session.Core.Core, "key" | "host" | "port" | "insecure">,
   invite: string,
   credentials: auth.Credentials,
   cookie = false,

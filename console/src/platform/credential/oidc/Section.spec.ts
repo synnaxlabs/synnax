@@ -284,7 +284,10 @@ describe("OIDC section", () => {
     it("should copy links that carry the new code", async () => {
       const writeText = stubClipboardWriteText();
       const { client, server } = await open({ userActions: ALL });
-      const remote = createCore("remote", { host: "core.example.com", secure: true });
+      const remote = createCore("remote", {
+        host: "core.example.com",
+        insecure: false,
+      });
       await renderLocal(client, OTHER_USER, undefined, remote);
       fireEvent.click(await screen.findByText(CREATE));
       await waitFor(() => expect(server.invites).toHaveLength(1));

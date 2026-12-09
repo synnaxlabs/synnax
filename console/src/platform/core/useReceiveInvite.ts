@@ -21,9 +21,9 @@ export const useReceiveDesktopInvite = (): ((link: string) => void) => {
   const dispatch = Session.useDispatch();
   const store = Session.useStore();
   return (link) => {
-    const { code, host, port, secure } = parseDesktopInvite(link);
+    const { code, host, port, insecure } = parseDesktopInvite(link);
     const saved = Object.values(store.getState()[Session.Core.SLICE_NAME].cores).find(
-      (c) => c.host === host && c.port === port && c.secure === secure,
+      (c) => c.host === host && c.port === port && c.insecure === insecure,
     );
     if (saved == null)
       throw new Error(
