@@ -562,7 +562,10 @@ public:
 
     /// @brief publishes the channels of frame that subject may write. During a hold it
     /// keeps the frame instead, and before the first set it drops the frame.
-    void route(
+    /// @returns the channels of frame that subject may write, when it may not write
+    /// all of them. Nothing when it may write all of them, or the bus has no control
+    /// state to tell.
+    std::optional<x::telem::Frame> route(
         const x::telem::Frame &frame,
         const x::control::Subject &subject,
         const Publish &publish
@@ -582,13 +585,13 @@ public:
                 for (auto [key, series]: frame)
                     copy.emplace(key, series.shallow_copy());
                 this->held.push_back({std::move(copy), subject, publish});
-                return;
+                return std::nullopt;
             }
             if (this->mode == Mode::CLOSED) {
                 LOG_EVERY_N(WARNING, 1000)
                     << "[bus.writer] dropped a frame from the bus for " << subject.name
                     << ": the control state was never read";
-                return;
+                return std::nullopt;
             }
         }
         x::telem::Frame filtered;
@@ -597,7 +600,7 @@ public:
             if (this->all_authorized_locked(frame, subject)) {
                 lock.unlock();
                 publish(frame);
-                return;
+                return std::nullopt;
             }
             filtered = this->filter_locked(frame, subject);
         }
@@ -607,6 +610,7 @@ public:
                 << frame.size() << " channels from bus for " << subject.name
                 << ": no authority. This is normal when another writer holds control.";
         if (!filtered.empty()) publish(filtered);
+        return filtered;
     }
 
     /// @brief applies the control updates carried by a series from the control channel.
