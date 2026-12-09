@@ -36,7 +36,7 @@ $listed = $listing.total_count
 if ($null -eq $listed) { throw 'No runner count in the GitHub response' }
 
 Set-Location $PSScriptRoot
-if ((Test-Path '.runner') -and $listed -gt 0) {
+if (((Test-Path '.runner') -or (Test-Path '.runner_migrated')) -and $listed -gt 0) {
     # Sets the pool's labels in place, which a new registration would do but would
     # strand a job GitHub bound to this one. GitHub sets the default labels itself.
     $custom = @($Labels -split ',' |
