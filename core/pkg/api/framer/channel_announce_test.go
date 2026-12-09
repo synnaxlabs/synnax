@@ -62,10 +62,11 @@ var _ = Describe("Old API edits that let a subject read a calculation", func() {
 			Tree:        svc.Tree,
 		}))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-			DB:      db,
-			RBAC:    svc.RBAC,
-			Held:    apiauth.HeldTables(),
-			Holders: svc.TaskHolders,
+			DB:                db,
+			RBAC:              svc.RBAC,
+			Held:              apiauth.HeldTables(),
+			Holders:           svc.TaskHolders,
+			IdempotencySecret: []byte("secret"),
 		}))
 		retrieve = bind.Read(binder, oldAPI.Retrieve)
 		Expect(channelSvc.NewRetrieve().
