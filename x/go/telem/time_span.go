@@ -48,8 +48,8 @@ const (
 	// megasecondSymbol is matched in exact case, since in lowercase it is the
 	// millisecond.
 	megasecondSymbol = "Ms"
-	// maxFractionDigits is the digit count past which a fraction changes a span by
-	// less than a nanosecond.
+	// maxFractionDigits is the digit count past which a fraction changes a span by less
+	// than a nanosecond.
 	maxFractionDigits = 18
 )
 
@@ -300,8 +300,7 @@ func parseClockSeconds(text string, pos *int) (seconds, nanoseconds int64, ok bo
 	return seconds, nanoseconds, true
 }
 
-// parseClock returns the span of text in clock form, or false when text is not a
-// clock.
+// parseClock returns the span of text in clock form, or false when text is not a clock.
 func parseClock(text string) (TimeSpan, bool) {
 	pos := 0
 	hours, ok := parseClockComponent(text, &pos, len(text))

@@ -414,9 +414,8 @@ func (c *collector) structFunc(typ resolution.Type, sf resolution.StructForm) fu
 	), sf.TypeParams)
 }
 
-// flatStructFunc builds the conversion from oldSF to newSF as structFuncFromForms
-// does, and first flattens the parents that the Go struct of either side does not
-// embed.
+// flatStructFunc builds the conversion from oldSF to newSF as structFuncFromForms does,
+// and first flattens the parents that the Go struct of either side does not embed.
 func (c *collector) flatStructFunc(
 	goName, oldTypeName, newTypeName string,
 	oldSF, newSF resolution.StructForm,

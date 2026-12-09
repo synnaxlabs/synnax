@@ -212,8 +212,8 @@ func write(ctx context.Context, fn func(arc.Writer) error) error {
 	return db.WithTx(ctx, func(tx gorp.Tx) error { return fn(svc.NewWriter(tx)) })
 }
 
-// deploy binds the Arc with key to a task on the test rack and takes its program as
-// the embedded Driver's configure does.
+// deploy binds the Arc with key to a task on the test rack and takes its program as the
+// embedded Driver's configure does.
 func deploy(ctx SpecContext, key arc.Key) task.Key {
 	GinkgoHelper()
 	var tsk *task.Task
@@ -267,8 +267,8 @@ func arcTarget(key arc.Key) gorp.Target {
 	return gorp.NewTarget(string(resource.TypeArc), key)
 }
 
-// deployed returns a function that reads the reads and writes of the program that
-// the Arc with key last deployed.
+// deployed returns a function that reads the reads and writes of the program that the
+// Arc with key last deployed.
 func deployed(ctx SpecContext, key arc.Key) func() [2][]channel.Key {
 	return func() [2][]channel.Key {
 		rec := MustSucceed(svc.RetrieveDrift(ctx, db, key))[key]
