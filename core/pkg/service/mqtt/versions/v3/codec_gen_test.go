@@ -83,6 +83,9 @@ var _ = Describe("Codec", func() {
 				Tags:      []v3.EdgeTag{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.EdgeConfig]()).To(Equal("mqtt_sparkplug_edge_config"))
+		})
 	})
 	Describe("ReadConfig", func() {
 		DescribeTable("should round-trip encode and decode",
