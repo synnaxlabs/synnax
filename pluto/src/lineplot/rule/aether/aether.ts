@@ -11,8 +11,6 @@ import { box, color, location, type scale } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
-import { theming } from "@/theming/aether";
-import { Draw2D } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 
 export const ruleStateZ = z.object({
@@ -38,7 +36,6 @@ export interface RuleProps {
 
 interface InternalState {
   renderCtx: render.Context;
-  draw: Draw2D;
 }
 
 const PIXEL_POS_UPDATE_DIST = 3;
@@ -68,8 +65,6 @@ export class Rule extends aether.Leaf<typeof ruleStateZ, InternalState> {
 
   override afterUpdate(ctx: aether.Context): void {
     this.internal.renderCtx = render.Context.use(ctx);
-    const theme = theming.use(ctx);
-    this.internal.draw = new Draw2D(this.internal.renderCtx.upper2d, theme);
     // Main can send several drag offsets and the end of the drag in one batch, before
     // the next render, so the last offset is kept here.
     const { drag, position } = this.state;
@@ -130,13 +125,12 @@ export class Rule extends aether.Leaf<typeof ruleStateZ, InternalState> {
     const { location: l, plot: plottingRegion } = props;
     const direction = location.direction(l);
     const { upper2d: canvas } = renderCtx;
-    const draw = this.internal.draw;
 
     // The position for the main thread is relative to the plot box, so offset it to the
     // canvas.
     const pos = this.updatePositions(props) + box.top(props.plot);
 
-    draw.rule({
+    canvas.rule({
       stroke: this.state.color,
       lineWidth: this.state.lineWidth,
       lineDash: this.state.lineDash,

@@ -54,7 +54,7 @@ func ProgressKey(key task.Key) status.Key { return streamKeyPrefix + key.String(
 
 func validateStreamConfig(c StreamConfig) error {
 	v := validate.New("sift.stream_config")
-	v.Ternary("device", c.Device == "", "the task has no device")
+	v.Ternary("device", c.Device == nil, "the task has no Sift environment")
 	v.Ternary("asset", c.Asset == "", "the task has no asset")
 	v.Ternary("channels", len(c.Channels) == 0, "the task sends no channels")
 	return v.Error()
@@ -94,7 +94,7 @@ func newStreamTask(
 func (t *streamTask) open(ctx context.Context) (func(context.Context) error, error) {
 	// Data written once the task reports that it started must reach Sift.
 	start := telem.Now()
-	props, err := t.retrieveProperties(ctx)
+	env, err := retrieveEnvironment(ctx, t.factoryCfg, *t.cfg.Device, t.task.Rack)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +102,7 @@ func (t *streamTask) open(ctx context.Context) (func(context.Context) error, err
 	if err != nil {
 		return nil, err
 	}
-	conn, err := connect(ctx, t.factoryCfg.Secret, t.factoryCfg.DB, props)
+	conn, err := connect(ctx, t.factoryCfg, env)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +114,7 @@ func (t *streamTask) open(ctx context.Context) (func(context.Context) error, err
 	h := &health{task: t}
 	runs := &runSync{
 		task:     t,
-		uri:      props.URI,
+		uri:      address(env),
 		progress: p,
 		health:   h,
 		wake:     make(chan struct{}, 1),
@@ -172,21 +172,6 @@ func (t *streamTask) newEngine(
 			runs.health.setRun(ctx, err.Error())
 		},
 	})
-}
-
-// retrieveProperties returns the properties of the device of the task, which must be
-// on the rack of the task.
-func (t *streamTask) retrieveProperties(ctx context.Context) (Properties, error) {
-	dev, err := retrieveDevice(ctx, t.factoryCfg, t.cfg.Device)
-	if err != nil {
-		return Properties{}, err
-	}
-	if dev.Rack != t.task.Rack {
-		return Properties{}, validate.Errorf(
-			"device %s belongs to another rack", dev.Name,
-		)
-	}
-	return decodeProperties(dev)
 }
 
 // stream sends the channels of the task to Sift from the positions in from, and syncs

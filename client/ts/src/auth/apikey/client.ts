@@ -8,10 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { binary, type CrudeTimeStamp, TimeStamp, uuid } from "@synnaxlabs/x";
+import { binary, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { type APIKey, apiKeyZ, type Key, keyZ } from "@/auth/apikey/types.gen";
+import {
+  type APIKey,
+  apiKeyZ,
+  type Expiry,
+  expiryZ,
+  type Key,
+  keyZ,
+} from "@/auth/apikey/types.gen";
 import { InvalidTokenError } from "@/errors";
 import { resource } from "@/resource";
 
@@ -37,19 +44,43 @@ export const keyOf = (token: string): Key => {
   return uuid.fromBytes(raw);
 };
 
+/** How long before its expiry a key is renewed, unless half its lifetime is shorter. */
+export const RENEW_BEFORE = TimeSpan.days(7);
+
+/**
+ * @returns when to renew the key: once the time left is at most the shorter of
+ * {@link RENEW_BEFORE} and half the key's lifetime, so a short-lived key does not renew
+ * in a loop. A key that never expires is never renewed, so it returns TimeStamp.MAX.
+ */
+export const renewAt = (key: APIKey): TimeStamp => {
+  if (key.expires.equals(TimeStamp.MAX)) return TimeStamp.MAX;
+  const half = key.created.span(key.expires).div(2);
+  return key.expires.sub(half.lessThan(RENEW_BEFORE) ? half : RENEW_BEFORE);
+};
+
 export interface New {
   /** The user or rack the key logs in as. Defaults to the caller. */
   subject?: resource.ID;
   /** A label that tells the subject's keys apart. */
   name: string;
-  /** When the key stops logging in. Defaults to TimeStamp.MAX, which never expires. */
-  expires?: CrudeTimeStamp;
+  /**
+   * When the key stops logging in: a lifetime, a time, or an {@link Expiry}. Defaults
+   * to the longest expiry the Core allows: its lifetime limit from now, or never when
+   * it sets no limit.
+   */
+  expiry?: Expiry | TimeSpan | TimeStamp;
 }
+
+const resolveExpiry = (expiry: New["expiry"]): Expiry | undefined => {
+  if (expiry instanceof TimeSpan) return { type: "lifetime", value: expiry };
+  if (expiry instanceof TimeStamp) return { type: "at", value: expiry };
+  return expiry;
+};
 
 const createReqZ = z.object({
   subject: resource.idZ.optional(),
   name: z.string(),
-  expires: TimeStamp.z.default(TimeStamp.MAX),
+  expiry: expiryZ.default({ type: "longest" }),
 });
 const createResZ = z.object({ token: z.string(), key: apiKeyZ });
 const retrieveReqZ = z.object({ subjects: resource.idZ.array().optional() });
@@ -73,10 +104,16 @@ export class Client {
    * @throws {ValidationError} when the name is empty.
    * @throws {AccessDeniedError} when the caller may not create a key for the subject.
    * @throws {NotFoundError} when the subject does not exist.
-   * @throws {PathError} when the expiry is not in the future.
+   * @throws {PathError} when a lifetime is not positive, a time is not in the future,
+   * or either is past the Core's lifetime limit.
    */
   async create(key: New): Promise<{ token: string; key: APIKey }> {
-    return await this.client.send(CREATE_ENDPOINT, key, createReqZ, createResZ);
+    return await this.client.send(
+      CREATE_ENDPOINT,
+      { ...key, expiry: resolveExpiry(key.expiry) },
+      createReqZ,
+      createResZ,
+    );
   }
 
   /**
