@@ -228,6 +228,37 @@ TEST_F(CANConfigure, OpensReadSocketWithFilterOfEachMessage) {
     );
 }
 
+/// @brief it should open the bus with the interface, bitrate, CAN FD, and listen-only
+/// settings of the legacy device.
+TEST_F(CANConfigure, OpensBusWithSettingsOfLegacyDevice) {
+    this->set(
+        synnax::can::Properties{
+            .port = "can1",
+            .bitrate = 250000,
+            .fd = synnax::can::FD{.data_bitrate = 4000000},
+            .listen_only = true,
+        }
+    );
+    const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 0x123}});
+    const auto tsk = this->configure(
+        READ_TASK_TYPE,
+        this->read(ic, ic.messages[0]).to_json()
+    );
+    ASSERT_NE(tsk, nullptr);
+    synnax::task::Command start{.type = "start", .key = "start"};
+    tsk->exec(start, this->cancel);
+    tsk->stop(false);
+    const auto buses = this->bus.buses();
+    ASSERT_FALSE(buses.empty());
+    const auto &b = buses.back();
+    ASSERT_EQ(b.name, this->dev.name);
+    ASSERT_EQ(b.rack, this->dev.rack);
+    ASSERT_EQ(b.interface, "can1");
+    ASSERT_EQ(b.bitrate, 250000);
+    ASSERT_EQ(b.fd.value_or(synnax::can::bus::FD{}).data_bitrate, 4000000);
+    ASSERT_TRUE(b.listen_only);
+}
+
 /// @brief it should refuse a write task whose message has no CAN identifier.
 TEST_F(CANConfigure, RefusesWriteOfMessageWithNoCANIdentifier) {
     const auto ic = this->create_icd({std::nullopt});
