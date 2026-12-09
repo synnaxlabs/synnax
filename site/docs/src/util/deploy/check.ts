@@ -49,8 +49,10 @@ export interface Lookups {
  * Returns why a deployment would remove pages that its host serves now, or null if it
  * would not. A deployment of the same version must hold the served commit. A deployment
  * of another version, such as a new train that takes the root, moves the served train
- * to its own host, so the ref that builds that train must hold the commit. A train with
- * no ref, such as a frozen one, keeps its own site.
+ * to its own host, so the ref that builds that train must hold the commit. A served
+ * train with no ref fails, because a plan made before that train shipped would replace
+ * it with an older one. Only a frozen train's own host serves it, and only that train
+ * deploys there.
  */
 export const check = async (
   { version, ref, commit, host, refs }: Target,
@@ -58,15 +60,22 @@ export const check = async (
 ): Promise<string | null> => {
   const served = await read(host);
   if (served == null) return null;
+  const remedy = "Deploy a ref that holds it, or set force to replace it";
   if (served.version === version) {
     if (await holds(commit, served.commit)) return null;
-    return `${version} at ${ref} lacks ${served.commit}, which ${host} serves now`;
+    return `${version} at ${ref} lacks ${served.commit}, which ${host} serves now. ${remedy}`;
   }
   const moved = refs[served.version];
-  if (moved == null || (await holds(moved, served.commit))) return null;
+  if (moved == null)
+    return (
+      `${host} serves ${served.version}, which this plan does not know, such as a ` +
+      `train that shipped after the plan. Dispatch the deploy again, or set force to ` +
+      `replace it`
+    );
+  if (await holds(moved, served.commit)) return null;
   return (
     `${served.version} at ${moved} lacks ${served.commit}, which ${host} serves now, ` +
-    `and ${version} moves ${served.version} to its own host`
+    `and ${version} moves ${served.version} to its own host. ${remedy}`
   );
 };
 

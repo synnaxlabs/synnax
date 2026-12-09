@@ -87,15 +87,14 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							MustSucceed2(
 								w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
 							)
-							Expect(
-								w.CommitWithEndUnless(
-									ctx,
-									11*telem.SecondTS+1,
-									nil,
-									skip,
-								),
-							).
-								To(BeTrue())
+							left, skipped := MustSucceed2(w.CommitHeldUnless(
+								ctx,
+								11*telem.SecondTS+1,
+								nil,
+								skip,
+							))
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeTrue())
 							Expect(w.Close()).To(Succeed())
 							Expect(
 								MustSucceed(hasDataFor(ctx, db, telem.TimeRangeMax)),
@@ -683,9 +682,11 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							MustSucceed2(
 								w.WriteUnless(telem.NewSeriesSecondsTSV(1), nil),
 							)
-							Expect(
-								w.CommitWithEndUnless(ctx, 10*telem.SecondTS, nil, nil),
-							).To(BeFalse())
+							left, skipped := MustSucceed2(
+								w.CommitHeldUnless(ctx, 10*telem.SecondTS, nil, nil),
+							)
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeFalse())
 							Expect(w.Close()).To(Succeed())
 							Expect(live.Close()).To(Succeed())
 						},
@@ -698,9 +699,11 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							MustSucceed2(
 								w.WriteUnless(telem.NewSeriesSecondsTSV(1), nil),
 							)
-							Expect(
-								w.CommitWithEndUnless(ctx, 2*telem.SecondTS, &g, nil),
-							).To(BeFalse())
+							left, skipped := MustSucceed2(
+								w.CommitHeldUnless(ctx, 2*telem.SecondTS, &g, nil),
+							)
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeFalse())
 							it := DeferClose(MustSucceed(db.OpenIterator(
 								unary.IterRange(telem.TimeRangeMax),
 							)))
@@ -1024,6 +1027,224 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					Expect(w.Close()).To(Succeed())
 					By("Releasing control of the DB")
 				})
+				Specify(
+					"Held commit that another writer of the claim stored with an "+
+						"earlier end, before the index stamped its sample",
+					func(ctx SpecContext) {
+						iw := MustSucceed(indexDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						MustSucceed2(iw.WriteUnless(telem.NewSeriesSecondsTSV(10), nil))
+						MustSucceed(iw.Commit(ctx))
+						w1 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						MustSucceed2(w1.WriteUnless(telem.NewSeries([]int64{0}), nil))
+						w2 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 11 * telem.SecondTS,
+						}))
+						MustSucceed2(w2.WriteUnless(telem.NewSeries([]int64{1}), nil))
+						left, skipped := MustSucceed2(w1.CommitHeldUnless(
+							ctx,
+							10*telem.SecondTS+1,
+							nil,
+							nil,
+						))
+						Expect(left).To(BeFalse())
+						Expect(skipped).To(BeFalse())
+						MustSucceed2(iw.WriteUnless(telem.NewSeriesSecondsTSV(11), nil))
+						MustSucceed(iw.Commit(ctx))
+						Expect(iw.Close()).To(Succeed())
+						left, skipped = MustSucceed2(w2.CommitHeldUnless(
+							ctx,
+							11*telem.SecondTS+1,
+							nil,
+							nil,
+						))
+						Expect(left).To(BeFalse())
+						Expect(skipped).To(BeFalse())
+						Expect(w2.Close()).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
+						Expect(MustSucceed(hasDataFor(
+							ctx,
+							dataDB,
+							(11 * telem.SecondTS).Range(11*telem.SecondTS+1),
+						))).To(BeTrue())
+					},
+				)
+				DescribeTable(
+					"Held commit of a data series written beside the last stamp of "+
+						"another writer's index series",
+					func(
+						ctx SpecContext,
+						stamps []telem.TimeStamp,
+						last telem.TimeStamp,
+						stored bool,
+					) {
+						iw := MustSucceed(indexDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						align, _ := MustSucceed2(iw.WriteUnless(
+							telem.NewSeriesSecondsTSV(stamps...),
+							nil,
+						))
+						MustSucceed(iw.Commit(ctx))
+						Expect(iw.Close()).To(Succeed())
+						w1 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						MustSucceed2(w1.WriteAtUnless(
+							telem.NewSeries([]int64{0}),
+							align,
+							10*telem.SecondTS,
+							nil,
+						))
+						w2 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 11 * telem.SecondTS,
+						}))
+						MustSucceed2(w2.WriteAtUnless(
+							telem.NewSeries([]int64{1, 2}),
+							align.AddSamples(1),
+							last,
+							nil,
+						))
+						left, skipped := MustSucceed2(w1.CommitHeldUnless(
+							ctx,
+							10*telem.SecondTS+1,
+							nil,
+							nil,
+						))
+						Expect(left).To(BeFalse())
+						Expect(skipped).To(BeFalse())
+						Expect(w2.Close()).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
+						Expect(MustSucceed(hasDataFor(
+							ctx,
+							dataDB,
+							(11 * telem.SecondTS).Range(12*telem.SecondTS+1),
+						))).To(Equal(stored))
+					},
+					Entry(
+						"when the stamp is past the end",
+						[]telem.TimeStamp{10, 11, 12},
+						12*telem.SecondTS,
+						true,
+					),
+					Entry(
+						"when the writer gave no stamp and the index stamps its samples",
+						[]telem.TimeStamp{10, 11, 12},
+						telem.TimeStamp(0),
+						true,
+					),
+					Entry(
+						"when the writer gave no stamp and the index does not stamp its "+
+							"last sample yet",
+						[]telem.TimeStamp{10, 11},
+						telem.TimeStamp(0),
+						false,
+					),
+				)
+				Specify(
+					"Held commit of the samples of two writers that write the data "+
+						"channel alone in turns",
+					func(ctx SpecContext) {
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+						)).To(Succeed())
+						w1 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						w2 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 11 * telem.SecondTS,
+						}))
+						MustSucceed2(w1.WriteUnless(telem.NewSeries([]int64{0}), nil))
+						MustSucceed2(w2.WriteUnless(telem.NewSeries([]int64{1}), nil))
+						MustSucceed2(w1.WriteUnless(telem.NewSeries([]int64{2}), nil))
+						MustSucceed2(w2.WriteUnless(telem.NewSeries([]int64{3}), nil))
+						left, skipped := MustSucceed2(w1.CommitHeldUnless(
+							ctx,
+							12*telem.SecondTS+1,
+							nil,
+							nil,
+						))
+						Expect(left).To(BeFalse())
+						Expect(skipped).To(BeFalse())
+						Expect(w2.Close()).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
+						Expect(MustSucceed(hasDataFor(
+							ctx,
+							dataDB,
+							(13 * telem.SecondTS).Range(13*telem.SecondTS+1),
+						))).To(BeTrue())
+					},
+				)
+				Specify(
+					"Held commit of the samples of two writers that write the data "+
+						"channel alone after an earlier domain ended",
+					func(ctx SpecContext) {
+						iw := MustSucceed(indexDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						align, _ := MustSucceed2(iw.WriteUnless(
+							telem.NewSeriesSecondsTSV(10, 11, 12, 20, 21),
+							nil,
+						))
+						MustSucceed(iw.Commit(ctx))
+						Expect(iw.Close()).To(Succeed())
+						w1 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						w2 := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
+							Start: 20 * telem.SecondTS,
+						}))
+						MustSucceed2(w1.WriteAtUnless(
+							telem.NewSeries([]int64{0, 1, 2}),
+							align,
+							12*telem.SecondTS,
+							nil,
+						))
+						left, skipped := MustSucceed2(w1.CommitHeldUnless(
+							ctx,
+							12*telem.SecondTS+1,
+							nil,
+							nil,
+						))
+						Expect(left).To(BeFalse())
+						Expect(skipped).To(BeFalse())
+						Expect(MustSucceed(w1.EndDomainUnless(ctx, nil))).To(BeFalse())
+						w1.SetDomainStart(20 * telem.SecondTS)
+						MustSucceed2(w1.WriteAtUnless(
+							telem.NewSeries([]int64{3}),
+							align.AddSamples(3),
+							0,
+							nil,
+						))
+						MustSucceed2(w2.WriteAtUnless(
+							telem.NewSeries([]int64{4}),
+							align.AddSamples(4),
+							0,
+							nil,
+						))
+						left, skipped = MustSucceed2(w1.CommitHeldUnless(
+							ctx,
+							20*telem.SecondTS+1,
+							nil,
+							nil,
+						))
+						Expect(left).To(BeFalse())
+						Expect(skipped).To(BeFalse())
+						Expect(w2.Close()).To(Succeed())
+						Expect(w1.Close()).To(Succeed())
+						Expect(MustSucceed(hasDataFor(
+							ctx,
+							dataDB,
+							(21 * telem.SecondTS).Range(21*telem.SecondTS+1),
+						))).To(BeTrue())
+					},
+				)
 				Specify(
 					"Commit end after a control handoff",
 					func(ctx SpecContext) {
@@ -1521,6 +1742,81 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				})
 				Describe("Shared claims", func() {
 					Specify(
+						"Commit with an end that another writer of the claim wrote past",
+						func(ctx SpecContext) {
+							w1 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w1.WriteUnless(telem.NewSeriesSecondsTSV(10), nil),
+							)
+							w2 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 20 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w2.WriteUnless(telem.NewSeriesSecondsTSV(11, 12), nil),
+							)
+							left, skipped := MustSucceed2(w1.CommitHeldUnless(
+								ctx,
+								10*telem.SecondTS+1,
+								nil,
+								nil,
+							))
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeFalse())
+							Expect(w2.Close()).To(Succeed())
+							Expect(w1.Close()).To(Succeed())
+							Expect(MustSucceed(hasDataFor(
+								ctx,
+								db,
+								(12 * telem.SecondTS).Range(13*telem.SecondTS),
+							))).To(BeTrue())
+						},
+					)
+					Specify(
+						"Left commit of a series that a later domain of the claim "+
+							"does not hold",
+						func(ctx SpecContext) {
+							w1 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w1.WriteUnless(telem.NewSeriesSecondsTSV(10), nil),
+							)
+							w2 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 20 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w2.WriteUnless(telem.NewSeriesSecondsTSV(11), nil),
+							)
+							Expect(
+								MustSucceed(w2.Commit(ctx)),
+							).To(Equal(11*telem.SecondTS + 1))
+							Expect(
+								MustSucceed(w2.EndDomainUnless(ctx, nil)),
+							).To(BeFalse())
+							w2.SetDomainStart(15 * telem.SecondTS)
+							MustSucceed2(
+								w2.WriteUnless(telem.NewSeriesSecondsTSV(15), nil),
+							)
+							Expect(
+								MustSucceed(w2.Commit(ctx)),
+							).To(Equal(15*telem.SecondTS + 1))
+							left, skipped := MustSucceed2(
+								w1.CommitIndexHeldUnless(
+									ctx,
+									10*telem.SecondTS+1,
+									nil,
+									nil,
+								),
+							)
+							Expect(left).To(BeTrue())
+							Expect(skipped).To(BeFalse())
+							Expect(w2.Close()).To(Succeed())
+							Expect(w1.Close()).To(Succeed())
+						},
+					)
+					Specify(
 						"Domain start of a claim another writer has written",
 						func(ctx SpecContext) {
 							w1 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
@@ -1610,6 +1906,150 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(skipped).To(BeFalse())
 							Expect(w2.Close()).To(Succeed())
 							Expect(w1.Close()).To(Succeed())
+						},
+					)
+					DescribeTable(
+						"Index held commit after another writer of the claim commits",
+						func(
+							ctx SpecContext,
+							end telem.TimeStamp,
+							held bool,
+							left bool,
+							skipped bool,
+							calls int,
+						) {
+							w1 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w1.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+							)
+							w2 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 20 * telem.SecondTS,
+							}))
+							Expect(
+								MustSucceed(w2.Commit(ctx)),
+							).To(Equal(11*telem.SecondTS + 1))
+							skipCalls := 0
+							gotLeft, gotSkipped := MustSucceed2(
+								w1.CommitIndexHeldUnless(
+									ctx,
+									end,
+									nil,
+									func(channel.Key) bool {
+										skipCalls++
+										return held
+									},
+								),
+							)
+							Expect(gotLeft).To(Equal(left))
+							Expect(gotSkipped).To(Equal(skipped))
+							Expect(skipCalls).To(Equal(calls))
+							Expect(w2.Close()).To(Succeed())
+							Expect(w1.Close()).To(Succeed())
+						},
+						Entry(
+							"when the commit reaches the end",
+							11*telem.SecondTS+1,
+							false,
+							true,
+							false,
+							0,
+						),
+						Entry(
+							"when the commit reaches the end and skip holds the channel",
+							11*telem.SecondTS+1,
+							true,
+							true,
+							false,
+							0,
+						),
+						Entry(
+							"when the commit reaches past the end",
+							10*telem.SecondTS+1,
+							false,
+							true,
+							false,
+							0,
+						),
+						Entry(
+							"when the commit ends before the end",
+							12*telem.SecondTS,
+							false,
+							false,
+							false,
+							1,
+						),
+						Entry(
+							"when the commit ends before the end and skip holds the "+
+								"channel",
+							12*telem.SecondTS,
+							true,
+							false,
+							true,
+							1,
+						),
+					)
+					DescribeTable(
+						"Index held commit that no other writer stored",
+						func(ctx SpecContext, held bool) {
+							w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+							)
+							left, skipped := MustSucceed2(
+								w.CommitIndexHeldUnless(
+									ctx,
+									11*telem.SecondTS+1,
+									nil,
+									func(channel.Key) bool { return held },
+								),
+							)
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(Equal(held))
+							Expect(w.Close()).To(Succeed())
+							Expect(MustSucceed(hasDataFor(
+								ctx,
+								db,
+								(10 * telem.SecondTS).Range(11*telem.SecondTS+1),
+							))).To(Equal(!held))
+						},
+						Entry("when skip does not hold the channel", false),
+						Entry("when skip holds the channel", true),
+					)
+					Specify(
+						"Held commit of a series written after a commit at the "+
+							"same end",
+						func(ctx SpecContext) {
+							w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w.WriteUnless(telem.NewSeriesSecondsTSV(10), nil),
+							)
+							Expect(
+								MustSucceed(w.Commit(ctx)),
+							).To(Equal(10*telem.SecondTS + 1))
+							MustSucceed2(
+								w.WriteUnless(telem.NewSeriesSecondsTSV(10), nil),
+							)
+							left, skipped := MustSucceed2(w.CommitHeldUnless(
+								ctx,
+								10*telem.SecondTS+1,
+								nil,
+								nil,
+							))
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeFalse())
+							Expect(w.Close()).To(Succeed())
+							it := DeferClose(MustSucceed(db.OpenIterator(
+								unary.IterRange(telem.TimeRangeMax),
+							)))
+							Expect(it.SeekFirst(ctx)).To(BeTrue())
+							Expect(it.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+							Expect(it.Value().Len()).To(Equal(int64(2)))
 						},
 					)
 					Specify("Held commit that no other writer stored", func(
@@ -1761,6 +2201,11 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Expect(w.WriteUnless(telem.Series{Data: []byte{1, 2, 3}}, nil)).
 							Error().To(MatchError(unary.ErrWriterClosed))
 						Expect(w.Persist()).To(MatchError(unary.ErrWriterClosed))
+						Expect(
+							w.CommitIndexHeldUnless(ctx, 10*telem.SecondTS, nil, nil),
+						).
+							Error().
+							To(MatchError(unary.ErrWriterClosed))
 						Expect(w.Close()).To(Succeed())
 					},
 				)
