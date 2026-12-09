@@ -143,6 +143,36 @@ var _ = Describe("Cutover", func() {
 		Expect(devices.NewRetrieve().Count(ctx, n.DB)).To(BeZero())
 	})
 
+	It("Should drop the channels that no longer exist and still move the device", func(
+		ctx SpecContext,
+	) {
+		chs := lo.Times(2, func(int) channel.Key {
+			ch := channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Uint8T,
+				Virtual:  true,
+			}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return services.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			return ch.Key()
+		})
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return services.Channel.NewWriter(tx).Delete(ctx, chs[1], false)
+		})).To(Succeed())
+		key := uuid.New()
+		create(ctx, key.String(), map[string]any{
+			"port":  "can0",
+			"write": map[string]any{"kept#field": chs[0], "gone#field": chs[1]},
+		})
+		b := retrieve(ctx, open(ctx), key)
+		Expect(b.Writes).To(Equal(map[string]canbus.WriteChannel{
+			"kept#field": {Channel: chs[0]},
+			"gone#field": {},
+		}))
+		Expect(devices.NewRetrieve().Count(ctx, n.DB)).To(BeZero())
+	})
+
 	It("Should fill the defaults of a CAN device", func(ctx SpecContext) {
 		key := uuid.New()
 		create(ctx, key.String(), map[string]any{

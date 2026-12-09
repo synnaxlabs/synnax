@@ -109,6 +109,17 @@ func moveDevice(
 		return device.Quarantine(ctx, tx, ins, d, reason)
 	}
 	next := newBus(key, d, p)
+	dropped, err := buses.DropDangling(ctx, tx, &next)
+	if err != nil {
+		return err
+	}
+	if dropped {
+		ins.L.Warn(
+			"dropped channels that no longer exist from a CAN bus",
+			zap.String("key", d.Key),
+			zap.String("name", d.Name),
+		)
+	}
 	if err = buses.NewWriter(tx).Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
