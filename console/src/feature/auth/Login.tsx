@@ -507,6 +507,23 @@ export const Login = (): ReactElement => {
             >
               <PlatformShell.Mark />
               <Flex.Box y align="center" gap="medium" full="x">
+                {inviteOffered && inviteRevealed && (
+                  <Input.Item label="Invite code" full="x" padHelpText>
+                    {linked == null ? (
+                      <Input.Text
+                        value={inviteCode}
+                        onChange={setInviteCode}
+                        size="large"
+                        full="x"
+                        autoFocus
+                      />
+                    ) : (
+                      <Text.Text level="p" color={10} overflow="fade">
+                        {linked.code}
+                      </Text.Text>
+                    )}
+                  </Input.Item>
+                )}
                 {passwordAccepted ? (
                   // A form, so Enter in either field logs in.
                   <Flex.Box
@@ -606,25 +623,16 @@ export const Login = (): ReactElement => {
                 )}
                 {inviteOffered &&
                   (inviteRevealed ? (
-                    <Flex.Box x align="end" gap="small" full="x">
-                      <Input.Item label="Invite code" grow>
-                        <Input.Text
-                          value={inviteCode}
-                          onChange={setInviteCode}
-                          size="large"
-                          full="x"
-                          autoFocus
-                        />
-                      </Input.Item>
-                      <Button.Button
-                        variant="text"
-                        size="large"
-                        disabled={redeeming}
-                        onClick={handleCancelInvite}
-                      >
-                        Cancel
-                      </Button.Button>
-                    </Flex.Box>
+                    <Button.Button
+                      variant="text"
+                      size="large"
+                      full="x"
+                      justify="center"
+                      disabled={redeeming}
+                      onClick={handleCancelInvite}
+                    >
+                      Back to log in
+                    </Button.Button>
                   ) : (
                     <Button.Button
                       variant="text"
