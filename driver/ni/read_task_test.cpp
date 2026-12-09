@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <cstring>
 #include <memory>
 #include <string>
 #include <thread>
@@ -1881,7 +1880,7 @@ TEST_F(SharedIndexReadTest, testRestartIgnoresReleasedWriter) {
 
 namespace {
 /// @brief a DAQmx API that rejects the sample clock or Verify with DAQmx error text.
-class RejectingAPI final : public daqmx::MockAPI {
+class RejectingAPI final : public testutil::ErrorTextAPI {
 public:
     /// @brief the error text for configuring the sample clock, when not empty.
     std::string timing_error;
@@ -1911,21 +1910,6 @@ public:
         MockAPI::TaskControl(task, action);
         return this->fail(this->verify_error);
     }
-
-    int32 GetExtendedErrorInfo(char buf[], const uInt32 size) override {
-        if (buf == nullptr) return static_cast<int32>(this->error.size() + 1);
-        std::strncpy(buf, this->error.c_str(), size);
-        return 0;
-    }
-
-private:
-    std::string error;
-
-    int32 fail(const std::string &text) {
-        if (text.empty()) return 0;
-        this->error = text;
-        return DAQmxErrorInvalidAttributeValue;
-    }
 };
 
 /// @brief parses the analog config of create_analog_config at the sample rate.
@@ -1940,13 +1924,20 @@ std::unique_ptr<ReadTaskConfig> parse_analog_config(const double sample_rate = 2
 }
 
 /// @brief applies an analog read config at the sample rate to a sample clock that runs
-/// at rate from timebase.
-x::errors::Error
-apply_at_rate(const double sample_rate, const float64 rate, const float64 timebase) {
+/// at rate from timebase. A non-zero rate_status or timebase_status fails that read.
+x::errors::Error apply_at_rate(
+    const double sample_rate,
+    const float64 rate,
+    const float64 timebase,
+    const int32 rate_status = 0,
+    const int32 timebase_status = 0
+) {
     const auto cfg = parse_analog_config(sample_rate);
     auto api = std::make_shared<testutil::ClockAPI>();
     api->rate = rate;
     api->timebase = timebase;
+    api->rate_status = rate_status;
+    api->timebase_status = timebase_status;
     return cfg->apply(std::make_shared<daqmx::SugaredAPI>(api), nullptr, {0});
 }
 
@@ -2006,6 +1997,18 @@ TEST(ReadTaskConfigTest, testApplyFailsOnMovedSampleRate) {
     EXPECT_EQ(fields[0]["message"], "Device would run at 1612.903226 Hz");
 }
 
+/// @brief it should fail on a rate that moved by more than one step of the timebase
+/// but less than 0.1 % of the rate. 10000 Hz is 50 kHz / 5, so a 12.8 MHz timebase
+/// gives a 7.8 Hz step, and 9991 Hz is 9 Hz away.
+TEST(ReadTaskConfigTest, testApplyFailsOnRateMovedByMoreThanOneStep) {
+    const auto err = apply_at_rate(9991, 10000, 12.8e6);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    const auto fields = x::json::json::parse(err.data())["errors"];
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "sample_rate");
+    EXPECT_EQ(fields[0]["message"], "Device would run at 10000 Hz");
+}
+
 /// @brief it should accept the nearest rate of the timebase, as an X Series device
 /// runs 30000 Hz at 30003.0003 Hz.
 TEST(ReadTaskConfigTest, testApplyAcceptsNearestTimebaseRate) {
@@ -2020,6 +2023,29 @@ TEST(ReadTaskConfigTest, testApplyFailsOnLargeTimebaseStep) {
     const auto fields = x::json::json::parse(err.data())["errors"];
     ASSERT_EQ(fields.size(), 1);
     EXPECT_EQ(fields[0]["message"], "Device would run at 1010101.01 Hz");
+}
+
+/// @brief it should start when DAQmx cannot report the sample rate, as the old minimum
+/// rate check did when it could not read the minimum.
+TEST(ReadTaskConfigTest, testApplySkipsRateCheckWhenRateIsUnreadable) {
+    ASSERT_NIL(apply_at_rate(1000, 1612.903226, 12.8e6, DAQmxErrorAttrNotSupported));
+}
+
+/// @brief it should accept a rate within 0.1 % when DAQmx cannot report the timebase,
+/// though one step of the timebase would fail it.
+TEST(ReadTaskConfigTest, testApplyAcceptsSmallMoveWhenTimebaseIsUnreadable) {
+    ASSERT_NIL(apply_at_rate(9991, 10000, 12.8e6, 0, DAQmxErrorAttrNotSupported));
+}
+
+/// @brief it should fail on a rate more than 0.1 % away when DAQmx cannot report the
+/// timebase.
+TEST(ReadTaskConfigTest, testApplyFailsOnLargeMoveWhenTimebaseIsUnreadable) {
+    const auto
+        err = apply_at_rate(1000, 1612.903226, 12.8e6, 0, DAQmxErrorAttrNotSupported);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    const auto fields = x::json::json::parse(err.data())["errors"];
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "sample_rate");
 }
 
 /// @brief it should accept a rate that DAQmx reads back with rounding, as a PXIe-4303

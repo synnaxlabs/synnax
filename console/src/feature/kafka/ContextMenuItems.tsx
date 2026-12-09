@@ -7,28 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Menu } from "@synnaxlabs/lyra/menu";
-
-import { Task } from "@/feature/kafka/task";
 import { Device } from "@/platform/device";
 
-const TASK_CONTEXT_MENU_ITEMS = [
-  Device.createTaskContextMenuItem({
-    itemKey: "kafka.readTask",
-    label: "Create read task",
-    useCreate: Task.useCreateRead,
-  }),
-  Device.createTaskContextMenuItem({
-    itemKey: "kafka.writeTask",
-    label: "Create write task",
-    useCreate: Task.useCreateWrite,
-  }),
-];
-
 export const ContextMenuItems = (props: Device.ContextMenuItemsProps) => (
-  <>
-    <Device.EditConnectionMenuItem {...props} />
-    <Menu.Divider />
-    <Device.TaskContextMenuItems {...props} items={TASK_CONTEXT_MENU_ITEMS} />
-  </>
+  <Device.EditConnectionMenuItem {...props} />
 );

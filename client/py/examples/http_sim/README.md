@@ -86,61 +86,45 @@ This example:
 - Configures a write task sending PUT `/api/v1/setpoint`
 - Writes setpoint values (20.0, 25.0, ..., 65.0) at 1 Hz for 10 seconds
 
-## Device configuration
+## Server configuration
 
 ### Connection
 
-The HTTP device is configured with a host (stored as `device.location`) and a `secure`
-flag that determines HTTP vs HTTPS:
+An HTTP server holds an address and a transport. A plaintext transport uses HTTP, and a
+TLS transport uses HTTPS:
 
 ```python
-device = sy.http.Device(
-    host="192.168.1.100:8080",
-    secure=False,  # Use HTTP (True for HTTPS)
-    timeout_ms=5000,  # Request timeout in milliseconds
-    verify_ssl=True,  # Verify SSL certificates
+from x import net
+
+server = sy.http.server.Server(
+    name="HTTP Server",
+    rack=rack.key,
+    address=net.Address(host="192.168.1.100", port=8080),
+    transport=sy.tls.PlaintextTransport(),
+    timeout=5 * sy.TimeSpan.SECOND,
 )
+client.http.servers.create(server)
 ```
 
 ### Authentication
 
-Four authentication types are supported:
+Credentials are secrets. Create the secret, then reference its key:
 
 ```python
-# No authentication (default)
-auth = {"type": "none"}
-
-# Bearer token
-auth = {"type": "bearer", "token": "my-token"}
-
-# Basic auth
-auth = {"type": "basic", "username": "admin", "password": "secret"}
-
-# API key in header
-auth = {"type": "api_key", "send_as": "header", "header": "X-API-Key", "key": "abc123"}
-
-# API key in query parameter
-auth = {
-    "type": "api_key",
-    "send_as": "query_param",
-    "parameter": "api_key",
-    "key": "abc123",
-}
+token = client.secrets.create(name="HTTP token", value="my-token").key
+server.auth = sy.http.server.BearerAuth(token=token)
 ```
+
+`BasicAuth`, `APIKeyHeaderAuth`, and `APIKeyQueryParamAuth` work the same way.
 
 ### Health check
 
-Configure how the Driver monitors device health:
+Configure how the Driver monitors the server:
 
 ```python
-health_check = sy.http.HealthCheck(
-    method="GET",
+server.health_check = sy.http.server.HealthCheck(
     path="/health",
-    response=sy.http.ExpectedResponse(
-        pointer="/status",
-        expected_value_type="string",
-        expected_value="ok",
-    ),
+    response=sy.http.server.StringResponse(pointer="/status", expected_value="ok"),
 )
 ```
 
