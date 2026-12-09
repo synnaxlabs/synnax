@@ -7,17 +7,70 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <deque>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "gtest/gtest.h"
 
 #include "x/cpp/testutil/testutil.h"
 
+#include "driver/ni/daqmx/mock.h"
 #include "driver/ni/hardware/hardware.h"
 
 namespace driver::ni::hardware {
 const auto BAD = x::errors::Error(x::errors::VALIDATION, "bad");
+
+namespace {
+/// @brief an NI-DAQmx API that reads every sample it is asked for and reports a
+/// scripted total of acquired samples. An empty total makes the query fail.
+class SkewAPI final : public ni::daqmx::MockAPI {
+public:
+    std::deque<std::optional<uInt64>> totals;
+
+    int32 ReadAnalogF64(
+        TaskHandle,
+        const int32 n,
+        float64,
+        int32,
+        float64[],
+        uInt32,
+        int32 *read,
+        bool32 *
+    ) override {
+        *read = n;
+        return 0;
+    }
+
+    int32 GetReadTotalSampPerChanAcquired(TaskHandle, uInt64 *data) override {
+        const auto total = this->totals.front();
+        this->totals.pop_front();
+        if (!total) return DAQmxErrorAttrNotSupported;
+        *data = *total;
+        return 0;
+    }
+
+    int32 GetExtendedErrorInfo(char error[], const uInt32 size) override {
+        if (error == nullptr) return 1;
+        if (size > 0) error[0] = '\0';
+        return 0;
+    }
+};
+}
+
+/// @brief it should keep tracking skew after a failed query of the acquired samples.
+TEST(AnalogReaderTest, SkewRecoversAfterFailedAcquiredQuery) {
+    const auto api = std::make_shared<SkewAPI>();
+    api->totals = {10, std::nullopt, 30, 40};
+    daqmx::AnalogReader reader(std::make_shared<ni::daqmx::SugaredAPI>(api), nullptr);
+    std::vector<double> data(10);
+    for (int i = 0; i < 3; i++)
+        ASSERT_NIL(reader.read(10, data).error);
+    const auto res = reader.read(10, data);
+    ASSERT_NIL(res.error);
+    EXPECT_EQ(res.skew, 0);
+}
 
 /// @brief it should read each part into the positions of its channels, in the
 /// channel layout of one DAQmx task.

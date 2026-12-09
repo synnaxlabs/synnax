@@ -142,8 +142,10 @@ int64 SkewTrackingReader<T>::update_skew(const size_t &n_requested) {
     if (const auto err = this->dmx->GetReadTotalSampPerChanAcquired(
             this->task_handle,
             &next_total_samples_acquired
-        ))
+        )) {
         LOG(WARNING) << "[ni] failed to get total samples acquired: " << err;
+        next_total_samples_acquired = this->total_samples_acquired;
+    }
     if (next_total_samples_acquired < this->total_samples_acquired) {
         LOG(WARNING) << "[ni] hardware reader detected recovery from failure.";
         this->total_samples_requested = 0;
