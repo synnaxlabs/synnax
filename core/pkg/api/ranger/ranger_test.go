@@ -497,18 +497,21 @@ var _ = Describe("Create", func() {
 					Parent:    &parent.Key,
 				}}}
 			}
-			hasChildren := func(res apiranger.CreateResponse) map[string]bool {
+			withChildren := func(res apiranger.CreateResponse) []string {
 				GinkgoHelper()
 				Expect(res.Ranges).To(HaveLen(2))
-				return map[string]bool{
-					res.Ranges[0].Name: res.Ranges[0].HasChildren,
-					res.Ranges[1].Name: res.Ranges[1].HasChildren,
+				var names []string
+				for _, r := range res.Ranges {
+					if r.HasChildren {
+						names = append(names, r.Name)
+					}
 				}
+				return names
 			}
 			keyed := KeyedCtx(AuthedCtx(ctx, u), key)
-			first := hasChildren(MustSucceed(create(keyed, req())))
-			Expect(first).To(Equal(map[string]bool{"parent": true, "child": false}))
-			Expect(hasChildren(MustSucceed(create(keyed, req())))).To(Equal(first))
+			first := withChildren(MustSucceed(create(keyed, req())))
+			Expect(first).To(Equal([]string{"parent"}))
+			Expect(withChildren(MustSucceed(create(keyed, req())))).To(Equal(first))
 		})
 
 		It("Should send no broadcast for a retry", func(ctx SpecContext) {
