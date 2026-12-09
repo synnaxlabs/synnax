@@ -1290,6 +1290,9 @@ x::errors::Error Spool::remove(const std::uint64_t key) {
             BASE_ERROR,
             "segment " + std::to_string(key) + " is not closed"
         );
+    // The Core holds the frames of the segment, so they no longer hold back other
+    // writers, also when the removal fails.
+    this->order_.remove_segment(key);
     // Windows removes the name of a file only once every handle to it closes.
     this->offsets.erase(key);
     if (const auto err = this->remove_files(key)) return err;

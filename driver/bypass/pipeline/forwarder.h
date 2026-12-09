@@ -258,6 +258,8 @@ class Forwarder {
         std::unique_ptr<const Filter> before;
         /// @brief for an authority change of an outage, its mark in order, or 0.
         std::uint64_t mark = 0;
+        /// @brief for an authority change, when the task made it.
+        x::telem::TimeStamp changed_at{0};
     };
 
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
@@ -303,8 +305,9 @@ class Forwarder {
     /// of live frames.
     std::optional<spool::Header> index_header;
     /// @brief the error of the last replay that the Core refused, which the task
-    /// status shows.
+    /// status shows until drop_report_interval passes.
     x::errors::Error refused_err;
+    std::chrono::steady_clock::time_point refused_at;
     /// @brief true while the forwarder waits for an earlier writer of its channels
     /// before it opens, so retry() lets the next gate open first.
     std::atomic<bool> turn_waiting = false;
@@ -543,6 +546,9 @@ class Forwarder {
             );
             return;
         }
+        if (this->refused_err && std::chrono::steady_clock::now() - this->refused_at >=
+                                     this->drop_report_interval)
+            this->refused_err = x::errors::NIL;
         if (this->refused_err) {
             this->show(
                 "The Core refused frames from the outage",
@@ -747,7 +753,7 @@ class Forwarder {
                     mark = this->order->mark_change(
                         this->owner,
                         this->changed_channels(auth),
-                        x::telem::TimeStamp::now()
+                        entry.changed_at
                     );
                 this->outage.emplace_back(auth);
                 this->outage_changes.push_back(mark);
@@ -985,14 +991,22 @@ class Forwarder {
         );
     }
 
-    /// @brief waits until the frames of other writers that come before fr on its
-    /// channels reach the Core. header gives the index of each channel.
-    bool wait_frame(const x::telem::Frame &fr, const spool::Header &header) {
+    /// @brief waits until the frames of other forwarders that come before fr on its
+    /// channels reach the Core. header gives the index of each channel. With key, fr
+    /// is the next frame of that segment, so its marks move to the time of fr. An open
+    /// writer does not wait for the drainer, which the Core refuses while the writer
+    /// holds the channels.
+    bool wait_frame(
+        const x::telem::Frame &fr,
+        const spool::Header &header,
+        const std::optional<std::uint64_t> key = std::nullopt
+    ) {
         if (this->order == nullptr || this->order->empty()) return true;
         const auto time = spool::first_timestamp(header, fr);
         if (!time) return true;
+        if (key) this->order->advance(*key, *time);
         return this->wait_turn([&] {
-            return this->order->blocked(this->owner, *fr.channels, *time);
+            return this->order->blocked(this->owner, *fr.channels, *time, false);
         });
     }
 
@@ -1008,9 +1022,9 @@ class Forwarder {
         if (auth == nullptr) return true;
         const auto channels = this->changed_channels(*auth);
         const auto time = entry.mark != 0 ? this->order->change_time(entry.mark)
-                                          : x::telem::TimeStamp::now();
+                                          : entry.changed_at;
         return this->wait_turn([&] {
-            return this->order->blocked(this->owner, channels, time);
+            return this->order->blocked(this->owner, channels, time, false);
         });
     }
 
@@ -1065,6 +1079,7 @@ class Forwarder {
         run.keys.pop_front();
         this->give_up(key);
         this->refused_err = err;
+        this->refused_at = std::chrono::steady_clock::now();
         return x::errors::Error(
             SPILL_SHARED,
             "segment " + std::to_string(key) + ": " + err.message()
@@ -1380,7 +1395,7 @@ class Forwarder {
                 // alone to learn whether the Core holds it.
                 const bool marked = fr && reader->sent(reader->offset());
                 if (fr) {
-                    this->wait_frame(*fr, reader->header);
+                    this->wait_frame(*fr, reader->header, key);
                     if (const auto w_err = writer.write(*fr)) {
                         reader->mark_sent();
                         reader.reset();
@@ -1494,7 +1509,11 @@ class Forwarder {
         // A refusal for the subject keeps the queue for the Core.
         const bool spooled = transient && this->spool != nullptr;
         if (this->expired()) {
-            this->stop_queue(spooled);
+            // The close cancels a Core open or write at the drain deadline, which
+            // says nothing about the Core, so the queue goes to the spool too.
+            this->stop_queue(
+                (transient || err.matches(x::errors::CANCELLED)) && this->open_segment
+            );
             this->settle();
             return false;
         }
@@ -1719,6 +1738,8 @@ class Forwarder {
             {
                 std::lock_guard lock(this->mu);
                 this->current = writer.get();
+                if (this->order != nullptr)
+                    this->order->set_open(this->owner, this->config.channels);
                 this->retrying = false;
                 this->set_reachable(true);
             }
@@ -1756,6 +1777,7 @@ class Forwarder {
             {
                 std::lock_guard lock(this->mu);
                 this->current = nullptr;
+                if (this->order != nullptr) this->order->set_closed(this->owner);
             }
             watcher.join();
             if (this->on_close) this->on_close();
@@ -1980,6 +2002,7 @@ public:
             .bytes = authorities_bytes(authorities),
             .before = before ? std::make_unique<const Filter>(std::move(before))
                              : nullptr,
+            .changed_at = x::telem::TimeStamp::now(),
         };
         bool wake = false;
         std::shared_ptr<Spill> ended;
