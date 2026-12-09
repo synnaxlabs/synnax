@@ -11,7 +11,7 @@ name: Test - Go
 
 on:
   workflow_call:
-    inputs: &inputs
+    inputs:
       directory:
         description: The directory containing the Go module to test
         required: true
@@ -87,11 +87,9 @@ on:
     secrets:
       CODECOV_TOKEN:
         required: false
-  workflow_dispatch:
-    inputs: *inputs
 
 # No permissions key, so the jobs take what the caller grants, and a warm run can delete
-# caches.
+# caches. With no dispatch trigger, nothing runs it with the default token.
 
 # The proxy drops streams at times, so a failed fetch falls back to the source.
 env:
@@ -322,18 +320,13 @@ jobs:
             -mmin "+$(( ($(date +%s) - START) / 60 + 1 ))" -delete
           du -sh ~/.cache/go-build ~/.cache/golangci-lint
 
-      - name: Delete the older Go caches
-        if: success() && github.ref == 'refs/heads/main' && inputs.warm
-        uses: ./.github/actions/delete-older-caches
-        with:
-          key: ${{ steps.cache.outputs.cache-primary-key }}
-
       # A failed lint leaves a cache that pull requests would restore, so only a
       # passing lint on main saves.
       - name: Save the Go caches
         if: *save-lint
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        uses: ./.github/actions/save-cache
         with:
+          delete-older: ${{ inputs.warm }}
           path: *lint-cache
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
@@ -438,16 +431,11 @@ jobs:
             -mmin "+$(( ($(date +%s) - START) / 60 + 1 ))" -delete
           du -sh ~/.cache/go-build
 
-      - name: Delete the older Go caches
-        if: success() && github.ref == 'refs/heads/main' && inputs.warm
-        uses: ./.github/actions/delete-older-caches
-        with:
-          key: ${{ steps.cache.outputs.cache-primary-key }}
-
       - name: Save the Go caches
         if: *save-fix
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        uses: ./.github/actions/save-cache
         with:
+          delete-older: ${{ inputs.warm }}
           path: *lint-cache
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
@@ -708,19 +696,14 @@ jobs:
           find . -type f -mmin "+$(( ($(date +%s) - START) / 60 + 1 ))" -delete
           du -sh .
 
-      - name: Delete the older Go caches
-        if: success() && github.ref == 'refs/heads/main' && inputs.warm
-        uses: ./.github/actions/delete-older-caches
-        with:
-          key: ${{ steps.cache.outputs.cache-primary-key }}
-
       # The shards of a Ginkgo run restore the same cache and save under one key, so
       # only the first saves. Its cache holds no test build of the other shards: it
       # holds most of the packages they import.
       - name: Save the Go caches
         if: *save-test
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        uses: ./.github/actions/save-cache
         with:
+          delete-older: ${{ inputs.warm }}
           path: |
             ${{ steps.key.outputs.build }}
             ${{ steps.key.outputs.modules }}
@@ -743,6 +726,7 @@ jobs:
     name: Specs
     needs: test
     if: *filtered
+    permissions: {}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

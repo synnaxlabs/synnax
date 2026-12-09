@@ -124,16 +124,11 @@ jobs:
           find . -type f -mmin "+$(( ($(date +%s) - START) / 60 + 61 ))" -delete
           du -sh .
 
-      - name: Delete the older Go caches
-        if: *save
-        uses: ./.github/actions/delete-older-caches
-        with:
-          key: ${{ steps.cache.outputs.cache-primary-key }}
-
       - name: Save the Go caches
         if: *save
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        uses: ./.github/actions/save-cache
         with:
+          delete-older: true
           path: |
             ${{ steps.key.outputs.build }}
             ${{ steps.key.outputs.modules }}

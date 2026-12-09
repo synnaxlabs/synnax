@@ -147,15 +147,15 @@ jobs:
       - name: Free disk space
         if:
           runner.environment == 'self-hosted' && (steps.check.outputs.found != 'true' ||
-          github.ref == 'refs/heads/main')
+          inputs.warm && github.ref == 'refs/heads/main')
         run: integration/scripts/clean_build_caches.sh 40
 
-      # Main builds the binary even when it finds the image, to save the Go cache that
-      # pull requests and merge groups restore.
+      # The warm run builds the binary even when it finds the image, to save the Go cache
+      # that pull requests and merge groups restore.
       - name: Set up Go
         if:
-          &binary inputs.prebuilt && (steps.check.outputs.found != 'true' || github.ref
-          == 'refs/heads/main')
+          &binary inputs.prebuilt && (steps.check.outputs.found != 'true' || inputs.warm
+          && github.ref == 'refs/heads/main')
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ inputs.module }}/go.mod
@@ -177,14 +177,14 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       # A run reads the caches of its own ref and of main, never those of another pull
-      # request or merge group, so only main saves them.
+      # request or merge group, so only main saves them, in the warm run.
       # A build bot keeps its own Go caches, and Go makes the module cache read-only, so
       # an extract over it fails.
       - name: Restore the Go caches
         id: go-cache
         if:
-          inputs.prebuilt && (steps.check.outputs.found != 'true' || github.ref ==
-          'refs/heads/main') && runner.environment == 'github-hosted'
+          inputs.prebuilt && (steps.check.outputs.found != 'true' || inputs.warm &&
+          github.ref == 'refs/heads/main') && runner.environment == 'github-hosted'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
