@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device } from "@synnaxlabs/client";
+import { can } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access } from "@synnaxlabs/pluto";
 
-import { useConnectModal } from "@/feature/can/device/useConnectModal";
+import { useConnectModal } from "@/feature/can/bus/Connect";
 import { Command } from "@/platform/command";
 
 const ConnectCommand = Command.create({
@@ -19,7 +19,7 @@ const ConnectCommand = Command.create({
   name: "Connect CAN bus",
   icon: <Icon.CAN />,
   useOnSelect: useConnectModal,
-  useVisible: () => Access.useCreateGranted(device.TYPE_RESOURCE_ID),
+  useVisible: () => Access.useCreateGranted(can.bus.TYPE_RESOURCE_ID),
 });
 
 export const COMMANDS = [ConnectCommand];

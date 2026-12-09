@@ -14,80 +14,61 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Device as PDevice, type Flux } from "@synnaxlabs/pluto";
+import type { Flux } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import {
-  type Device,
-  INTEGRATION_KEY,
-  MAKE,
-  SCHEMAS,
-  ZERO_PROPERTIES,
-} from "@/feature/can/device/types";
+  formPath,
+  type formSchema,
+  INITIAL_VALUES,
+  type RetrieveQuery,
+  useForm,
+} from "@/feature/can/bus/queries";
+import { INTEGRATION_KEY, MAKE } from "@/feature/can/bus/types";
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 
-const path = deep.path<Device>();
-
-const INITIAL_VALUES: Device = {
-  key: "",
-  name: "",
-  make: MAKE,
-  model: MAKE,
-  location: "",
-  properties: ZERO_PROPERTIES,
-  rack: 0,
-  configured: true,
-};
-
-const useForm = PDevice.createForm(SCHEMAS, INITIAL_VALUES);
-
 const beforeValidate = ({
   get,
   set,
-}: Flux.BeforeValidateParams<
-  PDevice.RetrieveQuery,
-  PDevice.FormSchema<typeof SCHEMAS>
->) => {
-  const port = get(path.properties.port).value.trim();
-  set(path.properties.port, port);
-  set(path.location, port);
+}: Flux.BeforeValidateParams<RetrieveQuery, typeof formSchema>) => {
+  set(formPath.interface, get(formPath.interface).value.trim());
 };
 
-const BACKEND_NAMES: Record<can.Backend, string> = { socketcan: "SocketCAN" };
+const BACKEND_NAMES: Record<can.bus.Backend, string> = { socketcan: "SocketCAN" };
 
-const BackendField = Form.buildSelectField<can.Backend>({
+const BackendField = Form.buildSelectField<can.bus.Backend>({
   fieldProps: { label: "Backend", padHelpText: false },
   inputProps: {
     resourceName: "backend",
     allowNone: false,
-    children: can.BACKENDS.map((backend) => (
-      <Select.Item<can.Backend> key={backend} itemKey={backend}>
+    children: can.bus.BACKENDS.map((backend) => (
+      <Select.Item<can.bus.Backend> key={backend} itemKey={backend}>
         {BACKEND_NAMES[backend]}
       </Select.Item>
     )),
   },
 });
 
-const FD = can.fdZ.parse({});
+const FD = can.bus.fdZ.parse({});
 
 /** The CAN FD checkbox, and the bitrate of the data phase while it is on. */
 const FDFields = (): ReactElement => {
   const { set } = Form.useContext();
-  const fd = Form.useFieldValue(path.properties.fd, { optional: true });
+  const fd = Form.useFieldValue(formPath.fd, { optional: true });
   return (
     <Flex.Box x>
       <Input.Item label="CAN FD" padHelpText={false}>
         <Input.Checkbox
           value={fd != null}
-          onChange={(on) => set(path.properties.fd, on ? FD : undefined)}
+          onChange={(on) => set(formPath.fd, on ? FD : undefined)}
         />
       </Input.Item>
       {fd != null && (
         <Form.NumericField
-          path={deep.present(path.properties.fd).dataBitrate}
+          path={deep.present(formPath.fd).dataBitrate}
           label="Data bitrate"
           padHelpText={false}
           inputProps={BITRATE_INPUT_PROPS}
@@ -97,12 +78,13 @@ const FDFields = (): ReactElement => {
   );
 };
 
-export const Connect = ({
+/** The connect form of a typed CAN bus. Closes with the key of the bus. */
+const Connect = ({
   deviceKey,
   rack: defaultRack,
   close,
   onBack,
-}: PlatformDevice.ConnectProps) => {
+}: PlatformDevice.ConnectProps): ReactElement => {
   const { capture } = Analytics.use();
   const {
     form,
@@ -116,10 +98,10 @@ export const Connect = ({
     afterSave: ({ get }) => {
       if (deviceKey == null)
         capture("device_connected", { integration: INTEGRATION_KEY });
-      close(get(path.key).value);
+      close(get(formPath.key).value);
     },
   });
-  const rackKey = Form.useFieldValue(path.rack, { ctx: form });
+  const rackKey = Form.useFieldValue(formPath.rack, { ctx: form });
   const reason = Rack.useBlockedReason({
     integration: INTEGRATION_KEY,
     name: "CAN",
@@ -129,36 +111,36 @@ export const Connect = ({
     <PlatformDevice.ConnectFrame>
       <Modal.Header icon={<Icon.CAN />}>{HEADER}</Modal.Header>
       <Modal.Body gap="large" justify="start">
-        <Form.Form<PDevice.FormSchema<typeof SCHEMAS>> {...form}>
+        <Form.Form<typeof formSchema> {...form}>
           <Form.TextField
-            path={path.name}
+            path={formPath.name}
             showLabel={false}
             inputProps={NAME_INPUT_PROPS}
           />
           <Form.Sections>
-            <Form.Section title="Port">
+            <Form.Section title="Interface">
               <Flex.Box x>
                 <Form.TextField
-                  path={path.properties.port}
-                  label="Port"
+                  path={formPath.interface}
+                  label="Interface"
                   padHelpText={false}
                   required
-                  inputProps={PORT_INPUT_PROPS}
+                  inputProps={INTERFACE_INPUT_PROPS}
                 />
-                <BackendField path={path.properties.backend} />
+                <BackendField path={formPath.backend} />
               </Flex.Box>
               <PlatformDevice.RackField integration={INTEGRATION_KEY} />
             </Form.Section>
             <Form.Section title="Bus">
               <Flex.Box x>
                 <Form.NumericField
-                  path={path.properties.bitrate}
+                  path={formPath.bitrate}
                   label="Bitrate"
                   padHelpText={false}
                   inputProps={BITRATE_INPUT_PROPS}
                 />
                 <Form.CheckboxField
-                  path={path.properties.listenOnly}
+                  path={formPath.listenOnly}
                   label="Listen only"
                   padHelpText={false}
                 />
@@ -195,6 +177,18 @@ const NAME_INPUT_PROPS = {
   autoFocus: true,
 } as const;
 
-const PORT_INPUT_PROPS = { placeholder: "can0" } as const;
+const INTERFACE_INPUT_PROPS = { placeholder: "can0" } as const;
 
 const BITRATE_INPUT_PROPS = { endContent: "bit/s" } as const;
+
+export const NETWORK: PlatformDevice.Network = {
+  key: INTEGRATION_KEY,
+  name: "CAN",
+  title: "CAN bus",
+  description: "Read and write ICD messages on a CAN bus.",
+  icon: <Icon.CAN />,
+  make: MAKE,
+  location: { shape: "plain" },
+  Connect,
+  connectionless: true,
+};

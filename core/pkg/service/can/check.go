@@ -15,18 +15,18 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// checker checks CAN task configs against their device and the ICD messages that they
-// bind. It skips a device, an ICD, or a message that does not exist, which the
-// reference and ICD checks of the bus service report.
+// checker checks CAN task configs against their bus and the ICD messages that they
+// bind. It skips a bus, an ICD, or a message that does not exist, which the reference
+// and ICD checks of the bus service report.
 type checker struct {
-	icds    *icd.Service
-	devices *device.Service
+	icds  *icd.Service
+	buses *canbus.Service
 }
 
 // ref is a message of an ICD that a config binds, at a path of the config.
@@ -44,7 +44,7 @@ type bound struct {
 }
 
 // read checks cfg. A CAN device sends frames on its own, so an entry cannot poll it. A
-// CAN FD message needs a device with CAN FD, and no two messages can match the same
+// CAN FD message needs a bus with CAN FD, and no two messages can match the same
 // frame. A message with no CAN identifier passes, and readStart refuses it. read goes
 // on past each error that keep, when not nil, keeps.
 func (c checker) read(
@@ -66,8 +66,8 @@ func (c checker) read(
 			return err
 		}
 	}
-	dev, props, err := c.device(ctx, snap, cfg.Device)
-	if err = pass(keep, err); err != nil {
+	b, err := c.bus(ctx, snap, cfg.Device)
+	if err != nil {
 		return err
 	}
 	msgs, err := c.messages(ctx, snap, readRefs(cfg))
@@ -75,12 +75,12 @@ func (c checker) read(
 		return err
 	}
 	var claims icd.CANClaims
-	for i, b := range msgs {
-		id, ok := identifier(b)
+	for i, m := range msgs {
+		id, ok := identifier(m)
 		if !ok {
 			continue
 		}
-		if err = pass(keep, checkFD(id, b, dev, props)); err != nil {
+		if err = pass(keep, checkFD(id, m, b)); err != nil {
 			return err
 		}
 		taken, shared, ok := claims.Claim(id, i)
@@ -90,17 +90,17 @@ func (c checker) read(
 		if err = pass(keep, validate.PathedError(validate.Errorf(
 			"message %s of ICD %s matches the same CAN ID 0x%X as message %s of "+
 				"ICD %s, so the task cannot tell their frames apart",
-			b.message.Name, b.icd.Name, shared,
+			m.message.Name, m.icd.Name, shared,
 			msgs[taken].message.Name, msgs[taken].icd.Name,
-		), b.path...)); err != nil {
+		), m.path...)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// write checks cfg. A listen-only device sends no frames, and a CAN FD message needs a
-// device with CAN FD. A message with no CAN identifier passes, and writeStart refuses
+// write checks cfg. A listen-only bus sends no frames, and a CAN FD message needs a bus
+// with CAN FD. A message with no CAN identifier passes, and writeStart refuses
 // it. write goes on past each error that keep, when not nil, keeps.
 func (c checker) write(
 	ctx context.Context,
@@ -108,13 +108,13 @@ func (c checker) write(
 	cfg *WriteConfig,
 	keep config.Keep,
 ) error {
-	dev, props, err := c.device(ctx, snap, cfg.Device)
-	if err = pass(keep, err); err != nil {
+	b, err := c.bus(ctx, snap, cfg.Device)
+	if err != nil {
 		return err
 	}
-	if dev != nil && props.ListenOnly {
+	if b != nil && b.ListenOnly {
 		if err = pass(keep, validate.PathedError(validate.Errorf(
-			"device %s is listen-only, so a write task cannot send on it", dev.Name,
+			"CAN bus %s is listen-only, so a write task cannot send on it", b.Name,
 		), "device")); err != nil {
 			return err
 		}
@@ -123,12 +123,12 @@ func (c checker) write(
 	if err != nil {
 		return err
 	}
-	for _, b := range msgs {
-		id, ok := identifier(b)
+	for _, m := range msgs {
+		id, ok := identifier(m)
 		if !ok {
 			continue
 		}
-		if err = pass(keep, checkFD(id, b, dev, props)); err != nil {
+		if err = pass(keep, checkFD(id, m, b)); err != nil {
 			return err
 		}
 	}
@@ -198,33 +198,25 @@ func writeRefs(cfg *WriteConfig) []ref {
 	return refs
 }
 
-// device returns the device of key, read through snap, and its properties. It returns a
-// nil device when none exists, and a validation error when the device is not a CAN
-// device.
-func (c checker) device(
+// bus returns the bus of key, read through snap. It returns nil when key is nil or no
+// bus has it.
+func (c checker) bus(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	key device.Key,
-) (*device.Device, Properties, error) {
-	var devs []device.Device
-	if err := c.devices.NewRetrieve().
-		Where(device.MatchKeys(key)).
+	key *canbus.Key,
+) (*canbus.Bus, error) {
+	if key == nil {
+		return nil, nil
+	}
+	var buses []canbus.Bus
+	if err := c.buses.NewRetrieve().
+		Where(canbus.MatchKeys(*key)).
 		SkipMissingKeys().
-		Entries(&devs).
-		Exec(ctx, snap); err != nil || len(devs) == 0 {
-		return nil, Properties{}, err
+		Entries(&buses).
+		Exec(ctx, snap); err != nil || len(buses) == 0 {
+		return nil, err
 	}
-	dev := devs[0]
-	if dev.Make != Make {
-		return nil, Properties{}, validate.PathedError(validate.Errorf(
-			"device %s has the make %s, not %s", dev.Name, dev.Make, Make,
-		), "device")
-	}
-	var props Properties
-	if err := dev.Properties.Unmarshal(&props); err != nil {
-		return nil, Properties{}, err
-	}
-	return &dev, props, nil
+	return &buses[0], nil
 }
 
 // messages returns the message that each of refs binds, with its ICD, read through
@@ -294,19 +286,13 @@ func pass(keep config.Keep, err error) error {
 	return err
 }
 
-// checkFD returns a validation error when id is a CAN FD frame and dev, with props,
-// has no CAN FD.
-func checkFD(
-	id icd.CANIdentifier,
-	b bound,
-	dev *device.Device,
-	props Properties,
-) error {
-	if dev == nil || !id.Fd || props.Fd != nil {
+// checkFD returns a validation error when id is a CAN FD frame and b has no CAN FD.
+func checkFD(id icd.CANIdentifier, m bound, b *canbus.Bus) error {
+	if b == nil || !id.Fd || b.Fd != nil {
 		return nil
 	}
 	return validate.PathedError(validate.Errorf(
-		"message %s of ICD %s is a CAN FD frame, but device %s has no CAN FD",
-		b.message.Name, b.icd.Name, dev.Name,
-	), b.path...)
+		"message %s of ICD %s is a CAN FD frame, but CAN bus %s has no CAN FD",
+		m.message.Name, m.icd.Name, b.Name,
+	), m.path...)
 }

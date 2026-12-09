@@ -7,12 +7,4 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NETWORK } from "@/feature/can/device/network";
-import { useConnectModal } from "@/feature/can/device/useConnectModal";
-import { Device } from "@/platform/device";
-
-export const { Select, useNoneSelected } = Device.createSelect({
-  network: NETWORK,
-  emptyContent: "No CAN buses connected",
-  useConnectModal,
-});
+export * as Bus from "@/feature/can/bus/external";

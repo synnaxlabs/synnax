@@ -64,7 +64,7 @@ export const NETWORK: Network[] = [
   { ...Serial.Port.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
   { ...TCP.Server.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
   { ...UDP.Device.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
-  { ...CAN.Device.NETWORK, ContextMenuItems: CAN.ContextMenuItems },
+  { ...CAN.Bus.NETWORK, ContextMenuItems: CAN.ContextMenuItems },
 ];
 
 const withNIMenus = (hardware: PlatformDevice.Hardware): Hardware => ({

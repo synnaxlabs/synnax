@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -18,8 +19,10 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include <linux/can/raw.h>
+#include <sys/socket.h>
 
-#include "client/cpp/can/types.gen.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
@@ -40,16 +43,16 @@ const auto TIMEOUT = x::telem::SECOND;
 const auto QUIET = 100 * x::telem::MILLISECOND;
 
 /// @returns a classic CAN device on port.
-synnax::can::Properties props(const std::string &port = VCAN) {
-    synnax::can::Properties p;
-    p.port = port;
+synnax::can::bus::Bus props(const std::string &port = VCAN) {
+    synnax::can::bus::Bus p;
+    p.interface = port;
     return p;
 }
 
 /// @returns a CAN FD device on VCAN.
-synnax::can::Properties fd_props() {
+synnax::can::bus::Bus fd_props() {
     auto p = props();
-    p.fd = synnax::can::FD{};
+    p.fd = synnax::can::bus::FD{};
     return p;
 }
 
@@ -98,7 +101,7 @@ protected:
     /// @returns a socket on VCAN with the settings of p that reads the frames that
     /// match filters.
     std::unique_ptr<transport::Transport>
-    open_on(const synnax::can::Properties &p, const std::vector<Filter> &filters) {
+    open_on(const synnax::can::bus::Bus &p, const std::vector<Filter> &filters) {
         return ASSERT_NIL_P(open(p, filters));
     }
 };
@@ -221,5 +224,77 @@ TEST_F(VCANTest, ReadsFDFrame) {
 TEST_F(VCANTest, RefusesFDDeviceOnClassicInterface) {
     if (this->vcan.mtu != CLASSIC_SIZE) GTEST_SKIP() << VCAN << " has the CAN FD MTU";
     ASSERT_OCCURRED_AS_P(open(fd_props(), {}), transport::CONFIG_ERROR);
+}
+
+/// @brief it should report a filter list that the kernel refuses as a config error.
+TEST_F(VCANTest, ReportsFiltersThatTheKernelRefuses) {
+    Calls calls;
+    calls.setsockopt = [](int fd, int level, int name, const void *v, socklen_t n) {
+        if (name != CAN_RAW_FILTER) return ::setsockopt(fd, level, name, v, n);
+        errno = EINVAL;
+        return -1;
+    };
+    const auto [t, err] = open(props(), {filter_of(0x123)}, calls);
+    EXPECT_EQ(t, nullptr);
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    EXPECT_NE(err.data().find(VCAN + ": failed to set the filters"), std::string::npos);
+}
+
+/// @brief it should report an error filter that the kernel refuses as a config error.
+TEST_F(VCANTest, ReportsErrorFilterThatTheKernelRefuses) {
+    Calls calls;
+    calls.setsockopt = [](int fd, int level, int name, const void *v, socklen_t n) {
+        if (name != CAN_RAW_ERR_FILTER) return ::setsockopt(fd, level, name, v, n);
+        errno = EINVAL;
+        return -1;
+    };
+    const auto [t, err] = open(props(), {}, calls);
+    EXPECT_EQ(t, nullptr);
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    EXPECT_NE(
+        err.data().find(VCAN + ": failed to set the error filter"),
+        std::string::npos
+    );
+}
+
+/// @brief it should report a bind that fails for a reason other than a missing
+/// interface as a critical error.
+TEST_F(VCANTest, ReportsFailedBindAsCritical) {
+    Calls calls;
+    calls.bind = [](int, const sockaddr *, socklen_t) {
+        errno = EADDRINUSE;
+        return -1;
+    };
+    const auto [t, err] = open(props(), {}, calls);
+    EXPECT_EQ(t, nullptr);
+    ASSERT_OCCURRED_AS(err, transport::CRITICAL_ERROR);
+    EXPECT_NE(err.data().find(VCAN + ": failed to bind"), std::string::npos);
+}
+
+/// @brief it should report a full send queue as unreachable once the timeout passes.
+TEST_F(VCANTest, ReportsFullSendQueueAsUnreachable) {
+    Calls calls;
+    calls.write = [](int, const void *, size_t) -> ssize_t {
+        errno = EAGAIN;
+        return -1;
+    };
+    const auto t = ASSERT_NIL_P(open(props(), {}, calls));
+    const auto err = t->write(frame(0x123, {1}), x::telem::TimeSpan(0));
+    ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
+    EXPECT_NE(err.data().find(VCAN + " cannot queue more frames"), std::string::npos);
+}
+
+/// @brief it should report an interface that goes down during a write as
+/// unreachable.
+TEST_F(VCANTest, ReportsInterfaceThatGoesDownOnWrite) {
+    Calls calls;
+    calls.write = [](int, const void *, size_t) -> ssize_t {
+        errno = ENETDOWN;
+        return -1;
+    };
+    const auto t = ASSERT_NIL_P(open(props(), {}, calls));
+    const auto err = t->write(frame(0x123, {1}), TIMEOUT);
+    ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
+    EXPECT_EQ(err.data(), VCAN + " went down");
 }
 }

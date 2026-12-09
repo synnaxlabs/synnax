@@ -42,5 +42,5 @@ export const COMMANDS: Command.Command[] = [
   ...Serial.Port.COMMANDS,
   ...TCP.Server.COMMANDS,
   ...(FLAGS.typedUDPSockets ? UDP.Socket.COMMANDS : UDP.Device.COMMANDS),
-  ...CAN.Device.COMMANDS,
+  ...CAN.Bus.COMMANDS,
 ];

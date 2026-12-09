@@ -67,6 +67,7 @@ class HardwareCase(TestCase):
         self._test_ni_device_keys: list[sy.ni.device.Key] = []
         self._test_opcua_server_keys: list[sy.opcua.server.Key] = []
         self._test_modbus_server_keys: list[sy.modbus.server.Key] = []
+        self._test_can_bus_keys: list[sy.can.bus.Key] = []
         self._test_http_server_keys: list[sy.http.server.Key] = []
         self._test_serial_port_keys: list[sy.serial.port.Key] = []
         self._test_tcp_server_keys: list[sy.tcp.server.Key] = []
@@ -136,6 +137,10 @@ class HardwareCase(TestCase):
             self.client.modbus.servers.delete(self._test_modbus_server_keys)
             self._test_modbus_server_keys = []
 
+    def track_test_can_buses(self, keys: list[sy.can.bus.Key]) -> None:
+        """Mark existing CAN buses for deletion in teardown."""
+        self._test_can_bus_keys.extend(keys)
+
     def track_test_http_servers(self, keys: list[sy.http.server.Key]) -> None:
         """Mark existing HTTP servers for deletion in teardown."""
         self._test_http_server_keys.extend(keys)
@@ -185,7 +190,7 @@ class HardwareCase(TestCase):
 
     def teardown(self) -> None:
         """Run the chained teardown, then delete tracked tasks, ICDs, devices, OPC UA,
-        Modbus, HTTP, and TCP servers, serial ports, and racks.
+        Modbus, HTTP, and TCP servers, serial ports, CAN buses, and racks.
 
         The deletions are server-side, so they run after the chain to stay out of
         Console traces captured by earlier teardowns.
@@ -213,6 +218,9 @@ class HardwareCase(TestCase):
                 self._delete_test_opcua_servers()
             with self._try_to("delete test Modbus servers"):
                 self._delete_test_modbus_servers()
+            with self._try_to("delete test CAN buses"):
+                if self._test_can_bus_keys:
+                    self.client.can.buses.delete(self._test_can_bus_keys)
             self.delete_test_http_servers([])
             with self._try_to("delete test serial ports"):
                 if self._test_serial_port_keys:

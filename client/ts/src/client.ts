@@ -360,6 +360,7 @@ export default class Synnax extends framer.Client {
   readonly modbus: modbus.Client;
   readonly opcua: opcua.Client;
   readonly serial: serial.Client;
+  readonly can: can.Client;
   readonly sift: sift.Client;
   readonly tcp: tcp.Client;
   readonly udp: udp.Client;
@@ -640,6 +641,7 @@ export default class Synnax extends framer.Client {
     this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
     this.serial = new serial.Client({ unary, cache, statuses: this.statuses });
+    this.can = new can.Client({ unary, cache, statuses: this.statuses });
     this.tcp = new tcp.Client({ unary, cache, statuses: this.statuses });
     this.udp = new udp.Client({ unary, cache, statuses: this.statuses });
     this.arcs = new arc.Client({

@@ -7,8 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Device as PDevice } from "@synnaxlabs/pluto";
+import { canBus } from "@/can/bus";
 
-import { SCHEMAS } from "@/feature/can/device/types";
+/** Client groups the clients of the CAN resources. */
+export class Client {
+  readonly buses: canBus.Client;
 
-export const { use } = PDevice.createRetrieve(SCHEMAS);
+  constructor(cfg: canBus.ClientConfig) {
+    this.buses = new canBus.Client(cfg);
+  }
+}

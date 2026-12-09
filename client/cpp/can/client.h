@@ -7,9 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * from "@/feature/can/device/commands";
-export * from "@/feature/can/device/network";
-export * from "@/feature/can/device/queries";
-export * from "@/feature/can/device/Select";
-export * from "@/feature/can/device/types";
-export * from "@/feature/can/device/useConnectModal";
+#pragma once
+
+#include "client/cpp/can/bus/bus.h"
+
+namespace synnax::can {
+/// @brief the clients of the CAN resources in a Core.
+struct Client {
+    /// @brief creates and retrieves CAN buses.
+    bus::Client buses;
+};
+}

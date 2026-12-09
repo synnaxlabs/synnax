@@ -18,10 +18,10 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/can"
+	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
@@ -65,36 +65,28 @@ var _ = Describe("Service", func() {
 		tasks *tasktestutil.Tasks
 		// engine holds Speed (0x100), Torque (a CAN FD frame, 0x101), and Plain (no
 		// CAN identifier). body holds Door (0x100) and Window (0x200).
-		engine, body                icd.ICD
-		speed, torque, plain        icd.Message
-		door, window                icd.Message
-		classic, fd, listener, port device.Key
+		engine, body          icd.ICD
+		speed, torque, plain  icd.Message
+		door, window          icd.Message
+		classic, fd, listener canbus.Key
 		// commands are the command channels that the targets of a write config bind,
 		// in order.
 		commands []channel.Key
 	)
 
-	// createDevice creates a device of the make deviceMake with props and returns its
+	// createBus creates b on the embedded rack under the name name, and returns its
 	// key.
-	createDevice := func(
-		ctx context.Context,
-		name, deviceMake string,
-		props msgpack.EncodedJSON,
-	) device.Key {
+	createBus := func(ctx context.Context, name string, b canbus.Bus) canbus.Key {
 		GinkgoHelper()
-		dev := device.Device{
-			Key:        uuid.New().String(),
-			Name:       name,
-			Make:       deviceMake,
-			Model:      deviceMake,
-			Location:   "can0",
-			Rack:       rackSvc.EmbeddedKey,
-			Properties: props,
-		}
+		b.Name = name
+		b.Rack = rackSvc.EmbeddedKey
+		b.Backend = canbus.BackendSocketcan
+		b.Interface = "can0"
+		b.Bitrate = 500000
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+			return svc.Buses.NewWriter(tx).Create(ctx, &b)
 		})).To(Succeed())
-		return dev.Key
+		return b.Key
 	}
 
 	// createICD creates an ICD named name that holds msgs, and returns it.
@@ -112,7 +104,6 @@ var _ = Describe("Service", func() {
 			DB:      db,
 			Channel: channelSvc,
 			ICD:     icdSvc,
-			Device:  deviceSvc,
 			Status:  statusSvc,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
@@ -129,17 +120,9 @@ var _ = Describe("Service", func() {
 		window = canMessage("Window", canID(0x200, false))
 		engine = createICD(ctx, "Engine", speed, torque, plain)
 		body = createICD(ctx, "Body", door, window)
-		bus := msgpack.EncodedJSON{"port": "can0", "bitrate": 500000}
-		classic = createDevice(ctx, "Bus", can.Make, bus)
-		fd = createDevice(ctx, "FD bus", can.Make, msgpack.EncodedJSON{
-			"port": "can0", "bitrate": 500000, "fd": map[string]any{
-				"data_bitrate": 2000000,
-			},
-		})
-		listener = createDevice(ctx, "Listener", can.Make, msgpack.EncodedJSON{
-			"port": "can0", "bitrate": 500000, "listen_only": true,
-		})
-		port = createDevice(ctx, "Port", "serial", msgpack.EncodedJSON{})
+		classic = createBus(ctx, "Bus", canbus.Bus{})
+		fd = createBus(ctx, "FD bus", canbus.Bus{Fd: &canbus.FD{DataBitrate: 2000000}})
+		listener = createBus(ctx, "Listener", canbus.Bus{ListenOnly: true})
 		commands = lo.Times(2, func(int) channel.Key {
 			ch := channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
@@ -164,14 +147,14 @@ var _ = Describe("Service", func() {
 	}
 
 	// readConfig returns a read config of dev with entries.
-	readConfig := func(dev device.Key, entries ...any) msgpack.EncodedJSON {
+	readConfig := func(dev canbus.Key, entries ...any) msgpack.EncodedJSON {
 		return msgpack.EncodedJSON{"device": dev, "entries": entries}
 	}
 
 	// writeConfig returns a write config of dev with a target of each of msgs of ic,
 	// which sends the value of the message from the command channel of its position.
 	writeConfig := func(
-		dev device.Key,
+		dev canbus.Key,
 		ic icd.ICD,
 		msgs ...icd.Message,
 	) msgpack.EncodedJSON {
@@ -236,8 +219,8 @@ var _ = Describe("Service", func() {
 		Expect(svc.Stores()).To(HaveExactElements(svc.Read, svc.Write))
 	})
 
-	It("Should reference the device and the ICDs of each config", func() {
-		Expect(db.References("device")).To(ContainElements(
+	It("Should reference the bus and the ICDs of each config", func() {
+		Expect(db.References("can_bus")).To(ContainElements(
 			HaveField("ID", gorp.ReferenceID{Table: "can_read_config", Name: "device"}),
 			HaveField(
 				"ID",
@@ -293,16 +276,13 @@ var _ = Describe("Service", func() {
 				func() msgpack.EncodedJSON {
 					return readConfig(classic, entry(engine, torque))
 				}, "entries.0.messages.0.message: message Torque of ICD Engine is a "+
-					"CAN FD frame, but device Bus has no CAN FD"),
+					"CAN FD frame, but CAN bus Bus has no CAN FD"),
 			Entry("that reads two messages of one CAN ID",
 				func() msgpack.EncodedJSON {
 					return readConfig(classic, entry(engine, speed), entry(body, door))
 				}, "entries.1.messages.0.message: message Door of ICD Body matches "+
 					"the same CAN ID 0x100 as message Speed of ICD Engine, so the task "+
 					"cannot tell their frames apart"),
-			Entry("of a device of another make", func() msgpack.EncodedJSON {
-				return readConfig(port, entry(engine, speed))
-			}, "device: device Port has the make serial, not can"),
 		)
 
 		It("Should save a message with no CAN identifier and report on the task "+
@@ -358,7 +338,7 @@ var _ = Describe("Service", func() {
 						st := taskStatus(ctx, key)
 						Expect(st.Variant).To(Equal(status.VariantError))
 						Expect(st.Description).To(ContainSubstring(
-							"Message Speed of ICD Engine is a CAN FD frame, but device Bus has " +
+							"Message Speed of ICD Engine is a CAN FD frame, but CAN bus Bus has " +
 								"no CAN FD",
 						))
 					},
@@ -384,7 +364,7 @@ var _ = Describe("Service", func() {
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring(
 							"entries.0.messages.1.message: message Torque of ICD Engine is "+
-								"a CAN FD frame, but device Bus has no CAN FD",
+								"a CAN FD frame, but CAN bus Bus has no CAN FD",
 						)),
 					))
 				})
@@ -526,7 +506,7 @@ var _ = Describe("Service", func() {
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring(
 							"targets.1.message.message: message Torque of ICD Engine is a "+
-								"CAN FD frame, but device Bus has no CAN FD",
+								"CAN FD frame, but CAN bus Bus has no CAN FD",
 						)),
 					))
 				})
@@ -544,18 +524,15 @@ var _ = Describe("Service", func() {
 				MatchError(expected),
 			))
 		},
-			Entry("of a listen-only device", func() msgpack.EncodedJSON {
+			Entry("of a listen-only bus", func() msgpack.EncodedJSON {
 				return writeConfig(listener, engine, speed)
-			}, "device: device Listener is listen-only, so a write task cannot send "+
+			}, "device: CAN bus Listener is listen-only, so a write task cannot send "+
 				"on it"),
 			Entry("that sends a CAN FD message on a device with no CAN FD",
 				func() msgpack.EncodedJSON {
 					return writeConfig(classic, engine, torque)
 				}, "targets.0.message.message: message Torque of ICD Engine is a "+
-					"CAN FD frame, but device Bus has no CAN FD"),
-			Entry("of a device of another make", func() msgpack.EncodedJSON {
-				return writeConfig(port, engine, speed)
-			}, "device: device Port has the make serial, not can"),
+					"CAN FD frame, but CAN bus Bus has no CAN FD"),
 		)
 	})
 })

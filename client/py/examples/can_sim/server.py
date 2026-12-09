@@ -21,7 +21,6 @@ import tempfile
 import time
 from pathlib import Path
 from typing import override
-from uuid import uuid4
 
 import synnax as sy
 from examples.simulators.device_sim import DeviceSim
@@ -173,18 +172,11 @@ class CANSim(DeviceSim):
         with contextlib.suppress(FileNotFoundError):
             os.unlink(self.received_path)
 
-    @override
     @staticmethod
-    def create_device(client: sy.Synnax, rack_key: int) -> sy.Device:
-        return sy.Device(
-            key=str(uuid4()),
+    def create_bus(client: sy.Synnax, rack_key: int) -> can.bus.Bus:
+        """Returns the CAN bus of the sim on a rack."""
+        return can.bus.Bus(
             rack=rack_key,
-            location=CANSim.interface,
-            make="can",
-            model="can",
             name=CANSim.device_name,
-            configured=True,
-            properties=can.Properties(port=CANSim.interface).model_dump(
-                mode="json", exclude_none=True
-            ),
+            interface=CANSim.interface,
         )

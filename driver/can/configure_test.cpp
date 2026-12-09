@@ -17,10 +17,10 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/bus/types.gen.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/can/json.gen.h"
 #include "client/cpp/can/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
-#include "client/cpp/device/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
@@ -38,7 +38,7 @@
 
 namespace driver::can {
 namespace {
-/// @brief CANConfigure configures CAN tasks on a device of a live Core, with a fake
+/// @brief CANConfigure configures CAN tasks on a bus of a live Core, with a fake
 /// bus in place of the interface.
 class CANConfigure : public ::testing::Test {
 protected:
@@ -51,26 +51,21 @@ protected:
         this->client
     );
     std::unique_ptr<task::Factory> factory = create_factory(this->bus.open());
-    synnax::device::Device dev;
+    synnax::rack::Key rack = 0;
+    synnax::can::bus::Bus dev;
 
     void SetUp() override {
-        const auto rack = ASSERT_NIL_P(this->client->racks.create("can_configure"));
-        this->dev = synnax::device::Device{
-            .rack = rack.key,
-            .location = "can0",
-            .make = "can",
-            .model = "can",
-            .name = "can device",
-        };
-        this->set(synnax::can::Properties{.port = "can0"});
+        this->rack = ASSERT_NIL_P(this->client->racks.create("can_configure")).key;
+        this->set(synnax::can::bus::Bus{.interface = "can0"});
     }
 
-    /// @brief creates a device with props under a new key, and makes it the device of
-    /// the tasks that the test configures.
-    void set(const synnax::can::Properties &props) {
-        this->dev.key = make_unique_channel_name("can_device");
-        this->dev.properties = props.to_json();
-        ASSERT_NIL(this->client->devices.create(this->dev));
+    /// @brief creates the bus b on the rack of the test, and makes it the bus of the
+    /// tasks that the test configures.
+    void set(synnax::can::bus::Bus b) {
+        b.rack = this->rack;
+        b.name = make_unique_channel_name("can_bus");
+        ASSERT_NIL(this->client->can.buses.create(b));
+        this->dev = std::move(b);
     }
 
     /// @returns the task of a commanded configure of a task of type with cfg, or
@@ -233,6 +228,37 @@ TEST_F(CANConfigure, OpensReadSocketWithFilterOfEachMessage) {
     );
 }
 
+/// @brief it should open the bus with the interface, bitrate, CAN FD, and listen-only
+/// settings of the stored bus.
+TEST_F(CANConfigure, OpensBusWithSettingsOfStoredBus) {
+    this->set(
+        synnax::can::bus::Bus{
+            .interface = "can1",
+            .bitrate = 250000,
+            .fd = synnax::can::bus::FD{.data_bitrate = 4000000},
+            .listen_only = true,
+        }
+    );
+    const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 0x123}});
+    const auto tsk = this->configure(
+        READ_TASK_TYPE,
+        this->read(ic, ic.messages[0]).to_json()
+    );
+    ASSERT_NE(tsk, nullptr);
+    synnax::task::Command start{.type = "start", .key = "start"};
+    tsk->exec(start, this->cancel);
+    tsk->stop(false);
+    const auto buses = this->bus.buses();
+    ASSERT_FALSE(buses.empty());
+    const auto &b = buses.back();
+    ASSERT_EQ(b.name, this->dev.name);
+    ASSERT_EQ(b.rack, this->dev.rack);
+    ASSERT_EQ(b.interface, "can1");
+    ASSERT_EQ(b.bitrate, 250000);
+    ASSERT_EQ(b.fd.value_or(synnax::can::bus::FD{}).data_bitrate, 4000000);
+    ASSERT_TRUE(b.listen_only);
+}
+
 /// @brief it should refuse a write task whose message has no CAN identifier.
 TEST_F(CANConfigure, RefusesWriteOfMessageWithNoCANIdentifier) {
     const auto ic = this->create_icd({std::nullopt});
@@ -278,9 +304,9 @@ TEST_F(CANConfigure, SendsFrameOfTargetWithPeriod) {
     ASSERT_EQ(this->bus.socket->writes()[0], testutil::frame(0x321, {9}));
 }
 
-/// @brief it should refuse a write task on a listen-only device, and name the device.
-TEST_F(CANConfigure, RefusesWriteOnListenOnlyDevice) {
-    this->set(synnax::can::Properties{.port = "can0", .listen_only = true});
+/// @brief it should refuse a write task on a listen-only bus, and name the bus.
+TEST_F(CANConfigure, RefusesWriteOnListenOnlyBus) {
+    this->set(synnax::can::bus::Bus{.interface = "can0", .listen_only = true});
     const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 0x123}});
     ASSERT_EQ(
         this->configure(WRITE_TASK_TYPE, this->write(ic, ic.messages[0]).to_json()),
@@ -288,14 +314,15 @@ TEST_F(CANConfigure, RefusesWriteOnListenOnlyDevice) {
     );
     ASSERT_EQ(
         this->failure(),
-        "The device 'can device' is listen-only, so it cannot send frames. Turn off "
-        "listen-only on the device."
+        "The CAN bus '" + this->dev.name +
+            "' is listen-only, so it cannot send frames. Turn off listen-only on the "
+            "bus."
     );
 }
 
-/// @brief it should refuse a write task that sends a CAN FD message on a device with no
-/// CAN FD, as when CAN FD is turned off on the device after the task was saved.
-TEST_F(CANConfigure, RefusesWriteOfFDMessageOnDeviceWithNoFD) {
+/// @brief it should refuse a write task that sends a CAN FD message on a bus with no
+/// CAN FD, as when CAN FD is turned off on the bus after the task was saved.
+TEST_F(CANConfigure, RefusesWriteOfFDMessageOnBusWithNoFD) {
     const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 1, .fd = true}});
     ASSERT_EQ(
         this->configure(WRITE_TASK_TYPE, this->write(ic, ic.messages[0]).to_json()),
@@ -303,14 +330,14 @@ TEST_F(CANConfigure, RefusesWriteOfFDMessageOnDeviceWithNoFD) {
     );
     ASSERT_EQ(
         this->failure(),
-        "message m0 of ICD " + ic.name +
-            " is a CAN FD frame, but device can device has no CAN FD"
+        "message m0 of ICD " + ic.name + " is a CAN FD frame, but CAN bus " +
+            this->dev.name + " has no CAN FD"
     );
 }
 
-/// @brief it should refuse a read task that reads a CAN FD message on a device with no
-/// CAN FD, as when CAN FD is turned off on the device after the task was saved.
-TEST_F(CANConfigure, RefusesReadOfFDMessageOnDeviceWithNoFD) {
+/// @brief it should refuse a read task that reads a CAN FD message on a bus with no
+/// CAN FD, as when CAN FD is turned off on the bus after the task was saved.
+TEST_F(CANConfigure, RefusesReadOfFDMessageOnBusWithNoFD) {
     const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 1, .fd = true}});
     ASSERT_EQ(
         this->configure(READ_TASK_TYPE, this->read(ic, ic.messages[0]).to_json()),
@@ -318,8 +345,8 @@ TEST_F(CANConfigure, RefusesReadOfFDMessageOnDeviceWithNoFD) {
     );
     ASSERT_EQ(
         this->failure(),
-        "message m0 of ICD " + ic.name +
-            " is a CAN FD frame, but device can device has no CAN FD"
+        "message m0 of ICD " + ic.name + " is a CAN FD frame, but CAN bus " +
+            this->dev.name + " has no CAN FD"
     );
 }
 }

@@ -20,11 +20,15 @@
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/types.gen.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/uuid/uuid.h"
+
+#include "core/pkg/api/can/bus/pb/can_bus.pb.h"
+#include "core/pkg/service/can/bus/pb/can_bus.pb.h"
 
 namespace synnax::can::bus {
 
@@ -51,6 +55,12 @@ struct FD {
 
     static FD parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::can_bus::pb::FD;
+    [[nodiscard]] std::pair<::service::can_bus::pb::FD, x::errors::Error>
+    to_proto() const;
+    static std::pair<FD, x::errors::Error>
+    from_proto(const ::service::can_bus::pb::FD &pb);
 };
 
 /// @brief StatusDetails identifies the bus and rack that a status pertains to.
@@ -64,6 +74,12 @@ struct StatusDetails {
 
     static StatusDetails parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::can_bus::pb::StatusDetails;
+    [[nodiscard]] std::pair<::service::can_bus::pb::StatusDetails, x::errors::Error>
+    to_proto() const;
+    static std::pair<StatusDetails, x::errors::Error>
+    from_proto(const ::service::can_bus::pb::StatusDetails &pb);
 };
 
 /// @brief Where is a filter that selects CAN buses.
@@ -108,6 +124,12 @@ struct Where {
 
     static Where parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::can_bus::pb::Where;
+    [[nodiscard]] std::pair<::service::can_bus::pb::Where, x::errors::Error>
+    to_proto() const;
+    static std::pair<Where, x::errors::Error>
+    from_proto(const ::service::can_bus::pb::Where &pb);
 };
 
 /// @brief Cursor is a position in an order of buses: the sort value and the key of a
@@ -120,6 +142,12 @@ struct Cursor {
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::can_bus::pb::Cursor;
+    [[nodiscard]] std::pair<::api::can_bus::pb::Cursor, x::errors::Error>
+    to_proto() const;
+    static std::pair<Cursor, x::errors::Error>
+    from_proto(const ::api::can_bus::pb::Cursor &pb);
 };
 
 /// @brief Order is a sort of buses.
@@ -132,6 +160,12 @@ struct Order {
 
     static Order parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::can_bus::pb::Order;
+    [[nodiscard]] std::pair<::api::can_bus::pb::Order, x::errors::Error>
+    to_proto() const;
+    static std::pair<Order, x::errors::Error>
+    from_proto(const ::api::can_bus::pb::Order &pb);
 };
 
 using Status = ::synnax::status::Status<StatusDetails>;
@@ -179,6 +213,12 @@ struct RetrieveRequest {
 
     static RetrieveRequest parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::can_bus::pb::RetrieveRequest;
+    [[nodiscard]] std::pair<::api::can_bus::pb::RetrieveRequest, x::errors::Error>
+    to_proto() const;
+    static std::pair<RetrieveRequest, x::errors::Error>
+    from_proto(const ::api::can_bus::pb::RetrieveRequest &pb);
 };
 
 /// @brief Bus is a CAN bus that a rack's Driver reaches through a network interface.
@@ -206,6 +246,12 @@ struct Bus {
 
     static Bus parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::can_bus::pb::Bus;
+    [[nodiscard]] std::pair<::service::can_bus::pb::Bus, x::errors::Error>
+    to_proto() const;
+    static std::pair<Bus, x::errors::Error>
+    from_proto(const ::service::can_bus::pb::Bus &pb);
 };
 
 /// @brief RetrieveResponse holds the buses a RetrieveRequest selects.
@@ -218,6 +264,12 @@ struct RetrieveResponse {
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::can_bus::pb::RetrieveResponse;
+    [[nodiscard]] std::pair<::api::can_bus::pb::RetrieveResponse, x::errors::Error>
+    to_proto() const;
+    static std::pair<RetrieveResponse, x::errors::Error>
+    from_proto(const ::api::can_bus::pb::RetrieveResponse &pb);
 };
 
 const synnax::resource::ID TYPE_RESOURCE_ID("can_bus", "");

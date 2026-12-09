@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Device } from "@/feature/can/device";
-import { Bus } from "@/platform/bus";
+import { Bus as CANBus } from "@/feature/can/bus";
+import type { Bus } from "@/platform/bus";
 
-/** What the bus task forms need from the CAN device module. */
-export const DEVICE = {
-  channels: Bus.createDeviceChannels(Device.SCHEMAS),
-  use: Device.use,
-  useConnectModal: Device.useConnectModal,
-  useNoneSelected: Device.useNoneSelected,
-  Select: Device.Select,
+/** What the bus task forms need from the CAN bus module. */
+export const DEVICE: Bus.DeviceModule<ReturnType<typeof CANBus.useConfigured>> = {
+  channels: CANBus.CHANNELS,
+  use: CANBus.useConfigured,
+  useConnectModal: CANBus.useConnectModal,
+  useNoneSelected: CANBus.useNoneSelected,
+  Select: CANBus.Select,
 };

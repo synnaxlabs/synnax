@@ -14,20 +14,16 @@ from tests.task_targets import TaskTargets
 from x.strings import random_name
 
 
-def _create_device(
+def _create_bus(
     client: sy.Synnax, rack: sy.rack.Key, *, listen_only: bool = False
-) -> sy.Device:
-    """Creates a CAN device on the interface can0."""
-    props = sy.can.Properties(port="can0", listen_only=listen_only)
-    return client.devices.create(
-        sy.Device(
-            key=random_name(),
+) -> sy.can.bus.Bus:
+    """Creates a CAN bus on the interface can0."""
+    return client.can.buses.create(
+        sy.can.bus.Bus(
             name=random_name(),
             rack=rack,
-            location="can0",
-            make="can",
-            model="can",
-            properties=props.model_dump(mode="json"),
+            interface="can0",
+            listen_only=listen_only,
         )
     )
 
@@ -48,12 +44,12 @@ def _create_message(
 def _read_task(
     client: sy.Synnax,
     task_targets: TaskTargets,
-    device: sy.Device,
+    bus: sy.can.bus.Bus,
     *,
     identifier: sy.icd.CANIdentifier | None = None,
     poll: sy.bus.Poll | None = None,
 ) -> sy.can.ReadTask:
-    """Returns a read task on device that reads one message into a new channel."""
+    """Returns a read task on bus that reads one message into a new channel."""
     ic, message, level = _create_message(
         client, identifier if identifier is not None else sy.icd.CANIdentifier(id=0x123)
     )
@@ -73,17 +69,17 @@ def _read_task(
         ],
     )
     task_targets.attach(task.config)
-    task.config.device = device.key
+    task.config.device = bus.key
     return task
 
 
 def _write_task(
     client: sy.Synnax,
     task_targets: TaskTargets,
-    device: sy.Device,
+    bus: sy.can.bus.Bus,
     identifier: sy.icd.CANIdentifier | None,
 ) -> sy.can.WriteTask:
-    """Returns a write task on device that sends one message every 100ms from the
+    """Returns a write task on bus that sends one message every 100ms from the
     commands of a new channel."""
     ic, message, level = _create_message(client, identifier)
     task = sy.can.WriteTask(
@@ -102,7 +98,7 @@ def _write_task(
         ],
     )
     task_targets.attach(task.config)
-    task.config.device = device.key
+    task.config.device = bus.key
     return task
 
 
@@ -119,39 +115,39 @@ class TestCANTask:
         self, client: sy.Synnax, task_targets: TaskTargets
     ) -> None:
         """Should store a read config that the task class parses again."""
-        dev = _create_device(client, task_targets.rack)
+        bus = _create_bus(client, task_targets.rack)
         task = _read_task(
             client,
             task_targets,
-            dev,
+            bus,
             identifier=sy.icd.CANIdentifier(
                 id=0x18FF0000, extended=True, mask=0xFFFF0000
             ),
         )
         client.tasks.configure(task)
         parsed = sy.can.ReadTask(client.tasks.retrieve(key=task.key))
-        assert parsed.config.device == dev.key
+        assert parsed.config.device == bus.key
         assert parsed.config.entries == task.config.entries
 
     def test_configure_and_retrieve_write_task(
         self, client: sy.Synnax, task_targets: TaskTargets
     ) -> None:
         """Should store a write config that the task class parses again."""
-        dev = _create_device(client, task_targets.rack)
-        task = _write_task(client, task_targets, dev, sy.icd.CANIdentifier(id=0x321))
+        bus = _create_bus(client, task_targets.rack)
+        task = _write_task(client, task_targets, bus, sy.icd.CANIdentifier(id=0x321))
         client.tasks.configure(task)
         parsed = sy.can.WriteTask(client.tasks.retrieve(key=task.key))
         assert parsed.config.targets[0].period == 100 * sy.TimeSpan.MILLISECOND
         assert parsed.config.targets == task.config.targets
 
     def test_reject_poll(self, client: sy.Synnax, task_targets: TaskTargets) -> None:
-        """Should refuse a read entry that polls, since a CAN device sends frames on
-        its own."""
-        dev = _create_device(client, task_targets.rack)
+        """Should refuse a read entry that polls, since a CAN bus sends frames on its
+        own."""
+        bus = _create_bus(client, task_targets.rack)
         task = _read_task(
             client,
             task_targets,
-            dev,
+            bus,
             poll=sy.bus.Poll(query=b"\x01", rate=sy.Rate(5)),
         )
         with pytest.raises(sy.ValidationError, match="remove the poll"):
@@ -162,8 +158,8 @@ class TestCANTask:
     ) -> None:
         """Should save a message with no CAN identifier and report on the task status
         that the task cannot start."""
-        dev = _create_device(client, task_targets.rack)
-        task = _write_task(client, task_targets, dev, None)
+        bus = _create_bus(client, task_targets.rack)
+        task = _write_task(client, task_targets, bus, None)
         client.tasks.configure(task)
         ic = client.icds.retrieve(key=task.config.targets[0].icd)
         status = client.tasks.retrieve(key=task.key, include_status=True).status
@@ -175,11 +171,11 @@ class TestCANTask:
             "config, then deploy the task." in status.description
         )
 
-    def test_reject_write_on_listen_only_device(
+    def test_reject_write_on_listen_only_bus(
         self, client: sy.Synnax, task_targets: TaskTargets
     ) -> None:
-        """Should refuse a write task on a listen-only device."""
-        dev = _create_device(client, task_targets.rack, listen_only=True)
-        task = _write_task(client, task_targets, dev, sy.icd.CANIdentifier(id=0x321))
+        """Should refuse a write task on a listen-only bus."""
+        bus = _create_bus(client, task_targets.rack, listen_only=True)
+        task = _write_task(client, task_targets, bus, sy.icd.CANIdentifier(id=0x321))
         with pytest.raises(sy.ValidationError, match="is listen-only"):
             client.tasks.configure(task)

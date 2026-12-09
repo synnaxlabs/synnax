@@ -146,7 +146,8 @@ void parse_info(rtattr *info, Link &l) {
 /// @brief Socket is a raw SocketCAN socket bound to one interface.
 class Socket final : public transport::Transport {
     Fd fd;
-    synnax::can::Properties props;
+    synnax::can::bus::Bus props;
+    Calls calls;
     alignas(canfd_frame) std::array<std::uint8_t, FD_SIZE> buf{};
     /// @brief dropped is the count of frames that the socket dropped at the last
     /// read.
@@ -154,7 +155,7 @@ class Socket final : public transport::Transport {
 
     /// @returns the error of the interface after a read or a write failed with code.
     [[nodiscard]] x::errors::Error failed(const std::string &op, const int code) const {
-        const auto &port = this->props.port;
+        const auto &port = this->props.interface;
         if (code == ENETDOWN)
             return x::errors::Error(transport::UNREACHABLE_ERROR, port + " went down");
         if (code == ENODEV || code == ENXIO) return check(std::nullopt, this->props);
@@ -162,8 +163,8 @@ class Socket final : public transport::Transport {
     }
 
 public:
-    Socket(Fd fd, synnax::can::Properties props):
-        fd(std::move(fd)), props(std::move(props)) {}
+    Socket(Fd fd, synnax::can::bus::Bus props, const Calls &calls):
+        fd(std::move(fd)), props(std::move(props)), calls(calls) {}
 
     std::pair<transport::Chunk, x::errors::Error>
     read(const x::telem::TimeSpan timeout) override {
@@ -219,7 +220,7 @@ public:
     ) override {
         const auto deadline = std::chrono::steady_clock::now() + timeout.chrono();
         while (true) {
-            if (::write(this->fd.get(), data.data(), data.size()) ==
+            if (this->calls.write(this->fd.get(), data.data(), data.size()) ==
                 static_cast<ssize_t>(data.size()))
                 return x::errors::NIL;
             const int code = errno;
@@ -231,7 +232,7 @@ public:
             if (left <= std::chrono::nanoseconds::zero())
                 return x::errors::Error(
                     transport::UNREACHABLE_ERROR,
-                    this->props.port +
+                    this->props.interface +
                         " cannot queue more frames. Check that another node on the "
                         "bus acknowledges frames, and that its bitrate matches the "
                         "device."
@@ -255,10 +256,15 @@ public:
 
 /// @brief sets the int option name of fd at level to 1.
 /// @returns the error of the kernel, with context.
-x::errors::Error
-enable(const Fd &fd, const int level, const int name, const std::string &context) {
+x::errors::Error enable(
+    const Fd &fd,
+    const Calls &calls,
+    const int level,
+    const int name,
+    const std::string &context
+) {
     const int on = 1;
-    if (::setsockopt(fd.get(), level, name, &on, sizeof(on)) == 0)
+    if (calls.setsockopt(fd.get(), level, name, &on, sizeof(on)) == 0)
         return x::errors::NIL;
     return os(transport::CONFIG_ERROR, context);
 }
@@ -335,9 +341,12 @@ std::pair<std::optional<Link>, x::errors::Error> link(const std::string &name) {
     };
 }
 
-std::pair<std::unique_ptr<transport::Transport>, x::errors::Error>
-open(const synnax::can::Properties &props, const std::vector<Filter> &filters) {
-    const auto [l, link_err] = link(props.port);
+std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> open(
+    const synnax::can::bus::Bus &props,
+    const std::vector<Filter> &filters,
+    const Calls &calls
+) {
+    const auto [l, link_err] = link(props.interface);
     if (link_err) return {nullptr, link_err};
     if (!l.has_value()) return {nullptr, check(std::nullopt, props)};
     if (const auto err = check(l, props)) return {nullptr, err};
@@ -357,9 +366,10 @@ open(const synnax::can::Properties &props, const std::vector<Filter> &filters) {
     if (props.fd.has_value())
         if (const auto err = enable(
                 fd,
+                calls,
                 SOL_CAN_RAW,
                 CAN_RAW_FD_FRAMES,
-                props.port + ": failed to turn on CAN FD frames"
+                props.interface + ": failed to turn on CAN FD frames"
             ))
             return {nullptr, err};
     if (filters.size() <= CAN_RAW_FILTER_MAX) {
@@ -367,7 +377,7 @@ open(const synnax::can::Properties &props, const std::vector<Filter> &filters) {
         raw.reserve(filters.size());
         for (const auto &f: filters)
             raw.push_back({.can_id = f.id, .can_mask = f.mask});
-        if (::setsockopt(
+        if (calls.setsockopt(
                 fd.get(),
                 SOL_CAN_RAW,
                 CAN_RAW_FILTER,
@@ -376,11 +386,12 @@ open(const synnax::can::Properties &props, const std::vector<Filter> &filters) {
             ) < 0)
             return {
                 nullptr,
-                os(transport::CONFIG_ERROR, props.port + ": failed to set the filters"),
+                os(transport::CONFIG_ERROR,
+                   props.interface + ": failed to set the filters"),
             };
     }
     const can_err_mask_t errors = filters.empty() ? 0 : CAN_ERR_BUSOFF;
-    if (::setsockopt(
+    if (calls.setsockopt(
             fd.get(),
             SOL_CAN_RAW,
             CAN_RAW_ERR_FILTER,
@@ -390,32 +401,35 @@ open(const synnax::can::Properties &props, const std::vector<Filter> &filters) {
         return {
             nullptr,
             os(transport::CONFIG_ERROR,
-               props.port + ": failed to set the error filter"),
+               props.interface + ": failed to set the error filter"),
         };
     if (const auto err = enable(
             fd,
+            calls,
             SOL_SOCKET,
             SO_TIMESTAMPNS,
-            props.port + ": failed to turn on receive times"
+            props.interface + ": failed to turn on receive times"
         ))
         return {nullptr, err};
     if (const auto err = enable(
             fd,
+            calls,
             SOL_SOCKET,
             SO_RXQ_OVFL,
-            props.port + ": failed to turn on the count of dropped frames"
+            props.interface + ": failed to turn on the count of dropped frames"
         ))
         return {nullptr, err};
     sockaddr_can addr{};
     addr.can_family = AF_CAN;
     addr.can_ifindex = l->index;
-    if (::bind(fd.get(), reinterpret_cast<const sockaddr *>(&addr), sizeof(addr)) < 0) {
+    if (calls.bind(fd.get(), reinterpret_cast<const sockaddr *>(&addr), sizeof(addr)) <
+        0) {
         if (errno == ENODEV) return {nullptr, check(std::nullopt, props)};
         return {
             nullptr,
-            os(transport::CRITICAL_ERROR, props.port + ": failed to bind")
+            os(transport::CRITICAL_ERROR, props.interface + ": failed to bind")
         };
     }
-    return {std::make_unique<Socket>(std::move(fd), props), x::errors::NIL};
+    return {std::make_unique<Socket>(std::move(fd), props, calls), x::errors::NIL};
 }
 }
