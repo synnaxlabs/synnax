@@ -295,7 +295,7 @@ const mountLine = (y: (i: number) => number): (() => void) => {
   // Clearing the call log keeps it from growing across frames.
   const frame = (): void => {
     calls.length = 0;
-    component.render(RENDER_PROPS);
+    lineTest.frame(component, RENDER_PROPS);
   };
   frame();
   return frame;

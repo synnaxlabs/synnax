@@ -567,20 +567,21 @@ describe("LinePlot trace spans", () => {
   };
 
   it("should give each line of a group its own half of a time axis", () => {
-    const layout = mount("time").layout(PROPS);
+    const layout = mount("time").coordinates(PROPS);
     expect(layout.span("l0")).toEqual({ lower: -Infinity, upper: 15 });
     expect(layout.span("l1")).toEqual({ lower: 15, upper: Infinity });
   });
 
   it("should find a value only in the line that owns the time", () => {
     const found = mount("time")
-      .findByXValue(PROPS, 25)
+      .layout({ ...PROPS, region: PROPS.plot, canvases: [], pointer: null })
+      .yAxes.flatMap(({ element, layout }) => element.findByXValue(layout, 25))
       .filter((r) => Number.isFinite(r.value.y));
     expect(found.map((r) => r.key)).toEqual(["l1"]);
   });
 
   it("should give each line its window with a margin on a relative axis", () => {
-    const layout = mount("relative").layout(PROPS);
+    const layout = mount("relative").coordinates(PROPS);
     const second = Number(TimeSpan.SECOND.valueOf());
     expect(layout.span("l0")).toEqual({ lower: -second, upper: 10 + second });
     expect(layout.span("l1")).toEqual({ lower: 20 - second, upper: 30 + second });
@@ -632,6 +633,7 @@ describe("LinePlot against a Core", () => {
         [lineplot.XAxis.TYPE]: lineplot.XAxis,
         [lineplot.YAxis.TYPE]: lineplot.YAxis,
         [line.Line.TYPE]: line.Line,
+        [measure.Measure.TYPE]: measure.Measure,
       },
       synnax: { props: testClientParams() },
       render: true,
@@ -655,22 +657,40 @@ describe("LinePlot against a Core", () => {
       y: telem.channelData(props),
       color: "#ff0000",
     });
-    teardowns.push(() => stack.driver.delete([aetherTest.ROOT_KEY]));
+    // The measure gets the find that the plot gives its tools in each frame.
+    stack.driver.update([...base, "measure"], measure.Measure.TYPE, {
+      one: null,
+      two: null,
+    });
+    const layouts = vi.spyOn(measure.Measure.prototype, "layout");
+    teardowns.push(() => {
+      layouts.mockRestore();
+      stack.driver.delete([aetherTest.ROOT_KEY]);
+    });
     const { recorder } = stack;
     if (recorder == null) throw new Error("the stack has no render recorder");
     const l1 = stack.driver.find<line.Line>([...base, "x1", "y1", "l1"]);
+    const render = (): void => recorder.renderLast(lineplot.LinePlot.TYPE);
+    // find draws a frame and returns the value of each line at the x value x.
+    const find = (x: number): line.FindResult[] => {
+      render();
+      const ctx = layouts.mock.lastCall?.[0];
+      if (ctx == null) throw new Error("the plot laid out no measure");
+      return ctx.findByXValue(x);
+    };
     return {
       plot: stack.driver.find<lineplot.LinePlot>(base),
       xBounds: () => l1.xBounds().bounds,
       setViewport,
-      render: () => recorder.renderLast(lineplot.LinePlot.TYPE),
+      render,
+      find,
     };
   };
 
   // The distance from each target to the first drawn sample at or after it.
-  const gaps = (plot: lineplot.LinePlot, targets: number[]): number[] =>
+  const gaps = (find: (x: number) => line.FindResult[], targets: number[]): number[] =>
     targets.map((t) => {
-      const [found] = plot.findByXValue(t);
+      const [found] = find(t);
       const x = found?.value.x ?? NaN;
       // Past the newest sample, the find can take that sample, which is before t.
       return Number.isNaN(x) || x < t ? Infinity : x - t;
@@ -678,7 +698,7 @@ describe("LinePlot against a Core", () => {
 
   it("should draw full detail tiles after a zoom", async () => {
     const { data, home } = await writeData();
-    const { plot, setViewport } = mount({
+    const { find, setViewport } = mount({
       channel: data.key,
       window: staticWindow(home),
     });
@@ -689,15 +709,15 @@ describe("LinePlot against a Core", () => {
     );
     // Home tiles hold one point every half second or so.
     await expect
-      .poll(() => Math.max(...gaps(plot, targets)), { timeout: 10_000 })
+      .poll(() => Math.max(...gaps(find, targets)), { timeout: 10_000 })
       .toBeLessThan(Number(TimeSpan.seconds(2).valueOf()));
-    expect(Math.max(...gaps(plot, targets))).toBeGreaterThan(
+    expect(Math.max(...gaps(find, targets))).toBeGreaterThan(
       Number(TimeSpan.milliseconds(50).valueOf()),
     );
     const zoom = Number(TimeSpan.seconds(2).valueOf()) / homeSpan;
     setViewport(box.construct(0.5, 0, zoom, 1));
     await expect
-      .poll(() => Math.max(...gaps(plot, targets)), { timeout: 10_000 })
+      .poll(() => Math.max(...gaps(find, targets)), { timeout: 10_000 })
       .toBeLessThan(Number(TimeSpan.milliseconds(20).valueOf()));
   });
 
@@ -712,7 +732,7 @@ describe("LinePlot against a Core", () => {
       dataType: DataType.FLOAT32,
       index: time.key,
     });
-    const { plot, render, xBounds } = mount({
+    const { plot, render, xBounds, find } = mount({
       channel: data.key,
       window: dynamicWindow(TimeSpan.seconds(10)),
     });
@@ -752,7 +772,7 @@ describe("LinePlot against a Core", () => {
       const tolerance = Number(TimeSpan.milliseconds(10).valueOf());
       const edge = Number(last.valueOf()) - tolerance;
       await expect
-        .poll(() => gaps(plot, [edge])[0], { timeout: 10_000 })
+        .poll(() => gaps(find, [edge])[0], { timeout: 10_000 })
         .toBeLessThan(tolerance);
       // The live window ends at the exclusive end of the newest sample.
       expect(xBounds().upper).toBe(Number(last.valueOf() + 1n));

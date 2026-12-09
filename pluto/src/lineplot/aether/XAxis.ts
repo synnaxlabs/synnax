@@ -12,16 +12,25 @@ import { z } from "zod";
 
 import {
   align,
-  type AxisRenderProps,
+  AXES,
+  type AxisLayoutContext,
+  type AxisProps,
   BaseAxis,
   baseAxisStateZ,
+  BREAKS,
   newestSample,
 } from "@/lineplot/aether/axis";
-import { type Gap, join, Layout, spans, type Trace } from "@/lineplot/aether/layout";
-import { YAxis, type YAxisProps } from "@/lineplot/aether/YAxis";
+import {
+  Coordinates,
+  type Gap,
+  join,
+  spans,
+  type Trace,
+} from "@/lineplot/aether/coordinates";
+import { YAxis, type YAxisLayout } from "@/lineplot/aether/YAxis";
 import { range } from "@/lineplot/range/aether";
 import { axis } from "@/vis/axis";
-import type { line } from "@/vis/line/aether";
+import { render } from "@/vis/render";
 
 export const xAxisStateZ = baseAxisStateZ;
 
@@ -69,72 +78,109 @@ export type BreaksChange = z.infer<typeof breaksChangeZ>;
 // A click opens or closes a break within this many pixels of its mark.
 const BREAK_HIT_DISTANCE = axis.BREAK_WIDTH / 2 + 2;
 
-/** The plot state that lays out an x axis. */
-export type LayoutProps = Pick<
-  AxisRenderProps,
+/** The plot state that sets the coordinates of an x axis. */
+export type CoordinatesProps = Pick<
+  AxisProps,
   "hold" | "viewport" | "breaksHidden" | "openBreaks"
 >;
 
-export class XAxis extends BaseAxis<typeof baseAxisStateZ, YAxis | range.Provider> {
+/** What an x axis draws in a frame. */
+export interface XAxisLayout {
+  coordinates: Coordinates;
+  /** The gaps of the axis, or the gaps that its breaks hide while hidden. */
+  gaps: readonly Gap[];
+  plot: box.Box;
+  /** The ticks of the axis, or null when the frame does not draw them. */
+  axis: axis.Layout | null;
+  /** The height of the tallest range strip, which the bands of the breaks cross. */
+  strip: number;
+  yAxes: Array<{ element: YAxis; layout: YAxisLayout }>;
+  /**
+   * Each y axis followed by its lines and rules, then the range strips, of the
+   * children that draw in the frame.
+   */
+  children: render.Entry[];
+  /** The first error that the axis or a child met. */
+  error: Error | null;
+}
+
+const PASSES = [AXES, BREAKS];
+
+export class XAxis
+  extends BaseAxis<typeof baseAxisStateZ, YAxis | range.Provider>
+  implements render.Element<AxisLayoutContext, XAxisLayout>
+{
   static readonly TYPE = "XAxis";
   override schema = baseAxisStateZ;
+  readonly passes = PASSES;
 
   /**
-   * Draws the axis, its y axes, and its ranges. Each y axis adds a draw of each of its
-   * raised lines to raised, and each range strip adds the draw of its tooltip.
-   * @returns the layout of the draw, its gaps or the gaps that hidden breaks hide, and
-   * the first error it met, or null for a deleted axis. An error does not stop the
-   * draw, so the axis still shows.
+   * Lays out the axis and each y axis, line, rule, and range strip that draws in the
+   * frame of ctx. An error does not stop the layout, so the axis still shows.
    */
-  render(
-    props: AxisRenderProps,
-    raised: Array<() => void>,
-  ): [Layout, readonly Gap[], Error | null] | null {
-    if (this.deleted) return null;
-    const [layout, traces, err] = this.iLayout(props);
-    const segments = layout.segments.map(({ position, scale }) => ({
+  layout(ctx: AxisLayoutContext): XAxisLayout {
+    const { plot, canvases } = ctx;
+    const [coordinates, traces, err] = this.iCoordinates(ctx);
+    const segments = coordinates.segments.map(({ position, scale }) => ({
       position,
       decimalToDataScale: scale.reverse(),
     }));
-    const openBreaks = layout.gaps.filter((g) => g.open).map((g) => layout.mark(g));
-    this.renderAxis(props, segments[0].decimalToDataScale, segments, openBreaks);
-    let yErr: Error | null = null;
-    try {
-      this.renderYAxes({ ...props, layout }, raised);
-    } catch (e) {
-      yErr = e as Error;
-    }
-    this.renderRanges(props, layout, traces, raised);
-    this.renderBreaks(props, layout);
-    return [layout, this.gaps(layout, traces, props), err ?? yErr];
+    const openBreaks = coordinates.gaps
+      .filter((g) => g.open)
+      .map((g) => coordinates.mark(g));
+    const layout: XAxisLayout = {
+      coordinates,
+      gaps: this.gaps(coordinates, traces, ctx),
+      plot,
+      axis: this.layoutAxis(ctx, segments[0].decimalToDataScale, segments, openBreaks),
+      strip: 0,
+      yAxes: [],
+      children: [],
+      error: err,
+    };
+    const yCtx = { ...ctx, coordinates };
+    this.yAxes.forEach((element) => {
+      try {
+        const y = element.layout(yCtx);
+        layout.yAxes.push({ element, layout: y });
+        layout.children.push(render.entry(element, y), ...y.children);
+        layout.error ??= y.error;
+      } catch (e) {
+        layout.error ??= e as Error;
+      }
+    });
+    const clamped = bounds.intersection([
+      coordinates.bounds,
+      TimeRange.MAX.numericBounds,
+    ]);
+    const newest = newestSample(traces);
+    const rangeCtx = {
+      ...ctx,
+      coordinates,
+      region: plot,
+      timeRange: new TimeRange(clamped.lower, clamped.upper),
+      newest: newest == null ? undefined : new TimeStamp(newest),
+    };
+    this.ranges.forEach((el) => {
+      if (!render.drawsOn(el.passes, canvases)) return;
+      try {
+        const r = el.layout(rangeCtx);
+        if (el.state.visible) layout.strip = Math.max(layout.strip, r.height);
+        layout.children.push(render.entry(el, r));
+      } catch (e) {
+        layout.error ??= e as Error;
+      }
+    });
+    return layout;
   }
 
-  findByXDecimal(
-    props: Omit<AxisRenderProps, "canvases">,
-    target: number,
-  ): line.FindResult[] {
-    return this.findByXValue(props, this.layout(props).reverse(target));
+  draw(layout: XAxisLayout, { pass }: render.DrawContext<never>): void {
+    if (pass === AXES) this.drawAxis(layout.axis);
+    else this.drawBreaks(layout);
   }
 
-  findByXValue(
-    props: Omit<AxisRenderProps, "canvases">,
-    target: number,
-  ): line.FindResult[] {
-    const p = this.yAxisProps(props);
-    return this.yAxes.map((el) => el.findByXValue(p, target)).flat();
-  }
-
-  /**
-   * @returns the point each line drew at its last render whose x is nearest target, a
-   * decimal position across the axis.
-   */
-  findDrawnByXDecimal(
-    props: Omit<AxisRenderProps, "canvases">,
-    target: number,
-  ): line.FindResult[] {
-    const p = this.yAxisProps(props);
-    const value = p.layout.reverse(target);
-    return this.yAxes.map((el) => el.findDrawnByXValue(p, value)).flat();
+  afterDraw(layout: XAxisLayout): void {
+    this.storeSize(layout.axis);
   }
 
   /**
@@ -142,9 +188,13 @@ export class XAxis extends BaseAxis<typeof baseAxisStateZ, YAxis | range.Provide
    * each holds the same values, or null when the action changes nothing.
    * @param plot - the plot region, in pixels from the top left of the canvas.
    */
-  breaks(props: LayoutProps, req: BreaksRequest, plot: box.Box): BreaksChange | null {
+  breaks(
+    props: CoordinatesProps,
+    req: BreaksRequest,
+    plot: box.Box,
+  ): BreaksChange | null {
     const { action, viewport } = req;
-    const before = this.layout({ ...props, viewport });
+    const before = this.coordinates({ ...props, viewport });
     const shown = before.gaps.filter((g) => g.open).map((g) => g.bounds.lower);
     let openBreaks: number[];
     if (action.variant === "all")
@@ -160,7 +210,7 @@ export class XAxis extends BaseAxis<typeof baseAxisStateZ, YAxis | range.Provide
       openBreaks = gap.open ? shown.filter((l) => l !== lower) : [...shown, lower];
     }
     if (array.equalAsSets(openBreaks, props.openBreaks)) return null;
-    const after = this.layout({ ...props, openBreaks, viewport: box.DECIMAL });
+    const after = this.coordinates({ ...props, openBreaks, viewport: box.DECIMAL });
     const view = (b: box.Box) => remap(before, after, b, true);
     return {
       openBreaks,
@@ -171,26 +221,16 @@ export class XAxis extends BaseAxis<typeof baseAxisStateZ, YAxis | range.Provide
   }
 
   /**
-   * @returns the values that the closed break of layout at a decimal position across
-   * the plot hides, or null.
+   * @returns the values that the closed break at a decimal position across the plot
+   * hides, or null.
    */
   static hiddenAt(
-    layout: Layout,
+    coordinates: Coordinates,
     position: number,
     plot: box.Box,
   ): bounds.Bounds | null {
     const hit = BREAK_HIT_DISTANCE / box.width(plot);
-    return layout.gapAt(position, hit, true)?.bounds ?? null;
-  }
-
-  private yAxisProps(
-    props: Omit<AxisRenderProps, "canvases">,
-  ): Omit<YAxisProps, "canvases"> {
-    return { ...props, layout: this.layout(props) };
-  }
-
-  private renderYAxes(props: YAxisProps, raised: Array<() => void>): void {
-    this.yAxes.forEach((el) => el.render(props, raised));
+    return coordinates.gapAt(position, hit, true)?.bounds ?? null;
   }
 
   get yAxes(): readonly YAxis[] {
@@ -215,38 +255,42 @@ export class XAxis extends BaseAxis<typeof baseAxisStateZ, YAxis | range.Provide
     return bound;
   }
 
-  // gaps returns the gaps of layout, or the gaps that the breaks hide while hidden.
+  // gaps returns the gaps of coordinates, or the gaps that the breaks hide while
+  // hidden.
   private gaps(
-    layout: Layout,
+    coordinates: Coordinates,
     traces: Trace[],
-    { breaksHidden, openBreaks }: LayoutProps,
+    { breaksHidden, openBreaks }: CoordinatesProps,
   ): readonly Gap[] {
-    if (!breaksHidden || this.state.type !== "time") return layout.gaps;
+    if (!breaksHidden || this.state.type !== "time") return coordinates.gaps;
     return join(this.segments(traces, true), openBreaks).gaps;
   }
 
-  /** @returns the layout of the axis for the viewport. */
-  layout(props: LayoutProps): Layout {
-    const [layout, , err] = this.iLayout(props);
+  /**
+   * @returns the coordinates of the axis for the viewport.
+   * @throws {Error} if reading the traces or the bounds of the axis fails.
+   */
+  coordinates(props: CoordinatesProps): Coordinates {
+    const [coordinates, , err] = this.iCoordinates(props);
     if (err != null) throw err;
-    return layout;
+    return coordinates;
   }
 
-  // iLayout returns the layout and the traces with the error that the traces or the
-  // bounds met, so a render can draw the axis before it reports the error.
-  private iLayout({
+  // iCoordinates returns the coordinates and the traces with the error that the traces
+  // or the bounds met, so a frame can draw the axis before it reports the error.
+  private iCoordinates({
     hold,
     viewport,
     breaksHidden,
     openBreaks,
-  }: LayoutProps): [Layout, Trace[], Error | null] {
+  }: CoordinatesProps): [Coordinates, Trace[], Error | null] {
     const { type } = this.state;
     const [traces, err] = this.iTraces();
     const collapsed = !breaksHidden && type === "time";
     const [pieces, boundsErr] = this.iSegments(hold, () => traces, collapsed);
     const { segments, gaps } = join(pieces, openBreaks);
     const s = spans(align(traces), type, segments);
-    return [new Layout(segments, viewport, s, gaps), traces, err ?? boundsErr];
+    return [new Coordinates(segments, viewport, s, gaps), traces, err ?? boundsErr];
   }
 
   // iTraces returns the traces, or none with the error that reading them met.
@@ -258,45 +302,18 @@ export class XAxis extends BaseAxis<typeof baseAxisStateZ, YAxis | range.Provide
     }
   }
 
-  private renderRanges(
-    props: AxisRenderProps,
-    layout: Layout,
-    traces: Trace[],
-    raised: Array<() => void>,
-  ): void {
-    const clampedBounds = bounds.intersection([
-      layout.bounds,
-      TimeRange.MAX.numericBounds,
-    ]);
-    const timeRange = new TimeRange(clampedBounds.lower, clampedBounds.upper);
-    const newest = newestSample(traces);
-    this.ranges.forEach((el) =>
-      el.render({
-        layout,
-        region: props.plot,
-        timeRange,
-        newest: newest == null ? undefined : new TimeStamp(newest),
-        raised,
-      }),
-    );
-  }
-
-  // renderBreaks draws a band over each seam in view, through the plot and the range
+  // drawBreaks draws a band over each seam in view, through the plot and the range
   // strip, so a line stops short of the seam on each side. The band ends short of the
   // mark on the axis, which it would hide.
-  private renderBreaks({ plot, canvases }: AxisRenderProps, layout: Layout): void {
-    if (!canvases.includes("upper2d") || layout.segments.length < 2) return;
-    const { theme, render } = this.internal;
-    const { upper2d } = render;
-    const strip = Math.max(
-      0,
-      ...this.ranges.filter((r) => r.state.visible).map((r) => r.state.height),
-    );
+  private drawBreaks({ plot, coordinates, strip }: XAxisLayout): void {
+    if (coordinates.segments.length < 2) return;
+    const { theme, render: r } = this.internal;
+    const { upper2d } = r;
     const clear = axis.BREAK_HEIGHT / 2 + BAND_GAP;
     const atTop = this.state.location === "top";
     const top = box.top(plot) - strip + (atTop ? clear : 0);
     const bottom = box.bottom(plot) - (atTop ? 0 : clear);
-    layout.segments.slice(1).forEach(({ position }) => {
+    coordinates.segments.slice(1).forEach(({ position }) => {
       const x = box.left(plot) + position.lower * box.width(plot);
       if (x <= box.left(plot) || x >= box.right(plot)) return;
       const lower = x - axis.BREAK_WIDTH / 2;
@@ -326,7 +343,12 @@ export class XAxis extends BaseAxis<typeof baseAxisStateZ, YAxis | range.Provide
 // remap returns the box across the home view of after that holds the x values of b
 // across the home view of before. A view that falls inside a closed gap keeps its
 // width, centered on the seam.
-const remap = (before: Layout, after: Layout, b: box.Box, view: boolean): box.Box => {
+const remap = (
+  before: Coordinates,
+  after: Coordinates,
+  b: box.Box,
+  view: boolean,
+): box.Box => {
   const x = box.xBounds(b);
   const values = before.reverseHomeBounds(x);
   let lower = after.home(values.lower);

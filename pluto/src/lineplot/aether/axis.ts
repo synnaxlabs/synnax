@@ -19,7 +19,7 @@ import {
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
-import { collapse } from "@/lineplot/aether/layout";
+import { collapse } from "@/lineplot/aether/coordinates";
 import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
 import { grid } from "@/vis/grid";
@@ -69,18 +69,25 @@ const emptyBounds = (type: axis.TickType): bounds.Bounds => {
   };
 };
 
-export interface AxisRenderProps {
+/** The plot state that lays out an axis. */
+export interface AxisProps {
   grid: grid.Grid;
   plot: box.Box;
   viewport: box.Box;
   container: box.Box;
-  canvases: render.CanvasVariant[];
   hold: boolean;
   /** Set when a time axis shows its gaps at their true width, with no breaks. */
   breaksHidden: boolean;
   /** The lower bounds of the gaps that show their values in place of a break. */
   openBreaks: number[];
 }
+
+export interface AxisLayoutContext extends render.LayoutContext, AxisProps {}
+
+/** The pass of the axes, their ticks, and the grid. */
+export const AXES: render.Pass = { key: "axes", canvas: "lower2d" };
+/** The pass of the bands over the breaks of the x axes. */
+export const BREAKS: render.Pass = { key: "breaks", canvas: "upper2d" };
 
 /** @returns the newest sample of the bounds with an edge, or undefined if none. */
 export const newestSample = (b: line.DataBounds[]): number | undefined => {
@@ -160,27 +167,36 @@ export abstract class BaseAxis<
     render.request(ctx, "layout");
   }
 
-  renderAxis(
-    props: AxisRenderProps,
+  // layoutAxis returns the layout of the ticks of the axis, or null when the frame
+  // does not draw the lower 2D canvas.
+  protected layoutAxis(
+    ctx: AxisLayoutContext,
     decimalToDataScale: scale.Transform,
     segments?: axis.TickSegment[],
     openBreaks?: number[],
-  ): void {
-    if (!props.canvases.includes("lower2d")) return;
-    const { base } = this.internal;
-    const { grid: g, container } = props;
-    const position = grid.position(`${this.type}-${this.key}`, g, container);
-    const p = {
-      ...props,
-      position,
+  ): axis.Layout | null {
+    if (!ctx.canvases.includes(AXES.canvas)) return null;
+    const { grid: g, container } = ctx;
+    return this.internal.base.layout({
+      ...ctx,
+      position: grid.position(`${this.type}-${this.key}`, g, container),
       decimalToDataScale,
       segments,
       openBreaks,
       size: this.state.size + this.state.labelSize,
-    };
-    const { size } = base.render(p);
-    if (!withinSizeThreshold(this.state.size, size))
-      this.setState((p) => ({ ...p, size }));
+    });
+  }
+
+  protected drawAxis(layout: axis.Layout | null): void {
+    if (layout != null) this.internal.base.draw(layout);
+  }
+
+  // storeSize stores the size that the ticks of layout need, when it moved past the
+  // threshold.
+  protected storeSize(layout: axis.Layout | null): void {
+    if (layout == null || withinSizeThreshold(this.state.size, layout.size)) return;
+    const { size } = layout;
+    this.setState((p) => ({ ...p, size }));
   }
 
   protected iBounds(

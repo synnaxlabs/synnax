@@ -11,23 +11,26 @@ import { type bounds, box, type destructor, xy } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
-import type { Gap, Layout } from "@/lineplot/aether/layout";
+import { AXES, type AxisLayoutContext, BREAKS } from "@/lineplot/aether/axis";
+import type { Gap } from "@/lineplot/aether/coordinates";
 import {
   type BreaksChange,
   breaksChangeZ,
   type BreaksRequest,
   breaksRequestZ,
-  type LayoutProps,
+  type CoordinatesProps,
   XAxis,
+  type XAxisLayout,
 } from "@/lineplot/aether/XAxis";
 import { YAxis } from "@/lineplot/aether/YAxis";
 import { measure } from "@/lineplot/measure/aether";
+import { range } from "@/lineplot/range/aether";
 import { rule } from "@/lineplot/rule/aether";
 import { tooltip } from "@/lineplot/tooltip/aether";
 import { status } from "@/status/aether";
 import { canvas } from "@/vis/canvas/aether";
 import { grid } from "@/vis/grid";
-import type { line } from "@/vis/line/aether";
+import { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
 
 export type AxesBounds = Record<string, bounds.Bounds>;
@@ -86,6 +89,7 @@ export const linePlotMethodsZ = {
 interface InternalState {
   handleError: status.ErrorHandler;
   renderCtx: render.Context;
+  pointer: canvas.PointerContext;
   stopListeningRestore?: destructor.Destructor;
   stopListeningPointer?: destructor.Destructor;
   // The pointer was over the plot or one of its parts when it last moved.
@@ -102,8 +106,53 @@ const TOOL_RENDER_CANVASES: render.CanvasVariant[] = ["upper2d"];
 const isX1 = (a: XAxis): boolean => (a.state.axisKey ?? a.key) === "x1";
 
 // axisProps returns the props that the x axis a lays out with.
-const axisProps = <P extends LayoutProps>(a: XAxis, props: P): P =>
+const axisProps = <P extends CoordinatesProps>(a: XAxis, props: P): P =>
   isX1(a) ? props : { ...props, breaksHidden: true };
+
+// The passes of the plot, bottom to top. Raised lines draw over the lines of every
+// axis, and the range tooltip over the bands of the breaks.
+const PASSES: readonly render.Pass[] = [
+  AXES,
+  line.LINES,
+  line.RAISED_LINES,
+  rule.PASS,
+  range.STRIPS,
+  BREAKS,
+  range.TOOLTIP,
+  tooltip.PASS,
+  measure.PASS,
+];
+
+interface Axis {
+  element: XAxis;
+  layout: XAxisLayout;
+}
+
+// findByXValue returns the value of each line of axes at the x value x.
+const findByXValue = (axes: Axis[], x: number): line.FindResult[] =>
+  axes.flatMap(({ layout }) =>
+    layout.yAxes.flatMap(({ element, layout: y }) => element.findByXValue(y, x)),
+  );
+
+// findByXDecimal returns the value of each line of axes at a decimal position across
+// the plot.
+const findByXDecimal = (axes: Axis[], x: number): line.FindResult[] =>
+  axes.flatMap(({ layout }) => {
+    const value = layout.coordinates.reverse(x);
+    return layout.yAxes.flatMap(({ element, layout: y }) =>
+      element.findByXValue(y, value),
+    );
+  });
+
+// findDrawnByXDecimal returns the point each line of axes drew in its last frame
+// whose x is nearest a decimal position across the plot.
+const findDrawnByXDecimal = (axes: Axis[], x: number): line.FindResult[] =>
+  axes.flatMap(({ layout }) => {
+    const value = layout.coordinates.reverse(x);
+    return layout.yAxes.flatMap(({ element, layout: y }) =>
+      element.findDrawnByXValue(y, value),
+    );
+  });
 
 export class LinePlot
   extends aether.Composite<
@@ -131,6 +180,7 @@ export class LinePlot
       if (this.state.visible) this.requestRender("high", "layout");
     });
     const pointer = canvas.PointerContext.use(ctx);
+    this.internal.pointer = pointer;
     this.internal.stopListeningPointer?.();
     this.internal.stopListeningPointer = pointer.onChange(() => {
       const pointed = pointer.within(this.path);
@@ -148,23 +198,6 @@ export class LinePlot
     this.internal.stopListeningPointer?.();
     this.internal.renderCtx = render.Context.use(ctx);
     this.requestRender("high", "layout");
-  }
-
-  findByXDecimal(x: number): line.FindResult[] {
-    const props = { ...this.state, plot: this.calculatePlot() };
-    return this.axes
-      .flatMap((xAxis) => xAxis.findByXDecimal(axisProps(xAxis, props), x))
-      .flat();
-  }
-
-  private findDrawnByXDecimal(x: number): line.FindResult[] {
-    const props = { ...this.state, plot: this.calculatePlot() };
-    return this.axes.flatMap((a) => a.findDrawnByXDecimal(axisProps(a, props), x));
-  }
-
-  findByXValue(x: number): line.FindResult[] {
-    const props = { ...this.state, plot: this.calculatePlot() };
-    return this.axes.flatMap((a) => a.findByXValue(axisProps(a, props), x)).flat();
   }
 
   private get axes(): readonly XAxis[] {
@@ -202,26 +235,8 @@ export class LinePlot
       this.setState((p) => ({ ...p, breaks }));
   }
 
-  // renderAxes draws each x axis and returns the layout of x1, or null.
-  private renderAxes(plot: box.Box, canvases: render.CanvasVariant[]): Layout | null {
-    const p = { ...this.state, plot, canvases };
-    // Raised lines draw after the lines of every axis, so they draw over all of them.
-    const raised: Array<() => void> = [];
-    try {
-      const drawn = this.axes.map((xAxis) => xAxis.render(axisProps(xAxis, p), raised));
-      const i = this.axes.findIndex(isX1);
-      const [x1, gaps] = (i < 0 ? null : drawn[i]) ?? [null, []];
-      this.syncBreaks(gaps);
-      const err = drawn.find((d) => d?.[2] != null)?.[2];
-      if (err != null) throw err;
-      return x1;
-    } finally {
-      raised.forEach((draw) => draw());
-    }
-  }
-
   getSeams(): number[] {
-    return this.axes.find(isX1)?.layout(this.state).seams ?? [];
+    return this.axes.find(isX1)?.coordinates(this.state).seams ?? [];
   }
 
   getBreakChange(req: BreaksRequest): BreaksChange | null {
@@ -230,23 +245,11 @@ export class LinePlot
     return x1.breaks(this.state, req, this.calculatePlot());
   }
 
-  private renderTooltips(
-    region: box.Box,
-    canvases: render.CanvasVariant[],
-    x1: Layout | null,
-  ): void {
-    const findByXDecimal = this.findDrawnByXDecimal.bind(this);
-    const hiddenAt = (position: number) =>
-      x1 == null ? null : XAxis.hiddenAt(x1, position, region);
-    const p = { findByXDecimal, hiddenAt, region, canvases };
-    this.tooltips.forEach((t) => t.render(p));
-  }
-
   getXBounds(positions: bounds.Bounds): AxesBounds {
     return Object.fromEntries(
       this.axes.map((a) => [
         a.state.axisKey ?? a.key,
-        a.layout(axisProps(a, this.state)).reverseHomeBounds(positions),
+        a.coordinates(axisProps(a, this.state)).reverseHomeBounds(positions),
       ]),
     );
   }
@@ -254,29 +257,14 @@ export class LinePlot
   getXPositions(values: bounds.Bounds): AxesBounds {
     return Object.fromEntries(
       this.axes.map((a) => {
-        const layout = a.layout(axisProps(a, this.state));
+        const coordinates = a.coordinates(axisProps(a, this.state));
         const positions = {
-          lower: layout.home(values.lower),
-          upper: layout.home(values.upper),
+          lower: coordinates.home(values.lower),
+          upper: coordinates.home(values.upper),
         };
         return [a.state.axisKey ?? a.key, positions];
       }),
     );
-  }
-
-  private renderMeasures(region: box.Box, x1: Layout | null): void {
-    const p: measure.MeasureProps = {
-      findByXDecimal: this.findByXDecimal.bind(this),
-      findByXValue: this.findByXValue.bind(this),
-      // Only the lines of x1 break.
-      closedBetween: (a, b) =>
-        x1 != null &&
-        x1.hasSpan(a.key) &&
-        x1.hasSpan(b.key) &&
-        x1.closedBetween(a.value.x, b.value.x),
-      region,
-    };
-    this.measures.forEach((m) => m.render(p));
   }
 
   private calculatePlot(): box.Box {
@@ -307,11 +295,8 @@ export class LinePlot
     );
 
     try {
-      const x1 = this.renderAxes(plot, canvases);
-      this.renderTooltips(plot, canvases, x1);
-      this.renderMeasures(plot, x1);
-    } catch (e) {
-      handleError(e, "Failed to render line plot");
+      const err = this.frame(plot, canvases);
+      if (err != null) handleError(err, "Failed to render line plot");
     } finally {
       removeCanvasScissor();
       removeGLScissor();
@@ -321,6 +306,81 @@ export class LinePlot
 
     return ({ canvases }) =>
       renderCtx.erase(eraseRegion, this.state.clearOverScan, ...canvases);
+  }
+
+  // frame lays out each x axis and tool that draws on canvases, gives the hit at the
+  // pointer to its element, draws them pass by pass, and runs their side effects.
+  // @returns the first error that a layout or a draw met, or null.
+  private frame(plot: box.Box, canvases: render.CanvasVariant[]): unknown {
+    const { pointer } = this.internal;
+    const at = pointer.at(this.path);
+    const ctx: AxisLayoutContext = {
+      ...this.state,
+      plot,
+      region: plot,
+      canvases,
+      pointer: at,
+    };
+    const errors: unknown[] = [];
+    const axes = this.axes.flatMap((element) => {
+      try {
+        const layout = element.layout(axisProps(element, ctx));
+        if (layout.error != null) errors.push(layout.error);
+        return [{ element, layout }];
+      } catch (e) {
+        errors.push(e);
+        return [];
+      }
+    });
+    const x1 = axes.find(({ element }) => isX1(element))?.layout;
+    const entries = axes.flatMap(({ element, layout }) => [
+      render.entry(element, layout),
+      ...layout.children,
+    ]);
+    const tools = { region: plot, canvases, pointer: at };
+    const lay = <C extends render.LayoutContext, L>(
+      el: render.Element<C, L>,
+      toolCtx: C,
+    ): void => {
+      if (!render.drawsOn(el.passes, canvases)) return;
+      try {
+        entries.push(render.entry(el, el.layout(toolCtx)));
+      } catch (e) {
+        errors.push(e);
+      }
+    };
+    this.tooltips.forEach((el) =>
+      lay(el, {
+        ...tools,
+        findByXDecimal: (x) => findDrawnByXDecimal(axes, x),
+        hiddenAt: (x) => (x1 == null ? null : XAxis.hiddenAt(x1.coordinates, x, plot)),
+      }),
+    );
+    this.measures.forEach((el) =>
+      lay(el, {
+        ...tools,
+        findByXDecimal: (x) => findByXDecimal(axes, x),
+        findByXValue: (x) => findByXValue(axes, x),
+        // Only the lines of x1 break.
+        closedBetween: (a, b) =>
+          x1 != null &&
+          x1.coordinates.hasSpan(a.key) &&
+          x1.coordinates.hasSpan(b.key) &&
+          x1.coordinates.closedBetween(a.value.x, b.value.x),
+      }),
+    );
+    const point = pointer.within(this.path) ? pointer.value.position : null;
+    if (point != null) render.findHit(PASSES, entries, point);
+    errors.push(...render.drawPasses(PASSES, entries, canvases));
+    entries.forEach((e) => {
+      try {
+        e.afterDraw();
+      } catch (err) {
+        errors.push(err);
+      }
+    });
+    this.syncBreaks(x1?.gaps ?? []);
+    return errors[0] ?? null;
   }
 
   requestRender(priority: render.Priority, reason: render.RenderReason): void {

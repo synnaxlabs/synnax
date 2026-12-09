@@ -7,7 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bounds, box, color, dimensions, type location, xy, zod } from "@synnaxlabs/x";
+import {
+  bounds,
+  box,
+  color,
+  dimensions,
+  type location,
+  map,
+  xy,
+  zod,
+} from "@synnaxlabs/x";
 
 import {
   type Axis,
@@ -16,8 +25,9 @@ import {
   axisStateZ,
   BREAK_HEIGHT,
   BREAK_WIDTH,
+  type Layout,
+  type MeasuredTick,
   type ParsedAxisState,
-  type RenderResult,
 } from "@/vis/axis/axis";
 import {
   newTickFactory,
@@ -86,26 +96,47 @@ export class Base {
     this.tickFactory = newTickFactory(state);
   }
 
+  // measurer returns a function that measures a label in the font of the axis, once for
+  // each label.
+  protected measurer(): Measure {
+    const sizes = new Map<string, dimensions.Dimensions>();
+    const { text } = this.renderCtx;
+    return (label) =>
+      map.getOrInsert(sizes, label, () =>
+        text.dimensions(label, this.state.font, FILL_TEXT_OPTIONS),
+      );
+  }
+
+  // measureTicks returns each tick with the size of its label, and the largest size.
+  protected measureTicks(
+    ticks: Tick[],
+    measure: Measure,
+  ): { ticks: MeasuredTick[]; max: dimensions.Dimensions } {
+    let max = dimensions.ZERO;
+    const measured = ticks.map((tick) => {
+      const d = measure(tick.label);
+      max = dimensions.max([max, d]);
+      return { ...tick, dimensions: d };
+    });
+    return { ticks: measured, max };
+  }
+
+  // beginDraw starts the path of the axis in its color and font.
+  protected beginDraw(): void {
+    const { lower2d: canvas } = this.renderCtx;
+    canvas.beginPath();
+    const hexColor = color.hex(this.state.color);
+    canvas.strokeStyle = hexColor;
+    canvas.fillStyle = hexColor;
+    canvas.font = this.state.font;
+    canvas.textAlign = "left";
+    canvas.textBaseline = "alphabetic";
+  }
+
   protected drawLine(start: xy.XY, end: xy.XY): void {
     const { lower2d: canvas } = this.renderCtx;
     canvas.moveTo(...xy.couple(start));
     canvas.lineTo(...xy.couple(end));
-  }
-
-  protected drawTicks(
-    ticks: Tick[],
-    f: (textDimensions: dimensions.Dimensions, tick: Tick) => void,
-  ): dimensions.Dimensions {
-    const { lower2d: canvas } = this.renderCtx;
-    canvas.textAlign = "left";
-    canvas.textBaseline = "alphabetic";
-    let maxDimensions = dimensions.ZERO;
-    ticks.forEach((tick) => {
-      const d = canvas.textDimensions(tick.label, FILL_TEXT_OPTIONS);
-      maxDimensions = dimensions.max([maxDimensions, d]);
-      f(d, tick);
-    });
-    return maxDimensions;
   }
 
   // drawBreakAxis draws the axis line from start along x with a gap at each seam, and a
@@ -145,8 +176,12 @@ export class Base {
 
   // xTicks returns the ticks of an x axis of size and the positions of the seams it
   // shows. With seams, each tick holds the label it draws, which is empty for a tick
-  // that draws none. It measures labels, so it runs after setColor sets the font.
-  protected xTicks(props: AxisProps, size: number): { ticks: Tick[]; seams: number[] } {
+  // that draws none.
+  protected xTicks(
+    props: AxisProps,
+    size: number,
+    measure: Measure,
+  ): { ticks: Tick[]; seams: number[] } {
     const ticks = this.tickFactory.create({ ...props, size });
     const seams = seamPositions(props.segments, size);
     if (seams.length === 0) return { ticks, seams };
@@ -155,52 +190,8 @@ export class Base {
       lower: box.left(props.container) - props.position.x,
       upper: box.right(props.container) - props.position.x,
     };
-    const labels = this.labels(kept, seams, ends);
+    const labels = labelsOf(kept, seams, ends, measure);
     return { ticks: kept.map((t) => ({ ...t, label: labels.get(t) ?? "" })), seams };
-  }
-
-  // labels returns the label that each tick draws. The first tick of each segment whose
-  // anchor label is clear of the seams and of the anchors before it, and inside ends,
-  // draws its anchor label. Any other tick after the anchor of its segment draws its
-  // label when it is clear of the seams and anchors, and inside ends.
-  private labels(
-    ticks: Tick[],
-    seams: number[],
-    ends: bounds.Bounds,
-  ): Map<Tick, string> {
-    const { lower2d: canvas } = this.renderCtx;
-    const extent = (position: number, label: string): bounds.Bounds => {
-      const half = canvas.textDimensions(label, FILL_TEXT_OPTIONS).width / 2;
-      return { lower: position - half, upper: position + half };
-    };
-    const taken = seams.map((s) => ({
-      lower: s - BREAK_WIDTH / 2,
-      upper: s + BREAK_WIDTH / 2,
-    }));
-    const clear = (e: bounds.Bounds): boolean =>
-      e.lower >= ends.lower &&
-      e.upper <= ends.upper &&
-      taken.every(
-        (o) => e.upper + LABEL_GAP <= o.lower || e.lower >= o.upper + LABEL_GAP,
-      );
-    const labels = new Map<Tick, string>();
-    // The position of the anchor of each segment.
-    const anchors = new Map<number, number>();
-    ticks.forEach((tick) => {
-      const { segment, anchorLabel, position } = tick;
-      if (segment == null || anchorLabel == null || anchors.has(segment)) return;
-      const e = extent(position, anchorLabel);
-      if (!clear(e)) return;
-      taken.push(e);
-      anchors.set(segment, position);
-      labels.set(tick, anchorLabel);
-    });
-    ticks.forEach((tick) => {
-      const anchor = tick.segment == null ? undefined : anchors.get(tick.segment);
-      if (labels.has(tick) || (anchor != null && tick.position < anchor)) return;
-      if (clear(extent(tick.position, tick.label))) labels.set(tick, tick.label);
-    });
-    return labels;
   }
 
   private static START_BOUND = bounds.construct(-1, 1);
@@ -228,14 +219,53 @@ export class Base {
       canvas.stroke();
     }
   }
-
-  protected setColor(colorValue: color.Color): void {
-    const hexColor = color.hex(colorValue);
-    this.renderCtx.lower2d.strokeStyle = hexColor;
-    this.renderCtx.lower2d.fillStyle = hexColor;
-    this.renderCtx.lower2d.font = this.state.font;
-  }
 }
+
+type Measure = (label: string) => dimensions.Dimensions;
+
+// labelsOf returns the label that each tick draws. The first tick of each segment whose
+// anchor label is clear of the seams and of the anchors before it, and inside ends,
+// draws its anchor label. Any other tick after the anchor of its segment draws its label
+// when it is clear of the seams and anchors, and inside ends.
+const labelsOf = (
+  ticks: Tick[],
+  seams: number[],
+  ends: bounds.Bounds,
+  measure: Measure,
+): Map<Tick, string> => {
+  const extent = (position: number, label: string): bounds.Bounds => {
+    const half = measure(label).width / 2;
+    return { lower: position - half, upper: position + half };
+  };
+  const taken = seams.map((s) => ({
+    lower: s - BREAK_WIDTH / 2,
+    upper: s + BREAK_WIDTH / 2,
+  }));
+  const clear = (e: bounds.Bounds): boolean =>
+    e.lower >= ends.lower &&
+    e.upper <= ends.upper &&
+    taken.every(
+      (o) => e.upper + LABEL_GAP <= o.lower || e.lower >= o.upper + LABEL_GAP,
+    );
+  const labels = new Map<Tick, string>();
+  // The position of the anchor of each segment.
+  const anchors = new Map<number, number>();
+  ticks.forEach((tick) => {
+    const { segment, anchorLabel, position } = tick;
+    if (segment == null || anchorLabel == null || anchors.has(segment)) return;
+    const e = extent(position, anchorLabel);
+    if (!clear(e)) return;
+    taken.push(e);
+    anchors.set(segment, position);
+    labels.set(tick, anchorLabel);
+  });
+  ticks.forEach((tick) => {
+    const anchor = tick.segment == null ? undefined : anchors.get(tick.segment);
+    if (labels.has(tick) || (anchor != null && tick.position < anchor)) return;
+    if (clear(extent(tick.position, tick.label))) labels.set(tick, tick.label);
+  });
+  return labels;
+};
 
 // seamPositions returns the position in pixels of each seam between two segments that
 // the axis shows.
@@ -250,25 +280,29 @@ const nearSeam = (seams: number[], position: number): boolean =>
   seams.some((s) => Math.abs(s - position) < BREAK_WIDTH / 2);
 
 export class Bottom extends Base implements Axis {
-  render(props: AxisProps): RenderResult {
+  layout(props: AxisProps): Layout {
+    const measure = this.measurer();
+    const { ticks, seams } = this.xTicks(props, box.width(props.plot), measure);
+    const measured = this.measureTicks(ticks, measure);
+    const size = measured.max.height + TICK_LINE_SIZE + TICK_PADDING;
+    return { props, ticks: measured.ticks, seams, size };
+  }
+
+  draw({ props, ticks, seams }: Layout): void {
     const { lower2d: canvas } = this.renderCtx;
-    const { plot: plottingRegion, position: pos } = props;
-    const { width: size, height: gridSize } = box.dims(plottingRegion);
-
-    canvas.beginPath();
-    this.setColor(this.state.color);
-    const { ticks, seams } = this.xTicks(props, size);
+    const { plot, position: pos } = props;
+    const { width: size, height: gridSize } = box.dims(plot);
+    this.beginDraw();
     this.drawBreakAxis(pos, size, seams);
-
-    const maxTickDims = this.drawTicks(ticks, (d, tick) => {
+    ticks.forEach(({ position, label, dimensions: d }) => {
       this.drawLine(
-        xy.translateX(pos, tick.position),
-        xy.translate(pos, { x: tick.position, y: TICK_LINE_SIZE }),
+        xy.translateX(pos, position),
+        xy.translate(pos, { x: position, y: TICK_LINE_SIZE }),
       );
-      if (tick.label === "") return;
+      if (label === "") return;
       canvas.fillText(
-        tick.label,
-        pos.x + tick.position - d.width / 2,
+        label,
+        pos.x + position - d.width / 2,
         pos.y + TICK_LINE_SIZE + d.height + TICK_PADDING,
         FILL_TEXT_OPTIONS,
       );
@@ -279,31 +313,33 @@ export class Bottom extends Base implements Axis {
       xy.translate(pos, "x", tick.position),
       xy.translate(pos, { x: tick.position, y: -gridSize }),
     ]);
-    return { size: maxTickDims.height + TICK_LINE_SIZE + TICK_PADDING };
   }
 }
 
 export class Top extends Base implements Axis {
-  render(props: AxisProps): RenderResult {
+  layout(props: AxisProps): Layout {
+    const measure = this.measurer();
+    const { ticks, seams } = this.xTicks(props, box.width(props.plot), measure);
+    const measured = this.measureTicks(ticks, measure);
+    const size = measured.max.height + TICK_LINE_SIZE + TICK_PADDING;
+    return { props, ticks: measured.ticks, seams, size };
+  }
+
+  draw({ props, ticks, seams }: Layout): void {
     const { lower2d: canvas } = this.renderCtx;
-    const { plot: plottingRegion } = props;
-    const { width: size, height: gridSize } = box.dims(plottingRegion);
-
+    const { width: size, height: gridSize } = box.dims(props.plot);
     const p = xy.translate(props.position, "y", props.size);
-    canvas.beginPath();
-    this.setColor(this.state.color);
-    const { ticks, seams } = this.xTicks(props, size);
+    this.beginDraw();
     this.drawBreakAxis(p, size, seams);
-
-    const maxTickDims = this.drawTicks(ticks, (d, tick) => {
+    ticks.forEach(({ position, label, dimensions: d }) => {
       this.drawLine(
-        xy.translateX(p, tick.position),
-        xy.translate(p, { x: tick.position, y: -TICK_LINE_SIZE }),
+        xy.translateX(p, position),
+        xy.translate(p, { x: position, y: -TICK_LINE_SIZE }),
       );
-      if (tick.label === "") return;
+      if (label === "") return;
       canvas.fillText(
-        tick.label,
-        p.x + tick.position - d.width / 2,
+        label,
+        p.x + position - d.width / 2,
         p.y - TICK_LINE_SIZE - TICK_PADDING,
         FILL_TEXT_OPTIONS,
       );
@@ -314,79 +350,73 @@ export class Top extends Base implements Axis {
       xy.translate(p, "x", tick.position),
       xy.translate(p, { x: tick.position, y: gridSize }),
     ]);
-
-    return { size: maxTickDims.height + TICK_LINE_SIZE + TICK_PADDING };
   }
 }
 
 class LeftCanvas extends Base implements Axis {
-  render(props: AxisProps): RenderResult {
+  layout(props: AxisProps): Layout {
+    const ticks = this.tickFactory.create({ ...props, size: box.height(props.plot) });
+    const measured = this.measureTicks(ticks, this.measurer());
+    const size = measured.max.width + TICK_LINE_SIZE * 2 + EDGE_PADDING;
+    return { props, ticks: measured.ticks, seams: [], size };
+  }
+
+  draw({ props, ticks }: Layout): void {
     const { lower2d: canvas } = this.renderCtx;
-    const { plot: plottingRegion, position: pos } = props;
-
-    const { height: size, width: gridSize } = box.dims(plottingRegion);
-    const p = xy.translate(pos, "x", props.size);
-
-    const ticks = this.tickFactory.create({ ...props, size });
-
-    canvas.beginPath();
-    this.setColor(this.state.color);
+    const { height: size, width: gridSize } = box.dims(props.plot);
+    const p = xy.translate(props.position, "x", props.size);
+    this.beginDraw();
     this.drawLine(p, xy.translate(p, "y", size));
-    const maxTickSize = this.drawTicks(ticks, (d, tick) => {
+    ticks.forEach(({ position, label, dimensions: d }) => {
       this.drawLine(
-        xy.translateY(p, tick.position),
-        xy.translate(p, { x: -TICK_LINE_SIZE, y: tick.position }),
+        xy.translateY(p, position),
+        xy.translate(p, { x: -TICK_LINE_SIZE, y: position }),
       );
       canvas.fillText(
-        tick.label,
+        label,
         p.x - d.width - TICK_LINE_SIZE * 2,
-        p.y + labelBaseline(tick.position, d.height, size),
+        p.y + labelBaseline(position, d.height, size),
         FILL_TEXT_OPTIONS,
       );
     });
     canvas.stroke();
-
     this.maybeDrawGrid(size, ticks, (tick) => [
       xy.translate(p, "y", tick.position),
       xy.translate(p, { x: gridSize, y: tick.position }),
     ]);
-
-    return { size: maxTickSize.width + TICK_LINE_SIZE * 2 + EDGE_PADDING };
   }
 }
 
 export class Right extends Base implements Axis {
-  render(props: AxisProps): RenderResult {
+  layout(props: AxisProps): Layout {
+    const ticks = this.tickFactory.create({ ...props, size: box.height(props.plot) });
+    const measured = this.measureTicks(ticks, this.measurer());
+    const size = measured.max.width + TICK_LINE_SIZE + TICK_PADDING + EDGE_PADDING;
+    return { props, ticks: measured.ticks, seams: [], size };
+  }
+
+  draw({ props, ticks }: Layout): void {
     const { lower2d: canvas } = this.renderCtx;
-    const { plot: plottingRegion, position: pos } = props;
-    const { height: size, width: gridSize } = box.dims(plottingRegion);
-
-    const ticks = this.tickFactory.create({ ...props, size });
-
-    canvas.beginPath();
-    this.setColor(this.state.color);
+    const { position: pos } = props;
+    const { height: size, width: gridSize } = box.dims(props.plot);
+    this.beginDraw();
     this.drawLine(pos, xy.translateY(pos, size));
-
-    const maxTickSize = this.drawTicks(ticks, (d, tick) => {
+    ticks.forEach(({ position, label, dimensions: d }) => {
       this.drawLine(
-        xy.translateY(pos, tick.position),
-        xy.translate(pos, { x: TICK_LINE_SIZE, y: tick.position }),
+        xy.translateY(pos, position),
+        xy.translate(pos, { x: TICK_LINE_SIZE, y: position }),
       );
       canvas.fillText(
-        tick.label,
+        label,
         pos.x + TICK_LINE_SIZE + TICK_PADDING,
-        pos.y + labelBaseline(tick.position, d.height, size),
+        pos.y + labelBaseline(position, d.height, size),
         FILL_TEXT_OPTIONS,
       );
     });
-
     canvas.stroke();
-
     this.maybeDrawGrid(size, ticks, (tick) => [
       xy.translateY(pos, tick.position),
       xy.translate(pos, { x: -gridSize, y: tick.position }),
     ]);
-
-    return { size: maxTickSize.width + TICK_LINE_SIZE + TICK_PADDING + EDGE_PADDING };
   }
 }

@@ -54,11 +54,21 @@ const renderProps = (
   timeRange: TimeRange,
   shown: TimeRange = timeRange,
 ): range.ProviderProps => ({
-  layout: new lineplot.Layout([shown.numericBounds], box.DECIMAL),
+  coordinates: new lineplot.Coordinates([shown.numericBounds], box.DECIMAL),
   region: REGION,
   timeRange,
-  raised: [],
 });
+
+const UPPER = ["upper2d"] as const;
+
+// The pointer that point gives each provider, as the plot does.
+const pointers = new WeakMap<range.Provider, xy.XY | null>();
+
+// draw runs one frame of provider with its pointer.
+const draw = (provider: range.Provider, props: range.ProviderProps): void => {
+  const pointer = pointers.get(provider) ?? null;
+  canvasTest.frame(provider, { ...props, canvases: UPPER, pointer }, pointer);
+};
 
 interface Mounted {
   provider: range.Provider;
@@ -79,7 +89,11 @@ const mount = (recorder = canvasTest.record()): Mounted => {
       },
     },
   });
-  return { provider: h.child<range.Provider>(PROVIDER_KEY), point: h.point };
+  const provider = h.child<range.Provider>(PROVIDER_KEY);
+  const point = (position: xy.XY | null): void => {
+    pointers.set(provider, position);
+  };
+  return { provider, point };
 };
 
 // The strip draws every range in its window, so each test puts its ranges at a random
@@ -105,7 +119,7 @@ const pollRendered = (
   field: "count" | "height" = "count",
 ) =>
   pollDrawn(() => {
-    provider.render(props);
+    draw(provider, props);
     return provider.state[field];
   });
 
@@ -148,7 +162,7 @@ describe("Provider", () => {
     const { provider } = mount();
     const props = renderProps(timeRange);
     const drawn = () => {
-      provider.render(props);
+      draw(provider, props);
       return provider.state.count;
     };
     await pollDrawn(drawn).toEqual(5);
@@ -177,7 +191,7 @@ describe("Provider", () => {
       );
       return () => {
         recorder.upper2d.calls.length = 0;
-        provider.render(props);
+        draw(provider, props);
         return recorder.upper2d.calls
           .filter((c) => c.op === "fillText")
           .map((c) => c.args[0]);
@@ -199,7 +213,7 @@ describe("Provider", () => {
     await pollRendered(provider, props, "height").toEqual(72);
     // The 2 to 6 second range holds the middle lane, from 46 to 26 px above the plot.
     point({ x: 300, y: -36 });
-    provider.render(props);
+    draw(provider, props);
     expect(provider.state.hovered?.key).toEqual(ranges[1].key);
   });
 
@@ -214,19 +228,20 @@ describe("Provider", () => {
     const props = renderProps(shown);
     await pollRendered(provider, props).toEqual(2);
     point({ x: 200, y: -14 });
-    provider.render(props);
+    draw(provider, props);
     expect(provider.state.hovered?.key).toEqual(ranges[0].key);
     provider.setState((s) => ({ ...s, menuOpen: true }));
     point({ x: 800, y: -14 });
     // The plot slides by two seconds, as a live plot does.
     const two = TimeSpan.seconds(2);
-    provider.render(
+    draw(
+      provider,
       renderProps(new TimeRange(shown.start.add(two), shown.end.add(two))),
     );
     expect(provider.state.hovered?.key).toEqual(ranges[0].key);
     expect(provider.state.hovered?.viewport.lower).toBeCloseTo(-0.2);
     provider.setState((s) => ({ ...s, menuOpen: false }));
-    provider.render(props);
+    draw(provider, props);
     expect(provider.state.hovered?.key).toEqual(ranges[1].key);
   });
 
@@ -239,9 +254,7 @@ describe("Provider", () => {
     await pollRendered(provider, props).toEqual(1);
     const names = (): number => {
       recorder.upper2d.calls.length = 0;
-      const raised: Array<() => void> = [];
-      provider.render({ ...props, raised });
-      raised.forEach((draw) => draw());
+      draw(provider, props);
       return recorder.upper2d.calls.filter(
         (c) => c.op === "fillText" && c.args[0] === rng.name,
       ).length;
@@ -268,12 +281,12 @@ describe("Provider", () => {
       start.add(TimeSpan.seconds(1000)),
     );
     await pollDrawn(() => {
-      provider.render(renderProps(bounds, shown));
+      draw(provider, renderProps(bounds, shown));
       return provider.state.count;
     }).toEqual(3);
-    provider.render(renderProps(bounds));
+    draw(provider, renderProps(bounds));
     expect(provider.state.height).toEqual(28);
-    provider.render(renderProps(bounds, shown));
+    draw(provider, renderProps(bounds, shown));
     expect(provider.state.height).toEqual(28);
   });
 
@@ -293,7 +306,7 @@ describe("Provider", () => {
     const props = renderProps(new TimeRange(start, start.add(TimeSpan.seconds(10))));
     await pollRendered(provider, props).toEqual(1);
     point({ x: 650, y: -14 });
-    provider.render(props);
+    draw(provider, props);
     expect(provider.state.hovered).toBeNull();
   });
 
@@ -335,7 +348,7 @@ describe("Provider", () => {
     const props = renderProps(new TimeRange(start, start.add(TimeSpan.seconds(10))));
     const fills = (): unknown[] => {
       recorder.upper2d.calls.length = 0;
-      provider.render(props);
+      draw(provider, props);
       return recorder.upper2d.calls
         .filter(({ op }) => op === "set:fillStyle")
         .map(({ args }) => args[0]);
@@ -363,7 +376,7 @@ describe("Provider", () => {
     await pollRendered(provider, props, "height").toEqual(72);
     // The 5 to 10 second range holds the third lane, from 24 to 4 px above the plot.
     point({ x: 250, y: -14 });
-    provider.render(props);
+    draw(provider, props);
     expect(provider.state.hovered?.key).toEqual(ranges[2].key);
   });
 
@@ -381,7 +394,7 @@ describe("Provider", () => {
     await pollRendered(provider, props, "height").toEqual(84);
     // The innermost range holds the last thin lane, from 8 to 4 px above the plot.
     point({ x: 500, y: -6 });
-    provider.render(props);
+    draw(provider, props);
     expect(provider.state.hovered?.key).toEqual(ranges[4].key);
   });
 
@@ -396,7 +409,7 @@ describe("Provider", () => {
     const props = renderProps(new TimeRange(start, start.add(TimeSpan.seconds(10))));
     await pollRendered(provider, props).toEqual(2);
     recorder.upper2d.calls.length = 0;
-    provider.render(props);
+    draw(provider, props);
     const fills = recorder.upper2d.calls.filter((c) => c.op === "rect");
     expect(fills).toHaveLength(1);
     const [x, y, width, height] = fills[0].args as number[];
@@ -423,7 +436,7 @@ describe("Provider", () => {
     const props = renderProps(bounds, shown);
     await pollRendered(provider, props).toEqual(1);
     recorder.upper2d.calls.length = 0;
-    provider.render(props);
+    draw(provider, props);
     expect(recorder.upper2d.calls.filter((c) => c.op === "rect")).toHaveLength(1);
   });
 
@@ -435,7 +448,7 @@ describe("Provider", () => {
       const start = TimeStamp.now();
       for (let elapsed = 0; elapsed < 60; elapsed += 2) {
         const end = start.add(TimeSpan.seconds(elapsed));
-        provider.render(renderProps(new TimeRange(end.sub(span), end)));
+        draw(provider, renderProps(new TimeRange(end.sub(span), end)));
       }
       expect(retrieve).toHaveBeenCalledTimes(2);
     } finally {
@@ -449,7 +462,7 @@ describe("Provider", () => {
       const { provider } = mount();
       const end = TimeStamp.MAX;
       const ending = (span: TimeSpan) =>
-        provider.render(renderProps(new TimeRange(end.sub(span), end)));
+        draw(provider, renderProps(new TimeRange(end.sub(span), end)));
       ending(TimeSpan.seconds(30));
       ending(TimeSpan.seconds(28));
       expect(retrieve).toHaveBeenCalledTimes(1);
@@ -464,7 +477,7 @@ describe("Provider", () => {
       const { provider } = mount();
       const start = TimeStamp.now();
       const zoomed = (span: TimeSpan) =>
-        provider.render(renderProps(new TimeRange(start, start.add(span))));
+        draw(provider, renderProps(new TimeRange(start, start.add(span))));
       zoomed(TimeSpan.seconds(60));
       zoomed(TimeSpan.seconds(40));
       expect(retrieve).toHaveBeenCalledTimes(1);
@@ -506,9 +519,7 @@ describe("Provider", () => {
       const props = lastMinute(now);
       const texts = (): string[] => {
         recorder.upper2d.calls.length = 0;
-        const raised: Array<() => void> = [];
-        provider.render({ ...props, raised });
-        raised.forEach((draw) => draw());
+        draw(provider, props);
         return recorder.upper2d.calls
           .filter((c) => c.op === "fillText")
           .map((c) => c.args[0] as string);
@@ -519,7 +530,7 @@ describe("Provider", () => {
       // The bar runs past the view, so it has no head.
       expect(recorder.upper2d.calls.some((c) => c.op === "arcTo")).toBe(false);
       point({ x: 800, y: -14 });
-      provider.render(props);
+      draw(provider, props);
       expect(provider.state.hovered?.key).toEqual(rng.key);
       const running = texts().find((t) => t.startsWith("Running for "));
       if (running == null) throw new Error("the tooltip drew no running time");
@@ -534,7 +545,7 @@ describe("Provider", () => {
       const props = { ...lastMinute(now), newest: now.sub(TimeSpan.seconds(75)) };
       await pollRendered(provider, props).toEqual(1);
       recorder.upper2d.calls.length = 0;
-      provider.render(props);
+      draw(provider, props);
       // The range starts at 500 px, and the newest sample sits at 750 px.
       const bar = recorder.upper2d.calls.find(
         (c) => c.op === "roundRect" && Math.abs((c.args[0] as number) - 500) < 0.01,
@@ -548,7 +559,7 @@ describe("Provider", () => {
       corners.forEach((c) => expect(c.args[0]).toBeCloseTo(749));
       // Zoom to range ends where the bar ends.
       point({ x: 600, y: -14 });
-      provider.render(props);
+      draw(provider, props);
       expect(provider.state.hovered?.key).toEqual(rng.key);
       expect(provider.state.hovered?.viewport.upper).toBeCloseTo(0.75);
     });
@@ -563,23 +574,23 @@ describe("Provider", () => {
         provider.setState((s) => ({ ...s, visible: false }));
         await pollRendered(provider, props).toEqual(1);
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-        requested.mockImplementation(() => provider.render(props));
+        requested.mockImplementation(() => draw(provider, props));
         const redraws = (): number => {
           requested.mockClear();
           vi.advanceTimersByTime(1000);
           return requested.mock.calls.length;
         };
-        provider.render(props);
+        draw(provider, props);
         expect(redraws()).toEqual(0);
         provider.setState((s) => ({ ...s, visible: true }));
-        provider.render(props);
+        draw(provider, props);
         expect(redraws()).toEqual(15);
         // With no live samples the bar runs to now, past the view, so only T+ changes.
         props = lastMinute(now);
-        provider.render(props);
+        draw(provider, props);
         expect(redraws()).toEqual(1);
         provider.setState((s) => ({ ...s, visible: false }));
-        provider.render(props);
+        draw(provider, props);
         expect(redraws()).toEqual(0);
       } finally {
         requested.mockReset();
@@ -598,7 +609,7 @@ describe("Provider", () => {
       await pollRendered(provider, props).toEqual(1);
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       try {
-        provider.render(props);
+        draw(provider, props);
         const wait = new TimeRange(now, at).span.milliseconds;
         requested.mockClear();
         vi.advanceTimersByTime(wait - 100);
@@ -646,7 +657,7 @@ describe("Provider", () => {
     };
     const texts = (): unknown[] => {
       recorder.upper2d.calls.length = 0;
-      provider.render(props);
+      draw(provider, props);
       return recorder.upper2d.calls
         .filter((c) => c.op === "fillText")
         .map((c) => c.args[0]);
@@ -669,7 +680,7 @@ describe("Provider", () => {
     );
     await pollRendered(provider, props).toEqual(2);
     recorder.upper2d.calls.length = 0;
-    provider.render(props);
+    draw(provider, props);
     const gradients = recorder.upper2d.calls.filter(
       (c) => c.op === "createLinearGradient",
     );
@@ -695,18 +706,17 @@ describe("Provider", () => {
         upper: at(upper),
       }));
       return {
-        layout: new lineplot.Layout(b, box.DECIMAL),
+        coordinates: new lineplot.Coordinates(b, box.DECIMAL),
         region: REGION,
         timeRange: new TimeRange(b[0].lower, b[b.length - 1].upper),
-        raised: [],
       };
     };
 
-    it("should leave its tooltip to a raised draw over the bands", async () => {
+    it("should draw its tooltip in a pass after its strip", async () => {
       const start = createAnchor();
       const [rng] = await createRanges(start, [[0, 10]]);
       const recorder = canvasTest.record();
-      const { provider, point } = mount(recorder);
+      const { provider } = mount(recorder);
       const props = segmentedProps(start, [
         [0, 10],
         [3600, 3610],
@@ -716,13 +726,17 @@ describe("Provider", () => {
         recorder.upper2d.calls.filter(
           (c) => c.op === "fillText" && c.args[0] === rng.name,
         ).length;
-      point({ x: 250, y: -14 });
+      const pointer = { x: 250, y: -14 };
       recorder.upper2d.calls.length = 0;
-      const raised: Array<() => void> = [];
-      provider.render({ ...props, raised });
+      const en = render.entry(
+        provider,
+        provider.layout({ ...props, canvases: UPPER, pointer }),
+      );
+      en.hit(pointer);
+      en.draw(range.STRIPS);
       // The bar label.
       expect(names()).toEqual(1);
-      raised.forEach((draw) => draw());
+      en.draw(range.TOOLTIP);
       expect(names()).toEqual(2);
     });
 
@@ -737,7 +751,7 @@ describe("Provider", () => {
       ]);
       await pollRendered(provider, props).toEqual(1);
       recorder.upper2d.calls.length = 0;
-      provider.render(props);
+      draw(provider, props);
       const { calls } = recorder.upper2d;
       // A fill and a stroke for each of the two bars.
       expect(calls.filter((c) => c.op === "roundRect")).toHaveLength(4);
@@ -758,7 +772,7 @@ describe("Provider", () => {
       point({ x: 400, y: -14 });
       const { calls } = recorder.upper2d;
       const before = calls.length;
-      provider.render(props);
+      draw(provider, props);
       expect(provider.state.hovered?.key).toEqual(ranges[0].key);
       // The canvas skips a write of the alpha it already holds, so read the alpha in
       // force at each fill.
@@ -786,8 +800,8 @@ describe("Provider", () => {
         };
         await pollRendered(provider, props).toEqual(1);
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-        requested.mockImplementation(() => provider.render(props));
-        provider.render(props);
+        requested.mockImplementation(() => draw(provider, props));
+        draw(provider, props);
         requested.mockClear();
         vi.advanceTimersByTime(1000);
         // Only the time since its start changes, once a second.
@@ -817,7 +831,8 @@ describe("Provider", () => {
       try {
         const { provider } = mount();
         const start = TimeStamp.now();
-        provider.render(
+        draw(
+          provider,
           segmentedProps(start, [
             [0, 10],
             [86400, 86410],

@@ -131,7 +131,7 @@ const draw = ({
     color: color.construct("#000000"),
     strokeWidth,
   });
-  stack.driver.find<line.Line>(linePath).render(props);
+  lineTest.frame(stack.driver.find<line.Line>(linePath), props);
   const { renderCtx } = stack.driver.find<canvas.Canvas>(canvasPath);
   if (renderCtx == null) throw new Error("the canvas has no WebGL2 context");
   const { gl } = renderCtx;

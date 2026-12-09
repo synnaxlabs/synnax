@@ -49,13 +49,13 @@ const texts = (recorder: canvasTest.Recorder): string[] =>
 const arcs = (recorder: canvasTest.Recorder): number =>
   recorder.upper2d.calls.filter((c) => c.op === "arc").length;
 
-// The pointer over the measure, over another component, or off the canvas.
-type Pointer = "measure" | "other" | null;
+// HOVER is a pointer over the plot, near the first point.
+const HOVER = { x: 300, y: 150 };
 
 const mount = (
   relative: boolean,
   broken = false,
-  pointer: Pointer = null,
+  pointer: xy.XY | null = null,
   recorder: canvasTest.Recorder = canvasTest.record(),
 ) => {
   const h = renderAether(Requestor, {
@@ -74,22 +74,18 @@ const mount = (
       },
     },
   });
-  if (pointer === "measure") h.point({ x: 300, y: 150 });
-  else if (pointer === "other")
-    h.providers.render?.pointer.set({
-      position: { x: 300, y: 150 },
-      target: ["other"],
-    });
   const one = point(
     { x: 0.75, y: 0.75 },
     { x: Number(TimeSpan.seconds(10).valueOf()), y: 0 },
   );
   const two = point({ x: 0.25, y: 0.25 }, { x: 0, y: 10 });
-  h.child<measure.Measure>(MEASURE_KEY).render({
+  canvasTest.frame(h.child<measure.Measure>(MEASURE_KEY), {
     findByXDecimal: (x) => [x > 0.5 ? one : two],
     findByXValue: (x) => [x > 0 ? one : two],
     closedBetween: () => broken,
     region: REGION,
+    canvases: ["upper2d"],
+    pointer,
   });
   const lines = recorder.upper2d.calls.filter((c) => c.op === "lineTo").length;
   return { texts: texts(recorder), lines, recorder };
@@ -128,13 +124,7 @@ describe("Measure", () => {
 
   describe("hover", () => {
     it("should circle the point nearest the pointer over the plot", () => {
-      expect(arcs(mount(false, false, "measure").recorder)).toBeGreaterThan(
-        arcs(mount(false).recorder),
-      );
-    });
-
-    it("should circle no point for a pointer over another component", () => {
-      expect(arcs(mount(false, false, "other").recorder)).toBe(
+      expect(arcs(mount(false, false, HOVER).recorder)).toBeGreaterThan(
         arcs(mount(false).recorder),
       );
     });

@@ -16,7 +16,6 @@ import { aether } from "@/aether/aether";
 import { tooltip } from "@/lineplot/tooltip/aether";
 import { renderAether } from "@/testutil/internal";
 import { theming } from "@/theming/aether";
-import type { canvas } from "@/vis/canvas/aether";
 import type { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
@@ -27,7 +26,7 @@ const REGION = box.construct(0, 0, 400, 200);
 const TOOLTIP_KEY = "tooltip";
 
 /** Supplies the render requestor the tooltip reads, which production gets from the
- * plot. The test drives drawing by calling render itself. */
+ * plot. The test drives each frame itself. */
 class Requestor extends aether.Composite<typeof Requestor.stateZ> {
   static readonly TYPE = "tooltip-test-requestor";
   static readonly stateZ = z.object({});
@@ -62,13 +61,20 @@ const arcs = (recorder: canvasTest.Recorder): number =>
 
 const CURSOR = { x: 200, y: 100 };
 
+// frame draws one frame of t with the pointer at pointer.
+const frame = (
+  t: tooltip.Tooltip,
+  props: Omit<tooltip.LayoutContext, "canvases" | "pointer">,
+  pointer: xy.XY | null = CURSOR,
+): void => {
+  canvasTest.frame(t, { ...props, canvases: ["upper2d"], pointer });
+};
+
 const mount = (
   state: Partial<z.input<typeof tooltip.tooltipStateZ>> = {},
 ): {
   recorder: canvasTest.Recorder;
   component: tooltip.Tooltip;
-  point: (position: xy.XY | null) => void;
-  pointer: canvas.PointerContext | undefined;
 } => {
   const recorder = canvasTest.record();
   const h = renderAether(Requestor, {
@@ -83,13 +89,7 @@ const mount = (
       },
     },
   });
-  h.point(CURSOR);
-  return {
-    recorder,
-    component: h.child<tooltip.Tooltip>(TOOLTIP_KEY),
-    point: h.point,
-    pointer: h.providers.render?.pointer,
-  };
+  return { recorder, component: h.child<tooltip.Tooltip>(TOOLTIP_KEY) };
 };
 
 // noBreak finds no closed break under the cursor.
@@ -112,7 +112,7 @@ describe("Tooltip", () => {
       found("inf", Infinity),
       found("negInf", -Infinity),
     ];
-    component.render({
+    frame(component, {
       hiddenAt: noBreak,
       findByXDecimal: () => results,
       region: REGION,
@@ -121,7 +121,7 @@ describe("Tooltip", () => {
       expect.arrayContaining(["finite", "2", "nan", "NaN", "inf", "∞", "negInf", "-∞"]),
     );
     const finiteOnly = mount();
-    finiteOnly.component.render({
+    frame(finiteOnly.component, {
       hiddenAt: noBreak,
       findByXDecimal: () => [results[0]],
       region: REGION,
@@ -132,7 +132,7 @@ describe("Tooltip", () => {
   it("should list every line when all of them fit in the plot", () => {
     const { recorder, component } = mount();
     const results = ["a", "b", "c"].map((k) => found(k, 1));
-    component.render({
+    frame(component, {
       hiddenAt: noBreak,
       findByXDecimal: () => results,
       region: REGION,
@@ -146,7 +146,7 @@ describe("Tooltip", () => {
     const results = Array.from({ length: 12 }, (_, i) => found(`line-${i}`, i));
     // 100 px holds 5 items: the time, 3 lines, and "and 9 more".
     const region = box.construct(0, 0, 400, 100);
-    component.render({ hiddenAt: noBreak, findByXDecimal: () => results, region });
+    frame(component, { hiddenAt: noBreak, findByXDecimal: () => results, region });
     const labels = texts(recorder).filter((t) => t.startsWith("line-"));
     expect(labels).toHaveLength(3);
     expect(texts(recorder)).toContain("and 9 more");
@@ -155,7 +155,7 @@ describe("Tooltip", () => {
   it("should head the list with the time from zero on a relative axis", () => {
     const { recorder, component } = mount({ relative: true });
     const result = { ...FOUND, value: { x: 1.25e9, y: 2 } };
-    component.render({
+    frame(component, {
       hiddenAt: noBreak,
       findByXDecimal: () => [result],
       region: REGION,
@@ -177,7 +177,7 @@ describe("Tooltip", () => {
       entry("ch2", "r1", 5),
       entry("ch2", "r2", 4),
     ];
-    component.render({
+    frame(component, {
       hiddenAt: noBreak,
       findByXDecimal: () => results,
       region: REGION,
@@ -201,7 +201,7 @@ describe("Tooltip", () => {
       tooltipLabel: range,
     });
     const results = [entry("a", "r1", 1), entry("b", "r1", 2)];
-    component.render({
+    frame(component, {
       hiddenAt: noBreak,
       findByXDecimal: () => results,
       region: REGION,
@@ -210,33 +210,19 @@ describe("Tooltip", () => {
   });
 
   it("should draw nothing and clear the hovered line once the pointer leaves", () => {
-    const { recorder, component, point } = mount({
-      hovered: { key: FOUND.key, x: 1 },
-    });
-    point(null);
-    component.render({
-      hiddenAt: noBreak,
-      findByXDecimal: () => [FOUND],
-      region: REGION,
-    });
+    const { recorder, component } = mount({ hovered: { key: FOUND.key, x: 1 } });
+    frame(
+      component,
+      { hiddenAt: noBreak, findByXDecimal: () => [FOUND], region: REGION },
+      null,
+    );
     expect(texts(recorder)).toEqual([]);
     expect(component.state.hovered).toBeNull();
   });
 
-  it("should draw nothing for a pointer over another component", () => {
-    const { recorder, component, pointer } = mount();
-    pointer?.set({ position: CURSOR, target: ["other"] });
-    component.render({
-      hiddenAt: noBreak,
-      findByXDecimal: () => [FOUND],
-      region: REGION,
-    });
-    expect(texts(recorder)).toEqual([]);
-  });
-
   it("should draw values with tabular digits and labels without", () => {
     const { recorder, component } = mount();
-    component.render({
+    frame(component, {
       hiddenAt: noBreak,
       findByXDecimal: () => [found("pressure", 2)],
       region: REGION,
@@ -254,8 +240,8 @@ describe("Tooltip", () => {
       findByXDecimal: () => [near, far],
       region: REGION,
     };
-    component.render(props);
-    component.render(props);
+    frame(component, props);
+    frame(component, props);
     expect(canvasTest.fontOf(recorder, "near")).toContain("700");
     expect(canvasTest.fontOf(recorder, "far")).not.toContain("700");
   });
@@ -263,7 +249,7 @@ describe("Tooltip", () => {
   it("should stop growing at a label wider than its cap", () => {
     const widthOf = (label: string): number => {
       const { recorder, component } = mount();
-      component.render({
+      frame(component, {
         hiddenAt: noBreak,
         findByXDecimal: () => [{ ...found(label, 2) }],
         region: box.construct(0, 0, 4000, 200),
@@ -282,7 +268,7 @@ describe("Tooltip", () => {
       value.length * (font.includes("Tabular") ? 20 : 8);
     const { recorder, component } = mount();
     vi.spyOn(recorder.text, "width").mockImplementation(width);
-    component.render({
+    frame(component, {
       hiddenAt: noBreak,
       findByXDecimal: () => [found("pressure", 123456)],
       region: REGION,
@@ -299,7 +285,7 @@ describe("Tooltip", () => {
   it("should leave out a line with no sample under the cursor", () => {
     const { recorder, component } = mount();
     const missing = { ...found("missing", NaN), value: { x: NaN, y: NaN } };
-    component.render({
+    frame(component, {
       hiddenAt: noBreak,
       findByXDecimal: () => [FOUND, missing],
       region: REGION,
@@ -321,10 +307,9 @@ describe("Tooltip", () => {
         },
       },
     });
-    h.point(CURSOR);
     const component = h.child<tooltip.Tooltip>(TOOLTIP_KEY);
     const draw = (): void =>
-      component.render({
+      frame(component, {
         hiddenAt: noBreak,
         findByXDecimal: () => [FOUND],
         region: REGION,
@@ -353,7 +338,7 @@ describe("Tooltip", () => {
 
     it("should list the time the break hides and how to show it", () => {
       const { recorder, component } = mount();
-      component.render({
+      frame(component, {
         hiddenAt: () => HIDDEN,
         findByXDecimal: () => [FOUND],
         region: REGION,
@@ -373,7 +358,7 @@ describe("Tooltip", () => {
 
     it("should clear the hovered line", () => {
       const { component } = mount({ hovered: { key: FOUND.key, x: 1 } });
-      component.render({
+      frame(component, {
         hiddenAt: () => HIDDEN,
         findByXDecimal: () => [FOUND],
         region: REGION,

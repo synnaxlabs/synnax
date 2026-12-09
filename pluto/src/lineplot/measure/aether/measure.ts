@@ -24,7 +24,6 @@ import { aether } from "@/aether/aether";
 import { card } from "@/lineplot/card/aether";
 import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
-import { canvas } from "@/vis/canvas/aether";
 import type { draw2d } from "@/vis/draw2d";
 import type { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
@@ -54,7 +53,6 @@ export const measureStateZ = z.object({
 
 interface InternalState {
   renderCtx: render.Context;
-  pointer: canvas.PointerContext;
   theme: theme.Theme;
   labelFont: string;
   valueFont: string;
@@ -151,9 +149,40 @@ export interface MeasureProps {
   region: box.Box;
 }
 
-export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
+export interface LayoutContext extends render.LayoutContext, MeasureProps {}
+
+// Cached is a point that the measure found, and the click that placed it.
+interface Cached {
+  data: xy.XY;
+  click: xy.XY;
+}
+
+/** What the measure draws in a frame, and the points it keeps after the frame. */
+export interface Layout {
+  region: box.Box;
+  /** The value nearest the pointer, or null. */
+  hover: line.FindResult | null;
+  /** The two points of the measure, or null when it has fewer. */
+  points: [line.FindResult, line.FindResult] | null;
+  /** True when a closed break lies between the two points. */
+  broken: boolean;
+  /** The first point to keep, or null to keep the kept one. */
+  one: Cached | null;
+  /** The second point to keep, or null to keep the kept one. */
+  two: Cached | null;
+}
+
+/** The pass that every measure draws in. */
+export const PASS: render.Pass = { key: "measures", canvas: "upper2d" };
+const PASSES = [PASS];
+
+export class Measure
+  extends aether.Leaf<typeof measureStateZ, InternalState>
+  implements render.Element<LayoutContext, Layout>
+{
   static readonly TYPE = "measure";
   override schema = measureStateZ;
+  readonly passes = PASSES;
 
   override afterUpdate(ctx: aether.Context): void {
     const t = theming.use(ctx);
@@ -166,7 +195,6 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     });
     this.internal.modeFont = theme.fontString(t, { level: "small" });
     this.internal.valueColor = t.colors.gray.l10;
-    this.internal.pointer = canvas.PointerContext.use(ctx);
     render.request(ctx, "tool");
     this.internal.dotColor = this.internal.theme.colors.text;
     this.internal.dotColorContrast = this.internal.theme.colors.textInverted;
@@ -226,30 +254,37 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     )[0];
   }
 
-  private find(props: MeasureProps): [line.FindResult, line.FindResult] | null {
+  layout(props: LayoutContext): Layout {
+    const { region } = props;
+    const empty = { region, points: null, broken: false, one: null, two: null };
+    const layout: Layout = { ...empty, hover: this.findHover(props) };
     const { one, two } = this.state;
-    if (one == null || two == null) return null;
+    if (one == null || two == null) return layout;
     const { dataOne, dataTwo, clickOne, clickTwo } = this.internal;
-
-    const s = scale.XY.scale(props.region).scale(box.DECIMAL);
-
+    const s = scale.XY.scale(region).scale(box.DECIMAL);
     const oneResult = this.findPoint(props, one, dataOne, clickOne, s);
-    if (oneResult == null) return null;
-
-    if (clickOne == null || !xy.equals(one, clickOne)) {
-      this.internal.dataOne = { ...oneResult.value };
-      this.internal.clickOne = { ...one };
-    }
-
+    if (oneResult == null) return layout;
+    if (clickOne == null || !xy.equals(one, clickOne))
+      layout.one = { data: { ...oneResult.value }, click: { ...one } };
     const twoResult = this.findPoint(props, two, dataTwo, clickTwo, s);
-    if (twoResult == null) return null;
+    if (twoResult == null) return layout;
+    if (clickTwo == null || !xy.equals(two, clickTwo))
+      layout.two = { data: { ...twoResult.value }, click: { ...two } };
+    layout.points = [oneResult, twoResult];
+    layout.broken = props.closedBetween(oneResult, twoResult);
+    return layout;
+  }
 
-    if (clickTwo == null || !xy.equals(two, clickTwo)) {
-      this.internal.dataTwo = { ...twoResult.value };
-      this.internal.clickTwo = { ...two };
+  afterDraw({ one, two }: Layout): void {
+    const { internal: i } = this;
+    if (one != null) {
+      i.dataOne = one.data;
+      i.clickOne = one.click;
     }
-
-    return [oneResult, twoResult];
+    if (two != null) {
+      i.dataTwo = two.data;
+      i.clickTwo = two.click;
+    }
   }
 
   private get upper2d(): draw2d.Canvas {
@@ -539,20 +574,25 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     return basePos;
   }
 
-  private renderHover(props: MeasureProps): void {
-    const hover = this.internal.pointer.at(this.path);
-    if (hover == null) return;
-
-    const s = scale.XY.scale(props.region).scale(box.DECIMAL);
-    const scaledPos = s.pos(hover);
-    const res = props.findByXDecimal(s.pos(hover).x);
-    if (res.length === 0) return;
-    const v = res.sort(
+  // findHover returns the value nearest the pointer, or null.
+  private findHover({
+    pointer,
+    region,
+    findByXDecimal,
+  }: LayoutContext): line.FindResult | null {
+    if (pointer == null) return null;
+    const s = scale.XY.scale(region).scale(box.DECIMAL);
+    const scaledPos = s.pos(pointer);
+    const res = findByXDecimal(scaledPos.x);
+    if (res.length === 0) return null;
+    return res.sort(
       (a, b) => xy.distance(scaledPos, a.position) - xy.distance(scaledPos, b.position),
     )[0];
-    const { upper2d } = this;
+  }
 
-    const position = s.reverse().pos(v.position);
+  private drawHover(region: box.Box, v: line.FindResult): void {
+    const { upper2d } = this;
+    const position = scale.XY.scale(box.DECIMAL).scale(region).pos(v.position);
     upper2d.circle({
       stroke: color.setOpacity(v.color, 1),
       strokeWidth: HOVER_CIRCLE_STROKE_WIDTH,
@@ -575,15 +615,13 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     });
   }
 
-  render(props: MeasureProps): void {
-    if (this.deleted) return;
-    this.renderHover(props);
-    const res = this.find(props);
-    if (res == null) return;
-    const [oneValue, twoValue] = res;
+  draw({ region, hover, points, broken }: Layout): void {
+    if (hover != null) this.drawHover(region, hover);
+    if (points == null) return;
+    const [oneValue, twoValue] = points;
     const { upper2d } = this;
     const { strokeDash, strokeWidth } = this.state;
-    const s = scale.XY.scale(box.DECIMAL).scale(props.region);
+    const s = scale.XY.scale(box.DECIMAL).scale(region);
     const onePos = s.pos(oneValue.position);
     const twoPos = s.pos(twoValue.position);
 
@@ -619,7 +657,6 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     });
 
     // No line joins data across a closed break, so neither does the oblique line.
-    const broken = props.closedBetween(oneValue, twoValue);
     if (!broken)
       upper2d.line({
         start: xy.construct(onePos.x, onePos.y),
@@ -652,7 +689,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       units: oneValue.units ?? null,
       bounds: oneValue.bounds,
       toTop: oneIsTop,
-      viewRegion: props.region,
+      viewRegion: region,
       xDist,
     };
     const twoPoint: PointLabelParams = {
@@ -662,7 +699,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       units: twoValue.units ?? null,
       bounds: twoValue.bounds,
       toTop: !oneIsTop,
-      viewRegion: props.region,
+      viewRegion: region,
       xDist,
     };
 
@@ -726,7 +763,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
         xValue,
         yValue,
         slopeValue,
-        props.region,
+        region,
         centerFits,
       );
     } else {

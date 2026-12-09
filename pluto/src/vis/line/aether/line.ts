@@ -159,6 +159,23 @@ export interface LineProps {
   span?: bounds.Bounds;
 }
 
+/** The pass of the lines that are not raised. */
+export const LINES: render.Pass = { key: "lines", canvas: "gl" };
+/** The pass of the raised lines, which draw over every other line. */
+export const RAISED_LINES: render.Pass = { key: "raisedLines", canvas: "gl" };
+const PLAIN_PASSES = [LINES];
+const RAISED_PASSES = [RAISED_LINES];
+
+export interface LayoutContext extends render.LayoutContext, LineProps {}
+
+/** What a line draws in a frame. */
+export interface Layout {
+  /** The props of the line, with a scale that maps x values instead of axis values. */
+  props: LineProps;
+  /** The reduced samples that the line draws. */
+  ops: DrawOperation[];
+}
+
 // The corners of the quad that draws one segment, as a triangle strip. x is 0 at the
 // start sample and 1 at the end sample, and y is the side of the line.
 const CORNERS = new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]);
@@ -414,7 +431,10 @@ interface InternalState {
   background: color.Color;
 }
 
-export class Line extends aether.Leaf<typeof stateZ, InternalState> {
+export class Line
+  extends aether.Leaf<typeof stateZ, InternalState>
+  implements render.Element<LayoutContext, Layout>
+{
   static readonly TYPE = "line";
   override schema: typeof stateZ = stateZ;
 
@@ -469,9 +489,9 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     return this.internal.loadingState === "fetching";
   }
 
-  /** True when the line draws over the other lines of its axis. */
-  get raised(): boolean {
-    return this.state.raised;
+  /** The pass that the line draws in: raised lines draw over the others. */
+  get passes(): readonly render.Pass[] {
+    return this.state.raised ? RAISED_PASSES : PLAIN_PASSES;
   }
 
   // shift is the amount that the axis value of a sample is less than its x value.
@@ -665,19 +685,22 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     return { bounds: b, points: width * this.state.groupsPerColumn * perGroup, span };
   }
 
-  render(axisProps: LineProps): void {
+  /**
+   * Reads the sources over the view of ctx and reduces their samples to what the line
+   * draws. The reads can start a fetch.
+   */
+  layout(ctx: LayoutContext): Layout {
     const { internal: i } = this;
-    if (this.deleted) return;
-    const props = this.absolute(axisProps);
+    const props = this.absolute(ctx);
     const span = props.span ?? bounds.INFINITE;
+    const none = { props, ops: [] };
     if (!this.state.visible) {
       i.loadingState = undefined;
       i.drawn = [];
-      return;
+      return none;
     }
-    const { xTelem, yTelem, lineCtx: ctx, reducer } = i;
+    const { xTelem, yTelem, reducer } = i;
     const { groupsPerColumn, loadingHidden } = this.state;
-    const { dataToDecimalScale } = props;
     const v = view(props);
     const valueProps = this.read(v, span);
     const x = xTelem.value(valueProps);
@@ -687,7 +710,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     if (!(span.lower < span.upper)) {
       i.loadingState = undefined;
       i.drawn = [];
-      return;
+      return none;
     }
     i.xBounds = x.data[0];
     i.loadingState = loadingState(x, y, i.loaded === true, loadingHidden);
@@ -710,7 +733,15 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
         : full;
     const ops = reducer.reduce(cut, i.aggregation, size);
     i.drawn = ops;
+    return { props, ops };
+  }
+
+  /** Draws the reduced samples of layout on the GL canvas. */
+  draw({ props, ops }: Layout): void {
     if (ops.length === 0) return;
+    const { lineCtx: ctx } = this.internal;
+    const { dataToDecimalScale } = props;
+    const span = props.span ?? bounds.INFINITE;
     // An op too short to draw from its series, such as the tail of a live line, draws
     // only edge segments, so its series need no GL buffer.
     const fromSeries = ops.filter(({ count }) => count >= MIN_SERIES_RUN);

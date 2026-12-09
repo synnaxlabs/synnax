@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/vis/render/testutil/atlas";
+export * from "@/vis/render/testutil/element";
 export * from "@/vis/render/testutil/gl";
 export * from "@/vis/render/testutil/handoff";
 export * from "@/vis/render/testutil/record";

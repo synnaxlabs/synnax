@@ -9,6 +9,7 @@
 
 export * from "@/vis/render/context";
 export * from "@/vis/render/controller";
+export * from "@/vis/render/element";
 export * from "@/vis/render/GLProgram";
 export * from "@/vis/render/gpu";
 export * from "@/vis/render/loop";

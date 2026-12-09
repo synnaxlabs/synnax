@@ -74,12 +74,12 @@ export const join = (
 };
 
 /**
- * Layout maps the values of an x axis to decimal positions across its home view and
+ * Coordinates maps the values of an x axis to decimal positions across its home view and
  * across its viewport. Its segments sit side by side in value order and share one scale
  * per unit of value. The values between two segments map to the position where the
  * segments meet, and the first and last segments extend past their bounds.
  */
-export class Layout {
+export class Coordinates {
   /** The segments, in value order. */
   readonly segments: readonly Segment[];
   /** The values from the lower bound of the first segment to the upper of the last. */
@@ -150,7 +150,7 @@ export class Layout {
     this.positionLowers = this.positions.map((b) => b.lower);
   }
 
-  /** @returns whether the layout gives the line of key a span. */
+  /** @returns whether the coordinates give the line of key a span. */
   hasSpan(key: string): boolean {
     return this.spans.has(key);
   }

@@ -25,7 +25,6 @@ import { aether } from "@/aether/aether";
 import { card } from "@/lineplot/card/aether";
 import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
-import { canvas } from "@/vis/canvas/aether";
 import { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
 
@@ -107,7 +106,6 @@ const capped = (all: Row[], max: number): Row[] => {
 
 interface InternalState {
   render: render.Context;
-  pointer: canvas.PointerContext;
   theme: theme.Theme;
   labelFont: string;
   boldLabelFont: string;
@@ -133,9 +131,50 @@ export interface TooltipProps {
   region: box.Box;
 }
 
-export class Tooltip extends aether.Leaf<typeof tooltipStateZ, InternalState> {
+export interface LayoutContext extends render.LayoutContext, TooltipProps {}
+
+/** What the tooltip shows at the pointer in a frame. */
+export interface Layout {
+  region: box.Box;
+  /** The pointer, or null when the tooltip shows nothing. */
+  cursor: xy.XY | null;
+  /** The values that a closed break under the pointer hides, or null. */
+  hidden: bounds.Bounds | null;
+  /** The values of the lines at the pointer, with finite x. */
+  values: line.FindResult[];
+  hovered: Hovered | null;
+}
+
+/** The pass that every line tooltip draws in. */
+export const PASS: render.Pass = { key: "tooltips", canvas: "upper2d" };
+const PASSES = [PASS];
+
+// nearest returns the line whose value is nearest the cursor, or null when no value is
+// within line.HOVER_DISTANCE.
+const nearest = (
+  results: line.FindResult[],
+  toPixels: scale.XY,
+  cursor: xy.XY,
+): Hovered | null => {
+  let found: line.FindResult | null = null;
+  let distance = line.HOVER_DISTANCE;
+  for (const r of results) {
+    if (!Number.isFinite(r.value.y)) continue;
+    const d = Math.abs(toPixels.pos(r.position).y - cursor.y);
+    if (d >= distance) continue;
+    found = r;
+    distance = d;
+  }
+  return found == null ? null : { key: found.key, x: found.value.x };
+};
+
+export class Tooltip
+  extends aether.Leaf<typeof tooltipStateZ, InternalState>
+  implements render.Element<LayoutContext, Layout>
+{
   static readonly TYPE = "tooltip";
   override schema = tooltipStateZ;
+  readonly passes = PASSES;
 
   override afterUpdate(ctx: aether.Context): void {
     const t = theming.use(ctx);
@@ -159,7 +198,6 @@ export class Tooltip extends aether.Leaf<typeof tooltipStateZ, InternalState> {
     i.labelMax = LABEL_MAX_REM * t.sizes.base;
     i.labelFade = LABEL_FADE_REM * t.sizes.base;
     i.render = render.Context.use(ctx);
-    this.internal.pointer = canvas.PointerContext.use(ctx);
     render.request(ctx, "tool");
   }
 
@@ -167,34 +205,27 @@ export class Tooltip extends aether.Leaf<typeof tooltipStateZ, InternalState> {
     render.request(ctx, "tool");
   }
 
-  render(props: TooltipProps): void {
-    if (this.deleted) return;
-    const cursor = this.internal.pointer.at(this.path);
-    if (cursor == null) {
-      if (this.state.hovered != null) this.setState((p) => ({ ...p, hovered: null }));
-      return;
-    }
-    const { region } = props;
-    const scale_ = scale.XY.scale(box.DECIMAL).scale(region);
-    const reverseScale = scale.XY.scale(region).scale(box.DECIMAL);
-    const x = reverseScale.x.pos(cursor.x);
-    const hidden = props.hiddenAt(x);
-    if (hidden != null) {
-      this.updateHovered([], scale_, cursor);
-      return this.renderHidden(hidden, region, cursor);
-    }
-    const values = props.findByXDecimal(x);
-    const validValues = values.filter((c) => Number.isFinite(c.value.x));
-    const { upper2d } = this.internal.render;
+  layout({ pointer: cursor, region, hiddenAt, findByXDecimal }: LayoutContext): Layout {
+    const none = { region, cursor: null, hidden: null, values: [], hovered: null };
+    if (cursor == null) return none;
+    const x = scale.XY.scale(region).scale(box.DECIMAL).x.pos(cursor.x);
+    const hidden = hiddenAt(x);
+    if (hidden != null) return { ...none, cursor, hidden };
+    const values = findByXDecimal(x).filter((c) => Number.isFinite(c.value.x));
+    const toPixels = scale.XY.scale(box.DECIMAL).scale(region);
+    return { ...none, cursor, values, hovered: nearest(values, toPixels, cursor) };
+  }
 
-    const avgXPosition =
-      validValues.reduce((p, c) => p + c.position.x, 0) / validValues.length;
-    const avgX = validValues.reduce((p, c) => p + c.value.x, 0) / validValues.length;
+  draw({ region, cursor, hidden, values, hovered }: Layout): void {
+    if (cursor == null) return;
+    if (hidden != null) return this.drawHidden(hidden, region, cursor);
+    const scale_ = scale.XY.scale(box.DECIMAL).scale(region);
+    const { upper2d } = this.internal.render;
+    const avgXPosition = values.reduce((p, c) => p + c.position.x, 0) / values.length;
+    const avgX = values.reduce((p, c) => p + c.value.x, 0) / values.length;
     const timeValue = this.state.relative
       ? axis.formatRelativeTime(avgX, MILLISECOND)
       : new TimeStamp(avgX).toString("preciseDate", "local");
-    this.updateHovered(validValues, scale_, cursor);
-
     const rulePosition = scale_.x.pos(avgXPosition);
     if (!bounds.contains(box.xBounds(region), rulePosition)) return;
 
@@ -207,7 +238,7 @@ export class Tooltip extends aether.Leaf<typeof tooltipStateZ, InternalState> {
       position: rulePosition,
     });
 
-    validValues.forEach((r) => {
+    values.forEach((r) => {
       if (!Number.isFinite(r.value.y)) return;
       const position = scale_.pos(r.position);
       upper2d.circle({ fill: color.setOpacity(r.color, 0.5), radius: 8, position });
@@ -225,12 +256,18 @@ export class Tooltip extends aether.Leaf<typeof tooltipStateZ, InternalState> {
 
     // The time heading takes one item, and "and N more" always fits.
     const maxRows = Math.max(1, fit(box.height(region)) - 1);
-    const listed = capped(rows(validValues, this.state.hovered), maxRows);
+    const listed = capped(rows(values, hovered), maxRows);
     this.drawList([{ label: "Time", value: timeValue }, ...listed], region, cursor);
   }
 
-  // renderHidden lists the values that a closed break hides.
-  private renderHidden(hidden: bounds.Bounds, region: box.Box, cursor: xy.XY): void {
+  afterDraw({ hovered }: Layout): void {
+    const prev = this.state.hovered;
+    if (prev?.key === hovered?.key && prev?.x === hovered?.x) return;
+    this.setState((p) => ({ ...p, hovered }));
+  }
+
+  // drawHidden lists the values that a closed break hides.
+  private drawHidden(hidden: bounds.Bounds, region: box.Box, cursor: xy.XY): void {
     const start = new TimeStamp(hidden.lower);
     const end = new TimeStamp(hidden.upper);
     const span = new TimeSpan(hidden.upper - hidden.lower);
@@ -300,28 +337,6 @@ export class Tooltip extends aether.Leaf<typeof tooltipStateZ, InternalState> {
         });
       },
     });
-  }
-
-  // updateHovered sets hovered to the key of the line whose value is nearest the
-  // cursor, or null when no value is within line.HOVER_DISTANCE.
-  private updateHovered(
-    results: line.FindResult[],
-    toPixels: scale.XY,
-    cursor: xy.XY,
-  ): void {
-    let nearest: line.FindResult | null = null;
-    let distance = line.HOVER_DISTANCE;
-    for (const r of results) {
-      if (!Number.isFinite(r.value.y)) continue;
-      const d = Math.abs(toPixels.pos(r.position).y - cursor.y);
-      if (d >= distance) continue;
-      nearest = r;
-      distance = d;
-    }
-    const hovered = nearest == null ? null : { key: nearest.key, x: nearest.value.x };
-    const prev = this.state.hovered;
-    if (prev?.key === hovered?.key && prev?.x === hovered?.x) return;
-    this.setState((p) => ({ ...p, hovered }));
   }
 }
 
