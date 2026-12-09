@@ -516,6 +516,7 @@ class TestScalerBorrow:
         status: dict[str, int] | None = None,
         labels: dict[str, set[str]] | None = None,
         found: dict[str, dict] | None = None,
+        running: set[str] | None = None,
     ) -> set[str]:
         """Steps s with C++ runner C busy and build runners A and B stopped."""
         return s.step(
@@ -529,7 +530,7 @@ class TestScalerBorrow:
                 "i-0ccc": instance("running"),
             }
             | (found or {}),
-            running={C},
+            running={C} if running is None else running,
         )
 
     def test_should_start_a_build_bot_for_a_cpp_job_once_the_cpp_pool_is_up(
@@ -538,7 +539,52 @@ class TestScalerBorrow:
         s = scaler(client)
         self.step(s, queued={CPP_POOL: 1})
         assert started(client) == [A]
-        assert [f"Ubuntu C++: borrowing {A}"] in client.written("log")
+        assert [
+            "Ubuntu C++: 1 jobs queued, 0 runners idle or booting, "
+            f"0 instances offline, borrowing {A}"
+        ] in client.written("log")
+
+    def test_should_log_a_borrow_once_while_disabled(self, client: Client) -> None:
+        s = scaler(client)
+        s.enabled = False
+        self.step(s, queued={CPP_POOL: 1})
+        self.step(s, queued={CPP_POOL: 1})
+        assert started(client) == []
+        borrows = [f for f in client.written("log") if "borrowing" in str(f)]
+        assert len(borrows) == 1
+
+    def test_should_not_borrow_while_a_cpp_runner_is_drained(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        s.gate.commander.commanded[C] = (sy.TimeStamp.now(), False)
+        self.step(s, queued={CPP_POOL: 1}, status={C: IDLE}, running=set())
+        assert started(client) == []
+
+    def test_should_not_borrow_while_a_cpp_instance_stops(self, client: Client) -> None:
+        s = scaler(client)
+        self.step(
+            s,
+            queued={CPP_POOL: 1},
+            status={C: OFFLINE},
+            found={"i-0ccc": instance("stopping")},
+            running=set(),
+        )
+        assert started(client) == []
+
+    def test_should_not_start_a_cpp_instance_while_a_borrowed_build_bot_boots(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        self.step(
+            s,
+            queued={CPP_POOL: 1},
+            status={C: OFFLINE},
+            found={"i-0aaa": instance("pending"), "i-0ccc": instance("stopped")},
+            running=set(),
+        )
+        assert started(client) == []
+        assert instance_commands(client, C) == []
 
     def test_should_start_a_build_bot_per_cpp_job(self, client: Client) -> None:
         s = scaler(client)
