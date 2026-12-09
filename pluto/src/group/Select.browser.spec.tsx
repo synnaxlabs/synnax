@@ -62,10 +62,13 @@ describe("Group select", () => {
     );
     await c.getByRole("button").click();
     const option = c.getByRole("option");
-    await expect.element(option).toHaveTextContent(new RegExp(`^${parent.name}`));
+    await expect
+      .poll(() => option.element().querySelector(`.${PARENTS_CLASS}`))
+      .not.toBeNull();
     const parents = option.element().querySelector<HTMLElement>(`.${PARENTS_CLASS}`);
     const name = option.element().querySelector<HTMLElement>(".pluto-group__name");
     if (parents == null || name == null) throw new Error("the option has no name");
+    expect(name.textContent).toBe(parent.name);
     expect(parents.scrollWidth).toBeGreaterThan(parents.clientWidth);
     // A name narrower than its text by a fraction of a pixel scrolls, and so fades.
     const text = document.createRange();
