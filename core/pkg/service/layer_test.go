@@ -2078,6 +2078,7 @@ var _ = Describe("LayerConfig", func() {
 
 var _ = Describe("Idempotency secret", func() {
 	open := func(ctx SpecContext, key secret.EncryptionKey) []byte {
+		GinkgoHelper()
 		node := testutil.NewNode(ctx)
 		return MustOpenContext(svctestutil.OpenLayer(
 			ctx,
@@ -2092,7 +2093,8 @@ var _ = Describe("Idempotency secret", func() {
 		first := open(ctx, secret.EncryptionKey{7})
 		Expect(first).To(HaveLen(32))
 		Expect(open(ctx, secret.EncryptionKey{7})).To(Equal(first))
-		Expect(first).ToNot(Equal(secret.EncryptionKey{7}[:]))
+		key := secret.EncryptionKey{7}
+		Expect(first).ToNot(Equal(key[:]))
 	})
 
 	It("Should derive another secret from another secrets key", func(
