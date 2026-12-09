@@ -898,6 +898,52 @@ TEST(ForwarderTest, SendsALoneFrameAtOnce) {
     ASSERT_NIL(forwarder.close());
 }
 
+/// @brief it should make writes wait for a Core that takes frames more slowly than the
+/// task writes them, so the queue holds only a few milliseconds of frames.
+TEST(ForwarderTest, PacesWritesToACoreSlowerThanTheTask) {
+    const auto server = std::make_shared<SlowFactory>(std::chrono::milliseconds(1));
+    Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
+    ASSERT_NIL(forwarder.opened());
+    size_t frames = 0;
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+    while (std::chrono::steady_clock::now() < end) {
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(frames))));
+        frames++;
+    }
+    EXPECT_LT(frames - server->written.load(), 100);
+    ASSERT_NIL(forwarder.close());
+}
+
+/// @brief it should stop making writes wait once a slow Core stops taking frames, so
+/// the queue absorbs the writes of the task.
+TEST(ForwarderTest, StopsPacingWritesOnceTheCoreStalls) {
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
+    x::defer::defer release([&server] { server->lose(); });
+    ASSERT_NIL(forwarder.opened());
+    std::atomic<bool> stop = false;
+    std::atomic<size_t> frames = 0;
+    std::thread task([&] {
+        while (!stop) {
+            if (forwarder.write(frame(0))) return;
+            frames++;
+            std::this_thread::sleep_for(std::chrono::microseconds(20));
+        }
+    });
+    const auto slow_end = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(300);
+    while (std::chrono::steady_clock::now() < slow_end) {
+        server->allow(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    const size_t stalled = frames;
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    EXPECT_GT(frames - stalled, 100);
+    stop = true;
+    task.join();
+}
+
 /// @brief it should stop at once when it closes during a backoff, and drop its queue
 /// without another Core open.
 TEST(ForwarderTest, DropsItsQueueWhenItStopsDuringABackoff) {
