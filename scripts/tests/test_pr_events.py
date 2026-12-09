@@ -195,13 +195,18 @@ class TestSupervisor:
     def test_an_event_reads_the_pr_past_the_cache_and_emits_the_change(
         self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
     ) -> None:
-        sup, reader, _, root = setup
+        sup, reader, clock, root = setup
         events = {"sub_old": ["com.github.pull_request.merge_conflict.v1"]}
         gh.state({"subs": [sub(1, "sub_old")], "events": events})
         Fleet("s1", root=root).add_prs([1])
         sup.step(0)  # reconcile and the first full poll
         reader.summary = {**open_pr(), "conflicts": True}
-        until(lambda: bool(lines(root, "s1")), lambda: sup.step(0.2))
+
+        def later() -> None:
+            clock.now += pr_watch.GAP
+            sup.step(0.2)
+
+        until(lambda: bool(lines(root, "s1")), later)
         [event] = lines(root, "s1")
         assert event["type"] == "conflict"
         assert ([1], 0) in reader.reads
@@ -289,7 +294,7 @@ class TestSupervisor:
         clock.now += pr_watch.RECONCILE
         sup.reconcile()
         assert 1 in sup.listeners
-        assert sup.fallback is None
+        assert sup.missing == set()
         assert lines(root, "s1")[-1]["detail"].startswith("events on")
 
     def test_one_pr_that_cannot_subscribe_skips_only_itself(
@@ -356,6 +361,7 @@ class TestSupervisor:
         sup.step(0)
         reader.summary = {**open_pr(), "conflicts": True, "stale": True}
         sup.pending.add(1)
+        clock.now += pr_watch.GAP
         sup.step(0)
         assert sup.retry == {1}
         reader.summary = {**open_pr(), "conflicts": True}
@@ -363,6 +369,54 @@ class TestSupervisor:
         sup.step(0)
         assert sup.retry == set()
         assert [e["type"] for e in lines(root, "s1")] == ["conflict"]
+
+    def test_a_burst_of_events_gives_one_read_per_gap(
+        self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
+    ) -> None:
+        sup, reader, clock, root = setup
+        Fleet("s1", root=root).add_prs([1])
+        sup.step(0)
+        sup._read_now({1})
+        reader.reads.clear()
+        for _ in range(5):
+            sup.pending.add(1)
+            clock.now += 1
+            sup.step(0)
+        assert reader.reads == []
+        clock.now += pr_watch.GAP
+        sup.step(0)
+        assert reader.reads.count(([1], 0)) == 1
+        assert sup.pending == set()
+
+    def test_a_number_with_no_pr_is_not_read_again(
+        self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
+    ) -> None:
+        sup, _, _, root = setup
+        Fleet("s1", root=root).add_prs([7])
+
+        def gone(numbers: list[int], _: float) -> list[dict[str, Any]]:
+            return [pr_board.error_row(n, "no such pull request") for n in numbers]
+
+        sup.watcher.read = gone
+        sup._read_now({7})
+        assert sup.retry == set()
+        assert sup.watcher.poll_logged({7}, 0) is True
+
+    def test_a_pr_that_loses_its_subscription_later_gets_its_own_line(
+        self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]
+    ) -> None:
+        sup, _, _, root = setup
+        gh.state({"subs": [], "refuse_urls": [f"{URL}1"]})
+        fleet = Fleet("s1", root=root)
+        fleet.add_prs([1, 2])
+        sup.reconcile()
+        gh.state({"subs": gh.subs(), "refuse_urls": [f"{URL}1", f"{URL}3"]})
+        fleet.add_prs([3])
+        sup.reconcile()
+        notes = [e["detail"] for e in lines(root, "s1")]
+        assert len(notes) == 2
+        assert notes[0].startswith("no event subscription for #1 (")
+        assert notes[1].startswith("no event subscription for #3 (")
 
     def test_a_failed_full_poll_runs_again_soon(
         self, gh: FakeGitHub, setup: tuple[Supervisor, Reader, Clock, Path]

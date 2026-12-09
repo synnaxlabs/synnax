@@ -25,9 +25,10 @@ closed one only by the full poll.
 GitHub events drive it: one `gh event listen --follow` per watched PR, on a
 subscription it reuses or makes, renews before the 24 hour expiry, and deletes when the
 PR leaves every fleet or closes. Each event, and each attach of a listener, reads that
-PR again, past the cache; a read that fails is tried again a minute later. A full poll
-every 15 minutes catches events lost in a reconnect. Every 3 minutes it reads the PRs
-in or on their way to the merge queue, which sends no event, and each PR with no
+PR again, past the cache, at most once per 30 seconds, so a burst of events gives one
+read. A read that fails is tried again a minute later; a number with no PR is not. A
+full poll every 15 minutes catches events lost in a reconnect. Every 3 minutes it reads
+the PRs in or on their way to the merge queue, which sends no event, and each PR with no
 subscription (the account limit, the preview off, a bad number). A `watch_mode` line in
 each events file says when a PR loses its subscription and when all have one again.
 
@@ -71,6 +72,11 @@ from agent.pr_board import (
 FULL_POLL = 900.0
 FALLBACK_POLL = 180.0
 RECONCILE = 60.0
+# A PR read past the cache is read again on an event only after GAP seconds, so a burst
+# of check suite events after a push gives one read, not one per suite.
+GAP = 30.0
+# The error of a number that names no pull request, which a retry cannot fix.
+GONE = "no such pull request"
 # A subscription that expires within RENEW seconds is replaced.
 RENEW = 3600.0
 # A PR whose subscription failed is tried again after at most RETRY seconds.
@@ -210,14 +216,14 @@ class Watcher:
             for name, seen, _, _ in watched:
                 self._save(name, seen)
             return 0
+        rows = self.read(numbers, max_age)
         # A stale summary or an error row comes while GitHub fails: no news.
         summaries = {
-            s["number"]: s
-            for s in self.read(numbers, max_age)
-            if not s.get("stale") and "error" not in s
+            s["number"]: s for s in rows if not s.get("stale") and "error" not in s
         }
-        self.unread = set(numbers) - set(summaries)
-        self.missed_all = self.unread == set(numbers)
+        gone = {s["number"] for s in rows if s.get("error") == GONE}
+        self.unread = set(numbers) - set(summaries) - gone
+        self.missed_all = bool(self.unread) and self.unread == set(numbers)
         count = 0
         for name, seen, read, _ in watched:
             lines = []
@@ -345,8 +351,10 @@ class Supervisor:
         self.retry: set[int] = set()
         self.retry_at = 0.0
         self.failed: dict[int, Failure] = {}
-        # Why some live PR has no listener; None while every one has.
-        self.fallback: str | None = None
+        # The live PRs with no listener, as the last `watch_mode` line named them.
+        self.missing: set[int] = set()
+        # When each PR was last read past the cache.
+        self.read_at: dict[int, float] = {}
         self.next_poll = 0.0
         self.next_fast_poll = 0.0
         self.next_reconcile = 0.0
@@ -366,8 +374,10 @@ class Supervisor:
             self._read_now(self.watcher.queued() | unheard)
             self.next_fast_poll = now + FALLBACK_POLL
         self._read(timeout)
-        due, self.pending = self.pending, set()
-        if self.retry and self.clock() >= self.retry_at:
+        now = self.clock()
+        due = {n for n in self.pending if now - self.read_at.get(n, -GAP) >= GAP}
+        self.pending -= due
+        if self.retry and now >= self.retry_at:
             due, self.retry = due | self.retry, set()
         self._read_now(due)
 
@@ -376,6 +386,8 @@ class Supervisor:
         later."""
         if not only:
             return
+        now = self.clock()
+        self.read_at.update(dict.fromkeys(only, now))
         ok = self.watcher.poll_logged(only, max_age=0)
         missed = only if not ok else self.watcher.unread & only
         if missed:
@@ -452,22 +464,21 @@ class Supervisor:
         self.failed[n] = Failure(" ".join(reason.split()), delay, now + delay, tries)
 
     def _mode(self, live: set[int]) -> None:
-        """Says in the events files when some live PR loses its listener, so it is
-        read every FALLBACK_POLL seconds, and when every PR has one again."""
-        missing = sorted(live - set(self.listeners))
-        if missing:
-            reasons = {self.failed[n].reason for n in missing if n in self.failed}
+        """Says in the events files when a live PR loses its listener, so it is read
+        every FALLBACK_POLL seconds, and when every PR has one again."""
+        missing = live - set(self.listeners)
+        new = sorted(missing - self.missing)
+        if new:
+            reasons = {self.failed[n].reason for n in new if n in self.failed}
             reason = "; ".join(sorted(reasons)) or "not started"
-            if self.fallback is None:
-                prs = ", ".join(f"#{n}" for n in missing)
-                self.watcher.notice(
-                    f"no event subscription for {prs} ({reason}); "
-                    "polling them every 3 minutes"
-                )
-            self.fallback = reason
-        elif self.fallback is not None:
-            self.fallback = None
+            prs = ", ".join(f"#{n}" for n in new)
+            self.watcher.notice(
+                f"no event subscription for {prs} ({reason}); "
+                "polling them every 3 minutes"
+            )
+        elif self.missing and not missing:
             self.watcher.notice("events on for every PR; full poll every 15 minutes")
+        self.missing = missing
 
     def _start(self, n: int, sub: str, expires: float) -> None:
         proc = pr_events.listen(sub)
