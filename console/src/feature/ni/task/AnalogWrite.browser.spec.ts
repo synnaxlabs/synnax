@@ -110,6 +110,26 @@ describe("AnalogWrite", () => {
     expect(screen.getByRole("textbox", { name: "Maximum value" })).toBeTruthy();
   });
 
+  it("should set the range from a range of the device", async () => {
+    const hardware = createHardware();
+    hardware.aoVoltageRanges = [
+      { lower: -10, upper: 10 },
+      { lower: 0, upper: 5 },
+    ];
+    const dev = await createNIDevice(client, { properties: { hardware } });
+    await renderAnalogWrite(
+      createConfig(
+        [createChannel("ao_voltage", 0, { range: { lower: -10, upper: 10 } })],
+        dev.key,
+      ),
+    );
+    fireEvent.click(await findChannelListItem("cmd_ao_voltage_0"));
+    await selectFromDropdown("±10 V", "0 to 5 V");
+    const min = screen.getByLabelText<HTMLInputElement>("Minimum value");
+    await waitFor(() => expect(min.value).toBe("0"));
+    expect(screen.getByLabelText<HTMLInputElement>("Maximum value").value).toBe("5");
+  });
+
   it("should switch the function generator wave type when a wave button is clicked", async () => {
     await renderAnalogWrite(createConfig([createChannel("ao_func_gen", 0)]));
     fireEvent.click(await findChannelListItem("0"));

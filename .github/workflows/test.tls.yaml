@@ -50,17 +50,17 @@ jobs:
       # The uv-managed Python is a standalone build, which can lack the system roots.
       UV_PYTHON_PREFERENCE: only-managed
       UV_LOCKED: 1
-      # Connects to the Core and opens a stream. SECURE and CA_CERT set the arguments.
+      # Connects to the Core and opens a stream. INSECURE and CA_CERT set the arguments.
       CONNECT_PY: |
         import os
         import synnax as sy
-        secure = os.environ.get("SECURE")
+        insecure = os.environ.get("INSECURE")
         client = sy.Synnax(
             host="localhost",
             port=9090,
             username="synnax",
             password="seldon",
-            secure=None if secure is None else secure == "true",
+            insecure=None if insecure is None else insecure == "true",
             ca_cert=os.environ.get("CA_CERT"),
         )
         channel = client.channels.retrieve(limit=1)[0]
@@ -162,11 +162,11 @@ jobs:
 
       - name: Test the Python client with ca_cert
         working-directory: client/py
-        run: SECURE=true CA_CERT="$CA" uv run python -c "$CONNECT_PY"
+        run: INSECURE=false CA_CERT="$CA" uv run python -c "$CONNECT_PY"
 
-      - name: Test the Python client with SYNNAX_CA_CERT
+      - name: Test the Python client with SYNNAX_CLIENT_CA_CERT
         working-directory: client/py
-        run: SYNNAX_CA_CERT="$CA" uv run python -c "$CONNECT_PY"
+        run: SYNNAX_CLIENT_CA_CERT="$CA" uv run python -c "$CONNECT_PY"
 
       - name: Test the TypeScript client with caCert
         working-directory: client/ts
@@ -176,7 +176,7 @@ jobs:
 
       - name: Test that the clients reject the CA without ca_cert
         env:
-          SECURE: true
+          INSECURE: false
           SYNNAX_TEST_SECURE: true
         run: |
           # Fails unless the command fails on the certificate.
@@ -195,6 +195,71 @@ jobs:
           }
           rejects Python client/py uv run python -c "$CONNECT_PY"
           rejects TypeScript client/ts node smoke/smoke.mjs
+
+      - name: Install the CA in the Linux store
+        if: runner.os == 'Linux'
+        # The Core writes the CA as 0600. Through the hashed link in /etc/ssl/certs, a
+        # client that does not run as root must be able to read it.
+        run: |
+          sudo install -m 0644 "$CA" /usr/local/share/ca-certificates/synnax-test-ca.crt
+          sudo update-ca-certificates
+
+      - name: Install the CA in the macOS Keychain
+        if: runner.os == 'macOS'
+        run: |
+          sudo security add-trusted-cert -d -r trustRoot \
+            -k /Library/Keychains/System.keychain "$CA"
+
+      - name: Install the CA in the Windows store
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Import-Certificate -FilePath $env:CA `
+            -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+
+      - name: Test the Python client with the OS store
+        working-directory: client/py
+        env:
+          INSECURE: false
+        run: uv run python -c "$CONNECT_PY"
+
+      # The python.org installer adds no CA certificates to Python's OpenSSL until
+      # "Install Certificates" runs.
+      - name: Install the python.org Python
+        if: runner.os == 'macOS'
+        run: |
+          versions=$(curl -fsS https://www.python.org/ftp/python/ |
+            grep -oE 'href="3\.14\.[0-9]+/"' | grep -oE '3\.14\.[0-9]+' |
+            sort -t . -k 3 -n -r)
+          for v in $versions; do
+            if curl --fail --silent --location --output "$RUNNER_TEMP/python.pkg" \
+              "https://www.python.org/ftp/python/$v/python-$v-macos11.pkg"; then
+              break
+            fi
+          done
+          sudo installer -pkg "$RUNNER_TEMP/python.pkg" -target /
+          python=/Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14
+          # The runner image ran "Install Certificates" before, so the upgrade keeps the
+          # CA file and folder it made. Remove them to test a Python with no roots.
+          unset SSL_CERT_FILE SSL_CERT_DIR
+          paths=$("$python" -c 'import ssl; p = ssl.get_default_verify_paths()
+          print(p.openssl_cafile, p.openssl_capath)')
+          read -r cafile capath <<< "$paths"
+          sudo rm -rf "$cafile" "$capath"
+          "$python" -c 'import ssl; p = ssl.get_default_verify_paths()
+          assert not p.cafile and not p.capath, p'
+          echo "PYTHON_ORG=$python" >> "$GITHUB_ENV"
+
+      - name: Test the python.org Python with the OS store
+        if: runner.os == 'macOS'
+        working-directory: client/py
+        env:
+          INSECURE: false
+          UV_PYTHON_PREFERENCE: only-system
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/python-org
+        run: |
+          unset SSL_CERT_FILE SSL_CERT_DIR
+          UV_PYTHON="$PYTHON_ORG" uv run python -c "$CONNECT_PY"
 
       - name: Show the Core log
         if: failure()

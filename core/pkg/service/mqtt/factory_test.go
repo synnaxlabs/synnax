@@ -29,6 +29,23 @@ var _ = Describe("Factory", func() {
 			})).Error().To(MatchError("device: must be non-nil"))
 		})
 
+		It("Should default the operation timeout to 10 seconds", func() {
+			Expect(mqtt.DefaultFactoryConfig.OperationTimeout).
+				To(Equal(10 * time.Second))
+		})
+
+		It("Should reject a negative operation timeout", func() {
+			Expect(mqtt.OpenFactory(mqtt.FactoryConfig{
+				Device:  deviceSvc,
+				Channel: channelSvc,
+				Framer:  framerSvc,
+				DB:      db, Status: statusSvc, ICD: icdSvc,
+				OperationTimeout: -time.Second,
+			})).Error().To(MatchError(ContainSubstring(
+				"operation_timeout: must be positive",
+			)))
+		})
+
 		It("Should reject a configuration with no ICD service", func() {
 			Expect(mqtt.OpenFactory(mqtt.FactoryConfig{
 				Device:  deviceSvc,
