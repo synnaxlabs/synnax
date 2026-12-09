@@ -158,11 +158,8 @@ func (e *Entries[K, E]) ensureCap(n int) {
 // isPointer reports whether E is a pointer type.
 func isPointer[E any]() bool { return reflect.TypeFor[E]().Kind() == reflect.Pointer }
 
-// isNil reports whether e is a nil pointer.
+// isNil reports whether e, of a pointer type E, is nil.
 func isNil[E any](e E) bool {
-	if !isPointer[E]() {
-		return false
-	}
 	var zero E
 	return any(e) == any(zero)
 }

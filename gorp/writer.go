@@ -109,10 +109,11 @@ func (w *Writer[K, E]) Set(ctx context.Context, entries ...E) error {
 	if w.err != nil {
 		return w.err
 	}
+	pointer := isPointer[E]()
 	return inTx(ctx, w.tx, func(tx Tx) error {
 		bound := w.bind(tx)
 		for i, entry := range entries {
-			if isNil(entry) {
+			if pointer && isNil(entry) {
 				return errors.Wrapf(
 					validate.ErrValidation,
 					"[gorp] - %s entry %d is nil",

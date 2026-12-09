@@ -69,7 +69,10 @@ type forms[T any] interface {
 // keepsStoredNames writes value entries of T, opens a table of *T with the same
 // migration, and checks that the table reads the entries under the name of T without
 // running the migration again.
-func keepsStoredNames[T any, P forms[T]](ctx context.Context, newEntry func(int32) T) {
+func keepsStoredNames[T gorp.Entry[int32], P forms[T]](
+	ctx context.Context,
+	newEntry func(int32) T,
+) {
 	GinkgoHelper()
 	db := DeferClose(OpenGorpMsgpackDB())
 	StartRun(db.Run)
@@ -266,7 +269,7 @@ var _ = Describe("Pointer entries", func() {
 					gorp.EntryChange[int32, *pointerEntry]{
 						Key:   4,
 						Value: &pointerEntry{ID: 4, Name: "c"},
-						Kind:  gorp.ChangeSet,
+						Kind:  gorp.ChangeCreate,
 					},
 					gorp.EntryChange[int32, *pointerEntry]{
 						Key:  4,
@@ -279,10 +282,10 @@ var _ = Describe("Pointer entries", func() {
 		It("Should refuse a nil entry and name its index", func(ctx SpecContext) {
 			Expect(table.NewCreate().
 				Entries(&[]*pointerEntry{{ID: 4}, nil}).
-				Exec(ctx, db)).To(MatchError(SatisfyAll(
+				Exec(ctx, db)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("entry 1 is nil")),
-			)))
+			))
 			Expect(table.NewRetrieve().
 				Where(gorp.MatchKeys[int32, *pointerEntry](4)).
 				Exists(ctx, db)).To(BeFalse())
