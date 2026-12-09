@@ -364,7 +364,7 @@ func (w *Writer) RestartAtUnless(
 		if dw.Len() == 0 && !start.IsZero() {
 			w.domainStart = start
 		}
-		a, err = w.writeHeld(dw, series, a, last, aligned)
+		a, err = w.writeLocked(dw, series, a, last, aligned)
 		return err
 	})
 	if err != nil || skipped {
@@ -396,7 +396,7 @@ func (w *Writer) write(
 	skip func(channel.Key) bool,
 ) (telem.Alignment, bool, error) {
 	skipped, err := w.useUnless(series, skip, func(dw *sharedWriter) (err error) {
-		a, err = w.writeHeld(dw, series, a, last, p)
+		a, err = w.writeLocked(dw, series, a, last, p)
 		return err
 	})
 	if err != nil || skipped {
@@ -437,9 +437,9 @@ func (w *Writer) pastGap(dw *sharedWriter, a telem.Alignment) bool {
 	return !*w.cfg.Unstored && dw.Len() > 0 && a != dw.loadAlignment()
 }
 
-// writeHeld writes series to dw as write does, with the claim's lock held, and returns
-// the alignment of the first sample written.
-func (w *Writer) writeHeld(
+// writeLocked is write for a caller that holds the claim's lock. It returns the
+// alignment of the first sample written.
+func (w *Writer) writeLocked(
 	dw *sharedWriter,
 	series telem.Series,
 	a telem.Alignment,

@@ -1238,43 +1238,47 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					)
 					Describe("Restart at an alignment", func() {
 						b := telem.NewAlignment(4, 0)
-						// values returns the committed values of the data channel in
-						// tr.
+						// values returns the committed data values in tr.
 						values := func(ctx SpecContext, tr telem.TimeRange) []int64 {
 							GinkgoHelper()
-							i := MustSucceed(dataDB.OpenIterator(
-								unary.IteratorConfig{Bounds: tr},
-							))
+							f := MustSucceed(ReadUnary(ctx, dataDB, tr))
 							var out []int64
-							ok := i.SeekFirst(ctx)
-							for ok = ok && i.Next(ctx, telem.TimeSpanMax); ok; ok = i.Next(
-								ctx,
-								telem.TimeSpanMax,
-							) {
-								for s := range i.Value().Series() {
-									out = append(out, s.Unmarshal[int64]()...)
-								}
+							for s := range f.Series() {
+								out = append(out, s.Unmarshal[int64]()...)
 							}
-							Expect(i.Close()).To(Succeed())
 							return out
 						}
-						Specify("Past a gap", func(ctx SpecContext) {
-							Expect(MustSucceed2(w2.RestartAtUnless(
-								ctx,
+						DescribeTable(
+							"Past a gap",
+							func(ctx SpecContext, start, preset telem.TimeStamp) {
+								w2.SetDomainStart(preset)
+								Expect(MustSucceed2(w2.RestartAtUnless(
+									ctx,
+									start,
+									telem.NewSeries([]int64{0}),
+									b,
+									0,
+									nil,
+								))).To(Equal(b))
+								Expect(
+									MustSucceed(w2.Commit(ctx)),
+								).To(Equal(11*telem.SecondTS + 1))
+								Expect(values(ctx, telem.NewRangeSeconds(11, 12))).
+									To(Equal([]int64{0}))
+								Expect(values(ctx, telem.NewRangeSeconds(13, 16))).
+									To(Equal([]int64{3, 4}))
+							},
+							Entry(
+								"at the start it is given",
+								11*telem.SecondTS,
 								10*telem.SecondTS,
-								telem.NewSeries([]int64{0}),
-								b,
-								0,
-								nil,
-							))).To(Equal(b))
-							Expect(
-								MustSucceed(w2.Commit(ctx)),
-							).To(Equal(10*telem.SecondTS + 1))
-							Expect(values(ctx, telem.NewRangeSeconds(10, 11))).
-								To(Equal([]int64{0}))
-							Expect(values(ctx, telem.NewRangeSeconds(13, 16))).
-								To(Equal([]int64{3, 4}))
-						})
+							),
+							Entry(
+								"at the start of SetDomainStart for a zero start",
+								telem.TimeStamp(0),
+								11*telem.SecondTS,
+							),
+						)
 						Specify("At the next position of the domain",
 							func(ctx SpecContext) {
 								Expect(MustSucceed2(w2.RestartAtUnless(
@@ -1318,23 +1322,33 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								Expect(values(ctx, telem.TimeRangeMax)).To(BeEmpty())
 							},
 						)
-						Specify("Skipped", func(ctx SpecContext) {
-							at, skipped := MustSucceed2(w2.RestartAtUnless(
-								ctx,
-								10*telem.SecondTS,
-								telem.NewSeries([]int64{0}),
-								b,
-								0,
-								func(channel.Key) bool { return true },
-							))
-							Expect(at).To(BeZero())
-							Expect(skipped).To(BeTrue())
-							Expect(
-								MustSucceed(w1.Commit(ctx)),
-							).To(Equal(14*telem.SecondTS + 1))
-							Expect(values(ctx, telem.TimeRangeMax)).
-								To(Equal([]int64{3, 4}))
-						})
+						DescribeTable(
+							"Skipped",
+							func(ctx SpecContext, firstHeld int) {
+								asked := 0
+								skip := func(channel.Key) bool {
+									asked++
+									return asked >= firstHeld
+								}
+								at, skipped := MustSucceed2(w2.RestartAtUnless(
+									ctx,
+									10*telem.SecondTS,
+									telem.NewSeries([]int64{0}),
+									b,
+									0,
+									skip,
+								))
+								Expect(at).To(BeZero())
+								Expect(skipped).To(BeTrue())
+								Expect(
+									MustSucceed(w1.Commit(ctx)),
+								).To(Equal(14*telem.SecondTS + 1))
+								Expect(values(ctx, telem.TimeRangeMax)).
+									To(Equal([]int64{3, 4}))
+							},
+							Entry("before the claim's lock", 1),
+							Entry("under the claim's lock", 2),
+						)
 					})
 					Specify("Index held commit after the writer's own commit",
 						func(ctx SpecContext) {
