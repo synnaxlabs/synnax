@@ -280,7 +280,7 @@ const reduceCreateWindow = (
     s.windows[existingLabel].visible = true;
     s.windows[existingLabel].focusCount += 1;
     s.windows[existingLabel].minimized = false;
-    s.windows[existingLabel].position = payload.position;
+    if (payload.position != null) s.windows[existingLabel].position = payload.position;
     groupEnd(s.config.debug);
     return;
   }

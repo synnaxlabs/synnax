@@ -182,6 +182,17 @@ describe("createWindow", () => {
     });
   });
 
+  it("should keep the position of an existing window that it focuses", () => {
+    let s = noPrerender;
+    s = reducer(s, createWindow({ key: "a", label: "la", prerenderLabel: "pa" }));
+    s = reducer(
+      s,
+      setWindowPosition({ key: "a", label: "la", position: { x: 5, y: 6 } }),
+    );
+    s = reducer(s, createWindow({ key: "a", label: "lx", prerenderLabel: "px" }));
+    expect(s.windows.la.position).toEqual({ x: 5, y: 6 });
+  });
+
   it("should not consume an ordinal when focusing an existing window", () => {
     let s = noPrerender;
     s = reducer(s, createWindow({ key: "a", label: "la", prerenderLabel: "pa" }));
