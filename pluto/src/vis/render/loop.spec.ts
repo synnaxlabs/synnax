@@ -13,6 +13,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
 
+// noClip stands in for the clip of a render context, for specs that do not check it.
+const noClip = (): (() => void) => () => {};
+
 const REGION = box.construct(0, 0, 100, 100);
 const MOVED = box.construct(50, 0, 100, 100);
 
@@ -21,7 +24,13 @@ const create = () => {
   const clear = vi.fn<(region: box.Box, canvases: render.CanvasVariant[]) => void>();
   const present = vi.fn<(drawn: Set<render.CanvasVariant>) => void>();
   const handleError = vi.fn();
-  const loop = new render.Loop({ afterRender, clear, present, handleError });
+  const loop = new render.Loop({
+    clip: noClip,
+    afterRender,
+    clear,
+    present,
+    handleError,
+  });
   return { loop, afterRender, clear, present, handleError };
 };
 
@@ -97,7 +106,12 @@ describe("Loop", () => {
       const afterRender = vi.fn(() => {
         if (diagram.render.mock.calls.length === 0) loop?.set(diagram);
       });
-      loop = new render.Loop({ afterRender, clear: vi.fn(), handleError: vi.fn() });
+      loop = new render.Loop({
+        clip: noClip,
+        afterRender,
+        clear: vi.fn(),
+        handleError: vi.fn(),
+      });
       loop.set(request("plot", ["gl"]));
       vi.advanceTimersToNextFrame();
       expect(diagram.render).not.toHaveBeenCalled();
@@ -156,7 +170,12 @@ describe("Loop", () => {
 
     it("should run one frame with no request on a wake", () => {
       const present = vi.fn();
-      const loop = new render.Loop({ present, clear: vi.fn(), handleError: vi.fn() });
+      const loop = new render.Loop({
+        clip: noClip,
+        present,
+        clear: vi.fn(),
+        handleError: vi.fn(),
+      });
       loop.wake();
       loop.wake();
       vi.advanceTimersToNextFrame();
@@ -633,6 +652,7 @@ describe("Loop", () => {
         vi.fn<(region: box.Box, canvases: render.CanvasVariant[]) => void>();
       const present = vi.fn<(drawn: Set<render.CanvasVariant>) => void>();
       const loop = new render.Loop({
+        clip: noClip,
         handleError: vi.fn(),
         clear,
         present,
@@ -908,7 +928,13 @@ describe("Loop", () => {
       const stats = new render.Stats();
       let t = 0;
       const now = vi.fn(() => times.shift() ?? t++);
-      const loop = new render.Loop({ handleError: vi.fn(), clear, stats, now });
+      const loop = new render.Loop({
+        clip: noClip,
+        handleError: vi.fn(),
+        clear,
+        stats,
+        now,
+      });
       return { loop, stats, now };
     };
 
@@ -1086,6 +1112,7 @@ describe("Loop", () => {
       const stats = new render.Stats();
       let t = 0;
       const loop = new render.Loop({
+        clip: noClip,
         handleError: vi.fn(),
         clear: vi.fn(),
         stats,
@@ -1119,6 +1146,154 @@ describe("Loop", () => {
       const { frames, requests } = stats.read();
       expect(frames).toHaveLength(600);
       expect(requests.plot.renders).toBe(601);
+    });
+  });
+
+  describe("damage", () => {
+    const DAMAGE = box.construct(10, 10, 20, 20);
+
+    const setup = () => {
+      const clear =
+        vi.fn<(region: box.Box, canvases: render.CanvasVariant[]) => void>();
+      const clip = vi.fn<
+        (boxes: box.Box[], canvases: render.CanvasVariant[]) => () => void
+      >(() => () => {});
+      const handleError = vi.fn();
+      const loop = new render.Loop({ clear, clip, handleError });
+      return { loop, clear, clip, handleError };
+    };
+
+    // damaged returns a request whose damage is boxes, drawn once so that its next
+    // frame takes its damage.
+    const damaged = (
+      loop: render.Loop,
+      boxes: () => box.Box[],
+      region: box.Box = REGION,
+      overscan?: xy.XY,
+    ) => {
+      const req = { ...request("diagram", ["upper2d"], region), overscan };
+      loop.set({ ...req, damage: boxes });
+      vi.advanceTimersToNextFrame();
+      req.render.mockClear();
+      return req;
+    };
+
+    it("should clear and draw the whole region the first time a key draws", () => {
+      const { loop, clear } = setup();
+      const req = request("diagram", ["upper2d"]);
+      loop.set({ ...req, damage: () => [DAMAGE] });
+      vi.advanceTimersToNextFrame();
+      expect(clear.mock.calls).toEqual([[REGION, ["upper2d"]]]);
+      expect(req.render).toHaveBeenCalledWith([REGION]);
+    });
+
+    it("should take the damage even when it draws the whole region", () => {
+      const { loop } = setup();
+      const damage = vi.fn(() => [DAMAGE]);
+      loop.set({ ...request("diagram", ["upper2d"]), damage });
+      vi.advanceTimersToNextFrame();
+      expect(damage).toHaveBeenCalledOnce();
+    });
+
+    it("should clear and draw only the damage once the key has drawn", () => {
+      const { loop, clear, clip } = setup();
+      const req = damaged(loop, () => [DAMAGE]);
+      clear.mockClear();
+      loop.set({ ...req, damage: () => [DAMAGE] });
+      vi.advanceTimersToNextFrame();
+      expect(clear.mock.calls).toEqual([[DAMAGE, ["upper2d"]]]);
+      expect(clip).toHaveBeenLastCalledWith([DAMAGE], ["upper2d"]);
+      expect(req.render).toHaveBeenCalledWith([DAMAGE]);
+    });
+
+    it("should read the damage in the frame that draws the request", () => {
+      const { loop } = setup();
+      let boxes = [box.construct(0, 0, 5, 5)];
+      const req = damaged(loop, () => boxes);
+      loop.set({ ...req, damage: () => boxes });
+      boxes = [DAMAGE];
+      vi.advanceTimersToNextFrame();
+      expect(req.render).toHaveBeenCalledWith([DAMAGE]);
+    });
+
+    it("should clear the damage in the overscan, and draw it only in the region", () => {
+      const { loop, clear } = setup();
+      const overscan = xy.construct(5);
+      const corner = box.construct(90, 90, 30, 30);
+      const req = damaged(loop, () => [corner], REGION, overscan);
+      clear.mockClear();
+      loop.set({ ...req, overscan, damage: () => [corner] });
+      vi.advanceTimersToNextFrame();
+      expect(clear.mock.calls).toEqual([[box.construct(90, 90, 15, 15), ["upper2d"]]]);
+      expect(req.render).toHaveBeenCalledWith([box.construct(90, 90, 10, 10)]);
+    });
+
+    it.each<[string, box.Box[]]>([
+      ["no boxes", []],
+      ["boxes outside the region", [box.construct(200, 200, 10, 10)]],
+    ])("should clear and draw nothing for %s", (_, boxes) => {
+      const { loop, clear, clip } = setup();
+      const req = damaged(loop, () => boxes);
+      clear.mockClear();
+      clip.mockClear();
+      loop.set({ ...req, damage: () => boxes });
+      vi.advanceTimersToNextFrame();
+      expect(clear).not.toHaveBeenCalled();
+      expect(clip).not.toHaveBeenCalled();
+      expect(req.render).not.toHaveBeenCalled();
+    });
+
+    it("should clear and draw the whole region when the key moved", () => {
+      const { loop } = setup();
+      const req = damaged(loop, () => [DAMAGE]);
+      loop.set({ ...req, region: MOVED, damage: () => [DAMAGE] });
+      vi.advanceTimersToNextFrame();
+      expect(req.render).toHaveBeenCalledWith([MOVED]);
+    });
+
+    it("should draw the whole region of a key that a removed key drew over", () => {
+      const { loop } = setup();
+      loop.set(request("hidden", ["upper2d"], DAMAGE));
+      const req = damaged(loop, () => []);
+      loop.remove("hidden");
+      vi.advanceTimersToNextFrame();
+      expect(req.render).toHaveBeenCalledWith([REGION]);
+    });
+
+    it("should draw the whole region and report the error when the damage throws", () => {
+      const { loop, handleError } = setup();
+      const req = damaged(loop, () => [DAMAGE]);
+      const err = new Error("no damage");
+      loop.set({
+        ...req,
+        damage: () => {
+          throw err;
+        },
+      });
+      vi.advanceTimersToNextFrame();
+      expect(req.render).toHaveBeenCalledWith([REGION]);
+      expect(handleError).toHaveBeenCalledWith(
+        err,
+        "Failed to find the damage of a render",
+      );
+    });
+
+    it("should clip each render to its damage, and remove the clip after it throws", () => {
+      const { loop, clip, handleError } = setup();
+      const req = damaged(loop, () => [DAMAGE]);
+      const order: string[] = [];
+      clip.mockImplementation(() => {
+        order.push("clip");
+        return () => order.push("unclip");
+      });
+      req.render.mockImplementation(() => {
+        order.push("render");
+        throw new Error("render failed");
+      });
+      loop.set({ ...req, damage: () => [DAMAGE] });
+      vi.advanceTimersToNextFrame();
+      expect(order).toEqual(["clip", "render", "unclip"]);
+      expect(handleError).toHaveBeenCalledWith(expect.any(Error), "Failed to render");
     });
   });
 });

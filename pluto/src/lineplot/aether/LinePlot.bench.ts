@@ -43,11 +43,6 @@ const FRAME = TimeSpan.milliseconds(16);
 const CONTAINER = box.construct(0, 0, 1000, 500);
 const LINE_COUNTS = [1, 10, 50];
 
-interface LoopEntry {
-  key?: string;
-  render?: () => unknown;
-}
-
 interface Plot {
   core: SyntheticCore;
   setViewport: (viewport: box.Box) => void;
@@ -92,13 +87,12 @@ const mount = async (
     viewport,
   });
   const entry = recorder.loopCalls
-    .map((call) => call.args[0] as LoopEntry)
-    .findLast((e) => e.key?.startsWith(lineplot.LinePlot.TYPE) ?? false);
-  if (entry?.render == null) throw new Error("plot did not request a render");
-  const { render } = entry;
+    .map((call) => call.args[0])
+    .findLast((e) => e.key.startsWith(lineplot.LinePlot.TYPE));
+  if (entry == null) throw new Error("plot did not request a render");
   const frame = (): void => {
     recorder.clear();
-    render();
+    entry.render([entry.region]);
   };
   await plot.settle(frame);
   const drawn = recorder.gl.calls.filter((c) => c.op === "drawArraysInstanced").length;

@@ -31,15 +31,19 @@ interface LayoutContext extends render.LayoutContext {
 
 // A cell lays out only while its box, in the table's unscrolled coordinates, meets the
 // visible part of the table, so a cell off screen measures no text.
-type Cell = render.Element<LayoutContext, unknown, unknown> & { readonly box: box.Box };
+type Cell = render.KeyedElement<LayoutContext, render.BoxedLayout | null> & {
+  readonly box: box.Box;
+};
 
 const isCell = (c: aether.Component): c is aether.Component & Cell =>
-  render.isElement<LayoutContext, aether.Component>(c) && "box" in c;
+  render.isElement<LayoutContext, aether.Component, render.BoxedLayout | null>(c) &&
+  "box" in c;
 
 interface InternalState {
   renderCtx: render.Context;
   handleError: status.ErrorHandler;
   stopListeningRestore?: destructor.Destructor;
+  damage: render.Damage<LayoutContext, render.BoxedLayout | null>;
 }
 
 const CANVASES: render.CanvasVariant[] = ["upper2d", "lower2d"];
@@ -55,11 +59,16 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState> {
     const { internal: i } = this;
     i.renderCtx = render.Context.use(ctx);
     i.handleError = status.useErrorHandler(ctx);
+    // The region, the scroll, or the hidden cells can change, which moves every cell.
+    i.damage ??= new render.Damage();
+    i.damage.mark();
     i.stopListeningRestore?.();
     i.stopListeningRestore = i.renderCtx.on2DRestore(() => {
+      i.damage.mark();
       if (this.state.visible) this.requestRender("layout");
     });
-    render.control(ctx, (reason) => {
+    render.control(ctx, (reason, key) => {
+      i.damage.mark(key);
       if (!this.state.visible) return;
       this.requestRender(reason);
     });
@@ -79,52 +88,51 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState> {
     return `${Table.TYPE}-${this.key}`;
   }
 
-  render(): void {
-    if (this.deleted || !this.state.visible) return;
-    const { renderCtx, handleError } = this.internal;
-    const viewportScale = scale.XY.translate(
-      xy.sub(box.topLeft(this.state.region), this.state.scroll),
-    );
-    const clearScissor = renderCtx.scissor(
-      this.state.region,
-      xy.construct(this.state.clearOverScan),
-      CANVASES,
-    );
+  private get layoutContext(): LayoutContext {
+    return {
+      region: this.state.region,
+      canvases: CANVASES,
+      pointer: null,
+      viewportScale: scale.XY.translate(
+        xy.sub(box.topLeft(this.state.region), this.state.scroll),
+      ),
+    };
+  }
 
+  private get cells(): Cell[] {
     const visible = box.construct(this.state.scroll, box.dims(this.state.region));
     const hidden = new Set(this.state.hidden);
     const shown = (c: aether.Component): c is aether.Component & Cell =>
       isCell(c) &&
       !hidden.has(c.key) &&
       !box.areaIsZero(box.intersection(c.box, visible));
-    try {
-      const ctx: LayoutContext = {
-        region: this.state.region,
-        canvases: CANVASES,
-        pointer: null,
-        viewportScale,
-      };
-      const errors = render.drawElements(
-        PASSES,
-        this.children.filter(shown),
-        ctx,
-        renderCtx,
-      );
-      if (errors.length > 0) handleError(errors[0], "Failed to render table");
-    } finally {
-      clearScissor();
-    }
+    return this.children.filter(shown);
+  }
+
+  /** Draws each shown cell that meets damage, by default the region of the table. */
+  render(damage: readonly box.Box[] = [box.construct(this.state.region)]): void {
+    if (this.deleted || !this.state.visible) return;
+    const { renderCtx, handleError } = this.internal;
+    const errors = this.internal.damage.draw(
+      PASSES,
+      this.cells,
+      this.layoutContext,
+      damage,
+      renderCtx,
+    );
+    if (errors.length > 0) handleError(errors[0], "Failed to render table");
   }
 
   private requestRender(reason: render.RenderReason): void {
-    const { renderCtx } = this.internal;
+    const { renderCtx, damage } = this.internal;
     renderCtx.loop.set({
       key: this.renderKey,
-      render: this.render.bind(this),
+      render: (d) => this.render(d),
       priority: render.priorityOf(reason),
       canvases: CANVASES,
       region: box.construct(this.state.region),
       overscan: xy.construct(this.state.clearOverScan),
+      damage: () => damage.collect(this.cells, this.layoutContext, renderCtx.dpr),
       reason,
     });
   }

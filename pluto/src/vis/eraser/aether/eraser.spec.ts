@@ -41,7 +41,7 @@ describe("Eraser", () => {
   it("should draw nothing", () => {
     const { recorder } = mount(true);
     recorder.clear();
-    recorder.loopCalls.forEach((c) => c.args[0].render());
+    recorder.loopCalls.forEach(({ args: [req] }) => req.render([req.region]));
     expect(recorder.upper2d.calls).toEqual([]);
     expect(recorder.lower2d.calls).toEqual([]);
     expect(recorder.gl.calls).toEqual([]);

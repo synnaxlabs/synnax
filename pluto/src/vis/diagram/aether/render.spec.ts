@@ -75,15 +75,42 @@ describe("diagram render counts", () => {
     vi.useRealTimers();
   });
 
-  it("should draw every value in one frame when one value changes", () => {
+  it("should draw only the changed value when one value changes", () => {
     const m = mount();
     m.sources[0].setValue("1");
     m.frame();
     const { frames, requests } = m.stats();
     expect(frames).toHaveLength(1);
-    expect(requests[KEY]).toMatchObject({ renders: 1, text: VALUES });
+    expect(requests[KEY]).toMatchObject({ renders: 1, text: 1 });
     // Each value is one glyph, which the text atlas copies onto the canvas.
+    expect(countGlyphs(m.recorder.upper2d.calls)).toBe(1);
+  });
+
+  it("should draw every value when the diagram pans", () => {
+    const m = mount();
+    m.stack.driver.update([...m.path, "diagram"], diagram.Diagram.TYPE, {
+      ...STATE,
+      position: { x: 10, y: 0 },
+    });
+    m.frame();
+    expect(m.stats().requests[KEY]).toMatchObject({ renders: 1, text: VALUES });
     expect(countGlyphs(m.recorder.upper2d.calls)).toBe(VALUES);
+  });
+
+  it("should clear the box of a deleted value and draw no other value", () => {
+    const m = mount();
+    m.stack.driver.delete([...m.path, "diagram", "value-0"]);
+    m.frame();
+    expect(m.stats().requests[KEY]).toMatchObject({ renders: 1, text: 0 });
+    expect(countGlyphs(m.recorder.upper2d.calls)).toBe(0);
+    const clears = m.recorder.upper2d.calls
+      .filter((c) => c.op === "clearRect")
+      .map(({ args }) => {
+        const [x, y, width, height] = args as number[];
+        return box.construct(x, y, width, height);
+      });
+    expect(clears).toHaveLength(1);
+    expect(box.contains(box.construct(0, 0, 80, 20), clears[0])).toBe(true);
   });
 
   it("should draw every value again when the 2D canvases restore", () => {

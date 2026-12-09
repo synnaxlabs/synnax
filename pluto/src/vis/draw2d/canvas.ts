@@ -143,6 +143,54 @@ export interface TextProps extends Pick<FillTextOptions, "useAtlas"> {
   fade?: { width: number; length: number };
 }
 
+interface Placement {
+  x: number;
+  y: number;
+  align: CanvasTextAlign;
+  baseline: CanvasTextBaseline;
+  useAtlas: boolean;
+  fade: TextFade | null;
+}
+
+// place returns where and how Canvas.text draws the text of props.
+const place = (
+  texts: text.Service,
+  {
+    text: value,
+    position,
+    font,
+    justify = "left",
+    align = "top",
+    useAtlas = false,
+    fade,
+  }: Omit<TextProps, "color">,
+): Placement => {
+  const centered = align === "center";
+  let { y } = position;
+  if (centered) y += texts.capHeight(font) / 2;
+  const fades = fade != null && texts.dimensions(value, font).width > fade.width;
+  return {
+    x: position.x,
+    y,
+    align: justify,
+    baseline: centered ? "alphabetic" : align,
+    useAtlas: !fades && useAtlas,
+    fade: fades ? { end: fade.width, width: fade.length } : null,
+  };
+};
+
+/**
+ * @returns a box that holds every pixel that {@link Canvas.text} draws for props, in
+ * the units that the text draws in.
+ */
+export const textBox = (
+  texts: text.Service,
+  props: Omit<TextProps, "color">,
+): box.Box => {
+  const { x, y, align, baseline, useAtlas } = place(texts, props);
+  return texts.box(props.text, props.font, { x, y }, { align, baseline, useAtlas });
+};
+
 /**
  * Draws on one 2D canvas, in CSS pixels or in the units of a transform set with
  * {@link Canvas.setTransform}. It skips style writes that change nothing, and draws
@@ -447,6 +495,19 @@ export class Canvas {
     return () => this.restore();
   }
 
+  /** Draws only inside boxes until the returned destructor runs. */
+  clip(boxes: readonly box.Box[]): destructor.Destructor {
+    const p = new Path2D();
+    boxes.forEach((b) => {
+      const { x, y } = box.topLeft(b);
+      const { width, height } = box.dims(b);
+      p.rect(x, y, width, height);
+    });
+    this.save();
+    this.ctx.clip(p);
+    return () => this.restore();
+  }
+
   line({ stroke, lineWidth, lineDash, start, end }: LineProps): void {
     this.strokeStyle = color.hex(stroke);
     this.lineWidth = lineWidth;
@@ -544,27 +605,13 @@ export class Canvas {
     });
   }
 
-  text({
-    text: value,
-    position,
-    font,
-    color: textColor,
-    justify = "left",
-    align = "top",
-    useAtlas,
-    fade,
-  }: TextProps): void {
-    this.font = font;
-    this.fillStyle = color.hex(textColor);
-    this.textAlign = justify;
-    const centered = align === "center";
-    this.textBaseline = centered ? "alphabetic" : align;
-    let { y } = position;
-    if (centered) y += this.texts.capHeight(font) / 2;
-    if (fade != null && this.texts.dimensions(value, font).width > fade.width)
-      return this.fillText(value, position.x, y, {
-        fade: { end: fade.width, width: fade.length },
-      });
-    this.fillText(value, position.x, y, { useAtlas });
+  text(props: TextProps): void {
+    const { x, y, align, baseline, useAtlas, fade } = place(this.texts, props);
+    this.font = props.font;
+    this.fillStyle = color.hex(props.color);
+    this.textAlign = align;
+    this.textBaseline = baseline;
+    if (fade != null) return this.fillText(props.text, x, y, { fade });
+    this.fillText(props.text, x, y, { useAtlas });
   }
 }

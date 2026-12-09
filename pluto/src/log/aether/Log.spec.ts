@@ -2329,7 +2329,11 @@ describe("log/aether/Log", () => {
       vi.useFakeTimers({ toFake: ["requestAnimationFrame"] });
       const { h, recorder } = setup([makeEntry(0)]);
       const clear = vi.fn();
-      const loop = new render.Loop({ handleError: vi.fn(), clear });
+      const loop = new render.Loop({
+        handleError: vi.fn(),
+        clear,
+        clip: () => () => {},
+      });
       recorder.loop.set = (req) => loop.set(req);
       recorder.loop.remove = (key) => loop.remove(key);
       h.setState((s) => ({ ...s }));

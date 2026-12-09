@@ -11,6 +11,7 @@ import { box, xy } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
 import { aetherTest } from "@/aether/testutil";
+import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
 import { canvasTest } from "@/vis/render/testutil";
@@ -137,9 +138,13 @@ describe("Diagram", () => {
   );
 
   describe("elements", () => {
+    // A value with no text draws nothing, so each value shows one.
     const valueAt = (y: number) => ({
       type: value.Value.TYPE,
-      state: { box: box.construct({ x: 0, y }, { width: 60, height: 30 }) },
+      state: {
+        box: box.construct({ x: 0, y }, { width: 60, height: 30 }),
+        telem: telemTest.stringSourceSpec(telemTest.source<string>("1")),
+      },
     });
 
     const mount = (children: Parameters<typeof renderAether>[1]["children"]) => {

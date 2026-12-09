@@ -14,6 +14,7 @@ import type { z } from "zod";
 
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
+import { theming } from "@/theming/aether";
 import { diagram } from "@/vis/diagram/aether";
 import type { draw2d } from "@/vis/draw2d";
 import { canvasTest } from "@/vis/render/testutil";
@@ -189,9 +190,10 @@ describe("stringValue.StringValue", () => {
     });
 
     // A web font that loads after the first draw changes the text's width, but not the
-    // value, the font string, or the box.
-    it("should measure the value again when the font's metrics change", () => {
-      const { recorder, draw } = setup({
+    // value, the font string, or the box. The load sets a new theme value, as the
+    // update here does.
+    it("should measure the value again when a font loads", () => {
+      const { h, recorder, draw } = setup({
         value: "ABCDEF",
         state: { box: narrow },
       });
@@ -199,6 +201,15 @@ describe("stringValue.StringValue", () => {
         width: label.length * 12,
         height: 12,
       }));
+      const provider = h.providers.theming!;
+      provider._updateState({
+        path: [provider.key],
+        type: theming.Provider.TYPE,
+        state: { theme: { ...THEME, key: "loaded" }, fontURLs: [] },
+        create: () => {
+          throw new Error("should not create");
+        },
+      });
       recorder.clear();
       draw();
       expect(fades(recorder)).toEqual([FADE]);

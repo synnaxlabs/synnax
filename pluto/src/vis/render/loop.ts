@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, xy } from "@synnaxlabs/x";
+import { box, type destructor, xy } from "@synnaxlabs/x";
 
 import type { status } from "@/status/aether";
 import { draw2d } from "@/vis/draw2d";
@@ -15,9 +15,12 @@ import type { CanvasVariant } from "@/vis/render/context";
 import type { RenderReason } from "@/vis/render/controller";
 import { Stats } from "@/vis/render/stats";
 
-/** Draws a component. The loop has already cleared what it drew before. */
+/**
+ * Draws a component inside damage, the boxes in canvas pixels that the loop cleared in
+ * the region of the request. The loop clips the draw to them.
+ */
 export interface Renderer {
-  (): void;
+  (damage: readonly box.Box[]): void;
 }
 
 /**
@@ -43,8 +46,16 @@ export interface Request {
   canvases: CanvasVariant[];
   /** The region that the component draws in, in canvas pixels. */
   region: box.Box;
-  /** How far past its region the component draws. The loop clears it too. */
+  /**
+   * How far past its region the loop clears. The component draws only in its region.
+   */
   overscan?: xy.XY;
+  /**
+   * Returns the boxes in canvas pixels that changed since the key last drew. The loop
+   * calls it in the frame that draws the request, so a change after the request counts.
+   * Absent, the region and its overscan changed.
+   */
+  damage?: () => box.Box[];
   /** Draws the component. See {@link Renderer}. */
   render: Renderer;
   /** Why the component asks to draw. Render stats record it for each frame. */
@@ -101,6 +112,8 @@ interface LoopParams {
   handleError: status.ErrorHandler;
   /** Clears region on each of canvases. */
   clear: (region: box.Box, canvases: CanvasVariant[]) => void;
+  /** Clips draws on each of canvases to boxes until the returned destructor runs. */
+  clip: (boxes: box.Box[], canvases: CanvasVariant[]) => destructor.Destructor;
   afterRender?: () => void;
   /** Runs after every frame, even an empty one, with the canvases that it drew on. */
   present?: (drawn: Set<CanvasVariant>) => void;
@@ -121,8 +134,9 @@ interface LoopParams {
  * asks for an animation frame only while it has work, so an idle view costs nothing.
  *
  * The loop clears, and components only draw. In the frame that draws a request, it
- * clears what the key last drew on the canvases of the request, and the region of the
- * request. It clears every request of a frame before it draws any.
+ * clears what the key last drew on the canvases of the request, and the damage of the
+ * request in its region and overscan. It clears every request of a frame before it
+ * draws any, and clips each render to its damage in its region.
  *
  * A frame draws every high request. It then draws low requests, oldest first, while the
  * time that their last renders on the same canvases took keeps the frame within its
@@ -145,6 +159,7 @@ export class Loop {
   private readonly costs = new Map<string, Map<number, number>>();
   private readonly budget: number;
   private readonly clear: (region: box.Box, canvases: CanvasVariant[]) => void;
+  private readonly clip: LoopParams["clip"];
   /** A callback to run after each render call. */
   private readonly afterRender?: () => void;
   private readonly present?: (drawn: Set<CanvasVariant>) => void;
@@ -166,9 +181,11 @@ export class Loop {
     now = () => performance.now(),
     handleError,
     clear,
+    clip,
     budget = BUDGET,
   }: LoopParams) {
     this.clear = clear;
+    this.clip = clip;
     this.budget = budget;
     this.afterRender = afterRender;
     this.present = present;
@@ -269,9 +286,11 @@ export class Loop {
       // A render that asks for a frame gets the next one.
       frame.forEach((req) => requests.delete(req.key));
       try {
+        const damage = new Map<string, box.Box[]>();
+        frame.forEach((req) => damage.set(req.key, this.damageOf(req, forced)));
         removed.forEach((r) => r.forEach(({ box: b }, c) => this.clearRegion(b, [c])));
-        this.clearRequests(frame);
-        this.renderSync(frame, timed);
+        this.clearRequests(frame, damage);
+        this.renderSync(frame, damage, timed);
       } finally {
         if (timed) stats.endFrame(this.now(), frame.size, requests.size);
       }
@@ -365,10 +384,37 @@ export class Loop {
     );
   }
 
+  // damageOf returns the boxes that req clears, in its region and overscan. A key that
+  // draws for the first time, moved, or draws again because the frame clears under it,
+  // clears all of it. The loop calls the damage of req even then, so the component
+  // takes its changes in each frame that draws it.
+  private damageOf(req: Request, forced: Set<string>): box.Box[] {
+    const whole = drawnBox(req);
+    let asked: box.Box[] | undefined;
+    try {
+      asked = req.damage?.();
+    } catch (e) {
+      this.handleError(e, "Failed to find the damage of a render");
+    }
+    if (
+      asked == null ||
+      forced.has(req.key) ||
+      !this.drawn.has(req.key) ||
+      this.moved(req).size > 0
+    )
+      return [whole];
+    return asked
+      .map((b) => box.intersection(b, whole))
+      .filter((b) => !box.areaIsZero(b));
+  }
+
   // clearRequests clears, on each canvas of each request, what its key last drew there
-  // and the region of the request. A canvas the request does not name keeps what the
+  // and the damage of the request. A canvas the request does not name keeps what the
   // key drew there, as a request from a tool draws only the upper 2D canvas.
-  private clearRequests(frame: Map<string, Request>): void {
+  private clearRequests(
+    frame: Map<string, Request>,
+    damage: Map<string, box.Box[]>,
+  ): void {
     frame.forEach((req) => {
       const next = drawnBox(req);
       let byCanvas = this.drawn.get(req.key);
@@ -382,7 +428,7 @@ export class Loop {
           this.clearRegion(last.box, [c]);
         byCanvas.set(c, { box: next, request: req });
       }
-      this.clearRegion(next, req.canvases);
+      damage.get(req.key)?.forEach((b) => this.clearRegion(b, req.canvases));
     });
   }
 
@@ -396,17 +442,30 @@ export class Loop {
     }
   }
 
-  // renderSync draws each request of the frame and keeps the time its render took, so
-  // a later frame can tell how much of its budget the key needs.
-  private renderSync(frame: Map<string, Request>, timed: boolean): void {
+  // renderSync draws each request of the frame inside its damage in its region, and
+  // keeps the time its render took, so a later frame can tell how much of its budget
+  // the key needs. A request with no damage there draws nothing.
+  private renderSync(
+    frame: Map<string, Request>,
+    damage: Map<string, box.Box[]>,
+    timed: boolean,
+  ): void {
     const { stats } = this;
     frame.forEach((req) => {
+      const inside = (damage.get(req.key) ?? [])
+        .map((b) => box.intersection(b, req.region))
+        .filter((b) => !box.areaIsZero(b));
+      if (inside.length === 0) return;
       const start = this.now();
       if (timed) stats.beginRequest(req.key);
+      let unclip: destructor.Destructor | undefined;
       try {
-        req.render();
+        unclip = this.clip(inside, req.canvases);
+        req.render(inside);
       } catch (e) {
         this.handleError(e, "Failed to render");
+      } finally {
+        unclip?.();
       }
       const cost = this.now() - start;
       let bySet = this.costs.get(req.key);

@@ -158,6 +158,11 @@ export class RecordingCanvas extends draw2d.Canvas {
     this.calls.push({ op: "scissor", args: [region, overScan, radius] });
     return () => {};
   }
+
+  override clip(boxes: readonly box.Box[]): destructor.Destructor {
+    this.calls.push({ op: "clip", args: [boxes] });
+    return () => {};
+  }
 }
 
 /** A single `scissor()` call recorded on the recorder. */
@@ -212,14 +217,20 @@ export class Recorder {
   };
 
   /**
-   * Runs the render of the last loop request whose key starts with prefix.
+   * Runs the render of the last loop request whose key starts with prefix, as the loop
+   * does: inside the damage of the request in its region, or its whole region when it
+   * has no damage.
    * @throws if no request has such a key.
    */
   renderLast(prefix: string): void {
     const req = this.loopCalls.findLast(({ args: [r] }) => r.key.startsWith(prefix));
     if (req == null)
       throw new Error(`no render request with a key that starts with ${prefix}`);
-    req.args[0].render();
+    const { region, damage } = req.args[0];
+    const inside = (damage?.() ?? [region])
+      .map((b) => box.intersection(b, region))
+      .filter((b) => !box.areaIsZero(b));
+    if (inside.length > 0) req.args[0].render(inside);
   }
 
   /**

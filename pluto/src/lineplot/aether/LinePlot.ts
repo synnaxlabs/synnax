@@ -30,6 +30,7 @@ import { rule } from "@/lineplot/rule/aether";
 import { tooltip } from "@/lineplot/tooltip/aether";
 import { status } from "@/status/aether";
 import { canvas } from "@/vis/canvas/aether";
+import { draw2d } from "@/vis/draw2d";
 import { grid } from "@/vis/grid";
 import { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
@@ -292,15 +293,8 @@ export class LinePlot
   private render(canvases: render.CanvasVariant[]): void {
     const { renderCtx, handleError } = this.internal;
     if (this.deleted || !this.state.visible) return;
-    const { container } = this.state;
-    const os = xy.construct(this.state.clearOverScan);
     const errors: unknown[] = [];
     const placed = this.placeAxes(canvases, errors);
-    const removeCanvasScissor = renderCtx.scissor(
-      container,
-      os,
-      canvases.filter((c) => c !== "gl"),
-    );
     const removeGLScissor = renderCtx.scissor(
       placed.plot,
       xy.ZERO,
@@ -310,7 +304,6 @@ export class LinePlot
       this.frame(placed, canvases, errors);
       if (errors.length > 0) handleError(errors[0], "Failed to render line plot");
     } finally {
-      removeCanvasScissor();
       removeGLScissor();
     }
     this.syncLoading();
@@ -465,8 +458,11 @@ export class LinePlot
       render: () => this.render(canvases),
       priority: render.priorityOf(reason),
       canvases,
-      region: this.state.container,
-      overscan: xy.construct(this.state.clearOverScan),
+      // The axes draw in the overscan, so the request draws there too.
+      region: draw2d.applyOverScan(
+        this.state.container,
+        xy.construct(this.state.clearOverScan),
+      ),
       reason,
     });
   }

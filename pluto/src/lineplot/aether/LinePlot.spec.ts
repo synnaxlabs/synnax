@@ -19,7 +19,7 @@ import {
   TimeRange,
   TimeSpan,
   TimeStamp,
-  type xy,
+  xy,
 } from "@synnaxlabs/x";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -76,6 +76,8 @@ interface Mount {
   requestFromLine: (reason: render.RenderReason) => void;
   pump: () => void;
   hide: () => void;
+  /** Sets the container of the plot, and how far past it the plot clears. */
+  setContainer: (container: box.Box, overscan: xy.XY) => void;
   remove: () => void;
   /** Moves the pointer over the element of the component at path, or off the canvas
    * with null. */
@@ -136,6 +138,12 @@ describe("LinePlot", () => {
           container: box.DECIMAL,
           viewport: box.DECIMAL,
           visible: false,
+        }),
+      setContainer: (container, clearOverScan) =>
+        stack.driver.update(base, lineplot.LinePlot.TYPE, {
+          container,
+          viewport: box.DECIMAL,
+          clearOverScan,
         }),
       remove: () => stack.driver.delete(base),
       point: (path) =>
@@ -279,13 +287,35 @@ describe("LinePlot", () => {
       expect(m.plot.state.loading).toBe(false);
     });
 
-    it("should ask the loop to clear its container on every canvas", () => {
+    const edges = (b: box.Box) => ({
+      left: box.left(b),
+      top: box.top(b),
+      right: box.right(b),
+      bottom: box.bottom(b),
+    });
+
+    const CONTAINER = box.construct(0, 0, 100, 50);
+
+    it("should ask the loop to draw in its container on every canvas", () => {
       const m = mount(false);
-      expect(m.recorder.loopCalls.at(-1)?.args[0]).toMatchObject({
-        key: KEY,
-        region: box.DECIMAL,
-        overscan: { x: 0, y: 0 },
-        canvases: ["upper2d", "lower2d", "gl"],
+      m.setContainer(CONTAINER, xy.ZERO);
+      const req = m.recorder.loopCalls.at(-1)?.args[0];
+      expect(req).toMatchObject({ key: KEY, canvases: ["upper2d", "lower2d", "gl"] });
+      expect(req?.overscan).toBeUndefined();
+      expect(edges(req!.region)).toEqual(edges(CONTAINER));
+    });
+
+    // The axes draw in the overscan, so the loop clears and clips there too.
+    it("should ask the loop to draw in its container grown by its overscan", () => {
+      const m = mount(false);
+      m.setContainer(CONTAINER, { x: 5, y: 10 });
+      const req = m.recorder.loopCalls.at(-1)?.args[0];
+      expect(req?.overscan).toBeUndefined();
+      expect(edges(req!.region)).toEqual({
+        left: -5,
+        top: -10,
+        right: 105,
+        bottom: 60,
       });
     });
   });

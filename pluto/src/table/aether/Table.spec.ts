@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
 import { table } from "@/table/aether";
+import { telemTest } from "@/telem/aether/testutil";
 import { type MountChild, renderAether } from "@/testutil/internal";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
@@ -21,10 +22,15 @@ const REGION = box.construct({ x: 100, y: 50 }, { width: 400, height: 300 });
 const cell = (x: number, y: number, width = 60, height = 30): box.Box =>
   box.construct({ x, y }, { width, height });
 
-// clip makes each drawn cell scissor its own box, which is how drawn() sees it.
+// clip makes each drawn cell scissor its own box, which is how drawn() sees it. A cell
+// with no text draws nothing, so each cell shows a value.
 const cellChild = (b: box.Box): MountChild => ({
   type: value.Value.TYPE,
-  state: { box: b, clip: true },
+  state: {
+    box: b,
+    clip: true,
+    telem: telemTest.stringSourceSpec(telemTest.source<string>("1")),
+  },
 });
 
 const mount = (
@@ -105,31 +111,17 @@ describe("aether Table", () => {
   });
 
   describe("clipping", () => {
-    it("clips to the region", () => {
+    it("leaves the clip to the loop", () => {
       const { recorder, draw } = mount({ a: cell(0, 0) });
       draw();
-      expect(recorder.scissorCalls.at(-1)?.region).toEqual(REGION);
+      expect(recorder.scissorCalls).toEqual([]);
     });
 
-    it("keeps the clip on the region while scrolled", () => {
-      const { recorder, draw } = mount(
-        { a: cell(40, 120) },
-        { scroll: { x: 40, y: 120 } },
-      );
-      draw();
-      expect(recorder.scissorCalls.at(-1)?.region).toEqual(REGION);
-    });
-
-    it("clips to both 2d canvases", () => {
-      const { recorder, draw } = mount({ a: cell(0, 0) });
-      draw();
-      expect(recorder.scissorCalls.at(-1)?.canvases).toEqual(["upper2d", "lower2d"]);
-    });
-
-    it("widens the clip by the clear overscan", () => {
-      const { recorder, draw } = mount({ a: cell(0, 0) }, { clearOverScan: 5 });
-      draw();
-      expect(recorder.scissorCalls.at(-1)?.overScan).toEqual({ x: 5, y: 5 });
+    it("asks the loop to draw in the region while scrolled", () => {
+      const { recorder, h } = mount({ a: cell(40, 120) });
+      recorder.clear();
+      h.setState((p) => ({ ...p, scroll: { x: 40, y: 120 } }));
+      expect(recorder.loopCalls.at(-1)?.args[0].region).toEqual(REGION);
     });
   });
 
@@ -156,7 +148,8 @@ describe("aether Table", () => {
     });
 
     it("draws a cell that only partly overlaps the region", () => {
-      const boxes = { a: cell(0, 290) };
+      // The value centers its text, so the top 20 px of the cell hold it.
+      const boxes = { a: cell(0, 280) };
       const { draw, drawn } = mount(boxes);
       draw();
       expect(drawn()).toEqual([boxes.a]);

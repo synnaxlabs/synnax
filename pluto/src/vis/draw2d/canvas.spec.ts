@@ -583,8 +583,67 @@ describe("Canvas", () => {
           color: RED,
           fade: { width: 30, length: 4 },
         });
-        expect(fillText).toHaveBeenCalledWith("wide", 10, 20, { useAtlas: undefined });
+        expect(fillText).toHaveBeenCalledWith("wide", 10, 20, { useAtlas: false });
       });
+    });
+  });
+
+  describe("textBox", () => {
+    const FONT = "12px serif";
+    const AT = xy.construct(10, 20);
+
+    // Every text measures 24 wide, rises 8 above its baseline, and drops 2 below it.
+    it("should hold text on the top baseline by default", () => {
+      const [, , texts] = create();
+      expect(draw2d.textBox(texts, { text: "50", position: AT, font: FONT })).toEqual(
+        box.construct({ x: 10, y: 12 }, { x: 34, y: 22 }),
+      );
+    });
+
+    it("should hold right-justified text left of its position", () => {
+      const [, , texts] = create();
+      expect(
+        draw2d.textBox(texts, {
+          text: "50",
+          position: AT,
+          font: FONT,
+          justify: "right",
+        }),
+      ).toEqual(box.construct({ x: -14, y: 12 }, { x: 10, y: 22 }));
+    });
+
+    it("should hold centered text half the cap height below its position", () => {
+      const [, , texts] = create();
+      expect(
+        draw2d.textBox(texts, {
+          text: "50",
+          position: AT,
+          font: FONT,
+          align: "center",
+        }),
+      ).toEqual(box.construct({ x: 10, y: 16 }, { x: 34, y: 26 }));
+    });
+
+    // Each glyph cell is 26 wide and starts a pixel left of its origin. A cell is 14
+    // tall, with 10 above the baseline.
+    it("should hold the glyph cells of text drawn from an atlas", () => {
+      const [, , texts] = create();
+      expect(
+        draw2d.textBox(texts, { text: "50", position: AT, font: FONT, useAtlas: true }),
+      ).toEqual(box.construct({ x: 9, y: 10 }, { x: 59, y: 24 }));
+    });
+
+    it("should hold faded text as measured, since a fade draws without the atlas", () => {
+      const [, , texts] = create();
+      expect(
+        draw2d.textBox(texts, {
+          text: "50",
+          position: AT,
+          font: FONT,
+          useAtlas: true,
+          fade: { width: 12, length: 4 },
+        }),
+      ).toEqual(box.construct({ x: 10, y: 12 }, { x: 34, y: 22 }));
     });
   });
 

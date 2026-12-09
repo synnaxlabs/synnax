@@ -317,6 +317,50 @@ describe("render.Context", () => {
     });
   });
 
+  describe("clip", () => {
+    const A = box.construct(0, 0, 10, 10);
+    const B = box.construct(20, 20, 5, 5);
+    const ops = (calls: canvasTest.Call[]) =>
+      calls.map((c) => c.op).filter((op) => ["save", "clip", "restore"].includes(op));
+
+    it("should clip each 2D canvas to a path of the boxes until it ends", () => {
+      const m = mount();
+      const rect = vi.spyOn(Path2D.prototype, "rect");
+      m.recorder.clear();
+      const unclip = m.renderCtx.clip([A, B], ["upper2d", "lower2d"]);
+      expect(rect.mock.calls).toEqual([
+        [0, 0, 10, 10],
+        [20, 20, 5, 5],
+        [0, 0, 10, 10],
+        [20, 20, 5, 5],
+      ]);
+      expect(ops(m.recorder.upper2d.calls)).toEqual(["save", "clip"]);
+      unclip();
+      expect(ops(m.recorder.upper2d.calls)).toEqual(["save", "clip", "restore"]);
+      expect(ops(m.recorder.lower2d.calls)).toEqual(["save", "clip", "restore"]);
+    });
+
+    it("should scissor WebGL to the box that bounds the boxes", () => {
+      const m = mount();
+      m.renderCtx.scissor(box.bound([A, B]), xy.ZERO, ["gl"])();
+      const bound = m.calls.findLast((c) => c.op === "scissor")?.args;
+      m.calls.length = 0;
+      const unclip = m.renderCtx.clip([A, B], ["gl"]);
+      expect(m.calls.findLast((c) => c.op === "scissor")?.args).toEqual(bound);
+      unclip();
+      expect(m.count("disable")).toBe(1);
+    });
+
+    it("should leave the canvases it does not name alone", () => {
+      const m = mount();
+      m.recorder.clear();
+      m.calls.length = 0;
+      m.renderCtx.clip([A], ["upper2d"])();
+      expect(ops(m.recorder.lower2d.calls)).toEqual([]);
+      expect(m.count("scissor")).toBe(0);
+    });
+  });
+
   describe("when the WebGL context is restored", () => {
     it("should increment the generation", () => {
       const m = mount();

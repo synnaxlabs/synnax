@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { box, xy } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { text } from "@/text/aether";
@@ -169,5 +170,80 @@ describe("Service", () => {
         height: 8,
       });
     });
+  });
+
+  describe("box", () => {
+    // Text drawn with a top baseline sits 10 below its origin, and with a middle
+    // baseline 4 below it. Canvas measures the ascent from the origin of the baseline.
+    const SHIFTS: Partial<Record<CanvasTextBaseline, number>> = { top: 10, middle: 4 };
+    const AT = xy.construct(100, 50);
+
+    const boxSetup = (): text.Service =>
+      new text.Service(() => {
+        const ctx: text.MeasureContext = {
+          font: "",
+          textBaseline: "alphabetic",
+          measureText: (t: string) => ({
+            ...measure(t),
+            actualBoundingBoxAscent: 8 - (SHIFTS[ctx.textBaseline] ?? 0),
+          }),
+        };
+        return ctx;
+      });
+
+    describe("measured", () => {
+      it.each<[CanvasTextAlign, box.Box]>([
+        ["left", box.construct({ x: 100, y: 42 }, { x: 112, y: 50 })],
+        ["start", box.construct({ x: 100, y: 42 }, { x: 112, y: 50 })],
+        ["center", box.construct({ x: 94, y: 42 }, { x: 106, y: 50 })],
+        ["right", box.construct({ x: 88, y: 42 }, { x: 100, y: 50 })],
+        ["end", box.construct({ x: 88, y: 42 }, { x: 100, y: 50 })],
+      ])("should hold the ink of text aligned %s", (align, expected) => {
+        expect(boxSetup().box("12", FONT, AT, { align })).toEqual(expected);
+      });
+
+      it.each<[CanvasTextBaseline, box.Box]>([
+        ["alphabetic", box.construct({ x: 100, y: 42 }, { x: 112, y: 50 })],
+        ["top", box.construct({ x: 100, y: 52 }, { x: 112, y: 60 })],
+        ["middle", box.construct({ x: 100, y: 46 }, { x: 112, y: 54 })],
+      ])("should hold the ink of text on the %s baseline", (baseline, expected) => {
+        expect(boxSetup().box("12", FONT, AT, { baseline })).toEqual(expected);
+      });
+
+      it("should hold the ink below the baseline", () => {
+        expect(boxSetup().box("g", FONT, AT)).toEqual(
+          box.construct({ x: 100, y: 42 }, { x: 106, y: 53 }),
+        );
+      });
+    });
+
+    // Each glyph cell starts a pixel left of its origin and is 8 wide. A cell holds
+    // the tallest ascent and the lowest descent of the font, 15 tall with 10 above the
+    // baseline.
+    describe("in an atlas", () => {
+      it.each<[CanvasTextAlign, box.Box]>([
+        ["left", box.construct({ x: 99, y: 40 }, { x: 113, y: 55 })],
+        ["center", box.construct({ x: 93, y: 40 }, { x: 107, y: 55 })],
+        ["right", box.construct({ x: 87, y: 40 }, { x: 101, y: 55 })],
+      ])("should hold each glyph cell of text aligned %s", (align, expected) => {
+        expect(boxSetup().box("12", FONT, AT, { align, useAtlas: true })).toEqual(
+          expected,
+        );
+      });
+
+      it("should hold each glyph cell on the top baseline", () => {
+        expect(
+          boxSetup().box("12", FONT, AT, { baseline: "top", useAtlas: true }),
+        ).toEqual(box.construct({ x: 99, y: 50 }, { x: 113, y: 65 }));
+      });
+    });
+
+    it.each([false, true])(
+      "should give empty text a box with no area when useAtlas is %s",
+      (useAtlas) => {
+        const b = boxSetup().box("", FONT, AT, { useAtlas });
+        expect(box.areaIsZero(b)).toBe(true);
+      },
+    );
   });
 });
