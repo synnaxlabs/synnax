@@ -62,7 +62,7 @@ describe("Group select", () => {
     );
     await c.getByRole("button").click();
     const option = c.getByRole("option");
-    await expect.element(option).toHaveTextContent(parent.name);
+    await expect.element(option).toHaveTextContent(new RegExp(`^${parent.name}`));
     const parents = option.element().querySelector<HTMLElement>(`.${PARENTS_CLASS}`);
     const name = option.element().querySelector<HTMLElement>(".pluto-group__name");
     if (parents == null || name == null) throw new Error("the option has no name");
