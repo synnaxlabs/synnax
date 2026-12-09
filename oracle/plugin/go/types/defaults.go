@@ -1435,11 +1435,12 @@ func hasSliceRecurse(steps []recurseStepData) bool {
 	return false
 }
 
-// hasLoops reports whether a Validate method loops over a slice with an index i.
+// hasLoops reports whether a Validate method declares an index i or j: a loop over a
+// slice, or the index callback of a unique or increasing check.
 func hasLoops(steps []recurseStepData, checks []constraintCheckData) bool {
 	return hasSliceRecurse(steps) ||
 		lo.SomeBy(checks, func(c constraintCheckData) bool {
-			return c.Each == "slice"
+			return c.Each == "slice" || c.Kind == "unique" || c.Kind == "increasing"
 		})
 }
 

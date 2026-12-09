@@ -1088,10 +1088,10 @@ func holdsTypeParam(ref resolution.TypeRef) bool {
 
 // receiverName derives a method receiver from the type name. It widens to two letters
 // when the first would be "v", which generated Validate bodies use for their validator,
-// or "i" when the methods loop over a slice with that index.
+// or "i" or "j" when the methods declare an index of that name.
 func receiverName(name string, loops bool) string {
 	r := strings.ToLower(name[:1])
-	if r != "v" && (r != "i" || !loops) {
+	if r != "v" && ((r != "i" && r != "j") || !loops) {
 		return r
 	}
 	if len(name) > 1 {
