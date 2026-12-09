@@ -1,0 +1,667 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+//! A loopback proxy that opens TLS to a Core with the CNSA 2.0 algorithms, which no
+//! webview offers. The webview sends plain HTTP and WebSocket traffic to
+//! `http://127.0.0.1:<port>/<secret>/<host>/<port>/<path>`, and the proxy sends it to
+//! `https://<host>:<port>/<path>` over TLS 1.3 with ML-KEM-1024 and AES-256-GCM.
+//!
+//! Every process on the machine can reach the listener, so it serves only a request
+//! with the secret of this launch and the `Origin` of a Console page. When the proxy
+//! cannot reach the Core or the TLS handshake fails, it closes the connection without a
+//! response. The webview then reports the same failure as a direct connection.
+
+use std::io;
+use std::net::Ipv4Addr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use bytes::Bytes;
+use http_body_util::combinators::BoxBody;
+use http_body_util::{BodyExt, Empty};
+use hyper::body::Incoming;
+use hyper::client::conn::http1::SendRequest;
+use hyper::header::{CONNECTION, HOST, HeaderValue, ORIGIN, UPGRADE};
+use hyper::service::service_fn;
+use hyper::{Request, Response, StatusCode, Uri};
+use hyper_util::rt::TokioIo;
+use rustls::ClientConfig;
+use rustls::client::danger::ServerCertVerifier;
+use rustls::crypto::{CryptoProvider, aws_lc_rs};
+use rustls::pki_types::ServerName;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Mutex;
+use tokio_rustls::TlsConnector;
+
+type Body = BoxBody<Bytes, hyper::Error>;
+
+/// The name of the global that holds the base URL of the proxy in each webview.
+pub const GLOBAL: &str = "__SYNNAX_TLS_PROXY__";
+
+/// The buffer of each direction of a WebSocket, sized to carry a frame of telemetry in
+/// few reads.
+const SOCKET_BUFFER: usize = 64 * 1024;
+
+/// Returns the CNSA 2.0 crypto provider: ML-KEM-1024 key exchange and the
+/// TLS_AES_256_GCM_SHA384 suite only.
+pub fn provider() -> CryptoProvider {
+    CryptoProvider {
+        cipher_suites: vec![aws_lc_rs::cipher_suite::TLS13_AES_256_GCM_SHA384],
+        kx_groups: vec![aws_lc_rs::kx_group::MLKEM1024],
+        ..aws_lc_rs::default_provider()
+    }
+}
+
+/// Returns a TLS 1.3 client configuration with the CNSA 2.0 provider. It trusts the
+/// certificates that the operating system trusts, as the webview does.
+pub fn config() -> Result<ClientConfig, rustls::Error> {
+    let provider = Arc::new(provider());
+    let verifier = rustls_platform_verifier::Verifier::new(provider.clone())?;
+    config_with(provider, Arc::new(verifier))
+}
+
+fn config_with(
+    provider: Arc<CryptoProvider>,
+    verifier: Arc<dyn ServerCertVerifier>,
+) -> Result<ClientConfig, rustls::Error> {
+    let mut config = ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .dangerous()
+        .with_custom_certificate_verifier(verifier)
+        .with_no_client_auth();
+    // A WebSocket upgrade needs HTTP/1.1.
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Ok(config)
+}
+
+/// Returns the origins of the Console's own pages. `dev` is the origin of the dev
+/// server in a dev build.
+pub fn origins(dev: Option<String>) -> Vec<String> {
+    let mut origins = vec![
+        "tauri://localhost".to_string(),
+        "http://tauri.localhost".to_string(),
+        "https://tauri.localhost".to_string(),
+    ];
+    origins.extend(dev);
+    origins
+}
+
+/// Returns a plugin that sets the global [`GLOBAL`] to url in each page of each
+/// webview.
+pub fn plugin<R: tauri::Runtime>(url: &str) -> tauri::plugin::TauriPlugin<R> {
+    let value = serde_json::Value::from(url);
+    let script = format!("Object.defineProperty(window, \"{GLOBAL}\", {{ value: {value} }});");
+    tauri::plugin::Builder::new("tls-proxy")
+        .js_init_script(script)
+        .build()
+}
+
+/// A loopback listener, bound and ready to serve.
+pub struct Proxy {
+    listener: std::net::TcpListener,
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    secret: String,
+    origins: Vec<String>,
+    tls: TlsConnector,
+}
+
+impl Proxy {
+    /// Binds a free port of 127.0.0.1 and picks a new secret. The proxy serves requests
+    /// from the given origins and opens TLS with the given configuration.
+    pub fn bind(origins: Vec<String>, tls: ClientConfig) -> io::Result<Self> {
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        listener.set_nonblocking(true)?;
+        let mut secret = [0u8; 32];
+        ::aws_lc_rs::rand::fill(&mut secret).map_err(|_| io::Error::other("no random bytes"))?;
+        Ok(Self {
+            listener,
+            shared: Arc::new(Shared {
+                secret: URL_SAFE_NO_PAD.encode(secret),
+                origins,
+                tls: TlsConnector::from(Arc::new(tls)),
+            }),
+        })
+    }
+
+    /// Returns the base URL of the proxy: its address and secret.
+    pub fn url(&self) -> io::Result<String> {
+        let addr = self.listener.local_addr()?;
+        Ok(format!("http://{addr}/{}", self.shared.secret))
+    }
+
+    /// Serves connections until the runtime stops. Must run in a Tokio runtime.
+    pub async fn serve(self) -> io::Result<()> {
+        let listener = TcpListener::from_std(self.listener)?;
+        loop {
+            let stream = match listener.accept().await {
+                Ok((stream, _)) => stream,
+                Err(e) => {
+                    eprintln!("tls proxy: accept failed: {e}");
+                    // a full file table fails each accept at once
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    continue;
+                }
+            };
+            tokio::spawn(serve_connection(stream, self.shared.clone()));
+        }
+    }
+}
+
+/// The Core that a request names.
+#[derive(Clone, PartialEq, Debug)]
+struct Target {
+    host: String,
+    port: u16,
+}
+
+impl Target {
+    /// Returns the target of uri and the path and query to send to it, or None when uri
+    /// does not start with the secret, a host, and a port.
+    fn parse(uri: &Uri, secret: &str) -> Option<(Self, Uri)> {
+        let mut segments = uri.path().strip_prefix('/')?.splitn(4, '/');
+        if !equal(segments.next()?.as_bytes(), secret.as_bytes()) {
+            return None;
+        }
+        let host = percent_encoding::percent_decode_str(segments.next()?)
+            .decode_utf8()
+            .ok()?
+            .into_owned();
+        let port = segments.next()?.parse().ok().filter(|&p| p != 0)?;
+        let mut path = format!("/{}", segments.next().unwrap_or(""));
+        if let Some(query) = uri.query() {
+            path = format!("{path}?{query}");
+        }
+        let target = Self { host, port };
+        target.server_name()?;
+        Some((target, path.parse().ok()?))
+    }
+
+    /// The host without the brackets of an IPv6 address.
+    fn bare_host(&self) -> &str {
+        self.host.trim_start_matches('[').trim_end_matches(']')
+    }
+
+    fn server_name(&self) -> Option<ServerName<'static>> {
+        ServerName::try_from(self.bare_host().to_string()).ok()
+    }
+
+    fn authority(&self) -> String {
+        match self.bare_host() {
+            host if host.contains(':') => format!("[{host}]:{}", self.port),
+            host => format!("{host}:{}", self.port),
+        }
+    }
+}
+
+/// Compares a and b in time that does not depend on where they differ.
+fn equal(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// The connection to the Core that one webview connection reuses.
+struct Upstream {
+    target: Target,
+    sender: SendRequest<Incoming>,
+}
+
+async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
+    let _ = stream.set_nodelay(true);
+    let upstream = Arc::new(Mutex::new(None));
+    let service = service_fn(move |req| {
+        let shared = shared.clone();
+        let upstream = upstream.clone();
+        async move {
+            let res = handle(req, shared, upstream).await;
+            if let Err(e) = &res {
+                eprintln!("tls proxy: {e}");
+            }
+            res
+        }
+    });
+    // A webview that closes a connection is not an error of the proxy.
+    let _ = hyper::server::conn::http1::Builder::new()
+        .serve_connection(TokioIo::new(stream), service)
+        .with_upgrades()
+        .await;
+}
+
+/// Sends req on to the Core it names. An error closes the webview connection without
+/// a response.
+async fn handle(
+    mut req: Request<Incoming>,
+    shared: Arc<Shared>,
+    upstream: Arc<Mutex<Option<Upstream>>>,
+) -> io::Result<Response<Body>> {
+    let origin = req.headers().get(ORIGIN).and_then(|o| o.to_str().ok());
+    if !origin.is_some_and(|o| shared.origins.iter().any(|allowed| allowed == o)) {
+        return Ok(empty(StatusCode::FORBIDDEN));
+    }
+    let Some((target, path)) = Target::parse(req.uri(), &shared.secret) else {
+        return Ok(empty(StatusCode::NOT_FOUND));
+    };
+    *req.uri_mut() = path;
+    req.headers_mut().insert(
+        HOST,
+        HeaderValue::from_str(&target.authority()).map_err(io::Error::other)?,
+    );
+    if is_upgrade(&req) {
+        return upgrade(req, &shared, &target).await;
+    }
+    let mut upstream = upstream.lock().await;
+    let reusable = match upstream.as_mut() {
+        Some(u) if u.target == target => u.sender.ready().await.is_ok(),
+        _ => false,
+    };
+    if !reusable {
+        let sender = open(&shared, &target).await?;
+        *upstream = Some(Upstream { target, sender });
+    }
+    let Some(Upstream { sender, .. }) = upstream.as_mut() else {
+        unreachable!("the upstream was just set");
+    };
+    let res = sender.send_request(req).await.map_err(io::Error::other)?;
+    Ok(res.map(BodyExt::boxed))
+}
+
+fn is_upgrade<B>(req: &Request<B>) -> bool {
+    req.headers().contains_key(UPGRADE)
+        && req
+            .headers()
+            .get_all(CONNECTION)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(','))
+            .any(|token| token.trim().eq_ignore_ascii_case("upgrade"))
+}
+
+/// Sends a WebSocket upgrade on a connection of its own, and once the Core switches
+/// protocols, copies bytes both ways until either side closes.
+async fn upgrade(
+    mut req: Request<Incoming>,
+    shared: &Shared,
+    target: &Target,
+) -> io::Result<Response<Body>> {
+    let mut sender = open(shared, target).await?;
+    let webview = hyper::upgrade::on(&mut req);
+    let mut res = sender.send_request(req).await.map_err(io::Error::other)?;
+    if res.status() == StatusCode::SWITCHING_PROTOCOLS {
+        let core = hyper::upgrade::on(&mut res);
+        tokio::spawn(async move {
+            match tokio::try_join!(webview, core) {
+                Ok((webview, core)) => {
+                    let _ = tokio::io::copy_bidirectional_with_sizes(
+                        &mut TokioIo::new(webview),
+                        &mut TokioIo::new(core),
+                        SOCKET_BUFFER,
+                        SOCKET_BUFFER,
+                    )
+                    .await;
+                }
+                Err(e) => eprintln!("tls proxy: upgrade failed: {e}"),
+            }
+        });
+    }
+    Ok(res.map(BodyExt::boxed))
+}
+
+/// Opens a TLS connection to the Core at target.
+async fn open(shared: &Shared, target: &Target) -> io::Result<SendRequest<Incoming>> {
+    let name = target
+        .server_name()
+        .ok_or_else(|| io::Error::other("invalid host"))?;
+    let tcp = TcpStream::connect((target.bare_host(), target.port))
+        .await
+        .map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!("cannot reach {}: {e}", target.authority()),
+            )
+        })?;
+    tcp.set_nodelay(true)?;
+    let tls = shared.tls.connect(name, tcp).await.map_err(|e| {
+        io::Error::new(
+            e.kind(),
+            format!("TLS to {} failed: {e}", target.authority()),
+        )
+    })?;
+    let (sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tls))
+        .await
+        .map_err(io::Error::other)?;
+    tokio::spawn(async move {
+        if let Err(e) = conn.with_upgrades().await {
+            eprintln!("tls proxy: connection failed: {e}");
+        }
+    });
+    Ok(sender)
+}
+
+fn empty(status: StatusCode) -> Response<Body> {
+    let mut res = Response::new(Empty::new().map_err(|never| match never {}).boxed());
+    *res.status_mut() = status;
+    res
+}
+
+#[cfg(test)]
+mod tests {
+    use std::convert::Infallible;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use http_body_util::Full;
+    use rustls::client::WebPkiServerVerifier;
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    use rustls::{RootCertStore, ServerConfig};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio_rustls::TlsAcceptor;
+
+    use super::*;
+
+    const CA: &[u8] = include_bytes!("../testdata/test_ca.pem");
+    const CERT: &[u8] = include_bytes!("../testdata/test_cert.pem");
+    const KEY: &[u8] = include_bytes!("../testdata/test_key.pem");
+    const CONSOLE: &str = "tauri://localhost";
+
+    /// A test Core: HTTP/1.1 over TLS. It answers with the body it received and the TLS
+    /// parameters of the connection, and echoes five bytes after an upgrade.
+    struct Core {
+        port: u16,
+        connections: Arc<AtomicUsize>,
+    }
+
+    async fn start_core(provider: CryptoProvider) -> Core {
+        let certs = CertificateDer::pem_slice_iter(CERT)
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        let key = PrivateKeyDer::from_pem_slice(KEY).unwrap();
+        let mut config = ServerConfig::builder_with_provider(Arc::new(provider))
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(certs, key)
+            .unwrap();
+        config.alpn_protocols = vec![b"http/1.1".to_vec()];
+        let acceptor = TlsAcceptor::from(Arc::new(config));
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let connections = Arc::new(AtomicUsize::new(0));
+        let counted = connections.clone();
+        tokio::spawn(async move {
+            loop {
+                let (tcp, _) = listener.accept().await.unwrap();
+                tokio::spawn(serve_core(acceptor.clone(), tcp, counted.clone()));
+            }
+        });
+        Core { port, connections }
+    }
+
+    async fn serve_core(acceptor: TlsAcceptor, tcp: TcpStream, connections: Arc<AtomicUsize>) {
+        let Ok(tls) = acceptor.accept(tcp).await else {
+            return;
+        };
+        connections.fetch_add(1, Ordering::SeqCst);
+        let session = tls.get_ref().1;
+        let group = format!(
+            "{:?}",
+            session.negotiated_key_exchange_group().unwrap().name()
+        );
+        let suite = format!("{:?}", session.negotiated_cipher_suite().unwrap().suite());
+        let service = service_fn(move |req| respond(req, group.clone(), suite.clone()));
+        let _ = hyper::server::conn::http1::Builder::new()
+            .serve_connection(TokioIo::new(tls), service)
+            .with_upgrades()
+            .await;
+    }
+
+    async fn respond(
+        mut req: Request<Incoming>,
+        group: String,
+        suite: String,
+    ) -> Result<Response<Full<Bytes>>, Infallible> {
+        if req.headers().contains_key(UPGRADE) {
+            let upgraded = hyper::upgrade::on(&mut req);
+            tokio::spawn(async move {
+                let mut io = TokioIo::new(upgraded.await.unwrap());
+                let mut buf = [0u8; 5];
+                io.read_exact(&mut buf).await.unwrap();
+                io.write_all(&buf).await.unwrap();
+            });
+            return Ok(Response::builder()
+                .status(StatusCode::SWITCHING_PROTOCOLS)
+                .header(UPGRADE, "echo")
+                .header(CONNECTION, "upgrade")
+                .body(Full::default())
+                .unwrap());
+        }
+        let host = req.headers()[HOST].to_str().unwrap().to_string();
+        let path = req.uri().to_string();
+        let body = req.into_body().collect().await.unwrap().to_bytes();
+        Ok(Response::builder()
+            .header("x-group", group)
+            .header("x-suite", suite)
+            .header("x-host", host)
+            .header("x-path", path)
+            .body(Full::new(body))
+            .unwrap())
+    }
+
+    fn verifier(roots: &[u8], provider: &Arc<CryptoProvider>) -> Arc<WebPkiServerVerifier> {
+        let mut store = RootCertStore::empty();
+        for cert in CertificateDer::pem_slice_iter(roots) {
+            store.add(cert.unwrap()).unwrap();
+        }
+        WebPkiServerVerifier::builder_with_provider(Arc::new(store), provider.clone())
+            .build()
+            .unwrap()
+    }
+
+    /// Starts a proxy that trusts the certificates of roots and returns its base URL.
+    fn start_proxy(roots: &[u8]) -> String {
+        let provider = Arc::new(provider());
+        let config = config_with(provider.clone(), verifier(roots, &provider)).unwrap();
+        let proxy = Proxy::bind(origins(None), config).unwrap();
+        let url = proxy.url().unwrap();
+        tokio::spawn(proxy.serve());
+        url
+    }
+
+    /// Opens a connection to the proxy at base.
+    async fn connect(base: &str) -> SendRequest<String> {
+        let addr = base
+            .trim_start_matches("http://")
+            .split('/')
+            .next()
+            .unwrap();
+        let tcp = TcpStream::connect(addr).await.unwrap();
+        let (sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tcp))
+            .await
+            .unwrap();
+        tokio::spawn(conn.with_upgrades());
+        sender
+    }
+
+    /// Returns a POST of body to path under the secret of the proxy at base.
+    fn request(base: &str, path: &str, origin: Option<&str>, body: &str) -> Request<String> {
+        let secret = base.rsplit('/').next().unwrap();
+        let mut req = Request::post(format!("/{secret}{path}")).header(HOST, "127.0.0.1");
+        if let Some(origin) = origin {
+            req = req.header(ORIGIN, origin);
+        }
+        req.body(body.to_string()).unwrap()
+    }
+
+    async fn text(res: Response<Incoming>) -> String {
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn forwards_a_request_over_ml_kem_1024_and_aes_256_gcm() {
+        let core = start_core(provider()).await;
+        let base = start_proxy(CA);
+        let mut sender = connect(&base).await;
+        let path = format!("/localhost/{}/api/v1/auth/login?a=1", core.port);
+        let res = sender
+            .send_request(request(&base, &path, Some(CONSOLE), "hello"))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let header = |name: &str| res.headers()[name].to_str().unwrap().to_string();
+        assert_eq!(header("x-group"), "MLKEM1024");
+        assert_eq!(header("x-suite"), "TLS13_AES_256_GCM_SHA384");
+        assert_eq!(header("x-host"), format!("localhost:{}", core.port));
+        assert_eq!(header("x-path"), "/api/v1/auth/login?a=1");
+        assert_eq!(text(res).await, "hello");
+    }
+
+    #[tokio::test]
+    async fn reuses_one_tls_connection_for_one_webview_connection() {
+        let core = start_core(provider()).await;
+        let base = start_proxy(CA);
+        let mut sender = connect(&base).await;
+        let path = format!("/localhost/{}/a", core.port);
+        for body in ["one", "two", "three"] {
+            let res = sender
+                .send_request(request(&base, &path, Some(CONSOLE), body))
+                .await
+                .unwrap();
+            assert_eq!(text(res).await, body);
+        }
+        assert_eq!(core.connections.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn carries_the_bytes_of_an_upgraded_connection_both_ways() {
+        let core = start_core(provider()).await;
+        let base = start_proxy(CA);
+        let mut sender = connect(&base).await;
+        let path = format!("/localhost/{}/api/v1/frame/stream", core.port);
+        let mut req = request(&base, &path, Some(CONSOLE), "");
+        *req.method_mut() = hyper::Method::GET;
+        req.headers_mut()
+            .insert(UPGRADE, HeaderValue::from_static("echo"));
+        req.headers_mut()
+            .insert(CONNECTION, HeaderValue::from_static("Upgrade"));
+        let res = sender.send_request(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::SWITCHING_PROTOCOLS);
+        let mut io = TokioIo::new(hyper::upgrade::on(res).await.unwrap());
+        io.write_all(b"frame").await.unwrap();
+        let mut buf = [0u8; 5];
+        io.read_exact(&mut buf).await.unwrap();
+        assert_eq!(&buf, b"frame");
+    }
+
+    #[tokio::test]
+    async fn refuses_a_request_without_the_secret() {
+        let core = start_core(provider()).await;
+        let base = start_proxy(CA);
+        let mut sender = connect(&base).await;
+        let req = Request::post(format!("/wrong/localhost/{}/a", core.port))
+            .header(ORIGIN, CONSOLE)
+            .body(String::new())
+            .unwrap();
+        let res = sender.send_request(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        assert_eq!(core.connections.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn refuses_a_request_from_another_origin_or_none() {
+        let core = start_core(provider()).await;
+        let base = start_proxy(CA);
+        let path = format!("/localhost/{}/a", core.port);
+        for origin in [Some("https://example.com"), None] {
+            let mut sender = connect(&base).await;
+            let res = sender
+                .send_request(request(&base, &path, origin, ""))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::FORBIDDEN);
+        }
+        assert_eq!(core.connections.load(Ordering::SeqCst), 0);
+    }
+
+    /// Reports whether the proxy closes the connection without an answer.
+    async fn closes_without_answer(base: &str, path: &str) -> bool {
+        let mut sender = connect(base).await;
+        sender
+            .send_request(request(base, path, Some(CONSOLE), ""))
+            .await
+            .is_err_and(|e| e.is_incomplete_message())
+    }
+
+    #[tokio::test]
+    async fn closes_the_connection_when_the_core_does_not_offer_ml_kem_1024() {
+        let classical = CryptoProvider {
+            kx_groups: vec![aws_lc_rs::kx_group::X25519],
+            ..aws_lc_rs::default_provider()
+        };
+        let core = start_core(classical).await;
+        let base = start_proxy(CA);
+        let path = format!("/localhost/{}/a", core.port);
+        assert!(closes_without_answer(&base, &path).await);
+    }
+
+    #[tokio::test]
+    async fn closes_the_connection_when_the_certificate_is_not_trusted() {
+        let core = start_core(provider()).await;
+        // The leaf is no CA, so no chain ends at it.
+        let base = start_proxy(CERT);
+        let path = format!("/localhost/{}/a", core.port);
+        assert!(closes_without_answer(&base, &path).await);
+        assert_eq!(core.connections.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn closes_the_connection_when_the_core_is_unreachable() {
+        let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        let base = start_proxy(CA);
+        assert!(closes_without_answer(&base, &format!("/localhost/{port}/a")).await);
+    }
+
+    #[test]
+    fn parses_a_target_with_an_ipv6_host() {
+        let uri: Uri = "/s/%5B%3A%3A1%5D/9090/api/v1/x?y=1".parse().unwrap();
+        let (target, path) = Target::parse(&uri, "s").unwrap();
+        assert_eq!(target.authority(), "[::1]:9090");
+        assert_eq!(target.bare_host(), "::1");
+        assert_eq!(path, "/api/v1/x?y=1");
+    }
+
+    #[test]
+    fn rejects_a_target_without_a_valid_secret_host_or_port() {
+        for uri in [
+            "/s",
+            "/s/localhost",
+            "/s/localhost/0/a",
+            "/s/localhost/port/a",
+            "/s/bad%20host/9090/a",
+            "/t/localhost/9090/a",
+            "/ss/localhost/9090/a",
+        ] {
+            let uri: Uri = uri.parse().unwrap();
+            assert!(Target::parse(&uri, "s").is_none(), "{uri}");
+        }
+    }
+
+    #[test]
+    fn offers_only_the_cnsa_2_algorithms() {
+        let provider = provider();
+        let groups: Vec<_> = provider.kx_groups.iter().map(|g| g.name()).collect();
+        let suites: Vec<_> = provider.cipher_suites.iter().map(|s| s.suite()).collect();
+        assert_eq!(groups, [rustls::NamedGroup::MLKEM1024]);
+        assert_eq!(suites, [rustls::CipherSuite::TLS13_AES_256_GCM_SHA384]);
+    }
+}

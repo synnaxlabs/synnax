@@ -22,6 +22,7 @@ mod supervisor;
 #[cfg(not(feature = "desktop"))]
 mod updater;
 
+use desktop::tls_proxy;
 use tauri::Manager;
 
 use tauri_plugin_prevent_default::Flags;
@@ -40,6 +41,8 @@ fn main() {
         .with_flags(Flags::all().difference(Flags::FOCUS_MOVE))
         .shortcut(KeyboardShortcut::with_modifiers("W", &[MetaKey]))
         .build();
+    let context = tauri::generate_context!();
+    let proxy = open_tls_proxy(&context);
     let builder = tauri::Builder::default();
     #[cfg(not(feature = "desktop"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -84,6 +87,10 @@ fn main() {
     ]);
     #[cfg(target_os = "linux")]
     let builder = builder.plugin(desktop::webkit::init());
+    let builder = match &proxy {
+        Some((_, url)) => builder.plugin(tls_proxy::plugin(url)),
+        None => builder,
+    };
     builder
         .manage(oidc::Loopback::default())
         .manage(keychain::Lock::default())
@@ -105,6 +112,9 @@ fn main() {
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
+            if let Some((proxy, _)) = proxy {
+                tauri::async_runtime::spawn(proxy.serve());
+            }
             #[cfg(feature = "desktop")]
             install::init(app.handle());
             #[cfg(feature = "desktop")]
@@ -140,7 +150,7 @@ fn main() {
             }
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|_app, _event| {
             #[cfg(feature = "desktop")]
@@ -156,4 +166,23 @@ fn main() {
                 _ => {}
             }
         });
+}
+
+/// Binds the CNSA 2.0 proxy and returns it with its base URL. Without it, only a
+/// connection to a CNSA 2.0 Core fails, so the Console starts anyway.
+fn open_tls_proxy<R: tauri::Runtime>(
+    context: &tauri::Context<R>,
+) -> Option<(tls_proxy::Proxy, String)> {
+    let dev = tauri::is_dev()
+        .then(|| context.config().build.dev_url.as_ref())
+        .flatten()
+        .map(|url| url.origin().ascii_serialization());
+    let open = || -> Result<_, Box<dyn std::error::Error>> {
+        let proxy = tls_proxy::Proxy::bind(tls_proxy::origins(dev), tls_proxy::config()?)?;
+        let url = proxy.url()?;
+        Ok((proxy, url))
+    };
+    open()
+        .inspect_err(|e| eprintln!("failed to start the CNSA 2.0 proxy: {e}"))
+        .ok()
 }
