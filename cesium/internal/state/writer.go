@@ -807,8 +807,7 @@ func (r *sealEmptyRequest) fail(err error) { r.w.done <- err }
 
 func (r *sealEmptyRequest) run(s *State) {
 	for _, seg := range r.w.held {
-		if seg.vis.Length > 0 && seg.vis.Pointers.Len() == 0 &&
-			seg.dur.pointers.Len() == 0 {
+		if seg.vis.Length > 0 && seg.vis.Pointers.Len() == 0 {
 			r.seals = append(r.seals, s.sealVisible(r.w, seg))
 			s.core.channels[seg.key].publish()
 		}
@@ -817,9 +816,9 @@ func (r *sealEmptyRequest) run(s *State) {
 	r.w.done <- nil
 }
 
-// SealEmpty seals each open segment that w holds with committed bytes but no visible or
-// durable pointer, as a delete that empties the segment leaves it, and returns their
-// Seals, which the caller logs.
+// SealEmpty seals each open segment that w holds with committed bytes but no visible
+// pointer, as a delete that empties the segment leaves it, and returns their Seals,
+// which the caller logs.
 func (w *Writer) SealEmpty() ([]log.Seal, error) {
 	r := &sealEmptyRequest{w: w}
 	if err := w.call(r); err != nil {

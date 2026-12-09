@@ -41,11 +41,10 @@ type segEntry struct {
 	commits []commitStart
 }
 
-// unused reports whether no writer holds s and no pointer uses it, after a durable
-// Create, so a durable Seal of s frees its file.
+// unused reports whether no writer holds s and no visible pointer uses it, after a
+// durable Create, so a durable Seal of s frees its file.
 func (s *segEntry) unused() bool {
-	return s.holder == nil && s.dur.created && s.dur.pointers.Len() == 0 &&
-		s.vis.Pointers.Len() == 0
+	return s.holder == nil && s.dur.created && s.vis.Pointers.Len() == 0
 }
 
 // trimCommits drops the commits of s that start below end, the alignment after the
