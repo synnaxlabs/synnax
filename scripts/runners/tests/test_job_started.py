@@ -37,13 +37,16 @@ def cache(tmp_path: Path) -> Path:
     return go_build
 
 
-def with_free_mb(tmp_path: Path, free_mb: int) -> dict[str, str]:
-    """An environment whose df reports free_mb free on every disk."""
+def with_free_mb(tmp_path: Path, free_mb: int | None) -> dict[str, str]:
+    """An environment whose df reports free_mb free on every disk, or fails when
+    free_mb is None."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     df = bin_dir / "df"
     df.write_text(
-        "#!/bin/sh\n"
+        "#!/bin/sh\nexit 1\n"
+        if free_mb is None
+        else "#!/bin/sh\n"
         "echo 'Filesystem 1048576-blocks Used Available Capacity Mounted'\n"
         f"echo '/dev/root 100 0 {free_mb} 0% /'\n"
     )
@@ -92,3 +95,19 @@ class TestJobStarted:
         result = run(with_free_mb(tmp_path, 1022))
         assert result.returncode == 0, result.stderr
         assert sorted(p.name for p in cache.iterdir()) == ["entry2-a", "entry3-a"]
+
+    def test_should_keep_the_go_cache_when_it_cannot_restore_the_floor(
+        self, tmp_path: Path, cache: Path
+    ) -> None:
+        result = run(with_free_mb(tmp_path, 1000))
+        assert result.returncode == 0, result.stderr
+        assert "cannot restore the floor" in result.stdout
+        assert len(list(cache.iterdir())) == 4
+
+    def test_should_warn_and_keep_the_go_cache_when_df_fails(
+        self, tmp_path: Path, cache: Path
+    ) -> None:
+        result = run(with_free_mb(tmp_path, None))
+        assert result.returncode == 0, result.stderr
+        assert "::warning::The Go build cache trim failed" in result.stdout
+        assert len(list(cache.iterdir())) == 4
