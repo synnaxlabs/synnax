@@ -34,6 +34,7 @@ cpp: &cpp
   - .clang-tidy
   - .github/actions/setup-uv/**
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_timeout.sh
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
   - scripts/check_clang_format.sh
@@ -59,6 +60,7 @@ py: &py
 ts: &ts
   - .github/actions/setup-browsers/**
   - .github/actions/setup-pnpm/**
+  - .github/scripts/apt_lock_timeout.sh
   - .github/workflows/test.ts.yaml
   - configs/**
   - knip.json
@@ -231,6 +233,7 @@ console: &console
 desktop_shell:
   - *console
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_timeout.sh
 
 site_common: &site_common
   - *lyra
@@ -554,6 +557,7 @@ integration:
   - *py
   - *x_py
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_timeout.sh
   - .github/scripts/check_artifact_cache.sh
   - .github/workflows/build.synnax.yaml
   - .github/workflows/test.integration.worker.yaml

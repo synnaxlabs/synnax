@@ -19,13 +19,14 @@
 
 #include "client/cpp/device/actions.gen.h"
 #include "client/cpp/device/json.gen.h"
-#include "client/cpp/device/proto.gen.h"
 #include "client/cpp/device/types.gen.h"
 #include "client/cpp/rack/rack.h"
+#include "client/cpp/status/json.gen.h"
 #include "client/cpp/status/status.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/json/struct.h"
 

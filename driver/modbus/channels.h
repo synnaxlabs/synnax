@@ -14,8 +14,9 @@
 #include <string>
 #include <vector>
 
+#include "client/cpp/channel/channel.h"
 #include "client/cpp/modbus/types.gen.h"
-#include "client/cpp/synnax.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/data_type.h"
 
 #include "driver/modbus/device/device.h"

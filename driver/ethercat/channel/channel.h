@@ -17,8 +17,9 @@
 #include <variant>
 #include <vector>
 
+#include "client/cpp/channel/channel.h"
 #include "client/cpp/ethercat/types.gen.h"
-#include "client/cpp/synnax.h"
+#include "client/cpp/task/task.h"
 #include "x/cpp/json/json.h"
 
 #include "driver/ethercat/pdo/pdo.h"

@@ -10,8 +10,8 @@
 #pragma once
 
 #include <algorithm>
+#include <cstdint>
 #include <string>
-#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -35,7 +35,30 @@ struct Digest {
     std::string name;
 };
 
+/// @brief the buffered reads of a channel.
+struct Read {
+    /// @brief the buffered series of the channel, in the order the program ingested
+    /// them.
+    x::telem::MultiSeries data;
+    /// @brief the buffered time series of the clocks that data carries. It is empty
+    /// unless ok.
+    x::telem::MultiSeries time;
+    /// @brief the ingest number of the first series of data. The program numbers the
+    /// series of a channel from 0 in the order it ingests them.
+    std::uint64_t first = 0;
+    /// @brief whether data holds a series and time holds each clock that data carries.
+    bool ok = false;
+};
+
 class State {
+    /// @brief holds the series of a channel that the program read and has not cleared.
+    struct Buffer {
+        std::vector<Series> series;
+        /// @brief counts every series the program ingested for the channel. A reset
+        /// keeps it, so an ingest number never repeats.
+        std::uint64_t ingested = 0;
+    };
+
     /// @brief holds the sample counts of a channel's body writes and timestamped writes
     /// when a timestamped write arrives after a body write.
     struct Position {
@@ -46,7 +69,7 @@ class State {
     std::unordered_map<types::ChannelKey, types::ChannelKey> indexes;
     std::unordered_map<types::ChannelKey, x::telem::DataType> data_types;
     std::unordered_map<types::ChannelKey, std::string> names;
-    std::unordered_map<types::ChannelKey, std::vector<Series>> reads;
+    std::unordered_map<types::ChannelKey, Buffer> reads;
     /// @brief holds this cycle's samples, except body writes to indexed channels.
     std::unordered_map<types::ChannelKey, Series> writes;
     /// @brief holds body writes to indexed channels until flush_into stamps them.
@@ -187,10 +210,9 @@ public:
     void write_channel_f64(types::ChannelKey key, double value);
     void write_channel_bool(types::ChannelKey key, bool value);
 
-    /// @brief returns the buffered series of key, the time series of the clocks they
-    /// carry, and whether key has data and each clock has time.
-    std::tuple<x::telem::MultiSeries, x::telem::MultiSeries, bool>
-    read_series(types::ChannelKey key);
+    /// @brief returns the buffered reads of key. Its data and first hold what key has
+    /// buffered even when a clock of the data has no buffered time.
+    Read read_series(types::ChannelKey key);
 
     /// @brief buffers data and time as write_value does, and returns its error.
     [[nodiscard]] x::errors::Error

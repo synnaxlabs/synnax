@@ -21,6 +21,7 @@
 #include "driver/modbus/block.h"
 #include "driver/modbus/channels.h"
 #include "driver/modbus/device/device.h"
+#include "driver/modbus/device/server.h"
 #include "driver/modbus/util/util.h"
 
 namespace driver::modbus {
@@ -200,17 +201,12 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
         x::json::Parser &cfg
     ):
         common::BaseWriteTaskConfig(cfg) {
-        auto [dev_info, dev_err] = client->devices.retrieve(this->device);
-        if (dev_err) {
-            cfg.field_err("device", dev_err);
+        auto [server, server_err] = device::retrieve_server(*client, this->device);
+        if (server_err) {
+            cfg.field_err("device", server_err);
             return;
         }
-        auto props_parser = x::json::Parser(dev_info.properties);
-        this->props = device::Properties(props_parser);
-        if (props_parser.error()) {
-            cfg.field_err("device", props_parser.error());
-            return;
-        }
+        this->props = device::from_server(server);
         std::vector<channel::OutputCoil> coils;
         std::vector<channel::OutputHoldingRegister> registers;
         std::vector<channel::OutputRegisterBit> bits;

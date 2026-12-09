@@ -563,8 +563,7 @@ std::pair<size_t, x::errors::Error> Node::resolve_input(const std::string &name)
     };
 }
 
-std::tuple<x::telem::MultiSeries, x::telem::MultiSeries, bool>
-Node::read_series(const types::ChannelKey key) const {
+stl::channels::Read Node::read_series(const types::ChannelKey key) const {
     return this->state.channel->read_series(key);
 }
 

@@ -580,7 +580,7 @@ describe("LinePlot against a Core", () => {
       location: "left",
     });
     stack.driver.update([...base, "x1", "y1", "l1"], line.Line.TYPE, {
-      x: telem.channelData({ ...props, useIndexOfChannel: true }),
+      x: telem.channelData({ ...props, time: true }),
       y: telem.channelData(props),
       color: "#ff0000",
     });
