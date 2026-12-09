@@ -441,6 +441,17 @@ export const Login = (): ReactElement => {
                 )}
                 {providers.length > 0 && window.isSecureContext && (
                   <>
+                    {inviteRevealed && (
+                      <Input.Item label="Invite code" full="x" padHelpText>
+                        <Input.Text
+                          value={inviteCode}
+                          onChange={setInviteCode}
+                          size="large"
+                          full="x"
+                          autoFocus
+                        />
+                      </Input.Item>
+                    )}
                     <Flex.Box
                       y
                       gap="small"
@@ -466,17 +477,7 @@ export const Login = (): ReactElement => {
                         })}
                       </Icon.Colored>
                     </Flex.Box>
-                    {inviteRevealed ? (
-                      <Input.Item label="Invite code" full="x">
-                        <Input.Text
-                          value={inviteCode}
-                          onChange={setInviteCode}
-                          size="large"
-                          full="x"
-                          autoFocus
-                        />
-                      </Input.Item>
-                    ) : (
+                    {!inviteRevealed && (
                       <Button.Button
                         variant="text"
                         size="large"

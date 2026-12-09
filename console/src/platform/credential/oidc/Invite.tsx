@@ -147,7 +147,7 @@ export const Invite = ({ subject, grants, onMessage }: InviteProps): ReactElemen
           <Text.Text level="small" status="warning">
             Copy this invite code now. You won't see it again.
           </Text.Text>
-          <Code.Snippet label="Invite code" code={[[token]]} />
+          <Code.Snippet label="Invite code" code={[[token]]} plain />
         </Flex.Box>
       )}
     </Flex.Box>
