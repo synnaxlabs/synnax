@@ -62,11 +62,11 @@ var _ = Describe("Actions", func() {
 			base,
 			set([]string{"fd"}, map[string]any{"data_bitrate": 5000000}),
 		))
-		Expect(res.FD).To(Equal(&bus.FD{DataBitrate: 5000000}))
+		Expect(res.Fd).To(Equal(&bus.FD{DataBitrate: 5000000}))
 		res = MustSucceed(bus.Reduce(res, bus.NewRemoveAction(
 			bus.RemovePayload{Path: []string{}, Key: "fd"},
 		)))
-		Expect(res.FD).To(BeNil())
+		Expect(res.Fd).To(BeNil())
 	})
 
 	DescribeTable("Should refuse to remove a required field",
@@ -83,7 +83,7 @@ var _ = Describe("Actions", func() {
 	)
 
 	It("Should refuse an insert into the CAN FD settings", func() {
-		base.FD = &bus.FD{DataBitrate: 2000000}
+		base.Fd = &bus.FD{DataBitrate: 2000000}
 		Expect(bus.Reduce(base, bus.NewInsertAction(bus.InsertPayload{
 			Path:  []string{"fd"},
 			Value: map[string]any{"key": "a"},

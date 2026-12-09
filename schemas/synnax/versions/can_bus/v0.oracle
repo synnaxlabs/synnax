@@ -90,8 +90,8 @@ Bus struct {
     }
     interface   string                    {
         @doc value """
-            is the name of the network interface that the Driver opens to reach the
-            bus, such as can0.
+            is the name of the network interface that the Driver opens to reach the bus,
+            such as can0.
         """
     }
     bitrate     uint32 = 500000 {
@@ -125,7 +125,9 @@ Bus struct {
         @go marshal omit
     }
 
-    @doc value     "is a CAN bus that a rack's Driver reaches through a network interface."
+    @doc value     """
+        is a CAN bus that a rack's Driver reaches through a network interface.
+    """
     @go entry      "can_bus"
     @go marshal
     @go migrate

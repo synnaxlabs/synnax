@@ -177,7 +177,7 @@ var _ = Describe("Service", func() {
 				[]string{"fd"},
 				map[string]any{"data_bitrate": 5000000},
 			))).To(Succeed())
-			Expect(retrieve(ctx, s.Key).FD).To(Equal(&bus.FD{DataBitrate: 5000000}))
+			Expect(retrieve(ctx, s.Key).Fd).To(Equal(&bus.FD{DataBitrate: 5000000}))
 		})
 
 		It("Should rename the status with the bus", func(ctx SpecContext) {
