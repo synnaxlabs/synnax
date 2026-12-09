@@ -891,6 +891,10 @@ each operation in the bypass hot path before any optimization work begins.
 All benchmark source code lives in `x/cpp/telem/frame_bench.cpp` and
 `driver/bus/bus_bench.cpp`.
 
+The numbers below are as measured for this RFC. The move and frame `deep_copy` cases
+were later removed, as they timed the harness and a call that production does not make.
+Frame construct is now `BM_FrameFromBuffer`, which builds a frame as a read task does.
+
 ### 5.0 Frame/series primitives
 
 These isolate the cost of telem data operations with zero threading or bus overhead.
