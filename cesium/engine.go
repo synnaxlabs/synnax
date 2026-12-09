@@ -279,34 +279,43 @@ func (e *engine) restart(r *recovery) (uint64, []log.Record, bool, error) {
 }
 
 // checkTails checks the tail of each open segment of the replayed state, and hands the
-// error handler one error that wraps place.ErrCorrupt and names each segment whose tail
-// fails its check or cannot be read.
+// error handler one error that names each segment whose tail fails its check, which
+// wraps place.ErrCorrupt, or cannot be read, which wraps the error of the read.
 func (e *engine) checkTails() {
-	var failed []string
+	var (
+		damaged []string
+		errs    []error
+	)
 	for key, seg := range e.state.Unsealed() {
 		if seg.Length == 0 {
 			continue
 		}
-		damaged, err := e.tailDamaged(key, seg)
+		bad, err := e.tailDamaged(key, seg)
 		switch {
 		case err != nil:
-			failed = append(
-				failed,
-				fmt.Sprintf("segment %d of channel %d (%v)", seg.ID, key, err),
-			)
-		case damaged:
-			failed = append(
-				failed,
+			errs = append(errs, errors.Wrapf(
+				err,
+				"the tail of segment %d of channel %d cannot be read after an "+
+					"unclean stop",
+				seg.ID,
+				key,
+			))
+		case bad:
+			damaged = append(
+				damaged,
 				fmt.Sprintf("segment %d of channel %d", seg.ID, key),
 			)
 		}
 	}
-	if len(failed) > 0 {
-		e.errorHandler(errors.Wrapf(
+	if len(damaged) > 0 {
+		errs = append(errs, errors.Wrapf(
 			place.ErrCorrupt,
 			"the tails of open segments fail their check after an unclean stop: %s",
-			strings.Join(failed, ", "),
+			strings.Join(damaged, ", "),
 		))
+	}
+	if len(errs) > 0 {
+		e.errorHandler(errors.Join(errs...))
 	}
 }
 
