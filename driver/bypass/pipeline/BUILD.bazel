@@ -95,7 +95,9 @@ cc_test(
 cc_binary(
     name = "e2e_bench",
     srcs = ["e2e_bench.cpp"],
-    tags = ["requires-core"],
+    # Takes its own arguments, not Google Benchmark flags, so the C++ benchmark job
+    # must not run it.
+    tags = ["manual"],
     deps = [
         ":pipeline",
         "//client/cpp:synnax",
