@@ -7,9 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cstring>
 #include <deque>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -169,5 +171,77 @@ TEST(SplitTest, StartsStopsAndAbortsEveryPart) {
     ASSERT_NIL(split.abort());
     EXPECT_EQ(first_ptr->abort_call_count, 1);
     EXPECT_EQ(second_ptr->abort_call_count, 1);
+}
+
+/// @brief it should fail a wait at once, since a clocked task never splits.
+TEST(SplitWriterTest, WaitFailsLoudly) {
+    SplitWriter<double> split;
+    ASSERT_OCCURRED_AS_P(split.wait(x::telem::SECOND), x::errors::INTERNAL);
+}
+
+namespace {
+/// @brief a DAQmx API whose waits for the sample clock return a scripted status.
+class ClockAPI final : public ni::daqmx::MockAPI {
+public:
+    /// @brief the status that WaitForNextSampleClock returns.
+    int32 wait_status = 0;
+    /// @brief the late flag that WaitForNextSampleClock reports.
+    bool32 late = 0;
+
+    int32 WaitForNextSampleClock(
+        TaskHandle task,
+        const float64 timeout,
+        bool32 *is_late
+    ) override {
+        MockAPI::WaitForNextSampleClock(task, timeout, is_late);
+        *is_late = this->late;
+        return this->wait_status;
+    }
+
+    int32 GetExtendedErrorInfo(char error_string[], const uInt32 buffer_size) override {
+        const std::string msg = "scripted";
+        if (error_string == nullptr) return static_cast<int32>(msg.size() + 1);
+        std::strncpy(error_string, msg.c_str(), buffer_size);
+        return 0;
+    }
+};
+
+/// @brief waits once with an analog writer on an API whose wait returns status.
+std::pair<bool, x::errors::Error> wait_with(const int32 status, const bool32 late = 0) {
+    const auto api = std::make_shared<ClockAPI>();
+    api->wait_status = status;
+    api->late = late;
+    daqmx::AnalogWriter writer(std::make_shared<ni::daqmx::SugaredAPI>(api), nullptr);
+    return writer.wait(x::telem::SECOND * 2);
+}
+}
+
+/// @brief it should wait for the next tick with the timeout in seconds.
+TEST(DAQmxWriterTest, WaitPassesTimeoutInSeconds) {
+    const auto api = std::make_shared<ClockAPI>();
+    daqmx::DigitalWriter writer(std::make_shared<ni::daqmx::SugaredAPI>(api), nullptr);
+    EXPECT_FALSE(ASSERT_NIL_P(writer.wait(x::telem::SECOND * 2)));
+    const auto calls = api->calls_to("WaitForNextSampleClock");
+    ASSERT_EQ(calls.size(), 1);
+    EXPECT_EQ(calls[0]["args"]["timeout"], 2.0);
+}
+
+/// @brief it should report a tick that DAQmx flags as late.
+TEST(DAQmxWriterTest, WaitReportsLateFlag) {
+    EXPECT_TRUE(ASSERT_NIL_P(wait_with(0, 1)));
+}
+
+/// @brief it should report a missed tick, not an error, for both the error and the
+/// warning form of each missed clock code and of a late write.
+TEST(DAQmxWriterTest, WaitMapsMissedClockCodesToLate) {
+    for (const int32 status: {-209802, 209802, -201027, 201027, -209801, 209801}) {
+        SCOPED_TRACE(status);
+        EXPECT_TRUE(ASSERT_NIL_P(wait_with(status)));
+    }
+}
+
+/// @brief it should return any other status as an error.
+TEST(DAQmxWriterTest, WaitReturnsOtherErrors) {
+    ASSERT_OCCURRED_AS_P(wait_with(-88710), ni::daqmx::DEVICE_DISCONNECTED);
 }
 }

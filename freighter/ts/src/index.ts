@@ -17,6 +17,7 @@ export {
   type Socket,
   subprotocols,
   trustCA,
+  viaTLSProxy,
 } from "@/connector";
 export {
   EOF,

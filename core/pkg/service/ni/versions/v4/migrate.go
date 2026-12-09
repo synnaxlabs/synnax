@@ -96,6 +96,12 @@ func MigrateCJC(ctx context.Context, old v3.CJC) (CJC, error) {
 	return autoMigrateCJC(ctx, old)
 }
 
+// MigrateWriteConfig lifts a v3 write config to v4. A v3 task writes each command at
+// once, so its execution rate is 0.
+func MigrateWriteConfig(ctx context.Context, old v3.WriteConfig) (WriteConfig, error) {
+	return autoMigrateWriteConfig(ctx, old)
+}
+
 // MigrateTerminal lifts a v3 terminal to v4. The NI device schema now defines its
 // terminal configuration, with the same values.
 func MigrateTerminal(ctx context.Context, old v3.Terminal) (Terminal, error) {
