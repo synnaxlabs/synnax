@@ -818,6 +818,21 @@ describe("Loop", () => {
         expect(waiting.render).toHaveBeenCalledOnce();
       });
 
+      it("should draw no key under a waiting request until the frame that draws it", () => {
+        const { loop, timed, frame, setKeys } = createTimed();
+        setKeys();
+        loop.set(timed("under", { region: MOVED }));
+        loop.set(timed("mover", { region: REGION }));
+        frame();
+        setKeys();
+        loop.set(timed("mover", { region: AWAY }));
+        expect(frame()).toEqual(["a0", "a1"]);
+        expect(frame()).toEqual(["a2", "a3"]);
+        expect(frame()).toEqual(["a4", "a5"]);
+        expect(frame()).toEqual(["a6", "a7"]);
+        expect(frame()).toEqual(["mover", "under"]);
+      });
+
       it("should hold a key under it that draws on the GL canvas while GL is lost", () => {
         const { loop, timed, frame } = createTimed();
         const mover = (region: box.Box) =>

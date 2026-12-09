@@ -321,10 +321,10 @@ export class Loop {
 
   // redrawUnder asks again for each key that drew in a box that this frame clears and
   // no key covers any more, on the same canvas: what a removed key drew, or the old box
-  // of a moved request. It adds the key to forced, so the key draws in this frame. A
-  // key asks again with the request it drew last, whose box does not move, so the
-  // redraws cannot cascade. A request of the key that is already pending or held and
-  // draws on that canvas is newer, so it stays.
+  // of a moved request. It adds the key to forced, so the key draws in this frame
+  // unless it waits for the GL context. A key asks again with the request it drew last,
+  // whose box does not move. A request of the key that is already pending or held and
+  // draws on that canvas is newer, so it stays, and it can have moved.
   private redrawUnder(cleared: DrawnByCanvas, forced: Set<string>): void {
     this.drawn.forEach((byCanvas, key) =>
       byCanvas.forEach(({ box: b, request }, c) => {
