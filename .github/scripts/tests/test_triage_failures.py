@@ -333,7 +333,10 @@ class TestSweep:
                 r"pulls/10735$": "abc\n",
                 r"ci\.yaml/runs\?head_sha=abc": "\n",
                 r"issues/12/comments": lines(
-                    comment(f"Failed again. {URL}/actions/runs/1/job/5")
+                    comment(
+                        f"Failed again. {URL}/actions/runs/1/job/5",
+                        SINCE - timedelta(minutes=20),
+                    )
                 ),
             },
         )
@@ -598,6 +601,32 @@ class TestSlack:
         text = digest(result, SINCE, URL)
         assert text is not None
         assert "*New*" in text
+
+    def test_should_post_a_failure_that_a_failed_sweep_filed(self) -> None:
+        issue = {
+            "number": 12,
+            "body": f"<!-- flake-key: {self.KEY} -->\n{URL}/actions/runs/1/job/5",
+            "created_at": (SINCE + timedelta(minutes=5)).isoformat(),
+        }
+        fake = self.known(0)
+        fake.routes[r"issues\?labels=flake"] = lines(issue)
+        _, result = run_sweep(fake)
+        assert [(f.seen, f.alert) for f in result.failures] == [(True, True)]
+        assert fake.posted("issues") == []
+        assert digest(result, SINCE, URL) is not None
+
+    def test_should_count_queue_prs_before_the_window(self) -> None:
+        before = run(
+            2,
+            head_branch="gh-readonly-queue/main/pr-10736-f00",
+            updated_at=(SINCE - timedelta(hours=1)).isoformat(),
+        )
+        fake = self.queue_break(QUEUE)
+        fake.routes[r"workflows/ci\.yaml/runs\?event=merge_group"] = lines(
+            run(1), before
+        )
+        _, result = run_sweep(fake)
+        assert [f.alert for f in result.failures] == [True]
 
     def test_should_post_a_flake_list_test_with_no_issue_or_fix(self) -> None:
         nightly = run(event="schedule", conclusion="failure", head_branch="main")

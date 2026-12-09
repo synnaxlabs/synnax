@@ -37,11 +37,12 @@ write is sent one time.
 
 Slack posts only when a person should act: a new failure of one test, which has no open
 issue; a new job failure with no single test on main, in Nightly, or in the merge
-groups of more than one pull request; a known flake with no open issue and no open
-fix; or a known flake whose issue reaches RATE failures in RATE_WINDOW during this
-sweep. It does not post a known flake with an open issue below that rate, a failure
-that one pull request caused, an infra fault, a job that an earlier sweep handled, or
-a run it could not read. When nothing qualifies, it does not post.
+groups of more than one pull request within QUEUE_LOOKBACK; a known flake with no open
+issue and no open fix; or a known flake whose issue reaches RATE failures in
+RATE_WINDOW during this sweep. It does not post a known flake with an open issue below
+that rate, a failure that one pull request caused, an infra fault, a job that an
+earlier successful sweep handled, or a run it could not read. When nothing qualifies,
+it does not post.
 
 It writes to <out>:
 
@@ -90,6 +91,8 @@ MAX_TESTS = 5
 # A known flake whose issue reaches RATE failures in RATE_WINDOW goes to Slack.
 RATE = 5
 RATE_WINDOW = timedelta(hours=24)
+# How far back a job failure with no single test counts the pull requests it failed.
+QUEUE_LOOKBACK = timedelta(hours=6)
 TIMED_OUT = "exceeded the maximum execution time"
 LABEL = "flake"
 MARKER = re.compile(r"<!-- flake-key: (.+?) -->")
@@ -246,6 +249,10 @@ class Sweep:
         self._read: set[int] = set()
         # The times each issue recorded a failure: when it opened, and each comment.
         self._failed_at: dict[int, list[datetime]] = {}
+        self._opened: dict[int, datetime] = {}
+        # The merge queue runs before the window, and their jobs.
+        self._lookback: list[Run] | None = None
+        self._jobs: dict[int, list[Job]] = {}
         self._fix_prs: list[dict[str, Any]] | None = None
         # The keys of the issues this sweep filed, which make no test known.
         self._filed: set[str] = set()
@@ -323,7 +330,9 @@ class Sweep:
                     self._issues[match.group(1)] = row["number"]
                     self._issue_text[row["number"]] = row["body"]
                     if row.get("created_at"):
-                        self._failed_at[row["number"]] = [_time(row["created_at"])]
+                        opened = _time(row["created_at"])
+                        self._opened[row["number"]] = opened
+                        self._failed_at[row["number"]] = [opened]
         return self._issues
 
     def _names(self, number: int, url: str) -> bool:
@@ -352,17 +361,44 @@ class Sweep:
             self._names(number, "")
         return {int(n) for n in _QUEUE_PR.findall(self._issue_text.get(number, ""))}
 
-    def rate(self, key: str, since: datetime) -> int:
-        """Returns how many failures the open issue of key recorded since since."""
+    def rate(self, key: str, since: datetime, until: datetime) -> int:
+        """Returns how many failures the open issue of key recorded from since to
+        until."""
         number = self.issues().get(key)
         if not number:
             return 0
         self._names(number, "")
-        return sum(1 for t in self._failed_at.get(number, []) if t >= since)
+        return sum(1 for t in self._failed_at.get(number, []) if since <= t < until)
 
-    def filed(self, key: str) -> bool:
-        """Returns True if this sweep filed the issue of key."""
-        return key in self._filed
+    def opened_since(self, key: str, since: datetime) -> bool:
+        """Returns True if the issue of key opened at or after since, which includes
+        the issues that this sweep filed."""
+        if key in self._filed:
+            return True
+        opened = self._opened.get(self.issues().get(key) or 0)
+        return opened is not None and opened >= since
+
+    def queue_prs(self, name: str, since: datetime, until: datetime) -> set[int]:
+        """Returns the pull requests whose merge groups failed the job name in runs
+        that ended from since to until."""
+        if self._lookback is None:
+            self._lookback = [
+                r
+                for r in self.runs(since, until)
+                if r["event"] == "merge_group" and _QUEUE.match(r["head_branch"] or "")
+            ]
+        prs = set()
+        for run in self._lookback:
+            if run["id"] not in self._jobs:
+                self._jobs[run["id"]] = self.jobs(run["id"])
+            if any(
+                j["name"] == name and j["conclusion"] in FAILED
+                for j in self._jobs[run["id"]]
+            ):
+                match = _QUEUE.match(run["head_branch"])
+                if match:
+                    prs.add(int(match.group(1)))
+        return prs
 
     def fix_pr(self, test: FailedTest) -> int | None:
         """Returns an open pull request whose title names a flake and, as a whole word,
@@ -542,7 +578,7 @@ def _queue_only(failures: list[Failure], sweeper: Sweep) -> None:
 
 def sweep(sweeper: Sweep, since: datetime, until: datetime) -> Result:
     """Sorts the runs that ended in the window, then acts on them. A failed request
-    for one run does not stop the other runs, and the digest names the run."""
+    for one run does not stop the other runs, and the summary names the run."""
     result = Result()
     for run in sweeper.runs(since, until):
         try:
@@ -567,32 +603,44 @@ def sweep(sweeper: Sweep, since: datetime, until: datetime) -> Result:
             print(f"Run {run['id']}: {e}", file=sys.stderr)
             result.errors.append(run)
     _queue_only(result.failures, sweeper)
-    _alert(result.failures, sweeper, until)
+    _alert(result.failures, sweeper, since, until)
     return result
 
 
-def _alert(failures: list[Failure], sweeper: Sweep, until: datetime) -> None:
-    """Marks the failures that a person should act on, which Slack posts."""
+def _alert(
+    failures: list[Failure], sweeper: Sweep, since: datetime, until: datetime
+) -> None:
+    """Marks the failures that a person should act on, which Slack posts. Only a
+    successful sweep moves the window, and it posts before it ends. So an issue,
+    comment or link written at or after since came from a sweep that failed before
+    its post, and the failure is judged as if this sweep wrote it."""
     fresh: dict[str, int] = {}
     prs: dict[str, set[int]] = {}
     for f in failures:
-        if f.test and f.category == "known" and not f.seen:
+        if f.test and f.category == "known":
             fresh[f.group()] = fresh.get(f.group(), 0) + 1
         if f.pr:
             prs.setdefault(f.group(), set()).add(f.pr)
     for f in failures:
-        if f.seen or f.category not in ("new", "known"):
+        if f.category not in ("new", "known"):
             continue
         if f.category == "new":
-            f.alert = bool(f.test) or not f.pr or len(prs[f.group()]) > 1
+            if f.test or not f.pr:
+                f.alert = True
+                continue
+            group = prs[f.group()]
+            if len(group) == 1:
+                lookback = since - QUEUE_LOOKBACK
+                group |= sweeper.queue_prs(f.job["name"], lookback, since)
+            f.alert = len(group) > 1
             continue
         if not f.test:
             continue
         key = f.test.key()
-        if sweeper.filed(key):
+        if sweeper.opened_since(key, since):
             f.alert = sweeper.fix_pr(f.test) is None
             continue
-        before = sweeper.rate(key, until - RATE_WINDOW)
+        before = sweeper.rate(key, until - RATE_WINDOW, since)
         after = before + fresh[key]
         if before < RATE <= after:
             f.alert = True
