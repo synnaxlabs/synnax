@@ -16,7 +16,7 @@ const COLORS = {
   function: { dark: "#556bf8", light: "#4059D6" },
   type: { dark: "#4EC9B0", light: "#0D8E7A" },
   channel: { dark: "#61AFEF", light: "#00A2CE" },
-  constant: { dark: "#98C379", light: "#2F9400" },
+  constant: { dark: "#98C379", light: "#009900" },
 };
 
 /**
