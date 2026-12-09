@@ -12,7 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { LinePlot as PLinePlot, Panel as PlutoPanel } from "@synnaxlabs/pluto";
-import { aether } from "@synnaxlabs/pluto/ether";
+import { aether, canvas } from "@synnaxlabs/pluto/ether";
 import { id, Timestamp } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
@@ -63,6 +63,7 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   measure: leafStub("measure"),
   "range-provider": leafStub("range-provider"),
   "range-annotation": leafStub("range-annotation"),
+  [canvas.Pointer.TYPE]: leafStub(canvas.Pointer.TYPE),
 };
 
 let projectKey: string | undefined;

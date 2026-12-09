@@ -23,6 +23,7 @@ import { z } from "zod";
 import { aether } from "@/aether/aether";
 import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
+import { canvas } from "@/vis/canvas/aether";
 import { Draw2D } from "@/vis/draw2d";
 import type { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
@@ -33,7 +34,6 @@ export type Mode = z.infer<typeof modeZ>;
 export const measureStateZ = z.object({
   one: xy.xyZ.nullable(),
   two: xy.xyZ.nullable(),
-  hover: xy.xyZ.nullable(),
   mode: modeZ.default("one"),
   color: z
     .union([
@@ -53,6 +53,7 @@ export const measureStateZ = z.object({
 
 interface InternalState {
   renderCtx: render.Context;
+  pointer: canvas.PointerContext;
   theme: theme.Theme;
   draw: Draw2D;
   dataOne: xy.XY | null;
@@ -151,6 +152,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     this.internal.theme = theming.use(ctx);
     this.internal.renderCtx = renderCtx;
     this.internal.draw = new Draw2D(renderCtx.upper2d, this.internal.theme);
+    this.internal.pointer = canvas.PointerContext.use(ctx);
     render.request(ctx, "tool");
     this.internal.dotColor = this.internal.theme.colors.text;
     this.internal.dotColorContrast = this.internal.theme.colors.textInverted;
@@ -513,8 +515,8 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
   }
 
   private renderHover(props: MeasureProps): void {
-    if (this.state.hover == null) return;
-    const hover: xy.XY = this.state.hover;
+    const hover = this.internal.pointer.at(this.path);
+    if (hover == null) return;
 
     const s = scale.XY.scale(props.region).scale(box.DECIMAL);
     const scaledPos = s.pos(hover);
