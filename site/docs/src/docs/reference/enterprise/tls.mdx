@@ -258,6 +258,27 @@ offer an ML-KEM-1024 group, so `cnsa2` needs `--no-driver`. The Core does not st
 client runtime offers one of its groups. See
 [Post-quantum key exchange](/reference/client/connect#post-quantum-key-exchange).
 
+### Connect the Console to a CNSA 2.0 Core
+
+No operating system webview offers an ML-KEM-1024 group, so the desktop Console cannot
+reach a `cnsa2` Core directly. Turn on **CNSA 2.0** when you add or edit the Core. The
+Console then sends the traffic of that Core through a proxy in its own process. The
+proxy listens on a random port of `127.0.0.1`, and opens TLS 1.3 to the Core with
+MLKEM1024 and TLS_AES_256_GCM_SHA384 only. The update check of that Core uses the same
+TLS.
+
+The proxy trusts the certificates that the operating system trusts, as the webview does.
+To trust another CA, start the Console with `SYNNAX_CLIENT_CA_CERT` set to the path of a
+PEM file of CA certificates. Other Cores keep the TLS of the webview.
+
+The proxy serves only the pages of the Console, with a secret path that changes at each
+start. It offers MLKEM1024, not SecP384r1MLKEM1024, because rustls has no
+SecP384r1MLKEM1024. A `cnsa2` Core accepts both.
+
+The Console that the Core serves in a browser uses the TLS of the browser. Edge 146 or
+later offers MLKEM1024 with the `PreferSlowKexAlgorithms=cnsa2` policy. Safari offers no
+ML-KEM-1024 group.
+
 <Divider.Divider x />
 
 ## Watch certificate expiry
