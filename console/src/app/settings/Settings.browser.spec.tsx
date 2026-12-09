@@ -14,6 +14,7 @@ import {
   createTestClientWithPolicy,
   RoleClients,
 } from "@synnaxlabs/client/testutil";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Access } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
@@ -28,6 +29,7 @@ import {
 } from "@testing-library/react";
 import { assert, describe, expect, it } from "vitest";
 
+import { Command } from "@/app/command";
 import { Settings } from "@/app/settings";
 import { renderSettings } from "@/app/settings/testutil";
 import { renderPalette } from "@/feature/command/testutil";
@@ -71,6 +73,20 @@ describe("Settings", () => {
       fireEvent.click(await screen.findByRole("menuitem", { name }));
       expect(await screen.findByRole("heading", { name })).toBeTruthy();
     }
+  });
+
+  it("should list the commands in the Keyboard shortcuts section", async () => {
+    const undo = Command.COMMANDS.find(({ key }) => key === Shortcut.UNDO_COMMAND);
+    assertDefined(undo);
+    await renderSettings();
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Keyboard shortcuts" }),
+    );
+    expect(
+      await screen.findByRole("button", {
+        name: `Change the keys of ${undo.commandName}`,
+      }),
+    ).toBeTruthy();
   });
 
   it("should hide the sections that a user cannot use", async () => {

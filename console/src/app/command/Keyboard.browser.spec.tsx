@@ -13,7 +13,6 @@ import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Command } from "@/app/command";
-import { renderSettings } from "@/app/settings/testutil";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
 import { createConsoleWrapper, type TestStore } from "@/testutil";
@@ -64,16 +63,6 @@ const keyOf = (name: string): string => {
 const SHIFT_1: KeyboardEventInit = { key: "!", code: "Digit1", shiftKey: true };
 
 describe("Command.Keyboard", () => {
-  it("should open from the Keyboard shortcuts section of Settings", async () => {
-    await renderSettings();
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: "Keyboard shortcuts" }),
-    );
-    expect(
-      await screen.findByRole("button", { name: "Change the keys of Undo" }),
-    ).toBeTruthy();
-  });
-
   it("should list each command with its keys", async () => {
     await renderKeyboard();
     const undo = screen.getByRole("button", { name: "Change the keys of Undo" });
