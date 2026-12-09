@@ -432,6 +432,8 @@ interface LiveCase {
   frame: () => void;
   // Returns the mean bytes uploaded and draw calls of the frames since the mount.
   perFrame: () => { bytes: number; draws: number };
+  // Unmounts the line, so the case's series and buffers can be freed.
+  release: () => void;
 }
 
 interface LiveOptions {
@@ -511,7 +513,7 @@ const mountLive = (
       draws: draws / Math.max(frames, 1),
     };
   };
-  return { prep, frame, perFrame };
+  return { prep, frame, perFrame, release: () => h.unmount() };
 };
 
 interface ProfileNode {
@@ -576,24 +578,24 @@ const heapPerFrame = ({ prep, frame }: LiveCase): number => {
   return Math.round(bytes / HEAP_FRAMES);
 };
 
+// The cases run in order, and each unmounts before the next mounts, so the garbage of
+// one case is not collected in the frames of another.
 test("render a live XY line", async ({ bench }) => {
-  const cases: Record<string, LiveCase> = {
-    "one clock": mountLive(1),
-    "one clock, flush every 50 frames": mountLive(1, { flushEvery: 50 }),
-    "two clocks": mountLive(2),
-    "two clocks, new y samples only": mountLive(2, { xStep: 0 }),
-    "two clocks, no new samples": mountLive(2, { step: 0 }),
+  const cases: Record<string, () => LiveCase> = {
+    "one clock": () => mountLive(1),
+    "one clock, flush every 50 frames": () => mountLive(1, { flushEvery: 50 }),
+    "two clocks": () => mountLive(2),
+    "two clocks, new y samples only": () => mountLive(2, { xStep: 0 }),
+    "two clocks, no new samples": () => mountLive(2, { step: 0 }),
   };
-  const entries = Object.entries(cases);
-  await bench.compare(
-    ...entries.map(([name, c]) => bench(name, { beforeEach: c.prep }, c.frame)),
-    LIVE_OPTS,
-  );
-  entries.forEach(([name, c]) => {
+  for (const [name, mount] of Object.entries(cases)) {
+    const c = mount();
+    await bench(name, { beforeEach: c.prep }, c.frame).run(LIVE_OPTS);
     const { bytes, draws } = c.perFrame();
     const heap = heapPerFrame(c);
     console.log(
       `${name}: ${bytes} bytes uploaded, ${draws} draw calls, and ${heap} heap bytes per frame`,
     );
-  });
+    c.release();
+  }
 });
