@@ -1092,7 +1092,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.RackDispatch.BindHandler(bind.Write(l.binder, l.Rack.Dispatch))
 
 	// TASK
-	t.TaskCreate.BindHandler(bind.Write(l.binder, l.Task.Create))
+	bind.Create(l.binder, t.TaskCreate, l.Task.Create, l.Task.Replay())
 	t.TaskRetrieve.BindHandler(bind.Read(l.binder, l.Task.Retrieve))
 	t.TaskDelete.BindHandler(
 		bind.WritePrepared(l.binder, l.Task.PrepareDelete, l.Task.Delete),
@@ -1100,7 +1100,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.TaskDispatch.BindHandler(bind.Write(l.binder, l.Task.Dispatch))
 
 	// DEVICE
-	t.DeviceCreate.BindHandler(bind.Write(l.binder, l.Device.Create))
+	bind.Create(l.binder, t.DeviceCreate, l.Device.Create, l.Device.Replay())
 	t.DeviceRetrieve.BindHandler(bind.Read(l.binder, l.Device.Retrieve))
 	t.DeviceDelete.BindHandler(bind.Write(l.binder, l.Device.Delete))
 	t.DeviceDispatch.BindHandler(bind.Write(l.binder, l.Device.Dispatch))

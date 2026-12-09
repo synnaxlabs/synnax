@@ -175,6 +175,9 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	}
 }
 
+// Idempotency returns the idempotency index of devices.
+func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
+
 // NewRetrieve opens a new Retrieve query to fetch devices from the database.
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{

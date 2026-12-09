@@ -78,7 +78,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		RBAC:              svc.RBAC,
 		Held:              apiauth.HeldTables(),
 	}))
-	create = bind.Write(binder, apiSvc.Create)
+	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	imexSvc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{ImEx: svc.ImEx}))

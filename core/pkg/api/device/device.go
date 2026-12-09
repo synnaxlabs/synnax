@@ -13,6 +13,7 @@ package device
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -92,6 +93,45 @@ type (
 		Devices []device.Device `json:"devices"`
 	}
 )
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Devices, func(d device.Device, _ int) resource.ID {
+		return device.ResourceID(d.Key)
+	})
+}
+
+// Replay reads back the devices of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, device.Key] {
+	return bind.Replay[CreateResponse, device.Key]{
+		Index: s.device.Idempotency(),
+		Keys: func(res CreateResponse) []device.Key {
+			return lo.Map(
+				res.Devices,
+				func(d device.Device, _ int) device.Key { return d.Key },
+			)
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[device.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.device.NewRetrieve().
+				Where(device.MatchKeys(rec.Keys...)).
+				Entries(&res.Devices).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			if err := s.attachReadableStatuses(ctx, tx, res.Devices); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
 
 // Create creates the devices. It returns an error wrapping validate.ErrValidation when
 // a device with the key of one exists. The response holds the status of each device

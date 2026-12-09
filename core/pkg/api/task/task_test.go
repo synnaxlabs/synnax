@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apiimex "github.com/synnaxlabs/synnax/pkg/api/imex"
 	apiproject "github.com/synnaxlabs/synnax/pkg/api/project"
 	apitask "github.com/synnaxlabs/synnax/pkg/api/task"
@@ -348,6 +349,41 @@ var _ = Describe("Create", func() {
 			{access.ActionUpdate, t.Rack.ResourceID()},
 		}
 	}
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			t   task.Task
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = createUser(ctx)
+			t = newTask()
+			grantAll(ctx, u, createNeeds(t)...)
+			grantAll(ctx, u, need{access.ActionRetrieve, t.ResourceID()})
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apitask.CreateResponse, error) {
+			sent := t
+			sent.Name = name
+			return create(
+				KeyedCtx(AuthedCtx(ctx, u), key),
+				apitask.CreateRequest{Tasks: []task.Task{sent}},
+			)
+		}
+
+		It("Should return the same task for a retry", func(ctx SpecContext) {
+			MustSucceed(send(ctx, "Created"))
+			second := MustSucceed(send(ctx, "Created"))
+			Expect(second.Tasks).To(HaveLen(1))
+			Expect(second.Tasks[0].Key).To(Equal(t.Key))
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			MustSucceed(send(ctx, "Created"))
+			Expect(send(ctx, "Other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It(
 		"Should stamp the dispatch key onto the create broadcast",
 		func(ctx SpecContext) {

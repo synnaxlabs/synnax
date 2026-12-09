@@ -13,6 +13,7 @@ package task
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -114,6 +115,39 @@ type (
 		Tasks []task.Task `json:"tasks"`
 	}
 )
+
+var _ bind.Returns = CreateResponse{}
+
+// Returned implements bind.Returns.
+func (r CreateResponse) Returned() []resource.ID {
+	return lo.Map(r.Tasks, func(t task.Task, _ int) resource.ID {
+		return task.ResourceID(t.Key)
+	})
+}
+
+// Replay reads back the tasks of a create that carried an idempotency key.
+func (s *Service) Replay() bind.Replay[CreateResponse, task.Key] {
+	return bind.Replay[CreateResponse, task.Key]{
+		Index: s.task.Idempotency(),
+		Keys: func(res CreateResponse) []task.Key {
+			return lo.Map(res.Tasks, func(t task.Task, _ int) task.Key { return t.Key })
+		},
+		Retrieve: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			rec gorp.IdempotencyRecord[task.Key],
+		) (CreateResponse, error) {
+			var res CreateResponse
+			if err := s.task.NewRetrieve().
+				Where(task.MatchKeys(rec.Keys...)).
+				Entries(&res.Tasks).
+				Exec(ctx, tx); err != nil {
+				return CreateResponse{}, err
+			}
+			return res, nil
+		},
+	}
+}
 
 // Create creates the tasks, each on the rack of the devices that its config uses. It
 // returns an error wrapping validate.ErrValidation when a task with the key of one
