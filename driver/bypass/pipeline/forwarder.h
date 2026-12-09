@@ -13,6 +13,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdlib>
 #include <deque>
 #include <functional>
 #include <iterator>
@@ -37,6 +38,12 @@
 #include "driver/pipeline/acquisition.h"
 
 namespace driver::bypass::pipeline {
+inline int64_t bench_env(const char *name, const int64_t fallback) {
+    const char *v = std::getenv(name);
+    return v == nullptr ? fallback : std::atoll(v);
+}
+/// @brief writes that waited for the queue to drain, for the e2e bench only.
+inline std::atomic<size_t> bench_waits = 0;
 /// @brief an estimate of the bookkeeping bytes that one heap allocation costs.
 constexpr size_t ALLOCATION_OVERHEAD = 32;
 /// @brief the bytes a queued frame holds in addition to its series.
@@ -134,10 +141,25 @@ class Forwarder {
     static constexpr std::chrono::nanoseconds SPIN = std::chrono::microseconds(50);
     /// @brief the longest time the Core may take to send what the queue holds before a
     /// write waits.
-    static constexpr std::chrono::nanoseconds LATE = std::chrono::milliseconds(5);
+    static inline const std::chrono::nanoseconds LATE = std::chrono::microseconds(
+        bench_env("SYNNAX_BYPASS_LATE_US", 5000)
+    );
     /// @brief how long the Core takes no op before it counts as stalled, so writes
     /// stop waiting for it.
-    static constexpr std::chrono::nanoseconds STALL = std::chrono::milliseconds(50);
+    static inline const std::chrono::nanoseconds STALL_FLOOR =
+        std::chrono::microseconds(bench_env("SYNNAX_BYPASS_STALL_US", 50000));
+    static inline const int64_t STALL_COST_MULT =
+        bench_env("SYNNAX_BYPASS_STALL_COST_MULT", 0);
+    static inline const bool STALL_BACKLOG =
+        bench_env("SYNNAX_BYPASS_STALL_BACKLOG", 0) != 0;
+    [[nodiscard]] std::chrono::nanoseconds stall() const {
+        return std::max(
+            STALL_FLOOR,
+            std::chrono::nanoseconds(
+                STALL_COST_MULT * this->op_cost.load(std::memory_order_relaxed)
+            )
+        );
+    }
     /// @brief how long a task shows that it lags after a write waits for the queue to
     /// drain.
     static constexpr std::chrono::nanoseconds PACED_LAG = std::chrono::seconds(1);
@@ -582,6 +604,7 @@ class Forwarder {
         std::unique_lock lock(this->mu);
         this->pacing = true;
         x::defer::defer done([this] { this->pacing = false; });
+        bool counted = false;
         while (this->late() && this->reachable && !this->interrupted &&
                !this->closing && !this->err) {
             const auto last = std::chrono::steady_clock::time_point(
@@ -589,12 +612,20 @@ class Forwarder {
                     this->progressed.load(std::memory_order_relaxed)
                 )
             );
-            if (std::chrono::steady_clock::now() - last >= STALL) return;
+            const auto stall = this->stall();
+            if (std::chrono::steady_clock::now() - last >= stall) {
+                if (STALL_BACKLOG) this->unpaced_ops = this->queue_ops.load();
+                return;
+            }
+            if (!counted) {
+                counted = true;
+                bench_waits.fetch_add(1, std::memory_order_relaxed);
+            }
             this->paced_at.store(
                 std::chrono::steady_clock::now().time_since_epoch().count(),
                 std::memory_order_relaxed
             );
-            this->paced.wait_until(lock, last + STALL);
+            this->paced.wait_until(lock, last + stall);
         }
     }
 

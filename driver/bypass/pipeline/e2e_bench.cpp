@@ -302,6 +302,7 @@ void run(
                                   : factory.open_writer(cfg, nullptr);
     if (w_err) throw std::runtime_error(w_err.message());
 
+    driver::bypass::pipeline::bench_waits = 0;
     const auto rss_before = resident_bytes();
     size_t rss_peak = rss_before;
     std::vector<int64_t> write_times;
@@ -362,7 +363,8 @@ void run(
               << run_index << ",\"sent\":" << sent << ",\"received\":" << received
               << stats("e2e", latencies) << stats("queue", queued)
               << stats("send", sending) << stats("relay", relayed)
-              << stats("write", write_times) << ",\"fps\":" << fps
+              << stats("write", write_times) << ",\"waits\":" << driver::bypass::pipeline::bench_waits.load()
+              << ",\"fps\":" << fps
               << ",\"sps\":" << fps * static_cast<double>(c.channels * c.samples)
               << ",\"rss_growth_mb\":"
               << static_cast<double>(rss_peak - rss_before) / (1024.0 * 1024.0) << "}"

@@ -253,9 +253,24 @@ jobs:
           done
           export SYNNAX_TEST_HOST=localhost SYNNAX_TEST_PORT=9876
           out="$RUNNER_TEMP/e2e.jsonl"
+          variants=(
+            "late5:5000:50000:0:0"
+            "late2:2000:50000:0:0"
+            "late1:1000:50000:0:0"
+            "late0.5:500:50000:0:0"
+            "v2-late0.5:500:2000:8:1"
+            "v2-late0:0:2000:8:1"
+          )
           for _ in $(seq "$ROUNDS"); do
-            for mode in direct bypass; do
-              taskset -c 2-7 "$RUNNER_TEMP/e2e_bench" 1 "$mode" | grep '^{' >> "$out"
+            taskset -c 2-7 "$RUNNER_TEMP/e2e_bench" 1 direct | grep '^{' \
+              | sed 's/^{/{"variant":"direct",/' >> "$out"
+            for v in "${variants[@]}"; do
+              IFS=: read -r name late stall mult backlog <<< "$v"
+              SYNNAX_BYPASS_LATE_US=$late SYNNAX_BYPASS_STALL_US=$stall \
+                SYNNAX_BYPASS_STALL_COST_MULT=$mult \
+                SYNNAX_BYPASS_STALL_BACKLOG=$backlog \
+                taskset -c 2-7 "$RUNNER_TEMP/e2e_bench" 1 bypass | grep '^{' \
+                | sed "s/^{/{\"variant\":\"$name\",/" >> "$out"
             done
           done
           kill "$core"
