@@ -437,7 +437,7 @@ var _ = Describe("Name upgrade", func() {
 				folder(channelv1.MetricsFolder),
 			)
 			arcs := storeArcs(ctx, n, []string{"x := Metrics * 2"}, nil)
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := Metrics_2 * 2"))
 			// A folder whose name holds a space makes the bare name rebind.
 			rig := group.Group{
