@@ -186,7 +186,7 @@ jobs:
   e2e:
     name: End to end
     env:
-      HB_REFS: ""
+      HB_REFS: "base:74ddd44b436 batch16:74ddd44b436:BENCH_BATCH=16 main:3ed29bf252f"
     if: ${{ inputs.e2e }}
     runs-on: ubuntu-build-bot
     timeout-minutes: 90

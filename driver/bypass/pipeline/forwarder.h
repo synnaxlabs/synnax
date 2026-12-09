@@ -174,6 +174,7 @@ class Forwarder {
     static inline const int64_t WAIT_CAP = bench_env("SYNNAX_BYPASS_WAIT_CAP", 0);
     /// the most queued frames that one Core write carries.
     static inline const int64_t BATCH = bench_env("SYNNAX_BYPASS_BATCH", 1);
+    static constexpr size_t MAX_MERGED_BYTES = 1 << 20;
     x::telem::Frame merged;
 
     /// @brief writes the run of frames at the front of batch in one Core write, and
@@ -183,9 +184,13 @@ class Forwarder {
         if (BATCH <= 1 ||
             !std::holds_alternative<x::telem::Frame>(this->batch.front().op))
             return this->apply(writer, this->batch.front().op);
+        size_t bytes = this->batch.front().bytes;
         while (n < this->batch.size() && n < static_cast<size_t>(BATCH) &&
-               std::holds_alternative<x::telem::Frame>(this->batch[n].op))
+               std::holds_alternative<x::telem::Frame>(this->batch[n].op) &&
+               bytes + this->batch[n].bytes <= MAX_MERGED_BYTES) {
+            bytes += this->batch[n].bytes;
             n++;
+        }
         if (n == 1) return this->apply(writer, this->batch.front().op);
         if (this->merged.channels == nullptr) this->merged = x::telem::Frame(0);
         this->merged.clear();
