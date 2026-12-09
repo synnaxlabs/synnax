@@ -303,6 +303,7 @@ var _ = Describe("Tombstone", func() {
 
 	It("Should refuse a delete that reaches the claim of a writer or another delete, "+
 		"and claim none of its keys", func() {
+		a.s, a.seq = s, sample().Sequence
 		run(s)
 		MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
 			Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
@@ -489,6 +490,7 @@ var _ = Describe("Tombstone", func() {
 		}
 		var d *state.Delete
 		BeforeEach(func() {
+			a.s, a.seq = s, sample().Sequence
 			run(s)
 			d = MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 100, 200))
 		})
@@ -698,11 +700,21 @@ var _ = Describe("Tombstone", func() {
 			Consistently(begun).
 				WithTimeout(100 * time.Millisecond).
 				ShouldNot(BeClosed())
-			MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
-				Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
-				Clock: 5,
-				Start: 31,
-			}))
+			opened := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(opened)
+				MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+					Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+					Clock: 5,
+					Start: 31,
+				}))
+			}()
+			Eventually(a.reserves).Should(HaveLen(1), "the writer waits for room")
+			r := a.reserves()[0]
+			seq++
+			Expect(s.Durable(seq, []log.Record{&r})).To(Succeed())
+			Eventually(opened).Should(BeClosed())
 			Expect(first.Release()).To(Succeed())
 			Eventually(begun).Should(BeClosed())
 		})
@@ -824,6 +836,7 @@ var _ = Describe("Tombstone", func() {
 		"next restart", func() {
 		a = &appended{}
 		s = MustSucceed(state.Open(config(a), sample()))
+		a.s, a.seq = s, sample().Sequence
 		run(s)
 		w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
 			Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
@@ -832,16 +845,17 @@ var _ = Describe("Tombstone", func() {
 		}))
 		MustSucceed(w.Seal(6))
 		Expect(w.Close()).To(Succeed())
-		Expect(s.Durable(10, []log.Record{
+		Expect(a.durable([]log.Record{
 			&log.Tombstone{Key: 6, Start: 0, End: 35},
 		})).To(Succeed())
 		snap := MustSucceed(s.Snapshot())
 		Expect(a.seals()).To(BeEmpty())
 		b := &appended{}
 		next := MustSucceed(state.Open(config(b), snap))
-		Expect(next.Replay(11, []log.Record{&log.Restart{}})).To(Succeed())
+		restart := a.last() + 1
+		Expect(next.Replay(restart, []log.Record{&log.Restart{}})).To(Succeed())
 		run(next)
-		Expect(b.takeDead(next)).To(HaveExactElements(deadSegment(3, 6, 11)))
+		Expect(b.takeDead(next)).To(HaveExactElements(deadSegment(3, 6, restart)))
 	})
 
 	It("Should apply a durable tombstone to what readers see", func() {

@@ -163,9 +163,23 @@ type openRequest struct {
 func (r *openRequest) fail(err error) { r.w.done <- err }
 
 func (r *openRequest) run(s *State) {
+	// The first stretch and segment of the writer would otherwise wait for a Reserve
+	// on its first write.
+	if !s.hasRoom() {
+		s.park(r)
+		return
+	}
 	var err error
 	r.released, err = s.openWriter(r.w)
 	r.w.done <- err
+}
+
+// hasRoom returns true when a new stretch and a new segment can each take a value
+// without a Reserve, or when the alignment numbers are exhausted.
+func (s *State) hasRoom() bool {
+	l := s.core.limits
+	return s.nextID < l.Segments &&
+		(s.nextAlign < l.Alignments || l.Alignments >= uint64(telem.LeadingDomain))
 }
 
 // OpenWriter opens a writer of cfg. It returns an error that wraps channel.ErrNotFound

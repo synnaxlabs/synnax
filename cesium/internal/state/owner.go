@@ -173,8 +173,6 @@ func (s *State) Run(ctx context.Context) error {
 	}
 	s.nextID = max(s.core.limits.Segments, 1)
 	s.nextAlign = max(s.core.limits.Alignments, 1)
-	// The first stretch and segment after a start would otherwise wait for a Reserve.
-	s.reserveAhead()
 	for {
 		select {
 		case <-ctx.Done():

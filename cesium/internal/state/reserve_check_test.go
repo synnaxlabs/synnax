@@ -93,6 +93,7 @@ var _ = Describe("Check: a Reserve on a full log", func() {
 		}))
 		ctx, cancel := context.WithCancel(context.Background())
 		var wg sync.WaitGroup
+		wg.Go(func() { errs.add(errors.Skip(st.Run(ctx), context.Canceled)) })
 		wg.Go(func() { errs.add(errors.Skip(l.Run(ctx), context.Canceled)) })
 		DeferCleanup(func() {
 			Expect(l.Close()).To(Succeed())
@@ -117,25 +118,24 @@ var _ = Describe("Check: a Reserve on a full log", func() {
 				}
 			}
 		}
-		// The state starts on the full log, so the Reserve of its start is refused.
-		wg.Go(func() { errs.add(errors.Skip(st.Run(ctx), context.Canceled)) })
-		w := MustSucceed(st.OpenWriter(context.Background(), state.WriterConfig{
+		cfg := state.WriterConfig{
 			Keys:  []state.WriterKey{{Key: 5, DataType: 4}},
 			Clock: 5,
 			Start: 100,
-		}))
-		// The Reserve of this identity reaches a full log, so no value is given out.
-		Expect(w.NewSegment(5)).Error().
+		}
+		// The Reserve of the open reaches a full log, so no value is given out.
+		Expect(st.OpenWriter(context.Background(), cfg)).Error().
 			To(MatchError(ContainSubstring("log file is full")))
-		// Space frees up. The writer asks again, and logs its Create until the log
+		// Space frees up. The writer opens again, and logs its Create until the log
 		// takes it.
 		room.Store(true)
-		var id uint64
+		var w *state.Writer
 		Eventually(func() error {
 			var err error
-			id, err = w.NewSegment(5)
+			w, err = st.OpenWriter(context.Background(), cfg)
 			return err
 		}).WithTimeout(10 * time.Second).Should(Succeed())
+		id := MustSucceed(w.NewSegment(5))
 		var e log.Entry
 		e.Add(create(id, 5, 5))
 		Eventually(func() error {

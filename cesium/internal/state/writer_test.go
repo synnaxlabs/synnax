@@ -308,17 +308,17 @@ var _ = Describe("Writer", func() {
 			}))
 		})
 
-	It("Should reserve when it starts, so the first stretch and segment after a start "+
-		"do not wait for the log", func() {
+	It("Should reserve when a writer opens, so its first stretch and segment do not "+
+		"wait for the log", func() {
 		start(head(5, 3))
-		Eventually(func() state.Limits { return MustSucceed(s.Snapshot()).Limits }).
-			Should(Equal(state.Limits{Segments: 21, Alignments: 19}))
+		w := open(clockWriter(0, false, 1))
+		Expect(MustSucceed(s.Snapshot()).Limits).
+			To(Equal(state.Limits{Segments: 21, Alignments: 19}))
 		Expect(a.reserves()).To(HaveExactElements(
 			log.Reserve{Segments: 21, Alignments: 19},
 		))
-		// A later Reserve would fail, so the values come from the Reserve of the start.
+		// A later Reserve would fail, so the values come from the Reserve of the open.
 		a.refuse(errors.New("log file is full"))
-		w := open(clockWriter(0, false, 1))
 		Expect(w.NewAlignment()).To(Equal(uint32(3)))
 		Expect(w.NewSegment(1)).To(Equal(uint64(5)))
 	})
@@ -333,34 +333,28 @@ var _ = Describe("Writer", func() {
 		))
 	})
 
-	It("Should fail the requests that wait for a Reserve that the log refuses for "+
-		"room, and let no commit name its values", func() {
-		full := errors.New("log file is full")
-		a = &appended{}
-		a.refuse(errors.Wrap(full, "no room"))
-		h := head(5, 3)
-		s = MustSucceed(state.Open(config(a), h))
-		a.s, a.seq = s, h.Sequence
-		run(s)
-		w := open(clockWriter(0, false, 1))
-		Expect(w.NewAlignment()).Error().To(MatchError(full))
-		Expect(w.NewSegment(1)).Error().To(MatchError(full))
-		Expect(w.Commit(commit(1, 3, 0, 100, 100, slot(5, 8)))).To(SatisfyAll(
-			refused(),
-			MatchError(ContainSubstring("alignment number 3, not from 1 to below the "+
-				"limit 3")),
-		))
-		a.refuse(nil)
-		Expect(w.NewAlignment()).To(Equal(uint32(3)))
-		Expect(w.NewSegment(1)).To(Equal(uint64(5)))
-		Expect(a.reserves()).To(HaveExactElements(
-			log.Reserve{Segments: 21, Alignments: 19},
-			log.Reserve{Segments: 21, Alignments: 19},
-			log.Reserve{Segments: 21, Alignments: 19},
-			log.Reserve{Segments: 21, Alignments: 19},
-		), "three refused, at the start and for each request, then one durable")
-		Expect(s.Err()).To(Succeed())
-	})
+	It(
+		"Should fail an open that waits for a Reserve that the log refuses for room, and "+
+			"open once the log has room",
+		func() {
+			start(head(5, 3))
+			full := errors.New("log file is full")
+			a.refuse(errors.Wrap(full, "no room"))
+			Expect(
+				s.OpenWriter(context.Background(), clockWriter(0, false, 1)),
+			).Error().
+				To(MatchError(full))
+			a.refuse(nil)
+			w := open(clockWriter(0, false, 1))
+			Expect(w.NewAlignment()).To(Equal(uint32(3)))
+			Expect(w.NewSegment(1)).To(Equal(uint64(5)))
+			Expect(a.reserves()).To(HaveExactElements(
+				log.Reserve{Segments: 21, Alignments: 19},
+				log.Reserve{Segments: 21, Alignments: 19},
+			), "one refused, then one durable")
+			Expect(s.Err()).To(Succeed())
+		},
+	)
 
 	Describe("Commit", func() {
 		var (

@@ -287,6 +287,7 @@ var _ = Describe("Replay", func() {
 
 	It("Should refuse a writer that starts inside data that replay committed", func() {
 		Expect(replay(commit(2, 3, 0, 60, 70, slot(4, 32)))).To(Succeed())
+		a.s, a.seq = s, 10
 		run(s)
 		Expect(s.OpenWriter(context.Background(), clockWriter(65, true, 5))).Error().
 			To(SatisfyAll(
