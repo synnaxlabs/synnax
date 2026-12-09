@@ -1038,9 +1038,9 @@ TEST_F(SpoolTest, SyncsSegmentsAtOpen) {
     EXPECT_EQ(spool->segments().size(), 2);
 }
 
-/// @brief it should count the buffered frames of a held segment as lost when the
-/// sync at its close fails.
-TEST_F(SpoolTest, LosesTheBufferedFramesOfAFailedClose) {
+/// @brief it should keep the frames of a held segment when only the disk sync at its
+/// close fails, as they are in the file.
+TEST_F(SpoolTest, KeepsTheFramesOfAFailedCloseSync) {
     const auto spool = ASSERT_NIL_P(
         Spool::open(
             Config{
@@ -1052,14 +1052,38 @@ TEST_F(SpoolTest, LosesTheBufferedFramesOfAFailedClose) {
         )
     );
     const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
-    const x::telem::Frame frame{1, x::telem::Series(1.5f)};
-    ASSERT_NIL(writer->write(frame));
-    ASSERT_NIL(writer->write(frame));
-    ASSERT_EQ(writer->lost(), 0);
+    ASSERT_NIL(writer->write(frame_of(1)));
+    ASSERT_NIL(writer->write(frame_of(2)));
     ASSERT_OCCURRED_AS(writer->close(), x::errors::Error("test.disk", ""));
+    EXPECT_EQ(writer->lost(), 0);
+    EXPECT_EQ(spool->refused(), 0);
+    ASSERT_EQ(writer->segments(), std::vector<std::uint64_t>{0});
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    EXPECT_EQ(value_of(ASSERT_NIL_P(reader->read()).value()), 1);
+    EXPECT_EQ(value_of(ASSERT_NIL_P(reader->read()).value()), 2);
+}
+
+#ifndef _WIN32
+/// @brief it should count the buffered frames of a held segment as lost, and remove
+/// the segment, when the write of the buffer at its close fails.
+TEST_F(SpoolTest, LosesTheBufferedFramesOfAFailedClose) {
+    const auto spool = this->open_spool();
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1), true));
+    ASSERT_NIL(writer->write(frame_of(1)));
+    ASSERT_NIL(writer->write(frame_of(2)));
+    x::errors::Error err;
+    {
+        FileSizeLimit limit(journal::HEADER_SIZE);
+        err = writer->close();
+    }
+    ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
     EXPECT_EQ(writer->lost(), 2);
     EXPECT_EQ(spool->refused(), 2);
+    EXPECT_TRUE(writer->segments().empty());
+    EXPECT_TRUE(spool->segments().empty());
+    EXPECT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
 }
+#endif
 
 /// @brief it should not rewrite a closed segment when it opens.
 TEST_F(SpoolTest, KeepsClosedSegmentsAtOpen) {
