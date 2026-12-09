@@ -73,9 +73,9 @@ BENCHMARK(BM_ExecuteBatch)->Arg(1)->Arg(10)->UseRealTime();
 /// @brief how late a request timeout fires when the device stays silent, with the
 /// production poll timeout. P50, P99 and P100 are of the overshoot past the timeout.
 static void BM_TimeoutOvershoot(benchmark::State &state) {
-    const auto timeout = 50 * x::telem::MILLISECOND;
+    const auto timeout = 10 * x::telem::MILLISECOND;
     testutil::ServerConfig cfg;
-    cfg.routes = {route("/slow", 200 * x::telem::MILLISECOND)};
+    cfg.routes = {route("/slow", 50 * x::telem::MILLISECOND)};
     testutil::Server server(cfg);
     if (const auto err = server.start()) {
         state.SkipWithError(err.message());
@@ -103,8 +103,10 @@ static void BM_TimeoutOvershoot(benchmark::State &state) {
     overshoot.report(state);
 }
 
+// 100 samples per repetition, so P99 is not the maximum.
 BENCHMARK(BM_TimeoutOvershoot)
-    ->Iterations(30)
+    ->Iterations(100)
+    ->Repetitions(3)
     ->UseRealTime()
     ->Unit(benchmark::kMillisecond);
 }
