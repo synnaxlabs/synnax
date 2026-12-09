@@ -326,6 +326,7 @@ class Outbox {
     [[nodiscard]] x::errors::Error send_create(const pb::CreateRange &create) const;
     [[nodiscard]] x::errors::Error send_end(const pb::EndRange &end) const;
     /// @brief takes the call with seq off the queue once it is sent or dropped.
+    /// Requires mu.
     void commit(std::uint64_t seq);
     void run_syncs();
     void run_writes();

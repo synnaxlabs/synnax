@@ -449,8 +449,9 @@ x::errors::Error Outbox::push(pb::Call request, Call call) {
         if (this->tail.writer == nullptr || this->tail_calls >= this->cfg.segment_calls)
             if (const auto err = this->next_tail()) return err;
         const bool bytes_full = this->bytes + size > this->cfg.max_bytes;
-        const bool unwritten_full = this->unwritten_bytes + size >
-                                    this->cfg.max_unwritten_bytes;
+        const bool unwritten_full = this->unwritten_bytes > 0 &&
+                                    this->unwritten_bytes + size >
+                                        this->cfg.max_unwritten_bytes;
         call.over_cap = bytes_full || unwritten_full ||
                         this->calls.size() >= this->cfg.max_calls;
         // A full outbox still takes the first end of a range, so the range does not
@@ -592,7 +593,6 @@ void Outbox::run() {
     bool stuck = false;
     while (true) {
         Call call;
-        bool skip = false;
         bool has_call = false;
         std::vector<std::function<void()>> posted;
         {
@@ -602,19 +602,17 @@ void Outbox::run() {
             });
             if (this->stopped) return;
             std::swap(posted, this->posted);
-            has_call = !this->calls.empty();
-            if (has_call) {
-                call = this->calls.front();
-                skip = this->is_replaced(call);
-            }
+            // Pushes can outpace sends, so up to 64 skips share one hold of the lock.
+            for (int skips = 0; skips < 64 && !this->calls.empty() &&
+                                this->is_replaced(this->calls.front());
+                 skips++)
+                this->commit(this->calls.front().seq);
+            has_call = !this->calls.empty() && !this->is_replaced(this->calls.front());
+            if (has_call) call = this->calls.front();
         }
         for (const auto &fn: posted)
             fn();
         if (!has_call) continue;
-        if (skip) {
-            this->commit(call.seq);
-            continue;
-        }
         const auto err = this->send(call);
         if (err && !rejected(err)) {
             if (++failures == 1) {
@@ -636,6 +634,7 @@ void Outbox::run() {
             ++this->dropped_count;
             LOG(WARNING) << "[outbox] dropped a call the Core rejected: " << err;
         }
+        std::lock_guard lock(this->mu);
         this->commit(call.seq);
     }
 }
@@ -742,7 +741,6 @@ x::errors::Error Outbox::send_end(const pb::EndRange &end) const {
 }
 
 void Outbox::commit(const std::uint64_t seq) {
-    std::lock_guard lock(this->mu);
     // A compaction can drop a replaced call while the send thread skips it, and it can
     // move a call to a new segment.
     if (this->calls.empty() || this->calls.front().seq != seq) return;
@@ -880,6 +878,9 @@ void Outbox::sync_once(
          this->saved->pos == offset->pos))
         return;
     last_save = now;
+    // The send thread skips a set once a newer set is pushed, so the newer set is on
+    // the disk before the offset passes the older one.
+    this->wait_written();
     if (const auto err = this->save(*offset)) {
         LOG(ERROR) << "[outbox] failed to save the send position: " << err;
         return;

@@ -1126,6 +1126,56 @@ TEST_F(OutboxTest, MovesToNewSegmentAfterFailedSync) {
     ASSERT_EQ(messages_of(*transport), (std::vector<std::string>{"first", "third"}));
 }
 
+/// @brief it should send a call whose write failed from memory, and open again after
+/// the failed segment is sent.
+TEST_F(OutboxTest, SendsCallWhoseWriteFailed) {
+    std::atomic<bool> failing = false;
+    std::atomic<int> failed_syncs = 0;
+    std::atomic<int> failed_writes = 0;
+    {
+        const auto transport = transport_of(
+            std::vector<x::errors::Error>(3, x::errors::NIL)
+        );
+        Config cfg{
+            .dir = this->dir,
+            .statuses = synnax::status::Client(nullptr, nullptr, nullptr, transport),
+            .on_sync =
+                [&](const x::errors::Error &err) {
+                    if (!failing) return err;
+                    ++failed_syncs;
+                    return x::errors::Error(journal::BASE_ERROR, "disk failed");
+                },
+            .on_write =
+                [&](const x::errors::Error &err) {
+                    if (err) ++failed_writes;
+                },
+        };
+        const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
+        failing = true;
+        ASSERT_NIL(outbox->set_status(set_of("first"), nullptr));
+        ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+            failed_syncs.load(),
+            1,
+            std::chrono::seconds(5),
+            std::chrono::milliseconds(10)
+        );
+        ASSERT_NIL(outbox->set_status(set_of("second"), nullptr));
+        ASSERT_EVENTUALLY_EQ(failed_writes.load(), 1);
+        ASSERT_NIL(outbox->set_status(set_of("third"), nullptr));
+        ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
+        ASSERT_EQ(
+            messages_of(*transport),
+            (std::vector<std::string>{"first", "second", "third"})
+        );
+        failing = false;
+    }
+    const auto transport = transport_of(
+        std::vector<x::errors::Error>(3, x::errors::NIL)
+    );
+    const auto outbox = this->open_outbox(transport);
+    ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
+}
+
 /// @brief it should keep sending when it fails to save its offset, and send the calls
 /// again after a reopen.
 TEST_F(OutboxTest, KeepsSendingAfterFailedOffsetSave) {
@@ -1897,6 +1947,7 @@ TEST_F(OutboxTest, RefusesWhenWritesFallBehind) {
     for (int i = 0; i < 100 && !err; i++)
         err = outbox->set_status(set_of(std::to_string(i)), nullptr);
     ASSERT_OCCURRED_AS(err, FULL);
+    EXPECT_NE(err.data().find("not written to the disk"), std::string::npos);
     ASSERT_EQ(outbox->refused(), 1);
     {
         std::lock_guard lock(stall_mu);
@@ -1904,6 +1955,26 @@ TEST_F(OutboxTest, RefusesWhenWritesFallBehind) {
     }
     stall_cv.notify_all();
     ASSERT_EVENTUALLY_NIL(outbox->set_status(set_of("after"), nullptr));
+}
+
+/// @brief it should take a call larger than max_unwritten_bytes when nothing waits to
+/// be written.
+TEST_F(OutboxTest, TakesLargeCallWithNoUnwrittenCalls) {
+    Config cfg{
+        .dir = this->dir,
+        .statuses = synnax::status::Client(
+            nullptr,
+            nullptr,
+            nullptr,
+            transport_of({freighter::UNREACHABLE})
+        ),
+        .max_unwritten_bytes = 64,
+    };
+    cfg.retry.base_interval = x::telem::HOUR;
+    cfg.retry.max_interval = x::telem::HOUR;
+    const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
+    ASSERT_NIL(outbox->set_status(set_of(std::string(200, 'm')), nullptr));
+    ASSERT_EQ(outbox->refused(), 0);
 }
 
 #ifndef _WIN32
