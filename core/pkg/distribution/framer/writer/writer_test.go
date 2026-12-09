@@ -967,6 +967,40 @@ var _ = Describe("Writer", func() {
 					telem.NewSeries(make([]int64, len(at))),
 				}))).To(BeTrue())
 			}
+			// samples returns the number of stored samples of the index, and checks
+			// that
+			// the data channel stores as many.
+			samples := func(ctx SpecContext) int64 {
+				GinkgoHelper()
+				iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
+					Keys:   keys,
+					Bounds: telem.TimeRangeMax,
+				}))
+				var n int64
+				if iter.SeekFirst() {
+					Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
+					n = iter.Value().Get(idx.Key()).Len()
+					Expect(iter.Value().Get(data.Key()).Len()).To(Equal(n))
+				}
+				Expect(iter.Close()).To(Succeed())
+				return n
+			}
+			// segmentFiles returns the segment files of keys in tsFS, relative to the
+			// directory of Cesium.
+			segmentFiles := func(tsFS xfs.FS) []string {
+				GinkgoHelper()
+				files := make([]string, 0, len(keys))
+				for _, key := range keys {
+					dir := strconv.Itoa(int(key))
+					for _, info := range MustSucceed(tsFS.List(path.Join("cesium", dir))) {
+						if strings.HasSuffix(info.Name(), ".seg") {
+							files = append(files, path.Join(dir, info.Name()))
+						}
+					}
+				}
+				Expect(files).ToNot(BeEmpty())
+				return files
+			}
 			// stored opens Cesium on a copy of tsFS as a crash leaves it at this step,
 			// and returns the number of samples of each key.
 			stored := func(ctx SpecContext, tsFS xfs.FS) []int64 {
@@ -1382,6 +1416,26 @@ var _ = Describe("Writer", func() {
 					Expect(fr.Get(data.Key()).Len()).To(Equal(int64(len(want))))
 				},
 			)
+			It(
+				"Should report no loss to the last holder of a clock that synced its "+
+					"samples before the handoff, when the first sync of the next "+
+					"holder fails",
+				func(ctx SpecContext) {
+					tsFS := WrapFaultyFS(xfs.NewMem())
+					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
+					holder := open(ctx, "holder", 100)
+					write(holder, 10, 11, 12, 13)
+					Expect(MustCommit(holder)).To(Equal(13*telem.SecondTS + 1))
+					taker := open(ctx, "taker", 200)
+					write(taker, 14)
+					tsFS.SetOptions(WithFailSync(segmentFiles(tsFS)...))
+					Expect(taker.Commit()).Error().To(MatchError(ErrFault))
+					tsFS.SetOptions()
+					Expect(taker.Close()).To(MatchError(ErrFault))
+					Expect(holder.Close()).To(Succeed())
+					Expect(samples(ctx)).To(Equal(int64(4)))
+				},
+			)
 			DescribeTable(
 				"Should take back the samples of both holders of a clock when the "+
 					"first sync after a handoff fails, report their range, and report "+
@@ -1410,18 +1464,7 @@ var _ = Describe("Writer", func() {
 					write(taker, 14)
 					// The segment syncs fail and the log syncs do not, so the engine
 					// takes the samples back and keeps running.
-					segments := make([]string, 0, len(keys))
-					for _, key := range keys {
-						dir := strconv.Itoa(int(key))
-						infos := MustSucceed(tsFS.List(path.Join("cesium", dir)))
-						for _, info := range infos {
-							if strings.HasSuffix(info.Name(), ".seg") {
-								segments = append(segments, path.Join(dir, info.Name()))
-							}
-						}
-					}
-					Expect(segments).ToNot(BeEmpty())
-					tsFS.SetOptions(WithFailSync(segments...))
+					tsFS.SetOptions(WithFailSync(segmentFiles(tsFS)...))
 					Expect(taker.Commit()).Error().To(MatchError(ErrFault))
 					tsFS.SetOptions()
 					tr := (10 * telem.SecondTS).Range(14*telem.SecondTS + 1)

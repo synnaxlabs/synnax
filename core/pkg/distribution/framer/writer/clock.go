@@ -73,9 +73,12 @@ type clockMember struct {
 	// pending is true when the session wrote samples since its last commit.
 	pending bool
 	// syncMark is one above the syncs of the entry's writer when a transfer moved the
-	// writer from the session. Until the writer syncs again, the session's own sync
-	// syncs the writer.
+	// writer from the session while a commit of the session was unsynced. Until the
+	// writer syncs again, the session's own sync syncs the writer.
 	syncMark uint64
+	// commitMark is one above the syncs of the entry's writer at the last commit of the
+	// session through it. A sync since covers that commit.
+	commitMark uint64
 	// err is the error of the writer that the entry opened or closed for the member,
 	// which its next call returns.
 	err error
@@ -144,14 +147,14 @@ func (e *clockEntry) config(leader *clockMember) cesium.WriterConfig {
 // handOver hands the writer of e to its holder, at the holder's first write since it
 // took the clock. The uncommitted samples of the owner commit first while it is a
 // member, with no skip, since the owner no longer holds the clock. The commit does not
-// sync: the next sync of the writer, or else the owner's own sync or close, does, also
-// for the commits of an owner that auto commits. A commit that fails breaks the writer,
-// so it logs a warning and records the loss on the owner, and the handoff then closes
-// the writer and opens one for the holder. The caller holds e.mu.
+// sync: the next sync of the writer, or else the owner's own sync or close, does. The
+// owner's sync does so only for a commit of the owner, at the transfer or before it,
+// that no sync covers. A commit that fails breaks the writer, so it logs a warning and
+// records the loss on the owner, and the handoff then closes the writer and opens one
+// for the holder. The caller holds e.mu.
 func (e *clockEntry) handOver(ctx context.Context, ts *cesium.DB) {
 	leader, owner := e.holder, e.owner
 	if e.member(owner) {
-		owner.syncMark = e.syncs.Load() + 1
 		if owner.pending {
 			owner.pending = false
 			end, _, err := e.w.Commit(ctx, nil)
@@ -161,11 +164,15 @@ func (e *clockEntry) handOver(ctx context.Context, ts *cesium.DB) {
 					"failed to commit the samples of clock %d at its transfer",
 					e.clock,
 				))
-				owner.syncMark = 0
+				owner.commitMark = 0
 			} else {
 				owner.end, owner.last = end, end
+				owner.commitMark = e.syncs.Load() + 1
 			}
 			e.warn(err, "failed to commit the samples of the last holder of a clock")
+		}
+		if owner.commitMark > e.syncs.Load() {
+			owner.syncMark = owner.commitMark
 		}
 	}
 	e.end = max(e.end, owner.last)
@@ -482,7 +489,7 @@ func (c *clockWriter) commit(
 	if err != nil || c.own != nil {
 		return end, skipped, err
 	}
-	c.member.last = end
+	c.member.last, c.member.commitMark = end, c.entry.syncs.Load()+1
 	if !skipped {
 		c.member.end, c.member.pending = end, false
 	}
