@@ -503,7 +503,7 @@ func (r *avgNode) Next(ctx node.Context) {
 			start := currentTime - currentTime%telem.TimeStamp(duration)
 			if r.startTime < start {
 				shouldReset = true
-				r.startTime = currentTime
+				r.startTime = start
 				skip = sort.Search(int(inputTime.Len()), func(i int) bool {
 					return inputTime.ValueAt[telem.TimeStamp](i) >= start
 				})

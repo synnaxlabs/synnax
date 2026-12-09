@@ -101,7 +101,8 @@ type Config struct {
 	Until func() telem.TimeStamp
 	// Load returns the stored samples of an input from before a live open, with their
 	// stamps. A join calls it once for each input other than its primary that has a
-	// clock, before its first push.
+	// clock, before its first push. It runs on the scheduler's goroutine, so the join's
+	// first pass waits for it.
 	//
 	// [OPTIONAL] - Only when Live.
 	Load func(ctx context.Context, input int) (data, time telem.Series, err error)
@@ -208,14 +209,16 @@ type joinNode struct {
 	// after that pass.
 	loads  []int
 	opened bool
+	// pushed is true when the join holds pushes from after its last call to Next.
+	pushed bool
 	// clock and newest are the clock and the last stamp of the primary's last push.
 	clock  uint32
 	newest telem.TimeStamp
 }
 
 // Next pushes each input's new samples to the join and emits one run of joined samples
-// per pass. It wakes itself while runs remain, or while a history read has not passed
-// the primary's last stamp.
+// per pass. It wakes itself while runs remain, while the join holds pushes that it has
+// not joined, or while a history read has not passed the primary's last stamp.
 func (n *joinNode) Next(ctx node.Context) {
 	if !n.opened {
 		n.opened = true
@@ -230,6 +233,7 @@ func (n *joinNode) Next(ctx node.Context) {
 			ctx.ReportError(err)
 			continue
 		}
+		n.pushed = true
 		if i == n.primary && time.Len() > 0 {
 			n.clock = data.Clock
 			n.newest = time.ValueAt[telem.TimeStamp](-1)
@@ -241,7 +245,7 @@ func (n *joinNode) Next(ctx node.Context) {
 	}
 	if n.next == len(n.out.Runs) {
 		n.out.Reset()
-		n.next = 0
+		n.next, n.pushed = 0, false
 		n.join.Next(until, &n.out)
 		if n.cfg.Stale != nil && n.out.Settled && len(n.out.Stale) > 0 {
 			n.cfg.Stale(n.out.Stale)
@@ -251,7 +255,7 @@ func (n *joinNode) Next(ctx node.Context) {
 		n.emit(ctx, &n.out.Runs[n.next])
 		n.next++
 	}
-	if n.next < len(n.out.Runs) || n.newest > until {
+	if n.next < len(n.out.Runs) || n.pushed || n.newest > until {
 		ctx.MarkSelfChanged()
 	}
 }

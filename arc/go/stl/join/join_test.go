@@ -407,6 +407,28 @@ var _ = Describe("Join", func() {
 			},
 		)
 
+		It("Should wake itself when it emits its last run and holds samples that it "+
+			"has not joined", func(ctx SpecContext) {
+			p, n := build(ctx, history(), []bool{false, false}, 0)
+			held := make([]float64, 0, 19)
+			for s := range 17 {
+				held = append(held, float64(s))
+			}
+			held = append(held, 21, 22)
+			p.push(1, values(held...), stamps(0, held...))
+			p.push(0, values(1, 2, 3), stamps(0, 16, 20, 22))
+			Expect(next(ctx, n).woke).To(BeTrue())
+			p.push(1, values(23), stamps(19, 23))
+			p.push(0, values(4), stamps(3, 23))
+			second := next(ctx, n)
+			Expect(p.data(1)).To(MatchSeriesDataV(22.0))
+			Expect(second.woke).To(BeTrue())
+			last := next(ctx, n)
+			Expect(last.changed).To(Equal([]int{0, 1}))
+			Expect(last.woke).To(BeFalse())
+			Expect(p.data(1)).To(MatchSeriesDataV(23.0))
+		})
+
 		It("Should report a refused push, and still push the other inputs",
 			func(ctx SpecContext) {
 				p, n := build(ctx, history(), []bool{false, false}, 0)
