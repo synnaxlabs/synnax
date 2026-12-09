@@ -83,8 +83,9 @@ const baseWriterConfigZ = z.object({
    */
   mode: writerModeZ.default(WriterMode.PersistStream),
   /**
-   * errOnUnauthorized sets whether the writer raises an error when it attempts to write
-   * to a channel without permission.
+   * errOnUnauthorized sets whether the writer fails to open when another writer
+   * controls one of its channels. If false, the writer opens, and the Core drops its
+   * writes to the channels that it does not control.
    */
   errOnUnauthorized: z.boolean().default(false),
   /**
