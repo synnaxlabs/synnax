@@ -17,7 +17,7 @@ import {
 } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { buildDrawOperations, type DrawOperation } from "@/vis/line/aether/draw";
+import { line } from "@/vis/line/aether";
 import { reduce } from "@/vis/line/aether/reduce";
 
 const CLOCK = 1;
@@ -51,12 +51,12 @@ const GROUP = 2;
 // Draws the line as Line.render does for a sorted x: build, cut to the view, reduce.
 const draw = (r: reduce.Reducer, view: { lower: number; upper: number }) =>
   r.reduce(
-    reduce.inView(buildDrawOperations(xs, ys, THRESHOLD), view, GROUP),
+    reduce.inView(line.buildDrawOperations(xs, ys, THRESHOLD), view, GROUP),
     "min_max",
     GROUP,
   );
 
-const shape = (ops: DrawOperation[]): number[] => ops.map((op) => op.count);
+const shape = (ops: line.DrawOperation[]): number[] => ops.map((op) => op.count);
 
 describe("Reducer on one clock", () => {
   it("should draw the same ops as a new reducer after a pan away and back", () => {

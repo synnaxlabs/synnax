@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
-  bounds,
+  type bounds,
   box,
   color,
   DataType,
@@ -20,7 +20,7 @@ import {
 } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
-import { type telem } from "@/telem/aether";
+import type { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
 import { line } from "@/vis/line/aether";
