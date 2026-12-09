@@ -20,8 +20,9 @@ const create = () => {
   const afterRender = vi.fn();
   const clear = vi.fn<(region: box.Box, canvases: render.CanvasVariant[]) => void>();
   const present = vi.fn<(drawn: Set<render.CanvasVariant>) => void>();
-  const loop = new render.Loop({ afterRender, clear, present, handleError: vi.fn() });
-  return { loop, afterRender, clear, present };
+  const handleError = vi.fn();
+  const loop = new render.Loop({ afterRender, clear, present, handleError });
+  return { loop, afterRender, clear, present, handleError };
 };
 
 const request = (
@@ -318,6 +319,41 @@ describe("Loop", () => {
       ]);
     });
 
+    it("should report a clear that throws and still draw the requests of its frame", () => {
+      const { loop, clear, handleError } = create();
+      const err = new Error("boom");
+      clear.mockImplementation(() => {
+        throw err;
+      });
+      const plot = request("plot", ["gl"]);
+      loop.set(plot);
+      vi.advanceTimersToNextFrame();
+      expect(handleError).toHaveBeenCalledExactlyOnceWith(
+        err,
+        "Failed to clear render",
+      );
+      expect(plot.render).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("should report a removal clear that throws and still draw the requests of its frame", () => {
+      const { loop, clear, handleError } = create();
+      loop.set(request("hidden", ["lower2d"]));
+      vi.advanceTimersToNextFrame();
+      const err = new Error("boom");
+      clear.mockImplementation(() => {
+        throw err;
+      });
+      const shown = request("shown", ["gl"]);
+      loop.remove("hidden");
+      loop.set(shown);
+      vi.advanceTimersToNextFrame();
+      expect(handleError).toHaveBeenCalledTimes(2);
+      expect(handleError).toHaveBeenCalledWith(err, "Failed to clear render");
+      expect(shown.render).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
     it("should draw neither of two plots when the other draws, with their clears 1 px apart", () => {
       const { loop } = create();
       const overscan = xy.construct(5, 5);
@@ -424,6 +460,37 @@ describe("Loop", () => {
       vi.advanceTimersToNextFrame();
       expect(full.render).toHaveBeenCalledTimes(2);
       expect(tool.render).toHaveBeenCalledOnce();
+    });
+
+    it("should keep the request that a key set after it drew under a removal", () => {
+      const { loop, clear } = create();
+      loop.set(request("hidden", ["lower2d"]));
+      loop.set(request("plot", ["lower2d"], MOVED));
+      vi.advanceTimersToNextFrame();
+      clear.mockClear();
+      const apart = box.construct(200, 0, 100, 100);
+      const moved = request("plot", ["lower2d"], apart);
+      loop.remove("hidden");
+      loop.set(moved);
+      vi.advanceTimersToNextFrame();
+      expect(moved.render).toHaveBeenCalledOnce();
+      expect(clear).toHaveBeenCalledWith(apart, ["lower2d"]);
+    });
+
+    it("should keep the held request of a key under a removal", () => {
+      const { loop } = create();
+      loop.set(request("hidden", ["gl"]));
+      loop.set(request("plot", ["gl"], MOVED));
+      vi.advanceTimersToNextFrame();
+      loop.glLost = true;
+      const held = request("plot", ["gl"], box.construct(200, 0, 100, 100));
+      loop.set(held);
+      vi.advanceTimersToNextFrame();
+      loop.remove("hidden");
+      vi.advanceTimersToNextFrame();
+      loop.glLost = false;
+      vi.advanceTimersToNextFrame();
+      expect(held.render).toHaveBeenCalledOnce();
     });
 
     describe("on a switch between two tabs in one region", () => {

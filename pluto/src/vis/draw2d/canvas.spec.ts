@@ -277,6 +277,24 @@ describe("Canvas", () => {
     });
   });
 
+  describe("saves", () => {
+    it("should count the saves that no restore has matched", () => {
+      const [canvas] = create();
+      expect(canvas.saves).toBe(0);
+      canvas.save();
+      canvas.save();
+      canvas.restore();
+      expect(canvas.saves).toBe(1);
+    });
+
+    it("should count no saves after a reset", () => {
+      const [canvas] = create();
+      canvas.save();
+      canvas.reset(1);
+      expect(canvas.saves).toBe(0);
+    });
+  });
+
   describe("setTransform", () => {
     it("should map the units of the scale to device pixels", () => {
       const [canvas, fake] = create();

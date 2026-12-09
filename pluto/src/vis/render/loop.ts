@@ -215,7 +215,7 @@ export class Loop {
       const timed = stats.enabled;
       if (timed) stats.beginFrame(this.now());
       try {
-        removed.forEach((r) => r.forEach(({ box: b }, c) => this.clear(b, [c])));
+        removed.forEach((r) => r.forEach(({ box: b }, c) => this.clearRegion(b, [c])));
         this.clearRequests();
         this.renderSync(timed);
       } finally {
@@ -228,13 +228,19 @@ export class Loop {
   }
 
   // redrawUnder asks again for each key that drew where a removed key drew, on the same
-  // canvas. A removal clears once, so the redraws cannot cascade.
+  // canvas. A removal clears once, so the redraws cannot cascade. A request of the key
+  // that is already pending or held and draws on that canvas is newer, so it stays.
   private redrawUnder(removed: DrawnByCanvas): void {
-    this.drawn.forEach((byCanvas) =>
+    this.drawn.forEach((byCanvas, key) =>
       byCanvas.forEach(({ box: b, request }, c) => {
         const gone = removed.get(c);
         if (gone == null || box.areaIsZero(box.intersection(gone.box, b))) return;
-        add(this.requests, request);
+        if (
+          this.requests.get(key)?.canvases.includes(c) ||
+          this.held.get(key)?.canvases.includes(c)
+        )
+          return;
+        this.requests.set(key, request);
       }),
     );
   }
@@ -252,11 +258,22 @@ export class Loop {
       }
       for (const c of req.canvases) {
         const last = byCanvas.get(c);
-        if (last != null && !box.equals(last.box, next)) this.clear(last.box, [c]);
+        if (last != null && !box.equals(last.box, next))
+          this.clearRegion(last.box, [c]);
         byCanvas.set(c, { box: next, request: req });
       }
-      this.clear(next, req.canvases);
+      this.clearRegion(next, req.canvases);
     });
+  }
+
+  // clearRegion reports a clear that throws, so the frame still draws and ends, and the
+  // loop does not try the same clear again on each frame.
+  private clearRegion(region: box.Box, canvases: CanvasVariant[]): void {
+    try {
+      this.clear(region, canvases);
+    } catch (e) {
+      this.handleError(e, "Failed to clear render");
+    }
   }
 
   private renderSync(timed: boolean) {

@@ -219,6 +219,26 @@ describe("render.Context", () => {
     });
   });
 
+  describe("clear", () => {
+    it("should clear the region of a request, grown by its overscan, only on its canvases", () => {
+      const m = mount();
+      vi.advanceTimersToNextFrame();
+      m.calls.length = 0;
+      m.recorder.clear();
+      m.renderCtx.loop.set({
+        ...glRequest(),
+        canvases: ["lower2d"],
+        overscan: xy.construct(5, 5),
+      });
+      vi.advanceTimersToNextFrame();
+      const clears = (c: canvasTest.RecordingCanvas) =>
+        c.calls.filter(({ op }) => op === "clearRect").map(({ args }) => args);
+      expect(clears(m.recorder.lower2d)).toEqual([[-5, -5, 20, 20]]);
+      expect(clears(m.recorder.upper2d)).toEqual([]);
+      expect(m.count("clear")).toBe(0);
+    });
+  });
+
   describe("resize", () => {
     it("should forget the 2D canvas state that the size change cleared", () => {
       const { renderCtx, recorder } = mount();
