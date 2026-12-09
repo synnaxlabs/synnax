@@ -887,7 +887,7 @@ func processStruct(entry resolution.Type, data *templateData) (structData, error
 	if len(sd.Name) > 0 {
 		sd.Receiver = receiverName(
 			sd.Name,
-			hasLoops(sd.ValidateRecurse, sd.ConstraintChecks),
+			loopIndexes(sd.ValidateRecurse, sd.ConstraintChecks),
 		)
 	}
 
@@ -1088,10 +1088,10 @@ func holdsTypeParam(ref resolution.TypeRef) bool {
 
 // receiverName derives a method receiver from the type name. It widens to two letters
 // when the first would be "v", which generated Validate bodies use for their validator,
-// or "i" or "j" when the methods declare an index of that name.
-func receiverName(name string, loops bool) string {
+// or an index name that the methods declare.
+func receiverName(name string, indexes []string) string {
 	r := strings.ToLower(name[:1])
-	if r != "v" && ((r != "i" && r != "j") || !loops) {
+	if r != "v" && !slices.Contains(indexes, r) {
 		return r
 	}
 	if len(name) > 1 {

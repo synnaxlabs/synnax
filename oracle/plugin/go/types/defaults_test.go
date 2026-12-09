@@ -372,6 +372,32 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 	)
 
 	It(
+		"Should keep a one-letter j receiver when only a single loop declares an index",
+		func() {
+			source := `
+			@go output "core/pkg/service/x"
+
+			Level enum {
+				h1 = "h1"
+			}
+
+			Item struct {
+				level Level
+			}
+
+			Job struct {
+				items Item[]
+			}
+		`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"func (j Job) Validate() error {",
+				"j.Items[i].Validate()",
+			)
+		},
+	)
+
+	It(
 		"Should generate SetDefaults on a struct that extends a base",
 		func() {
 			source := `
