@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bounds, type MultiSeries, type Series, type TimeSpan } from "@synnaxlabs/x";
+import {
+  array,
+  bounds,
+  type MultiSeries,
+  type Series,
+  type TimeSpan,
+} from "@synnaxlabs/x";
 
 // Dynamic buffering can lead to very slight, unintended overlaps, so time ranges only
 // pair when they overlap by a threshold. A range inside the other, or equal to it,
@@ -79,6 +85,34 @@ export const forEach = (
     }
 };
 
+// Returns the first index at or after i outside every range of gaps.
+const finiteFrom = (gaps: readonly Readonly<bounds.Bounds>[], i: number): number => {
+  const g = array.partitionPoint(gaps.length, (k) => gaps[k].upper > i);
+  return g < gaps.length && gaps[g].lower <= i ? gaps[g].upper : i;
+};
+
+/**
+ * @returns the index of the first finite sample of x at or above value, or the length
+ * of x when there is none. The finite samples of x must ascend. A line draws no point
+ * at a non-finite x, such as a held x of NaN, so the search passes over them.
+ */
+export const search = (x: Series, value: number): number => {
+  const gaps = x.nonFiniteRanges;
+  if (gaps.length === 0) return x.binarySearch(value);
+  const i = array.partitionPoint(x.length, (j) => {
+    const f = finiteFrom(gaps, j);
+    return f === x.length || !(Number(x.at(f, true)) < value);
+  });
+  return finiteFrom(gaps, i);
+};
+
+/** @returns the index of the last finite sample of x before i, or -1 if there is none. */
+export const finiteBefore = (x: Series, i: number): number => {
+  const gaps = x.nonFiniteRanges;
+  const g = array.partitionPoint(gaps.length, (k) => gaps[k].upper >= i);
+  return g < gaps.length && gaps[g].lower < i ? gaps[g].lower - 1 : i - 1;
+};
+
 /**
  * @returns the y index range [lo, hi) of the shared alignments [start, end) whose x
  * value falls inside the window, or null when there is none.
@@ -92,8 +126,8 @@ const clip = (
 ): [number, number] | null => {
   if (y.dataType.isVariable) return null;
   const mult = x.alignmentMultiple;
-  const xLo = x.binarySearch(xWindow.lower);
-  let xHi = x.binarySearch(xWindow.upper);
+  const xLo = search(x, xWindow.lower);
+  let xHi = search(x, xWindow.upper);
   if (xHi < x.length && Number(x.at(xHi, true)) === xWindow.upper) xHi++;
   const winStart = x.alignment + BigInt(xLo) * mult;
   const winEnd = x.alignment + BigInt(xHi) * mult;
@@ -120,12 +154,25 @@ export const windowBounds = (
 ): bounds.Bounds => {
   let lower = Infinity;
   let upper = -Infinity;
+  const add = (y: Series, from: number, to: number): void => {
+    if (to <= from) return;
+    const b = y.boundsFor(from, to);
+    if (b.lower < lower) lower = b.lower;
+    if (b.upper > upper) upper = b.upper;
+  };
   forEach(xData.series, yData.series, overlapThreshold, (x, y, start, end) => {
     const range = clip(x, y, xWindow, start, end);
     if (range == null) return;
-    const b = y.boundsFor(range[0], range[1]);
-    if (b.lower < lower) lower = b.lower;
-    if (b.upper > upper) upper = b.upper;
+    // A y sample with a non-finite x draws no point.
+    const offset = Number((x.alignment - y.alignment) / x.alignmentMultiple);
+    let from = range[0];
+    for (const gap of x.nonFiniteRanges) {
+      if (gap.lower + offset >= range[1]) break;
+      if (gap.upper + offset <= from) continue;
+      add(y, from, gap.lower + offset);
+      from = gap.upper + offset;
+    }
+    add(y, from, range[1]);
   });
   const result = { lower, upper };
   if (!bounds.isFinite(result)) return fallback;

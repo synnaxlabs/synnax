@@ -382,6 +382,52 @@ describe("pair.forEach", () => {
   });
 });
 
+describe("pair.search", () => {
+  const search = (data: number[], value: number): number =>
+    pair.search(new Series({ data: new Float64Array(data) }), value);
+
+  it("should search a series of finite samples as a binary search does", () => {
+    expect(search([1, 3, 5], 3)).toBe(1);
+    expect(search([1, 3, 5], 4)).toBe(2);
+    expect(search([1, 3, 5], 6)).toBe(3);
+  });
+
+  it("should give the first finite sample at or above the value", () => {
+    expect(search([NaN, NaN, 10, 20], 5)).toBe(2);
+    expect(search([10, 20, NaN, NaN, 30], 25)).toBe(4);
+    expect(search([10, 20, NaN, NaN, 30], 20)).toBe(1);
+  });
+
+  it("should give the length when no finite sample reaches the value", () => {
+    expect(search([10, NaN, NaN], 15)).toBe(3);
+    expect(search([NaN, NaN], 0)).toBe(2);
+  });
+
+  it("should pass over infinite samples", () => {
+    expect(search([10, Infinity, -Infinity, 30], 15)).toBe(3);
+  });
+});
+
+describe("pair.finiteBefore", () => {
+  const before = (data: number[], i: number): number =>
+    pair.finiteBefore(new Series({ data: new Float64Array(data) }), i);
+
+  it("should give the sample before i when it is finite", () => {
+    expect(before([1, 2, 3], 2)).toBe(1);
+    expect(before([1, 2, 3], 3)).toBe(2);
+  });
+
+  it("should give the last finite sample before a run of non-finite samples", () => {
+    expect(before([1, 2, NaN, NaN, 5], 4)).toBe(1);
+    expect(before([1, 2, NaN, NaN], 4)).toBe(1);
+  });
+
+  it("should give -1 when no sample before i is finite", () => {
+    expect(before([NaN, NaN, 3], 2)).toBe(-1);
+    expect(before([1, 2], 0)).toBe(-1);
+  });
+});
+
 describe("pair.windowBounds", () => {
   it("should bound the samples of a channel across a change of data type", () => {
     const x = stamps(0, 4);

@@ -699,6 +699,74 @@ describe("line", () => {
             ]);
           });
 
+          describe("a held x with no point at some y samples", () => {
+            // Holds NaN at the two y samples before x's first sample.
+            const mountLate = () => {
+              const m = mount([onClock([10, 20, 30], 1)], [onClock([1, 2, 3, 4], 2)]);
+              m.xSource.time = stamps([2, 3, 4], 1);
+              m.ySource.time = stamps([1.2, 1.7, 2.5, 3.5], 2);
+              return m;
+            };
+
+            // x stops for 14 s after 6 s, so the y sample at 10 s is past the hold
+            // limit of 3 s and holds NaN. x resumes before its last stamp, so the NaN
+            // sits inside one op.
+            const mountGap = () => {
+              const m = mount(
+                [onClock([10, 20, 30, 40, 50, 60, 70, 80], 1)],
+                [onClock([1, 2, 3, 4, 5, 6, 100, 8], 2)],
+              );
+              m.xSource.time = stamps([1, 2, 3, 4, 5, 6, 20, 21], 1);
+              m.ySource.time = stamps([1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 10, 20.5], 2);
+              return m;
+            };
+
+            it("should find the first point of x after the y samples before it", () => {
+              const m = mountLate();
+              expect(m.line.findByXValue(PROPS, 10).value).toEqual({ x: 10, y: 3 });
+            });
+
+            it("should find the first point of x after a gap past its limit", () => {
+              const m = mountGap();
+              expect(m.line.findByXValue(PROPS, 65).value).toEqual({ x: 70, y: 8 });
+            });
+
+            it("should take the last point of x for a target past every sample", () => {
+              // The y sample at 30 s is past the hold limit of x's last sample.
+              const m = mount(
+                [onClock([10, 20, 30, 40], 1)],
+                [onClock([1, 2, 3, 4, 5], 2)],
+              );
+              m.xSource.time = stamps([1, 2, 3, 4], 1);
+              m.ySource.time = stamps([1.5, 2.5, 3.5, 4.5, 30], 2);
+              expect(m.line.findByXValue(PROPS, 40.01).value).toEqual({ x: 40, y: 4 });
+            });
+
+            it("should find the drawn point nearest a target across a gap", () => {
+              const m = mountGap();
+              m.line.render(PROPS);
+              expect(m.line.findDrawnByXValue(PROPS, 68).value).toEqual({
+                x: 70,
+                y: 8,
+              });
+              expect(m.line.findDrawnByXValue(PROPS, 62).value).toEqual({
+                x: 60,
+                y: 6,
+              });
+            });
+
+            it("should bound only the y samples whose held x is in the window", () => {
+              expect(mountLate().line.yBounds({ lower: 5, upper: 25 }).bounds).toEqual({
+                lower: 3,
+                upper: 4,
+              });
+              expect(mountGap().line.yBounds({ lower: 0, upper: 100 }).bounds).toEqual({
+                lower: 1,
+                upper: 8,
+              });
+            });
+          });
+
           it("should delete the buffers of its held series when removed", () => {
             const m = mountXY();
             m.line.render(PROPS);

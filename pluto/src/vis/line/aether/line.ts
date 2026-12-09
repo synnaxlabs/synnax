@@ -534,17 +534,15 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     const xData = pairedX(findHold, xResult, yResult);
     let [index, series] = [-1, -1];
     xData.series.find((x, i) => {
-      const v = x.binarySearch(target);
-      // The returned value gives us the insert position, so anything that is not
-      // a valid index is not a valid value.
-      const valid = v >= 0 && v < x.length;
+      const v = pair.search(x, target);
+      const valid = v < x.length;
       if (valid) [index, series] = [v, i];
       return valid;
     });
-    // A target past every sample takes the last one, and reaches decides.
-    if (index === -1) {
-      series = xData.series.findLastIndex((x) => x.length > 0);
-      if (series !== -1) index = xData.series[series].length - 1;
+    // A target past every sample takes the last finite one, and reaches decides.
+    for (let i = xData.series.length - 1; index === -1 && i >= 0; i--) {
+      const last = pair.finiteBefore(xData.series[i], xData.series[i].length);
+      if (last !== -1) [index, series] = [last, i];
     }
     const { key } = this;
     const { color, label, tooltipGroup, tooltipLabel } = this.state;
@@ -803,13 +801,13 @@ const nearest = (
   let distance = Infinity;
   for (const op of ops) {
     const { x, xOffset, count } = op;
-    const first = Math.max(0, x.binarySearch(span.lower) - xOffset);
-    const end = Math.min(count, x.binarySearch(span.upper) - xOffset);
+    const first = Math.max(0, pair.search(x, span.lower) - xOffset);
+    const end = Math.min(count, pair.search(x, span.upper) - xOffset);
     const after = bounds.clamp(
       { lower: first, upper: end },
-      x.binarySearch(target) - xOffset,
+      pair.search(x, target) - xOffset,
     );
-    for (const i of [after - 1, after]) {
+    for (const i of [pair.finiteBefore(x, xOffset + after) - xOffset, after]) {
       if (i < first || i >= end) continue;
       const d = Math.abs(Number(x.at(xOffset + i, true)) - target);
       if (Number.isNaN(d) || d >= distance) continue;
