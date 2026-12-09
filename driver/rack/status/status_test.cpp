@@ -210,7 +210,7 @@ public:
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
     std::pair<grpc::connectivity::CheckResponse, x::errors::Error>
-    send(const std::string &, google::protobuf::Empty &) override {
+    send(const std::string &, grpc::connectivity::CheckRequest &) override {
         grpc::connectivity::CheckResponse res;
         res.set_node_version("0.0.0");
         res.set_node_time((x::telem::TimeStamp::now() -
