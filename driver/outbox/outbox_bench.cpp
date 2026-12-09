@@ -96,8 +96,7 @@ SetRequest set_of(const std::string &key_or_name) {
 // never does at this rate.
 
 /// @brief the latency of one status set, which the Arc runtime thread waits on each
-/// time a status.set node runs. A new segment file opens every 1000 calls, which shows
-/// in P99 and P100.
+/// time a status.set node runs.
 void BM_SetStatus(benchmark::State &state) {
     Bench b;
     const auto req = set_of("pump status");
