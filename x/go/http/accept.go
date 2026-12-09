@@ -56,9 +56,9 @@ func parseAccept(header string) []acceptSpec {
 
 // Negotiate returns the first of offers that the highest weighted entry of the header
 // values accepts, as http.Header.Values returns them. A missing header (no values)
-// accepts the first offer. A header that is present but has no entries accepts none.
-// An entry with a weight of zero refuses the offer it names exactly. Negotiate returns
-// "" when no entry accepts any offer.
+// accepts the first offer. A header that is present but has no entries accepts none. An
+// entry with a weight of zero refuses the offer it names exactly. Negotiate returns ""
+// when no entry accepts any offer.
 func Negotiate(
 	values []string,
 	offers []string,

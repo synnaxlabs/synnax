@@ -97,8 +97,8 @@ func newTransport(proto, caFile string, clients int) *http.Transport {
 	return t
 }
 
-// run sends calls requests split across clients goroutines and returns the latency
-// of each.
+// run sends calls requests split across clients goroutines and returns the latency of
+// each.
 func run(client *http.Client, url string, clients, calls int) []time.Duration {
 	results := make([][]time.Duration, clients)
 	var wg sync.WaitGroup

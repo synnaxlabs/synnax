@@ -50,8 +50,7 @@ func (v *value) Set(text string) error {
 
 func (*value) Type() string { return "duration" }
 
-// AddFlag adds a duration flag to flags. Read it with Parse on the flag's string
-// value.
+// AddFlag adds a duration flag to flags. Read it with Parse on the flag's string value.
 func AddFlag(flags *pflag.FlagSet, name string, def time.Duration, usage string) {
 	v := value(def)
 	flags.Var(&v, name, usage)

@@ -70,8 +70,8 @@ func openRack(ctx SpecContext, db *gorp.DB, statusSvc *status.Service) *rack.Ser
 	}))
 }
 
-// createServer creates a Modbus server under key on rack rk and returns its key. A
-// zero key gets a new one.
+// createServer creates a Modbus server under key on rack rk and returns its key. A zero
+// key gets a new one.
 func createServer(
 	ctx SpecContext,
 	db *gorp.DB,

@@ -59,8 +59,8 @@ type Service struct {
 	cfg ServiceConfig
 }
 
-// NewService returns a Service. It returns a validation error when the configuration
-// is invalid.
+// NewService returns a Service. It returns a validation error when the configuration is
+// invalid.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -153,8 +153,8 @@ func withoutStatus(p bus.Bus) bus.Bus {
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[bus.Key, bus.Action]
 
-// Dispatch applies the action sequence to the bus atomically. Subscribers to the
-// bus action signals receive the sequence after the transaction commits.
+// Dispatch applies the action sequence to the bus atomically. Subscribers to the bus
+// action signals receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,

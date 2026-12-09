@@ -264,8 +264,8 @@ var _ = Describe("Sparkplug B host session", func() {
 
 		It("Should hold a rebirth request until the rebirth interval has passed",
 			func(ctx SpecContext) {
-				// The second task must start inside the interval that follows the
-				// first request, after a start and a write, which take hundreds of
+				// The second task must start inside the interval that follows the first
+				// request, after a start and a write, which take hundreds of
 				// milliseconds on a loaded runner.
 				factory = newTimedFactory(time.Second, 2*time.Second)
 				_, a := createIndexed(ctx, telem.Float64T)

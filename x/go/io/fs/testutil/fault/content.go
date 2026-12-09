@@ -19,8 +19,8 @@ var zeros [blockSize]byte
 
 // content is the bytes of a file, in blocks. Contents share blocks: a copy of a content
 // copies only its list of blocks. A shared block never changes, so a write replaces
-// each shared block that it touches, and changes in place each block that only c
-// holds. A nil block holds zeros. The last block holds zeros past size.
+// each shared block that it touches, and changes in place each block that only c holds.
+// A nil block holds zeros. The last block holds zeros past size.
 type content struct {
 	blocks []*[blockSize]byte
 	// owned is true at each block that only c holds. It can be shorter than blocks.
@@ -139,8 +139,8 @@ func (c *content) take(from *content, b int64) {
 	}
 }
 
-// takeRange puts the bytes of from in the range start, end in c. The range must fall
-// in one block, and in both contents.
+// takeRange puts the bytes of from in the range start, end in c. The range must fall in
+// one block, and in both contents.
 func (c *content) takeRange(from *content, start, end int64) {
 	switch end - start {
 	case 0:
