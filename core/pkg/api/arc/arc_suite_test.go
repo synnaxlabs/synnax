@@ -128,10 +128,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Tree:        svc.Tree,
 	}))
 	binder = MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: svc.TaskHolders,
-		DB:      db,
-		RBAC:    rbacSvc,
-		Held:    apiauth.HeldTables(),
+		IdempotencySecret: []byte("secret"),
+		Holders:           svc.TaskHolders,
+		DB:                db,
+		RBAC:              rbacSvc,
+		Held:              apiauth.HeldTables(),
 	}))
 	apiSvc = MustSucceed(apiarc.NewService(apiarc.ServiceConfig{
 		DB:              db,

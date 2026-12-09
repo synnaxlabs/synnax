@@ -30,8 +30,8 @@ export interface Command extends FC<CommandProps> {
    */
   useVisible: () => boolean;
   /**
-   * Provides the command to the window while it is visible and a key or a menu runs
-   * it. Mount it once per window. Undefined when an area provides the command.
+   * Provides the command to the window while it is visible and a key or a menu runs it.
+   * Mount it once per window. Undefined when an area provides the command.
    */
   Handler?: FC<HandlerProps>;
 }

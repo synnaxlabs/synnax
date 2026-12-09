@@ -33,6 +33,7 @@ import (
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 	text "github.com/synnaxlabs/x/text/versions/v0"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -721,6 +722,9 @@ var _ = Describe("Codec", func() {
 				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v14.Schematic]()).To(Equal("Schematic"))
+		})
 	})
 	Describe("SegmentedEdgeConfig", func() {
 		DescribeTable("should round-trip encode and decode",

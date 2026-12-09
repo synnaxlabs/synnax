@@ -70,6 +70,7 @@ cc_test(
         "status_test.cpp",
         "sync_test.cpp",
         "testutil.h",
+        "write_task_check_test.cpp",
         "write_task_test.cpp",
     ],
     deps = [

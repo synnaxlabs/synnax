@@ -285,8 +285,7 @@ func BenchmarkStreamerCalc_Throughput(b *testing.B) {
 }
 
 // benchVirtual writes frames of samples values to a new virtual channel named name and
-// measures the rate at which a streamer with the given downsample factor receives
-// them.
+// measures the rate at which a streamer with the given downsample factor receives them.
 func (e *benchStreamerEnv) benchVirtual(
 	b *testing.B,
 	name string,

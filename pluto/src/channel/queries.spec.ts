@@ -449,7 +449,7 @@ describe("queries", () => {
       });
     });
 
-    it("should retrieve a calculated channel with its error status", async () => {
+    const createCalculated = async () => {
       const source = await client.channels.create({
         name: id.create(),
         dataType: DataType.FLOAT32,
@@ -461,6 +461,11 @@ describe("queries", () => {
         virtual: true,
         expression: `return ${source.name} * 2`,
       });
+      return { calc, source };
+    };
+
+    it("should retrieve a calculated channel with its error status", async () => {
+      const { calc, source } = await createCalculated();
       await breakCalculation(client, calc, source);
       const { result } = await renderHookSuspended(
         () => Channel.use({ key: calc.key }),
@@ -476,17 +481,7 @@ describe("queries", () => {
     });
 
     it("should retrieve a calculated channel without a status", async () => {
-      const source = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      const calc = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: `return ${source.name} * 2`,
-      });
+      const { calc } = await createCalculated();
       const { result } = await renderHookSuspended(
         () => Channel.use({ key: calc.key }),
         {
@@ -498,17 +493,7 @@ describe("queries", () => {
     });
 
     it("should react to status changes on a calculated channel", async () => {
-      const source = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      const calc = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: `return ${source.name} * 2`,
-      });
+      const { calc, source } = await createCalculated();
       const { result } = await renderHookSuspended(
         () => Channel.use({ key: calc.key }),
         {
@@ -529,21 +514,6 @@ describe("queries", () => {
     });
 
     describe("calculated channel cached without a status", () => {
-      const createCalculated = async () => {
-        const source = await client.channels.create({
-          name: id.create(),
-          dataType: DataType.FLOAT32,
-          virtual: true,
-        });
-        const calc = await client.channels.create({
-          name: id.create(),
-          dataType: DataType.FLOAT32,
-          virtual: true,
-          expression: `return ${source.name} * 2`,
-        });
-        return { calc, source };
-      };
-
       const createCalculatedWithStatus = async () => {
         const { calc, source } = await createCalculated();
         await breakCalculation(client, calc, source);

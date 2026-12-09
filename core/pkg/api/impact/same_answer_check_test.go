@@ -73,11 +73,12 @@ var _ = Describe(
 				Channel: layer.Channel,
 			}))
 			binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-				Holders: layer.TaskHolders,
-				DB:      db,
-				RBAC:    layer.RBAC,
-				Held:    apiauth.HeldTables(),
-				Mirrors: channel.MirrorTables(),
+				IdempotencySecret: []byte("secret"),
+				Holders:           layer.TaskHolders,
+				DB:                db,
+				RBAC:              layer.RBAC,
+				Held:              apiauth.HeldTables(),
+				Mirrors:           channel.MirrorTables(),
 			}))
 			plan = bind.Read(binder, svc.Plan)
 			apply = svc.ApplyHandler(binder)
