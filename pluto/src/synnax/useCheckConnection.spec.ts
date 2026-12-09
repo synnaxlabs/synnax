@@ -44,6 +44,15 @@ describe("useCheckConnection", () => {
     await waitFor(() => expect(result.current?.variant).toEqual("error"));
   });
 
+  it("should resolve an error status when insecure and secure disagree", async () => {
+    const tls = { insecure: true, secure: true };
+    const { result } = renderHook(() =>
+      Synnax.useCheckConnection({ ...LIVE_PARAMS, ...tls }),
+    );
+    await waitFor(() => expect(result.current?.variant).toEqual("error"));
+    expect(result.current?.description).toContain("insecure and secure disagree");
+  });
+
   it("should keep checking on the interval while mounted", async () => {
     const { result } = renderHook(() =>
       Synnax.useCheckConnection(LIVE_PARAMS, TimeSpan.milliseconds(10)),

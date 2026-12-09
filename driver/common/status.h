@@ -117,9 +117,9 @@ struct StatusHandler {
     StatusHandler &operator=(const StatusHandler &) = delete;
 
     /// @brief drops a pending status and the command answers that wait for a write,
-    /// and sends no more statuses that answer no command. Call it when a stop without
-    /// a stop status starts. Such a task is being deleted, moved, or rebuilt, so it
-    /// must write nothing more while its stop waits on hardware.
+    /// and sends no more statuses that answer no command. Call it when a stop without a
+    /// stop status starts. Such a task is being deleted, moved, or rebuilt, so it must
+    /// write nothing more while its stop waits on hardware.
     void close() {
         {
             std::lock_guard lock(this->mu);

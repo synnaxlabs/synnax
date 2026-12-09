@@ -35,12 +35,6 @@ var _ = Describe("Where", Ordered, func() {
 		svc *task.Service
 	)
 	v = MustSucceed(vectors.Read[task.Task, task.Where]("tasks"))
-	aliases := lo.MapEntries(v.Records, func(
-		alias string,
-		t task.Task,
-	) (task.Key, string) {
-		return t.Key, alias
-	})
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -88,13 +82,9 @@ var _ = Describe("Where", Ordered, func() {
 				Where(f).
 				Entries(&res).
 				Exec(ctx, db)).To(Succeed())
-			Expect(lo.Map(res, func(t task.Task, _ int) string {
-				return aliases[t.Key]
-			})).To(ConsistOf(c.Expected))
+			Expect(vectors.Aliases(v, res)).To(ConsistOf(c.Expected))
 		},
-		lo.Map(v.Cases, func(c vectors.Case[task.Where], _ int) TableEntry {
-			return Entry(c.Name, c)
-		}),
+		v.Entries(),
 	)
 
 	It("Should return a path error for an invalid regex", func() {
