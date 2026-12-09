@@ -1,0 +1,114 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Sorts the CI jobs that failed since the last successful sweep in the merge queue,
+# Nightly, and pushes to main. It reruns the failed jobs of a run that only infra faults
+# stopped, files or updates one `flake` issue per failed test, and posts one Slack
+# digest when a person needs to see something. .github/scripts/triage_failures.py
+# tells how. It starts no agent: the open `flake` issues, and the issues.json artifact
+# of each run, are where an agent takes the work.
+
+name: Report - CI failures
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Sort and report without a rerun, an issue, or a Slack post
+        type: boolean
+        default: false
+
+permissions: {}
+
+# Each sweep starts where the last successful one started, so a pending sweep loses
+# nothing.
+concurrency:
+  group: report-ci-failures
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    name: Sweep failed jobs
+    runs-on: [self-hosted, control]
+    timeout-minutes: 20
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+      issues: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Checkout the default branch scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            .github/flakes.json
+          sparse-checkout-cone-mode: false
+
+      - name: Create the flake label
+        if: ${{ !inputs.dry-run }}
+        run: |
+          gh label create flake --force --color d93f0b \
+            --description "A test that failed in CI for no cause in its own change"
+
+      - name: Sort the failed jobs
+        env:
+          DRY_RUN: ${{ inputs.dry-run == true }}
+        run: |
+          args=(--run-id "$GITHUB_RUN_ID" --out "$RUNNER_TEMP/triage")
+          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+          python3 .github/scripts/triage_failures.py "${args[@]}"
+
+      - name: Write the summary
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f "$RUNNER_TEMP/triage/summary.md" ]; then
+            cat "$RUNNER_TEMP/triage/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Keep the issues for agents
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: flake-issues
+          path: ${{ runner.temp }}/triage/issues.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Post the digest to Slack
+        if: ${{ !cancelled() && !inputs.dry-run }}
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+        run: |
+          if [ ! -f "$RUNNER_TEMP/triage/slack.json" ]; then
+            echo "Nothing new to post."
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 30 \
+            --header "Content-Type: application/json" \
+            --data @"$RUNNER_TEMP/triage/slack.json" "$SLACK_WEBHOOK_URL"
+
+  relay-failure:
+    name: Relay the failure
+    needs: [sweep]
+    if:
+      always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure')
+    permissions:
+      actions: write
+    uses: ./.github/workflows/relay.failure.yaml
+    with:
+      report: true

@@ -122,11 +122,13 @@ def _rows(api: Api, path: str, jq: str) -> list[dict[str, Any]]:
 
 
 def window(api: Api, repo: str, run_id: int) -> tuple[datetime, datetime]:
-    """Returns the start of the last successful sweep and the start of this one. The
-    first sweep looks back FIRST_WINDOW, and no sweep looks back past MAX_WINDOW."""
+    """Returns the start of the last successful scheduled sweep and the start of this
+    one. The first sweep looks back FIRST_WINDOW, and no sweep looks back past
+    MAX_WINDOW. A dispatched sweep moves no window, since it can be a dry run."""
     until = _time(api(f"repos/{repo}/actions/runs/{run_id}", "--jq", ".run_started_at"))
     last = api(
-        f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?status=success&per_page=1",
+        f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?event=schedule"
+        "&status=success&per_page=1",
         *("--jq", ".workflow_runs[0].run_started_at // empty"),
     ).strip()
     since = _time(last) if last else until - FIRST_WINDOW
@@ -303,8 +305,8 @@ class Sweep:
         )
         log = f"<details><summary>Log tail</summary>\n\n````text\n{tail}\n````\n\n"
         log += "</details>\n"
-        number = self.issues().get(key)
-        if number:
+        if key in self.issues():
+            number = self.issues()[key]
             body = f"Failed again.\n\n{where}\n{log}"
             if not self.dry_run:
                 self.api(
@@ -429,18 +431,22 @@ def _slack(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def _line(failure: Failure, result: Result, repo_url: str) -> str:
-    job = f"<{failure.job['html_url']}|{_slack(failure.job['name'])}>"
-    run = f"<{failure.run['html_url']}|{_slack(failure.run['name'])}>"
-    parts = [f"• {job} in {run}: `{_slack(failure.what())}`"]
-    if failure.category == "infra":
-        parts.append(
-            result.reruns.get(failure.run["id"], "not rerun: real failures too")
-        )
-    if failure.note:
-        parts.append(_slack(failure.note))
-    if failure.issue:
-        parts.append(f"<{repo_url}/issues/{failure.issue}|#{failure.issue}>")
+def _line(group: list[Failure], result: Result, repo_url: str) -> str:
+    """Returns one line for the failures of one test, or of one infra cause."""
+    first = group[0]
+    jobs = [f"<{first.job['html_url']}|{_slack(first.job['name'])}>"]
+    jobs += [f"<{f.job['html_url']}|{i}>" for i, f in enumerate(group[1:], 2)]
+    parts = [f"• `{_slack(first.what())}` in {', '.join(jobs)}"]
+    if first.category == "infra":
+        outcomes = {
+            result.reruns.get(f.run["id"], "not rerun: other jobs failed")
+            for f in group
+        }
+        parts += sorted(outcomes)
+    if first.note:
+        parts.append(_slack(first.note))
+    if first.issue:
+        parts.append(f"<{repo_url}/issues/{first.issue}|#{first.issue}>")
     return ", ".join(parts)
 
 
@@ -465,9 +471,12 @@ def digest(result: Result, since: datetime, repo_url: str) -> str | None:
         return None
     lines = [f"*CI failures since {since:%H:%M} UTC*"]
     for category, title in SECTIONS:
-        rows = [_line(f, result, repo_url) for f in shown if f.category == category]
-        if rows:
-            lines += [title, *rows]
+        groups: dict[str, list[Failure]] = {}
+        for f in shown:
+            if f.category == category:
+                groups.setdefault(f.what(), []).append(f)
+        if groups:
+            lines += [title, *(_line(g, result, repo_url) for g in groups.values())]
     reran = sum(1 for outcome in result.reruns.values() if outcome == "rerun")
     own = len({f.run["id"] for f in result.failures if f.category == "own"})
     if reran or own:

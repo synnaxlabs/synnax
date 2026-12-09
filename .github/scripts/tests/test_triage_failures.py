@@ -386,6 +386,32 @@ class TestSweep:
         assert result.reruns == {1: "rerun"}
 
 
+class TestDigest:
+    def test_should_put_the_runs_of_one_test_on_one_line(self) -> None:
+        fake = api(
+            [run(1), run(3)],
+            [job(5, "Integration / Test (ubuntu) / console-2")],
+            fixture("integration"),
+            **{
+                r"runs/3/jobs": lines(
+                    job(6, "Integration / Test (ubuntu) / console-2")
+                ),
+                r"pulls/10735$": "abc\n",
+                r"ci\.yaml/runs\?head_sha=abc": "\n",
+                r"^repos/synnaxlabs/synnax/issues$": "77\n",
+                r"issues/77/comments$": "{}",
+            },
+        )
+        _, result = run_sweep(fake)
+        text = digest(result, SINCE, URL)
+        assert text == (
+            "*CI failures since 15:00 UTC*\n*New*\n"
+            "• `integration task/ni_counter_read_forms` in "
+            f"<{URL}/actions/runs/1/job/5|Integration / Test (ubuntu) / console-2>, "
+            f"<{URL}/actions/runs/1/job/6|2>, <{URL}/issues/77|#77>"
+        )
+
+
 class TestSummary:
     def test_should_say_when_nothing_failed(self) -> None:
         assert summary(Result()) == "No failed jobs.\n"
