@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	roleversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 )
@@ -63,7 +63,7 @@ var _ = Describe("UDP cut", func() {
 		Expect(gorp.WrapWriter[policy.Key, policy.Policy](node.DB).Set(ctx, every)).
 			To(Succeed())
 
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svclayer.Open(ctx, node))
 
 		var p policy.Policy
 		Expect(layer.RBAC.Policy.NewRetrieve().
