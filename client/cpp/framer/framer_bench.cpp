@@ -31,6 +31,8 @@ struct Rig {
     std::vector<channel::Key> keys;
     Writer writer;
     Streamer streamer;
+    bool writer_open = false;
+    bool streamer_open = false;
     x::telem::TimeStamp last;
 
     x::errors::Error open(const std::size_t channels) {
@@ -54,12 +56,14 @@ struct Rig {
         auto [streamer, s_err] = this->client.telem.open_streamer({this->keys});
         if (s_err) return s_err;
         this->streamer = std::move(streamer);
+        this->streamer_open = true;
         this->last = x::telem::TimeStamp::now();
         auto [writer, w_err] = this->client.telem.open_writer(
             ::absolute_writer_config(this->keys, this->last, "bench")
         );
         if (w_err) return w_err;
         this->writer = std::move(writer);
+        this->writer_open = true;
         return this->warm_up();
     }
 
@@ -98,8 +102,8 @@ struct Rig {
     }
 
     ~Rig() {
-        if (this->writer.close()) {}
-        if (this->streamer.close()) {}
+        if (this->writer_open && this->writer.close()) {}
+        if (this->streamer_open && this->streamer.close()) {}
     }
 };
 
