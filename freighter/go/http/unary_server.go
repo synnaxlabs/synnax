@@ -209,9 +209,13 @@ func (c *unaryCall[RQ, RS]) Finalize(ctx freighter.Context) (freighter.Context, 
 	return oCtx, err
 }
 
-// readBody reads the body of r up to limit bytes. A body of known length is read into
-// one buffer of that size. Reading goes on to the end of the body, so the body sees
-// io.EOF.
+// initialBodyBuffer is the most that readBody allocates before bytes arrive, so a
+// client cannot make the Core hold a large buffer with only a Content-Length header.
+const initialBodyBuffer = 64 * 1024
+
+// readBody reads the body of r up to limit bytes. A small body of known length is read
+// into one buffer of that size. Reading goes on to the end of the body, so the body
+// sees io.EOF.
 func readBody(
 	w nethttp.ResponseWriter,
 	r *nethttp.Request,
@@ -223,7 +227,8 @@ func readBody(
 	if r.ContentLength > limit {
 		return nil, &nethttp.MaxBytesError{Limit: limit}
 	}
-	buf := make([]byte, r.ContentLength+1)
+	size := int(r.ContentLength) + 1
+	buf := make([]byte, min(size, initialBodyBuffer))
 	n := 0
 	for {
 		m, err := r.Body.Read(buf[n:])
@@ -234,9 +239,13 @@ func readBody(
 		if err != nil {
 			return nil, err
 		}
-		if n == len(buf) {
+		if n < len(buf) {
+			continue
+		}
+		if n == size {
 			return nil, errors.New("request body is longer than its Content-Length")
 		}
+		buf = append(buf, make([]byte, min(len(buf), size-len(buf)))...)
 	}
 }
 

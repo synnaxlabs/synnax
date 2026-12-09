@@ -283,6 +283,30 @@ var _ = Describe("Router", func() {
 			),
 		)
 
+		It("should read a declared body larger than the first buffer", func() {
+			router := MustSucceed(fhttp.NewRouter(
+				GinkgoT().Context(),
+				fhttp.RouterConfig{Errors: errorCodec(), RequestSizeLimit: 1 << 20},
+			))
+			router.NewUnaryServer[testutil.Request, testutil.Response]("/echo").
+				BindHandler(func(
+					_ context.Context,
+					req testutil.Request,
+				) (testutil.Response, error) {
+					return testutil.Response(req), nil
+				})
+			msg := strings.Repeat("a", 200*1024)
+			body := []byte(`{"id":1,"message":"` + msg + `"}`)
+			req := httptest.NewRequest(http.MethodPost, "/echo", bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			Expect(rec.Code).To(Equal(http.StatusOK), rec.Body.String())
+			var res testutil.Response
+			Expect(json.Codec.Decode(rec.Body.Bytes(), &res)).To(Succeed())
+			Expect(res.Message).To(Equal(msg))
+		})
+
 		DescribeTable(
 			"should serve a registered unary route",
 			func(specCtx SpecContext, path string) {
