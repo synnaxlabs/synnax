@@ -507,9 +507,12 @@ class TestSweep:
         nightly = run(
             event="schedule", conclusion="failure", head_branch="main", run_attempt=2
         )
+        read = (SINCE - timedelta(minutes=10)).isoformat()
+        unread = (SINCE + timedelta(minutes=5)).isoformat()
         jobs = [
-            {**job(5, "Cesium / Test"), "run_attempt": 1},
+            {**job(5, "Cesium / Test"), "run_attempt": 1, "completed_at": read},
             {**job(6, "driver / Test"), "run_attempt": 2},
+            {**job(7, "core / Test"), "run_attempt": 1, "completed_at": unread},
         ]
         fake = api(
             [],
@@ -522,7 +525,7 @@ class TestSweep:
             },
         )
         _, result = run_sweep(fake)
-        assert {f.job["id"] for f in result.failures} == {6}
+        assert {f.job["id"] for f in result.failures} == {6, 7}
 
     def test_should_not_post_a_run_whose_write_failed(self) -> None:
         nightly = run(event="schedule", conclusion="failure", head_branch="main")
@@ -554,6 +557,20 @@ class TestSweep:
         assert result.reruns == {3: "rerun"}
         assert result.errors == []
         assert result.unread == {}
+
+    def test_should_keep_an_earlier_attempt_of_an_unread_run(self) -> None:
+        old = run(3, run_attempt=2, updated_at=(SINCE - timedelta(hours=1)).isoformat())
+        done = (SINCE - timedelta(hours=2)).isoformat()
+        attempt_1 = {**job(5, "core / Test"), "run_attempt": 1, "completed_at": done}
+        fake = api([], [], fixture("disk_full"))
+        fake.routes = {
+            r"actions/runs/3$": lines(old),
+            r"runs/3/jobs": lines(attempt_1),
+            **fake.routes,
+        }
+        sweeper = Sweep(api=fake, write=fake, repo=REPO, flakes=FLAKES, dry_run=False)
+        result = sweep(sweeper, SINCE, UNTIL, {3: 1})
+        assert [f.job["id"] for f in result.failures] == [5]
 
     def test_should_give_up_on_a_run_after_3_sweeps(self) -> None:
         fake = api([], [], "")

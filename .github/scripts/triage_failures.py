@@ -212,6 +212,15 @@ def unread(api: Api, repo: str) -> dict[int, int]:
     return {}
 
 
+def _unread(run: Run, job: Job, since: datetime | None) -> bool:
+    """Returns True unless job is of an earlier attempt of run and ended before
+    since."""
+    attempt = run["run_attempt"]
+    if since is None or (job.get("run_attempt") or attempt) >= attempt:
+        return True
+    return bool(job.get("completed_at")) and _time(job["completed_at"]) >= since
+
+
 def watched(run: Run, since: datetime, until: datetime) -> bool:
     """Returns True if run ended in the window with a conclusion worth a look."""
     name = run["path"].split("/")[-1]
@@ -226,18 +235,17 @@ def watched(run: Run, since: datetime, until: datetime) -> bool:
     )
 
 
-def failed_jobs(run: Run, jobs: list[Job]) -> list[Job]:
+def failed_jobs(run: Run, jobs: list[Job], since: datetime | None = None) -> list[Job]:
     """Returns the jobs of run that failed. A job that reached its timeout ends
     cancelled with a runner. In the merge queue, Fail fast cancels every job of a run
     when one fails or is cancelled, so a run with no failed job returns the cancelled
-    job that ended first, for the caller to check for a timeout. A job of an earlier
-    attempt is left out, since the sweep of that attempt's end read it."""
-    attempt = run["run_attempt"]
+    job that ended first, for the caller to check for a timeout. When since is given,
+    a job of an earlier attempt that ended before since is left out, since the sweep
+    of that window read it."""
     jobs = [
         j
         for j in jobs
-        if j["name"].split(" / ")[-1] not in GATES
-        and (j.get("run_attempt") or attempt) >= attempt
+        if j["name"].split(" / ")[-1] not in GATES and _unread(run, j, since)
     ]
     if run["event"] == "merge_group":
         out = [j for j in jobs if j["conclusion"] in FAILED]
@@ -558,7 +566,7 @@ class Sweep:
             self.write(path, "-X", "POST")
         return "rerun"
 
-    def sort(self, run: Run) -> list[Failure]:
+    def sort(self, run: Run, since: datetime | None = None) -> list[Failure]:
         """Sorts the failed jobs of run. It reads only, so a sweep can sort every run
         before it acts."""
         if run["conclusion"] == "startup_failure":
@@ -570,7 +578,7 @@ class Sweep:
         match = _QUEUE.match(run["head_branch"] or "")
         pr = int(match.group(1)) if match else None
         out: list[Failure] = []
-        for job in failed_jobs(run, self.jobs(run["id"])):
+        for job in failed_jobs(run, self.jobs(run["id"]), since):
             annotations = self.annotations(job)
             # A cancelled job in the merge queue counts only when it timed out. Each
             # job that a run cancels logs that the operation was canceled, so only
@@ -650,7 +658,8 @@ def sweep(
             result.errors.append({"id": run_id, "name": "Run", "html_url": url})
     for run in to_read:
         try:
-            result.failures += sweeper.sort(run)
+            start = None if run["id"] in unread else since
+            result.failures += sweeper.sort(run, start)
         except subprocess.CalledProcessError as e:
             print(f"Run {run['id']}: {e}", file=sys.stderr)
             result.errors.append(run)
