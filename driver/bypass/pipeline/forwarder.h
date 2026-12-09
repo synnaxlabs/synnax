@@ -127,6 +127,8 @@ class Forwarder {
 
     /// @brief the most bytes of sent frames that wait for the task thread to reuse.
     static constexpr size_t MAX_SPENT_BYTES = size_t{512} * 1024;
+    /// @brief how long the forwarder thread polls for an op before it sleeps.
+    static constexpr std::chrono::microseconds SPIN{50};
 
     struct Entry {
         Op op;
@@ -319,6 +321,10 @@ class Forwarder {
     /// sends them without the lock. Ops that come during a send go in the next batch.
     /// Returns false once closing leaves none, or once the drain timeout passes.
     bool take() {
+        const auto spin_until = std::chrono::steady_clock::now() + SPIN;
+        while (this->queue_bytes.load(std::memory_order_relaxed) == 0 &&
+               std::chrono::steady_clock::now() < spin_until)
+            std::this_thread::yield();
         std::unique_lock lock(this->mu);
         if (this->queue.empty() && !this->closing) {
             this->idle = true;
