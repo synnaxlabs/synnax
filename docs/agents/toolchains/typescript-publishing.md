@@ -19,6 +19,11 @@ consumer's installer supplies the code) or **bundled** (the code is copied into
 `dist/`). The choice belongs in the package's `vite.config.ts`
 `rolldownOptions.external` array. A transpiled package bundles nothing: every runtime
 import stays in `dist/`, so each one is a `dependencies` or `peerDependencies` entry.
+The Client is the one exception. Its `vendor-immer` step copies Immer's production build
+to `dist/immer.js` and points the `from "immer"` imports at that copy, because Immer's
+other builds read `process.env.NODE_ENV` at load, which Deno refuses without
+`--allow-env` and a page with no bundler does not have. Immer stays in `dependencies`
+only for the `import type { Draft }` lines in the emitted `.d.ts` files.
 
 > **Externalize what appears in your public API surface, or what must exist exactly
 > once. Bundle everything else.**
