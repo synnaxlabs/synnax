@@ -135,6 +135,7 @@ type Service struct {
 	resolver readResolver
 	writes   writeResolver
 	closer   xio.MultiCloser
+	cfg      ServiceConfig
 }
 
 // OpenService opens the Kafka service with the provided configuration.
@@ -146,7 +147,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	channels := icd.ReadChannels(cfg.Channel)
-	s = &Service{resolver: readResolver{
+	s = &Service{cfg: cfg, resolver: readResolver{
 		icds:         cfg.ICD,
 		enumerations: cfg.Enumeration,
 		channels:     channels,
