@@ -92,7 +92,7 @@ func typedObjects(
 		if raw, err := uuid.Parse(o.Key); err == nil {
 			keys = append(keys, raw.String())
 		}
-		var ids []resource.ID
+		ids := make([]resource.ID, 0, len(types)*len(keys))
 		for _, key := range keys {
 			for _, t := range types {
 				ids = append(ids, resource.ID{Type: t, Key: key})
