@@ -235,6 +235,7 @@ var _ = Describe("Maximum lifetime", func() {
 				DB:          other,
 				MaxLifetime: maxLifetime,
 			})),
+			Seal: seal,
 		}))
 	})
 	DescribeTable(
