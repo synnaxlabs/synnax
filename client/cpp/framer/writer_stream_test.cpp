@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -48,6 +49,72 @@ public:
     void close_send() override {}
 };
 
+/// @brief a writer stream that records each request it sends, and gives back a request
+/// that holds a config and another command, as a stream that reuses requests may.
+class RecordingStream final : public WriterStream {
+    std::shared_ptr<std::vector<grpc::framer::WriterRequest>> sent;
+    bool answered = false;
+
+public:
+    explicit RecordingStream(
+        const std::shared_ptr<std::vector<grpc::framer::WriterRequest>> &sent
+    ):
+        sent(sent) {}
+
+    std::pair<grpc::framer::WriterResponse, x::errors::Error> receive() override {
+        if (this->answered) return {grpc::framer::WriterResponse(), freighter::ERR_EOF};
+        this->answered = true;
+        return {grpc::framer::WriterResponse(), x::errors::NIL};
+    }
+
+    std::pair<grpc::framer::WriterRequest, x::errors::Error>
+    send(grpc::framer::WriterRequest &&req) const override {
+        this->sent->push_back(std::move(req));
+        grpc::framer::WriterRequest spent;
+        spent.set_command(99);
+        spent.mutable_config()->add_keys(42);
+        return {std::move(spent), x::errors::NIL};
+    }
+
+    void close_send() override {}
+};
+
+/// @brief a channel transport that returns one float32 channel with key 1.
+class OneChannelRetrieve final : public channel::RetrieveClient {
+public:
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<::api::channel::pb::RetrieveResponse, x::errors::Error>
+    send(const std::string &, grpc::channel::RetrieveRequest &) override {
+        ::api::channel::pb::RetrieveResponse res;
+        auto *ch = res.add_channels();
+        ch->set_key(1);
+        ch->set_name("one");
+        ch->set_data_type("float32");
+        ch->set_virtual_(true);
+        ch->set_concurrency(::x::control::pb::CONCURRENCY_SHARED);
+        return {res, x::errors::NIL};
+    }
+};
+
+/// @brief a writer transport that opens RecordingStreams.
+class RecordingStreamClient final : public WriterClient {
+    std::shared_ptr<std::vector<grpc::framer::WriterRequest>> sent;
+
+public:
+    explicit RecordingStreamClient(
+        const std::shared_ptr<std::vector<grpc::framer::WriterRequest>> &sent
+    ):
+        sent(sent) {}
+
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<std::unique_ptr<WriterStream>, x::errors::Error>
+    stream(const std::string &) override {
+        return {std::make_unique<RecordingStream>(this->sent), x::errors::NIL};
+    }
+};
+
 /// @brief a writer transport that opens streams that end with the given status.
 class EndedStreamClient final : public WriterClient {
     x::errors::Error status;
@@ -67,6 +134,25 @@ public:
 Client ended_client(const x::errors::Error &status) {
     return {nullptr, std::make_unique<EndedStreamClient>(status), channel::Client()};
 }
+}
+
+/// @brief it should clear a request that a send gives back before a write refills it.
+TEST(WriterStream, ClearsReusedRequestBeforeWrite) {
+    const auto sent = std::make_shared<std::vector<grpc::framer::WriterRequest>>();
+    const Client client(
+        nullptr,
+        std::make_unique<RecordingStreamClient>(sent),
+        channel::Client(std::make_shared<OneChannelRetrieve>(), nullptr)
+    );
+    auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{.channels = {1}}));
+    const x::telem::Frame fr(1, x::telem::Series(1.0f));
+    ASSERT_NIL(writer.write(fr));
+    ASSERT_NIL(writer.write(fr));
+    ASSERT_EQ(sent->size(), 3);
+    for (size_t i = 1; i < sent->size(); i++) {
+        EXPECT_FALSE((*sent)[i].has_config());
+        EXPECT_NE((*sent)[i].command(), 99);
+    }
 }
 
 /// @brief it should return the status of a stream that the Core ended, not a closed

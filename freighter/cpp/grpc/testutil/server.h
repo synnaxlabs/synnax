@@ -63,6 +63,16 @@ class myStreamServiceImpl final : public test::StreamMessageService::Service {
                 std::string(err->second.data(), err->second.size())
             );
         stream->SendInitialMetadata();
+        // Reads nothing for the given milliseconds, and then fails the call.
+        const auto abort = context->client_metadata().find("abort");
+        if (abort != context->client_metadata().end()) {
+            std::this_thread::sleep_for(
+                std::chrono::milliseconds(
+                    std::stoi(std::string(abort->second.data(), abort->second.size()))
+                )
+            );
+            return {::grpc::StatusCode::UNAVAILABLE, "aborted"};
+        }
         // Reads nothing until the client cancels, so the client's writes stall.
         if (context->client_metadata().contains("stall")) {
             while (!context->IsCancelled())

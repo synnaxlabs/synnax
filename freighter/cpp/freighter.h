@@ -387,8 +387,9 @@ public:
     /// @brief Sends a request to the stream. It may return before the transport takes
     /// request, and waits only while the stream holds as many sends as it may. A send
     /// that fails after it returns makes the next send fail, and receive returns the
-    /// cause. It is not safe to call send concurrently with itself, try_send, or
-    /// close_send.
+    /// cause. As with any transport buffer, a send that returns no error does not mean
+    /// that the server got the request. It is not safe to call send concurrently with
+    /// itself, try_send, or close_send.
     /// @param request - the request to send, which the stream takes.
     /// @returns a request for the caller to refill: one that the stream sent and no
     /// longer needs, so a refill need not allocate, or an empty one. When the send

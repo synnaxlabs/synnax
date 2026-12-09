@@ -295,7 +295,8 @@ class Stream final
         RQ sending;
         /// @brief the requests that wait for sending, oldest first.
         std::deque<RQ> queued;
-        /// @brief sent requests, which give their memory back to callers.
+        /// @brief requests sent while others waited in queued, which give their memory
+        /// back to the sends that queue.
         std::vector<RQ> spare;
         /// @brief the response of the read in flight.
         RS read;
@@ -323,13 +324,14 @@ class Stream final
                 this->cv.notify_all();
                 return;
             }
-            if (this->spare.size() < MAX_QUEUED_SENDS)
-                this->spare.push_back(std::move(this->sending));
+            // Keeps the sent request in sending, which the next send gives back.
             if (this->queued.empty()) {
                 this->writing = false;
                 this->cv.notify_all();
                 return;
             }
+            if (this->spare.size() < MAX_QUEUED_SENDS)
+                this->spare.push_back(std::move(this->sending));
             this->sending = std::move(this->queued.front());
             this->queued.pop_front();
             // Wakes a waiting send once half the queue is free, not after each write.
@@ -402,14 +404,15 @@ class Stream final
         auto &r = this->reactor;
         if (r.broken || this->released) return {std::move(request), STREAM_CLOSED};
         RQ spent;
-        if (!r.spare.empty()) {
-            spent = std::move(r.spare.back());
-            r.spare.pop_back();
-        }
         if (r.writing) {
+            if (!r.spare.empty()) {
+                spent = std::move(r.spare.back());
+                r.spare.pop_back();
+            }
             r.queued.push_back(std::move(request));
             return {std::move(spent), x::errors::NIL};
         }
+        spent = std::move(r.sending);
         r.sending = std::move(request);
         r.writing = true;
         lock.unlock();
@@ -477,7 +480,8 @@ public:
     /// @brief implements Stream::try_send.
     std::pair<RQ, x::errors::Error> try_send(RQ &&request) const override {
         std::unique_lock lock(this->reactor.mu);
-        if (this->reactor.queued.size() >= MAX_QUEUED_SENDS)
+        if (!this->reactor.broken && !this->released &&
+            this->reactor.queued.size() >= MAX_QUEUED_SENDS)
             return {std::move(request), STREAM_FULL};
         return this->enqueue(lock, std::move(request));
     }

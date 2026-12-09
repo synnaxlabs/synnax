@@ -238,6 +238,84 @@ public:
     }
 };
 
+/// @brief a middleware that makes the server read nothing for ms milliseconds, and
+/// then fail the call.
+class abortMiddleware : public PassthroughMiddleware {
+    std::string ms;
+
+public:
+    explicit abortMiddleware(const int ms): ms(std::to_string(ms)) {}
+
+    std::pair<Context, x::errors::Error>
+    operator()(Context context, Next &next) override {
+        context.set("abort", this->ms);
+        return next(context);
+    }
+};
+
+/// @brief it should fail a later send once a send fails in the transport, and return
+/// the cause from receive.
+TEST(testGRPC, testSendFailsAfterTransportFails) {
+    const testutil::Server server;
+    auto pool = std::make_shared<Pool>();
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, server.target);
+    client.use(std::make_shared<abortMiddleware>(0));
+    auto stream = ASSERT_NIL_P(client.stream(""));
+    x::errors::Error err;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!err && std::chrono::steady_clock::now() < deadline) {
+        auto mes = test::Message();
+        mes.set_payload("test");
+        err = stream->send(std::move(mes)).second;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_OCCURRED_AS(err, STREAM_CLOSED);
+    ASSERT_OCCURRED_AS_P(stream->receive(), UNREACHABLE);
+}
+
+/// @brief it should return STREAM_CLOSED from try_send, not STREAM_FULL, once a stream
+/// with a full queue fails.
+TEST(testGRPC, testTrySendReturnsClosedOnFailedFullStream) {
+    const testutil::Server server;
+    auto pool = std::make_shared<Pool>();
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, server.target);
+    client.use(std::make_shared<abortMiddleware>(500));
+    auto stream = ASSERT_NIL_P(client.stream(""));
+    const std::string payload(1024 * 1024, 'x');
+    x::errors::Error err;
+    for (int i = 0; i < 256 && !err; i++) {
+        auto mes = test::Message();
+        mes.set_payload(payload);
+        err = stream->try_send(std::move(mes)).second;
+    }
+    ASSERT_OCCURRED_AS(err, STREAM_FULL);
+    ASSERT_EVENTUALLY_TRUE([&] {
+        auto mes = test::Message();
+        return stream->try_send(std::move(mes)).second.matches(STREAM_CLOSED);
+    }());
+}
+
+/// @brief it should send every queued request before close_send half-closes the
+/// stream.
+TEST(testGRPC, testCloseSendWaitsForQueuedSends) {
+    const testutil::Server server;
+    auto pool = std::make_shared<Pool>();
+    auto client = StreamClient<RQ, RS, STREAM_RPC>(pool, server.target);
+    auto stream = ASSERT_NIL_P(client.stream(""));
+    constexpr int N = 100;
+    for (int i = 0; i < N; i++) {
+        auto mes = test::Message();
+        mes.set_payload(std::to_string(i));
+        ASSERT_NIL(stream->send(std::move(mes)).second);
+    }
+    stream->close_send();
+    for (int i = 0; i < N; i++) {
+        const auto res = ASSERT_NIL_P(stream->receive());
+        ASSERT_EQ(res.payload(), "Read request: " + std::to_string(i));
+    }
+    ASSERT_OCCURRED_AS_P(stream->receive(), ERR_EOF);
+}
+
 /// @brief it should start a send with try_send when no send is in flight.
 TEST(testGRPC, testTrySend) {
     const testutil::Server server;
