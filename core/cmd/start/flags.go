@@ -122,6 +122,9 @@ func AddFlags(cmd *cobra.Command) {
 		idempotency.DefaultTTL,
 		"Keep the record of a create with an idempotency key for this long, so a "+
 			"retry in that time does not create again",
+	)
+	duration.AddFlag(
+		cmd.Flags(),
 		FlagKeyMaxLifetime,
 		0,
 		"Longest lifetime of a new API key. Zero means no limit",
