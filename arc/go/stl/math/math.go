@@ -542,34 +542,7 @@ func (r *avgNode) Next(ctx node.Context) {
 		}
 		return
 	}
-	count := r.NumericInput[int64](countInputParam)
-	density := int(inputData.DataType.Density())
-	for first, n := 0, int(inputData.Len()); first < n; {
-		stamp := telem.TimeStampMax
-		if timed {
-			stamp = inputTime.ValueAt[telem.TimeStamp](first)
-		}
-		// A window that starts at the first stamp ends at the first sample a duration
-		// or more after its start, and the next window starts there.
-		if duration > 0 && timed && telem.TimeSpan(stamp-r.startTime) >= duration {
-			r.sampleCount, *out, r.startTime = 0, out.Resized(0), stamp
-		}
-		if !byStamp {
-			stamp = telem.TimeStampMax
-		}
-		r.restart(stamp, count, out)
-		end := r.partEnd(inputTime, first, n, count)
-		if duration > 0 && timed {
-			boundary := r.startTime + telem.TimeStamp(duration)
-			end = first + sort.Search(end-first, func(i int) bool {
-				return inputTime.ValueAt[telem.TimeStamp](first+i) >= boundary
-			})
-		}
-		part := inputData
-		part.Data = inputData.Data[first*density : end*density]
-		r.sampleCount = r.process(part, r.sampleCount, out)
-		first = end
-	}
+	r.reduceRunning(inputData, inputTime, duration, byStamp)
 	if r.HasTime(r.inputIdx) {
 		*r.OutputTime(0) = telem.NewSeriesV(inputTime.ValueAt[telem.TimeStamp](-1))
 	} else {
@@ -581,6 +554,46 @@ func (r *avgNode) Next(ctx node.Context) {
 	r.OutputTime(0).Alignment = alignment
 	r.OutputTime(0).TimeRange = timeRange
 	r.Emit(ctx, 0)
+}
+
+// reduceRunning folds data, stamped by stamps, into the running reduction. It restarts
+// the reduction at each window end, count, and pending reset inside data. byStamp
+// applies a reset at its stamp, not before the first sample of data.
+func (r *avgNode) reduceRunning(
+	data, stamps telem.Series,
+	duration telem.TimeSpan,
+	byStamp bool,
+) {
+	out := r.Output(0)
+	timed := r.HasTime(r.inputIdx)
+	count := r.NumericInput[int64](countInputParam)
+	density := int(data.DataType.Density())
+	for first, n := 0, int(data.Len()); first < n; {
+		stamp := telem.TimeStampMax
+		if timed {
+			stamp = stamps.ValueAt[telem.TimeStamp](first)
+		}
+		// A window that starts at the first stamp ends at the first sample a duration
+		// or more after its start, and the next window starts there.
+		if duration > 0 && timed && telem.TimeSpan(stamp-r.startTime) >= duration {
+			r.sampleCount, *out, r.startTime = 0, out.Resized(0), stamp
+		}
+		if !byStamp {
+			stamp = telem.TimeStampMax
+		}
+		r.restart(stamp, count, out)
+		end := r.partEnd(stamps, first, n, count)
+		if duration > 0 && timed {
+			boundary := r.startTime + telem.TimeStamp(duration)
+			end = first + sort.Search(end-first, func(i int) bool {
+				return stamps.ValueAt[telem.TimeStamp](first+i) >= boundary
+			})
+		}
+		part := data
+		part.Data = data.Data[first*density : end*density]
+		r.sampleCount = r.process(part, r.sampleCount, out)
+		first = end
+	}
 }
 
 // reduceWindows reduces the new samples of the input, splitting them where an absolute
