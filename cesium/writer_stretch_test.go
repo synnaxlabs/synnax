@@ -30,9 +30,12 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
-	open := func(ctx context.Context) {
+	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(ctx, "", cesium.WithFS(fs), cesium.WithPointerLog()))
+		db = MustOpen(cesium.Open(ctx, "", append(
+			[]cesium.Option{cesium.WithFS(fs), cesium.WithPointerLog()},
+			opts...,
+		)...))
 		stop = StartRun(db.Run)
 	}
 	BeforeEach(func(ctx SpecContext) {
@@ -253,6 +256,31 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		of := alignments(ctx)
 		expectNew(of, second(11), second(12))
 		Expect(of[second(14)]).To(Equal(of[second(12)].AddSamples(2)))
+	})
+
+	It("Should go on with no stretch whose last pointer the session cannot extend, so "+
+		"no other writer stores into its gap", func(ctx SpecContext) {
+		stop()
+		Expect(db.Close()).To(Succeed())
+		// Each commit seals the segments it fills, so the next session writes new ones.
+		open(ctx, cesium.WithFileSizeCap(16))
+		session(ctx, second(10), second(11), second(12))
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    second(14),
+		}))
+		write(ctx, w, second(14))
+		MustSucceed2(w.Commit(ctx, nil))
+		b := bounded(ctx, second(13))
+		write(ctx, b, second(13))
+		MustSucceed2(b.Commit(ctx, nil))
+		Expect(b.Close()).To(Succeed())
+		Expect(w.Close()).To(Succeed())
+		of := alignments(ctx)
+		expectNew(of, second(12), second(14))
+		expectNew(of, second(12), second(13))
+		Expect(of[second(13)].DomainIndex()).ToNot(Equal(of[second(14)].DomainIndex()))
 	})
 
 	It("Should never take the gap across an ended stretch as the step of the next",
