@@ -28,8 +28,8 @@ import (
 // maxGuards bounds the guards of an action, as a Cursor tracks them in one word.
 const maxGuards = 64
 
-// patcher is a pointer to a typed document whose Patch method applies the action that
-// a cursor walks.
+// patcher is a pointer to a typed document whose Patch method applies the action that a
+// cursor walks.
 type patcher[T any] interface {
 	*T
 	Patch(c Cursor) error

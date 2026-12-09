@@ -14,17 +14,105 @@ package v3
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	broker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions/v0"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (ec EdgeConfig) EncodeOrc(w *orc.Writer) error {
+	w.Write(ec.Key[:])
+	w.Bool(ec.AutoStart)
+	if ec.Device != nil {
+		w.Bool(true)
+		w.Write((*ec.Device)[:])
+	} else {
+		w.Bool(false)
+	}
+	w.String(ec.Group)
+	w.String(ec.EdgeNode)
+	w.Uint8(uint8(ec.Authority))
+	w.Bool(ec.Tags != nil)
+	if ec.Tags != nil {
+		w.Uint32(uint32(len(ec.Tags)))
+		for i := range ec.Tags {
+			if err := ec.Tags[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (ec *EdgeConfig) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if _, err := r.Read(ec.Key[:]); err != nil {
+		return err
+	}
+	if ec.AutoStart, err = r.Bool(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv broker.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			ec.Device = &hv
+		}
+	}
+	if ec.Group, err = r.String(); err != nil {
+		return err
+	}
+	if ec.EdgeNode, err = r.String(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Uint8()
+		if err != nil {
+			return err
+		}
+		ec.Authority = control.Authority(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			ec.Tags = make([]EdgeTag, n)
+			for i := range ec.Tags {
+				if err = ec.Tags[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (rc ReadConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(rc.Key[:])
 	w.Bool(rc.AutoStart)
 	w.Bool(rc.DataSavingDisabled)
-	w.String(rc.Device)
+	if rc.Device != nil {
+		w.Bool(true)
+		w.Write((*rc.Device)[:])
+	} else {
+		w.Bool(false)
+	}
 	w.Bool(rc.Entries != nil)
 	if rc.Entries != nil {
 		w.Uint32(uint32(len(rc.Entries)))
@@ -49,8 +137,18 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 	if rc.DataSavingDisabled, err = r.Bool(); err != nil {
 		return err
 	}
-	if rc.Device, err = r.String(); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv broker.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			rc.Device = &hv
+		}
 	}
 	{
 		present, err := r.Bool()
@@ -204,7 +302,12 @@ func (re *ReadEntry) DecodeOrc(r *orc.Reader) error {
 func (wc WriteConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(wc.Key[:])
 	w.Bool(wc.AutoStart)
-	w.String(wc.Device)
+	if wc.Device != nil {
+		w.Bool(true)
+		w.Write((*wc.Device)[:])
+	} else {
+		w.Bool(false)
+	}
 	w.Bool(wc.Targets != nil)
 	if wc.Targets != nil {
 		w.Uint32(uint32(len(wc.Targets)))
@@ -226,8 +329,18 @@ func (wc *WriteConfig) DecodeOrc(r *orc.Reader) error {
 	if wc.AutoStart, err = r.Bool(); err != nil {
 		return err
 	}
-	if wc.Device, err = r.String(); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv broker.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			wc.Device = &hv
+		}
 	}
 	{
 		present, err := r.Bool()

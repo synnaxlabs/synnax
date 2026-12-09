@@ -7,11 +7,14 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Runs the C++ benchmark binaries, each a cc_binary named *_bench under driver/, x/cpp/,
-# or arc/cpp/, built from the head and from the base on one runner. It fails when a case
-# regresses past the budget, and writes the comparison to the job summary. A binary with
-# the same content in both builds does not run and shows as unchanged. A benchmark
-# tagged requires-core does not run: the base would need a Core built from the base.
+# Runs the C++ benchmark binaries, each a cc_binary named *_bench under driver/,
+# client/cpp/, freighter/cpp/, x/cpp/, or arc/cpp/, built from the head and from the
+# base on one runner. It fails when a case regresses past the budget, or the P99 or
+# P100 of a latency case past the tail budget, and writes the comparison to the job
+# summary. A binary with the same content in both builds does not run and shows as
+# unchanged. A benchmark tagged requires-core runs only when core_image names a Core,
+# and both builds run against that Core, on CPUs that no benchmark runs on. A fork gets
+# no license, so it skips them.
 
 name: Bench - C++
 
@@ -35,6 +38,33 @@ on:
         required: false
         type: number
         default: 10
+      tail_budget:
+        description:
+          The percent the P99 or P100 of a latency case may grow before the job fails
+        required: false
+        type: number
+        default: 25
+      core_image:
+        description:
+          The Core image that the benchmarks tagged requires-core run against, or empty
+          to skip them
+        required: false
+        type: string
+        default: ""
+      cpus:
+        description:
+          The CPUs the benchmarks run on, as taskset reads them. Empty runs them on all
+          CPUs but 0 and 1 when a Core runs on those, and on any CPU otherwise.
+        required: false
+        type: string
+        default: ""
+      identical:
+        description:
+          Whether a binary with the same content in both builds runs too, to measure the
+          noise of the job on an unchanged commit
+        required: false
+        type: boolean
+        default: false
       min_time:
         description:
           The least time each repetition of a case runs, as Google Benchmark reads it
@@ -56,21 +86,34 @@ on:
         required: false
         type: number
         default: 5
+    secrets:
+      SYNNAX_LICENSE_TOKEN:
+        required: false
   workflow_dispatch:
     inputs: *inputs
 
+# A fork's run gets no secrets, so its Core would have no license.
 env:
   BAZEL_REMOTE_CACHE_FLAGS:
     --remote_cache=${{ vars.BAZEL_REMOTE_CACHE_GRPC_URL }}
     --remote_cache_compression=true
+  CORE:
+    ${{ inputs.core_image != '' && !(github.event_name == 'pull_request' &&
+    github.event.pull_request.head.repo.full_name != github.repository) }}
 
 permissions:
   contents: read
+  packages: read
   pull-requests: read
 
 jobs:
+  # The bench needs a build bot, which keeps its disk between jobs, so a fork's pull
+  # request skips it.
   bench:
     name: Bench
+    if:
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-build-bot
     timeout-minutes: 120
     steps:
@@ -110,9 +153,12 @@ jobs:
       # line, so a change that only moves code does not move a hot loop across a line.
       - name: Build
         run: |
+          skip=manual
+          if [ "$CORE" != true ]; then skip='manual|requires-core'; fi
           query="let b = attr(name, '_bench\$', kind(cc_binary,
-            //driver/... + //x/cpp/... + //arc/cpp/...))
-            in \$b except attr(tags, 'manual|requires-core', \$b)"
+            //driver/... + //client/cpp/... + //freighter/cpp/... + //x/cpp/...
+            + //arc/cpp/...))
+            in \$b except attr(tags, '$skip', \$b)"
           read -ra flags <<< "$BAZEL_REMOTE_CACHE_FLAGS"
           flags+=(-c opt --copt=-falign-functions=64 --copt=-falign-loops=64)
           for build in base head; do
@@ -132,29 +178,86 @@ jobs:
             popd > /dev/null
           done
 
+      # The Core runs on CPUs 0 and 1 under a name of its own, since one host runs
+      # several jobs. The benches connect to the container's bridge IP, not to a
+      # published port, so no docker-proxy relays the traffic on the bench CPUs.
+      # Health checks run every 2 s, not the image's 30 s, so the step does not wait
+      # long.
+      - name: Start the Core
+        if: env.CORE == 'true'
+        env:
+          IMAGE: ${{ inputs.core_image }}
+          NAME: synnax-bench-${{ github.run_id }}-${{ github.run_attempt }}
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+          TOKEN: ${{ github.token }}
+        run: |
+          # GitHub Container Registry can drop a login or a pull for a few minutes.
+          for attempt in 1 2 3 4 5 6; do
+            if docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin \
+              <<< "$TOKEN" && docker pull --quiet "$IMAGE"; then
+              break
+            fi
+            if [ "$attempt" = 6 ]; then exit 1; fi
+            sleep $((attempt * 15))
+          done
+          docker run --detach --name "$NAME" --cpuset-cpus 0-1 \
+            --health-interval 2s --env SYNNAX_LICENSE_KEY \
+            --env SYNNAX_INSECURE=true --env SYNNAX_MEM=true \
+            --env SYNNAX_LISTEN=localhost:9090 "$IMAGE"
+          for _ in $(seq 60); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' "$NAME")
+            if [ "$status" = healthy ]; then
+              host=$(docker inspect --format \
+                '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$NAME")
+              echo "SYNNAX_TEST_PORT=9090" >> "$GITHUB_ENV"
+              echo "SYNNAX_TEST_HOST=$host" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs --tail 100 "$NAME" >&2
+          echo "The Core did not become healthy" >&2
+          exit 1
+
       # The labels come from the API, not the event, so a rerun sees a label added
       # after the push.
       - name: Compare
         env:
           ADVISORY: ${{ inputs.advisory }}
           BUDGET: ${{ inputs.budget }}
+          CPUS: ${{ inputs.cpus }}
           GH_TOKEN: ${{ github.token }}
           MIN_TIME: ${{ inputs.min_time }}
           PR: ${{ github.event.pull_request.number }}
+          IDENTICAL: ${{ inputs.identical }}
           REPETITIONS: ${{ inputs.repetitions }}
           ROUNDS: ${{ inputs.rounds }}
+          TAIL_BUDGET: ${{ inputs.tail_budget }}
         run: |
-          flags=(--rounds "$ROUNDS" --budget "$BUDGET" --min-time "$MIN_TIME"
-            --repetitions "$REPETITIONS")
+          flags=(--rounds "$ROUNDS" --budget "$BUDGET" --tail-budget "$TAIL_BUDGET"
+            --min-time "$MIN_TIME" --repetitions "$REPETITIONS")
+          if [ "$IDENTICAL" = true ]; then flags+=(--identical); fi
           if [ -n "$PR" ]; then
             labels=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json labels \
               --jq '.labels[].name')
             if grep -qx bench/accepted <<< "$labels"; then ADVISORY=true; fi
           fi
           if [ "$ADVISORY" = true ]; then flags+=(--advisory); fi
+          if [ -z "$CPUS" ] && [ "$CORE" = true ]; then CPUS=2-$(($(nproc) - 1)); fi
+          pin=()
+          if [ -n "$CPUS" ]; then pin=(taskset -c "$CPUS"); fi
+          nproc
+          cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2> /dev/null ||
+            echo "No cpufreq governor"
           uv run --locked --project head/.github/scripts \
-            python head/.github/scripts/compare_cpp_bench.py \
+            "${pin[@]}" python head/.github/scripts/compare_cpp_bench.py \
             "$RUNNER_TEMP/bench/base" "$RUNNER_TEMP/bench/head" "${flags[@]}"
+
+      - name: Stop the Core
+        if: always() && env.CORE == 'true'
+        env:
+          NAME: synnax-bench-${{ github.run_id }}-${{ github.run_attempt }}
+        run: docker rm --force "$NAME" 2> /dev/null || true
 
       - name: Clean build caches
         if: always()

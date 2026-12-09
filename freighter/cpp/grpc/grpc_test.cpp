@@ -80,6 +80,33 @@ TEST(testGRPC, testMiddlewareInjection) {
     ASSERT_TRUE(mw->ack);
 }
 
+/// @brief a middleware that records the params of the response.
+class responseRecorder final : public PassthroughMiddleware {
+public:
+    std::string test;
+
+    std::pair<Context, x::errors::Error>
+    operator()(Context context, Next &next) override {
+        auto [out, err] = next(context);
+        this->test = out.get("test");
+        return {out, err};
+    }
+};
+
+/// @brief it should send the params of a request as lowercase metadata.
+TEST(testGRPC, testSendWithParams) {
+    const testutil::Server server;
+    const auto pool = std::make_shared<Pool>();
+    auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, server.target);
+    const auto mw = std::make_shared<responseRecorder>();
+    client.use(mw);
+    auto mes = test::Message();
+    mes.set_payload("Sending to Server");
+    auto res = ASSERT_NIL_P(client.send_with("", mes, {.params = {{"Test", "5"}}}));
+    ASSERT_EQ(res.payload(), "Read request: Sending to Server");
+    ASSERT_EQ(mw->test, "dog");
+}
+
 /// @brief it should pass the initial metadata of a stream to middleware.
 TEST(testGRPC, testStreamMiddlewareInjection) {
     const testutil::Server server;

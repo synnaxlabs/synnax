@@ -46,11 +46,15 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	svc = MustOpenContext(layer.Open(ctx, node))
 	binder = MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders:     svc.TaskHolders,
-		DB:          db,
-		RBAC:        svc.RBAC,
-		Held:        apiauth.HeldTables(),
-		Owned:       append(apipanel.OwnedTables(), apicertificate.OwnedTables()...),
+		IdempotencySecret: []byte("secret"),
+		Holders:           svc.TaskHolders,
+		DB:                db,
+		RBAC:              svc.RBAC,
+		Held:              apiauth.HeldTables(),
+		Owned: append(
+			apipanel.OwnedTables(),
+			apicertificate.OwnedTables()...,
+		),
 		OwnedPlaces: apipanel.OwnedPlaces(),
 		Mirrors:     channel.MirrorTables(),
 		Vouched:     apisecret.Vouched(svc.Certificate),

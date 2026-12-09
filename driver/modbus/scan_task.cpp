@@ -131,25 +131,14 @@ x::errors::Error Scanner::set_statuses(std::vector<srv::Status> &statuses) const
         srv::Where{.rack = this->task.rack}
     );
     if (err) return err;
-    std::unordered_map<std::string, const srv::Server *> by_key;
-    for (const auto &server: current)
-        by_key[server.key.to_string()] = &server;
-    std::erase_if(statuses, [&by_key](srv::Status &status) {
-        const auto it = by_key.find(status.details.server.to_string());
-        if (it == by_key.end()) return true;
-        status.name = it->second->name;
-        return false;
-    });
-    if (statuses.empty()) return x::errors::NIL;
-    return this->ctx->client->statuses.set(statuses);
+    return common::set_server_statuses(this->ctx->client->statuses, current, statuses);
 }
 
 void Scanner::check_health(const srv::Server &server, srv::Status &status) {
     const auto key = server.key.to_string();
     const auto props = device::from_server(server);
     std::unique_lock lock(this->mu);
-    // The server's old check would hold its port through the old path or line
-    // settings.
+    // The server's old check would hold its port through the old path or line settings.
     if (const auto held = this->checks.find(key); held != this->checks.end()) {
         const auto &old = held->second.dev->config().serial;
         if (separate_connections(old, props.connection.serial))

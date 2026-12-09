@@ -665,8 +665,8 @@ class TestCase(ABC):
             phase_started = now
 
         try:
-            # The status is set here, not in the overrides, so it is set even when
-            # a subclass does not call super().
+            # The status is set here, not in the overrides, so it is set even when a
+            # subclass does not call super().
             self.STATUS = STATUS.INITIALIZING
             self.setup()
             log_phase("setup")

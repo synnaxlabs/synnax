@@ -21,8 +21,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -58,7 +58,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 	var (
 		broker  *testBroker
 		rackKey rack.Key
-		dev     device.Device
+		dev     mqttbroker.Broker
 		factory driver.Factory
 		node    *testEdgeNode
 	)
@@ -66,14 +66,17 @@ var _ = Describe("Sparkplug B read entries", func() {
 	BeforeEach(func(ctx SpecContext) {
 		broker = startBroker(0)
 		rackKey = createRack(ctx)
-		dev = createBrokerDevice(ctx, rackKey, broker.port, nil)
+		dev = createBroker(ctx, rackKey, broker.port)
 		factory = MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
-			Device:  deviceSvc,
-			Channel: channelSvc,
-			Framer:  framerSvc,
-			DB:      db, Status: statusSvc, ICD: icdSvc,
-			RebirthInterval: testRebirthInterval,
-			BirthGrace:      testBirthGrace,
+			Brokers:     mqttSvc.Brokers,
+			Secret:      secretSvc,
+			Certificate: certSvc,
+			Channel:     channelSvc,
+			Framer:      framerSvc,
+			DB:          db, Status: statusSvc, ICD: icdSvc,
+			RebirthInterval:   testRebirthInterval,
+			BirthGrace:        testBirthGrace,
+			ReconnectInterval: testReconnectInterval,
 		}))
 		node = startEdgeNode(broker, "plant", "line1")
 	})

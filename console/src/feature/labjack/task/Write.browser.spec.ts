@@ -369,10 +369,7 @@ describe("Write", () => {
     const aoCmd = await client.channels.retrieve(aoCh.cmdChannel);
     expect(aoCmd.dataType.toString()).toBe("float32");
 
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: LabJack.Device.SCHEMAS,
-    });
+    const updated = await LabJack.Device.retrieveTarget(client, dev.key);
     expect(updated.properties.writeStateIndex).not.toBe(0);
     expect(updated.properties.DO.channels.DIO4).toEqual({
       command: doCh.cmdChannel,
@@ -490,11 +487,14 @@ describe("Write", () => {
     );
     first.unmount();
     const [original] = firstTask.config.channels;
-    const deployed = await client.devices.retrieve({
-      key: dev.key,
-      schemas: LabJack.Device.SCHEMAS,
-    });
+    const deployed = await LabJack.Device.retrieveTarget(client, dev.key);
     await client.tasks.delete(firstDraft.key);
+    // The Core refuses to delete a channel that the device holds, so clear it first.
+    await LabJack.Device.writeProperties(client, dev.key, deployed.properties, {
+      ...deployed.properties,
+      writeStateIndex: 0,
+      DO: { channels: { DIO4: { command: original.cmdChannel, state: 0 } } },
+    });
     await client.channels.delete(original.stateChannel);
     await client.channels.delete(deployed.properties.writeStateIndex);
 
@@ -549,10 +549,7 @@ describe("Write", () => {
     );
     expect(created.config.channels[0].cmdChannel).toBe(cmd.key);
     expect(created.config.channels[0].stateChannel).toBe(state.key);
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: LabJack.Device.SCHEMAS,
-    });
+    const updated = await LabJack.Device.retrieveTarget(client, dev.key);
     expect(updated.properties.writeStateIndex).toBe(stateIndex.key);
   });
 

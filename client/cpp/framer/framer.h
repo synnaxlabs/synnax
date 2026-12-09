@@ -379,9 +379,9 @@ struct WriterConfig {
     /// available for reads only after a call to Writer::commit().
     bool enable_auto_commit = true;
 
-    /// @brief sets whether the writer returns error if the writer attempts to write
-    /// to a channel that it does not have authority to write to. If false, the
-    /// writer will silently ignore
+    /// @brief sets whether the writer fails to open when another writer controls one of
+    /// its channels. If false, the writer opens, and the Core drops its writes to the
+    /// channels that it does not control.
     bool err_on_unauthorized = false;
 
     /// @brief sets the interval at which commits will be flushed to disk and
@@ -487,8 +487,8 @@ public:
     /// @brief commits all pending writes to the Synnax cluster. Commit can be
     /// called multiple times, committing any new writes made since the last commit.
     ///
-    /// @returns false if the commit failed. After a commit fails, the caller must
-    /// acknowledge the error by calling error() or close() on the writer.
+    /// @returns the end of the committed time range and an error. After a commit fails,
+    /// every later call returns the error, and the caller must close the writer.
     std::pair<x::telem::TimeStamp, x::errors::Error> commit();
 
     /// @brief commits like commit(), and also reports whether the writer had control.
