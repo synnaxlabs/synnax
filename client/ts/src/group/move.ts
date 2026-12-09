@@ -44,8 +44,8 @@ const isHeld = (type: resource.Type): boolean =>
 /**
  * Returns whether {@link Client.moveRequests} can move the resources under the
  * destination. A record of a type that cannot sit in a group never moves. A resource
- * under a rack stays under that rack, and a device held by another record stays there. Any other
- * pinned type goes only into a group with no rack or project above it.
+ * under a rack stays under that rack, and a device held by another record stays there.
+ * Any other pinned type goes only into a group with no rack or project above it.
  */
 export const canMove = ({
   root,
