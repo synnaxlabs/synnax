@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   type AngularDirection,
@@ -254,18 +254,11 @@ export const calculateMiters = (path: XY[], offset: number): XY[] => {
       miterNormal = normal(dir);
       miterLength = offset;
     } else {
-      const dirPrev = sub(currPoint, prevPoint);
-      const dirNext = sub(nextPoint, currPoint);
-      const normalPrev = normal(dirPrev);
-      const normalNext = normal(dirNext);
-      const angle = Math.acos(
-        (dirPrev.x * dirNext.x + dirPrev.y * dirNext.y) /
-          (Math.hypot(dirPrev.x, dirPrev.y) * Math.hypot(dirNext.x, dirNext.y)),
-      );
-      const sinHalfAngle = Math.sin(angle / 2);
-      if (sinHalfAngle === 0) miterLength = offset;
-      else miterLength = offset / sinHalfAngle;
+      const normalPrev = normal(sub(currPoint, prevPoint));
+      const normalNext = normal(sub(nextPoint, currPoint));
       miterNormal = normalize(average(normalPrev, normalNext));
+      const cosHalfAngle = dot(miterNormal, normalPrev);
+      miterLength = cosHalfAngle === 0 ? offset : offset / cosHalfAngle;
     }
     miters.push(scale(miterNormal, miterLength));
   }

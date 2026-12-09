@@ -10,6 +10,7 @@
 """HTTP-specific task test cases."""
 
 from abc import abstractmethod
+from typing import override
 
 from examples.http_sim import HTTPSim
 
@@ -70,22 +71,20 @@ class HTTPReadTaskCase(SimulatorCase, ReadTaskCase[sy.http.ReadTask]):
         """Create endpoints and return (endpoints, channel_keys)."""
         ...
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> sy.http.ReadTask:
-        """Create an HTTP read task."""
+    @override
+    def create_task(self) -> sy.http.ReadTask:
         endpoints, _ = self.create_channels(self.client)
         return sy.http.ReadTask(
-            name=task_name,
-            device=device.key,
-            rate=float(sample_rate),
+            name=self.task_name,
+            device=self.client.http.servers.retrieve(name=self.device_name).key,
+            rate=float(self.SAMPLE_RATE),
             endpoints=endpoints,
         )
+
+    @override
+    def teardown(self) -> None:
+        self.delete_test_http_servers([] if self.tsk is None else [self.tsk.key])
+        super().teardown()
 
     def _channel_keys(self, task: sy.http.ReadTask) -> list[int]:
         return read_channel_keys(task)
@@ -109,7 +108,7 @@ class HTTPReadTaskCase(SimulatorCase, ReadTaskCase[sy.http.ReadTask]):
                 self.client, channel_keys, duration=duration * 1.25, frame_size=1
             )
 
-        end_time = sy.TimeStamp.now()
+        end_time = sy.Timestamp.now()
         expected_samples = int(task.config.rate * duration.seconds)
         time_range = sy.TimeRange(start_time, end_time)
         for key in channel_keys:
@@ -143,21 +142,19 @@ class HTTPWriteTaskCase(SimulatorCase, WriteTaskCase[sy.http.WriteTask]):
         """Create endpoints and return (endpoints, cmd_channel_keys)."""
         ...
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> sy.http.WriteTask:
-        """Create an HTTP write task."""
+    @override
+    def create_task(self) -> sy.http.WriteTask:
         endpoints, _ = self.create_channels(self.client)
         return sy.http.WriteTask(
-            name=task_name,
-            device=device.key,
+            name=self.task_name,
+            device=self.client.http.servers.retrieve(name=self.device_name).key,
             endpoints=endpoints,
         )
+
+    @override
+    def teardown(self) -> None:
+        self.delete_test_http_servers([] if self.tsk is None else [self.tsk.key])
+        super().teardown()
 
     def _channel_keys(self, task: sy.http.WriteTask) -> list[int]:
         """Extract command channel keys from HTTP write task config."""

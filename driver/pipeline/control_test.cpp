@@ -31,15 +31,29 @@
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::pipeline {
-/// @brief it should read frames from streamer and write to sink.
-TEST(ControlPipeline, testHappyPath) {
+namespace {
+/// @brief a breaker that waits 10 microseconds before its one retry.
+const x::breaker::Config ONE_FAST_RETRY{
+    .base_interval = x::telem::MICROSECOND * 10,
+    .max_retries = 1,
+};
+
+/// @returns two one-channel frames, of 1.0 and then 2.0, for a mock streamer to read.
+std::shared_ptr<std::vector<x::telem::Frame>> two_frames() {
     auto fr_1 = x::telem::Frame(1);
     fr_1.emplace(1, x::telem::Series(1.0));
     auto fr_2 = x::telem::Frame(1);
     fr_2.emplace(1, x::telem::Series(2.0));
-    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     reads->push_back(std::move(fr_1));
     reads->push_back(std::move(fr_2));
+    return reads;
+}
+}
+
+/// @brief it should read frames from streamer and write to sink.
+TEST(ControlPipeline, testHappyPath) {
+    const auto reads = two_frames();
     const auto read_errors = std::make_shared<std::vector<x::errors::Error>>(
         std::vector{
             x::errors::NIL,
@@ -48,10 +62,7 @@ TEST(ControlPipeline, testHappyPath) {
     );
     const auto streamer_config = synnax::framer::StreamerConfig{.channels = {1}};
     const auto streamer_factory = std::make_shared<testutil::StreamerFactory>(
-        std::vector<x::errors::Error>{},
-        std::make_shared<std::vector<testutil::StreamerConfig>>(
-            std::vector{testutil::StreamerConfig{reads, read_errors, x::errors::NIL}}
-        )
+        std::vector{testutil::StreamerConfig{reads, read_errors, x::errors::NIL}}
     );
     const auto sink = std::make_shared<testutil::Sink>();
     auto control = Control(
@@ -69,15 +80,12 @@ TEST(ControlPipeline, testHappyPath) {
 TEST(ControlPipeline, SetChannelsReachesOpenStreamer) {
     const auto sets = std::make_shared<testutil::ChannelSets>();
     const auto factory = std::make_shared<testutil::StreamerFactory>(
-        std::vector<x::errors::Error>{},
-        std::make_shared<std::vector<testutil::StreamerConfig>>(
-            std::vector{testutil::StreamerConfig{
-                std::make_shared<std::vector<x::telem::Frame>>(),
-                {},
-                x::errors::NIL,
-                sets,
-            }}
-        )
+        std::vector{testutil::StreamerConfig{
+            std::make_shared<std::vector<x::telem::Frame>>(),
+            {},
+            x::errors::NIL,
+            sets,
+        }}
     );
     const auto sink = std::make_shared<testutil::Sink>();
     auto control = Control(factory, {.channels = {1}}, sink, x::breaker::Config{});
@@ -107,13 +115,10 @@ TEST(ControlPipeline, SetChannelsAppliesToNextOpen) {
 /// @brief it should return the error of an open streamer that rejects the channels.
 TEST(ControlPipeline, SetChannelsReturnsRejection) {
     const auto factory = std::make_shared<testutil::StreamerFactory>(
-        std::vector<x::errors::Error>{},
-        std::make_shared<std::vector<testutil::StreamerConfig>>(
-            std::vector{testutil::StreamerConfig{
-                .reads = std::make_shared<std::vector<x::telem::Frame>>(),
-                .set_channels_err = x::errors::VALIDATION,
-            }}
-        )
+        std::vector{testutil::StreamerConfig{
+            .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+            .set_channels_err = x::errors::VALIDATION,
+        }}
     );
     const auto sink = std::make_shared<testutil::Sink>();
     auto control = Control(factory, {.channels = {1}}, sink, x::breaker::Config{});
@@ -127,13 +132,10 @@ TEST(ControlPipeline, SetChannelsReturnsRejection) {
 /// it opened.
 TEST(ControlPipeline, StopsWhenReopenedStreamerRejectsChannels) {
     const auto factory = std::make_shared<testutil::StreamerFactory>(
-        std::vector<x::errors::Error>{},
-        std::make_shared<std::vector<testutil::StreamerConfig>>(
-            std::vector{testutil::StreamerConfig{
-                .reads = std::make_shared<std::vector<x::telem::Frame>>(),
-                .set_channels_err = x::errors::VALIDATION,
-            }}
-        )
+        std::vector{testutil::StreamerConfig{
+            .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+            .set_channels_err = x::errors::VALIDATION,
+        }}
     );
     std::promise<void> release;
     factory->open_gate = release.get_future().share();
@@ -152,18 +154,15 @@ TEST(ControlPipeline, StopsWhenReopenedStreamerRejectsChannels) {
 /// @brief it should open again when a streamer that opened while channels were set
 /// rejects them with an interrupted error.
 TEST(ControlPipeline, RetriesReopenedStreamerInterruptedOnSetChannels) {
-    const auto factory = std::make_shared<testutil::StreamerFactory>(
-        std::vector<x::errors::Error>{},
-        std::make_shared<std::vector<testutil::StreamerConfig>>(std::vector{
-            testutil::StreamerConfig{
-                .reads = std::make_shared<std::vector<x::telem::Frame>>(),
-                .set_channels_err = synnax::errors::INTERRUPTED,
-            },
-            testutil::StreamerConfig{
-                .reads = std::make_shared<std::vector<x::telem::Frame>>(),
-            },
-        })
-    );
+    const auto factory = std::make_shared<testutil::StreamerFactory>(std::vector{
+        testutil::StreamerConfig{
+            .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+            .set_channels_err = synnax::errors::INTERRUPTED,
+        },
+        testutil::StreamerConfig{
+            .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+        },
+    });
     std::promise<void> release;
     factory->open_gate = release.get_future().share();
     const auto sink = std::make_shared<testutil::Sink>();
@@ -192,17 +191,14 @@ TEST(ControlPipeline, RetriesReopenedStreamerInterruptedOnSetChannels) {
 /// Core, and not call a streamer that it closed.
 TEST(ControlPipeline, SetChannelsWhileWaitingForCore) {
     const auto factory = std::make_shared<testutil::StreamerFactory>(
-        std::vector<x::errors::Error>{},
-        std::make_shared<std::vector<testutil::StreamerConfig>>(
-            std::vector{testutil::StreamerConfig{
-                .reads = std::make_shared<std::vector<x::telem::Frame>>(),
-                .read_errors = std::make_shared<std::vector<x::errors::Error>>(
-                    std::vector{freighter::UNREACHABLE}
-                ),
-                .close_err = freighter::UNREACHABLE,
-                .set_channels_err = x::errors::VALIDATION,
-            }}
-        )
+        std::vector{testutil::StreamerConfig{
+            .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+            .read_errors = std::make_shared<std::vector<x::errors::Error>>(
+                std::vector{freighter::UNREACHABLE}
+            ),
+            .close_err = freighter::UNREACHABLE,
+            .set_channels_err = x::errors::VALIDATION,
+        }}
     );
     const auto sink = std::make_shared<testutil::Sink>();
     auto control = Control(
@@ -227,14 +223,11 @@ TEST(ControlPipeline, SetChannelsWhileWaitingForCore) {
 /// @brief it should report missed commands to the sink and keep running.
 TEST(ControlPipeline, ReportsMissedCommands) {
     const auto streamer_factory = std::make_shared<testutil::StreamerFactory>(
-        std::vector<x::errors::Error>{},
-        std::make_shared<std::vector<testutil::StreamerConfig>>(
-            std::vector{testutil::StreamerConfig{
-                std::make_shared<std::vector<x::telem::Frame>>(),
-                nullptr,
-                x::errors::NIL
-            }}
-        )
+        std::vector{testutil::StreamerConfig{
+            std::make_shared<std::vector<x::telem::Frame>>(),
+            nullptr,
+            x::errors::NIL
+        }}
     );
     const auto sink = std::make_shared<testutil::Sink>();
     auto control = Control(
@@ -278,13 +271,7 @@ namespace {
 /// @brief asserts that the pipeline retries a streamer open failing twice with
 /// open_err, then succeeds.
 void assert_open_retries(const x::errors::Error &open_err) {
-    auto fr_1 = x::telem::Frame(1);
-    fr_1.emplace(1, x::telem::Series(1.0));
-    auto fr_2 = x::telem::Frame(1);
-    fr_2.emplace(1, x::telem::Series(2.0));
-    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    reads->push_back(std::move(fr_1));
-    reads->push_back(std::move(fr_2));
+    const auto reads = two_frames();
     const auto read_errors = std::make_shared<std::vector<x::errors::Error>>(
         std::vector{
             x::errors::NIL,
@@ -293,8 +280,7 @@ void assert_open_retries(const x::errors::Error &open_err) {
     );
     const auto streamer_config = synnax::framer::StreamerConfig{.channels = {1}};
     const auto streamer_factory = std::make_shared<testutil::StreamerFactory>(
-        std::vector{open_err, open_err, x::errors::NIL},
-        std::make_shared<std::vector<testutil::StreamerConfig>>(std::vector{
+        std::vector{
             testutil::StreamerConfig{
                 reads,
                 read_errors,
@@ -306,7 +292,8 @@ void assert_open_retries(const x::errors::Error &open_err) {
                 x::errors::NIL,
             },
             testutil::StreamerConfig{reads, read_errors, x::errors::NIL}
-        })
+        },
+        std::vector{open_err, open_err, x::errors::NIL}
     );
     const auto sink = std::make_shared<testutil::Sink>();
     auto control = Control(
@@ -422,10 +409,7 @@ TEST(ControlPipeline, RetriesOpenWhileCoreUnreachable) {
         factory,
         synnax::framer::StreamerConfig{},
         sink,
-        x::breaker::Config{
-            .base_interval = x::telem::MICROSECOND * 10,
-            .max_retries = 1,
-        }
+        ONE_FAST_RETRY
     );
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
@@ -437,18 +421,10 @@ TEST(ControlPipeline, RetriesOpenWhileCoreUnreachable) {
 /// @brief it should retry a hardware error right after the Core comes back from an
 /// outage longer than the retry limit of the breaker.
 TEST(ControlPipeline, RetriesHardwareErrorAfterCoreOutage) {
-    auto fr_1 = x::telem::Frame(1);
-    fr_1.emplace(1, x::telem::Series(1.0));
-    auto fr_2 = x::telem::Frame(1);
-    fr_2.emplace(1, x::telem::Series(2.0));
-    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    reads->push_back(std::move(fr_1));
-    reads->push_back(std::move(fr_2));
+    const auto reads = two_frames();
     const auto factory = std::make_shared<testutil::StreamerFactory>(
-        std::vector{freighter::UNREACHABLE, freighter::UNREACHABLE, x::errors::NIL},
-        std::make_shared<std::vector<testutil::StreamerConfig>>(
-            std::vector{testutil::StreamerConfig{reads, nullptr, x::errors::NIL}}
-        )
+        std::vector{testutil::StreamerConfig{reads, nullptr, x::errors::NIL}},
+        std::vector{freighter::UNREACHABLE, freighter::UNREACHABLE, x::errors::NIL}
     );
     const auto sink = std::make_shared<testutil::Sink>(
         std::make_shared<x::sync::List<x::telem::Frame>>(),
@@ -460,10 +436,7 @@ TEST(ControlPipeline, RetriesHardwareErrorAfterCoreOutage) {
         factory,
         synnax::framer::StreamerConfig{.channels = {1}},
         sink,
-        x::breaker::Config{
-            .base_interval = x::telem::MICROSECOND * 10,
-            .max_retries = 1,
-        }
+        ONE_FAST_RETRY
     );
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
@@ -485,10 +458,7 @@ TEST(ControlPipeline, WaitsForLicensePastLimit) {
         factory,
         synnax::framer::StreamerConfig{},
         sink,
-        x::breaker::Config{
-            .base_interval = x::telem::MICROSECOND * 10,
-            .max_retries = 1,
-        }
+        ONE_FAST_RETRY
     );
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
@@ -629,10 +599,7 @@ TEST(ControlPipeline, ReportsEachWaitToTheSink) {
         factory,
         synnax::framer::StreamerConfig{},
         sink,
-        x::breaker::Config{
-            .base_interval = x::telem::MICROSECOND * 10,
-            .max_retries = 1
-        }
+        ONE_FAST_RETRY
     );
     ASSERT_TRUE(control.start());
     ASSERT_EVENTUALLY_FALSE(control.running());

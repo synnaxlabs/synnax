@@ -13,6 +13,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/synnax.h"
+#include "client/cpp/task/proto.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/json/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
@@ -228,7 +229,7 @@ TEST(TaskTests, testCreateTaskWithStatus) {
             .key = "task-status-key",
             .variant = synnax::status::VARIANT_SUCCESS,
             .message = "Task is running",
-            .time = x::telem::TimeStamp::now(),
+            .time = x::telem::Timestamp::now(),
             .details = task::StatusDetails{
                 .running = true,
                 .cmd = "start",
@@ -261,7 +262,7 @@ TEST(TaskTests, testRetrieveTaskWithStatusByName) {
             .key = "task-status-by-name",
             .variant = synnax::status::VARIANT_WARNING,
             .message = "Task warning",
-            .time = x::telem::TimeStamp::now()
+            .time = x::telem::Timestamp::now()
         }
     };
     ASSERT_NIL(r.tasks.create(t));
@@ -285,7 +286,7 @@ TEST(TaskTests, testListTasksWithStatus) {
             .key = "task-list-status",
             .variant = synnax::status::VARIANT_INFO,
             .message = "Task info",
-            .time = x::telem::TimeStamp::now(),
+            .time = x::telem::Timestamp::now(),
         }
     };
     ASSERT_NIL(r.tasks.create(t));

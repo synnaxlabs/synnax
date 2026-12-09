@@ -1,0 +1,48 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/modbus_server/v0"
+import "schemas/synnax/versions/task/v2"
+
+RegisterValue = v3.RegisterValue
+
+RegisterBit = v3.RegisterBit
+
+RegisterString = v3.RegisterString
+
+BaseReadChannel = v1.BaseReadChannel
+
+ReadChannel = v3.ReadChannel
+
+BaseWriteChannel = v1.BaseWriteChannel
+
+WriteChannel = v3.WriteChannel
+
+ReadConfig struct extends v3.ReadConfig {
+    device modbus_server.Key? {
+        @doc value "is the key of the Modbus server the task reads from, if any."
+    }
+}
+
+WriteConfig struct extends task.PersistConfig {
+    device   modbus_server.Key? {
+        @doc value "is the key of the Modbus server the task writes to, if any."
+    }
+    channels WriteChannel[]     {
+        @doc value "are the channels the task drives."
+    }
+
+    @doc value  "configures a Modbus write task."
+    @go entry   "modbus_write_config"
+    @go imex    body
+    @go marshal
+    @go migrate
+}
+
+ScanConfig = v1.ScanConfig

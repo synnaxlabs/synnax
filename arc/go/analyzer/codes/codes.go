@@ -347,10 +347,16 @@ time.interval(period=0ms) -> valve_cmd`,
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "invalid assignment",
 		Problem: "An assignment has a target that does not accept it, such as a " +
-			"loop variable or a slice.",
+			"loop variable, a slice, or a channel in a sequence or a stage.",
 		Example: `func f() {
     for i := range(3) {
         i = 1
+    }
+}
+
+sequence main {
+    stage run {
+        count += 1
     }
 }`,
 	}
@@ -695,6 +701,16 @@ sensor -> split() -> {
 		Message:  "channel limit exceeded",
 		Problem:  "A program has more top-level variables than Arc allows.",
 	}
+	// UnsupportedChannel is a read or a write of a channel whose data type has no Arc
+	// type.
+	UnsupportedChannel = diagnostics.Kind{
+		Code:     "E5016",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "unsupported channel",
+		Problem: "The code reads or writes a channel whose data type Arc has no " +
+			"type for, such as bytes.",
+		Example: `frame -> sensor`,
+	}
 	// DeclarationAfterStep is a variable declared after a step of its scope.
 	DeclarationAfterStep = diagnostics.Kind{
 		Code:     "W5000",
@@ -798,6 +814,7 @@ var All = []diagnostics.Kind{
 	RoutingName,
 	FlowLoop,
 	ChannelLimit,
+	UnsupportedChannel,
 	DeclarationAfterStep,
 	PossibleFlowLoop,
 }

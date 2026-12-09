@@ -22,12 +22,8 @@ import (
 	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -63,7 +59,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(layer.Open(ctx, node))
+	grant = apitestutil.NewGrant(db, svc)
 	apiSvc = MustSucceed(apienumeration.NewService(apienumeration.ServiceConfig{
 		Enumeration: svc.Enumeration,
 	}))
@@ -76,19 +73,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 })
 
 // grant grants the action on the objects to the subject.
-func grant(
-	ctx SpecContext,
-	action access.Action,
-	subject resource.ID,
-	objects ...resource.ID,
-) {
-	GinkgoHelper()
-	key := MustSucceed(user.KeyFromResourceID(subject))
-	actions := []access.Action{action}
-	MustSucceed(
-		rbactestutil.Grant(ctx, db, svc.RBAC, svc.User, key, actions, objects...),
-	)
-}
+var grant apitestutil.GrantFunc
 
 // createOne creates e through CreateMany and writes the stored enumeration back to e.
 func createOne(

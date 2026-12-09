@@ -71,10 +71,7 @@ func MultiFrame[K types.SizedNumeric](keys []K, series []Series) Frame[K] {
 	return Frame[K]{keys: keys, series: series}
 }
 
-// AllocFrame allocates a new frame with the given capacity. The capacity is the maximum
-// number of entries that can be added to the frame before it needs to be resized. The
-// frame is not initialized, so the keys and series slices will be empty. This function
-// is useful for creating a frame with a known number of entries.
+// AllocFrame returns an empty frame with room for capacity entries before it grows.
 func AllocFrame[K types.SizedNumeric](capacity int) Frame[K] {
 	return Frame[K]{keys: make([]K, 0, capacity), series: make([]Series, 0, capacity)}
 }

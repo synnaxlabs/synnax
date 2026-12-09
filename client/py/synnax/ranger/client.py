@@ -46,13 +46,13 @@ from synnax.signals.signals import Registry
 from synnax.state import Latest
 from synnax.telem import (
     CrudeSeries,
-    CrudeTimeStamp,
+    CrudeTimestamp,
     DataType,
     MultiSeries,
     SampleValue,
     TimeRange,
     TimeSpan,
-    TimeStamp,
+    Timestamp,
 )
 from synnax.util import request_where, returns_one, sole
 from x import filter
@@ -77,8 +77,8 @@ def _insert(path: list[str], value: JsonValue) -> actions_gen.InsertAction:
 
 
 # A string holds every 64-bit timestamp exactly.
-def _nanoseconds(time: CrudeTimeStamp) -> str:
-    return str(int(TimeStamp(time)))
+def _nanoseconds(time: CrudeTimestamp) -> str:
+    return str(int(Timestamp(time)))
 
 
 class _InternalScopedChannel(ArrayOperators, channel.Payload):
@@ -313,7 +313,7 @@ class Range(Payload, _Clients):
         :param name: A human-readable name for the range. This should represent the data
             that the range contains i.e. "Hotfire 1", "Print 22", or "Tank Burst Test.".
         :param time_range: The time region spanned by the range. Note that this range
-            is end inclusive and end exclusive i.e. the start represents the timestamp
+            is start inclusive and end exclusive i.e. the start represents the timestamp
             of just before or at the first data point in the range, and the end
             represents the timestamp of the just after the last data point in the range.
         :param key: A UUID that uniquely identifies the range. This is typically not
@@ -856,7 +856,7 @@ class Client:
         """
         self.dispatch(key, _set(["name"], name))
 
-    def set_end(self, key: Key, end: CrudeTimeStamp) -> None:
+    def set_end(self, key: Key, end: CrudeTimestamp) -> None:
         """Sets the end of the time range of a range.
 
         :param key: The key of the range.

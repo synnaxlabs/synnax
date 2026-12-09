@@ -21,7 +21,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -68,16 +67,12 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(log.MinFileSize),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithExecutor(func(f func()) { work.Go(f) }),
 		))
 		stop := StartRun(db.Run)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: breakIdx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, breakIdx, breakData, telem.Int64T)
 		breakWrite(ctx, db, 10, 11, 12)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
@@ -108,7 +103,7 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(log.MinFileSize),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		stopRe := StartRun(re.Run)
@@ -154,7 +149,7 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(log.MinFileSize),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithExecutor(exec),
 		))
@@ -182,7 +177,7 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(log.MinFileSize),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		stopRe := StartRun(re.Run)

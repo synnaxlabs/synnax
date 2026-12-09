@@ -9,8 +9,8 @@
 
 import { actions, rack, resource, tcp } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
-import { z } from "zod";
+import { deep, primitive, type record, uuid, verbs } from "@synnaxlabs/x";
+import * as z from "zod";
 
 const RESOURCE_NAME = "TCP server";
 
@@ -18,8 +18,11 @@ const BASE_QUERY = { includeStatus: true } as const;
 
 export type RetrieveQuery = tcp.server.RetrieveSingleParams;
 
-/** The TCP server with the key, with its status, from the typed server table. */
-export const { useResult: useRetrieve } = Flux.createRetrieve<
+/**
+ * The TCP server with the key, with its status, from the typed server table. `use`
+ * suspends until it loads.
+ */
+export const { use, useResult: useRetrieve } = Flux.createRetrieve<
   RetrieveQuery,
   tcp.server.Server
 >({
@@ -29,6 +32,36 @@ export const { useResult: useRetrieve } = Flux.createRetrieve<
   onChange: ({ client, query }, handler) =>
     client.tcp.servers.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.tcp.servers.watch(query).getCached(),
+});
+
+export const { useUpdate: useRename } = Flux.createUpdate<
+  record.KeyedNamed<tcp.server.Key>
+>({
+  name: RESOURCE_NAME,
+  verbs: verbs.RENAME,
+  update: async ({ client, data }) => {
+    const { key, name } = data;
+    await client.tcp.servers.dispatch(
+      key,
+      tcp.server.set({ path: ["name"], value: name }),
+    );
+    return data;
+  },
+});
+
+/** The TCP servers that match the query, with their statuses. */
+export const { use: useMultiple } = Flux.createRetrieve<
+  tcp.server.RetrieveRequest,
+  tcp.server.Server[]
+>({
+  name: "TCP servers",
+  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
+  retrieve: async ({ client, query }) =>
+    (await client.tcp.servers.watch(query).retrieve()).records,
+  onChange: ({ client, query }, handler) =>
+    client.tcp.servers.watch(query).onChange((w) => handler(w?.records)),
+  getCached: ({ client, query }) =>
+    client.tcp.servers.watch(query).getCached()?.records,
 });
 
 export type DeleteParams = tcp.server.Key | tcp.server.Key[];

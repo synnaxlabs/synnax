@@ -9,7 +9,7 @@
 
 import { id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import z from "zod";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { DataType, NotFoundError } from "@/index";
@@ -1166,6 +1166,18 @@ describe("fromException", () => {
     expect(s.message).toBe("Failed to load projects");
     expect(s.description).toBe(
       "failed to reconcile projects cache: projects not found: query",
+    );
+  });
+
+  it("should put the heading's description before the error", () => {
+    const s = status.fromException(new Error("Disk is full"), {
+      message: "Failed to export",
+      name: "Main schematic",
+      description: "The file was not written. Free some space and export again.",
+    });
+    expect(s.message).toBe("Failed to export");
+    expect(s.description).toBe(
+      "The file was not written. Free some space and export again. Disk is full",
     );
   });
 

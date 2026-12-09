@@ -9,7 +9,7 @@
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import { array, deep, filter } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { role } from "@/access/role";
 import { actions } from "@/actions";
@@ -144,7 +144,7 @@ export class Client extends query.Retriever<
     const affectedRackKeys = (event: query.TableEvent<status.Key, status.Status>) =>
       statuses.ownerKeys(event, "rack")?.map(Number) ?? null;
     const store = cache.createTable<Key, Omit<Payload, "status">>({
-      name: "racks",
+      name: "Drivers",
       fetch: async (keys) =>
         stripAnswer(await this.fetchThrough(query.keysRequest(keys))),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
@@ -164,7 +164,7 @@ export class Client extends query.Retriever<
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     // Composed rows carry any cached status; includeStatus only gates fetch flags.
     const composed = cache.derive<Key, Omit<Payload, "status">, Rack>({
-      name: "rack.composed",
+      name: "Drivers",
       source: store,
       compose: (record) => this.compose(record, true),
       equal: (a, b) => deep.equal(a.payload, b.payload),

@@ -12,6 +12,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "client/cpp/synnax.h"
@@ -88,35 +89,39 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
             ch->dev_loc = aliases[alias_index++];
         if (channels.empty()) return;
 
-        std::vector<synnax::channel::Key> state_keys;
-        state_keys.reserve(this->channels.size());
+        std::vector<synnax::channel::Key> keys;
+        keys.reserve(2 * this->channels.size());
         std::unordered_map<synnax::channel::Key, synnax::channel::Key> state_to_cmd;
         size_t index = 0;
         for (const auto &[_, ch]: this->channels) {
-            state_keys.push_back(ch->state_ch_key);
+            keys.push_back(ch->state_ch_key);
+            keys.push_back(ch->cmd_ch_key);
             state_to_cmd[ch->state_ch_key] = ch->cmd_ch_key;
             buf_indexes[ch->cmd_ch_key] = index++;
         }
-        auto [state_channels, ch_err] = client->channels.retrieve(state_keys);
+        auto [remote, ch_err] = client->channels.retrieve(keys);
         if (ch_err) {
-            cfg.field_err(
-                "channels",
-                "failed to retrieve state channels: " + ch_err.data()
-            );
+            cfg.field_err("channels", "failed to retrieve channels: " + ch_err.data());
             return;
         }
-        for (const auto &state_ch: state_channels) {
-            auto &ch = this->channels[state_to_cmd[state_ch.key]];
-            ch->bind_remote_info(state_ch, ch->dev_loc);
+        for (const auto &c: remote) {
+            if (const auto it = state_to_cmd.find(c.key); it != state_to_cmd.end()) {
+                auto &ch = this->channels[it->second];
+                ch->bind_remote_info(c, ch->dev_loc);
+            }
+            if (const auto it = this->channels.find(c.key); it != this->channels.end())
+                it->second->cmd_ch_name = c.name;
         }
     }
 
     /// @brief returns the command and state channel of each output.
-    [[nodiscard]] std::vector<common::Sink::Output> output_channels() const {
+    /// @param data_type the data type that the hardware takes for each output.
+    [[nodiscard]] std::vector<common::Sink::Output>
+    output_channels(const x::telem::DataType &data_type) const {
         std::vector<common::Sink::Output> outs;
         outs.reserve(this->channels.size());
         for (const auto &[_, ch]: this->channels)
-            outs.push_back({ch->cmd_ch_key, ch->state_ch});
+            outs.push_back({ch->cmd_ch_key, ch->state_ch, data_type, ch->cmd_ch_name});
         return outs;
     }
 
@@ -156,16 +161,21 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         return group_by_key(locations);
     }
 
-    /// @brief applies the outputs at positions to the DAQmx task.
+    /// @brief applies the outputs at positions to the DAQmx task, then verifies it. A
+    /// value that DAQmx rejects comes back as a field error.
     [[nodiscard]] x::errors::Error apply(
         const std::shared_ptr<daqmx::SugaredAPI> &dmx,
         TaskHandle task_handle,
         const std::vector<std::size_t> &positions
     ) const {
         const auto outs = this->outputs();
-        for (const auto i: positions)
+        std::vector<const channel::Output *> applied;
+        applied.reserve(positions.size());
+        for (const auto i: positions) {
             if (const auto err = outs[i]->apply(dmx, task_handle)) return err;
-        return x::errors::NIL;
+            applied.push_back(outs[i]);
+        }
+        return channel::verify(dmx, task_handle, applied);
     }
 };
 
@@ -188,13 +198,27 @@ public:
 
     /// @brief constructs a sink that writes with the hardware that make_hw creates.
     explicit WriteTaskSink(WriteTaskConfig cfg, MakeHardware make_hw):
-        Sink(cfg.state_rate, cfg.output_channels(), cfg.data_saving_disabled),
+        Sink(
+            cfg.state_rate,
+            cfg.output_channels(command_type()),
+            cfg.data_saving_disabled
+        ),
         cfg(std::move(cfg)),
+        data_type(command_type()),
         make_hw(std::move(make_hw)),
         buf(this->cfg.channels.size() + this->cfg.generators.size()),
         written(this->buf.size()) {}
 
 private:
+    /// @returns the data type of the command of each output. A digital line takes a
+    /// boolean, so any nonzero command turns it on.
+    static x::telem::DataType command_type() {
+        if constexpr (std::is_same_v<T, uint8_t>) return x::telem::BOOLEAN_T;
+        return x::telem::DataType::infer<T>();
+    }
+
+    /// @brief the data type of the command of each output.
+    x::telem::DataType data_type;
     /// @brief builds the hardware for each run.
     MakeHardware make_hw;
     /// @brief the underlying DAQmx hardware we write data to. Populated on start
@@ -233,18 +257,20 @@ private:
     /// underlying hardware. If the values are successfully written, updates
     /// the write tasks state to match the output values.
     x::errors::Error write(x::telem::Frame &frame) override {
-        for (const auto &[cmd_key, series]: frame)
-            if (auto it = this->cfg.buf_indexes.find(cmd_key);
-                it != this->cfg.buf_indexes.end()) {
-                const auto buf_index = it->second;
-                buf[buf_index] = x::telem::cast<T>(series.at(-1));
+        const auto &commands = this->convert(frame);
+        bool commanded = false;
+        for (const auto &[cmd_key, buf_index]: this->cfg.buf_indexes)
+            if (const auto *value = commands.find(cmd_key, this->data_type)) {
+                buf[buf_index] = x::telem::cast<T>(*value);
+                commanded = true;
             }
+        if (!commanded) return x::errors::NIL;
         if (const auto err = this->hw_writer->write(buf)) {
             this->buf = this->written;
             return translate_error(err);
         }
         this->written = this->buf;
-        this->set_state(frame);
+        this->set_state();
         return x::errors::NIL;
     }
 };

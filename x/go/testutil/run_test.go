@@ -119,8 +119,8 @@ var _ = Describe("GoRun", func() {
 					),
 				))
 				unlockFirst()
-				// The run now waits for its end, and a goroutine it started waits
-				// for second.
+				// The run now waits for its end, and a goroutine it started waits for
+				// second.
 				Eventually(added).WithTimeout(10 * time.Second).Should(ContainElement(
 					SatisfyAll(
 						ContainSubstring("[chan receive]"),
@@ -216,6 +216,55 @@ var _ = Describe("GoRun", func() {
 			return g.Wait()
 		})
 		Expect(childStarted.Load()).To(BeTrue())
+		Expect(stop()).To(Succeed())
+	})
+
+	It("puts the goroutines that the run starts in the baseline of a later leak "+
+		"check", func(ctx SpecContext) {
+		var failures *[]string
+		DeferCleanup(func() { Expect(*failures).To(BeEmpty()) })
+		failures = interceptCleanupFailures()
+		DeferCleanup(GoRun(ctx, func(ctx context.Context) error {
+			var g errgroup.Group
+			for range 8 {
+				g.Go(func() error {
+					g.Go(func() error {
+						<-ctx.Done()
+						return nil
+					})
+					<-ctx.Done()
+					return nil
+				})
+			}
+			return g.Wait()
+		}))
+		ShouldNotLeakGoroutines()
+	})
+
+	It("leaves a goroutine that outlives the run to the leak check", func(
+		ctx SpecContext,
+	) {
+		block := make(chan struct{})
+		done := make(chan struct{})
+		var failures *[]string
+		DeferCleanup(func() {
+			close(block)
+			Eventually(done).Should(BeClosed())
+			Expect(*failures).To(ConsistOf(SatisfyAll(
+				ContainSubstring("not to leak 1 goroutines"),
+				ContainSubstring("run_test.go"),
+			)))
+		})
+		failures = interceptCleanupFailures()
+		ShouldNotLeakGoroutines()
+		stop := GoRun(ctx, func(ctx context.Context) error {
+			go func() {
+				defer close(done)
+				<-block
+			}()
+			<-ctx.Done()
+			return nil
+		})
 		Expect(stop()).To(Succeed())
 	})
 

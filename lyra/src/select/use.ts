@@ -55,8 +55,8 @@ export interface UseSingleAllowNoneProps<K extends record.Key> {
  */
 export interface UseSingleRequiredProps<K extends record.Key> {
   /**
-   * The selected option. Absent shows no option as selected, such as for a field
-   * whose items hold different values, until the user picks one.
+   * The selected option. Absent shows no option as selected, such as for a field whose
+   * items hold different values, until the user picks one.
    */
   value?: K;
   onChange: (next: K, extra: UseOnChangeExtra<K>) => void;
@@ -300,7 +300,6 @@ export const useMultiple = <K extends record.Key>({
     const value = array.toArray(valueRef.current).filter((v) => v != null);
     const order = getOrder();
     const { shiftKey, ctrlKey, metaKey } = modifiers.current;
-    // If the control key is held, we can still allow multiple selection.
     if ((ctrlKey || metaKey) && replaceOnSingle)
       if (value.includes(key)) nextSelected = array.remove(value, key);
       else nextSelected = [...value, key];
@@ -309,13 +308,12 @@ export const useMultiple = <K extends record.Key>({
       nextSelected = [...value, key];
       shiftValueRef.current = key;
     } else if (shiftKey && shiftValue !== null) {
-      // We might select in reverse order, so we need to sort the indexes.
+      // The click can come before the anchor.
       const [start, end] = [order.indexOf(key), order.indexOf(shiftValue)].sort(
         (a, b) => a - b,
       );
       const nextKeys = order.slice(start, end + 1);
-      // We already deselect the shiftSelected key, so we don't included it
-      // when checking whether to select or deselect the entire range.
+      // The anchor is already deselected, so the check skips both ends.
       if (
         nextKeys.slice(1, nextKeys.length - 1).every((k) => value.includes(k)) &&
         value.includes(key)

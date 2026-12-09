@@ -29,7 +29,7 @@ var _ = Describe("Check: a held tail block", func() {
 				budget := MustSucceed(segment.NewBudget(4, 4, goExec))
 				h := MustSucceed(budget.Create(makeFS(), "3.seg"))
 				DeferCleanup(func() { Expect(h.Close()).To(Succeed()) })
-				w := segment.NewWriter(h, cfg)
+				w := MustSucceed(segment.NewWriter(h, cfg))
 				committed := func(data []byte) segment.Committed {
 					Expect(w.Write(data)).To(Succeed())
 					length, tail := w.Commit()
@@ -48,7 +48,7 @@ var _ = Describe("Check: a held tail block", func() {
 				func() {
 					stream := pattern(200)
 					h, short, long := grow(stream[:100], stream[100:])
-					rd := segment.NewReader()
+					rd := segment.NewReader(nil)
 					p := make([]byte, 10)
 					Expect(rd.Read(h, short, p, 0)).To(Succeed())
 					Expect(rd.Read(h, long, p, 150)).To(Succeed())
@@ -59,7 +59,7 @@ var _ = Describe("Check: a held tail block", func() {
 				func() {
 					stream := pattern(200)
 					h, short, long := grow(stream[:100], stream[100:])
-					rd := segment.NewReader()
+					rd := segment.NewReader(nil)
 					r := &countingReader{ReaderAt: h}
 					p := make([]byte, 10)
 					Expect(rd.Read(r, long, p, 150)).To(Succeed())

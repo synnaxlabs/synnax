@@ -45,8 +45,8 @@ export interface BarProps extends Flex.BoxProps {
 }
 
 /**
- * Presentational task controls bar: an expandable status next to the deploy,
- * redeploy, and start/stop actions. Play deploys; stop stops.
+ * Presentational task controls bar: an expandable status next to the task settings, the
+ * redeploy action, and the start/stop action. Start deploys; stop stops.
  */
 export const Bar = ({
   status: stat,

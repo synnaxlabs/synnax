@@ -328,9 +328,7 @@ var _ = Describe("NaN and infinity", func() {
 		)
 		defer h.Close(ctx)
 		for range 5 {
-			h.Ingest(100, telem.NewSeriesV(1.5))
-			h.Tick(ctx, telem.Millisecond)
-			h.channelState.ClearReads()
+			h.Step(ctx, 100, telem.NewSeriesV(1.5))
 		}
 		out, _ := h.Flush()
 		Expect(out.Get(200).Series).ToNot(BeEmpty())
@@ -493,9 +491,7 @@ var _ = Describe("NaN and infinity", func() {
 			)
 			defer h.Close(ctx)
 			for range 2 {
-				h.Ingest(100, telem.NewSeriesV(1.0))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesV(1.0))
 			}
 			out, _ := h.Flush()
 			series := out.Get(200)
@@ -762,9 +758,7 @@ var _ = Describe("NaN and infinity", func() {
 			)
 			defer h.Close(ctx)
 			for range 5 {
-				h.Ingest(100, telem.NewSeriesFromAny(1.5, dataType))
-				h.Tick(ctx, telem.Millisecond)
-				h.channelState.ClearReads()
+				h.Step(ctx, 100, telem.NewSeriesFromAny(1.5, dataType))
 			}
 			out, _ := h.Flush()
 			series := out.Get(200).Series

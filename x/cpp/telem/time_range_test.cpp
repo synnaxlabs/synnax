@@ -16,7 +16,7 @@ namespace x::telem {
 /// @brief it should check if a timestamp is contained within a time range.
 TEST(TimeRangeTests, testContains) {
     const auto tr = TimeRange(5, 10);
-    const auto ts = TimeStamp(7);
+    const auto ts = Timestamp(7);
     ASSERT_TRUE(tr.contains(ts));
 }
 

@@ -30,8 +30,8 @@ from tests.driver.task import (
     delete_channels,
 )
 
-T4_SERIAL = "440022190"
-"""The serial number of the T4, which the Driver uses as the key of its device."""
+T4_SERIAL = 440022190
+"""The serial number of the T4, which the Driver matches its device by."""
 
 # The Driver scans USB for LabJacks every few seconds.
 _PRESENT_TIMEOUT = 30 * sy.TimeSpan.SECOND
@@ -43,22 +43,23 @@ _LEVEL_TOLERANCE_V = 0.05
 _LEVEL_TIMEOUT = 5 * sy.TimeSpan.SECOND
 
 
-def retrieve_labjack(client: sy.Synnax, serial: str) -> sy.Device:
+def retrieve_labjack(
+    client: sy.Synnax, serial: int, *, timeout: sy.CrudeTimeSpan = _PRESENT_TIMEOUT
+) -> sy.labjack.device.Device:
     """Returns the device of the LabJack with serial once a Driver reports it as
     present.
 
-    :raises TimeoutError: If no Driver reports the LabJack within 30 seconds.
+    :raises TimeoutError: If no Driver reports the LabJack within timeout.
     """
 
-    def present() -> sy.Device | None:
-        device = client.devices.retrieve(
-            key=serial, include_status=True, ignore_not_found=True
-        )
-        if device is None or device.status is None:
-            return None
-        return device if device.status.variant == "success" else None
+    def present() -> sy.labjack.device.Device | None:
+        devices = client.labjack.devices.retrieve(serial=serial, include_status=True)
+        found = [
+            d for d in devices if d.status is not None and d.status.variant == "success"
+        ]
+        return found[0] if found else None
 
-    device = sy.poll(present, timeout=_PRESENT_TIMEOUT, interval=0.5)
+    device = sy.poll(present, timeout=timeout, interval=0.5)
     if device is None:
         raise TimeoutError(f"No Driver reported the LabJack {serial} as present")
     return device
@@ -83,22 +84,12 @@ class _LabJackRead(_LabJack, ReadTaskCase[sy.labjack.ReadTask]):
     @abstractmethod
     def create_channels(cls, client: sy.Synnax) -> list[sy.labjack.ReadChannel]: ...
 
-    def retrieve_device(self) -> sy.Device:
-        return retrieve_labjack(self.client, self.serial)
-
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> sy.labjack.ReadTask:
+    def create_task(self) -> sy.labjack.ReadTask:
         return sy.labjack.ReadTask(
-            name=task_name,
-            device=device.key,
-            sample_rate=sample_rate,
-            stream_rate=stream_rate,
+            name=self.task_name,
+            device=retrieve_labjack(self.client, self.serial).key,
+            sample_rate=self.SAMPLE_RATE,
+            stream_rate=self.STREAM_RATE,
             channels=self.create_channels(self.client),
         )
 
@@ -113,21 +104,11 @@ class _LabJackWrite(_LabJack, WriteTaskCase[sy.labjack.WriteTask]):
     @abstractmethod
     def create_channels(cls, client: sy.Synnax) -> list[sy.labjack.WriteChannel]: ...
 
-    def retrieve_device(self) -> sy.Device:
-        return retrieve_labjack(self.client, self.serial)
-
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> sy.labjack.WriteTask:
+    def create_task(self) -> sy.labjack.WriteTask:
         return sy.labjack.WriteTask(
-            name=task_name,
-            device=device.key,
-            state_rate=sample_rate,
+            name=self.task_name,
+            device=retrieve_labjack(self.client, self.serial).key,
+            state_rate=self.SAMPLE_RATE,
             channels=self.create_channels(self.client),
         )
 
@@ -191,7 +172,7 @@ class LabJackAnalogLoopback(LabJackAnalogRead):
         )
         write = sy.labjack.WriteTask(
             name=f"{self.task_name} Write",
-            device=self.serial,
+            device=self.tsk.config.device,
             channels=[output],
         )
         self.client.tasks.configure(write)
@@ -201,7 +182,7 @@ class LabJackAnalogLoopback(LabJackAnalogRead):
                 write.run(timeout=self.COMMAND_TIMEOUT),
                 self.client.open_streamer(inputs) as streamer,
                 self.client.open_writer(
-                    sy.TimeStamp.now(),
+                    sy.Timestamp.now(),
                     [output.cmd_channel, cmd_idx.key],
                     enable_auto_commit=True,
                 ) as writer,
@@ -209,7 +190,7 @@ class LabJackAnalogLoopback(LabJackAnalogRead):
 
                 def command(level: float) -> None:
                     writer.write(
-                        {output.cmd_channel: level, cmd_idx.key: sy.TimeStamp.now()}
+                        {output.cmd_channel: level, cmd_idx.key: sy.Timestamp.now()}
                     )
 
                 self.drive(streamer, inputs, command)
@@ -305,11 +286,11 @@ class LabJackDigitalRead(_LabJackRead):
         ]
 
     def run(self) -> None:
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         super().run()
         assert self.tsk is not None
         keys = self._channel_keys(self.tsk)
-        frame = self.client.read(sy.TimeRange(start, sy.TimeStamp.MAX), keys)
+        frame = self.client.read(sy.TimeRange(start, sy.Timestamp.MAX), keys)
         for ch in self.client.channels.retrieve(keys):
             values = np.unique(frame[ch.key].to_numpy()).tolist()
             if values != [1]:

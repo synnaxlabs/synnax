@@ -12,6 +12,7 @@ package gorp
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp/internal/key"
@@ -27,10 +28,10 @@ type TableConfig[K Key, E Entry[K]] struct {
 	// Migrations is the ordered set of versioned migrations to run before the Table is
 	// usable. Already-applied migrations are skipped.
 	Migrations []Migration
-	// Indexes is the set of secondary indexes to register on this table. Each index is
-	// populated at open time from the current table contents, then kept in sync by
-	// every write to the table's entries while the table is open. See NewLookupIndex,
-	// NewSortedIndex, and NewSearchIndex for constructing index values.
+	// Indexes is the set of secondary indexes to register on this table. DB.Run
+	// populates each index from one scan of the table after OpenTable returns, then
+	// every write to the table's entries keeps it in sync while the table is open. See
+	// NewLookupIndex, NewSortedIndex, and NewSearchIndex for constructing index values.
 	Indexes []Index[K, E]
 	// Name names the table for references. A Reference names its target tables by
 	// this name, and two open tables on one DB cannot share it. Defaults to the name
@@ -65,6 +66,8 @@ type Table[K Key, E Entry[K]] struct {
 	db *DB
 	// keyPrefix is the Gorp key prefix for entry type E.
 	keyPrefix []byte
+	// typeName is the name of entry type E.
+	typeName string
 	// indexes is the set of secondary indexes registered on the Table, references
 	// included.
 	indexes []Index[K, E]
@@ -104,9 +107,8 @@ func (t *Table[K, E]) Close() error {
 	return nil
 }
 
-// OpenTable creates or opens a table for the given entry type. It runs any provided
-// versioned migrations followed by key migrations to ensure entries are stored under
-// the current prefix and key encoding format. After migrations complete, OpenTable
+// OpenTable creates or opens a table for the given entry type. It runs the migrations
+// in cfg.Migrations that have not yet run. After migrations complete, OpenTable
 // returns immediately; DB.Run populates any secondary indexes in cfg.Indexes from one
 // scan of the table. For a table with indexes or references, OpenTable waits for DB.Run
 // to start, and returns an error when ctx ends first or DB.Run has stopped.
@@ -122,9 +124,17 @@ func OpenTable[K Key, E Entry[K]](
 	ctx context.Context,
 	cfg TableConfig[K, E],
 ) (*Table[K, E], error) {
+	typeName := types.Name[E]()
+	if overlaps(string(key.NamedPrefix(typeName)), key.IdempotencyPrefix) {
+		return nil, errors.Newf(
+			"[gorp] - table %q overlaps the prefix of idempotency records",
+			typeName,
+		)
+	}
 	t := &Table[K, E]{
 		db:          cfg.DB,
-		keyPrefix:   key.Prefix[E](),
+		keyPrefix:   key.NamedPrefix(typeName),
+		typeName:    typeName,
 		indexes:     slices.Clone(cfg.Indexes),
 		name:        cfg.Name,
 		references:  cfg.References,
@@ -133,7 +143,7 @@ func OpenTable[K Key, E Entry[K]](
 		issuedKey:   cfg.Issued,
 	}
 	if t.name == "" {
-		t.name = types.Name[E]()
+		t.name = typeName
 	}
 	for _, idx := range cfg.Indexes {
 		if u, ok := idx.(checkedIndex[K, E]); ok {
@@ -147,7 +157,7 @@ func OpenTable[K Key, E Entry[K]](
 	}
 	if err := Migrate(ctx, MigrateConfig{
 		DB:              cfg.DB,
-		Namespace:       types.Name[E](),
+		Namespace:       typeName,
 		Migrations:      t.bindDangling(cfg.Migrations),
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
@@ -289,4 +299,9 @@ func (t *Table[K, E]) NewDelete() Delete[K, E] {
 	d.retrieve.keyPrefix = t.keyPrefix
 	d.table = t
 	return d
+}
+
+// overlaps reports whether a is a prefix of b or b is a prefix of a.
+func overlaps(a, b string) bool {
+	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
 }

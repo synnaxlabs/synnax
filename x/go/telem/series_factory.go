@@ -75,7 +75,6 @@ func NewSeries[T Sample](data []T) Series {
 	case [][]byte:
 		return newVariableSeries(d)
 	}
-	// degenerate case, should never hit this path.
 	panic(fmt.Sprintf("unsupported sample type %T", data))
 }
 
@@ -223,7 +222,6 @@ func (s Series) Unmarshal[T Sample]() []T {
 	case []byte:
 		return castSamples[T](unmarshalVariable[[]byte](s.Data))
 	}
-	// degenerate case, should never hit this path.
 	panic(fmt.Sprintf("unsupported sample type %T", t))
 }
 

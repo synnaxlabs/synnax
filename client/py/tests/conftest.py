@@ -50,7 +50,7 @@ def client() -> sy.Synnax:
         port=PORT,
         username=USERNAME,
         password=PASSWORD,
-        secure=False,
+        insecure=True,
     )
 
 
@@ -59,7 +59,7 @@ def fresh_client() -> Iterator[sy.Synnax]:
     """A client of the test's own, closed after the test, for a test that changes the
     state of a client, such as its middleware or signal handlers."""
     c = sy.Synnax(
-        host=HOST, port=PORT, username=USERNAME, password=PASSWORD, secure=False
+        host=HOST, port=PORT, username=USERNAME, password=PASSWORD, insecure=True
     )
     yield c
     c.close()
@@ -79,7 +79,7 @@ def counted_client() -> tuple[sy.Synnax, RetrieveCounter]:
         port=PORT,
         username=USERNAME,
         password=PASSWORD,
-        secure=False,
+        insecure=True,
     )
     counter = RetrieveCounter()
     c._transport.use(counter)
@@ -92,7 +92,7 @@ def _connect(proxy: Proxy, **kwargs: Any) -> sy.Synnax:
         port=proxy.port,
         username=USERNAME,
         password=PASSWORD,
-        secure=False,
+        insecure=True,
         **kwargs,
     )
 

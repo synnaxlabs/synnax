@@ -18,10 +18,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -69,28 +67,27 @@ var _ = Describe("Check: a status that arrives during a failed pass", func() {
 	It("Should raise the newer status of the key, not the status of the pass", func(
 		ctx SpecContext,
 	) {
-		node := testutil.NewNode(ctx)
-		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		store := openStore(ctx)
 		reporter := fault.New(fault.Config{})
 		DeferCleanup(StartRun(reporter.Run))
-		flaky := newHoldKV(node.Storage.KV)
+		flaky := newHoldKV(store.kv)
 		DeferCleanup(flaky.release)
 		flaky.fail.Store(true)
 		reporter.Handle(errors.New("older fault"))
 		reporter.Bind(gorp.Wrap(
 			flaky,
 			gorp.WithCodec(encoding.NewDecodeFallbackCodec(orc.Codec, msgpack.Codec)),
-		), layer.Status)
+		), store.statuses)
 		Eventually(flaky.held).Should(BeClosed())
 		reporter.Handle(errors.New("newer fault"))
 		flaky.fail.Store(false)
 		flaky.release()
 		Eventually(func() (status.Status[any], error) {
 			var st status.Status[any]
-			err := layer.Status.NewRetrieve[any]().
+			err := store.statuses.NewRetrieve[any]().
 				Where(status.MatchKeys[any]("storage_fault/other")).
 				Entry(&st).
-				Exec(ctx, node.DB)
+				Exec(ctx, store.db)
 			return st, err
 		}).WithTimeout(5 * time.Second).
 			Should(HaveField("Description", Equal("newer fault")))

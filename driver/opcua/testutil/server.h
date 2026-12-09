@@ -653,7 +653,6 @@ private:
     static void add_node(UA_Server *server, const TestNode &node) {
         UA_VariableAttributes attr = UA_VariableAttributes_default;
 
-        // Set the variant as the value to be exposed by the server
         attr.value = node.initial_value;
         if (node.data_type != nullptr) attr.dataType = node.data_type->typeId;
         auto length = static_cast<UA_UInt32>(node.initial_value.arrayLength);
@@ -665,7 +664,6 @@ private:
             attr.arrayDimensions = &length;
         }
 
-        // Set access level to allow reading and writing
         attr.accessLevel = UA_ACCESSLEVELMASK_READ | UA_ACCESSLEVELMASK_WRITE;
 
         driver::opcua::types::LocalizedText description(
