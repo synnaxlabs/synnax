@@ -15,7 +15,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing/fstest"
+	"time"
 
+	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/console"
@@ -124,6 +126,36 @@ var _ = Describe("Update", func() {
 		req.Host = host
 		return serve(app, req)
 	}
+
+	It("Should stream an update file from a Fiber app", func() {
+		cons := MustSucceed(console.New(console.Config{
+			FS:       testFS,
+			UpdateFS: updateFS,
+			Insecure: new(false),
+		}))
+		fiberApp := fiber.New()
+		DeferCleanup(func() { Expect(fiberApp.Shutdown()).To(Succeed()) })
+		cons.BindTo(fiberApp)
+		// The default timeout of 1 s is too short for a race build on a loaded runner.
+		cfg := fiber.TestConfig{Timeout: 10 * time.Second, FailOnTimeout: true}
+		res := MustSucceed(fiberApp.Test(
+			httptest.NewRequest(http.MethodGet, "/console/update/"+nsisFile, nil),
+			cfg,
+		))
+		Expect(res.StatusCode).To(Equal(http.StatusOK))
+		Expect(string(MustSucceed(io.ReadAll(res.Body)))).To(Equal("nsis installer"))
+		Expect(res.Header.Get("Cache-Control")).To(Equal("no-store"))
+		missing := MustSucceed(fiberApp.Test(
+			httptest.NewRequest(http.MethodGet, "/console/update/.gitkeep", nil),
+			cfg,
+		))
+		Expect(missing.StatusCode).To(Equal(http.StatusNotFound))
+		manifest := MustSucceed(fiberApp.Test(
+			httptest.NewRequest(http.MethodGet, "/console/update/latest.json", nil),
+			cfg,
+		))
+		Expect(manifest.StatusCode).To(Equal(http.StatusOK))
+	})
 
 	getManifestJSON := func(app http.Handler, host, forwardedProto string) []byte {
 		GinkgoHelper()
