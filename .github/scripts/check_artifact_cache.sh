@@ -28,6 +28,9 @@ else
     read -r -a OS_NAMES <<< "${PLATFORM}"
 fi
 
+# The Core stamp of a version_skew build in build.synnax.yaml.
+CORE_VERSION=0.2.0
+
 CORE_ARTIFACTS=()
 DRIVER_ARTIFACTS=()
 # The release-stamped Driver builds with its dev sibling, so a run serves the Driver
@@ -369,6 +372,11 @@ component_matches() {
         console)
             env_pat='^  VITE_FLAGS_ENABLED: '
             env="VITE_FLAGS_ENABLED: ${FLAGS_ENABLED}"
+            ;;
+        core)
+            # Integration builds stamp the Core one minor above the release Driver.
+            env_pat='^  CORE_VERSION: '
+            env="CORE_VERSION: ${CORE_VERSION}"
             ;;
     esac
     local script marker expected actual
