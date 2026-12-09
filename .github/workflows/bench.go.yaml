@@ -51,8 +51,13 @@ env:
   GOPROXY: https://proxy.golang.org|direct
 
 jobs:
+  # The bench needs a build bot, which keeps its disk between jobs, so a fork's pull
+  # request skips it.
   bench:
     name: Bench
+    if:
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-build-bot
     timeout-minutes: 240
     outputs:
@@ -157,7 +162,9 @@ jobs:
   confirm:
     name: Confirm
     needs: bench
-    if: needs.bench.outputs.flagged != '{}'
+    if:
+      needs.bench.outputs.flagged != '{}' && (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-build-bot
     timeout-minutes: 240
     steps: *steps
