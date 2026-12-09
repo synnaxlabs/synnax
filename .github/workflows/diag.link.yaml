@@ -73,7 +73,8 @@ jobs:
           else
             free -g
           fi
-          go list -deps -export -f '{{.Export}}' . | grep . | xargs du -cb | tail -1
+          go list -deps -export -f '{{.Export}}' . | grep . | tr '\\' / | tr '\n' '\0' |
+            xargs -0 du -cb | tail -1 || true
 
       - name: Time a relink with memory samples
         if: runner.os == 'Windows'
@@ -106,7 +107,7 @@ jobs:
           flags=(-p 4 -gcflags=all=-dwarf=false)
           time go build "${flags[@]}" -o "$RUNNER_TEMP/nodwarf$(go env GOEXE)" .
           go list "${flags[@]}" -deps -export -f '{{.Export}}' . | grep . |
-            xargs du -cb | tail -1
+            tr '\\' / | tr '\n' '\0' | xargs -0 du -cb | tail -1 || true
           for i in 1 2; do
             start=$(date +%s%N)
             go build "${flags[@]}" \
@@ -119,6 +120,7 @@ jobs:
 
   cleanup:
     name: Cleanup (windows-build-bot)
+    if: false
     runs-on: windows-build-bot
     timeout-minutes: 30
     steps:
