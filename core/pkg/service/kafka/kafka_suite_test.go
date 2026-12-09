@@ -468,7 +468,7 @@ func plaintextAddress() string {
 	}()
 	DeferCleanup(func() {
 		Expect(l.Close()).To(Succeed())
-		<-done
+		Eventually(done).Should(BeClosed())
 	})
 	return l.Addr().String()
 }
