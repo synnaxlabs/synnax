@@ -110,19 +110,7 @@ var _ = Describe("Delete on the pointer log, broken by a crash", func() {
 		for runKey := range uint64(48) {
 			disk := MustSucceed(fault.New(fault.Config{}))
 			db, closeDB := breakOpen(ctx, disk)
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key:      breakIdx,
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key:      breakData,
-					Index:    breakIdx,
-					DataType: telem.Int64T,
-				},
-			)).To(Succeed())
+			createWithIndex(ctx, db, breakIdx, breakData, telem.Int64T)
 			breakWrite(ctx, db, 10, 11)
 			breakWrite(ctx, db, 20, 21, 22)
 			Expect(db.DeleteTimeRange(
