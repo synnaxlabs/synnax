@@ -140,7 +140,7 @@ class HTTPLegacyDevice(SimulatorCase, ConsoleCase):
         modal = self.page.locator(layout.MODAL_SELECTOR)
         modal.wait_for(state="visible", timeout=5000)
         modal.get_by_role("tab", name="Health check", exact=True).click(timeout=5000)
-        modal.get_by_placeholder("/health").wait_for(state="visible", timeout=5000)
+        modal.get_by_label("Path", exact=True).wait_for(state="visible", timeout=5000)
         assert not layout.get_toggle("Validate body"), "Validate body should be off"
         modal.get_by_role("tab", name="Advanced", exact=True).click(timeout=5000)
         cap = layout.get_input_field("Concurrent requests")

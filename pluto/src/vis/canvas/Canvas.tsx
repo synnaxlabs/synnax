@@ -97,12 +97,8 @@ Context.displayName = "Canvas.Context";
 /** @returns true when the enclosing canvas has no GPU to draw visualizations with. */
 export const useGPUMissing = (): boolean => use(Context);
 
-// The worker owns the bootstrap fields, so a region change keeps them and never sends
-// the transferred canvases again.
 const withRegion = (p: State, region: box.Box): State => ({
-  bootstrap: false,
-  bootstrapped: p.bootstrapped,
-  gpuMissing: p.gpuMissing,
+  ...p,
   region,
   dpr: window.devicePixelRatio,
   os: getOS(),
@@ -123,13 +119,28 @@ export const Canvas = ({
   className,
   ...rest
 }: CanvasProps): ReactElement => {
-  const [{ path }, { bootstrapped, gpuMissing, dpr }, setState] = Aether.use({
+  const [{ path }, { bootstrapped, gpuMissing, dpr }, setState, methods] = Aether.use({
     type: canvas.Canvas.TYPE,
     schema: canvas.canvasStateZ,
+    methods: canvas.canvasMethodsZ,
     initialState: ZERO_PROPS,
   });
 
   const canvases = useRef<Canvases>({ ...ZERO_CANVASES });
+
+  // The canvases and the port are detached once sent, so the state must not hold them
+  // after the worker takes them: a create sent again would fail to clone them.
+  useEffect(() => {
+    if (!bootstrapped) return;
+    setState((p) => ({
+      ...p,
+      bootstrap: false,
+      glCanvas: undefined,
+      lower2dCanvas: undefined,
+      upper2dCanvas: undefined,
+      framePort: undefined,
+    }));
+  }, [bootstrapped]);
 
   const initialResizeComplete = useRef(false);
 
@@ -162,11 +173,10 @@ export const Canvas = ({
     return () => query.removeEventListener("change", handleChange);
   }, [dpr]);
 
-  // A focus or blur re-renders to wake sleeping render contexts.
+  // A focus or blur draws again to wake sleeping render contexts.
   useEffect(() => {
     const handler = () => {
-      if (!canvases.current.bootstrapped || elRef.current == null) return;
-      setState((p) => withRegion(p, box.construct(elRef.current ?? box.ZERO)));
+      if (canvases.current.bootstrapped) methods.wake();
     };
     window.addEventListener("focus", handler);
     window.addEventListener("blur", handler);
@@ -174,7 +184,7 @@ export const Canvas = ({
       window.removeEventListener("focus", handler);
       window.removeEventListener("blur", handler);
     };
-  }, [setState]);
+  }, [methods]);
 
   const refCallback = (el: HTMLCanvasElement | null) => {
     if (el == null) return;
@@ -189,7 +199,6 @@ export const Canvas = ({
     canvases.current.bootstrapped = true;
     const base = {
       bootstrap: true,
-      bootstrapped: false,
       region: box.construct(gl),
       dpr: window.devicePixelRatio,
       os: getOS(),
@@ -197,17 +206,16 @@ export const Canvas = ({
     if (handoff === "bitmap") {
       const { port1, port2 } = new MessageChannel();
       receiveFrames({ gl, lower2d, upper2d }, port1);
-      setState({ ...base, framePort: port2 }, [port2]);
+      setState((p) => ({ ...p, ...base, framePort: port2 }), [port2]);
       return;
     }
     const glCanvas = gl.transferControlToOffscreen();
     const upper2dCanvas = upper2d.transferControlToOffscreen();
     const lower2dCanvas = lower2d.transferControlToOffscreen();
-    setState({ ...base, glCanvas, upper2dCanvas, lower2dCanvas }, [
-      glCanvas,
-      upper2dCanvas,
-      lower2dCanvas,
-    ]);
+    setState(
+      (p) => ({ ...p, ...base, glCanvas, upper2dCanvas, lower2dCanvas }),
+      [glCanvas, upper2dCanvas, lower2dCanvas],
+    );
   };
 
   return (

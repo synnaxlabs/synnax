@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -1000,8 +1001,9 @@ TEST(ChannelStateTest, ReadSeries_ReturnsDataAndTimeForIndexedChannel) {
     channel_state.ingest(::x::telem::Frame(1, clocked(std::move(data), 2)));
     channel_state.ingest(::x::telem::Frame(2, clocked(std::move(time), 2)));
 
-    auto [result_data, result_time, ok] = channel_state.read_series(1);
+    auto [result_data, result_time, first, ok] = channel_state.read_series(1);
     ASSERT_TRUE(ok);
+    EXPECT_EQ(first, 0);
     ASSERT_EQ(result_data.series.size(), 1);
     EXPECT_EQ(result_data.series[0].at<float>(0), 1.0f);
     EXPECT_EQ(result_data.series[0].at<float>(1), 2.0f);
@@ -1018,8 +1020,9 @@ TEST(ChannelStateTest, ReadSeries_ReturnsDataOnlyForNonIndexedChannel) {
     auto data = ::x::telem::Series(std::vector<float>{3.0f, 4.0f});
     channel_state.ingest(::x::telem::Frame(1, std::move(data)));
 
-    auto [result_data, result_time, ok] = channel_state.read_series(1);
+    auto [result_data, result_time, first, ok] = channel_state.read_series(1);
     ASSERT_TRUE(ok);
+    EXPECT_EQ(first, 0);
     ASSERT_EQ(result_data.series.size(), 1);
     EXPECT_EQ(result_data.series[0].at<float>(0), 3.0f);
     EXPECT_EQ(result_data.series[0].at<float>(1), 4.0f);
@@ -1028,8 +1031,9 @@ TEST(ChannelStateTest, ReadSeries_ReturnsDataOnlyForNonIndexedChannel) {
 
 TEST(ChannelStateTest, ReadSeries_ReturnsFalseForUnknownChannel) {
     State channel_state;
-    auto [result_data, result_time, ok] = channel_state.read_series(99);
+    auto [result_data, result_time, first, ok] = channel_state.read_series(99);
     ASSERT_FALSE(ok);
+    EXPECT_EQ(first, 0);
     EXPECT_TRUE(result_data.series.empty());
     EXPECT_TRUE(result_time.series.empty());
 }
@@ -1042,8 +1046,35 @@ TEST(ChannelStateTest, ReadSeries_ReturnsFalseWhenTimeMissing) {
     auto data = ::x::telem::Series(std::vector<float>{1.0f});
     channel_state.ingest(::x::telem::Frame(1, clocked(std::move(data), 2)));
 
-    auto [result_data, result_time, ok] = channel_state.read_series(1);
+    auto [result_data, result_time, first, ok] = channel_state.read_series(1);
     ASSERT_FALSE(ok);
+    EXPECT_EQ(first, 0);
+    ASSERT_EQ(result_data.series.size(), 1) << "data stays readable without its time";
+    EXPECT_EQ(result_data.series[0].at<float>(0), 1.0f);
+    EXPECT_TRUE(result_time.series.empty());
+}
+
+/// @brief it should number the buffered series of a channel in the order the program
+/// ingested them, through a flush and a reset.
+TEST(ChannelStateTest, ReadSeries_GivesTheIngestNumberOfTheFirstBufferedSeries) {
+    State channel_state(
+        std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 0}}
+    );
+    for (const float v: {1.0f, 2.0f, 3.0f})
+        channel_state.ingest(::x::telem::Frame(1, ::x::telem::Series(v)));
+    EXPECT_EQ(channel_state.read_series(1).first, 0);
+    ::x::telem::Frame out;
+    channel_state.flush_into(out, FLUSH_NOW);
+    const auto flushed = channel_state.read_series(1);
+    EXPECT_EQ(flushed.first, 2);
+    ASSERT_EQ(flushed.data.series.size(), 1);
+    EXPECT_EQ(flushed.data.series[0].at<float>(0), 3.0f);
+    channel_state.reset();
+    const auto cleared = channel_state.read_series(1);
+    EXPECT_FALSE(cleared.ok);
+    EXPECT_EQ(cleared.first, 3);
+    channel_state.ingest(::x::telem::Frame(1, ::x::telem::Series(4.0f)));
+    EXPECT_EQ(channel_state.read_series(1).first, 3);
 }
 
 TEST(ChannelStateTest, WriteSeries_RoundTripsViaReadSeries) {
@@ -1271,6 +1302,65 @@ TEST(ChannelStateTest, MixedWrites_BodyAfterPreviousFramesLastStamp) {
     x::telem::Frame first;
     state.flush_into(first, FLUSH_NOW);
     state.write_channel_f32(1, 2.0f);
+    x::telem::Frame out;
+    state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
+}
+
+/// @brief it should start a group after the last timestamp of the shared index.
+TEST(ChannelStateTest, MixedWrites_GroupStartsAfterLastStampOfIndex) {
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
+            {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
+        }
+    );
+    write_stamped(state, 1, 1.0f, LATER);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    state.write_channel_f32(1, 2.0f);
+    state.write_channel_f32(1, 3.0f);
+    state.write_channel_f32(3, 4.0f);
+    state.write_channel_f32(3, 5.0f);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
+    EXPECT_EQ(out.at<int64_t>(2, 1), LATER + 2);
+    EXPECT_EQ(highest.nanoseconds(), LATER + 2);
+}
+
+/// @brief it should start a group after the timestamps an earlier group supplied.
+TEST(ChannelStateTest, MixedWrites_GroupStartsAfterSuppliedGroupStamps) {
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
+            {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
+        }
+    );
+    write_stamped(state, 1, 1.0f, LATER);
+    write_stamped(state, 3, 2.0f, LATER);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    state.write_channel_f32(1, 3.0f);
+    state.write_channel_f32(3, 4.0f);
+    x::telem::Frame out;
+    state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
+}
+
+/// @brief it should stamp a channel alone after the timestamps a group supplied.
+TEST(ChannelStateTest, MixedWrites_AloneStartsAfterSuppliedGroupStamps) {
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
+            {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
+        }
+    );
+    write_stamped(state, 1, 1.0f, LATER);
+    write_stamped(state, 3, 2.0f, LATER);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    state.write_channel_f32(1, 3.0f);
     x::telem::Frame out;
     state.flush_into(out, FLUSH_NOW);
     EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
@@ -1655,6 +1745,26 @@ TEST(BoolChannelTest, NormalizesNonzeroWriteToOne) {
     EXPECT_EQ(f.read_bool(4), 1);
 }
 
+const std::string_view STR_CHANNEL_WAT = R"wat(
+(module
+  (import "channels" "write_str" (func $write_str (param i32 i32)))
+  (func (export "write_str") (param i32 i32)
+    (call $write_str (local.get 0) (local.get 1)))
+)
+)wat";
+
+/// @brief it should write an empty string, which the program passes as handle 0.
+TEST(StrChannelTest, WritesAnEmptyString) {
+    WasmFixture f(std::string(STR_CHANNEL_WAT), {{4, ::x::telem::STRING_T, 0}});
+    (void) f.get("write_str")
+        .call(f.store, {wasmtime::Val(int32_t{4}), wasmtime::Val(int32_t{0})})
+        .unwrap();
+    ::x::telem::Frame frame(1);
+    f.state->flush_into(frame, FLUSH_NOW);
+    ASSERT_EQ(frame.size(), 1);
+    EXPECT_EQ(frame.at<std::string>(4, 0), "");
+}
+
 ::x::telem::Series aligned_at(::x::telem::Series s, const uint64_t a) {
     s.alignment = ::x::telem::Alignment(a);
     return s;
@@ -1713,5 +1823,303 @@ TEST(OnClockTest, StampsASeriesWithNoClockBesideAClockedSeries) {
     ASSERT_TRUE(changed);
     EXPECT_EQ(d2, 1);
     EXPECT_EQ(t2, 1);
+}
+
+/// @brief the first stretch of alignments for streamed data that is not yet stored.
+/// Stored data takes the stretches below it.
+constexpr std::uint32_t LEADING = 1U << 31;
+
+/// @brief an on node over a float32 channel, with helpers that buffer its reads.
+class Stretches {
+public:
+    OnUnderTest on;
+
+    Stretches(
+        const types::ChannelKey ch,
+        const std::vector<runtime::state::ChannelDigest> &channels
+    ):
+        on(ch, channels) {}
+
+    /// @brief buffers value on ch and stamp on index, both at alignment a.
+    void write(
+        const types::ChannelKey ch,
+        const types::ChannelKey index,
+        const float value,
+        const int64_t stamp,
+        const ::x::telem::Alignment a
+    ) const {
+        ::x::telem::Frame frame(2);
+        frame.emplace(
+            ch,
+            clocked(aligned_at(::x::telem::Series(value), a.uint64()), index)
+        );
+        frame.emplace(
+            index,
+            clocked(aligned_at(::x::telem::Series(stamp), a.uint64()), index)
+        );
+        this->on.s->ingest(frame);
+    }
+
+    /// @brief buffers value on ch at alignment a, with no time on index.
+    void write_data(
+        const types::ChannelKey ch,
+        const types::ChannelKey index,
+        const float value,
+        const ::x::telem::Alignment a
+    ) const {
+        ::x::telem::Frame frame(1);
+        frame.emplace(
+            ch,
+            clocked(aligned_at(::x::telem::Series(value), a.uint64()), index)
+        );
+        this->on.s->ingest(frame);
+    }
+
+    /// @brief buffers stamp on index at alignment a, with no data.
+    void write_time(
+        const types::ChannelKey index,
+        const int64_t stamp,
+        const ::x::telem::Alignment a
+    ) const {
+        ::x::telem::Frame frame(1);
+        frame.emplace(
+            index,
+            clocked(aligned_at(::x::telem::Series(stamp), a.uint64()), index)
+        );
+        this->on.s->ingest(frame);
+    }
+
+    /// @brief drops every read series but the latest on each channel, as a flush does.
+    void clear_reads() const {
+        ::x::telem::Frame out;
+        this->on.s->flush_into(out, FLUSH_NOW);
+    }
+
+    /// @brief resets the node as a stage entry at now does.
+    void reset(const int64_t now) const {
+        auto ctx = make_context();
+        ctx.cycle.now = ::x::telem::TimeStamp(now);
+        this->on.node->reset(ctx);
+    }
+
+    /// @brief runs one next, and returns the value and the stamp of the first sample
+    /// the node fired on, or nullopt when it did not fire.
+    [[nodiscard]] std::optional<std::pair<float, int64_t>> fire() const {
+        bool changed = false;
+        auto ctx = make_context(&changed);
+        EXPECT_NIL(this->on.node->next(ctx));
+        if (!changed) return std::nullopt;
+        auto checker = ASSERT_NIL_P(this->on.s->node("source"));
+        return std::pair{
+            checker.output(0)->at<float>(0),
+            checker.output_time(0)->at<int64_t>(0)
+        };
+    }
+
+    /// @brief expects one next to fire on value.
+    void expect_fire(const float value) const {
+        const auto fired = this->fire();
+        ASSERT_TRUE(fired.has_value()) << value << " must fire";
+        EXPECT_FLOAT_EQ(fired.value().first, value);
+    }
+};
+
+/// @brief it should fire on each sample of a stored session after a session that was
+/// only streamed, whose stretch is higher.
+TEST(OnStretchTest, FiresOnEachSampleOfAStoredSessionAfterAStreamOnlySession) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 31}});
+    t.write(30, 31, 1, 1000, ::x::telem::Alignment(LEADING, 0));
+    t.expect_fire(1);
+    for (std::uint32_t i = 0; i < 3; i++) {
+        t.clear_reads();
+        const auto value = static_cast<float>(2 + i);
+        t.write(30, 31, value, 2000 + i, ::x::telem::Alignment(5, i));
+        t.expect_fire(value);
+    }
+}
+
+/// @brief it should fire on live data after a backfill with a higher stretch.
+TEST(OnStretchTest, FiresOnLiveDataAfterABackfillWithAHigherStretch) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 31}});
+    t.write(30, 31, 1, 3000, ::x::telem::Alignment(3, 0));
+    t.expect_fire(1);
+    t.clear_reads();
+    t.write(30, 31, 2, 1000, ::x::telem::Alignment(7, 0));
+    t.expect_fire(2);
+    t.clear_reads();
+    t.write(30, 31, 3, 3001, ::x::telem::Alignment(3, 1));
+    t.expect_fire(3);
+}
+
+/// @brief it should fire on each series of a buffer that holds two stretches, one on
+/// each pass.
+TEST(OnStretchTest, FiresOnEachSeriesOfABufferOfTwoStretchesOnTwoPasses) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 31}});
+    t.write(30, 31, 7, 1000, ::x::telem::Alignment(7, 0));
+    t.write(30, 31, 3, 2000, ::x::telem::Alignment(3, 0));
+    t.expect_fire(7);
+    t.expect_fire(3);
+    EXPECT_FALSE(t.fire().has_value());
+}
+
+/// @brief it should pair a stored session with the time of its own stretch after a
+/// session that only another channel on the index wrote.
+TEST(OnStretchTest, PairsAStoredSessionWithItsOwnStretchAfterASkippedSession) {
+    const Stretches t(
+        10,
+        {{10, ::x::telem::FLOAT32_T, 99}, {12, ::x::telem::FLOAT32_T, 99}}
+    );
+    t.write(10, 99, 1, 100, ::x::telem::Alignment(3, 0));
+    t.expect_fire(1);
+    t.clear_reads();
+    t.write(12, 99, 9, 200, ::x::telem::Alignment(4, 0));
+    t.write(10, 99, 2, 300, ::x::telem::Alignment(LEADING, 0));
+    t.expect_fire(2);
+    for (std::uint32_t i = 0; i < 2; i++) {
+        t.write(
+            10,
+            99,
+            static_cast<float>(3 + i),
+            400 + i,
+            ::x::telem::Alignment(5, i)
+        );
+        const auto fired = t.fire();
+        ASSERT_TRUE(fired.has_value());
+        EXPECT_FLOAT_EQ(fired.value().first, static_cast<float>(3 + i));
+        EXPECT_EQ(fired.value().second, 400 + i);
+    }
+}
+
+/// @brief it should fire on a later series of a lower stretch after a reset.
+TEST(OnStretchTest, FiresOnALaterSeriesOfALowerStretchAfterAReset) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 31}});
+    t.write(30, 31, 3, 900, ::x::telem::Alignment(3, 0));
+    t.write(30, 31, 7, 1000, ::x::telem::Alignment(7, 0));
+    t.reset(1500);
+    EXPECT_FALSE(t.fire().has_value())
+        << "no series buffered before the reset may fire";
+    t.clear_reads();
+    t.write(30, 31, 1, 1400, ::x::telem::Alignment(3, 1));
+    EXPECT_FALSE(t.fire().has_value())
+        << "a sample stamped before the entry must not fire";
+    t.clear_reads();
+    t.write(30, 31, 3, 2000, ::x::telem::Alignment(3, 2));
+    t.expect_fire(3);
+}
+
+/// @brief it should fire on no series buffered before a reset, even one stamped after
+/// the entry.
+TEST(OnStretchTest, FiresOnNoSeriesBufferedBeforeAResetEvenOneStampedAfterTheEntry) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 31}});
+    t.write(30, 31, 7, 2000, ::x::telem::Alignment(7, 0));
+    t.write(30, 31, 3, 2100, ::x::telem::Alignment(3, 0));
+    t.reset(1500);
+    EXPECT_FALSE(t.fire().has_value());
+    t.clear_reads();
+    t.write(30, 31, 5, 2200, ::x::telem::Alignment(3, 1));
+    t.expect_fire(5);
+}
+
+/// @brief it should fire on each series of two stretches once.
+TEST(OnStretchTest, FiresOnEachSeriesOfTwoStretchesOnce) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 31}});
+    t.write(30, 31, 7, 1000, ::x::telem::Alignment(7, 0));
+    t.expect_fire(7);
+    EXPECT_FALSE(t.fire().has_value());
+    t.clear_reads();
+    t.write(30, 31, 3, 2000, ::x::telem::Alignment(3, 0));
+    t.expect_fire(3);
+    EXPECT_FALSE(t.fire().has_value());
+    t.clear_reads();
+    EXPECT_FALSE(t.fire().has_value());
+}
+
+/// @brief it should ignore data buffered before a reset whose index arrives after it.
+TEST(OnStretchTest, IgnoresDataBufferedBeforeAResetWhoseIndexArrivesAfterIt) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T, 99}});
+    t.write_data(10, 99, 1, ::x::telem::Alignment(0, 0));
+    t.reset(100);
+    t.write_time(99, 200, ::x::telem::Alignment(0, 0));
+    EXPECT_FALSE(t.fire().has_value());
+    t.clear_reads();
+    t.write(10, 99, 2, 300, ::x::telem::Alignment(0, 1));
+    t.expect_fire(2);
+}
+
+/// @brief it should keep the mark of a stretch through a stale series that it drops.
+TEST(OnStretchTest, KeepsTheMarkThroughADroppedStaleSeries) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T, 99}});
+    t.write(10, 99, 1, 100, ::x::telem::Alignment(0, 5));
+    t.expect_fire(1);
+    t.clear_reads();
+    t.write(10, 99, 2, 90, ::x::telem::Alignment(0, 2));
+    EXPECT_FALSE(t.fire().has_value());
+    t.clear_reads();
+    t.write(10, 99, 3, 95, ::x::telem::Alignment(0, 4));
+    EXPECT_FALSE(t.fire().has_value()) << "a stale series must not move the mark back";
+}
+
+/// @brief it should hold a later series until an earlier one that waits for its index
+/// fires, and then fire on both in order.
+TEST(OnStretchTest, WaitsForTheIndexOfAnEarlierSeriesBeforeALaterOne) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T, 99}});
+    t.write_data(10, 99, 1, ::x::telem::Alignment(0, 0));
+    t.write(10, 99, 2, 200, ::x::telem::Alignment(0, 1));
+    EXPECT_FALSE(t.fire().has_value()) << "the later series must wait";
+    t.write_time(99, 100, ::x::telem::Alignment(0, 0));
+    const auto first = t.fire();
+    ASSERT_TRUE(first.has_value());
+    EXPECT_FLOAT_EQ(first.value().first, 1);
+    EXPECT_EQ(first.value().second, 100);
+    const auto second = t.fire();
+    ASSERT_TRUE(second.has_value());
+    EXPECT_FLOAT_EQ(second.value().first, 2);
+    EXPECT_EQ(second.value().second, 200);
+}
+
+/// @brief it should drop a stale series of a lower stretch after it fires on that
+/// stretch.
+TEST(OnStretchTest, DropsAStaleSeriesOfALowerStretchAfterItFires) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 31}});
+    t.write(30, 31, 7, 1000, ::x::telem::Alignment(7, 0));
+    t.expect_fire(7);
+    t.clear_reads();
+    t.write(30, 31, 3, 2000, ::x::telem::Alignment(3, 5));
+    t.expect_fire(3);
+    t.clear_reads();
+    t.write(30, 31, 2, 2100, ::x::telem::Alignment(3, 2));
+    EXPECT_FALSE(t.fire().has_value()) << "the mark must move to the lower stretch";
+}
+
+/// @brief it should drop a stale series of a stretch that the node skipped at a reset.
+TEST(OnStretchTest, DropsAStaleSeriesOfAStretchBufferedBeforeAReset) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 31}});
+    t.write(30, 31, 1, 2000, ::x::telem::Alignment(3, 5));
+    t.reset(1500);
+    t.write(30, 31, 2, 2100, ::x::telem::Alignment(3, 2));
+    EXPECT_FALSE(t.fire().has_value()) << "a reset must move the mark";
+    t.clear_reads();
+    t.write(30, 31, 3, 2200, ::x::telem::Alignment(3, 6));
+    t.expect_fire(3);
+}
+
+/// @brief it should fire on the new key below the mark of the old key after a rebind.
+TEST(SourceRebindTest, FiresOnTheNewKeyBelowTheOldKeysMarkAfterARebind) {
+    SourceRebind t;
+    t.ingest(10, 5, 1.5f);
+    bool changed = false;
+    auto ctx = make_context(&changed);
+    ASSERT_NIL(t.source->next(ctx));
+    EXPECT_TRUE(changed);
+    *t.node("bind").output(0) = ::x::telem::Series(static_cast<uint32_t>(20));
+    t.clear_reads();
+    t.ingest(20, 0, 9.9f);
+    changed = false;
+    ASSERT_NIL(t.source->next(ctx));
+    EXPECT_FALSE(changed) << "a rebind is not a value";
+    t.clear_reads();
+    t.ingest(20, 1, 7.7f);
+    ASSERT_NIL(t.source->next(ctx));
+    EXPECT_TRUE(changed);
 }
 }

@@ -53,7 +53,7 @@ export const MODBUS: Server = {
   title: "Modbus server",
   name: "Pump skid PLC",
   fill: async (session, modal) => {
-    await session.click(modal.getByPlaceholder("localhost").first());
+    await session.click(modal.getByLabel(/^Host/).first());
     await session.type("127.0.0.1");
     await session.hold(300);
     await session.click(fieldItem(modal, "Port").locator("input").first());
@@ -105,7 +105,7 @@ export const MQTT: Server = {
   title: "MQTT broker",
   name: "Plant broker",
   fill: async (session, modal) => {
-    await session.click(modal.getByPlaceholder("broker.example.com").first());
+    await session.click(modal.getByLabel(/^Host/).first());
     await session.type("127.0.0.1");
   },
 };
@@ -117,7 +117,7 @@ export const KAFKA: Server = {
   title: "Kafka cluster",
   name: "Plant cluster",
   fill: async (session, modal) => {
-    await session.click(modal.getByPlaceholder("localhost:9092").first());
+    await session.click(modal.getByLabel("Broker").first());
     await session.type("localhost:9092");
   },
 };

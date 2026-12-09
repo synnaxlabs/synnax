@@ -36,8 +36,8 @@ type Factory interface {
 	// does not yet hold, then configures it like any stored task. The Driver sets
 	// the rack and the internal flag.
 	InitialTasks() []task.Task
-	// Name returns the integration name of this factory. This is used to identify the
-	// integrations allowed on the rack.
+	// Name returns the integration name of this factory, which names the integrations
+	// allowed on the rack.
 	Name() string
 }
 

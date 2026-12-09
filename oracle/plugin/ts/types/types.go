@@ -342,6 +342,15 @@ func (p *Plugin) renderFile(
 	if err := fileTemplate.Execute(&buf, data); err != nil {
 		return nil, nil, err
 	}
+	// A shared Where helper holds the and, or, and not schemas, so the file can lose
+	// the last use of the x zod import that their schemas added.
+	if data.sharedWhere && !usesZodNamespace.Match(stripImports(buf.Bytes())) {
+		data.RemoveImport(xImportPath(data, "zod"), "zod")
+		buf.Reset()
+		if err := fileTemplate.Execute(&buf, data); err != nil {
+			return nil, nil, err
+		}
+	}
 	if len(data.missingIncludes) > 0 {
 		missing := data.missingIncludes.Slice()
 		slices.Sort(missing)
@@ -808,6 +817,11 @@ func (p *Plugin) processStruct(
 	sd.Refines = lessThanRefines(entry, table)
 	if sd.CoalesceTypeParams {
 		computeCoalescedTypes(&sd)
+	}
+	applyShared(&sd, entry, table, data.GenerateTypes)
+	if sd.Shared != "" {
+		addXImport(data, xImport{name: "filter", submodule: "filter"})
+		data.sharedWhere = data.sharedWhere || sd.Shared == sharedWhere
 	}
 	return sd
 }
@@ -2889,11 +2903,25 @@ func importLocalHand(typ resolution.Type, ident string, data *templateData) {
 }
 
 func addXImport(data *templateData, imp xImport) {
+	data.AddImport(xImportPath(data, imp.submodule), imp.name)
+}
+
+// xImportPath returns the path that data imports the given x submodule from.
+func xImportPath(data *templateData, submodule string) string {
 	if isInXPackage(data.OutputPath) {
-		data.AddImport("@/"+imp.submodule, imp.name)
-	} else {
-		data.AddImport(xPackageName, imp.name)
+		return "@/" + submodule
 	}
+	return xPackageName
+}
+
+var usesZodNamespace = regexp.MustCompile(`\bzod\.`)
+
+// stripImports returns content without its import lines.
+func stripImports(content []byte) []byte {
+	lines := bytes.Split(content, []byte("\n"))
+	return bytes.Join(lo.Reject(lines, func(l []byte, _ int) bool {
+		return bytes.HasPrefix(l, []byte("import "))
+	}), []byte("\n"))
 }
 
 func primitiveToZod(primitive string, data *templateData) string {
@@ -3675,6 +3703,8 @@ type templateData struct {
 	// missingIncludes holds the hand-written types referenced in this namespace that
 	// declare no `@ts include` module.
 	missingIncludes set.Set[string]
+	// sharedWhere is true when a Where of the file calls the shared x helper.
+	sharedWhere bool
 	// aliases holds the alias of each imported name that two modules export.
 	aliases map[imports.Key]string
 }
@@ -3740,6 +3770,13 @@ type structData struct {
 	ExtendFields      []fieldData
 	PartialFields     []fieldData
 	OmittedFields     []string
+	// Shared names the x/ts/src/filter helper that builds the schema of a type that a
+	// filter derives, and is empty for a type that has its own schema. SharedArg is the
+	// schema that the helper takes first, and SharedFields are the fields that it takes
+	// as a shape.
+	Shared       string
+	SharedArg    string
+	SharedFields []fieldData
 	// Request is true for a request derived from a filter. A query cache keys on it, so
 	// it is a type alias, since an interface has no index signature.
 	Request bool
@@ -4199,6 +4236,19 @@ export type {{ .TSName }} = {
   {{ .TSName }}{{ if .IsOptional }}?{{ end }}: {{ .TSType }}{{ if .IsArray }}[]{{ end }};
 {{- end }}
 };
+{{- if .Shared }}
+export const {{ camelCase .TSName }}Z: z.ZodType<{{ .TSName }}> = /* @__PURE__ */ filter.{{ .Shared }}(
+  {
+{{- range .SharedFields }}
+{{- if .Doc }}
+    {{ formatDoc .TSName .Doc 4 }}
+{{- end }}
+    {{ .TSName }}: {{ .ZodType }},
+{{- end }}
+  },
+  () => {{ camelCase .TSName }}Z,
+);
+{{- else }}
 export const {{ camelCase .TSName }}Z: z.ZodType<{{ .TSName }}> = z.{{ if .Strict }}strictObject{{ else }}object{{ end }}({
 {{- range .Fields }}
 {{- if .Doc }}
@@ -4213,6 +4263,19 @@ export const {{ camelCase .TSName }}Z: z.ZodType<{{ .TSName }}> = z.{{ if .Stric
 {{- end }}
 {{- end }}
 }){{ .Refines }};
+{{- end }}
+{{- else }}
+{{- if eq .Shared "orderZ" }}
+export const {{ camelCase .TSName }}Z = /* @__PURE__ */ filter.orderZ({{ .SharedArg }});
+{{- else if .Shared }}
+export const {{ camelCase .TSName }}Z = /* @__PURE__ */ filter.{{ .Shared }}({{ with .SharedArg }}{{ . }}, {{ end }}{
+{{- range .SharedFields }}
+{{- if .Doc }}
+  {{ formatDoc .TSName .Doc 2 }}
+{{- end }}
+  {{ .TSName }}: {{ .ZodType }},
+{{- end }}
+});
 {{- else }}
 export const {{ camelCase .TSName }}Z = z.{{ if .Strict }}strictObject{{ else }}object{{ end }}({
 {{- range .Fields }}
@@ -4228,6 +4291,7 @@ export const {{ camelCase .TSName }}Z = z.{{ if .Strict }}strictObject{{ else }}
 {{- end }}
 {{- end }}
 }){{ .Refines }};
+{{- end }}
 {{- if $.GenerateTypes }}
 {{- if .Request }}
 export type {{ .TSName }} = z.infer<typeof {{ camelCase .TSName }}Z>;

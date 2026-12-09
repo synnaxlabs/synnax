@@ -187,6 +187,7 @@ var (
 	// AllIntegrations are the integrations that the embedded Driver runs by default.
 	AllIntegrations = []string{
 		"arc",
+		"can",
 		"ethercat",
 		"file",
 		"http",

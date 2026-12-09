@@ -155,7 +155,7 @@ def read_latest_value(client: sy.Synnax, channel_name: str) -> float | None:
             latest = client.read_latest(channel_name)
             if len(latest) > 0:
                 return to_float(latest[-1])
-            now = sy.TimeStamp.now()
+            now = sy.Timestamp.now()
             recent_range = sy.TimeRange(now - sy.TimeSpan.SECOND * 3, now)
             frame = client.read(recent_range, channel_name)
             if len(frame) > 0:

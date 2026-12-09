@@ -194,12 +194,12 @@ inline x::json::json StoredCertificate::to_json() const {
 inline FileCertificate FileCertificate::parse(x::json::Parser parser) {
     FileCertificate result;
     static_cast<Base &>(result) = Base::parse(parser);
-    result.certificate_path = parser.field<std::string>("certificate_path");
     result.private_key_file = parser.field<std::optional<std::string>>(
         "private_key_file"
     );
     result.details = parser.field<std::optional<Details>>("details");
     result.rack = parser.required_field<::synnax::rack::Key>("rack");
+    result.path = parser.field<std::string>("path");
     result.source = parser.field<std::string>("source");
     return result;
 }
@@ -207,11 +207,11 @@ inline FileCertificate FileCertificate::parse(x::json::Parser parser) {
 inline x::json::json FileCertificate::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = Base::to_json(); parent.is_object()) j.update(parent);
-    j["certificate_path"] = this->certificate_path;
     if (this->private_key_file.has_value())
         j["private_key_file"] = *this->private_key_file;
     if (this->details.has_value()) j["details"] = this->details->to_json();
     j["rack"] = this->rack;
+    j["path"] = this->path;
     j["source"] = this->source;
     return j;
 }

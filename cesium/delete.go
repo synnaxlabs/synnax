@@ -42,8 +42,7 @@ type GCConfig struct {
 	// started.
 	TryInterval time.Duration
 	// Threshold is the minimum tombstone proportion of the Filesize to trigger a GC.
-	// Must be in (0, 1]. Note: Setting this value to 0 will have NO EFFECT as it is the
-	// default value. instead, set it to a very small number greater than 0.
+	// Must be in (0, 1]. Zero takes the default, so set a small positive value instead.
 	//
 	// [OPTIONAL] Default: 0.2
 	Threshold float32

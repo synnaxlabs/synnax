@@ -12,13 +12,13 @@ from pydantic import BaseModel
 from freighter import Empty, UnaryClient
 from synnax import resource
 from synnax.auth.apikey.types_gen import APIKey, Key
-from x.telem import CrudeTimeStamp, TimeStamp
+from x.telem import CrudeTimestamp, Timestamp
 
 
 class _CreateRequest(BaseModel):
     subject: resource.ID | None = None
     name: str
-    expires: TimeStamp
+    expires: Timestamp
 
 
 class _CreateResponse(BaseModel):
@@ -55,11 +55,11 @@ class Client:
         self,
         name: str,
         subject: resource.ID | None = None,
-        expires: CrudeTimeStamp = TimeStamp.MAX,
+        expires: CrudeTimestamp = Timestamp.MAX,
     ) -> tuple[str, APIKey]:
         """Creates an API key for the subject, or for the caller when none is given.
 
-        :param expires: when the key stops logging in. Defaults to TimeStamp.MAX,
+        :param expires: when the key stops logging in. Defaults to Timestamp.MAX,
             which never expires.
         :returns: the token to log in with, the only copy of its secret, and the key.
         :raises AccessDenied: if the caller may not create a key for the subject.
@@ -72,7 +72,7 @@ class Client:
             _CreateRequest(
                 subject=subject,
                 name=name,
-                expires=TimeStamp(expires),
+                expires=Timestamp(expires),
             ),
             _CreateResponse,
         )

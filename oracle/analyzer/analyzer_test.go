@@ -7516,3 +7516,105 @@ var _ = Describe("Union enum discriminator", func() {
 		})
 	})
 })
+
+var _ = Describe("Removed enum members", func() {
+	var loader *MockFileLoader
+	BeforeEach(func() { loader = NewMockFileLoader() })
+	analyze := func(source string) *diagnostics.Files {
+		GinkgoHelper()
+		_, diag := Analyze(source, "test", loader)
+		return diag
+	}
+
+	It("Should accept a removed member that names a migration key", func() {
+		diag := analyze(`Mode enum {
+    read = "read"
+
+    @removed write "v1_drop_write_modes"
+}`)
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+	})
+
+	It("Should refuse a removed member that the enum still declares", func() {
+		Expect(analyze(`Mode enum {
+    read  = "read"
+    write = "write"
+
+    @removed write "v1_drop_write_modes"
+}`).Error()).To(ContainSubstring(
+			"enum Mode removes member write, but still declares it",
+		))
+	})
+
+	DescribeTable("Should refuse a removed member with no migration key",
+		func(expr string) {
+			Expect(analyze("Mode enum {\n    read = \"read\"\n\n    " + expr + "\n}").
+				Error()).To(ContainSubstring(
+				"enum Mode removes member write, but names no migration key",
+			))
+		},
+		Entry("no value", "@removed write"),
+		Entry("an empty key", `@removed write ""`),
+		Entry("a key that is not a string", "@removed write 1"),
+	)
+
+	It("Should refuse a union that borrows an enum with @removed", func() {
+		Expect(analyze(`Mode enum {
+    read = "read"
+
+    @removed write "v1_drop_write_modes"
+}
+
+Read struct {
+    path string
+}
+
+Op union on mode Mode {
+    read Read
+}`).Error()).To(ContainSubstring(
+			"union Op borrows enum Mode, which has @removed",
+		))
+	})
+
+	DescribeTable("Should check whether an imex type reaches an enum with @removed",
+		func(field string, ok bool) {
+			diag := analyze(`Mode enum {
+    read = "read"
+
+    @removed write "v1_drop_write_modes"
+}
+
+Access struct {
+    mode Mode
+}
+
+Doc struct {
+    key  uuid
+    ` + field + `
+
+    @go imex
+}`)
+			if ok {
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				return
+			}
+			Expect(diag.Error()).To(ContainSubstring(
+				"Doc has @go imex and reaches enum test.Mode, which has @removed",
+			))
+		},
+		Entry("a direct field", "mode Mode", false),
+		Entry("a nested struct", "access Access", false),
+		Entry("an array", "modes Mode[]", false),
+		Entry("an omit field", "mode Mode { @go marshal omit }", true),
+	)
+
+	It("Should refuse @removed on a type that is not an enum", func() {
+		Expect(analyze(`Mode struct {
+    read string
+
+    @removed write "v1_drop_write_modes"
+}`).Error()).To(ContainSubstring(
+			"Mode has @removed, but only an enum can remove a member",
+		))
+	})
+})

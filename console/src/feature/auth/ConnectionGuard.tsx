@@ -101,7 +101,7 @@ interface SplashProps {
 const Splash = ({ status }: SplashProps): ReactElement => {
   const { variant, details } = status;
   const target = Session.Core.useSelectSelected();
-  const connecting = details.epoch === 0;
+  const connecting = !Session.Synchronizer.madeContact(details);
   const troubled =
     connecting &&
     (variant === "error" || details.error != null || details.retry != null);

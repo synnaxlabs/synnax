@@ -45,6 +45,12 @@ const (
 	maxBrowseLimit        = 5000
 	// browsePayloadLimit is the longest payload sample, in bytes, of a browsed topic.
 	browsePayloadLimit = 256
+	// fullCheckInterval is how often a browse checks whether its answer is full.
+	fullCheckInterval = 100 * time.Millisecond
+	// minBrowseListen is the least time that a browse listens before it ends early, so
+	// that the rate of each topic covers live messages and not only the retained ones
+	// that a broker sends at once.
+	minBrowseListen = time.Second
 )
 
 var errReconnecting = errors.New("the connection is down and tries again on its own")
@@ -55,7 +61,8 @@ type browsedTopic struct {
 	Topic string `json:"topic"`
 	// Count is the number of messages heard, with a retained message.
 	Count int `json:"count"`
-	// Rate is the number of messages per second heard, without a retained message.
+	// Rate is the number of messages per second over the time that the browse
+	// listened, without a retained message.
 	Rate float64 `json:"rate"`
 	// LastSeen is the time that the last message arrived.
 	LastSeen telem.TimeStamp `json:"last_seen"`
@@ -81,6 +88,9 @@ type scanner struct {
 	pool   *pool
 	db     *gorp.DB
 	device *device.Service
+	// operationTimeout bounds one connect, subscribe, or publish of a probe, a test, or
+	// a browse.
+	operationTimeout time.Duration
 }
 
 var _ driver.Scanner[device.Device] = (*scanner)(nil)
@@ -103,7 +113,7 @@ func (s *scanner) Check(ctx context.Context, dev device.Device) error {
 	// A task can connect while the probe runs, and a broker drops the older of two
 	// sessions with one client ID.
 	cfg.clientID = deriveClientID(dev.Key + "/probe")
-	return probe(ctx, s.ins, cfg)
+	return probe(ctx, s.ins, cfg, s.operationTimeout)
 }
 
 // Exec implements driver.Scanner.
@@ -157,8 +167,19 @@ func unmarshalArgs(cmd task.Command, args any) error {
 }
 
 // probe reports whether a client can connect to the broker of cfg.
-func probe(ctx context.Context, ins alamos.Instrumentation, cfg clientConfig) error {
-	_, disconnect, err := open(ctx, ins, paho.NewClient, newClientOptions(cfg))
+func probe(
+	ctx context.Context,
+	ins alamos.Instrumentation,
+	cfg clientConfig,
+	operationTimeout time.Duration,
+) error {
+	_, disconnect, err := open(
+		ctx,
+		ins,
+		paho.NewClient,
+		newClientOptions(cfg, operationTimeout),
+		operationTimeout,
+	)
 	if err != nil {
 		return err
 	}
@@ -172,8 +193,9 @@ func (s *scanner) browse(ctx context.Context, args browseArgs) (browseResult, er
 		return browseResult{}, err
 	}
 	topics := make([]browsedTopic, len(heard.topics))
+	listened := heard.listened.Seconds()
 	for i, t := range heard.topics {
-		t.Rate = float64(t.Count-t.retained) / heard.duration.Seconds()
+		t.Rate = float64(t.Count-t.retained) / listened
 		t.infer()
 		topics[i] = t.browsedTopic
 	}

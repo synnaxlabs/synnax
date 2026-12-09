@@ -22,7 +22,12 @@ import {
 } from "@synnaxlabs/x";
 import z from "zod";
 
-import { AccessDeniedError, DisconnectedError, NotFoundError } from "@/errors";
+import {
+  AccessDeniedError,
+  DisconnectedError,
+  InternalError,
+  NotFoundError,
+} from "@/errors";
 import { Deleted } from "@/query/deleted";
 import type { LookupIndex } from "@/query/indexes";
 import { isOffline } from "@/query/offline";
@@ -173,6 +178,11 @@ export interface TableParams<
   Key extends record.Key = record.Key,
   Value extends state.State = state.State,
 > {
+  /**
+   * The records of the table, in the plural words the Console uses, such as "ranges"
+   * or "NI devices". Statuses and diagnostics name the table by it.
+   */
+  name: string;
   /** Receives subscriber and fetch errors that have no caller to throw to. */
   onError: (error: Error) => void;
   /** Overrides the deep-equality default used to silence redundant sets. */
@@ -303,6 +313,8 @@ export class Table<
   private readonly keyedSubscribers = new Map<Key, Set<TableSubscriber<Key, Value>>>();
   private batching: TableEvent<Key, Value>[] | null = null;
   private writtenInBatch: Set<Key> | null = null;
+  /** The records of the table, in the plural words the Console uses. */
+  readonly name: string;
   private readonly onError: (error: Error) => void;
   private readonly equal: (a: Value, b: Value, key: Key) => boolean;
   private readonly fetchEntries?: (keys: Key[]) => Promise<Answer<Keyed<Key, Value>>>;
@@ -344,6 +356,7 @@ export class Table<
   private reconciles = 0;
 
   constructor({
+    name,
     onError,
     equal = deep.equal,
     fetch,
@@ -352,6 +365,7 @@ export class Table<
     indexes = [],
     revivable = false,
   }: TableParams<Key, Value>) {
+    this.name = name;
     this.onError = onError;
     this.equal = equal;
     this.fetchEntries =
@@ -1067,7 +1081,7 @@ export class Table<
       .catch((exc: unknown) => {
         // The reconcile after the next reconnect fetches them.
         if (isOffline(exc)) return;
-        this.onError(new Error("failed to refetch entries", { cause: exc }));
+        this.onError(new InternalError("cacheRefresh", { cause: exc }));
       });
   }
 
@@ -1221,7 +1235,7 @@ export class Table<
       try {
         subscriber(events);
       } catch (exc) {
-        this.onError(new Error("failed to notify table subscriber", { cause: exc }));
+        this.onError(new InternalError("notify", { cause: exc, records: this.name }));
       }
   }
 
@@ -1234,7 +1248,7 @@ export class Table<
       try {
         subscriber(event);
       } catch (exc) {
-        this.onError(new Error("failed to notify table subscriber", { cause: exc }));
+        this.onError(new InternalError("notify", { cause: exc, records: this.name }));
       }
   }
 }
@@ -1278,6 +1292,7 @@ export const createSetListener = <
   return {
     bind: (table): Listener<Z> => ({
       channel,
+      records: table.name,
       schema,
       onChange: (changed) => {
         table.batch(() =>
@@ -1315,6 +1330,7 @@ export const createDeleteListener = <
   return {
     bind: (table): Listener<Z> => ({
       channel,
+      records: table.name,
       schema,
       onChange: (changed) => {
         table.mirrorDelete(changed.map((c) => key(c)));
@@ -1338,6 +1354,7 @@ export const createFetchListener = <
 ): ListenerSpec<Key, Value> => ({
   bind: (table): Listener<Z> => ({
     channel,
+    records: table.name,
     schema,
     // A refetch in the background keeps later frames off the network round trip.
     onChange: (changed) =>

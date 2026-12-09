@@ -183,7 +183,7 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
                 frame_size=int(config.sample_rate / config.stream_rate),
             )
 
-        end = sy.TimeStamp.now()
+        end = sy.Timestamp.now()
         tr = sy.TimeRange(start, end)
 
         # Expected bounds per channel (port order: map, lin, none)
@@ -222,9 +222,9 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
                 streamer.read(timeout=30)
 
             # Capture pre-tare averages
-            pre_start = sy.TimeStamp.now()
+            pre_start = sy.Timestamp.now()
             hold(0.5, reason="fixed sample window")
-            pre_end = sy.TimeStamp.now()
+            pre_end = sy.Timestamp.now()
             pre_tr = sy.TimeRange(pre_start, pre_end)
 
             pre_avgs: dict[int, float] = {}
@@ -260,9 +260,9 @@ class NIAnalogReadScaled(NIAnalogReadTaskCase):
                     self.fail("No tared values arrived within 5 s of the tare")
 
             # Capture post-tare values
-            post_start = sy.TimeStamp.now()
+            post_start = sy.Timestamp.now()
             hold(0.5, reason="fixed sample window")
-            post_end = sy.TimeStamp.now()
+            post_end = sy.Timestamp.now()
 
         post_tr = sy.TimeRange(post_start, post_end)
 
@@ -408,7 +408,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
                 ),
                 units="DegC",
                 thermocouple_type="J",
-                cjc=sy.ni.BuiltInCJC(),
+                cjc=sy.ni.BuiltinCJC(),
                 range=spatial.ClosedBounds(lower=-50.0, upper=500.0),
             ),
             sy.ni.AIThermocoupleChannel(
@@ -422,7 +422,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
                 ),
                 units="DegF",
                 thermocouple_type="K",
-                cjc=sy.ni.BuiltInCJC(),
+                cjc=sy.ni.BuiltinCJC(),
                 range=spatial.ClosedBounds(lower=32.0, upper=932.0),
             ),
             sy.ni.AIThermocoupleChannel(
@@ -436,7 +436,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
                 ),
                 units="DegC",
                 thermocouple_type="T",
-                cjc=sy.ni.BuiltInCJC(),
+                cjc=sy.ni.BuiltinCJC(),
                 range=spatial.ClosedBounds(lower=-50.0, upper=300.0),
             ),
             sy.ni.AIThermocoupleChannel(
@@ -450,7 +450,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
                 ),
                 units="Kelvins",
                 thermocouple_type="E",
-                cjc=sy.ni.BuiltInCJC(),
+                cjc=sy.ni.BuiltinCJC(),
                 range=spatial.ClosedBounds(lower=223.0, upper=773.0),
             ),
             # --- E101Mod6 / NI 9211 (thermocouple) ---
@@ -465,7 +465,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
                 ),
                 units="DegC",
                 thermocouple_type="R",
-                cjc=sy.ni.BuiltInCJC(),
+                cjc=sy.ni.BuiltinCJC(),
                 range=spatial.ClosedBounds(lower=0.0, upper=1500.0),
             ),
             sy.ni.AIThermocoupleChannel(
@@ -479,7 +479,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
                 ),
                 units="DegF",
                 thermocouple_type="S",
-                cjc=sy.ni.BuiltInCJC(),
+                cjc=sy.ni.BuiltinCJC(),
                 range=spatial.ClosedBounds(lower=32.0, upper=2732.0),
             ),
             sy.ni.AIThermocoupleChannel(
@@ -493,7 +493,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
                 ),
                 units="DegC",
                 thermocouple_type="B",
-                cjc=sy.ni.BuiltInCJC(),
+                cjc=sy.ni.BuiltinCJC(),
                 range=spatial.ClosedBounds(lower=250.0, upper=1700.0),
             ),
             sy.ni.AIThermocoupleChannel(
@@ -507,7 +507,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
                 ),
                 units="DegR",
                 thermocouple_type="N",
-                cjc=sy.ni.BuiltInCJC(),
+                cjc=sy.ni.BuiltinCJC(),
                 range=spatial.ClosedBounds(lower=491.0, upper=1851.0),
             ),
             # --- E101Mod7 / NI 9219 (RTD) ---
@@ -634,7 +634,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
         ]
 
 
-class NIReadTempBuiltIn(NIAnalogReadTaskCase):
+class NIReadTempBuiltin(NIAnalogReadTaskCase):
     """Read built-in temperature sensor on USB-6289.
 
     USB devices don't support multi-device tasks, so this runs standalone.

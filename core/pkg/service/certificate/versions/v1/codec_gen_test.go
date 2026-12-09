@@ -77,18 +77,18 @@ var _ = Describe("Codec", func() {
 				},
 			}}),
 			Entry("file variant", v1.Certificate{Variant: v1.FileCertificate{
-				Base:            fullyPopulatedBase,
-				CertificatePath: "test_1",
-				PrivateKeyFile:  new(string("test_2")),
+				Base:           fullyPopulatedBase,
+				PrivateKeyFile: new(string("test_1")),
 				Details: new(v1.Details{
-					Subject:   "test_4",
-					Issuer:    "test_5",
-					NotBefore: telem.TimeStamp(7),
-					NotAfter:  telem.TimeStamp(8),
-					Sha1:      "test_8",
-					Sha256:    "test_9",
+					Subject:   "test_3",
+					Issuer:    "test_4",
+					NotBefore: telem.TimeStamp(6),
+					NotAfter:  telem.TimeStamp(7),
+					Sha1:      "test_7",
+					Sha256:    "test_8",
 				}),
-				Rack: rack.Key(11),
+				Rack: rack.Key(10),
+				Path: "test_10",
 			}}),
 		)
 	})
@@ -213,18 +213,18 @@ func FuzzDecodeCertificate(f *testing.F) {
 	}
 	{
 		seed := v1.Certificate{Variant: v1.FileCertificate{
-			Base:            fullyPopulatedBase,
-			CertificatePath: "test_1",
-			PrivateKeyFile:  new(string("test_2")),
+			Base:           fullyPopulatedBase,
+			PrivateKeyFile: new(string("test_1")),
 			Details: new(v1.Details{
-				Subject:   "test_4",
-				Issuer:    "test_5",
-				NotBefore: telem.TimeStamp(7),
-				NotAfter:  telem.TimeStamp(8),
-				Sha1:      "test_8",
-				Sha256:    "test_9",
+				Subject:   "test_3",
+				Issuer:    "test_4",
+				NotBefore: telem.TimeStamp(6),
+				NotAfter:  telem.TimeStamp(7),
+				Sha1:      "test_7",
+				Sha256:    "test_8",
 			}),
-			Rack: rack.Key(11),
+			Rack: rack.Key(10),
+			Path: "test_10",
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

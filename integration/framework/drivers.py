@@ -11,6 +11,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 
 from framework.models import SynnaxConnection
@@ -29,17 +30,23 @@ class Process:
         connection: SynnaxConnection,
         log_path: Path,
         stop_timeout: float = _STOP_TIMEOUT,
+        outage: Mapping[str, str | int | float] | None = None,
     ) -> None:
         """Starts a Driver that runs its default integrations except NI.
 
         :param stop_timeout: Seconds stop waits for the Driver before it kills it.
+        :param outage: The outage section of the Driver config, such as
+            {"outbox_size": "1MiB"}. Defaults to the settings of the Driver.
         """
         self._stop_timeout = stop_timeout
         self._state = Path(tempfile.mkdtemp(prefix="synnax-driver-"))
-        secrets = self._state / "secrets"
-        secrets.mkdir()
-        config = self._state / "config.json"
-        config.write_text(json.dumps({"secrets_dir": str(secrets)}))
+        vault_dir = self._state / "secrets"
+        vault_dir.mkdir()
+        config: dict[str, object] = {"secrets_dir": str(vault_dir)}
+        if outage is not None:
+            config["outage"] = dict(outage)
+        config_path = self._state / "config.json"
+        config_path.write_text(json.dumps(config))
         log_path.parent.mkdir(parents=True, exist_ok=True)
         self._log = open(log_path, "wb")
         args = [str(binary), "start", "--standalone", "--disable-sig-stop"]
@@ -51,20 +58,44 @@ class Process:
         if connection.ca_cert is not None:
             args += ["--ca-cert", connection.ca_cert]
         args += ["--state-file", str(self._state / "state.json")]
-        args += ["--config", str(config)]
+        args += ["--config", str(config_path)]
         args += ["--disable-integrations", "ni"]
+        self._args = args
+        self._launch()
+
+    def _launch(self) -> None:
         # Unbuffered, so a write to a Driver that exited fails at once.
         self._popen = subprocess.Popen(
-            args,
+            self._args,
             stdin=subprocess.PIPE,
             stdout=self._log,
             stderr=subprocess.STDOUT,
             bufsize=0,
         )
 
+    def restart(self, binary: Path | None = None) -> None:
+        """Stops the Driver as stop does, then starts it again on the same state
+        directory, which holds its spool, outbox, and rack key.
+
+        :param binary: Runs another Driver binary on the same state, as an update
+            does. Defaults to the binary that ran last.
+        """
+        self._halt()
+        if binary is not None:
+            self._args[0] = str(binary)
+        self._launch()
+
     def stop(self) -> None:
         """Asks the Driver to stop its tasks and exit, then kills a Driver that does
-        not exit in time."""
+        not exit in time. Removes the state directory."""
+        self._halt()
+        self._log.close()
+        shutil.rmtree(self._state, ignore_errors=True)
+
+    def _halt(self) -> None:
+        # A restart that failed to launch leaves the halted process behind.
+        if self._popen.returncode is not None:
+            return
         stdin = self._popen.stdin
         assert stdin is not None
         try:
@@ -78,5 +109,3 @@ class Process:
         except subprocess.TimeoutExpired:
             self._popen.kill()
             self._popen.wait()
-        self._log.close()
-        shutil.rmtree(self._state, ignore_errors=True)

@@ -157,12 +157,30 @@ train />. When the major or minor version differs, the client prints a warning. 
 TypeScript client cannot read the replies of the Core, its connection status shows
 [Core version not supported](/reference/client/troubleshooting#core-version-not-supported).
 
-The Python client is pure Python. It installs on each computer where its dependencies,
-such as NumPy, pandas, and Pydantic, have wheels. This includes Linux on ARM, such as a
-Raspberry Pi or an NVIDIA Jetson, where no Core or Driver runs.
+### Python client support
 
-The Python client also runs on free-threaded Python 3.14t and later, which has no global
-interpreter lock, so its threads run in parallel.
+The Python client is pure Python, but some of its dependencies, such as NumPy and
+pandas, are not. The client supports the platforms where these dependencies have wheels:
+
+| Platform | Supported                                                               |
+| -------- | ----------------------------------------------------------------------- |
+| Python   | CPython 3.13, 3.14, and 3.15, 64-bit                                    |
+| Linux    | x86_64 and aarch64, with glibc 2.27 or later, or with musl 1.2 or later |
+| macOS    | 11 or later on Apple silicon, and 10.15 or later on Intel               |
+| Windows  | x64 and ARM64                                                           |
+
+This includes Alpine Linux, and 64-bit Raspberry Pi OS or an NVIDIA Jetson, where no
+Core or Driver runs. The client also runs on free-threaded CPython 3.14t and later,
+which has no global interpreter lock, so its threads run in parallel. On an Intel Mac,
+3.14t needs macOS 14 or later.
+
+The Python client does not support:
+
+- **32-bit operating systems**, such as 32-bit Raspberry Pi OS -> pandas has no wheels
+  for them, and NumPy has none for 32-bit Linux, so pip tries to build them from source.
+- **Free-threaded CPython 3.13t** -> NumPy, pandas, and Pydantic have no wheels for it.
+- **PyPy** -> NumPy and pandas have no wheels for it.
+- **Pyodide** -> it cannot open the sockets that the client uses to connect to the Core.
 
 ### TypeScript client support
 

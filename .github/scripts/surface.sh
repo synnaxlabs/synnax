@@ -71,6 +71,24 @@ report() {
     esac
 }
 
+# Each Core report builds the whole Core, so it is skipped when no changed file can
+# change that build. When the check itself fails, both reports build.
+if [ "$surface" = core ] || [ "$surface" = core-windows ]; then
+    if file=$(cd "$head/core" && go run -buildvcs=false -trimpath \
+        ./cmd/surface/affected "$base" "$head" 2> "$out/affected.log"); then
+        if [ -z "$file" ]; then
+            echo "No changed file can change the build of the report." >&2
+            echo same > "$out/status"
+            cat "$out/status"
+            exit 0
+        fi
+        echo "$file can change the build of the report." >&2
+    else
+        echo "Could not find the changed inputs of the report:" >&2
+        cat "$out/affected.log" >&2
+    fi
+fi
+
 for side in head base; do
     dir=$base
     [ "$side" = head ] && dir=$head

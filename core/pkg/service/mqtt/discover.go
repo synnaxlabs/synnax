@@ -12,6 +12,8 @@ package mqtt
 import (
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"net"
@@ -31,6 +33,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/net/proxy"
@@ -95,7 +98,7 @@ func (s *scanner) test(ctx context.Context, args testConnectionArgs) error {
 	if props.ClientID == "" {
 		cfg.clientID = deriveClientID(uuid.New().String())
 	}
-	if err = dialBroker(ctx, cfg); err == nil {
+	if err = dialBroker(ctx, cfg, s.operationTimeout); err == nil {
 		if inUse && held.clientID == cfg.clientID {
 			return driver.Failure{
 				Message: "Client ID in use",
@@ -107,7 +110,7 @@ func (s *scanner) test(ctx context.Context, args testConnectionArgs) error {
 				),
 			}
 		}
-		if err = probe(ctx, s.ins, cfg); err != nil {
+		if err = probe(ctx, s.ins, cfg, s.operationTimeout); err != nil {
 			err = connectFailure(err)
 		}
 	}
@@ -119,7 +122,11 @@ func (s *scanner) test(ctx context.Context, args testConnectionArgs) error {
 
 // dialBroker dials the broker of cfg and, when cfg uses TLS, completes a handshake. It
 // returns a driver.Failure when the broker is not reachable.
-func dialBroker(ctx context.Context, cfg clientConfig) error {
+func dialBroker(
+	ctx context.Context,
+	cfg clientConfig,
+	operationTimeout time.Duration,
+) error {
 	u, err := url.Parse(cfg.url)
 	if err != nil {
 		return err
@@ -155,10 +162,13 @@ func connect(
 	ins alamos.Instrumentation,
 	cfg clientConfig,
 	opts *paho.ClientOptions,
+	operationTimeout time.Duration,
 ) (*session, func(), error) {
-	err := dialBroker(ctx, cfg)
+	err := dialBroker(ctx, cfg, operationTimeout)
 	if err == nil {
-		client, disconnect, oErr := open(ctx, ins, paho.NewClient, opts)
+		client, disconnect, oErr := open(
+			ctx, ins, paho.NewClient, opts, operationTimeout,
+		)
 		if oErr == nil {
 			return client, disconnect, nil
 		}
@@ -206,8 +216,8 @@ type browseArgs struct {
 	Device device.Key `json:"device"`
 	// Filter is the topic filter to subscribe to. Empty selects every topic.
 	Filter string `json:"filter"`
-	// Duration is the time to listen for, in milliseconds. Zero selects 3 s, and the
-	// most is 20 s.
+	// Duration is the longest time to listen for, in milliseconds. Zero selects 3 s,
+	// and the most is 20 s. A browse ends early once its answer is full.
 	Duration int `json:"duration"`
 	// Limit is the most topics to return. Zero selects 500, and the most is 5,000.
 	Limit int `json:"limit"`
@@ -231,11 +241,14 @@ func (t *heardTopic) infer() { t.Shapes = t.inferrer.Shapes() }
 type heard struct {
 	topics    []*heardTopic
 	truncated bool
-	duration  time.Duration
+	// listened is how long the browse listened for.
+	listened time.Duration
 }
 
 // hear listens to the filter of args for its duration, and keeps what the answer shows
-// of the last message of each topic.
+// of the last message of each topic. Once it has listened for minBrowseListen, it ends
+// early when the answer is full: the topics no longer fit, or more topics than the
+// limit arrived.
 func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 	if args.Filter == "" {
 		args.Filter = defaultBrowseFilter
@@ -246,14 +259,52 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 	args.Limit = min(args.Limit, maxBrowseLimit)
 	var (
 		mu  sync.Mutex
-		res = heard{duration: browseDuration(args.Duration)}
+		res heard
 		by  = make(map[string]*heardTopic)
+		// changed holds the topics that a message changed since the last check.
+		changed = make(set.Set[*heardTopic])
+		// encoded holds the answer of each topic as of the last check.
+		encoded = make(map[*heardTopic]jsontext.Value)
 	)
-	if err := s.listen(
+	// full reports whether the answer is full. It encodes only the topics that changed
+	// since the last check, and fits their encodings outside the lock.
+	full := func() (bool, error) {
+		mu.Lock()
+		if res.truncated {
+			mu.Unlock()
+			return true, nil
+		}
+		if len(changed) == 0 {
+			mu.Unlock()
+			return false, nil
+		}
+		for t := range changed {
+			t.infer()
+			b, err := json.Marshal(t.browsedTopic)
+			if err != nil {
+				mu.Unlock()
+				return false, err
+			}
+			encoded[t] = b
+		}
+		clear(changed)
+		answers := slices.Collect(maps.Values(encoded))
+		mu.Unlock()
+		_, cut, err := driver.Fit(browseResult{}, [][]jsontext.Value{answers})
+		if cut {
+			// A message can shrink the answer before the browse fits it again, and
+			// the browse must still say that it ended early.
+			mu.Lock()
+			res.truncated = true
+			mu.Unlock()
+		}
+		return cut, err
+	}
+	listened, err := s.listen(
 		ctx,
 		args.Device,
 		[]string{args.Filter},
-		res.duration,
+		browseDuration(args.Duration),
 		func(m paho.Message) bool {
 			mu.Lock()
 			defer mu.Unlock()
@@ -285,13 +336,17 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 			if t.Format != payload.FormatBinary {
 				t.Payload = driver.CutText(p, browsePayloadLimit)
 			}
+			changed.Add(t)
 			return false
 		},
-	); err != nil {
+		full,
+	)
+	if err != nil {
 		return heard{}, err
 	}
 	mu.Lock()
 	defer mu.Unlock()
+	res.listened = listened
 	for _, t := range by {
 		res.topics = append(res.topics, t)
 	}
@@ -380,7 +435,9 @@ func (s *scanner) sample(ctx context.Context, args sampleArgs) (sampleResult, er
 		literal: literal,
 		topics:  len(args.Topics),
 	}
-	if err := s.listen(ctx, args.Device, args.Topics, duration, h.hear); err != nil {
+	if _, err := s.listen(
+		ctx, args.Device, args.Topics, duration, h.hear, nil,
+	); err != nil {
 		return sampleResult{}, err
 	}
 	h.mu.Lock()
@@ -495,47 +552,72 @@ func newSampleResult(by map[string][]heardMessage) (sampleResult, [][]sampledMes
 }
 
 // listen subscribes a client of its own to filters on the broker device key, and passes
-// each message to handle until duration passes, ctx ends, or handle returns true.
+// each message to handle until duration passes, ctx ends, handle returns true, or full
+// returns true. A nil full is never true. listen checks full each fullCheckInterval,
+// once it has listened for min(duration, minBrowseListen) after the broker took the
+// subscription, and returns the error of full. It returns how long it listened, from
+// the subscribe request to its end, so that a rate covers every message it counts.
 func (s *scanner) listen(
 	ctx context.Context,
 	key device.Key,
 	filters []string,
 	duration time.Duration,
 	handle func(paho.Message) (stop bool),
-) error {
+	full func() (bool, error),
+) (time.Duration, error) {
 	_, cfg, err := s.browseConfig(ctx, key)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var (
 		stopped = make(chan struct{})
 		once    sync.Once
 	)
-	opts := newClientOptions(cfg)
+	opts := newClientOptions(cfg, s.operationTimeout)
 	opts.SetDefaultPublishHandler(func(_ paho.Client, m paho.Message) {
 		if handle(m) {
 			once.Do(func() { close(stopped) })
 		}
 	})
-	client, disconnect, err := connect(ctx, s.ins, cfg, opts)
+	client, disconnect, err := connect(ctx, s.ins, cfg, opts, s.operationTimeout)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer disconnect()
 	subs := make(map[string]byte, len(filters))
 	for _, f := range filters {
 		subs[f] = 0
 	}
-	if err = waitSubscribe(ctx, client.SubscribeMultiple(subs, nil)); err != nil {
-		return err
+	start := time.Now()
+	token := client.SubscribeMultiple(subs, nil)
+	if err = waitSubscribe(ctx, token, s.operationTimeout); err != nil {
+		return 0, err
 	}
+	subscribed := time.Now()
+	earliest := min(duration, minBrowseListen)
 	timer := time.NewTimer(duration)
 	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-	case <-stopped:
+	ticker := time.NewTicker(fullCheckInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		case <-timer.C:
+			return time.Since(start), nil
+		case <-stopped:
+			return time.Since(start), nil
+		case <-ticker.C:
+			if full == nil || time.Since(subscribed) < earliest {
+				continue
+			}
+			done, err := full()
+			if err != nil {
+				return 0, err
+			}
+			if done {
+				return time.Since(start), nil
+			}
+		}
 	}
-	return nil
 }

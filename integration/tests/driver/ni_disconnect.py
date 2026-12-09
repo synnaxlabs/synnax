@@ -295,9 +295,9 @@ class _NIReadDisconnectMixin[ReadTaskT: ReadTask](ReadTaskCase[ReadTaskT]):
 
     def _assert_no_samples_after_removal(self, tsk: ReadTaskT) -> None:
         self.log("Assert no new samples after removal")
-        start = sy.TimeStamp.now()
+        start = sy.Timestamp.now()
         hold(0.5, reason="checks that no sample arrives")
-        end = sy.TimeStamp.now()
+        end = sy.Timestamp.now()
         tr = sy.TimeRange(start, end)
         for key in self._channel_keys(tsk):
             ch = self.client.channels.retrieve(key)
