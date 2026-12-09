@@ -585,6 +585,8 @@ func (b binding) location(o taskOverride) server.Location {
 	base := server.BaseLocation{Address: b.loc.address}
 	var value server.Value
 	switch b.loc.value {
+	case "":
+		// A coil or a discrete input holds no value.
 	case server.BitValueType:
 		value.Variant = server.BitValue{Bit: b.loc.bit}
 	case server.StringValueType:

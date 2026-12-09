@@ -187,9 +187,9 @@ func isChoice(e Effect) bool {
 		EffectUpdateText:
 		return true
 	case EffectRestrict, EffectCascade, EffectDetach, EffectRename:
-		return false
+		fallthrough
 	default:
-		panic(fmt.Sprintf("[impact] - unknown effect %q", e))
+		return false
 	}
 }
 
@@ -419,8 +419,10 @@ func choose(
 		case EffectRestrict, EffectCascade, EffectDetach, EffectRename, EffectRetarget,
 			EffectKeep, EffectUpdateText:
 			// No entry of a record delete offers these.
+		case "":
+			// The entry allows no pick.
 		default:
-			panic(fmt.Sprintf("[impact] - unknown effect %q", pick))
+			panic(errors.Newf("[impact] - unknown effect %q", pick))
 		}
 	}
 	for _, r := range p.restricts {
