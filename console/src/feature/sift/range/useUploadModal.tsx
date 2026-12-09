@@ -11,9 +11,9 @@ import "@/feature/sift/range/UploadModal.css";
 
 import {
   channel,
-  type device,
   DisconnectedError,
   type ranger,
+  type sift,
   type status,
   TimeRange,
   TimeSpan,
@@ -29,20 +29,20 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel, Device as PDevice, Synnax } from "@synnaxlabs/pluto";
+import { Channel, Synnax } from "@synnaxlabs/pluto";
 import { type CrudeTimeRange, deep } from "@synnaxlabs/x";
 import { useState } from "react";
 import { z } from "zod";
 
 import { Asset } from "@/feature/sift/asset";
-import { Device } from "@/feature/sift/device";
+import { Environment } from "@/feature/sift/environment";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Task } from "@/platform/task";
 
 const UPLOAD_TIMEOUT = TimeSpan.seconds(15);
 
-// The device select sets rack, which the upload does not read.
+// The environment select sets rack, which the upload does not read.
 const formSchema = z.object({
   rack: z.number(),
   config: z.object({
@@ -102,17 +102,17 @@ const UploadButton = ({ name, source, onUploaded, onRejection }: UploadButtonPro
           typeof source === "string"
             ? { range: source }
             : { timeRange: encodeTimeRange(source) };
-        const dev = await client.devices.retrieve({ key: device });
+        const env = await client.sift.environments.retrieve({ key: device });
         const scanTask = await client.tasks.retrieve({
-          type: Device.SCAN_TYPE,
-          rack: dev.rack,
+          type: Environment.SCAN_TYPE,
+          rack: env.rack,
           one: true,
-          schemas: Device.SCAN_SCHEMAS,
+          schemas: Environment.SCAN_SCHEMAS,
         });
         const res = await scanTask.executeCommandSync({
-          type: Device.UPLOAD_COMMAND_TYPE,
+          type: Environment.UPLOAD_COMMAND_TYPE,
           timeout: UPLOAD_TIMEOUT,
-          args: { device, channels, asset, ...data },
+          args: { environment: device, channels, asset, ...data },
         });
         // The reply of the scan task notifies a rejection on its own.
         if (res.variant === "error") return onRejection(res);
@@ -141,7 +141,7 @@ const UploadButton = ({ name, source, onUploaded, onRejection }: UploadButtonPro
 };
 
 interface UploadFormProps extends Modals.ContentProps<UploadModalParams, void> {
-  device: device.Key;
+  device: sift.environment.Key;
 }
 
 const UploadForm = ({ name, source, close, device }: UploadFormProps) => {
@@ -168,7 +168,7 @@ const UploadForm = ({ name, source, close, device }: UploadFormProps) => {
           <Flex.Box x gap="large">
             <Asset.Destination
               path={path.config.asset}
-              devicePath={path.config.device}
+              environmentPath={path.config.device}
               grow
             />
           </Flex.Box>
@@ -208,11 +208,11 @@ const UploadForm = ({ name, source, close, device }: UploadFormProps) => {
   );
 };
 
-// Two at most: the modal picks the connection only when it is the only one.
-const DEVICES_QUERY = { where: { make: { eq: Device.MAKE } }, limit: 2 };
+// Two at most: the modal picks the environment only when it is the only one.
+const ENVIRONMENTS_QUERY = { limit: 2 } as const;
 
 const Upload = (props: Modals.ContentProps<UploadModalParams, void>) => {
-  const { variant, data } = PDevice.useResultMultiple(DEVICES_QUERY);
+  const { variant, data } = Environment.useRetrieveMultiple(ENVIRONMENTS_QUERY);
   if (variant === "loading") return null;
   const device = data?.length === 1 ? data[0].key : "";
   return <UploadForm {...props} device={device} />;

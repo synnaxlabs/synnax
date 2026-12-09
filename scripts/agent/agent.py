@@ -1111,8 +1111,8 @@ def deliver(argv: Sequence[str]) -> int:
             opts, prompt=prompt, out=out, env=agent_env, streams=streams
         )
     except BaseException:
-        # A run cut short by its time limit or an error still delivers the report
-        # file, which names the PRs the agent opened.
+        # A run cut short by its time limit or an error still delivers the report file,
+        # which names the PRs the agent opened.
         if opts.output == "report" and (partial := read(out / "report.md")):
             write_report(env, partial)
         raise
@@ -1121,8 +1121,8 @@ def deliver(argv: Sequence[str]) -> int:
         if stop_refresh is not None:
             stop_refresh()
         if opts.transcript is not None and opts.transcript_key is not None:
-            # The key worked at start, and a lost transcript must not change how the
-            # run ends.
+            # The key worked at start, and a lost transcript must not change how the run
+            # ends.
             try:
                 opts.transcript.write_text(
                     encrypt("".join(streams), recipient=opts.transcript_key)

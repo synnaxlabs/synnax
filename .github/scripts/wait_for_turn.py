@@ -32,8 +32,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-# Must match the job names in ci.yaml and test.integration.yaml. A group ahead can run
-# a ci.yaml from before the integration job had a name, so its id names the job there.
+# Must match the job names in ci.yaml and test.integration.yaml. A group ahead can run a
+# ci.yaml from before the integration job had a name, so its id names the job there.
 CI = "CI"
 INTEGRATION = ("Integration", "integration")
 GATE = " / Wait for turn"

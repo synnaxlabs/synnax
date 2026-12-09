@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/versions"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/sift/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -92,6 +93,7 @@ type Service struct {
 	// Stream stores sift_stream task configuration records.
 	Stream *config.Service[StreamConfig]
 	closer xio.MultiCloser
+	cfg    ServiceConfig
 }
 
 // OpenService opens a Service. The caller must close it.
@@ -100,7 +102,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err != nil {
 		return nil, err
 	}
-	s = &Service{}
+	s = &Service{cfg: cfg}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.Environments, err = environment.OpenService(ctx, environment.ServiceConfig{
@@ -134,6 +136,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Instrumentation: cfg.Instrumentation,
 			Type:            StreamTaskType,
 			Ladder:          versions.StreamConfigLadder,
+			Migrations:      []gorp.Migration{v1.StreamMigration},
 			References:      streamConfigReferences(),
 			SetEntryKey:     (*StreamConfig).SetKey,
 			PatchEntry:      (*StreamConfig).Patch,

@@ -136,8 +136,8 @@ const renderSource = async (client: Synnax, payload: icd.Payload): Promise<icd.I
     config: mqtt.readConfigZ.parse({ entries: [entry] }),
   });
   await renderTaskFormTab(Renderer, { client, taskKey: tsk.key });
-  // The Core reads only JSON messages over MQTT, so it would undo the read of each
-  // new message. Held saves keep the reads in the form.
+  // The Core reads only JSON messages over MQTT, so it would undo the read of each new
+  // message. Held saves keep the reads in the form.
   holdRequests(client, "/task/create");
   return ic;
 };
