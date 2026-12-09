@@ -121,17 +121,6 @@ func (i IdempotencyIndex[K]) Set(
 	return put(ctx, tx, key.Idempotency(i.typeName, scope, k), stored)
 }
 
-func parseKeys[K Key](texts []string) ([]K, error) {
-	keys := make([]K, len(texts))
-	for j, t := range texts {
-		var err error
-		if keys[j], err = key.Parse[K](t); err != nil {
-			return nil, err
-		}
-	}
-	return keys, nil
-}
-
 func formatKeys[K Key](keys []K) []string {
 	texts := make([]string, len(keys))
 	for j, k := range keys {
