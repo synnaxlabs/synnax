@@ -17,27 +17,51 @@
 # stack, so the script leaves a stacked pull request unchanged. A closed or merged pull
 # request needs no change, and GitHub rejects both calls on one. Prints the decision.
 # A release branch requires a pull request to be up to date, so the script then updates
-# a release pull request with auto-merge on that is behind.
+# a release pull request with auto-merge on that is behind. For a pull request labeled
+# hold, it turns auto-merge off, whoever turned it on, and removes the pull request from
+# the merge queue.
 
 set -euo pipefail
 
 PR=${1:?usage: auto_merge.sh <pr_number>}
 REPO=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}
 BOT=${BOT:-synnax-claude-code[bot]}
+API="$(dirname "$0")/gh_api.sh"
+# shellcheck disable=SC2016 # The GraphQL queries use GraphQL variables.
+QUEUED='query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) { id mergeQueueEntry { position } }
+  }
+}'
+# shellcheck disable=SC2016
+DEQUEUE='mutation($id: ID!) {
+  dequeuePullRequest(input: {id: $id}) { clientMutationId }
+}'
 
 # shellcheck disable=SC2016 # The jq program uses jq variables.
-read -r state stacked want enabled ours base < <(
-    "$(dirname "$0")/gh_api.sh" "repos/$REPO/pulls/$PR" --jq '[.labels[].name] as $l
+read -r state stacked want enabled ours held base < <(
+    "$API" "repos/$REPO/pulls/$PR" --jq '[.labels[].name] as $l
         | (.draft == false and any($l[]; . == "review/bot")
             and all($l[]; . != "review/human")
             and (.base.ref == "main" or (.base.ref | startswith("release/"))))
           as $want
         | (.auto_merge.enabled_by.login == "'"$BOT"'") as $ours
         | "\(.state) \(.stack != null) \($want) \(.auto_merge != null) \($ours) "
-            + .base.ref'
+            + "\(any($l[]; . == "hold")) " + .base.ref'
 )
 if [ "$state" != open ]; then
     echo "unchanged: the pull request is $state"
+elif [ "$held" = true ]; then
+    [ "$enabled" = false ] || gh pr merge "$PR" --repo "$REPO" --disable-auto
+    id=$("$API" graphql -f query="$QUEUED" -f owner="${REPO%%/*}" \
+        -f name="${REPO#*/}" -F number="$PR" \
+        --jq '.data.repository.pullRequest | select(.mergeQueueEntry) | .id')
+    if [ -n "$id" ]; then
+        gh api graphql -f query="$DEQUEUE" -f id="$id" > /dev/null
+        echo "held: removed from the merge queue"
+    else
+        echo held
+    fi
 elif [ "$stacked" = true ]; then
     echo "unchanged: the pull request is in a stack"
 elif [ "$want" = true ] && [ "$enabled" = false ]; then

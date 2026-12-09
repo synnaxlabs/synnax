@@ -11,10 +11,11 @@
 
 # Decides the Review gate commit status for a pull request. Usage: check_review.sh
 # <pr_number>. Prints "<state>\t<description>" where state is pending, failure, or
-# success. A pull request needs one tier label and a Sedosaur 5/5 of the head. A pull
-# request Dependabot opened and wrote every commit of passes without a review. A fork
-# also needs a signed contributor license agreement and a maintainer's approval of the
-# head. Exits non-zero only when the GitHub API fails.
+# success. A pull request with the hold label stays pending. A pull request needs one
+# tier label and a Sedosaur 5/5 of the head. A pull request Dependabot opened and wrote
+# every commit of passes without a review. A fork also needs a signed contributor
+# license agreement and a maintainer's approval of the head. Exits non-zero only when
+# the GitHub API fails.
 
 set -euo pipefail
 
@@ -29,8 +30,14 @@ report() {
 
 PULL=$("$GH_API" "repos/${REPO}/pulls/${PR}" --jq '"\(.head.sha) \(.base.ref) \(
     .head.repo.full_name != .base.repo.full_name) \(.user.login) \(
+    any(.labels[]; .name == "hold")) \(
     [.labels[].name | select(startswith("review/"))] | join(","))"')
-read -r HEAD BASE FORK AUTHOR TIER <<< "$PULL"
+read -r HEAD BASE FORK AUTHOR HOLD TIER <<< "$PULL"
+
+# No path can merge or queue a held pull request.
+if [ "$HOLD" = true ]; then
+    report pending "held: remove the hold label to merge"
+fi
 
 # Git author emails are free to set, so a commit counts as Dependabot's only when GitHub
 # also signed and committed it.

@@ -36,16 +36,16 @@ permissions: {}
 jobs:
   relay:
     name: Relay pull request
-    # The gate and auto-merge read only the review/ labels, the draft state, the base,
-    # and the head. Sedosaur edits the body after each review, so an edit that keeps the
-    # base starts nothing. Auto-merge turning on starts only Merge - Auto, which updates
-    # a behind release pull request.
+    # The gate and auto-merge read only the review/ and hold labels, the draft state,
+    # the base, and the head. Sedosaur edits the body after each review, so an edit that
+    # keeps the base starts nothing. Auto-merge turning on starts only Merge - Auto,
+    # which updates a behind release pull request.
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository && github.actor
       != 'dependabot[bot]' && (!contains(fromJSON('["labeled", "unlabeled", "edited",
       "review_requested"]'), github.event.action) || startsWith(github.event.label.name,
-      'review/') || github.event.label.name == 'agent/needs-human' ||
-      github.event.changes.base)
+      'review/') || github.event.label.name == 'hold' || github.event.label.name ==
+      'agent/needs-human' || github.event.changes.base)
     runs-on: [self-hosted, control]
     permissions:
       actions: write

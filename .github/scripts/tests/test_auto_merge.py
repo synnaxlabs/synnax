@@ -223,3 +223,43 @@ class TestAutoMerge:
         gh.fail("api */pulls/7", "unexpected end of JSON input")
         decision, _ = run(pull(["review/bot"]))
         assert decision == "enabled"
+
+
+def queue(position: int | None) -> dict[str, Any]:
+    """The GraphQL answer for the merge queue entry of pull request 7."""
+    entry = None if position is None else {"position": position}
+    pull = {"id": "PR_7", "mergeQueueEntry": entry}
+    return {"data": {"repository": {"pullRequest": pull}}}
+
+
+def dequeued(gh: FakeGH) -> bool:
+    return any("dequeuePullRequest" in " ".join(c) for c in gh.calls())
+
+
+class TestHold:
+    @pytest.mark.parametrize("enabled_by", [BOT, "emilbon99"])
+    def test_turns_off_any_auto_merge_and_dequeues(
+        self, gh: FakeGH, run: Run, enabled_by: str
+    ) -> None:
+        """Should turn off auto-merge, whoever turned it on, and remove a held pull
+        request from the merge queue."""
+        gh.serve("api graphql", queue(3))
+        decision, calls = run(pull(["review/bot", "hold"], enabled_by=enabled_by))
+        assert decision == "held: removed from the merge queue"
+        assert calls == ["pr merge 7 --repo synnaxlabs/synnax --disable-auto"]
+        assert dequeued(gh)
+
+    def test_never_turns_on_for_a_held_pull_request(self, gh: FakeGH, run: Run) -> None:
+        """Should leave auto-merge off for a held review/bot pull request."""
+        gh.serve("api graphql", queue(None))
+        decision, calls = run(pull(["review/bot", "hold"]))
+        assert decision == "held"
+        assert calls == []
+        assert not dequeued(gh)
+
+    def test_dequeues_a_held_stacked_pull_request(self, gh: FakeGH, run: Run) -> None:
+        """Should remove a held pull request in a stack from the merge queue."""
+        gh.serve("api graphql", queue(1))
+        decision, _ = run(pull(["review/bot", "hold"], stacked=True))
+        assert decision == "held: removed from the merge queue"
+        assert dequeued(gh)
