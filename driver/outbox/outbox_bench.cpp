@@ -91,6 +91,10 @@ SetRequest set_of(const std::string &key_or_name) {
     return req;
 }
 
+// Each case queues a fixed number of calls. The outbox's thread sends them slower than
+// a tight loop queues them, so a timed run would fill the outbox, which production
+// never does at this rate.
+
 /// @brief the latency of one status set, which the Arc runtime thread waits on each
 /// time a status.set node runs. A new segment file opens every 1000 calls, which shows
 /// in P99 and P100.
@@ -109,7 +113,7 @@ void BM_SetStatus(benchmark::State &state) {
     }
     latency.report(state);
 }
-BENCHMARK(BM_SetStatus)->MinTime(1);
+BENCHMARK(BM_SetStatus)->Iterations(20000);
 
 /// @brief the latency of one range create, which the Arc runtime thread waits on each
 /// time a ranges.create node runs.
@@ -133,7 +137,7 @@ void BM_CreateRange(benchmark::State &state) {
     }
     latency.report(state);
 }
-BENCHMARK(BM_CreateRange)->MinTime(1);
+BENCHMARK(BM_CreateRange)->Iterations(20000);
 
 /// @brief the latency of one range end, which the Arc runtime thread waits on each time
 /// a ranges.end node runs. Each iteration first creates the range it ends, as
@@ -163,7 +167,7 @@ void BM_EndRange(benchmark::State &state) {
     }
     latency.report(state);
 }
-BENCHMARK(BM_EndRange)->MinTime(1);
+BENCHMARK(BM_EndRange)->Iterations(20000);
 }}
 
 BENCHMARK_MAIN();
