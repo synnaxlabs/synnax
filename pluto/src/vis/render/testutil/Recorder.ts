@@ -44,8 +44,8 @@ const PASSTHROUGH: Record<string, unknown> = {
 /** Style/state properties seeded so reads before a write return canvas-shaped defaults
  * instead of a recording stub. Mirrors the defaults a real 2D context exposes. */
 const STYLE_DEFAULTS: Record<string, unknown> = {
-  fillStyle: "",
-  strokeStyle: "",
+  fillStyle: "#000000",
+  strokeStyle: "#000000",
   lineWidth: 1,
   lineCap: "butt",
   lineJoin: "miter",

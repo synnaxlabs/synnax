@@ -72,12 +72,6 @@ export class Canvas
   renderCtx: render.Context | null = null;
   private pointer: PointerContext | null = null;
 
-  wake(): void {
-    // Publishing the render context again re-runs each component that reads it.
-    this.runAfterUpdate();
-    this.propagate();
-  }
-
   renderStats({
     enabled,
     reset,
@@ -89,6 +83,12 @@ export class Canvas
     if (renderCtx == null) return null;
     if (enabled != null) renderCtx.enableStats(enabled);
     return renderCtx.stats.read(reset);
+  }
+
+  wake(): void {
+    // Publishing the render context again re-runs each component that reads it.
+    this.runAfterUpdate();
+    this.propagate();
   }
 
   override afterUpdate(ctx: aether.Context): void {

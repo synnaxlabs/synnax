@@ -29,10 +29,10 @@ def example_env(
     token, _ = client.auth.api_keys.create(random_name())
     return {
         **os.environ,
-        "SYNNAX_HOST": host,
-        "SYNNAX_PORT": str(port),
-        "SYNNAX_SECURE": "false",
-        "SYNNAX_API_KEY": token,
+        "SYNNAX_CLIENT_HOST": host,
+        "SYNNAX_CLIENT_PORT": str(port),
+        "SYNNAX_CLIENT_INSECURE": "true",
+        "SYNNAX_CLIENT_API_KEY": token,
     }
 
 
