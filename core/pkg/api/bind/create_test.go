@@ -524,14 +524,17 @@ var _ = Describe("Create of an owned record", func() {
 				},
 			},
 		)
-		req := panelsRequest{Panels: []panel.Panel{{
+		draft := panel.Panel{
 			Key:     uuid.New(),
 			Name:    "draft",
 			Project: &proj.Key,
 			Owner:   &u.Key,
-		}}}
-		first := MustSucceed(client.Send(ctx, server.Address(), req))
-		second := MustSucceed(client.Send(ctx, server.Address(), req))
+		}
+		req := func() panelsRequest {
+			return panelsRequest{Panels: []panel.Panel{draft}}
+		}
+		first := MustSucceed(client.Send(ctx, server.Address(), req()))
+		second := MustSucceed(client.Send(ctx, server.Address(), req()))
 		Expect(second.Panels).To(HaveLen(1))
 		Expect(second.Panels[0].Key).To(Equal(first.Panels[0].Key))
 	})
