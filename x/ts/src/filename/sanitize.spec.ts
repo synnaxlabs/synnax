@@ -70,6 +70,51 @@ describe("sanitize", () => {
     expect(filename.sanitize("a///b")).toEqual("a___b");
   });
 
+  it("replaces a name of only unsafe characters", () => {
+    expect(filename.sanitize("/:*")).toEqual("___");
+  });
+
+  it("names a file of only dots or only spaces with an underscore", () => {
+    expect(filename.sanitize("...")).toEqual("_");
+    expect(filename.sanitize("   ")).toEqual("_");
+  });
+
+  it("keeps leading spaces and dots inside a name", () => {
+    expect(filename.sanitize(" report")).toEqual(" report");
+    expect(filename.sanitize(". report")).toEqual("_. report");
+    expect(filename.sanitize("a . b")).toEqual("a . b");
+  });
+
+  it("drops trailing dots and spaces after a replaced character", () => {
+    expect(filename.sanitize("a/ . ")).toEqual("a_");
+  });
+
+  it("drops trailing dots and spaces from a device name", () => {
+    expect(filename.sanitize("con. ")).toEqual("_con");
+  });
+
+  describe("adversarial input", () => {
+    const long = 100_000;
+
+    it("drops a long run of spaces before the end", () => {
+      expect(filename.sanitize(`a${" ".repeat(long)}`)).toEqual("a");
+    });
+
+    it("cuts a long run of spaces that does not reach the end", () => {
+      expect(filename.sanitize(`a${" ".repeat(long)}b`)).toEqual("a");
+    });
+
+    it("drops a long run of dots and spaces", () => {
+      expect(filename.sanitize(". ".repeat(long))).toEqual("_");
+    });
+
+    it("finishes fast on a long run of spaces", () => {
+      const start = performance.now();
+      filename.sanitize(`a${" ".repeat(10 * long)}b`);
+      expect(performance.now() - start).toBeLessThan(1000);
+    });
+  });
+
   describe("extension", () => {
     it("carries the extension", () => {
       expect(filename.sanitize("in/let", ".json")).toEqual("in_let.json");
