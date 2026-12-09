@@ -1252,7 +1252,7 @@ func (w Writer) delete(
 		w.svc.mu.Unlock()
 		if release != nil {
 			// A hook must not commit, so the storage delete runs on the drops worker.
-			w.svc.drops.push(ctx, pending, release)
+			w.svc.drops.push(pending, release)
 		}
 	})
 	return nil

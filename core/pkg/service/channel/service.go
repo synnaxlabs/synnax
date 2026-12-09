@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
@@ -138,7 +139,9 @@ type Service struct {
 	db     *gorp.DB
 	closer io.MultiCloser
 	drops  *drops
-	table  *gorp.Table[Key, Channel]
+	// guard orders Run against Close.
+	guard lifetime.Guard
+	table *gorp.Table[Key, Channel]
 	// pendingDrops holds the channel deletes whose storage drop has not finished.
 	pendingDrops *gorp.Table[uuid.UUID, PendingDrop]
 	indexes      indexes
@@ -206,7 +209,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err = s.checkStorage(ctx); !ok(err, nil) {
 		return nil, err
 	}
-	s.drops = openDrops(cfg.Instrumentation, s.deleteStorage)
+	s.drops = newDrops(s.deleteStorage)
 	ok(nil, s.drops)
 	if s.tombstones, err = openTombstones(
 		ctx,
@@ -283,8 +286,26 @@ func (s *Service) CountLimited() uint32 {
 	return uint32(s.mu.externalNonVirtualSet.Size())
 }
 
-// Close releases the resources held by the Service.
-func (s *Service) Close() error { return s.closer.Close() }
+// Run runs the storage deletes of committed channel deletes until ctx ends. A delete
+// that does not run before then runs at the next start. A second Run, or a Run after
+// Close, returns an error.
+func (s *Service) Run(ctx context.Context) error {
+	if err := s.guard.Begin(); err != nil {
+		return err
+	}
+	defer s.guard.End()
+	s.drops.run(ctx)
+	return nil
+}
+
+// Close releases the resources of the Service. Call it after Run returns: while Run
+// runs, Close returns an error and closes nothing.
+func (s *Service) Close() error {
+	if first, err := s.guard.Close(); !first || err != nil {
+		return err
+	}
+	return s.closer.Close()
+}
 
 // NewArcSymbolResolver returns a resolver that maps channels to Arc symbols by path,
 // name, or key, for analyzing and compiling Arc expressions such as calculated
