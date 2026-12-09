@@ -17,10 +17,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -209,11 +211,16 @@ func (r *Router) NewUnaryServer[RQ, RS freighter.Payload](
 	path string,
 	opts ...UnaryServerOption,
 ) freighter.UnaryServer[RQ, RS] {
+	options := newUnaryServerOptions(opts)
 	us := &unaryServer[RQ, RS]{
-		unaryServerOptions: newUnaryServerOptions(opts),
+		unaryServerOptions: options,
 		errs:               r.cfg.Errors,
 		Instrumentation:    r.cfg.Instrumentation,
 		bodyLimit:          r.cfg.RequestSizeLimit,
+		responseTypes: lo.Map(
+			options.responseEncoders,
+			func(e xhttp.Encoder, _ int) string { return e.ContentType() },
+		),
 	}
 	r.register(http.MethodPost, path, us)
 	return us

@@ -100,6 +100,8 @@ type unaryServer[RQ, RS freighter.Payload] struct {
 	handle freighter.UnaryHandler[RQ, RS]
 	freighter.MiddlewareCollector
 	bodyLimit int64
+	// responseTypes holds the content type of each response encoder, in order.
+	responseTypes []string
 }
 
 // Report describes the unary server's protocol and the content types it accepts on
@@ -304,10 +306,7 @@ func (s *unaryServer[RQ, RS]) writeHTTPError(
 }
 
 func (s *unaryServer[RQ, RS]) negotiateEncoder(accept []string) (http.Encoder, bool) {
-	offers := lo.Map(s.responseEncoders, func(e http.Encoder, _ int) string {
-		return e.ContentType()
-	})
-	matched := http.Negotiate(accept, offers, http.AcceptsMediaType)
+	matched := http.Negotiate(accept, s.responseTypes, http.AcceptsMediaType)
 	for _, e := range s.responseEncoders {
 		if e.ContentType() == matched {
 			return e, true

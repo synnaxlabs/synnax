@@ -10,6 +10,7 @@
 package http_test
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net"
@@ -223,4 +224,71 @@ func BenchmarkStreamEcho(b *testing.B) {
 		b.Fatalf("stream ended with %v", err)
 	}
 	reportLatency(b, latencies)
+}
+
+// BenchmarkUnaryKeepAlive measures the round trip of a small unary request from
+// clients that reuse their connections, as the TypeScript and Python clients do.
+func BenchmarkUnaryKeepAlive(b *testing.B) {
+	for _, clients := range []int{1, 16, 64} {
+		b.Run("clients="+strconv.Itoa(clients), func(b *testing.B) {
+			router := newBenchRouter(b)
+			router.NewUnaryServer[testutil.Request, testutil.Response]("/echo").
+				BindHandler(func(
+					_ context.Context,
+					req testutil.Request,
+				) (testutil.Response, error) {
+					return testutil.Response(req), nil
+				})
+			url := "http://" + serveBench(b, router).String() + "/echo"
+			transport := &http.Transport{MaxIdleConnsPerHost: clients}
+			b.Cleanup(transport.CloseIdleConnections)
+			client := &http.Client{Transport: transport}
+			body, err := json.Codec.Encode(testutil.Request{ID: 1, Message: "channel"})
+			if err != nil {
+				b.Fatal(err)
+			}
+			latencies := make([][]time.Duration, clients)
+			var wg sync.WaitGroup
+			b.ResetTimer()
+			for c := range clients {
+				n := b.N / clients
+				if c < b.N%clients {
+					n++
+				}
+				latencies[c] = make([]time.Duration, 0, n)
+				wg.Go(func() {
+					for range n {
+						start := time.Now()
+						req, err := http.NewRequestWithContext(
+							b.Context(), http.MethodPost, url, bytes.NewReader(body),
+						)
+						if err != nil {
+							b.Error(err)
+							return
+						}
+						req.Header.Set("Content-Type", "application/json")
+						req.Header.Set("Accept", "application/json")
+						res, err := client.Do(req)
+						if err != nil {
+							b.Error(err)
+							return
+						}
+						_, err = io.Copy(io.Discard, res.Body)
+						if err = errors.Combine(err, res.Body.Close()); err != nil {
+							b.Error(err)
+							return
+						}
+						if res.StatusCode != http.StatusOK {
+							b.Errorf("status %d", res.StatusCode)
+							return
+						}
+						latencies[c] = append(latencies[c], time.Since(start))
+					}
+				})
+			}
+			wg.Wait()
+			b.StopTimer()
+			reportLatency(b, slices.Concat(latencies...))
+		})
+	}
 }
