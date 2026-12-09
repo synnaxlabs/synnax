@@ -150,8 +150,6 @@ SYNNAX_DRIVER_DRAIN_TIMEOUT=5
 SYNNAX_DRIVER_DROP_REPORT_INTERVAL=5
 SYNNAX_DRIVER_REOPEN_INTERVAL=1
 SYNNAX_DRIVER_MAX_REOPEN_INTERVAL=60
-SYNNAX_DRIVER_FORWARD_INTERVAL=0.002
-SYNNAX_DRIVER_FORWARD_SIZE=262144
 ```
 
 To learn what each parameter does, see [Parameters](#parameters).
@@ -428,8 +426,9 @@ names.
 <Field.Item name="queue_size" default="268435456">
   The number of bytes of frames that wait for the Core while it is slow or unreachable,
   for all tasks together. When it is full, tasks wait for the Core while it is
-  reachable. While it is unreachable, tasks drop new frames and show the count on their
-  status. In the configuration file, it goes in `outage`.
+  reachable. A task also waits while its frames stay in the queue for more than 5 ms and
+  the Core still takes them. While it is unreachable, tasks drop new frames and show the
+  count on their status. In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="drain_timeout" default="5">

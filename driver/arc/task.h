@@ -346,7 +346,11 @@ class Task final : public task::Task {
             auto data = std::exchange(this->pending_scopes, std::nullopt);
             auto blocked = std::exchange(this->pending_blocked, std::nullopt);
             lock.unlock();
-            if (blocked.has_value()) this->state.set_background_warning(*blocked);
+            if (blocked.has_value())
+                this->state.set_background_warning(
+                    common::Background::CoreWait,
+                    *blocked
+                );
             if (data.has_value()) {
                 std::lock_guard state_lock(this->state_mu);
                 this->scopes = std::move(*data);
@@ -981,7 +985,12 @@ public:
                 [task_ptr = task.get()](
                     const std::string &message,
                     const std::string &description
-                ) { task_ptr->state.set_background_warning({message, description}); }
+                ) {
+                    task_ptr->state.set_background_warning(
+                        common::Background::Forwarder,
+                        {message, description}
+                    );
+                }
             );
         if (!streamer_factory)
             streamer_factory = bypass::pipeline::create_streamer_factory(
