@@ -49,6 +49,32 @@ describe("Group select", () => {
       .toEqual([outer.name, `${outer.name}.${middle.name}`].sort());
   });
 
+  it("should keep the full name of a listed group whose groups above are cut", async () => {
+    let parent = await createGroup();
+    for (let i = 0; i < 8; i++) parent = await createGroup(parent);
+    const c = await render(
+      <Group.SelectSingle
+        value={undefined}
+        onChange={vi.fn()}
+        query={{ where: { key: { in: [parent.key] } } }}
+      />,
+      { wrapper: Wrapper },
+    );
+    await c.getByRole("button").click();
+    const option = c.getByRole("option");
+    await expect.element(option).toHaveTextContent(parent.name);
+    const parents = option.element().querySelector<HTMLElement>(`.${PARENTS_CLASS}`);
+    const name = option.element().querySelector<HTMLElement>(".pluto-group__name");
+    if (parents == null || name == null) throw new Error("the option has no name");
+    expect(parents.scrollWidth).toBeGreaterThan(parents.clientWidth);
+    // A name narrower than its text by a fraction of a pixel scrolls, and so fades.
+    const text = document.createRange();
+    text.selectNodeContents(name);
+    expect(name.getBoundingClientRect().width).toBeGreaterThanOrEqual(
+      text.getBoundingClientRect().width,
+    );
+  });
+
   it("should not widen a trigger that sizes to its content for the groups above", async () => {
     let parent = await createGroup();
     for (let i = 0; i < 3; i++) parent = await createGroup(parent);
