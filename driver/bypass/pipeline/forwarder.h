@@ -286,6 +286,11 @@ class Forwarder {
     /// later segment syncs and closes.
     x::errors::Error sync_err;
     std::chrono::steady_clock::time_point sync_failed_at;
+    /// @brief the failed close of a spill segment, after which frames written while
+    /// the queue was full can be lost. The task status shows it until
+    /// drop_report_interval passes.
+    x::errors::Error spill_close_err;
+    std::chrono::steady_clock::time_point spill_failed_at;
     /// @brief true once a sync of the current segment failed.
     bool segment_failed = false;
 
@@ -503,6 +508,18 @@ class Forwarder {
             this->show(
                 "Failed to store spooled frames",
                 "Frames from the Core outage can be lost. " + this->sync_err.data()
+            );
+            return;
+        }
+        if (this->spill_close_err &&
+            std::chrono::steady_clock::now() - this->spill_failed_at >=
+                this->drop_report_interval)
+            this->spill_close_err = x::errors::NIL;
+        if (this->spill_close_err) {
+            this->show(
+                "Failed to store spooled frames",
+                "Frames written while the queue was full can be lost after a crash. " +
+                    this->spill_close_err.data()
             );
             return;
         }
@@ -940,8 +957,8 @@ class Forwarder {
         run.cv.notify_all();
         if (run.thread.joinable()) run.thread.join();
         if (!run.close_err) return;
-        this->sync_err = run.close_err;
-        this->sync_failed_at = std::chrono::steady_clock::now();
+        this->spill_close_err = run.close_err;
+        this->spill_failed_at = std::chrono::steady_clock::now();
         run.close_err = x::errors::NIL;
     }
 
