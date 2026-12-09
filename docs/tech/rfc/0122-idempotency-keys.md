@@ -50,27 +50,29 @@ not collide.
 
 ### 1.2 Create and replay
 
-A converted create binds with `bind.Create(s, t.RackCreate, create, replay)`. Each
-Freighter unary and stream server rejects a request that carries the header with a
-validation error. `bind.Create` binds the handler and marks that one server as accepting
-keys. The mark is on the server object, so a route that is not a create still rejects
-the key. `bind.Create` hashes the request with HMAC-SHA256, under a key derived with
-HKDF from the persisted `SecretsKey` (`core/pkg/service/layer.go:164`), without
-`dispatch_key`. In the create's transaction:
+A converted create binds with `bind.Create(s, t.RackCreate, create, replay)`, which
+binds the handler and marks that one server as accepting keys. After the API layer binds
+every server, `bind.RejectKeys` adds a Freighter middleware to each unary and stream
+server without the mark, which rejects a request that carries the header with a
+validation error. The check lives in the Core's bind package, not in Freighter, so it
+does not depend on the HTTP server under Freighter. `bind.Create` hashes the request
+with HMAC-SHA256, under a key derived with HKDF from the persisted `SecretsKey`
+(`core/pkg/service/layer.go:164`), without `dispatch_key`. In the create's transaction:
 
 1. A miss: the create runs as today and writes the index entry.
 2. A hit with another hash: `idempotency.ErrMismatch`.
 3. A hit with the same hash: the replay retrieves the stored keys from its own table and
-   returns them, with no write; the API key replay (§1.4) is the one exception. A
-   deleted entity is a not-found error, as with any read.
+   returns them, with no write. A deleted entity is a not-found error, as with any read.
 
 A replay runs the same access checks as the first call, against the caller's access at
-replay time: create access on the request, and retrieve access on the response through
-`bind.Returns`, which each converted response implements. A key never grants access.
+replay time: create access on the request, retrieve access on the response through
+`bind.Returns`, which each converted response implements, and create access on the owner
+of each held record the create made, unless the owner is the caller. A key never grants
+access.
 
 A replay returns current state, not a stored response; AIP-155 allows this when the
-first response cannot be given again. Stripe stores responses, but here the entities are
-already stored, and a stored API key response would hold a token in plain text.
+first response cannot be given again. The entities are already stored. The one part of a
+response that no entity keeps is the API key token, which §1.4 stores sealed.
 
 A failed or invalid create rolls back whole and leaves no entry. A replay sends no
 action broadcast, so a client settles a keyed create on its response.
@@ -96,20 +98,25 @@ error, so a status per error waits for a later API version.
 
 ### 1.4 API key create
 
-The Core stores only the hash of an API key secret. The replay of an API key create
-rotates the secret of the same key and returns the new token. The first token never
-reached the client, so nothing that holds it breaks. The rotation finishes the same
-create, so it runs the create check of the first call, not an update check. API keys
-have no action broadcast, so it sends none.
+The Core stores only the hash of an API key secret, so a keyed API key create stores its
+token in the index entry, as Stripe and the IETF draft store a response. AES-GCM seals
+the token, with a random nonce and the API key as associated data, under a key derived
+with HKDF from `SecretsKey` apart from the hash key. A replay opens it and returns the
+same key and token, with no write, so two retries in flight cannot leave a token that
+does not log in. Deleting the API key removes the sealed token from its entry, so a
+replay then gets a not-found error. A replay needs create on the key's subject, unless
+the subject is the caller, so a caller who lost that access cannot read the token. API
+keys have no action broadcast, so it sends none.
 
 ### 1.5 Expiry
 
 `--idempotency-ttl` sets how long an entry lives: 14 days by default, the top of Adyen's
-range, to cover most Driver offline periods. The Core rejects a TTL that is not positive
-when it starts, and the docs publish it. Every TTL / 24 (at least 1 s), a Core routine
-runs a Gorp sweep that deletes older entries from each table's index. The Driver drops
-its keys after 14 days (§1.6), so a shorter TTL lets a late Driver retry create a second
-rack.
+range, to cover most Driver offline periods. The Core refuses a negative TTL when it
+starts, an unset or zero TTL uses the default, and the docs publish it. The sweep
+removes a sealed API key token with its entry. Every TTL / 24 (at least 1 s), a Core
+routine runs a Gorp sweep that deletes older entries from each table's index. The Driver
+drops its keys after 14 days (§1.6), so a shorter TTL lets a late Driver retry create a
+second rack.
 
 ### 1.6 The Driver
 
@@ -120,7 +127,7 @@ or `ErrInProgress` keeps the keys and retries.
 
 | Case                     | Behavior                                                                  |
 | ------------------------ | ------------------------------------------------------------------------- |
-| Lost response or restart | The retry gets the same rack, or the same API key with a new token        |
+| Lost response or restart | The retry gets the same rack, or the same API key and token               |
 | Rack deleted since       | Not found; the Driver ends the enrollment and starts again                |
 | Damaged saved state      | Warn and start with new keys; at most one orphan rack                     |
 | Keys older than 14 days  | Start with new keys and warn that an earlier attempt may have left a rack |
@@ -138,8 +145,8 @@ secret.
 | ----- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | 1     | Add an idempotency index to every Gorp table                | `gorp`                                                                                                                                                                                                                                                                                                                                              | -             |
 | 2     | Send per-call params from C++ and Python unary clients      | `freighter/cpp`, `freighter/py`                                                                                                                                                                                                                                                                                                                     | -             |
-| 3     | Read the idempotency key and replay keyed creates in bind   | `freighter/go`, `core/pkg/api/bind`, `core/pkg/service`, `core/cmd`, `site/docs`                                                                                                                                                                                                                                                                    | 1             |
-| 4     | Make rack and API key creates idempotent                    | `core/pkg/service/rack`, `core/pkg/service/auth/apikey`, `core/pkg/api/rack`, `core/pkg/api/auth/apikey`                                                                                                                                                                                                                                            | 3             |
+| 3     | Read the idempotency key and replay keyed creates in bind   | `core/pkg/api/bind`, `core/pkg/service`, `core/cmd`, `site/docs`                                                                                                                                                                                                                                                                                    | 1             |
+| 4     | Make rack and API key creates idempotent                    | `gorp`, `core/pkg/service/rack`, `core/pkg/service/auth/apikey`, `core/pkg/api/rack`, `core/pkg/api/auth/apikey`                                                                                                                                                                                                                                    | 3             |
 | 5     | Make data and workspace creates idempotent                  | `core/pkg/api/channel`, `core/pkg/api/ranger`, `core/pkg/api/project`, `core/pkg/api/schematic`, `core/pkg/api/lineplot`, `core/pkg/api/panel`, `core/pkg/api/log`, `core/pkg/api/table`, `core/pkg/api/view`, `core/pkg/api/icd`, `core/pkg/api/label`, `core/pkg/api/group`, `core/pkg/api/color`, `core/pkg/api/enumeration`, `core/pkg/api/arc` | 3             |
 | 6     | Make device, task, and integration creates idempotent       | `core/pkg/api/device`, `core/pkg/api/task`, `core/pkg/api/ni`, `core/pkg/api/labjack`, `core/pkg/api/ethercat`, `core/pkg/api/opcua`, `core/pkg/api/modbus`, `core/pkg/api/http`, `core/pkg/api/kafka`, `core/pkg/api/mqtt`, `core/pkg/api/sift`                                                                                                    | 3             |
 | 7     | Make secret, certificate, user, and role creates idempotent | `core/pkg/api/secret`, `core/pkg/api/certificate`, `core/pkg/api/user`, `core/pkg/api/access`                                                                                                                                                                                                                                                       | 3             |
