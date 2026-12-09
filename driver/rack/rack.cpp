@@ -131,7 +131,8 @@ spool_failure(const std::filesystem::path &dir, const x::errors::Error &err) {
 status::Health spool_lost(
     const std::filesystem::path &dir,
     const spool::Losses &lost,
-    const std::vector<spool::BadSegment> &bad
+    const std::vector<spool::BadSegment> &bad,
+    const std::uint64_t cut
 ) {
     std::string description;
     if (lost.frames > 0)
@@ -150,6 +151,9 @@ status::Health spool_lost(
             description += " " + segment.path.filename().string() + ": " +
                            sentence(segment.cause);
     }
+    if (cut > 0)
+        description += std::string(description.empty() ? "" : " ") +
+                       spool_cut(dir, cut).description;
     return {
         .variant = synnax::status::VARIANT_WARNING,
         .message = bad.empty()
@@ -404,11 +408,12 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
             .cluster = cfg.remote_info.cluster_key,
             .commit_bytes = cfg.spool_commit_size,
             .on_loss = [alert = cfg.spool_alert,
+                        spool,
                         dir = cfg.state_dir / DATA_DIR / SPOOL_DIR](
                            const spool::Losses &lost,
                            const std::vector<spool::BadSegment> &bad
                        ) {
-                auto health = spool_lost(dir, lost, bad);
+                auto health = spool_lost(dir, lost, bad, spool->cut());
                 LOG(WARNING) << health.message << ". " << health.description;
                 alert->raise(std::move(health));
             },

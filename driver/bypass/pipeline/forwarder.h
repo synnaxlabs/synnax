@@ -89,7 +89,8 @@ struct Spill {
 };
 
 /// @brief a spill segment that the forwarder cannot read yet. The forwarder backs
-/// off, so no later frame goes to the Core before the frames of that segment.
+/// off and gives the segment to the drainer, as with an outage, so later frames can
+/// reach the Core before the frames of that segment.
 inline const x::errors::Error SPILL_UNREAD("bypass.spill_unread", "");
 
 /// @brief a replayed frame that the Core refused as an overlap, so the Core holds it.
@@ -163,12 +164,6 @@ struct ForwarderConfig {
     /// what is left after it, or drops and counts it without a spool, and ends a write
     /// or close that blocks on the Core.
     x::telem::TimeSpan drain_timeout = OutageConfig{}.drain_timeout;
-    /// @brief the longest time that a frame waits in the queue for others to go to the
-    /// Core with it.
-    x::telem::TimeSpan forward_interval = OutageConfig{}.forward_interval;
-    /// @brief the bytes of queued frames that go to the Core before forward_interval
-    /// passes.
-    size_t forward_size = OutageConfig{}.forward_size;
     /// @brief the shortest time between two commits of a spill replay. Each commit
     /// syncs the read offset to the disk.
     x::telem::TimeSpan commit_interval = x::telem::SECOND;
@@ -216,21 +211,43 @@ struct ForwarderConfig {
 };
 
 /// @brief delivers a task's frames and authority changes to the Core in order, on its
-/// own thread. It opens and reopens the Core writer after a transient Core error, also
-/// when the stream of an idle writer fails, and for up to ForwarderConfig::subject_wait
-/// while the Core refuses it for its control subject. While it backs off, it stores
-/// what the Core did not take in held spool segments, and the next Core writer sends
-/// them before newer frames. When it stops, the drainer gets those segments. While
-/// the queue is full, writes go to the spool, and the forwarder sends them to the Core
-/// in their place in the queue. Without a spool, a task waits on the Core only while
-/// the queue is full and the Core writer is open, as it would on a direct Core writer.
-/// Any other Core error stops it, drops and counts what it holds, and its next write
-/// returns that error. All methods are safe to call from one task thread.
+/// own thread. While the Core writer is open, a task waits on the Core as it would on
+/// a direct Core writer when the Core would take longer than LATE to send what the
+/// queue holds. A task does not wait on a Core that takes no op for STALL. It opens and
+/// reopens the Core writer after a transient Core error, also when the stream of an
+/// idle writer fails, and for up to ForwarderConfig::subject_wait while the Core
+/// refuses it for its control subject. While it backs off, it stores what the Core did
+/// not take in held spool segments, and the next Core writer sends them before newer
+/// frames. When it stops, the drainer gets those segments. While the queue is full,
+/// writes go to the spool, and the forwarder sends them to the Core in their place in
+/// the queue. Without a spool, a task also waits on the Core while the queue is full
+/// and the Core writer is open. Any other Core error stops it, drops and counts what it
+/// holds, and its next write returns that error. All methods are safe to call from one
+/// task thread.
 class Forwarder {
     using Op = std::variant<
         x::telem::Frame,
         ::driver::pipeline::Authorities,
         std::shared_ptr<Spill>>;
+
+    /// @brief the most bytes of sent frames that wait for the task thread to reuse.
+    static constexpr size_t MAX_SPENT_BYTES = size_t{512} * 1024;
+    /// @brief how long the forwarder thread polls for an op before it sleeps. It polls
+    /// only while ops come closer together than this.
+    static constexpr std::chrono::nanoseconds SPIN = std::chrono::microseconds(50);
+    /// @brief the longest time the Core may take to send what the queue holds before a
+    /// write waits.
+    static constexpr std::chrono::nanoseconds LATE = std::chrono::milliseconds(5);
+    /// @brief how long the Core takes no op before it counts as stalled, so writes
+    /// stop waiting for it.
+    static constexpr std::chrono::nanoseconds STALL = std::chrono::milliseconds(50);
+    /// @brief how long a task shows that it lags after a write waits for the queue to
+    /// drain.
+    static constexpr std::chrono::nanoseconds PACED_LAG = std::chrono::seconds(1);
+    /// @brief the description of a lag from a write that waits for the queue to drain.
+    static constexpr auto PACED_DESCRIPTION =
+        "The Core takes frames more slowly than this task writes them, so the task "
+        "waits for the Core.";
 
     struct Entry {
         Op op;
@@ -246,8 +263,6 @@ class Forwarder {
     const std::shared_ptr<Budget> budget;
     const std::chrono::nanoseconds drop_report_interval;
     const std::chrono::nanoseconds drain_timeout;
-    const std::chrono::nanoseconds forward_interval;
-    const size_t forward_size;
     const std::chrono::nanoseconds commit_interval;
     const Warn warn;
     /// @brief the description of the warning that the queue lags.
@@ -269,9 +284,6 @@ class Forwarder {
     std::string shown_message;
     std::string shown_description;
     std::chrono::steady_clock::time_point drops_shown_at;
-    /// @brief the time until which the forwarder waits for more ops after it takes a
-    /// batch, so a steady stream of writes need not wake it.
-    std::chrono::steady_clock::time_point linger_until;
     /// @brief the held spool segment of the current outage.
     std::unique_ptr<spool::Writer> segment;
     /// @brief the held segments of past outages and spills that the Core has not
@@ -282,18 +294,20 @@ class Forwarder {
     bool claimed = false;
     /// @brief the error that kept the last frame out of the spool.
     x::errors::Error spool_err;
-    /// @brief the first failed sync or close of a spool segment, after which spooled
-    /// frames can be lost.
+    /// @brief the failed sync or close of a spool segment, after which spooled frames
+    /// can be lost. A later segment that syncs and closes clears it.
     x::errors::Error sync_err;
     /// @brief the held segment that failed the last read, and its failed reads.
     std::uint64_t unread_key = 0;
     size_t unread_count = 0;
     /// @brief true once the forwarder gives a segment to the drainer, until a Core
     /// writer opens at the first frame after it.
-    bool gap = false;
+    bool skipped = false;
     /// @brief true once the Core refuses a writer start or a replay commit as an
     /// overlap of data it holds, until the next writer opens at the open time.
     bool start_held = false;
+    /// @brief true once a sync of the current segment failed.
+    bool segment_failed = false;
 
     /// @brief the entries that the forwarder thread took from the queue and sends.
     std::deque<Entry> batch;
@@ -310,26 +324,28 @@ class Forwarder {
     /// thread then allocates and frees its frames, and it alone counts the references
     /// to the series buffers it shares with its caller.
     std::vector<Entry> spent;
-    /// @brief the bytes that spent holds, at most twice forward_size.
+    /// @brief the bytes that spent holds, at most MAX_SPENT_BYTES.
     size_t spent_bytes = 0;
     /// @brief the bytes that queue and batch hold, which budget also counts. Changed
     /// only under mu, except that the forwarder thread subtracts each op it sends.
     std::atomic<size_t> queue_bytes = 0;
+    /// @brief the ops that queue and batch hold, which change with queue_bytes.
+    std::atomic<size_t> queue_ops = 0;
+    /// @brief the ops at the front of the queue that came while the Core was
+    /// unreachable. Their bytes stay stranded in the budget until they are sent, and
+    /// writes do not wait for them to drain.
+    std::atomic<size_t> backlog_ops = 0;
+    /// @brief the bytes of the backlog ops.
+    std::atomic<size_t> backlog_bytes = 0;
+    /// @brief the ops at the front of the queue that writes do not wait for: the
+    /// backlog, and the ops that queue behind it until it drains.
+    std::atomic<size_t> unpaced_ops = 0;
     /// @brief true once a write does not fit in the budget, until report() reads it.
     std::atomic<bool> waited = false;
-    /// @brief true while the forwarder thread waits for an op with no time limit.
+    /// @brief true while the forwarder thread waits for an op.
     bool idle = false;
-    /// @brief true while the forwarder thread waits for more ops until a time.
-    bool waiting = false;
-    /// @brief true while a spooled backoff waits for ops. Its deadline comes from the
-    /// first frame, so that frame wakes it.
+    /// @brief true while a spooled backoff waits for an op, so the first op wakes it.
     bool spool_waiting = false;
-    /// @brief the bytes that queue holds, without batch.
-    size_t pending_bytes = 0;
-    /// @brief when the oldest op in queue came.
-    std::chrono::steady_clock::time_point first_queued;
-    /// @brief true while queue holds an authority change, which goes at once.
-    bool urgent = false;
     /// @brief the Spill at the end of the queue, which takes the writes while the
     /// queue is full. Null when writes go to the queue.
     std::shared_ptr<Spill> spill;
@@ -347,6 +363,27 @@ class Forwarder {
     std::atomic<bool> reachable = false;
     /// @brief true once interrupt() ends the writes that wait for space.
     std::atomic<bool> interrupted = false;
+    /// @brief true while a write waits for the queue to drain below LATE.
+    std::atomic<bool> pacing = false;
+    /// @brief the steady clock time at which a write last waited for the queue to
+    /// drain, in nanoseconds.
+    std::atomic<int64_t> paced_at{std::numeric_limits<int64_t>::min() / 2};
+    /// @brief signals a write that waits for the queue to drain. Used with mu.
+    std::condition_variable paced;
+    /// @brief the steady clock time of the last op the Core took, in nanoseconds.
+    std::atomic<int64_t> progressed{0};
+    /// @brief the steady clock time at which the op in flight started, in nanoseconds,
+    /// or 0 when none is in flight.
+    std::atomic<int64_t> sending_since{0};
+    /// @brief the average time the Core takes to send one op, in nanoseconds.
+    std::atomic<int64_t> op_cost{0};
+    /// @brief how many ops op_cost averages over, about, so one slow op moves it
+    /// little.
+    static constexpr int64_t COST_WEIGHT = 64;
+    /// @brief the time between the last two ops that entered the queue, in nanoseconds.
+    std::atomic<int64_t> gap{std::numeric_limits<int64_t>::max()};
+    /// @brief when the last op entered the queue. Changed only under mu.
+    std::chrono::steady_clock::time_point last_queued;
     Drops drops;
     /// @brief drops.total(), which report() reads without mu.
     std::atomic<size_t> dropped_total = 0;
@@ -389,18 +426,24 @@ class Forwarder {
     }
 
     /// @brief queues entry, whose bytes the budget holds. Requires mu. Returns true
-    /// when the forwarder thread must wake for it: it waits with no time limit, the
-    /// queue just passed forward_size, or a spooled backoff waits for its first frame.
+    /// when the forwarder thread waits for an op and must wake for it, or a spooled
+    /// backoff waits for its first frame.
     bool push_locked(Entry &&entry) {
         const bool first = this->queue.empty();
-        if (first) this->first_queued = std::chrono::steady_clock::now();
-        const bool below = this->pending_bytes < this->forward_size;
-        if (!this->reachable) this->budget->strand(entry.bytes);
-        this->pending_bytes += entry.bytes;
+        const auto now = std::chrono::steady_clock::now();
+        this->gap.store((now - this->last_queued).count(), std::memory_order_relaxed);
+        this->last_queued = now;
+        if (!this->reachable) {
+            this->budget->strand(entry.bytes);
+            this->backlog_ops.fetch_add(1, std::memory_order_relaxed);
+            this->backlog_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
+        }
+        if (!this->reachable || this->unpaced_ops.load(std::memory_order_relaxed) > 0)
+            this->unpaced_ops.fetch_add(1, std::memory_order_relaxed);
         this->queue_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
+        this->queue_ops.fetch_add(1, std::memory_order_relaxed);
         this->queue.push_back(std::move(entry));
-        return this->idle || (this->spool_waiting && first) ||
-               (this->waiting && below && this->pending_bytes >= this->forward_size);
+        return this->idle || (this->spool_waiting && first);
     }
 
     [[nodiscard]] std::chrono::steady_clock::time_point deadline() const {
@@ -452,11 +495,17 @@ class Forwarder {
         if (!this->warn) return;
         const auto bytes = this->budget->used();
         const auto queued = this->queue_bytes.load(std::memory_order_relaxed);
-        if (queued == 0 || bytes * 4 < this->budget->size())
+        // A pace lags only while the queue holds ops, so it clears once the queue
+        // empties.
+        const auto paced = queued > 0 &&
+                           std::chrono::steady_clock::now().time_since_epoch().count() -
+                                   this->paced_at.load(std::memory_order_relaxed) <
+                               PACED_LAG.count();
+        if (!paced && (queued == 0 || bytes * 4 < this->budget->size()))
             this->lagging = false;
         else if (
-            bytes * 2 >= this->budget->size() &&
-            (queued * 4 >= bytes || this->waited.exchange(false))
+            paced || (bytes * 2 >= this->budget->size() &&
+                      (queued * 4 >= bytes || this->waited.exchange(false)))
         )
             this->lagging = true;
         if (this->dropped_total.load(std::memory_order_relaxed) > 0) {
@@ -469,7 +518,7 @@ class Forwarder {
         if (this->sync_err) {
             this->show(
                 "Failed to store spooled frames",
-                "Frames from the Core outage can be lost. " + this->sync_err.message()
+                "Frames from the Core outage can be lost. " + this->sync_err.data()
             );
             return;
         }
@@ -477,7 +526,10 @@ class Forwarder {
             this->show("", "");
             return;
         }
-        this->show("Falling behind the Core", this->lag_description);
+        this->show(
+            "Falling behind the Core",
+            paced ? PACED_DESCRIPTION : this->lag_description
+        );
     }
 
     /// @brief leaves the final drop count on the task status, which shows it in the
@@ -492,44 +544,27 @@ class Forwarder {
     }
 
     /// @brief waits for ops and moves all of them into batch, so the forwarder thread
-    /// sends them without the lock. It waits up to forward_interval for more ops, but
-    /// takes an authority change, forward_size bytes, or a closing queue at once.
+    /// sends them without the lock. Ops that come during a send go in the next batch.
     /// Returns false once the Core writer's stream ends, once closing leaves no op, or
     /// once the drain timeout passes.
     bool take() {
+        if (this->gap.load(std::memory_order_relaxed) < SPIN.count()) {
+            const auto until = std::chrono::steady_clock::now() + SPIN;
+            while (this->queue_bytes.load(std::memory_order_relaxed) == 0 &&
+                   std::chrono::steady_clock::now() < until)
+                std::this_thread::yield();
+        }
         std::unique_lock lock(this->mu);
-        const auto ready = [this] {
-            return this->closing || this->lost || this->urgent ||
-                   this->pending_bytes >= this->forward_size;
-        };
-        bool lingered = false;
-        while (!ready()) {
-            const auto now = std::chrono::steady_clock::now();
-            if (!this->queue.empty()) {
-                const auto due = this->first_queued + this->forward_interval;
-                if (lingered || now >= due) break;
-                this->waiting = true;
-                this->cv.wait_until(lock, due, ready);
-                this->waiting = false;
-                continue;
-            }
-            if (now < this->linger_until) {
-                this->waiting = true;
-                this->cv.wait_until(lock, this->linger_until, ready);
-                this->waiting = false;
-                lingered = true;
-                continue;
-            }
-            lingered = false;
+        if (this->queue.empty() && !this->closing && !this->lost) {
+            if (this->pacing) this->paced.notify_all();
             this->idle = true;
-            this->cv.wait(lock, [&] { return ready() || !this->queue.empty(); });
+            this->cv.wait(lock, [this] {
+                return this->closing || this->lost || !this->queue.empty();
+            });
             this->idle = false;
         }
-        this->linger_until = std::chrono::steady_clock::now() + this->forward_interval;
         if (this->lost || this->queue.empty() || this->expired()) return false;
         this->batch.swap(this->queue);
-        this->pending_bytes = 0;
-        this->urgent = false;
         return true;
     }
 
@@ -557,17 +592,18 @@ class Forwarder {
         this->batch.clear();
     }
 
-    /// @brief moves the bytes of the queue in or out of the stranded bytes of the
-    /// budget, which wakes a write that waits for space. Requires mu.
+    /// @brief marks the queue as backlog once the Core is lost, which strands its
+    /// bytes in the budget and wakes a write that waits. Requires mu.
     void set_reachable(const bool value) {
         this->reachable = value;
+        if (value) return;
         const auto bytes = this->queue_bytes.load();
-        if (value)
-            this->budget->unstrand(bytes);
-        else {
-            this->budget->strand(bytes);
-            this->budget->wake();
-        }
+        this->budget->strand(bytes - this->backlog_bytes.load());
+        this->backlog_bytes = bytes;
+        this->backlog_ops = this->queue_ops.load();
+        this->unpaced_ops = this->queue_ops.load();
+        this->paced.notify_all();
+        this->budget->wake();
     }
 
     /// @brief stores fr in the segment of the outage, and starts one when there is
@@ -619,6 +655,20 @@ class Forwarder {
         return kept;
     }
 
+    /// @brief takes entry, which leaves batch, out of the counts of the queue and of
+    /// the backlog.
+    void unqueue(const Entry &entry) {
+        this->queue_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
+        this->queue_ops.fetch_sub(1, std::memory_order_relaxed);
+        if (this->unpaced_ops.load(std::memory_order_relaxed) > 0)
+            this->unpaced_ops.fetch_sub(1, std::memory_order_relaxed);
+        if (this->backlog_ops.load(std::memory_order_relaxed) > 0) {
+            this->backlog_ops.fetch_sub(1, std::memory_order_relaxed);
+            this->backlog_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
+            this->budget->unstrand(entry.bytes);
+        }
+    }
+
     /// @brief stores the frames of batch in the spool, drops and counts the ones it
     /// does not take, and adds the segments of its spills and its authority changes to
     /// the outage in order.
@@ -652,8 +702,7 @@ class Forwarder {
                     std::get<::driver::pipeline::Authorities>(entry.op)
                 );
             }
-            this->queue_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
-            if (!this->reachable) this->budget->unstrand(entry.bytes);
+            this->unqueue(entry);
             this->budget->release(entry.bytes);
         }
         this->batch.clear();
@@ -666,17 +715,22 @@ class Forwarder {
     /// @brief closes the segment of the outage, and keeps its keys in outage.
     void close_segment() {
         if (this->segment == nullptr) return;
-        if (const auto err = this->segment->close()) this->failed_sync(err);
+        if (const auto err = this->segment->close())
+            this->failed_sync(err);
+        else if (!this->segment_failed)
+            this->sync_err = x::errors::NIL;
         this->hold(this->segment->segments());
         this->segment = nullptr;
+        this->segment_failed = false;
     }
 
     /// @brief logs the first failed sync or close of the spool segment, and shows it on
     /// the task status.
     void failed_sync(const x::errors::Error &err) {
-        if (this->sync_err) return;
+        if (this->segment_failed) return;
         LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                      << " failed to sync its spool segment: " << err;
+        this->segment_failed = true;
         this->sync_err = err;
     }
 
@@ -722,11 +776,15 @@ class Forwarder {
         if (this->outage.empty()) return;
         {
             std::lock_guard lock(this->mu);
+            // The replay is backlog, so writes do not wait for it.
+            const auto ops = this->outage.size();
             while (!this->outage.empty()) {
                 this->queue.emplace_front(std::move(this->outage.back()), 0);
                 this->outage.pop_back();
             }
-            this->urgent = true;
+            this->queue_ops.fetch_add(ops, std::memory_order_relaxed);
+            this->backlog_ops.fetch_add(ops, std::memory_order_relaxed);
+            this->unpaced_ops.fetch_add(ops, std::memory_order_relaxed);
         }
         this->cv.notify_all();
     }
@@ -754,8 +812,6 @@ class Forwarder {
             {
                 std::lock_guard lock(this->mu);
                 this->batch.swap(this->queue);
-                this->pending_bytes = 0;
-                this->urgent = false;
             }
             this->spool_batch();
             this->end_segment();
@@ -766,8 +822,8 @@ class Forwarder {
     /// @brief why wait_batch returned.
     enum class Woke { TIME, STOP, RETRY };
 
-    /// @brief waits until until, a stop, a retry, or, when spooled, a batch of ops,
-    /// which it moves into batch.
+    /// @brief waits until until, a stop, a retry, or, when spooled, an op. When
+    /// spooled, it moves the queue into batch.
     Woke
     wait_batch(const std::chrono::steady_clock::time_point until, const bool spooled) {
         std::unique_lock lock(this->mu);
@@ -781,31 +837,13 @@ class Forwarder {
                 std::chrono::steady_clock::now() +
                     this->segment->sync_interval().chrono()
             );
-        const auto woken = [this, spooled] {
-            return this->closing || this->retrying ||
-                   (spooled &&
-                    (this->urgent || this->pending_bytes >= this->forward_size));
-        };
-        this->waiting = spooled;
         this->spool_waiting = spooled;
-        while (!woken()) {
-            const bool queued = !this->queue.empty();
-            auto at = wake;
-            if (spooled && queued)
-                at = std::min(at, this->first_queued + this->forward_interval);
-            if (std::chrono::steady_clock::now() >= at) break;
-            this->cv.wait_until(lock, at, [&] {
-                return woken() || (spooled && !queued && !this->queue.empty());
-            });
-        }
-        this->waiting = false;
+        this->cv.wait_until(lock, wake, [this, spooled] {
+            return this->closing || this->retrying || (spooled && !this->queue.empty());
+        });
         this->spool_waiting = false;
         if (this->closing) return Woke::STOP;
-        if (spooled) {
-            this->batch.swap(this->queue);
-            this->pending_bytes = 0;
-            this->urgent = false;
-        }
+        if (spooled) this->batch.swap(this->queue);
         if (!this->retrying) return Woke::TIME;
         this->retrying = false;
         return Woke::RETRY;
@@ -825,10 +863,11 @@ class Forwarder {
                     spills.push_back(*run);
             this->dropped_total = this->drops.total();
             this->queue.clear();
-            this->pending_bytes = 0;
-            this->urgent = false;
             const auto bytes = this->queue_bytes.exchange(0);
-            if (!this->reachable) this->budget->unstrand(bytes);
+            this->queue_ops = 0;
+            this->backlog_ops = 0;
+            this->unpaced_ops = 0;
+            this->budget->unstrand(this->backlog_bytes.exchange(0));
             this->budget->release(bytes);
         }
         for (const auto &run: spills)
@@ -899,7 +938,7 @@ class Forwarder {
                 refused++;
                 // The next frame starts a new segment, so the spill takes frames
                 // again once the spool does.
-                this->close_spill_writer(run);
+                refused += this->close_spill_writer(run);
                 if (run.err) continue;
                 run.err = err;
                 LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
@@ -912,12 +951,15 @@ class Forwarder {
             run.cv.notify_all();
         }
         lock.unlock();
-        this->close_spill_writer(run);
+        if (const auto lost = this->close_spill_writer(run); lost > 0)
+            this->count_unspooled(lost);
     }
 
     /// @brief closes the held spool writer of run, if any, into run.keys.
-    void close_spill_writer(Spill &run) const {
-        if (run.writer == nullptr) return;
+    /// @returns the frames that the writer took but lost to a failed write of its
+    /// buffer.
+    size_t close_spill_writer(Spill &run) const {
+        if (run.writer == nullptr) return 0;
         if (const auto err = run.writer->close())
             LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                          << " failed to close its spill segment: " << err;
@@ -926,7 +968,9 @@ class Forwarder {
             run.writer->segments().begin(),
             run.writer->segments().end()
         );
+        const auto lost = static_cast<size_t>(run.writer->lost());
         run.writer = nullptr;
+        return lost;
     }
 
     void count_unspooled(const size_t frames) {
@@ -983,7 +1027,7 @@ class Forwarder {
                      << " gave spill segment " << key << " to the drainer after "
                      << this->unread_count << " failed reads";
         this->spool->share(key);
-        this->gap = true;
+        this->skipped = true;
         return x::errors::Error(SPILL_SHARED, message);
     }
 
@@ -1018,12 +1062,12 @@ class Forwarder {
 
     /// @brief finds the start of the next Core writer: the first timestamp of the
     /// oldest outage frame, or of a replay at the front of the queue. With neither, it
-    /// waits for the next frame if wait is true, and returns zero if not. Zero also
-    /// when the frame has no timestamp.
+    /// waits for the next frame if wait is true or a peek gives a segment to the
+    /// drainer, and returns zero if not. Zero also when the frame has no timestamp.
     /// @returns nullopt once close() begins. SPILL_UNREAD when a segment before the
     /// frame cannot be read yet. The error of segment_header.
     std::pair<std::optional<x::telem::TimeStamp>, x::errors::Error>
-    writer_start(const bool wait) {
+    writer_start(bool wait) {
         this->end_segment();
         for (auto &op: this->outage) {
             auto *run = std::get_if<std::shared_ptr<Spill>>(&op);
@@ -1031,6 +1075,9 @@ class Forwarder {
             if (auto [start, err] = this->peek((*run)->keys); start || err)
                 return {start, err};
         }
+        // A peek can give the last segment to the drainer, and the writer then starts
+        // at the next frame, so the drainer can write the segment in the gap.
+        wait = wait || this->skipped;
         if (!wait) {
             // A replay that stopped at a frame the Core holds stays in the queue.
             std::shared_ptr<Spill> run;
@@ -1047,7 +1094,7 @@ class Forwarder {
                 if (auto [start, err] = this->peek(run->keys); start || err)
                     return {start, err};
             }
-            return {x::telem::TimeStamp(0), x::errors::NIL};
+            if (!this->skipped) return {x::telem::TimeStamp(0), x::errors::NIL};
         }
         size_t next = 0;
         while (true) {
@@ -1086,8 +1133,8 @@ class Forwarder {
         }
     }
 
-    /// @brief sends the frames of run to writer in order. Once forward_size bytes and
-    /// commit_interval pass, and at the end of each segment, it commits on the Core,
+    /// @brief sends the frames of run to writer in order. Once commit_interval passes,
+    /// and at the end of each segment, it commits on the Core,
     /// then stores the read offset, so a reader of the segment starts after the frames
     /// that the Core confirmed. It removes each segment once the Core confirms all of
     /// it, and gives what is left to the drainer once the drain timeout passes. When a
@@ -1134,9 +1181,8 @@ class Forwarder {
                     }
                     unconfirmed += frame_bytes(*fr);
                     frames++;
-                    if (!marked && (unconfirmed < this->forward_size ||
-                                    std::chrono::steady_clock::now() - committed_at <
-                                        this->commit_interval))
+                    if (!marked && std::chrono::steady_clock::now() - committed_at <
+                                       this->commit_interval)
                         continue;
                 }
                 if (const auto c_err = writer.commit()) {
@@ -1280,14 +1326,42 @@ class Forwarder {
     x::errors::Error send(::driver::pipeline::Writer &writer, size_t &stale) {
         while (!this->batch.empty() && !this->expired()) {
             const auto &op = this->batch.front().op;
-            if (auto err = this->apply(writer, op)) return err;
+            // A replay sends many frames as one op, so its time is not the cost of
+            // one op.
+            const bool replay = std::holds_alternative<std::shared_ptr<Spill>>(op);
+            const auto start = std::chrono::steady_clock::now();
+            if (!replay)
+                this->sending_since.store(
+                    start.time_since_epoch().count(),
+                    std::memory_order_relaxed
+                );
+            const auto err = this->apply(writer, op);
+            this->sending_since.store(0, std::memory_order_relaxed);
+            if (err) return err;
+            const auto end = std::chrono::steady_clock::now();
+            this->progressed.store(
+                end.time_since_epoch().count(),
+                std::memory_order_relaxed
+            );
+            if (!replay) {
+                const auto cost = this->op_cost.load(std::memory_order_relaxed);
+                const auto took = (end - start).count();
+                this->op_cost.store(
+                    cost == 0 ? took : cost + (took - cost) / COST_WEIGHT,
+                    std::memory_order_relaxed
+                );
+            }
             if (stale > 0 &&
                 std::holds_alternative<::driver::pipeline::Authorities>(op)) {
                 stale--;
                 if (stale == 0 && this->on_open) this->on_open();
             }
             auto &entry = this->batch.front();
-            this->queue_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
+            this->unqueue(entry);
+            if (this->pacing.load(std::memory_order_relaxed) && !this->late()) {
+                { std::lock_guard lock(this->mu); }
+                this->paced.notify_all();
+            }
             this->budget->release(entry.bytes);
             if (std::holds_alternative<x::telem::Frame>(entry.op))
                 this->sent.push_back(std::move(entry));
@@ -1297,14 +1371,53 @@ class Forwarder {
         return x::errors::NIL;
     }
 
-    /// @brief moves sent frames into spent while it holds at most twice forward_size
-    /// bytes, and destroys the rest.
+    /// @brief returns true when the Core would take longer than LATE to send the ops
+    /// that the queue holds past its unpaced ops. Before the Core sends its first op,
+    /// the time the op in flight has taken stands in for the average.
+    [[nodiscard]] bool late() const {
+        auto cost = this->op_cost.load(std::memory_order_relaxed);
+        if (const auto since = this->sending_since.load(std::memory_order_relaxed);
+            cost == 0 && since != 0)
+            cost = std::chrono::steady_clock::now().time_since_epoch().count() - since;
+        const auto ops = static_cast<int64_t>(
+            this->queue_ops.load(std::memory_order_relaxed) -
+            this->unpaced_ops.load(std::memory_order_relaxed)
+        );
+        return ops * cost > LATE.count();
+    }
+
+    /// @brief waits while the queue is late, as a write to a direct Core writer waits
+    /// for the Core. It does not wait once the Core takes no op for STALL, loses the
+    /// writer, or interrupt() runs.
+    void wait_for_pace() {
+        if (!this->late()) return;
+        std::unique_lock lock(this->mu);
+        this->pacing = true;
+        x::defer::defer done([this] { this->pacing = false; });
+        while (this->late() && this->reachable && !this->interrupted &&
+               !this->closing && !this->err) {
+            const auto last = std::chrono::steady_clock::time_point(
+                std::chrono::steady_clock::duration(
+                    this->progressed.load(std::memory_order_relaxed)
+                )
+            );
+            if (std::chrono::steady_clock::now() - last >= STALL) return;
+            this->paced_at.store(
+                std::chrono::steady_clock::now().time_since_epoch().count(),
+                std::memory_order_relaxed
+            );
+            this->paced.wait_until(lock, last + STALL);
+        }
+    }
+
+    /// @brief moves sent frames into spent while it holds at most MAX_SPENT_BYTES, and
+    /// destroys the rest.
     void recycle() {
         if (this->sent.empty()) return;
         {
             std::lock_guard lock(this->mu);
             for (auto &entry: this->sent) {
-                if (this->spent_bytes + entry.bytes > 2 * this->forward_size) break;
+                if (this->spent_bytes + entry.bytes > MAX_SPENT_BYTES) break;
                 this->spent_bytes += entry.bytes;
                 this->spent.push_back(std::move(entry));
             }
@@ -1355,7 +1468,7 @@ class Forwarder {
             // next frame, so the drainer can write the segment in the gap.
             if (this->spool != nullptr) {
                 this->claim();
-                const auto [start, err] = this->writer_start(this->gap);
+                const auto [start, err] = this->writer_start(this->skipped);
                 if (err) {
                     if (this->wait(err)) continue;
                     return;
@@ -1406,9 +1519,10 @@ class Forwarder {
                 this->retrying = false;
                 this->set_reachable(true);
             }
-            this->gap = false;
+            this->skipped = false;
             this->end_segment();
             this->replay_outage();
+            this->report();
             // The writer opens with the authorities sent so far, so it is current only
             // once it sends the changes queued before the open.
             size_t stale = this->queued_authorities();
@@ -1470,8 +1584,6 @@ public:
         budget(cfg.budget),
         drop_report_interval(cfg.drop_report_interval.chrono()),
         drain_timeout(cfg.drain_timeout.chrono()),
-        forward_interval(cfg.forward_interval.chrono()),
-        forward_size(cfg.forward_size),
         commit_interval(cfg.commit_interval.chrono()),
         warn(cfg.warn),
         lag_description(
@@ -1535,6 +1647,7 @@ public:
     /// @brief queues fr as write(x::telem::Frame &) does, but leaves fr empty once it
     /// takes it.
     x::errors::Error write_frame(x::telem::Frame &fr) {
+        this->wait_for_pace();
         const auto bytes = frame_bytes(fr);
         while (true) {
             std::shared_ptr<Spill> run;
@@ -1616,6 +1729,8 @@ public:
     void interrupt() {
         this->interrupted = true;
         this->budget->wake();
+        { std::lock_guard lock(this->mu); }
+        this->paced.notify_all();
         std::shared_ptr<Spill> run;
         {
             std::lock_guard lock(this->mu);
@@ -1670,8 +1785,7 @@ public:
             if (this->err) return this->err;
             this->budget->reserve(entry.bytes, true);
             ended = std::exchange(this->spill, nullptr);
-            this->urgent = true;
-            wake = this->push_locked(std::move(entry)) || this->waiting;
+            wake = this->push_locked(std::move(entry));
         }
         if (wake) this->cv.notify_one();
         // The caller changes the authority after this returns.

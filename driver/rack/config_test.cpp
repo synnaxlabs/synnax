@@ -792,7 +792,8 @@ TEST(SpoolLostTest, DescribesLossesAndSetAsideSegments) {
         "/data/spool",
         {.frames = 3, .segments = 1},
         {{.path = "/data/spool/4.seg.bad",
-          .cause = x::errors::Error(spool::CORRUPT, "frame is not valid")}}
+          .cause = x::errors::Error(spool::CORRUPT, "frame is not valid")}},
+        0
     );
     EXPECT_EQ(health.message, "Set aside 1 spool segments");
     EXPECT_EQ(
@@ -801,6 +802,19 @@ TEST(SpoolLostTest, DescribesLossesAndSetAsideSegments) {
         "their times. The Driver deleted 1 spool segments of another cluster. The "
         "Driver kept the segments that failed their checks in /data/spool: 4.seg.bad: "
         "frame is not valid."
+    );
+}
+
+/// @brief it should keep the bytes that the spool cut from damaged segments in the
+/// warning of a later loss, which replaces the warning of the cut.
+TEST(SpoolLostTest, KeepsTheCutBytes) {
+    const auto health = spool_lost("/data/spool", {.frames = 2}, {}, 40);
+    EXPECT_EQ(health.message, "Dropped spooled frames");
+    EXPECT_EQ(
+        health.description,
+        "The Core refused 2 spooled frames, most often because it had stored data at "
+        "their times. " +
+            spool_cut("/data/spool", 40).description
     );
 }
 
@@ -988,8 +1002,6 @@ TEST_F(RackConfigTest, OutageConfigDefaults) {
     ASSERT_EQ(cfg.outage.drop_report_interval, 5 * x::telem::SECOND);
     ASSERT_EQ(cfg.outage.reopen_interval, x::telem::SECOND);
     ASSERT_EQ(cfg.outage.max_reopen_interval, x::telem::MINUTE);
-    ASSERT_EQ(cfg.outage.forward_interval, 2 * x::telem::MILLISECOND);
-    ASSERT_EQ(cfg.outage.forward_size, size_t{256} * 1024);
     ASSERT_EQ(cfg.outage.spill_size, size_t{64} * 1024 * 1024);
 }
 
@@ -1003,8 +1015,6 @@ TEST_F(RackConfigTest, LoadOutageConfigFromFile) {
         "drop_report_interval": 3,
         "reopen_interval": 0.5,
         "max_reopen_interval": 30,
-        "forward_interval": 0.005,
-        "forward_size": 65536,
         "spill_size": 1048576
     }})";
     config_file.close();
@@ -1019,8 +1029,6 @@ TEST_F(RackConfigTest, LoadOutageConfigFromFile) {
     ASSERT_EQ(cfg.outage.drop_report_interval, 3 * x::telem::SECOND);
     ASSERT_EQ(cfg.outage.reopen_interval, 500 * x::telem::MILLISECOND);
     ASSERT_EQ(cfg.outage.max_reopen_interval, 30 * x::telem::SECOND);
-    ASSERT_EQ(cfg.outage.forward_interval, 5 * x::telem::MILLISECOND);
-    ASSERT_EQ(cfg.outage.forward_size, 65536);
     ASSERT_EQ(cfg.outage.spill_size, 1048576);
 }
 
@@ -1048,8 +1056,6 @@ TEST_F(RackConfigTest, LoadOutageConfigFromEnvironmentVariables) {
     x::env::set("SYNNAX_DRIVER_DROP_REPORT_INTERVAL", "2");
     x::env::set("SYNNAX_DRIVER_REOPEN_INTERVAL", "4");
     x::env::set("SYNNAX_DRIVER_MAX_REOPEN_INTERVAL", "120");
-    x::env::set("SYNNAX_DRIVER_FORWARD_INTERVAL", "0.01");
-    x::env::set("SYNNAX_DRIVER_FORWARD_SIZE", "4096");
     x::env::set("SYNNAX_DRIVER_SPILL_SIZE", "8192");
     x::defer::defer unset_env([] {
         x::env::unset("SYNNAX_DRIVER_QUEUE_SIZE");
@@ -1057,8 +1063,6 @@ TEST_F(RackConfigTest, LoadOutageConfigFromEnvironmentVariables) {
         x::env::unset("SYNNAX_DRIVER_DROP_REPORT_INTERVAL");
         x::env::unset("SYNNAX_DRIVER_REOPEN_INTERVAL");
         x::env::unset("SYNNAX_DRIVER_MAX_REOPEN_INTERVAL");
-        x::env::unset("SYNNAX_DRIVER_FORWARD_INTERVAL");
-        x::env::unset("SYNNAX_DRIVER_FORWARD_SIZE");
         x::env::unset("SYNNAX_DRIVER_SPILL_SIZE");
     });
     const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
@@ -1067,20 +1071,18 @@ TEST_F(RackConfigTest, LoadOutageConfigFromEnvironmentVariables) {
     ASSERT_EQ(cfg.outage.drop_report_interval, 2 * x::telem::SECOND);
     ASSERT_EQ(cfg.outage.reopen_interval, 4 * x::telem::SECOND);
     ASSERT_EQ(cfg.outage.max_reopen_interval, 2 * x::telem::MINUTE);
-    ASSERT_EQ(cfg.outage.forward_interval, 10 * x::telem::MILLISECOND);
-    ASSERT_EQ(cfg.outage.forward_size, 4096);
     ASSERT_EQ(cfg.outage.spill_size, 8192);
 }
 
 /// @brief it should read an outage interval as text and reject one out of range.
 TEST_F(RackConfigTest, OutageIntervalsAsTextOrOutOfRange) {
-    x::env::set("SYNNAX_DRIVER_FORWARD_INTERVAL", "5ms");
+    x::env::set("SYNNAX_DRIVER_REOPEN_INTERVAL", "500ms");
     x::defer::defer unset_env([] {
-        x::env::unset("SYNNAX_DRIVER_FORWARD_INTERVAL");
+        x::env::unset("SYNNAX_DRIVER_REOPEN_INTERVAL");
         x::env::unset("SYNNAX_DRIVER_DRAIN_TIMEOUT");
     });
     const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
-    ASSERT_EQ(cfg.outage.forward_interval, 5 * x::telem::MILLISECOND);
+    ASSERT_EQ(cfg.outage.reopen_interval, 500 * x::telem::MILLISECOND);
     x::env::set("SYNNAX_DRIVER_DRAIN_TIMEOUT", "inf");
     ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
 }

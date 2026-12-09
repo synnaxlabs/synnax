@@ -150,8 +150,6 @@ SYNNAX_DRIVER_DRAIN_TIMEOUT=5
 SYNNAX_DRIVER_DROP_REPORT_INTERVAL=5
 SYNNAX_DRIVER_REOPEN_INTERVAL=1
 SYNNAX_DRIVER_MAX_REOPEN_INTERVAL=60
-SYNNAX_DRIVER_FORWARD_INTERVAL=0.002
-SYNNAX_DRIVER_FORWARD_SIZE=262144
 SYNNAX_DRIVER_SPOOL_SIZE=10GB
 SYNNAX_DRIVER_SPOOL_MIN_FREE=1GB
 SYNNAX_DRIVER_SPOOL_SEGMENT_SIZE=1GiB
@@ -223,8 +221,6 @@ The file cannot hold comments.
     "drop_report_interval": 5,
     "reopen_interval": 1,
     "max_reopen_interval": 60,
-    "forward_interval": 0.002,
-    "forward_size": 262144,
     "spill_size": 67108864,
     "spool_size": "10GB",
     "spool_min_free": "1GB",
@@ -446,7 +442,9 @@ names.
   for all tasks together. When it is full, new frames go to the spool on the disk, and
   reach the Core in order after the frames before them. Without a spool, tasks wait for
   the Core while it is reachable, and drop new frames and show the count on their status
-  while it is unreachable. In the configuration file, it goes in `outage`.
+  while it is unreachable. A task also waits while the Core still takes its frames but
+  would take more than 5 ms to send the ones queued since the Core was last reached. In
+  the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="drain_timeout" default="5">
@@ -468,16 +466,6 @@ names.
 <Field.Item name="max_reopen_interval" default="60">
   The largest number of seconds that a task waits between two tries to reach an
   unreachable Core. In the configuration file, it goes in `outage`.
-</Field.Item>
-
-<Field.Item name="forward_interval" default="0.002">
-  The largest number of seconds that a frame waits for other frames of its task, so that
-  they go to the Core together. In the configuration file, it goes in `outage`.
-</Field.Item>
-
-<Field.Item name="forward_size" default="262144">
-  The number of bytes of waiting frames of a task that go to the Core before
-  `forward_interval` passes. In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="spill_size" default="67108864">
