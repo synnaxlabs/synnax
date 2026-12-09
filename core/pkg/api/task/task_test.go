@@ -32,6 +32,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -372,10 +373,41 @@ var _ = Describe("Create", func() {
 		}
 
 		It("Should return the same task for a retry", func(ctx SpecContext) {
-			MustSucceed(send(ctx, "Created"))
+			first := MustSucceed(send(ctx, "Created"))
 			second := MustSucceed(send(ctx, "Created"))
 			Expect(second.Tasks).To(HaveLen(1))
 			Expect(second.Tasks[0].Key).To(Equal(t.Key))
+			Expect(first.Tasks[0].Status).ToNot(BeNil())
+			Expect(second.Tasks[0].Status).ToNot(BeNil())
+			Expect(second.Tasks[0].Status.Key).To(Equal(first.Tasks[0].Status.Key))
+			Expect(second.Tasks[0].Status.Variant).
+				To(Equal(first.Tasks[0].Status.Variant))
+			Expect(second.Tasks[0].Status.Message).
+				To(Equal(first.Tasks[0].Status.Message))
+		})
+
+		It("Should send no broadcast for a retry", func(ctx SpecContext) {
+			MustSucceed(send(ctx, "Created"))
+			rec := &Recorder[task.Key, task.Action]{}
+			DeferCleanup(svc.Task.OnAction(rec.Record))
+			MustSucceed(send(ctx, "Created"))
+			Expect(rec.Snapshot()).To(BeEmpty())
+		})
+
+		It("Should return a not found error for a deleted task", func(ctx SpecContext) {
+			MustSucceed(send(ctx, "Created"))
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Task.NewWriter(tx).Delete(ctx, t.Key, false)
+			})).To(Succeed())
+			Expect(send(ctx, "Created")).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should deny a retry without retrieve on the task", func(ctx SpecContext) {
+			u = createUser(ctx)
+			grantAll(ctx, u, createNeeds(t)...)
+			MustSucceed(send(ctx, "Created"))
+			Expect(send(ctx, "Created")).Error().
+				To(Denied(u, access.ActionRetrieve, t.ResourceID()))
 		})
 
 		It("Should return a mismatch for another request", func(ctx SpecContext) {

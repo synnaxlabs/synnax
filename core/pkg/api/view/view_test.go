@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/service/view"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -63,8 +64,9 @@ func retrieveView(ctx SpecContext, key view.Key) view.View {
 var _ = Describe("Create", func() {
 	Describe("With an idempotency key", func() {
 		var (
-			u   user.User
-			key string
+			u       user.User
+			key     string
+			viewKey uuid.UUID
 		)
 		BeforeEach(func(ctx SpecContext) {
 			u = CreateUser(ctx, db, svc)
@@ -72,6 +74,7 @@ var _ = Describe("Create", func() {
 			grantOn(ctx, u.ResourceID(), access.ActionCreate, views)
 			grantOn(ctx, u.ResourceID(), access.ActionRetrieve, views)
 			key = uuid.New().String()
+			viewKey = uuid.New()
 		})
 		send := func(ctx context.Context, name string) (apiview.CreateResponse, error) {
 			return create(KeyedCtx(AuthedCtx(ctx, u), key), apiview.CreateRequest{
@@ -79,7 +82,7 @@ var _ = Describe("Create", func() {
 					Name:   name,
 					Sort:   view.RangeSortNewest,
 					Layout: view.RangeLayoutTree,
-				}}.WithKey(uuid.New())},
+				}}.WithKey(viewKey)},
 			})
 		}
 
@@ -88,6 +91,37 @@ var _ = Describe("Create", func() {
 			second := MustSucceed(send(ctx, key))
 			Expect(second.Views).To(HaveLen(1))
 			Expect(second.Views[0].GorpKey()).To(Equal(first.Views[0].GorpKey()))
+		})
+
+		It("Should send no broadcast for a retry", func(ctx SpecContext) {
+			MustSucceed(send(ctx, key))
+			rec := &Recorder[view.Key, view.Action]{}
+			DeferCleanup(svc.View.Actions().OnChange(rec.Record))
+			MustSucceed(send(ctx, key))
+			Expect(rec.Snapshot()).To(BeEmpty())
+		})
+
+		It("Should return a not found error for a deleted view", func(
+			ctx SpecContext,
+		) {
+			first := MustSucceed(send(ctx, key))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.View.NewWriter(tx).Delete(ctx, first.Views[0].GorpKey())
+			})).To(Succeed())
+			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should deny a retry without retrieve on the view", func(
+			ctx SpecContext,
+		) {
+			u = CreateUser(ctx, db, svc)
+			grantOn(ctx, u.ResourceID(), access.ActionCreate, resource.ID{
+				Type: resource.TypeView,
+			})
+			first := MustSucceed(send(ctx, key))
+			Expect(send(ctx, key)).Error().To(
+				Denied(u, access.ActionRetrieve, first.Views[0].ResourceID()),
+			)
 		})
 
 		It("Should return a mismatch for another request", func(ctx SpecContext) {

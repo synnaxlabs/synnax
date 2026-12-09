@@ -143,15 +143,18 @@ var _ = Describe("Service", func() {
 				}
 				grantWrites(ctx, svc.Rack.EmbeddedKey)
 				grantRetrieve(ctx)
-				req := apidevice.CreateRequest{Devices: []device.Device{{
-					Rack:         svc.Rack.EmbeddedKey,
-					Name:         "Module",
-					Serial:       new(uuid.New().String()),
-					ResourceName: uuid.New().String(),
-					Model:        "PXI-6255",
-				}}}
-				res := MustSucceed(create(keyed(ctx), req))
-				again := MustSucceed(create(keyed(ctx), req))
+				serial, resourceName := uuid.New().String(), uuid.New().String()
+				req := func() apidevice.CreateRequest {
+					return apidevice.CreateRequest{Devices: []device.Device{{
+						Rack:         svc.Rack.EmbeddedKey,
+						Name:         "Module",
+						Serial:       new(serial),
+						ResourceName: resourceName,
+						Model:        "PXI-6255",
+					}}}
+				}
+				res := MustSucceed(create(keyed(ctx), req()))
+				again := MustSucceed(create(keyed(ctx), req()))
 				Expect(again.Devices[0].Key).To(Equal(res.Devices[0].Key))
 				Expect(create(keyed(ctx), apidevice.CreateRequest{})).Error().
 					To(MatchError(idempotency.ErrMismatch))

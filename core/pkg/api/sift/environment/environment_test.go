@@ -402,11 +402,13 @@ var _ = Describe("Service", func() {
 				grantRetrieve(ctx)
 				e := newEnvironment()
 				e.Key = uuid.Nil()
-				req := apienvironment.CreateRequest{
-					Environments: []environment.Environment{e},
+				req := func() apienvironment.CreateRequest {
+					return apienvironment.CreateRequest{
+						Environments: []environment.Environment{e},
+					}
 				}
-				res := MustSucceed(create(keyed(ctx), req))
-				again := MustSucceed(create(keyed(ctx), req))
+				res := MustSucceed(create(keyed(ctx), req()))
+				again := MustSucceed(create(keyed(ctx), req()))
 				Expect(again.Environments[0].Key).To(Equal(res.Environments[0].Key))
 				Expect(create(keyed(ctx), apienvironment.CreateRequest{})).Error().
 					To(MatchError(idempotency.ErrMismatch))

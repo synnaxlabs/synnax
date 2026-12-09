@@ -449,9 +449,11 @@ var _ = Describe("Service", func() {
 				grantRetrieve(ctx)
 				s := newBroker()
 				s.Key = uuid.Nil()
-				req := apibroker.CreateRequest{Brokers: []broker.Broker{s}}
-				res := MustSucceed(create(keyed(ctx), req))
-				again := MustSucceed(create(keyed(ctx), req))
+				req := func() apibroker.CreateRequest {
+					return apibroker.CreateRequest{Brokers: []broker.Broker{s}}
+				}
+				res := MustSucceed(create(keyed(ctx), req()))
+				again := MustSucceed(create(keyed(ctx), req()))
 				Expect(again.Brokers[0].Key).To(Equal(res.Brokers[0].Key))
 				Expect(create(keyed(ctx), apibroker.CreateRequest{})).Error().
 					To(MatchError(idempotency.ErrMismatch))
