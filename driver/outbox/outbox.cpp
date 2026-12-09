@@ -614,17 +614,15 @@ void Outbox::run() {
             has_call = !this->calls.empty();
             if (has_call) {
                 call = this->calls.front();
+                // A replaced set needs no send, so it commits in this hold of the
+                // lock, not in a second one that a push would wait on.
                 skip = this->is_replaced(call);
+                if (skip) this->commit(call.seq);
             }
         }
         for (const auto &fn: posted)
             fn();
-        if (!has_call) continue;
-        if (skip) {
-            std::lock_guard lock(this->mu);
-            this->commit(call.seq);
-            continue;
-        }
+        if (!has_call || skip) continue;
         const auto err = this->send(call);
         if (err && !rejected(err)) {
             if (++failures == 1) {
