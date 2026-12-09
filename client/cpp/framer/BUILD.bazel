@@ -51,7 +51,7 @@ cc_binary(
         "//client/cpp:synnax",
         "//client/cpp/testutil",
         "//x/cpp/bench:latency",
-        "@google_benchmark//:benchmark_main",
+        "@google_benchmark//:benchmark",
     ],
 )
 

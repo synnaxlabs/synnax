@@ -23,6 +23,8 @@ namespace synnax::framer { namespace {
 
 /// @brief the frames that each repetition of a case writes.
 constexpr int64_t FRAMES = 2000;
+/// @brief the longest the warm-up waits for the streamer to receive a frame.
+constexpr auto WARM_UP_TIMEOUT = std::chrono::seconds(30);
 
 /// @brief a writer and a streamer on one index channel and its data channels, as the
 /// Driver opens for a read task and a control loop.
@@ -90,14 +92,27 @@ struct Rig {
     }
 
     /// @brief writes until the streamer receives a frame, since the Core starts to
-    /// send to a streamer some time after it opens.
+    /// send to a streamer some time after it opens. On a failed write or a timeout, it
+    /// closes the sending end of the streamer, so the pending read ends.
     x::errors::Error warm_up() {
         auto read = std::async(std::launch::async, [&] {
             return this->streamer.read().second;
         });
+        const auto deadline = std::chrono::steady_clock::now() + WARM_UP_TIMEOUT;
         while (read.wait_for(std::chrono::milliseconds(10)) !=
-               std::future_status::ready)
-            if (auto err = this->writer.write(this->next())) return err;
+               std::future_status::ready) {
+            auto err = this->writer.write(this->next());
+            if (!err && std::chrono::steady_clock::now() > deadline)
+                err = x::errors::Error(
+                    x::errors::UNEXPECTED,
+                    "the streamer received no frame during the warm-up"
+                );
+            if (err) {
+                this->streamer.close_send();
+                this->streamer_open = false;
+                return err;
+            }
+        }
         return read.get();
     }
 
@@ -139,7 +154,9 @@ void BM_WriteToStream(benchmark::State &state) {
 }
 
 /// @brief the time a write call takes while the writer streams frames back to back,
-/// as an acquisition loop calls it.
+/// as an acquisition loop calls it. The repetition ends at a commit, which waits for
+/// the Core to take the writes, since the Core can drop frames that the streamer does
+/// not read.
 void BM_Write(benchmark::State &state) {
     Rig rig;
     if (auto err = rig.open(static_cast<std::size_t>(state.range(0)))) {
@@ -158,7 +175,7 @@ void BM_Write(benchmark::State &state) {
             }
             latency.record(std::chrono::steady_clock::now() - start);
         }
-        if (auto err = rig.read_until(rig.last)) {
+        if (auto err = rig.writer.commit().second) {
             state.SkipWithError(err.message());
             return;
         }
