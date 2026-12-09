@@ -442,6 +442,8 @@ x::errors::Error Outbox::push(pb::Call request, Call call) {
         );
     const auto size = journal::RECORD_PREFIX_SIZE + payload.size();
     call.request = std::make_shared<const pb::Call>(std::move(request));
+    // The write thread waits only while nothing is unwritten.
+    bool wake_writer = false;
     {
         std::unique_lock lock(this->mu);
         if (this->tail.writer == nullptr || this->tail_calls >= this->cfg.segment_calls)
@@ -480,6 +482,7 @@ x::errors::Error Outbox::push(pb::Call request, Call call) {
         this->bytes += size;
         this->segments[this->tail.key] = end;
         this->unwritten_bytes += size;
+        wake_writer = this->unwritten.empty();
         this->unwritten.push_back(
             {.segment = this->tail, .payload = std::move(payload)}
         );
@@ -495,7 +498,7 @@ x::errors::Error Outbox::push(pb::Call request, Call call) {
             this->sync_cv.notify_one();
         }
     }
-    this->write_cv.notify_one();
+    if (wake_writer) this->write_cv.notify_one();
     this->cv.notify_one();
     return x::errors::NIL;
 }
