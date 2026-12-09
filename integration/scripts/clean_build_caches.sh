@@ -42,9 +42,10 @@ echo "  Current free space: $(get_free_mb)MB (target: ${MIN_FREE_MB}MB)"
 echo ""
 
 # --- Leaked Go build scratch ---
-# A go command keeps its scratch until it exits, as large as its share of the Go cache: 14
-# GB for a cold build of the Core and 26 GB for a go test of it. A killed command leaves
-# it in the temp folder until the next boot, and the cache cleanup below cannot reach it.
+# A go command keeps its scratch until it exits: 14 GB for a cold build of the Core, 26
+# GB for a go test of it. When the command runs without GOTMPDIR and is killed, the
+# scratch stays in the temp folder until the next boot, out of reach of the cache
+# cleanup below.
 echo "Leaked Go build scratch:"
 for dir in "${TMPDIR:-/tmp}"/go-build*; do
     [ -d "$dir" ] || continue
