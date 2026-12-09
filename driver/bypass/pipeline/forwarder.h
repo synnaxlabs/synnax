@@ -265,6 +265,9 @@ class Forwarder {
     /// @brief how many ops in a row must take stall() or longer before the Core
     /// counts as slower, not stalled.
     static constexpr int64_t SLOW_RUN = 3;
+    /// @brief a live refusal within this time of the last one backs off before the
+    /// reopen, so an error that each frame repeats does not reopen at once.
+    static constexpr std::chrono::nanoseconds REFUSAL_WINDOW = std::chrono::minutes(1);
     /// @brief how long a task shows that it lags after a write waits for the queue to
     /// drain.
     static constexpr std::chrono::nanoseconds PACED_LAG = std::chrono::seconds(1);
@@ -343,6 +346,8 @@ class Forwarder {
     /// @brief true once the forwarder sent a live frame after the last live refusal of
     /// the Core.
     bool sent_since_refusal = true;
+    /// @brief when the Core last refused a live frame.
+    std::optional<std::chrono::steady_clock::time_point> refused_live_at;
     /// @brief true while the forwarder waits for an earlier writer of its channels
     /// before it opens, so retry() lets the next gate open first.
     std::atomic<bool> turn_waiting = false;
@@ -1653,10 +1658,14 @@ class Forwarder {
             LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                          << " spools its queue, since the Core refused a frame: "
                          << err;
+            const auto now = std::chrono::steady_clock::now();
+            const bool repeated = this->refused_live_at.has_value() &&
+                                  now - *this->refused_live_at < REFUSAL_WINDOW;
+            this->refused_live_at = now;
             this->sent_since_refusal = false;
             this->settle();
             this->spool_queue();
-            return this->back_off(err, true);
+            return !repeated || this->back_off(err, true);
         }
         const bool transient = err.matches(SPILL_UNREAD) || err.matches(SPILL_SHARED) ||
                                err.matches(SPILL_STORED) ||
