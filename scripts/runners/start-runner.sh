@@ -55,10 +55,13 @@ token=$(curl -fsS -X POST "${github[@]}" "$api/registration-token" \
     | sed -n 's/.*"token": *"\([^"]*\)".*/\1/p')
 : "${token:?no registration token in the GitHub response}"
 # Without a registration on GitHub, remove skips the server and deletes the local
-# config. When remove fails, the local config goes so that --replace can register.
-if [[ -f .runner ]]; then
+# config. When remove fails, the local config goes so that --replace can register. A
+# runner update copies each config file to a _migrated file, which also counts as
+# configured.
+if [[ -f .runner || -f .runner_migrated ]]; then
     ./config.sh remove --token "$token" \
-        || rm -f .runner .credentials .credentials_rsaparams
+        || rm -f .runner .credentials .credentials_rsaparams .runner_migrated \
+            .credentials_migrated .credentials_rsaparams_migrated
 fi
 ./config.sh --url "https://github.com/$repo" \
     --token "$token" \
