@@ -16,12 +16,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Idempotency", func() {
 	It("Should record the keys of a create in the index", func(ctx SpecContext) {
-		tx := DeferClose(db.OpenTx())
 		rec := gorp.IdempotencyRecord[icd.Key]{
 			Keys: []icd.Key{uuid.New()},
 			Hash: []byte{1},

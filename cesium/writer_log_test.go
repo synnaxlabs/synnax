@@ -1223,7 +1223,13 @@ var _ = Describe("Close on the pointer log", func() {
 	) {
 		fs := newRemoveCountFS(xfs.NewMem())
 		DeferCleanup(fs.freeRemoves)
-		db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
+		// A cap of two samples gives each session its own segment.
+		db := openDBOnFS(
+			ctx,
+			fs,
+			cesium.WithPointerLog(),
+			cesium.WithFileSizeCap(16*telem.Byte),
+		)
 		runCtx, cancel := context.WithCancel(context.Background())
 		DeferCleanup(cancel)
 		ran := make(chan error, 1)

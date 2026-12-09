@@ -117,8 +117,8 @@ export interface ChannelUsageProps {
   /** Whether the query for the slaves failed. */
   slavesFailed: boolean;
   /**
-   * The channels that a deploy of read channels takes back, or null while they load.
-   * A write task leaves it out.
+   * The channels that a deploy of read channels takes back, or null while they load. A
+   * write task leaves it out.
    */
   takeBack?: TakeBack | null;
 }
