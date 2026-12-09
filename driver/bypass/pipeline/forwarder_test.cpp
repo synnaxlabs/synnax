@@ -1759,14 +1759,8 @@ TEST_F(ForwarderSpoolTest, ClearsAFailedSpoolSyncAfterTheReportInterval) {
         {.drop_report_interval = 50 * x::telem::MILLISECOND,
          .warn = record(warnings),
          .breaker = {.base_interval = x::telem::HOUR},
-         .open_segment = [failing] {
-             return failing->open_writer({
-                 .cluster = x::uuid::create(),
-                 .channels = {1},
-                 .indexes = {0},
-                 .data_types = {x::telem::FLOAT32_T},
-             });
-         }}
+         .spool = failing,
+         .segment_header = segment_header()}
     );
     ASSERT_NIL(forwarder.opened());
     ASSERT_NIL(forwarder.write(frame(0)));
