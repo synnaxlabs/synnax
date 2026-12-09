@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { GLBufferController } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { type RenderReason, renderReasonZ } from "@/vis/render/controller";
 import type { GPUTimer } from "@/vis/render/gpu";

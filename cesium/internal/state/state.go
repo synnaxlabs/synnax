@@ -49,7 +49,7 @@ type Segment struct {
 	// of the unfinished last block there.
 	Length, TailCRC uint32
 	// Pointers are the committed ranges, in stream order.
-	Pointers []Pointer
+	Pointers Pointers
 }
 
 // Channel is the state of one key. A Channel that the state publishes never changes.
@@ -81,10 +81,10 @@ func byFirst(r ref, t telem.TimeStamp) int { return cmp.Compare(r.first, t) }
 
 // appendRefs appends a ref to each pointer of seg from index from to order.
 func appendRefs(order []ref, seg *Segment, from int) []ref {
-	for i := from; i < len(seg.Pointers); i++ {
+	for i := from; i < seg.Pointers.Len(); i++ {
 		order = append(
 			order,
-			ref{first: seg.Pointers[i].First, seg: seg.ID, ptr: uint32(i)},
+			ref{first: seg.Pointers.At(i).First, seg: seg.ID, ptr: uint32(i)},
 		)
 	}
 	return order
@@ -138,6 +138,20 @@ func (c *Channel) All() iter.Seq[*Segment] {
 
 // Len returns how many segments c holds.
 func (c *Channel) Len() int { return len(c.sealed) + len(c.open) }
+
+// OpenSegment returns the open segment of c with identity id, and false when c has
+// none.
+func (c *Channel) OpenSegment(id uint64) (Segment, bool) {
+	i, ok := slices.BinarySearchFunc(
+		c.open,
+		id,
+		func(s Segment, id uint64) int { return cmp.Compare(s.ID, id) },
+	)
+	if !ok {
+		return Segment{}, false
+	}
+	return c.open[i], true
+}
 
 // Range is a pointer of a Channel in time order, with the segment that holds it.
 type Range struct {
@@ -209,7 +223,7 @@ func (c *Channel) after(t telem.TimeStamp) int {
 func (c *Channel) pointer(i int) (*Segment, Pointer) {
 	r := c.order[i]
 	seg := c.segment(r.seg)
-	return seg, seg.Pointers[r.ptr]
+	return seg, seg.Pointers.At(int(r.ptr))
 }
 
 // segment returns the segment of c with identity id, which c holds.

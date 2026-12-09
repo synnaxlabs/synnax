@@ -22,7 +22,7 @@ import {
   type xy,
 } from "@synnaxlabs/x";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { aetherTest } from "@/aether/testutil";

@@ -25,5 +25,6 @@
     }
   ],
   "data_saving_disabled": true,
+  "execution_rate": 0,
   "state_rate": 76.5
 }

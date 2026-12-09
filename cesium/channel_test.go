@@ -206,19 +206,7 @@ var _ = Describe("Channel", Ordered, func() {
 							idx  = GenerateChannelKey()
 							data = GenerateChannelKey()
 						)
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      idx,
-								IsIndex:  true,
-								DataType: telem.TimestampT,
-							},
-							cesium.Channel{
-								Key:      data,
-								Index:    idx,
-								DataType: telem.StringT,
-							},
-						)).To(Succeed())
+						createWithIndex(ctx, db, idx, data, telem.StringT)
 						ch := MustSucceed(db.RetrieveChannel(ctx, data))
 						Expect(ch.DataType).To(Equal(telem.StringT))
 					},
@@ -228,19 +216,7 @@ var _ = Describe("Channel", Ordered, func() {
 						idx  = GenerateChannelKey()
 						data = GenerateChannelKey()
 					)
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{
-							Key:      data,
-							Index:    idx,
-							DataType: telem.StringT,
-						},
-					)).To(Succeed())
+					createWithIndex(ctx, db, idx, data, telem.StringT)
 					Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 					Expect(
 						db.RetrieveChannel(ctx, data),
