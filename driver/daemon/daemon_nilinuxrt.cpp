@@ -16,7 +16,6 @@
 
 #include "absl/log/log.h"
 #include <fcntl.h>
-#include <pwd.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -66,9 +65,8 @@ x::errors::Error setup_pid_file() {
         fd = open(pid_file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0644);
         if (fd < 0) return x::errors::Error("failed to create PID file: " + pid_file);
     }
-    const passwd *user = getpwnam("synnax");
-    const bool failed = user == nullptr || fchmod(fd, 0644) != 0 ||
-                        fchown(fd, user->pw_uid, user->pw_gid) != 0;
+    // start-stop-daemon refuses to stop through a PID file that root does not own.
+    const bool failed = fchmod(fd, 0644) != 0 || fchown(fd, 0, 0) != 0;
     close(fd);
     if (failed) return x::errors::Error("failed to set PID file permissions");
     LOG(INFO) << "PID directory and file permissions set";
