@@ -18,6 +18,7 @@ cc_library(
         "channels.h",
         "scale.h",
         "units.h",
+        "verify.h",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -27,6 +28,7 @@ cc_library(
         "//driver/ni/daqmx",
         "//x/cpp/errors",
         "//x/cpp/json",
+        "//x/cpp/strings",
     ],
 )
 
@@ -35,11 +37,13 @@ cc_test(
     srcs = [
         "channels_test.cpp",
         "scale_test.cpp",
+        "verify_test.cpp",
     ],
     deps = [
         "//client/cpp/testutil",
         "//driver/ni/channel",
         "//driver/ni/daqmx:mock",
+        "//driver/ni/testutil",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

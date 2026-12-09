@@ -61,6 +61,7 @@ cc_library(
         "//core/pkg/transport/grpc:api_grpc",
         "//freighter/cpp:freighter",
         "//freighter/cpp/grpc",
+        "//freighter/cpp/grpc:keepalive",
         "//x/cpp/env",
         "//x/cpp/errors",
         "//x/cpp/json",

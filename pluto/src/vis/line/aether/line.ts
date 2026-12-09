@@ -207,23 +207,29 @@ export class GLProgram extends render.GLProgram {
   }
 
   draw(op: DrawOperation, instances: number): void {
-    const { gl } = this.renderCtx;
+    const { gl, stats } = this.renderCtx;
     const { x, y, xOffset, yOffset } = op;
     this.bindAttrBuffer("x", x.glBuffer, 1, xOffset, x.glDataType);
     this.bindAttrBuffer("y", y.glBuffer, 1, yOffset, y.glDataType);
-    for (const [first, count] of finiteRuns(op))
+    for (const [first, count] of finiteRuns(op)) {
       gl.drawArraysInstanced(gl.LINE_STRIP, first, count, instances);
+      stats.addDraw(count * instances);
+    }
   }
 
   /** Draws one segment per pair of vertices, given as interleaved float32 x and y. */
   segments(vertices: Float32Array, instances: number): void {
-    const { gl } = this.renderCtx;
-    this.segmentBuffer ??= gl.createBuffer();
+    const { gl, stats, buffers } = this.renderCtx;
+    this.segmentBuffer ??= buffers.gl.createBuffer() ?? undefined;
+    if (this.segmentBuffer == null)
+      throw new UnexpectedError("Failed to create buffer from WebGL context");
     gl.bindBuffer(gl.ARRAY_BUFFER, this.segmentBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW);
+    buffers.gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW);
     this.bindAttrBuffer("x", this.segmentBuffer, 2, 0, DataType.FLOAT32);
     this.bindAttrBuffer("y", this.segmentBuffer, 2, 1, DataType.FLOAT32);
-    gl.drawArraysInstanced(gl.LINES, 0, vertices.length / 2, instances);
+    const count = vertices.length / 2;
+    gl.drawArraysInstanced(gl.LINES, 0, count, instances);
+    stats.addDraw(count * instances);
   }
 
   /**
@@ -266,19 +272,19 @@ export class GLProgram extends render.GLProgram {
   private getAndBindTranslationBuffer(
     strokeWidth: number,
   ): TranslationBufferCacheEntry {
-    const { gl } = this.renderCtx;
+    const { gl, buffers } = this.renderCtx;
     const key = `${this.renderCtx.aspect}:${strokeWidth}`;
     const existing = this.translationBufferCache.get(key);
     if (existing != null) {
       gl.bindBuffer(gl.ARRAY_BUFFER, existing.glBuffer);
       return existing;
     }
-    const buf = gl.createBuffer();
+    const buf = buffers.gl.createBuffer();
     if (buf == null)
       throw new UnexpectedError("Failed to create buffer from WebGL context");
     const translationBuffer = newTranslationBuffer(this.renderCtx.aspect, strokeWidth);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, translationBuffer, gl.DYNAMIC_DRAW);
+    buffers.gl.bufferData(gl.ARRAY_BUFFER, translationBuffer, gl.DYNAMIC_DRAW);
     const entry = { glBuffer: buf, jsBuffer: translationBuffer };
     this.translationBufferCache.set(key, entry);
     return entry;
@@ -669,8 +675,8 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     i.drawn = ops;
     if (ops.length === 0) return;
     ops.forEach(({ x, y }) => {
-      x.updateGLBuffer(ctx.renderCtx);
-      y.updateGLBuffer(ctx.renderCtx);
+      x.updateGLBuffer(ctx.renderCtx.buffers);
+      y.updateGLBuffer(ctx.renderCtx.buffers);
     });
     this.internal.instrumentation.L.debug("render", () => ({
       key: this.key,

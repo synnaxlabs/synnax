@@ -43,7 +43,6 @@ TEST(ScanTask, testConnection) {
     x::breaker::Breaker cancel;
     auto slave = testutil::Slave(testutil::SlaveConfig{.port = 1664});
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     auto ctx = scan_context();
 
     synnax::task::Task t;
@@ -87,7 +86,6 @@ namespace srv = ::synnax::modbus::server;
 TEST(ScanTask, testServerConnection) {
     testutil::Slave slave(testutil::SlaveConfig{.port = 1681});
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
@@ -204,7 +202,6 @@ std::unique_ptr<Scanner> local_scanner(
 TEST(ScanTask, testCheckReportsConnectedServer) {
     testutil::Slave slave(testutil::SlaveConfig{.port = 1665});
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     const auto scanner = local_scanner();
     const auto server = local_server(1665);
 
@@ -232,7 +229,6 @@ TEST(ScanTask, testScanKeepsConnectionOpen) {
     slave_cfg.port = 1660;
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     const auto scanner = local_scanner();
     const auto server = local_server(1660);
 
@@ -248,7 +244,6 @@ TEST(ScanTask, testCheckReleasesRemovedServer) {
     slave_cfg.port = 1682;
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     const auto scanner = local_scanner();
     const auto server = local_server(1682);
 
@@ -265,7 +260,6 @@ TEST(ScanTask, testScanSkipsProbeAfterTaskReply) {
     slave_cfg.port = 1661;
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     auto devs = std::make_shared<device::Manager>();
     const auto scanner = local_scanner(devs);
     const auto server = local_server(1661, 2);
@@ -291,7 +285,6 @@ TEST(ScanTask, testScanReportsSilentUnit) {
     slave_cfg.silent_units = {5};
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     const auto scanner = local_scanner();
 
     const auto status = check(*scanner, local_server(1662, 5, 50));
@@ -308,7 +301,6 @@ TEST(ScanTask, testScanReportsRequestStats) {
     slave_cfg.port = 1678;
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     const auto scanner = local_scanner();
     const auto server = local_server(1678);
 
@@ -359,7 +351,6 @@ protected:
 TEST_F(ScanTaskCore, testScanSavesServerStatuses) {
     testutil::Slave slave(testutil::SlaveConfig{.port = 1683});
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     Scanner scanner(ctx, task, std::make_shared<device::Manager>());
     const auto live = ASSERT_NIL_P(
         testutil::create_server(*client, rack.key, local_connection(1683))
@@ -386,7 +377,6 @@ TEST_F(ScanTaskCore, testScanSavesServerStatuses) {
 TEST_F(ScanTaskCore, testScanSkipsOtherRacks) {
     testutil::Slave slave(testutil::SlaveConfig{.port = 1684});
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     Scanner scanner(ctx, task, std::make_shared<device::Manager>());
     const auto other = ASSERT_NIL_P(client->racks.create("modbus_scan_other_rack"));
     const auto server = ASSERT_NIL_P(
@@ -405,10 +395,8 @@ TEST(ScanTask, testConnectionDuringSlowScan) {
     silent_cfg.silent_units = {5};
     testutil::Slave silent(silent_cfg);
     ASSERT_NIL(silent.start());
-    x::defer::defer stop_silent([&silent] { silent.stop(); });
     testutil::Slave live(testutil::SlaveConfig{.port = 1667});
     ASSERT_NIL(live.start());
-    x::defer::defer stop_live([&live] { live.stop(); });
     auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
@@ -438,7 +426,6 @@ TEST(ScanTask, testConnectionWaitsRequestDelay) {
     slave_cfg.port = 1680;
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
@@ -473,7 +460,6 @@ TEST(ScanTask, testConnectionFailsForSilentUnit) {
     slave_cfg.silent_units = {5};
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
-    x::defer::defer stop_slave([&slave] { slave.stop(); });
     auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
