@@ -9,8 +9,8 @@
 
 // Prints the plan for the space-separated `VERSIONS` as JSON: the deployments, and the
 // ref that builds each train. `REF` builds one version from another ref. `CHANGED`
-// names a train whose docs a release or a push to its branch changed. `GITHUB_TOKEN`
-// raises the GitHub API rate limit.
+// names a train whose docs a release changed, and `PUSHED` a release branch whose push
+// changed its train's docs. `GITHUB_TOKEN` raises the GitHub API rate limit.
 
 import { createHolds } from "@/util/deploy/check";
 import { plan } from "@/util/deploy/plan";
@@ -29,7 +29,11 @@ const optional = (value: string | undefined): string | undefined =>
 
 const planned = await plan(
   requested,
-  { ref: optional(process.env.REF), changed: optional(process.env.CHANGED) },
+  {
+    ref: optional(process.env.REF),
+    changed: optional(process.env.CHANGED),
+    pushed: optional(process.env.PUSHED),
+  },
   {
     trains: async () => withSites(await releases.trains("core")),
     newest: async (train) => await releases.onTrain("core", train),

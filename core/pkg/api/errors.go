@@ -10,6 +10,7 @@
 package api
 
 import (
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/recovery"
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
@@ -32,6 +33,7 @@ func NewErrorCodec() *errors.Codec {
 		recovery.ErrorProvider(),
 		query.ErrorProvider(),
 		oidc.ErrorProvider(),
+		cesium.ErrorProvider(),
 		validate.ErrorProvider(),
 		control.ErrorProvider(),
 		arc.ErrorProvider(),
