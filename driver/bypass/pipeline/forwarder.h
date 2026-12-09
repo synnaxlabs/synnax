@@ -235,6 +235,8 @@ class Forwarder {
     /// @brief the ops at the front of the queue that writes do not wait for: the
     /// backlog, and the ops that queue behind it while it drains.
     std::atomic<size_t> unpaced_ops = 0;
+    /// @brief the ops at the front of the queue that queued while the Core stalled.
+    std::atomic<size_t> stalled_ops = 0;
     /// @brief true once a write waits for space in the budget, until report() reads it.
     std::atomic<bool> waited = false;
     /// @brief true while the forwarder thread waits for an op.
@@ -322,7 +324,8 @@ class Forwarder {
             this->backlog_ops.fetch_add(1, std::memory_order_relaxed);
             this->backlog_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
         }
-        if (!this->reachable || this->backlog_ops.load(std::memory_order_relaxed) > 0)
+        if (!this->reachable || this->backlog_ops.load(std::memory_order_relaxed) > 0 ||
+            this->stalled_ops.load(std::memory_order_relaxed) > 0)
             this->unpaced_ops.fetch_add(1, std::memory_order_relaxed);
         this->queue_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
         this->queue_ops.fetch_add(1, std::memory_order_relaxed);
@@ -480,6 +483,7 @@ class Forwarder {
         this->queue_ops = 0;
         this->backlog_ops = 0;
         this->unpaced_ops = 0;
+        this->stalled_ops = 0;
         this->budget->unstrand(this->backlog_bytes.exchange(0));
         this->budget->release(bytes);
     }
@@ -575,6 +579,8 @@ class Forwarder {
             this->queue_ops.fetch_sub(1, std::memory_order_relaxed);
             if (this->unpaced_ops.load(std::memory_order_relaxed) > 0)
                 this->unpaced_ops.fetch_sub(1, std::memory_order_relaxed);
+            if (this->stalled_ops.load(std::memory_order_relaxed) > 0)
+                this->stalled_ops.fetch_sub(1, std::memory_order_relaxed);
             if (this->backlog_ops.load(std::memory_order_relaxed) > 0) {
                 this->backlog_ops.fetch_sub(1, std::memory_order_relaxed);
                 this->backlog_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
@@ -634,7 +640,10 @@ class Forwarder {
             );
             const auto stall = this->stall();
             if (std::chrono::steady_clock::now() - last >= stall) {
-                if (STALL_BACKLOG) this->unpaced_ops = this->queue_ops.load();
+                if (STALL_BACKLOG) {
+                    this->unpaced_ops = this->queue_ops.load();
+                    this->stalled_ops = this->queue_ops.load();
+                }
                 return;
             }
             if (!counted) {
