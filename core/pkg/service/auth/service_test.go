@@ -110,7 +110,7 @@ var _ = Describe("ServiceConfig", func() {
 			),
 			Entry(
 				"authenticators",
-				func(c *auth.ServiceConfig) { c.Authenticators = nil },
+				func(c *auth.ServiceConfig) { c.Authenticators = auth.Authenticators{} },
 				"authenticators: must not be empty",
 			),
 			Entry(
