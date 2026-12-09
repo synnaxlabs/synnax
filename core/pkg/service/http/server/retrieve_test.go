@@ -30,13 +30,21 @@ var _ = Describe("Retrieve", func() {
 	BeforeEach(func(ctx SpecContext) {
 		env := racktestutil.OpenServices(ctx)
 		retrieveDB = env.DB
+		secrets := secrettestutil.OpenService(
+			ctx,
+			retrieveDB,
+			secret.ServiceConfig{EncryptionKey: secretsKey},
+		)
 		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
 			DB:     retrieveDB,
 			Status: env.Status,
-			Secret: secrettestutil.OpenService(
+			Secret: secrets,
+			Certificate: openCertificates(
 				ctx,
 				retrieveDB,
-				secret.ServiceConfig{EncryptionKey: secretsKey},
+				secrets,
+				env.Status,
+				env.Rack.EmbeddedKey,
 			),
 		}))
 		created := lo.Map([]string{"Valve", "amber", "Breaker"}, func(
