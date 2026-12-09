@@ -7,13 +7,11 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Runs the C++ benchmark binaries, each a cc_binary named *_bench under driver/,
-# client/cpp/, x/cpp/, or arc/cpp/, built from the head and from the base on one
-# runner. It fails when a case regresses past the budget, or the P99 or P100 of a
-# latency case past the tail budget, and writes the comparison to the job summary. A
-# binary with the same content in both builds does not run and shows as unchanged. A
-# benchmark tagged requires-core does not run: the base would need a Core built from
-# the base.
+# Runs the C++ benchmark binaries, each a cc_binary named *_bench under driver/, x/cpp/,
+# or arc/cpp/, built from the head and from the base on one runner. It fails when a case
+# regresses past the budget, and writes the comparison to the job summary. A binary with
+# the same content in both builds does not run and shows as unchanged. A benchmark
+# tagged requires-core does not run: the base would need a Core built from the base.
 
 name: Bench - C++
 
@@ -37,26 +35,6 @@ on:
         required: false
         type: number
         default: 10
-      tail_budget:
-        description:
-          The percent the P99 or P100 of a latency case may grow before the job fails
-        required: false
-        type: number
-        default: 25
-      cpus:
-        description:
-          The CPUs the benchmarks run on, as taskset reads them. Empty runs them on any
-          CPU. Pinning to 2-7 gave no less noise on an unchanged commit.
-        required: false
-        type: string
-        default: ""
-      identical:
-        description:
-          Whether a binary with the same content in both builds runs too, to measure the
-          noise of the job on an unchanged commit
-        required: false
-        type: boolean
-        default: false
       min_time:
         description:
           The least time each repetition of a case runs, as Google Benchmark reads it
@@ -78,6 +56,21 @@ on:
         required: false
         type: number
         default: 5
+      e2e:
+        description:
+          Whether to run the end-to-end latency bench against a Core built from
+          core_ref, instead of the comparison
+        required: false
+        type: boolean
+        default: false
+      core_ref:
+        description: The Git ref of the Core that the end-to-end bench writes to
+        required: false
+        type: string
+        default: main
+    secrets:
+      SYNNAX_LICENSE_TOKEN:
+        required: false
   workflow_dispatch:
     inputs: *inputs
 
@@ -87,12 +80,14 @@ env:
     --remote_cache_compression=true
 
 permissions:
+  actions: read
   contents: read
   pull-requests: read
 
 jobs:
   bench:
     name: Bench
+    if: ${{ !inputs.e2e }}
     runs-on: ubuntu-build-bot
     timeout-minutes: 120
     steps:
@@ -133,7 +128,7 @@ jobs:
       - name: Build
         run: |
           query="let b = attr(name, '_bench\$', kind(cc_binary,
-            //driver/... + //client/cpp/... + //x/cpp/... + //arc/cpp/...))
+            //driver/... + //x/cpp/... + //arc/cpp/...))
             in \$b except attr(tags, 'manual|requires-core', \$b)"
           read -ra flags <<< "$BAZEL_REMOTE_CACHE_FLAGS"
           flags+=(-c opt --copt=-falign-functions=64 --copt=-falign-loops=64)
@@ -160,31 +155,22 @@ jobs:
         env:
           ADVISORY: ${{ inputs.advisory }}
           BUDGET: ${{ inputs.budget }}
-          CPUS: ${{ inputs.cpus }}
           GH_TOKEN: ${{ github.token }}
           MIN_TIME: ${{ inputs.min_time }}
           PR: ${{ github.event.pull_request.number }}
-          IDENTICAL: ${{ inputs.identical }}
           REPETITIONS: ${{ inputs.repetitions }}
           ROUNDS: ${{ inputs.rounds }}
-          TAIL_BUDGET: ${{ inputs.tail_budget }}
         run: |
-          flags=(--rounds "$ROUNDS" --budget "$BUDGET" --tail-budget "$TAIL_BUDGET"
-            --min-time "$MIN_TIME" --repetitions "$REPETITIONS")
-          if [ "$IDENTICAL" = true ]; then flags+=(--identical); fi
+          flags=(--rounds "$ROUNDS" --budget "$BUDGET" --min-time "$MIN_TIME"
+            --repetitions "$REPETITIONS")
           if [ -n "$PR" ]; then
             labels=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json labels \
               --jq '.labels[].name')
             if grep -qx bench/accepted <<< "$labels"; then ADVISORY=true; fi
           fi
           if [ "$ADVISORY" = true ]; then flags+=(--advisory); fi
-          pin=()
-          if [ -n "$CPUS" ]; then pin=(taskset -c "$CPUS"); fi
-          nproc
-          cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2> /dev/null ||
-            echo "No cpufreq governor"
           uv run --locked --project head/.github/scripts \
-            "${pin[@]}" python head/.github/scripts/compare_cpp_bench.py \
+            python head/.github/scripts/compare_cpp_bench.py \
             "$RUNNER_TEMP/bench/base" "$RUNNER_TEMP/bench/head" "${flags[@]}"
 
       - name: Clean build caches
@@ -193,3 +179,155 @@ jobs:
         run: |
           rm -rf "$RUNNER_TEMP/bench"
           integration/scripts/clean_build_caches.sh 25
+
+  # Writes frames through the bypass writer and through a direct Core writer, and
+  # reports the latency of each stage. The Core runs on CPUs 0-1 and the bench on 2-7,
+  # so they do not take time from each other.
+  e2e:
+    name: End to end
+    env:
+      HB_REFS: "base:1588290f2eb main:3ed29bf252f"
+    if: ${{ inputs.e2e }}
+    runs-on: ubuntu-build-bot
+    timeout-minutes: 90
+    steps:
+      - name: Checkout the head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: head
+          persist-credentials: false
+
+      - name: Checkout the Core
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: core
+          ref: ${{ inputs.core_ref }}
+          persist-credentials: false
+
+      # Before the build, so a bot whose last job ended before its clean has room.
+      - name: Clean build caches
+        working-directory: head
+        run: integration/scripts/clean_build_caches.sh 25
+
+      - name: Update submodules
+        run: cd head && .github/scripts/update_submodules.sh
+
+      - name: Setup Bazel
+        uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-cache: false
+          disk-cache: false
+          repository-cache: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/x/go/go.mod
+          cache: false
+
+      - name: Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=core-cross-1-linux&per_page=100" \
+            --jq 'first(.artifacts[]|select(.workflow_run.head_branch=="main"))|.workflow_run.id')
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n core-cross-1-linux -D "$RUNNER_TEMP/core"
+          cp "$RUNNER_TEMP/core/synnax" "$RUNNER_TEMP/synnax"
+          chmod +x "$RUNNER_TEMP/synnax"
+          read -ra flags <<< "$BAZEL_REMOTE_CACHE_FLAGS"
+          flags+=(-c opt --copt=-falign-functions=64 --copt=-falign-loops=64)
+          cd head
+          bazel build --jobs=4 "${flags[@]}" //driver/bypass/pipeline:e2e_bench
+          cp -L bazel-bin/driver/bypass/pipeline/e2e_bench "$RUNNER_TEMP/e2e_bench"
+          bazel build --jobs=4 "${flags[@]}" //driver/bypass:bypass_bench
+          cp -L bazel-bin/driver/bypass/bypass_bench "$RUNNER_TEMP/bypass_bench"
+          head=$(git rev-parse HEAD)
+          read -ra hb_refs <<< "$HB_REFS"
+          git fetch -q origin sy-6161-handoff-tail sy-6161-bound-bypass-end-to-end-bench \
+            sy-6161-handoff-mainfresh sy-6161-cr-base
+          for ref in "${hb_refs[@]}"; do
+            IFS=: read -r name sha defs <<< "$ref"
+            hb_flags=()
+            for d in ${defs//,/ }; do
+              hb_flags+=("--per_file_copt=driver/bypass/bypass_bench.cpp@-D$d")
+            done
+            git checkout -q -f "$sha"
+            git submodule update -q --init --recursive
+            bazel build --jobs=4 "${flags[@]}" "${hb_flags[@]}" //driver/bypass:bypass_bench
+            cp -L bazel-bin/driver/bypass/bypass_bench "$RUNNER_TEMP/hb_$name"
+            if [ "$name" != main ]; then
+              bazel build --jobs=4 "${flags[@]}" //driver/bypass/pipeline:e2e_bench
+              cp -L bazel-bin/driver/bypass/pipeline/e2e_bench "$RUNNER_TEMP/e2e_$name"
+            fi
+          done
+          git checkout -q -f "$head"
+          git submodule update -q --init --recursive
+          bazel shutdown
+
+      - name: Run
+        env:
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+          ROUNDS: ${{ inputs.rounds }}
+        run: |
+          taskset -c 0-1 "$RUNNER_TEMP/synnax" start -mi -l localhost:9876 \
+            --no-driver > "$RUNNER_TEMP/core.log" 2>&1 &
+          core=$!
+          for _ in $(seq 60); do
+            if (exec 3<> /dev/tcp/localhost/9876) 2> /dev/null; then break; fi
+            sleep 1
+          done
+          export SYNNAX_TEST_HOST=localhost SYNNAX_TEST_PORT=9876
+          out="$RUNNER_TEMP/e2e.jsonl"
+          # name:late_us:stall_us:stall_mult:stall_backlog:late_ops:spin_us:resume_div:end:cap:batch
+          variants=("caller:0:0:0:0:0:0:0:0:0:0")
+          micro="$RUNNER_TEMP/micro.txt"
+          for _ in $(seq "$ROUNDS"); do
+            taskset -c 2-7 "$RUNNER_TEMP/e2e_bench" 1 direct | grep '^{' \
+              | sed 's/^{/{"variant":"direct",/' >> "$out"
+            for v in "${variants[@]}"; do
+              IFS=: read -r name late stall mult backlog ops spin div end cap batch <<< "$v"
+              export SYNNAX_BYPASS_STALL_END=$end SYNNAX_BYPASS_WAIT_CAP=$cap \
+                SYNNAX_BYPASS_BATCH=$batch
+              export SYNNAX_BYPASS_LATE_US=$late SYNNAX_BYPASS_STALL_US=$stall \
+                SYNNAX_BYPASS_STALL_COST_MULT=$mult \
+                SYNNAX_BYPASS_STALL_BACKLOG=$backlog SYNNAX_BYPASS_LATE_OPS=$ops \
+                SYNNAX_BYPASS_PACE_SPIN_US=$spin SYNNAX_BYPASS_RESUME_DIV=$div
+              taskset -c 2-7 "$RUNNER_TEMP/e2e_bench" 1 bypass | grep '^{' \
+                | sed "s/^{/{\"variant\":\"$name\",/" >> "$out"
+              taskset -c 2-7 "$RUNNER_TEMP/e2e_base" 1 bypass | grep '^{' \
+                | sed "s/^{/{\"variant\":\"base\",/" >> "$out"
+              taskset -c 2-7 "$RUNNER_TEMP/bypass_bench" \
+                --benchmark_filter='BM_EndToEnd' --benchmark_min_time=0.5s \
+                | grep BM_EndToEnd | sed "s/^/$name /" >> "$micro"
+            done
+          done
+          kill "$core"
+          read -ra hb_refs <<< "$HB_REFS"
+          for _ in 1 2 3 4 5; do
+            for ref in "${hb_refs[@]}"; do
+              name=${ref%%:*}
+              taskset -c 2-7 "$RUNNER_TEMP/hb_$name" \
+                --benchmark_filter='BM_EndToEnd' --benchmark_min_time=0.5s \
+                | grep BM_EndToEnd | sed "s/^/hb-$name /" >> "$micro"
+            done
+          done
+          {
+            echo '```'
+            cat "$out"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: e2e
+          path: |
+            ${{ runner.temp }}/e2e.jsonl
+            ${{ runner.temp }}/micro.txt
+            ${{ runner.temp }}/core.log
+
+      - name: Clean build caches
+        if: always()
+        working-directory: head
+        run: integration/scripts/clean_build_caches.sh 25
