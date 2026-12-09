@@ -95,7 +95,8 @@ lines wastes them.
   search lags new PRs, so it can miss your own.
 - Never push a branch that you will not open as a PR. A stopped attempt can leave one:
   before your first batch, list the branches of this run and theme
-  (`agent/nightly-<theme>-<run>-*`) that have no PR, with the loop above. Open the PR of
+  (`agent/nightly-<theme>-<run>-*`) that have no PR, with the loop that skips a batch of
+  another theme (its `grep -qxF` line drops the branches with a PR). Open the PR of
   each, or continue one as the open batch. When the cap is already reached, put its
   entries in `not_reached` and delete the branch.
 - In the last batch the cap allows, do not commit a fix that does not fit it: revert it
