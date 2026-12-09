@@ -249,9 +249,9 @@ describe("Tree keys", () => {
     await userEvent.keyboard("{End}");
     await expect.poll(() => selected("node-199")).toBe(true);
     const last = document.getElementById("node-199")!;
-    await expect
-      .poll(() => last.getBoundingClientRect().bottom, { timeout: 5000 })
-      .toBeLessThanOrEqual(tree().getBoundingClientRect().bottom);
+    expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      tree().getBoundingClientRect().bottom,
+    );
   });
 
   it("should ring the tree when it takes keyboard focus with nothing selected", async () => {

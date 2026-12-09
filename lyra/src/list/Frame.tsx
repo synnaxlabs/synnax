@@ -569,8 +569,7 @@ const StaticFrame = <
       scrollTo = index + dirMultiplier;
     else scrollTo = index;
     const child = container.children[scrollTo] as HTMLElement | undefined;
-    if (child != null)
-      child.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    child?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
   const elementsRef = useInitializerRef(() => new Map<record.Key, HTMLElement>());
   const elements = useElements(elementsRef, NO_PIN);
