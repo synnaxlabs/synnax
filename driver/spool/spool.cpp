@@ -637,6 +637,8 @@ void Writer::mark(const x::telem::Frame &frame) {
         return;
     const auto time = first_timestamp(this->header, frame);
     if (!time) return;
+    if (this->marked.empty())
+        this->spool.order_.set_channels(this->key, this->header.channels);
     for (const auto ch: channels)
         if (this->marked.insert(ch).second)
             this->spool.order_.mark_segment(this->key, this->owner, ch, *time);

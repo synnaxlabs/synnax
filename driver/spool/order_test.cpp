@@ -90,6 +90,25 @@ TEST(OrderTest, OpensBeforeLaterMarksOnChannelsItHasNotWritten) {
     ASSERT_TRUE(order.blocked_open(b, {1, 2}, at(100)));
 }
 
+/// @brief it should not count a drainer mark while another owner holds any channel of
+/// its segment, since the Core refuses the drainer's writer on all of them then.
+TEST(OrderTest, SkipsTheDrainerWhileAnotherOwnerHoldsAChannelOfItsSegment) {
+    Order order;
+    const auto a = order.owner();
+    const auto b = order.owner();
+    order.set_channels(1, {1, 3});
+    order.mark_segment(1, Order::DRAINER, 3, at(10));
+    ASSERT_TRUE(order.blocked_open(b, {3}, at(100)));
+    ASSERT_TRUE(order.blocked(b, {3}, at(11)));
+    order.set_open(a, {1});
+    ASSERT_FALSE(order.blocked_open(b, {3}, at(100)));
+    ASSERT_FALSE(order.blocked(b, {3}, at(11)));
+    order.set_closed(a);
+    ASSERT_TRUE(order.blocked_open(b, {3}, at(100)));
+    order.remove_segment(1);
+    ASSERT_TRUE(order.empty());
+}
+
 /// @brief it should remove the change marks of one id or of one owner.
 TEST(OrderTest, RemovesChangeMarks) {
     Order order;
