@@ -3718,6 +3718,7 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
 
     class Writer final : public ::driver::pipeline::Writer {
         OrderedCore &core;
+        bool wrote = false;
 
     public:
         explicit Writer(OrderedCore &core): core(core) {}
@@ -3739,6 +3740,7 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
                 this->core.last = series.time_range.start;
                 this->core.values.push_back(series.at<float>(0));
             }
+            this->wrote = true;
             return x::errors::NIL;
         }
 
@@ -3750,6 +3752,7 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
 
         [[nodiscard]] x::errors::Error commit() override {
             if (this->core.down) return freighter::UNREACHABLE;
+            if (!std::exchange(this->wrote, false)) return x::errors::NIL;
             if (this->core.refuse_commit.exchange(false))
                 return x::errors::Error(x::errors::VALIDATION, "index out of order");
             return x::errors::NIL;
@@ -3761,7 +3764,7 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
 public:
     /// @brief true while each open and write fails as unreachable.
     std::atomic<bool> down = true;
-    /// @brief makes the next commit fail as not valid.
+    /// @brief makes the next commit after a write fail as not valid.
     std::atomic<bool> refuse_commit = false;
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
