@@ -68,7 +68,7 @@ elif [ "$held" = true ]; then
             break
         fi
         # A dequeue that fails can still land, so read the queue again.
-        sleep 5
+        sleep "${DEQUEUE_DELAY:-5}"
         id=$(queued)
     done
     if [ -n "$id" ]; then

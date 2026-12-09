@@ -263,3 +263,64 @@ class TestHold:
         decision, _ = run(pull(["review/bot", "hold"], stacked=True))
         assert decision == "held: removed from the merge queue"
         assert dequeued(gh)
+
+    def test_reads_the_queue_after_a_failed_dequeue_that_landed(
+        self, gh: FakeGH, env: dict[str, str]
+    ) -> None:
+        """Should go on when a failed dequeue still removed the pull request."""
+        gh.serve("pr merge")
+        gh.serve("api */pulls/7", pull(["review/bot", "hold"], enabled_by=BOT))
+        gh.serve_each(
+            "api graphql", queue(3), FakeGH.failure("dequeue failed"), queue(None)
+        )
+        out = subprocess.run(
+            [str(SCRIPT), "7"],
+            env={**env, "DEQUEUE_DELAY": "0"},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert out.stdout.strip() == "held: removed from the merge queue"
+        merges = [c for c in gh.calls() if c[:2] == ["pr", "merge"]]
+        disable = ["pr", "merge", "7", "--repo", "synnaxlabs/synnax", "--disable-auto"]
+        assert merges == [disable]
+
+    def test_retries_a_failed_dequeue(self, gh: FakeGH, env: dict[str, str]) -> None:
+        """Should send the dequeue again while the pull request stays queued."""
+        gh.serve("pr merge")
+        gh.serve("api */pulls/7", pull(["review/bot", "hold"]))
+        gh.serve_each(
+            "api graphql",
+            queue(3),
+            FakeGH.failure("dequeue failed"),
+            queue(3),
+            {"data": {}},
+        )
+        out = subprocess.run(
+            [str(SCRIPT), "7"],
+            env={**env, "DEQUEUE_DELAY": "0"},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert out.stdout.strip() == "held: removed from the merge queue"
+        assert dequeued(gh)
+
+    def test_fails_and_keeps_auto_merge_after_three_failed_dequeues(
+        self, gh: FakeGH, env: dict[str, str]
+    ) -> None:
+        """Should exit 1 and leave auto-merge on when the pull request stays queued."""
+        gh.serve("pr merge")
+        gh.serve("api */pulls/7", pull(["review/bot", "hold"], enabled_by=BOT))
+        failed = FakeGH.failure("dequeue failed")
+        answers = [queue(3), failed] * 3
+        gh.serve_each("api graphql", *answers, queue(3))
+        out = subprocess.run(
+            [str(SCRIPT), "7"],
+            env={**env, "DEQUEUE_DELAY": "0"},
+            capture_output=True,
+            text=True,
+        )
+        assert out.returncode == 1
+        assert "could not remove" in out.stderr
+        assert not any(c[:2] == ["pr", "merge"] for c in gh.calls())

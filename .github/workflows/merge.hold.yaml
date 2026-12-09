@@ -8,8 +8,7 @@
 # included in the file licenses/APL.txt.
 
 # Labels a pull request hold when a person removed it from the merge queue, so no bot
-# adds it to the queue again. Relay - Pull request dispatches it on each removal. The
-# timeline tells who removed the pull request.
+# adds it to the queue again. Relay - Pull request dispatches it on each removal.
 
 name: Merge - Hold
 run-name: Hold ${{ inputs.pr }}
@@ -45,72 +44,16 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/scripts
 
-      # A removal by a person marks the pull request, so no bot adds it to the queue
-      # again. A person who moves an entry adds it again at once, so a pull request that
-      # a person added back gets no label. One that a bot added back gets the label, and
-      # Merge - Auto then removes it.
+      # hold_pulled.sh holds the rules.
       - name: Label the pull request hold
         env:
-          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           PR: ${{ inputs.pr }}
           REF: ${{ github.event.repository.default_branch }}
         run: |
-          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "pr must be a number" >&2; exit 1; }
           # The relay starts the run a short time after the removal, so an earlier
           # removal is another one.
           created=$(.github/scripts/gh_api.sh \
-            "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
-          SINCE=$(date -u -d "$created - 3 minutes" +%FT%TZ)
-          export SINCE
-          # shellcheck disable=SC2016 # The GraphQL query uses GraphQL variables.
-          query='query($owner: String!, $name: String!, $number: Int!) {
-            repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-              timelineItems(last: 10, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT,
-                ADDED_TO_MERGE_QUEUE_EVENT]) {
-                nodes {
-                  __typename
-                  ... on RemovedFromMergeQueueEvent {
-                    createdAt reason actor { __typename login }
-                  }
-                  ... on AddedToMergeQueueEvent { createdAt actor { __typename } }
-                }
-              }
-            } }
-          }'
-          # shellcheck disable=SC2016 # The jq program uses jq variables.
-          jq='.data.repository.pullRequest.timelineItems.nodes as $n
-            | ([$n[] | select(.__typename == "RemovedFromMergeQueueEvent"
-                and .createdAt >= env.SINCE)][0] // {}) as $r
-            | ([$n[] | select(.__typename == "AddedToMergeQueueEvent"
-                and $r.createdAt != null and .createdAt >= $r.createdAt)] | last
-                // {}) as $a
-            | "\($r.reason) \($r.actor.__typename) \($r.actor.login) \(
-              $a.actor.__typename // "none")"'
-          # The timeline shows a removal some seconds after the event.
-          for _ in $(seq 12); do
-            read -r reason kind login added < <(.github/scripts/gh_api.sh graphql \
-              -f query="$query" -f owner="${GH_REPO%%/*}" -f name="${GH_REPO#*/}" \
-              -F number="$PR" --jq "$jq")
-            [ "$reason" = null ] || break
-            sleep 10
-          done
-          echo "#$PR: removed ($reason) by $kind $login; added back by: $added"
-          if [ "$reason" != manual ] || [ "$kind" != User ] || [ "$added" = User ]
-          then
-            exit 0
-          fi
-          .github/scripts/gh_api.sh "repos/$GH_REPO/issues/$PR/labels" \
-            -f 'labels[]=hold' > /dev/null
-          gh api "repos/$GH_REPO/issues/$PR/comments" > /dev/null \
-            -f body="<!-- queue:hold -->
-          $login removed this pull request from the merge queue, so it is on hold. \
-          No bot adds it to the queue again, and the Review gate stays pending. \
-          Remove the \`hold\` label to let it merge."
-          # A label that GITHUB_TOKEN adds starts no workflow, so the gate and Merge -
-          # Auto run here.
-          for workflow in check.review.yaml merge.auto.yaml; do
-            .github/scripts/gh_api.sh \
-              "repos/$GH_REPO/actions/workflows/$workflow/dispatches" \
-              -X POST -f ref="$REF" -f "inputs[pr]=$PR"
-          done
+            "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          .github/scripts/hold_pulled.sh "$PR" \
+            "$(date -u -d "$created - 3 minutes" +%FT%TZ)"

@@ -131,12 +131,12 @@ that has auto-merge on. A person updates the others. The queue also runs the gat
 on each entry. The `hold` label keeps a pull request out: the gate stays pending, and a
 bot removes it from the queue and turns its auto-merge off. A merge group that passes
 before the bot acts can still merge. When a person removes an entry from the queue by
-hand, a bot adds the label. Remove the label to let it merge. A release runs the
-integration suite itself. Nobody bypasses the rules on `main`: when Sedosaur is down,
-pull requests wait for it. The gate script is `.github/scripts/check_review.sh`, the
-rulesets `.github/rulesets/main.json` and `.github/rulesets/release.json`. An admin
-applies a changed ruleset file by hand; the `Check - Rulesets` workflow fails each day
-until GitHub matches the files.
+hand, a bot adds the label, except for a pull request from a fork. Remove the label to
+let it merge. A release runs the integration suite itself. Nobody bypasses the rules on
+`main`: when Sedosaur is down, pull requests wait for it. The gate script is
+`.github/scripts/check_review.sh`, the rulesets `.github/rulesets/main.json` and
+`.github/rulesets/release.json`. An admin applies a changed ruleset file by hand; the
+`Check - Rulesets` workflow fails each day until GitHub matches the files.
 
 A pull request into `main` also cannot merge while CodeQL finds a new alert in its
 changes with a security severity of medium or higher, or a severity of error. Alerts
