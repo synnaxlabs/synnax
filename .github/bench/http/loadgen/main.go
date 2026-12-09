@@ -8,12 +8,15 @@
 // included in the file licenses/APL.txt.
 
 // Command loadgen sends small JSON unary requests from concurrent clients and prints
-// one line with the P50, P99, and P100 latency and the throughput. Its transport keeps
-// connections alive with the same settings as the Go unary client.
+// one line with the P50, P99, and P100 latency, the throughput, and the HTTP version
+// the server chose. Its transport keeps connections alive with the same settings as
+// the Go unary client. It can cap the connections and add a round trip of delay to
+// act as a browser on a remote network.
 package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"flag"
@@ -24,7 +27,9 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -32,16 +37,37 @@ var body = []byte(`{"id":1,"message":"hello"}`)
 
 func main() {
 	url := flag.String("url", "http://127.0.0.1:9090/echo", "URL of the echo route")
-	proto := flag.String("proto", "h1", "h1, h2c, or h2")
-	caFile := flag.String("ca", "", "PEM certificate to trust for h2")
+	proto := flag.String(
+		"proto",
+		"h1",
+		"h1, h2c, h2, or alpn, which offers h2 and http/1.1 over TLS as a browser does",
+	)
+	caFile := flag.String("ca", "", "PEM certificate to trust for h2 and alpn")
+	conns := flag.Int("conns", 0, "most connections to the server, or 0 for no limit")
+	rtt := flag.Duration("rtt", 0, "delay added to each round trip")
 	clients := flag.Int("clients", 1, "number of concurrent clients")
 	calls := flag.Int("calls", 20000, "number of measured calls across all clients")
 	warmup := flag.Int("warmup", 1000, "number of calls before measuring")
 	flag.Parse()
-	if *clients < 1 || *calls < 1 || *warmup < 0 {
-		log.Fatal("clients and calls must be at least 1, and warmup at least 0")
+	if *clients < 1 || *calls < 1 || *warmup < 0 || *conns < 0 || *rtt < 0 {
+		log.Fatal(
+			"clients and calls must be at least 1, and warmup, conns, and rtt at " +
+				"least 0",
+		)
 	}
-	client := &http.Client{Transport: newTransport(*proto, *caFile, *clients)}
+	t := newTransport(*proto, *caFile, *clients)
+	t.MaxConnsPerHost = *conns
+	if *rtt > 0 {
+		dial := t.DialContext
+		t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			conn, err := dial(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			return newDelayConn(conn, *rtt), nil
+		}
+	}
+	client := &http.Client{Transport: t}
 	run(client, *url, *clients, *warmup)
 	start := time.Now()
 	latencies := run(client, *url, *clients, *calls)
@@ -51,8 +77,12 @@ func main() {
 		return latencies[int(q*float64(len(latencies)-1))].Microseconds()
 	}
 	fmt.Printf(
-		"proto=%s clients=%d calls=%d p50_us=%d p99_us=%d p100_us=%d rps=%.0f\n",
+		"proto=%s negotiated=%s conns=%d rtt_ms=%d clients=%d calls=%d p50_us=%d "+
+			"p99_us=%d p100_us=%d rps=%.0f\n",
 		*proto,
+		negotiated(),
+		*conns,
+		rtt.Milliseconds(),
 		*clients,
 		len(latencies),
 		at(0.5),
@@ -80,7 +110,7 @@ func newTransport(proto, caFile string, clients int) *http.Transport {
 		t.Protocols.SetHTTP1(true)
 	case "h2c":
 		t.Protocols.SetUnencryptedHTTP2(true)
-	case "h2":
+	case "h2", "alpn":
 		pemBytes, err := os.ReadFile(caFile)
 		if err != nil {
 			log.Fatal(err)
@@ -91,6 +121,7 @@ func newTransport(proto, caFile string, clients int) *http.Transport {
 		}
 		t.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
 		t.Protocols.SetHTTP2(true)
+		t.Protocols.SetHTTP1(proto == "alpn")
 	default:
 		log.Fatalf("unknown protocol %q", proto)
 	}
@@ -141,4 +172,79 @@ func send(client *http.Client, url string) {
 	if res.StatusCode != http.StatusOK {
 		log.Fatalf("status %d", res.StatusCode)
 	}
+	versions[min(res.ProtoMajor, len(versions)-1)].Add(1)
+}
+
+// versions counts the responses on each HTTP major version.
+var versions [4]atomic.Int64
+
+// negotiated names the HTTP versions that the responses came on.
+func negotiated() string {
+	var got []string
+	for major := range versions {
+		if versions[major].Load() > 0 {
+			got = append(got, fmt.Sprintf("h%d", major))
+		}
+	}
+	if len(got) == 0 {
+		return "none"
+	}
+	return strings.Join(got, ",")
+}
+
+// delayConn holds each write for one round trip before it sends it, in order. Writes
+// do not block, as with a socket buffer, so the delay adds to each round trip once.
+type delayConn struct {
+	net.Conn
+	writes chan delayedWrite
+	done   chan struct{}
+	once   sync.Once
+	err    atomic.Pointer[error]
+}
+
+type delayedWrite struct {
+	b   []byte
+	due time.Time
+}
+
+func newDelayConn(conn net.Conn, delay time.Duration) *delayConn {
+	c := &delayConn{
+		Conn:   conn,
+		writes: make(chan delayedWrite, 1024),
+		done:   make(chan struct{}),
+	}
+	go c.send(delay)
+	return c
+}
+
+func (c *delayConn) Write(p []byte) (int, error) {
+	if err := c.err.Load(); err != nil {
+		return 0, *err
+	}
+	select {
+	case c.writes <- delayedWrite{b: slices.Clone(p), due: time.Now()}:
+		return len(p), nil
+	case <-c.done:
+		return 0, net.ErrClosed
+	}
+}
+
+func (c *delayConn) send(delay time.Duration) {
+	for {
+		select {
+		case w := <-c.writes:
+			time.Sleep(time.Until(w.due.Add(delay)))
+			if _, err := c.Conn.Write(w.b); err != nil {
+				c.err.Store(&err)
+				return
+			}
+		case <-c.done:
+			return
+		}
+	}
+}
+
+func (c *delayConn) Close() error {
+	c.once.Do(func() { close(c.done) })
+	return c.Conn.Close()
 }

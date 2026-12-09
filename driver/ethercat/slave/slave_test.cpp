@@ -534,26 +534,34 @@ TEST(StartupParameter, EncodesLittleEndianBytesOfItsType) {
     );
 }
 
+namespace {
+/// @returns the JSON of an EL3102 at position 1 with no PDOs, updated with fields.
+x::json::json el3102_json(const x::json::json &fields = x::json::json::object()) {
+    x::json::json j{
+        {"serial", 1},
+        {"vendor_id", 2},
+        {"product_code", 3},
+        {"revision", 4},
+        {"name", "EL3102"},
+        {"position", 1},
+        {"enabled", true},
+        {"pdos",
+         {{"inputs", x::json::json::array()}, {"outputs", x::json::json::array()}}},
+    };
+    j.update(fields);
+    return j;
+}
+}
+
 /// @brief it should parse the startup parameters of a slave.
 TEST(Properties, ParsesStartupParameters) {
-    x::json::Parser parser(
-        x::json::json{
-            {"serial", 1},
-            {"vendor_id", 2},
-            {"product_code", 3},
-            {"revision", 4},
-            {"name", "EL3102"},
-            {"position", 1},
-            {"enabled", true},
-            {"pdos",
-             {{"inputs", x::json::json::array()}, {"outputs", x::json::json::array()}}},
-            {"startup_parameters",
-             {{{"index", 0x8000},
-               {"sub_index", 0x15},
-               {"data_type", "uint16"},
-               {"value", 3}}}},
-        }
-    );
+    x::json::Parser parser(el3102_json(
+        {{"startup_parameters",
+          {{{"index", 0x8000},
+            {"sub_index", 0x15},
+            {"data_type", "uint16"},
+            {"value", 3}}}}}
+    ));
     const auto props = Properties::parse(parser);
     ASSERT_NIL(parser.error());
     ASSERT_EQ(props.config.startup_parameters.size(), 1);
@@ -563,28 +571,17 @@ TEST(Properties, ParsesStartupParameters) {
 
 /// @brief it should report a field error for each invalid startup parameter.
 TEST(Properties, ReportsEveryInvalidStartupParameter) {
-    x::json::Parser parser(
-        x::json::json{
-            {"serial", 1},
-            {"vendor_id", 2},
-            {"product_code", 3},
-            {"revision", 4},
-            {"name", "EL3102"},
-            {"position", 1},
-            {"enabled", true},
-            {"pdos",
-             {{"inputs", x::json::json::array()}, {"outputs", x::json::json::array()}}},
-            {"startup_parameters",
-             {{{"index", 0x8000},
-               {"sub_index", 0x15},
-               {"data_type", "uint8"},
-               {"value", 300}},
-              {{"index", 0x8000},
-               {"sub_index", 0x19},
-               {"data_type", "uint16"},
-               {"value", 70000}}}},
-        }
-    );
+    x::json::Parser parser(el3102_json(
+        {{"startup_parameters",
+          {{{"index", 0x8000},
+            {"sub_index", 0x15},
+            {"data_type", "uint8"},
+            {"value", 300}},
+           {{"index", 0x8000},
+            {"sub_index", 0x19},
+            {"data_type", "uint16"},
+            {"value", 70000}}}}}
+    ));
     Properties::parse(parser);
     const auto errors = parser.error_json()["errors"];
     ASSERT_EQ(errors.size(), 2);
@@ -600,20 +597,7 @@ TEST(Properties, RejectsAPositionOutsideTheBus) {
           x::json::json(-1),
           x::json::json(65536),
           x::json::json(1.5)}) {
-        x::json::Parser parser(
-            x::json::json{
-                {"serial", 1},
-                {"vendor_id", 2},
-                {"product_code", 3},
-                {"revision", 4},
-                {"name", "EL3102"},
-                {"position", position},
-                {"enabled", true},
-                {"pdos",
-                 {{"inputs", x::json::json::array()},
-                  {"outputs", x::json::json::array()}}},
-            }
-        );
+        x::json::Parser parser(el3102_json({{"position", position}}));
         Properties::parse(parser);
         const auto errors = parser.error_json()["errors"];
         ASSERT_EQ(errors.size(), 1) << position;
@@ -624,19 +608,7 @@ TEST(Properties, RejectsAPositionOutsideTheBus) {
 
 /// @brief it should parse a slave that has no startup parameters field.
 TEST(Properties, ParsesWithoutStartupParameters) {
-    x::json::Parser parser(
-        x::json::json{
-            {"serial", 1},
-            {"vendor_id", 2},
-            {"product_code", 3},
-            {"revision", 4},
-            {"name", "EL3102"},
-            {"position", 1},
-            {"enabled", true},
-            {"pdos",
-             {{"inputs", x::json::json::array()}, {"outputs", x::json::json::array()}}},
-        }
-    );
+    x::json::Parser parser(el3102_json());
     const auto props = Properties::parse(parser);
     ASSERT_NIL(parser.error());
     EXPECT_TRUE(props.config.startup_parameters.empty());

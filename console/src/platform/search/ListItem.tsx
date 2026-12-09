@@ -29,8 +29,8 @@ export interface PartProps {
 }
 
 /**
- * The search results of one resource type. The row carries the pane and the menu of
- * its type as properties, which the search list renders for the highlighted result.
+ * The search results of one resource type. The row carries the pane and the menu of its
+ * type as properties, which the search list renders for the highlighted result.
  */
 export interface ListItem extends FC<ListItemProps> {
   /** The details of the result, then a {@link Palette.ActionBar} at its foot. */
