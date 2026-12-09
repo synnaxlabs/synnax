@@ -29,6 +29,9 @@
 
 namespace driver::outbox {
 namespace {
+/// @brief the number of times a push tries the lock before it blocks on it.
+constexpr int LOCK_TRIES = 256;
+
 const std::string SEGMENT_EXT = ".calls";
 const std::string OFFSET_FILE = "offset";
 
@@ -445,7 +448,12 @@ x::errors::Error Outbox::push(pb::Call request, Call call) {
     // The write thread waits only while nothing is unwritten.
     bool wake_writer = false;
     {
-        std::unique_lock lock(this->mu);
+        // The send and write threads hold the lock for less than a microsecond, so a
+        // few tries take it without the sleep and wake of a blocked lock.
+        std::unique_lock lock(this->mu, std::try_to_lock);
+        for (int tries = 0; !lock.owns_lock() && tries < LOCK_TRIES; tries++)
+            (void) lock.try_lock();
+        if (!lock.owns_lock()) lock.lock();
         if (this->tail.writer == nullptr || this->tail_calls >= this->cfg.segment_calls)
             if (const auto err = this->next_tail()) return err;
         const bool bytes_full = this->bytes + size > this->cfg.max_bytes;
@@ -593,6 +601,7 @@ void Outbox::run() {
     bool stuck = false;
     while (true) {
         Call call;
+        bool skip = false;
         bool has_call = false;
         std::vector<std::function<void()>> posted;
         {
@@ -602,17 +611,20 @@ void Outbox::run() {
             });
             if (this->stopped) return;
             std::swap(posted, this->posted);
-            // Pushes can outpace sends, so up to 64 skips share one hold of the lock.
-            for (int skips = 0; skips < 64 && !this->calls.empty() &&
-                                this->is_replaced(this->calls.front());
-                 skips++)
-                this->commit(this->calls.front().seq);
-            has_call = !this->calls.empty() && !this->is_replaced(this->calls.front());
-            if (has_call) call = this->calls.front();
+            has_call = !this->calls.empty();
+            if (has_call) {
+                call = this->calls.front();
+                skip = this->is_replaced(call);
+            }
         }
         for (const auto &fn: posted)
             fn();
         if (!has_call) continue;
+        if (skip) {
+            std::lock_guard lock(this->mu);
+            this->commit(call.seq);
+            continue;
+        }
         const auto err = this->send(call);
         if (err && !rejected(err)) {
             if (++failures == 1) {
