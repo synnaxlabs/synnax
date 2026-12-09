@@ -21,13 +21,7 @@ from pydantic import BaseModel
 import synnax as sy
 from freighter.exceptions import Unreachable
 from freighter.mock import MockUnaryClient
-from synnax.connection import (
-    Checker,
-    Replayable,
-    State,
-    _CheckResponse,
-    _versions_compatible,
-)
+from synnax.connection import Checker, State, _CheckResponse, _versions_compatible
 from synnax.license import State as LicenseState
 from x.telem import TimeSpan, Timestamp
 
@@ -333,52 +327,3 @@ class TestClientShutdown:
         client.close()
         client.close()
         assert not client.connectivity._thread.is_alive()
-
-
-_KEY = {"Idempotency-Key": '"8e03978e-40d5-43e8-bc93-6e0a2d1b6d4b"'}
-
-
-class TestReplayable:
-    """The routes that a client can safely send again after a transport error."""
-
-    def test_allows_none_before_a_check(self) -> None:
-        """Should allow no request before the first answered check."""
-        assert not Replayable().allows("/label/retrieve")
-
-    def test_allows_none_from_an_old_core(self) -> None:
-        """Should allow no request when the Core leaves out the routes."""
-        checker = Checker(client=MockUnaryClient(responses=[_make_response()]))
-        assert not checker.replayable.allows("/label/retrieve")
-        assert not checker.replayable.allows("/label/create", _KEY)
-        checker.stop()
-
-    def test_parses_the_routes(self) -> None:
-        """Should read the routes of a check response."""
-        res = _CheckResponse.model_validate(
-            {
-                "cluster_key": "test-cluster",
-                "replayable_routes": [
-                    {"path": "/label/create", "keyed": True},
-                    {"path": "/label/retrieve", "keyed": False},
-                ],
-            }
-        )
-        checker = Checker(client=MockUnaryClient(responses=[res]))
-        assert checker.replayable.allows("/label/retrieve")
-        assert not checker.replayable.allows("/label/create")
-        assert checker.replayable.allows("/label/create", _KEY)
-        assert checker.replayable.allows(
-            "/label/create", {"idempotency-key": _KEY["Idempotency-Key"]}
-        )
-        checker.stop()
-
-    def test_follows_the_core(self, client: sy.Synnax) -> None:
-        """Should allow the reads and keyed creates that the Core lists."""
-        replayable = client.connectivity.replayable
-        client.connectivity.check()
-        assert replayable.allows("/label/retrieve")
-        assert replayable.allows("/channel/retrieve")
-        assert not replayable.allows("/label/create")
-        assert replayable.allows("/label/create", _KEY)
-        assert not replayable.allows("/label/delete", _KEY)
-        assert not replayable.allows("/connectivity/check")

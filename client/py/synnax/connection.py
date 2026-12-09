@@ -12,7 +12,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import Literal
 
 from pydantic import BaseModel
@@ -42,52 +42,11 @@ class State:
     license: license_.State | None = None
 
 
-# The header that carries the idempotency key of a create.
-_IDEMPOTENCY_KEY = "idempotency-key"
-
-
-class Route(BaseModel):
-    """A route that a client can safely send again after a transport error."""
-
-    path: str
-    """The path of the route below the API base, such as /label/create."""
-    keyed: bool = False
-    """Whether only a request that carries an idempotency key is safe to send
-    again."""
-
-
 class _CheckResponse(BaseModel):
     cluster_key: str = ""
     node_version: str = ""
     node_time: Timestamp = Timestamp(0)
     license: license_.State = "ok"
-    # A Core before replayable routes leaves the field out.
-    replayable_routes: list[Route] | None = None
-
-
-class Replayable:
-    """Holds the routes that the last answered check listed, and reports whether a
-    request is safe to send again after the Core may have received it. Before the first
-    answer, and against a Core that lists no routes, it allows no request."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._keyed: dict[str, bool] = {}
-
-    def set(self, routes: list[Route]) -> None:
-        """Replaces the routes with routes."""
-        keyed = {r.path: r.keyed for r in routes}
-        with self._lock:
-            self._keyed = keyed
-
-    def allows(self, target: str, params: Mapping[str, str] | None = None) -> bool:
-        """Reports whether a request to target is safe to send again. A keyed route
-        also needs an idempotency key in params."""
-        with self._lock:
-            keyed = self._keyed.get(target)
-        if keyed is None:
-            return False
-        return not keyed or any(k.lower() == _IDEMPOTENCY_KEY for k in params or {})
 
 
 def _parse_version(v: str) -> tuple[int, int] | None:
@@ -162,16 +121,12 @@ class Checker:
         name: str | None = None,
         clock_skew_threshold: CrudeTimeSpan = TimeSpan.SECOND,
         embedded: bool = False,
-        replayable: Replayable | None = None,
     ) -> None:
         """Checks the connection to the Core now, then on every poll.
 
         :param embedded: Whether the Core is the one that Synnax Desktop runs, which
             changes the advice of a version warning.
-        :param replayable: Receives the routes of each answered check. None keeps
-            them in a Replayable of the checker's own.
         """
-        self.replayable = replayable if replayable is not None else Replayable()
         self._client = client
         self._embedded = embedded
         self._poll_freq = TimeSpan(poll_freq)
@@ -212,7 +167,6 @@ class Checker:
                 state = dataclasses.replace(self._state)
         else:
             skew_calc.end(res.node_time)
-            self.replayable.set(res.replayable_routes or [])
             with self._lock:
                 self._state.clock_skew = skew_calc.skew
                 self._state.clock_skew_exceeded = skew_calc.exceeds(

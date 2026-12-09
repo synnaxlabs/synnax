@@ -25,8 +25,7 @@ from websockets.sync.server import ServerConnection, serve
 
 import synnax as sy
 from alamos import NOOP
-from freighter import URL, Empty, Interrupted, Timeout, Unreachable
-from freighter.mock import MockUnaryClient
+from freighter import URL, Empty, Unreachable
 from freighter.websocket import Message
 from synnax import transport
 from synnax.exceptions import create_registry
@@ -386,61 +385,3 @@ class TestUnreachable:
         finally:
             server.shutdown()
             server.server_close()
-
-
-class TestReplayingUnaryClient:
-    """The retry of a request that the Core may have received."""
-
-    @staticmethod
-    def _open(
-        errors: list[Exception | None], allowed: str = ""
-    ) -> tuple[transport._ReplayingUnaryClient, MockUnaryClient, list[float]]:
-        base = MockUnaryClient(
-            responses=[Empty()] * len(errors), response_errors=list(errors)
-        )
-        waits: list[float] = []
-        client = transport._ReplayingUnaryClient(
-            base, lambda target: target == allowed, 3, waits.append
-        )
-        return client, base, waits
-
-    @pytest.mark.parametrize(
-        "error",
-        [
-            Unreachable(message="reset"),
-            Timeout("no answer"),
-            Interrupted("stopped"),
-        ],
-    )
-    def test_resend_allowed(self, error: Exception) -> None:
-        """Should send a request again when the target allows it."""
-        client, base, waits = self._open([error, None], allowed="/label/retrieve")
-        assert client.send("/label/retrieve", Empty(), Empty) == Empty()
-        assert len(base.requests) == 2
-        assert waits == [0.1]
-
-    def test_no_resend_not_allowed(self) -> None:
-        """Should not send a request again when the target is not allowed."""
-        client, base, waits = self._open([Unreachable(message="reset"), None])
-        with pytest.raises(Unreachable):
-            client.send("/label/create", Empty(), Empty)
-        assert len(base.requests) == 1
-        assert waits == []
-
-    def test_no_resend_other_error(self) -> None:
-        """Should not send a request again after an error from the Core."""
-        client, base, _ = self._open(
-            [ValueError("bad request"), None], allowed="/label/retrieve"
-        )
-        with pytest.raises(ValueError, match="bad request"):
-            client.send("/label/retrieve", Empty(), Empty)
-        assert len(base.requests) == 1
-
-    def test_bounded_backoff(self) -> None:
-        """Should double the wait between retries and stop after max_retries."""
-        errors: list[Exception | None] = [Unreachable(message="reset")] * 5
-        client, base, waits = self._open(errors, allowed="/label/retrieve")
-        with pytest.raises(Unreachable):
-            client.send("/label/retrieve", Empty(), Empty)
-        assert len(base.requests) == 4
-        assert waits == pytest.approx([0.1, 0.2, 0.4])
