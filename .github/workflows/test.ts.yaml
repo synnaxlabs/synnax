@@ -12,6 +12,13 @@ name: Test - TypeScript
 on:
   workflow_call:
     inputs: &inputs
+      bench:
+        description:
+          Bench files, split by spaces, that run once after the tests to check that the
+          benches load, or empty for none
+        required: false
+        type: string
+        default: ""
       browsers:
         description: Whether the tests run in Playwright's Chromium
         required: false
@@ -374,6 +381,19 @@ jobs:
             args+=(--run "${projects[@]/#/--project=}")
           fi
           pnpm "$script:$PACKAGE" --log-order=stream --log-prefix=none -- "${args[@]}"
+
+      # The test step builds the packages that the benches import. No timing gates a
+      # merge: the step only fails when a bench cannot run.
+      - name: Run the benches once
+        if: inputs.test && inputs.bench != '' && matrix.lint
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+        timeout-minutes: 5
+        env:
+          BENCH: ${{ inputs.bench }}
+        run: |
+          read -ra files <<< "$BENCH"
+          pnpm run bench --run "${files[@]}"
 
       - name: Run the examples
         if:

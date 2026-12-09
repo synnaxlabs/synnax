@@ -1364,6 +1364,22 @@ TEST(Encoder, FindsEnumLabel) {
     ASSERT_EQ(enc.label(2.0), nullptr);
 }
 
+/// @brief it should find the enum label of a number of equal value in another number
+/// type, and no label for a string or a number of another value.
+TEST(Encoder, FindsEnumLabelOfNumberInAnotherType) {
+    const auto enc = ASSERT_NIL_P(
+        Encoder::create({.data_type = telem::FLOAT64_T, .enums = on_off()})
+    );
+    const auto *on = enc.label(std::int64_t{1});
+    ASSERT_NE(on, nullptr);
+    ASSERT_EQ(*on, R"("ON")");
+    const auto *off = enc.label(std::uint8_t{0});
+    ASSERT_NE(off, nullptr);
+    ASSERT_EQ(*off, R"("OFF")");
+    ASSERT_EQ(enc.label(std::int64_t{2}), nullptr);
+    ASSERT_EQ(enc.label(std::string("1")), nullptr);
+}
+
 /// @brief it should write text, UUIDs, and bytes as JSON strings.
 TEST(Encoder, WritesString) {
     const auto id = ASSERT_NIL_P(

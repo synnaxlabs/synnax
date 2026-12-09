@@ -25,6 +25,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/device/device.h"
+#include "client/cpp/status/status.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/filter/types.gen.h"
@@ -76,6 +77,27 @@ struct ScanTaskConfig : ::synnax::task::ScanConfig {
 inline const x::errors::Error PARTIAL_SCAN_ERROR = driver::errors::BASE_ERROR.sub(
     "partial_scan"
 );
+
+/// @brief sets statuses, named after their servers. It drops each status whose server
+/// is not in current, as a server can move or go away during a slow probe.
+template<typename Server, typename Status>
+x::errors::Error set_server_statuses(
+    const synnax::status::Client &client,
+    const std::vector<Server> &current,
+    std::vector<Status> &statuses
+) {
+    std::unordered_map<std::string, const Server *> by_key;
+    for (const auto &server: current)
+        by_key[server.key.to_string()] = &server;
+    std::erase_if(statuses, [&by_key](Status &status) {
+        const auto it = by_key.find(status.details.server.to_string());
+        if (it == by_key.end()) return true;
+        status.name = it->second->name;
+        return false;
+    });
+    if (statuses.empty()) return x::errors::NIL;
+    return client.set(statuses);
+}
 
 struct ScannerContext {
     /// @brief the number of scans run before the current one.

@@ -50,8 +50,8 @@ inline std::string error_sentence(const x::errors::Error &err) {
 }
 
 /// @brief returns the warning to show while waiting for the Core after err,
-/// or an empty warning when it should show none yet. A license error shows at once,
-/// and any other error once waited reaches delay.
+/// or an empty warning when it should show none yet. A license error shows at once, and
+/// any other error once waited reaches delay.
 inline Warning core_warning(
     const x::errors::Error &err,
     x::telem::TimeSpan waited,
@@ -74,9 +74,9 @@ inline Warning core_warning(
 }
 
 /// @brief tracks a wait for the Core and the warning that it shows. A wait ends only
-/// once a writer or streamer stays open for the delay, so a stream that opens and
-/// then fails again keeps waiting. A wait for a license ends as soon as one opens. Not
-/// safe for concurrent use.
+/// once a writer or streamer stays open for the delay, so a stream that opens and then
+/// fails again keeps waiting. A wait for a license ends as soon as one opens. Not safe
+/// for concurrent use.
 class CoreWait {
     x::telem::TimeSpan delay;
     bool license = false;

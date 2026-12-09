@@ -33,10 +33,12 @@
 
 #include "driver/codec/errors.h"
 #include "driver/codec/json.h"
+#include "driver/codec/testutil/series.h"
 
 namespace driver::codec {
 namespace {
 namespace icd = synnax::icd;
+using testutil::series_of;
 
 /// @brief returns a field of type F named name at /name.
 template<typename F>
@@ -157,14 +159,6 @@ JSONMessage command(
             .data_type = data_types[i],
         });
     return m;
-}
-
-/// @brief returns a vector that holds each series of s, in order.
-template<typename... S>
-std::vector<x::telem::Series> series_of(S &&...s) {
-    std::vector<x::telem::Series> out;
-    (out.push_back(std::forward<S>(s)), ...);
-    return out;
 }
 
 /// @brief returns the document that enc encodes from samples, parsed.

@@ -17,6 +17,7 @@
 
 #include "client/cpp/synnax.h"
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
@@ -3459,5 +3460,99 @@ TEST(SampleWriterTest, RefusesAString) {
 TEST(SampleReaderTest, HasNoneForAVariableType) {
     EXPECT_EQ(wasm::reader_for(x::telem::STRING_T), nullptr);
     EXPECT_EQ(wasm::writer_for(x::telem::STRING_T), nullptr);
+}
+
+/// @brief it should report a channel write in a function body that no longer converts
+/// to the data type of its channel, as after the type of the channel changes, and keep
+/// running.
+TEST(NodeTest, NextReportsBodyWriteThatDoesNotConvert) {
+    const auto client = new_test_client();
+    auto index_ch = synnax::channel::Channel{
+        .name = make_unique_channel_name("time"),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    ASSERT_NIL(client.channels.create(index_ch));
+    auto trigger_ch = synnax::channel::Channel{
+        .name = make_unique_channel_name("trigger"),
+        .data_type = x::telem::INT64_T,
+        .index = index_ch.key,
+    };
+    ASSERT_NIL(client.channels.create(trigger_ch));
+    auto valve_ch = synnax::channel::Channel{
+        .name = make_unique_channel_name("valve"),
+        .data_type = x::telem::INT64_T,
+        .index = index_ch.key,
+    };
+    ASSERT_NIL(client.channels.create(valve_ch));
+    const std::string source = "func set_valve() {val i64} {\n    " + valve_ch.name +
+                               " = val\n}\n" + trigger_ch.name + " -> set_valve()";
+    auto mod = testutil::compile_text(client, source);
+    const std::vector<state::ChannelDigest> digests{
+        {index_ch.key, x::telem::TIMESTAMP_T, 0},
+        {trigger_ch.key, x::telem::INT64_T, index_ch.key},
+        {valve_ch.key, x::telem::UINT8_T, index_ch.key, valve_ch.name},
+    };
+    auto channel_st = std::make_shared<stl::channels::State>(digests);
+    auto str_st = std::make_shared<stl::strings::State>();
+    auto series_st = std::make_shared<stl::series::State>();
+    auto var_st = std::make_shared<stl::stateful::Variables>();
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels = digests,
+            },
+            channel_st,
+            str_st,
+            series_st,
+            var_st
+        )
+    );
+    auto wasm_mod = ASSERT_NIL_P(
+        wasm::Module::open(
+            {.program = mod,
+             .modules = build_stl_modules(channel_st, str_st, series_st, var_st)}
+        )
+    );
+    const auto *on_node = find_node_by_type(mod, "on");
+    ASSERT_NE(on_node, nullptr);
+    auto on_state = ASSERT_NIL_P(state->node(on_node->key));
+    auto on_data = x::telem::Series(std::vector<int64_t>{300});
+    on_data.alignment = x::telem::Alignment(1, 0);
+    on_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
+        std::move(on_data)
+    );
+    auto on_time = x::telem::Series(
+        std::vector{x::telem::Timestamp(1 * x::telem::MICROSECOND)}
+    );
+    on_time.alignment = x::telem::Alignment(1, 0);
+    on_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(
+        std::move(on_time)
+    );
+    on_state.mark_fresh(0);
+    const auto *func_node = find_node_by_type(mod, "set_valve");
+    ASSERT_NE(func_node, nullptr);
+    wasm::Node node(
+        mod,
+        *func_node,
+        ASSERT_NIL_P(state->node(func_node->key)),
+        ASSERT_NIL_P(wasm_mod->func("set_valve")),
+        wasm_mod->strings()
+    );
+    auto ctx = make_context();
+    std::vector<x::errors::Error> errors;
+    ctx.report_error = [&](const x::errors::Error &err) { errors.push_back(err); };
+    ASSERT_NIL(node.next(ctx));
+    ASSERT_EQ(errors.size(), 1);
+    ASSERT_OCCURRED_AS(errors[0], x::telem::OUT_OF_RANGE);
+    EXPECT_EQ(
+        errors[0].data(),
+        "write to channel " + valve_ch.name + " (" + std::to_string(valve_ch.key) +
+            "): value 300 of an int64 series is out of range of uint8"
+    );
+    x::telem::Frame out;
+    state->flush_into(out, x::telem::Timestamp(1000LL * 1000 * 1000 * 1000));
+    EXPECT_FALSE(out.contains(valve_ch.key));
 }
 }

@@ -172,7 +172,26 @@ public:
             this->sel_idx = idx;
     }
 
+    /// @brief runs the function over its fresh inputs, then reports the first body
+    /// write that did not convert to its channel's data type.
     x::errors::Error next(node::Context &ctx) override {
+        const auto err = this->run(ctx);
+        if (const auto write_err = this->state.take_write_error())
+            ctx.report_error(write_err);
+        return err;
+    }
+
+    void reset(node::Context &) override {
+        this->state.reset();
+        this->state.clear_node(this->ir.key);
+    }
+
+    [[nodiscard]] bool is_output_truthy(size_t output_idx) const override {
+        return state.is_output_truthy(output_idx);
+    }
+
+private:
+    x::errors::Error run(node::Context &ctx) {
         // A $sel-only change re-points without emitting; the value fires on the
         // next input.
         if (this->sel_idx != NO_SEL && !this->data_fresh()) {
@@ -409,15 +428,6 @@ public:
         if (!trapped) ctx.mark_done();
 
         return x::errors::NIL;
-    }
-
-    void reset(node::Context &) override {
-        this->state.reset();
-        this->state.clear_node(this->ir.key);
-    }
-
-    [[nodiscard]] bool is_output_truthy(size_t output_idx) const override {
-        return state.is_output_truthy(output_idx);
     }
 };
 }

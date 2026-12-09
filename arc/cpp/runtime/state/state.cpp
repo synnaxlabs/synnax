@@ -567,12 +567,20 @@ stl::channels::Read Node::read_series(const types::ChannelKey key) const {
     return this->state.channel->read_series(key);
 }
 
-void Node::write_series(
+x::errors::Error Node::write_series(
     const types::ChannelKey key,
     const Series &data,
     const Series &time
 ) const {
-    this->state.channel->write_series(key, data, time);
+    return this->state.channel->write_series(key, data, time);
+}
+
+x::errors::Error Node::take_write_error() const {
+    return this->state.channel->take_write_error();
+}
+
+std::string Node::channel_text(const types::ChannelKey key) const {
+    return this->state.channel->channel_text(key);
 }
 
 const Series &Node::input_time(const size_t param_index) const {
