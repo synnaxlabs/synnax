@@ -90,7 +90,7 @@ if [ "$(cat "$install/.control-version" 2> /dev/null)" = "$latest" ]; then
 fi
 new=$(mktemp -d /opt/actions-runner.XXXXXX)
 url=https://github.com/actions/runner/releases/download/v$latest
-# The slots link to these files, so root must own them, not the uid in the archive.
+# The slots mount these files, so root must own them, not the uid in the archive.
 curl -fsSL "$url/actions-runner-linux-x64-$latest.tar.gz" \
     | tar -C "$new" --no-same-owner -xz
 "$new/bin/installdependencies.sh" > /dev/null
@@ -204,14 +204,17 @@ id -u "$user" > /dev/null 2>&1 \
 # systemd mounts both folders into the namespace of the service, so a folder can be
 # emptied but not removed.
 mkdir -p "$dir" "/home/$user"
-find "$dir" "/home/${user:?}" -mindepth 1 -delete
+# The service mounts bin and externals (680 MB in 9,000 files) read-only from the
+# root-owned install, so a slot, which rebuilds after each job, does not copy them.
+for d in bin externals; do
+    mountpoint -q "$dir/$d" || rm -rf "${dir:?}/$d"
+done
+find "$dir" -mindepth 1 -maxdepth 1 ! -name bin ! -name externals -exec rm -rf {} +
+find "/home/${user:?}" -mindepth 1 -delete
 install -d -o "$user" -g "$user" -m 700 "/home/$user"
-# bin and externals hold 680 MB in 9,000 files, and a slot rebuilds after each job, so
-# it links them to the root-owned install instead of copying them. The runner never
-# writes to them.
+mkdir -p "$dir/bin" "$dir/externals"
 (
     flock 9
-    cp -al /opt/actions-runner/bin /opt/actions-runner/externals "$dir/"
     find /opt/actions-runner -mindepth 1 -maxdepth 1 ! -name bin ! -name externals \
         -exec cp -a -t "$dir/" {} +
 ) 9> "$state/install.lock"
@@ -262,6 +265,8 @@ ProtectProc=invisible
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/opt/control-runners/control-%i /home/control-%i
+BindReadOnlyPaths=/opt/actions-runner/bin:/opt/control-runners/control-%i/bin
+BindReadOnlyPaths=/opt/actions-runner/externals:/opt/control-runners/control-%i/externals
 UMask=0077
 [Install]
 WantedBy=multi-user.target
