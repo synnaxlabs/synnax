@@ -24,7 +24,10 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//client/cpp/device",
         "//client/cpp/http",
+        "//client/cpp/http/server",
+        "//client/cpp/task",
         "//driver/common",
         "//driver/errors",
         "//driver/http/device",
