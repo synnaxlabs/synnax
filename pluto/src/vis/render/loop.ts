@@ -61,6 +61,9 @@ interface Drawn {
 /** What a key last drew, by canvas. */
 type DrawnByCanvas = Map<CanvasVariant, Drawn>;
 
+const drawnBox = (req: Request): box.Box =>
+  draw2d.applyOverScan(req.region, req.overscan ?? xy.ZERO);
+
 export type Priority = "high" | "low";
 
 /**
@@ -223,15 +226,7 @@ export class Loop {
     const { requests, held, stats } = this;
     const removed = this.removed;
     this.removed = [];
-    const forced = new Set<string>();
-    removed.forEach((r) => this.redrawUnder(r, forced));
-    if (this.glLost)
-      requests.forEach((req, key) => {
-        if (!req.canvases.includes("gl")) return;
-        add(held, req);
-        requests.delete(key);
-      });
-    else if (held.size > 0) {
+    if (!this.glLost && held.size > 0) {
       // The held requests waited longest, so they go first.
       const merged = new Map(held);
       requests.forEach((req) => add(merged, req));
@@ -239,11 +234,27 @@ export class Loop {
       merged.forEach((req, key) => requests.set(key, req));
       held.clear();
     }
+    const forced = new Set<string>();
+    removed.forEach((r) => this.redrawUnder(r, forced));
+    this.holdLost();
     const frame = this.take(forced);
+    // Each key under the old box of a moved request joins the frame, as the frame
+    // clears that box. A key that joins can have moved too, and forEach visits the
+    // keys that join while it runs.
+    frame.forEach((req) => {
+      const gone = this.moved(req);
+      if (gone.size === 0) return;
+      this.redrawUnder(gone, forced);
+      this.holdLost();
+      forced.forEach((key) => {
+        const joined = requests.get(key);
+        if (joined != null) frame.set(key, joined);
+      });
+    });
     const drawn = new Set<CanvasVariant>();
     frame.forEach((req) => req.canvases.forEach((c) => drawn.add(c)));
     removed.forEach((r) => r.forEach((_, c) => drawn.add(c)));
-    if (frame.length > 0 || removed.length > 0) {
+    if (frame.size > 0 || removed.length > 0) {
       const timed = stats.enabled;
       if (timed) stats.beginFrame(this.now());
       try {
@@ -252,19 +263,30 @@ export class Loop {
         this.renderSync(frame, timed);
       } finally {
         frame.forEach((req) => requests.delete(req.key));
-        if (timed) stats.endFrame(this.now(), frame.length, requests.size);
+        if (timed) stats.endFrame(this.now(), frame.size, requests.size);
       }
       if (!this.glLost) this.afterRender?.();
     } else if (stats.enabled) stats.idleFrame();
     this.present?.(drawn);
   }
 
+  // holdLost holds each pending request that draws on the GL canvas while the GL
+  // context is lost, until the context is restored.
+  private holdLost(): void {
+    if (!this.glLost) return;
+    this.requests.forEach((req, key) => {
+      if (!req.canvases.includes("gl")) return;
+      add(this.held, req);
+      this.requests.delete(key);
+    });
+  }
+
   // take picks the requests that a frame draws: every high request and every forced
   // key, then low requests in the order they were queued while the time of their last
   // renders keeps the frame under its budget, and at least one. It picks before the
   // frame clears anything, so a request that waits keeps what it drew.
-  private take(forced: Set<string>): Request[] {
-    const frame: Request[] = [];
+  private take(forced: Set<string>): Map<string, Request> {
+    const frame = new Map<string, Request>();
     const low: Request[] = [];
     let elapsed = 0;
     this.requests.forEach((req) => {
@@ -272,25 +294,41 @@ export class Loop {
         low.push(req);
         return;
       }
-      frame.push(req);
+      frame.set(req.key, req);
       elapsed += this.costs.get(req.key) ?? 0;
     });
     for (let i = 0; i < low.length; i++) {
       if (i > 0 && elapsed >= this.budget) break;
-      frame.push(low[i]);
+      frame.set(low[i].key, low[i]);
       elapsed += this.costs.get(low[i].key) ?? 0;
     }
     return frame;
   }
 
-  // redrawUnder asks again for each key that drew where a removed key drew, on the same
-  // canvas, and adds it to forced, as the removal clears in this frame. A removal
-  // clears once, so the redraws cannot cascade. A request of the key that is already
-  // pending or held and draws on that canvas is newer, so it stays.
-  private redrawUnder(removed: DrawnByCanvas, forced: Set<string>): void {
+  // moved returns the boxes that the key of req last drew on the canvases of req and
+  // no longer covers, which clearRequests clears.
+  private moved(req: Request): DrawnByCanvas {
+    const gone: DrawnByCanvas = new Map();
+    const byCanvas = this.drawn.get(req.key);
+    if (byCanvas == null) return gone;
+    const next = drawnBox(req);
+    req.canvases.forEach((c) => {
+      const last = byCanvas.get(c);
+      if (last != null && !box.equals(last.box, next)) gone.set(c, last);
+    });
+    return gone;
+  }
+
+  // redrawUnder asks again for each key that drew in a box that this frame clears and
+  // no key covers any more, on the same canvas: what a removed key drew, or the old box
+  // of a moved request. It adds the key to forced, so the key draws in this frame. A
+  // key asks again with the request it drew last, whose box does not move, so the
+  // redraws cannot cascade. A request of the key that is already pending or held and
+  // draws on that canvas is newer, so it stays.
+  private redrawUnder(cleared: DrawnByCanvas, forced: Set<string>): void {
     this.drawn.forEach((byCanvas, key) =>
       byCanvas.forEach(({ box: b, request }, c) => {
-        const gone = removed.get(c);
+        const gone = cleared.get(c);
         if (gone == null || box.areaIsZero(box.intersection(gone.box, b))) return;
         forced.add(key);
         if (
@@ -306,9 +344,9 @@ export class Loop {
   // clearRequests clears, on each canvas of each request, what its key last drew there
   // and the region of the request. A canvas the request does not name keeps what the
   // key drew there, as a request from a tool draws only the upper 2D canvas.
-  private clearRequests(frame: Request[]): void {
+  private clearRequests(frame: Map<string, Request>): void {
     frame.forEach((req) => {
-      const next = draw2d.applyOverScan(req.region, req.overscan ?? xy.ZERO);
+      const next = drawnBox(req);
       let byCanvas = this.drawn.get(req.key);
       if (byCanvas == null) {
         byCanvas = new Map();
@@ -336,7 +374,7 @@ export class Loop {
 
   // renderSync draws each request of the frame and keeps the time its render took, so
   // a later frame can tell how much of its budget the key needs.
-  private renderSync(frame: Request[], timed: boolean): void {
+  private renderSync(frame: Map<string, Request>, timed: boolean): void {
     const { stats } = this;
     frame.forEach((req) => {
       const start = this.now();
