@@ -423,6 +423,7 @@ func (i *Iterator) prevChunk(ctx context.Context) bool {
 				domainTR.Start,
 				first,
 				startSample,
+				endSample,
 			)
 			if err != nil {
 				i.err = err
@@ -517,14 +518,22 @@ func (i *Iterator) alignEnd(
 }
 
 // alignStart returns the start of a backward chunk that opens at the sample at start of
-// the samples [first, ...) of the domain starting at domainStart, and the position the
+// the samples [first, end) of the domain starting at domainStart, and the position the
 // chunk opens at. A chunk never splits a run of equal timestamps or, under a limit, a
-// group, so it can open before start. It never opens before first.
+// group, so it can open before start. It never opens before first. When start is end,
+// the chunk reads nothing of the domain and opens after its last sample.
 func (i *Iterator) alignStart(
 	ctx context.Context,
 	domainStart telem.TimeStamp,
-	first, start int64,
+	first, start, end int64,
 ) (telem.TimeStamp, int64, error) {
+	if start == end {
+		stamp, err := i.stampSample(ctx, domainStart, end-1)
+		if err != nil {
+			return 0, 0, err
+		}
+		return stamp + 1, end, nil
+	}
 	for {
 		stamp, err := i.stampSample(ctx, domainStart, start)
 		if err != nil {
