@@ -46,9 +46,8 @@ func WriteConfig() error {
 		return err
 	}
 
-	// Build settings map by explicitly reading each key from viper.
-	// This is necessary because viper.AllSettings() doesn't properly evaluate
-	// bound flag values - it returns defaults instead of actual flag values.
+	// viper.AllSettings returns defaults instead of the values of bound flags, so each
+	// key is read with viper.Get.
 	settings := make(map[string]any)
 	for _, key := range viper.AllKeys() {
 		if !configKeysToExclude.Contains(key) {

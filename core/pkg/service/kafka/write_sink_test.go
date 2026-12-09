@@ -315,7 +315,10 @@ var _ = Describe("Write task with targets", func() {
 					return nil, errors.New("cluster lost"), true
 				},
 			)
-			f = newFactory(kafka.FactoryConfig{PingTimeout: 200 * telem.Millisecond})
+			f = newFactory(kafka.FactoryConfig{
+				PingTimeout:    200 * telem.Millisecond,
+				MetadataMinAge: 100 * telem.Millisecond,
+			})
 			ch := createVirtual(ctx)
 			dev := createDevice(ctx, kafka.Properties{Brokers: lost.ListenAddrs()})
 			topic := uniqueTopic()

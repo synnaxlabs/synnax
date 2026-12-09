@@ -12,7 +12,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { Device as HTTPDevice } from "@/feature/http/device";
 import { useConnectModal } from "@/feature/http/server/Connect";
-import { useDelete, useRetrieve } from "@/feature/http/server/queries";
+import { useDelete, useRename, useRetrieve } from "@/feature/http/server/queries";
 import { Device } from "@/platform/device";
 import type { Tree } from "@/platform/tree";
 
@@ -20,8 +20,10 @@ const TreeItem = Device.createStatusTreeItem({
   typeName: "HTTP server",
   icon: <Icon.Logo.HTTP />,
   resourceID: http.server.resourceID,
+  retrieve: async (client, key) => await client.http.servers.retrieve({ key }),
   useRetrieve,
   useDelete,
+  useRename,
   useConnectModal,
   linkable: true,
   location: {

@@ -59,6 +59,24 @@ jobs:
         working-directory: ${{ runner.temp }}/wheels
         run: uvx twine@7.0.0 check --strict dist/*
 
+      # hatch_build.py copies these files into each package, and license-files skips a
+      # file that is missing.
+      - name: Check the licenses in the packages
+        working-directory: ${{ runner.temp }}/wheels
+        run: |
+          for package in dist/*.whl dist/*.tar.gz; do
+            case "$package" in
+              *.whl) files=$(unzip -Z1 "$package") ;;
+              *) files=$(tar -tzf "$package") ;;
+            esac
+            for license in LICENSE licenses/BSL.txt licenses/APL.txt; do
+              if ! grep -q "/$license\$" <<< "$files"; then
+                echo "::error::$package has no $license."
+                exit 1
+              fi
+            done
+          done
+
       - name: Check that the synnax sdist leaves out examples
         working-directory: ${{ runner.temp }}/wheels
         run: |
@@ -68,8 +86,12 @@ jobs:
           fi
 
   alpine:
-    name: Check the client on Alpine Linux
-    runs-on: ubuntu-latest
+    name: Check the client on Alpine Linux (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - *checkout
@@ -98,8 +120,8 @@ jobs:
               raise SystemExit("The client connected to a Core that does not exist.")
           EOF
           docker run --rm --volume "$RUNNER_TEMP/dist:/dist:ro" \
-            --env SYNNAX_HOST=localhost --env SYNNAX_PORT=9090 \
-            --env SYNNAX_API_KEY=key \
+            --env SYNNAX_CLIENT_HOST=localhost --env SYNNAX_CLIENT_PORT=9090 \
+            --env SYNNAX_CLIENT_API_KEY=key \
             --env PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring \
             "$IMAGE" sh -euc '
               pip install --quiet --root-user-action=ignore \

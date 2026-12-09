@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { alamos } from "@synnaxlabs/alamos";
+import type { alamos } from "@synnaxlabs/alamos";
 import {
   type destructor,
   map,
@@ -130,7 +130,7 @@ export class Store {
   private readonly budget: number;
   private readonly staleThreshold: TimeSpan;
   private readonly dynamicBufferSize: number | TimeSpan;
-  private readonly instrumentation: alamos.Instrumentation;
+  private readonly instrumentation?: alamos.Instrumentation;
   private readonly now: () => TimeStamp;
   private readonly node: () => number | undefined;
   // Map order is recency order: a get moves its entry to the end.
@@ -169,7 +169,7 @@ export class Store {
     staleThreshold = DEFAULT_STALE_THRESHOLD,
     dynamicBufferSize = grid.tileSpan(cacheBlock.RAW_LEVEL),
     liveSamples = DEFAULT_LIVE_SAMPLES,
-    instrumentation = alamos.NOOP,
+    instrumentation,
     now = () => TimeStamp.now(),
     node = () => undefined,
   }: Props = {}) {
@@ -689,7 +689,7 @@ export class Store {
       buffer: new dynamic.Dynamic({
         dynamicBufferSize: this.dynamicBufferSize,
         maxBufferSize: this.liveSamples / 16,
-        instrumentation: this.instrumentation.child(`live-${ch}`),
+        instrumentation: this.instrumentation?.child(`live-${ch}`),
         now: this.now,
       }),
       block: null,

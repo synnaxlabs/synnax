@@ -25,10 +25,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// entryLimit is the size of the records since the last sync at which a commit syncs, so
-// that the entry of a sync always fits in one log frame.
-const entryLimit = log.MaxFrame / 4
-
 // logWriter writes one clock and the channels it times to the segments of the pointer
 // log layout. Write appends with no sync, Commit makes the written samples visible, and
 // Sync makes the commits durable with one log entry.
@@ -72,8 +68,8 @@ type logWriter struct {
 	// it the records of an entry before it answers the Append. free holds the Commits
 	// to fill again.
 	logged, spent, free []*log.Commit
-	// pendingSeals holds each Seal that w added to an entry since the last flush that
-	// the log took, so a sync that loses the entry can log them again.
+	// pendingSeals holds each Seal of entry, so a failed segment sync that empties the
+	// entry can add them again.
 	pendingSeals []log.Seal
 }
 
@@ -450,7 +446,11 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 		if err != nil {
 			return err
 		}
-		lk.h, lk.w, lk.id, lk.committed = h, segment.NewWriter(h, cfg), id, 0
+		sw, err := segment.NewWriter(h, cfg)
+		if err != nil {
+			return errors.Join(err, h.Close())
+		}
+		lk.h, lk.w, lk.id, lk.committed = h, sw, id, 0
 	}
 	if err := lk.w.Write(p); err != nil {
 		return err
@@ -556,7 +556,7 @@ func (w *logWriter) commit(
 		w.samples, w.lastCommit, w.since = 0, end, end
 	}
 	err := w.sealFull(ctx)
-	if err == nil && len(w.entry.Bytes()) > entryLimit {
+	if err == nil && int64(len(w.entry.Bytes())) > w.e.entryLimit {
 		err = w.sync(ctx)
 	}
 	return w.lastCommit, held, err
@@ -734,8 +734,8 @@ func (w *logWriter) endStretch(
 // sync syncs every segment with unsynced bytes, then logs the records since the last
 // sync and waits until they are durable. A failed segment sync, or an entry that the
 // log refuses, takes the samples that no durable record covers out of view, reports
-// their time ranges to history, and logs the Seal of each segment at its durable length
-// and each Seal of the lost entry again, in the delete reserve.
+// their time ranges to history, and logs the Seal of each segment at its durable
+// length. A full log refuses those Seals too, and the state then holds them.
 func (w *logWriter) sync(ctx context.Context) error {
 	handles := slices.Clone(w.sealed)
 	for _, lk := range w.keys {
@@ -746,6 +746,11 @@ func (w *logWriter) sync(ctx context.Context) error {
 	err := w.e.budget.Sync(handles)
 	if err != nil {
 		w.resetEntry()
+		// Each goes in as a copy, since the log hands the records of an entry to the
+		// state.
+		for _, seal := range w.pendingSeals {
+			w.entry.Add(&seal)
+		}
 		err = errors.Join(err, w.takeBack(ctx))
 	} else {
 		for _, lk := range w.keys {
@@ -773,17 +778,12 @@ func (w *logWriter) sync(ctx context.Context) error {
 
 // takeBack takes back the samples of w that no durable record covers after a lost
 // entry, reports their time ranges to history, and adds the Seals of their segments to
-// the entry, then each Seal of the lost entry again. The entry may use the delete
-// reserve, since a full log refuses a fenced Seal.
+// the entry.
 func (w *logWriter) takeBack(ctx context.Context) error {
 	seals, taken, err := w.st.TakeBack()
 	w.reportTaken(ctx, taken)
 	for i := range seals {
-		w.entry.AddDeleteSeal(&seals[i])
-	}
-	// Each goes in as a copy, since the log hands the records of an entry to the state.
-	for _, seal := range w.pendingSeals {
-		w.entry.AddDeleteSeal(&seal)
+		w.entry.Add(&seals[i])
 	}
 	w.pendingSeals = append(w.pendingSeals, seals...)
 	return err
@@ -796,17 +796,16 @@ func (w *logWriter) reportTaken(ctx context.Context, taken []state.Taken) {
 	}
 }
 
-// flush logs the records since the last sync and waits until they are durable.
+// flush logs the records since the last sync and waits until they are durable. The
+// state holds the Seals of an entry that the log refuses.
 func (w *logWriter) flush() error {
 	if w.entry.Len() == 0 {
 		return nil
 	}
 	ack := w.e.log.Append(&w.entry)
 	w.resetEntry()
+	w.pendingSeals = w.pendingSeals[:0]
 	_, err := ack.Wait()
-	if err == nil {
-		w.pendingSeals = w.pendingSeals[:0]
-	}
 	return err
 }
 

@@ -221,11 +221,16 @@ describe("YAxis", () => {
   describe("autoBoundPadding", () => {
     it("should default to 10% on a y axis and 1% on an x axis", () => {
       const m = mount({
+        lines: { line: { x: sourceSpec([0, 100]), y: sourceSpec([0, 10]) } },
         axis: { autoBoundPadding: undefined },
         xAxis: { autoBoundPadding: undefined },
       });
-      expect(m.axis.state.autoBoundPadding).toBe(0.1);
-      expect(m.xAxis.state.autoBoundPadding).toBe(0.01);
+      expect(m.axis.bounds(false, across(bounds.INFINITE))).toEqual({
+        lower: -1,
+        upper: 11,
+      });
+      expect(m.xAxis.bounds(false)).toEqual({ lower: -1, upper: 101 });
+      expect(m.axis.state.autoBoundPadding).toBeUndefined();
     });
   });
 

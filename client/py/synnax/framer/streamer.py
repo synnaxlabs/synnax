@@ -223,7 +223,8 @@ class Streamer:
 class AsyncStreamer:
     """An asynchronous version of the Streamer class. This class is used to stream
     frames of telemetry in real-time from a Synnax cluster. It should not be constructed
-    directly, and should instead be created using the client's `open_streamer` method.
+    directly, and should instead be created using the client's `open_async_streamer`
+    method.
 
     To open an async streamer, use the `open_async_streamer` method on the client and
     pass in the list of channels you'd like to stream. Once a new async streamer has

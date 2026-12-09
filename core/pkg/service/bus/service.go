@@ -72,9 +72,7 @@ type ServiceConfig[R, W gorp.Entry[uuid.UUID]] struct {
 	//
 	// [REQUIRED]
 	ReadReferences []gorp.Reference[uuid.UUID, R]
-	// WriteReferences are the references that write task configs hold besides the one
-	// to their task. An ICD edit reaches a config only through its reference to the
-	// ICD.
+	// WriteReferences is ReadReferences for write task configs.
 	//
 	// [REQUIRED]
 	WriteReferences []gorp.Reference[uuid.UUID, W]
@@ -365,9 +363,8 @@ func (s *Service[R, W]) checkWrite(
 	return s.writeCheck(ctx, snap, cfg, keep)
 }
 
-// checkWriteStart checks cfg as checkWrite does, refuses a target of a message with no
-// fields, which the task cannot start with, and then checks cfg against
-// CheckWriteStart.
+// checkWriteStart checks cfg as checkWrite does, refuses a target with no bindings,
+// which the task cannot start with, and then checks cfg against CheckWriteStart.
 func (s *Service[R, W]) checkWriteStart(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -383,9 +380,7 @@ func (s *Service[R, W]) checkWriteStart(
 	return s.writeStart(ctx, snap, cfg)
 }
 
-// hashWrite writes to h the payload of the ICD message that each target of cfg sends,
-// and the framing of its ICD unless the make is unframed, so an edit to either changes
-// the config hash of the task.
+// hashWrite is hashRead for the ICD message that each target of cfg sends.
 func (s *Service[R, W]) hashWrite(
 	ctx context.Context,
 	snap gorp.Snapshot,

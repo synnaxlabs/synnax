@@ -4,7 +4,8 @@
 
 - The right end of the top bar holds what applies to the whole Console. It ends with
   docs ("?"), the Library, the Settings gear, then the Core badge, the order Jira and
-  Confluence use.
+  Confluence use. Synnax Desktop shows "Reconnecting" there in place of the badge, and
+  only while the Core is down.
 - The left bar holds toolbars only. Settings and the Library are tabs, not toolbars, so
   their buttons never go in the left bar.
 - The Library holds what users make to use again: labels, colors, enumerations, and

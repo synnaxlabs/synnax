@@ -10,7 +10,7 @@
 #pragma once
 
 #include <algorithm>
-#include <tuple>
+#include <cstdint>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -31,7 +31,30 @@ struct Digest {
     types::ChannelKey index{};
 };
 
+/// @brief the buffered reads of a channel.
+struct Read {
+    /// @brief the buffered series of the channel, in the order the program ingested
+    /// them.
+    x::telem::MultiSeries data;
+    /// @brief the buffered time series of the clocks that data carries. It is empty
+    /// unless ok.
+    x::telem::MultiSeries time;
+    /// @brief the ingest number of the first series of data. The program numbers the
+    /// series of a channel from 0 in the order it ingests them.
+    std::uint64_t first = 0;
+    /// @brief whether data holds a series and time holds each clock that data carries.
+    bool ok = false;
+};
+
 class State {
+    /// @brief holds the series of a channel that the program read and has not cleared.
+    struct Buffer {
+        std::vector<Series> series;
+        /// @brief counts every series the program ingested for the channel. A reset
+        /// keeps it, so an ingest number never repeats.
+        std::uint64_t ingested = 0;
+    };
+
     /// @brief holds the sample counts of a channel's body writes and timestamped writes
     /// when a timestamped write arrives after a body write.
     struct Position {
@@ -40,7 +63,7 @@ class State {
     };
 
     std::unordered_map<types::ChannelKey, types::ChannelKey> indexes;
-    std::unordered_map<types::ChannelKey, std::vector<Series>> reads;
+    std::unordered_map<types::ChannelKey, Buffer> reads;
     /// @brief holds this cycle's samples, except body writes to indexed channels.
     std::unordered_map<types::ChannelKey, Series> writes;
     /// @brief holds body writes to indexed channels until flush_into stamps them.
@@ -110,10 +133,15 @@ class State {
     stamp_alone(types::ChannelKey key, types::ChannelKey idx, x::telem::TimeStamp now);
 
     /// @brief appends key's body writes to its timestamped samples. When the shared
-    /// index has no timestamps yet, stamps one per sample of key, starting at now.
+    /// index has no timestamps yet, stamps one per sample of key, starting at the
+    /// later of now and 1ns after the last timestamp of the index.
     /// @returns the last timestamp it synthesized, or zero when it synthesized none.
     x::telem::TimeStamp
     stamp_group(types::ChannelKey key, types::ChannelKey idx, x::telem::TimeStamp now);
+
+    /// @brief raises the last stamp of idx to the highest timestamp written to idx this
+    /// cycle.
+    void record_last_stamp(types::ChannelKey idx);
 
 public:
     template<typename T>
@@ -148,10 +176,9 @@ public:
     void write_channel_f64(types::ChannelKey key, double value);
     void write_channel_bool(types::ChannelKey key, bool value);
 
-    /// @brief returns the buffered series of key, the time series of the clocks they
-    /// carry, and whether key has data and each clock has time.
-    std::tuple<x::telem::MultiSeries, x::telem::MultiSeries, bool>
-    read_series(types::ChannelKey key);
+    /// @brief returns the buffered reads of key. Its data and first hold what key has
+    /// buffered even when a clock of the data has no buffered time.
+    Read read_series(types::ChannelKey key);
 
     void write_series(types::ChannelKey key, const Series &data, const Series &time);
 
@@ -160,7 +187,7 @@ public:
     /// order. Its body writes take the later of now and 1ns after the last timestamp of
     /// the index. Samples with equal timestamps keep the order the program wrote them
     /// in, and each moves 1ns after the one before it. Channels that share an index are
-    /// stamped from now, and only when none of them supplied timestamps.
+    /// stamped from that same time, and only when none of them supplied timestamps.
     /// @returns the highest timestamp it synthesized, so the caller's clock can resume
     /// above it. Zero when nothing was synthesized.
     x::telem::TimeStamp flush_into(x::telem::Frame &out, x::telem::TimeStamp now);

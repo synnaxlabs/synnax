@@ -10,8 +10,11 @@
 package mqtt_test
 
 import (
+	"time"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -26,6 +29,23 @@ var _ = Describe("Factory", func() {
 			})).Error().To(MatchError("device: must be non-nil"))
 		})
 
+		It("Should default the operation timeout to 10 seconds", func() {
+			Expect(mqtt.DefaultFactoryConfig.OperationTimeout).
+				To(Equal(10 * time.Second))
+		})
+
+		It("Should reject a negative operation timeout", func() {
+			Expect(mqtt.OpenFactory(mqtt.FactoryConfig{
+				Device:  deviceSvc,
+				Channel: channelSvc,
+				Framer:  framerSvc,
+				DB:      db, Status: statusSvc, ICD: icdSvc,
+				OperationTimeout: -time.Second,
+			})).Error().To(MatchError(ContainSubstring(
+				"operation_timeout: must be positive",
+			)))
+		})
+
 		It("Should reject a configuration with no ICD service", func() {
 			Expect(mqtt.OpenFactory(mqtt.FactoryConfig{
 				Device:  deviceSvc,
@@ -33,6 +53,20 @@ var _ = Describe("Factory", func() {
 				Framer:  framerSvc,
 				DB:      db, Status: statusSvc,
 			})).Error().To(MatchError("icd: must be non-nil"))
+		})
+
+		It("Should default the skip hold to driver.SkipHold", func() {
+			Expect(mqtt.DefaultFactoryConfig.SkipHold).To(Equal(driver.SkipHold))
+		})
+
+		It("Should reject a negative skip hold", func() {
+			Expect(mqtt.OpenFactory(mqtt.FactoryConfig{
+				Device:  deviceSvc,
+				Channel: channelSvc,
+				Framer:  framerSvc,
+				DB:      db, Status: statusSvc, ICD: icdSvc,
+				SkipHold: -time.Second,
+			})).Error().To(MatchError(ContainSubstring("skip_hold")))
 		})
 	})
 

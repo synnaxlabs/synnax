@@ -161,6 +161,35 @@ func (r *recovery) logEmpty(generation uint64) (bool, error) {
 	return err != nil, nil
 }
 
+// identity returns the identity of the database whose heads and logs r lists, and the
+// name of the file it read it from: the newest head that passes its checks, else the
+// newest log whose header passes. It returns 0 and no name when none passes.
+func (r *recovery) identity() (uint64, string, error) {
+	for _, g := range slices.Backward(r.heads) {
+		h, _, err := checkpoint.Read(r.fs, g)
+		if err == nil {
+			return h.DB, checkpoint.Name(g), nil
+		}
+		if !errors.Is(err, checkpoint.ErrIncomplete) &&
+			!errors.Is(err, place.ErrCorrupt) {
+			return 0, "", err
+		}
+	}
+	b := make([]byte, log.FramesStart)
+	for _, g := range slices.Backward(r.logs) {
+		clear(b)
+		if err := r.reread(g, b, 0); err != nil {
+			return 0, "", err
+		}
+		if db, ok := log.HeaderDB(b); ok {
+			if _, _, ok = r.header(b, db, g); ok {
+				return db, log.Name(g), nil
+			}
+		}
+	}
+	return 0, "", nil
+}
+
 // read reads the whole log file of generation into the buffer of r. It returns false
 // when no such file exists.
 func (r *recovery) read(generation uint64) ([]byte, bool, error) {
@@ -541,7 +570,9 @@ func (r *recovery) frameIn(
 	base, from int64,
 	generation uint64,
 ) (int64, log.Frame, bool) {
-	for at := (from + 7) &^ 7; at+log.FrameHeaderSize <= base+int64(len(tail)); at += 8 {
+	end := base + int64(len(tail))
+	for at := log.NextMagic(tail, base, from); at >= 0 &&
+		at+log.FrameHeaderSize <= end; at = log.NextMagic(tail, base, at+8) {
 		c := tail[at-base:]
 		if _, ok := log.FrameSize(c); !ok {
 			continue
@@ -563,7 +594,8 @@ func (r *recovery) frameAcross(
 	pos, from, end, size int64,
 	generation uint64,
 ) (int64, log.Frame, bool, error) {
-	for at := (from + 7) &^ 7; at < end && at+log.FrameHeaderSize <= size; at += 8 {
+	for at := log.NextMagic(block, pos, from); at >= 0 && at < end &&
+		at+log.FrameHeaderSize <= size; at = log.NextMagic(block, pos, at+8) {
 		n, ok := log.FrameSize(block[at-pos:])
 		if !ok || at+int64(n) > size {
 			continue

@@ -224,7 +224,6 @@ func (idx *index) unprotectedSplice(
 	tr telem.TimeRange,
 ) (revealed []telem.TimeRange) {
 	newPointers := make([]pointer, 0)
-	// Calculate size of removed pointers.
 	var removedSize int64
 	for i := start.position; i <= end.position; i++ {
 		removedSize += int64(idx.mu.pointers[i].size)
@@ -235,7 +234,6 @@ func (idx *index) unprotectedSplice(
 		}
 	}
 
-	// Remove old pointers.
 	idx.mu.pointers = append(
 		idx.mu.pointers[:start.position],
 		idx.mu.pointers[end.position+1:]...,
@@ -263,7 +261,6 @@ func (idx *index) unprotectedSplice(
 		})
 	}
 
-	// Calculate size of new partial pointers and update totalSize.
 	var addedSize int64
 	for _, p := range newPointers {
 		addedSize += int64(p.size)
@@ -533,8 +530,8 @@ func resolvePointerOffset(
 	return 0, false
 }
 
-// validateDelete returns an error if the deletion request is invalid. In addition, it
-// returns true if there is some data to be deleted (i.e. deleting nothing).
+// validateDelete returns an error if the deletion request is invalid, and false when it
+// deletes no data.
 func validateDelete(start, end *deleteBound, idx *index) (bool, error) {
 	var (
 		startPosition, endPosition = start.position, end.position

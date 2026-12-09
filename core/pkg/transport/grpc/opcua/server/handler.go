@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 type (
@@ -46,6 +47,12 @@ type (
 		server.DispatchResponse,
 		*DispatchResponse,
 	]
+	deleteServer = grpc.UnaryServer[
+		server.DeleteRequest,
+		*DeleteRequest,
+		struct{},
+		*emptypb.Empty,
+	]
 )
 
 type (
@@ -53,6 +60,7 @@ type (
 	createResponseTranslator   struct{}
 	dispatchRequestTranslator  struct{}
 	dispatchResponseTranslator struct{}
+	deleteRequestTranslator    struct{}
 )
 
 var (
@@ -60,6 +68,7 @@ var (
 	_ grpc.ForwardTranslator[server.CreateResponse, *CreateResponse]     = createResponseTranslator{}
 	_ grpc.BackwardTranslator[server.DispatchRequest, *DispatchRequest]  = dispatchRequestTranslator{}
 	_ grpc.ForwardTranslator[server.DispatchResponse, *DispatchResponse] = dispatchResponseTranslator{}
+	_ grpc.BackwardTranslator[server.DeleteRequest, *DeleteRequest]      = deleteRequestTranslator{}
 )
 
 func (createRequestTranslator) Backward(
@@ -130,6 +139,25 @@ func (dispatchResponseTranslator) Forward(
 	return &DispatchResponse{Actions: acts}, nil
 }
 
+func (deleteRequestTranslator) Backward(
+	_ context.Context,
+	req *DeleteRequest,
+) (server.DeleteRequest, error) {
+	keys := make([]svcserver.Key, len(req.Keys))
+	for i, k := range req.Keys {
+		key, err := uuid.Parse(k)
+		if err != nil {
+			return server.DeleteRequest{}, validate.PathedError(
+				errors.Wrap(validate.ErrValidation, err.Error()),
+				"keys",
+				strconv.Itoa(i),
+			)
+		}
+		keys[i] = key
+	}
+	return server.DeleteRequest{Keys: keys}, nil
+}
+
 // New binds the OPC UA server routes that the C++ client calls to t and returns their
 // gRPC transport.
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
@@ -158,5 +186,12 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	t.OPCUAServerDispatch = dispatch
-	return grpc.CompoundBindableTransport{create, retrieve, dispatch}
+	del := &deleteServer{
+		RequestTranslator:  deleteRequestTranslator{},
+		ResponseTranslator: grpc.EmptyTranslator{},
+		ServiceDesc:        &OPCUAServerDeleteService_ServiceDesc,
+		Errors:             errs,
+	}
+	t.OPCUAServerDelete = del
+	return grpc.CompoundBindableTransport{create, retrieve, dispatch, del}
 }

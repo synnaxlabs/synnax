@@ -40,7 +40,7 @@ var _ = Describe("Recovery", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)
 	}
@@ -222,7 +222,7 @@ var _ = Describe("Recovery", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			cesium.WithLogFileSize(minLogFileSize),
 		))
 		stop := StartRun(db.Run)
 		Expect(db.CreateChannel(ctx, cesium.Channel{
@@ -255,7 +255,7 @@ var _ = Describe("Recovery", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			cesium.WithLogFileSize(minLogFileSize),
 		))
 		StartRun(db.Run)()
 		Expect(db.Close()).To(Succeed())
@@ -263,7 +263,7 @@ var _ = Describe("Recovery", func() {
 		for _, info := range MustSucceed(fs.List("")) {
 			if strings.HasSuffix(info.Name(), ".log") {
 				logs++
-				Expect(info.Size()).To(Equal(int64(log.MinFileSize)), info.Name())
+				Expect(info.Size()).To(Equal(int64(minLogFileSize)), info.Name())
 			}
 		}
 		Expect(logs).To(BeNumerically(">=", 2))
@@ -280,8 +280,8 @@ var _ = Describe("Recovery", func() {
 		)).Error().To(MatchError(validate.ErrValidation))
 		Expect(fs.List("")).To(BeEmpty())
 	},
-		Entry("under 8 MiB", telem.Size(log.MinFileSize-log.BlockSize)),
-		Entry("not whole blocks", telem.Size(log.MinFileSize+1)),
+		Entry("under 8 MiB", telem.Size(minLogFileSize-log.BlockSize)),
+		Entry("not whole blocks", telem.Size(minLogFileSize+1)),
 	)
 
 	It("Should refuse a file size cap above 1 GiB, and take a cap of 1 GiB", func(
@@ -292,7 +292,7 @@ var _ = Describe("Recovery", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithFileSizeCap(1<<30+1),
 		)).Error().To(MatchError(validate.ErrValidation))
 		Expect(fs.List("")).To(BeEmpty())
@@ -301,7 +301,7 @@ var _ = Describe("Recovery", func() {
 			"",
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
+			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithFileSizeCap(1<<30),
 		))
 		Expect(db.Close()).To(Succeed())

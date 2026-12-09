@@ -79,6 +79,17 @@ var _ = Describe("Discover", func() {
 		StartRun(dt.Run)
 	})
 
+	// useShortTimeouts runs the scan task again on a factory from
+	// newShortTimeoutFactory.
+	useShortTimeouts := func(ctx SpecContext) {
+		GinkgoHelper()
+		Expect(dt.Stop()).To(Succeed())
+		dt = MustSucceed(
+			newShortTimeoutFactory().ConfigureTask(ctx, t, driver.NoCommand),
+		)
+		StartRun(dt.Run)
+	}
+
 	// command runs a command of typ with args, decodes the data that answers it into
 	// res, and returns the status that answers it. The scan task is not running, so it
 	// has no status until the answer.
@@ -170,7 +181,7 @@ var _ = Describe("Discover", func() {
 		GinkgoHelper()
 		Expect(stat.Variant).To(Equal(status.VariantError))
 		Expect(stat.Message).To(Equal("Broker did not answer"))
-		Expect(stat.Description).To(Equal("The broker did not answer within 5s. " +
+		Expect(stat.Description).To(Equal("The broker did not answer within 1s. " +
 			"Check that the TLS and SASL settings match the listener of the broker."))
 	}
 
@@ -294,6 +305,7 @@ var _ = Describe("Discover", func() {
 
 		It("Should report a topic whose newest record does not arrive in time",
 			func(ctx SpecContext) {
+				useShortTimeouts(ctx)
 				topic := uniqueTopic()
 				slow := newSlowCluster(ctx, topic)
 				t := named(
@@ -303,7 +315,7 @@ var _ = Describe("Discover", func() {
 				Expect(t.Records).To(Equal(int64(1)))
 				Expect(t.Format).To(BeEmpty())
 				Expect(t.Error).
-					To(Equal("The cluster did not send every record within 3s."))
+					To(Equal("The cluster did not send every record within 1.5s."))
 			},
 		)
 
@@ -412,6 +424,7 @@ var _ = Describe("Discover", func() {
 		})
 
 		It("Should say that the broker did not answer", func(ctx SpecContext) {
+			useShortTimeouts(ctx)
 			dev := createDevice(
 				ctx,
 				kafka.Properties{Brokers: newMuteCluster().ListenAddrs()},
@@ -949,6 +962,7 @@ var _ = Describe("Discover", func() {
 
 		It("Should report a topic whose records do not arrive in time",
 			func(ctx SpecContext) {
+				useShortTimeouts(ctx)
 				topic := uniqueTopic()
 				slow := newSlowCluster(ctx, topic)
 				var res struct {
@@ -962,7 +976,7 @@ var _ = Describe("Discover", func() {
 				expectAnswered(stat)
 				Expect(res.Topics[0].Records).To(BeEmpty())
 				Expect(res.Topics[0].Error).
-					To(Equal("The cluster did not send every record within 3s."))
+					To(Equal("The cluster did not send every record within 1.5s."))
 			},
 		)
 
@@ -997,6 +1011,7 @@ var _ = Describe("Discover", func() {
 		})
 
 		It("Should say that the broker did not answer", func(ctx SpecContext) {
+			useShortTimeouts(ctx)
 			dev := createDevice(
 				ctx,
 				kafka.Properties{Brokers: newMuteCluster().ListenAddrs()},

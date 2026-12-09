@@ -89,8 +89,8 @@ def metadata(request: Request) -> bytes:
         return bytes(response.read())
 
 
-def public_address(fetch: Callable[[Request], bytes]) -> str:
-    """The public IPv4 address of this instance, where the agents reach the Core."""
+def public_hostname(fetch: Callable[[Request], bytes]) -> str:
+    """The public DNS name of this instance, where the agents reach the Core."""
     token = fetch(
         Request(
             f"{IMDS}/api/token",
@@ -98,13 +98,13 @@ def public_address(fetch: Callable[[Request], bytes]) -> str:
             headers={"X-aws-ec2-metadata-token-ttl-seconds": "60"},
         )
     ).decode()
-    address = fetch(
+    name = fetch(
         Request(
-            f"{IMDS}/meta-data/public-ipv4",
+            f"{IMDS}/meta-data/public-hostname",
             headers={"X-aws-ec2-metadata-token": token},
         )
     )
-    return address.decode().strip()
+    return name.decode().strip()
 
 
 def check_pools(found: dict[str, dict]) -> None:
@@ -340,7 +340,7 @@ def main() -> int:
     if args.action == "stop":
         stop = (STOP_LINUX, STOP_WINDOWS)
         return 0 if run(aws, commands=lambda _: stop) else 1
-    host = public_address(metadata)
+    host = public_hostname(metadata)
     ca = base64.b64encode(Path(args.ca_cert).read_bytes()).decode()
 
     def install_on(info: dict) -> tuple[list[str], list[str]]:

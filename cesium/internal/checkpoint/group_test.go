@@ -30,8 +30,11 @@ import (
 var _ = Describe("Group commit", func() {
 	It("Should commit from writers that sync their segments while the log switches",
 		func() {
+			// The 160 commits take a block each, so a log of logSize fills with them
+			// before the next log is ready.
+			const size = 4 << 20
 			fs := xfs.NewMem()
-			Expect(log.Prepare(fs, 1, logSize)).To(Succeed())
+			Expect(log.Prepare(fs, 1, size)).To(Succeed())
 			Expect(checkpoint.Write(fs, db, 1, &state.Snapshot{})).To(Succeed())
 			var (
 				l     *log.Log
@@ -48,7 +51,7 @@ var _ = Describe("Group commit", func() {
 			cp = MustSucceed(checkpoint.New(checkpoint.Config{
 				FS:      fs,
 				DB:      db,
-				LogSize: logSize,
+				LogSize: size,
 				OnPrepared: func(next uint64, err error) {
 					l.Prepared(next, err)
 					ready <- next
@@ -65,11 +68,12 @@ var _ = Describe("Group commit", func() {
 				OnRefused: func(records []log.Record, err error) {
 					Expect(st.Refused(records, err)).To(Succeed())
 				},
-				Prepare:    cp.Prepare,
-				OnSwitched: func(g uint64) { Expect(st.Switch(g)).To(Succeed()) },
-				DB:         db,
-				Generation: 1,
-				Sequence:   1,
+				Prepare:       cp.Prepare,
+				OnSwitched:    func(g uint64) { Expect(st.Switch(g)).To(Succeed()) },
+				DB:            db,
+				Generation:    1,
+				Sequence:      1,
+				DeleteReserve: reserve,
 			}))
 			ctx, cancel := context.WithCancel(context.Background())
 			DeferCleanup(cancel)
@@ -103,9 +107,9 @@ var _ = Describe("Group commit", func() {
 					)
 					id := MustSucceed(w.NewSegment(key))
 					h := MustSucceed(budget.Create(fs, fmt.Sprintf("%016x.seg", id)))
-					sw := segment.NewWriter(h, segment.Config{
+					sw := MustSucceed(segment.NewWriter(h, segment.Config{
 						DB: db, ID: id, DataType: 4, Clock: key,
-					})
+					}))
 					n := MustSucceed(w.NewAlignment())
 					for i := range uint32(commits) {
 						Expect(sw.Write(make([]byte, 8))).To(Succeed())
@@ -139,10 +143,10 @@ var _ = Describe("Group commit", func() {
 					Expect(h.Close()).To(Succeed())
 				})
 			}
-			for i := range uint32(fillers) {
+			for i := range uint32(size/4*3/(16*intents) + 2) {
 				var filler log.Entry
-				for k := range uint32(10_000) {
-					filler.Add(&log.Intent{Key: 1_000_000 + i*10_000 + k})
+				for k := range uint32(intents) {
+					filler.Add(&log.Intent{Key: 1_000_000 + i*intents + k})
 				}
 				MustSucceed(l.Append(&filler).Wait())
 			}

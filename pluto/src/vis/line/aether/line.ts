@@ -779,9 +779,11 @@ const nearest = (
   return found;
 };
 
-// HOVER_DISTANCE is how far in pixels a found point may sit from a target outside the
-// line's window, so a short range stays easy to point at when zoomed out.
-const HOVER_DISTANCE = 12;
+/**
+ * How far in pixels the pointer may sit from a value of a line and still point at it.
+ * Outside a line's window it keeps a short range easy to point at when zoomed out.
+ */
+export const HOVER_DISTANCE = 12;
 
 // reaches is true if a line has a value at target: target is inside xBounds, the bounds
 // of the line's x data (its window when x is time), or x, the x of the point found, is
