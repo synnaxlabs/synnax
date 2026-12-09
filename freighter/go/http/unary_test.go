@@ -607,7 +607,7 @@ var _ = Describe("Unary", func() {
 
 	Describe("Query Params", func() {
 		// Binds a handler that echoes the named request params back in the response
-		// message, joined by "|", so the test can observe what parseRequestCtx put in
+		// message, joined by "|", so the test can observe what the server put in
 		// freighter.Context.Params.
 		bindParamEcho := func(keys ...string) {
 			unaryServer.BindHandler(

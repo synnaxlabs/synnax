@@ -59,8 +59,7 @@ func subprotocolToken(header string) (string, bool) {
 	return "", false
 }
 
-// parseRequest builds the server context of a request that net/http serves. It reads
-// the same params from the request as parseRequestCtx.
+// parseRequest builds the server context of a request that net/http serves.
 func parseRequest(
 	r *http.Request,
 	target address.Address,

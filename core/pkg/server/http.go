@@ -10,6 +10,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"net"
 	"net/http"
@@ -35,8 +36,17 @@ type SecureHTTPBranch struct {
 	// Fallback serves every request outside /api/, such as the Console. A nil Fallback
 	// answers 404.
 	Fallback http.Handler
-	ins      alamos.Instrumentation
-	server   *http.Server
+	// ReadTimeout bounds the read of a whole request, body included.
+	//
+	// [OPTIONAL] - Defaults to 5 seconds.
+	ReadTimeout time.Duration
+	// ShutdownTimeout bounds how long Stop waits for the requests in flight before it
+	// closes their connections.
+	//
+	// [OPTIONAL] - Defaults to 10 seconds.
+	ShutdownTimeout time.Duration
+	ins             alamos.Instrumentation
+	server          *http.Server
 	// endRequests cancels the context of each request in flight when the branch stops.
 	endRequests context.CancelFunc
 	stopOnce    sync.Once
@@ -59,6 +69,8 @@ func (*SecureHTTPBranch) Key() string { return "http" }
 const (
 	maxHeaderBytes    = int(100 * telem.Kilobyte)
 	readHeaderTimeout = 5 * time.Second
+	readTimeout       = 5 * time.Second
+	shutdownTimeout   = 10 * time.Second
 	// A client that reuses a keep-alive connection as the Core closes it for idleness
 	// loses the request, so this must outlast the 30s connectivity poll that keeps a
 	// client's connection warm.
@@ -83,6 +95,7 @@ func (b *SecureHTTPBranch) Init(ctx BranchContext) {
 	b.server = &http.Server{
 		Handler:           allowAnyOrigin(mux),
 		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       cmp.Or(b.ReadTimeout, readTimeout),
 		IdleTimeout:       idleTimeout,
 		MaxHeaderBytes:    maxHeaderBytes,
 		BaseContext:       func(net.Listener) context.Context { return base },
@@ -95,16 +108,27 @@ func (b *SecureHTTPBranch) Serve(ctx BranchContext) error {
 	return errors.Skip(b.server.Serve(ctx.Lis), http.ErrServerClosed)
 }
 
-// Stop implements Branch. It cancels the requests in flight, waits for them to finish,
-// and then ends the open streams.
+// Stop implements Branch. It cancels the requests in flight, waits up to
+// ShutdownTimeout for them to finish, and then ends the open streams.
 func (b *SecureHTTPBranch) Stop() {
 	if b.server == nil {
 		return
 	}
 	b.stopOnce.Do(func() {
 		b.endRequests()
-		if err := b.server.Shutdown(context.Background()); err != nil {
-			b.ins.L.Error("failed to shut down http server", zap.Error(err))
+		ctx, cancel := context.WithTimeout(
+			context.Background(),
+			cmp.Or(b.ShutdownTimeout, shutdownTimeout),
+		)
+		defer cancel()
+		if err := b.server.Shutdown(ctx); err != nil {
+			b.ins.L.Warn(
+				"closing http connections that did not finish in time",
+				zap.Error(err),
+			)
+			if err := b.server.Close(); err != nil {
+				b.ins.L.Error("failed to close http server", zap.Error(err))
+			}
 		}
 		if b.Router != nil {
 			b.Router.Stop()

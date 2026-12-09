@@ -13,7 +13,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"io"
+	"net"
 	"net/http"
+	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -34,6 +38,7 @@ var _ = Describe("HTTP", func() {
 		ctx context.Context,
 		fallback http.Handler,
 		debug bool,
+		configure ...func(*server.SecureHTTPBranch),
 	) *server.SecureHTTPBranch {
 		GinkgoHelper()
 		router = MustSucceed(fhttp.NewRouter(
@@ -44,6 +49,9 @@ var _ = Describe("HTTP", func() {
 			func(_ context.Context, req int) (int, error) { return req + 1, nil },
 		)
 		branch := &server.SecureHTTPBranch{Router: router, Fallback: fallback}
+		for _, c := range configure {
+			c(branch)
+		}
 		srv := MustOpen(server.Serve(server.Config{
 			Listeners: []server.Listener{{Address: "localhost:0"}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
@@ -95,6 +103,68 @@ var _ = Describe("HTTP", func() {
 		serve(ctx, nil, false)
 		Expect(do(ctx, http.MethodGet, "/channels", nil).StatusCode).
 			To(Equal(http.StatusNotFound))
+	})
+
+	Describe("Timeouts", func() {
+		It("Should end a request whose body stalls", func(ctx context.Context) {
+			readErr := make(chan error, 1)
+			serve(ctx, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				_, err := io.ReadAll(r.Body)
+				readErr <- err
+			}), false, func(b *server.SecureHTTPBranch) {
+				b.ReadTimeout = 50 * time.Millisecond
+			})
+			conn := MustSucceed(net.Dial("tcp", strings.TrimPrefix(base, "http://")))
+			DeferCleanup(conn.Close)
+			MustSucceed(io.WriteString(
+				conn,
+				"POST /upload HTTP/1.1\r\nHost: core\r\nContent-Length: 100\r\n\r\n",
+			))
+			Eventually(readErr).Should(Receive(HaveOccurred()))
+		})
+
+		It(
+			"Should close a request that outlasts the shutdown timeout on Stop",
+			func(ctx context.Context) {
+				var (
+					started = make(chan struct{})
+					release = make(chan struct{})
+					done    = make(chan struct{})
+				)
+				branch := serve(
+					ctx,
+					http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+						defer close(done)
+						close(started)
+						<-release
+					}),
+					false,
+					func(b *server.SecureHTTPBranch) {
+						b.ShutdownTimeout = 50 * time.Millisecond
+					},
+				)
+				DeferCleanup(func() {
+					close(release)
+					Eventually(done).Should(BeClosed())
+				})
+				sent := make(chan error, 1)
+				go func() {
+					req, err := http.NewRequestWithContext(
+						ctx, http.MethodGet, base+"/stuck", nil,
+					)
+					if err == nil {
+						var res *http.Response
+						if res, err = http.DefaultClient.Do(req); err == nil {
+							err = res.Body.Close()
+						}
+					}
+					sent <- err
+				}()
+				Eventually(started).Should(BeClosed())
+				branch.Stop()
+				Eventually(sent).Should(Receive(HaveOccurred()))
+			},
+		)
 	})
 
 	Describe("CORS", func() {
