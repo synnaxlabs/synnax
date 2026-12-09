@@ -9,7 +9,7 @@
 
 import type { task } from "@synnaxlabs/client";
 import { record } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 /** The key that a rack lists in its integrations when its Driver runs Kafka. */
 export const INTEGRATION_KEY = "kafka";
