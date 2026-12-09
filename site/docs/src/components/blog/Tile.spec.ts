@@ -20,9 +20,10 @@ import ArcTile from "@/components/blog/ArcTile.astro";
 import DesktopTile from "@/components/blog/DesktopTile.astro";
 import LabJackTile from "@/components/blog/LabJackTile.astro";
 import OneBillionRowsTile from "@/components/blog/OneBillionRowsTile.astro";
+import RigettiTile from "@/components/blog/RigettiTile.astro";
 import { elements } from "@/testutil/hast";
 
-const TILES = { ArcTile, DesktopTile, LabJackTile, OneBillionRowsTile };
+const TILES = { ArcTile, DesktopTile, LabJackTile, OneBillionRowsTile, RigettiTile };
 
 const BLOG = path.resolve(import.meta.dirname, "../../docs");
 

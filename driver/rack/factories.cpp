@@ -208,9 +208,13 @@ void configure_file(const Config &config, FactoryList &factories) {
     });
 }
 
-void configure_http(const Config &config, FactoryList &factories) {
-    configure_integration(config, factories, http::INTEGRATION_NAME, []() {
-        return std::make_unique<http::Factory>();
+void configure_http(
+    const Config &config,
+    FactoryList &factories,
+    const std::shared_ptr<secret::Reader> &reader
+) {
+    configure_integration(config, factories, http::INTEGRATION_NAME, [&reader]() {
+        return std::make_unique<http::Factory>(reader);
     });
 }
 
@@ -247,7 +251,7 @@ std::unique_ptr<task::Factory> Config::new_factory(
     configure_labjack(*this, factories);
     configure_arc(*this, factories, rt_manager);
     configure_ethercat(*this, factories, client, rt_manager);
-    configure_http(*this, factories);
+    configure_http(*this, factories, reader);
     configure_file(*this, factories);
     configure_modbus(*this, factories);
     configure_serial(*this, factories);
