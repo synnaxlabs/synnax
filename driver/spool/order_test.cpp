@@ -56,6 +56,7 @@ TEST(OrderTest, KeepsTheFirstMarkOfASegment) {
 TEST(OrderTest, MovesTheMarksOfAGivenSegment) {
     Order order;
     const auto a = order.owner();
+    order.set_channels(1, {7});
     order.mark_segment(1, a, 7, at(10));
     ASSERT_FALSE(order.blocked(a, {7}, at(11)));
     order.give(1, Order::DRAINER);
@@ -86,6 +87,7 @@ TEST(OrderTest, OpensBeforeLaterMarksOnChannelsItHasNotWritten) {
     order.mark_segment(2, b, 1, at(20));
     ASSERT_FALSE(order.blocked_open(b, {1, 2}, at(100)));
     ASSERT_TRUE(order.blocked_open(a, {1, 2}, at(100)));
+    order.set_channels(3, {2});
     order.mark_segment(3, Order::DRAINER, 2, at(50));
     ASSERT_TRUE(order.blocked_open(b, {1, 2}, at(100)));
 }
@@ -107,6 +109,20 @@ TEST(OrderTest, SkipsTheDrainerWhileAnotherOwnerHoldsAChannelOfItsSegment) {
     ASSERT_TRUE(order.blocked_open(b, {3}, at(100)));
     order.remove_segment(1);
     ASSERT_TRUE(order.empty());
+}
+
+/// @brief it should count a drainer mark of a segment with no channels, and report
+/// the segment, since it cannot tell if the Core refuses the drainer.
+TEST(OrderTest, CountsTheDrainerOfASegmentWithNoChannels) {
+    Order order;
+    const auto a = order.owner();
+    const auto b = order.owner();
+    order.mark_segment(1, Order::DRAINER, 3, at(10));
+    order.set_open(a, {3});
+    ASSERT_TRUE(order.blocked(b, {3}, at(11)));
+    ASSERT_TRUE(order.unlisted());
+    order.remove_segment(1);
+    ASSERT_FALSE(order.unlisted());
 }
 
 /// @brief it should remove the change marks of one id or of one owner.
@@ -148,6 +164,7 @@ TEST(OrderTest, CountsTheDrainerOnlyWhileNoWriterHoldsTheChannel) {
     Order order;
     const auto a = order.owner();
     const auto b = order.owner();
+    order.set_channels(1, {7});
     order.mark_segment(1, Order::DRAINER, 7, at(10));
     ASSERT_TRUE(order.blocked(a, {7}, at(11)));
     ASSERT_FALSE(order.blocked(a, {7}, at(11), false));

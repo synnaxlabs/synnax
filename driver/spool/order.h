@@ -18,7 +18,10 @@
 #include <mutex>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
+
+#include "absl/log/log.h"
 
 #include "x/cpp/telem/telem.h"
 
@@ -57,6 +60,8 @@ private:
     /// @brief the channels of each segment with marks, which a writer of the segment
     /// opens together.
     std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> segment_channels;
+    /// @brief the segments with drainer marks but no channels, which a query found.
+    mutable std::unordered_set<std::uint64_t> unlisted_;
     /// @brief marks.size(), which empty() reads without mu.
     std::atomic<std::size_t> count = 0;
     Owner next_owner = 1;
@@ -92,10 +97,16 @@ private:
 
     /// @brief true when the drainer can write the segment of m: no owner other than
     /// owner has a writer open on a channel of the segment, since the drainer opens
-    /// one writer on all of them and the Core refuses it then. Requires mu.
+    /// one writer on all of them and the Core refuses it then. A segment with no
+    /// channels counts as written, and is recorded in unlisted_. Requires mu.
     [[nodiscard]] bool drains(const Owner owner, const Mark &m) const {
         const auto it = this->segment_channels.find(m.id);
-        if (it == this->segment_channels.end()) return !this->held(owner, m.channel);
+        if (it == this->segment_channels.end()) {
+            if (this->unlisted_.insert(m.id).second)
+                LOG(ERROR) << "[spool.order] segment " << m.id
+                           << " has drainer marks but no channels";
+            return true;
+        }
         return std::ranges::none_of(it->second, [&](const std::uint32_t ch) {
             return this->held(owner, ch);
         });
@@ -188,7 +199,15 @@ public:
             return m.kind == Kind::SEGMENT && m.id == key;
         });
         this->segment_channels.erase(key);
+        this->unlisted_.erase(key);
         this->changed();
+    }
+
+    /// @returns true when a query found a segment with drainer marks but no channels,
+    /// which is a bug in the writer of the segment.
+    [[nodiscard]] bool unlisted() const {
+        std::lock_guard lock(this->mu);
+        return !this->unlisted_.empty();
     }
 
     /// @brief records channels as all the channels of the segment key.
