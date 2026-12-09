@@ -1,0 +1,107 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#include <chrono>
+#include <thread>
+
+#include "gtest/gtest.h"
+
+#include "driver/spool/order.h"
+
+namespace driver::spool {
+namespace {
+constexpr auto POLL = std::chrono::milliseconds(5);
+
+x::telem::TimeStamp at(const std::int64_t t) {
+    return x::telem::TimeStamp(t);
+}
+}
+
+/// @brief it should block only the frames of other owners after a mark on the same
+/// channel.
+TEST(OrderTest, BlocksLaterFramesOfOtherOwners) {
+    Order order;
+    ASSERT_TRUE(order.empty());
+    const auto a = order.owner();
+    const auto b = order.owner();
+    order.mark_segment(1, a, 7, at(10));
+    ASSERT_FALSE(order.empty());
+    ASSERT_TRUE(order.blocked(b, {7}, at(11)));
+    ASSERT_FALSE(order.blocked(b, {7}, at(10)));
+    ASSERT_FALSE(order.blocked(b, {8}, at(11)));
+    ASSERT_FALSE(order.blocked(a, {7}, at(11)));
+    order.remove_segment(1);
+    ASSERT_TRUE(order.empty());
+    ASSERT_FALSE(order.blocked(b, {7}, at(11)));
+}
+
+/// @brief it should keep the first mark of a segment on a channel.
+TEST(OrderTest, KeepsTheFirstMarkOfASegment) {
+    Order order;
+    const auto a = order.owner();
+    const auto b = order.owner();
+    order.mark_segment(1, a, 7, at(10));
+    order.mark_segment(1, a, 7, at(5));
+    ASSERT_FALSE(order.blocked(b, {7}, at(6)));
+    ASSERT_TRUE(order.blocked(b, {7}, at(11)));
+}
+
+/// @brief it should block the owner that gave a segment away on its marks.
+TEST(OrderTest, MovesTheMarksOfAGivenSegment) {
+    Order order;
+    const auto a = order.owner();
+    order.mark_segment(1, a, 7, at(10));
+    ASSERT_FALSE(order.blocked(a, {7}, at(11)));
+    order.give(1, Order::DRAINER);
+    ASSERT_TRUE(order.blocked(a, {7}, at(11)));
+}
+
+/// @brief it should block an open while another owner has a mark before the first
+/// mark of the owner, or before now when the owner has none.
+TEST(OrderTest, BlocksAnOpenBeforeTheFirstMarkOfTheOwner) {
+    Order order;
+    const auto a = order.owner();
+    const auto b = order.owner();
+    order.mark_segment(1, a, 7, at(10));
+    ASSERT_TRUE(order.blocked_open(b, {7}, at(100)));
+    order.mark_segment(2, b, 7, at(5));
+    ASSERT_FALSE(order.blocked_open(b, {7}, at(100)));
+    ASSERT_TRUE(order.blocked_open(a, {7}, at(100)));
+}
+
+/// @brief it should remove the change marks of one id or of one owner.
+TEST(OrderTest, RemovesChangeMarks) {
+    Order order;
+    const auto a = order.owner();
+    const auto b = order.owner();
+    const auto first = order.mark_change(a, {7, 8}, at(10));
+    order.mark_change(a, {9}, at(20));
+    ASSERT_EQ(order.change_time(first), at(10));
+    ASSERT_TRUE(order.blocked(b, {8}, at(11)));
+    order.remove_change(first);
+    ASSERT_EQ(order.change_time(first), at(0));
+    ASSERT_FALSE(order.blocked(b, {8}, at(11)));
+    ASSERT_TRUE(order.blocked(b, {9}, at(21)));
+    order.remove_changes(a);
+    ASSERT_TRUE(order.empty());
+}
+
+/// @brief it should wait until the mark that blocks it goes, or until stop.
+TEST(OrderTest, WaitsForTheBlockingMark) {
+    Order order;
+    const auto a = order.owner();
+    const auto b = order.owner();
+    order.mark_segment(1, a, 7, at(10));
+    const auto blocked = [&] { return order.blocked(b, {7}, at(11)); };
+    ASSERT_FALSE(order.wait(blocked, [] { return true; }, POLL));
+    std::thread remover([&] { order.remove_segment(1); });
+    ASSERT_TRUE(order.wait(blocked, [] { return false; }, POLL));
+    remover.join();
+}
+}

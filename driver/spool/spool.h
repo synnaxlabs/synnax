@@ -20,6 +20,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -31,6 +32,7 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/journal/journal.h"
+#include "driver/spool/order.h"
 
 namespace driver::spool {
 /// @brief the default byte cap of a spool.
@@ -160,6 +162,9 @@ class Writer {
     std::uint64_t key;
     const bool held;
     const bool buffered;
+    const Order::Owner owner;
+    /// @brief the channels that the segment key marks in the order of the spool.
+    std::unordered_set<std::uint32_t> marked;
     std::vector<std::uint64_t> ended;
     std::unique_ptr<journal::Writer> file;
     std::uint64_t size = 0;
@@ -181,9 +186,12 @@ class Writer {
         std::string header_payload,
         std::uint64_t key,
         bool held,
-        bool buffered
+        bool buffered,
+        Order::Owner owner
     );
     x::errors::Error end_segment();
+    /// @brief marks the channels of frame that the segment does not mark yet.
+    void mark(const x::telem::Frame &frame);
     x::errors::Error
     fail(const x::errors::Error &err, std::uint64_t reserved, std::uint64_t marker);
     x::errors::Error synced(const x::errors::Error &err);
@@ -325,6 +333,7 @@ class Spool {
     /// @brief the number of open readers of each segment.
     std::map<std::uint64_t, std::size_t> readers;
     std::vector<BadSegment> bad;
+    Order order_;
 
     std::pair<std::unique_ptr<Reader>, x::errors::Error>
     open_reader(std::uint64_t key, bool shared);
@@ -372,24 +381,37 @@ public:
     /// only the owner of the writer reads them.
     /// @param buffered keeps up to 1 MiB of frames in memory, and syncs a segment only
     /// when it ends, so a crash can lose all of it.
+    /// @param owner owns the marks of the segments in order() until share gives them
+    /// to the drainer.
     /// @returns BASE_ERROR when the header is not valid. TOO_LARGE when the encoded
     /// header is larger than Config::max_payload.
-    std::pair<std::unique_ptr<Writer>, x::errors::Error>
-    open_writer(Header header, bool held = false, bool buffered = false);
+    std::pair<std::unique_ptr<Writer>, x::errors::Error> open_writer(
+        Header header,
+        bool held = false,
+        bool buffered = false,
+        Order::Owner owner = Order::DRAINER
+    );
 
     /// @returns the keys of the closed segments that are not held, oldest first. A
     /// spool that opens again holds none.
     [[nodiscard]] std::vector<std::uint64_t> segments() const;
 
-    /// @brief lists a held segment in segments().
+    /// @brief lists a held segment in segments(), and gives its marks to the drainer.
     /// @param key a key from Writer::segments().
     void share(std::uint64_t key);
 
     /// @brief holds each closed segment that is not held, has no open reader, and has
-    /// a header that match accepts, so segments() leaves it out until share.
+    /// a header that match accepts, so segments() leaves it out until share. Gives
+    /// their marks to owner.
     /// @returns the keys of the held segments, oldest first.
-    [[nodiscard]] std::vector<std::uint64_t>
-    claim(const std::function<bool(const Header &)> &match);
+    [[nodiscard]] std::vector<std::uint64_t> claim(
+        const std::function<bool(const Header &)> &match,
+        Order::Owner owner = Order::DRAINER
+    );
+
+    /// @returns the order of the frames in the segments of the spool, which a segment
+    /// leaves once the spool removes it or sets it aside.
+    [[nodiscard]] Order &order() { return this->order_; }
 
     /// @brief opens a reader on a closed segment. The readers of a segment share its
     /// read offset, and the last commit of any of them wins.
