@@ -15,7 +15,7 @@
  */
 export const tokens = {
   keyword: {
-    dark: "#B8203A",
+    dark: "#CC255F",
     light: "#B92048",
     scopes: [
       "keyword.control.arc",
@@ -42,7 +42,7 @@ export const tokens = {
     scopes: ["keyword.operator.assignment.stateful.arc"],
   },
   edgeConditional: {
-    dark: "#B8203A",
+    dark: "#CC255F",
     light: "#B92048",
     scopes: ["keyword.operator.transition.arc"],
   },
