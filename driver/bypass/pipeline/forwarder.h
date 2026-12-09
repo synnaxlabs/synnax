@@ -987,15 +987,18 @@ class Forwarder {
 
     /// @brief finds the start of the next Core writer: the first timestamp of the
     /// oldest outage frame, or of a replay at the front of the queue. With neither, it
-    /// waits for the next frame if wait is true, and returns zero if not. Zero also
-    /// when the frame has no timestamp.
+    /// waits for the next frame if wait is true or a peek gives a segment to the
+    /// drainer, and returns zero if not. Zero also when the frame has no timestamp.
     /// @returns nullopt once close() begins. SPILL_UNREAD when a segment before the
     /// frame cannot be read yet. The error of segment_header.
     std::pair<std::optional<x::telem::TimeStamp>, x::errors::Error>
-    writer_start(const bool wait) {
+    writer_start(bool wait) {
         this->end_segment();
         if (auto [start, err] = this->peek(this->outage); start || err)
             return {start, err};
+        // A peek can give the last segment to the drainer, and the writer then starts
+        // at the next frame, so the drainer can write the segment in the gap.
+        wait = wait || this->skipped;
         if (!wait) {
             // A replay that stopped at a frame the Core holds stays in the queue.
             std::shared_ptr<Spill> run;
@@ -1012,7 +1015,7 @@ class Forwarder {
                 if (auto [start, err] = this->peek(run->keys); start || err)
                     return {start, err};
             }
-            return {x::telem::TimeStamp(0), x::errors::NIL};
+            if (!this->skipped) return {x::telem::TimeStamp(0), x::errors::NIL};
         }
         size_t next = 0;
         while (true) {

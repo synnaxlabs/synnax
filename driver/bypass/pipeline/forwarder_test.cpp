@@ -12,6 +12,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <mutex>
 #include <thread>
@@ -40,6 +41,21 @@ x::telem::Frame frame(const float value) {
 /// @returns the start of the time range of stamped(value).
 x::telem::TimeStamp stamp(const float value) {
     return x::telem::TimeStamp(static_cast<std::int64_t>(value) + 1);
+}
+
+/// @brief moves the segment at path aside and puts a directory in its place, so each
+/// open of the segment fails, also for root.
+void hide_segment(const std::filesystem::path &path) {
+    std::filesystem::rename(path, path.string() + ".hidden");
+    std::filesystem::create_directory(path);
+}
+
+/// @brief moves a segment that hide_segment moved aside back to path, if it did.
+void restore_segment(const std::filesystem::path &path) {
+    std::error_code ec;
+    if (!std::filesystem::is_directory(path, ec)) return;
+    std::filesystem::remove(path, ec);
+    std::filesystem::rename(path.string() + ".hidden", path, ec);
 }
 
 /// @returns frame(value) with a time range that starts at stamp(value).
@@ -2507,7 +2523,7 @@ TEST_F(ForwarderSpoolTest, StopsAReplayAtAnUnreadSegment) {
 #endif
 
 #ifndef _WIN32
-// Windows has no file permission that keeps the replay from reading the segment.
+// Windows cannot move a segment that the spool holds open.
 /// @brief it should give a spill segment that it cannot read to the drainer after
 /// read_attempts tries, and open the next writer at the first frame after it.
 TEST_F(ForwarderSpoolTest, GivesAnUnreadSegmentToTheDrainer) {
@@ -2531,10 +2547,10 @@ TEST_F(ForwarderSpoolTest, GivesAnUnreadSegmentToTheDrainer) {
     constexpr int frames = 12;
     for (int i = 1; i < frames; i++)
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
-    // The first spill segment holds frame 4.
-    const auto first = this->dir / "0.seg";
-    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "1.seg"));
-    std::filesystem::permissions(first, std::filesystem::perms::none);
+    // The second spill segment holds frame 5.
+    const auto first = this->dir / "1.seg";
+    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "2.seg"));
+    hide_segment(first);
     server->allow(1000);
     // The replay starts once the spill thread syncs each of its one-frame segments.
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
@@ -2544,19 +2560,156 @@ TEST_F(ForwarderSpoolTest, GivesAnUnreadSegmentToTheDrainer) {
         std::chrono::milliseconds(1)
     );
     ASSERT_NIL(forwarder.close());
-    std::filesystem::permissions(first, std::filesystem::perms::owner_all);
+    restore_segment(first);
     std::vector<float> expected;
     for (int i = 0; i < frames; i++)
-        if (i != 4) expected.push_back(static_cast<float>(i));
+        if (i != 5) expected.push_back(static_cast<float>(i));
     ASSERT_EQ(server->written_values(), expected);
-    ASSERT_EQ(this->spool->segments(), std::vector<std::uint64_t>{0});
-    ASSERT_EQ(this->spooled(), std::vector<float>{4});
+    ASSERT_EQ(this->spool->segments(), std::vector<std::uint64_t>{1});
+    ASSERT_EQ(this->spooled(), std::vector<float>{5});
     // The later reads fail before an open, as the outage holds the segment.
     ASSERT_EQ(
         server->starts(),
-        (std::vector<x::telem::TimeStamp>{x::telem::TimeStamp(0), stamp(5)})
+        (std::vector<x::telem::TimeStamp>{x::telem::TimeStamp(0), stamp(6)})
     );
     ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+#endif
+
+/// @brief it should set aside a spill segment that fails its checks, and replay the
+/// segments after it.
+TEST_F(ForwarderSpoolTest, SetsAsideABadSpillSegment) {
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        spool::Spool::open({.dir = this->dir, .segment_bytes = 1})
+    );
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = segment_header(),
+         .read_attempts = 3}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.write(stamped(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr int frames = 12;
+    for (int i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
+    // The second spill segment holds frame 5.
+    const auto first = this->dir / "1.seg";
+    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(this->dir / "2.seg"));
+    {
+        std::fstream file(first, std::ios::in | std::ios::out | std::ios::binary);
+        file.write("bad!", 4);
+    }
+    server->allow(1000);
+    // The replay starts once the spill thread syncs each of its one-frame segments.
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        server->written.load(),
+        frames - 1,
+        std::chrono::seconds(10),
+        std::chrono::milliseconds(1)
+    );
+    ASSERT_NIL(forwarder.close());
+    std::vector<float> expected;
+    for (int i = 0; i < frames; i++)
+        if (i != 5) expected.push_back(static_cast<float>(i));
+    ASSERT_EQ(server->written_values(), expected);
+    ASSERT_TRUE(this->spool->segments().empty());
+    ASSERT_TRUE(std::filesystem::exists(this->dir / "1.seg.bad"));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+#ifndef _WIN32
+// Windows cannot move a segment that a writer holds open.
+/// @brief it should open the next writer at the first frame after the last outage
+/// segment when it gives that segment to the drainer, so the drainer can write it in
+/// the gap.
+TEST_F(ForwarderSpoolTest, StartsAfterTheLastOutageSegmentItGivesToTheDrainer) {
+    const auto first = this->dir / "0.seg";
+    // The outage segment holds its frames in memory until it ends, so the spec hides it
+    // at the sync of its end. The open file still takes writes.
+    auto armed = std::make_shared<std::atomic<bool>>(false);
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        spool::Spool::open({
+            .dir = this->dir,
+            .on_sync = [armed, first](const x::errors::Error &err) {
+                if (armed->exchange(false)) hide_segment(first);
+                return err;
+            },
+        })
+    );
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header(),
+         .read_attempts = 1}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    x::defer::defer restore([&first] { restore_segment(first); });
+    ASSERT_NIL(forwarder.write(stamped(0)));
+    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(first));
+    armed->store(true);
+    server->restore();
+    server->allow(1000);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(this->spool->segments().size(), 1);
+    ASSERT_TRUE(server->starts().empty());
+    ASSERT_NIL(forwarder.write(stamped(5)));
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 1);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->starts(), std::vector<x::telem::TimeStamp>{stamp(5)});
+    ASSERT_EQ(server->written_values(), std::vector<float>{5});
+}
+
+/// @brief it should close while it waits for the first frame after a segment that it
+/// gave to the drainer.
+TEST_F(ForwarderSpoolTest, ClosesWhileItWaitsForAFrameAfterAGivenSegment) {
+    const auto first = this->dir / "0.seg";
+    // The outage segment holds its frames in memory until it ends, so the spec hides it
+    // at the sync of its end. The open file still takes writes.
+    auto armed = std::make_shared<std::atomic<bool>>(false);
+    this->spool = nullptr;
+    this->spool = ASSERT_NIL_P(
+        spool::Spool::open({
+            .dir = this->dir,
+            .on_sync = [armed, first](const x::errors::Error &err) {
+                if (armed->exchange(false)) hide_segment(first);
+                return err;
+            },
+        })
+    );
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = segment_header(),
+         .read_attempts = 1}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    x::defer::defer restore([&first] { restore_segment(first); });
+    ASSERT_NIL(forwarder.write(stamped(0)));
+    ASSERT_EVENTUALLY_TRUE(std::filesystem::exists(first));
+    armed->store(true);
+    server->restore();
+    server->allow(1000);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(this->spool->segments().size(), 1);
+    ASSERT_TRUE(server->starts().empty());
+    ASSERT_NIL(forwarder.close());
+    ASSERT_TRUE(server->starts().empty());
 }
 #endif
 
