@@ -31,8 +31,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Make is the make of the legacy devices that the Driver reached on a CAN bus.
-const Make = "can"
+// deviceMake is the make of the legacy devices that the Driver reached on a CAN bus.
+const deviceMake = "can"
 
 // ServiceConfig is the configuration for opening the CAN service.
 type ServiceConfig struct {
@@ -132,7 +132,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		DB:              cfg.DB,
 		Channels:        icd.ReadChannels(cfg.Channel),
 		ICD:             cfg.ICD,
-		Make:            Make,
+		Make:            deviceMake,
 		ReadLadder:      versions.ReadConfigLadder,
 		WriteLadder:     versions.WriteConfigLadder,
 		ReadReferences:  readConfigReferences(),

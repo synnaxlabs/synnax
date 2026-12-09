@@ -27,6 +27,7 @@ Usage:
 import os
 from multiprocessing.process import BaseProcess
 
+from examples.can_sim import CANSim
 from examples.modbus import ModbusGatewaySim, ModbusSerialSim, ModbusSim
 from examples.opcua.sim import OPCUASim
 from examples.simulators.device_sim import DeviceSim

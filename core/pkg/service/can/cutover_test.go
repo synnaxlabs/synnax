@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/can"
 	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -72,8 +74,8 @@ var _ = Describe("Cutover", func() {
 			Key:        key,
 			Rack:       racks.EmbeddedKey,
 			Location:   "can1",
-			Make:       can.Make,
-			Model:      can.Make,
+			Make:       "can",
+			Model:      "can",
 			Name:       "Engine bus",
 			Properties: props,
 		}
@@ -95,6 +97,17 @@ var _ = Describe("Cutover", func() {
 
 	It("Should move a CAN device into a bus under its key", func(ctx SpecContext) {
 		key := uuid.New()
+		chs := lo.Times(3, func(int) channel.Key {
+			ch := channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Uint8T,
+				Virtual:  true,
+			}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return services.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			return ch.Key()
+		})
 		create(ctx, key.String(), map[string]any{
 			"backend":     "socketcan",
 			"port":        "can1",
@@ -103,11 +116,11 @@ var _ = Describe("Cutover", func() {
 			"listen_only": true,
 			"read": map[string]any{
 				"entry#message": map[string]any{
-					"index":    7,
-					"channels": map[string]any{"/rpm": 8},
+					"index":    chs[0],
+					"channels": map[string]any{"/rpm": chs[1]},
 				},
 			},
-			"write": map[string]any{"target#field": 9},
+			"write": map[string]any{"target#field": chs[2]},
 		})
 		svc := open(ctx)
 		Expect(retrieve(ctx, svc, key)).To(Equal(canbus.Bus{
@@ -121,11 +134,11 @@ var _ = Describe("Cutover", func() {
 			ListenOnly: true,
 			Reads: map[string]canbus.ReadChannels{
 				"entry#message": {
-					Index:    7,
-					Channels: map[string]channel.Key{"/rpm": 8},
+					Index:    chs[0],
+					Channels: map[string]channel.Key{"/rpm": chs[1]},
 				},
 			},
-			Writes: map[string]canbus.WriteChannel{"target#field": {Channel: 9}},
+			Writes: map[string]canbus.WriteChannel{"target#field": {Channel: chs[2]}},
 		}))
 		Expect(devices.NewRetrieve().Count(ctx, n.DB)).To(BeZero())
 	})
@@ -190,6 +203,7 @@ var _ = Describe("Cutover", func() {
 		dev := device.Device{
 			Key:        uuid.New().String(),
 			Rack:       racks.EmbeddedKey,
+			Location:   "/dev/ttyUSB0",
 			Make:       "serial",
 			Model:      "serial",
 			Name:       "GPS",

@@ -67,7 +67,7 @@ func legacyMigration(cfg ServiceConfig, buses *canbus.Service) gorp.Migration {
 					_ device.Retrieve,
 					d *device.Device,
 				) (bool, error) {
-					return strings.EqualFold(d.Make, Make), nil
+					return strings.EqualFold(d.Make, deviceMake), nil
 				})).
 				Entries(&rows).
 				Exec(ctx, tx); err != nil {
