@@ -526,6 +526,46 @@ var _ = Describe("Check: the join node", func() {
 			},
 		)
 
+		It("Should give the hook only the inputs that go stale in a later pass while "+
+			"runs wait to be emitted", func() {
+			var (
+				until = telem.TimeStamp(0)
+				calls [][]basejoin.Stale
+			)
+			g := MustSucceed(newCheckGraph(
+				historyHost(&until, func(stale []basejoin.Stale) {
+					calls = append(calls, append([]basejoin.Stale(nil), stale...))
+				}),
+				[]types.Type{types.F64(), types.F64(), types.F64()},
+				[]bool{false, false, false},
+				0,
+			))
+			for i := range 3 {
+				g.push(i, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
+			}
+			g.next()
+			g.push(0, valuesOf(span(10, 12, 1)), stampsAt(100, 10, 11, 12))
+			g.push(2, valuesOf(span(10, 12, 1)), stampsAt(100, 10, 11, 12))
+			g.next()
+			for i := range 3 {
+				g.push(i, valuesOf(span(20, 22, 1)), stampsAt(200, 20, 21, 22))
+			}
+			g.next()
+			until = telem.TimeStampMax
+			g.next()
+			Expect(calls).To(HaveExactElements(
+				HaveExactElements(HaveField("Input", 1)),
+			))
+			Expect(g.woke).To(BeTrue())
+			g.push(0, valuesOf(span(30, 32, 1)), stampsAt(300, 30, 31, 32))
+			g.push(1, valuesOf(span(30, 32, 1)), stampsAt(300, 30, 31, 32))
+			g.next()
+			Expect(calls).To(HaveExactElements(
+				HaveExactElements(HaveField("Input", 1)),
+				HaveExactElements(HaveField("Input", 2)),
+			))
+		})
+
 		It("Should not give the stale inputs of an earlier pass again", func() {
 			var (
 				until = telem.TimeStampMax

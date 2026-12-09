@@ -40,13 +40,19 @@ type windowGraph struct {
 const windowSpan = 10 * telem.Millisecond
 
 func newWindowGraph(kind string, opts ...math.Option) *windowGraph {
+	return newCountGraph(kind, 0, opts...)
+}
+
+// newCountGraph returns a graph whose node resets once it has count samples, or never
+// when count is 0.
+func newCountGraph(kind string, count int64, opts ...math.Option) *windowGraph {
 	reduce := ir.Node{
 		Key:  "reduce",
 		Type: kind,
 		Inputs: types.Params{
 			{Name: ir.DefaultInputParam, Type: types.F64()},
 			{Name: "duration", Type: types.TimeSpan(), Value: windowSpan},
-			{Name: "count", Type: types.I64(), Value: 0},
+			{Name: "count", Type: types.I64(), Value: count},
 			{Name: "reset", Type: types.Bool(), Value: false},
 		},
 		Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
@@ -233,6 +239,23 @@ var _ = Describe("Check: absolute windows of avg, min, and max", func() {
 		g.push(0, span(0, 29))
 		Expect(g.deadlines).ToNot(BeEmpty())
 		Expect(g.deadlines).To(HaveEach(BeNumerically("<=", g.ctx.Elapsed)))
+	})
+
+	It("Should restart the value of a window in the pass after the window holds the "+
+		"count of samples", func() {
+		g := newCountGraph("avg", 3, math.WithAbsoluteWindows())
+		for _, pass := range []struct {
+			millis []int
+			value  float64
+		}{
+			{span(0, 2), (valueAt(0) + valueAt(1) + valueAt(2)) / 3},
+			{span(3, 4), (valueAt(3) + valueAt(4)) / 2},
+			{span(5, 5), (valueAt(3) + valueAt(4) + valueAt(5)) / 3},
+		} {
+			windows := g.push(telem.Alignment(pass.millis[0]), pass.millis)
+			Expect(windows).To(HaveLen(1))
+			Expect(windows[0].value).To(BeNumerically("~", pass.value, 1e-9))
+		}
 	})
 
 	It("Should keep windows that start at their first stamp without the option",
