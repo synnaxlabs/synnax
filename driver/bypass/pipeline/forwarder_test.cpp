@@ -2024,6 +2024,8 @@ TEST_F(ForwarderSpoolTest, SpoolsItsQueueWhenItCancelsAStuckOpen) {
 TEST_F(ForwarderSpoolTest, SpoolsEachWriteOfABackoffAtOnce) {
     const auto server = factory({freighter::UNREACHABLE});
     std::atomic<size_t> stored = 0;
+    // The write filters a frame on the spec thread too, before the forwarder stores it.
+    const auto spec = std::this_thread::get_id();
     Forwarder forwarder(
         server,
         {.channels = {1}},
@@ -2031,8 +2033,8 @@ TEST_F(ForwarderSpoolTest, SpoolsEachWriteOfABackoffAtOnce) {
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = segment_header(),
-         .filter = [&stored](const x::telem::Frame &fr) {
-             stored++;
+         .filter = [&stored, spec](const x::telem::Frame &fr) {
+             if (std::this_thread::get_id() != spec) stored++;
              return fr.shallow_copy();
          }}
     );
