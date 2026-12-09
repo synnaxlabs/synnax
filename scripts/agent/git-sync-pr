@@ -13,8 +13,9 @@
 # PR's head branch. It fetches, merges the remote head (pushes by other agents or the
 # owner) into the local branch, and pushes with a plain push. When the base is `main` or
 # a `release/` branch, it merges the base in too. It never merges a stacked child's
-# parent: only the stack's owner restacks, with `gh stack`. It refuses to push when the
-# remote head moved after the fetch. On success, the last line gives the pushed SHA.
+# parent: only the stack's owner restacks, with `gh stack`. It refuses to merge a remote
+# head that was force-pushed, and to push when the remote head moved after the fetch.
+# On success, the last line gives the pushed SHA.
 #
 # Usage: git-sync-pr <pr number>
 
@@ -47,9 +48,15 @@ if ! git diff --quiet HEAD || ! git diff --cached --quiet; then
     exit 1
 fi
 
+old=$(git rev-parse --verify --quiet "refs/remotes/origin/$head" || true)
 git fetch --quiet origin "+refs/heads/$head:refs/remotes/origin/$head" \
     "+refs/heads/$base:refs/remotes/origin/$base"
 fetched=$(git rev-parse "origin/$head")
+if [[ -n $old ]] && ! git merge-base --is-ancestor "$old" "$fetched"; then
+    echo "origin/$head was force-pushed (restacked) from $old to $fetched." >&2
+    echo "Nothing is merged or pushed. Stop and report to the branch owner." >&2
+    exit 1
+fi
 
 refs=("origin/$head")
 if [[ $base == main || $base == release/* ]]; then

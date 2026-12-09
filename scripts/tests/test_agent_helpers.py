@@ -174,6 +174,19 @@ class TestGitSyncPR:
         assert "conflicts" in result.stderr
         assert repo.remote("feature") == before
 
+    def test_should_refuse_a_force_pushed_head(self, repo: Repo) -> None:
+        repo.git(repo.owner, "fetch", "-q", "origin")
+        repo.git(repo.owner, "switch", "-q", "-C", "feature", "origin/main")
+        repo.commit(repo.owner, "x.txt", "x\n")
+        repo.git(repo.owner, "push", "-q", "--force", "origin", "feature")
+        rewritten = repo.remote("feature")
+        repo.commit(repo.work, "c.txt", "c\n")
+        result = repo.sync("7")
+        assert result.returncode == 1
+        assert "was force-pushed" in result.stderr
+        assert repo.remote("feature") == rewritten
+        assert not (repo.work / "x.txt").exists()
+
     def test_should_refuse_when_the_remote_moves_after_fetch(self, repo: Repo) -> None:
         repo.owner_push("main", "m.txt", "m\n")
         hook = repo.work / ".git" / "hooks" / "post-merge"
