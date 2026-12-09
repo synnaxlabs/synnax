@@ -172,9 +172,11 @@ jobs:
             popd > /dev/null
           done
 
-      # The Core runs on CPUs 0 and 1, on a free port of the host, under a name of
-      # its own, since one host runs several jobs. Health checks run every 2 s, not
-      # the image's 30 s, so the step does not wait long.
+      # The Core runs on CPUs 0 and 1 under a name of its own, since one host runs
+      # several jobs. The benches connect to the container's bridge IP, not to a
+      # published port, so no docker-proxy relays the traffic on the bench CPUs.
+      # Health checks run every 2 s, not the image's 30 s, so the step does not wait
+      # long.
       - name: Start the Core
         if: env.CORE == 'true'
         env:
@@ -193,15 +195,16 @@ jobs:
             sleep $((attempt * 15))
           done
           docker run --detach --name "$NAME" --cpuset-cpus 0-1 \
-            --publish 127.0.0.1::9090 --health-interval 2s --env SYNNAX_LICENSE_KEY \
+            --health-interval 2s --env SYNNAX_LICENSE_KEY \
             --env SYNNAX_INSECURE=true --env SYNNAX_MEM=true \
             --env SYNNAX_LISTEN=localhost:9090 "$IMAGE"
           for _ in $(seq 60); do
             status=$(docker inspect --format '{{.State.Health.Status}}' "$NAME")
             if [ "$status" = healthy ]; then
-              port=$(docker port "$NAME" 9090/tcp | head -n 1)
-              echo "SYNNAX_TEST_PORT=${port##*:}" >> "$GITHUB_ENV"
-              echo "SYNNAX_TEST_HOST=127.0.0.1" >> "$GITHUB_ENV"
+              host=$(docker inspect --format \
+                '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$NAME")
+              echo "SYNNAX_TEST_PORT=9090" >> "$GITHUB_ENV"
+              echo "SYNNAX_TEST_HOST=$host" >> "$GITHUB_ENV"
               exit 0
             fi
             sleep 2
