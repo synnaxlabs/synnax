@@ -247,12 +247,14 @@ const MinimalLeaf = (): null => {
 interface RenderInvokeOptions extends Omit<TestProviderProps, "children"> {
   /** The invoke timeout of the component, not of the provider. */
   componentTimeout?: TimeSpan;
+  /** Calls during the first render, while the handle is staged and not attached. */
+  duringRender?: boolean;
 }
 
 /** Renders one InvokeLeaf whose component passes its methods to call once. */
 const renderInvoke = async (
   call: (methods: aether.CallersFromSchema<typeof invokeMethodsSchema>) => void,
-  { componentTimeout, ...props }: RenderInvokeOptions = {},
+  { componentTimeout, duringRender = false, ...props }: RenderInvokeOptions = {},
 ) => {
   const [Provider, root] = await newProvider();
   const C = () => {
@@ -263,7 +265,14 @@ const renderInvoke = async (
       methods: invokeMethodsSchema,
       invokeTimeout: componentTimeout,
     });
-    useEffect(() => call(methods), [methods]);
+    const called = useRef(false);
+    if (duringRender && !called.current) {
+      called.current = true;
+      call(methods);
+    }
+    useEffect(() => {
+      if (!duringRender) call(methods);
+    }, [methods]);
     return null;
   };
   const utils = render(
@@ -274,6 +283,8 @@ const renderInvoke = async (
   await waitFor(() => expect(root.children.length).toBe(1));
   return { ...utils, leaf: root.children[0] as InvokeLeaf };
 };
+
+const DURING_RENDER: RenderInvokeOptions = { duringRender: true };
 
 /** Renders a component three times and expects the hook to return one value. */
 const expectStableAcrossRerenders = async (useValue: () => unknown): Promise<void> => {
@@ -356,7 +367,7 @@ describe("Aether Main", () => {
     it("should invoke fire-and-forget method on worker", async () => {
       const { leaf } = await renderInvoke((methods) => {
         methods.fireAndForget();
-      });
+      }, DURING_RENDER);
       await waitFor(() => expect(leaf.fireAndForgetSpy).toHaveBeenCalled());
     });
     it("should resolve async invoke with worker return value", async () => {
@@ -365,7 +376,7 @@ describe("Aether Main", () => {
         void methods.getValue().then((v) => {
           result = v;
         });
-      });
+      }, DURING_RENDER);
       await waitFor(() => expect(result).not.toBeNull());
       expect(result).toBe(42);
     });
@@ -375,7 +386,7 @@ describe("Aether Main", () => {
         void methods.throwError().catch((e: unknown) => {
           captured.error = errors.fromUnknown(e);
         });
-      });
+      }, DURING_RENDER);
       await waitFor(() => expect(captured.error).not.toBeNull());
       expect(captured.error?.message).toContain("Test error");
     });
@@ -387,7 +398,7 @@ describe("Aether Main", () => {
             captured.error = errors.fromUnknown(e);
           });
         },
-        { invokeTimeout: TimeSpan.milliseconds(250) },
+        { ...DURING_RENDER, invokeTimeout: TimeSpan.milliseconds(250) },
       );
       expect(captured.error).toBeNull();
       await waitFor(() => expect(captured.error).not.toBeNull());
@@ -402,6 +413,7 @@ describe("Aether Main", () => {
           });
         },
         {
+          ...DURING_RENDER,
           componentTimeout: TimeSpan.milliseconds(50),
           invokeTimeout: TimeSpan.seconds(60),
         },
@@ -415,7 +427,7 @@ describe("Aether Main", () => {
         void methods.neverResponds().catch((e: unknown) => {
           captured.error = errors.fromUnknown(e);
         });
-      });
+      }, DURING_RENDER);
       expect(captured.error).toBeNull();
       unmount();
       await waitFor(() => expect(captured.error).not.toBeNull());
