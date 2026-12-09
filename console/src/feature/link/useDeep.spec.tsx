@@ -311,7 +311,7 @@ describe("useDeep", () => {
       await waitFor(() => expect(deps.onOpenURL).toHaveBeenCalled());
       const cores = Object.keys(store.getState()[Session.Core.SLICE_NAME].cores);
       const link = PlatformCore.createInviteLinks(
-        { host: "invited.example.com", port: 9443, secure: true },
+        { host: "invited.example.com", port: 9443, insecure: false },
         CODE,
       ).desktop;
       openURL([link]);
@@ -335,7 +335,7 @@ describe("useDeep", () => {
       await waitFor(() => expect(deps.onOpenURL).toHaveBeenCalled());
       const cores = Object.keys(store.getState()[Session.Core.SLICE_NAME].cores);
       openURL([
-        PlatformCore.createInviteLinks({ ...testCoreAddress(), secure: false }, CODE)
+        PlatformCore.createInviteLinks({ ...testCoreAddress(), insecure: true }, CODE)
           .desktop,
       ]);
       await waitFor(() =>
