@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Context, UnaryClient } from "@synnaxlabs/freighter";
-import { errors, id, TimeSpan, url, uuid } from "@synnaxlabs/x";
+import { errors, id, url, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, test, vi } from "vitest";
 
 import { auth } from "@/auth";
