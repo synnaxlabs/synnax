@@ -56,6 +56,10 @@ constexpr size_t SERIES_OVERHEAD = sizeof(x::telem::Series) +
 constexpr size_t AUTHORITIES_OVERHEAD = sizeof(::driver::pipeline::Authorities) +
                                         2 * ALLOCATION_OVERHEAD;
 
+/// @brief returns the channels of a frame that the subject of a forwarder may write.
+/// Called from the forwarder thread and from spill threads, at the same time.
+using Filter = std::function<x::telem::Frame(const x::telem::Frame &)>;
+
 /// @brief the frames that a full queue sent to the spool. They go to the Core at the
 /// place of their Spill in the queue.
 struct Spill {
@@ -68,6 +72,11 @@ struct Spill {
     /// @brief true once the forwarder thread ends the spill. Writes then go to the
     /// queue again.
     bool ending = false;
+    /// @brief guards before, and is held while the spill thread filters a frame.
+    std::mutex filter_mu;
+    /// @brief the filter from before the authority change that ended the spill, or
+    /// null before that change. Every frame of the spill came before it.
+    Filter before;
     /// @brief the held spool writer of the frames. Only the spill thread uses it.
     std::unique_ptr<spool::Writer> writer;
     /// @brief the error of the first frame that the spool refused since it last took
@@ -138,10 +147,6 @@ struct Drops {
 /// forwarder thread, and from a writing thread while the queue is full.
 using SegmentHeader = std::function<std::pair<spool::Header, x::errors::Error>()>;
 
-/// @brief returns the channels of a frame that the subject of a forwarder may write.
-/// Called from the forwarder thread and from spill threads, at the same time.
-using Filter = std::function<x::telem::Frame(const x::telem::Frame &)>;
-
 /// @brief configures a Forwarder.
 struct ForwarderConfig {
     /// @brief the bytes that queued frames and authority changes hold, overhead
@@ -171,11 +176,6 @@ struct ForwarderConfig {
     /// reports the drop count instead, and leaves the final count when the forwarder
     /// closes. Called from the forwarder thread only.
     Warn warn;
-    /// @brief called from the forwarder thread each time a Core writer opens with no
-    /// authority change in its outage, before it sends the changes queued after the
-    /// outage. A change in the outage, such as a handoff, must reach the Core before
-    /// the next writer opens, so on_open then comes first.
-    std::function<void()> on_reach;
     /// @brief called from the forwarder thread once the Core writer opens with the
     /// newest authorities: at the open, or once it sends the authority changes queued
     /// before the open, also those of an outage after its replay.
@@ -236,8 +236,9 @@ class Forwarder {
         Op op;
         size_t bytes;
         /// @brief for an authority change, the filter of the frames queued before it.
-        /// Null uses the filter of the forwarder.
-        Filter before;
+        /// Null uses the filter of the forwarder. A pointer, so a frame entry stays a
+        /// plain move on the write path.
+        std::unique_ptr<const Filter> before;
     };
 
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
@@ -251,7 +252,6 @@ class Forwarder {
     const Warn warn;
     /// @brief the description of the warning that the queue lags.
     const std::string lag_description;
-    const std::function<void()> on_reach;
     const std::function<void()> on_open;
     const std::function<void()> on_close;
     const x::breaker::Config backoff;
@@ -291,8 +291,8 @@ class Forwarder {
     /// @brief true once the forwarder gives a segment to the drainer, until a Core
     /// writer opens at the first frame after it.
     bool gap = false;
-    /// @brief true once the Core refuses a writer start as an overlap of data it holds,
-    /// until the next writer opens at the open time.
+    /// @brief true once the Core refuses a writer start or a replay commit as an
+    /// overlap of data it holds, until the next writer opens at the open time.
     bool start_held = false;
 
     /// @brief the entries that the forwarder thread took from the queue and sends.
@@ -391,7 +391,7 @@ class Forwarder {
     /// @brief queues entry, whose bytes the budget holds. Requires mu. Returns true
     /// when the forwarder thread must wake for it: it waits with no time limit, the
     /// queue just passed forward_size, or a spooled backoff waits for its first frame.
-    bool push_locked(Entry entry) {
+    bool push_locked(Entry &&entry) {
         const bool first = this->queue.empty();
         if (first) this->first_queued = std::chrono::steady_clock::now();
         const bool below = this->pending_bytes < this->forward_size;
@@ -570,25 +570,53 @@ class Forwarder {
         }
     }
 
-    /// @brief stores the channels of fr that keep returns in the segment of the outage,
-    /// and starts one when there is none. Ends the segment when it refuses fr, so the
-    /// next frame starts a new one.
-    x::errors::Error store(const x::telem::Frame &fr, const Filter &keep) {
-        x::telem::Frame kept;
-        const auto *out = &fr;
-        if (keep) {
-            kept = keep(fr);
-            if (kept.empty()) return x::errors::NIL;
-            out = &kept;
-        }
+    /// @brief stores fr in the segment of the outage, and starts one when there is
+    /// none. Ends the segment when it refuses fr, so the next frame starts a new one.
+    x::errors::Error store(const x::telem::Frame &fr) {
         if (this->segment == nullptr) {
             auto [seg, err] = this->open_segment(true, false);
             if (err) return err;
             this->segment = std::move(seg);
         }
-        const auto err = this->segment->write(*out);
+        const auto err = this->segment->write(fr);
         if (err) this->close_segment();
         return err;
+    }
+
+    /// @returns the channels of the frames of batch that the forwarder may write, in
+    /// the order of batch, with an empty frame for each other op. A frame keeps the
+    /// channels from before the next authority change after it.
+    std::vector<x::telem::Frame> kept_frames() {
+        const auto apply = [](const Filter &keep, const x::telem::Frame &fr) {
+            return keep ? keep(fr) : fr.shallow_copy();
+        };
+        std::vector<x::telem::Frame> kept(this->batch.size());
+        const Filter *keep = nullptr;
+        size_t tail = this->batch.size();
+        for (size_t i = this->batch.size(); i-- > 0;) {
+            if (this->batch[i].before) keep = this->batch[i].before.get();
+            if (keep == nullptr) tail = i;
+            const auto *fr = std::get_if<x::telem::Frame>(&this->batch[i].op);
+            if (fr != nullptr) kept[i] = apply(keep ? *keep : this->filter, *fr);
+        }
+        // The frames after the last change of the batch keep the channels from before
+        // the first change in the queue. The writer queues a change before the
+        // authority changes, so with none queued, the live filter above holds.
+        // Only this thread removes entries from the queue, so the filter stays.
+        const Filter *queued = nullptr;
+        {
+            std::lock_guard lock(this->mu);
+            for (const auto &entry: this->queue)
+                if (entry.before) {
+                    queued = entry.before.get();
+                    break;
+                }
+        }
+        if (queued != nullptr)
+            for (size_t i = tail; i < this->batch.size(); i++)
+                if (const auto *fr = std::get_if<x::telem::Frame>(&this->batch[i].op))
+                    kept[i] = (*queued)(*fr);
+        return kept;
     }
 
     /// @brief stores the frames of batch in the spool, drops and counts the ones it
@@ -596,17 +624,13 @@ class Forwarder {
     /// the outage in order.
     void spool_batch() {
         size_t unspooled = 0;
-        // A frame keeps the channels of the authority before the next change after it.
-        std::vector<const Filter *> filters(this->batch.size());
-        const Filter *keep = &this->filter;
-        for (size_t i = this->batch.size(); i-- > 0;) {
-            if (this->batch[i].before) keep = &this->batch[i].before;
-            filters[i] = keep;
-        }
+        const auto kept = this->kept_frames();
         for (size_t i = 0; i < this->batch.size(); i++) {
             const auto &entry = this->batch[i];
-            if (const auto *fr = std::get_if<x::telem::Frame>(&entry.op)) {
-                if (auto err = this->store(*fr, *filters[i])) {
+            if (std::holds_alternative<x::telem::Frame>(entry.op)) {
+                const auto err = kept[i].empty() ? x::errors::NIL
+                                                 : this->store(kept[i]);
+                if (err) {
                     if (!this->spool_err)
                         LOG(WARNING)
                             << "[bypass.forwarder] " << this->config.subject.name
@@ -694,12 +718,8 @@ class Forwarder {
 
     /// @brief queues the segments and authority changes of outage before every other
     /// op, in order, so the open Core writer sends them first.
-    /// @returns true when outage holds an authority change.
-    bool replay_outage() {
-        if (this->outage.empty()) return false;
-        const bool changes = std::ranges::any_of(this->outage, [](const Op &op) {
-            return std::holds_alternative<::driver::pipeline::Authorities>(op);
-        });
+    void replay_outage() {
+        if (this->outage.empty()) return;
         {
             std::lock_guard lock(this->mu);
             while (!this->outage.empty()) {
@@ -709,7 +729,6 @@ class Forwarder {
             this->urgent = true;
         }
         this->cv.notify_all();
-        return changes;
     }
 
     /// @brief gives the segments of outage to the drainer of the spool. The drainer
@@ -860,7 +879,12 @@ class Forwarder {
                 x::telem::Frame kept;
                 const auto *out = &fr;
                 if (this->filter) {
-                    kept = this->filter(fr);
+                    {
+                        // An authority change sets before under the lock before the
+                        // authority changes, so the live filter reads the old one.
+                        std::lock_guard filter_lock(run.filter_mu);
+                        kept = run.before ? run.before(fr) : this->filter(fr);
+                    }
                     if (kept.empty()) continue;
                     out = &kept;
                 }
@@ -1121,7 +1145,9 @@ class Forwarder {
                     if (c_err.matches(x::errors::OVERLAP)) {
                         // The Core holds some frames since the last commit, such as
                         // after a lost commit response or a Driver restart. The next
-                        // writer commits each of them alone.
+                        // writer commits each of them alone, and opens at the open
+                        // time, since the Core holds the time of the next frame too.
+                        this->start_held = true;
                         if (!marked) {
                             reader->mark_sent();
                             return x::errors::Error(SPILL_STORED, message);
@@ -1382,10 +1408,9 @@ class Forwarder {
             }
             this->gap = false;
             this->end_segment();
-            const bool outage_changes = this->replay_outage();
+            this->replay_outage();
             // The writer opens with the authorities sent so far, so it is current only
             // once it sends the changes queued before the open.
-            if (!outage_changes && this->on_reach) this->on_reach();
             size_t stale = this->queued_authorities();
             if (stale == 0 && this->on_open) this->on_open();
             this->settle();
@@ -1459,7 +1484,6 @@ public:
                        format_size(this->budget->size()) +
                        " queue that all tasks share.")
         ),
-        on_reach(cfg.on_reach),
         on_open(cfg.on_open),
         on_close(cfg.on_close),
         backoff(cfg.breaker),
@@ -1635,18 +1659,26 @@ public:
         Entry entry{
             .op = authorities,
             .bytes = authorities_bytes(authorities),
-            .before = std::move(before),
+            .before = before ? std::make_unique<const Filter>(std::move(before))
+                             : nullptr,
         };
         bool wake = false;
+        std::shared_ptr<Spill> ended;
+        Filter kept = entry.before ? *entry.before : nullptr;
         {
             std::lock_guard lock(this->mu);
             if (this->err) return this->err;
             this->budget->reserve(entry.bytes, true);
-            this->spill = nullptr;
+            ended = std::exchange(this->spill, nullptr);
             this->urgent = true;
             wake = this->push_locked(std::move(entry)) || this->waiting;
         }
         if (wake) this->cv.notify_one();
+        // The caller changes the authority after this returns.
+        if (ended != nullptr && kept) {
+            std::lock_guard lock(ended->filter_mu);
+            ended->before = std::move(kept);
+        }
         return x::errors::NIL;
     }
 

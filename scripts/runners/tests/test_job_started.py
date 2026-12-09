@@ -20,7 +20,7 @@ def run(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
 
 
 class TestJobStarted:
-    def test_should_give_the_job_a_docker_config_in_the_runner_temp_folder(
+    def test_should_put_the_docker_config_and_go_scratch_in_the_runner_temp_folder(
         self, tmp_path: Path
     ) -> None:
         github_env = tmp_path / "github_env"
@@ -28,7 +28,10 @@ class TestJobStarted:
         temp = tmp_path / "_temp"
         result = run({"RUNNER_TEMP": str(temp), "GITHUB_ENV": str(github_env)})
         assert result.returncode == 0, result.stderr
-        assert github_env.read_text() == f"EARLIER=1\nDOCKER_CONFIG={temp}/docker\n"
+        assert github_env.read_text() == (
+            f"EARLIER=1\nDOCKER_CONFIG={temp}/docker\nGOTMPDIR={temp}/gotmp\n"
+        )
+        assert (temp / "gotmp").is_dir()
 
     def test_should_fail_the_job_without_a_runner_temp_folder(
         self, tmp_path: Path

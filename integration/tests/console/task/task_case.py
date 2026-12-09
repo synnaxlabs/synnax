@@ -263,5 +263,9 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
             keys.update(
                 b.index for b in bindings if isinstance(b, sy.opcua.server.Read)
             )
+        for modbus_server in self.client.modbus.servers.retrieve(name=[name]):
+            keys.update(r.channel for r in modbus_server.reads)
+            keys.update(r.index for r in modbus_server.reads)
+            keys.update(w.channel for w in modbus_server.writes)
         self.delete_test_servers()
         delete_channels(self.client, list(keys))

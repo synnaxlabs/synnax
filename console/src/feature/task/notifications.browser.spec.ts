@@ -12,7 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Task } from "@/feature/task";
@@ -22,7 +22,7 @@ import { pickNewMessage } from "@/platform/icd/testutil";
 import type { Notifications } from "@/platform/notifications";
 import {
   awaitEditableForm,
-  findListButton,
+  clickListButton,
   preloadForms,
   renderTaskFormTab,
 } from "@/platform/task/testutil";
@@ -99,7 +99,7 @@ const settleProblems = async (notified: Status.NotificationSpec[]): Promise<void
 describe("Task notification rule in a read task form", () => {
   it("should notify a problem that starts while the task's tab does not show", async () => {
     const { name, notified } = await renderRead(false);
-    fireEvent.click(await findListButton("Add entry"));
+    await clickListButton("Add entry");
     await waitFor(() =>
       expect(notified).toContainEqual(
         expect.objectContaining({ name, message: UNFIT }),
@@ -115,7 +115,7 @@ describe("Task notification rule in a read task form", () => {
     "should not notify a problem while the task's tab shows, after %s",
     async (item, format: icd.Payload["format"]) => {
       const { key, name, notified } = await renderRead(true);
-      fireEvent.click(await findListButton("Add entry"));
+      await clickListButton("Add entry");
       const added = await waitFor(async () => {
         const [entry] = await retrieveEntries(key);
         if (entry == null) throw new Error("the task has no entry");
