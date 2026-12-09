@@ -72,6 +72,35 @@ var _ = Describe("ICD", func() {
 				Expect(second.ICDs[0].Key).To(Equal(first.ICDs[0].Key))
 			})
 
+			It("Should send no broadcast for a retry", func(ctx SpecContext) {
+				MustSucceed(send(ctx, key))
+				rec := &Recorder[icd.Key, icd.Action]{}
+				DeferCleanup(svc.ICD.OnAction(rec.Record))
+				MustSucceed(send(ctx, key))
+				Expect(rec.Snapshot()).To(BeEmpty())
+			})
+
+			It("Should return a not found error for a deleted ICD", func(
+				ctx SpecContext,
+			) {
+				first := MustSucceed(send(ctx, key))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.ICD.NewWriter(tx).Delete(ctx, first.ICDs[0].Key)
+				})).To(Succeed())
+				Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+			})
+
+			It("Should deny a retry without retrieve on the ICD", func(
+				ctx SpecContext,
+			) {
+				u = createUser(ctx)
+				grantOn(ctx, u.ResourceID(), access.ActionCreate, icdType)
+				first := MustSucceed(send(ctx, key))
+				Expect(send(ctx, key)).Error().To(
+					Denied(u, access.ActionRetrieve, icd.ResourceID(first.ICDs[0].Key)),
+				)
+			})
+
 			It("Should return a mismatch for another request", func(ctx SpecContext) {
 				MustSucceed(send(ctx, key))
 				Expect(
