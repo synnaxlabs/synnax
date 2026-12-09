@@ -465,7 +465,7 @@ func (s *Server) extractDocComment(sym *symbol.Symbol) string {
 
 		if tokenType == parser.ArcLexerSINGLE_LINE_COMMENT ||
 			tokenType == parser.ArcLexerMULTI_LINE_COMMENT {
-			if hasCodeBetween(tokens, i, symLine) {
+			if hasCodeBetween(tokens, i, symLine) || trailsCode(tokens, i) {
 				break
 			}
 			commentTokens = append([]string{t.GetText()}, commentTokens...)
@@ -479,6 +479,20 @@ func (s *Server) extractDocComment(sym *symbol.Symbol) string {
 	}
 
 	return cleanDocComment(commentTokens)
+}
+
+// trailsCode reports whether the comment at i ends a line of code.
+func trailsCode(tokens []antlr.Token, i int) bool {
+	for _, t := range slices.Backward(tokens[:i]) {
+		switch t.GetTokenType() {
+		case parser.ArcLexerWS:
+			continue
+		case parser.ArcLexerSINGLE_LINE_COMMENT, parser.ArcLexerMULTI_LINE_COMMENT:
+			return false
+		}
+		return diagnostics.TokenEnd(t).Line == diagnostics.TokenStart(tokens[i]).Line
+	}
+	return false
 }
 
 func hasCodeBetween(tokens []antlr.Token, fromIndex, targetLine int) bool {
