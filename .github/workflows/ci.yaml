@@ -1730,8 +1730,9 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # A merge group cancels its run on the first failed job. The cancel frees the runners
-  # that the other jobs hold, and OK then fails at once, so the queue ejects the group.
-  # A job that no runner takes ends as cancelled, and counts as failed.
+  # that the other jobs hold, and OK then fails at once. On the first attempt, Merge -
+  # Rerun then reruns the failed jobs one time, so a flaky job keeps the groups behind. A
+  # job that no runner takes ends as cancelled, and counts as failed.
   fail-fast:
     name: Fail fast
     if: github.event_name == 'merge_group'
@@ -1747,6 +1748,7 @@ jobs:
       # budget that every job of the repository shares.
       - name: Cancel the run when a job fails
         env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}
         run: |
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -1783,6 +1785,12 @@ jobs:
             if [ -n "$failed" ]; then
               echo "$failed"
               echo "::error::A job failed, so the run is cancelled."
+              # Merge - Rerun reruns the failed jobs after the run completes.
+              if [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
+                gh workflow run merge.rerun.yaml -R "$GITHUB_REPOSITORY" \
+                  --ref "$DEFAULT_BRANCH" -f run="$GITHUB_RUN_ID" ||
+                  echo "::warning::Could not start Merge - Rerun."
+              fi
               gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
               exit 1
             fi
