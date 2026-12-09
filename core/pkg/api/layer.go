@@ -1262,8 +1262,8 @@ func (l *Layer) BindTo(t Transport) {
 func (t Transport) all() []freighter.Transport {
 	v := reflect.ValueOf(t)
 	servers := make([]freighter.Transport, 0, v.NumField())
-	for i := range v.NumField() {
-		if s, ok := v.Field(i).Interface().(freighter.Transport); ok && s != nil {
+	for _, field := range v.Fields() {
+		if s, ok := field.Interface().(freighter.Transport); ok && s != nil {
 			servers = append(servers, s)
 		}
 	}

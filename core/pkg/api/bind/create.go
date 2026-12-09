@@ -15,6 +15,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/json"
+	"reflect"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
@@ -171,9 +172,20 @@ func (s *Service) hash(req any) ([]byte, error) {
 
 // accept marks server as one that accepts an idempotency key.
 func (s *Service) accept(server freighter.Transport) {
+	if !holdsMiddleware(server) {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.accepting.Add(server)
+}
+
+// holdsMiddleware reports whether Use on t keeps its middleware. A server held by
+// value,
+// such as a no-op server, gets Use on a copy, so it serves no request and needs no
+// rejection. Its value may also be unhashable.
+func holdsMiddleware(t freighter.Transport) bool {
+	return reflect.ValueOf(t).Kind() == reflect.Pointer
 }
 
 // RejectKeys makes each of transports that no Create bound reject a request that
@@ -182,7 +194,7 @@ func (s *Service) RejectKeys(transports ...freighter.Transport) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, t := range transports {
-		if !s.accepting.Contains(t) {
+		if holdsMiddleware(t) && !s.accepting.Contains(t) {
 			t.Use(rejectKeys)
 		}
 	}

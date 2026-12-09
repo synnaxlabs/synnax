@@ -17,6 +17,8 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+var _ = ShouldNotLeakGoroutinesPerSpec()
+
 func TestIdempotency(t *testing.T) {
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "Idempotency Suite", SuiteConfig())
