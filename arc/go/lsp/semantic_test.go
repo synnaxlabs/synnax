@@ -795,6 +795,40 @@ var _ = Describe("Semantic Tokens", func() {
 		)
 
 		It(
+			"keeps the token type of a name assigned after a comma in a stage",
+			func(ctx SpecContext) {
+				channels := []symbol.Symbol{
+					{
+						Name: "crw_a",
+						Type: types.Chan(types.F64()),
+						Kind: symbol.KindChannel,
+					},
+					{
+						Name: "crw_b",
+						Type: types.Chan(types.F64()),
+						Kind: symbol.KindChannel,
+					},
+				}
+				server, uri = SetupTestServer(lsp.Config{
+					NewRoot: func() *symbol.Symbol { return NewRoot(nil, channels...) },
+				})
+				OpenArcDocument(server, ctx, uri, "sequence main {\n"+
+					"\tal := crw_a\n"+
+					"\tstage first {\n"+
+					"\t\t1.0 -> al, al = crw_b\n"+
+					"\t}\n"+
+					"}")
+				tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
+				Expect(tokens).To(ContainElement(decodedToken{
+					Line:      3,
+					StartChar: 13,
+					Length:    2,
+					TokenType: tokenTypeChannelVariable,
+				}))
+			},
+		)
+
+		It(
 			"routes import and as alongside func and authority to the keyword token type",
 			func(ctx SpecContext) {
 				OpenArcDocument(server, ctx, uri, `import time as t
