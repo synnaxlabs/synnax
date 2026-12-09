@@ -78,8 +78,8 @@ type ServiceConfig struct {
 	Now func() telem.TimeStamp
 }
 
-// DefaultServiceConfig is the default configuration for a Service.
-var DefaultServiceConfig = ServiceConfig{Now: telem.Now}
+// defaultServiceConfig is the default configuration for a Service.
+var defaultServiceConfig = ServiceConfig{Now: telem.Now}
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
 
@@ -124,7 +124,7 @@ type Service struct {
 // NewService creates a Service. It returns an error when a required field of the
 // configuration is missing.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(defaultServiceConfig, cfgs...)
 	if err != nil {
 		return nil, err
 	}
