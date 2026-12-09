@@ -242,8 +242,8 @@ class Client:
 
         :param key: The key of the calculation.
         :param actions: The actions to apply, such as a ``set_expression``.
-        :raises ExpressionChangedError: If a ``set_expression`` has a base that differs
-            from the stored expression.
+        :raises ExpressionChangedError: If a ``set_expression`` has a base and an
+            expression that both differ from the stored expression.
         :raises NotFoundError: If no calculation has the given key.
         :raises ValidationError: If an action is invalid or the result is not valid.
         :raises AccessDenied: If the caller cannot read the data of a channel that the
@@ -262,11 +262,14 @@ class Client:
         :param key: The key of the calculation.
         :param expression: The new expression.
         :param base: The stored expression that the edit started from. When it is set
-            and the stored expression differs, the Core changes nothing.
-        :raises ExpressionChangedError: If base is set and differs from the stored
-            expression. The error carries the stored expression.
+            and differs from the stored expression, the Core changes nothing, unless
+            the stored expression is already the new one.
+        :raises ExpressionChangedError: If base is set, and base and expression both
+            differ from the stored expression. The error carries the stored expression.
         :raises NotFoundError: If no calculation has the given key.
         :raises ValidationError: If the expression is empty or does not compile.
+        :raises AccessDenied: If the caller cannot retrieve the calculation, or a
+            channel that the new expression reads.
         """
         payload = actions_gen.SetExpressionPayload(expression=expression, base=base)
         self.dispatch(key, actions_gen.set_expression(payload))

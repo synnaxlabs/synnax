@@ -14,8 +14,8 @@ from x.exceptions import Error, ExceptionPayload, Provider
 
 
 class ExpressionChangedError(Error):
-    """Raised by a set of the expression of a calculation whose base differs from the
-    stored expression."""
+    """Raised by a set of the expression of a calculation whose base and new
+    expression both differ from the stored expression."""
 
     TYPE = "sy.calculation.expression_changed"
     key: Key

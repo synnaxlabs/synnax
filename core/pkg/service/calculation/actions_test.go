@@ -49,6 +49,11 @@ var _ = Describe("SetExpression", func() {
 		Entry("an empty base", ""),
 	)
 
+	It("Should accept a stale base when the expression is the stored one", func() {
+		Expect(calculation.Reduce(c, set("return 2", new("return 1")))).
+			To(Equal(c))
+	})
+
 	It("Should compare a base with the expression that an earlier action set", func() {
 		Expect(calculation.Reduce(
 			c,

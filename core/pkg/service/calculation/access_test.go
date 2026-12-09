@@ -153,11 +153,12 @@ var _ = Describe("Access", func() {
 	})
 
 	Describe("WithAllowed", func() {
-		// setFrom sets the expression of c to return 4 from base, as a subject with
+		// setFrom sets the expression of c to expression from base, as a subject with
 		// allowed.
 		setFrom := func(
 			ctx SpecContext,
 			c calculation.Calculation,
+			expression string,
 			base *string,
 			allowed func(resource.ID) bool,
 		) error {
@@ -166,7 +167,7 @@ var _ = Describe("Access", func() {
 					ctx,
 					c.Key,
 					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
-						Expression: "return 4",
+						Expression: expression,
 						Base:       base,
 					}),
 				)
@@ -188,11 +189,13 @@ var _ = Describe("Access", func() {
 			ctx SpecContext,
 			name string,
 			base func(calculation.Calculation) string,
+			expression func(calculation.Calculation) string,
 		) {
 			input := virtual(ctx, name)
 			c := calculate(ctx, input)
 			b := base(c)
-			Expect(setFrom(ctx, c, &b, except(channel.ResourceID(input.Key())))).
+			denied := except(channel.ResourceID(input.Key()))
+			Expect(setFrom(ctx, c, expression(c), &b, denied)).
 				To(SatisfyAll(
 					MatchError(access.ErrDenied),
 					Not(MatchError(ContainSubstring(name))),
@@ -201,9 +204,15 @@ var _ = Describe("Access", func() {
 		},
 			Entry("a base that matches", "matching_base_input",
 				func(c calculation.Calculation) string { return c.Expression },
+				func(calculation.Calculation) string { return "return 4" },
 			),
 			Entry("a stale base", "stale_base_input",
 				func(calculation.Calculation) string { return "return 1" },
+				func(calculation.Calculation) string { return "return 4" },
+			),
+			Entry("a stale base with the stored expression", "same_text_input",
+				func(calculation.Calculation) string { return "return 1" },
+				func(c calculation.Calculation) string { return c.Expression },
 			),
 		)
 
@@ -211,15 +220,17 @@ var _ = Describe("Access", func() {
 			"retrieve an input", func(ctx SpecContext) {
 			input := virtual(ctx, "unbased_input")
 			c := calculate(ctx, input)
-			Expect(setFrom(ctx, c, nil, except(channel.ResourceID(input.Key())))).
-				To(Succeed())
+			denied := except(channel.ResourceID(input.Key()))
+			Expect(setFrom(ctx, c, "return 4", nil, denied)).To(Succeed())
 			Expect(stored(ctx, c)).To(Equal("return 4"))
 		})
 
 		It("Should refuse a stale base with the expression to a subject that can "+
 			"retrieve each resource", func(ctx SpecContext) {
 			c := calculate(ctx, virtual(ctx, "readable_input"))
-			Expect(setFrom(ctx, c, new("return 1"), except())).To(MatchError(
+			Expect(
+				setFrom(ctx, c, "return 4", new("return 1"), except()),
+			).To(MatchError(
 				calculation.ExpressionChangedError{
 					Key:        c.Key,
 					Expression: c.Expression,

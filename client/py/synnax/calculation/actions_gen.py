@@ -51,7 +51,8 @@ class SetExpressionPayload(BaseModel):
     Attributes:
         expression: Is the new expression.
         base: Is the stored expression that the edit started from. When it is set and
-            the stored expression differs, the Core refuses the dispatch.
+            the stored expression differs from both the base and the new expression, the
+            Core refuses the dispatch.
     """
 
     expression: str = Field(min_length=1)

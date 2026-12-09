@@ -70,8 +70,8 @@ export class PlanChangedError extends SynnaxError.sub("impact.plan_changed") {
 }
 
 /**
- * Raised by a set of the expression of a calculation whose base differs from the
- * stored expression.
+ * Raised by a set of the expression of a calculation whose base and new expression
+ * both differ from the stored expression.
  */
 export class ExpressionChangedError extends SynnaxError.sub(
   "calculation.expression_changed",
