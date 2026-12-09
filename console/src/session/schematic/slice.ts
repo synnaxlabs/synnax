@@ -18,7 +18,7 @@ import {
   Viewport,
 } from "@synnaxlabs/pluto";
 import { color, control as xcontrol, narrow, sticky, xy } from "@synnaxlabs/x";
-import z from "zod";
+import * as z from "zod";
 
 import { Window } from "@/session/window";
 

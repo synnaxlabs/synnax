@@ -21,7 +21,7 @@ import {
   uuid,
   zod,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { access } from "@/access";
 import { arc } from "@/arc";

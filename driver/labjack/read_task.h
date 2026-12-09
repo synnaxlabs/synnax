@@ -736,7 +736,7 @@ public:
             s.clear();
         for (size_t i = 0; i < this->cfg.samples_per_chan && breaker.running(); ++i) {
             if (!this->timer.wait(breaker).second) res.warning = common::SKEW_WARNING;
-            const auto start = x::telem::TimeStamp::now();
+            const auto start = x::telem::Timestamp::now();
             int err_addr = 0;
             if (res.error = this->dev->e_read_names(
                     this->registers.size(),
@@ -749,7 +749,7 @@ public:
                     this->dev.reset();
                 return res;
             }
-            const auto end = x::telem::TimeStamp::now();
+            const auto end = x::telem::Timestamp::now();
             if (res.error = this->cfg.convert_thermocouples(
                     *this->dev,
                     this->values.data(),
@@ -759,7 +759,7 @@ public:
                 return res;
             for (size_t j = 0; j < n_channels; ++j)
                 fr.series->at(j).write_casted(&this->values[j], 1);
-            const auto time = x::telem::TimeStamp(end - (end - start) / 2);
+            const auto time = x::telem::Timestamp(end - (end - start) / 2);
             for (size_t j = n_channels; j < fr.size(); ++j)
                 fr.series->at(j).write(time);
         }
@@ -848,8 +848,8 @@ class StreamSource final : public common::Source {
     /// @brief writes the timestamps of the kept scans of a read from start to end.
     void write_index(
         x::telem::Frame &fr,
-        const x::telem::TimeStamp &start,
-        const x::telem::TimeStamp &end
+        const x::telem::Timestamp &start,
+        const x::telem::Timestamp &end
     ) const {
         const auto n_scans = this->cfg.samples_per_chan;
         const auto n_channels = this->cfg.channels.size();
