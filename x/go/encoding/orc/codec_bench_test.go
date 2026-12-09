@@ -257,3 +257,39 @@ func BenchmarkReaderStream(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkNewReader(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		orc.NewReader(nil)
+	}
+}
+
+// BenchmarkReaderLimits measures the length checks on a pooled-style reader in direct
+// mode.
+func BenchmarkReaderLimits(b *testing.B) {
+	w := orc.NewWriter(0)
+	w.String("bench-record")
+	w.Uint32(4)
+	w.Write([]byte{1, 2, 3, 4})
+	payload := w.Copy()
+	rd := orc.NewReader(nil)
+	b.ReportAllocs()
+	for b.Loop() {
+		rd.ResetBytes(payload)
+		if _, err := rd.StringBytes(); err != nil {
+			b.Fatal(err)
+		}
+		if _, err := rd.CollectionLen(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkNewReaderConfig(b *testing.B) {
+	cfg := orc.Config{MaxStringLen: 1 << 20, MaxCollectionLen: 1 << 16}
+	b.ReportAllocs()
+	for b.Loop() {
+		orc.NewReader(nil, cfg)
+	}
+}
