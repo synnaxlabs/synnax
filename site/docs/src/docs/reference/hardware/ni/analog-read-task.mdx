@@ -954,15 +954,17 @@ and **Scaled units** (`scaled_units`).
 
 <Problem.List>
 
-<Problem.Item message={"configured sample rate ... is below device minimum ..."}>
+<Problem.Item message={"Device would run at ... Hz"}>
 <Problem.Cause>
 
-The device cannot sample that slowly.
+The device cannot sample at the **Sample rate**. It would run at the rate in the
+message, and Synnax would give the samples wrong timestamps.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Raise the **Sample rate** to at least the minimum in the description.
+Set the **Sample rate** to the rate in the message, or to another rate that the device
+takes.
 
 </Problem.Fix>
 </Problem.Item>
@@ -1004,6 +1006,20 @@ it knows the port list of the device.
 <Problem.Fix>
 
 Click a port in the **Port** grid of the channel.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["Must be between ... and ...", "Must be one of ..."]}>
+<Problem.Cause>
+
+The device does not take the value of the field. When the task starts, the Driver checks
+the task with NI-DAQmx and shows the first error on its field.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the field to a value in the message, then start the task again.
 
 </Problem.Fix>
 </Problem.Item>

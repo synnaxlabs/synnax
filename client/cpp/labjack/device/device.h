@@ -16,12 +16,15 @@
 
 #include "google/protobuf/empty.pb.h"
 
+#include "client/cpp/channel/json.gen.h"
 #include "client/cpp/labjack/device/actions.gen.h"
-#include "client/cpp/labjack/device/proto.gen.h"
+#include "client/cpp/labjack/device/json.gen.h"
 #include "client/cpp/labjack/device/types.gen.h"
+#include "client/cpp/status/json.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
 
 #include "core/pkg/api/labjack/device/pb/labjack_device.pb.h"
 #include "core/pkg/transport/grpc/labjack/device/device.pb.h"
