@@ -756,7 +756,7 @@ describe("Auth login", () => {
     fireEvent.click(await screen.findByText(INVITE_CONTROL));
     const field = await screen.findByLabelText(INVITE_LABEL);
     expect(screen.queryByText(INVITE_CONTROL)).toBeNull();
-    const provider = screen.getByText("Log in with company-sso");
+    const provider = await screen.findByText("Log in with company-sso");
     expect(
       field.compareDocumentPosition(provider) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
