@@ -451,7 +451,7 @@ export class Client implements Handle {
     this.dispatch({ type: "check.started" });
     try {
       const info = await sendCheck(this.unary);
-      if (generation !== this.generation || this.closed) return false;
+      if (generation !== this.generation || this.closed) return this.discardCheck();
       this.attempts = 0;
       this.dispatch({ type: "check.success", info });
       this.warn(this.current.details);
@@ -473,9 +473,9 @@ export class Client implements Handle {
         });
       return this.current.variant === "loading";
     } catch (err) {
-      if (generation !== this.generation || this.closed) return false;
+      if (generation !== this.generation || this.closed) return this.discardCheck();
       const info = await this.checkTokenless(err);
-      if (generation !== this.generation || this.closed) return false;
+      if (generation !== this.generation || this.closed) return this.discardCheck();
       this.attempts += 1;
       this.dispatch({
         type: "check.failure",
@@ -488,6 +488,11 @@ export class Client implements Handle {
       if (variant === "error" && details.reason === "incompatible") this.attempts = 0;
       return false;
     }
+  }
+
+  private discardCheck(): false {
+    this.dispatch({ type: "check.discarded" });
+    return false;
   }
 
   // A Core that answered with neither a network nor an auth error may be one whose
