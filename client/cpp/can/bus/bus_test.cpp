@@ -34,7 +34,7 @@ TEST(Bus, RoundTrips) {
     ASSERT_EQ(parsed.interface, "can0");
     ASSERT_EQ(parsed.bitrate, 250000);
     ASSERT_TRUE(parsed.fd.has_value());
-    ASSERT_EQ(parsed.fd->data_bitrate, 5000000);
+    ASSERT_EQ(parsed.fd.value_or(FD{}).data_bitrate, 5000000);
     ASSERT_TRUE(parsed.listen_only);
 }
 
