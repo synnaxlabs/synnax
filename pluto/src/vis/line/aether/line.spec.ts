@@ -522,7 +522,7 @@ describe("line", () => {
         m.line.render(PROPS);
         const pairs = m
           .draws()
-          .filter((d) => d.pointers.get(LOC.x0)?.stride !== BRIDGE_STRIDE)
+          .filter((d) => !isBridge(d))
           .flatMap(({ pointers }) => [
             [pointers.get(LOC.x0), pointers.get(LOC.x1)],
             [pointers.get(LOC.y0), pointers.get(LOC.y1)],
@@ -1077,8 +1077,8 @@ describe("line", () => {
     });
 
     describe("opacity", () => {
-      const lineColor = (opacity: number): number[] => {
-        const m = mount([X1], [Y1], { opacity });
+      const lineColor = (opacity: number, hex = "#ff0000"): number[] => {
+        const m = mount([X1], [Y1], { opacity, color: color.construct(hex) });
         m.line.render(PROPS);
         const set = m.calls.find((c) => c.op === "uniform4fv");
         if (set == null) throw new Error("the line set no color");
@@ -1089,6 +1089,12 @@ describe("line", () => {
         const faded = lineColor(0.25);
         expect(faded).not.toEqual(lineColor(1));
         expect(faded[3]).toBeCloseTo(1);
+      });
+
+      it("should draw a translucent color as an opaque color", () => {
+        const translucent = lineColor(1, "#ff000080");
+        expect(translucent).not.toEqual(lineColor(1));
+        expect(translucent[3]).toBeCloseTo(1);
       });
     });
 

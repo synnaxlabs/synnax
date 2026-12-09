@@ -206,11 +206,9 @@ export class GLProgram extends render.GLProgram {
   ): void {
     const { region, dpr } = this.renderCtx;
     // Two segments overlap where they join, so a line with alpha would draw darker
-    // there. A faded line is an opaque color instead.
-    this.uniformColor(
-      "u_color",
-      opacity === 1 ? c : color.over(c, background, opacity),
-    );
+    // there. A faded or translucent line is an opaque color instead.
+    const alpha = opacity * color.opacity(c);
+    this.uniformColor("u_color", alpha === 1 ? c : color.over(c, background, alpha));
     this.uniformFloat("u_half_width", (strokeWidth * dpr) / 2);
     this.uniformXY("u_viewport", {
       x: box.width(region) * dpr,
@@ -260,11 +258,12 @@ export class GLProgram extends render.GLProgram {
     this.drawSegments(vertices.length / 4);
   }
 
-  // Points start at sample of series, and end at the sample after it.
+  // Points the attribute at startLoc at sample of series, and the attribute at endLoc
+  // at the sample after it.
   private bindSamples(
     series: Series,
-    start: number,
-    end: number,
+    startLoc: number,
+    endLoc: number,
     sample: number,
   ): void {
     const { gl } = this.renderCtx;
@@ -272,8 +271,8 @@ export class GLProgram extends render.GLProgram {
     const density = glDataType.density.valueOf();
     gl.bindBuffer(gl.ARRAY_BUFFER, series.glBuffer);
     for (const [loc, offset] of [
-      [start, sample * density],
-      [end, (sample + 1) * density],
+      [startLoc, sample * density],
+      [endLoc, (sample + 1) * density],
     ])
       if (glDataType.equals(DataType.UINT8))
         gl.vertexAttribIPointer(loc, 1, gl.UNSIGNED_BYTE, density, offset);
