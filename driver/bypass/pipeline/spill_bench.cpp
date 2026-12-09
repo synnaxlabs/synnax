@@ -11,11 +11,14 @@
 // task thread, and the frames per second that the forwarder sends back from the spool
 // compared to frames from its queue.
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <thread>
 #include <vector>
 
 #include "benchmark/benchmark.h"
@@ -269,8 +272,112 @@ void claim(benchmark::State &state) {
     sp = nullptr;
     std::filesystem::remove_all(dir);
 }
+
+/// @brief a Core writer that records the time from each write() of the forwarder to
+/// its arrival.
+class LatencyFactory final : public ::driver::pipeline::WriterFactory {
+public:
+    std::atomic<std::int64_t> sent_at{0};
+    std::atomic<std::int64_t> latency{-1};
+
+private:
+    class Writer final : public ::driver::pipeline::Writer {
+        LatencyFactory &factory;
+
+    public:
+        explicit Writer(LatencyFactory &factory): factory(factory) {}
+
+        x::errors::Error write(const x::telem::Frame &) override {
+            const auto
+                now = std::chrono::steady_clock::now().time_since_epoch().count();
+            this->factory.latency.store(
+                now - this->factory.sent_at.load(std::memory_order_acquire),
+                std::memory_order_release
+            );
+            return x::errors::NIL;
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<Writer>(*this), x::errors::NIL};
+    }
+};
+
+/// @returns the value at p of the sorted values.
+double at_percentile(const std::vector<std::int64_t> &sorted, const double p) {
+    const auto i = static_cast<size_t>(p * static_cast<double>(sorted.size() - 1));
+    return static_cast<double>(sorted[i]);
 }
 
+/// @brief the time from a write to its arrival at the Core writer, on the live path of
+/// a forwarder with a spool and no outage pending. One frame is in flight at a time.
+void live_latency(benchmark::State &state) {
+    const auto channels = static_cast<size_t>(state.range(0));
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("live_latency_" + x::uuid::create().to_string());
+    auto [sp, err] = spool::Spool::open({.dir = dir});
+    if (err) throw std::runtime_error(err.message());
+    std::shared_ptr<spool::Spool> spool_ptr = std::move(sp);
+    spool::Header header{.cluster = x::uuid::create()};
+    for (size_t c = 0; c < channels; c++) {
+        header.channels.push_back(static_cast<std::uint32_t>(c + 1));
+        header.indexes.push_back(0);
+        header.data_types.push_back(x::telem::FLOAT32_T);
+    }
+    const auto server = std::make_shared<LatencyFactory>();
+    std::vector<std::int64_t> latencies;
+    latencies.reserve(state.max_iterations);
+    {
+        Forwarder forwarder(
+            server,
+            synnax::framer::WriterConfig{
+                .channels = {header.channels.begin(), header.channels.end()}
+            },
+            ForwarderConfig{
+                .spool = std::move(spool_ptr),
+                .segment_header = [header] {
+                    return std::pair<spool::Header, x::errors::Error>{
+                        header,
+                        x::errors::NIL
+                    };
+                },
+            }
+        );
+        if (const auto o_err = forwarder.opened())
+            throw std::runtime_error(o_err.message());
+        for (auto _: state) {
+            auto fr = make_frame(channels, 1);
+            server->latency.store(-1, std::memory_order_release);
+            server->sent_at.store(
+                std::chrono::steady_clock::now().time_since_epoch().count(),
+                std::memory_order_release
+            );
+            if (const auto w_err = forwarder.write(fr))
+                throw std::runtime_error(w_err.message());
+            std::int64_t latency;
+            while ((latency = server->latency.load(std::memory_order_acquire)) < 0)
+                std::this_thread::yield();
+            latencies.push_back(latency);
+        }
+        static_cast<void>(forwarder.close());
+    }
+    sp = nullptr;
+    std::filesystem::remove_all(dir);
+    std::ranges::sort(latencies);
+    state.counters["p50_us"] = at_percentile(latencies, 0.5) / 1e3;
+    state.counters["p99_us"] = at_percentile(latencies, 0.99) / 1e3;
+    state.counters["p100_us"] = at_percentile(latencies, 1.0) / 1e3;
+}
+}
+
+BENCHMARK(live_latency)->Arg(1)->Arg(100)->Iterations(100000);
 BENCHMARK(claim)->Arg(10)->Arg(100)->Arg(1000)->Unit(benchmark::kMillisecond);
 BENCHMARK(offset_commit)->Unit(benchmark::kMillisecond)->Iterations(200);
 BENCHMARK(spool_codec)
