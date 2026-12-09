@@ -56,6 +56,12 @@ export type Dial = (url: string, headers: Record<string, string>) => Promise<Soc
 export interface Connector {
   fetch: Fetch;
   dial: Dial;
+  /**
+   * Resolves when the connector is set up. A client starts the timeout of a request
+   * after it, so the setup does not count against the timeout.
+   * @throws {Error} if the setup fails.
+   */
+  ready?: () => Promise<void>;
 }
 
 // Node, Bun, and Deno take a headers option that the DOM types do not have.
@@ -96,30 +102,32 @@ const GLOBAL_CONNECTOR: Connector = {
       : new WebSocket(url, subprotocols(headers.Authorization)),
 };
 
-// A CA list replaces the default list in Node and Bun, so it must keep the defaults.
-const withDefaultCAs = async (ca: string): Promise<string[]> => {
+// A CA list replaces Node's defaults, so the list without a CA holds them.
+const trustedCAs = (ca?: string): string[] => {
+  if (ca != null) return [ca];
   // webpack cannot build a node: import for a browser, but it skips getBuiltinModule.
-  const { getCACertificates, rootCertificates } = process.getBuiltinModule("node:tls");
-  // Node 22.15 added getCACertificates. Before it, the defaults are the bundled roots
-  // and NODE_EXTRA_CA_CERTS.
-  if (getCACertificates != null) return [...getCACertificates("default"), ca];
-  const extra = process.env.NODE_EXTRA_CA_CERTS;
-  if (extra == null || extra === "") return [...rootCertificates, ca];
-  const { readFile } = process.getBuiltinModule("node:fs/promises");
-  // Node warns and skips an unreadable NODE_EXTRA_CA_CERTS file, so this skips it too.
-  const extraCAs = await readFile(extra, "utf8").catch(() => null);
-  return extraCAs == null
-    ? [...rootCertificates, ca]
-    : [...rootCertificates, extraCAs, ca];
+  const { getCACertificates } = process.getBuiltinModule("node:tls");
+  // On Linux, the system certificates are the OpenSSL store.
+  return [...getCACertificates("default"), ...getCACertificates("system")];
+};
+
+// A CA list in the TLS options makes Node parse every CA again for each connection,
+// so the connector builds each context once.
+const secureContext = (ca?: string) => {
+  const { createSecureContext } = process.getBuiltinModule("node:tls");
+  return { secureContext: createSecureContext({ ca: trustedCAs(ca) }) };
 };
 
 const loadUndici = async (ca?: string) => {
   const { EnvHttpProxyAgent, fetch, WebSocket } = await import("undici");
-  // The agent uses connect for a direct connection and requestTls through a proxy.
-  const tls = ca == null ? undefined : { ca: await withDefaultCAs(ca) };
+  // The agent uses connect for a direct connection, requestTls for the Core through a
+  // proxy, and proxyTls for an HTTPS proxy. The CA certificate signs the Core, not the
+  // proxy.
+  const tls = secureContext(ca);
   const dispatcher = new EnvHttpProxyAgent({
     connect: tls,
     requestTls: tls,
+    proxyTls: ca == null ? tls : secureContext(),
     // Undici's WebSocket over HTTP/2 is experimental.
     allowH2: false,
     // A proxy forwards a plain HTTP request without a tunnel, and many proxies do not
@@ -153,11 +161,16 @@ const nodeConnector = (ca?: string): Connector => {
     if (!isProxyURL(value))
       throw new Error(`${name} is not a valid proxy URL: "${value}"`);
   // Node's built-in fetch and WebSocket reject an Agent from the undici package, so
-  // the connections use the package's own fetch and WebSocket. The import waits for
-  // the first connection, so a client that never connects never loads undici.
-  let undici: ReturnType<typeof loadUndici> | null = null;
-  const load = async () => await (undici ??= loadUndici(ca));
+  // the connections use the package's own fetch and WebSocket. The setup starts now,
+  // so the first request does not wait for it.
+  const undici = loadUndici(ca);
+  // ready, fetch, and dial report a failed setup. This marks the rejection handled.
+  undici.catch(() => {});
+  const load = async () => await undici;
   return {
+    ready: async () => {
+      await undici;
+    },
     fetch: async (target, { body, ...init }) => {
       const { fetch, dispatcher } = await load();
       const res = await fetch(target, {
@@ -182,14 +195,13 @@ const nodeConnector = (ca?: string): Connector => {
 };
 
 const bunConnector = (ca: string): Connector => {
-  let cas: Promise<string[]> | null = null;
-  const load = async () => ({ ca: await (cas ??= withDefaultCAs(ca)) });
+  const tls = { ca: [ca] };
   return {
     fetch: async (target, init) => {
-      const req: RequestInit & { tls: object } = { ...init, tls: await load() };
+      const req: RequestInit & { tls: object } = { ...init, tls };
       return await fetch(target, req);
     },
-    dial: async (url, headers) => openWithOptions(url, { headers, tls: await load() }),
+    dial: async (url, headers) => openWithOptions(url, { headers, tls }),
   };
 };
 
@@ -212,28 +224,31 @@ const denoConnector = (deno: object, ca: string): Connector => {
   };
 };
 
-// Bun and Deno read the proxy variables themselves. Node's global fetch does not.
-const usesNodeProxy = (): boolean =>
+// Node's global fetch reads neither the proxy variables nor the system certificates.
+// Bun and Deno read the proxy variables themselves.
+const isNode = (): boolean =>
   runtime.RUNTIME === "node" &&
   typeof document === "undefined" &&
   !("Bun" in globalThis) &&
-  !("Deno" in globalThis) &&
-  proxyVariables().length > 0;
+  !("Deno" in globalThis);
 
 /**
- * Returns the connector a client uses when it is given none: the runtime's global
- * fetch and WebSocket. In Node, when HTTP_PROXY or HTTPS_PROXY is set, the connector
- * sends connections through that proxy, except to the hosts in NO_PROXY.
+ * Returns the connector a client uses when it is given none. Outside Node, the
+ * connector uses the runtime's global fetch and WebSocket. In Node, the connector
+ * trusts the operating system certificate store and Node's default certificates, and
+ * sends connections through the proxy that HTTP_PROXY or HTTPS_PROXY names, except to
+ * the hosts in NO_PROXY.
  * @throws {Error} in Node, if a proxy variable is not an http or https URL.
  */
 export const defaultConnector = (): Connector =>
-  usesNodeProxy() ? nodeConnector() : GLOBAL_CONNECTOR;
+  isNode() ? nodeConnector() : GLOBAL_CONNECTOR;
 
 /**
- * Returns a connector that trusts the CA certificate and the runtime's default
- * certificates. In Node, the connector uses the proxy that HTTP_PROXY, HTTPS_PROXY, and
- * NO_PROXY name. In Deno, the connector's dial throws, because a Deno WebSocket cannot
- * trust a CA certificate of its own.
+ * Returns a connector that trusts the CA certificate. In Node and Bun, it trusts no
+ * other certificate. In Node, the connector uses the proxy that HTTP_PROXY,
+ * HTTPS_PROXY, and NO_PROXY name. In Deno, the connector also trusts Deno's default
+ * certificates, and its dial throws, because a Deno WebSocket cannot trust a CA
+ * certificate of its own.
  * @param caCert - The PEM text of the CA certificate.
  * @throws {Error} in a browser, which trusts only the operating system or browser
  * certificate store.

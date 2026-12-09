@@ -92,9 +92,9 @@ func chownTree(root *os.Root, name string, owner *syscall.Stat_t) error {
 	return nil
 }
 
-// chownFile gives owner the directory or the regular file with one link at path in
-// root when root owns it. It opens path through root and checks and changes the inode
-// that it opened, so the owner of dir cannot swap in a symlink or a hard link to a file
+// chownFile gives owner the directory or the regular file with one link at path in root
+// when root owns it. It opens path through root and checks and changes the inode that
+// it opened, so the owner of dir cannot swap in a symlink or a hard link to a file
 // outside dir between the two.
 func chownFile(root *os.Root, path string, owner *syscall.Stat_t) error {
 	f, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)

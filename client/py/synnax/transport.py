@@ -59,8 +59,8 @@ class PostQuantumTLSWarning(UserWarning):
     with the Core."""
 
 
-# The cache warns once per process. The default warning filter cannot, because a
-# change to the warning filters clears its record of the warnings it showed.
+# The cache warns once per process. The default warning filter cannot, because a change
+# to the warning filters clears its record of the warnings it showed.
 @functools.cache
 def _warn_post_quantum(openssl_version: tuple[int, ...]) -> None:
     if openssl_version[:2] >= _MIN_POST_QUANTUM_OPENSSL:

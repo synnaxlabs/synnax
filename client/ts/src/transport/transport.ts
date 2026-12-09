@@ -9,6 +9,7 @@
 
 import {
   type Connector,
+  defaultConnector,
   type FileTransport,
   HTTPClient,
   type KeepAlive,
@@ -36,8 +37,9 @@ export interface TransportConfig {
    */
   replayable?: Replayable;
   /**
-   * Opens the connections. Defaults to the global fetch and WebSocket. In Node, when
-   * HTTP_PROXY or HTTPS_PROXY is set, defaults to a connector that uses that proxy.
+   * Opens the connections. Defaults to the global fetch and WebSocket. In Node,
+   * defaults to a connector that trusts the operating system certificate store and
+   * uses the proxy that HTTP_PROXY or HTTPS_PROXY names.
    */
   connector?: Connector;
   /**
@@ -66,7 +68,7 @@ export class Transport {
     insecure,
     onRetry,
     replayable,
-    connector,
+    connector = defaultConnector(),
     streamOpenTimeout,
     streamKeepAlive,
   }: TransportConfig) {

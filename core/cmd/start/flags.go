@@ -34,6 +34,7 @@ const (
 	FlagStreamPartSize      = "stream-part-size"
 	FlagSessionIdleTimeout  = "session-idle-timeout"
 	FlagIdempotencyTTL      = "idempotency-ttl"
+	FlagKeyMaxLifetime      = "api-key-max-lifetime"
 	FlagAuthMethods         = "auth-methods"
 	// FlagOIDCProviders is read from the config file only. It holds a list of
 	// providers, each with a name, issuer, client-id, optional client-secret, and
@@ -121,6 +122,9 @@ func AddFlags(cmd *cobra.Command) {
 		idempotency.DefaultTTL,
 		"Keep the record of a create with an idempotency key for this long, so a "+
 			"retry in that time does not create again",
+		FlagKeyMaxLifetime,
+		0,
+		"Longest lifetime of a new API key. Zero means no limit",
 	)
 	cmd.Flags().StringSlice(
 		FlagAuthMethods,

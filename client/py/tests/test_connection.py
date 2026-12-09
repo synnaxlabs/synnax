@@ -58,7 +58,12 @@ class _InSyncClient(MockUnaryClient):
 
     @override
     def send[RQ: BaseModel, RS: BaseModel](
-        self, target: str, req: RQ, res_t: type[RS]
+        self,
+        target: str,
+        req: RQ,
+        res_t: type[RS],
+        *,
+        params: dict[str, str] | None = None,
     ) -> RS:
         start = int(Timestamp.now())
         with self._lock:
@@ -72,7 +77,7 @@ class _InSyncClient(MockUnaryClient):
             self.responses.append(
                 _make_response(node_time=Timestamp(start + (end - start) // 2))
             )
-            res = super().send(target, req, res_t)
+            res = super().send(target, req, res_t, params=params)
         if call == 3:
             self._third_done.set()
         return res
