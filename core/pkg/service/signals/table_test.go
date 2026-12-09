@@ -20,6 +20,7 @@ import (
 	policyversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions"
 	roleversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions"
 	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	canbusversions "github.com/synnaxlabs/synnax/pkg/service/can/bus/versions"
 	certificateversions "github.com/synnaxlabs/synnax/pkg/service/certificate/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions"
@@ -300,6 +301,12 @@ var _ = Describe("Table", func() {
 				defaultChannelNames[viewversions.Key, viewversions.View](),
 				"sy_view_set",
 				"sy_view_delete",
+			),
+			Entry(
+				"canbus.Bus",
+				defaultChannelNames[canbusversions.Key, canbusversions.Bus](),
+				"sy_can_bus_set",
+				"sy_can_bus_delete",
 			),
 			Entry(
 				"ethercatmaster.Master",
