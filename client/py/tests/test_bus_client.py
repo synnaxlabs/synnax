@@ -17,8 +17,8 @@ from uuid import uuid4
 import pytest
 
 import synnax as sy
-from synnax import serial, tcp, udp
-from tests.bus import new_port, new_server, new_socket
+from synnax import can, serial, tcp, udp
+from tests.bus import new_bus, new_port, new_server, new_socket
 
 
 @dataclass(frozen=True)
@@ -50,6 +50,11 @@ RESOURCES = [
         Resource("port", serial.port, new_port, lambda c: c.serial.ports),
         id="serial",
         marks=pytest.mark.serial,
+    ),
+    pytest.param(
+        Resource("bus", can.bus, new_bus, lambda c: c.can.buses),
+        id="can",
+        marks=pytest.mark.can,
     ),
 ]
 

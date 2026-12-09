@@ -9,7 +9,7 @@
 
 import { destructor, observe, type patch } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { batch } from "@/batch";

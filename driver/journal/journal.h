@@ -122,7 +122,7 @@ struct WriterConfig {
     std::size_t buffer_bytes = 0;
     /// @brief the monotonic clock that times syncs.
     x::telem::NowFunc now = [] {
-        return x::telem::TimeStamp(
+        return x::telem::Timestamp(
             std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::steady_clock::now().time_since_epoch()
             )
@@ -157,7 +157,7 @@ class Writer {
     std::uint32_t salt = 0;
     /// @brief the records not yet written to the file, up to cfg.buffer_bytes.
     std::string pending;
-    x::telem::TimeStamp last_sync;
+    x::telem::Timestamp last_sync;
     /// @brief stops writes after a write, sync, or close.
     x::errors::Error failed;
     /// @brief stops syncs, because the OS can drop the pages of a failed sync.

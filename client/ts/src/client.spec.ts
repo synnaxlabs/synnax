@@ -42,7 +42,7 @@ import {
   vi,
 } from "vitest";
 import { WebSocketServer } from "ws";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { connection } from "@/connection";
 import {

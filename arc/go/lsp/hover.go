@@ -802,15 +802,28 @@ func (s *Server) symbolToLocation(
 	if sym.AST == nil {
 		return nil
 	}
-	start := sym.AST.GetStart()
-	if start == nil {
+	tok := nameToken(sym.AST, sym.Name)
+	if tok == nil {
+		if tok = sym.AST.GetStart(); tok == nil {
+			return nil
+		}
+	}
+	return &protocol.Location{URI: docURI, Range: tokenRange(tok)}
+}
+
+// nameToken returns the first identifier in tree that reads name.
+func nameToken(tree antlr.Tree, name string) antlr.Token {
+	if t, ok := tree.(antlr.TerminalNode); ok {
+		tok := t.GetSymbol()
+		if tok.GetTokenType() == parser.ArcLexerIDENTIFIER && tok.GetText() == name {
+			return tok
+		}
 		return nil
 	}
-	pos := diagnostics.TokenStart(start)
-	end := pos
-	end.Character += uint32(len(sym.Name))
-	return &protocol.Location{
-		URI:   docURI,
-		Range: protocol.Range{Start: pos, End: end},
+	for _, child := range tree.GetChildren() {
+		if tok := nameToken(child, name); tok != nil {
+			return tok
+		}
 	}
+	return nil
 }

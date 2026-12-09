@@ -183,7 +183,7 @@ Base::from_proto(const ::service::secret::pb::Base &pb) {
         cpp.key = v;
     }
     cpp.name = pb.name();
-    cpp.updated = ::x::telem::TimeStamp::from_proto(pb.updated());
+    cpp.updated = ::x::telem::Timestamp::from_proto(pb.updated());
     if (pb.has_uses()) {
         cpp.uses.emplace();
         if (auto err = x::pb::from_proto_repeated<::synnax::resource::ID>(
