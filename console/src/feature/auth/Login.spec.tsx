@@ -546,8 +546,9 @@ describe("Auth login", () => {
 
     it("should open on its Core with the code shown", async () => {
       await renderLinked();
-      expect(await screen.findByText(INVITE_CODE)).toBeTruthy();
-      expect(screen.queryByRole("textbox", { name: INVITE_LABEL })).toBeNull();
+      const field = await screen.findByLabelText(INVITE_LABEL);
+      expect(field).toHaveProperty("value", INVITE_CODE);
+      expect(field).toHaveProperty("readOnly", true);
       fireEvent.click(await screen.findByText("Log in with company-sso"));
       await vi.waitFor(() =>
         expect(
@@ -558,28 +559,19 @@ describe("Auth login", () => {
 
     it("should drop the code when the person goes back to log in", async () => {
       const { store } = await renderLinked();
-      await screen.findByText(INVITE_CODE);
+      await screen.findByLabelText(INVITE_LABEL);
       fireEvent.click(screen.getByText(BACK_TO_LOG_IN));
       expect(await screen.findByText(INVITE_CONTROL)).toBeTruthy();
       expect(store.getState()[Session.Link.SLICE_NAME].invite).toBeNull();
     });
 
-    it("should drop the code when a password logs in", async () => {
+    it("should hide the password form while it shows", async () => {
       const { core } = await serveInvites({ methods: ["password", "oidc"] });
-      const { store } = await renderLogin(core, undefined, BETA, {
-        core: core.key,
-        code: INVITE_CODE,
-      });
-      fireEvent.change(await screen.findByLabelText(USERNAME_LABEL), {
-        target: { value: "ada" },
-      });
-      fireEvent.change(screen.getByLabelText("Password"), {
-        target: { value: "secret" },
-      });
-      fireEvent.click(screen.getByText("Log in"));
-      await vi.waitFor(() => expect(store.getState().core.selected).toBe(core.key));
-      expect(store.getState()[Session.Link.SLICE_NAME].invite).toBeNull();
-      expect(await screen.findByText("workspace")).toBeTruthy();
+      await renderLogin(core, undefined, BETA, { core: core.key, code: INVITE_CODE });
+      await screen.findByLabelText(INVITE_LABEL);
+      expect(await screen.findByText("Log in with company-sso")).toBeTruthy();
+      expect(screen.queryByLabelText(USERNAME_LABEL)).toBeNull();
+      expect(screen.queryByText("Log in")).toBeNull();
     });
 
     it("should move to the Core of an invite that arrives while it shows", async () => {
@@ -594,7 +586,10 @@ describe("Auth login", () => {
           Session.Link.receiveInvite({ core: beta.key, code: INVITE_CODE }),
         );
       });
-      expect(await screen.findByText(INVITE_CODE)).toBeTruthy();
+      expect(await screen.findByLabelText(INVITE_LABEL)).toHaveProperty(
+        "value",
+        INVITE_CODE,
+      );
       fireEvent.click(await screen.findByText("Log in with company-sso"));
       await vi.waitFor(() =>
         expect(
@@ -605,26 +600,19 @@ describe("Auth login", () => {
 
     it("should keep the person on its Core", async () => {
       const { container } = await renderLinked();
-      await screen.findByText(INVITE_CODE);
+      await screen.findByLabelText(INVITE_LABEL);
       expect(container.querySelector(BACK)).toBeNull();
     });
   });
 
-  it("should not carry an invite code to another Core", async () => {
-    const { server, core } = await serveInvites();
-    const beta = { ...BETA, ...server.address };
-    const { container } = await renderLogin(core, undefined, beta);
-    onTestFinished(() => sessionStorage.clear());
+  it("should offer only one way back while an invite code shows", async () => {
+    const { core } = await serveInvites();
+    const { container } = await renderLogin(core);
     await typeInviteCode();
-    fireEvent.click(getBySelector(container, BACK));
-    fireEvent.click(await screen.findByText(BETA.name));
+    expect(container.querySelector(BACK)).toBeNull();
+    fireEvent.click(screen.getByText(BACK_TO_LOG_IN));
     expect(await screen.findByText(INVITE_CONTROL)).toBeTruthy();
-    fireEvent.click(await screen.findByText("Log in with company-sso"));
-    await vi.waitFor(() =>
-      expect(
-        JSON.parse(sessionStorage.getItem("synnax-oidc-login") ?? "{}"),
-      ).toMatchObject({ purpose: "login", core: BETA.key }),
-    );
+    expect(container.querySelector(BACK)).not.toBeNull();
   });
 
   it("should drop a redeemed token when a password logs in", async () => {
