@@ -1036,14 +1036,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Device, err = device.OpenService(ctx, device.ServiceConfig{
 		Instrumentation: cfg.Child("device"),
 		DB:              cfg.Distribution.DB,
-		Signals:         l.Signals,
 		Status:          l.Status,
-		Rack:            l.Rack,
-		References: []gorp.Reference[device.Key, device.Device]{
-			sift.APIKeyReference(l.Secret),
-			opcua.PasswordReference(l.Secret),
-			opcua.CertificateReference(l.Certificate),
-		},
 	}); !ok(err, l.Device) {
 		return nil, err
 	}

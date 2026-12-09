@@ -29,8 +29,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -39,14 +39,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	"github.com/synnaxlabs/synnax/pkg/service/sift"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -1397,7 +1398,10 @@ var _ = Describe("Vouched records", func() {
 		key secret.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		rck = rack.Rack{Name: "rack-" + uuid.New().String()}
+		rck = rack.Rack{
+			Name:         "rack-" + uuid.New().String(),
+			Integrations: []string{environment.Integration, cluster.Integration},
+		}
 		s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{Name: "key"}}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := svc.Rack.NewWriter(tx).Create(ctx, &rck); err != nil {
@@ -1407,26 +1411,29 @@ var _ = Describe("Vouched records", func() {
 		})).To(Succeed())
 		key = s.Base().Key
 	})
-	createDevice := func(dev *device.Device) apply {
+	createEnvironment := func(e *environment.Environment) apply {
 		return func(ctx context.Context, tx gorp.Tx) error {
-			return svc.Device.NewWriter(tx).Create(ctx, dev)
+			return svc.Sift.Environments.NewWriter(tx).Create(ctx, e)
 		}
 	}
-	siftDevice := func() device.Device {
-		return device.Device{
-			Key:        uuid.New().String(),
-			Rack:       rck.Key,
-			Name:       "sift",
-			Make:       sift.Make,
-			Model:      sift.Make,
-			Location:   "grpc-api.siftstack.com:443",
-			Properties: msgpack.EncodedJSON{"api_key": key.String()},
+	// newEnvironment returns a Sift environment on rck that uses the API key secret.
+	newEnvironment := func() environment.Environment {
+		return environment.Environment{
+			Rack:    rck.Key,
+			Name:    "sift",
+			Address: net.Address{Host: "grpc-api.siftstack.com"},
+			Transport: environment.Transport{Variant: environment.TLSTransport{
+				TLS: tls.TLS{
+					ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+				},
+			}},
+			APIKey: key,
 		}
 	}
 
 	It("Should deny a rack that makes a record use a secret", func(ctx SpecContext) {
-		dev := siftDevice()
-		Expect(writeAs(ctx, rck.ResourceID(), createDevice(&dev))).To(SatisfyAll(
+		e := newEnvironment()
+		Expect(writeAs(ctx, rck.ResourceID(), createEnvironment(&e))).To(SatisfyAll(
 			MatchError(access.ErrDenied),
 			MatchError(ContainSubstring(
 				"%s cannot make a record use %s",
@@ -1438,25 +1445,19 @@ var _ = Describe("Vouched records", func() {
 
 	It("Should let a user make a record use a secret", func(ctx SpecContext) {
 		u := newUser(ctx)
-		grant(ctx, u, access.ActionCreate, resource.ID{Type: resource.TypeDevice})
+		grant(
+			ctx,
+			u,
+			access.ActionCreate,
+			resource.ID{Type: resource.TypeSiftEnvironment},
+		)
 		grant(ctx, u, access.ActionCreate, resource.ID{Type: resource.TypeStatus})
 		grant(ctx, u, access.ActionUpdate, rck.ResourceID())
 		grant(ctx, u, access.ActionRetrieve, secret.ResourceID(key))
-		dev := siftDevice()
-		Expect(write(ctx, u, createDevice(&dev))).To(Succeed())
+		e := newEnvironment()
+		Expect(write(ctx, u, createEnvironment(&e))).To(Succeed())
 	})
 
-	opcDevice := func(conn map[string]any) device.Device {
-		return device.Device{
-			Key:        uuid.New().String(),
-			Rack:       rck.Key,
-			Name:       "plc",
-			Make:       "opc",
-			Model:      "OPC UA",
-			Location:   "opc.tcp://plc:4840",
-			Properties: msgpack.EncodedJSON{"connection": conn},
-		}
-	}
 	// createCertificate creates a stored certificate, with its private key when keyPEM
 	// is not empty.
 	createCertificate := func(ctx SpecContext, certPEM, keyPEM string) certificate.Key {
@@ -1470,13 +1471,40 @@ var _ = Describe("Vouched records", func() {
 		})).To(Succeed())
 		return c.Base().Key
 	}
+	createCluster := func(c *cluster.Cluster) apply {
+		return func(ctx context.Context, tx gorp.Tx) error {
+			return svc.Kafka.Clusters.NewWriter(tx).Create(ctx, c)
+		}
+	}
+	// newCluster returns a Kafka cluster on rck that connects over TLS, trusts the
+	// server
+	// certificate ca when it is not nil, and presents the client certificate client
+	// when it is not nil. It uses no secret.
+	newCluster := func(ca, client *certificate.Key) cluster.Cluster {
+		t := tls.TLS{
+			ServerTrust:       tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+			ClientCertificate: client,
+		}
+		if ca != nil {
+			t.ServerTrust = tls.ServerTrust{
+				Variant: tls.CertificateAuthorityServerTrust{Certificate: *ca},
+			}
+		}
+		return cluster.Cluster{
+			Rack:      rck.Key,
+			Name:      "plant",
+			Brokers:   []net.Address{{Host: "kafka.example.com"}},
+			Transport: cluster.Transport{Variant: cluster.TLSTransport{TLS: t}},
+			Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
+		}
+	}
 
 	It("Should deny a rack that makes a record use a certificate with a private key",
 		func(ctx SpecContext) {
 			certPEM, keyPEM := certtestutil.NewPair()
 			key := createCertificate(ctx, certPEM, keyPEM)
-			dev := opcDevice(map[string]any{"client_certificate": key.String()})
-			Expect(writeAs(ctx, rck.ResourceID(), createDevice(&dev))).To(SatisfyAll(
+			c := newCluster(nil, &key)
+			Expect(writeAs(ctx, rck.ResourceID(), createCluster(&c))).To(SatisfyAll(
 				MatchError(access.ErrDenied),
 				MatchError(ContainSubstring(
 					"%s cannot make a record use %s",
@@ -1491,21 +1519,28 @@ var _ = Describe("Vouched records", func() {
 		func(ctx SpecContext) {
 			certPEM, _ := certtestutil.NewPair()
 			key := createCertificate(ctx, certPEM, "")
-			dev := opcDevice(map[string]any{"server_certificate": key.String()})
-			Expect(writeAs(ctx, rck.ResourceID(), createDevice(&dev))).To(Succeed())
+			c := newCluster(&key, nil)
+			Expect(writeAs(ctx, rck.ResourceID(), createCluster(&c))).To(Succeed())
 		},
 	)
 
 	It("Should let a rack change a record that already uses a secret", func(
 		ctx SpecContext,
 	) {
-		dev := siftDevice()
+		e := newEnvironment()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return createDevice(&dev)(ctx, tx)
+			return createEnvironment(&e)(ctx, tx)
 		})).To(Succeed())
 		Expect(
 			writeAs(ctx, rck.ResourceID(), func(ctx context.Context, tx gorp.Tx) error {
-				return svc.Device.NewWriter(tx).Rename(ctx, dev.Key, "renamed")
+				return svc.Sift.Environments.NewWriter(tx).Apply(
+					ctx,
+					e.Key,
+					environment.NewSetAction(environment.SetPayload{
+						Path:  []string{"name"},
+						Value: "renamed",
+					}),
+				)
 			}),
 		).To(Succeed())
 	})
@@ -1513,23 +1548,47 @@ var _ = Describe("Vouched records", func() {
 	Describe("Moves", func() {
 		var other rack.Rack
 		BeforeEach(func(ctx SpecContext) {
-			other = rack.Rack{Name: "rack-" + uuid.New().String()}
+			other = rack.Rack{
+				Name:         "rack-" + uuid.New().String(),
+				Integrations: []string{environment.Integration, cluster.Integration},
+			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Rack.NewWriter(tx).Create(ctx, &other)
 			})).To(Succeed())
 		})
-		create := func(ctx SpecContext, dev *device.Device) {
+		create := func(ctx SpecContext, e *environment.Environment) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return createDevice(dev)(ctx, tx)
+				return createEnvironment(e)(ctx, tx)
 			})).To(Succeed())
 		}
-		setRack := func(key device.Key) apply {
+		setRack := func(key environment.Key) apply {
 			return func(ctx context.Context, tx gorp.Tx) error {
-				return svc.Device.NewWriter(tx).Apply(
+				return svc.Sift.Environments.NewWriter(tx).Apply(
 					ctx,
 					key,
-					device.NewSetRackAction(device.SetRackPayload{Rack: other.Key}),
+					environment.NewSetAction(environment.SetPayload{
+						Path:  []string{"rack"},
+						Value: other.Key,
+					}),
+				)
+			}
+		}
+		createC := func(ctx SpecContext, c *cluster.Cluster) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return createCluster(c)(ctx, tx)
+			})).To(Succeed())
+		}
+		setClusterRack := func(key cluster.Key) apply {
+			return func(ctx context.Context, tx gorp.Tx) error {
+				return svc.Kafka.Clusters.NewWriter(tx).Apply(
+					ctx,
+					key,
+					cluster.NewSetAction(cluster.SetPayload{
+						Path:  []string{"rack"},
+						Value: other.Key,
+					}),
 				)
 			}
 		}
@@ -1546,9 +1605,9 @@ var _ = Describe("Vouched records", func() {
 
 		It("Should deny a rack that moves a record that uses a secret onto itself",
 			func(ctx SpecContext) {
-				dev := siftDevice()
-				create(ctx, &dev)
-				Expect(writeAs(ctx, other.ResourceID(), setRack(dev.Key))).
+				e := newEnvironment()
+				create(ctx, &e)
+				Expect(writeAs(ctx, other.ResourceID(), setRack(e.Key))).
 					To(deniedMove())
 			},
 		)
@@ -1603,24 +1662,15 @@ var _ = Describe("Vouched records", func() {
 		It("Should refuse a rack that creates over a record that uses a secret", func(
 			ctx SpecContext,
 		) {
-			dev := siftDevice()
-			create(ctx, &dev)
-			moved := dev
+			e := newEnvironment()
+			create(ctx, &e)
+			moved := e
 			moved.Rack = other.Key
-			Expect(writeAs(ctx, other.ResourceID(), createDevice(&moved))).
+			Expect(writeAs(ctx, other.ResourceID(), createEnvironment(&moved))).
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("device %s already exists", dev.Key)),
+					MatchError(ContainSubstring("%s already exists", e.Key)),
 				))
-		})
-
-		It("Should let a rack move a record that uses no secret onto itself", func(
-			ctx SpecContext,
-		) {
-			dev := siftDevice()
-			dev.Properties = msgpack.EncodedJSON{}
-			create(ctx, &dev)
-			Expect(writeAs(ctx, other.ResourceID(), setRack(dev.Key))).To(Succeed())
 		})
 
 		It(
@@ -1629,9 +1679,9 @@ var _ = Describe("Vouched records", func() {
 			func(ctx SpecContext) {
 				certPEM, keyPEM := certtestutil.NewPair()
 				key := createCertificate(ctx, certPEM, keyPEM)
-				dev := opcDevice(map[string]any{"client_certificate": key.String()})
-				create(ctx, &dev)
-				Expect(writeAs(ctx, other.ResourceID(), setRack(dev.Key))).
+				c := newCluster(nil, &key)
+				createC(ctx, &c)
+				Expect(writeAs(ctx, other.ResourceID(), setClusterRack(c.Key))).
 					To(SatisfyAll(
 						MatchError(access.ErrDenied),
 						MatchError(ContainSubstring(
@@ -1648,11 +1698,11 @@ var _ = Describe("Vouched records", func() {
 				"onto itself",
 			func(ctx SpecContext) {
 				certPEM, _ := certtestutil.NewPair()
-				dev := opcDevice(map[string]any{
-					"server_certificate": createCertificate(ctx, certPEM, "").String(),
-				})
-				create(ctx, &dev)
-				Expect(writeAs(ctx, other.ResourceID(), setRack(dev.Key))).To(Succeed())
+				ca := createCertificate(ctx, certPEM, "")
+				c := newCluster(&ca, nil)
+				createC(ctx, &c)
+				Expect(writeAs(ctx, other.ResourceID(), setClusterRack(c.Key))).
+					To(Succeed())
 			},
 		)
 	})

@@ -89,7 +89,7 @@ var _ = Describe("DropMigration", func() {
 			Properties: msgpack.EncodedJSON{},
 		}
 		Expect(ddb.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &d)
+			return gorp.NewCreate[device.Key, device.Device]().Entry(&d).Exec(ctx, tx)
 		})).To(Succeed())
 	}
 	run := func(ctx SpecContext) {
@@ -131,7 +131,6 @@ var _ = Describe("DropMigration", func() {
 		svc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     ddb,
 			Status: stat,
-			Rack:   racks,
 		}))
 		policies = MustOpen(policy.OpenService(ctx, policy.ServiceConfig{
 			DB:   ddb,

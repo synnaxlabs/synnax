@@ -596,7 +596,7 @@ var _ = Describe("Delete", func() {
 			Model:    "model",
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Device.NewWriter(tx).Create(ctx, &d)
+			return gorp.NewCreate[device.Key, device.Device]().Entry(&d).Exec(ctx, tx)
 		})).To(Succeed())
 		Expect(del(
 			deleterOf(ctx, r),

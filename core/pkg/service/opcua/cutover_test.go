@@ -285,7 +285,7 @@ var _ = Describe("Cutover", func() {
 			Properties: msgpack.EncodedJSON{"connection": 5},
 		}
 		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-			return e.devices.NewWriter(tx).Create(ctx, &dev)
+			return gorp.NewCreate[device.Key, device.Device]().Entry(&dev).Exec(ctx, tx)
 		})).To(Succeed())
 		svc := open(ctx)
 		b, closer := MustSucceed2(e.db.Get([]byte("sy_device_quarantine/bad")))
@@ -401,7 +401,8 @@ var _ = Describe("Cutover", func() {
 				},
 			}
 			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := e.devices.NewWriter(tx).Create(ctx, &dev); err != nil {
+				if err := gorp.NewCreate[device.Key, device.Device]().Entry(&dev).
+					Exec(ctx, tx); err != nil {
 					return err
 				}
 				for _, c := range cfgs {

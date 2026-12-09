@@ -197,14 +197,12 @@ var _ = Describe("Migrations", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return rackSvc.NewWriter(tx).Create(ctx, testRack)
 			})).To(Succeed())
-			devices := MustOpen(device.OpenService(ctx, device.ServiceConfig{
+			MustOpen(device.OpenService(ctx, device.ServiceConfig{
 				DB:     db,
 				Status: stat,
-				Rack:   rackSvc,
 			}))
 			targets := tasktestutil.NewTargets(tasktestutil.TargetsConfig{
 				DB:     db,
-				Device: devices,
 				Status: stat,
 				Rack:   testRack.Key,
 			})

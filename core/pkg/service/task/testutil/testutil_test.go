@@ -57,12 +57,10 @@ func openTargets(ctx SpecContext) (
 	devices := MustOpen(device.OpenService(ctx, device.ServiceConfig{
 		DB:     db,
 		Status: statuses,
-		Rack:   racks,
 	}))
 	return db, devices, statuses, racks.EmbeddedKey, tasktestutil.NewTargets(
 		tasktestutil.TargetsConfig{
 			DB:     db,
-			Device: devices,
 			Status: statuses,
 			Rack:   racks.EmbeddedKey,
 		},

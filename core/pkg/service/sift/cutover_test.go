@@ -54,7 +54,7 @@ var _ = Describe("DeviceMigration", func() {
 			Properties: props,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+			return gorp.NewCreate[device.Key, device.Device]().Entry(&dev).Exec(ctx, tx)
 		})).To(Succeed())
 		return dev
 	}
@@ -224,7 +224,7 @@ var _ = Describe("DeviceMigration", func() {
 				return err
 			}
 			dev.Group = &g.Key
-			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+			return gorp.NewCreate[device.Key, device.Device]().Entry(&dev).Exec(ctx, tx)
 		})).To(Succeed())
 		run(ctx)
 		Expect(MustSucceed(retrieve(ctx, dev)).Name).To(Equal("Production"))
