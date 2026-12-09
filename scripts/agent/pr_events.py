@@ -13,6 +13,7 @@ it."""
 
 import json
 import subprocess
+import sys
 from typing import Any
 
 EVENTS = (
@@ -71,7 +72,14 @@ def create(url: str) -> str:
 def delete(id: str) -> None:
     """Deletes a subscription, which frees a place under the limit of the account. A
     failure is left to the 24 hour expiry."""
-    _gh("delete", id)
+    try:
+        proc = _gh("delete", id)
+    except (subprocess.SubprocessError, OSError) as e:
+        print(f"could not delete subscription {id}: {e}", file=sys.stderr)
+        return
+    if proc.returncode != 0:
+        error = " ".join(proc.stderr.split())
+        print(f"could not delete subscription {id}: {error}", file=sys.stderr)
 
 
 def listen(id: str) -> subprocess.Popen[str]:

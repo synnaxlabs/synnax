@@ -140,9 +140,10 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
   appends each change (review, score, CI failure, conflict, dequeue, ready, merge) as a
   JSON line to `~/.cache/synnax-agent/events/NAME.jsonl`. GitHub events
   (`gh event listen`, one subscription per PR) drive it, with a full poll every 15
-  minutes; if GitHub refuses subscriptions, it polls every 3 minutes and writes a
-  `watch_mode` line. A session watches that file with `tail -n 0 -F`. Run
-  `pr_watch.py install` once from the main checkout to load the launchd agent.
+  minutes. It reads queued PRs, and PRs GitHub refuses a subscription for, every 3
+  minutes, and writes a `watch_mode` line when that starts and ends. A session watches
+  that file with `tail -n 0 -F`. Run `pr_watch.py install` once from the main checkout
+  to load the launchd agent.
 
 ## Toolchain bootstrap
 

@@ -106,6 +106,8 @@ class Fleet:
             tmp.replace(self.path)
 
     def add_prs(self, numbers: list[int]) -> None:
+        if bad := [n for n in numbers if n < 1]:
+            raise ValueError(f"bad PR numbers {bad}: a PR number is 1 or more")
         with self.edit() as f:
             f["prs"] = sorted(set(f["prs"]) | set(numbers))
 
@@ -156,6 +158,13 @@ class Fleet:
             raise KeyError(f"no decision {id} in fleet {self.name}")
 
 
+def _number(text: str) -> int:
+    n = int(text)
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"bad PR number {n}: use 1 or more")
+    return n
+
+
 def _iso(t: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 
@@ -189,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("name")
     sub = parser.add_subparsers(dest="command", required=True)
     for command in ("add-pr", "remove-pr"):
-        sub.add_parser(command).add_argument("numbers", nargs="+", type=int)
+        sub.add_parser(command).add_argument("numbers", nargs="+", type=_number)
     agent = sub.add_parser("add-agent")
     agent.add_argument("id")
     agent.add_argument("--task", required=True)
