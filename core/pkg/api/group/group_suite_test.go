@@ -20,6 +20,7 @@ import (
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apigroup "github.com/synnaxlabs/synnax/pkg/api/group"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -73,7 +74,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Held:              apiauth.HeldTables(),
 		Mirrors:           channel.MirrorTables(),
 	}))
-	create = bind.Write(binder, apiSvc.Create)
+	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieveGroups = bind.Read(binder, apiSvc.Retrieve)

@@ -10,6 +10,7 @@
 package color_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -17,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	apicolor "github.com/synnaxlabs/synnax/pkg/api/color"
+	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
@@ -69,6 +71,54 @@ func colorExists(ctx SpecContext, key color.Key) bool {
 }
 
 var _ = Describe("Create", func() {
+	Describe("With an idempotency key", func() {
+		var (
+			u   user.User
+			key string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = CreateUser(ctx, db, svc)
+			colors := resource.ID{Type: resource.TypeColor}
+			grant(ctx, access.ActionCreate, u.ResourceID(), colors)
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), colors)
+			key = uuid.New().String()
+		})
+		send := func(ctx context.Context, name string) (apicolor.CreateResponse, error) {
+			return create(KeyedCtx(AuthedCtx(ctx, u), key), apicolor.CreateRequest{
+				Colors: []color.Named{{Name: name, Light: red}},
+			})
+		}
+
+		It("Should return the same named color for a retry", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			deleteAfter(first.Colors[0].Key)
+			second := MustSucceed(send(ctx, key))
+			Expect(second.Colors).To(Equal(first.Colors))
+			var colors []color.Named
+			Expect(svc.Color.NewRetrieve().
+				Where(color.MatchNames(key)).
+				Entries(&colors).
+				Exec(ctx, db)).To(Succeed())
+			Expect(colors).To(HaveLen(1))
+		})
+
+		It("Should return a not found error for a deleted named color", func(
+			ctx SpecContext,
+		) {
+			first := MustSucceed(send(ctx, key))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Color.NewWriter(tx).Delete(ctx, first.Colors[0].Key)
+			})).To(Succeed())
+			Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should return a mismatch for another request", func(ctx SpecContext) {
+			first := MustSucceed(send(ctx, key))
+			deleteAfter(first.Colors[0].Key)
+			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
+		})
+	})
+
 	It(
 		"Should create the named colors and stamp the dispatch key onto the broadcast",
 		func(ctx SpecContext) {

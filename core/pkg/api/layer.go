@@ -974,7 +974,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.ResourceRetrieve.BindHandler(bind.Read(l.binder, l.Resource.Retrieve))
 
 	// GROUP
-	t.GroupCreate.BindHandler(bind.Write(l.binder, l.Group.Create))
+	bind.Create(l.binder, t.GroupCreate, l.Group.Create, l.Group.Replay())
 	t.GroupDelete.BindHandler(bind.Write(l.binder, l.Group.Delete))
 	t.GroupDispatch.BindHandler(bind.Write(l.binder, l.Group.Dispatch))
 	t.GroupRetrieve.BindHandler(bind.Read(l.binder, l.Group.Retrieve))
@@ -1060,13 +1060,13 @@ func (l *Layer) BindTo(t Transport) {
 	t.TableDispatch.BindHandler(bind.Write(l.binder, l.Table.Dispatch))
 
 	// LABEL
-	t.LabelCreate.BindHandler(bind.Write(l.binder, l.Label.Create))
+	bind.Create(l.binder, t.LabelCreate, l.Label.Create, l.Label.Replay())
 	t.LabelRetrieve.BindHandler(bind.Read(l.binder, l.Label.Retrieve))
 	t.LabelDelete.BindHandler(bind.Write(l.binder, l.Label.Delete))
 	t.LabelDispatch.BindHandler(bind.Write(l.binder, l.Label.Dispatch))
 
 	// COLOR
-	t.ColorCreate.BindHandler(bind.Write(l.binder, l.Color.Create))
+	bind.Create(l.binder, t.ColorCreate, l.Color.Create, l.Color.Replay())
 	t.ColorRetrieve.BindHandler(bind.Read(l.binder, l.Color.Retrieve))
 	t.ColorDelete.BindHandler(bind.Write(l.binder, l.Color.Delete))
 	t.ColorDispatch.BindHandler(bind.Write(l.binder, l.Color.Dispatch))

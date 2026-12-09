@@ -11,6 +11,7 @@ package color_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -70,5 +71,30 @@ var _ = Describe("Changes", func() {
 			return svc.NewWriter(tx).Create(ctx, &n)
 		})).To(Succeed())
 		Expect(names).To(Equal([]string{"Breaker"}))
+	})
+})
+
+var _ = Describe("Idempotency", func() {
+	It("Should record the keys of a create in the named color index", func(
+		ctx SpecContext,
+	) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		groups := MustOpen(
+			group.OpenService(
+				ctx,
+				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+			),
+		)
+		svc := MustOpen(
+			color.OpenService(ctx, color.ServiceConfig{DB: db, Group: groups}),
+		)
+		tx := DeferClose(db.OpenTx())
+		rec := gorp.IdempotencyRecord[color.Key]{
+			Keys: []color.Key{uuid.New()},
+			Hash: []byte{1},
+		}
+		Expect(svc.Idempotency().Set(ctx, tx, "user", "a", rec)).To(Succeed())
+		Expect(svc.Idempotency().Get(tx, "user", "a")).To(Equal(rec))
 	})
 })
