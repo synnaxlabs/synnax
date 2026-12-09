@@ -136,6 +136,52 @@ class TestReadFailure:
             client.send("/echo", Message(id=1, message="hello"), Message)
 
 
+@pytest.fixture
+def interrupting_server(host: str) -> Generator[tuple[URL, list[int]]]:
+    """A server that answers each request with an interrupted error. The list counts
+    the requests it receives."""
+    listener = socket.create_server((host, 0))
+    # A close does not wake a blocked accept on every OS, so the server polls a stop
+    # flag between accepts.
+    listener.settimeout(0.1)
+    stopped = threading.Event()
+    received: list[int] = []
+    body = json.dumps({"type": "freighter.interrupted", "data": "stopped"}).encode()
+    res = (
+        b"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n"
+        + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
+        + body
+    )
+
+    def serve() -> None:
+        while not stopped.is_set():
+            try:
+                conn, _ = listener.accept()
+            except TimeoutError:
+                continue
+            with conn:
+                conn.recv(1 << 16)
+                received.append(1)
+                conn.sendall(res)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    yield URL(host=host, port=listener.getsockname()[1]), received
+    stopped.set()
+    thread.join(5)
+    listener.close()
+
+
+class TestInterrupted:
+    def test_send(self, interrupting_server: tuple[URL, list[int]]) -> None:
+        """Should raise Interrupted without resending the request."""
+        url, received = interrupting_server
+        client = HTTPClient(url=url, codec=JSONCodec(), registry=create_registry())
+        with pytest.raises(freighter.Interrupted, match="stopped"):
+            client.send("/echo", Message(id=1, message="hello"), Message)
+        assert len(received) == 1
+
+
 @pytest.mark.http
 class TestSend:
     def test_echo(self, client: HTTPClient) -> None:
@@ -157,6 +203,16 @@ class TestSend:
         assert res.id == 2
         assert res.message == "hello"
         assert dct["called"]
+
+    def test_params(self, client: HTTPClient) -> None:
+        """Should send the params of the call as headers, ahead of any middleware."""
+        res = client.send(
+            "/middlewareCheck",
+            Message(id=1, message="hello"),
+            Message,
+            params={"Test": "test"},
+        )
+        assert res.id == 2
 
 
 @pytest.mark.http

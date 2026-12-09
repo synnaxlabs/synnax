@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package server holds the network server of the Core. It splits incoming traffic on
+// each listener between branches that serve gRPC, HTTP, and redirects.
 package server
 
 import (
@@ -83,9 +85,9 @@ func (c Config) Report() alamos.Report {
 type SecurityConfig struct {
 	// Insecure is a flag to indicate whether the server should run in insecure mode.
 	// If so, the server will not use TLS and will not verify client certificates.
-	// All secure Branches with Routing.ServeIfInsecure set to true will be served.
-	// If false,  the server will use TLS and will verify client certificates.
-	// All secure Branches with Routing.ServeIfSecure set to true will be served.
+	// If false, the server will use TLS and will verify client certificates. The
+	// Policy of the BranchRouting of each Branch sets if the server serves that Branch
+	// in each mode.
 	Insecure *bool
 }
 
@@ -109,7 +111,7 @@ func defaultConfig() Config {
 	}
 }
 
-// Override implements the config.Properties interface.
+// Override implements config.Config.
 func (c Config) Override(other Config) Config {
 	c.Listeners = override.Slice(c.Listeners, other.Listeners)
 	c.Security.Insecure = override.Nil(c.Security.Insecure, other.Security.Insecure)
@@ -119,7 +121,7 @@ func (c Config) Override(other Config) Config {
 	return c
 }
 
-// Validate implements the config.Properties interface.
+// Validate implements config.Config.
 func (c Config) Validate() error {
 	v := validate.New("server")
 	v.NotEmptySlice("listeners", c.Listeners)
@@ -211,7 +213,6 @@ func (s *Server) Close() error {
 	return errors.Combine(s.closeListeners(), s.shutdown.Close())
 }
 
-// closeListeners closes every bound listener.
 func (s *Server) closeListeners() (err error) {
 	for _, l := range s.listeners {
 		err = errors.Combine(err, l.Close())

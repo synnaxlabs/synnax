@@ -14,10 +14,12 @@ import { NotCachedError, NotFoundError, type Synnax, ValidationError } from "@/i
 import { query } from "@/query";
 import { ranger } from "@/ranger";
 import {
+  countRequests,
   createTestClient,
   expectDeleted,
   expectLive,
   holdResponses,
+  RECONCILE_RETRY,
   requestsTo,
   spyOnSend,
   waitForStreamLive,
@@ -780,19 +782,20 @@ describe("cached reads", () => {
   beforeAll(async () => await client.connect());
 
   describe("retrieve", () => {
-    it("coalesces concurrent single retrieves into one request", async () => {
-      const created = [await createRange(), await createRange()];
-      const local = createTestClient();
-      await waitForStreamLive(local.connection);
-      const send = spyOnSend(local);
-      const res = await Promise.all(
-        created.map(async ({ key }) => await local.ranges.retrieve(key)),
-      );
-      expect(res.map(({ key }) => key)).toEqual(created.map(({ key }) => key));
-      expect(
-        send.mock.calls.filter(([target]) => target === "/range/retrieve"),
-      ).toHaveLength(1);
-    });
+    it(
+      "coalesces concurrent single retrieves into one request",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const created = [await createRange(), await createRange()];
+        const local = createTestClient();
+        const count = await countRequests(local);
+        const res = await Promise.all(
+          created.map(async ({ key }) => await local.ranges.retrieve(key)),
+        );
+        expect(res.map(({ key }) => key)).toEqual(created.map(({ key }) => key));
+        expect(count.to("/range/retrieve")).toHaveLength(1);
+      },
+    );
 
     it("does not reject concurrent retrieves when a key in the window is missing", async () => {
       const rng = await createRange();
@@ -1181,6 +1184,26 @@ describe("cached reads", () => {
         off();
       }
     });
+
+    it("delivers a remote delete of a key that holds the pair key separator", async () => {
+      const rng = await createRange();
+      await rng.kv.create("a<--->b", "c");
+      const off = client.ranges.kv.watch(rng.key).onChange(() => {});
+      try {
+        const pairs = await client.ranges.kv.retrieve(rng.key);
+        expect(pairs).toEqual([{ range: rng.key, key: "a<--->b", value: "c" }]);
+        const remoteRng = await remote.ranges.retrieve(rng.key);
+        await remoteRng.kv.delete("a<--->b");
+        await expect
+          .poll(() => {
+            const cached = client.ranges.kv.watch(rng.key).getCached();
+            return query.isLive(cached) && cached.length === 0;
+          })
+          .toBe(true);
+      } finally {
+        off();
+      }
+    });
   });
 });
 
@@ -1331,5 +1354,36 @@ describe("dispatch", () => {
         return query.isLive(cached) ? cached.name : undefined;
       })
       .toBe(rng.name);
+  });
+
+  describe("cache", () => {
+    it("should report a range that another client creates", async () => {
+      const other = createTestClient();
+      await other.connect();
+      await waitForStreamLive(other.connection);
+      const seen: string[] = [];
+      const stop = other.ranges.onSet((v) => seen.push(v.key));
+      const created = await client.ranges.create({
+        name: `on-set-${id.create()}`,
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      await expect.poll(() => seen).toContain(created.key);
+      stop();
+    });
+
+    it("should report a range that another client deletes", async () => {
+      const created = await client.ranges.create({
+        name: `on-delete-${id.create()}`,
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      const other = createTestClient();
+      await other.ranges.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.ranges.onDelete((key) => deleted.push(key));
+      await client.ranges.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
+    });
   });
 });

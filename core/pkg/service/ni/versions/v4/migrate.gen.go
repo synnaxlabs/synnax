@@ -34,6 +34,10 @@ func autoMigrateAnalogReadConfig(ctx context.Context, old v3.AnalogReadConfig) (
 }
 
 func autoMigrateAnalogWriteConfig(ctx context.Context, old v3.AnalogWriteConfig) (AnalogWriteConfig, error) {
+	writeConfig, err := autoMigrateWriteConfig(ctx, old.WriteConfig)
+	if err != nil {
+		return AnalogWriteConfig{}, err
+	}
 	channels, err := lo.MapErr(old.Channels, func(v v3.AOChannel, _ int) (AOChannel, error) {
 		return autoMigrateAOChannel(ctx, v)
 	})
@@ -41,7 +45,7 @@ func autoMigrateAnalogWriteConfig(ctx context.Context, old v3.AnalogWriteConfig)
 		return AnalogWriteConfig{}, err
 	}
 	return AnalogWriteConfig{
-		WriteConfig: old.WriteConfig,
+		WriteConfig: writeConfig,
 		Channels:    channels,
 	}, nil
 }
@@ -68,12 +72,15 @@ func autoMigrateDigitalReadConfig(ctx context.Context, old v3.DigitalReadConfig)
 	}
 	return DigitalReadConfig{
 		ReadConfig: old.ReadConfig,
-		Device:     old.Device,
 		Channels:   channels,
 	}, nil
 }
 
 func autoMigrateDigitalWriteConfig(ctx context.Context, old v3.DigitalWriteConfig) (DigitalWriteConfig, error) {
+	writeConfig, err := autoMigrateWriteConfig(ctx, old.WriteConfig)
+	if err != nil {
+		return DigitalWriteConfig{}, err
+	}
 	channels, err := lo.MapErr(old.Channels, func(v v3.DOChannel, _ int) (DOChannel, error) {
 		return MigrateDOChannel(ctx, v)
 	})
@@ -81,7 +88,7 @@ func autoMigrateDigitalWriteConfig(ctx context.Context, old v3.DigitalWriteConfi
 		return DigitalWriteConfig{}, err
 	}
 	return DigitalWriteConfig{
-		WriteConfig: old.WriteConfig,
+		WriteConfig: writeConfig,
 		Channels:    channels,
 	}, nil
 }
@@ -342,12 +349,13 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 			LeadWireResistance:    variant.LeadWireResistance,
 		}}, nil
 	case v3.AITempBuiltinChannel:
+		deviceVal := migrateAITempBuiltinChannelDevice(ctx, variant.Device)
 		return AIChannel{Variant: AITempBuiltinChannel{
 			Key:      variant.Key,
 			Name:     variant.Name,
 			Disabled: variant.Disabled,
 			Channel:  variant.Channel,
-			Device:   variant.Device,
+			Device:   deviceVal,
 			Units:    variant.Units,
 		}}, nil
 	case v3.AIThermocoupleChannel:
@@ -676,6 +684,12 @@ func autoMigrateAIChannel(ctx context.Context, old v3.AIChannel) (AIChannel, err
 	}
 }
 
+func autoMigrateWriteConfig(_ context.Context, old v3.WriteConfig) (WriteConfig, error) {
+	return WriteConfig{
+		StateRate: old.StateRate,
+	}, nil
+}
+
 func autoMigrateAOChannel(ctx context.Context, old v3.AOChannel) (AOChannel, error) {
 	switch variant := old.Variant.(type) {
 	case nil:
@@ -946,13 +960,14 @@ func autoMigrateDOChannel(_ context.Context, old v3.DOChannel) (DOChannel, error
 	}, nil
 }
 
-func autoMigrateBaseAIChannel(_ context.Context, old v3.BaseAIChannel) (BaseAIChannel, error) {
+func autoMigrateBaseAIChannel(ctx context.Context, old v3.BaseAIChannel) (BaseAIChannel, error) {
+	deviceVal := migrateBaseAIChannelDevice(ctx, old.Device)
 	return BaseAIChannel{
 		Key:      old.Key,
 		Name:     old.Name,
 		Disabled: old.Disabled,
 		Channel:  old.Channel,
-		Device:   old.Device,
+		Device:   deviceVal,
 	}, nil
 }
 
@@ -970,8 +985,6 @@ func autoMigrateCJC(_ context.Context, old v3.CJC) (CJC, error) {
 	switch variant := old.Variant.(type) {
 	case nil:
 		return CJC{}, nil
-	case v3.BuiltInCJC:
-		return CJC{Variant: BuiltInCJC{}}, nil
 	case v3.ConstValCJC:
 		return CJC{Variant: ConstValCJC{
 			Val: variant.Val,
@@ -990,12 +1003,13 @@ func autoMigrateBaseAOChannel(_ context.Context, old v3.BaseAOChannel) (BaseAOCh
 	}, nil
 }
 
-func autoMigrateBaseCIChannel(_ context.Context, old v3.BaseCIChannel) (BaseCIChannel, error) {
+func autoMigrateBaseCIChannel(ctx context.Context, old v3.BaseCIChannel) (BaseCIChannel, error) {
+	deviceVal := migrateBaseCIChannelDevice(ctx, old.Device)
 	return BaseCIChannel{
 		Key:      old.Key,
 		Name:     old.Name,
 		Disabled: old.Disabled,
 		Channel:  old.Channel,
-		Device:   old.Device,
+		Device:   deviceVal,
 	}, nil
 }

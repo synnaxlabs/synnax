@@ -17,10 +17,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	slave "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v4"
+	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -29,12 +31,14 @@ import (
 )
 
 var (
-	slaves = map[string]v2.Slave{
-		"in": {Inputs: []v2.Entry{
+	in     = legacy.TypedKey("in")
+	out    = legacy.TypedKey("out")
+	slaves = map[slave.Key]v2.Slave{
+		in: {Inputs: []v2.Entry{
 			{Name: "Value", Index: 0x6000, SubIndex: 0x11, DataType: "int16"},
 			{Name: "Padding", Index: 0x6010, SubIndex: 0x11},
 		}},
-		"out": {Outputs: []v2.Entry{
+		out: {Outputs: []v2.Entry{
 			{Name: "Output", Index: 0x7000, SubIndex: 1, DataType: "uint8"},
 			{Name: "Padding", Index: 0x7010, SubIndex: 1},
 		}},
@@ -42,17 +46,24 @@ var (
 	readBase  = v1.BaseReadChannel{Key: "a", Device: "in", Channel: 12}
 	writeBase = v1.BaseWriteChannel{Key: "a", Device: "out", CmdChannel: 3}
 	none      = task.Scale{Variant: task.NoneScale{}}
+	// The bases that the cutover keys from readBase and writeBase.
+	typedReadBase  = v4.BaseReadChannel{Key: "a", Device: &in, Channel: 12}
+	typedWriteBase = v4.BaseWriteChannel{Key: "a", Device: &out, CmdChannel: 3}
 )
 
 func findSlaves(
 	_ context.Context,
 	_ gorp.Snapshot,
-	keys []string,
-) (map[string]v2.Slave, error) {
+	keys []slave.Key,
+) (map[slave.Key]v2.Slave, error) {
 	return lo.PickByKeys(slaves, keys), nil
 }
 
-func failLookup(context.Context, gorp.Snapshot, []string) (map[string]v2.Slave, error) {
+func failLookup(
+	context.Context,
+	gorp.Snapshot,
+	[]slave.Key,
+) (map[slave.Key]v2.Slave, error) {
 	return nil, errors.New("lookup failed")
 }
 
@@ -66,7 +77,7 @@ var _ = Describe("Migrate", func() {
 				BaseReadChannel: readBase, Index: 0x6000, Scale: none,
 			}},
 			v4.ReadChannel{Variant: v4.EntryReadChannel{
-				BaseReadChannel: readBase, Index: 0x6000, Scale: none,
+				BaseReadChannel: typedReadBase, Index: 0x6000, Scale: none,
 			}},
 		),
 		Entry("a data type as itself",
@@ -74,7 +85,9 @@ var _ = Describe("Migrate", func() {
 				BaseReadChannel: readBase, DataType: "int16", Scale: none,
 			}},
 			v4.ReadChannel{Variant: v4.EntryReadChannel{
-				BaseReadChannel: readBase, DataType: new(telem.Int16T), Scale: none,
+				BaseReadChannel: typedReadBase,
+				DataType:        new(telem.Int16T),
+				Scale:           none,
 			}},
 		),
 		Entry("an unresolved channel unchanged",
@@ -82,7 +95,7 @@ var _ = Describe("Migrate", func() {
 				BaseReadChannel: readBase, PDO: "Value",
 			}},
 			v4.ReadChannel{Variant: v4.UnresolvedReadChannel{
-				BaseReadChannel: readBase, PDO: "Value",
+				BaseReadChannel: typedReadBase, PDO: "Value",
 			}},
 		),
 	)
@@ -96,7 +109,7 @@ var _ = Describe("Migrate", func() {
 				BaseWriteChannel: writeBase, Index: 0x7000, StopValue: 1,
 			}},
 			v4.WriteChannel{Variant: v4.EntryWriteChannel{
-				BaseWriteChannel: writeBase, Index: 0x7000, StopValue: 1,
+				BaseWriteChannel: typedWriteBase, Index: 0x7000, StopValue: 1,
 			}},
 		),
 		Entry("a data type as itself",
@@ -104,7 +117,7 @@ var _ = Describe("Migrate", func() {
 				BaseWriteChannel: writeBase, DataType: "uint8",
 			}},
 			v4.WriteChannel{Variant: v4.EntryWriteChannel{
-				BaseWriteChannel: writeBase, DataType: new(telem.Uint8T),
+				BaseWriteChannel: typedWriteBase, DataType: new(telem.Uint8T),
 			}},
 		),
 		Entry("an unresolved channel unchanged",
@@ -112,7 +125,7 @@ var _ = Describe("Migrate", func() {
 				BaseWriteChannel: writeBase, PDO: "Output",
 			}},
 			v4.WriteChannel{Variant: v4.UnresolvedWriteChannel{
-				BaseWriteChannel: writeBase, PDO: "Output",
+				BaseWriteChannel: typedWriteBase, PDO: "Output",
 			}},
 		),
 	)
@@ -172,7 +185,7 @@ var _ = Describe("Migrate", func() {
 			Entry(&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Channels).To(Equal([]v4.WriteChannel{{
 			Variant: v4.EntryWriteChannel{
-				BaseWriteChannel: writeBase, Index: 0x7000, StopValue: 1,
+				BaseWriteChannel: typedWriteBase, Index: 0x7000, StopValue: 1,
 			},
 		}}))
 	})
@@ -190,10 +203,12 @@ var _ = Describe("Migrate", func() {
 		}))
 		Expect(cfg.Channels).To(Equal([]v4.ReadChannel{
 			{Variant: v4.EntryReadChannel{
-				BaseReadChannel: readBase, DataType: new(telem.Int16T), Scale: none,
+				BaseReadChannel: typedReadBase,
+				DataType:        new(telem.Int16T),
+				Scale:           none,
 			}},
 			{Variant: v4.UnresolvedReadChannel{
-				BaseReadChannel: readBase, PDO: "Value",
+				BaseReadChannel: typedReadBase, PDO: "Value",
 			}},
 		}))
 	})
@@ -206,16 +221,23 @@ var _ = Describe("Migrate", func() {
 		}))
 		Expect(cfg.Channels).To(Equal([]v4.WriteChannel{{
 			Variant: v4.EntryWriteChannel{
-				BaseWriteChannel: writeBase, DataType: new(telem.Uint8T), StopValue: 2,
+				BaseWriteChannel: typedWriteBase,
+				DataType:         new(telem.Uint8T),
+				StopValue:        2,
 			},
 		}}))
 	})
 
 	DescribeTable("ResolveReadConfig",
 		func(ctx SpecContext, pdo string, expected *telem.DataType) {
-			cfg := v4.ReadConfig{Channels: []v4.ReadChannel{{
-				Variant: v4.UnresolvedReadChannel{BaseReadChannel: readBase, PDO: pdo},
-			}}}
+			cfg := v4.ReadConfig{Channels: []v4.ReadChannel{
+				{
+					Variant: v4.UnresolvedReadChannel{
+						BaseReadChannel: typedReadBase,
+						PDO:             pdo,
+					},
+				},
+			}}
 			Expect(v4.ResolveReadConfig(ctx, nil, findSlaves, &cfg)).To(Succeed())
 			entry, ok := cfg.Channels[0].Variant.(v4.EntryReadChannel)
 			Expect(ok).To(BeTrue())
@@ -230,7 +252,7 @@ var _ = Describe("Migrate", func() {
 			cfg := v4.WriteConfig{Channels: []v4.WriteChannel{
 				{
 					Variant: v4.UnresolvedWriteChannel{
-						BaseWriteChannel: writeBase,
+						BaseWriteChannel: typedWriteBase,
 						PDO:              pdo,
 					},
 				},
@@ -244,11 +266,49 @@ var _ = Describe("Migrate", func() {
 		Entry("an entry with no data type as absent", "Padding", nil),
 	)
 
+	It("Should leave the slave of a blank legacy device key absent", func(
+		ctx SpecContext,
+	) {
+		base := readBase
+		base.Device = ""
+		cfg := MustSucceed(v4.MigrateReadConfig(ctx, v3.ReadConfig{
+			Channels: []v3.ReadChannel{{Variant: v3.UnresolvedReadChannel{
+				BaseReadChannel: base, PDO: "Value",
+			}}},
+			StartupParameters: []v3.SlaveStartupParameters{{}},
+		}))
+		unresolved, ok := cfg.Channels[0].Variant.(v4.UnresolvedReadChannel)
+		Expect(ok).To(BeTrue())
+		Expect(unresolved.Device).To(BeNil())
+		Expect(cfg.StartupParameters[0].Device).To(BeNil())
+	})
+
+	It("Should key startup parameters by the slave of their legacy device", func(
+		ctx SpecContext,
+	) {
+		cfg := MustSucceed(v4.MigrateReadConfig(ctx, v3.ReadConfig{
+			StartupParameters: []v3.SlaveStartupParameters{{Device: "in"}},
+		}))
+		Expect(cfg.StartupParameters[0].Device).To(HaveValue(Equal(in)))
+	})
+
+	It("Should leave an unresolved channel with no slave unresolved", func(
+		ctx SpecContext,
+	) {
+		unresolved := v4.UnresolvedReadChannel{
+			Key: "a",
+			PDO: "Value",
+		}
+		cfg := v4.ReadConfig{Channels: []v4.ReadChannel{{Variant: unresolved}}}
+		Expect(v4.ResolveReadConfig(ctx, nil, failLookup, &cfg)).To(Succeed())
+		Expect(cfg.Channels[0].Variant).To(Equal(unresolved))
+	})
+
 	Describe("Failed resolution", func() {
 		unresolvedRead := func() v4.ReadConfig {
 			return v4.ReadConfig{Channels: []v4.ReadChannel{{
 				Variant: v4.UnresolvedReadChannel{
-					BaseReadChannel: readBase,
+					BaseReadChannel: typedReadBase,
 					PDO:             "Missing",
 				},
 			}}}
@@ -256,7 +316,7 @@ var _ = Describe("Migrate", func() {
 		unresolvedWrite := func() v4.WriteConfig {
 			return v4.WriteConfig{Channels: []v4.WriteChannel{{
 				Variant: v4.UnresolvedWriteChannel{
-					BaseWriteChannel: writeBase,
+					BaseWriteChannel: typedWriteBase,
 					PDO:              "Missing",
 				},
 			}}}

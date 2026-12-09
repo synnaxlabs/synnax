@@ -55,3 +55,31 @@ var _ = Describe("Empty series literals", func() {
 		Entry("timestamp", "i64 ns"),
 	)
 })
+
+var _ = Describe("Empty series slices", func() {
+	It("Should store an empty slice in a stateful series", func(ctx SpecContext) {
+		h := newRuntimeHarness(ctx, `
+		func drain() {v i64} i64 {
+			buf series i64 $= [1, 2]
+			n := len(buf)
+			buf = buf[1:]
+			return n
+		}
+		x -> drain() -> out`, channelSymbols(map[string]channelDef{
+			"x":   {types.I64(), 100},
+			"out": {types.I64(), 200},
+		}),
+			channels.Digest{Key: 100, DataType: telem.Int64T},
+			channels.Digest{Key: 200, DataType: telem.Int64T},
+		)
+		defer h.Close(ctx)
+		lengths := make([]int64, 0, 4)
+		for i := range 4 {
+			h.Ingest(100, telem.NewSeriesV[int64](int64(i)))
+			h.Tick(ctx, telem.TimeSpan(i+1)*telem.Millisecond)
+			out, _ := h.Flush()
+			lengths = append(lengths, out.Get(200).Series[0].Unmarshal[int64]()[0])
+		}
+		Expect(lengths).To(Equal([]int64{2, 1, 0, 0}))
+	})
+})

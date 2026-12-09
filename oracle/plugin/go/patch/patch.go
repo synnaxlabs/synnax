@@ -47,11 +47,11 @@ type Plugin struct{ Options Options }
 
 // Options configures the go/patch plugin.
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 // DefaultOptions returns the default plugin options.
-func DefaultOptions() Options { return Options{FileNamePattern: "patch.gen.go"} }
+func DefaultOptions() Options { return Options{FilenamePattern: "patch.gen.go"} }
 
 // New creates a new go/patch plugin with the given options.
 func New(opts Options) *Plugin { return &Plugin{Options: opts} }
@@ -92,7 +92,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			)
 		}
 		resp.Files = append(resp.Files, plugin.File{
-			Path:    path + "/" + p.Options.FileNamePattern,
+			Path:    path + "/" + p.Options.FilenamePattern,
 			Content: content,
 		})
 	}
@@ -101,7 +101,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		return nil, err
 	}
 	for _, path := range deletions {
-		resp.Deletions = append(resp.Deletions, path+"/"+p.Options.FileNamePattern)
+		resp.Deletions = append(resp.Deletions, path+"/"+p.Options.FilenamePattern)
 	}
 	return resp, nil
 }
@@ -406,8 +406,7 @@ const (
 
 // shape is the form of the Go value of a type reference.
 type shape struct {
-	kind shapeKind
-	// primitive is the Oracle primitive of a primitive.
+	kind      shapeKind
 	primitive string
 	// converted reports that the Go type is not the Go type of the primitive, so a
 	// write converts it.
@@ -974,6 +973,8 @@ func hashValue(sel string, ptr bool, sh shape, depth int) []string {
 		)
 		return append(lines, "}")
 	case shapePrimitive:
+	default:
+		panic(fmt.Sprintf("unknown shape kind %d", sh.kind))
 	}
 	call := func(method, goType string) []string {
 		if sh.converted {
@@ -1121,7 +1122,7 @@ func receiver(goName string) string {
 	var initials []byte
 	for i, c := range goName {
 		if i == 0 || (c >= 'A' && c <= 'Z') {
-			initials = append(initials, byte(c|0x20))
+			initials = append(initials, byte((c|0x20)&0xff))
 		}
 	}
 	name := string(initials)

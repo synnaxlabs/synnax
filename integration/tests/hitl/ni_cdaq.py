@@ -23,12 +23,15 @@ import synnax as sy
 from tests.driver.ni_task import NIDigitalReadTaskCase, NIDigitalWriteTaskCase
 from tests.driver.task import create_channel, create_index
 
+LOCATION = "SY2Mod1"
+"""The NI MAX alias of the NI 9375 in slot 1 of the cDAQ-9185."""
+
 
 class CDAQDigitalRead(NIDigitalReadTaskCase):
     """Read two digital inputs of the NI 9375."""
 
     task_name = "HITL cDAQ Digital Read"
-    device_locations = ["SY2Mod1"]
+    device_locations = [LOCATION]
     simulated = False
     # Digital reads are software timed, and an Ethernet chassis answers each sample
     # over the network, so 1 kHz is out of reach.
@@ -37,11 +40,12 @@ class CDAQDigitalRead(NIDigitalReadTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DIChannel]:
         idx = create_index(client, "hitl_cdaq_di_time")
         return [
             sy.ni.DIChannel(
+                device=devices[LOCATION].key,
                 port=0,
                 line=i,
                 channel=create_channel(
@@ -59,18 +63,19 @@ class CDAQDigitalWrite(NIDigitalWriteTaskCase):
     """Write two digital outputs of the NI 9375."""
 
     task_name = "HITL cDAQ Digital Write"
-    device_locations = ["SY2Mod1"]
+    device_locations = [LOCATION]
     simulated = False
     command_values: list[list[float]] | None = [[1, 0], [0, 1]]
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DOChannel]:
         cmd_idx = create_index(client, "hitl_cdaq_do_cmd_time")
         state_idx = create_index(client, "hitl_cdaq_do_state_time")
         return [
             sy.ni.DOChannel(
+                device=devices[LOCATION].key,
                 cmd_channel=create_channel(
                     client,
                     name=f"hitl_cdaq_do_cmd_{i}",

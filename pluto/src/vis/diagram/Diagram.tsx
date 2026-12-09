@@ -16,11 +16,11 @@ import {
   useDebouncedCallback,
   useSyncedRef,
 } from "@synnaxlabs/lyra/hooks";
-import { useMemoCompare, useMemoEach } from "@synnaxlabs/lyra/memo";
+import { useMemoEach } from "@synnaxlabs/lyra/memo";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { blockActivation, isInputOrContentEditable } from "@synnaxlabs/lyra/util";
-import { box, type dimensions, TimeSpan, xy } from "@synnaxlabs/x";
+import { box, type dimensions, record, TimeSpan, xy } from "@synnaxlabs/x";
 import {
   type Connection as RFConnection,
   type ConnectionLineComponentProps as RFConnectionLineProps,
@@ -39,6 +39,7 @@ import {
   type ReactFlowProps,
   ReactFlowProvider,
   SelectionMode,
+  useReactFlow,
   type Viewport as RFViewport,
 } from "@xyflow/react";
 import {
@@ -49,6 +50,7 @@ import {
   type KeyboardEvent,
   memo,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type PropsWithChildren,
   type ReactElement,
   useEffect,
@@ -63,10 +65,20 @@ import { Viewport as BaseViewport } from "@/viewport";
 import { Canvas } from "@/vis/canvas";
 import { diagram } from "@/vis/diagram/aether";
 import type { SelectionKeys } from "@/vis/diagram/clipboard";
-import { Context } from "@/vis/diagram/Context";
 import {
+  DELETE_COMMAND,
+  TOGGLE_SNAP_COMMAND,
+  ZOOM_COMMANDS,
+} from "@/vis/diagram/Commands";
+import { Context } from "@/vis/diagram/Context";
+import type { snap } from "@/vis/diagram/snap";
+import { Guides, useSnap } from "@/vis/diagram/useSnap";
+import {
+  BOX_SELECTOR,
   calculateCursorPosition,
   internalNodeBox,
+  ITEM_SELECTOR,
+  itemUnder,
   partitionNodeChanges,
 } from "@/vis/diagram/util";
 import { View } from "@/vis/diagram/view";
@@ -106,6 +118,15 @@ const EDITABLE_PROPS: ReactFlowProps = {
   connectionRadius: 30,
 };
 
+const KEY_CODES: Record<BaseViewport.Modifier, string[]> = {
+  Shift: ["Shift"],
+  Alt: ["Alt"],
+  Mod: ["Meta", "Control"],
+};
+
+// The key that pans a diagram that no one can edit, in each mode.
+const NOT_EDITABLE_PAN_MODIFIER: BaseViewport.Modifier = "Shift";
+
 // The canvas stays navigable outside edit mode: Shift+drag pans, scroll and pinch zoom,
 // and selection is fully off so Shift can never start a rubber-band box.
 const NOT_EDITABLE_PROPS: ReactFlowProps = {
@@ -114,7 +135,7 @@ const NOT_EDITABLE_PROPS: ReactFlowProps = {
   nodesConnectable: false,
   elementsSelectable: false,
   panOnDrag: false,
-  panActivationKeyCode: "Shift",
+  panActivationKeyCode: KEY_CODES[NOT_EDITABLE_PAN_MODIFIER],
   selectionOnDrag: false,
   selectionKeyCode: null,
   panOnScroll: false,
@@ -131,13 +152,97 @@ const PRO_OPTIONS: ProOptions = {
   hideAttribution: true,
 };
 
-// Holding one of these turns a click into a toggle of that element in the selection.
-// Meta covers macOS, Control covers Windows and Linux, and Shift covers both.
-const MULTI_SELECT_KEY_CODES = ["Meta", "Control", "Shift"];
+const MULTI_SELECT_MODIFIER: BaseViewport.Modifier = "Shift";
 
-// A modified click on a node or edge belongs to the selection, so only a click on the
-// empty canvas resets the zoom.
-const ELEMENT_SELECTOR = ".react-flow__node, .react-flow__edge";
+/**
+ * The keys that turn a click into a toggle of that element in the selection. Command
+ * (Control) is not one of these keys: held during a drag, it inverts snapping.
+ */
+export const MULTI_SELECT_KEYS: string[] = KEY_CODES[MULTI_SELECT_MODIFIER];
+
+// React Flow starts a mode with a key held when a gesture of the mode holds one, and
+// then ignores the other gestures of the mode.
+const modifierOf = (
+  gestures: BaseViewport.Gesture[],
+): BaseViewport.Modifier | undefined =>
+  gestures.find((g) => g.modifier != null)?.modifier;
+
+/**
+ * @returns the React Flow key code of the first gesture of a mode that holds a key, or
+ * null when a plain drag starts the mode.
+ */
+const keyCodeOf = (gestures: BaseViewport.Gesture[]): string[] | null => {
+  const modifier = modifierOf(gestures);
+  return modifier == null ? null : KEY_CODES[modifier];
+};
+
+export interface DescribeGesturesParams {
+  gestures: BaseViewport.Gestures;
+  /** Whether a person can edit the diagram now. */
+  editable: boolean;
+}
+
+const ZOOM_DESCRIPTION: BaseViewport.GestureDescription = {
+  key: "zoom",
+  name: "Zoom",
+  bindings: [BaseViewport.scrollBindingOf()],
+};
+
+const LEFT: BaseViewport.Gesture = { button: "left" };
+const MIDDLE: BaseViewport.Gesture = { button: "middle" };
+
+/**
+ * @returns the mouse gestures of a diagram with the gestures, as a person reads them.
+ */
+export const describeGestures = ({
+  gestures,
+  editable,
+}: DescribeGesturesParams): BaseViewport.GestureDescription[] => {
+  const fit: BaseViewport.GestureDescription = {
+    key: "fit",
+    name: "Fit to view",
+    bindings: gestures.zoomReset.map(BaseViewport.bindingOf),
+  };
+  // A diagram that no one can edit selects nothing.
+  if (!editable)
+    return [
+      {
+        key: "pan",
+        name: "Pan",
+        bindings: [
+          BaseViewport.dragBindingOf({ ...LEFT, modifier: NOT_EDITABLE_PAN_MODIFIER }),
+        ],
+      },
+      ZOOM_DESCRIPTION,
+      fit,
+    ];
+  const panModifier = modifierOf(gestures.pan);
+  return [
+    {
+      key: "select",
+      name: "Select an area",
+      bindings: [
+        BaseViewport.dragBindingOf({ ...LEFT, modifier: modifierOf(gestures.select) }),
+      ],
+    },
+    {
+      key: "multi",
+      name: "Add to or remove from the selection",
+      bindings: [BaseViewport.bindingOf({ ...LEFT, modifier: MULTI_SELECT_MODIFIER })],
+    },
+    {
+      key: "pan",
+      name: "Pan",
+      // React Flow pans on a left or a middle drag when no key starts a pan.
+      bindings:
+        panModifier == null
+          ? [BaseViewport.dragBindingOf(LEFT), BaseViewport.dragBindingOf(MIDDLE)]
+          : [BaseViewport.dragBindingOf({ ...LEFT, modifier: panModifier })],
+    },
+    ZOOM_DESCRIPTION,
+    fit,
+  ];
+};
 
 export type ClipboardHandler = (
   this: void,
@@ -148,7 +253,7 @@ export type ClipboardHandler = (
 export interface DiagramProps
   extends
     Omit<ComponentPropsWithRef<"div">, "onError" | "onCopy" | "onCut" | "onPaste">,
-    Pick<z.infer<typeof diagram.Diagram.stateZ>, "visible" | "autoRenderInterval">,
+    Pick<z.infer<typeof diagram.Diagram.stateZ>, "visible">,
     Aether.ComponentProps,
     Pick<
       ReactFlowProps,
@@ -162,8 +267,12 @@ export interface DiagramProps
       | "onNodeMouseMove"
       | "onNodeMouseLeave"
       | "onNodeDragStart"
+      | "onNodeDragStop"
+      | "onSelectionDragStart"
+      | "onSelectionDragStop"
       | "edgesReconnectable"
       | "isValidConnection"
+      | "elevateNodesOnSelect"
     > {
   edges: diagram.Edge[];
   nodes: diagram.Node[];
@@ -179,7 +288,7 @@ export interface DiagramProps
   setFitViewOnResize: (v: boolean) => void;
   viewportMode: BaseViewport.Mode;
   onViewportModeChange: (v: BaseViewport.Mode) => void;
-  triggers?: BaseViewport.UseTriggers;
+  gestures?: BaseViewport.Gestures;
   dragHandleSelector?: string;
   /**
    * Called when a copy event fires on the diagram. The second argument is the
@@ -200,15 +309,33 @@ export interface DiagramProps
    */
   onPaste?: ClipboardHandler;
   /**
+   * Returns the node at the client point that React Flow does not report, such as one
+   * that lets the pointer through, or null to keep hit, the node that took the pointer.
+   */
+  pointedNode?: (client: xy.XY, hit: string | null) => string | null;
+  /**
    * Called when a person deletes the selection, in place of a remove change for each
    * item. It lists the removed nodes and the selected edges, but not the edges joined
    * to a removed node, which go with that node. One delete is then one change.
    */
   onDelete?: (keys: SelectionKeys) => void;
+  /** How drags and arrow keys snap the nodes. Without it, nothing snaps. */
+  snap?: snap.State;
+  onSnapChange?: (state: snap.State) => void;
 }
 
-const DELETE_KEY_CODES: Triggers.Trigger = ["Backspace", "Delete"];
 const FIT_VIEW_DEBOUNCE = TimeSpan.milliseconds(50);
+
+const ZOOMS = record.keys(ZOOM_COMMANDS);
+// A held key steps these zooms again on each repeat, as a held arrow key scrolls.
+const STEPPED_ZOOMS = new Set<View.ZoomCommand>(["in", "out"]);
+
+const NOOP = (): void => {};
+
+// Handles keep their size on screen up to 100% and grow with the square root of the
+// zoom above it, so they stay easy to see and hit when zoomed in.
+const handleScale = (zoom: number): number =>
+  zoom <= 1 ? 1 / zoom : 1 / Math.sqrt(zoom);
 
 export const create = ({
   node: nodeRenderer,
@@ -287,25 +414,32 @@ export const create = ({
     onEditableChange,
     editable,
     viewport,
-    triggers: pTriggers,
+    gestures = BaseViewport.ZOOM_GESTURES,
     onViewportChange,
     fitViewOnResize,
     setFitViewOnResize,
     visible,
     fitViewOptions = diagram.FIT_VIEW_OPTIONS,
+    minZoom = diagram.MIN_ZOOM,
+    maxZoom = diagram.MAX_ZOOM,
     className,
     dragHandleSelector,
     snapToGrid = false,
     viewportMode,
     onViewportModeChange,
-    autoRenderInterval,
     onDoubleClick,
     onCopy,
     onCut,
     onPaste,
+    pointedNode,
     onDelete,
     onMouseMove,
     onContextMenu,
+    onNodeDragStart,
+    onNodeMouseLeave,
+    snap: snapState,
+    onSnapChange = NOOP,
+    children,
     ...rest
   }: DiagramProps): ReactElement => {
     const { path, setState } = Aether.useLifecycle({
@@ -317,13 +451,9 @@ export const create = ({
         region: box.ZERO,
         zoom: viewport.zoom,
         visible,
-        autoRenderInterval,
       },
     });
-    useEffect(
-      () => setState((prev) => ({ ...prev, visible, autoRenderInterval })),
-      [visible, autoRenderInterval],
-    );
+    useEffect(() => setState((prev) => ({ ...prev, visible })), [visible]);
 
     const fitView = View.useFit();
     const debouncedFitView = useDebouncedCallback(
@@ -344,18 +474,17 @@ export const create = ({
 
     View.useInitialFit(visible && isSized, fitViewOptions);
 
-    const triggers = useMemoCompare(
-      () => pTriggers ?? BaseViewport.DEFAULT_TRIGGERS.zoom,
-      Triggers.compareModeConfigs,
-      [pTriggers],
-    );
-
-    const triggerRef = useRef<HTMLDivElement>(null);
+    const flowRef = useRef<HTMLDivElement>(null);
     const viewportRef = useRef<RFViewport | null>(null);
     const handleViewportChange = (vp: RFViewport): void => {
       // Set before the dedupe: a remounted React Flow reports an unchanged viewport
       // on a fresh element that has no variable yet.
-      triggerRef.current?.style.setProperty(CSS.variable("diagram-zoom"), `${vp.zoom}`);
+      const style = flowRef.current?.style;
+      style?.setProperty(CSS.variable("diagram-zoom"), `${vp.zoom}`);
+      style?.setProperty(
+        CSS.variable("diagram-handle-scale"),
+        `${handleScale(vp.zoom)}`,
+      );
       const prev = viewportRef.current;
       if (prev != null && prev.x === vp.x && prev.y === vp.y && prev.zoom === vp.zoom)
         return;
@@ -419,7 +548,25 @@ export const create = ({
       if (mutations.length > 0) onMutations(mutations);
     };
 
-    const handleNodesChange = (changes: NodeChangeset) => {
+    const snapping = useSnap({ state: snapState, nodes, edges });
+
+    const handleNodeDragStart: typeof onNodeDragStart = (e, node, dragged) => {
+      snapping.onDragStart(e, node);
+      onNodeDragStart?.(e, node, dragged);
+    };
+
+    const hoveredNodeRef = useRef<string | null>(null);
+    const cursorRef = useRef<xy.XY>(xy.ZERO);
+    const handleNodeMouseEnter: ReactFlowProps["onNodeMouseEnter"] = (_, node) => {
+      hoveredNodeRef.current = node.id;
+    };
+    const handleNodeMouseLeave: typeof onNodeMouseLeave = (e, node) => {
+      if (hoveredNodeRef.current === node.id) hoveredNodeRef.current = null;
+      onNodeMouseLeave?.(e, node);
+    };
+
+    const handleNodesChange = (changeset: NodeChangeset) => {
+      const changes = snapping.apply(changeset);
       const { passthrough, sizes, removed } = partitionNodeChanges(changes);
       if (sizes.length > 0 || removed.length > 0)
         setMeasured((prev) => {
@@ -460,29 +607,54 @@ export const create = ({
     const editableProps = editable ? EDITABLE_PROPS : NOT_EDITABLE_PROPS;
     const { dark } = Theming.use();
 
-    Triggers.use({
-      triggers: triggers.modes.zoomReset,
-      callback: ({ stage, cursor, target }: Triggers.UseEvent) => {
-        const reg = triggerRef.current;
-        if (reg == null || stage !== "start" || !box.contains(reg, cursor)) return;
-        if (target.closest(ELEMENT_SELECTOR) != null) return;
-        fitView();
-      },
-    });
-
-    const { select, pan, zoom } = triggers.modes;
-    const selectTriggers = Triggers.purgeMouse(select)[0] ?? null;
-    const panTriggers = Triggers.purgeMouse(pan)[0] ?? null;
-    const zoomTriggers = Triggers.purgeMouse(zoom)[0] ?? null;
-    const triggerProps: Partial<ReactFlowProps> = {
-      selectionOnDrag: selectTriggers == null,
-      panOnDrag: panTriggers == null,
-      selectionKeyCode: selectTriggers,
-      panActivationKeyCode: panTriggers,
-      zoomActivationKeyCode: zoomTriggers,
+    const handlePointerDownCapture = (e: ReactPointerEvent<HTMLDivElement>): void => {
+      if (BaseViewport.modeOf(gestures, e.button, e) !== "zoomReset") return;
+      // A modified click on a node or edge belongs to the selection, so only a click on
+      // the empty canvas resets the zoom. In the box around a selection, the click acts
+      // on what lies under the box.
+      const target = e.target instanceof Element ? e.target : null;
+      const item =
+        target?.closest(BOX_SELECTOR) != null
+          ? itemUnder({ x: e.clientX, y: e.clientY })
+          : target?.closest(ITEM_SELECTOR);
+      if (item != null) return;
+      fitView(fitViewOptions);
     };
 
-    const containerRefs = useCombinedRefs(ref, resizeRef);
+    const selectKeyCode = keyCodeOf(gestures.select);
+    const panKeyCode = keyCodeOf(gestures.pan);
+    const gestureProps: Partial<ReactFlowProps> = {
+      selectionOnDrag: selectKeyCode == null,
+      panOnDrag: panKeyCode == null,
+      selectionKeyCode: selectKeyCode,
+      panActivationKeyCode: panKeyCode,
+      zoomActivationKeyCode: keyCodeOf(gestures.zoom),
+    };
+
+    const containerRef = useRef<HTMLDivElement>(null);
+    const containerRefs = useCombinedRefs(ref, resizeRef, containerRef);
+    // The focus is on the diagram when it is in the container, outside a text field.
+    const handleHasFocus = (): boolean => {
+      const container = containerRef.current;
+      const active = document.activeElement;
+      if (container == null || active == null || !container.contains(active))
+        return false;
+      return !isInputOrContentEditable({ target: active });
+    };
+
+    const applyZoom = View.useZoom(fitViewOptions);
+    const { getNodes, getEdges, deleteElements } = useReactFlow();
+    // Deletes as React Flow's own delete key would, so onDelete still decides.
+    const handleDeleteSelection = (): void => {
+      void deleteElements({
+        nodes: getNodes().filter((n) => n.selected === true),
+        edges: getEdges().filter((e) => e.selected === true),
+      });
+    };
+    const handleToggleSnap = (): void => {
+      if (snapState != null)
+        onSnapChange({ ...snapState, disabled: !snapState.disabled });
+    };
 
     const ctxValue = {
       visible,
@@ -493,13 +665,19 @@ export const create = ({
       fitViewOptions,
       viewportMode,
       onViewportModeChange,
-      triggers,
+      gestures,
+      hasFocus: handleHasFocus,
+      hoveredNode: () =>
+        pointedNode?.(cursorRef.current, hoveredNodeRef.current) ??
+        hoveredNodeRef.current,
+      zoom: applyZoom,
+      snap: snapState,
+      onSnapChange,
     };
 
     const defautlViewport = diagram.translateViewportForward(viewport);
 
     const viewportSyncRef = useSyncedRef(viewport);
-    const cursorRef = useRef<xy.XY>(xy.ZERO);
 
     const handleMouseMove = (e: ReactMouseEvent<HTMLDivElement>): void => {
       cursorRef.current = xy.construct(e.nativeEvent);
@@ -513,27 +691,35 @@ export const create = ({
         viewportSyncRef.current,
       );
 
+    // A text field in the diagram, such as a search field in a child panel, keeps its
+    // own clipboard.
     const handleCopy = (e: ReactClipboardEvent<HTMLDivElement>): void => {
+      if (isInputOrContentEditable(e)) return;
       onCopy?.(e, cursorInDiagramSpace(e.currentTarget));
     };
 
     const handleCut = (e: ReactClipboardEvent<HTMLDivElement>): void => {
-      if (!editable) return;
+      if (!editable || isInputOrContentEditable(e)) return;
       onCut?.(e, cursorInDiagramSpace(e.currentTarget));
     };
 
     const handlePaste = (e: ReactClipboardEvent<HTMLDivElement>): void => {
-      if (!editable) return;
+      if (!editable || isInputOrContentEditable(e)) return;
       onPaste?.(e, cursorInDiagramSpace(e.currentTarget));
     };
 
-    // Space and Enter would click whichever control holds focus. Triggers and React
-    // Flow ignore defaultPrevented, so shortcuts and selection still fire. A dialog
+    // Space and Enter would click whichever control holds focus. Shortcuts and React
+    // Flow ignore defaultPrevented, so they and the selection still fire. A dialog
     // opened from a node portals out of this element, hence the contains check.
     const handleActivationKey = (e: KeyboardEvent<HTMLDivElement>): void => {
       if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
       if (isInputOrContentEditable(e)) return;
       blockActivation(e);
+    };
+
+    const handleKeyDownCapture = (e: KeyboardEvent<HTMLDivElement>): void => {
+      handleActivationKey(e);
+      snapping.onKeyDownCapture(e);
     };
 
     return (
@@ -546,15 +732,35 @@ export const create = ({
         onPaste={handlePaste}
         onMouseMove={handleMouseMove}
         onContextMenu={onContextMenu}
-        onKeyDownCapture={handleActivationKey}
+        onKeyDownCapture={handleKeyDownCapture}
+        onKeyDown={snapping.onKeyDown}
         onKeyUpCapture={handleActivationKey}
         tabIndex={-1}
       >
         <Context value={ctxValue}>
+          <Shortcut.Area active keysActive={handleHasFocus}>
+            {ZOOMS.map((command) => (
+              <Shortcut.Handler
+                key={command}
+                command={ZOOM_COMMANDS[command]}
+                onRun={() => applyZoom(command)}
+                repeat={STEPPED_ZOOMS.has(command)}
+              />
+            ))}
+            {editable && (
+              <Shortcut.Handler
+                command={DELETE_COMMAND}
+                onRun={handleDeleteSelection}
+              />
+            )}
+          </Shortcut.Area>
+          {editable && snapState != null && (
+            <Shortcut.Handler command={TOGGLE_SNAP_COMMAND} onRun={handleToggleSnap} />
+          )}
           <Aether.Composite path={path}>
             {visible && isSized && (
               <ReactFlow
-                {...triggerProps}
+                {...gestureProps}
                 className={CSS.cls(
                   className,
                   CSS.B("diagram"),
@@ -565,7 +771,8 @@ export const create = ({
                 edges={rfEdges}
                 nodeTypes={nodeTypes}
                 edgeTypes={edgeTypes}
-                ref={triggerRef}
+                ref={flowRef}
+                onPointerDownCapture={handlePointerDownCapture}
                 onNodesChange={handleNodesChange}
                 onEdgesChange={handleEdgesChange}
                 onBeforeDelete={handleBeforeDelete}
@@ -577,20 +784,26 @@ export const create = ({
                 defaultViewport={defautlViewport}
                 elevateEdgesOnSelect
                 defaultEdgeOptions={defaultEdgeOptions}
-                minZoom={fitViewOptions.minZoom}
-                maxZoom={fitViewOptions.maxZoom}
+                minZoom={minZoom}
+                maxZoom={maxZoom}
                 isValidConnection={isValidConnection}
                 connectionMode={ConnectionMode.Loose}
                 selectionMode={SelectionMode.Partial}
-                multiSelectionKeyCode={MULTI_SELECT_KEY_CODES}
+                multiSelectionKeyCode={MULTI_SELECT_KEYS}
                 proOptions={PRO_OPTIONS}
-                deleteKeyCode={DELETE_KEY_CODES}
+                deleteKeyCode={null}
                 snapToGrid={snapToGrid}
                 forceColorMode={dark ? "dark" : "light"}
                 {...rest}
                 {...editableProps}
                 nodesDraggable={editable}
-              />
+                onNodeDragStart={handleNodeDragStart}
+                onNodeMouseEnter={handleNodeMouseEnter}
+                onNodeMouseLeave={handleNodeMouseLeave}
+              >
+                {children}
+                <Guides guides={snapping.guides} />
+              </ReactFlow>
             )}
           </Aether.Composite>
         </Context>

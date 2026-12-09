@@ -213,21 +213,6 @@ var _ = Describe("Import DBC", func() {
 		Expect(messageKeys(messages)).To(HaveLen(5 + 13))
 	})
 
-	It("Should read a VFrameFormat defined as an INT attribute", func(ctx SpecContext) {
-		data := []byte(dbcHeader + `BO_ 256 Fast: 64 Ecu
- SG_ A : 0|8@1+ (1,0) [0|255] "" Ecu
-
-BA_DEF_ BO_ "VFrameFormat" INT 0 15;
-BA_DEF_DEF_ "VFrameFormat" 0;
-BA_ "VFrameFormat" BO_ 256 14;
-`)
-		m := messageNamed(
-			MustSucceed(importFile(ctx, icd.ImportFormatDBC, data)),
-			"Fast",
-		)
-		Expect(canIdentifier(m).Fd).To(BeTrue())
-	})
-
 	DescribeTable("Should choose between CAN and CAN FD frames",
 		func(ctx SpecContext, body string, fd bool) {
 			data := []byte(dbcHeader + body)
@@ -247,6 +232,13 @@ BA_ "VFrameFormat" BO_ 256 14;
 
 BA_DEF_ BO_ "VFrameFormat" ENUM "StandardCAN","ExtendedCAN";
 BA_DEF_DEF_ "VFrameFormat" "StandardCAN";
+`, true),
+		Entry("FD for an INT VFrameFormat of CAN FD", `BO_ 256 M: 8 Ecu
+ SG_ A : 0|8@1+ (1,0) [0|255] "" Ecu
+
+BA_DEF_ BO_ "VFrameFormat" INT 0 15;
+BA_DEF_DEF_ "VFrameFormat" 0;
+BA_ "VFrameFormat" BO_ 256 14;
 `, true),
 		Entry("FD on a CAN FD bus with no VFrameFormat", `BO_ 256 M: 8 Ecu
  SG_ A : 0|8@1+ (1,0) [0|255] "" Ecu

@@ -19,10 +19,12 @@ import (
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	cluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -41,7 +43,7 @@ var _ = Describe("Codec", func() {
 				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart:          false,
 				DataSavingDisabled: true,
-				Device:             "test_4",
+				Device:             new(cluster.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 				Group:              "test_5",
 				StartOffset:        v1.StartOffset("latest"),
 				Topics: []v1.ReadTopic{
@@ -70,7 +72,7 @@ var _ = Describe("Codec", func() {
 				Key:                uuid.Nil(),
 				AutoStart:          false,
 				DataSavingDisabled: false,
-				Device:             "",
+				Device:             nil,
 				Group:              "",
 				StartOffset:        v1.StartOffset(""),
 				Topics:             []v1.ReadTopic{},
@@ -79,12 +81,15 @@ var _ = Describe("Codec", func() {
 				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart:          false,
 				DataSavingDisabled: true,
-				Device:             "test_4",
+				Device:             new(cluster.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 				Group:              "test_5",
 				StartOffset:        v1.StartOffset("latest"),
 				Topics:             []v1.ReadTopic{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.ReadConfig]()).To(Equal("kafka_read_config"))
+		})
 	})
 	Describe("ReadRecord", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -194,7 +199,7 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", v1.WriteConfig{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart: false,
-				Device:    "test_3",
+				Device:    new(cluster.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 				Targets: []v1.WriteTarget{
 					{
 						Key:       "test_5",
@@ -220,16 +225,19 @@ var _ = Describe("Codec", func() {
 			Entry("zero values", v1.WriteConfig{
 				Key:       uuid.Nil(),
 				AutoStart: false,
-				Device:    "",
+				Device:    nil,
 				Targets:   []v1.WriteTarget{},
 			}),
 			Entry("empty collections", v1.WriteConfig{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart: false,
-				Device:    "test_3",
+				Device:    new(cluster.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 				Targets:   []v1.WriteTarget{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.WriteConfig]()).To(Equal("kafka_write_config"))
+		})
 	})
 	Describe("WriteTarget", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -278,7 +286,7 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 		Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		AutoStart:          false,
 		DataSavingDisabled: true,
-		Device:             "test_4",
+		Device:             new(cluster.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 		Group:              "test_5",
 		StartOffset:        v1.StartOffset("latest"),
 		Topics: []v1.ReadTopic{
@@ -398,7 +406,7 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 	seed := v1.WriteConfig{
 		Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		AutoStart: false,
-		Device:    "test_3",
+		Device:    new(cluster.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 		Targets: []v1.WriteTarget{
 			{
 				Key:       "test_5",
@@ -477,7 +485,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart:          false,
 			DataSavingDisabled: true,
-			Device:             "test_4",
+			Device:             new(cluster.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 			Group:              "test_5",
 			StartOffset:        v1.StartOffset("latest"),
 			Topics: []v1.ReadTopic{
@@ -513,7 +521,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Key:                uuid.Nil(),
 			AutoStart:          false,
 			DataSavingDisabled: false,
-			Device:             "",
+			Device:             nil,
 			Group:              "",
 			StartOffset:        v1.StartOffset(""),
 			Topics:             []v1.ReadTopic{},
@@ -529,7 +537,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart:          false,
 			DataSavingDisabled: true,
-			Device:             "test_4",
+			Device:             new(cluster.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 			Group:              "test_5",
 			StartOffset:        v1.StartOffset("latest"),
 			Topics:             []v1.ReadTopic{},
@@ -723,7 +731,7 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 		seed := v1.WriteConfig{
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart: false,
-			Device:    "test_3",
+			Device:    new(cluster.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 			Targets: []v1.WriteTarget{
 				{
 					Key:       "test_5",
@@ -756,7 +764,7 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 		seed := v1.WriteConfig{
 			Key:       uuid.Nil(),
 			AutoStart: false,
-			Device:    "",
+			Device:    nil,
 			Targets:   []v1.WriteTarget{},
 		}
 		w := orc.NewWriter(0)
@@ -769,7 +777,7 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 		seed := v1.WriteConfig{
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart: false,
-			Device:    "test_3",
+			Device:    new(cluster.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 			Targets:   []v1.WriteTarget{},
 		}
 		w := orc.NewWriter(0)

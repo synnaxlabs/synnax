@@ -32,12 +32,12 @@ var _ = Describe("Rewriter", func() {
 	var w v1.Rewriter
 	BeforeEach(func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
-		Expect(resource.StageRename(
+		Expect(v1.StageRename(
 			ctx,
 			db,
 			resource.ID{Type: resource.TypeChannel, Key: "1"},
 			"Metrics",
-			resource.ReasonClash,
+			v1.ReasonClash,
 		)).To(Succeed())
 		renames := MustSucceed(v1.TextRename(db, map[v1.Key]v1.TextChannel{
 			1: {Name: "Metrics_2", DataType: telem.Float64T},

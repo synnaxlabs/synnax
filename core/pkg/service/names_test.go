@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
+	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -36,9 +37,8 @@ import (
 	groupversions "github.com/synnaxlabs/synnax/pkg/service/group/versions"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	resourcev0 "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -272,7 +272,7 @@ var _ = Describe("Name upgrade", func() {
 				cs[5].Group = &rigs.Key
 			}, rigs, rigs2, xy)
 
-			MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(layer.Open(ctx, n))
 
 			Expect(namesOf(ctx, n, stored)).To(Equal(map[channel.Key]string{
 				stored[0].Key(): "pt-01",
@@ -326,7 +326,7 @@ var _ = Describe("Name upgrade", func() {
 			Expect(statuses["Rigs_2"].Description).To(ContainSubstring(
 				"because another folder beside it held the same name.",
 			))
-			Expect(MustSucceed(resourcev0.StagedRenames(n.DB))).To(BeEmpty())
+			Expect(MustSucceed(channelv1.StagedRenames(n.DB))).To(BeEmpty())
 		})
 
 	It("Should leave a repeated name on the channel that a v0.62 Core bound it to",
@@ -341,7 +341,7 @@ var _ = Describe("Name upgrade", func() {
 			// A v0.62 Core binds a repeated name to its last channel in key order.
 			bound, other := stored[1].Key(), stored[0].Key()
 			Expect(bound).To(BeNumerically(">", other))
-			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(layer.Open(ctx, n))
 			names := namesOf(ctx, n, stored)
 			Expect(names[bound]).To(Equal("pt"))
 			Expect(names[other]).To(Equal("pt_2"))
@@ -355,7 +355,7 @@ var _ = Describe("Name upgrade", func() {
 			prog := MustSucceed(arc.CompileText(
 				ctx,
 				arc.Text{Raw: "pt -> out"},
-				arc.NewRoot(l.Channel.NewArcSymbolResolver(n.DB)),
+				symboltestutil.NewRoot(l.Channel.NewArcSymbolResolver(n.DB)),
 			))
 			deps := MustSucceed(runtime.NewDependencies(ctx, n.DB, l.Channel, prog))
 			Expect(deps.Reads.Contains(bound)).To(BeTrue())
@@ -373,7 +373,7 @@ var _ = Describe("Name upgrade", func() {
 				func([]channelv1.Channel) {},
 				rigs,
 			)
-			MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(layer.Open(ctx, n))
 			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("Rigs"))
 			Expect(folderName(ctx, n, rigs.Key)).To(Equal("Rigs_2"))
 			Expect(renameStatuses(ctx, n)["Rigs_2"].Description).To(Equal(
@@ -411,7 +411,7 @@ var _ = Describe("Name upgrade", func() {
 					"old name outside Synnax.",
 			))
 		}
-		first := MustSucceed(svctestutil.OpenLayer(ctx, n))
+		first := MustSucceed(layer.Open(ctx, n))
 		firstOpen := true
 		DeferCleanup(func(ctx SpecContext) {
 			if firstOpen {
@@ -421,7 +421,7 @@ var _ = Describe("Name upgrade", func() {
 		check()
 		firstOpen = false
 		Expect(first.Close(ctx)).To(Succeed())
-		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		check()
 	})
 
@@ -431,17 +431,17 @@ var _ = Describe("Name upgrade", func() {
 			storeV062(ctx, n, nil, func([]channelv1.Channel) {})
 			id := resource.ID{Type: resource.TypeTask, Key: "1"}
 			Expect(
-				resourcev0.StageRename(
+				channelv1.StageRename(
 					ctx,
 					n.DB,
 					id,
 					"t.1",
-					resourcev0.ReasonSeparator,
+					channelv1.ReasonSeparator,
 				),
 			).
 				To(Succeed())
 			Expect(
-				svctestutil.OpenLayer(ctx, n),
+				layer.Open(ctx, n),
 			).Error().
 				To(MatchError(ContainSubstring(
 					"staged rename of task:1 is not of a channel or a folder",
@@ -454,17 +454,17 @@ var _ = Describe("Name upgrade", func() {
 			storeV062(ctx, n, nil, func([]channelv1.Channel) {})
 			id := resource.ID{Type: resource.TypeChannel, Key: "99999"}
 			Expect(
-				resourcev0.StageRename(
+				channelv1.StageRename(
 					ctx,
 					n.DB,
 					id,
 					"pt.1",
-					resourcev0.ReasonSeparator,
+					channelv1.ReasonSeparator,
 				),
 			).
 				To(Succeed())
 			Expect(
-				svctestutil.OpenLayer(ctx, n),
+				layer.Open(ctx, n),
 			).Error().
 				To(MatchError(ContainSubstring(
 					"staged rename of channel:99999 names no record",

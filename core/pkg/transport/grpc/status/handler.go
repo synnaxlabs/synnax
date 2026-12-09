@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package status serves the status API routes over gRPC. It translates requests and
+// responses between protobuf and API types.
 package status
 
 import (
@@ -28,7 +30,6 @@ type (
 	setRequestTranslator             struct{}
 	setResponseTranslator            struct{}
 	retrieveRequestTranslator        struct{}
-	retrieveResponseTranslator       struct{}
 	deleteRequestTranslator          struct{}
 	setByKeyOrNameRequestTranslator  struct{}
 	setByKeyOrNameResponseTranslator struct{}
@@ -66,9 +67,6 @@ var (
 		nil,
 	)
 	_ grpc.Translator[status.RetrieveRequest, *RetrieveRequest] = (*retrieveRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[status.RetrieveResponse, *pb.RetrieveResponse] = (*retrieveResponseTranslator)(
 		nil,
 	)
 	_ grpc.Translator[status.DeleteRequest, *DeleteRequest] = (*deleteRequestTranslator)(
@@ -149,20 +147,6 @@ func (retrieveRequestTranslator) Backward(
 	return pb.RetrieveRequestFromPB(msg.Request)
 }
 
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	msg status.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(msg)
-}
-
-func (retrieveResponseTranslator) Backward(
-	_ context.Context,
-	msg *pb.RetrieveResponse,
-) (status.RetrieveResponse, error) {
-	return pb.RetrieveResponseFromPB(msg)
-}
-
 func (deleteRequestTranslator) Forward(
 	_ context.Context,
 	msg status.DeleteRequest,
@@ -229,10 +213,12 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	r := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &StatusRetrieveService_ServiceDesc,
-		Errors:             errs,
+		RequestTranslator: retrieveRequestTranslator{},
+		ResponseTranslator: grpc.ForwardFunc[status.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &StatusRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	d := &deleteServer{
 		RequestTranslator:  deleteRequestTranslator{},

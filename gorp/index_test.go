@@ -509,6 +509,22 @@ var _ = Describe("Index", func() {
 				},
 			)
 
+			It("Should return the entries in the order of the values", func(
+				ctx SpecContext,
+			) {
+				for range 20 {
+					var res []indexedEntry
+					Expect(table.NewRetrieve().
+						Where(nameIdx.Filter("c", "b", "a")).
+						Entries(&res).Exec(ctx, idxDB)).To(Succeed())
+					names := make([]string, len(res))
+					for i, e := range res {
+						names[i] = e.Name
+					}
+					Expect(names).To(Equal([]string{"c", "b", "b", "a", "a"}))
+				}
+			})
+
 			It(
 				"Should return an empty result when no values match",
 				func(ctx SpecContext) {
@@ -1199,41 +1215,6 @@ var _ = Describe("Index", func() {
 						OrderBy(scoreIdx.Ordered(gorp.DirectionAsc).After(50, 5)).
 						Entries(&res).Exec(ctx, tx)).To(Succeed())
 					Expect(idsOf(res)).To(Equal([]int32{9}))
-				},
-			)
-
-			It(
-				"Should run validators on the ordered result set",
-				func(ctx SpecContext) {
-					var (
-						seen []indexedEntry
-						res  []indexedEntry
-					)
-					Expect(table.NewRetrieve().
-						OrderBy(scoreIdx.Ordered(gorp.DirectionAsc)).
-						Limit(3).
-						Validate(func(_ gorp.Context, entries []indexedEntry) error {
-							seen = append([]indexedEntry(nil), entries...)
-							return nil
-						}).
-						Entries(&res).Exec(ctx, idxDB)).To(Succeed())
-					Expect(scoresOf(res)).To(Equal([]int64{0, 10, 20}))
-					Expect(seen).To(Equal(res))
-				},
-			)
-
-			It(
-				"Should short-circuit Exec with a validator error on the ordered path",
-				func(ctx SpecContext) {
-					var res []indexedEntry
-					Expect(table.NewRetrieve().
-						OrderBy(scoreIdx.Ordered(gorp.DirectionAsc)).
-						Limit(3).
-						Validate(func(_ gorp.Context, _ []indexedEntry) error {
-							return errors.New("ordered validator rejected query")
-						}).
-						Entries(&res).Exec(ctx, idxDB)).
-						To(MatchError(ContainSubstring("ordered validator rejected query")))
 				},
 			)
 		})

@@ -12,12 +12,11 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
-import { Triggers as PTriggers } from "@synnaxlabs/lyra/triggers";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import type { TimeRange } from "@synnaxlabs/x";
 import { useState } from "react";
 
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 export interface SetParams {
   /** The name of the range. */
@@ -55,7 +54,7 @@ const SetT0 = ({
           <Button.Button
             variant="outlined"
             onClick={() => close()}
-            triggerIndicator={PTriggers.ESCAPE}
+            shortcut={Shortcut.CANCEL_COMMAND}
           >
             Cancel
           </Button.Button>
@@ -63,8 +62,8 @@ const SetT0 = ({
             status="success"
             variant="filled"
             onClick={() => close(value)}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
           >
             Save
           </Button.Button>

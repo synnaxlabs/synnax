@@ -10,6 +10,7 @@
 package text
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -114,9 +115,8 @@ type shellBuilder struct {
 	// inlineNodes accumulates the flat IR of every lowered inline body; the
 	// bodies' scopes are placed in their enclosing scope's members.
 	inlineNodes []ir.Node
-	// inlineBodyBases records the stack length at the entry of each enclosing
-	// inline routing case body; `next` is rejected if no frame was pushed since.
-	inlineBodyBases []int
+	// inlineBodies records each enclosing inline routing case body, innermost last.
+	inlineBodies []inlineBody
 	// synthByAST maps each inline-body declaration to its synth scope, keyed by
 	// the declaration's parser node.
 	synthByAST map[antlr.ParserRuleContext]*symbol.Symbol
@@ -126,6 +126,16 @@ type shellBuilder struct {
 	rootNodes []*ir.Node
 	// edges accumulates every walk-emitted edge, flushed into the program.
 	edges []ir.Edge
+	// sources maps the key of each node of a flow or a call to its statement.
+	sources map[string]antlr.ParserRuleContext
+}
+
+// inlineBody is an enclosing inline routing case body.
+type inlineBody struct {
+	// base is the stack length at the entry of the body.
+	base int
+	// sequence is true for an inline sequence body, false for an inline stage body.
+	sequence bool
 }
 
 // varEntry holds a variable's runtime nodes: every reassignment writes the
@@ -162,6 +172,7 @@ func newShellBuilder(
 		activations: map[string][]ir.Activation{},
 		synthByAST:  synthByAST,
 		varNodes:    map[*symbol.Symbol]varEntry{},
+		sources:     map[string]antlr.ParserRuleContext{},
 	}
 }
 
@@ -202,21 +213,19 @@ func (s *shellBuilder) top() *seqFrame {
 	return s.stack[len(s.stack)-1]
 }
 
-// inlineBoundaryBlocksNext returns true inside an inline stage body (no own
+// inlineBoundaryBlocksNext returns true directly inside an inline stage body (no own
 // frame) or at the last step of an inline sequence body (no further step).
 func (s *shellBuilder) inlineBoundaryBlocksNext() bool {
-	n := len(s.inlineBodyBases)
+	n := len(s.inlineBodies)
 	if n == 0 {
 		return false
 	}
-	base := s.inlineBodyBases[n-1]
-	if len(s.stack) == base {
+	body := s.inlineBodies[n-1]
+	if len(s.stack) == body.base {
 		return true
 	}
-	if len(s.stack) == base+1 && s.stack[len(s.stack)-1].nextMember() == "" {
-		return true
-	}
-	return false
+	return body.sequence && len(s.stack) == body.base+1 &&
+		s.stack[len(s.stack)-1].nextMember() == ""
 }
 
 // addTransition appends a transition to the innermost sequence frame. Panics
@@ -235,8 +244,9 @@ func (s *shellBuilder) addTransitionTo(f *seqFrame, t ir.Transition) {
 	f.transitions = append(f.transitions, t)
 }
 
-// addCompletion wires a terminal step's completion with the given kind to the nearest
-// frame that can take it.
+// addCompletion wires the completion of the innermost frame's active member with the
+// given kind: it advances to the next member, or completes the sequence through the
+// nearest frame that can take it.
 func (s *shellBuilder) addCompletion(on ir.Handle, kind ir.EdgeKind) {
 	for i := len(s.stack) - 1; ; i-- {
 		f := s.stack[i]
@@ -302,12 +312,7 @@ func (s *shellBuilder) applyTransitionIntent(
 ) {
 	switch {
 	case intent.isNext:
-		next := s.top().nextMember()
-		s.addTransition(ir.Transition{
-			On:     on,
-			Kind:   kind,
-			Target: ir.Target{Variant: ir.StepTarget{Key: next}},
-		})
+		s.addCompletion(on, kind)
 	case intent.memberKey != "":
 		frame := intent.targetFrame
 		if frame == nil {
@@ -357,9 +362,8 @@ func newNodeResult(node ir.Node, inputParam, outputParam string) nodeResult {
 // intra-sequence jumps and `next`) and/or registers an activation on the
 // target scope (for cross-scope jumps).
 type transitionIntent struct {
-	// isNext is true when the intent came from the `next` token. The target
-	// member is resolved against the innermost sequence frame at the time the
-	// intent is consumed.
+	// isNext is true when the intent came from the `next` token. It acts as the
+	// completion of the innermost sequence's active member.
 	isNext bool
 	// memberKey, when non-empty and isNext is false, names a sibling member
 	// to transition to. The transition lives on targetFrame (or shell.top()
@@ -564,8 +568,9 @@ func analyzeIdentifierByRole(
 			bindReadToAlias(shell, e.register, &r.node, sym)
 		}
 		return flowNodeResult{node: r}, ok
+	default:
+		panic("unknown symbol kind " + sym.Kind.String())
 	}
-	panic("unknown symbol kind " + sym.Kind.String())
 }
 
 // bindReadToAlias feeds a read node's channel param from the alias's register
@@ -862,17 +867,13 @@ func lowerExprTriggers[T antlr.ParserRuleContext](
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) ([]ir.Node, []ir.Edge) {
-	names := make([]string, 0, len(exprSym.Channels.Read))
-	for _, name := range exprSym.Channels.Read {
-		names = append(names, name)
-	}
-	slices.Sort(names)
 	var (
 		nodes []ir.Node
 		edges []ir.Edge
 	)
-	for _, name := range names {
-		chanSym, err := ctx.Scope.Resolve(ctx, name)
+	for _, key := range sortedReads(exprSym.Channels.Read) {
+		name := exprSym.Channels.Read[key]
+		chanSym, err := resolveChannelRead(ctx, key, name)
 		if err != nil {
 			continue
 		}
@@ -891,6 +892,29 @@ func lowerExprTriggers[T antlr.ParserRuleContext](
 		})
 	}
 	return nodes, edges
+}
+
+// sortedReads returns the keys of reads, ordered by channel name.
+func sortedReads(reads map[uint32]string) []uint32 {
+	keys := slices.Collect(maps.Keys(reads))
+	slices.SortFunc(keys, func(a, b uint32) int {
+		return cmp.Or(strings.Compare(reads[a], reads[b]), cmp.Compare(a, b))
+	})
+	return keys
+}
+
+// resolveChannelRead returns the symbol of the channel that a read of key resolves
+// to. name is the name in the scope that reads it, such as a module's alias, which
+// can be undefined or name another symbol in ctx's scope.
+func resolveChannelRead[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	key uint32,
+	name string,
+) (*symbol.Symbol, error) {
+	if sym, err := ctx.Scope.Resolve(ctx, name); err == nil && channelKey(sym) == key {
+		return sym, nil
+	}
+	return ctx.Scope.ResolveChannelKey(ctx, key)
 }
 
 // varReadRef references vn's held value. The empty node Key tells the flow
@@ -1083,14 +1107,10 @@ func buildDispatcherTriggers[T antlr.ParserRuleContext](
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) types.Params {
-	names := make([]string, 0, len(union.Read))
-	for _, name := range union.Read {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	params := make(types.Params, 0, len(names))
-	for ti, name := range names {
-		chanSym, err := ctx.Scope.Resolve(ctx, name)
+	params := make(types.Params, 0, len(union.Read))
+	for ti, key := range sortedReads(union.Read) {
+		name := union.Read[key]
+		chanSym, err := resolveChannelRead(ctx, key, name)
 		if err != nil {
 			continue
 		}
@@ -1295,9 +1315,8 @@ func buildChannelWriteNode(
 	return newNodeResult(n, ir.DefaultInputParam, ir.DefaultOutputParam), true
 }
 
-// analyzeNextToken emits a transition intent that advances the enclosing
-// sequence to the next sibling member. The target member is resolved against
-// the innermost sequence frame at intent-consumption time.
+// analyzeNextToken emits a transition intent that advances the enclosing sequence to
+// the next sibling member, or completes the sequence from its last member.
 func analyzeNextToken(
 	ctx acontext.Context[parser.IFlowNodeContext],
 	shell *shellBuilder,
@@ -1312,14 +1331,6 @@ func analyzeNextToken(
 		ctx.Diagnostics.Add(
 			codes.TransitionTarget.Atf(ctx.AST, "'next' used outside of a sequence"),
 		)
-		return flowNodeResult{}, false
-	}
-	if frame.nextMember() == "" {
-		ctx.Diagnostics.Add(codes.TransitionTarget.Atf(
-			ctx.AST,
-			"'next' in last stage '%s' has no next stage",
-			frame.memberKeys[frame.activeIdx],
-		))
 		return flowNodeResult{}, false
 	}
 	intent := transitionIntent{isNext: true}
@@ -1337,7 +1348,7 @@ func analyzeFunctionNode(
 	if tail != "" {
 		name = head + "." + tail
 	}
-	sym, err := ctx.ResolveQualified(head, tail)
+	sym, err := ctx.ResolveCallee(head, tail)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return nodeResult{}, false
@@ -1508,7 +1519,7 @@ func wireVarEdges[T antlr.ParserRuleContext](
 // Returns a partially complete IR even on errors for LSP support.
 //
 // The root parameter is the pre-built program root. Callers construct it
-// (typically via stl.NewRoot) so the text package never needs to know
+// (typically via symbol.NewRoot) so the text package never needs to know
 // which built-ins are loaded or where external symbols come from.
 func Analyze(
 	ctx context.Context,
@@ -1601,11 +1612,13 @@ func analyzeUnit(
 
 	bound := set.New[string]()
 	bindActivations(&i.Root, shell.activations, bound)
+	own := len(i.Nodes)
 	link(&i, units, shell, bound)
 	checkActivationsBound(aCtx, shell.activations, bound)
 	if d := resolveAndStratify(aCtx, &i, deps, module); d != nil {
 		return unit{ir: i}, d
 	}
+	checkChannelLoops(&i, own, shell.sources, aCtx.Diagnostics)
 	return unit{ir: i, varNodes: shell.varNodes}, aCtx.Diagnostics
 }
 
@@ -1932,8 +1945,10 @@ func implicitTriggers[T antlr.ParserRuleContext](
 	head antlr.ParserRuleContext,
 ) ([]nodeResult, bool) {
 	var triggers []nodeResult
-	for _, chName := range headChannelReads(ctx, head) {
-		chanSym, err := ctx.Scope.Resolve(ctx, chName)
+	reads := headChannelReads(ctx, head)
+	for _, key := range sortedReads(reads) {
+		chName := reads[key]
+		chanSym, err := resolveChannelRead(ctx, key, chName)
 		if err != nil {
 			continue
 		}
@@ -2014,7 +2029,7 @@ func calleeChannelReads[T antlr.ParserRuleContext](
 	fn parser.IFunctionContext,
 	args []symbol.Argument,
 ) map[uint32]string {
-	callee, err := ctx.ResolveQualified(parser.FunctionNameParts(fn))
+	callee, err := ctx.ResolveCallee(parser.FunctionNameParts(fn))
 	if err != nil {
 		return nil
 	}
@@ -2044,9 +2059,9 @@ func calleeChannelReads[T antlr.ParserRuleContext](
 		if !ok {
 			continue
 		}
-		argName := parser.GetExpressionText(expr)
-		if arg, err := ctx.Scope.Resolve(ctx, argName); err == nil {
-			reads[channelKey(arg)] = argName
+		n := parser.ExpressionName(expr)
+		if arg, err := ctx.Scope.ResolveName(ctx, n); err == nil {
+			reads[channelKey(arg)] = n.String()
 		}
 	}
 	return reads
@@ -2277,6 +2292,9 @@ func analyzeFlow(
 		))
 		return nil, nil, nil, false, false
 	}
+	for _, n := range p.nodes {
+		shell.sources[n.Key] = ctx.AST
+	}
 	return p.nodes, p.edges, p.inlineMembers, p.transitionEmitted, true
 }
 
@@ -2479,8 +2497,7 @@ func (p *inputParser) parseChannel(
 	paramType types.Type,
 	paramName string,
 ) (any, types.Type, bool) {
-	channelName := parser.GetExpressionText(expr)
-	sym, err := p.ctx.Scope.Resolve(p.ctx, channelName)
+	sym, err := p.ctx.Scope.ResolveName(p.ctx, parser.ExpressionName(expr))
 	if err != nil {
 		p.ctx.Diagnostics.Add(diagnostics.Error(err, expr))
 		return nil, paramType, false
@@ -2560,10 +2577,12 @@ func processInlineBody(
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (ir.Scope, bool) {
-	shell.inlineBodyBases = append(shell.inlineBodyBases, len(shell.stack))
-	defer func() {
-		shell.inlineBodyBases = shell.inlineBodyBases[:len(shell.inlineBodyBases)-1]
-	}()
+	_, sequence := synth.AST.(parser.ISequenceDeclarationContext)
+	shell.inlineBodies = append(
+		shell.inlineBodies,
+		inlineBody{base: len(shell.stack), sequence: sequence},
+	)
+	defer func() { shell.inlineBodies = shell.inlineBodies[:len(shell.inlineBodies)-1] }()
 	var (
 		scope ir.Scope
 		nodes []ir.Node
@@ -3169,7 +3188,11 @@ func analyzeSingleInvocation(
 			}
 		}
 		nodes = append(nodes, result.args...)
-		return append(nodes, result.node), true
+		nodes = append(nodes, result.node)
+		for _, n := range nodes {
+			shell.sources[n.Key] = ctx.AST
+		}
+		return nodes, true
 	}
 	if expr := ctx.AST.Expression(); expr != nil {
 		result, ok := analyzeExpression(ctx.Child(expr), kg, shell, false)

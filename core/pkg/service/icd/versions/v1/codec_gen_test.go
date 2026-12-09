@@ -23,6 +23,7 @@ import (
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -233,6 +234,9 @@ var _ = Describe("Codec", func() {
 				Framing:  new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_5"}}),
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.ICD]()).To(Equal("ICD"))
+		})
 	})
 	Describe("Identifier", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -449,21 +453,6 @@ var _ = Describe("Codec", func() {
 			}}),
 		)
 	})
-	Describe("Poll", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v1.Poll) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v1.Poll
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", v1.Poll{Query: []byte{1, 2, 3}, Rate: telem.Rate(2.5)}),
-			Entry("zero values", v1.Poll{Query: nil, Rate: telem.Rate(0)}),
-		)
-	})
 	Describe("RawValue", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v1.RawValue) {
@@ -499,52 +488,6 @@ var _ = Describe("Codec", func() {
 				Field:    uuid.Nil(),
 				Channel:  channel.Key(0),
 				DataType: nil,
-			}),
-		)
-	})
-	Describe("ReadEntry", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v1.ReadEntry) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v1.ReadEntry
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", v1.ReadEntry{
-				Key:      "test_1",
-				Disabled: false,
-				ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
-				Messages: []v1.ReadMessage{
-					{
-						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
-						Index:   new(v1.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-						Bindings: []v1.ReadBinding{
-							{
-								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
-								Channel:  channel.Key(10),
-								DataType: new(telem.DataType("test_10")),
-							},
-						},
-					},
-				},
-				Poll: new(v1.Poll{Query: []byte{12, 13, 14}, Rate: telem.Rate(13.5)}),
-			}),
-			Entry("zero values", v1.ReadEntry{
-				Key:      "",
-				Disabled: false,
-				ICD:      uuid.Nil(),
-				Messages: []v1.ReadMessage{},
-				Poll:     nil,
-			}),
-			Entry("empty collections", v1.ReadEntry{
-				Key:      "test_1",
-				Disabled: false,
-				ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
-				Messages: []v1.ReadMessage{},
-				Poll:     new(v1.Poll{Query: []byte{6, 7, 8}, Rate: telem.Rate(7.5)}),
 			}),
 		)
 	})
@@ -752,38 +695,6 @@ var _ = Describe("Codec", func() {
 			Entry("empty collections", v1.WriteMessage{
 				Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Bindings: []v1.WriteBinding{},
-			}),
-		)
-	})
-	Describe("WriteTarget", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v1.WriteTarget) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v1.WriteTarget
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", v1.WriteTarget{
-				ICD: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Message: v1.WriteMessage{
-					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
-					Bindings: []v1.WriteBinding{
-						{Variant: v1.ChannelWriteBinding{
-							WriteBaseBinding: fullyPopulatedWriteBaseBinding,
-							Channel:          channel.Key(6),
-							DataType:         new(telem.DataType("test_6")),
-						}},
-					},
-				},
-				Period: new(telem.TimeSpan(8)),
-			}),
-			Entry("zero values", v1.WriteTarget{
-				ICD:     uuid.Nil(),
-				Message: v1.WriteMessage{Message: uuid.Nil(), Bindings: []v1.WriteBinding{}},
-				Period:  nil,
 			}),
 		)
 	})
@@ -1065,23 +976,6 @@ func BenchmarkEncodeDecodePayload(b *testing.B) {
 	}
 }
 
-func BenchmarkEncodeDecodePoll(b *testing.B) {
-	seed := v1.Poll{Query: []byte{1, 2, 3}, Rate: telem.Rate(2.5)}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v1.Poll
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
 func BenchmarkEncodeDecodeRawValue(b *testing.B) {
 	seed := v1.RawValue{Variant: v1.IntegerRawValue{Value: payload.Integer(2)}}
 	w := orc.NewWriter(0)
@@ -1113,41 +1007,6 @@ func BenchmarkEncodeDecodeReadBinding(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v1.ReadBinding
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkEncodeDecodeReadEntry(b *testing.B) {
-	seed := v1.ReadEntry{
-		Key:      "test_1",
-		Disabled: false,
-		ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
-		Messages: []v1.ReadMessage{
-			{
-				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
-				Index:   new(v1.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-				Bindings: []v1.ReadBinding{
-					{
-						Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
-						Channel:  channel.Key(10),
-						DataType: new(telem.DataType("test_10")),
-					},
-				},
-			},
-		},
-		Poll: new(v1.Poll{Query: []byte{12, 13, 14}, Rate: telem.Rate(13.5)}),
-	}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v1.ReadEntry
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -1346,36 +1205,6 @@ func BenchmarkEncodeDecodeWriteMessage(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v1.WriteMessage
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkEncodeDecodeWriteTarget(b *testing.B) {
-	seed := v1.WriteTarget{
-		ICD: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Message: v1.WriteMessage{
-			Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
-			Bindings: []v1.WriteBinding{
-				{Variant: v1.ChannelWriteBinding{
-					WriteBaseBinding: fullyPopulatedWriteBaseBinding,
-					Channel:          channel.Key(6),
-					DataType:         new(telem.DataType("test_6")),
-				}},
-			},
-		},
-		Period: new(telem.TimeSpan(8)),
-	}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v1.WriteTarget
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -2148,45 +1977,6 @@ func FuzzDecodePayload(f *testing.F) {
 	})
 }
 
-func FuzzDecodePoll(f *testing.F) {
-	{
-		seed := v1.Poll{Query: []byte{1, 2, 3}, Rate: telem.Rate(2.5)}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v1.Poll{Query: nil, Rate: telem.Rate(0)}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v1.Poll
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v1.Poll
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
 func FuzzDecodeRawValue(f *testing.F) {
 	{
 		seed := v1.RawValue{Variant: v1.IntegerRawValue{Value: payload.Integer(2)}}
@@ -2263,83 +2053,6 @@ func FuzzDecodeReadBinding(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v1.ReadBinding
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodeReadEntry(f *testing.F) {
-	{
-		seed := v1.ReadEntry{
-			Key:      "test_1",
-			Disabled: false,
-			ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
-			Messages: []v1.ReadMessage{
-				{
-					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
-					Index:   new(v1.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
-					Bindings: []v1.ReadBinding{
-						{
-							Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
-							Channel:  channel.Key(10),
-							DataType: new(telem.DataType("test_10")),
-						},
-					},
-				},
-			},
-			Poll: new(v1.Poll{Query: []byte{12, 13, 14}, Rate: telem.Rate(13.5)}),
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v1.ReadEntry{
-			Key:      "",
-			Disabled: false,
-			ICD:      uuid.Nil(),
-			Messages: []v1.ReadMessage{},
-			Poll:     nil,
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v1.ReadEntry{
-			Key:      "test_1",
-			Disabled: false,
-			ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
-			Messages: []v1.ReadMessage{},
-			Poll:     new(v1.Poll{Query: []byte{6, 7, 8}, Rate: telem.Rate(7.5)}),
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v1.ReadEntry
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v1.ReadEntry
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)
@@ -2808,62 +2521,6 @@ func FuzzDecodeWriteMessage(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v1.WriteMessage
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodeWriteTarget(f *testing.F) {
-	{
-		seed := v1.WriteTarget{
-			ICD: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Message: v1.WriteMessage{
-				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
-				Bindings: []v1.WriteBinding{
-					{Variant: v1.ChannelWriteBinding{
-						WriteBaseBinding: fullyPopulatedWriteBaseBinding,
-						Channel:          channel.Key(6),
-						DataType:         new(telem.DataType("test_6")),
-					}},
-				},
-			},
-			Period: new(telem.TimeSpan(8)),
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v1.WriteTarget{
-			ICD:     uuid.Nil(),
-			Message: v1.WriteMessage{Message: uuid.Nil(), Bindings: []v1.WriteBinding{}},
-			Period:  nil,
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v1.WriteTarget
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v1.WriteTarget
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

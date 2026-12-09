@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -18,9 +19,11 @@
 
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/mem/local_shared.h"
+#include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/runtime/testutil/stamps.h"
@@ -49,35 +52,59 @@ runtime::node::Context make_context(bool *changed = nullptr) {
     };
 }
 
-TEST(ChannelModuleTest, CreateSourceNode) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::F32;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(10);
-    ir_node.inputs.push_back(channel_config);
-
+/// @brief builds an on node over channel ch, read from state s.
+class OnUnderTest {
+public:
     ir::IR ir;
-    ir.nodes.push_back(ir_node);
+    std::shared_ptr<runtime::state::State> s;
+    std::unique_ptr<runtime::node::Node> node;
 
-    runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
+    OnUnderTest(
+        const uint32_t ch,
+        const std::vector<runtime::state::ChannelDigest> &channels,
+        const types::Kind kind = types::Kind::F32
+    ) {
+        types::Param output_param;
+        output_param.name = ir::default_output_param;
+        output_param.type.kind = kind;
+        types::Param channel_config;
+        channel_config.name = "channel";
+        channel_config.type.kind = types::Kind::U32;
+        channel_config.value = ch;
+        ir::Node ir_node;
+        ir_node.key = "source";
+        ir_node.type = "on";
+        ir_node.outputs.push_back(output_param);
+        ir_node.inputs.push_back(channel_config);
+        this->ir.nodes.push_back(ir_node);
+        runtime::state::Config cfg{.ir = this->ir, .channels = channels};
+        this->s = ASSERT_NIL_P(
+            runtime::state::State::open(cfg, runtime::errors::noop_handler)
+        );
+        channels::Module module(nullptr, nullptr);
+        this->node = ASSERT_NIL_P(module.create(
+            runtime::node::Config(
+                this->ir,
+                this->ir.nodes[0],
+                ASSERT_NIL_P(this->s->node("source"))
+            )
+        ));
+    }
 
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    /// @brief returns the sizes of the output data and time after one next.
+    std::pair<size_t, size_t> next(bool &changed) const {
+        changed = false;
+        auto ctx = make_context(&changed);
+        EXPECT_NIL(this->node->next(ctx));
+        auto checker = ASSERT_NIL_P(this->s->node("source"));
+        if (!changed) return {0, 0};
+        return {checker.output(0)->size(), checker.output_time(0)->size()};
+    }
+};
+
+TEST(ChannelModuleTest, CreateSourceNode) {
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &node = source.node;
     EXPECT_NE(node, nullptr);
 }
 
@@ -232,34 +259,9 @@ TEST(OnTest, PairsEachChannelWithTheTimeOfItsClock) {
 }
 
 TEST(OnTest, NextReadsChannelData) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::F32;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(10);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &s = source.s;
+    const auto &node = source.node;
 
     ::x::telem::Frame frame(2);
     auto data = ::x::telem::Series(std::vector<float>{1.5f, 2.5f, 3.5f});
@@ -288,34 +290,9 @@ TEST(OnTest, NextReadsChannelData) {
 }
 
 TEST(OnTest, TrimmedBatchKeepsItsTimeRange) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::F32;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(10);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &s = source.s;
+    const auto &node = source.node;
 
     auto ctx = make_context();
     ctx.cycle.now = ::x::telem::TimeStamp(101);
@@ -341,34 +318,9 @@ TEST(OnTest, TrimmedBatchKeepsItsTimeRange) {
 }
 
 TEST(OnTest, SkipsABatchTakenEntirelyBeforeEntry) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::F32;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(10);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &s = source.s;
+    const auto &node = source.node;
 
     bool changed = false;
     auto ctx = make_context(&changed);
@@ -403,34 +355,9 @@ TEST(OnTest, SkipsABatchTakenEntirelyBeforeEntry) {
 }
 
 TEST(OnTest, TrimsAStringBatchAtEntry) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::String;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(12);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{12, ::x::telem::STRING_T, 13}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(12, {{12, ::x::telem::STRING_T, 13}}, types::Kind::String);
+    const auto &s = source.s;
+    const auto &node = source.node;
 
     auto ctx = make_context();
     ctx.cycle.now = ::x::telem::TimeStamp(101);
@@ -457,34 +384,9 @@ TEST(OnTest, TrimsAStringBatchAtEntry) {
 }
 
 TEST(OnTest, NextHandlesChannelWithoutIndex) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::I32;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(20);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{20, ::x::telem::INT32_T, 0}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(20, {{20, ::x::telem::INT32_T, 0}}, types::Kind::I32);
+    const auto &s = source.s;
+    const auto &node = source.node;
 
     ::x::telem::Frame frame(1);
     auto data = ::x::telem::Series(std::vector<int32_t>{100, 200});
@@ -508,34 +410,8 @@ TEST(OnTest, NextHandlesChannelWithoutIndex) {
 }
 
 TEST(OnTest, NextReturnsEarlyOnEmptyChannel) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::F32;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(999);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{999, ::x::telem::FLOAT32_T, 0}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(999, {{999, ::x::telem::FLOAT32_T, 0}});
+    const auto &node = source.node;
 
     bool changed = false;
     auto ctx = make_context(&changed);
@@ -545,34 +421,9 @@ TEST(OnTest, NextReturnsEarlyOnEmptyChannel) {
 }
 
 TEST(OnTest, NextHandlesMultipleSeries) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::F32;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(10);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &s = source.s;
+    const auto &node = source.node;
 
     ::x::telem::Frame frame1(2);
     auto d1 = ::x::telem::Series(1.0f);
@@ -612,34 +463,9 @@ TEST(OnTest, NextHandlesMultipleSeries) {
 }
 
 TEST(OnTest, NextSkipsOnIndexCountMismatch) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::F32;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(10);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &s = source.s;
+    const auto &node = source.node;
 
     ::x::telem::Frame frame1(2);
     auto d1 = ::x::telem::Series(1.0f);
@@ -666,34 +492,9 @@ TEST(OnTest, NextSkipsOnIndexCountMismatch) {
 }
 
 TEST(OnTest, NextSkipsOnAlignmentMismatch) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::F64;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(30);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{30, ::x::telem::FLOAT64_T, 31}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(30, {{30, ::x::telem::FLOAT64_T, 31}}, types::Kind::F64);
+    const auto &s = source.s;
+    const auto &node = source.node;
 
     ::x::telem::Frame frame(2);
     auto data = ::x::telem::Series(std::vector<double>{1.0, 2.0});
@@ -717,34 +518,9 @@ TEST(OnTest, NextSkipsOnAlignmentMismatch) {
 }
 
 TEST(OnTest, NextCallsMarkChanged) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::F32;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(10);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &s = source.s;
+    const auto &node = source.node;
 
     ::x::telem::Frame frame(2);
     auto data = ::x::telem::Series(1.0f);
@@ -766,60 +542,73 @@ TEST(OnTest, NextCallsMarkChanged) {
     EXPECT_EQ(marked[0], 0);
 }
 
-TEST(WriteTest, NextWritesDataWhenInputAvailable) {
-    types::Param upstream_output;
-    upstream_output.name = ir::default_output_param;
-    upstream_output.type.kind = types::Kind::F32;
-
-    ir::Node upstream_node;
-    upstream_node.key = "upstream";
-    upstream_node.type = "producer";
-    upstream_node.outputs.push_back(upstream_output);
-
-    types::Param sink_input;
-    sink_input.name = ir::default_input_param;
-    sink_input.type.kind = types::Kind::F32;
-
-    types::Param sink_output;
-    sink_output.name = ir::default_output_param;
-    sink_output.type.kind = types::Kind::U8;
-
-    ir::Node sink_node;
-    sink_node.key = "sink";
-    sink_node.type = "write";
-    sink_node.inputs.push_back(sink_input);
-    sink_node.outputs.push_back(sink_output);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(100);
-    sink_node.inputs.push_back(channel_config);
-
-    ir::Edge edge;
-    edge.source = ir::Handle("upstream", ir::default_output_param);
-    edge.target = ir::Handle("sink", ir::default_input_param);
-
+/// @brief builds a write node over channel 100 fed by an upstream producer node, and
+/// opens the state they run on.
+class WriteUnderTest {
+public:
     ir::IR ir;
-    ir.nodes.push_back(upstream_node);
-    ir.nodes.push_back(sink_node);
-    ir.edges.push_back(edge);
+    std::shared_ptr<runtime::state::State> s;
+    std::unique_ptr<runtime::node::Node> sink;
 
-    runtime::state::Config cfg{
-        .ir = ir,
-        .channels = {{100, ::x::telem::FLOAT32_T, 101}}
-    };
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
+    explicit WriteUnderTest(
+        const types::Kind channel_kind = types::Kind::U32,
+        const ::x::telem::DataType &channel_type = ::x::telem::FLOAT32_T
+    ) {
+        types::Param upstream_output;
+        upstream_output.name = ir::default_output_param;
+        upstream_output.type.kind = types::Kind::F32;
+        ir::Node upstream_node;
+        upstream_node.key = "upstream";
+        upstream_node.type = "producer";
+        upstream_node.outputs.push_back(upstream_output);
 
-    channels::Module module(nullptr, nullptr);
-    auto sink_state = ASSERT_NIL_P(s->node("sink"));
-    auto sink = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, sink_node, std::move(sink_state)))
-    );
+        types::Param sink_input;
+        sink_input.name = ir::default_input_param;
+        sink_input.type.kind = types::Kind::F32;
+        types::Param sink_output;
+        sink_output.name = ir::default_output_param;
+        sink_output.type.kind = types::Kind::U8;
+        types::Param channel_config;
+        channel_config.name = "channel";
+        channel_config.type.kind = channel_kind;
+        channel_config.value = static_cast<uint32_t>(100);
+        ir::Node sink_node;
+        sink_node.key = "sink";
+        sink_node.type = "write";
+        sink_node.inputs.push_back(sink_input);
+        sink_node.outputs.push_back(sink_output);
+        sink_node.inputs.push_back(channel_config);
 
-    auto upstream = ASSERT_NIL_P(s->node("upstream"));
+        ir::Edge edge;
+        edge.source = ir::Handle("upstream", ir::default_output_param);
+        edge.target = ir::Handle("sink", ir::default_input_param);
+
+        this->ir.nodes.push_back(upstream_node);
+        this->ir.nodes.push_back(sink_node);
+        this->ir.edges.push_back(edge);
+
+        runtime::state::Config cfg{
+            .ir = this->ir,
+            .channels = {{100, channel_type, 101}}
+        };
+        this->s = ASSERT_NIL_P(
+            runtime::state::State::open(cfg, runtime::errors::noop_handler)
+        );
+        channels::Module module(nullptr, nullptr);
+        this->sink = ASSERT_NIL_P(module.create(
+            runtime::node::Config(
+                this->ir,
+                this->ir.nodes[1],
+                ASSERT_NIL_P(this->s->node("sink"))
+            )
+        ));
+    }
+};
+
+TEST(WriteTest, NextWritesDataWhenInputAvailable) {
+    WriteUnderTest w;
+
+    auto upstream = ASSERT_NIL_P(w.s->node("upstream"));
     auto input_data = x::mem::make_local_shared<::x::telem::Series>(
         std::vector<float>{7.7f, 8.8f}
     );
@@ -831,15 +620,15 @@ TEST(WriteTest, NextWritesDataWhenInputAvailable) {
     );
     upstream.mark_fresh(0);
 
-    auto sink_checker = ASSERT_NIL_P(s->node("sink"));
+    auto sink_checker = ASSERT_NIL_P(w.s->node("sink"));
     EXPECT_TRUE(sink_checker.refresh_inputs());
 
     bool changed = false;
     runtime::node::Context ctx{.mark_changed = [&](size_t) { changed = true; }};
-    ASSERT_NIL(sink->next(ctx));
+    ASSERT_NIL(w.sink->next(ctx));
     EXPECT_TRUE(changed);
 
-    auto out_checker = ASSERT_NIL_P(s->node("sink"));
+    auto out_checker = ASSERT_NIL_P(w.s->node("sink"));
     const auto &out_data = out_checker.output(0);
     EXPECT_EQ(out_data->size(), 1);
     EXPECT_EQ(out_data->at<uint8_t>(0), 1);
@@ -852,7 +641,7 @@ TEST(WriteTest, NextWritesDataWhenInputAvailable) {
     EXPECT_EQ(out_time->alignment, ::x::telem::Alignment(42));
 
     x::telem::Frame out;
-    s->flush_into(out, FLUSH_NOW);
+    w.s->flush_into(out, FLUSH_NOW);
     EXPECT_FALSE(out.empty());
     ASSERT_TRUE(out.contains(100));
     EXPECT_FLOAT_EQ(out.at<float>(100, 0), 7.7f);
@@ -865,59 +654,9 @@ TEST(WriteTest, NextWritesDataWhenInputAvailable) {
 /// @brief a time input that does not match the data length reports an error and
 /// skips the write instead of synthesizing an index.
 TEST(WriteTest, NextReportsErrorOnTimeLengthMismatch) {
-    types::Param upstream_output;
-    upstream_output.name = ir::default_output_param;
-    upstream_output.type.kind = types::Kind::F32;
+    WriteUnderTest w;
 
-    ir::Node upstream_node;
-    upstream_node.key = "upstream";
-    upstream_node.type = "producer";
-    upstream_node.outputs.push_back(upstream_output);
-
-    types::Param sink_input;
-    sink_input.name = ir::default_input_param;
-    sink_input.type.kind = types::Kind::F32;
-
-    types::Param sink_output;
-    sink_output.name = ir::default_output_param;
-    sink_output.type.kind = types::Kind::U8;
-
-    ir::Node sink_node;
-    sink_node.key = "sink";
-    sink_node.type = "write";
-    sink_node.inputs.push_back(sink_input);
-    sink_node.outputs.push_back(sink_output);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(100);
-    sink_node.inputs.push_back(channel_config);
-
-    ir::Edge edge;
-    edge.source = ir::Handle("upstream", ir::default_output_param);
-    edge.target = ir::Handle("sink", ir::default_input_param);
-
-    ir::IR ir;
-    ir.nodes.push_back(upstream_node);
-    ir.nodes.push_back(sink_node);
-    ir.edges.push_back(edge);
-
-    runtime::state::Config cfg{
-        .ir = ir,
-        .channels = {{100, ::x::telem::FLOAT32_T, 101}}
-    };
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto sink_state = ASSERT_NIL_P(s->node("sink"));
-    auto sink = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, sink_node, std::move(sink_state)))
-    );
-
-    auto upstream = ASSERT_NIL_P(s->node("upstream"));
+    auto upstream = ASSERT_NIL_P(w.s->node("upstream"));
     upstream.output(0) = x::mem::make_local_shared<::x::telem::Series>(
         std::vector<float>{1.0f, 2.0f}
     );
@@ -933,7 +672,7 @@ TEST(WriteTest, NextReportsErrorOnTimeLengthMismatch) {
         .mark_changed = [&](size_t) { changed = true; },
         .report_error = [&](const x::errors::Error &e) { captured = e; },
     };
-    ASSERT_NIL(sink->next(ctx));
+    ASSERT_NIL(w.sink->next(ctx));
 
     EXPECT_TRUE(captured.matches(x::errors::INTERNAL));
     EXPECT_EQ(
@@ -943,67 +682,17 @@ TEST(WriteTest, NextReportsErrorOnTimeLengthMismatch) {
     EXPECT_FALSE(changed);
 
     x::telem::Frame out;
-    s->flush_into(out, FLUSH_NOW);
+    w.s->flush_into(out, FLUSH_NOW);
     EXPECT_TRUE(out.empty());
 }
 
 /// @brief reset() keeps a consumed edge-fed input on stage re-entry.
 TEST(WriteTest, ResetKeepsConsumedEdgeFedInput) {
-    types::Param upstream_output;
-    upstream_output.name = ir::default_output_param;
-    upstream_output.type.kind = types::Kind::F32;
-
-    ir::Node upstream_node;
-    upstream_node.key = "upstream";
-    upstream_node.type = "producer";
-    upstream_node.outputs.push_back(upstream_output);
-
-    types::Param sink_input;
-    sink_input.name = ir::default_input_param;
-    sink_input.type.kind = types::Kind::F32;
-
-    types::Param sink_output;
-    sink_output.name = ir::default_output_param;
-    sink_output.type.kind = types::Kind::U8;
-
-    ir::Node sink_node;
-    sink_node.key = "sink";
-    sink_node.type = "write";
-    sink_node.inputs.push_back(sink_input);
-    sink_node.outputs.push_back(sink_output);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
     // Production IR types a channel param as Chan, which the state treats as a
     // reference: it carries no data and never gates or re-arms.
-    channel_config.type.kind = types::Kind::Chan;
-    channel_config.value = static_cast<uint32_t>(100);
-    sink_node.inputs.push_back(channel_config);
+    WriteUnderTest w(types::Kind::Chan);
 
-    ir::Edge edge;
-    edge.source = ir::Handle("upstream", ir::default_output_param);
-    edge.target = ir::Handle("sink", ir::default_input_param);
-
-    ir::IR ir;
-    ir.nodes.push_back(upstream_node);
-    ir.nodes.push_back(sink_node);
-    ir.edges.push_back(edge);
-
-    runtime::state::Config cfg{
-        .ir = ir,
-        .channels = {{100, ::x::telem::FLOAT32_T, 101}}
-    };
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto sink_state = ASSERT_NIL_P(s->node("sink"));
-    auto sink = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, sink_node, std::move(sink_state)))
-    );
-
-    auto upstream = ASSERT_NIL_P(s->node("upstream"));
+    auto upstream = ASSERT_NIL_P(w.s->node("upstream"));
     upstream.output(0) = x::mem::make_local_shared<::x::telem::Series>(
         std::vector<float>{7.7f, 8.8f}
     );
@@ -1015,18 +704,18 @@ TEST(WriteTest, ResetKeepsConsumedEdgeFedInput) {
     int changes = 0;
     runtime::node::Context ctx{.mark_changed = [&](size_t) { changes++; }};
 
-    ASSERT_NIL(sink->next(ctx));
+    ASSERT_NIL(w.sink->next(ctx));
     EXPECT_EQ(changes, 1);
 
     // Same upstream data already consumed: no re-run.
     changes = 0;
-    ASSERT_NIL(sink->next(ctx));
+    ASSERT_NIL(w.sink->next(ctx));
     EXPECT_EQ(changes, 0);
 
     // Stage re-entry keeps the consumed input, so the sink does not rewrite it.
-    sink->reset(ctx);
+    w.sink->reset(ctx);
     changes = 0;
-    ASSERT_NIL(sink->next(ctx));
+    ASSERT_NIL(w.sink->next(ctx));
     EXPECT_EQ(changes, 0);
 
     // A new upstream value runs it again.
@@ -1037,125 +726,25 @@ TEST(WriteTest, ResetKeepsConsumedEdgeFedInput) {
         std::vector<int64_t>{502}
     );
     upstream.mark_fresh(0);
-    ASSERT_NIL(sink->next(ctx));
+    ASSERT_NIL(w.sink->next(ctx));
     EXPECT_EQ(changes, 1);
 }
 
 TEST(WriteTest, NextRespectsRefreshInputsGuard) {
-    types::Param upstream_output;
-    upstream_output.name = ir::default_output_param;
-    upstream_output.type.kind = types::Kind::F32;
-
-    ir::Node upstream_node;
-    upstream_node.key = "upstream";
-    upstream_node.type = "producer";
-    upstream_node.outputs.push_back(upstream_output);
-
-    types::Param sink_input;
-    sink_input.name = ir::default_input_param;
-    sink_input.type.kind = types::Kind::F32;
-
-    types::Param sink_output;
-    sink_output.name = ir::default_output_param;
-    sink_output.type.kind = types::Kind::U8;
-
-    ir::Node sink_node;
-    sink_node.key = "sink";
-    sink_node.type = "write";
-    sink_node.inputs.push_back(sink_input);
-    sink_node.outputs.push_back(sink_output);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(100);
-    sink_node.inputs.push_back(channel_config);
-
-    ir::Edge edge;
-    edge.source = ir::Handle("upstream", ir::default_output_param);
-    edge.target = ir::Handle("sink", ir::default_input_param);
-
-    ir::IR ir;
-    ir.nodes.push_back(upstream_node);
-    ir.nodes.push_back(sink_node);
-    ir.edges.push_back(edge);
-
-    runtime::state::Config cfg{
-        .ir = ir,
-        .channels = {{100, ::x::telem::FLOAT32_T, 101}}
-    };
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto sink_state = ASSERT_NIL_P(s->node("sink"));
-    auto sink = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, sink_node, std::move(sink_state)))
-    );
+    WriteUnderTest w;
 
     auto ctx = make_context();
-    ASSERT_NIL(sink->next(ctx));
+    ASSERT_NIL(w.sink->next(ctx));
 
     x::telem::Frame out;
-    s->flush_into(out, FLUSH_NOW);
+    w.s->flush_into(out, FLUSH_NOW);
     EXPECT_TRUE(out.empty());
 }
 
 TEST(WriteTest, NextSkipsEmptyInput) {
-    types::Param upstream_output;
-    upstream_output.name = ir::default_output_param;
-    upstream_output.type.kind = types::Kind::F32;
+    WriteUnderTest w;
 
-    ir::Node upstream_node;
-    upstream_node.key = "upstream";
-    upstream_node.type = "producer";
-    upstream_node.outputs.push_back(upstream_output);
-
-    types::Param sink_input;
-    sink_input.name = ir::default_input_param;
-    sink_input.type.kind = types::Kind::F32;
-
-    types::Param sink_output;
-    sink_output.name = ir::default_output_param;
-    sink_output.type.kind = types::Kind::U8;
-
-    ir::Node sink_node;
-    sink_node.key = "sink";
-    sink_node.type = "write";
-    sink_node.inputs.push_back(sink_input);
-    sink_node.outputs.push_back(sink_output);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(100);
-    sink_node.inputs.push_back(channel_config);
-
-    ir::Edge edge;
-    edge.source = ir::Handle("upstream", ir::default_output_param);
-    edge.target = ir::Handle("sink", ir::default_input_param);
-
-    ir::IR ir;
-    ir.nodes.push_back(upstream_node);
-    ir.nodes.push_back(sink_node);
-    ir.edges.push_back(edge);
-
-    runtime::state::Config cfg{
-        .ir = ir,
-        .channels = {{100, ::x::telem::FLOAT32_T, 101}}
-    };
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto sink_state = ASSERT_NIL_P(s->node("sink"));
-    auto sink = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, sink_node, std::move(sink_state)))
-    );
-
-    auto upstream = ASSERT_NIL_P(s->node("upstream"));
+    auto upstream = ASSERT_NIL_P(w.s->node("upstream"));
     upstream.output(0) = x::mem::make_local_shared<::x::telem::Series>(
         std::vector<float>{}
     );
@@ -1164,73 +753,23 @@ TEST(WriteTest, NextSkipsEmptyInput) {
     );
     upstream.mark_fresh(0);
 
-    auto sink_checker = ASSERT_NIL_P(s->node("sink"));
+    auto sink_checker = ASSERT_NIL_P(w.s->node("sink"));
     EXPECT_FALSE(sink_checker.refresh_inputs());
 
     auto ctx = make_context();
-    ASSERT_NIL(sink->next(ctx));
+    ASSERT_NIL(w.sink->next(ctx));
 
     x::telem::Frame out;
-    s->flush_into(out, FLUSH_NOW);
+    w.s->flush_into(out, FLUSH_NOW);
     EXPECT_TRUE(out.empty());
 }
 
 TEST(WriteTest, NextHandlesSequentialWrites) {
-    types::Param upstream_output;
-    upstream_output.name = ir::default_output_param;
-    upstream_output.type.kind = types::Kind::F32;
-
-    ir::Node upstream_node;
-    upstream_node.key = "upstream";
-    upstream_node.type = "producer";
-    upstream_node.outputs.push_back(upstream_output);
-
-    types::Param sink_input;
-    sink_input.name = ir::default_input_param;
-    sink_input.type.kind = types::Kind::F32;
-
-    types::Param sink_output;
-    sink_output.name = ir::default_output_param;
-    sink_output.type.kind = types::Kind::U8;
-
-    ir::Node sink_node;
-    sink_node.key = "sink";
-    sink_node.type = "write";
-    sink_node.inputs.push_back(sink_input);
-    sink_node.outputs.push_back(sink_output);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(100);
-    sink_node.inputs.push_back(channel_config);
-
-    ir::Edge edge;
-    edge.source = ir::Handle("upstream", ir::default_output_param);
-    edge.target = ir::Handle("sink", ir::default_input_param);
-
-    ir::IR ir;
-    ir.nodes.push_back(upstream_node);
-    ir.nodes.push_back(sink_node);
-    ir.edges.push_back(edge);
-
-    runtime::state::Config cfg{
-        .ir = ir,
-        .channels = {{100, ::x::telem::FLOAT32_T, 101}}
-    };
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto sink_state = ASSERT_NIL_P(s->node("sink"));
-    auto sink = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, sink_node, std::move(sink_state)))
-    );
+    WriteUnderTest w;
 
     auto ctx = make_context();
 
-    auto upstream1 = ASSERT_NIL_P(s->node("upstream"));
+    auto upstream1 = ASSERT_NIL_P(w.s->node("upstream"));
     upstream1.output(0) = x::mem::make_local_shared<::x::telem::Series>(
         std::vector<float>{1.0f}
     );
@@ -1239,17 +778,17 @@ TEST(WriteTest, NextHandlesSequentialWrites) {
     );
     upstream1.mark_fresh(0);
 
-    auto sink_checker1 = ASSERT_NIL_P(s->node("sink"));
+    auto sink_checker1 = ASSERT_NIL_P(w.s->node("sink"));
     EXPECT_TRUE(sink_checker1.refresh_inputs());
-    ASSERT_NIL(sink->next(ctx));
+    ASSERT_NIL(w.sink->next(ctx));
 
     x::telem::Frame out1;
-    s->flush_into(out1, FLUSH_NOW);
+    w.s->flush_into(out1, FLUSH_NOW);
     EXPECT_FALSE(out1.empty());
     ASSERT_TRUE(out1.contains(100));
     EXPECT_FLOAT_EQ(out1.at<float>(100, 0), 1.0f);
 
-    auto upstream2 = ASSERT_NIL_P(s->node("upstream"));
+    auto upstream2 = ASSERT_NIL_P(w.s->node("upstream"));
     upstream2.output(0) = x::mem::make_local_shared<::x::telem::Series>(
         std::vector<float>{2.0f}
     );
@@ -1258,12 +797,12 @@ TEST(WriteTest, NextHandlesSequentialWrites) {
     );
     upstream2.mark_fresh(0);
 
-    auto sink_checker2 = ASSERT_NIL_P(s->node("sink"));
+    auto sink_checker2 = ASSERT_NIL_P(w.s->node("sink"));
     EXPECT_TRUE(sink_checker2.refresh_inputs());
-    ASSERT_NIL(sink->next(ctx));
+    ASSERT_NIL(w.sink->next(ctx));
 
     x::telem::Frame out2;
-    s->flush_into(out2, FLUSH_NOW);
+    w.s->flush_into(out2, FLUSH_NOW);
     EXPECT_FALSE(out2.empty());
     ASSERT_TRUE(out2.contains(100));
     EXPECT_FLOAT_EQ(out2.at<float>(100, 0), 2.0f);
@@ -1366,13 +905,13 @@ TEST(ChannelStateTest, WriteValue_AccumulatesSameChannelIntoSingleSeries) {
     auto time1 = ::x::mem::make_local_shared<::x::telem::Series>(
         ::x::telem::TimeStamp(1 * ::x::telem::SECOND)
     );
-    channel_state.write_value(1, data1, time1);
+    ASSERT_NIL(channel_state.write_value(1, data1, time1));
 
     auto data2 = ::x::mem::make_local_shared<::x::telem::Series>(2.0f);
     auto time2 = ::x::mem::make_local_shared<::x::telem::Series>(
         ::x::telem::TimeStamp(2 * ::x::telem::SECOND)
     );
-    channel_state.write_value(1, data2, time2);
+    ASSERT_NIL(channel_state.write_value(1, data2, time2));
 
     x::telem::Frame out;
     channel_state.flush_into(out, FLUSH_NOW);
@@ -1419,7 +958,9 @@ TEST(ChannelStateTest, WriteChannelTyped_NoIndexWritesOnlyData) {
 }
 
 TEST(ChannelStateTest, WriteValue_MultipleWritesSameKeyPreservedInFlush) {
-    State channel_state;
+    State channel_state(
+        std::vector<Digest>{{.key = 10, .data_type = ::x::telem::FLOAT32_T}}
+    );
 
     auto data1 = ::x::mem::make_local_shared<::x::telem::Series>(1.0f);
     auto time1 = ::x::mem::make_local_shared<::x::telem::Series>(
@@ -1429,8 +970,8 @@ TEST(ChannelStateTest, WriteValue_MultipleWritesSameKeyPreservedInFlush) {
     auto time2 = ::x::mem::make_local_shared<::x::telem::Series>(
         ::x::telem::TimeStamp(::x::telem::MICROSECOND * 2)
     );
-    channel_state.write_value(10, data1, time1);
-    channel_state.write_value(10, data2, time2);
+    ASSERT_NIL(channel_state.write_value(10, data1, time1));
+    ASSERT_NIL(channel_state.write_value(10, data2, time2));
 
     x::telem::Frame out;
     channel_state.flush_into(out, FLUSH_NOW);
@@ -1443,14 +984,16 @@ TEST(ChannelStateTest, WriteValue_MultipleWritesSameKeyPreservedInFlush) {
 /// @brief it should give each flushed write the alignment of its first sample, also
 /// after an earlier flush.
 TEST(ChannelStateTest, WriteValue_KeepsAlignmentAfterFlush) {
-    State channel_state;
+    State channel_state(
+        std::vector<Digest>{{.key = 10, .data_type = ::x::telem::FLOAT32_T}}
+    );
     for (const uint64_t alignment: {3, 4}) {
         auto data = ::x::mem::make_local_shared<::x::telem::Series>(1.0f);
         data->alignment = ::x::telem::Alignment(alignment);
         auto time = ::x::mem::make_local_shared<::x::telem::Series>(
             ::x::telem::TimeStamp(static_cast<int64_t>(alignment))
         );
-        channel_state.write_value(10, data, time);
+        ASSERT_NIL(channel_state.write_value(10, data, time));
         x::telem::Frame out;
         channel_state.flush_into(out, FLUSH_NOW);
         ASSERT_EQ(out.series->at(0).alignment, ::x::telem::Alignment(alignment));
@@ -1467,8 +1010,9 @@ TEST(ChannelStateTest, ReadSeries_ReturnsDataAndTimeForIndexedChannel) {
     channel_state.ingest(::x::telem::Frame(1, clocked(std::move(data), 2)));
     channel_state.ingest(::x::telem::Frame(2, clocked(std::move(time), 2)));
 
-    auto [result_data, result_time, ok] = channel_state.read_series(1);
+    auto [result_data, result_time, first, ok] = channel_state.read_series(1);
     ASSERT_TRUE(ok);
+    EXPECT_EQ(first, 0);
     ASSERT_EQ(result_data.series.size(), 1);
     EXPECT_EQ(result_data.series[0].at<float>(0), 1.0f);
     EXPECT_EQ(result_data.series[0].at<float>(1), 2.0f);
@@ -1485,8 +1029,9 @@ TEST(ChannelStateTest, ReadSeries_ReturnsDataOnlyForNonIndexedChannel) {
     auto data = ::x::telem::Series(std::vector<float>{3.0f, 4.0f});
     channel_state.ingest(::x::telem::Frame(1, std::move(data)));
 
-    auto [result_data, result_time, ok] = channel_state.read_series(1);
+    auto [result_data, result_time, first, ok] = channel_state.read_series(1);
     ASSERT_TRUE(ok);
+    EXPECT_EQ(first, 0);
     ASSERT_EQ(result_data.series.size(), 1);
     EXPECT_EQ(result_data.series[0].at<float>(0), 3.0f);
     EXPECT_EQ(result_data.series[0].at<float>(1), 4.0f);
@@ -1495,8 +1040,9 @@ TEST(ChannelStateTest, ReadSeries_ReturnsDataOnlyForNonIndexedChannel) {
 
 TEST(ChannelStateTest, ReadSeries_ReturnsFalseForUnknownChannel) {
     State channel_state;
-    auto [result_data, result_time, ok] = channel_state.read_series(99);
+    auto [result_data, result_time, first, ok] = channel_state.read_series(99);
     ASSERT_FALSE(ok);
+    EXPECT_EQ(first, 0);
     EXPECT_TRUE(result_data.series.empty());
     EXPECT_TRUE(result_time.series.empty());
 }
@@ -1509,8 +1055,35 @@ TEST(ChannelStateTest, ReadSeries_ReturnsFalseWhenTimeMissing) {
     auto data = ::x::telem::Series(std::vector<float>{1.0f});
     channel_state.ingest(::x::telem::Frame(1, clocked(std::move(data), 2)));
 
-    auto [result_data, result_time, ok] = channel_state.read_series(1);
+    auto [result_data, result_time, first, ok] = channel_state.read_series(1);
     ASSERT_FALSE(ok);
+    EXPECT_EQ(first, 0);
+    ASSERT_EQ(result_data.series.size(), 1) << "data stays readable without its time";
+    EXPECT_EQ(result_data.series[0].at<float>(0), 1.0f);
+    EXPECT_TRUE(result_time.series.empty());
+}
+
+/// @brief it should number the buffered series of a channel in the order the program
+/// ingested them, through a flush and a reset.
+TEST(ChannelStateTest, ReadSeries_GivesTheIngestNumberOfTheFirstBufferedSeries) {
+    State channel_state(
+        std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 0}}
+    );
+    for (const float v: {1.0f, 2.0f, 3.0f})
+        channel_state.ingest(::x::telem::Frame(1, ::x::telem::Series(v)));
+    EXPECT_EQ(channel_state.read_series(1).first, 0);
+    ::x::telem::Frame out;
+    channel_state.flush_into(out, FLUSH_NOW);
+    const auto flushed = channel_state.read_series(1);
+    EXPECT_EQ(flushed.first, 2);
+    ASSERT_EQ(flushed.data.series.size(), 1);
+    EXPECT_EQ(flushed.data.series[0].at<float>(0), 3.0f);
+    channel_state.reset();
+    const auto cleared = channel_state.read_series(1);
+    EXPECT_FALSE(cleared.ok);
+    EXPECT_EQ(cleared.first, 3);
+    channel_state.ingest(::x::telem::Frame(1, ::x::telem::Series(4.0f)));
+    EXPECT_EQ(channel_state.read_series(1).first, 3);
 }
 
 TEST(ChannelStateTest, WriteSeries_RoundTripsViaReadSeries) {
@@ -1524,7 +1097,7 @@ TEST(ChannelStateTest, WriteSeries_RoundTripsViaReadSeries) {
     auto time = ::x::mem::make_local_shared<::x::telem::Series>(
         std::vector<int64_t>{300, 400}
     );
-    channel_state.write_series(1, data, time);
+    ASSERT_NIL(channel_state.write_series(1, data, time));
 
     x::telem::Frame out;
     channel_state.flush_into(out, FLUSH_NOW);
@@ -1586,7 +1159,7 @@ TEST(ChannelStateTest, StampIndexes_KeepsSuppliedTimestamps) {
     const auto time = ::x::mem::make_local_shared<::x::telem::Series>(
         std::vector<int64_t>{300, 400}
     );
-    channel_state.write_series(1, data, time);
+    ASSERT_NIL(channel_state.write_series(1, data, time));
 
     x::telem::Frame out;
     const auto highest = channel_state.flush_into(out, FLUSH_NOW);
@@ -1613,13 +1186,13 @@ TEST(ChannelStateTest, StampIndexes_SkipsChannelWithNoIndex) {
 namespace {
 /// @brief buffers one value with a supplied timestamp, as a sink does.
 void write_stamped(State &state, types::ChannelKey key, float value, int64_t stamp) {
-    state.write_value(
+    ASSERT_NIL(state.write_value(
         key,
         x::mem::make_local_shared<x::telem::Series>(std::vector<float>{value}),
         x::mem::make_local_shared<x::telem::Series>(
             std::vector<x::telem::TimeStamp>{x::telem::TimeStamp(stamp)}
         )
-    );
+    ));
 }
 
 /// @brief a state with one FLOAT32 channel (1) alone on its index (2).
@@ -1743,6 +1316,65 @@ TEST(ChannelStateTest, MixedWrites_BodyAfterPreviousFramesLastStamp) {
     EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
 }
 
+/// @brief it should start a group after the last timestamp of the shared index.
+TEST(ChannelStateTest, MixedWrites_GroupStartsAfterLastStampOfIndex) {
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
+            {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
+        }
+    );
+    write_stamped(state, 1, 1.0f, LATER);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    state.write_channel_f32(1, 2.0f);
+    state.write_channel_f32(1, 3.0f);
+    state.write_channel_f32(3, 4.0f);
+    state.write_channel_f32(3, 5.0f);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
+    EXPECT_EQ(out.at<int64_t>(2, 1), LATER + 2);
+    EXPECT_EQ(highest.nanoseconds(), LATER + 2);
+}
+
+/// @brief it should start a group after the timestamps an earlier group supplied.
+TEST(ChannelStateTest, MixedWrites_GroupStartsAfterSuppliedGroupStamps) {
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
+            {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
+        }
+    );
+    write_stamped(state, 1, 1.0f, LATER);
+    write_stamped(state, 3, 2.0f, LATER);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    state.write_channel_f32(1, 3.0f);
+    state.write_channel_f32(3, 4.0f);
+    x::telem::Frame out;
+    state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
+}
+
+/// @brief it should stamp a channel alone after the timestamps a group supplied.
+TEST(ChannelStateTest, MixedWrites_AloneStartsAfterSuppliedGroupStamps) {
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
+            {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
+        }
+    );
+    write_stamped(state, 1, 1.0f, LATER);
+    write_stamped(state, 3, 2.0f, LATER);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    state.write_channel_f32(1, 3.0f);
+    x::telem::Frame out;
+    state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER + 1);
+}
+
 TEST(ChannelStateTest, MixedWrites_OrdersStringChannelByTimeThenWriteOrder) {
     State state(
         std::vector<Digest>{
@@ -1750,13 +1382,13 @@ TEST(ChannelStateTest, MixedWrites_OrdersStringChannelByTimeThenWriteOrder) {
         }
     );
     const auto write_string = [&state](const std::string &value, int64_t stamp) {
-        state.write_value(
+        ASSERT_NIL(state.write_value(
             7,
             x::mem::make_local_shared<x::telem::Series>(value),
             x::mem::make_local_shared<x::telem::Series>(
                 std::vector<x::telem::TimeStamp>{x::telem::TimeStamp(stamp)}
             )
-        );
+        ));
     };
     write_string("late", 20);
     write_string("early", 10);
@@ -2122,55 +1754,269 @@ TEST(BoolChannelTest, NormalizesNonzeroWriteToOne) {
     EXPECT_EQ(f.read_bool(4), 1);
 }
 
-/// @brief builds an on node over channel ch, read from state s.
-class OnUnderTest {
-public:
-    ir::IR ir;
-    std::shared_ptr<runtime::state::State> s;
-    std::unique_ptr<runtime::node::Node> node;
+const std::string_view CONVERT_WAT = R"wat(
+(module
+  (import "channels" "read_f32" (func $read_f32 (param i32) (result f32)))
+  (import "channels" "read_u8" (func $read_u8 (param i32) (result i32)))
+  (import "channels" "read_str" (func $read_str (param i32) (result i32)))
+  (import "channels" "write_i64" (func $write_i64 (param i32 i64)))
 
-    OnUnderTest(
-        const uint32_t ch,
-        const std::vector<runtime::state::ChannelDigest> &channels,
-        const types::Kind kind = types::Kind::F32
-    ) {
-        types::Param output_param;
-        output_param.name = ir::default_output_param;
-        output_param.type.kind = kind;
-        types::Param channel_config;
-        channel_config.name = "channel";
-        channel_config.type.kind = types::Kind::U32;
-        channel_config.value = ch;
-        ir::Node ir_node;
-        ir_node.key = "source";
-        ir_node.type = "on";
-        ir_node.outputs.push_back(output_param);
-        ir_node.inputs.push_back(channel_config);
-        this->ir.nodes.push_back(ir_node);
-        runtime::state::Config cfg{.ir = this->ir, .channels = channels};
-        this->s = ASSERT_NIL_P(
-            runtime::state::State::open(cfg, runtime::errors::noop_handler)
-        );
-        channels::Module module(nullptr, nullptr);
-        this->node = ASSERT_NIL_P(module.create(
-            runtime::node::Config(
-                this->ir,
-                this->ir.nodes[0],
-                ASSERT_NIL_P(this->s->node("source"))
-            )
-        ));
-    }
+  (func (export "read_f32") (param i32) (result f32)
+    (call $read_f32 (local.get 0)))
+  (func (export "read_u8") (param i32) (result i32)
+    (call $read_u8 (local.get 0)))
+  (func (export "read_str") (param i32) (result i32)
+    (call $read_str (local.get 0)))
+  (func (export "write_i64") (param i32 i64)
+    (call $write_i64 (local.get 0) (local.get 1)))
+)
+)wat";
 
-    /// @brief returns the sizes of the output data and time after one next.
-    std::pair<size_t, size_t> next(bool &changed) const {
-        changed = false;
-        auto ctx = make_context(&changed);
-        EXPECT_NIL(this->node->next(ctx));
-        auto checker = ASSERT_NIL_P(this->s->node("source"));
-        if (!changed) return {0, 0};
-        return {checker.output(0)->size(), checker.output_time(0)->size()};
-    }
-};
+/// @brief returns a frame that holds s for channel key.
+::x::telem::Frame frame_of(const types::ChannelKey key, ::x::telem::Series s) {
+    ::x::telem::Frame frame(1);
+    frame.emplace(key, std::move(s));
+    return frame;
+}
+
+/// @brief it should read the last sample of a series of another type as the type of
+/// the read.
+TEST(ChannelReadTest, ReadsSampleOfAnotherType) {
+    WasmFixture f(std::string(CONVERT_WAT), {{5, ::x::telem::FLOAT32_T, 0, "level"}});
+    f.state->ingest(frame_of(5, ::x::telem::Series(std::vector<int64_t>{3, 9})));
+    const auto
+        result = f.get("read_f32").call(f.store, {wasmtime::Val(int32_t{5})}).unwrap();
+    EXPECT_FLOAT_EQ(result[0].f32(), 9.0F);
+}
+
+/// @brief it should read a uuid series as the canonical text of its last value.
+TEST(ChannelReadTest, ReadsUUIDAsText) {
+    WasmFixture f(std::string(CONVERT_WAT), {{6, ::x::telem::UUID_T, 0, "run_id"}});
+    const auto id = ::x::uuid::create();
+    ::x::telem::Series ids(::x::telem::UUID_T, 2);
+    ids.write(::x::uuid::create().data(), 1);
+    ids.write(id.data(), 1);
+    f.state->ingest(frame_of(6, std::move(ids)));
+    const auto
+        result = f.get("read_str").call(f.store, {wasmtime::Val(int32_t{6})}).unwrap();
+    EXPECT_EQ(f.str_state->get(static_cast<uint32_t>(result[0].i32())), id.to_string());
+}
+
+/// @brief it should trap a read of a sample out of the range of the type of the read,
+/// and name the channel.
+TEST(ChannelReadTest, TrapsOutOfRangeRead) {
+    WasmFixture f(std::string(CONVERT_WAT), {{5, ::x::telem::INT64_T, 0, "level"}});
+    f.state->ingest(frame_of(5, ::x::telem::Series(static_cast<int64_t>(300))));
+    const auto result = f.get("read_u8").call(f.store, {wasmtime::Val(int32_t{5})});
+    ASSERT_FALSE(static_cast<bool>(result));
+    const auto message = result.err_ref().message();
+    EXPECT_NE(
+        message.find(
+            "channel level (5): value 300 of an int64 series is out of range of uint8"
+        ),
+        std::string::npos
+    ) << message;
+}
+
+/// @brief it should read the last sample of a number series as a bool that is true
+/// unless the sample is 0.
+TEST(ChannelReadTest, ReadsNumberAsBool) {
+    WasmFixture f(
+        std::string(BOOL_CHANNEL_WAT),
+        {{9, ::x::telem::FLOAT64_T, 0, "flow"}}
+    );
+    f.state->ingest(frame_of(9, ::x::telem::Series(std::vector<double>{0.0, 2.5})));
+    EXPECT_EQ(f.read_bool(9), 1);
+    f.state->ingest(frame_of(9, ::x::telem::Series(std::vector<double>{2.5, 0.0})));
+    EXPECT_EQ(f.read_bool(9), 0);
+}
+
+/// @brief it should trap a bool read of a text series, and name the channel.
+TEST(ChannelReadTest, TrapsBoolReadOfText) {
+    WasmFixture f(
+        std::string(BOOL_CHANNEL_WAT),
+        {{9, ::x::telem::STRING_T, 0, "note"}}
+    );
+    f.state->ingest(frame_of(9, ::x::telem::Series(std::vector<std::string>{"open"})));
+    const auto result = f.get("read_bool").call(f.store, {wasmtime::Val(int32_t{9})});
+    ASSERT_FALSE(static_cast<bool>(result));
+    const auto message = result.err_ref().message();
+    EXPECT_NE(
+        message.find("channel note (9): cannot convert a string series to boolean"),
+        std::string::npos
+    ) << message;
+}
+
+/// @brief it should convert a write to the data type of its channel.
+TEST(ChannelWriteTest, ConvertsToTheTypeOfTheChannel) {
+    WasmFixture f(std::string(CONVERT_WAT), {{7, ::x::telem::FLOAT32_T, 0, "valve"}});
+    (void) f.get("write_i64")
+        .call(f.store, {wasmtime::Val(int32_t{7}), wasmtime::Val(int64_t{5})})
+        .unwrap();
+    ::x::telem::Frame out;
+    f.state->flush_into(out, FLUSH_NOW);
+    ASSERT_TRUE(out.contains(7));
+    EXPECT_EQ(out.series->at(0).data_type(), ::x::telem::FLOAT32_T);
+    EXPECT_FLOAT_EQ(out.at<float>(7, 0), 5.0F);
+    ASSERT_NIL(f.state->take_write_error());
+}
+
+/// @brief it should drop a write out of the range of the type of its channel, and
+/// hold the error until it is taken.
+TEST(ChannelWriteTest, DropsOutOfRangeWrite) {
+    WasmFixture f(std::string(CONVERT_WAT), {{8, ::x::telem::UINT8_T, 0, "valve"}});
+    (void) f.get("write_i64")
+        .call(f.store, {wasmtime::Val(int32_t{8}), wasmtime::Val(int64_t{300})})
+        .unwrap();
+    ::x::telem::Frame out;
+    f.state->flush_into(out, FLUSH_NOW);
+    EXPECT_FALSE(out.contains(8));
+    const auto err = f.state->take_write_error();
+    ASSERT_OCCURRED_AS(err, ::x::telem::OUT_OF_RANGE);
+    EXPECT_EQ(
+        err.data(),
+        "write to channel valve (8): value 300 of an int64 series is out of range of "
+        "uint8"
+    );
+    ASSERT_NIL(f.state->take_write_error());
+}
+
+/// @brief it should convert each batch to the type of the output of the on node when
+/// the channel changes type between batches.
+TEST(OnTest, ConvertsEachBatchToTheOutputType) {
+    OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    ::x::telem::Frame first(2);
+    first.emplace(10, clocked(::x::telem::Series(std::vector<float>{1.5F}), 11));
+    first.emplace(11, clocked(::x::telem::Series(std::vector<int64_t>{100}), 11));
+    on.s->ingest(first);
+    bool changed = false;
+    EXPECT_EQ(on.next(changed).first, 1);
+    auto data = clocked(::x::telem::Series(std::vector<int64_t>{4, 5}), 11);
+    data.alignment = ::x::telem::Alignment(1);
+    auto time = clocked(::x::telem::Series(std::vector<int64_t>{101, 102}), 11);
+    time.alignment = ::x::telem::Alignment(1);
+    ::x::telem::Frame second(2);
+    second.emplace(10, std::move(data));
+    second.emplace(11, std::move(time));
+    on.s->ingest(second);
+    EXPECT_EQ(on.next(changed).first, 2);
+    const auto checker = ASSERT_NIL_P(on.s->node("source"));
+    const auto &output = checker.output(0);
+    EXPECT_EQ(output->data_type(), ::x::telem::FLOAT32_T);
+    EXPECT_FLOAT_EQ(output->at<float>(0), 4.0F);
+    EXPECT_FLOAT_EQ(output->at<float>(1), 5.0F);
+}
+
+/// @brief it should report a batch out of the range of the output type, skip it, and
+/// read the next batch.
+TEST(OnTest, ReportsOutOfRangeBatchAndReadsTheNext) {
+    OnUnderTest on(10, {{10, ::x::telem::INT64_T, 11, "level"}}, types::Kind::U8);
+    ::x::telem::Frame first(2);
+    first.emplace(10, clocked(::x::telem::Series(std::vector<int64_t>{7, 300}), 11));
+    first.emplace(11, clocked(::x::telem::Series(std::vector<int64_t>{100, 101}), 11));
+    on.s->ingest(first);
+    std::vector<x::errors::Error> errors;
+    bool changed = false;
+    auto ctx = make_context(&changed);
+    ctx.report_error = [&](const x::errors::Error &err) { errors.push_back(err); };
+    ASSERT_NIL(on.node->next(ctx));
+    EXPECT_FALSE(changed);
+    ASSERT_EQ(errors.size(), 1);
+    ASSERT_OCCURRED_AS(errors[0], ::x::telem::OUT_OF_RANGE);
+    EXPECT_EQ(
+        errors[0].data(),
+        "channel level (10): value 300 of an int64 series is out of range of uint8"
+    );
+    auto data = clocked(::x::telem::Series(std::vector<int64_t>{8}), 11);
+    data.alignment = ::x::telem::Alignment(2);
+    auto time = clocked(::x::telem::Series(std::vector<int64_t>{102}), 11);
+    time.alignment = ::x::telem::Alignment(2);
+    ::x::telem::Frame second(2);
+    second.emplace(10, std::move(data));
+    second.emplace(11, std::move(time));
+    on.s->ingest(second);
+    ASSERT_NIL(on.node->next(ctx));
+    EXPECT_TRUE(changed);
+    EXPECT_EQ(errors.size(), 1);
+    const auto checker = ASSERT_NIL_P(on.s->node("source"));
+    ASSERT_EQ(checker.output(0)->size(), 1);
+    EXPECT_EQ(checker.output(0)->at<uint8_t>(0), 8);
+}
+
+/// @brief it should report a write node's batch that does not convert to the type of
+/// its channel, and write nothing.
+TEST(WriteTest, ReportsBatchThatDoesNotConvert) {
+    WriteUnderTest w;
+    auto upstream = ASSERT_NIL_P(w.s->node("upstream"));
+    upstream.output(0) = x::mem::make_local_shared<::x::telem::Series>(
+        std::vector<double>{1e300}
+    );
+    upstream.output_time(0) = x::mem::make_local_shared<::x::telem::Series>(
+        std::vector<int64_t>{500}
+    );
+    upstream.mark_fresh(0);
+    auto sink_checker = ASSERT_NIL_P(w.s->node("sink"));
+    EXPECT_TRUE(sink_checker.refresh_inputs());
+    std::vector<x::errors::Error> errors;
+    runtime::node::Context ctx{
+        .mark_changed = [](size_t) {},
+        .report_error = [&](const x::errors::Error &err) { errors.push_back(err); },
+    };
+    ASSERT_NIL(w.sink->next(ctx));
+    ASSERT_EQ(errors.size(), 1);
+    ASSERT_OCCURRED_AS(errors[0], ::x::telem::OUT_OF_RANGE);
+    x::telem::Frame out;
+    w.s->flush_into(out, FLUSH_NOW);
+    EXPECT_FALSE(out.contains(100));
+}
+
+/// @brief it should write a text batch to a uuid channel as the uuid that each text
+/// names, so that a uuid flow writes the uuids it reads.
+TEST(WriteTest, WritesTextToUUIDChannel) {
+    WriteUnderTest w(types::Kind::U32, ::x::telem::UUID_T);
+    const auto id = ::x::uuid::create();
+    auto upstream = ASSERT_NIL_P(w.s->node("upstream"));
+    upstream.output(0) = x::mem::make_local_shared<::x::telem::Series>(
+        std::vector<std::string>{id.to_string()}
+    );
+    upstream.output_time(0) = x::mem::make_local_shared<::x::telem::Series>(
+        std::vector<int64_t>{500}
+    );
+    upstream.mark_fresh(0);
+    auto sink_checker = ASSERT_NIL_P(w.s->node("sink"));
+    EXPECT_TRUE(sink_checker.refresh_inputs());
+    std::vector<x::errors::Error> errors;
+    runtime::node::Context ctx{
+        .mark_changed = [](size_t) {},
+        .report_error = [&](const x::errors::Error &err) { errors.push_back(err); },
+    };
+    ASSERT_NIL(w.sink->next(ctx));
+    EXPECT_TRUE(errors.empty());
+    x::telem::Frame out;
+    w.s->flush_into(out, FLUSH_NOW);
+    ASSERT_TRUE(out.contains(100));
+    EXPECT_EQ(out.at<::x::uuid::UUID>(100, 0), id);
+}
+
+const std::string_view STR_CHANNEL_WAT = R"wat(
+(module
+  (import "channels" "write_str" (func $write_str (param i32 i32)))
+  (func (export "write_str") (param i32 i32)
+    (call $write_str (local.get 0) (local.get 1)))
+)
+)wat";
+
+/// @brief it should write an empty string, which the program passes as handle 0.
+TEST(StrChannelTest, WritesAnEmptyString) {
+    WasmFixture f(std::string(STR_CHANNEL_WAT), {{4, ::x::telem::STRING_T, 0}});
+    (void) f.get("write_str")
+        .call(f.store, {wasmtime::Val(int32_t{4}), wasmtime::Val(int32_t{0})})
+        .unwrap();
+    ::x::telem::Frame frame(1);
+    f.state->flush_into(frame, FLUSH_NOW);
+    ASSERT_EQ(frame.size(), 1);
+    EXPECT_EQ(frame.at<std::string>(4, 0), "");
+}
 
 ::x::telem::Series aligned_at(::x::telem::Series s, const uint64_t a) {
     s.alignment = ::x::telem::Alignment(a);
@@ -2230,5 +2076,303 @@ TEST(OnClockTest, StampsASeriesWithNoClockBesideAClockedSeries) {
     ASSERT_TRUE(changed);
     EXPECT_EQ(d2, 1);
     EXPECT_EQ(t2, 1);
+}
+
+/// @brief the first stretch of alignments for streamed data that is not yet stored.
+/// Stored data takes the stretches below it.
+constexpr std::uint32_t LEADING = 1U << 31;
+
+/// @brief an on node over a float32 channel, with helpers that buffer its reads.
+class Stretches {
+public:
+    OnUnderTest on;
+
+    Stretches(
+        const types::ChannelKey ch,
+        const std::vector<runtime::state::ChannelDigest> &channels
+    ):
+        on(ch, channels) {}
+
+    /// @brief buffers value on ch and stamp on index, both at alignment a.
+    void write(
+        const types::ChannelKey ch,
+        const types::ChannelKey index,
+        const float value,
+        const int64_t stamp,
+        const ::x::telem::Alignment a
+    ) const {
+        ::x::telem::Frame frame(2);
+        frame.emplace(
+            ch,
+            clocked(aligned_at(::x::telem::Series(value), a.uint64()), index)
+        );
+        frame.emplace(
+            index,
+            clocked(aligned_at(::x::telem::Series(stamp), a.uint64()), index)
+        );
+        this->on.s->ingest(frame);
+    }
+
+    /// @brief buffers value on ch at alignment a, with no time on index.
+    void write_data(
+        const types::ChannelKey ch,
+        const types::ChannelKey index,
+        const float value,
+        const ::x::telem::Alignment a
+    ) const {
+        ::x::telem::Frame frame(1);
+        frame.emplace(
+            ch,
+            clocked(aligned_at(::x::telem::Series(value), a.uint64()), index)
+        );
+        this->on.s->ingest(frame);
+    }
+
+    /// @brief buffers stamp on index at alignment a, with no data.
+    void write_time(
+        const types::ChannelKey index,
+        const int64_t stamp,
+        const ::x::telem::Alignment a
+    ) const {
+        ::x::telem::Frame frame(1);
+        frame.emplace(
+            index,
+            clocked(aligned_at(::x::telem::Series(stamp), a.uint64()), index)
+        );
+        this->on.s->ingest(frame);
+    }
+
+    /// @brief drops every read series but the latest on each channel, as a flush does.
+    void clear_reads() const {
+        ::x::telem::Frame out;
+        this->on.s->flush_into(out, FLUSH_NOW);
+    }
+
+    /// @brief resets the node as a stage entry at now does.
+    void reset(const int64_t now) const {
+        auto ctx = make_context();
+        ctx.cycle.now = ::x::telem::TimeStamp(now);
+        this->on.node->reset(ctx);
+    }
+
+    /// @brief runs one next, and returns the value and the stamp of the first sample
+    /// the node fired on, or nullopt when it did not fire.
+    [[nodiscard]] std::optional<std::pair<float, int64_t>> fire() const {
+        bool changed = false;
+        auto ctx = make_context(&changed);
+        EXPECT_NIL(this->on.node->next(ctx));
+        if (!changed) return std::nullopt;
+        auto checker = ASSERT_NIL_P(this->on.s->node("source"));
+        return std::pair{
+            checker.output(0)->at<float>(0),
+            checker.output_time(0)->at<int64_t>(0)
+        };
+    }
+
+    /// @brief expects one next to fire on value.
+    void expect_fire(const float value) const {
+        const auto fired = this->fire();
+        ASSERT_TRUE(fired.has_value()) << value << " must fire";
+        EXPECT_FLOAT_EQ(fired.value().first, value);
+    }
+};
+
+/// @brief it should fire on each sample of a stored session after a session that was
+/// only streamed, whose stretch is higher.
+TEST(OnStretchTest, FiresOnEachSampleOfAStoredSessionAfterAStreamOnlySession) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 31}});
+    t.write(30, 31, 1, 1000, ::x::telem::Alignment(LEADING, 0));
+    t.expect_fire(1);
+    for (std::uint32_t i = 0; i < 3; i++) {
+        t.clear_reads();
+        const auto value = static_cast<float>(2 + i);
+        t.write(30, 31, value, 2000 + i, ::x::telem::Alignment(5, i));
+        t.expect_fire(value);
+    }
+}
+
+/// @brief it should fire on live data after a backfill with a higher stretch.
+TEST(OnStretchTest, FiresOnLiveDataAfterABackfillWithAHigherStretch) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 31}});
+    t.write(30, 31, 1, 3000, ::x::telem::Alignment(3, 0));
+    t.expect_fire(1);
+    t.clear_reads();
+    t.write(30, 31, 2, 1000, ::x::telem::Alignment(7, 0));
+    t.expect_fire(2);
+    t.clear_reads();
+    t.write(30, 31, 3, 3001, ::x::telem::Alignment(3, 1));
+    t.expect_fire(3);
+}
+
+/// @brief it should fire on each series of a buffer that holds two stretches, one on
+/// each pass.
+TEST(OnStretchTest, FiresOnEachSeriesOfABufferOfTwoStretchesOnTwoPasses) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 31}});
+    t.write(30, 31, 7, 1000, ::x::telem::Alignment(7, 0));
+    t.write(30, 31, 3, 2000, ::x::telem::Alignment(3, 0));
+    t.expect_fire(7);
+    t.expect_fire(3);
+    EXPECT_FALSE(t.fire().has_value());
+}
+
+/// @brief it should pair a stored session with the time of its own stretch after a
+/// session that only another channel on the index wrote.
+TEST(OnStretchTest, PairsAStoredSessionWithItsOwnStretchAfterASkippedSession) {
+    const Stretches t(
+        10,
+        {{10, ::x::telem::FLOAT32_T, 99}, {12, ::x::telem::FLOAT32_T, 99}}
+    );
+    t.write(10, 99, 1, 100, ::x::telem::Alignment(3, 0));
+    t.expect_fire(1);
+    t.clear_reads();
+    t.write(12, 99, 9, 200, ::x::telem::Alignment(4, 0));
+    t.write(10, 99, 2, 300, ::x::telem::Alignment(LEADING, 0));
+    t.expect_fire(2);
+    for (std::uint32_t i = 0; i < 2; i++) {
+        t.write(
+            10,
+            99,
+            static_cast<float>(3 + i),
+            400 + i,
+            ::x::telem::Alignment(5, i)
+        );
+        const auto fired = t.fire();
+        ASSERT_TRUE(fired.has_value());
+        EXPECT_FLOAT_EQ(fired.value().first, static_cast<float>(3 + i));
+        EXPECT_EQ(fired.value().second, 400 + i);
+    }
+}
+
+/// @brief it should fire on a later series of a lower stretch after a reset.
+TEST(OnStretchTest, FiresOnALaterSeriesOfALowerStretchAfterAReset) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 31}});
+    t.write(30, 31, 3, 900, ::x::telem::Alignment(3, 0));
+    t.write(30, 31, 7, 1000, ::x::telem::Alignment(7, 0));
+    t.reset(1500);
+    EXPECT_FALSE(t.fire().has_value())
+        << "no series buffered before the reset may fire";
+    t.clear_reads();
+    t.write(30, 31, 1, 1400, ::x::telem::Alignment(3, 1));
+    EXPECT_FALSE(t.fire().has_value())
+        << "a sample stamped before the entry must not fire";
+    t.clear_reads();
+    t.write(30, 31, 3, 2000, ::x::telem::Alignment(3, 2));
+    t.expect_fire(3);
+}
+
+/// @brief it should fire on no series buffered before a reset, even one stamped after
+/// the entry.
+TEST(OnStretchTest, FiresOnNoSeriesBufferedBeforeAResetEvenOneStampedAfterTheEntry) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 31}});
+    t.write(30, 31, 7, 2000, ::x::telem::Alignment(7, 0));
+    t.write(30, 31, 3, 2100, ::x::telem::Alignment(3, 0));
+    t.reset(1500);
+    EXPECT_FALSE(t.fire().has_value());
+    t.clear_reads();
+    t.write(30, 31, 5, 2200, ::x::telem::Alignment(3, 1));
+    t.expect_fire(5);
+}
+
+/// @brief it should fire on each series of two stretches once.
+TEST(OnStretchTest, FiresOnEachSeriesOfTwoStretchesOnce) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 31}});
+    t.write(30, 31, 7, 1000, ::x::telem::Alignment(7, 0));
+    t.expect_fire(7);
+    EXPECT_FALSE(t.fire().has_value());
+    t.clear_reads();
+    t.write(30, 31, 3, 2000, ::x::telem::Alignment(3, 0));
+    t.expect_fire(3);
+    EXPECT_FALSE(t.fire().has_value());
+    t.clear_reads();
+    EXPECT_FALSE(t.fire().has_value());
+}
+
+/// @brief it should ignore data buffered before a reset whose index arrives after it.
+TEST(OnStretchTest, IgnoresDataBufferedBeforeAResetWhoseIndexArrivesAfterIt) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T, 99}});
+    t.write_data(10, 99, 1, ::x::telem::Alignment(0, 0));
+    t.reset(100);
+    t.write_time(99, 200, ::x::telem::Alignment(0, 0));
+    EXPECT_FALSE(t.fire().has_value());
+    t.clear_reads();
+    t.write(10, 99, 2, 300, ::x::telem::Alignment(0, 1));
+    t.expect_fire(2);
+}
+
+/// @brief it should keep the mark of a stretch through a stale series that it drops.
+TEST(OnStretchTest, KeepsTheMarkThroughADroppedStaleSeries) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T, 99}});
+    t.write(10, 99, 1, 100, ::x::telem::Alignment(0, 5));
+    t.expect_fire(1);
+    t.clear_reads();
+    t.write(10, 99, 2, 90, ::x::telem::Alignment(0, 2));
+    EXPECT_FALSE(t.fire().has_value());
+    t.clear_reads();
+    t.write(10, 99, 3, 95, ::x::telem::Alignment(0, 4));
+    EXPECT_FALSE(t.fire().has_value()) << "a stale series must not move the mark back";
+}
+
+/// @brief it should hold a later series until an earlier one that waits for its index
+/// fires, and then fire on both in order.
+TEST(OnStretchTest, WaitsForTheIndexOfAnEarlierSeriesBeforeALaterOne) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T, 99}});
+    t.write_data(10, 99, 1, ::x::telem::Alignment(0, 0));
+    t.write(10, 99, 2, 200, ::x::telem::Alignment(0, 1));
+    EXPECT_FALSE(t.fire().has_value()) << "the later series must wait";
+    t.write_time(99, 100, ::x::telem::Alignment(0, 0));
+    const auto first = t.fire();
+    ASSERT_TRUE(first.has_value());
+    EXPECT_FLOAT_EQ(first.value().first, 1);
+    EXPECT_EQ(first.value().second, 100);
+    const auto second = t.fire();
+    ASSERT_TRUE(second.has_value());
+    EXPECT_FLOAT_EQ(second.value().first, 2);
+    EXPECT_EQ(second.value().second, 200);
+}
+
+/// @brief it should drop a stale series of a lower stretch after it fires on that
+/// stretch.
+TEST(OnStretchTest, DropsAStaleSeriesOfALowerStretchAfterItFires) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 31}});
+    t.write(30, 31, 7, 1000, ::x::telem::Alignment(7, 0));
+    t.expect_fire(7);
+    t.clear_reads();
+    t.write(30, 31, 3, 2000, ::x::telem::Alignment(3, 5));
+    t.expect_fire(3);
+    t.clear_reads();
+    t.write(30, 31, 2, 2100, ::x::telem::Alignment(3, 2));
+    EXPECT_FALSE(t.fire().has_value()) << "the mark must move to the lower stretch";
+}
+
+/// @brief it should drop a stale series of a stretch that the node skipped at a reset.
+TEST(OnStretchTest, DropsAStaleSeriesOfAStretchBufferedBeforeAReset) {
+    const Stretches t(30, {{30, ::x::telem::FLOAT32_T, 31}});
+    t.write(30, 31, 1, 2000, ::x::telem::Alignment(3, 5));
+    t.reset(1500);
+    t.write(30, 31, 2, 2100, ::x::telem::Alignment(3, 2));
+    EXPECT_FALSE(t.fire().has_value()) << "a reset must move the mark";
+    t.clear_reads();
+    t.write(30, 31, 3, 2200, ::x::telem::Alignment(3, 6));
+    t.expect_fire(3);
+}
+
+/// @brief it should fire on the new key below the mark of the old key after a rebind.
+TEST(SourceRebindTest, FiresOnTheNewKeyBelowTheOldKeysMarkAfterARebind) {
+    SourceRebind t;
+    t.ingest(10, 5, 1.5f);
+    bool changed = false;
+    auto ctx = make_context(&changed);
+    ASSERT_NIL(t.source->next(ctx));
+    EXPECT_TRUE(changed);
+    *t.node("bind").output(0) = ::x::telem::Series(static_cast<uint32_t>(20));
+    t.clear_reads();
+    t.ingest(20, 0, 9.9f);
+    changed = false;
+    ASSERT_NIL(t.source->next(ctx));
+    EXPECT_FALSE(changed) << "a rebind is not a value";
+    t.clear_reads();
+    t.ingest(20, 1, 7.7f);
+    ASSERT_NIL(t.source->next(ctx));
+    EXPECT_TRUE(changed);
 }
 }

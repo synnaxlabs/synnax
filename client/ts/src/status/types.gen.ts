@@ -37,12 +37,7 @@ export const orderFieldZ = z.enum(ORDER_FIELDS);
 export type OrderField = z.infer<typeof orderFieldZ>;
 
 /** Order is a sort of statuses. */
-export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
-  field: orderFieldZ,
-  /** descending sorts from the greatest value to the least. */
-  descending: z.boolean().default(false),
-});
+export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.string();
@@ -126,28 +121,19 @@ export type Where = {
   labels?: label.Key[];
   owners?: resource.ID[];
 };
-export const whereZ: z.ZodType<Where> = z.strictObject({
-  /** and matches when every child matches. */
-  get and() {
-    return zod.nullToUndefined(whereZ.array());
+export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
+  {
+    /** key selects by key. */
+    key: filter.setZ(keyZ).optional(),
+    /** variant selects by variant. */
+    variant: filter.setZ(variantZ).optional(),
+    /** labels matches statuses that have any of the given labels. */
+    labels: zod.nullToUndefined(label.keyZ.array()),
+    /** owners matches the statuses that the given resources own. */
+    owners: zod.nullToUndefined(resource.idZ.array()),
   },
-  /** or matches when any child matches. */
-  get or() {
-    return zod.nullToUndefined(whereZ.array());
-  },
-  /** not matches when the child does not match. */
-  get not() {
-    return whereZ.optional();
-  },
-  /** key selects by key. */
-  key: filter.setZ(keyZ).optional(),
-  /** variant selects by variant. */
-  variant: filter.setZ(variantZ).optional(),
-  /** labels matches statuses that have any of the given labels. */
-  labels: zod.nullToUndefined(label.keyZ.array()),
-  /** owners matches the statuses that the given resources own. */
-  owners: zod.nullToUndefined(resource.idZ.array()),
-});
+  () => whereZ,
+);
 
 /**
  * Cursor is a position in an order of statuses: the sort value and the key of a status.
@@ -172,7 +158,7 @@ export type New<
   ([Details] extends [z.ZodNever] ? {} : { details: z.input<Details> });
 
 /** RetrieveResponse holds the statuses a RetrieveRequest selects. */
-export const retrieveResponseZ = z.object({
+export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
   /** statuses are the statuses the request selects. */
   statuses: statusZ({ details: z.unknown() })
     .array()
@@ -181,17 +167,13 @@ export const retrieveResponseZ = z.object({
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 /** RetrieveRequest is a request to retrieve statuses. */
-export const retrieveRequestZ = z.strictObject({
-  /** where selects the statuses to retrieve. An absent where selects all of them. */
-  where: whereZ.optional(),
+export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the statuses that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the statuses. An absent order sorts them by key. */
+  /** order sorts the statuses. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the statuses strictly past this position in their order. */
   after: cursorZ.optional(),
-  /** limit is the most statuses to return. */
-  limit: z.uint32().optional(),
 });
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 

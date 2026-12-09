@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin"
+	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
 )
 
@@ -50,6 +51,28 @@ func (m *reqCapturingPlugin) Check(*plugin.Request) error { return nil }
 func (m *reqCapturingPlugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	m.lastReq = req
 	return &plugin.Response{Files: m.files}, nil
+}
+
+// fieldNames returns the names of the fields of the struct qname, inherited ones
+// included.
+func fieldNames(req *plugin.Request, qname string) []string {
+	GinkgoHelper()
+	typ, ok := req.Resolutions.Get(qname)
+	Expect(ok).To(BeTrue(), qname)
+	fields := resolution.UnifiedFields(typ, req.Resolutions)
+	names := make([]string, len(fields))
+	for i, f := range fields {
+		names[i] = f.Name
+	}
+	return names
+}
+
+// formOf returns the form of the type qname.
+func formOf(req *plugin.Request, qname string) resolution.TypeForm {
+	GinkgoHelper()
+	typ, ok := req.Resolutions.Get(qname)
+	Expect(ok).To(BeTrue(), qname)
+	return typ.Form
 }
 
 // SimpleStructTemplate is a basic struct with common field types.
@@ -291,75 +314,99 @@ var _ = Describe("MustGenerateRequest", func() {
 	It("should return a request with resolved types", func() {
 		source := fmt.Sprintf(simpleStructTemplate, domainDirectives["go"])
 		req := MustGenerateRequest(source, "user", loader)
-		Expect(req).NotTo(BeNil())
-		Expect(req.Resolutions).NotTo(BeNil())
+		Expect(fieldNames(req, "user.User")).
+			To(Equal([]string{"key", "name", "age", "active"}))
 		Expect(req.RepoRoot).To(Equal("/mock/repo"))
 	})
 
 	It("should resolve all primitive types", func() {
 		source := fmt.Sprintf(allPrimitivesTemplate, domainDirectives["go"])
 		req := MustGenerateRequest(source, "all", loader)
-		Expect(req.Resolutions).NotTo(BeNil())
+		Expect(fieldNames(req, "all.AllTypes")).To(Equal([]string{
+			"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o",
+		}))
 	})
 
 	It("should resolve enum definitions", func() {
 		source := fmt.Sprintf(intEnumTemplate, domainDirectives["go"])
 		req := MustGenerateRequest(source, "status", loader)
-		Expect(req.Resolutions).NotTo(BeNil())
+		form, ok := formOf(req, "status.Status").(resolution.EnumForm)
+		Expect(ok).To(BeTrue())
+		Expect(form.IsIntEnum).To(BeTrue())
+		Expect(form.Values).To(HaveLen(4))
 	})
 
 	It("should resolve struct extension", func() {
 		source := fmt.Sprintf(structExtensionTemplate, domainDirectives["go"])
 		req := MustGenerateRequest(source, "ext", loader)
-		Expect(req.Resolutions).NotTo(BeNil())
+		Expect(fieldNames(req, "ext.Extended")).To(Equal([]string{
+			"key", "name", "created_at", "description", "updated_at",
+		}))
 	})
 
 	It("should resolve optional fields", func() {
 		source := fmt.Sprintf(optionalFieldsTemplate, domainDirectives["go"])
 		req := MustGenerateRequest(source, "opt", loader)
-		Expect(req.Resolutions).NotTo(BeNil())
+		Expect(fieldNames(req, "opt.OptionalFields")).
+			To(Equal([]string{"key", "name", "age", "parent"}))
 	})
 
 	It("should resolve array types", func() {
 		source := fmt.Sprintf(arrayTypesTemplate, domainDirectives["go"])
 		req := MustGenerateRequest(source, "arr", loader)
-		Expect(req.Resolutions).NotTo(BeNil())
+		Expect(fieldNames(req, "arr.Container")).
+			To(Equal([]string{"tags", "labels", "scores", "flags"}))
 	})
 
 	It("should resolve generic structs", func() {
 		source := fmt.Sprintf(genericStructTemplate, domainDirectives["go"])
 		req := MustGenerateRequest(source, "gen", loader)
-		Expect(req.Resolutions).NotTo(BeNil())
+		form, ok := formOf(req, "gen.Container").(resolution.StructForm)
+		Expect(ok).To(BeTrue())
+		Expect(form.TypeParams).To(HaveLen(1))
 	})
 
 	It("should resolve field omission in extension", func() {
 		source := fmt.Sprintf(fieldOmissionTemplate, domainDirectives["go"])
 		req := MustGenerateRequest(source, "omit", loader)
-		Expect(req.Resolutions).NotTo(BeNil())
+		Expect(fieldNames(req, "omit.Child")).
+			To(ConsistOf("key", "name", "age", "role"))
 	})
 
 	It("should resolve type aliases", func() {
 		source := fmt.Sprintf(typeAliasTemplate, domainDirectives["go"])
 		req := MustGenerateRequest(source, "alias", loader)
-		Expect(req.Resolutions).NotTo(BeNil())
+		Expect(
+			formOf(req, "alias.UserKey"),
+		).To(BeAssignableToTypeOf(resolution.AliasForm{}))
 	})
 
 	It("should resolve distinct types", func() {
 		source := fmt.Sprintf(distinctTypeTemplate, domainDirectives["go"])
 		req := MustGenerateRequest(source, "distinct", loader)
-		Expect(req.Resolutions).NotTo(BeNil())
+		Expect(formOf(req, "distinct.UserKey")).
+			To(BeAssignableToTypeOf(resolution.DistinctForm{}))
 	})
 
 	It("should resolve multiple structs in one schema", func() {
 		source := fmt.Sprintf(multipleStructsTemplate, domainDirectives["go"])
 		req := MustGenerateRequest(source, "multi", loader)
-		Expect(req.Resolutions).NotTo(BeNil())
+		Expect(fieldNames(req, "multi.User")).To(Equal([]string{"key", "name"}))
+		Expect(
+			fieldNames(req, "multi.Group"),
+		).To(Equal([]string{"key", "name", "owner"}))
+		Expect(fieldNames(req, "multi.Membership")).
+			To(Equal([]string{"user", "group", "role"}))
 	})
 
 	It("should resolve struct references", func() {
 		source := fmt.Sprintf(structReferenceTemplate, domainDirectives["go"])
 		req := MustGenerateRequest(source, "ref", loader)
-		Expect(req.Resolutions).NotTo(BeNil())
+		form, ok := formOf(req, "ref.Child").(resolution.StructForm)
+		Expect(ok).To(BeTrue())
+		parent, ok := form.Field("parent")
+		Expect(ok).To(BeTrue())
+		Expect(parent.Type.Name).To(Equal("ref.Parent"))
 	})
 })
 
@@ -373,7 +420,8 @@ var _ = Describe("MustGenerateMulti", func() {
 		p := &reqCapturingPlugin{files: []plugin.File{{Path: "out/user.go"}}}
 		resp := MustGenerateMulti(loader, p)
 		Expect(resp.Files).To(HaveLen(1))
-		Expect(p.lastReq.Resolutions).NotTo(BeNil())
+		Expect(fieldNames(p.lastReq, "user.User")).
+			To(Equal([]string{"key", "name", "age", "active"}))
 	})
 
 	It("should fail the spec when a file does not analyze", func() {
@@ -422,7 +470,8 @@ var _ = Describe("MustGenerate", func() {
 		}}
 		source := fmt.Sprintf(simpleStructTemplate, domainDirectives["go"])
 		MustGenerate(source, "user", loader, p)
-		Expect(p.lastReq.Resolutions).NotTo(BeNil())
+		Expect(fieldNames(p.lastReq, "user.User")).
+			To(Equal([]string{"key", "name", "age", "active"}))
 	})
 
 	It(

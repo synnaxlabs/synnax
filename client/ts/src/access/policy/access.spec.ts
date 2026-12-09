@@ -104,19 +104,21 @@ describe("policy", () => {
   });
 
   describe("access control", () => {
-    it("should deny access when no matching policy exists", async () => {
-      // Create a user with no policy for retrieving policies
-      const userClient = await createTestClientWithPolicy(client, {
-        name: "test",
-        objects: [],
-        actions: [],
-      });
-      const randomPolicy = await client.access.policies.create({
+    const createOwnerPolicy = async () =>
+      await client.access.policies.create({
         role: owner.key,
         name: "test",
         objects: [],
         actions: ["retrieve"],
       });
+
+    it("should deny access when no matching policy exists", async () => {
+      const userClient = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [],
+        actions: [],
+      });
+      const randomPolicy = await createOwnerPolicy();
       await expect(
         userClient.access.policies.retrieve(randomPolicy.key),
       ).rejects.toSatisfy(AccessDeniedError.matches);
@@ -128,12 +130,7 @@ describe("policy", () => {
         objects: [policy.resourceID("")],
         actions: ["retrieve"],
       });
-      const randomPolicy = await client.access.policies.create({
-        role: owner.key,
-        name: "test",
-        objects: [],
-        actions: ["retrieve"],
-      });
+      const randomPolicy = await createOwnerPolicy();
       const retrieved = await userClient.access.policies.retrieve(randomPolicy.key);
       expect(retrieved.key).toBe(randomPolicy.key);
       expect(retrieved.name).toBe(randomPolicy.name);
@@ -155,7 +152,6 @@ describe("policy", () => {
     });
 
     it("should deny access when no create policy exists", async () => {
-      // Create a user with no create policy for policies
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
         objects: [policy.resourceID("")],
@@ -180,12 +176,7 @@ describe("policy", () => {
         },
         { name: "role", objects: [role.resourceID(owner.key)], actions: ["update"] },
       ]);
-      const randomPolicy = await client.access.policies.create({
-        role: owner.key,
-        name: "test",
-        objects: [],
-        actions: ["retrieve"],
-      });
+      const randomPolicy = await createOwnerPolicy();
       await userClient.access.policies.delete(randomPolicy.key);
       await expect(
         userClient.access.policies.retrieve(randomPolicy.key),
@@ -193,18 +184,12 @@ describe("policy", () => {
     });
 
     it("should deny access when no delete policy exists", async () => {
-      // Create a user with no delete policy for policies
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
         objects: [policy.resourceID("")],
         actions: ["retrieve"],
       });
-      const randomPolicy = await client.access.policies.create({
-        role: owner.key,
-        name: "test",
-        objects: [],
-        actions: ["retrieve"],
-      });
+      const randomPolicy = await createOwnerPolicy();
       await expect(
         userClient.access.policies.delete(randomPolicy.key),
       ).rejects.toSatisfy(AccessDeniedError.matches);

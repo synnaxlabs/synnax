@@ -11,7 +11,7 @@
 // WebKit: a Vite, an esbuild, and a webpack bundle, and importmap.html, which loads the
 // packed files with no bundler.
 
-import { copyFile, readFile } from "node:fs/promises";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join } from "node:path";
 
@@ -21,6 +21,22 @@ import { build } from "vite";
 import webpack from "webpack";
 
 const root = process.argv[2];
+
+// An import map reads no package exports, so it names each subpath of X.
+const X = "node_modules/@synnaxlabs/x";
+const { exports } = JSON.parse(await readFile(join(root, X, "package.json"), "utf8"));
+const subpaths = Object.entries(exports)
+  .filter(([key]) => key !== ".")
+  .map(
+    ([key, entry]) =>
+      `"@synnaxlabs/x/${key.slice(2)}": "./${X}/${entry.default.slice(2)}"`,
+  );
+const importMap = join(root, "importmap.html");
+const page = await readFile(importMap, "utf8");
+await writeFile(
+  importMap,
+  page.replace('"imports": {', `"imports": {${subpaths.join(",")},`),
+);
 await build({ root, base: "./", logLevel: "error" });
 await esbuild({
   entryPoints: [join(root, "smoke.mjs")],

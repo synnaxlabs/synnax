@@ -114,12 +114,11 @@ func (w Writer) Refresh(ctx context.Context, key Key, details Details) error {
 	return w.writeStatus(ctx, prev, next)
 }
 
-// checkFile validates the file certificate f.
 func checkFile(f FileCertificate, privateKey []byte) error {
 	v := validate.New("certificate")
-	v.NotEmptyString("certificate_path", f.CertificatePath)
+	v.NotEmptyString("path", f.Path)
 	if f.PrivateKeyFile != nil {
-		secret.ValidateFileName(v, "private_key_file", *f.PrivateKeyFile)
+		secret.ValidateFilename(v, "private_key_file", *f.PrivateKeyFile)
 	}
 	v.Ternary(
 		"private_key_pem",
@@ -165,6 +164,7 @@ func (w Writer) prepareStored(
 	if len(privateKey) == 0 {
 		return c, nil
 	}
+	privateKey = trimBOM(privateKey)
 	if err = checkPrivateKey(leaf, privateKey); err != nil {
 		return StoredCertificate{}, err
 	}
@@ -213,7 +213,13 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 					return Certificate{}, err
 				}
 				if a.Type == ActionTypeReplacePem {
-					s, _ := next.Variant.(StoredCertificate)
+					s, ok := next.Variant.(StoredCertificate)
+					if !ok {
+						return Certificate{}, errors.Newf(
+							"cannot replace the PEM of a %T certificate",
+							next.Variant,
+						)
+					}
 					broadcast[i] = NewPemChangedAction(
 						PemChangedPayload{Pem: s.Pem, Details: s.Details},
 					)

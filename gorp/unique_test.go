@@ -12,6 +12,7 @@ package gorp_test
 import (
 	"context"
 	"sync"
+	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -384,6 +385,71 @@ var _ = Describe("UniqueIndex", func() {
 				itemIndex.Holder(ctx, db, uniqueSibling{Name: "staged"}),
 			)
 			Expect(found).To(BeFalse())
+		})
+	})
+
+	Describe("Key", func() {
+		var itemIndex *gorp.UniqueIndex[uint32, uniqueItem, uniqueSibling]
+		BeforeEach(func(ctx SpecContext) {
+			openDB()
+			openFolders(ctx)
+			itemIndex = newItemIndex()
+			items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, uniqueItem]{
+				DB:         db,
+				Name:       "item",
+				Indexes:    []gorp.Index[uint32, uniqueItem]{itemIndex},
+				References: []gorp.Reference[uint32, uniqueItem]{newItemFolderRef()},
+			}))
+			Expect(
+				createFolder(ctx, db, uniqueFolder{Key: "a", Name: "a"}),
+			).To(Succeed())
+			Expect(createItem(ctx, db, uniqueItem{Key: 1, Folder: "a", Name: "pt"})).
+				To(Succeed())
+		})
+
+		It("Should return the key of the entry of its table that holds a value", func(
+			ctx SpecContext,
+		) {
+			tx := db.OpenTx()
+			defer func() { Expect(tx.Close()).To(Succeed()) }()
+			k, found := MustSucceed2(
+				itemIndex.Key(ctx, tx, uniqueSibling{Parent: "a", Name: "pt"}),
+			)
+			Expect(found).To(BeTrue())
+			Expect(k).To(BeEquivalentTo(1))
+			_, found = MustSucceed2(itemIndex.Key(ctx, tx, uniqueSibling{Name: "a"}))
+			Expect(found).To(BeFalse())
+		})
+
+		It("Should see a value that the transaction staged", func(ctx SpecContext) {
+			tx := db.OpenTx()
+			defer func() { Expect(tx.Close()).To(Succeed()) }()
+			Expect(
+				createItem(ctx, tx, uniqueItem{Key: 2, Name: "staged"}),
+			).To(Succeed())
+			k, found := MustSucceed2(
+				itemIndex.Key(ctx, tx, uniqueSibling{Name: "staged"}),
+			)
+			Expect(found).To(BeTrue())
+			Expect(k).To(BeEquivalentTo(2))
+		})
+
+		It("Should allocate nothing for a value that no entry holds", func(
+			ctx SpecContext,
+		) {
+			tx := db.OpenTx()
+			defer func() { Expect(tx.Close()).To(Succeed()) }()
+			missing := uniqueSibling{Name: "missing"}
+			var (
+				found bool
+				err   error
+			)
+			allocs := testing.AllocsPerRun(100, func() {
+				_, found, err = itemIndex.Key(ctx, tx, missing)
+			})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(found).To(BeFalse())
+			Expect(allocs).To(BeZero())
 		})
 	})
 

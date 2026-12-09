@@ -7,13 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
+#include <string>
+#include <vector>
+
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/labjack/device/mock.h"
+#include "driver/labjack/testutil.h"
 #include "driver/labjack/write_task.h"
 
 namespace driver::labjack {
@@ -44,25 +50,21 @@ protected:
         .is_virtual = true
     };
 
+    /// @brief the serial number of the device of the parsed config.
+    std::string serial;
+
     void parse_config() {
         auto client = std::make_shared<synnax::Synnax>(new_test_client());
         auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-        auto dev = synnax::device::Device{
-            .key = make_unique_channel_name("labjack"),
-            .rack = rack.key,
-            .location = "dev1",
-            .make = "labjack",
-            .model = "T7",
-            .name = "my_device",
-        };
-        ASSERT_NIL(client->devices.create(dev));
+        const auto dev = create_task_device(*client, rack.key);
+        this->serial = std::to_string(dev.serial);
         ASSERT_NIL(client->channels.create(state_idx_ch));
         state_ch.index = state_idx_ch.key;
         ASSERT_NIL(client->channels.create(state_ch));
         ASSERT_NIL(client->channels.create(cmd_ch));
 
         const x::json::json j{
-            {"device", dev.key},
+            {"device", dev.key.to_string()},
             {"state_rate", 10},
             {"data_saving_disabled", false},
             {"channels",
@@ -82,6 +84,19 @@ protected:
     }
 };
 
+/// @brief it should give each output its command channel, the name of the channel, a
+/// float64 data type, and its state channel.
+TEST_F(SinkClaimTest, testOutputsNameTheirCommandChannels) {
+    parse_config();
+    const auto outs = cfg->output_channels();
+    ASSERT_EQ(outs.size(), 1);
+    EXPECT_EQ(outs[0].command, cmd_ch.key);
+    EXPECT_EQ(outs[0].name, cmd_ch.name);
+    EXPECT_EQ(outs[0].data_type, x::telem::FLOAT64_T);
+    ASSERT_TRUE(outs[0].state.has_value());
+    EXPECT_EQ(outs[0].state.value().key, state_ch.key);
+}
+
 /// @brief it should claim the device on start and release it on stop, so a device
 /// that disconnects and returns between runs gets a fresh handle on the next start.
 TEST_F(SinkClaimTest, testSinkClaimsDeviceOnStart) {
@@ -91,6 +106,7 @@ TEST_F(SinkClaimTest, testSinkClaimsDeviceOnStart) {
     EXPECT_EQ(devs->dev.use_count(), 1);
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
     EXPECT_EQ(devs->acquire_call_count, 1);
+    EXPECT_EQ(devs->acquired, std::vector{this->serial});
     EXPECT_EQ(devs->dev.use_count(), 2);
     ASSERT_NIL(sink.stop());
     EXPECT_EQ(devs->dev.use_count(), 1);
@@ -159,5 +175,51 @@ TEST_F(SinkClaimTest, testSinkWritesStateAfterReconnect) {
     EXPECT_EQ(mock->name_write_calls[2].at("DAC0"), 3);
     EXPECT_EQ(mock->name_write_calls[3].at("DAC0"), 5);
     ASSERT_NIL(sink.stop());
+}
+
+/// @brief it should refuse a write task config that names no device.
+TEST(WriteTaskConfigTest, testRefusesConfigWithoutDevice) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const x::json::json j{
+        {"state_rate", 10},
+        {"data_saving_disabled", false},
+        {"channels",
+         x::json::json::array(
+             {{{"type", "analog"},
+               {"key", "dac0"},
+               {"port", "DAC0"},
+               {"disabled", false},
+               {"cmd_channel", 1},
+               {"state_channel", 2}}}
+         )}
+    };
+    auto p = x::json::Parser(j);
+    WriteTaskConfig cfg(client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    ASSERT_NE(p.error().message().find("device"), std::string::npos);
+}
+
+/// @brief it should fail to parse a config whose device key is not a UUID.
+TEST(WriteTaskConfigTest, testRejectsDeviceKeyThatIsNotAUUID) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto p = x::json::Parser(
+        x::json::json{
+            {"device", "not-a-uuid"},
+            {"state_rate", 10},
+            {"channels",
+             x::json::json::array(
+                 {{{"type", "analog"},
+                   {"port", "DAC0"},
+                   {"cmd_channel", 1},
+                   {"state_channel", 2}}}
+             )}
+        }
+    );
+    WriteTaskConfig cfg(client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errs = p.error_json()["errors"];
+    EXPECT_TRUE(std::ranges::any_of(errs, [](const auto &e) {
+        return e["path"] == "device";
+    })) << errs.dump();
 }
 }

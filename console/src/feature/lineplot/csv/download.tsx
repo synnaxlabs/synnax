@@ -18,7 +18,6 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { LinePlot, Synnax } from "@synnaxlabs/pluto";
 import { resolveWindow, TimeRange, TimeStamp, unique } from "@synnaxlabs/x";
 
-import { FLAGS } from "@/flags";
 import { Framer } from "@/platform/framer";
 import { Session } from "@/session";
 
@@ -100,14 +99,13 @@ export const useDownloadPlot = (key: string): (() => void) => {
       }));
       const live = windows.some((w) => w.variant === "dynamic");
       const end = live ? await readEdge(client, channelsOf(lines)) : TimeStamp.now();
-      const timeRanges =
-        !FLAGS.breaks || breaksHidden
-          ? [TimeRange.merge(...windows.map((w) => resolveWindow(w, end)))]
-          : LinePlot.shownSpans(windows, {
-              now: TimeStamp.now(),
-              newest: end,
-              open: openBreaks,
-            });
+      const timeRanges = breaksHidden
+        ? [TimeRange.merge(...windows.map((w) => resolveWindow(w, end)))]
+        : LinePlot.shownSpans(windows, {
+            now: TimeStamp.now(),
+            newest: end,
+            open: openBreaks,
+          });
       downloadAsCSV({ timeRanges, lines, name });
     }, "Failed to download plot as CSV");
 };

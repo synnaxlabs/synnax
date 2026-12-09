@@ -12,7 +12,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { Custom } from "@/schematic/node/common/custom";
 import svg from "@/schematic/node/valves/ElectricRegulatorMotorized.svg?raw";
 
-export const SYMBOL: schematic.symbol.Spec = Custom.createBuiltIn({
+export const SYMBOL: schematic.symbol.Spec = Custom.createBuiltin({
   svg,
   handles: [
     { key: "2", position: { x: 0.356321, y: 0.1372549 }, orientation: "left" },

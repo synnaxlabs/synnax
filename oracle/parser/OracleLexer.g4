@@ -58,6 +58,9 @@ DURATION_LIT : '-'? ([0-9]+ ('.' [0-9]+)? DURATION_UNIT)+ ;
 
 fragment DURATION_UNIT : 'ns' | 'us' | 'ms' | 's' | 'm' | 'h' ;
 
+// Rate literal: a number and a frequency unit, such as 25Hz, 0.2Hz, or 1kHz.
+RATE_LIT : [0-9]+ ('.' [0-9]+)? ('Hz' | 'kHz' | 'MHz') ;
+
 // Float must come before INT to properly match decimal numbers
 FLOAT_LIT   : '-'? [0-9]+ '.' [0-9]+ ;
 

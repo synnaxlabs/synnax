@@ -173,3 +173,50 @@ var _ = Describe("Free key counter", func() {
 		Expect(create()).To(BeNumerically(">", first))
 	})
 })
+
+var _ = Describe("Reserve", Ordered, func() {
+	var (
+		n    testutil.Node
+		host node.Key
+	)
+	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		n = testutil.NewNode(ctx)
+		host = n.Identity.HostKey
+	})
+	allocate := func(ctx SpecContext, ch channel.Channel) channel.Key {
+		GinkgoHelper()
+		return MustSucceed(n.Channel.Allocate(ctx, []channel.Channel{ch}))[0].Key()
+	}
+	leased := channel.Channel{Name: "leased", DataType: telem.TimestampT, IsIndex: true}
+	free := channel.Channel{
+		Name:        "free",
+		DataType:    telem.Float32T,
+		Leaseholder: node.KeyFree,
+		Virtual:     true,
+	}
+
+	It("Should allocate past the highest reserved key of the host", func(
+		ctx SpecContext,
+	) {
+		last := allocate(ctx, leased).LocalKey()
+		Expect(n.Channel.Reserve(ctx, channel.Keys{
+			channel.NewKey(host, last+5),
+			channel.NewKey(host, last+3),
+		})).To(Succeed())
+		Expect(allocate(ctx, leased).LocalKey()).To(Equal(last + 6))
+	})
+
+	It("Should not lower the counter, and raise nothing for a free key or a key of "+
+		"another node", func(ctx SpecContext) {
+		last := allocate(ctx, leased).LocalKey()
+		lastFree := allocate(ctx, free).LocalKey()
+		Expect(n.Channel.Reserve(ctx, channel.Keys{
+			channel.NewKey(host, 1),
+			channel.NewKey(host+1, last+50),
+			channel.NewKey(node.KeyFree, lastFree+50),
+		})).To(Succeed())
+		Expect(allocate(ctx, leased).LocalKey()).To(Equal(last + 1))
+		Expect(allocate(ctx, free).LocalKey()).To(Equal(lastFree + 1))
+	})
+})

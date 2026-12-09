@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the version 0 format of the TLS settings, which is the current
+// format. The stored formats of other services embed it.
 package v0
 
 import (

@@ -14,7 +14,10 @@ proto_library(
     name = "icd_proto",
     srcs = ["pb/icd.proto"],
     visibility = ["//visibility:public"],
-    deps = ["//x/go/payload:payload_proto"],
+    deps = [
+        "//core/pkg/service/resource:resource_proto",
+        "//x/go/payload:payload_proto",
+    ],
 )
 
 cpp_grpc_library(
@@ -22,7 +25,10 @@ cpp_grpc_library(
     output_mode = "NO_PREFIX",
     protos = [":icd_proto"],
     visibility = ["//visibility:public"],
-    deps = ["//x/go/payload:payload_grpc"],
+    deps = [
+        "//core/pkg/service/resource:resource_grpc",
+        "//x/go/payload:payload_grpc",
+    ],
 )
 
 filegroup(
@@ -44,10 +50,4 @@ filegroup(
         "//driver/codec:__pkg__",
         "//x/cpp/json:__pkg__",
     ],
-)
-
-filegroup(
-    name = "task_fixtures",
-    srcs = glob(["testdata/task/**/*.json"]),
-    visibility = ["//driver/icd:__pkg__"],
 )

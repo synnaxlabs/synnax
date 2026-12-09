@@ -33,7 +33,9 @@ describe("Kafka cluster queries", async () => {
       },
     );
     await waitFor(() => expect(result.current.data?.key).toBe(cluster.key));
-    expect(result.current.data?.status).toBeDefined();
+    expect(result.current.data?.status?.owner).toEqual(
+      kafka.cluster.resourceID(cluster.key),
+    );
   });
 
   it("should rename the cluster and keep its other fields", async () => {

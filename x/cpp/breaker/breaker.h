@@ -207,14 +207,13 @@ public:
     /// @brief waits for the given time duration. If the breaker stopped before the
     /// specified time, the method will return immediately to ensure graceful exit of
     /// objects using the breaker.
-    /// @note that this implementation is not performance efficient as it relies on a
-    /// condition variable to wake up the thread. It is recommended for longer sleeps
-    /// where the breaker may need to be interrupted for shut down.
+    /// @note this implementation is not efficient, as it relies on a condition
+    /// variable to wake up the thread. Use it for longer sleeps that a shutdown may
+    /// need to interrupt.
     /// @param time the time to wait for in nanoseconds.
     void wait_for(const std::chrono::nanoseconds &time) {
-        if (!this->running()) return;
         std::unique_lock lock(this->mu);
-        this->shutdown_cv.wait_for(lock, time);
+        this->shutdown_cv.wait_for(lock, time, [this] { return !this->running(); });
     }
 
     /// @brief starts the breaker, using it as a signaling mechanism for a thread to

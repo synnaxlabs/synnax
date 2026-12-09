@@ -176,6 +176,7 @@
   "devDependencies": {
     "@arethetypeswrong/cli": "catalog:",
     "@prettier/plugin-xml": "catalog:",
+    "es-check": "catalog:",
     "knip": "catalog:",
     "prettier": "catalog:",
     "prettier-plugin-astro": "catalog:",
@@ -192,7 +193,7 @@
     },
     "runtime": {
       "name": "node",
-      "version": "^26.13.1",
+      "version": "26.14.0",
       "onFail": "download"
     }
   }

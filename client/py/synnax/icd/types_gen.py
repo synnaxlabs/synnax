@@ -16,9 +16,9 @@ from uuid import UUID, uuid4
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from synnax import channel as channel_, enumeration as enumeration_
+from synnax import channel as channel_, enumeration as enumeration_, resource
 from synnax.resource import ID
-from x import filter, payload as payload_, telem, validate
+from x import filter, json, payload as payload_, telem, validate
 from x.codec import Bytes
 
 CHECKSUM_ALGORITHM_CRC16_CCITT_FALSE: Literal["crc16_ccitt_false"] = "crc16_ccitt_false"
@@ -89,21 +89,6 @@ class Checksum(BaseModel):
     byte_order: ByteOrder = "little_endian"
 
 
-class Poll(BaseModel):
-    """Is a query that a read task sends at a fixed rate.
-
-    Attributes:
-        query: Is the request that the device must receive before it answers. The task
-            frames it with the framing of the ICD.
-        rate: Is how often the task sends the query, in Hertz.
-    """
-
-    query: Bytes = Field(min_length=1)
-    rate: telem.Rate = Field(
-        default=telem.Rate(1), gt=0, le=1000000000, allow_inf_nan=False
-    )
-
-
 class Word(BaseModel):
     """Maps one device word to one entry of an enumeration.
 
@@ -116,11 +101,36 @@ class Word(BaseModel):
     entry: str
 
 
+class Sample(BaseModel):
+    """Is a document that a sample read, as a person reads it.
+
+    Attributes:
+        format: Is the format of the whole document.
+        payload: Is the start of the document, from at most 16 KiB: text when the format
+            is json or text, and hex digits otherwise.
+        truncated: Is true when the Core cut the document at the sample limit.
+    """
+
+    format: payload_.Format
+    payload: str
+    truncated: bool
+
+
+class ShapesRequest(BaseModel):
+    """Asks for the shapes of documents that a client read from a device.
+
+    Attributes:
+        documents: Are the documents, such as the bodies of responses, in order.
+    """
+
+    documents: list[Bytes] = Field(default_factory=list)
+
+
 class Order(BaseModel):
     """Is a sort of icds.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -132,7 +142,7 @@ class ConstantTimestampDefault(BaseModel):
     """Is one fixed timestamp."""
 
     type: Literal["constant"] = "constant"
-    value: telem.TimeStamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    value: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
 
 
 class NowTimestampDefault(BaseModel):
@@ -207,7 +217,7 @@ class TimestampWriteValue(BaseModel):
     """Is a fixed timestamp."""
 
     type: Literal["timestamp"] = "timestamp"
-    value: telem.TimeStamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    value: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
 
 
 class JSONWriteValue(BaseModel):
@@ -484,6 +494,18 @@ class States(BaseModel):
     )
 
 
+class ShapesResponse(BaseModel):
+    """Holds the documents of a request and the shapes of its JSON documents.
+
+    Attributes:
+        samples: Are the documents as a person reads them, in the order of the request.
+        shapes: Are the shapes of the JSON documents.
+    """
+
+    samples: list[Sample] = Field(default_factory=list)
+    shapes: list[json.Shape] = Field(default_factory=list)
+
+
 class CANIdentifier(BaseModel):
     """Matches a CAN frame by arbitration identifier."""
 
@@ -516,9 +538,10 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the icds to retrieve. An absent where selects all of them.
         search_term: Keeps the icds that match the term, closest match first.
-        order: Sorts the icds. An absent order sorts them by key.
+        order: Sorts the icds. An absent order returns them in no set order.
         after: Starts the icds strictly past this position in their order.
         limit: Is the most icds to return.
+        include_uses: Includes the uses of each record.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -528,6 +551,7 @@ class RetrieveRequest(BaseModel):
     order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
+    include_uses: bool = False
 
 
 class TextBaseField(BaseField):
@@ -756,30 +780,6 @@ BinaryField = Annotated[
 ]
 
 
-class ReadEntry(BaseModel):
-    """Reads the messages of one device on a serial port or a socket.
-
-    Attributes:
-        key: Uniquely identifies the entry within the task.
-        disabled: Is true when the entry is excluded from the task.
-        icd: Is the key of the ICD that holds the messages of the entry.
-        messages: Are the messages the device sends. Each frame is read as the message
-            whose match rule it meets.
-        poll: Is the query that asks the device to send. Absent when the device sends on
-            its own.
-    """
-
-    key: str = Field(default_factory=lambda: str(uuid4()))
-    disabled: bool = False
-    icd: Key
-    messages: list[ReadMessage] = Field(default_factory=list)
-    poll: Poll | None = None
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
-
-
 class WriteMessage(BaseModel):
     """Sends one message of an ICD.
 
@@ -826,21 +826,6 @@ Payload = Annotated[
 ]
 
 
-class WriteTarget(BaseModel):
-    """Sends one message to one device on a serial port or a socket.
-
-    Attributes:
-        icd: Is the key of the ICD that holds the message.
-        message: Is the message the target sends.
-        period: Is how often the target sends the message, with the last command of each
-            bound channel. Absent when the target sends one message for each command.
-    """
-
-    icd: Key
-    message: WriteMessage
-    period: telem.TimeSpan | None = Field(default=None, gt=0, le=9223372036854775807)
-
-
 class Message(BaseModel):
     """Is the layout of one message a system sends or receives.
 
@@ -870,12 +855,15 @@ class ICD(BaseModel):
         messages: Are the messages the ICD holds.
         framing: Is how a byte stream splits into the ICD's messages, or absent when
             each message arrives whole.
+        uses: Are the tasks that use the ICD and that the caller can read, filled only
+            when a retrieve request asks for them.
     """
 
     key: Key = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
     messages: list[Message] = Field(default_factory=list)
     framing: Framing | None = None
+    uses: list[resource.ID] | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -887,9 +875,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         icds: Are the icds the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     icds: list[ICD] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

@@ -11,6 +11,9 @@ package v1_test
 
 import (
 	"context"
+	"math/rand/v2"
+	"strings"
+	"unicode/utf8"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -21,6 +24,7 @@ import (
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"golang.org/x/text/unicode/norm"
 )
 
 var _ = Describe("NameRuleMigration", func() {
@@ -60,7 +64,7 @@ var _ = Describe("NameRuleMigration", func() {
 	}
 	staged := func() map[string]string {
 		GinkgoHelper()
-		renames := MustSucceed(resource.StagedRenames(db))
+		renames := MustSucceed(v1.StagedRenames(db))
 		from := make(map[string]string, len(renames))
 		for _, r := range renames {
 			Expect(r.ID.Type).To(Equal(resource.TypeChannel))
@@ -78,6 +82,7 @@ var _ = Describe("NameRuleMigration", func() {
 		},
 		Entry("a separator", "stand.pt", "stand_pt"),
 		Entry("each invalid byte", "pt\xff\xfe", "pt\uFFFD\uFFFD"),
+		Entry("a separator in a name not in NFC", "e\u0301.x", "\u00E9_x"),
 	)
 
 	DescribeTable("Should keep a name that breaks the rule but not a path",
@@ -89,6 +94,7 @@ var _ = Describe("NameRuleMigration", func() {
 		Entry("a control character", "pt\x00a"),
 		Entry("a zero-width space", "pt\u200B01"),
 		Entry("a no-break space", "pt\u00A001"),
+		Entry("spaces only", "   "),
 	)
 
 	It("Should write a kept name in NFC with no staged rename", func(ctx SpecContext) {
@@ -105,14 +111,14 @@ var _ = Describe("NameRuleMigration", func() {
 	It("Should keep each legal name, built-ins and repeats in other groups included",
 		func(ctx SpecContext) {
 			a, b := uuid.New(), uuid.New()
-			builtIn := channel(3, "sy_node_1_metrics", nil)
-			builtIn.Internal = true
+			builtin := channel(3, "sy_node_1_metrics", nil)
+			builtin.Internal = true
 			names := migrate(
 				ctx,
 				channel(1, "Stand A-01", nil),
 				channel(2, "pressure", &a),
 				channel(4, "pressure", &b),
-				builtIn,
+				builtin,
 			)
 			Expect(names).To(Equal(map[v1.LocalKey]string{
 				1: "Stand A-01",
@@ -154,18 +160,18 @@ var _ = Describe("NameRuleMigration", func() {
 
 	It("Should move a channel that holds the name of a built-in in its group, even "+
 		"with a lower key", func(ctx SpecContext) {
-		builtIn := channel(9, "sy_node_1_metrics", nil)
-		builtIn.Internal = true
-		names := migrate(ctx, channel(1, "sy_node_1_metrics", nil), builtIn)
+		builtin := channel(9, "sy_node_1_metrics", nil)
+		builtin.Internal = true
+		names := migrate(ctx, channel(1, "sy_node_1_metrics", nil), builtin)
 		Expect(names[9]).To(Equal("sy_node_1_metrics"))
 		Expect(names[1]).To(Equal("sy_node_1_metrics_2"))
 	})
 
 	It("Should keep the name of a built-in, even one that breaks the rule",
 		func(ctx SpecContext) {
-			builtIn := channel(9, "sy.metrics", nil)
-			builtIn.Internal = true
-			names := migrate(ctx, channel(1, "sy.metrics", nil), builtIn)
+			builtin := channel(9, "sy.metrics", nil)
+			builtin.Internal = true
+			names := migrate(ctx, channel(1, "sy.metrics", nil), builtin)
 			Expect(names[9]).To(Equal("sy.metrics"))
 			Expect(names[1]).To(Equal("sy_metrics"))
 		})
@@ -198,4 +204,41 @@ var _ = Describe("NameRuleMigration", func() {
 			3: "a_b",
 		}))
 	})
+
+	It("Should leave only names that a path can hold, which a second pass keeps",
+		func(ctx SpecContext) {
+			pool := []rune{'a', 'Z', '.', ' ', '\u0301', '\u200B', '\u00A0', '\uFFFD'}
+			rng := rand.New(rand.NewPCG(1, 2))
+			channels := make([]v1.Channel, 2_000)
+			for i := range channels {
+				var b strings.Builder
+				for range rng.IntN(40) {
+					b.WriteRune(pool[rng.IntN(len(pool))])
+				}
+				if rng.IntN(10) == 0 {
+					b.WriteByte(0xff)
+				}
+				channels[i] = channel(v1.LocalKey(i+1), b.String(), nil)
+			}
+			names := migrate(ctx, channels...)
+			for _, name := range names {
+				Expect(name).ToNot(BeEmpty())
+				Expect(name).ToNot(ContainSubstring("."))
+				Expect(utf8.ValidString(name)).To(BeTrue(), "%q", name)
+				Expect(norm.NFC.IsNormalString(name)).To(BeTrue(), "%q", name)
+			}
+			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:         db,
+				Namespace:  "second_pass",
+				Migrations: []gorp.Migration{v1.NameRuleMigration},
+			})).To(Succeed())
+			var stored []v1.Channel
+			Expect(gorp.NewRetrieve[v1.Key, v1.Channel]().
+				Entries(&stored).
+				Exec(ctx, db)).To(Succeed())
+			Expect(stored).To(HaveLen(len(names)))
+			for _, c := range stored {
+				Expect(c.Name).To(Equal(names[c.LocalKey]))
+			}
+		})
 })

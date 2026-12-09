@@ -23,7 +23,6 @@ func LevenshteinDistance(a, b string) int {
 	prev := make([]int, len(b)+1)
 	curr := make([]int, len(b)+1)
 
-	// Initialize the first row
 	for j := range prev {
 		prev[j] = j
 	}
@@ -35,14 +34,12 @@ func LevenshteinDistance(a, b string) int {
 			if a[i-1] == b[j-1] {
 				cost = 0
 			}
-			// Minimum of deletion, insertion, or substitution
 			curr[j] = min(
 				prev[j]+1,      // deletion
 				curr[j-1]+1,    // insertion
 				prev[j-1]+cost, // substitution
 			)
 		}
-		// Swap rows
 		prev, curr = curr, prev
 	}
 

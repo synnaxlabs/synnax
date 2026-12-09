@@ -15,7 +15,7 @@ def split_csv(value: str) -> list[str]:
     return [s.strip().lower() for s in value.split(",") if s.strip()]
 
 
-def _any_match(patterns: list[str] | None, name: str) -> bool:
+def any_match(patterns: list[str] | None, name: str) -> bool:
     """True if any pattern is a substring of name (case-insensitive)."""
     if patterns is None:
         return False
@@ -30,29 +30,22 @@ class TargetFilter:
     file_filter: list[str] | None = None
     sequence_filter: str | None = None
     case_filter: list[str] | None = None
+    flag_filter: list[str] | None = None
+    """The patterns of -f. A test must match them and case_filter."""
     exclude: list[str] | None = None
 
     @property
-    def is_empty(self) -> bool:
-        return (
-            not self.file_filter
-            and self.sequence_filter is None
-            and self.case_filter is None
-            and self.exclude is None
-        )
+    def case_filters(self) -> list[list[str]]:
+        """The case filters that a test must match each of."""
+        return [f for f in (self.case_filter, self.flag_filter) if f is not None]
 
     def matches_sequence(self, seq_name: str) -> bool:
         if self.sequence_filter is None:
             return True
         return self.sequence_filter.lower() in seq_name.lower()
 
-    def matches_case(self, case_path: str) -> bool:
-        if self.case_filter is None:
-            return True
-        return _any_match(self.case_filter, case_path)
-
     def excluded(self, name: str) -> bool:
-        return _any_match(self.exclude, name)
+        return any_match(self.exclude, name)
 
 
 def parse_target(target: str) -> TargetFilter:

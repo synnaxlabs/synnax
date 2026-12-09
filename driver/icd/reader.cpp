@@ -81,6 +81,16 @@ bool has_read_default(const Field &f) {
     );
 }
 
+/// @brief returns the error text of a read of msg that reads no fields. It says whether
+/// msg has no fields or the read reads none of them. of names the ICD of msg, or is
+/// empty.
+std::string unbound(const synnax::icd::Message &msg, const std::string &of) {
+    const auto quoted = "message \"" + msg.name + "\"" + of;
+    if (std::visit([](const auto &p) { return p.fields.empty(); }, msg.payload))
+        return quoted + " has no fields";
+    return "the task reads no fields of " + quoted;
+}
+
 /// @brief returns the name of the field of payload with key, or key when payload has no
 /// such field.
 template<typename Payload>
@@ -277,8 +287,7 @@ std::pair<Reader, x::errors::Error> Reader::create(
                     Reader{},
                     x::errors::Error(
                         driver::errors::CONFIGURATION_ERROR,
-                        "message " + rm.message.to_string() +
-                            " does not exist in ICD " + ic.name
+                        "the ICD " + ic.name + " does not have the message"
                     ),
                 };
             const auto name = several ? msg->name + " of ICD " + ic.name : msg->name;
@@ -309,7 +318,7 @@ std::pair<Reader, x::errors::Error> Reader::create(
                     Reader{},
                     x::errors::Error(
                         driver::errors::CONFIGURATION_ERROR,
-                        "message " + name + " binds no fields"
+                        unbound(*msg, several ? " of ICD " + ic.name : "")
                     ),
                 };
             Message m;
@@ -419,7 +428,42 @@ std::pair<std::optional<std::size_t>, x::errors::Error> Reader::read(
     );
     this->failed.clear();
     if (err || !i.has_value()) return {i, err};
-    const auto msg = *i;
+    this->add(*i, received, fr, cap, nan_filled);
+    return {i, x::errors::NIL};
+}
+
+std::pair<std::optional<std::size_t>, x::errors::Error> Reader::read(
+    const std::uint32_t id,
+    const bool extended,
+    const std::span<const std::uint8_t> payload,
+    const x::telem::TimeStamp received,
+    x::telem::Frame &fr,
+    const std::size_t cap,
+    const bool nan_filled
+) {
+    this->failed.clear();
+    auto *binary = std::get_if<codec::Binary>(&this->decoder);
+    if (binary == nullptr)
+        return {
+            std::nullopt,
+            x::errors::Error(
+                x::errors::VALIDATION,
+                "a CAN frame cannot match a message that is not binary"
+            ),
+        };
+    const auto [i, err] = binary->decode(id, extended, payload);
+    if (err || !i.has_value()) return {i, err};
+    this->add(*i, received, fr, cap, nan_filled);
+    return {i, x::errors::NIL};
+}
+
+void Reader::add(
+    const std::size_t msg,
+    const x::telem::TimeStamp received,
+    x::telem::Frame &fr,
+    const std::size_t cap,
+    const bool nan_filled
+) {
     auto &m = this->messages[msg];
     const auto &samples = std::visit(
         [msg](const auto &d) -> const std::vector<x::telem::Series> & {
@@ -467,6 +511,5 @@ std::pair<std::optional<std::size_t>, x::errors::Error> Reader::read(
         else if (!samples[k].empty())
             series(fr, m.channels[k], dt, cap, m.positions[k]).write(samples[k]);
     }
-    return {msg, x::errors::NIL};
 }
 }

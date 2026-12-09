@@ -21,7 +21,7 @@ import {
 } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import type { channel } from "@/channel";
+import { channel } from "@/channel";
 import { NotFoundError, UnexpectedError, ValidationError } from "@/errors";
 
 type ColumnType = "key" | "name" | null;
@@ -145,8 +145,7 @@ export class Frame {
         this.series = series;
       } else
         Object.entries(columnsOrData).forEach(([k, v]) => {
-          const key = parseInt(k, 10);
-          const col = isNaN(key) ? k : key;
+          const col = channel.lookupOf(k);
           array.toArray(v).forEach((s) => this.push(col, s));
         });
       return;
@@ -227,9 +226,8 @@ export class Frame {
   }
 
   /**
-   * @returns true if the frame is vertical. Vertical frames are strongly aligned and
-   * have on or more channels, but ONLY a single array per channel. Synnax requires
-   * that all frames written to the database are vertical.
+   * @returns true if the frame is vertical: it holds one series per channel. Synnax
+   * requires that all frames written to the database are vertical.
    */
   get isVertical(): boolean {
     return this.uniqueColumns.length === this.columns.length;
@@ -254,10 +252,8 @@ export class Frame {
   }
 
   /**
-   * @returns true if the frame is weakly aligned. A frame is weakly aligned if it meets
-   * the time range occupied by all series of a particular channel is the same for all
-   * channels in the frame. This means that the series for a particular channel can have
-   * gaps between them.
+   * @returns true if the frame is weakly aligned: the series of each channel span the
+   * same time range. The series of a channel can have gaps between them.
    */
   get isWeaklyAligned(): boolean {
     if (this.columns.length <= 1) return true;
@@ -414,7 +410,8 @@ export class Frame {
 
   /**
    * @returns a new frame containing the mapped output of the provided function.
-   * @param fn - a function that takes a channel key and series and returns a boolean.
+   * @param fn - a function that takes a channel key, series, and index, and returns a
+   * new key and series.
    */
   map(
     fn: (

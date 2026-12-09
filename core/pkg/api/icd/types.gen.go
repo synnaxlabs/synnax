@@ -15,8 +15,56 @@ import (
 	"strconv"
 
 	serviceicd "github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/x/json"
+	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// Sample is a document that a sample read, as a person reads it.
+type Sample struct {
+	// Format is the format of the whole document.
+	Format payload.Format `json:"format" msgpack:"format"`
+	// Payload is the start of the document, from at most 16 KiB: text when the format
+	// is json or text, and hex digits otherwise.
+	Payload string `json:"payload" msgpack:"payload"`
+	// Truncated is true when the Core cut the document at the sample limit.
+	Truncated bool `json:"truncated" msgpack:"truncated"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s Sample) Validate() error {
+	v := validate.New("Sample")
+	v.Ternaryf("format", !s.Format.IsValid(), "invalid format: %v", s.Format)
+	return v.Error()
+}
+
+// ShapesRequest asks for the shapes of documents that a client read from a device.
+type ShapesRequest struct {
+	// Documents are the documents, such as the bodies of responses, in order.
+	Documents [][]byte `json:"documents" msgpack:"documents"`
+}
+
+// ShapesResponse holds the documents of a request and the shapes of its JSON documents.
+type ShapesResponse struct {
+	// Samples are the documents as a person reads them, in the order of the request.
+	Samples []Sample `json:"samples" msgpack:"samples"`
+	// Shapes are the shapes of the JSON documents.
+	Shapes []json.Shape `json:"shapes" msgpack:"shapes"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s ShapesResponse) Validate() error {
+	v := validate.New("ShapesResponse")
+	for i := range s.Samples {
+		v.Exec(func() error { return validate.PathedError(s.Samples[i].Validate(), "samples", strconv.Itoa(i)) })
+	}
+	for i := range s.Shapes {
+		v.Exec(func() error { return validate.PathedError(s.Shapes[i].Validate(), "shapes", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
 
 // Cursor is a position in an order of icds: the sort value and the key of a icd.
 type Cursor struct {
@@ -45,7 +93,7 @@ func (o OrderField) IsValid() bool {
 
 // Order is a sort of icds.
 type Order struct {
-	// Field is the field to sort by. Records with equal values sort by key.
+	// Field is the field to sort by. Records with equal values sort in storage order.
 	Field OrderField `json:"field" msgpack:"field"`
 	// Descending sorts from the greatest value to the least.
 	Descending bool `json:"descending" msgpack:"descending"`
@@ -65,12 +113,14 @@ type RetrieveRequest struct {
 	Where *serviceicd.Where `json:"where,omitzero" msgpack:"where,omitempty"`
 	// SearchTerm keeps the icds that match the term, closest match first.
 	SearchTerm string `json:"search_term" msgpack:"search_term"`
-	// Order sorts the icds. An absent order sorts them by key.
+	// Order sorts the icds. An absent order returns them in no set order.
 	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
 	// After starts the icds strictly past this position in their order.
 	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
 	// Limit is the most icds to return.
 	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	// IncludeUses includes the uses of each record.
+	IncludeUses bool `json:"include_uses" msgpack:"include_uses"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -87,6 +137,9 @@ func (r RetrieveRequest) Validate() error {
 type RetrieveResponse struct {
 	// ICDs are the icds the request selects.
 	ICDs []serviceicd.ICD `json:"icds" msgpack:"icds"`
+	// Seq is the number of the last commit that the retrieve reads. The response holds
+	// each action batch with a seq at or below it.
+	Seq uint64 `json:"seq" msgpack:"seq"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

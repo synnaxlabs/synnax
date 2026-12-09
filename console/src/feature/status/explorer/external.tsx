@@ -15,6 +15,7 @@ import { View } from "@/platform/view";
 export const TAB_TYPE = "status_explorer";
 
 export const TAB: Panel.Tab = {
+  title: "Statuses",
   Content: Panel.lazyComponent(
     () => import("@/feature/status/explorer/Explorer"),
     "Explorer",

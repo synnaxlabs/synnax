@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package codec encodes and decodes telemetry frames in a compact binary format. The
+// gRPC and WebSocket transports use it to move frames between the Core and its clients.
 package codec
 
 import (
@@ -162,6 +164,9 @@ type Codec struct {
 		// staged holds the states that Stage resolved and Apply has not taken, oldest
 		// first. pendingMu guards it.
 		staged []*state
+		// applied is the number of stages that Apply took. Only the caller of Apply
+		// touches it, so Apply reads it with no lock.
+		applied int
 		// seqNum corresponds to the most recent update in states. This is incremented
 		// and communicated each time a state is added.
 		seqNum uint32
@@ -276,11 +281,15 @@ func (c *Codec) Update(ctx context.Context, keys []channel.Key) error {
 
 // Stage resolves the state of keys as Update does, and holds it until Apply takes it,
 // so a stream can swap its state when its relay applies the request. States apply in
-// the order of their stages.
+// the order of their stages. Stage takes every request after the open, one with no keys
+// too.
 func (c *Codec) Stage(ctx context.Context, keys []channel.Key) error {
-	s, err := c.resolve(ctx, keys)
-	if err != nil {
-		return err
+	var s *state
+	if len(keys) > 0 {
+		var err error
+		if s, err = c.resolve(ctx, keys); err != nil {
+			return err
+		}
 	}
 	c.mu.pendingMu.Lock()
 	c.mu.staged = append(c.mu.staged, s)
@@ -288,18 +297,32 @@ func (c *Codec) Stage(ctx context.Context, keys []channel.Key) error {
 	return nil
 }
 
-// Apply makes the oldest state that Stage holds the state of the next Encode. It
-// returns an error when Stage holds none.
-func (c *Codec) Apply() error {
+// Apply takes the stages of the requests up to applied, the total of requests since the
+// open, in order. Each stage that names keys becomes the state in turn, so the next
+// Encode uses the last of them. A total at or below that of an earlier call takes
+// nothing. The stage of a request with no keys leaves the state and its sequence number
+// as they are, since clients advance only on a request that names keys. It returns an
+// error when applied passes the stages that Stage made. Apply is not safe for
+// concurrent use with itself, but Stage may run beside it.
+func (c *Codec) Apply(applied int) error {
+	if applied <= c.mu.applied {
+		return nil
+	}
 	c.mu.pendingMu.Lock()
-	if len(c.mu.staged) == 0 {
+	n := applied - c.mu.applied
+	if n > len(c.mu.staged) {
 		c.mu.pendingMu.Unlock()
 		return errors.New("framer codec: a request applied that no stage holds")
 	}
-	s := c.mu.staged[0]
-	c.mu.staged = c.mu.staged[1:]
+	taken := c.mu.staged[:n]
+	c.mu.staged = c.mu.staged[n:]
 	c.mu.pendingMu.Unlock()
-	c.update(s)
+	c.mu.applied = applied
+	for _, s := range taken {
+		if s != nil {
+			c.update(s)
+		}
+	}
 	return nil
 }
 
@@ -350,7 +373,7 @@ func (c *Codec) processUpdates() {
 }
 
 type flags struct {
-	// equalsLens is true when all series in the frame have the same number of samples.
+	// equalLens is true when all series in the frame have the same number of samples.
 	// This lets us consolidate the length of all series into one number.
 	equalLens bool
 	// equalTimeRanges is true when all series in the frame have the same time range.
@@ -362,10 +385,8 @@ type flags struct {
 	// allChannelsPresent is true if all channels for the codec are also present in the
 	// frame. This lets us omit the channel mapping from the frame.
 	allChannelsPresent bool
-	// equalAlignments is true if the alignments for all series are equal.
-	equalAlignments bool
-	// zeroAlignments is true if all alignments are zero
-	zeroAlignments bool
+	equalAlignments    bool
+	zeroAlignments     bool
 	// multiplesPresent is true when each series carries its alignment multiple after
 	// its alignment. It is set only when a series has a multiple above one.
 	multiplesPresent bool

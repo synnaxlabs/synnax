@@ -192,7 +192,12 @@ func (fo *encoderFileOutput) addUnionCodec(
 	uform resolution.UnionForm,
 	b *encoderBuilder,
 ) error {
-	uc, err := buildUnionCodec(e.Type, uform, b)
+	recv := receiverName(e.GoName)
+	uc, err := buildUnionCodec(e.Type, uform, b, recv)
+	for err == nil && b.importsName(recv) {
+		recv += "v"
+		uc, err = buildUnionCodec(e.Type, uform, b, recv)
+	}
 	if err != nil {
 		return errors.Wrapf(err, "failed to generate union codec for %s", e.GoName)
 	}
@@ -224,10 +229,10 @@ func (fo *encoderFileOutput) addStructCodec(
 			})
 		}
 	}
-	recv := receiverName(e.GoName)
 	fields := resolution.UnifiedFields(e.Type, b.table)
 	if len(typeParams) == 0 {
-		if err := b.processFields(fields, recv, recv); err != nil {
+		recv, err := b.processReceiverFields(e.GoName, fields)
+		if err != nil {
 			return errors.Wrapf(err, "failed to generate codec for %s", e.GoName)
 		}
 		if b.needsJSON {
@@ -246,7 +251,8 @@ func (fo *encoderFileOutput) addStructCodec(
 	// Generic type with non-defaulted params: generate method with type assertion +
 	// JSON fallback for type parameter fields.
 	b.hasTypeParams = true
-	if err := b.processFields(fields, recv, recv); err != nil {
+	recv, err := b.processReceiverFields(e.GoName, fields)
+	if err != nil {
 		return errors.Wrapf(err, "failed to generate generic codec for %s", e.GoName)
 	}
 	if b.needsJSON {
@@ -264,13 +270,14 @@ func (fo *encoderFileOutput) addStructCodec(
 	return nil
 }
 
-// reservedNames contains single-letter variable names used in generated method bodies
-// (parameters, loop vars, temporaries) that would conflict with a receiver.
+// reservedNames contains the names that generated method bodies declare or qualify
+// with, which a receiver would shadow.
 var reservedNames = set.New(
-	"w", "r", // method parameters
-	"n", "b", "v", "m", // temporaries
+	"w", "r", "dec", // method parameters
+	"n", "b", "v", "m", "hv", "key", "val", "present", "tag", // temporaries
 	"i", "j", "k", "l", // loop indices
 	"err", "ok", // error/bool variables in method bodies
+	"orc", "json", "errors", "uuid", // packages
 )
 
 // receiverName derives a Go-idiomatic short receiver name from a type name. It takes
@@ -281,7 +288,7 @@ func receiverName(goName string) string {
 	var initials []byte
 	for i, c := range goName {
 		if i == 0 || (c >= 'A' && c <= 'Z') {
-			initials = append(initials, byte(c|0x20)) // lowercase
+			initials = append(initials, byte((c|0x20)&0xff)) // lowercase
 		}
 	}
 	name := string(initials)
@@ -289,6 +296,36 @@ func receiverName(goName string) string {
 		return name + "v"
 	}
 	return name
+}
+
+// processReceiverFields processes fields under a receiver named after goName, and
+// returns the receiver. The receiver gets a "v" suffix while it matches the name of a
+// package the file imports, since it would shadow that package in the body.
+func (b *encoderBuilder) processReceiverFields(
+	goName string,
+	fields []resolution.Field,
+) (string, error) {
+	recv := receiverName(goName)
+	for {
+		if err := b.processFields(fields, recv, recv); err != nil {
+			return "", err
+		}
+		if !b.importsName(recv) {
+			return recv, nil
+		}
+		b.encodeLines, b.decodeLines = nil, nil
+		recv += "v"
+	}
+}
+
+// importsName returns whether the file imports a package under name.
+func (b *encoderBuilder) importsName(name string) bool {
+	for path, alias := range b.imports {
+		if alias == name || (alias == "" && naming.AssumedImportName(path) == name) {
+			return true
+		}
+	}
+	return false
 }
 
 // Template helper for generic type parameter name lists.
@@ -309,14 +346,17 @@ type encoderBuilder struct {
 	parentPath  string
 	imports     map[string]string
 	// aliases forces the alias of each import path it holds.
-	aliases       map[string]string
-	scope         pinScope
-	encodeLines   []string
-	decodeLines   []string
-	needsMath     bool
-	needsJSON     bool
-	usesErr       bool
-	depth         int
+	aliases     map[string]string
+	scope       pinScope
+	encodeLines []string
+	decodeLines []string
+	needsMath   bool
+	needsJSON   bool
+	usesErr     bool
+	depth       int
+	// mapDepth counts the map loops open around the current value, so a nested map's
+	// key and value variables do not shadow the outer ones.
+	mapDepth      int
 	inBlock       int
 	skipNilCheck  bool
 	hasTypeParams bool
@@ -607,13 +647,8 @@ func typeIsRecursive(typ resolution.Type, table *resolution.Table) bool {
 	return false
 }
 
-// buildUnionCodec generates the EncodeOrc/DecodeOrc bodies for a discriminated union
-// wrapper. The encoding is fully binary: a length-prefixed discriminator string
-// followed by the active variant's base and payload structs encoded positionally
-// through their own codecs. The discriminator string keeps stored bytes stable under
-// variant addition and reordering; variant field changes version through frozen codecs
-// like any struct change. indentLines shifts builder-emitted method-body statements one
-// tab deeper so they sit inside a union codec's switch case.
+// indentLines shifts builder-emitted method-body statements one tab deeper so they sit
+// inside a union codec's switch case.
 func indentLines(lines []string) []string {
 	out := make([]string, 0, len(lines))
 	for _, l := range lines {
@@ -624,17 +659,20 @@ func indentLines(lines []string) []string {
 	return out
 }
 
+// buildUnionCodec generates the EncodeOrc/DecodeOrc bodies for a discriminated union
+// wrapper. The encoding is fully binary: a length-prefixed discriminator string
+// followed by the active variant's base and payload structs encoded positionally
+// through their own codecs. The discriminator string keeps stored bytes stable under
+// variant addition and reordering; variant field changes version through frozen codecs
+// like any struct change.
 func buildUnionCodec(
 	entry resolution.Type,
 	form resolution.UnionForm,
 	b *encoderBuilder,
+	recv string,
 ) (concreteCodec, error) {
 	table := b.table
 	goName := naming.GetGoName(entry)
-	recv := receiverName(goName)
-	if recv == "tag" {
-		recv += "v"
-	}
 	b.imports["github.com/synnaxlabs/x/errors"] = ""
 
 	var baseEmbeds []string
@@ -1029,32 +1067,39 @@ func (b *encoderBuilder) processMap(
 	// guard, the map is already known non-nil.
 	known := b.openNilable(ind, getPath)
 
+	key, val := "key", "val"
+	if b.mapDepth > 0 {
+		key = fmt.Sprintf("key%d", b.mapDepth)
+		val = fmt.Sprintf("val%d", b.mapDepth)
+	}
 	b.encodeLines = append(b.encodeLines,
 		ind+fmt.Sprintf("\tw.Uint32(uint32(len(%s)))", getPath),
-		ind+fmt.Sprintf("\tfor key, val := range %s {", getPath),
+		ind+fmt.Sprintf("\tfor %s, %s := range %s {", key, val, getPath),
 	)
 	b.decodeLines = append(b.decodeLines,
 		ind+"\tn, err := r.CollectionLen(); if err != nil { return err }",
 		ind+fmt.Sprintf("\t%s = make(map[%s]%s, n)", setPath, goKeyType, goValType),
 		ind+"\tfor range n {",
-		ind+"\t\tvar key "+goKeyType,
-		ind+"\t\tvar val "+goValType,
+		ind+"\t\tvar "+key+" "+goKeyType,
+		ind+"\t\tvar "+val+" "+goValType,
 	)
 
 	b.depth++
+	b.mapDepth++
 	b.inBlock++
-	if err := b.processValueByType(keyType, keyRef, "key", "key"); err != nil {
+	if err := b.processValueByType(keyType, keyRef, key, key); err != nil {
 		return errors.Wrapf(err, "map key")
 	}
-	if err := b.processValueByType(valType, valRef, "val", "val"); err != nil {
+	if err := b.processValueByType(valType, valRef, val, val); err != nil {
 		return errors.Wrapf(err, "map value")
 	}
 	b.inBlock--
+	b.mapDepth--
 	b.depth--
 
 	b.encodeLines = append(b.encodeLines, ind+"\t}")
 	b.decodeLines = append(b.decodeLines,
-		ind+"\t\t"+setPath+"[key] = val",
+		ind+"\t\t"+setPath+"["+key+"] = "+val,
 		ind+"\t}",
 	)
 	b.closeNilable(ind, known)

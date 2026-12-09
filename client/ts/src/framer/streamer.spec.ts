@@ -24,7 +24,16 @@ import {
   TimeStamp,
   url,
 } from "@synnaxlabs/x";
-import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 
@@ -38,12 +47,14 @@ import {
   SessionEndedError,
 } from "@/index";
 import {
+  countRequests,
   createProxiedTestClient,
   createTestClient,
   FAST_RETRY,
   newIndexedPair,
   newVirtualBoolChannel,
   newVirtualChannel,
+  RECONCILE_RETRY,
   secondsLinspace,
 } from "@/testutil";
 
@@ -76,6 +87,67 @@ describe("Streamer", () => {
       const d = await streamer.read();
       expect(Array.from(d.get(ch.key))).toEqual([1, 2, 3]);
     });
+
+    /**
+     * @returns the first frame that a streamer opened on lookups reads after one write
+     * to a and b.
+     */
+    const streamMixed = async (
+      lookups: string[],
+      a: channel.Channel,
+      b: channel.Channel,
+    ): Promise<framer.Frame> => {
+      await using streamer = await client.openStreamer(lookups);
+      await using writer = await client.openWriter({
+        start: TimeStamp.now(),
+        channels: [a.key, b.key],
+      });
+      await writer.write({ [a.key]: [1], [b.key]: [2] });
+      return await streamer.read();
+    };
+
+    const createInFolder = async (): Promise<{ ch: channel.Channel; path: string }> => {
+      const folder = await client.groups.create({
+        name: id.create(),
+        scope: "channel",
+      });
+      const ch = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT64,
+        virtual: true,
+        group: folder.key,
+      });
+      return { ch, path: `${folder.name}.${ch.name}` };
+    };
+
+    test("should key each column by key when the first lookup is a key", async () => {
+      const a = await newVirtualChannel(client);
+      const { ch: b, path } = await createInFolder();
+      const fr = await streamMixed([String(a.key), path], a, b);
+      expect(Array.from(fr.get(a.key))).toEqual([1]);
+      expect(Array.from(fr.get(b.key))).toEqual([2]);
+    });
+
+    test("should label each column by text when the first lookup is a path, and a key lookup by its channel's path", async () => {
+      const a = await newVirtualChannel(client);
+      const { ch: b, path } = await createInFolder();
+      const fr = await streamMixed([a.name, String(b.key)], a, b);
+      expect(Array.from(fr.get(a.name))).toEqual([1]);
+      expect(Array.from(fr.get(path))).toEqual([2]);
+    });
+
+    test(
+      "should open on cached keys with no channel retrieve",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const ch = await newVirtualChannel(client);
+        const local = createTestClient();
+        await local.channels.retrieve([ch.key]);
+        const count = await countRequests(local);
+        await using _ = await local.openStreamer([ch.key]);
+        expect(count.to("/channel/retrieve")).toHaveLength(0);
+      },
+    );
 
     describe("dispose", () => {
       test("should close the streamer once at the end of a using block", async () => {
@@ -652,61 +724,6 @@ describe("Streamer", () => {
           streamer.close();
         }
       });
-
-      describe("legacy calculations", async () => {
-        it("should correctly execute a calculation with a requires field", async () => {
-          const timeChannel = await client.channels.create({
-            name: id.create(),
-            isIndex: true,
-            dataType: DataType.TIMESTAMP,
-          });
-
-          const [channelA, channelB] = await client.channels.create([
-            {
-              name: id.create(),
-              dataType: DataType.FLOAT64,
-              index: timeChannel.key,
-            },
-            {
-              name: id.create(),
-              dataType: DataType.FLOAT64,
-              index: timeChannel.key,
-            },
-          ]);
-
-          const calcChannel = await client.channels.create({
-            name: id.create(),
-            dataType: DataType.FLOAT64,
-            virtual: true,
-            expression: `return ${channelA.name} + ${channelB.name}`,
-          });
-
-          const streamer = await client.openStreamer(calcChannel.key);
-          await sleep.sleep(TimeSpan.milliseconds(10));
-
-          const startTime = TimeStamp.now();
-          const writer = await client.openWriter({
-            start: startTime,
-            channels: [timeChannel.key, channelA.key, channelB.key],
-          });
-
-          try {
-            await writer.write({
-              [timeChannel.key]: [startTime],
-              [channelA.key]: new Float64Array([2.5]),
-              [channelB.key]: new Float64Array([2.5]),
-            });
-
-            const frame = await streamer.read();
-
-            const calcData = Array.from(frame.get(calcChannel.key));
-            expect(calcData).toEqual([5.0]);
-          } finally {
-            await writer.close();
-            streamer.close();
-          }
-        });
-      });
     });
   });
 
@@ -768,8 +785,24 @@ describe("Streamer", () => {
     // get.
     const TIMEOUT = TimeSpan.seconds(3);
     const KEEP_ALIVE = { interval: TimeSpan.seconds(1), timeout: TIMEOUT };
-    // Covers a full deadline trip plus the reconnect that follows it.
-    const POLL = { timeout: TIMEOUT.milliseconds * 2 };
+    // A spy whose reached(n) resolves on its nth call. Only the spec timeout bounds the
+    // wait, as a slow Core delays a reconnect but does not stop it.
+    const createCounter = <Args extends unknown[]>(
+      impl: (...args: Args) => void = () => {},
+    ) => {
+      let count = 0;
+      const waiters: Array<{ n: number; resolve: () => void }> = [];
+      const fn = vi.fn((...args: Args) => {
+        impl(...args);
+        count++;
+        waiters.filter(({ n }) => count >= n).forEach(({ resolve }) => resolve());
+      });
+      const reached = async (n: number): Promise<void> => {
+        if (count >= n) return;
+        await new Promise<void>((resolve) => waiters.push({ n, resolve }));
+      };
+      return { fn, reached };
+    };
     const createStalledClient = async () =>
       await createProxiedTestClient({ streamKeepAlive: KEEP_ALIVE, onRetry: quiet });
 
@@ -830,22 +863,32 @@ describe("Streamer", () => {
     it("should reconnect and resume streaming after a silent death", async () => {
       const { proxy, client: proxied } = await createStalledClient();
       const ch = await newVirtualChannel(client);
-      const onDrop = vi.fn();
-      const onReopen = vi.fn();
-      await using hardened = await framer.HardenedStreamer.open(
+      const onDrop = createCounter<[Error]>();
+      const onReopen = createCounter();
+      const hardened = await framer.HardenedStreamer.open(
         async (cfg) => await proxied.openStreamer(cfg),
         { channels: ch.key },
-        { breaker: FAST_RETRY, onReopen, onDrop, onRetry: quiet },
+        {
+          breaker: FAST_RETRY,
+          onReopen: onReopen.fn,
+          onDrop: onDrop.fn,
+          onRetry: quiet,
+        },
       );
+      // A spec that times out never leaves its body, so a using block would leave the
+      // streamer retrying.
+      onTestFinished(() => hardened.close());
       await write(ch, [1]);
       expect(Array.from((await hardened.read()).get(ch.key))).toEqual([1]);
       expect(proxy.blackholeStreams()).toBeGreaterThan(0);
       // The proxy still forwards new connections, so the deadline trip inside this
       // read reconnects and the read stays pending for the next frame.
       const pending = hardened.read();
-      await expect.poll(() => onDrop.mock.calls.length, POLL).toBe(1);
-      expect(Unreachable.matches(onDrop.mock.calls[0][0])).toBe(true);
-      await expect.poll(() => onReopen.mock.calls.length, POLL).toBe(1);
+      // Closing the streamer at the end rejects a read that never got its frame.
+      pending.catch(() => {});
+      await onDrop.reached(1);
+      expect(Unreachable.matches(onDrop.fn.mock.calls[0][0])).toBe(true);
+      await onReopen.reached(1);
       await write(ch, [2]);
       expect(Array.from((await pending).get(ch.key))).toEqual([2]);
     }, 30_000);
@@ -857,23 +900,30 @@ describe("Streamer", () => {
         streamKeepAlive: KEEP_ALIVE,
       });
       const ch = await newVirtualChannel(client);
-      const onDrop = vi.fn();
-      const onReopen = vi.fn();
-      const onRetry = vi.fn();
-      await using hardened = await framer.HardenedStreamer.open(
+      const onDrop = createCounter<[Error]>();
+      const onReopen = createCounter();
+      const onRetry = createCounter<[Error]>();
+      const hardened = await framer.HardenedStreamer.open(
         async (cfg) => await proxied.openStreamer(cfg),
         { channels: ch.key },
-        { breaker: FAST_RETRY, onReopen, onDrop, onRetry },
+        {
+          breaker: FAST_RETRY,
+          onReopen: onReopen.fn,
+          onDrop: onDrop.fn,
+          onRetry: onRetry.fn,
+        },
       );
+      onTestFinished(() => hardened.close());
       const unstall = proxy.stallNewConnections();
       expect(proxy.blackholeStreams()).toBeGreaterThan(0);
       const pending = hardened.read();
-      await expect.poll(() => onDrop.mock.calls.length, POLL).toBe(1);
+      pending.catch(() => {});
+      await onDrop.reached(1);
       // Each open times out on the stalled link, and the streamer retries it.
-      await expect.poll(() => onRetry.mock.calls.length, POLL).toBeGreaterThan(2);
-      expect(onReopen).not.toHaveBeenCalled();
+      await onRetry.reached(3);
+      expect(onReopen.fn).not.toHaveBeenCalled();
       unstall();
-      await expect.poll(() => onReopen.mock.calls.length, POLL).toBe(1);
+      await onReopen.reached(1);
       await write(ch, [1]);
       expect(Array.from((await pending).get(ch.key))).toEqual([1]);
     }, 30_000);
@@ -881,23 +931,32 @@ describe("Streamer", () => {
     it("should detect a stall that starts right after a reconnect", async () => {
       const { proxy, client: proxied } = await createStalledClient();
       const ch = await newVirtualChannel(client);
-      const onDrop = vi.fn();
-      const onReopen = vi.fn(() => proxy.blackholeStreams());
-      await using hardened = await framer.HardenedStreamer.open(
+      const onDrop = createCounter<[Error]>();
+      // The first reopen stalls at once, before its first periodic keep-alive.
+      let stallOnReopen = true;
+      const onReopen = createCounter(() => {
+        if (stallOnReopen) proxy.blackholeStreams();
+      });
+      const hardened = await framer.HardenedStreamer.open(
         async (cfg) => await proxied.openStreamer(cfg),
         { channels: ch.key },
-        { breaker: FAST_RETRY, onReopen, onDrop, onRetry: quiet },
+        {
+          breaker: FAST_RETRY,
+          onReopen: onReopen.fn,
+          onDrop: onDrop.fn,
+          onRetry: quiet,
+        },
       );
+      onTestFinished(() => hardened.close());
       expect(proxy.blackholeStreams()).toBeGreaterThan(0);
-      // The first reopen stalls at once, before its first periodic keep-alive.
       const pending = hardened.read();
       pending.catch(() => {});
-      await expect.poll(() => onDrop.mock.calls.length, POLL).toBe(1);
-      await expect.poll(() => onReopen.mock.calls.length, POLL).toBe(1);
-      onReopen.mockImplementation(() => 0);
-      await expect.poll(() => onDrop.mock.calls.length, POLL).toBe(2);
-      expect(Unreachable.matches(onDrop.mock.calls[1][0])).toBe(true);
-      await expect.poll(() => onReopen.mock.calls.length, POLL).toBe(2);
+      await onDrop.reached(1);
+      await onReopen.reached(1);
+      stallOnReopen = false;
+      await onDrop.reached(2);
+      expect(Unreachable.matches(onDrop.fn.mock.calls[1][0])).toBe(true);
+      await onReopen.reached(2);
       await write(ch, [1]);
       expect(Array.from((await pending).get(ch.key))).toEqual([1]);
     }, 45_000);

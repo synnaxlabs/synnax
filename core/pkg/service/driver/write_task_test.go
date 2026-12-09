@@ -133,6 +133,7 @@ var _ = Describe("WriteTask", func() {
 			Task:     t,
 		}}, cfgs...)...))
 		DeferCleanup(func() { Expect(wt.Stop()).To(Succeed()) })
+		StartRun(wt.Run)
 		return wt
 	}
 
@@ -231,6 +232,7 @@ var _ = Describe("WriteTask", func() {
 					Channels: channel.Keys{channel.Key(1<<31 - 1)},
 					Task:     t,
 				}))
+				StartRun(wt.Run)
 				Expect(wt.Start(ctx, "cmd-4")).To(MatchError(query.ErrNotFound))
 				Expect(sink.closes.Load()).To(BeEquivalentTo(1))
 				stat := retrieve(ctx)

@@ -14,8 +14,8 @@ import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
 An NI analog write task writes the values of command channels to the analog outputs of
-one NI device. For example, a setpoint on a schematic can drive a proportional valve
-from `ao0` of a USB-6343.
+NI devices. For example, a setpoint on a schematic can drive a proportional valve from
+`ao0` of a USB-6343.
 
 Each output has a command channel and a
 [state channel](/reference/hardware/tasks#write-tasks). Each command writes the last
@@ -47,7 +47,7 @@ limit only when they share an index channel.
 4. Select a channel. In **Source**, click a port in the **Port** grid.
 5. In **Signal**, select the **Channel type**, then set its fields. See the
    [channel reference](#channel-reference).
-6. Click <Icon.Play /> (**Start**).
+6. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates the channels. For a device with the identifier `dev1`, port 0 gives
 the command channel `dev1_ao_0_cmd` with the index `dev1_ao_0_cmd_time`, and the state
@@ -69,7 +69,7 @@ import synnax as sy
 from synnax import ni
 from x import spatial
 
-dev = client.devices.retrieve(key="<device key>")
+dev = client.ni.devices.retrieve(key="<device key>")
 state_time = client.channels.create(
     name="dev1_ao_state_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -87,9 +87,9 @@ cmd = client.channels.create(
 
 task = ni.AnalogWriteTask(
     name="Valve setpoint",
-    device=dev.key,
     channels=[
         ni.AOVoltageChannel(
+            device=dev.key,
             port=0,
             range=spatial.ClosedBounds(lower=0, upper=10),
             cmd_channel=cmd.key,
@@ -109,15 +109,15 @@ TypeScript does not create channels. Create them first, as in the Python example
 ```typescript
 import { ni } from "@synnaxlabs/client";
 
-const dev = await client.devices.retrieve({ key: "<device key>" });
+const dev = await client.ni.devices.retrieve({ key: "<device key>" });
 const task = await client.tasks.create({
   name: "Valve setpoint",
   rack: dev.rack,
   type: "ni_analog_write",
   config: ni.analogWriteConfigZ.parse({
-    device: dev.key,
     channels: [
       {
+        device: dev.key,
         type: "ao_voltage",
         port: 0,
         range: { lower: 0, upper: 10 },
@@ -139,7 +139,6 @@ await task.start();
 
 | Console label     | Python field           | Default | Notes                                                     |
 | ----------------- | ---------------------- | ------- | --------------------------------------------------------- |
-| Device            | `device`               |         | The key of the device.                                    |
 | State update rate | `state_rate`           | 10 Hz   | Up to 50,000 Hz in the Console.                           |
 | Data saving       | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
 | Auto start        | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
@@ -148,14 +147,24 @@ await task.start();
 
 ## Channel reference
 
-Every channel has a `port` (**Port**), a `cmd_channel`, and a `state_channel`.
+Every channel has a `device`, the key of the NI device (**Device**), a `port`
+(**Port**), a `cmd_channel`, and a `state_channel`.
 
 Each table shows the Console label of a setting, with its Python field under it. Voltage
 and current channels also have **Custom scaling**.
 
 NI-DAQmx uses **Range** to select the output range, and rejects a command outside it.
-With a [custom scale](#custom-scaling), the range is in the scaled units. Otherwise, the
-Console checks it against the output ranges that the device reports.
+With a [custom scale](#custom-scaling), the range is in the scaled units, and the
+Console first converts it to the prescaled units. The Console checks the range against
+the output ranges that the device reports. It skips the check for a table scale, a
+polynomial scale with no reverse coefficients, a linear scale with a slope of zero, a
+map scale whose scaled min equals its scaled max, or when **Prescaled units** is not
+volts (amps for current).
+
+A **Voltage** or **Current** channel with no custom scale also shows a menu of the
+output ranges that the device reports, beside **Range**. Select a range to set the
+minimum and the maximum to it. The menu shows **Custom** when the range matches none of
+them.
 
 <Channel.Types>
 
@@ -242,17 +251,18 @@ and **Scaled units** (`scaled_units`).
 
 <Problem.List>
 
-<Problem.Item symptom={"The outputs stop changing after a command."}>
+<Problem.Item symptom={"An output does not change after a command."}>
 <Problem.Cause>
 
-A command was outside the **Range** of its channel. NI-DAQmx rejects it with no message,
-and because each command writes every output, all later commands fail too. The state
-channels still show the commands that were not written.
+The command was outside the **Range** of its channel. NI-DAQmx rejects it with no
+message, and the task also drops each command sent with it in the same write. The
+outputs and their state channels keep the last values that were written. Later commands
+still write.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Send a value inside the range to that channel. The task then writes again.
+Send a value inside the range.
 
 </Problem.Fix>
 </Problem.Item>
@@ -279,6 +289,20 @@ The channel uses a port that the device does not have.
 <Problem.Fix>
 
 Click a port in the **Port** grid of the channel.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={["Must be between ... and ...", "Must be one of ..."]}>
+<Problem.Cause>
+
+The device does not take the value of the field. When the task starts, the Driver checks
+the task with NI-DAQmx and shows the first error on its field.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the field to a value in the message, then start the task again.
 
 </Problem.Fix>
 </Problem.Item>

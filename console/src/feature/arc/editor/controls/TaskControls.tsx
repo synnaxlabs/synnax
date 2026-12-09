@@ -10,6 +10,7 @@
 import "@/feature/arc/editor/controls/TaskControls.css";
 
 import type { arc, rack } from "@synnaxlabs/client";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Arc, Rack } from "@synnaxlabs/pluto";
 import { primitive } from "@synnaxlabs/x";
 
@@ -37,7 +38,7 @@ const redeployTooltip = (
   rackChanged: boolean,
 ): string | undefined => {
   const reasons = changes.map(describeChange);
-  if (rackChanged) reasons.push("Rack changed");
+  if (rackChanged) reasons.push("Driver changed");
   if (reasons.length === 0) return undefined;
   return `${reasons.join(". ")}. Redeploy to apply.`;
 };
@@ -60,8 +61,15 @@ const AutomationControls = () => {
   const key = Arc.useKey();
   const name = Arc.useName();
   const captureDeploy = PlatformArc.useCaptureDeploy();
-  const { running, taskRack, taskPerformance, taskStatus, onStart, onStop } =
-    Arc.useTaskControls(key, name, { afterSuccess: captureDeploy });
+  const {
+    running,
+    taskRack,
+    taskPerformance,
+    taskAutoStart,
+    taskStatus,
+    onStart,
+    onStop,
+  } = Arc.useTaskControls(key, name, { afterSuccess: captureDeploy });
   const drifted = Arc.useDrifted({ arcKey: key });
   const tsk = Arc.useResultTask({ arcKey: key }).data;
   const changes = Arc.useChanges({ key, configHash: tsk?.configHash ?? "" });
@@ -72,6 +80,7 @@ const AutomationControls = () => {
   const handleRackChange = (rackKey: rack.Key) => updateTask({ key, rack: rackKey });
   const handlePerformanceChange = (performance: arc.task.Performance) =>
     updateTask({ key, performance });
+  const handleAutoStartChange = (autoStart: boolean) => updateTask({ key, autoStart });
 
   return (
     <Task.Controls.Bar
@@ -84,12 +93,13 @@ const AutomationControls = () => {
       disabled={!bound}
       onDeploy={onStart}
       onStop={onStop}
-      extraActions={
+      settings={
         <>
           <Rack.SelectSingle
             className={CSS.B("rack-select")}
             value={bound ? taskRack : undefined}
             onChange={handleRackChange}
+            disabled={!canControl}
             location="top"
             query={INITIAL_RACK_QUERY}
             triggerProps={RACK_TRIGGER_PROPS}
@@ -98,8 +108,17 @@ const AutomationControls = () => {
           <SelectPerformance
             value={taskPerformance}
             onChange={handlePerformanceChange}
-            disabled={!bound}
+            disabled={!canControl || !bound}
             location="top"
+          />
+          <Task.Controls.Setting
+            className={CSS.B("auto-start-toggle")}
+            label="Auto start"
+            onIcon={<Icon.AutoStart />}
+            offIcon={<Icon.AutoStartOff />}
+            value={taskAutoStart}
+            onChange={handleAutoStartChange}
+            disabled={!canControl || !bound}
           />
         </>
       }

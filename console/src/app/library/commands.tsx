@@ -14,7 +14,7 @@ import { useLabelsVisible, useVisible } from "@/app/library/visible";
 import { Command } from "@/platform/command";
 
 const OpenCommand = Command.create({
-  key: "open_library",
+  key: "library_open",
   name: "Open library",
   icon: <Icon.Library />,
   useVisible,
@@ -24,7 +24,7 @@ const OpenCommand = Command.create({
 const useOpenLabels = (): (() => void) => useOpen(LABELS_SECTION);
 
 const EditLabelsCommand = Command.create({
-  key: "edit_labels",
+  key: "label_edit",
   name: "Edit labels",
   icon: <Icon.Label />,
   useVisible: useLabelsVisible,

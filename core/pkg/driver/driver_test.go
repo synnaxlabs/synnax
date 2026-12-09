@@ -121,6 +121,12 @@ func countStarts(buffer *syncBuffer) func() int {
 	return func() int { return strings.Count(buffer.String(), "started successfully") }
 }
 
+// countRestartRequests counts the restarts that license changes asked for. A license
+// change asks before Activate or Deactivate returns.
+func countRestartRequests(buffer *syncBuffer) int {
+	return strings.Count(buffer.String(), "license activated, restarting")
+}
+
 func openMockDriver(
 	ctx context.Context,
 	logger *alamos.Logger,
@@ -154,6 +160,7 @@ var _ = Describe("AllIntegrations", func() {
 	It("Should hold every integration that a Driver build can run", func() {
 		Expect(driver.AllIntegrations).To(ConsistOf(
 			"arc",
+			"can",
 			"ethercat",
 			"file",
 			"http",
@@ -161,6 +168,9 @@ var _ = Describe("AllIntegrations", func() {
 			"modbus",
 			"ni",
 			"opc",
+			"serial",
+			"tcp",
+			"udp",
 		))
 	})
 })
@@ -270,6 +280,27 @@ var _ = Describe("Open", func() {
 					"embedded Driver did not start: startup failure",
 				))
 				Expect(d).To(BeNil())
+			},
+		)
+
+		It(
+			"Should log a temp file of a run that it cannot remove",
+			func(ctx SpecContext) {
+				Expect(os.Setenv("MOCK_REMOVE_CONFIG", "1")).To(Succeed())
+				defer func() { Expect(os.Unsetenv("MOCK_REMOVE_CONFIG")).To(Succeed()) }()
+				Expect(os.Setenv("MOCK_FAIL_START", "1")).To(Succeed())
+				defer func() { Expect(os.Unsetenv("MOCK_FAIL_START")).To(Succeed()) }()
+				logger, buffer := newTestLogger()
+				Expect(driver.Open(ctx, mockConfig(logger), driver.Config{
+					StartTimeout: 500 * time.Millisecond,
+					StopTimeout:  500 * time.Millisecond,
+				})).Error().To(MatchError(
+					"embedded Driver did not start: startup failure",
+				))
+				Eventually(buffer.String).Should(SatisfyAll(
+					ContainSubstring("failed to remove Driver file"),
+					ContainSubstring("config.json"),
+				))
 			},
 		)
 
@@ -786,7 +817,8 @@ var _ = Describe("license", func() {
 			activate(ctx, svc)
 			Eventually(countStarts(buffer)).Should(Equal(2))
 			activate(ctx, svc)
-			Consistently(countStarts(buffer), 500*time.Millisecond).Should(Equal(2))
+			Expect(countRestartRequests(buffer)).To(Equal(1))
+			Consistently(countStarts(buffer), 100*time.Millisecond).Should(Equal(2))
 			Expect(buffer.String()).ToNot(ContainSubstring("exited unexpectedly"))
 			Expect(d.Close()).To(Succeed())
 		},
@@ -801,7 +833,8 @@ var _ = Describe("license", func() {
 			d := openMockDriver(ctx, logger, driver.Config{License: svc})
 			activate(ctx, svc)
 			Eventually(countStarts(buffer)).Should(Equal(1))
-			Consistently(countStarts(buffer), 500*time.Millisecond).Should(Equal(1))
+			Expect(countRestartRequests(buffer)).To(BeZero())
+			Consistently(countStarts(buffer), 100*time.Millisecond).Should(Equal(1))
 			Expect(d.Close()).To(Succeed())
 		},
 	)
@@ -816,7 +849,8 @@ var _ = Describe("license", func() {
 			Eventually(countStarts(buffer)).Should(Equal(1))
 			Expect(svc.Deactivate(ctx, jti)).
 				ToNot(HaveField("State", license.StateOk))
-			Consistently(countStarts(buffer), 500*time.Millisecond).Should(Equal(1))
+			Expect(countRestartRequests(buffer)).To(BeZero())
+			Consistently(countStarts(buffer), 100*time.Millisecond).Should(Equal(1))
 			activate(ctx, svc)
 			Eventually(countStarts(buffer)).Should(Equal(2))
 			Expect(d.Close()).To(Succeed())

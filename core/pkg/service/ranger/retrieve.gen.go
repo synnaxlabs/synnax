@@ -232,7 +232,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Range] {
 		return r.indexes.name.Ordered(dir)
@@ -254,7 +254,7 @@ func OrderByNameAfter(
 	}
 }
 
-// OrderByTimeRangeStart returns an Order by time_range_start, then by key.
+// OrderByTimeRangeStart returns an Order by time_range_start, then in storage order.
 func OrderByTimeRangeStart(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Range] {
 		return r.indexes.timeRangeStart.Ordered(dir)
@@ -273,7 +273,7 @@ func OrderByTimeRangeStartAfter(
 	}
 }
 
-// OrderByTimeRangeEnd returns an Order by time_range_end, then by key.
+// OrderByTimeRangeEnd returns an Order by time_range_end, then in storage order.
 func OrderByTimeRangeEnd(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Range] {
 		return r.indexes.timeRangeEnd.Ordered(dir)
@@ -424,8 +424,8 @@ func (r Retrieve) Entries(es *[]Range) Retrieve {
 // Limit sets the maximum number of ranges to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

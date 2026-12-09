@@ -36,7 +36,7 @@ FileCertificate create_file(const Synnax &client, const rack::Key rack) {
     Certificate c = FileCertificate{};
     auto &file = std::get<FileCertificate>(c);
     file.name = unique("file");
-    file.certificate_path = "/etc/pki/server.pem";
+    file.path = "/etc/pki/server.pem";
     file.private_key_file = "server-key.pem";
     file.rack = rack;
     EXPECT_NIL(client.certificates.create(c));
@@ -95,7 +95,7 @@ TEST(CertificateTest, CreateFile) {
     const auto got = std::get<FileCertificate>(
         ASSERT_NIL_P(client.certificates.retrieve(key))
     );
-    ASSERT_EQ(got.certificate_path, "/etc/pki/server.pem");
+    ASSERT_EQ(got.path, "/etc/pki/server.pem");
     ASSERT_EQ(got.private_key_file, "server-key.pem");
     ASSERT_EQ(got.rack, r.key);
     ASSERT_FALSE(got.details.has_value());

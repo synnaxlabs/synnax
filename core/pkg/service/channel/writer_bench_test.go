@@ -138,7 +138,9 @@ func BenchmarkOpenService(b *testing.B) {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 	}
 	open := func() *channel.Service {
 		svc, err := channel.OpenService(ctx, cfg)

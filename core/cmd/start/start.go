@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package start holds the command that starts a Synnax Core. It reads the Core
+// configuration from flags, files, and the environment, then opens and runs every layer
+// of the Core.
 package start
 
 import (
@@ -34,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -52,6 +56,7 @@ import (
 type CoreConfig struct {
 	insecure             *bool
 	fips                 *bool
+	weakPasswordHashes   *bool
 	debug                *bool
 	autoCert             *bool
 	validateChannelNames *bool
@@ -63,6 +68,7 @@ type CoreConfig struct {
 	secretsKeyFile       string
 	secretsDir           string
 	licenseKey           string
+	keyExchange          security.KeyExchange
 	rootCredentials      auth.Credentials
 	listeners            listener.Configs
 	disabledIntegrations []string
@@ -76,6 +82,7 @@ type CoreConfig struct {
 	slowConsumerTimeout  time.Duration
 	streamPartSize       int
 	sessionIdleTimeout   time.Duration
+	apiKeyMaxLifetime    time.Duration
 	taskWorkerCount      uint8
 	secretsKey           secret.EncryptionKey
 }
@@ -84,10 +91,12 @@ var _ config.Config[CoreConfig] = CoreConfig{}
 
 func defaultCoreConfig() CoreConfig {
 	return CoreConfig{
-		certFactoryConfig: cert.DefaultFactoryConfig(),
+		certFactoryConfig:  cert.DefaultFactoryConfig(),
+		weakPasswordHashes: new(false),
 		// a Core installed before these flags existed starts without them
 		sessionIdleTimeout: auth.DefaultIdleTimeout,
 		streamPartSize:     defaultStreamPartSize,
+		keyExchange:        security.KeyExchangeAny,
 		authMethods: []auth.Method{
 			auth.MethodPassword,
 			auth.MethodAPIKey,
@@ -116,6 +125,25 @@ func (c CoreConfig) Validate() error {
 	v := validate.New("core.config")
 	v.NotNil("insecure", c.insecure)
 	v.NotNil("fips", c.fips)
+	v.Ternaryf(
+		"key_exchange",
+		!c.keyExchange.IsValid(),
+		"unknown mode %q, must be %s",
+		c.keyExchange,
+		security.KeyExchangeModes,
+	)
+	v.Ternary(
+		"key_exchange",
+		c.insecure != nil && *c.insecure &&
+			c.keyExchange.IsValid() && c.keyExchange != security.KeyExchangeAny,
+		"must be any with insecure, which turns off TLS",
+	)
+	// The embedded Driver offers no ML-KEM-1024 group, so the Core would refuse it.
+	v.Ternary(
+		"key_exchange",
+		c.driverEnabled() && c.keyExchange == security.KeyExchangeCNSA2,
+		"cannot be cnsa2 while the embedded Driver is on. Set no_driver",
+	)
 	v.NotNil("debug", c.debug)
 	v.NotNil("auto_cert", c.autoCert)
 	v.NotNil("mem_backed", c.memBacked)
@@ -127,6 +155,7 @@ func (c CoreConfig) Validate() error {
 	v.NonZero("slow_consumer_timeout", c.slowConsumerTimeout)
 	v.Positive("stream_part_size", c.streamPartSize)
 	v.Positive("session_idle_timeout", c.sessionIdleTimeout)
+	v.GreaterThanEq("api_key_max_lifetime", c.apiKeyMaxLifetime, 0)
 	v.NotNil("no_driver", c.noDriver)
 	v.NotNil("update_backup_disabled", c.updateBackupDisabled)
 	v.NotEmptySlice("auth_methods", c.authMethods)
@@ -181,6 +210,10 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			c.sessionIdleTimeout,
 			other.sessionIdleTimeout,
 		),
+		apiKeyMaxLifetime: override.Numeric(
+			c.apiKeyMaxLifetime,
+			other.apiKeyMaxLifetime,
+		),
 		noDriver: override.Nil(c.noDriver, other.noDriver),
 		updateBackupDisabled: override.Nil(
 			c.updateBackupDisabled,
@@ -219,10 +252,15 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			c.validateChannelNames,
 			other.validateChannelNames,
 		),
+		keyExchange: override.String(c.keyExchange, other.keyExchange),
+		weakPasswordHashes: override.Nil(
+			c.weakPasswordHashes,
+			other.weakPasswordHashes,
+		),
 	}
 }
 
-const secretsKeyFileName = "secrets.key"
+const secretsKeyFilename = "secrets.key"
 
 // resolveSecretsKey returns the key that encrypts stored secrets: the key setting, the
 // key file setting, a random key for a Core in memory, or the key file in the data
@@ -232,12 +270,15 @@ func (c CoreConfig) resolveSecretsKey() (secret.EncryptionKey, error) {
 		return c.secretsKey, nil
 	}
 	if c.secretsKeyFile != "" {
-		return secret.LoadEncryptionKey(c.secretsKeyFile)
+		return secret.LoadEncryptionKey(c.Instrumentation, c.secretsKeyFile)
 	}
 	if *c.memBacked {
 		return secret.NewEncryptionKey(), nil
 	}
-	return secret.LoadEncryptionKey(filepath.Join(c.dataPath, secretsKeyFileName))
+	return secret.LoadEncryptionKey(
+		c.Instrumentation,
+		filepath.Join(c.dataPath, secretsKeyFilename),
+	)
 }
 
 // stopTimeout bounds the whole stop of the layer lifetimes at shutdown: the wait for
@@ -278,8 +319,7 @@ func BootupCore(
 		zap.Time("build", version.Time()),
 	)
 
-	// Any data stored on the node is considered sensitive, so we need to set the
-	// permission mask for all files appropriately.
+	// The data stored on the Core is sensitive, so restrict the permission mask.
 	DisablePermissionBits()
 
 	var (
@@ -316,6 +356,7 @@ func BootupCore(
 	securityProvider, err := security.NewProvider(security.ProviderConfig{
 		LoaderConfig: cfg.certFactoryConfig.LoaderConfig,
 		Insecure:     cfg.insecure,
+		KeyExchange:  cfg.keyExchange,
 	})
 	if !ok(err, nil) {
 		return errors.Mark(err, validate.ErrValidation)
@@ -365,6 +406,9 @@ func BootupCore(
 	}
 	cfg.L.Info("using working directory", zap.String("dir", workDir))
 
+	// The storage layer reports its faults before the status service opens, so the
+	// reporter holds them until the service layer binds it.
+	faults := fault.New(fault.Config{Instrumentation: cfg.Child("fault")})
 	var storageLife context.Context
 	storageLayer, err := storage.OpenLayer(stop, storage.LayerConfig{
 		Instrumentation:      cfg.Child("storage"),
@@ -372,6 +416,7 @@ func BootupCore(
 		Dirname:              cfg.dataPath,
 		Version:              vsn,
 		UpdateBackupDisabled: cfg.updateBackupDisabled,
+		ErrorHandler:         faults.Handle,
 	})
 	if err == nil {
 		update = storageLayer.Update
@@ -418,7 +463,9 @@ func BootupCore(
 		Storage:            storageLayer,
 		RootCredentials:    cfg.rootCredentials,
 		FIPS:               cfg.fips,
+		WeakPasswordHashes: cfg.weakPasswordHashes,
 		SessionIdleTimeout: cfg.sessionIdleTimeout,
+		APIKeyMaxLifetime:  cfg.apiKeyMaxLifetime,
 		AuthMethods:        cfg.authMethods,
 		OIDCProviders:      cfg.oidcProviders,
 		License: license.ServiceConfig{
@@ -431,12 +478,22 @@ func BootupCore(
 		SecretsDir:             cfg.secretsDir,
 		EmbeddedDriverDisabled: !cfg.driverEnabled() || !driver.Bundled(),
 	})
+	var serviceLife context.Context
 	if err == nil {
-		lifetimes.Go(distributionLife, "service", serviceLayer.Run, serviceLayer.Close)
+		serviceLife = lifetimes.Go(
+			distributionLife,
+			"service",
+			serviceLayer.Run,
+			serviceLayer.Close,
+		)
 	}
 	if !ok(err, nil) {
 		return err
 	}
+	faults.Bind(distributionLayer.DB, serviceLayer.Status)
+	// The reporter writes through the service and storage layers, so it stops before
+	// they close.
+	lifetimes.Go(serviceLife, "fault", faults.Run, nil)
 
 	// No client reaches the data before the commit, so an undo loses no writes.
 	if update != nil {
@@ -491,12 +548,13 @@ func BootupCore(
 		return err
 	}
 
-	// The framer drops a command sent before the Driver takes commands.
-	select {
-	case <-serviceLayer.Driver.Ready():
-	case <-stop.Done():
-		return nil
-	case <-lifetimes.Failed():
+	// The framer drops a command sent before the Driver takes commands, and a change
+	// committed before the signals writer opens publishes nothing.
+	if !lifetimes.Await(
+		stop,
+		serviceLayer.Driver.Ready(),
+		serviceLayer.Signals.Ready(),
+	) {
 		return nil
 	}
 	rootServer, err := server.Serve(

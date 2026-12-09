@@ -70,4 +70,10 @@ var _ = Describe("SugarEncodingError", func() {
 			MatchError(ContainSubstring("kind=chan, type=chan int")),
 		)
 	})
+
+	It("Should describe a nil value without panicking", func() {
+		Expect(encoding.SugarEncodingError(nil, errBase)).To(
+			MatchError(ContainSubstring("kind=invalid, type=<nil>")),
+		)
+	})
 })

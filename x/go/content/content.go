@@ -20,6 +20,7 @@ import (
 	"slices"
 
 	"github.com/cespare/xxhash/v2"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // keyField is the name of a record's key, which identifies the record and is not part
@@ -65,7 +66,7 @@ func (h *Hash) Bool(v bool) {
 }
 
 // Len writes the length of a list, so that lists hash apart from their neighbors.
-func (h *Hash) Len(n int) { h.Uint(uint64(n)) }
+func (h *Hash) Len(n int) { h.Uint(xmath.MustNarrow[uint64](n)) }
 
 // String writes s after its length.
 func (h *Hash) String(s string) {

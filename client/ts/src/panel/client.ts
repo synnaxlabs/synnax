@@ -42,6 +42,7 @@ import {
 } from "@/panel/where.gen";
 import { project } from "@/project";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_panel_set";
 export const DELETE_CHANNEL_NAME = "sy_panel_delete";
@@ -100,6 +101,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/panel/dispatch", dispatchReqZ, dispatchResZ),
       kindOf,
@@ -171,7 +173,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
 
   /**
    * Applies actions to the cached panel and sends them to the server, recording an
-   * undoable entry. Rolls back the local apply and rethrows on send failure.
+   * undoable entry unless `opts.unrecorded` is true. Rolls back the local apply and
+   * rethrows on send failure.
    * @throws {NotCachedError} if the panel isn't cached, before any change.
    */
   async dispatch(
@@ -234,43 +237,32 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/panel/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/panel/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /** Subscribes to every panel delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   /** Subscribes to every panel set delivered to the cache. */
   onSet(handler: (panel: Panel) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
-    });
+    return util.onSet(this.store, (value) => handler(value));
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<Panel[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<Panel>> {
     const res = await this.cfg.unary.send(
       "/panel/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.panels;
+    return { records: res.panels, seq: res.seq };
   }
 }
