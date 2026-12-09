@@ -4169,6 +4169,31 @@ TEST_F(ForwarderSpoolTest, SendsPastTheDrainerWhileOpen) {
     ASSERT_NIL(open.close());
 }
 
+/// @brief it should spool an op that waits for its turn past the close deadline,
+/// instead of sending it before the earlier frames of another writer.
+TEST_F(ForwarderSpoolTest, SpoolsAnOpThatWaitsForItsTurnPastTheClose) {
+    const auto core = std::make_shared<OrderedCore>();
+    core->down = false;
+    Forwarder forwarder(
+        core,
+        {.channels = {1}, .subject = {.key = "task", .name = "task"}},
+        {.drain_timeout = SHORT_DRAIN,
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    ASSERT_NIL(forwarder.opened());
+    auto &order = this->spool->order();
+    const auto other = order.owner();
+    const auto now = x::telem::TimeStamp::now();
+    order.mark_segment(1000, other, 1, now - x::telem::SECOND);
+    ASSERT_NIL(forwarder.write(at(1, now)));
+    ASSERT_NIL(forwarder.close());
+    order.remove_segment(1000);
+    ASSERT_TRUE(core->taken().empty());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+    ASSERT_FALSE(this->spool->segments().empty());
+}
+
 /// @brief it should give a replay whose commit the Core refuses to the drainer, and go
 /// on with the frames after it.
 TEST_F(ForwarderSpoolTest, GivesARefusedReplayCommitToTheDrainer) {
