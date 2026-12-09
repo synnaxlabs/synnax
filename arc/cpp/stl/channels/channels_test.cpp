@@ -1898,7 +1898,7 @@ public:
     /// @brief resets the node as a stage entry at now does.
     void reset(const int64_t now) const {
         auto ctx = make_context();
-        ctx.cycle.now = ::x::telem::TimeStamp(now);
+        ctx.cycle.now = ::x::telem::Timestamp(now);
         this->on.node->reset(ctx);
     }
 
