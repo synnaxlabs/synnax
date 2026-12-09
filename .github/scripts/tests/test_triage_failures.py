@@ -571,6 +571,34 @@ class TestSlack:
         _, result = run_sweep(self.known(RATE))
         assert digest(result, SINCE, URL) is None
 
+    def queue_break(self, *heads: str) -> Api:
+        """Returns a sweep where a job with no single failed test failed in the merge
+        groups of heads."""
+        runs = [run(i, head_branch=h) for i, h in enumerate(heads, 1)]
+        name = "Integration / build / Build (ubuntu-build-bot)"
+        return api(
+            runs,
+            [job(5, name)],
+            "main.go:3:1: syntax error",
+            **{
+                r"runs/\d+/jobs": lines(job(5, name)),
+                r"pulls/\d+$": "abc\n",
+                r"ci\.yaml/runs\?head_sha=abc": "\n",
+            },
+        )
+
+    def test_should_not_post_a_queue_break_of_one_pull_request(self) -> None:
+        _, result = run_sweep(self.queue_break(QUEUE, QUEUE))
+        assert [f.category for f in result.failures] == ["new", "new"]
+        assert digest(result, SINCE, URL) is None
+
+    def test_should_post_a_queue_break_across_pull_requests(self) -> None:
+        other = "gh-readonly-queue/main/pr-10736-f00"
+        _, result = run_sweep(self.queue_break(QUEUE, other))
+        text = digest(result, SINCE, URL)
+        assert text is not None
+        assert "*New*" in text
+
     def test_should_post_a_flake_list_test_with_no_issue_or_fix(self) -> None:
         nightly = run(event="schedule", conclusion="failure", head_branch="main")
         fake = api(

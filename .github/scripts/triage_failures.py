@@ -35,12 +35,13 @@ comment. A job with more than MAX_TESTS failed tests gets no issues, since one c
 such as a lost Core failed them all. Reads go through the retrying gh_api.sh, and each
 write is sent one time.
 
-Slack posts only when a person should act: a new failure, which has no open issue; a
-known flake with no open issue and no open fix; or a known flake whose issue reaches
-RATE failures in RATE_WINDOW during this sweep. It does not post a known flake with an
-open issue below that rate, a failure of a pull request's own CI, an infra fault, a
-job that an earlier sweep handled, or a run it could not read. When nothing qualifies,
-it does not post.
+Slack posts only when a person should act: a new failure of one test, which has no open
+issue; a new job failure with no single test on main, in Nightly, or in the merge
+groups of more than one pull request; a known flake with no open issue and no open
+fix; or a known flake whose issue reaches RATE failures in RATE_WINDOW during this
+sweep. It does not post a known flake with an open issue below that rate, a failure
+that one pull request caused, an infra fault, a job that an earlier sweep handled, or
+a run it could not read. When nothing qualifies, it does not post.
 
 It writes to <out>:
 
@@ -573,14 +574,17 @@ def sweep(sweeper: Sweep, since: datetime, until: datetime) -> Result:
 def _alert(failures: list[Failure], sweeper: Sweep, until: datetime) -> None:
     """Marks the failures that a person should act on, which Slack posts."""
     fresh: dict[str, int] = {}
+    prs: dict[str, set[int]] = {}
     for f in failures:
         if f.test and f.category == "known" and not f.seen:
             fresh[f.group()] = fresh.get(f.group(), 0) + 1
+        if f.pr:
+            prs.setdefault(f.group(), set()).add(f.pr)
     for f in failures:
         if f.seen or f.category not in ("new", "known"):
             continue
         if f.category == "new":
-            f.alert = True
+            f.alert = bool(f.test) or not f.pr or len(prs[f.group()]) > 1
             continue
         if not f.test:
             continue
