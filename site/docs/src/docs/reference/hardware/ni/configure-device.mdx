@@ -36,8 +36,9 @@ finds them through NI-DAQmx. Before a task can use a device, you configure it.
 
 ## How the Driver finds devices
 
-Every few seconds, the Driver looks for the devices that NI-DAQmx lists. A network
-device shows only after you add it in NI MAX. A device shows in the
+Every few seconds, the Driver looks for the devices that NI-DAQmx lists. Where NI PXI
+Platform Services is installed, the Driver also looks for the PXI hardware that it
+lists. A network device shows only after you add it in NI MAX. A device shows in the
 [devices toolbar](/reference/hardware/devices#devices-toolbar) with:
 
 - **Name** -> `NI` and the model, such as `NI 9205` or `NI USB-6343`.
