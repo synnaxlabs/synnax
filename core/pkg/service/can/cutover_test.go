@@ -1,0 +1,205 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package can_test
+
+import (
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/can"
+	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Cutover", func() {
+	var (
+		n        testutil.Node
+		services bustestutil.Services
+		racks    *rack.Service
+		devices  *device.Service
+	)
+	BeforeEach(func(ctx SpecContext) {
+		n = testutil.NewNode(ctx)
+		services = bustestutil.OpenServices(ctx, n)
+		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: n.DB}))
+		racks = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+			DB:         n.DB,
+			HostKey:    1,
+			Status:     services.Status,
+			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, n.DB, roles)),
+			// No Driver reports for the rack, so a check would overwrite statuses.
+			HealthCheckInterval: telem.Hour,
+		}))
+		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
+			DB:     n.DB,
+			Status: services.Status,
+			Rack:   racks,
+		}))
+	})
+
+	open := func(ctx SpecContext) *can.Service {
+		GinkgoHelper()
+		return MustOpen(can.OpenService(ctx, can.ServiceConfig{
+			DB:      n.DB,
+			Channel: services.Channel,
+			ICD:     services.ICD,
+			Status:  services.Status,
+			Legacy:  devices,
+		}))
+	}
+
+	create := func(ctx SpecContext, key string, props map[string]any) device.Device {
+		GinkgoHelper()
+		dev := device.Device{
+			Key:        key,
+			Rack:       racks.EmbeddedKey,
+			Location:   "can1",
+			Make:       can.Make,
+			Model:      can.Make,
+			Name:       "Engine bus",
+			Properties: props,
+		}
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return devices.NewWriter(tx).Create(ctx, &dev)
+		})).To(Succeed())
+		return dev
+	}
+
+	retrieve := func(ctx SpecContext, svc *can.Service, key canbus.Key) canbus.Bus {
+		GinkgoHelper()
+		var b canbus.Bus
+		Expect(svc.Buses.NewRetrieve().
+			Where(canbus.MatchKeys(key)).
+			Entry(&b).
+			Exec(ctx, n.DB)).To(Succeed())
+		return b
+	}
+
+	It("Should move a CAN device into a bus under its key", func(ctx SpecContext) {
+		key := uuid.New()
+		create(ctx, key.String(), map[string]any{
+			"backend":     "socketcan",
+			"port":        "can1",
+			"bitrate":     250000,
+			"fd":          map[string]any{"data_bitrate": 4000000},
+			"listen_only": true,
+			"read": map[string]any{
+				"entry#message": map[string]any{
+					"index":    7,
+					"channels": map[string]any{"/rpm": 8},
+				},
+			},
+			"write": map[string]any{"target#field": 9},
+		})
+		svc := open(ctx)
+		Expect(retrieve(ctx, svc, key)).To(Equal(canbus.Bus{
+			Key:        key,
+			Rack:       racks.EmbeddedKey,
+			Name:       "Engine bus",
+			Backend:    canbus.BackendSocketcan,
+			Interface:  "can1",
+			Bitrate:    250000,
+			Fd:         &canbus.FD{DataBitrate: 4000000},
+			ListenOnly: true,
+			Reads: map[string]canbus.ReadChannels{
+				"entry#message": {
+					Index:    7,
+					Channels: map[string]channel.Key{"/rpm": 8},
+				},
+			},
+			Writes: map[string]canbus.WriteChannel{"target#field": {Channel: 9}},
+		}))
+		Expect(devices.NewRetrieve().Count(ctx, n.DB)).To(BeZero())
+	})
+
+	It("Should fill the defaults of a CAN device", func(ctx SpecContext) {
+		key := uuid.New()
+		create(ctx, key.String(), map[string]any{
+			"port": "can0",
+			"fd":   map[string]any{},
+		})
+		b := retrieve(ctx, open(ctx), key)
+		Expect(b.Backend).To(Equal(canbus.BackendSocketcan))
+		Expect(b.Bitrate).To(BeEquivalentTo(500000))
+		Expect(b.Fd).To(Equal(&canbus.FD{DataBitrate: 2000000}))
+	})
+
+	It("Should keep the status of a moved device", func(ctx SpecContext) {
+		key := uuid.New()
+		dev := create(ctx, key.String(), map[string]any{"port": "can0"})
+		prev := device.Status{
+			Owner:   new(dev.ResourceID()),
+			Name:    dev.Name,
+			Time:    telem.TimeStamp(42),
+			Variant: status.VariantWarning,
+			Message: "Failed to reach device",
+		}
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return services.Status.NewWriter(tx).Set(ctx, &prev)
+		})).To(Succeed())
+		svc := open(ctx)
+		var st canbus.Status
+		Expect(services.Status.NewRetrieve[canbus.StatusDetails]().
+			Where(status.MatchOwners[canbus.StatusDetails](canbus.ResourceID(key))).
+			Entry(&st).
+			Exec(ctx, n.DB)).To(Succeed())
+		Expect(st.Message).To(Equal("Failed to reach device"))
+		Expect(st.Time).To(Equal(telem.TimeStamp(42)))
+		Expect(svc.Buses.NewRetrieve().Count(ctx, n.DB)).To(Equal(1))
+	})
+
+	DescribeTable("Should quarantine a CAN device", func(
+		ctx SpecContext,
+		key string,
+		props map[string]any,
+	) {
+		create(ctx, key, props)
+		svc := open(ctx)
+		b, closer := MustSucceed2(n.DB.Get([]byte("sy_device_quarantine/" + key)))
+		DeferClose(closer)
+		Expect(string(b)).To(ContainSubstring(key))
+		Expect(svc.Buses.NewRetrieve().Count(ctx, n.DB)).To(BeZero())
+		Expect(devices.NewRetrieve().Count(ctx, n.DB)).To(BeZero())
+	},
+		Entry("whose key is not a UUID", "engine", map[string]any{"port": "can0"}),
+		Entry("whose properties do not decode", uuid.NewString(), map[string]any{
+			"port": 5,
+		}),
+		Entry("with no interface", uuid.NewString(), map[string]any{"port": ""}),
+	)
+
+	It("Should leave the devices of other makes", func(ctx SpecContext) {
+		dev := device.Device{
+			Key:        uuid.NewString(),
+			Rack:       racks.EmbeddedKey,
+			Make:       "serial",
+			Model:      "serial",
+			Name:       "GPS",
+			Properties: map[string]any{"port": "/dev/ttyUSB0"},
+		}
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return devices.NewWriter(tx).Create(ctx, &dev)
+		})).To(Succeed())
+		svc := open(ctx)
+		Expect(devices.NewRetrieve().Count(ctx, n.DB)).To(Equal(1))
+		Expect(svc.Buses.NewRetrieve().Count(ctx, n.DB)).To(BeZero())
+	})
+})

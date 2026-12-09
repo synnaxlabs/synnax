@@ -67,6 +67,7 @@ class HardwareCase(TestCase):
         self._test_ni_device_keys: list[sy.ni.device.Key] = []
         self._test_opcua_server_keys: list[sy.opcua.server.Key] = []
         self._test_modbus_server_keys: list[sy.modbus.server.Key] = []
+        self._test_can_bus_keys: list[sy.can.bus.Key] = []
         self._test_task_keys: list[sy.task.Key] = []
         self._test_icd_keys: list[sy.icd.Key] = []
 
@@ -133,6 +134,10 @@ class HardwareCase(TestCase):
             self.client.modbus.servers.delete(self._test_modbus_server_keys)
             self._test_modbus_server_keys = []
 
+    def track_test_can_buses(self, keys: list[sy.can.bus.Key]) -> None:
+        """Mark existing CAN buses for deletion in teardown."""
+        self._test_can_bus_keys.extend(keys)
+
     def track_test_racks(self, racks: list[sy.Rack]) -> None:
         """Mark existing racks for deletion in teardown."""
         self._test_rack_keys.extend(r.key for r in racks)
@@ -157,8 +162,8 @@ class HardwareCase(TestCase):
         self.client.racks.delete(keys)
 
     def teardown(self) -> None:
-        """Run the chained teardown, then delete tracked tasks, ICDs, devices, OPC UA
-        and Modbus servers, and racks.
+        """Run the chained teardown, then delete tracked tasks, ICDs, devices, OPC UA,
+        Modbus servers, CAN buses, and racks.
 
         The deletions are server-side, so they run after the chain to stay out of
         Console traces captured by earlier teardowns.
@@ -186,6 +191,9 @@ class HardwareCase(TestCase):
                 self._delete_test_opcua_servers()
             with self._try_to("delete test Modbus servers"):
                 self._delete_test_modbus_servers()
+            with self._try_to("delete test CAN buses"):
+                if self._test_can_bus_keys:
+                    self.client.can.buses.delete(self._test_can_bus_keys)
             with self._try_to("delete test racks"):
                 if self._test_rack_keys:
                     self.delete_racks(self._test_rack_keys)

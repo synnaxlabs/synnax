@@ -28,10 +28,12 @@ class SerialWrite(BusWriteCase[serial.WriteTask]):
             self.skip("Pseudo-terminals need POSIX")
         super().setup()
 
-    def task(
-        self, *, name: str, device: sy.device.Key, targets: list[sy.bus.WriteTarget]
-    ) -> serial.WriteTask:
-        return serial.WriteTask(name=name, device=device, targets=targets)
+    def task(self, *, name: str, targets: list[sy.bus.WriteTarget]) -> serial.WriteTask:
+        return serial.WriteTask(
+            name=name,
+            device=self.retrieve_device().key,
+            targets=targets,
+        )
 
     def received(self) -> list[str]:
         return SerialSim.received()

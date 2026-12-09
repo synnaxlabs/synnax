@@ -11,26 +11,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, override as _override
+from typing import override as _override
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from synnax import bus, channel, device as device_, task
-
-BACKEND_SOCKETCAN: Literal["socketcan"] = "socketcan"
-
-
-Backend = Literal["socketcan"]
-
-
-class FD(BaseModel):
-    """Configures the CAN FD data phase of a bus.
-
-    Attributes:
-        data_bitrate: Is the bitrate of the data phase of a CAN FD frame, in bits/s.
-    """
-
-    data_bitrate: int = Field(default=2000000, gt=0, le=4294967295)
+from synnax import bus as bus_, task
+from synnax.can import bus
 
 
 class ReadConfig(task.PersistConfig):
@@ -38,12 +24,12 @@ class ReadConfig(task.PersistConfig):
     and writes their fields to channels.
 
     Attributes:
-        device: Is the key of the CAN device to read from.
+        device: Is the key of the CAN bus to read from, if any.
         entries: Contains the devices on the bus and the messages each one sends.
     """
 
-    device: device_.Key = ""
-    entries: list[bus.ReadEntry] = Field(default_factory=list)
+    device: bus.Key | None = None
+    entries: list[bus_.ReadEntry] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:
@@ -55,42 +41,13 @@ class WriteConfig(task.StartConfig):
     commands of channels.
 
     Attributes:
-        device: Is the key of the CAN device to write to.
+        device: Is the key of the CAN bus to write to, if any.
         targets: Contains the messages the task sends on the bus.
     """
 
-    device: device_.Key = ""
-    targets: list[bus.WriteTarget] = Field(default_factory=list)
+    device: bus.Key | None = None
+    targets: list[bus_.WriteTarget] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
-
-
-class Properties(BaseModel):
-    """Configures the bus of a CAN device.
-
-    Attributes:
-        backend: Is the driver library that the Driver reaches the bus through.
-        port: Is the name of the interface of the bus, such as can0.
-        bitrate: Is the nominal bitrate of the bus, in bits/s.
-        fd: Configures CAN FD. Absent when the bus carries only classic frames.
-        listen_only: Is true when the device never sends or acknowledges a frame. Only
-            read tasks can use the device.
-        read: Holds the channels that deploying read tasks made for each message, keyed
-            by the key of the read entry and the key of the message joined as
-            <entry>#<message>. The next deploy reuses them.
-        write: Holds the command channel that deploying write tasks made for each bound
-            field, keyed by the key of the write target and the key of the field joined
-            as <target>#<field>. The next deploy reuses them.
-    """
-
-    backend: Backend = "socketcan"
-    port: str = Field(min_length=1)
-    bitrate: int = Field(default=500000, gt=0, le=4294967295)
-    fd: FD | None = None
-    listen_only: bool = False
-    read: dict[str, bus.ReadChannels] = Field(default_factory=dict)
-    write: dict[str, Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
-        default_factory=dict
-    )

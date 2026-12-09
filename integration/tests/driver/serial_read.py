@@ -29,7 +29,9 @@ class SerialRead(BusReadCase[serial.ReadTask]):
             self.skip("Pseudo-terminals need POSIX")
         super().setup()
 
-    def task(
-        self, *, name: str, device: sy.device.Key, entries: list[sy.bus.ReadEntry]
-    ) -> serial.ReadTask:
-        return serial.ReadTask(name=name, device=device, entries=entries)
+    def task(self, *, name: str, entries: list[sy.bus.ReadEntry]) -> serial.ReadTask:
+        return serial.ReadTask(
+            name=name,
+            device=self.retrieve_device().key,
+            entries=entries,
+        )

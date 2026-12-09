@@ -88,7 +88,7 @@ x::errors::Error check_fd(
     return x::errors::Error(
         driver::errors::CONFIGURATION_ERROR,
         "message " + msg.name + " of ICD " + ic.name +
-            " is a CAN FD frame, but device " + dev.name + " has no CAN FD"
+            " is a CAN FD frame, but CAN bus " + dev.name + " has no CAN FD"
     );
 }
 

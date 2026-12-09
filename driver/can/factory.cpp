@@ -11,10 +11,12 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/can/bus/bus.h"
 #include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/can/json.gen.h"
 #include "client/cpp/can/types.gen.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/factory.h"
 #include "driver/can/can.h"
@@ -28,32 +30,29 @@ namespace driver::can {
 using Device = bus::Device<synnax::can::bus::Bus>;
 
 namespace {
-/// @brief reads the legacy CAN device with key as a bus.
+/// @brief reads the CAN bus with key.
 std::pair<Device, x::errors::Error>
-retrieve_legacy(const synnax::Synnax &client, const std::string &key) {
-    auto [dev, err] = bus::retrieve_device<synnax::can::Properties>(
-        client.devices,
-        key
-    );
+retrieve(const synnax::Synnax &client, const std::string &key) {
+    const auto [bus_key, parse_err] = x::uuid::UUID::parse(key);
+    if (parse_err)
+        return {
+            Device{},
+            x::errors::Error(
+                x::errors::VALIDATION,
+                "the CAN bus key '" + key + "' is not a valid UUID"
+            ),
+        };
+    auto [b, err] = client.can.buses.retrieve(bus_key);
     if (err) return {Device{}, err};
-    std::optional<synnax::can::bus::FD> fd;
-    if (dev.props.fd.has_value())
-        fd = synnax::can::bus::FD{.data_bitrate = dev.props.fd->data_bitrate};
+    auto dev_key = b.key.to_string();
+    auto name = b.name;
+    const auto rack = b.rack;
     return {
         Device{
-            .key = dev.key,
-            .name = dev.name,
-            .props =
-                synnax::can::bus::Bus{
-                    .rack = dev.rack,
-                    .name = dev.name,
-                    .backend = dev.props.backend,
-                    .interface = dev.props.port,
-                    .bitrate = dev.props.bitrate,
-                    .fd = fd,
-                    .listen_only = dev.props.listen_only,
-                },
-            .rack = dev.rack,
+            .key = std::move(dev_key),
+            .name = std::move(name),
+            .props = std::move(b),
+            .rack = rack,
         },
         x::errors::NIL,
     };
@@ -84,7 +83,7 @@ std::unique_ptr<task::Factory> create_factory(const Open &open) {
                 return {nullptr, err};
             return {std::move(conn), x::errors::NIL};
         },
-        .retrieve = retrieve_legacy,
+        .retrieve = retrieve,
         .datagram = true,
         .connectionless = true,
         .check_send =
@@ -92,9 +91,9 @@ std::unique_ptr<task::Factory> create_factory(const Open &open) {
                 if (!dev.props.listen_only) return x::errors::NIL;
                 return x::errors::Error(
                     driver::errors::CONFIGURATION_ERROR,
-                    "The device '" + dev.name +
+                    "The CAN bus '" + dev.name +
                         "' is listen-only, so it cannot send frames. Turn off "
-                        "listen-only on the device."
+                        "listen-only on the bus."
                 );
             },
         .header = [](const Device &dev,

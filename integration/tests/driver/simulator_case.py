@@ -145,6 +145,9 @@ class SimulatorCase(HardwareCase):
         if issubclass(sim_cls, (ModbusSim, ModbusGatewaySim, ModbusSerialSim)):
             self._connect_modbus_server_for(sim_cls, rack)
             return
+        if issubclass(sim_cls, CANSim):
+            self._connect_can_bus_for(sim_cls, rack)
+            return
         device_instance = sim_cls.create_device(self.client, rack)
         try:
             existing = self.client.devices.retrieve(name=device_instance.name)
@@ -236,6 +239,27 @@ class SimulatorCase(HardwareCase):
         except sy.NotFoundError:
             created = self.client.modbus.servers.create(server)
             self.track_test_modbus_servers([created.key])
+
+    def _connect_can_bus_for(self, sim_cls: type[CANSim], rack: sy.rack.Key) -> None:
+        """Get or create the CAN bus for a given simulator class."""
+        bus = sim_cls.create_bus(self.client, rack)
+        try:
+            existing = self.client.can.buses.retrieve(name=bus.name)
+            # A sim bus only exists for its sim, so one found here is a leftover from a
+            # killed teardown; adopt it so this run's teardown reclaims it.
+            self.client.can.buses.dispatch(
+                existing.key,
+                [
+                    sy.can.bus.set(sy.can.bus.SetPayload(path=["rack"], value=rack)),
+                    sy.can.bus.set(
+                        sy.can.bus.SetPayload(path=["interface"], value=bus.interface)
+                    ),
+                ],
+            )
+            self.track_test_can_buses([existing.key])
+        except sy.NotFoundError:
+            created = self.client.can.buses.create(bus)
+            self.track_test_can_buses([created.key])
 
     def _reclaim_channels(self, sim_cls: type[DeviceSim]) -> None:
         """Delete channels an earlier test left behind under the sim's names."""

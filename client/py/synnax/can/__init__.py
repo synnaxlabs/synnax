@@ -10,19 +10,10 @@
 from synnax.can import bus
 from synnax.can.client import Client
 from synnax.can.types import ReadTask, WriteTask
-from synnax.can.types_gen import (
-    FD,
-    Backend,
-    Properties,
-    ReadConfig,
-    WriteConfig,
-)
+from synnax.can.types_gen import ReadConfig, WriteConfig
 
 __all__ = [
-    "FD",
-    "Backend",
     "Client",
-    "Properties",
     "ReadConfig",
     "ReadTask",
     "WriteConfig",
