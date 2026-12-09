@@ -370,7 +370,7 @@ TEST(WriteTaskConfigTest, testOnlyFunctionGenerators) {
     ASSERT_NIL(p.error());
     EXPECT_TRUE(cfg.channels.empty());
     EXPECT_TRUE(cfg.buf_indexes.empty());
-    EXPECT_TRUE(cfg.output_channels().empty());
+    EXPECT_TRUE(cfg.output_channels(x::telem::FLOAT64_T).empty());
 
     auto mock = std::make_shared<daqmx::MockAPI>();
     const auto dmx = std::make_shared<daqmx::SugaredAPI>(mock);
@@ -380,6 +380,47 @@ TEST(WriteTaskConfigTest, testOnlyFunctionGenerators) {
     EXPECT_EQ(calls[0]["args"]["physicalChannel"], "dev1/ao0");
     EXPECT_EQ(calls[1]["args"]["physicalChannel"], "dev1/ao1");
 }
+
+/// @brief a write task with a function generator at config index 0 and a commanded
+/// voltage output at index 1.
+class GeneratorWriteTest : public SingleChannelAnalogWriteTest {
+protected:
+    void SetUp() override {
+        client = std::make_shared<synnax::Synnax>(new_test_client());
+        ASSERT_NIL(client->channels.create(state_idx_ch));
+        state_ch_1.index = state_idx_ch.key;
+        ASSERT_NIL(client->channels.create(state_ch_1));
+        ASSERT_NIL(client->channels.create(cmd_ch_1));
+        const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+        auto dev = synnax::ni::device::Device{
+            .rack = rack.key,
+            .name = "my_device",
+            .resource_name = x::uuid::create().to_string(),
+            .alias = "dev1",
+            .model = "ELVIS II",
+        };
+        ASSERT_NIL(client->ni.devices.create(dev));
+        const x::json::json j{
+            {"state_rate", 25},
+            {"channels",
+             x::json::json::array(
+                 {func_gen_channel(0, dev),
+                  {{"type", "ao_voltage"},
+                   {"device", dev.key.to_string()},
+                   {"key", "voltage"},
+                   {"port", 1},
+                   {"disabled", false},
+                   {"range", {{"lower", 0}, {"upper", 5}}},
+                   {"state_channel", state_ch_1.key},
+                   {"cmd_channel", cmd_ch_1.key},
+                   {"custom_scale", {{"type", "none"}}}}}
+             )}
+        };
+        auto p = x::json::Parser(j);
+        cfg = std::make_unique<WriteTaskConfig>(client, p, "ni_analog_write");
+        ASSERT_NIL(p.error());
+    }
+};
 
 /// @brief it should address each output on the device of its own channel.
 TEST(WriteTaskConfigTest, testChannelsOnTwoDevices) {
@@ -430,41 +471,8 @@ TEST(WriteTaskConfigTest, testNoDevice) {
 
 /// @brief it should give a function generator beside a commanded output no command or
 /// state channel, and leave its write slot unused after the commanded value.
-TEST_F(SingleChannelAnalogWriteTest, testFunctionGeneratorIsNotCommanded) {
-    client = std::make_shared<synnax::Synnax>(new_test_client());
-    ASSERT_NIL(client->channels.create(state_idx_ch));
-    state_ch_1.index = state_idx_ch.key;
-    ASSERT_NIL(client->channels.create(state_ch_1));
-    ASSERT_NIL(client->channels.create(cmd_ch_1));
-    const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::ni::device::Device{
-        .rack = rack.key,
-        .name = "my_device",
-        .resource_name = x::uuid::create().to_string(),
-        .alias = "dev1",
-        .model = "ELVIS II",
-    };
-    ASSERT_NIL(client->ni.devices.create(dev));
-    const x::json::json j{
-        {"state_rate", 25},
-        {"channels",
-         x::json::json::array(
-             {func_gen_channel(0, dev),
-              {{"type", "ao_voltage"},
-               {"device", dev.key.to_string()},
-               {"key", "voltage"},
-               {"port", 1},
-               {"disabled", false},
-               {"range", {{"lower", 0}, {"upper", 5}}},
-               {"state_channel", state_ch_1.key},
-               {"cmd_channel", cmd_ch_1.key},
-               {"custom_scale", {{"type", "none"}}}}}
-         )}
-    };
-    auto p = x::json::Parser(j);
-    cfg = std::make_unique<WriteTaskConfig>(client, p, "ni_analog_write");
-    ASSERT_NIL(p.error());
-    ASSERT_EQ(cfg->output_channels().size(), 1);
+TEST_F(GeneratorWriteTest, testFunctionGeneratorIsNotCommanded) {
+    ASSERT_EQ(cfg->output_channels(x::telem::FLOAT64_T).size(), 1);
     ASSERT_EQ(cfg->buf_indexes.size(), 1);
     EXPECT_EQ(cfg->buf_indexes.at(cmd_ch_1.key), 0);
 
@@ -490,6 +498,52 @@ TEST_F(SingleChannelAnalogWriteTest, testFunctionGeneratorIsNotCommanded) {
     wt->stop("stop_cmd", true);
     ASSERT_EQ(written_data->size(), 1);
     EXPECT_EQ(written_data->at(0), (std::vector<double>{3, 0}));
+}
+
+namespace {
+const std::string AO_RANGE_ERROR = "Requested value is not a supported value for this "
+                                   "property.\n\nProperty: DAQmx_AO_Min\nValue Must "
+                                   "Be Greater Than: -10.0\nValue Must Be Less Than: "
+                                   "10.0\n";
+
+/// @brief a DAQmx API that fails Verify with DAQmx error text.
+class RejectingAPI final : public testutil::ErrorTextAPI {
+public:
+    int32 TaskControl(TaskHandle, int32) override {
+        return DAQmxErrorInvalidAttributeValue;
+    }
+};
+}
+
+/// @brief it should put a Verify error on the config index of the output that DAQmx
+/// names, though DAQmx holds the commanded output first.
+TEST_F(GeneratorWriteTest, testApplyPutsVerifyErrorAtConfigIndex) {
+    auto api = std::make_shared<RejectingAPI>();
+    api->error_text = AO_RANGE_ERROR + "Channel Name: channels_1\n";
+    const auto err = cfg->apply(
+        std::make_shared<daqmx::SugaredAPI>(api),
+        nullptr,
+        {0, 1}
+    );
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    const auto fields = x::json::json::parse(err.data())["errors"];
+    ASSERT_EQ(fields.size(), 1);
+    EXPECT_EQ(fields[0]["path"], "channels.1.range.lower");
+    EXPECT_EQ(fields[0]["message"], "Must be between -10 and 10");
+}
+
+/// @brief it should lead a range error on a function generator with its DAQmx channel
+/// name, since a generator has no range field.
+TEST_F(GeneratorWriteTest, testApplyPrefixesGeneratorRangeError) {
+    auto api = std::make_shared<RejectingAPI>();
+    api->error_text = AO_RANGE_ERROR + "Channel Name: channels_0\n";
+    const auto err = cfg->apply(
+        std::make_shared<daqmx::SugaredAPI>(api),
+        nullptr,
+        {0, 1}
+    );
+    EXPECT_FALSE(err.matches(x::errors::VALIDATION));
+    EXPECT_EQ(err.data(), "channels_0: " + api->error_text);
 }
 
 /// @brief Test that an invalid channel type in the configuration is properly detected
@@ -703,18 +757,62 @@ TEST_F(SharedIndexWriteTest, testRestartIgnoresReleasedWriter) {
         EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR) << status.description;
 }
 
-/// @brief it should not keep a command that DAQmx rejects as out of bounds in the write
-/// buffer, where it would fail every later command to the other channels.
-TEST(WriteTaskSinkTest, testOutOfBoundsCommandIsNotWrittenAgain) {
+namespace {
+/// @brief returns a config of the task type with two outputs. Output k takes commands
+/// from channel k, named cmd_k, and writes its state to channel k + 10.
+WriteTaskConfig create_two_output_config(
+    const std::string &type,
+    const x::telem::DataType &state_type
+) {
     x::json::Parser p(x::json::json{{"channels", x::json::json::array()}});
-    WriteTaskConfig cfg(nullptr, p, "ni_analog_write");
+    WriteTaskConfig cfg(nullptr, p, type);
     for (const synnax::channel::Key key: {1, 2}) {
         auto out = std::make_unique<channel::Output>();
         out->cmd_ch_key = key;
-        out->state_ch = {.key = key + 10, .data_type = x::telem::FLOAT64_T};
+        out->cmd_ch_name = "cmd_" + std::to_string(key);
+        out->state_ch = {.key = key + 10, .data_type = state_type};
         cfg.buf_indexes[key] = cfg.channels.size();
         cfg.channels[key] = std::move(out);
     }
+    return cfg;
+}
+
+/// @returns a sink of cfg that writes to hw.
+template<typename T>
+std::unique_ptr<WriteTaskSink<T>>
+create_sink(WriteTaskConfig cfg, const std::shared_ptr<hardware::mock::Writer<T>> &hw) {
+    return std::make_unique<WriteTaskSink<T>>(
+        std::move(cfg),
+        [hw](const WriteTaskConfig &)
+            -> std::pair<std::unique_ptr<hardware::Writer<T>>, x::errors::Error> {
+            return {
+                std::make_unique<hardware::mock::SharedWriter<T>>(hw),
+                x::errors::NIL
+            };
+        }
+    );
+}
+}
+
+/// @brief it should give each output its command channel, the name of the channel, and
+/// the data type that the hardware takes.
+TEST_F(SingleChannelAnalogWriteTest, testOutputsNameTheirCommandChannels) {
+    parse_config();
+    const auto outs = cfg->output_channels(x::telem::FLOAT64_T);
+    ASSERT_EQ(outs.size(), 2);
+    for (const auto &cmd: {cmd_ch_1, cmd_ch_2}) {
+        const auto out = std::ranges::find_if(outs, [&](const auto &o) {
+            return o.command == cmd.key;
+        });
+        ASSERT_NE(out, outs.end());
+        EXPECT_EQ(out->name, cmd.name);
+        EXPECT_EQ(out->data_type, x::telem::FLOAT64_T);
+    }
+}
+
+/// @brief it should not keep a command that DAQmx rejects as out of bounds in the write
+/// buffer, where it would fail every later command to the other channels.
+TEST(WriteTaskSinkTest, testOutOfBoundsCommandIsNotWrittenAgain) {
     auto written = std::make_shared<std::vector<std::vector<double>>>();
     auto hw = std::make_shared<hardware::mock::Writer<double>>(
         written,
@@ -722,17 +820,11 @@ TEST(WriteTaskSinkTest, testOutOfBoundsCommandIsNotWrittenAgain) {
         std::vector{x::errors::NIL},
         std::vector{daqmx::ANALOG_WRITE_OUT_OF_BOUNDS, x::errors::NIL}
     );
-    WriteTaskSink<double> sink(
-        std::move(cfg),
-        [hw](const WriteTaskConfig &)
-            -> std::pair<std::unique_ptr<hardware::Writer<double>>, x::errors::Error> {
-            return {
-                std::make_unique<hardware::mock::SharedWriter<double>>(hw),
-                x::errors::NIL
-            };
-        }
+    const auto sink = create_sink(
+        create_two_output_config("ni_analog_write", x::telem::FLOAT64_T),
+        hw
     );
-    common::Sink &s = sink;
+    common::Sink &s = *sink;
     x::breaker::Breaker cancel;
     ASSERT_NIL(s.start("", cancel));
     x::telem::Frame rejected(1, x::telem::Series(5.0));
@@ -743,6 +835,48 @@ TEST(WriteTaskSinkTest, testOutOfBoundsCommandIsNotWrittenAgain) {
     ASSERT_EQ(written->size(), 2);
     EXPECT_EQ(written->at(0), (std::vector<double>{5, 0}));
     EXPECT_EQ(written->at(1), (std::vector<double>{0, 1}));
+}
+
+/// @brief it should write the command of an analog output as a float64, with its
+/// fraction.
+TEST(WriteTaskSinkTest, testAnalogSinkTakesFloat64Commands) {
+    auto written = std::make_shared<std::vector<std::vector<double>>>();
+    const auto sink = create_sink(
+        create_two_output_config("ni_analog_write", x::telem::FLOAT64_T),
+        std::make_shared<hardware::mock::Writer<double>>(written)
+    );
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    x::telem::Frame fr(1, x::telem::Series(static_cast<float>(1.5)));
+    ASSERT_NIL(s.write(fr));
+    ASSERT_NIL(s.stop());
+    ASSERT_EQ(written->size(), 1);
+    EXPECT_EQ(written->at(0), (std::vector<double>{1.5, 0}));
+    EXPECT_EQ(std::get<double>(sink->chan_state.at(11)), 1.5);
+}
+
+/// @brief it should turn a digital line on for any nonzero command and off for zero,
+/// with no warning, and echo 1 or 0 as its state.
+TEST(WriteTaskSinkTest, testDigitalSinkTakesBooleanCommands) {
+    auto written = std::make_shared<std::vector<std::vector<uint8_t>>>();
+    const auto sink = create_sink(
+        create_two_output_config("ni_digital_write", x::telem::UINT8_T),
+        std::make_shared<hardware::mock::Writer<uint8_t>>(written)
+    );
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    x::telem::Frame fr(2);
+    fr.emplace(1, x::telem::Series(300.0));
+    fr.emplace(2, x::telem::Series(0.0));
+    ASSERT_NIL(s.write(fr));
+    ASSERT_NIL(s.stop());
+    ASSERT_EQ(written->size(), 1);
+    EXPECT_EQ(written->at(0), (std::vector<uint8_t>{1, 0}));
+    EXPECT_EQ(std::get<uint8_t>(sink->chan_state.at(11)), 1);
+    EXPECT_EQ(std::get<uint8_t>(sink->chan_state.at(12)), 0);
+    EXPECT_EQ(s.take_warning().message, "");
 }
 
 namespace {

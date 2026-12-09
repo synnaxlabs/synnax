@@ -126,6 +126,8 @@ SYNNAX_DRIVER_PORT=9090
 SYNNAX_DRIVER_API_KEY=syk_...
 SYNNAX_DRIVER_SECURE=false
 SYNNAX_DRIVER_CORRECT_SKEW=true
+SYNNAX_DRIVER_KEEPALIVE_TIME=10
+SYNNAX_DRIVER_KEEPALIVE_TIMEOUT=20
 SYNNAX_DRIVER_OUTBOX_SIZE=67108864
 SYNNAX_DRIVER_OUTBOX_MAX_CALLS=200000
 SYNNAX_DRIVER_OUTBOX_MAX_OPEN_RANGES=10000
@@ -194,6 +196,8 @@ The file cannot hold comments.
     "startup_timeout": 10800
   },
   "outage": {
+    "keepalive_time": 10,
+    "keepalive_timeout": 20,
     "outbox_size": "64MiB",
     "outbox_max_calls": 200000,
     "outbox_max_open_ranges": 10000,
@@ -222,6 +226,7 @@ The file cannot hold comments.
   },
   "integrations": [
     "arc",
+    "can",
     "ethercat",
     "file",
     "http",
@@ -315,6 +320,20 @@ names.
   the Driver status shows the warning [Clock out of sync with the
   Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). A plain
   number is in nanoseconds. In the configuration file, it goes in `connection`.
+</Field.Item>
+
+<Field.Item name="keepalive_time" default="10">
+  The time, or number of seconds, that the Driver gets nothing from the Core before it
+  pings the Core. Use a value from 5 seconds to 24 days, as the Core closes a connection
+  that pings more often. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="keepalive_timeout" default="20">
+  The time, or number of seconds, that the Driver waits for the Core to answer a ping
+  before it treats the Core as unreachable. With `keepalive_time`, it sets how fast the
+  Driver finds a silent network loss: about 30 seconds by default. A ping waits behind
+  data that the Driver sends, so a slow link needs a longer time. Use a value from 1ms
+  to 24 days. In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="outbox_size" default="64MiB">
@@ -448,10 +467,10 @@ names.
 </Field.Item>
 
 <Field.Item name="integrations" default="all">
-  The device integrations to run: `arc`, `ethercat`, `file`, `http`, `labjack`,
+  The device integrations to run: `arc`, `can`, `ethercat`, `file`, `http`, `labjack`,
   `modbus`, `ni`, `opc`, `serial`, `tcp`, and `udp`. The default is every integration
-  that the Driver for your platform has. macOS has no `ni`, and NI Linux Real-Time has
-  no `labjack` or `modbus`.
+  that the Driver for your platform has. Only Linux and NI Linux Real-Time have `can`.
+  macOS has no `ni`, and NI Linux Real-Time has no `labjack` or `modbus`.
 </Field.Item>
 
 <Field.Item name="secrets_dir">

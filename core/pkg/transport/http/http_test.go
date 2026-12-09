@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apiapikey "github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
+	apioidc "github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/api/channel"
@@ -147,6 +148,26 @@ var _ = Describe("HTTP", func() {
 				"unary auth session create",
 				http.MethodPost,
 				"/api/v1/auth/session/create",
+			),
+			Entry(
+				"unary invite create",
+				http.MethodPost,
+				"/api/v1/auth/oidc/invite/create",
+			),
+			Entry(
+				"unary invite retrieve",
+				http.MethodPost,
+				"/api/v1/auth/oidc/invite/retrieve",
+			),
+			Entry(
+				"unary invite delete",
+				http.MethodPost,
+				"/api/v1/auth/oidc/invite/delete",
+			),
+			Entry(
+				"unary invite redeem",
+				http.MethodPost,
+				"/api/v1/auth/oidc/invite/redeem",
 			),
 			Entry("unary channel create", http.MethodPost, "/api/v1/channel/create"),
 			Entry(
@@ -330,6 +351,18 @@ var _ = Describe("HTTP", func() {
 				http.MethodPost,
 				"/api/v1/serial/port/delete",
 			),
+			Entry("unary CAN bus create", http.MethodPost, "/api/v1/can/bus/create"),
+			Entry(
+				"unary CAN bus retrieve",
+				http.MethodPost,
+				"/api/v1/can/bus/retrieve",
+			),
+			Entry(
+				"unary CAN bus dispatch",
+				http.MethodPost,
+				"/api/v1/can/bus/dispatch",
+			),
+			Entry("unary CAN bus delete", http.MethodPost, "/api/v1/can/bus/delete"),
 			Entry(
 				"unary MQTT broker dispatch",
 				http.MethodPost,
@@ -607,6 +640,23 @@ var _ = Describe("HTTP", func() {
 			Entry("frame read", "/api/v1/frame/read"),
 		)
 
+		It("Should reach the invite redeem route without a session", func() {
+			status, body := post(
+				"/api/v1/auth/oidc/invite/redeem",
+				"",
+				apioidc.RedeemInviteRequest{},
+			)
+			Expect(status).To(Equal(http.StatusBadRequest), string(body))
+			Expect(string(body)).To(ContainSubstring("method oidc is not accepted"))
+		})
+		It("Should require a session to create an invite", func() {
+			_, body := post(
+				"/api/v1/auth/oidc/invite/create",
+				"",
+				apioidc.CreateInviteRequest{},
+			)
+			Expect(string(body)).To(ContainSubstring("invalid authorization token"))
+		})
 		It("Should list the accepted methods without a session", func() {
 			status, body := post("/api/v1/auth/methods", "", struct{}{})
 			Expect(status).To(Equal(http.StatusOK), string(body))

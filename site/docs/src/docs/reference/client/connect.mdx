@@ -321,26 +321,24 @@ clients of Synnax 0.62 are supported, Synnax Desktop also writes `desktop.json` 
 The clients read these environment variables. They take an API key, not a username and
 password.
 
-| Variable                 | Value                                                                          |
-| ------------------------ | ------------------------------------------------------------------------------ |
-| `SYNNAX_HOST`            | The host of the Core.                                                          |
-| `SYNNAX_API_KEY`         | An API key.                                                                    |
-| `SYNNAX_PORT`            | The port of the Core. The default is `9090`.                                   |
-| `SYNNAX_CLIENT_INSECURE` | Python: `true` or `1` to not use TLS, `false` or `0` to use TLS.               |
-| `SYNNAX_SECURE`          | `true` or `1` to use TLS, `false` or `0` to not use TLS. Deprecated in Python. |
-| `SYNNAX_CA_CERT`         | The path to the PEM file of the CA certificate of the Core.                    |
+| Variable                 | Value                                                                   |
+| ------------------------ | ----------------------------------------------------------------------- |
+| `SYNNAX_CLIENT_HOST`     | The host of the Core.                                                   |
+| `SYNNAX_CLIENT_API_KEY`  | An API key.                                                             |
+| `SYNNAX_CLIENT_PORT`     | The port of the Core. The default is `9090`.                            |
+| `SYNNAX_CLIENT_INSECURE` | `true`, `1`, or `yes` to not use TLS. `false`, `0`, or `no` to use TLS. |
+| `SYNNAX_CLIENT_CA_CERT`  | The path to the PEM file of the CA certificate of the Core.             |
 
 Each client takes each option from the first source that sets it: the argument, then its
 variable, then its default.
 
-| Python     | TypeScript | Variable                 | Default |
-| ---------- | ---------- | ------------------------ | ------- |
-| `host`     | `host`     | `SYNNAX_HOST`            | None    |
-| `port`     | `port`     | `SYNNAX_PORT`            | `9090`  |
-| `api_key`  | `apiKey`   | `SYNNAX_API_KEY`         | None    |
-| `insecure` |            | `SYNNAX_CLIENT_INSECURE` | False   |
-|            | `secure`   | `SYNNAX_SECURE`          | True    |
-| `ca_cert`  | `caCert`   | `SYNNAX_CA_CERT`         | None    |
+| Python     | TypeScript | Default |
+| ---------- | ---------- | ------- |
+| `host`     | `host`     | None    |
+| `port`     | `port`     | `9090`  |
+| `api_key`  | `apiKey`   | None    |
+| `insecure` | `insecure` | False   |
+| `ca_cert`  | `caCert`   | None    |
 
 <Client.Tabs exclude={["console"]}>
 
@@ -354,44 +352,57 @@ Two groups come whole from the first source that sets one of their options:
 - The credentials: `api_key`, `username`, and `password`. A `username` and `password`
   replace the API key of a variable or of the saved Core.
 - TLS: `insecure` and `ca_cert`. `insecure=False` with no `ca_cert` uses the certificate
-  store of the operating system, even when `SYNNAX_CA_CERT` is set.
+  store of the operating system, even when `SYNNAX_CLIENT_CA_CERT` is set.
 
-`secure` and `SYNNAX_SECURE` still work in 0.63 as the inverse of `insecure` and
-`SYNNAX_CLIENT_INSECURE`, and they stop working in 0.64. The client warns each time you
-pass `secure`, and when it reads `SYNNAX_SECURE` without `SYNNAX_CLIENT_INSECURE`. When
-you give both `secure` and `insecure` and they disagree, the client raises
-`sy.ValidationError`. When `SYNNAX_CLIENT_INSECURE` is set, the client ignores
-`SYNNAX_SECURE`, because the Core reads `SYNNAX_` variables as its own flags.
+The Python client uses the `SYNNAX_CLIENT_` prefix because the Core reads its own flags
+from `SYNNAX_` variables. These old names still work in 0.63, and they stop working in
+0.64:
 
-To keep the API key out of your code, give the host and set only `SYNNAX_API_KEY`:
+- `SYNNAX_HOST`, `SYNNAX_PORT`, `SYNNAX_API_KEY`, and `SYNNAX_CA_CERT`, in place of
+  their `SYNNAX_CLIENT_` names.
+- `secure` and `SYNNAX_SECURE`, as the inverse of `insecure` and
+  `SYNNAX_CLIENT_INSECURE`.
+
+An old variable applies only when its new name is unset, and the client then warns. When
+both are set, the new name wins with no warning, because the old name can hold a value
+for the Core. When the variables, a saved login, or Synnax Desktop turn TLS off, the
+client ignores `SYNNAX_CA_CERT`, because it can be the certificate of the Core.
+`SYNNAX_CLIENT_CA_CERT` with no TLS variable turns TLS on, even over a saved login or
+Synnax Desktop without TLS. The client warns each time you pass `secure`. When you give
+both `secure` and `insecure` and they disagree, the client raises `sy.ValidationError`.
+
+To keep the API key out of your code, give the host and set only
+`SYNNAX_CLIENT_API_KEY`:
 
 ```python
 client = sy.Synnax(host="core.example.com", port=9090)
 ```
 
 ```bash
-export SYNNAX_API_KEY=syk_...
+export SYNNAX_CLIENT_API_KEY=syk_...
 python my_script.py
 ```
 
-When no source gives a host or credentials, when `SYNNAX_PORT`,
+When no source gives a host or credentials, when `SYNNAX_CLIENT_PORT`,
 `SYNNAX_CLIENT_INSECURE`, or `SYNNAX_SECURE` has a value that is not valid, or when a CA
 certificate comes with a choice to turn TLS off, the client raises `sy.ValidationError`.
-This applies to `SYNNAX_CA_CERT` with the variables, and to `ca_cert` with
+This applies to `SYNNAX_CLIENT_CA_CERT` with the variables, and to `ca_cert` with
 `insecure=True`.
 
   </Fragment>
 
   <Fragment slot="typescript">
 
-`secure` and [`caCert`](#typescript-ca-cert) come as a pair from the first source that
-sets one of them: the arguments, then `SYNNAX_SECURE` and `SYNNAX_CA_CERT`, then Synnax
-Desktop. A `secure` argument with no `caCert` ignores `SYNNAX_CA_CERT`. A `caCert` or
-`SYNNAX_CA_CERT` with no `secure` turns TLS on. `SYNNAX_CA_CERT` with
-`SYNNAX_SECURE=false` is an error. `caCert` takes the PEM text, and `SYNNAX_CA_CERT`
-takes the path of the file. A leading `~` in the path is your home directory.
+`insecure` and [`caCert`](#typescript-ca-cert) come as a pair from the first source that
+sets one of them: the arguments, then `SYNNAX_CLIENT_INSECURE` and
+`SYNNAX_CLIENT_CA_CERT`, then Synnax Desktop. An `insecure` argument with no `caCert`
+ignores `SYNNAX_CLIENT_CA_CERT`. `SYNNAX_CLIENT_CA_CERT` with
+`SYNNAX_CLIENT_INSECURE=true` is an error. `caCert` takes the PEM text, and
+`SYNNAX_CLIENT_CA_CERT` takes the path of the file. A leading `~` in the path is your
+home directory.
 
-To keep the API key out of your code, give the host and set only `SYNNAX_API_KEY`:
+To keep the API key out of your code, give the host and set only
+`SYNNAX_CLIENT_API_KEY`:
 
 ```typescript
 import { Synnax } from "@synnaxlabs/client";
@@ -400,16 +411,31 @@ const client = new Synnax({ host: "core.example.com", port: 9090 });
 ```
 
 ```bash
-export SYNNAX_API_KEY=syk_...
+export SYNNAX_CLIENT_API_KEY=syk_...
 node my_script.js
 ```
 
-The client does not read `SYNNAX_API_KEY` when you give a username, a password, or a
-token. With no host from the argument or `SYNNAX_HOST`, the client fills the options
-that are still missing from [Synnax Desktop](#connect-to-synnax-desktop). When no source
-gives a host, when `SYNNAX_PORT` or `SYNNAX_SECURE` has a value that is not valid, or
-when the file of `SYNNAX_CA_CERT` is missing, empty, or not PEM text, the constructor
-throws `ValidationError`.
+The Core reads `SYNNAX_` variables as its own flags, so the TypeScript client reads
+`SYNNAX_CLIENT_` variables. The old names, `SYNNAX_HOST`, `SYNNAX_PORT`,
+`SYNNAX_API_KEY`, `SYNNAX_CA_CERT`, and `SYNNAX_SECURE` (the inverse of
+`SYNNAX_CLIENT_INSECURE`), still work in 0.63, and they stop working in 0.64. The client
+reads an old name only when its new name is unset, and then warns. When the new name is
+set, the client does not read the old one, so a shell can keep it for a Core. When TLS
+is off, the client ignores `SYNNAX_CA_CERT` with no warning. `SYNNAX_CLIENT_CA_CERT`
+with `SYNNAX_CLIENT_INSECURE=true` or `SYNNAX_SECURE=false` is an error. With an
+insecure Synnax Desktop, `SYNNAX_CLIENT_CA_CERT` turns TLS on with that CA.
+
+`secure` still works in 0.63 as the inverse of `insecure`, with a warning. When you give
+both `secure` and `insecure` with values that disagree, the client throws
+`ValidationError`.
+
+The client does not read `SYNNAX_CLIENT_API_KEY` when you give a username, a password,
+or a token. With no host from the argument or `SYNNAX_CLIENT_HOST`, the client fills the
+options that are still missing from [Synnax Desktop](#connect-to-synnax-desktop). When
+no source gives a host, when `SYNNAX_CLIENT_PORT`, `SYNNAX_CLIENT_INSECURE`, or an old
+name that the client reads in their place has a value that is not valid, or when the CA
+file that the client reads is missing, empty, or not PEM text, the constructor throws
+`ValidationError`.
 
 The client reads the variables in Node.js, Deno, and Bun. A browser has no environment
 variables. In Deno, run the script with `--allow-env` to read the variables. Without it,
@@ -429,9 +455,10 @@ have no keychain that works:
 - Docker containers.
 - CI jobs, cron jobs, and system services.
 
-In these sessions, set `SYNNAX_HOST` and `SYNNAX_API_KEY` instead of running `sy login`.
-When a login is saved and the keychain is not available, `sy.Synnax()` raises
-`sy.ConfigurationError`. It does not connect to Synnax Desktop or to another Core.
+In these sessions, set `SYNNAX_CLIENT_HOST` and `SYNNAX_CLIENT_API_KEY` instead of
+running `sy login`. When a login is saved and the keychain is not available,
+`sy.Synnax()` raises `sy.ConfigurationError`. It does not connect to Synnax Desktop or
+to another Core.
 
 On Linux, a keychain that is locked can wait for a password prompt that an SSH session
 cannot show. If a script stops at `sy.Synnax()` over SSH, set the environment variables.
@@ -442,10 +469,10 @@ cannot show. If a script stops at `sy.Synnax()` over SSH, set the environment va
 
 Both clients connect with TLS by default. For how to give the Core a certificate, see
 [Set up TLS](/reference/enterprise/tls). A Core that runs with `--insecure` does not
-serve TLS. To connect to it, set `insecure` to `True` in Python or `secure` to `false`
-in TypeScript. When a client uses TLS and the Core does not, the Python client and the
-TypeScript client in Node.js raise `NoTLS`, which names the fix. In Python, `NoTLS`
-comes from the `freighter` package and is a subclass of `Unreachable`.
+serve TLS. To connect to it, set `insecure` to `True` in Python or `true` in TypeScript.
+When a client uses TLS and the Core does not, the Python client and the TypeScript
+client in Node.js raise `NoTLS`, which names the fix. In Python, it is `sy.NoTLS`, a
+subclass of `Unreachable`.
 
 <Client.Tabs exclude={["console"]}>
 
@@ -503,7 +530,6 @@ const client = new Synnax({
   port: 9090,
   username: "operator",
   password: "secret",
-  secure: true,
 });
 ```
 
@@ -515,7 +541,7 @@ const client = new Synnax({
   port: 9090,
   username: "synnax",
   password: "seldon",
-  secure: false,
+  insecure: true,
 });
 ```
 
@@ -530,19 +556,22 @@ const client = new Synnax({
   port: 9090,
   username: "operator",
   password: "secret",
-  secure: true,
   caCert: readFileSync("/path/to/ca.crt", "utf8"),
 });
 ```
 
+In Node.js and Bun, the client then trusts only that CA. In Node.js, a certificate that
+the operating system trusts needs no `caCert`. Bun and Deno do not read the operating
+system store.
+
 `caCert` works in Node.js and Bun. In Deno, leave out `caCert` and give Deno the CA file
-with `--cert /path/to/ca.crt` or `DENO_CERT`. In Deno, `SYNNAX_CA_CERT` turns on TLS,
-but the client does not read the file. Set `DENO_CERT` to the same file. Deno does not
-expand `~`, so give both variables an absolute path:
+with `--cert /path/to/ca.crt` or `DENO_CERT`. In Deno, `SYNNAX_CLIENT_CA_CERT` turns on
+TLS, but the client does not read the file. Set `DENO_CERT` to the same file. Deno does
+not expand `~`, so give both variables an absolute path:
 
 ```bash
-export SYNNAX_CA_CERT="$HOME/ca.crt"
-export DENO_CERT="$SYNNAX_CA_CERT"
+export SYNNAX_CLIENT_CA_CERT="$HOME/ca.crt"
+export DENO_CERT="$SYNNAX_CLIENT_CA_CERT"
 ```
 
 A browser cannot use `caCert`.
@@ -892,19 +921,19 @@ A Node.js script does not exit until you close the client.
 <Field.List>
 
 <Field.Item name="host" id="typescript-host" type="string">
-  The hostname or IP address of the Core. The default is `SYNNAX_HOST`, then [Synnax
-  Desktop](#connect-to-synnax-desktop). See [Connect with environment
+  The hostname or IP address of the Core. The default is `SYNNAX_CLIENT_HOST`, then
+  [Synnax Desktop](#connect-to-synnax-desktop). See [Connect with environment
   variables](#connect-with-environment-variables).
 </Field.Item>
 
 <Field.Item name="port" id="typescript-port" type="number | string">
-  The port of the Core. The default is `SYNNAX_PORT`, then the port of Synnax Desktop
-  when it gives the host, then `9090`.
+  The port of the Core. The default is `SYNNAX_CLIENT_PORT`, then the port of Synnax
+  Desktop when it gives the host, then `9090`.
 </Field.Item>
 
 <Field.Item name="apiKey" id="typescript-api-key" type="string">
-  The API key to log in with. The default is `SYNNAX_API_KEY`, then the key of Synnax
-  Desktop when it gives the host. See [Connect with an API
+  The API key to log in with. The default is `SYNNAX_CLIENT_API_KEY`, then the key of
+  Synnax Desktop when it gives the host. See [Connect with an API
   key](#connect-with-an-api-key).
 </Field.Item>
 
@@ -943,21 +972,26 @@ A Node.js script does not exit until you close the client.
   `token`, or with `sessionCookie` for a session in a cookie.
 </Field.Item>
 
+<Field.Item name="insecure" id="typescript-insecure" type="boolean">
+  Connect without TLS. Set it to `true` for a Core that runs with `--insecure`. With
+  [`caCert`](#typescript-ca-cert), the default is `false`, and the client does not read
+  `SYNNAX_CLIENT_INSECURE` or Synnax Desktop. Without it, the default is
+  `SYNNAX_CLIENT_INSECURE` (`false` with `SYNNAX_CLIENT_CA_CERT`), then the value of
+  Synnax Desktop when it gives the host, then `false`.
+</Field.Item>
+
 <Field.Item name="secure" id="typescript-secure" type="boolean">
-  Connect with TLS. Set it to `false` for a Core that runs with `--insecure`. With
-  [`caCert`](#typescript-ca-cert), the default is `true`, and the client does not read
-  `SYNNAX_SECURE` or Synnax Desktop. Without it, the default is `SYNNAX_SECURE` (`true`
-  with `SYNNAX_CA_CERT`), then the value of Synnax Desktop when it gives the host, then
-  `true`.
+  Deprecated, and removed in 0.64. The inverse of `insecure`. The client warns when you
+  give it without `insecure`, and throws an error when you give both with values that
+  disagree.
 </Field.Item>
 
 <Field.Item name="caCert" id="typescript-ca-cert" type="string">
   The PEM text of the CA certificate that signs the certificate of the Core. With
-  `caCert`, the client connects with TLS when you leave out `secure`. With `caCert` and
-  `secure` set to false, the client throws an error. The client also trusts the default
-  CA certificates of the runtime. With no `caCert` and no `secure`, the default is the
-  text of the file at `SYNNAX_CA_CERT`. Node.js and Bun only. In Deno, use `--cert` or
-  `DENO_CERT`.
+  `caCert` and `insecure` set to true, the client throws an error. In Node.js and Bun,
+  the client trusts only that CA. With no `caCert` and no `insecure`, the default is the
+  text of the file at `SYNNAX_CLIENT_CA_CERT`. Node.js and Bun only. In Deno, use
+  `--cert` or `DENO_CERT`.
 </Field.Item>
 
 <Field.Item

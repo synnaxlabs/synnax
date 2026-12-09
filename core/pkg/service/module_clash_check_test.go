@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -38,7 +38,7 @@ var _ = Describe("Check: module clash upgrade", func() {
 		n := testutil.NewNode(ctx)
 		math := storeMath(ctx, n)
 		arcs := storeArcs(ctx, n, []string{"import math\nx := f\"{math.inf}\""}, nil)
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(arc.CompileText(
 			ctx,
 			arc.Text{Raw: sourceOf(ctx, n, arcs[0])},
@@ -52,7 +52,7 @@ var _ = Describe("Check: module clash upgrade", func() {
 		n := testutil.NewNode(ctx)
 		math := storeMath(ctx, n)
 		arcs := storeArcs(ctx, n, nil, []string{"{ return f\"{math.inf}\" }"})
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(arc.CompileGraph(ctx, arc.Graph{
 			Functions: ir.Functions{
 				{

@@ -177,10 +177,10 @@ x::errors::Error Config::load_remote() {
     auto [rack, err] = client.racks.retrieve(rack_key);
     if (err) return err;
     this->rack = rack;
-    this->rack.version = SYNNAX_DRIVER_VERSION;
+    this->rack.version = driver::version::get();
     this->remote_info.cluster_key = cluster_key;
     if (!synnax::connection::versions_compatible(
-            SYNNAX_DRIVER_VERSION,
+            driver::version::get(),
             core.node_version
         ))
         this->incompatible_core_version = core.node_version;
@@ -193,7 +193,7 @@ x::errors::Error Config::load_remote() {
     return client.racks.dispatch(
         this->rack.key,
         {
-            synnax::rack::set({.path = {"version"}, .value = SYNNAX_DRIVER_VERSION}),
+            synnax::rack::set({.path = {"version"}, .value = driver::version::get()}),
             synnax::rack::set(
                 {.path = {"integrations"}, .value = this->rack.integrations}
             ),
@@ -213,7 +213,7 @@ x::errors::Error Config::check_core(const synnax::Synnax &client) const {
                 ". The Driver stops so that it can start again on the new cluster"
         );
     const bool incompatible = !synnax::connection::versions_compatible(
-        SYNNAX_DRIVER_VERSION,
+        driver::version::get(),
         core.node_version
     );
     if (incompatible != this->incompatible_core_version.has_value())

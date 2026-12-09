@@ -204,6 +204,41 @@ class Middleware final : public freighter::PassthroughMiddleware {
         return x::errors::NIL;
     }
 
+    /// Logs in. When only_if_needed is set, it first waits for a login in flight and
+    /// does not log in again if that login opened a session.
+    x::errors::Error log_in(
+        const std::optional<std::chrono::system_clock::time_point> deadline,
+        const std::shared_ptr<freighter::Canceler> &canceler,
+        const bool only_if_needed
+    ) {
+        // Guarded by login_mu. The hold comes before login_mu is locked, as cancel
+        // calls the held function under the canceler's own lock.
+        bool cancelled = false;
+        std::optional<freighter::Canceler::Hold> held;
+        if (canceler != nullptr) {
+            held = canceler->hold([this, &cancelled] {
+                std::lock_guard lock(this->login_mu);
+                cancelled = true;
+                this->login_cv.notify_all();
+            });
+            if (!held.has_value()) return x::errors::CANCELLED;
+        }
+        std::unique_lock lock(this->login_mu);
+        this->login_cv.wait(lock, [&] { return !this->logging_in || cancelled; });
+        const auto was_cancelled = cancelled;
+        const auto skip = !was_cancelled && only_if_needed && this->authenticated;
+        if (!was_cancelled && !skip) this->logging_in = true;
+        lock.unlock();
+        held.reset();
+        if (was_cancelled) return x::errors::CANCELLED;
+        if (skip) return x::errors::NIL;
+        const auto err = this->create_session(deadline, canceler);
+        lock.lock();
+        this->logging_in = false;
+        this->login_cv.notify_all();
+        return err;
+    }
+
 public:
     Middleware(
         std::unique_ptr<SessionCreateClient> create_client,
@@ -244,30 +279,7 @@ public:
         const std::optional<std::chrono::system_clock::time_point> deadline = {},
         const std::shared_ptr<freighter::Canceler> &canceler = nullptr
     ) {
-        // Guarded by login_mu. The hold comes before login_mu is locked, as cancel
-        // calls the held function under the canceler's own lock.
-        bool cancelled = false;
-        std::optional<freighter::Canceler::Hold> held;
-        if (canceler != nullptr) {
-            held = canceler->hold([this, &cancelled] {
-                std::lock_guard lock(this->login_mu);
-                cancelled = true;
-                this->login_cv.notify_all();
-            });
-            if (!held.has_value()) return x::errors::CANCELLED;
-        }
-        std::unique_lock lock(this->login_mu);
-        this->login_cv.wait(lock, [&] { return !this->logging_in || cancelled; });
-        const auto was_cancelled = cancelled;
-        if (!was_cancelled) this->logging_in = true;
-        lock.unlock();
-        held.reset();
-        if (was_cancelled) return x::errors::CANCELLED;
-        const auto err = this->create_session(deadline, canceler);
-        lock.lock();
-        this->logging_in = false;
-        this->login_cv.notify_all();
-        return err;
+        return this->log_in(deadline, canceler, false);
     }
 
     /// @brief returns the session the client holds. Only valid once authenticated.
@@ -281,7 +293,7 @@ public:
     /// Ending the client's own session forgets it, and a later request logs in again.
     x::errors::Error delete_sessions(const std::vector<SessionKey> &keys) {
         if (!this->authenticated)
-            if (const auto err = this->authenticate()) return err;
+            if (const auto err = this->log_in({}, nullptr, true)) return err;
         const auto sent = this->current_token();
         const auto own = this->current_session().key;
         grpc::auth::SessionDeleteRequest req;
@@ -316,7 +328,7 @@ public:
     std::pair<freighter::Context, x::errors::Error>
     operator()(freighter::Context context, freighter::Next &next) override {
         if (!this->authenticated)
-            if (const auto err = this->authenticate(context.deadline, context.canceler))
+            if (const auto err = this->log_in(context.deadline, context.canceler, true))
                 return {context, err};
         const auto sent = this->current_token();
         context.set(HEADER_KEY, HEADER_VALUE_PREFIX + sent);

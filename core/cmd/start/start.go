@@ -56,6 +56,7 @@ import (
 type CoreConfig struct {
 	insecure             *bool
 	fips                 *bool
+	weakPasswordHashes   *bool
 	debug                *bool
 	autoCert             *bool
 	validateChannelNames *bool
@@ -90,7 +91,8 @@ var _ config.Config[CoreConfig] = CoreConfig{}
 
 func defaultCoreConfig() CoreConfig {
 	return CoreConfig{
-		certFactoryConfig: cert.DefaultFactoryConfig(),
+		certFactoryConfig:  cert.DefaultFactoryConfig(),
+		weakPasswordHashes: new(false),
 		// a Core installed before these flags existed starts without them
 		sessionIdleTimeout: auth.DefaultIdleTimeout,
 		streamPartSize:     defaultStreamPartSize,
@@ -251,6 +253,10 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			other.validateChannelNames,
 		),
 		keyExchange: override.String(c.keyExchange, other.keyExchange),
+		weakPasswordHashes: override.Nil(
+			c.weakPasswordHashes,
+			other.weakPasswordHashes,
+		),
 	}
 }
 
@@ -264,12 +270,15 @@ func (c CoreConfig) resolveSecretsKey() (secret.EncryptionKey, error) {
 		return c.secretsKey, nil
 	}
 	if c.secretsKeyFile != "" {
-		return secret.LoadEncryptionKey(c.secretsKeyFile)
+		return secret.LoadEncryptionKey(c.Instrumentation, c.secretsKeyFile)
 	}
 	if *c.memBacked {
 		return secret.NewEncryptionKey(), nil
 	}
-	return secret.LoadEncryptionKey(filepath.Join(c.dataPath, secretsKeyFilename))
+	return secret.LoadEncryptionKey(
+		c.Instrumentation,
+		filepath.Join(c.dataPath, secretsKeyFilename),
+	)
 }
 
 // stopTimeout bounds the whole stop of the layer lifetimes at shutdown: the wait for
@@ -454,6 +463,7 @@ func BootupCore(
 		Storage:            storageLayer,
 		RootCredentials:    cfg.rootCredentials,
 		FIPS:               cfg.fips,
+		WeakPasswordHashes: cfg.weakPasswordHashes,
 		SessionIdleTimeout: cfg.sessionIdleTimeout,
 		APIKeyMaxLifetime:  cfg.apiKeyMaxLifetime,
 		AuthMethods:        cfg.authMethods,

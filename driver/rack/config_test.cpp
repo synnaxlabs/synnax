@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -134,7 +135,7 @@ TEST_F(RackConfigTest, WritesDriverVersionToRack) {
     const auto cfg = ASSERT_NIL_P(Config::load(args, brk));
     EXPECT_FALSE(cfg.incompatible_core_version.has_value());
     const auto rack = ASSERT_NIL_P(new_test_client().racks.retrieve(cfg.rack.key));
-    EXPECT_EQ(rack.version, SYNNAX_DRIVER_VERSION);
+    EXPECT_EQ(rack.version, driver::version::get());
 }
 
 /// @brief returns a config of a Driver that started against the test Core.
@@ -213,7 +214,7 @@ TEST_F(RackConfigTest, IncompatibleCoreRunsOnlyRackStatus) {
     const auto owner = synnax::rack::resource_id(rack.key);
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         client->statuses.retrieve_by_owner(owner).first.message,
-        "Driver " + std::string(SYNNAX_DRIVER_VERSION) +
+        "Driver " + std::string(driver::version::get()) +
             " cannot work with Core 99.1.0",
         std::chrono::seconds(5),
         std::chrono::milliseconds(50)
@@ -537,7 +538,7 @@ TEST_F(RackConfigTest, LoadSetsRackIntegrationsAndVersion) {
     const auto cfg = ASSERT_NIL_P(Config::load(args, brk));
     const auto got = ASSERT_NIL_P(client.racks.retrieve(rack.key));
     EXPECT_EQ(got.name, "stale rack");
-    EXPECT_EQ(got.version, SYNNAX_DRIVER_VERSION);
+    EXPECT_EQ(got.version, driver::version::get());
     EXPECT_EQ(got.integrations, cfg.rack.integrations);
     EXPECT_EQ(std::ranges::find(got.integrations, "stale"), got.integrations.end());
 }
@@ -906,6 +907,64 @@ TEST_F(RackConfigTest, RefuseNonPositiveOutboxSetting) {
     ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
 }
 
+<<<<<<< /private/tmp/claude-501/s/589468953944/scratchpad/m3/ours
+/// @brief it should keep the keepalive of the client by default.
+TEST_F(RackConfigTest, DefaultKeepalive) {
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    const freighter::grpc::Keepalive def;
+    ASSERT_EQ(cfg.connection.keepalive.time, def.time);
+    ASSERT_EQ(cfg.connection.keepalive.timeout, def.timeout);
+}
+
+/// @brief it should load the keepalive from the outage section of the config file.
+TEST_F(RackConfigTest, LoadKeepaliveFromFile) {
+    const std::string config_path = DIR + "/keepalive-config.json";
+    std::ofstream(config_path)
+        << R"({"outage": {"keepalive_time": 5, "keepalive_timeout": "2500ms"}})";
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    x::args::Parser config_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    );
+    const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
+    ASSERT_EQ(cfg.connection.keepalive.time, std::chrono::seconds(5));
+    ASSERT_EQ(cfg.connection.keepalive.timeout, std::chrono::milliseconds(2500));
+}
+
+/// @brief it should load the keepalive from environment variables.
+TEST_F(RackConfigTest, LoadKeepaliveFromEnvironmentVariables) {
+    const std::vector<std::pair<std::string, std::string>> vars = {
+        {"SYNNAX_DRIVER_KEEPALIVE_TIME", "1m"},
+        {"SYNNAX_DRIVER_KEEPALIVE_TIMEOUT", "7"},
+    };
+    for (const auto &[k, v]: vars)
+        x::env::set(k, v);
+    x::defer::defer unset_env([&] {
+        for (const auto &[k, _]: vars)
+            x::env::unset(k);
+    });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.connection.keepalive.time, std::chrono::minutes(1));
+    ASSERT_EQ(cfg.connection.keepalive.timeout, std::chrono::seconds(7));
+}
+
+/// @brief it should refuse a keepalive time that the Core would refuse, a keepalive
+/// timeout under a millisecond, and either one over 24 days.
+TEST_F(RackConfigTest, RefuseOutOfRangeKeepalive) {
+    for (const auto &[name, value]: std::vector<std::pair<std::string, std::string>>{
+             {"SYNNAX_DRIVER_KEEPALIVE_TIME", "4.999"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIME", "0"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIMEOUT", "0"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIMEOUT", "500us"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIME", "30d"},
+             {"SYNNAX_DRIVER_KEEPALIVE_TIMEOUT", "25d"},
+         }) {
+        x::env::set(name, value);
+        ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
+        x::env::unset(name);
+    }
+||||||| /private/tmp/claude-501/s/589468953944/scratchpad/m3/base
+=======
 /// @brief it should load the API key renewal settings from the config file.
 TEST_F(RackConfigTest, LoadKeyRenewalFromFile) {
     const std::string config_path = DIR + "/renewal-config.json";
@@ -941,6 +1000,7 @@ TEST_F(RackConfigTest, LoadKeyRenewalFromEnvironmentVariables) {
     ASSERT_EQ(cfg.key_renewal.renew_lead, 0.5);
     ASSERT_EQ(cfg.key_renewal.retry_base_interval, 3 * x::telem::SECOND);
     ASSERT_EQ(cfg.key_renewal.retry_max_interval, 30 * x::telem::SECOND);
+>>>>>>> /private/tmp/claude-501/s/589468953944/scratchpad/m3/theirs
 }
 
 /// @brief it should load the secrets folder from the config file as an absolute path.
