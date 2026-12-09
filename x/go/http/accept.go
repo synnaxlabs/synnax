@@ -89,8 +89,8 @@ func Negotiate(
 	return ""
 }
 
-// AcceptsMediaType reports whether a media range of an Accept header, such as
-// "*/*", "application/*", or "application/json", covers contentType.
+// AcceptsMediaType reports whether a media range of an Accept header, such as "*/*",
+// "application/*", or "application/json", covers contentType.
 func AcceptsMediaType(spec, contentType string) bool {
 	if spec == "*/*" || strings.EqualFold(spec, contentType) {
 		return true

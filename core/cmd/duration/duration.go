@@ -20,8 +20,8 @@ import (
 )
 
 // Parse reads text that telem.ParseTimeSpan reads, or an integer count of nanoseconds,
-// which is how a config file or environment variable gave a duration before. It
-// returns zero for empty text, which means the setting is unset.
+// which is how a config file or environment variable gave a duration before. It returns
+// zero for empty text, which means the setting is unset.
 func Parse(text string) (time.Duration, error) {
 	if text == "" {
 		return 0, nil
