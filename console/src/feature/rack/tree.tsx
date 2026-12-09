@@ -222,79 +222,51 @@ const TreeItem = Tree.createItem({
       { where: { rack: { eq: Number(id.key) } } },
       Tree.toResource("opcua_server"),
     ),
-    ...(FLAGS.typedMQTTBrokers
-      ? [
-          Tree.createSource(
-            client.mqtt.brokers,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("mqtt_broker"),
-          ),
-        ]
-      : []),
-    ...(FLAGS.typedKafkaClusters
-      ? [
-          Tree.createSource(
-            client.kafka.clusters,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("kafka_cluster"),
-          ),
-        ]
-      : []),
-    ...(FLAGS.typedSiftEnvironments
-      ? [
-          Tree.createSource(
-            client.sift.environments,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("sift_environment"),
-          ),
-        ]
-      : []),
-    ...(FLAGS.typedHTTPServers
-      ? [
-          Tree.createSource(
-            client.http.servers,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("http_server"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.mqtt.brokers,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("mqtt_broker"),
+    ),
+    Tree.createSource(
+      client.kafka.clusters,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("kafka_cluster"),
+    ),
+    Tree.createSource(
+      client.sift.environments,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("sift_environment"),
+    ),
+    Tree.createSource(
+      client.http.servers,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("http_server"),
+    ),
     Tree.createSource(
       client.ethercat.masters,
       { where: { rack: { eq: Number(id.key) } } },
       Tree.toResource("ethercat_master"),
     ),
-    ...(FLAGS.typedLabJackDevices
-      ? [
-          Tree.createSource(
-            client.labjack.devices,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("labjack_device"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.labjack.devices,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("labjack_device"),
+    ),
     Tree.createSource(
       client.modbus.servers,
       { where: { rack: { eq: Number(id.key) } } },
       Tree.toResource("modbus_server"),
     ),
-    ...(FLAGS.typedTCPServers
-      ? [
-          Tree.createSource(
-            client.tcp.servers,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("tcp_server"),
-          ),
-        ]
-      : []),
-    ...(FLAGS.typedSerialPorts
-      ? [
-          Tree.createSource(
-            client.serial.ports,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("serial_port"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.tcp.servers,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("tcp_server"),
+    ),
+    Tree.createSource(
+      client.serial.ports,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("serial_port"),
+    ),
     ...(FLAGS.typedUDPSockets
       ? [
           Tree.createSource(
