@@ -111,9 +111,9 @@ x::errors::Error apply(const synnax::serial::Properties &props, Settings &settin
             transport::CONFIG_ERROR,
             "Windows does not support 2 stop bits with 5 data bits"
         };
-    // Windows keeps a port's settings after another program closes it. fNull drops
-    // each 0x00 byte, fErrorChar replaces each byte with a parity error, and
-    // fAbortOnError fails every read after a line error.
+    // Windows keeps a port's settings after another program closes it. fNull drops each
+    // 0x00 byte, fErrorChar replaces each byte with a parity error, and fAbortOnError
+    // fails every read after a line error.
     settings.fBinary = TRUE;
     settings.fNull = FALSE;
     settings.fErrorChar = FALSE;
