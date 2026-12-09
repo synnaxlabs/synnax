@@ -74,6 +74,24 @@ var _ = Describe("KeysFromChannels", func() {
 	})
 })
 
+var _ = Describe("VirtualKeys", func() {
+	It("Should return the keys of the virtual channels in order", func() {
+		channels := []channel.Channel{
+			{Leaseholder: 1, LocalKey: 1, Virtual: true},
+			{Leaseholder: 1, LocalKey: 2},
+			{Leaseholder: 2, LocalKey: 3, Virtual: true},
+		}
+		Expect(channel.VirtualKeys(channels)).To(Equal(channel.Keys{
+			distchannel.NewKey(1, 1),
+			distchannel.NewKey(2, 3),
+		}))
+	})
+	It("Should return nil when no channel is virtual", func() {
+		channels := []channel.Channel{{Leaseholder: 1, LocalKey: 1}}
+		Expect(channel.VirtualKeys(channels)).To(BeNil())
+	})
+})
+
 var _ = Describe("Names", func() {
 	It("Should return the names of the given channels", func() {
 		channels := []channel.Channel{{Name: "alpha"}, {Name: "beta"}}
