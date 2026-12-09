@@ -24,8 +24,11 @@ var _ = Describe(
 	func() {
 		const index, data cesium.ChannelKey = 1, 2
 		var db *cesium.DB
-		BeforeEach(func(ctx SpecContext) {
-			opened := openDBOnFS(ctx, xfs.NewMem())
+		// create opens the database with o, and writes each session of stamps of the
+		// index, in seconds, with a writer of its own.
+		create := func(ctx SpecContext, sessions [][]int, o ...cesium.Option) {
+			GinkgoHelper()
+			opened := openDBOnFS(ctx, xfs.NewMem(), o...)
 			DeferCleanup(func() { Expect(opened.Close()).To(Succeed()) })
 			db = opened
 			Expect(db.CreateChannel(
@@ -33,18 +36,27 @@ var _ = Describe(
 				cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
 				cesium.Channel{Key: data, Index: index, DataType: telem.Int64T},
 			)).To(Succeed())
-			c := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: []cesium.ChannelKey{index},
-				Clock:    index,
-				Start:    10 * telem.SecondTS,
-			}))
-			MustSucceed2(c.Write(ctx, telem.UnaryFrame(
-				index,
-				telem.NewSeriesSecondsTSV(10, 11, 12, 13),
-			), nil))
-			MustSucceed2(c.Commit(ctx, nil))
-			Expect(c.Close()).To(Succeed())
-		})
+			for _, seconds := range sessions {
+				ts := make([]telem.TimeStamp, len(seconds))
+				for i, sec := range seconds {
+					ts[i] = telem.TimeStamp(sec) * telem.SecondTS
+				}
+				c := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{index},
+					Clock:    index,
+					Start:    ts[0],
+				}))
+				// One commit per stamp, so a file size cap rolls each stamp into a file
+				// and a domain of its own, which continues the domain before it.
+				for _, t := range ts {
+					MustSucceed2(
+						c.Write(ctx, telem.UnaryFrame(index, telem.NewSeriesV(t)), nil),
+					)
+					MustSucceed2(c.Commit(ctx, nil))
+				}
+				Expect(c.Close()).To(Succeed())
+			}
+		}
 		// open opens a writer of the data channel alone that starts at second s.
 		open := func(ctx SpecContext, s int) *cesium.Writer {
 			GinkgoHelper()
@@ -71,7 +83,14 @@ var _ = Describe(
 		}
 
 		DescribeTable("Should refuse the write, change nothing, and let the other "+
-			"writer go on", func(ctx SpecContext, first, start int, values []int64) {
+			"writer go on", func(
+			ctx SpecContext,
+			sessions [][]int,
+			first, start int,
+			values []int64,
+			o ...cesium.Option,
+		) {
+			create(ctx, sessions, o...)
 			d := open(ctx, first)
 			MustSucceed2(d.Write(ctx, frame(int64(10*first)), nil))
 			e := open(ctx, start)
@@ -94,12 +113,14 @@ var _ = Describe(
 		},
 			Entry(
 				"at the stamp of the first sample of the other writer",
+				[][]int{{10, 11, 12, 13}},
 				10,
 				10,
 				[]int64{110},
 			),
 			Entry(
 				"from a stamp before the samples of the other writer into them",
+				[][]int{{10, 11, 12, 13}},
 				11,
 				10,
 				[]int64{100, 101},
@@ -107,9 +128,28 @@ var _ = Describe(
 			Entry(
 				"from a stamp before the samples of the other writer past the last "+
 					"stamp of the index",
+				[][]int{{10, 11, 12, 13}},
 				11,
 				10,
 				[]int64{100, 101, 102, 103, 104},
+			),
+			Entry(
+				"from a stamp before the samples of the other writer past the last "+
+					"stamp of the index, with each stamp of the index in its own file",
+				[][]int{{10, 11, 12, 13}},
+				12,
+				10,
+				[]int64{100, 101, 102, 103, 104},
+				cesium.WithFileSizeCap(8*telem.Byte),
+			),
+			Entry(
+				"from a stamp before the samples of the other writer past the last "+
+					"file of a run of index files, before a later index domain",
+				[][]int{{10, 11, 12, 13}, {20, 21, 22}},
+				12,
+				10,
+				[]int64{100, 101, 102, 103, 104},
+				cesium.WithFileSizeCap(8*telem.Byte),
 			),
 		)
 	},
