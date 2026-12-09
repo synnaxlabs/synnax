@@ -56,9 +56,9 @@ A rule that uses none of these words is a SHOULD rule.
 
 <!-- R-91d349 inherited patrick -->
 
-- You MUST NOT force-push a pushed branch, or rebase or amend its pushed commits. Add
-  commits, merge the base in (the parent, for a stacked child), and push with a plain
-  `git push`.
+- You MUST NOT force-push with `git push`: no `-f`, `--force`, `--force-with-lease`, or
+  `+` refspec. When a push is rejected, fetch, merge the remote branch in, and push
+  again with a plain `git push`.
 
 <!-- R-7f53a8 ruled Q2149 -->
 
@@ -492,10 +492,19 @@ replace them in that maintainer's own sessions; they stay as written for everyon
   an open PR, you SHOULD stack it at once as a native GitHub stack: branch from the
   parent, run `gh pr create --base <parent branch>`, then
   `gh stack link <parent> <child>`. A base branch alone is not a stack. When the parent
-  merges, GitHub rebases the child onto `main`; if it then conflicts, merge `main` in.
-  Auto-merge skips every PR in a stack. Once each layer from the bottom up to a PR
-  passes the gate, queue them all with one `gh stack merge <that pr>`, not layer by
-  layer. The author queues a `review/human` layer.
+  merges, GitHub rebases the child onto `main`. Auto-merge skips every PR in a stack.
+  Once each layer from the bottom up to a PR passes the gate, queue them all with one
+  `gh stack merge <that pr>`, not layer by layer. The author queues a `review/human`
+  layer.
+
+<!-- R-7c2e4a inherited patrick -->
+
+- The session that creates a stack owns it. Only the owner SHOULD restack, and only with
+  `gh stack sync`, or `gh stack rebase` then `gh stack push`, never a hand rebase and a
+  force-push. A subagent on one layer pushes plain commits and never restacks. Restack
+  only for a conflict with the parent or a broken stack, not after each parent push: a
+  restack reruns review and CI on each layer above, and GitHub diffs a PR against its
+  merge base, so the child's diff stays right without one.
 
 <!-- R-6db601 inherited patrick -->
 
