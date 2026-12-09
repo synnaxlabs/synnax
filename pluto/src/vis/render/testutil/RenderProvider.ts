@@ -34,13 +34,14 @@ const descendants = (c: aether.Component): aether.Component[] =>
     : [];
 
 /** Thin Composite that injects a `render.Context`-shaped value into the parent context
- * under the key consumed by `render.Context.use`, and a pointer as the canvas does. It
- * also stands in for the view that draws an element: after each request it draws every
- * element below it at identity, so a spec can mount an element alone. It also draws the
- * elements inside a view below it, so mount lone elements or a view, not both.
+ * under the key consumed by `render.Context.use`, and a pointer as the canvas does.
  * Lets a test recorder (or any duck-typed render context) flow into the Aether tree
  * without a real `Canvas` component, which depends on WebGL and OffscreenCanvas APIs
- * jsdom does not provide. */
+ * jsdom does not provide.
+ *
+ * It also stands in for a view, so a spec can mount an element alone: after each
+ * request it draws every element below it at identity. That includes the elements of a
+ * view below it, so mount lone elements or a view, not both. */
 export class RenderProvider extends aether.Composite<
   typeof renderProviderStateZ,
   { pointer?: canvas.PointerContext; drawPending?: boolean }

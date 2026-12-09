@@ -154,7 +154,7 @@ export const drawPasses = (
 };
 
 /**
- * Lays out each of elements with ctx, draws the layouts pass by pass on the canvases of
+ * Lays out each element with ctx, draws the layouts pass by pass on the canvases of
  * ctx, and then runs the side effects of each element. An element that throws does not
  * stop the others.
  * @returns the errors that the elements threw, in order.
