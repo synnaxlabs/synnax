@@ -118,9 +118,17 @@ jobs:
               fi
               if [ "$theme" = flake-hunt ]; then
                 printf '\n## Repeat flakes\n\n'
-                if [ -f .github/flakes.json ]; then
+                if [ -s .github/flakes.json ]; then
                   head -c 20000 .github/flakes.json | sed 's/^/    /'
                   echo
+                  size=$(wc -c < .github/flakes.json)
+                  if [ "$size" -gt 20000 ]; then
+                    printf '\nThe list is cut at 20000 of %s bytes. Read the rest in' \
+                      "$size"
+                    printf ' .github/flakes.json.\n'
+                  fi
+                elif [ -f .github/flakes.json ]; then
+                  echo 'The list is empty.'
                 else
                   echo 'The list is not on main yet.'
                 fi

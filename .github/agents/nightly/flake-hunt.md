@@ -4,9 +4,12 @@ Find tests that failed and then passed on a retry, and fix the cause.
 
 ## Repeat flakes first
 
-The "Repeat flakes" section at the end of this prompt holds `.github/flakes.json` from
-`main`: the tests that flaked again after a fix. Work them before the steps below, from
-the top. For each, read the earlier fixes (`git log --oneline -- <file>`).
+The "Repeat flakes" section below holds `.github/flakes.json` from `main`: the tests
+that flaked again after a fix. Work the "Start here" entries first when there are any,
+then the repeat flakes from the top, then the steps under "Other flakes". For each
+repeat flake, read the earlier fixes (`git log --oneline -- <file>`). Skip an entry when
+a fix of its file merged after the list last changed
+(`git log -1 --format=%cI main -- .github/flakes.json`), and name it in the report.
 
 A second fix of a flake must remove its cause: replace the wall-clock wait with an
 injected clock or a wait on the event, or remove the race. Run the test in a loop under
@@ -16,7 +19,7 @@ test, the cause you suspect, and the runs in the report. This rule also holds fo
 outside the list whose file already has a flake fix
 (`git log --oneline -i --grep=flak -- <file>`).
 
-When the section says the list is not on main, go on to the steps below.
+When the section says the list is not on main or is empty, go on to the steps below.
 
 ## Other flakes
 
