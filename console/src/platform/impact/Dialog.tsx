@@ -194,6 +194,7 @@ const KINDS: Record<KindType, Kind> = {
     denied: (names) => nameOrCount(names, "Cannot ungroup", "Cannot ungroup", "groups"),
     groups: (_, countOf) => {
       const oneDrop = countOf("drop") === 1;
+      const oneRetarget = countOf("retarget") === 1;
       const oneHeal = countOf("delete") === 1;
       return [
         {
@@ -207,10 +208,14 @@ const KINDS: Record<KindType, Kind> = {
         },
         {
           effect: "retarget",
-          title: "Shows a moved channel",
-          note:
-            "Each one shows a deleted channel. A moved channel takes the path of " +
-            "that channel, so each one will show the moved channel.",
+          title: oneRetarget
+            ? "Reconnects to a moved channel"
+            : "Reconnect to moved channels",
+          note: oneRetarget
+            ? "It shows a deleted channel at the path that a moved channel takes, so it " +
+              "will show the moved channel."
+            : "Each one shows a deleted channel at a path that a moved channel takes, " +
+              "so it will show that moved channel.",
         },
         {
           effect: "delete",
@@ -1020,12 +1025,19 @@ const Dialog = ({
     refocus.current?.focus();
     refocus.current = null;
   }, [applying]);
-  Modals.useBusy(applying);
+  // done is true once the apply succeeds. A dialog that showed for a slow unseen apply
+  // stays for its spinner's minimum before it closes, so it never flashes.
+  const [done, setDone] = useState(false);
+  const busy = applying || done;
+  Modals.useBusy(busy);
   // unseen is true while a first plan that touches nothing applies with no dialog. The
   // dialog shows only when that apply is slow or fails.
   const [unseen, setUnseen] = useState(false);
   const firstPlan = useRef(true);
-  const unseenSlow = useSpinner(unseen);
+  const unseenSlow = useSpinner(unseen && !done);
+  useEffect(() => {
+    if (done && !unseenSlow) close();
+  }, [done, unseenSlow, close]);
   const listing = useSpinner(view == null && planError == null);
   // The dialog stays unseen until its first plan arrives or the spinner shows, so a
   // plan inside the spinner delay opens the dialog at its final size. Lyra places a
@@ -1079,7 +1091,6 @@ const Dialog = ({
       failure = e;
     }
     setApplying(false);
-    setUnseen(false);
     if (applied != null) {
       for (const e of v.plan.entries)
         if (picks[recordKey(e)] === "drop")
@@ -1090,9 +1101,10 @@ const Dialog = ({
             description:
               "Removed each entry that used a deleted channel. Start the task to use the change.",
           });
-      close();
+      setDone(true);
       return;
     }
+    setUnseen(false);
     if (!(failure instanceof PlanChangedError)) {
       setFooter({
         variant: "error",
@@ -1200,7 +1212,7 @@ const Dialog = ({
       className={CSS.cls(CSS.B("impact"), !painted && CSS.BM("impact", "unpainted"))}
       aria-labelledby={titleID}
     >
-      <Modal.Header icon={kind.icon} closeDisabled={applying}>
+      <Modal.Header icon={kind.icon} closeDisabled={busy}>
         {kind.breadcrumb}
       </Modal.Header>
       <Modal.Body gap="medium" className={CSS.BE("impact", "body")}>
@@ -1250,12 +1262,12 @@ const Dialog = ({
             unpicked={unpicked}
             onPick={handlePick}
             onPickAll={handlePickAll}
-            disabled={applying}
+            disabled={busy}
           />
         )}
         {plan != null && plan.kept > 0 && (
           <Text.Text level="small" color={9}>
-            {keptOf(plan.kept, plural)}
+            {keptOf(plan.kept, plural || change.type !== "delete")}
           </Text.Text>
         )}
       </Modal.Body>
@@ -1289,14 +1301,14 @@ const Dialog = ({
           <Button.Button
             variant="outlined"
             shortcut={Shortcut.CANCEL_COMMAND}
-            disabled={applying}
+            disabled={busy}
             onClick={() => close()}
           >
             Cancel
           </Button.Button>
           <Button.Button
             variant="filled"
-            status={applying ? "loading" : kind.destructive ? "error" : undefined}
+            status={busy ? "loading" : kind.destructive ? "error" : undefined}
             disabled={shown == null || failure != null || planning || updating}
             command={Shortcut.SUBMIT_COMMAND}
             shortcut

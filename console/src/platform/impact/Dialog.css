@@ -78,9 +78,16 @@
     color: var(--pluto-error-text);
 }
 
-/* lines up with the content of the entries, as the "Delete all too" bar does */
+/*
+ * lines up with the content of the entries, as the "Delete all too" bar does. It sits
+ * nearer its own entries than the next group, so it reads as part of its group.
+ */
 .console-impact__note {
-    padding: 1rem 2.5rem;
+    padding-inline: 2.5rem;
+}
+
+.console-impact__group:not(:last-child):has(> .console-impact__note) {
+    margin-bottom: 3rem;
 }
 
 .console-impact__pick {

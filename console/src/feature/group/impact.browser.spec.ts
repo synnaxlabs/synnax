@@ -20,14 +20,15 @@ import {
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import { Device } from "@/feature/device";
 import { Group } from "@/feature/group";
 import { Rack } from "@/feature/rack";
-import { findLastButton } from "@/platform/modals/testutil";
+import { CSS } from "@/platform/css";
+import { findLastButton, findSurface } from "@/platform/modals/testutil";
 import {
   createResource,
   renderTreeContextMenu,
@@ -163,6 +164,37 @@ describe("folder impact dialog", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 
+    it("should keep a dialog that a slow empty delete showed until its spinner ends", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      // The Core applies the delete, but its answer waits until the dialog shows.
+      const apply = client.impact.apply.bind(client.impact);
+      let answer = () => {};
+      const answered = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      const spy = vi
+        .spyOn(client.impact, "apply")
+        .mockImplementationOnce(async (...args) => {
+          const applied = await apply(...args);
+          await answered;
+          return applied;
+        });
+      onTestFinished(() => spy.mockRestore());
+      await pressInMenu("Delete", folder, parent);
+      const unpainted = CSS.BM("impact", "unpainted");
+      await waitFor(() =>
+        expect(findSurface().classList.contains(unpainted)).toBe(false),
+      );
+      await act(async () => {
+        answer();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(screen.queryByRole("dialog")).not.toBeNull();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await expectFolderGone(folder);
+    });
+
     it("should list each deleted channel of the folder by its path", async () => {
       const parent = await createFolder();
       const folder = await createFolder(parent);
@@ -252,7 +284,7 @@ describe("folder impact dialog", () => {
       const { holder } = await createDeleted(parent, name);
       const moved = await createChannel(folder, name);
       await pressInMenu("Ungroup", folder, parent);
-      const shows = await findGroupOf("Shows a moved channel");
+      const shows = await findGroupOf("Reconnects to a moved channel");
       await within(shows).findByText(holder.name);
       const replaced = await findGroupOf(
         "Older deleted channel replaced by a moved channel",
