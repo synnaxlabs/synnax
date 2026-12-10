@@ -136,9 +136,9 @@ func (w *idxWriter) write(
 		alignment              = idx.alignment
 		alignmentSet           = idx.written
 		incrementedSampleCount = idx.written
-		// position is the first position of each data series of the write in a group
-		// that does not write its index. The first data series moves sampleCount past
-		// it.
+		// position is the position of the first sample of the write, from the start of
+		// a group that does not write its index. The first data series moves
+		// sampleCount past it.
 		position = w.sampleCount
 	)
 	// Pass 2: every data channel is stamped with the index's alignment rather than its
