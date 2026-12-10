@@ -268,6 +268,48 @@ class TestTimestamp:
         ts1 = sy.Timestamp(1645562510000000000)
         assert ts1.datetime(tz=UTC) == datetime(2022, 2, 22, 20, 41, 50, tzinfo=UTC)
 
+    @pytest.mark.parametrize(
+        ("ts", "expected"),
+        [
+            (sy.Timestamp(-sy.TimeSpan.DAY), datetime(1969, 12, 31, tzinfo=UTC)),
+            (sy.Timestamp(-1), datetime(1970, 1, 1, tzinfo=UTC)),
+            (
+                sy.Timestamp(-(2**63)),
+                datetime(1677, 9, 21, 0, 12, 43, 145224, tzinfo=UTC),
+            ),
+        ],
+    )
+    def test_datetime_before_epoch(self, ts: sy.Timestamp, expected: datetime) -> None:
+        """Should convert a timestamp before 1970 to a datetime in UTC and in local
+        time
+        """
+        assert ts.datetime(tz=UTC) == expected
+        local = ts.datetime()
+        assert local == expected
+        assert local.utcoffset() is not None
+        assert local.utcoffset() == datetime.fromisoformat(str(ts)).utcoffset()
+
+    def test_str_before_epoch(self) -> None:
+        """Should print a timestamp before 1970 in local time"""
+        ts = sy.Timestamp(-sy.TimeSpan.DAY)
+        assert datetime.fromisoformat(str(ts)) == datetime(1969, 12, 31, tzinfo=UTC)
+
+    def test_naive_datetime_before_epoch(self) -> None:
+        """Should read a naive datetime before 1970 as local time"""
+        naive = datetime(1969, 7, 20, 20, 17, 40, tzinfo=UTC).replace(tzinfo=None)
+        ts = sy.Timestamp(naive)
+        assert ts < 0
+        assert ts.datetime().replace(tzinfo=None) == naive
+
+    @pytest.mark.parametrize(
+        ("ns", "us"),
+        [(1_500, 2), (2_500, 2), (2_501, 3), (-1_500, -2), (-2_500, -2), (999, 1)],
+    )
+    def test_datetime_rounds_to_microseconds(self, ns: int, us: int) -> None:
+        """Should round nanoseconds to the nearest microsecond, ties to even"""
+        expected = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=us)
+        assert sy.Timestamp(ns).datetime(tz=UTC) == expected
+
     def test_trunc(self) -> None:
         """Should correctly return the truncation of a standard sy.TimeSpan divisor"""
         ts1 = sy.Timestamp(1 * sy.TimeSpan.DAY + 1 * sy.TimeSpan.HOUR)

@@ -36,6 +36,11 @@ on:
         required: false
         type: boolean
         default: false
+      free_threaded_latest:
+        description: Whether to also test on free-threaded Python 3.15t
+        required: false
+        type: boolean
+        default: false
       freighter_image:
         description:
           Freighter integration server image to test against, or empty for none
@@ -129,8 +134,9 @@ jobs:
           ]
         # The versions follow SPEC 0. oldest is the lower bound of requires-python.
         python:
-          ${{ fromJSON(inputs.lowest && '["oldest"]' || inputs.free_threaded &&
-          '["oldest", "3.14", "3.15", "3.14t"]' || '["oldest", "3.14", "3.15"]') }}
+          ${{ fromJSON(inputs.lowest && '["oldest"]' || format('["oldest", "3.14",
+          "3.15"{0}{1}]', inputs.free_threaded && ', "3.14t"' || '',
+          inputs.free_threaded_latest && ', "3.15t"' || '')) }}
         exclude:
           - os: ${{ !inputs.macos && 'macos-latest' }}
           - os: ${{ !inputs.ubuntu && 'ubuntu-latest' }}
@@ -214,7 +220,7 @@ jobs:
 
       # Fails on an import that pyproject.toml does not list, a listed dependency that
       # nothing imports, and a dev dependency that shipped code imports. deptry is in
-      # its own group, because it has no free-threaded wheel to install on 3.14t.
+      # its own group, because it has no free-threaded wheel to install.
       - name: Check dependencies
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
         run: uv run --group deptry deptry .

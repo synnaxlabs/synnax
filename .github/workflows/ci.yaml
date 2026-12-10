@@ -279,8 +279,11 @@ jobs:
       coverage_flag: alamos-py
       coverage_module: alamos
       directory: alamos/py
+      free_threaded: *full
       macos: *full
+      ubuntu_arm: *full
       windows: *full
+      windows_arm: *full
       windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -457,6 +460,7 @@ jobs:
       coverage_module: synnax
       directory: client/py
       free_threaded: true
+      free_threaded_latest: *full
       macos: *full
       type_check_dir: ./synnax ./examples ./tests
       ubuntu_arm: *full
@@ -1202,9 +1206,12 @@ jobs:
       coverage_flag: freighter-py
       coverage_module: freighter
       directory: freighter/py
+      free_threaded: *full
       freighter_image: ${{ needs.freighter-image.outputs.image }}
       macos: *full
+      ubuntu_arm: *full
       windows: *full
+      windows_arm: *full
       windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -1705,6 +1712,7 @@ jobs:
       coverage_module: x
       directory: x/py
       free_threaded: true
+      free_threaded_latest: *full
       macos: *full
       windows: *full
       windows_supported: true
