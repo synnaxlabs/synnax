@@ -433,17 +433,11 @@ func (w *idxWriter) holdUnstamped(
 		}
 		count := w.sampleCount
 		if samples, held := w.held[key]; held {
-			end, stamped, err := w.heldEnd(ctx, key)
+			stored, err := w.heldStored(ctx, key, chW)
 			if err != nil {
 				return 0, false, err
 			}
-			left := stamped && end <= w.lastCommitEnd
-			if stamped && !left {
-				if left, err = chW.Stored(end); err != nil {
-					return 0, false, err
-				}
-			}
-			if left {
+			if stored {
 				continue
 			}
 			count = samples.count
@@ -653,6 +647,23 @@ func (w *idxWriter) commitHeld(
 		}
 	}
 	return skipped, committed, err
+}
+
+// heldStored reports whether a commit already stored the own samples of the held
+// channel key, which chW writes. It reports false while the clock does not stamp them.
+func (w *idxWriter) heldStored(
+	ctx context.Context,
+	key ChannelKey,
+	chW *unaryWriterState,
+) (bool, error) {
+	end, stamped, err := w.heldEnd(ctx, key)
+	if err != nil || !stamped {
+		return false, err
+	}
+	if end <= w.lastCommitEnd {
+		return true, nil
+	}
+	return chW.Stored(end)
 }
 
 // heldEnd returns the end of the own samples of the held channel key, and false when
