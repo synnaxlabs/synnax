@@ -67,10 +67,10 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState> {
       i.damage.mark();
       if (this.state.visible) this.requestRender("layout");
     });
-    render.control(ctx, (reason, key) => {
+    render.control(ctx, (reason, priority, key) => {
       i.damage.mark(key);
       if (!this.state.visible) return;
-      this.requestRender(reason);
+      this.requestRender(reason, priority);
     });
     if (!this.state.visible) {
       i.renderCtx.loop.remove(this.renderKey);
@@ -123,12 +123,15 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState> {
     if (errors.length > 0) handleError(errors[0], "Failed to render table");
   }
 
-  private requestRender(reason: render.RenderReason): void {
+  private requestRender(
+    reason: render.RenderReason,
+    priority: render.Priority = render.priorityOf(reason),
+  ): void {
     const { renderCtx, damage } = this.internal;
     renderCtx.loop.set({
       key: this.renderKey,
       render: (d) => this.render(d),
-      priority: render.priorityOf(reason),
+      priority,
       canvases: CANVASES,
       region: box.construct(this.state.region),
       overscan: xy.construct(this.state.clearOverScan),

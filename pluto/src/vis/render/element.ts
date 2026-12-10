@@ -43,15 +43,21 @@ export interface DrawContext<H> {
 }
 
 /**
- * A part of a view that draws. In each frame the view lays out each element, gives the
- * topmost hit to its element, draws every layout pass by pass, and then runs the side
- * effects of each element. A layout and a draw set no state, and a draw starts no
- * query.
+ * A part of a view that draws. In a frame the view lays out elements, gives the topmost
+ * hit to its element, draws the layouts pass by pass, and then runs the side effects of
+ * each element. A layout and a draw set no state, and a draw starts no query.
+ *
+ * A view that draws by damage (`Damage`), such as the schematic and the table, keeps
+ * the layout of an element until the element asks for a frame with its own key
+ * (`useRequestor(ctx, key)`) or the view marks every element. It draws only the
+ * elements that meet the damage. So a layout must read only inputs whose change
+ * reaches a requestor with the element's key. Else the view keeps the old layout, and
+ * stale pixels stay on screen.
  */
 export interface Element<C extends LayoutContext, L, H = never> {
   /** The passes that the element draws in. */
   readonly passes: readonly Pass[];
-  /** @returns what the element draws in this frame. */
+  /** @returns what the element draws until it lays out again. */
   layout: (ctx: C) => L;
   /** @returns what the element drew at point, or null. */
   hit?: (layout: L, point: xy.XY) => H | null;

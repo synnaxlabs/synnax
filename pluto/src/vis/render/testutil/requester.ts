@@ -12,14 +12,24 @@ import * as z from "zod";
 import { aether } from "@/aether/aether";
 import { render } from "@/vis/render";
 
-const requesterStateZ = z.object({ reason: render.renderReasonZ.optional() });
+const requesterStateZ = z.object({
+  reason: render.renderReasonZ.optional(),
+  priority: z.enum(["high", "low"]).optional(),
+  /** Whether the leaf asks with its own key, as an element of a view does. */
+  keyed: z.boolean().optional(),
+});
 
-/** A leaf that asks its parent to draw again, for its reason, on each update. */
+/**
+ * A leaf that asks its parent to draw again, for its reason and at its priority, on
+ * each update.
+ */
 export class Requester extends aether.Leaf<typeof requesterStateZ> {
   static readonly TYPE = "canvasTest.Requester";
   override schema = requesterStateZ;
 
   override afterUpdate(ctx: aether.Context): void {
-    if (this.state.reason != null) render.request(ctx, this.state.reason);
+    const { reason, priority, keyed } = this.state;
+    if (reason == null) return;
+    render.useRequestor(ctx, keyed === true ? this.key : undefined)(reason, priority);
   }
 }
