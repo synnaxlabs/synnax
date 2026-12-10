@@ -74,7 +74,7 @@ x::errors::Error StatusCache::resend() {
         // drop can run between the copy and the lock.
         if (entry->dropped) continue;
         auto status = entry->status;
-        status.time = x::telem::TimeStamp::now();
+        status.time = x::telem::Timestamp::now();
         if (const auto err = this->write(status); err && !first_err) first_err = err;
     }
     return first_err;
@@ -297,7 +297,7 @@ x::errors::Error DeviceStatusCache::flush() {
 x::errors::Error DeviceStatusCache::resend() {
     {
         std::lock_guard lock{this->mu};
-        const auto now = x::telem::TimeStamp::now();
+        const auto now = x::telem::Timestamp::now();
         for (auto &[_, entry]: this->entries) {
             entry.status.time = now;
             entry.pending = true;

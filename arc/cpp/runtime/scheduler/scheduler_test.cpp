@@ -180,8 +180,8 @@ TEST_F(SchedulerTest, JoinNodeRunsOnceWhenMultipleInputsFire) {
 TEST_F(SchedulerTest, NextReturnsTheHighestStampItsNodesReserved) {
     auto &a = mock("A");
     auto &b = mock("B");
-    auto first_a = x::telem::TimeStamp(0);
-    auto first_b = x::telem::TimeStamp(0);
+    auto first_a = x::telem::Timestamp(0);
+    auto first_b = x::telem::Timestamp(0);
     a.on_next = [&first_a](node::Context &ctx) { first_a = ctx.reserve_stamps(2); };
     b.on_next = [&first_b](node::Context &ctx) { first_b = ctx.reserve_stamps(3); };
     auto ir = program_of(
@@ -191,28 +191,28 @@ TEST_F(SchedulerTest, NextReturnsTheHighestStampItsNodesReserved) {
     );
     const auto s = build(std::move(ir));
     const auto highest = s->next(
-        {.now = x::telem::TimeStamp(100), .reason = node::RunReason::TimerTick}
+        {.now = x::telem::Timestamp(100), .reason = node::RunReason::TimerTick}
     );
-    EXPECT_EQ(first_a, x::telem::TimeStamp(100));
-    EXPECT_EQ(first_b, x::telem::TimeStamp(102));
-    EXPECT_EQ(highest, x::telem::TimeStamp(104));
+    EXPECT_EQ(first_a, x::telem::Timestamp(100));
+    EXPECT_EQ(first_b, x::telem::Timestamp(102));
+    EXPECT_EQ(highest, x::telem::Timestamp(104));
 }
 
 TEST_F(SchedulerTest, NextRestartsReservationsAtEachCyclesStamp) {
     auto &a = mock("A");
-    auto first = x::telem::TimeStamp(0);
+    auto first = x::telem::Timestamp(0);
     a.on_next = [&first](node::Context &ctx) {
         first = ctx.reserve_stamps(5);
         ctx.mark_self_changed();
     };
     auto ir = program_of({ir_node("A")}, {}, root_scope({ir::node_member("A")}));
     const auto s = build(std::move(ir));
-    s->next({.now = x::telem::TimeStamp(100), .reason = node::RunReason::TimerTick});
+    s->next({.now = x::telem::Timestamp(100), .reason = node::RunReason::TimerTick});
     const auto highest = s->next(
-        {.now = x::telem::TimeStamp(200), .reason = node::RunReason::TimerTick}
+        {.now = x::telem::Timestamp(200), .reason = node::RunReason::TimerTick}
     );
-    EXPECT_EQ(first, x::telem::TimeStamp(200));
-    EXPECT_EQ(highest, x::telem::TimeStamp(204));
+    EXPECT_EQ(first, x::telem::Timestamp(200));
+    EXPECT_EQ(highest, x::telem::Timestamp(204));
 }
 
 TEST_F(SchedulerTest, NextReturnsZeroWhenNoNodeReservesAStamp) {
@@ -225,9 +225,9 @@ TEST_F(SchedulerTest, NextReturnsZeroWhenNoNodeReservesAStamp) {
     const auto s = build(std::move(ir));
     EXPECT_EQ(
         s->next(
-            {.now = x::telem::TimeStamp(100), .reason = node::RunReason::TimerTick}
+            {.now = x::telem::Timestamp(100), .reason = node::RunReason::TimerTick}
         ),
-        x::telem::TimeStamp(0)
+        x::telem::Timestamp(0)
     );
 }
 

@@ -48,7 +48,7 @@ INSTANTIATE_TEST_SUITE_P(
         TypeTestCase{UINT64_T, []() { return DataType::infer<uint64_t>(); }},
         TypeTestCase{FLOAT32_T, []() { return DataType::infer<float>(); }},
         TypeTestCase{FLOAT64_T, []() { return DataType::infer<double>(); }},
-        TypeTestCase{TIMESTAMP_T, []() { return DataType::infer<TimeStamp>(); }},
+        TypeTestCase{TIMESTAMP_T, []() { return DataType::infer<Timestamp>(); }},
         TypeTestCase{STRING_T, []() { return DataType::infer<std::string>(); }}
     )
 );
@@ -151,13 +151,13 @@ TEST(DataTypeTests, testCastIntegerTypes) {
 /// @brief it should cast a sample value to a timestamp.
 TEST(DataTypeTests, testCastTimestamp) {
     const SampleValue v = static_cast<int64_t>(42);
-    ASSERT_EQ(std::get<TimeStamp>(TIMESTAMP_T.cast(v)), TimeStamp(42));
+    ASSERT_EQ(std::get<Timestamp>(TIMESTAMP_T.cast(v)), Timestamp(42));
 }
 
 /// @brief it should cast timestamps and strings to booleans.
 TEST(DataTypeTests, testCastBooleanFromTimestampAndString) {
-    ASSERT_EQ(std::get<uint8_t>(BOOLEAN_T.cast(SampleValue(TimeStamp(5)))), 1);
-    ASSERT_EQ(std::get<uint8_t>(BOOLEAN_T.cast(SampleValue(TimeStamp(0)))), 0);
+    ASSERT_EQ(std::get<uint8_t>(BOOLEAN_T.cast(SampleValue(Timestamp(5)))), 1);
+    ASSERT_EQ(std::get<uint8_t>(BOOLEAN_T.cast(SampleValue(Timestamp(0)))), 0);
     ASSERT_EQ(std::get<uint8_t>(BOOLEAN_T.cast(SampleValue(std::string("a")))), 1);
     ASSERT_EQ(std::get<uint8_t>(BOOLEAN_T.cast(SampleValue(std::string()))), 0);
 }

@@ -9,7 +9,7 @@
 
 import { type CrudeTimeSpan, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { type PropsWithChildren, useState } from "react";
-import type z from "zod";
+import type { z } from "zod";
 
 import { context } from "@/context";
 import { useNow, useSyncedRef } from "@/hooks";

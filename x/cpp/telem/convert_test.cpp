@@ -193,7 +193,7 @@ TEST(ConvertTest, KeepsFields) {
     auto s = series_of<std::int16_t>({1, 2});
     s.alignment = Alignment(10);
     s.clock = 7;
-    s.time_range = TimeRange(TimeStamp(1), TimeStamp(3));
+    s.time_range = TimeRange(Timestamp(1), Timestamp(3));
     const auto converted = ASSERT_NIL_P(convert(s, FLOAT32_T));
     EXPECT_EQ(converted.values<float>(), (std::vector{1.0F, 2.0F}));
     EXPECT_EQ(converted.alignment, Alignment(10));

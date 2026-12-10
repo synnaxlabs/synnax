@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { z } from "zod";
+import * as z from "zod";
 
 import { type Action, dispatchReqZ } from "@/auth/password/actions.gen";
 import { type Key, type Password, passwordZ } from "@/auth/password/types.gen";

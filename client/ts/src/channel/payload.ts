@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { array, math, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   type Key,

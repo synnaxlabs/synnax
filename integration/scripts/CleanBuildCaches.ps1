@@ -200,6 +200,10 @@ $cacheDirs = @(
 )
 $coreDir = Join-Path $repoRoot "core"
 
+# A cache on a junction to another drive frees nothing on C:.
+$cacheDirs = @($cacheDirs | Where-Object {
+        (Test-Path $_) -and (Get-Item $_).LinkType -ne 'Junction'
+    })
 $allFiles = @()
 foreach ($dir in $cacheDirs) {
     if (Test-Path $dir) {

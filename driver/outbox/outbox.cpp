@@ -32,8 +32,8 @@ namespace {
 const std::string SEGMENT_EXT = ".calls";
 const std::string OFFSET_FILE = "offset";
 
-x::telem::TimeStamp steady_now() {
-    return x::telem::TimeStamp(
+x::telem::Timestamp steady_now() {
+    return x::telem::Timestamp(
         std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now().time_since_epoch()
         )
@@ -414,7 +414,7 @@ Outbox::create_range(const synnax::ranger::Range &range, RangeDone done) {
 
 x::errors::Error Outbox::end_range(
     const x::uuid::UUID &key,
-    const x::telem::TimeStamp end,
+    const x::telem::Timestamp end,
     RangeDone done
 ) {
     pb::Call request;
@@ -609,7 +609,7 @@ x::errors::Error Outbox::send_set(const Call &call) const {
         set.key_or_name(),
         set.message(),
         set.variant(),
-        x::telem::TimeStamp(set.time()),
+        x::telem::Timestamp(set.time()),
         this->cfg.send_timeout
     );
     const auto resolve_err = err ? x::errors::NIL
@@ -629,8 +629,8 @@ x::errors::Error Outbox::send_create(const pb::CreateRange &create) const {
         .key = key,
         .name = create.name(),
         .time_range = x::telem::TimeRange(
-            x::telem::TimeStamp(create.start()),
-            x::telem::TimeStamp(create.end())
+            x::telem::Timestamp(create.start()),
+            x::telem::Timestamp(create.end())
         ),
     };
     if (create.has_parent()) {
@@ -673,7 +673,7 @@ x::errors::Error Outbox::send_end(const pb::EndRange &end) const {
     auto [key, err] = parse_key(end.key());
     if (err) return err;
     return this->cfg.ranges
-        .set_end(key, x::telem::TimeStamp(end.end()), this->cfg.send_timeout);
+        .set_end(key, x::telem::Timestamp(end.end()), this->cfg.send_timeout);
 }
 
 void Outbox::commit(const std::uint64_t seq) {
@@ -725,8 +725,8 @@ void Outbox::run_syncs() {
 
 void Outbox::sync_once(
     const bool stopping,
-    x::telem::TimeStamp &last_sync,
-    x::telem::TimeStamp &last_save
+    x::telem::Timestamp &last_sync,
+    x::telem::Timestamp &last_save
 ) {
     std::vector<Segment> to_close;
     std::shared_ptr<journal::Writer> tail_writer;

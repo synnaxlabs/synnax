@@ -40,7 +40,7 @@ struct MockNode final : public node::Node {
     int reset_called = 0;
     std::vector<x::telem::TimeSpan> elapsed_values;
     /// @brief the cycle stamp each reset ran with, in call order.
-    std::vector<x::telem::TimeStamp> reset_now;
+    std::vector<x::telem::Timestamp> reset_now;
 
     /// @brief output_truthy[i] reports whether output ordinal i is
     /// truthy. Drives is_output_truthy and (unless suppress_auto_mark

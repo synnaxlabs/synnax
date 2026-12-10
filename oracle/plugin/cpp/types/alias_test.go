@@ -21,6 +21,7 @@ const aliasTelem = `
 
 TimeStamp int64 {
 	@cpp hand
+	@cpp name "Timestamp"
 }
 
 TimeSpan int64 {
@@ -157,22 +158,22 @@ var _ = Describe("C++ aliases", func() {
 			Panel struct {
 				created Stamp = now
 			}
-		`, "Stamp created = x::telem::TimeStamp::now();"),
+		`, "Stamp created = x::telem::Timestamp::now();"),
 		Entry("a now default on a distinct type over an alias of a timestamp", `
 			Panel struct {
 				created Moment = now
 			}
-		`, "Moment created = x::telem::TimeStamp::now();"),
+		`, "Moment created = x::telem::Timestamp::now();"),
 		Entry("an alias of a timestamp's zero value", `
 			Panel struct {
 				created Stamp
 			}
-		`, "Stamp created = x::telem::TimeStamp(0);"),
+		`, "Stamp created = x::telem::Timestamp(0);"),
 		Entry("a distinct type over an alias of a timestamp's zero value", `
 			Panel struct {
 				created Moment
 			}
-		`, "Moment created = x::telem::TimeStamp(0);"),
+		`, "Moment created = x::telem::Timestamp(0);"),
 
 		Entry("an alias of a timespan's zero value", `
 			Panel struct {

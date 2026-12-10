@@ -16,7 +16,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep, TimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 interface RowProps {
   label: string;

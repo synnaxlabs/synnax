@@ -10,7 +10,7 @@
 import { ni, type task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { closedBounds } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Task } from "@/platform/task";
 

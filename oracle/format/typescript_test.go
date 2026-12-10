@@ -101,7 +101,7 @@ var _ = Describe("TypeScript Formatter", func() {
 	// Each package costs one Node process that loads ESLint and a typed program, so the
 	// specs here read the results of one shared batch over two small packages.
 	Context("With ESLint and Prettier installed", Ordered, func() {
-		const raw = "import { z } from \"zod\";\nimport { array } from \"@/array\";\n" +
+		const raw = "import * as z from \"zod\";\nimport { array } from \"@/array\";\n" +
 			"export const  a = z.object({ b:array.nullishToEmpty(z.string()) })\n"
 		var out []format.Result
 
@@ -153,7 +153,7 @@ var _ = Describe("TypeScript Formatter", func() {
 					string(res.Content),
 				).To(HavePrefix("// Copyright 2026 Synnax Labs"))
 				Expect(string(res.Content)).To(ContainSubstring(
-					"import { z } from \"zod\";\n\nimport { array } from \"@/array\";\n",
+					"import * as z from \"zod\";\n\nimport { array } from \"@/array\";\n",
 				))
 				Expect(string(res.Content)).To(ContainSubstring(
 					"export const a = z.object({ b: array.nullishToEmpty(z.string()) });\n",

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { Icon } from "@synnaxlabs/lyra/icon";
 import type { Flux } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 
@@ -16,7 +17,8 @@ import type { ContextMenuProps } from "@/platform/tree/types";
 export interface CreateUseDeleteParams<K extends record.Key> {
   type: string;
   plural?: string;
-  icon?: string;
+  /** The icon of the prompt, or its registry name, such as "Logo.NI". */
+  icon: Icon.ReactElement | string;
   description?: string;
   useUpdate: Flux.UseUpdate<K | K[]>;
   convertKey: (key: string) => K;

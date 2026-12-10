@@ -9,7 +9,7 @@
 
 import { caseconv, deep, narrow, patch, record, zod } from "@synnaxlabs/x";
 import { current, type Draft, isDraft, produce } from "immer";
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * Result returned by a single per-variant action handler. `inverse` is the

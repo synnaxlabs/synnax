@@ -126,7 +126,7 @@ x::errors::Error Drainer::check_cluster() const {
 }
 
 std::pair<synnax::framer::Writer, x::errors::Error>
-Drainer::open(const Header &header, const x::telem::TimeStamp start) const {
+Drainer::open(const Header &header, const x::telem::Timestamp start) const {
     return this->cfg.client->telem.open_writer(
         {
             .channels = header.channels,
