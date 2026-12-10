@@ -26,14 +26,15 @@ const CTX: render.LayoutContext = {
 };
 
 interface StubLayout {
-  hits: boolean;
+  // The passes that the stub hits in, or true for each of its passes.
+  hits: boolean | readonly render.Pass[];
 }
 
-// Stub logs each draw as its key and pass, and each hit question as its key.
+// Stub logs each draw and each hit question as its key and pass.
 class Stub implements render.Element<render.LayoutContext, StubLayout, string> {
   readonly passes: readonly render.Pass[];
   private readonly key: string;
-  private readonly hits: boolean;
+  private readonly hits: StubLayout["hits"];
   private readonly log: string[];
   private readonly throws: boolean;
   afterHit: string | null | undefined = undefined;
@@ -42,7 +43,10 @@ class Stub implements render.Element<render.LayoutContext, StubLayout, string> {
     key: string,
     passes: render.Pass[],
     log: string[],
-    { hits = false, throws = false }: { hits?: boolean; throws?: boolean } = {},
+    {
+      hits = false,
+      throws = false,
+    }: { hits?: StubLayout["hits"]; throws?: boolean } = {},
   ) {
     this.key = key;
     this.passes = passes;
@@ -55,9 +59,9 @@ class Stub implements render.Element<render.LayoutContext, StubLayout, string> {
     return { hits: this.hits };
   }
 
-  hit(layout: StubLayout): string | null {
-    this.log.push(`hit ${this.key}`);
-    return layout.hits ? this.key : null;
+  hit({ hits }: StubLayout, _: xy.XY, pass: render.Pass): string | null {
+    this.log.push(`hit ${this.key} ${pass.key}`);
+    return hits === true || (hits !== false && hits.includes(pass)) ? this.key : null;
   }
 
   draw(_: StubLayout, { pass, hit }: render.DrawContext<string>): void {
@@ -224,7 +228,7 @@ describe("render.Element", () => {
       const top = new Stub("top", [TOP], log, { hits: true });
       const e = entries(top, below);
       expect(render.findHit(PASSES, e, xy.ZERO)).toBe(e[0]);
-      expect(log).toEqual(["hit top"]);
+      expect(log).toEqual(["hit top top"]);
       render.drawPasses(PASSES, e, CTX.canvases, RENDER);
       expect(log.slice(1)).toEqual(["below below", "top top hit"]);
     });
@@ -236,14 +240,25 @@ describe("render.Element", () => {
         new Stub("last", [ABOVE], log, { hits: true }),
       );
       expect(render.findHit(PASSES, e, xy.ZERO)).toBe(e[1]);
-      expect(log).toEqual(["hit last"]);
+      expect(log).toEqual(["hit last above"]);
     });
 
-    it("should ask an entry with several passes once", () => {
+    it("should ask an entry once in each of its passes, with the pass", () => {
       const log: string[] = [];
       const e = entries(new Stub("a", [ABOVE, TOP], log), new Stub("b", [LINES], log));
       expect(render.findHit(PASSES, e, xy.ZERO)).toBeNull();
-      expect(log).toEqual(["hit a", "hit b"]);
+      expect(log).toEqual(["hit a top", "hit a above", "hit b lines"]);
+    });
+
+    it("should give the hit to an element drawn over the low pass of another", () => {
+      const log: string[] = [];
+      const low = new Stub("low", [BELOW, TOP], log, { hits: [BELOW] });
+      const over = new Stub("over", [ABOVE], log, { hits: true });
+      const e = entries(over, low);
+      expect(render.findHit(PASSES, e, xy.ZERO)).toBe(e[0]);
+      expect(log).toEqual(["hit low top", "hit over above"]);
+      e.forEach((en) => en.afterDraw());
+      expect(low.afterHit).toBeNull();
     });
 
     it("should give the hit to the side effects of its element only", () => {
