@@ -9,7 +9,7 @@
 
 import { uuid } from "@synnaxlabs/x";
 import type { APIRoute } from "astro";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { POST as deleteRoute } from "@/pages/api/organizations/[key]/delete";
 import { POST as revokeInvitationRoute } from "@/pages/api/organizations/[key]/invitations/[id]/revoke";
@@ -19,7 +19,7 @@ import { POST as roleRoute } from "@/pages/api/organizations/[key]/members/[user
 import { POST as renameRoute } from "@/pages/api/organizations/[key]/name";
 import { POST as registerRoute } from "@/pages/api/organizations/index";
 import { schema } from "@/server/db";
-import { failingEvents, type Memory, openMemory } from "@/server/db/testutil";
+import { failingEvents, useMemory } from "@/server/db/testutil";
 import { ADMIN_ROLE, MEMBER_ROLE, type Team } from "@/server/directory";
 import { HASH_A, NOW } from "@/server/license/testutil";
 import { mirrorTeams } from "@/server/organization";
@@ -52,16 +52,11 @@ const STAFF_TEAM: Team = {
 };
 
 describe("organization routes", () => {
-  let store: Memory;
+  const store = useMemory();
   let h: Harness;
   let acme: schema.Organization;
 
-  beforeAll(async () => {
-    store = await openMemory();
-  });
-
   beforeEach(async () => {
-    await store.clear();
     h = createHarness(store);
     h.directory.organizations.push({ clerkOrgID: ACME, name: "Acme" });
     addPerson(ADMIN, [ACME_ADMIN]);
