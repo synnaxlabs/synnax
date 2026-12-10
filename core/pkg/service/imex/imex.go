@@ -183,7 +183,8 @@ func (e Envelope) Freeze() (Envelope, error) {
 // passes the options that read its channel links. e must have been unmarshaled.
 func (e Envelope) WithDecodeOptions(opts ...json.Options) Envelope {
 	e.decodeOptions = append(slices.Clip(e.decodeOptions), opts...)
-	e.codec = xjson.NewCodec(append([]json.Options{decodeOptions}, e.decodeOptions...)...)
+	e.codec = xjson.NewCodec(
+		append([]json.Options{decodeOptions}, e.decodeOptions...)...)
 	return e
 }
 

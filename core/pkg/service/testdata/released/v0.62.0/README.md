@@ -13,13 +13,13 @@ the symbol with no parent. The symbol file is
 `core/pkg/service/schematic/symbol/versions/testdata/import_v2.json` at the same tag.
 Then the Core exported each record and the project.
 
-| File             | Holds                                                 |
-| ---------------- | ----------------------------------------------------- |
-| `log.json`       | A log with one entry                                  |
-| `line_plot.json` | A line plot with one channel on the first Y axis      |
-| `table.json`     | A table with one value cell                           |
-| `arc_graph.json` | A graph Arc with one `on` node that reads the channel |
-| `symbol.json`    | A symbol, which links no channel                      |
+| File             | Holds                                                  |
+| ---------------- | ------------------------------------------------------ |
+| `log.json`       | A log with one entry                                   |
+| `line_plot.json` | A line plot with one channel on the first Y axis       |
+| `table.json`     | A table with one value cell                            |
+| `arc_graph.json` | A graph Arc with one `on` node that reads the channel  |
+| `symbol.json`    | A symbol, which links no channel                       |
 | `project/`       | The project with the log, the line plot, and the table |
 
 The schematics, the HTTP tasks, and the ICDs that the same Core exported are in the

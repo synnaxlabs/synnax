@@ -109,21 +109,27 @@ var _ = Describe("Links", Ordered, func() {
 	}
 
 	Describe("LinkWriter", func() {
-		It("Should write a channel at the top level as its name", func(ctx SpecContext) {
-			Expect(write(ctx, linkHolder{Channel: root.Key()})).
-				To(MatchJSON(`{"channel": "` + root.Name + `"}`))
-		})
+		It(
+			"Should write a channel at the top level as its name",
+			func(ctx SpecContext) {
+				Expect(write(ctx, linkHolder{Channel: root.Key()})).
+					To(MatchJSON(`{"channel": "` + root.Name + `"}`))
+			},
+		)
 
-		It("Should write a channel in folders as the folder names and its name, joined "+
-			"by '.'", func(ctx SpecContext) {
-			Expect(write(ctx, linkHolder{
-				Channel: top.Key(),
-				List:    []channel.Key{nested.Key()},
-			})).To(MatchJSON(`{
+		It(
+			"Should write a channel in folders as the folder names and its name, joined "+
+				"by '.'",
+			func(ctx SpecContext) {
+				Expect(write(ctx, linkHolder{
+					Channel: top.Key(),
+					List:    []channel.Key{nested.Key()},
+				})).To(MatchJSON(`{
 				"channel": "` + stand + "." + top.Name + `",
 				"list": ["` + stand + "." + sensors + "." + nested.Name + `"]
 			}`))
-		})
+			},
+		)
 
 		It("Should write each key in a list, a map value, and a frozen version", func(
 			ctx SpecContext,
@@ -208,21 +214,24 @@ var _ = Describe("Links", Ordered, func() {
 				Expect(r.Err()).To(Succeed())
 			})
 
-		It("Should read a string as the exact path of a channel", func(ctx SpecContext) {
-			r := reader(ctx)
-			Expect(read(r, `{
+		It(
+			"Should read a string as the exact path of a channel",
+			func(ctx SpecContext) {
+				r := reader(ctx)
+				Expect(read(r, `{
 				"channel": "`+root.Name+`",
 				"list": ["`+stand+"."+top.Name+`"],
 				"map": {"a": "`+stand+"."+sensors+"."+nested.Name+`"},
 				"frozen": "`+root.Name+`"
 			}`)).To(Equal(linkHolder{
-				Channel: root.Key(),
-				List:    []channel.Key{top.Key()},
-				Map:     map[string]channel.Key{"a": nested.Key()},
-				Frozen:  root.Key(),
-			}))
-			Expect(r.Err()).To(Succeed())
-		})
+					Channel: root.Key(),
+					List:    []channel.Key{top.Key()},
+					Map:     map[string]channel.Key{"a": nested.Key()},
+					Frozen:  root.Key(),
+				}))
+				Expect(r.Err()).To(Succeed())
+			},
+		)
 
 		It("Should read a path in any normal form", func(ctx SpecContext) {
 			r := reader(ctx)
@@ -300,7 +309,8 @@ var _ = Describe("Links", Ordered, func() {
 			Expect(read(r, `{"channel": "`+root.Name+`"}`).Channel).
 				To(Equal(root.Key()))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Rename(ctx, root.Key(), UniqueChannelName(), false)
+				return svc.NewWriter(tx).
+					Rename(ctx, root.Key(), UniqueChannelName(), false)
 			})).To(Succeed())
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

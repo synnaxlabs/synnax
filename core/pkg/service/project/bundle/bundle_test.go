@@ -233,7 +233,9 @@ var _ = Describe("Export", func() {
 
 	It("Should export an empty project as a manifest alone", func(ctx SpecContext) {
 		proj := createProject(ctx, "Empty")
-		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
 		Expect(files).To(HaveLen(1))
 		manifest := decode(files["manifest.json"])
 		Expect(manifest).To(HaveKeyWithValue("version", BeNumerically("==", 1)))
@@ -248,7 +250,9 @@ var _ = Describe("Export", func() {
 		p := createPanel(
 			ctx, "Controls", proj.Key, leaf(resourceTab(l.ResourceID())),
 		)
-		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
 		Expect(files).To(HaveLen(3))
 		Expect(decode(files["Metrics Log.json"])).To(HaveKeyWithValue("type", "log"))
 		panelBody := decode(files["Controls.json"])
@@ -270,7 +274,9 @@ var _ = Describe("Export", func() {
 		createPanel(
 			ctx, "Controls", proj.Key, leaf(resourceTab(l.ResourceID())),
 		)
-		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
 		Expect(files).To(HaveKey("Propulsion/Tanks/Pressure.json"))
 		root, ok := decode(files["Controls.json"])["root"].(map[string]any)
 		Expect(ok).To(BeTrue())
@@ -283,7 +289,9 @@ var _ = Describe("Export", func() {
 	It("Should drop a group with no exported members", func(ctx SpecContext) {
 		proj := createProject(ctx, "Sparse")
 		createGroup(ctx, "Empty Group", proj.ResourceID())
-		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
 		Expect(files).To(HaveLen(1))
 		Expect(members).To(BeEmpty())
 	})
@@ -307,7 +315,9 @@ var _ = Describe("Export", func() {
 			draft.Owner = &u.Key
 			return panelSvc.NewWriter(tx).Create(ctx, &draft)
 		})).To(Succeed())
-		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
 		Expect(files).To(HaveLen(1))
 		Expect(members).To(BeEmpty())
 	})
@@ -322,7 +332,9 @@ var _ = Describe("Export", func() {
 			proj.Key,
 			leaf(resourceTab(l.ResourceID()), resourceTab(lp.ResourceID())),
 		)
-		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
 		Expect(files).To(HaveLen(3))
 		root, ok := decode(files["Controls.json"])["root"].(map[string]any)
 		Expect(ok).To(BeTrue())
@@ -338,7 +350,9 @@ var _ = Describe("Export", func() {
 		p := createPanel(
 			ctx, "Controls", proj.Key, leaf(resourceTab(t.ResourceID())),
 		)
-		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
 		Expect(files).To(HaveKey("Sequence.json"))
 		root, ok := decode(files["Controls.json"])["root"].(map[string]any)
 		Expect(ok).To(BeTrue())
@@ -356,7 +370,9 @@ var _ = Describe("Export", func() {
 		p := createPanel(
 			ctx, "Controls", proj.Key, leaf(resourceTab(a.ResourceID())),
 		)
-		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
 		Expect(files).To(HaveKey("Startup.json"))
 		Expect(decode(files["Startup.json"])).To(SatisfyAll(
 			HaveKeyWithValue("type", "arc-automation"),
@@ -382,7 +398,9 @@ var _ = Describe("Export", func() {
 		createPanel(
 			ctx, "Second", proj.Key, leaf(resourceTab(t.ResourceID())),
 		)
-		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
+		files, members := MustSucceed2(
+			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
+		)
 		Expect(files).To(HaveLen(4))
 		Expect(files).To(HaveKey("Sequence.json"))
 		for _, name := range []string{"First.json", "Second.json"} {
@@ -968,10 +986,13 @@ var _ = Describe("Import", func() {
 var _ = Describe("Decode", func() {
 	DescribeTable("Should reject an invalid bundle",
 		func(ctx SpecContext, files zip.Files, reason string) {
-			Expect(svc.Decode(ctx, files, "Fallback.zip", readAll)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(reason)),
-			))
+			Expect(
+				svc.Decode(ctx, files, "Fallback.zip", readAll),
+			).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(reason)),
+				))
 		},
 		Entry("no manifest or legacy layout",
 			zip.Files{"Metrics.json": []byte("{}")}, "bundle holds no manifest.json"),

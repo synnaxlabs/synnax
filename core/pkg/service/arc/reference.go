@@ -93,7 +93,8 @@ func (c channelParams) written(g graph.Graph) []channel.Key {
 }
 
 // eachNodeKey calls f with the inputs, param, and channel of each channel param that a
-// node of g sets, as eachNodeParam finds them. A value that is no channel key counts for
+// node of g sets, as eachNodeParam finds them. A value that is no channel key counts
+// for
 // nothing.
 func (c channelParams) eachNodeKey(
 	g graph.Graph,
@@ -108,7 +109,8 @@ func (c channelParams) eachNodeKey(
 }
 
 // eachNodeParam calls f with the key and inputs of a node of g and each channel param
-// that the node sets, whatever its value. A function of g shadows a flow function of the
+// that the node sets, whatever its value. A function of g shadows a flow function of
+// the
 // same name.
 func (c channelParams) eachNodeParam(
 	g graph.Graph,

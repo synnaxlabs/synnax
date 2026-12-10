@@ -85,7 +85,10 @@ func BenchmarkLinks(b *testing.B) {
 				perLink(b, func() { exportBenchLog(b, node.DB, l, id, paths) })
 			})
 			b.Run(fmt.Sprintf("import/%s/%d", name, n), func(b *testing.B) {
-				perLink(b, func() { importBenchLog(b, node.DB, l, proj.Key, file, paths) })
+				perLink(
+					b,
+					func() { importBenchLog(b, node.DB, l, proj.Key, file, paths) },
+				)
 			})
 		}
 	}

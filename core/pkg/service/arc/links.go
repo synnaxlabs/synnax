@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-
 package arc
 
 import (
@@ -25,7 +24,8 @@ import (
 // prepareExport replaces each channel input of a graph Arc's nodes with its channel
 // key, so that the channel link options of an export write it as a path. A null input
 // exports as no channel. An input that holds text or a number that is no channel key
-// fails the export, naming the Arc, the node, and the input: such an Arc cannot compile.
+// fails the export, naming the Arc, the node, and the input: such an Arc cannot
+// compile.
 func (s *Service) prepareExport(a *Arc) error {
 	if err := s.mapChannelInputs(a, exportKey); err != nil {
 		return errors.Wrapf(err, "Arc %s", a.Base().Name)

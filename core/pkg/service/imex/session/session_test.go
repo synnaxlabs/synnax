@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-
 package session_test
 
 import (
@@ -96,17 +95,23 @@ var _ = Describe("Session", func() {
 			Expect(file).ToNot(ContainSubstring(ch.Name))
 		})
 
-		It("Should write the links of a frozen envelope after the snapshot changes", func(
-			ctx SpecContext,
-		) {
-			exp := session.NewExport(ctx, l.ImEx, l.Channel, db, readAll)
-			env := MustSucceed(MustSucceed(exp.Export(log.ResourceID(lg.Key))).Freeze())
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return l.Channel.NewWriter(tx).Rename(ctx, ch.Key(), "renamed", false)
-			})).To(Succeed())
-			Expect(string(MustSucceed(json.Marshal(env)))).
-				To(ContainSubstring(fmt.Sprintf(`"channel":%q`, ch.Name)))
-		})
+		It(
+			"Should write the links of a frozen envelope after the snapshot changes",
+			func(
+				ctx SpecContext,
+			) {
+				exp := session.NewExport(ctx, l.ImEx, l.Channel, db, readAll)
+				env := MustSucceed(
+					MustSucceed(exp.Export(log.ResourceID(lg.Key))).Freeze(),
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return l.Channel.NewWriter(tx).
+						Rename(ctx, ch.Key(), "renamed", false)
+				})).To(Succeed())
+				Expect(string(MustSucceed(json.Marshal(env)))).
+					To(ContainSubstring(fmt.Sprintf(`"channel":%q`, ch.Name)))
+			},
+		)
 	})
 
 	Describe("Import", func() {

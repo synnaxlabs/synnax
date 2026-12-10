@@ -164,10 +164,11 @@ or generator logic and schemas disagree.
   `@go imex hand` emits the same files but no `Export`. Use it when the file is more
   than the encoded record: it carries other records, such as the enumerations that an
   ICD links, or the record changes first, as a graph Arc sets a channel key on each
-  channel input. The service writes `Export` by hand. `@go imex body` marks a type another resource exports, such as a task config
-  inside a task file: no `Export`, several types may share a package, and each gets an
-  exported `<Type>Ladder` (`imex.Ladder`) over body blobs. A version that redeclares a
-  marked type must declare its exported `Migrate<Type>` step.
+  channel input. The service writes `Export` by hand. `@go imex body` marks a type
+  another resource exports, such as a task config inside a task file: no `Export`,
+  several types may share a package, and each gets an exported `<Type>Ladder`
+  (`imex.Ladder`) over body blobs. A version that redeclares a marked type must declare
+  its exported `Migrate<Type>` step.
 - `@go entry` on a struct or union in a version file emits `entry.gen.go` in every
   `versions/vN` package that declares the type: `GorpKey` from its `@key` field, own or
   inherited (a union reads its shared base), and `ResourceID` when it has

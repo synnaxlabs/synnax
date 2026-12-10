@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-
 // Package session exports and imports the files of one request, with the channel links
 // of each file as paths. One Export or Import shares its channel lookups across every
 // file of the request.
