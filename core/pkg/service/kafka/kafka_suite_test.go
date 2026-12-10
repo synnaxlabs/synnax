@@ -475,14 +475,9 @@ func newLeaderlessCluster(ctx context.Context, topic string) *kfake.Cluster {
 	return c
 }
 
-// closedAddress returns a local address that refuses connections.
-func closedAddress() string {
-	GinkgoHelper()
-	l := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
-	addr := l.Addr().String()
-	Expect(l.Close()).To(Succeed())
-	return addr
-}
+// closedAddress returns a local address that refuses connections. A freed ephemeral
+// port can go to the fake cluster of a parallel process, so it uses port 1.
+func closedAddress() string { return "127.0.0.1:1" }
 
 // plaintextAddress returns the address of a broker without TLS. As Kafka does with a
 // request over its size limit, the broker closes each connection after it reads the

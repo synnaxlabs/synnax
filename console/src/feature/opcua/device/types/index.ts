@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { device } from "@synnaxlabs/client";
-import z from "zod";
+import * as z from "zod";
 
 import { v0, v1, v2 } from "@/feature/opcua/device/types/versions";
 

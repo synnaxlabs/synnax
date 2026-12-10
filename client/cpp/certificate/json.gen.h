@@ -30,8 +30,8 @@ inline Details Details::parse(x::json::Parser parser) {
     return Details{
         .subject = parser.field<std::string>("subject"),
         .issuer = parser.field<std::string>("issuer"),
-        .not_before = parser.field<::x::telem::TimeStamp>("not_before"),
-        .not_after = parser.field<::x::telem::TimeStamp>("not_after"),
+        .not_before = parser.field<::x::telem::Timestamp>("not_before"),
+        .not_after = parser.field<::x::telem::Timestamp>("not_after"),
         .sha1 = parser.field<std::string>("sha1"),
         .sha256 = parser.field<std::string>("sha256"),
     };
