@@ -12,6 +12,7 @@ import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { channel } from "@/channel";
 import { connectLater, createPathFixtures } from "@/channel/testutil";
 import { group } from "@/group";
+import type { Synnax } from "@/index";
 import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 
 const remote = createTestClient();
@@ -57,7 +58,11 @@ describe("channel within", () => {
   });
 
   describe("access", () => {
-    it("should not walk a group that the caller cannot retrieve, as a path does not", async () => {
+    /**
+     * Creates the groups top, hidden under top, and low under hidden, with one channel
+     * in each, and a client that can retrieve the channels, top, and low.
+     */
+    const createHiddenMiddle = async () => {
       const top = await createFolder();
       const hidden = await createFolder(top);
       const low = await createFolder(hidden);
@@ -73,6 +78,17 @@ describe("channel within", () => {
         ],
         actions: ["retrieve"],
       });
+      return { top, hidden, low, inTop, inHidden, inLow, restricted };
+    };
+
+    /** @returns the keys of the channels within the groups, in ascending order. */
+    const keysWithin = async (as: Synnax, keys: group.Key[]): Promise<channel.Key[]> =>
+      (await as.channels.retrieve({ where: { within: keys } }))
+        .map(({ key }) => key)
+        .sort((a, b) => a - b);
+
+    it("should not walk a group that the caller cannot retrieve, as a path does not", async () => {
+      const { top, hidden, low, inTop, inLow, restricted } = await createHiddenMiddle();
       const path = `${top.name}.${hidden.name}.${low.name}.${inLow.name}`;
       expect(
         await restricted.channels.retrieve({ where: { path: { eq: path } } }),
@@ -81,6 +97,23 @@ describe("channel within", () => {
         where: { within: [top.key] },
       });
       expect(found.map(({ key }) => key)).toEqual([inTop.key]);
+    });
+
+    it("should match the channels within a group whose parent the caller cannot retrieve", async () => {
+      const { low, inLow, restricted } = await createHiddenMiddle();
+      expect(await keysWithin(restricted, [low.key])).toEqual([inLow.key]);
+    });
+
+    it("should match nothing within a group that the caller cannot retrieve", async () => {
+      const { hidden, restricted } = await createHiddenMiddle();
+      expect(await keysWithin(restricted, [hidden.key])).toEqual([]);
+    });
+
+    it("should walk every group for a caller that can retrieve every group", async () => {
+      const { top, inTop, inHidden, inLow } = await createHiddenMiddle();
+      expect(await keysWithin(remote, [top.key])).toEqual(
+        [inTop.key, inHidden.key, inLow.key].sort((a, b) => a - b),
+      );
     });
   });
 });
