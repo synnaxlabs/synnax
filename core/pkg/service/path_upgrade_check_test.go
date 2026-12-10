@@ -26,12 +26,13 @@ import (
 )
 
 // keptGuard returns a matcher for the stored text of a compile that reads by the bare
-// name name a listed channel in a folder whose name Arc cannot read. top is whether a
-// top-level channel has the name. The text names none of absent and no folder rename.
+// name name a listed channel in a folder that Arc cannot read by its path. top is
+// whether a top-level channel has the name. The text names none of absent and no folder
+// rename.
 func keptGuard(name string, top bool, absent ...string) OmegaMatcher {
 	text := fmt.Sprintf(
-		"%q read a channel in a folder whose name Arc cannot read, but a bare name "+
-			"now reads only a channel that is not in a folder",
+		"%q read a channel in a folder that Arc cannot read by its path, but a "+
+			"bare name now reads only a channel that is not in a folder",
 		name,
 	)
 	suffix := text + ", and no such channel has the name"
