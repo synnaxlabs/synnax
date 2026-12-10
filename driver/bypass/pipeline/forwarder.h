@@ -91,9 +91,10 @@ struct Spill {
     std::thread thread;
 };
 
-/// @brief a spill segment that the forwarder cannot read yet. The forwarder backs
-/// off and gives the segment to the drainer, as with an outage, so later frames can
-/// reach the Core before the frames of that segment.
+/// @brief a held spool segment that the forwarder cannot read yet. The forwarder
+/// keeps the segment held, backs off, and reads it again before its next open. After
+/// ForwarderConfig::read_attempts failed reads, it gives the segment to the drainer
+/// with SPILL_SHARED.
 inline const x::errors::Error SPILL_UNREAD("bypass.spill_unread", "");
 
 /// @brief a replayed frame that the Core refused as an overlap, so the Core holds it.
@@ -1221,15 +1222,16 @@ class Forwarder {
     }
 
     /// @brief sends the frames of run to writer in order. Once commit_interval passes,
-    /// and at the end of each segment, it commits on the Core,
-    /// then stores the read offset, so a reader of the segment starts after the frames
-    /// that the Core confirmed. It removes each segment once the Core confirms all of
+    /// and at the end of each segment, it commits on the Core, then stores the read
+    /// offset, so a reader of the segment starts after the frames that the Core
+    /// confirmed. It removes each segment once the Core confirms all of
     /// it, and gives what is left to the drainer once the drain timeout passes. When a
     /// commit lacks control, it counts the frames of the commit as Drops::uncontrolled
     /// and goes on.
-    /// @returns the Core error, SPILL_UNREAD, or SPILL_SHARED that stopped it. run
-    /// keeps the unsent segments then, and the spool marks the unconfirmed frames as
-    /// sent.
+    /// @returns the Core error, SPILL_UNREAD, SPILL_SHARED, or SPILL_STORED that
+    /// stopped it. run keeps the unsent segments then. The spool marks the unconfirmed
+    /// frames as sent, or, after an overlap at a marked frame, stores the read offset
+    /// past it.
     x::errors::Error replay(::driver::pipeline::Writer &writer, Spill &run) {
         this->end_spill(run);
         // A commit reports each write that the Core refused since the last commit, so
