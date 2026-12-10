@@ -422,7 +422,7 @@ var _ = Describe("Writer", func() {
 					}),
 					calculation.NewSetAction(calculation.SetPayload{
 						Path:  []string{"primary"},
-						Value: new(second.Key()),
+						Value: second.Key(),
 					}),
 				}))
 			},

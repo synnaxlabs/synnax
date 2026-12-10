@@ -236,9 +236,11 @@ func outputError(format string, ch channel.Channel) error {
 // action is a create or the result is not valid, and an error wrapping
 // query.ErrNotFound when no calculation has the key. It fails as compile does, and sets
 // the data type of the output to the type of the expression. It returns the actions it
-// adds to acts, such as a set of the reads that the new expression changed. When acts
-// leave a primary that the new expression no longer reads, or one with no index beside
-// a read with one, it picks another, adds a set of the primary, and attaches a Repick.
+// adds to acts: a set of the reads that the new expression changed, and a set of the
+// primary that it picks when that is not the primary that acts leave, or a remove when
+// it picks none. It picks when acts leave no primary, one that the new expression no
+// longer reads, or one with no index beside a read with one, and it attaches a Repick
+// when the pick replaces a primary.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var c Calculation
 	if err := w.table.NewRetrieve().
@@ -289,8 +291,6 @@ func (w Writer) ApplyTo(
 			Value: next.Reads,
 		}))
 	}
-	// changes holds the primary, so the broadcast takes computed before its primary.
-	w.attach(next, slices.Concat(changes(c, next), computed)...)
 	if !samePrimary(next.Primary, reduced) {
 		computed = append(computed, primaryAction(next.Primary))
 		if reduced != nil {
@@ -301,6 +301,11 @@ func (w Writer) ApplyTo(
 			})
 		}
 	}
+	// The broadcast holds the fields that acts changed, then computed, as the sender
+	// applies them. The primary that the save picks is in computed, not in changes.
+	sent := next
+	sent.Primary = reduced
+	w.attach(next, slices.Concat(changes(c, sent), computed)...)
 	if next.Expression != c.Expression || !sameOperations(next, c) {
 		w.svc.announceFields(w.tx, w.channelWriter(), next, true)
 	}

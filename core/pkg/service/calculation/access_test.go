@@ -285,11 +285,18 @@ var _ = Describe("Access", func() {
 			),
 		)
 
-		It("Should send a set of a new primary and a remove of a cleared one", func(
-			ctx SpecContext,
-		) {
-			input := virtual(ctx, "net_primary")
-			c := calculate(ctx, input)
+		It("Should send a set of a new primary, and the primary that the save picks "+
+			"after the fields that the dispatch changed", func(ctx SpecContext) {
+			first, second := virtual(ctx, "net_first"), virtual(ctx, "net_second")
+			out := virtual(ctx, "net_primary")
+			c := calculation.Calculation{
+				Output:     out.Key(),
+				Expression: "return net_first + net_second",
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &c)
+			})).To(Succeed())
+			Expect(c.Primary).To(Equal(new(first.Key())))
 			apply := func(act calculation.Action) []calculation.Action {
 				GinkgoHelper()
 				commit := commitOf(ctx, func(tx gorp.Tx) error {
@@ -300,19 +307,35 @@ var _ = Describe("Access", func() {
 				Expect(batches).To(HaveLen(1))
 				return batches[0].Actions
 			}
-			set := calculation.NewSetAction(calculation.SetPayload{
-				Path:  []string{"primary"},
-				Value: input.Key(),
-			})
+			set := func(key channel.Key) calculation.Action {
+				return calculation.NewSetAction(calculation.SetPayload{
+					Path:  []string{"primary"},
+					Value: key,
+				})
+			}
 			remove := calculation.NewRemoveAction(calculation.RemovePayload{
 				Key: "primary",
 			})
-			Expect(apply(set)).To(Equal([]calculation.Action{set}))
-			Expect(apply(remove)).To(Equal([]calculation.Action{remove}))
+			Expect(apply(set(second.Key()))).
+				To(Equal([]calculation.Action{set(second.Key())}))
+			Expect(apply(remove)).
+				To(Equal([]calculation.Action{remove, set(first.Key())}))
+			constant := calculation.NewSetAction(calculation.SetPayload{
+				Path:  []string{"expression"},
+				Value: "return 1.0",
+			})
+			Expect(apply(constant)).To(Equal([]calculation.Action{
+				constant,
+				calculation.NewSetAction(calculation.SetPayload{
+					Path:  []string{"reads"},
+					Value: []channel.Key{},
+				}),
+				remove,
+			}))
 		})
 
-		It("Should send a set of the reads that a new expression changed after the "+
-			"changed fields", func(ctx SpecContext) {
+		It("Should send a set of the reads and the primary that a new expression "+
+			"changed after the changed fields", func(ctx SpecContext) {
 			before, after := virtual(ctx, "net_before"), virtual(ctx, "net_after")
 			c := calculate(ctx, before)
 			commit := commitOf(ctx, func(tx gorp.Tx) error {
@@ -328,6 +351,10 @@ var _ = Describe("Access", func() {
 				calculation.NewSetAction(calculation.SetPayload{
 					Path:  []string{"reads"},
 					Value: []channel.Key{after.Key()},
+				}),
+				calculation.NewSetAction(calculation.SetPayload{
+					Path:  []string{"primary"},
+					Value: after.Key(),
 				}),
 			}))
 		})

@@ -239,8 +239,8 @@ func (s *Service) applyCalculation(
 	w := s.calculations.NewWriter(tx).
 		WithDispatchKey(dispatchKey).
 		WithAllowed(allowed)
-	// The reads that ApplyTo adds belong to the calculation, which the old API does not
-	// show.
+	// The sets of the reads and the primary that ApplyTo adds belong to the
+	// calculation, which the old API does not show.
 	_, err = w.ApplyTo(
 		ctx,
 		c,

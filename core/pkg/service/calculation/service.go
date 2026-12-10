@@ -76,7 +76,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Service stores calculations.
 type Service struct {
-	alamos.Instrumentation
 	closer   xio.MultiCloser
 	table    *gorp.Table[Key, Calculation]
 	indexes  indexes
@@ -125,19 +124,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s = &Service{
-		Instrumentation: cfg.Instrumentation,
-		indexes:         newIndexes(),
-		state:           actions.NewState[Key, Action](cfg.DB),
-		channels:        cfg.Channel,
-		framer:          cfg.Framer,
-		handleError:     cfg.ErrorHandler,
-		checks:          gorp.NewAttachment[batchCheck[Key]](),
-		outputChecks:    gorp.NewAttachment[batchCheck[channel.Key]](),
-		repicks:         gorp.NewAttachment[Repick](),
+		indexes:      newIndexes(),
+		state:        actions.NewState[Key, Action](cfg.DB),
+		channels:     cfg.Channel,
+		framer:       cfg.Framer,
+		handleError:  cfg.ErrorHandler,
+		checks:       gorp.NewAttachment[batchCheck[Key]](),
+		outputChecks: gorp.NewAttachment[batchCheck[channel.Key]](),
+		repicks:      gorp.NewAttachment[Repick](),
 	}
 	if s.handleError == nil {
 		s.handleError = func(err error) {
-			s.L.Warn(
+			cfg.L.Warn(
 				"picked the primary of a calculation as if an input that failed to "+
 					"read had no stored data",
 				zap.Error(err),
