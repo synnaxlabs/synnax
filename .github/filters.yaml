@@ -515,6 +515,7 @@ ci_scripts:
   - .github/scripts/**
   - .github/workflows/**
   - deploy/preview/**
+  - integration/scripts/download_artifacts.sh
   - scripts/agent/**
   - scripts/common/**
 
