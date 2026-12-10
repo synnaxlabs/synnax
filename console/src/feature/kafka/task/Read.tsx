@@ -302,7 +302,6 @@ interface LastPayloadProps extends Pick<
   claimed: readonly string[];
 }
 
-/** The last payload of a record. */
 const LastPayload = ({ name, recordKey, claimed, ...rest }: LastPayloadProps) => (
   <ICD.LastPayload
     {...rest}
@@ -462,7 +461,7 @@ const RecordDetails: FC<RecordDetailsProps> = ({
 
 const NO_HOLDERS: icd.ICD[] = [];
 
-/** @returns the ICD of holders with the given key. */
+/** @throws {Error} if the form of the ICD is not open. */
 const holderOf = (holders: icd.ICD[], key: icd.Key): icd.ICD => {
   const holder = holders.find((h) => h.key === key);
   if (holder == null) throw new Error(`The form of ICD ${key} is not open`);

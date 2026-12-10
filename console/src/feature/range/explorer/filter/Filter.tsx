@@ -26,7 +26,6 @@ import { CSS } from "@/platform/css";
 import { Label } from "@/platform/label";
 import { View } from "@/platform/view";
 
-/** @returns "is" for one value, else "is any of". */
 const isAnyOf = (count: number): string => (count === 1 ? "is" : "is any of");
 
 /** @returns the names, or a count when there are more than two. */

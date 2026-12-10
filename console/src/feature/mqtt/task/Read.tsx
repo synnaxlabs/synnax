@@ -819,7 +819,6 @@ interface LastPayloadProps extends Pick<
   topic: string;
 }
 
-/** The last payload of a topic. */
 const LastPayload = ({ topic, ...rest }: LastPayloadProps) => (
   <ICD.LastPayload
     {...rest}

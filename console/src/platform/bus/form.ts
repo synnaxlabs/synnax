@@ -72,7 +72,6 @@ export const createForm = <D extends FormDevice, C extends ConfigZ>({
     Content,
   });
   const onConfigure: Task.OnConfigure<C> = async (client, config, _, key) => {
-    // The deploy config requires a device.
     if (config.device == null) throw new Error("Device is required");
     const holder = await channels.retrieve(client, config.device);
     // A deploy that fails partway keeps the channels it made for the next one.

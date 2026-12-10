@@ -16,8 +16,8 @@ import { Session } from "@/session";
 const EXTRA_MENU_ITEMS = <ContextMenu.ReloadConsoleItem />;
 
 export const Text = () => {
-  // Background tabs stay mounted, so an ungated autofocus would let any of them pull
-  // the cursor out of the tab the user is actually looking at.
+  // Background tabs stay mounted, so an ungated autofocus lets any of them take the
+  // cursor from the focused tab.
   const getTabIsFocused = Session.Panel.useGetTabIsFocused();
   return (
     <>

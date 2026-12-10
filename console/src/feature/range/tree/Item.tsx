@@ -235,7 +235,6 @@ const compactStart = (start: TimeStamp, now: TimeStamp): string => {
   });
 };
 
-// Whether the start column of a time cell shows.
 const startShown = (when: HTMLElement): boolean => {
   const start = when.querySelector(`.${CSS.BE("range-item", "start")}`);
   return start != null && getComputedStyle(start).display !== "none";
