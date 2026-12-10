@@ -643,7 +643,7 @@ jobs:
         if:
           inputs.driver && env.DRIVER_REF_RUN_ID != '' && inputs.core &&
           env.CORE_REF_RUN_ID == ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: ./.github/actions/download-run-artifact
         with:
           # A cached run names its artifacts without the version.
           name:
@@ -651,7 +651,6 @@ jobs:
             }}
           path: ${{ runner.temp }}/cached-driver
           run-id: ${{ env.DRIVER_REF_RUN_ID }}
-          github-token: ${{ github.token }}
 
       # The cached binary carries the version stamp of the run that built it.
       - name: Rename cached Driver
@@ -827,14 +826,13 @@ jobs:
         if:
           inputs.console && env.CONSOLE_REF_RUN_ID != '' && inputs.core &&
           env.CORE_REF_RUN_ID == ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: ./.github/actions/download-run-artifact
         with:
           name:
             ${{ env.CONSOLE_REF_ARTIFACT || format('synnax-console-assets-{0}',
             matrix.os-name) }}
           path: console/dist
           run-id: ${{ env.CONSOLE_REF_RUN_ID }}
-          github-token: ${{ github.token }}
 
       - name: Upload Console assets as artifact
         if: inputs.console && env.CONSOLE_REF_RUN_ID == ''
@@ -1207,6 +1205,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       actions: read
+      contents: read
     env:
       VERSION: ${{ needs.setup.outputs.VERSION }}
       OS_NAME: ${{ matrix.os-name }}
@@ -1222,14 +1221,19 @@ jobs:
         include: ${{ fromJSON(needs.setup.outputs.matrix) }}
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout the download action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/download-run-artifact
+
       - name: Download cached Driver
         if: inputs.driver && env.DRIVER_REF_RUN_ID != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: ./.github/actions/download-run-artifact
         with:
           name: synnax-driver-${{ matrix.os-name }}
           path: driver-in
           run-id: ${{ env.DRIVER_REF_RUN_ID }}
-          github-token: ${{ github.token }}
 
       - name: Stamp cached Driver
         if: inputs.driver && env.DRIVER_REF_RUN_ID != ''
@@ -1254,12 +1258,11 @@ jobs:
 
       - name: Download cached release-stamped Driver
         if: inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: ./.github/actions/download-run-artifact
         with:
           name: synnax-driver-release-${{ matrix.os-name }}
           path: driver-release
           run-id: ${{ env.DRIVER_REF_RUN_ID }}
-          github-token: ${{ github.token }}
 
       - name: Upload release-stamped Driver as artifact
         if: inputs.driver && inputs.version_skew && env.DRIVER_REF_RUN_ID != ''
@@ -1272,12 +1275,11 @@ jobs:
 
       - name: Download cached Console assets
         if: inputs.console && env.CONSOLE_REF_RUN_ID != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: ./.github/actions/download-run-artifact
         with:
           name: synnax-console-assets-${{ matrix.os-name }}
           path: console-dist
           run-id: ${{ env.CONSOLE_REF_RUN_ID }}
-          github-token: ${{ github.token }}
 
       - name: Upload Console assets as artifact
         if: inputs.console && env.CONSOLE_REF_RUN_ID != ''
@@ -1293,12 +1295,11 @@ jobs:
 
       - name: Download cached Core
         if: inputs.core && env.CORE_REF_RUN_ID != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        uses: ./.github/actions/download-run-artifact
         with:
           name: synnax-core-${{ matrix.os-name }}
           path: core-in
           run-id: ${{ env.CORE_REF_RUN_ID }}
-          github-token: ${{ github.token }}
 
       - name: Stamp cached Core
         if: inputs.core && env.CORE_REF_RUN_ID != ''
