@@ -198,13 +198,15 @@ func deleted(c Change) ([]resource.ID, error) {
 	return d.Records, nil
 }
 
-// refuse returns a denial that names no record when p holds an entry whose record the
-// subject of ctx cannot retrieve by allowed, or a tombstone entry whose path passes a
-// folder that it cannot retrieve, or nil. It reads the tombstones and folders from
-// snap.
+// refuse returns a denial that names no record when p, the plan of c, holds an entry
+// whose record the subject of ctx cannot retrieve by allowed, or a folder that it
+// cannot retrieve on the path of a tombstone entry or, when c changes the channel tree,
+// on the current path of a record of p. Else it returns nil. It reads the channels,
+// tombstones, and folders from snap.
 func (s *Service) refuse(
 	ctx context.Context,
 	snap gorp.Snapshot,
+	c Change,
 	p impact.Plan,
 	allowed bind.Retrievable,
 ) error {
@@ -217,21 +219,14 @@ func (s *Service) refuse(
 			dead = append(dead, e.Record)
 		}
 	}
-	if len(dead) == 0 {
-		return nil
-	}
-	keys, err := channel.KeysFromResourceIDs(dead)
+	groups, err := s.tombstoneFolders(ctx, snap, dead)
 	if err != nil {
 		return err
 	}
-	tombstones, err := s.cfg.Channel.TombstonesOf(ctx, snap, keys...)
-	if err != nil {
-		return err
-	}
-	groups := make(set.Set[group.Key], len(tombstones))
-	for _, t := range tombstones {
-		if t.Group != nil {
-			groups.Add(*t.Group)
+	// The token of a tree plan holds the path of each of its records.
+	if _, ok := c.Variant.(DeleteChange); !ok {
+		if err = s.addRecordFolders(ctx, snap, groups, p.Records); err != nil {
+			return err
 		}
 	}
 	if len(groups) == 0 {
@@ -251,6 +246,74 @@ func (s *Service) refuse(
 	return nil
 }
 
+// tombstoneFolders returns the folder of each tombstone of dead, as snap sees them.
+func (s *Service) tombstoneFolders(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	dead []resource.ID,
+) (set.Set[group.Key], error) {
+	groups := make(set.Set[group.Key])
+	if len(dead) == 0 {
+		return groups, nil
+	}
+	keys, err := channel.KeysFromResourceIDs(dead)
+	if err != nil {
+		return nil, err
+	}
+	tombstones, err := s.cfg.Channel.TombstonesOf(ctx, snap, keys...)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range tombstones {
+		if t.Group != nil {
+			groups.Add(*t.Group)
+		}
+	}
+	return groups, nil
+}
+
+// addRecordFolders adds to groups each of records that is a folder, and the folder of
+// each of records that is a channel, as snap sees them.
+func (s *Service) addRecordFolders(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	groups set.Set[group.Key],
+	records []resource.ID,
+) error {
+	var live []resource.ID
+	for _, r := range records {
+		if r.Type == resource.TypeChannel {
+			live = append(live, r)
+			continue
+		}
+		k, err := group.KeyFromResourceID(r)
+		if err != nil {
+			return err
+		}
+		groups.Add(k)
+	}
+	if len(live) == 0 {
+		return nil
+	}
+	keys, err := channel.KeysFromResourceIDs(live)
+	if err != nil {
+		return err
+	}
+	var channels []channel.Channel
+	if err = s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		Entries(&channels).
+		Exec(ctx, snap); err != nil {
+		return err
+	}
+	for _, ch := range channels {
+		if ch.Group != nil {
+			groups.Add(*ch.Group)
+		}
+	}
+	return nil
+}
+
 // deny returns the denial of a retrieve of id by the subject of ctx, which names no
 // record when allowed hides id.
 func deny(ctx context.Context, id resource.ID, allowed bind.Retrievable) error {
@@ -263,8 +326,9 @@ func deny(ctx context.Context, id resource.ID, allowed bind.Retrievable) error {
 // record the subject cannot retrieve fails before the plan. It then prepares the text
 // part of a change of channel paths outside any lock, and plans in a snapshot. A pick
 // on a record that the subject cannot retrieve, a plan with an entry whose record it
-// cannot retrieve, and a plan with a tombstone entry whose path passes a folder that it
-// cannot retrieve fail with a denial that names no record.
+// cannot retrieve, a plan with a tombstone entry whose path passes a folder that it
+// cannot retrieve, and a plan of a change to the channel tree with a record whose path
+// passes such a folder fail with a denial that names no record.
 func (s *Service) PlanHandler(
 	binder *bind.Service,
 ) freighter.UnaryHandler[PlanRequest, Response] {
@@ -327,7 +391,7 @@ func (s *Service) plan(
 	if err != nil {
 		return Response{}, err
 	}
-	if err = s.refuse(ctx, snap, plan, snap.Allowed); err != nil {
+	if err = s.refuse(ctx, snap, req.Change, plan, snap.Allowed); err != nil {
 		return Response{}, err
 	}
 	return respond(req.Change, plan), nil
@@ -454,7 +518,7 @@ func (s *Service) refuseApply(
 	if err != nil {
 		return err
 	}
-	return s.refuse(ctx, snap, plan, allowed)
+	return s.refuse(ctx, snap, req.Change, plan, allowed)
 }
 
 // applyOf applies req in tx with the text part prepared as pass, and returns its plan

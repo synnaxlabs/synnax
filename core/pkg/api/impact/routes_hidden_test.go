@@ -440,13 +440,15 @@ var _ = Describe(
 			) {
 				name := UniqueChannelName()
 				top, g, live, dead, u := setUp(ctx, name, UniqueChannelName())
-				planned := MustSucceed(plan(
-					AuthedCtx(ctx, u),
-					apiimpact.PlanRequest{Change: moveTo(g, live)},
+				// The plan route refuses a move into g, whose path passes top.
+				planned := MustSucceed(layer.Tree.PlanMove(
+					ctx,
+					db,
+					[]channel.Key{live.Key()},
+					&g.Key,
+					impact.PlanOptions{},
 				))
-				moved, ok := planned.Variant.(apiimpact.MoveChannelsResponse)
-				Expect(ok).To(BeTrue())
-				Expect(moved.Plan.Entries).To(BeEmpty())
+				Expect(planned.Entries).To(BeEmpty())
 				// Channel names are unique, so live takes the name of dead only now.
 				// The move then lands on the tombstone of dead.
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -455,7 +457,7 @@ var _ = Describe(
 				})).To(Succeed())
 				Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 					Change: moveTo(g, live),
-					Token:  moved.Plan.Token,
+					Token:  planned.Token,
 				})).Error().To(refused(top.Key.String(), top.Name))
 				expectKept(ctx, live, dead)
 			})
@@ -503,6 +505,221 @@ var _ = Describe(
 				Expect(ch.Name).To(Equal(live.Name))
 				Expect(layer.Channel.TombstonesOf(ctx, db, dead.Key())).To(HaveLen(1))
 			})
+		})
+
+		Describe("A record whose path passes a folder that the subject cannot "+
+			"retrieve", func() {
+			type fixture struct {
+				top, g, f group.Group
+				ch, live  channel.Channel
+				u         user.User
+			}
+			// setUp makes a folder top, a folder g in it, a channel ch in g, and a
+			// folder
+			// f and a channel live at the top level. It then makes a user that may
+			// retrieve, update, and delete all but top.
+			setUp := func(ctx SpecContext) fixture {
+				GinkgoHelper()
+				var x fixture
+				x.top = createFolder(ctx, nil)
+				x.g = createFolder(ctx, &x.top)
+				x.f = createFolder(ctx, nil)
+				x.ch = createChannel(ctx, UniqueChannelName(), &x.g.Key)
+				x.live = createChannel(ctx, UniqueChannelName(), nil)
+				x.u = createUser(
+					ctx,
+					all,
+					x.g.ResourceID(),
+					x.f.ResourceID(),
+					channel.ResourceID(x.ch.Key()),
+					channel.ResourceID(x.live.Key()),
+				)
+				return x
+			}
+			// stored returns the channels and the folders below top of x, as the Core
+			// holds them.
+			stored := func(
+				ctx SpecContext,
+				x fixture,
+			) ([]channel.Channel, []group.Group) {
+				GinkgoHelper()
+				var channels []channel.Channel
+				Expect(layer.Channel.NewRetrieve().
+					Where(channel.MatchKeys(x.ch.Key(), x.live.Key())).
+					Entries(&channels).
+					Exec(ctx, db)).To(Succeed())
+				var folders []group.Group
+				Expect(layer.Group.NewRetrieve().
+					Where(group.MatchKeys(x.g.Key, x.f.Key)).
+					Entries(&folders).
+					Exec(ctx, db)).To(Succeed())
+				return channels, folders
+			}
+			// tokenOf returns the token of the tree service's plan of c, which names
+			// no subject.
+			tokenOf := func(ctx SpecContext, c apiimpact.Change) string {
+				GinkgoHelper()
+				var opts impact.PlanOptions
+				var p impact.Plan
+				switch v := c.Variant.(type) {
+				case apiimpact.RenameChannelChange:
+					p = MustSucceed(
+						layer.Tree.PlanRename(ctx, db, v.Channel, v.Name, opts),
+					)
+				case apiimpact.MoveChannelsChange:
+					p = MustSucceed(
+						layer.Tree.PlanMove(ctx, db, v.Channels, v.Group, opts),
+					)
+				case apiimpact.RenameGroupChange:
+					p = MustSucceed(
+						layer.Tree.PlanRenameGroup(ctx, db, v.Group, v.Name, opts),
+					)
+				case apiimpact.MoveGroupsChange:
+					p = MustSucceed(
+						layer.Tree.PlanMoveGroups(ctx, db, v.Groups, v.Parent, opts),
+					)
+				case apiimpact.UngroupGroupsChange:
+					p = MustSucceed(layer.Tree.PlanUngroup(ctx, db, v.Groups))
+				case apiimpact.DeleteGroupsChange:
+					p = MustSucceed(layer.Tree.PlanDelete(ctx, db, v.Groups))
+				default:
+					Fail("the change is not a change to the channel tree")
+				}
+				return p.Token
+			}
+
+			DescribeTable("Should refuse the plan and the apply, and write nothing",
+				func(ctx SpecContext, changeOf func(fixture) apiimpact.Change) {
+					x := setUp(ctx)
+					c := changeOf(x)
+					channels, folders := stored(ctx, x)
+					Expect(plan(
+						AuthedCtx(ctx, x.u),
+						apiimpact.PlanRequest{Change: c},
+					)).Error().To(refused(x.top.Key.String(), x.top.Name))
+					Expect(apply(AuthedCtx(ctx, x.u), apiimpact.ApplyRequest{
+						Change: c,
+						Token:  tokenOf(ctx, c),
+					})).Error().To(refused(x.top.Key.String(), x.top.Name))
+					keptChannels, keptFolders := stored(ctx, x)
+					Expect(keptChannels).To(ConsistOf(channels))
+					Expect(keptFolders).To(ConsistOf(folders))
+					MustSucceed(rbactestutil.Grant(
+						ctx,
+						db,
+						layer.RBAC,
+						layer.User,
+						x.u.Key,
+						all,
+						x.top.ResourceID(),
+					))
+					MustSucceed(plan(
+						AuthedCtx(ctx, x.u),
+						apiimpact.PlanRequest{Change: c},
+					))
+				},
+				Entry("for a rename of a channel in the folder",
+					func(x fixture) apiimpact.Change {
+						return apiimpact.Change{Variant: apiimpact.RenameChannelChange{
+							Channel: x.ch.Key(),
+							Name:    x.ch.Name + "_renamed",
+						}}
+					},
+				),
+				Entry("for a move of a channel out of the folder",
+					func(x fixture) apiimpact.Change {
+						return apiimpact.Change{Variant: apiimpact.MoveChannelsChange{
+							Channels: []channel.Key{x.ch.Key()},
+						}}
+					},
+				),
+				Entry("for a move of a channel into the folder",
+					func(x fixture) apiimpact.Change {
+						return apiimpact.Change{Variant: apiimpact.MoveChannelsChange{
+							Channels: []channel.Key{x.live.Key()},
+							Group:    &x.g.Key,
+						}}
+					},
+				),
+				Entry("for a rename of a folder in the folder",
+					func(x fixture) apiimpact.Change {
+						return apiimpact.Change{Variant: apiimpact.RenameGroupChange{
+							Group: x.g.Key,
+							Name:  x.g.Name + "_renamed",
+						}}
+					},
+				),
+				Entry("for a move of a folder out of the folder",
+					func(x fixture) apiimpact.Change {
+						return apiimpact.Change{Variant: apiimpact.MoveGroupsChange{
+							Groups: []group.Key{x.g.Key},
+						}}
+					},
+				),
+				Entry("for a move of a folder into the folder",
+					func(x fixture) apiimpact.Change {
+						return apiimpact.Change{Variant: apiimpact.MoveGroupsChange{
+							Groups: []group.Key{x.f.Key},
+							Parent: &x.g.Key,
+						}}
+					},
+				),
+				Entry("for an ungroup of a folder in the folder",
+					func(x fixture) apiimpact.Change {
+						return apiimpact.Change{Variant: apiimpact.UngroupGroupsChange{
+							Groups: []group.Key{x.g.Key},
+						}}
+					},
+				),
+				Entry("for a delete of a folder in the folder",
+					func(x fixture) apiimpact.Change {
+						return apiimpact.Change{Variant: apiimpact.DeleteGroupsChange{
+							Groups: []group.Key{x.g.Key},
+						}}
+					},
+				),
+			)
+
+			It("Should refuse the apply when a record moves below the folder after "+
+				"the plan, and write nothing", func(ctx SpecContext) {
+				x := setUp(ctx)
+				c := apiimpact.Change{Variant: apiimpact.MoveChannelsChange{
+					Channels: []channel.Key{x.live.Key()},
+					Group:    &x.f.Key,
+				}}
+				planned := MustSucceed(plan(
+					AuthedCtx(ctx, x.u),
+					apiimpact.PlanRequest{Change: c},
+				))
+				moved, ok := planned.Variant.(apiimpact.MoveChannelsResponse)
+				Expect(ok).To(BeTrue())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Group.NewWriter(tx).
+						SetParent(ctx, new(x.top.ResourceID()), x.f.Key)
+				})).To(Succeed())
+				Expect(apply(AuthedCtx(ctx, x.u), apiimpact.ApplyRequest{
+					Change: c,
+					Token:  moved.Plan.Token,
+				})).Error().To(refused(x.top.Key.String(), x.top.Name))
+				var ch channel.Channel
+				Expect(layer.Channel.NewRetrieve().
+					Where(channel.MatchKeys(x.live.Key())).
+					Entry(&ch).
+					Exec(ctx, db)).To(Succeed())
+				Expect(ch.Group).To(BeNil())
+			})
+
+			It(
+				"Should plan a delete of a channel in the folder",
+				func(ctx SpecContext) {
+					x := setUp(ctx)
+					MustSucceed(plan(AuthedCtx(ctx, x.u), apiimpact.PlanRequest{
+						Change: apiimpact.Change{Variant: apiimpact.DeleteChange{
+							Records: []resource.ID{channel.ResourceID(x.ch.Key())},
+						}},
+					}))
+				},
+			)
 		})
 	},
 )
