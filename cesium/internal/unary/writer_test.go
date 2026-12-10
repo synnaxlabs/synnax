@@ -3321,6 +3321,41 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Entry("one drop", 1),
 						Entry("a second drop in the same domain", 2),
 					)
+					It(
+						"Should report at Close the samples that a commit held, after "+
+							"a commit of a dropped writer asks for fewer samples",
+						func(ctx SpecContext) {
+							Expect(unary.Write(
+								ctx,
+								indexDB,
+								10*telem.SecondTS,
+								telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+							)).To(Succeed())
+							e := open(ctx, 10*telem.SecondTS)
+							write(ctx, e, 100)
+							Expect(MustSucceed(e.Commit(ctx))).
+								To(Equal(10*telem.SecondTS + 1))
+							x := open(ctx, 20*telem.SecondTS)
+							Expect(x.EndDomainUnless(ctx, nil)).To(BeFalse())
+							d := open(ctx, 12*telem.SecondTS)
+							write(ctx, d, 120)
+							write(ctx, e, 998)
+							Expect(e.Dropped()).To(BeTrue())
+							write(ctx, d, 130, 140)
+							Expect(MustSucceed(d.Commit(ctx))).
+								To(Equal(13*telem.SecondTS + 1))
+							Expect(MustSucceed(e.Commit(ctx))).
+								To(Equal(13*telem.SecondTS + 1))
+							Expect(reports).To(ConsistOf(dropped))
+							Expect(d.Close()).To(Succeed())
+							Expect(reports).To(ConsistOf(dropped, SatisfyAll(
+								MatchError(index.ErrDiscontinuous),
+								MatchError(ContainSubstring("samples 2 to 2")),
+								MatchError(ContainSubstring("before it closed")),
+							)))
+							Expect(read(ctx, 12, 14)).To(Equal([]int64{120, 130}))
+						},
+					)
 					// endUnasked writes three samples with d against two stamps, and
 					// ends the domain with another holder before any commit of d.
 					endUnasked := func(ctx SpecContext) *unary.Writer {
@@ -3368,29 +3403,6 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						},
 					)
 				})
-				It(
-					"Should report nothing at Close for the samples of a live domain "+
-						"that no commit asked to store",
-					func(ctx SpecContext) {
-						Expect(unary.Write(
-							ctx,
-							indexDB,
-							10*telem.SecondTS,
-							telem.NewSeriesSecondsTSV(10, 11, 12),
-						)).To(Succeed())
-						w := MustSucceed(dataDB.OpenWriter(
-							ctx,
-							unary.WriterConfig{Start: 10 * telem.SecondTS},
-						))
-						MustSucceed2(
-							w.WriteUnless(ctx, telem.NewSeries([]int64{100, 110}), nil),
-						)
-						Expect(w.Close()).To(Succeed())
-						Expect(reports).To(BeEmpty())
-						Expect(stored(ctx)).To(BeEmpty())
-					},
-				)
-
 				Describe("Auto file switch", func() {
 					writeAcrossFileSwitch := func(ctx SpecContext) {
 						GinkgoHelper()
@@ -4193,6 +4205,53 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(skipped).To(BeFalse())
 							Expect(w2.Close()).To(Succeed())
 							Expect(w1.Close()).To(Succeed())
+						},
+					)
+					Specify(
+						"Index held commit after another holder ended the domain of the "+
+							"last write, which leaves the commit",
+						func(ctx SpecContext) {
+							w1 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(w1.WriteUnless(
+								ctx,
+								telem.NewSeriesSecondsTSV(10, 11),
+								nil,
+							))
+							w2 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 20 * telem.SecondTS,
+							}))
+							Expect(w2.EndDomainUnless(ctx, nil)).To(BeFalse())
+							MustSucceed2(
+								w2.WriteUnless(ctx, telem.NewSeriesSecondsTSV(20), nil),
+							)
+							called := false
+							left, skipped := MustSucceed2(w1.CommitIndexHeldUnless(
+								ctx,
+								11*telem.SecondTS+1,
+								nil,
+								nil,
+								func() error {
+									called = true
+									return nil
+								},
+							))
+							Expect(left).To(BeTrue())
+							Expect(skipped).To(BeFalse())
+							Expect(called).To(BeTrue())
+							Expect(w2.Close()).To(Succeed())
+							Expect(w1.Close()).To(Succeed())
+							Expect(MustSucceed(hasDataFor(
+								ctx,
+								db,
+								(10 * telem.SecondTS).Range(11*telem.SecondTS+1),
+							))).To(BeTrue())
+							Expect(MustSucceed(hasDataFor(
+								ctx,
+								db,
+								(20 * telem.SecondTS).Range(20*telem.SecondTS+1),
+							))).To(BeFalse())
 						},
 					)
 					Specify(

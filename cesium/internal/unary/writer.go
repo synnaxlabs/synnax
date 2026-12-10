@@ -170,8 +170,8 @@ type sharedWriter struct {
 // share. A domain end starts a new session.
 type session struct {
 	// committed is the count of samples of the domain that a commit holds, and asked is
-	// the count of samples of the domain at the last commit. Holders change them under
-	// the claim's lock, and a closing writer reads them with no lock.
+	// the most samples of the domain that a commit asked to store. Holders change them
+	// under the claim's lock, and a closing writer reads them with no lock.
 	committed, asked atomic.Int64
 	// ended is true once the domain ended, and end is then the end of its last commit.
 	// A closing writer reads ended with no lock.
@@ -1547,7 +1547,7 @@ func (w *Writer) commitTo(
 	if final && w.pastCap(dw, limit) {
 		w.report(dw.session, w.capError(dw, limit))
 	}
-	dw.session.asked.Store(n)
+	dw.session.asked.Store(max(dw.session.asked.Load(), n))
 	return end, nil
 }
 
@@ -1709,7 +1709,9 @@ func (w *Writer) reportHeld() {
 		return
 	}
 	w.heldReported = s
-	committed, ended := s.committed.Load(), s.ended.Load()
+	// Load ended first, so that committed holds the last commit of an ended domain.
+	ended := s.ended.Load()
+	committed := s.committed.Load()
 	if w.wroteTo <= committed || !ended && s.asked.Load() <= committed {
 		return
 	}
