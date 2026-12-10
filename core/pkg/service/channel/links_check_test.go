@@ -259,6 +259,44 @@ var _ = Describe("Link checks", func() {
 				Expect(r.Err()).To(Succeed())
 			},
 		)
+
+		It("Should read a path through a renamed kept folder as no channel",
+			func(ctx SpecContext) {
+				a, z := UniqueChannelName(), UniqueChannelName()
+				var (
+					aKey          group.Key
+					first, second channel.Channel
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					aKey = folder(ctx, tx, a, nil)
+					first = create(ctx, tx, UniqueChannelName(), &aKey)
+					second = create(ctx, tx, UniqueChannelName(), &aKey)
+					return nil
+				})).To(Succeed())
+				r := svc.NewLinkReader(ctx, db, nil)
+				readPath := func(path string) channel.Key {
+					GinkgoHelper()
+					var f checkFile
+					data := []byte(`{"channel": ` + strconv.Quote(path) + `}`)
+					Expect(json.Unmarshal(data, &f, r.Options())).To(Succeed())
+					return f.Channel
+				}
+				Expect(readPath(a + "." + first.Name)).To(Equal(first.Key()))
+				// Another writer renames a, so second is at z.second, and makes an
+				// empty folder a, so a.second names no channel.
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := groupSvc.NewWriter(tx).Rename(ctx, aKey, z); err != nil {
+						return err
+					}
+					folder(ctx, tx, a, nil)
+					return nil
+				})).To(Succeed())
+				Expect(readPath(a + "." + second.Name)).To(BeZero())
+				Expect(r.Err()).To(MatchError(ContainSubstring(
+					"no channel is at " + strconv.Quote(a+"."+second.Name),
+				)))
+			},
+		)
 	})
 
 	Describe("With channel name validation off", Ordered, func() {
