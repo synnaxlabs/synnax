@@ -59,8 +59,8 @@ type Iterator struct {
 	// writes can change the index between them.
 	cache *index.Cache
 	// stamps is shared by every iterator in internal, so timed channels on one clock
-	// read the stamps of each segment once. It is nil when no channel is timed, and it
-	// is reset with cache.
+	// read the stamps of each segment once. It is nil when no channel is timed. Only a
+	// Next or a Prev reads it, so each of their steps resets it, and a seek does not.
 	stamps *unary.StampCache
 	// clocks holds the view and the index of each clock of a read on the pointer log.
 	// Each step loads the views again with the reset of cache. clockArr backs it for a
@@ -218,7 +218,6 @@ func (i *Iterator) Close() error {
 // at its next seek, since writes can change the state between steps.
 func (i *Iterator) reset() {
 	i.cache.Reset()
-	i.stamps.Reset()
 	for _, c := range i.clocks {
 		c.live()
 		c.view.stale()
@@ -280,6 +279,7 @@ func (i *Iterator) read(
 	}
 	i.frame = Frame{}
 	i.reset()
+	i.stamps.Reset()
 	if !i.limited && span != AutoSpan {
 		return i.readInChunks(ctx, span, prev, emit)
 	}
@@ -334,6 +334,7 @@ func (i *Iterator) readInChunks(
 	)
 	for {
 		i.reset()
+		i.stamps.Reset()
 		end := last
 		clear(probed)
 		for j, u := range i.internal {
