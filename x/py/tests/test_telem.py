@@ -1089,6 +1089,27 @@ class TestSize:
         (np.array([1, 2, 3]), "s", "ms", 1000),
         (np.array([1, 2, 3]), "ms", "ms", 1),
         (np.array([sy.Timestamp(0).datetime().isoformat()]), "iso", "ns", 0),
+        (np.array(["1969-12-31T00:00:00+00:00"]), "iso", "ns", -sy.TimeSpan.DAY),
+        (np.array(["1969-12-31T00:00:00+00:00"]), "iso", "s", -86_400),
+        (
+            np.array([sy.Timestamp(-sy.TimeSpan.DAY).datetime().isoformat()]),
+            "iso",
+            "ns",
+            -sy.TimeSpan.DAY,
+        ),
+        (
+            np.array(
+                [
+                    sy.Timestamp(-sy.TimeSpan.DAY)
+                    .datetime()
+                    .replace(tzinfo=None)
+                    .isoformat()
+                ]
+            ),
+            "iso",
+            "ns",
+            -sy.TimeSpan.DAY,
+        ),
         (np.array([1_700_000_000_123_456_789]), "ns", "ns", 1_700_000_000_123_456_789),
     ],
 )
