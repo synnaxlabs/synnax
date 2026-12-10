@@ -84,6 +84,25 @@ describe("aether Table", () => {
         expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({ priority, reason });
       },
     );
+
+    it("asks for a tool render at the low priority that a child asks for", () => {
+      const recorder = canvasTest.record();
+      const h = renderAether(table.Table, {
+        state: { region: REGION },
+        render: recorder,
+        registry: { [canvasTest.Requester.TYPE]: canvasTest.Requester },
+        children: { r: { type: canvasTest.Requester.TYPE, state: {} } },
+      });
+      recorder.clear();
+      h.setChildState("r", canvasTest.Requester.TYPE, {
+        reason: "tool",
+        priority: "low",
+      });
+      expect(recorder.loopCalls.at(-1)?.args[0]).toMatchObject({
+        priority: "low",
+        reason: "tool",
+      });
+    });
   });
 
   describe("origin", () => {
