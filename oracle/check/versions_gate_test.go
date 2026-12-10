@@ -546,8 +546,9 @@ Range struct {
 			write("schemas/x/telem.oracle", "TimeStamp = int64\n\nSpan = int32\n")
 			write("schemas/synnax/versions/channel/v0.oracle", v0)
 			write("schemas/synnax/versions/channel/v1.oracle", v1)
-			messages := make([]string, 0)
-			for _, f := range run(analyzeLive(liveV0)).Findings {
+			findings := run(analyzeLive(liveV0)).Findings
+			messages := make([]string, 0, len(findings))
+			for _, f := range findings {
 				messages = append(messages, f.Message)
 			}
 			Expect(messages).To(ContainElement(
