@@ -1398,10 +1398,10 @@ func (w *Writer) Persist() error {
 
 // Commit commits the written series to the database, and returns the end of the commit.
 // When the writer's last write dropped, it commits only the samples of its domain at
-// the drop. When another holder ended the domain of the writer's last write, it commits
-// none of its own samples, stores the samples that closed holders handed to the later
-// domain as CommitHandedUnless does, and returns the end of the domain of the last
-// write.
+// the drop and the samples that closed holders handed to the domain. When another
+// holder ended the domain of the writer's last write, it commits none of its own
+// samples, stores the samples that closed holders handed to the later domain as
+// CommitHandedUnless does, and returns the end of the domain of the last write.
 func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
 	if w.closed {
 		return 0, w.wrapError(ErrWriterClosed)
@@ -1637,7 +1637,8 @@ func (w *Writer) lastStamp(
 
 // commitTo commits the written series of dw, and returns the end of the commit. When
 // the writer's last write dropped, the series ends at the samples of the domain at the
-// drop. In a data domain that more than one writer wrote, or when the series ends
+// drop, or at the end of the samples that closed holders handed to the domain when that
+// is later. In a data domain that more than one writer wrote, or when the series ends
 // before the last sample, it commits only the first samples of the series that the
 // index stamps once the commit publishes, through the end that prefixEnd gives end. The
 // samples past them stay written for a later commit. Otherwise it commits every sample,
@@ -1651,7 +1652,7 @@ func (w *Writer) commitTo(
 	all := dw.tracker.count(dw.Writer)
 	n := all
 	if w.dropped {
-		n = min(all, w.dropTo)
+		n = min(all, max(w.dropTo, dw.session.handedTo()))
 	}
 	limit, final, err := w.capAt(ctx, dw, n)
 	if err != nil {

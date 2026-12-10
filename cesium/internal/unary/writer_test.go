@@ -2133,6 +2133,60 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					},
 				)
 				Specify(
+					"Commit of a writer whose write dropped, which stores the samples "+
+						"that a closed holder handed past the drop once the index stamps "+
+						"them",
+					func(ctx SpecContext) {
+						iw := DeferClose(MustSucceed(indexDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						MustSucceed2(
+							iw.WriteUnless(ctx, telem.NewSeriesSecondsTSV(10, 11), nil),
+						)
+						MustSucceed(iw.Commit(ctx))
+						w1 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						w2 := DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						)))
+						MustSucceed2(
+							w1.WriteUnless(ctx, telem.NewSeriesV[int64](1, 2), nil),
+						)
+						Expect(MustSucceed(w1.Commit(ctx))).
+							To(Equal(11*telem.SecondTS + 1))
+						MustSucceed2(w2.RestartAtUnless(
+							ctx,
+							10*telem.SecondTS,
+							telem.NewSeriesV[int64](7),
+							telem.NewAlignment(9, 0),
+							unary.Stamps{},
+							nil,
+						))
+						Expect(w2.Dropped()).To(BeTrue())
+						MustSucceed2(
+							w1.WriteUnless(ctx, telem.NewSeriesV[int64](3), nil),
+						)
+						Expect(MustSucceed(w1.Commit(ctx))).
+							To(Equal(11*telem.SecondTS + 1))
+						Expect(w1.Close()).To(Succeed())
+						MustSucceed2(
+							iw.WriteUnless(ctx, telem.NewSeriesSecondsTSV(12), nil),
+						)
+						MustSucceed(iw.Commit(ctx))
+						Expect(stored(ctx)).To(Equal([]int64{1, 2}))
+						Expect(MustSucceed(w2.Commit(ctx))).
+							To(Equal(12*telem.SecondTS + 1))
+						Expect(stored(ctx)).To(Equal([]int64{1, 2, 3}))
+						Expect(reports).To(ConsistOf(MatchError(ContainSubstring(
+							"dropped the samples of the writer from sample 2",
+						))))
+					},
+				)
+				Specify(
 					"End of a shared domain after another writer wrote samples that it "+
 						"did not commit",
 					func(ctx SpecContext) {

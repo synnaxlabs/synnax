@@ -5268,6 +5268,37 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			Expect(reports).ToNot(Receive())
 		})
 
+	It("Should store the held sample of a closed writer at a commit of a holder that "+
+		"wrote nothing, once the index stamps it",
+		func(ctx SpecContext) {
+			a := MustSucceed(db.OpenWriter(ctx, config(10*telem.SecondTS)))
+			c := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index},
+				Clock:    index,
+				Start:    10 * telem.SecondTS,
+			}))
+			mustWrite(ctx, c, telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(10)))
+			Expect(mustCommit(ctx, c)).To(Equal(10*telem.SecondTS + 1))
+			d := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{data},
+				Clock:    index,
+				Start:    10 * telem.SecondTS,
+			}))
+			mustWrite(ctx, d, telem.UnaryFrame(data, telem.NewSeriesV[int64](100, 110)))
+			MustSucceed2(d.Commit(ctx, nil))
+			Expect(d.Close()).To(Succeed())
+			mustWrite(ctx, c, telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(11)))
+			Expect(mustCommit(ctx, c)).To(Equal(11*telem.SecondTS + 1))
+			Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{100}))
+			end, skipped := MustSucceed2(a.Commit(ctx, nil))
+			Expect(skipped).To(BeFalse())
+			Expect(end).To(Equal(10 * telem.SecondTS))
+			Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{100, 110}))
+			Expect(c.Close()).To(Succeed())
+			Expect(a.Close()).To(Succeed())
+			Expect(reports).ToNot(Receive())
+		})
+
 	It("Should end a holder's data channel inside its index domain when another "+
 		"holder ended the domain",
 		func(ctx SpecContext) {
