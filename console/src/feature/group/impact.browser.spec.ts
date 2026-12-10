@@ -13,9 +13,9 @@ import {
   device,
   group,
   impact,
-  type lineplot,
   NotFoundError,
   resource,
+  type table,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Tree as PTree } from "@synnaxlabs/lyra/tree";
@@ -24,7 +24,6 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/feature/channel";
-import { createPlot } from "@/feature/channel/testutil";
 import { Device } from "@/feature/device";
 import { Group } from "@/feature/group";
 import { Rack } from "@/feature/rack";
@@ -63,24 +62,37 @@ const createChannel = async (
   });
 
 /**
- * Creates a channel in folder that a line plot shows, then deletes it, which leaves a
- * deleted channel at its path.
+ * Creates a channel in folder that a table shows, then deletes it. The table keeps its
+ * link, so the Core keeps the deleted channel at its path.
  */
 const createDeleted = async (
   folder: group.Group,
   name: string = uniqueName("ch"),
-): Promise<{ deleted: channel.Channel; plot: lineplot.LinePlot }> => {
+): Promise<{ deleted: channel.Channel; holder: table.Table }> => {
   const deleted = await createChannel(folder, name);
-  const plot = await createPlot(client, deleted.key);
+  const proj = await client.projects.create({ name: uniqueName("proj") });
+  const holder = await client.tables.create({
+    project: proj.key,
+    name: uniqueName("table"),
+    columns: [{ key: "a" }],
+    rows: [
+      {
+        key: "r",
+        cells: [{ key: "a", config: { variant: "value", channel: deleted.key } }],
+      },
+    ],
+  });
   const change = impact.deleteChannels([deleted.key]);
   const { token } = await client.impact.plan(change);
   await client.impact.apply(change, { token });
-  return { deleted, plot };
+  return { deleted, holder };
 };
 
-const plotted = async (plot: lineplot.LinePlot): Promise<channel.Key[]> => {
-  const { channels } = await client.lineplots.retrieve(plot.key);
-  return channels.y1 ?? [];
+/** Returns the channel that the cell of holder shows. */
+const shownBy = async (holder: table.Table): Promise<channel.Key | undefined> => {
+  const { rows } = await client.tables.retrieve(holder.key);
+  const config = rows[0]?.cells[0]?.config;
+  return config?.variant === "value" ? config.channel : undefined;
 };
 
 const folderResource = (g: group.Group) =>
@@ -195,23 +207,23 @@ describe("folder impact dialog", () => {
   });
 
   describe("ungroup", () => {
-    it("should move a deleted channel to the parent, so a new channel there reconnects the plot", async () => {
+    it("should move a deleted channel to the parent, so a new channel there reconnects its table", async () => {
       const parent = await createFolder();
       const folder = await createFolder(parent);
       await createChannel(folder);
-      const { deleted, plot } = await createDeleted(folder);
+      const { deleted, holder } = await createDeleted(folder);
       await pressInMenu("Ungroup", folder, parent);
       await expectFolderGone(folder);
       expect(screen.queryByRole("dialog")).toBeNull();
       const created = await createChannel(parent, deleted.name);
-      await waitFor(async () => expect(await plotted(plot)).toEqual([created.key]));
+      await waitFor(async () => expect(await shownBy(holder)).toBe(created.key));
     });
 
     it("should list a deleted channel that cannot move because the parent has its name", async () => {
       const parent = await createFolder();
       const folder = await createFolder(parent);
       const name = uniqueName("ch");
-      const { deleted, plot } = await createDeleted(folder, name);
+      const { deleted, holder } = await createDeleted(folder, name);
       await createChannel(parent, name);
       await pressInMenu("Ungroup", folder, parent);
       const dialog = await screen.findByRole("dialog");
@@ -221,23 +233,23 @@ describe("folder impact dialog", () => {
       expect(list.textContent).toContain(pathOf(parent.name, folder.name, name));
       fireEvent.click(await findEnabled("Ungroup"));
       await expectFolderGone(folder);
-      expect(await plotted(plot)).toEqual([deleted.key]);
+      expect(await shownBy(holder)).toBe(deleted.key);
     });
 
     it("should list the records that show a moved channel in place of a deleted one", async () => {
       const parent = await createFolder();
       const folder = await createFolder(parent);
       const name = uniqueName("ch");
-      const { plot } = await createDeleted(parent, name);
+      const { holder } = await createDeleted(parent, name);
       const moved = await createChannel(folder, name);
       await pressInMenu("Ungroup", folder, parent);
       const shows = await findGroupOf("Shows a moved channel");
-      await within(shows).findByText(plot.name);
+      await within(shows).findByText(holder.name);
       const replaced = await findGroupOf("Replaced by a moved channel");
       expect(replaced.textContent).toContain(pathOf(parent.name, name));
       fireEvent.click(await findEnabled("Ungroup"));
       await expectFolderGone(folder);
-      expect(await plotted(plot)).toEqual([moved.key]);
+      expect(await shownBy(holder)).toBe(moved.key);
     });
   });
 

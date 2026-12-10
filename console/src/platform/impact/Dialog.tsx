@@ -179,18 +179,18 @@ const KINDS: Record<KindType, Kind> = {
     denied: (names) => nameOrCount(names, "Cannot ungroup", "Cannot ungroup", "groups"),
     groups: () => [
       {
+        effect: "drop",
+        title: "Cannot move",
+        note: `The parent already has a channel with each name. ${NO_RECONNECT}`,
+      },
+      {
         effect: "retarget",
         title: "Shows a moved channel",
         note:
-          "Each one shows a deleted channel. A moved channel takes its path, so it " +
-          "shows that channel now.",
+          "Each one shows a deleted channel. A moved channel takes the path of that " +
+          "channel, so each one will show the moved channel.",
       },
       { effect: "delete", title: "Replaced by a moved channel" },
-      {
-        effect: "drop",
-        title: "Cannot move",
-        note: `The parent already has each name. ${NO_RECONNECT}`,
-      },
     ],
     outcome: "The Channels list shows the outcome.",
     applyEmpty: true,
@@ -611,18 +611,20 @@ interface EntryProps {
   onPick: (keys: string[], effect: impact.Effect) => void;
 }
 
-/** Shows the path of a deleted channel, with its folders dimmed. */
-const PathName = ({ path }: { path: string }): ReactElement => {
+/**
+ * Returns the path of a deleted channel as one span of text, with its folders dimmed. A
+ * text element lays out each child apart and centers a lone element with no children,
+ * as it does an icon.
+ */
+const pathText = (path: string): ReactElement => {
   const [folders, name] = splitPath(path);
   return (
-    <>
+    <span>
       {folders != null && (
-        <Text.Text el="span" color={9}>
-          {folders}
-        </Text.Text>
+        <span className={CSS.BE("impact", "folders")}>{folders}</span>
       )}
       {name}
-    </>
+    </span>
   );
 };
 
@@ -692,7 +694,7 @@ const Entry = ({
     >
       <span className={CSS.BE("impact", "icon")}>{icon}</span>
       <Text.Text id={`${id}-name`} overflow="fade" grow>
-        {res == null && entry.path != null ? <PathName path={entry.path} /> : name}
+        {res == null && entry.path != null ? pathText(entry.path) : name}
       </Text.Text>
       {fresh && <Badge.Badge status="warning">New</Badge.Badge>}
       {control}

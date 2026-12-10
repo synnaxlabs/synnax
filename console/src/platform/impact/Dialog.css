@@ -80,7 +80,7 @@
 
 /* lines up with the content of the entries, as the "Delete all too" bar does */
 .console-impact__note {
-    padding: 1rem 2.5rem 0;
+    padding: 1rem 2.5rem;
 }
 
 .console-impact__pick {
@@ -125,6 +125,9 @@
     }
 }
 
+.console-impact__folders {
+    color: var(--pluto-gray-l9);
+}
 .console-impact__icon {
     display: flex;
     flex-shrink: 0;
