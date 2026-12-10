@@ -27,6 +27,12 @@ import (
 type unaryWriterState struct {
 	unary.Writer
 	lastWriteCall int
+	// uncommitted is true when a write landed in the channel and no commit of the group
+	// stored the channel since.
+	uncommitted bool
+	// end is the exclusive end of the index series of the last write that landed in the
+	// channel, or zero when the group does not write its index.
+	end telem.TimeStamp
 }
 
 // idxWriter is a writer to a set of channels that all share the same index.
@@ -75,7 +81,8 @@ type idxWriter struct {
 	writeSkipped bool
 	// held holds the data channels that a write skipped while it landed in another
 	// channel of the group, with no later write landing in them. Commit leaves their
-	// samples, and endDomain commits them through the stamp of their own last sample.
+	// samples, and skips one that skip holds only while it has uncommitted samples.
+	// endDomain commits them through the stamp of their own last sample.
 	held set.Set[ChannelKey]
 	// lastCommitEnd stores the end timestamp from the last successful commit,
 	// returned when Commit is called with no new data to commit.
@@ -176,6 +183,7 @@ func (w *idxWriter) write(
 		}
 		w.landed(key)
 		landed = true
+		uWriter.uncommitted, uWriter.end = true, idx.timeRange.End
 		series.Alignment = alignment
 		if idx.written {
 			series.TimeRange = idx.timeRange
@@ -393,8 +401,9 @@ func (w *idxWriter) Commit(
 // commitData commits every data channel of the group with end, except the held channels
 // and the channels for which skip returns true. With onlyPending, it commits only the
 // pending channels. It leaves a channel as Commit does. It returns the channels that it
-// skipped and the held channels that skip holds, and true for committed when it
-// committed one. It does not stop at an error, and returns the first error.
+// skipped and the held channels with uncommitted samples that skip holds, and true for
+// committed when it committed one. It does not stop at an error, and returns the first
+// error.
 func (w *idxWriter) commitData(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -410,9 +419,12 @@ func (w *idxWriter) commitData(
 			cErr             error
 		)
 		if len(w.held) > 0 && w.held.Contains(key) {
-			left, keySkipped = true, skip != nil && skip(key)
+			left, keySkipped = true, chW.uncommitted && skip != nil && skip(key)
 		} else {
 			left, keySkipped, cErr = chW.CommitHeldUnless(ctx, end, &w.group, skip)
+			if cErr == nil && !keySkipped {
+				chW.uncommitted = false
+			}
 		}
 		if keySkipped {
 			if skipped == nil {
@@ -442,10 +454,15 @@ func (w *idxWriter) endDomain(
 		return skipped, err
 	}
 	for key := range w.held {
-		_, skipped, err := w.internal[key].CommitHeldUnless(ctx, 0, nil, skip)
+		chW := w.internal[key]
+		if !chW.uncommitted {
+			continue
+		}
+		_, skipped, err := chW.CommitHeldUnless(ctx, chW.end, nil, skip)
 		if err != nil || skipped {
 			return skipped, err
 		}
+		chW.uncommitted = false
 	}
 	clear(w.held)
 	// A data domain that outlives its index domain cannot resolve its samples, so the
