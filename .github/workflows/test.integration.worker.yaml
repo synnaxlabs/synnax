@@ -75,10 +75,57 @@ jobs:
         continue-on-error: true
         run: integration/scripts/kill_synnax_processes.sh
 
+      # The artifacts of this run come through the results service, which costs no REST
+      # API call. A build that another run cached still downloads through the REST API.
+      - name: Find whether the binaries are present (Windows)
+        id: present-windows
+        if: runner.os == 'Windows' && inputs.ref_run_id == github.run_id
+        shell: powershell
+        env:
+          ARTIFACTS: check
+          REF_RUN_ID: ${{ inputs.ref_run_id }}
+          VERSION_SKEW: true
+        run: integration/scripts/DownloadArtifacts.ps1
+
+      - name: Find whether the binaries are present (Ubuntu)
+        id: present-ubuntu
+        if: runner.os == 'Linux' && inputs.ref_run_id == github.run_id
+        env:
+          ARTIFACTS: check
+          REF_RUN_ID: ${{ inputs.ref_run_id }}
+          VERSION_SKEW: true
+        run: integration/scripts/download_artifacts.sh
+
+      - name: Download the Core artifact
+        id: core
+        if:
+          inputs.ref_run_id == github.run_id && steps.present-windows.outputs.present !=
+          'true' && steps.present-ubuntu.outputs.present != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: synnax-core*${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+          path: binaries
+
+      - name: Download the Driver artifact
+        if: steps.core.outcome == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: synnax-driver-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+          path: driver-binaries
+
+      - name: Download the release-stamped Driver artifact
+        if: steps.core.outcome == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern:
+            synnax-driver-release-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+          path: release-binaries
+
       - name: Download and setup artifacts (Windows)
         if: runner.os == 'Windows'
         shell: powershell
         env:
+          ARTIFACTS: ${{ steps.core.outcome == 'success' && 'local' || '' }}
           GH_TOKEN: ${{ github.token }}
           REF_RUN_ID: ${{ inputs.ref_run_id }}
           VERSION_SKEW: true
@@ -87,6 +134,7 @@ jobs:
       - name: Download and setup artifacts (Ubuntu)
         if: runner.os == 'Linux'
         env:
+          ARTIFACTS: ${{ steps.core.outcome == 'success' && 'local' || '' }}
           GH_TOKEN: ${{ github.token }}
           REF_RUN_ID: ${{ inputs.ref_run_id }}
           VERSION_SKEW: true
