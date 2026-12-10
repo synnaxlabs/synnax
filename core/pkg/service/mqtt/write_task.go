@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -112,8 +112,8 @@ type writeSink struct {
 	// byChannel holds the indices in targets of the targets that each command channel
 	// feeds.
 	byChannel map[channel.Key][]int
-	// broker is the key of the broker device.
-	broker device.Key
+	// broker is the key of the broker.
+	broker broker.Key
 }
 
 var _ driver.Sink = (*writeSink)(nil)

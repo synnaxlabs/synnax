@@ -10,7 +10,7 @@
 import { semver } from "@synnaxlabs/x";
 import { glob } from "astro/loaders";
 import { defineCollection } from "astro:content";
-import { z } from "zod";
+import * as z from "zod";
 
 import { choice as clientChoice } from "@/components/client/choice";
 import { choice as platformChoice } from "@/components/platform/choice";

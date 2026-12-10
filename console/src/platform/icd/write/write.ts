@@ -155,9 +155,9 @@ export const channeled = (
 
 /**
  * @returns the field of message that takes a channel when no field that it sends with
- * bindings has one: the first field that it sends and that selects no other field,
- * else the first field that it sends. A multiplexor on a channel can select each of
- * its fields, so each would need a channel or a default.
+ * bindings has one: the first field that it sends and that selects no other field, else
+ * the first field that it sends. A multiplexor on a channel can select each of its
+ * fields, so each would need a channel or a default.
  */
 export const channelField = (
   message: icd.Message,
@@ -456,8 +456,8 @@ const boundKeys = ({ naming, message }: CommandTarget): string[] =>
 /**
  * @returns a function that gives the channels that record holds at an address for
  * fields that no target has. A channel that a field or a binding of a target holds is
- * never one, and nor is one that a binding of another task on the device holds or
- * reads at its key.
+ * never one, and nor is one that a binding of another task on the device holds or reads
+ * at its key.
  */
 const formerChannels = (
   record: Record<string, channel.Key>,
