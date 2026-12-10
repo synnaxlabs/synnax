@@ -1097,6 +1097,8 @@ func (s *Symbol) Search(ctx context.Context, term string) ([]*Symbol, error) {
 
 func keepAll(*Symbol) bool { return true }
 
+func isChannel(s *Symbol) bool { return s.Kind == KindChannel }
+
 // search is Search over the symbols that keep accepts, so a symbol that keep refuses
 // never hides another of its name.
 func (s *Symbol) search(
