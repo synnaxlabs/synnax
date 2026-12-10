@@ -95,7 +95,8 @@ func isUndefined(err error) bool {
 // It never suggests a channel that Arc cannot read by its path. When that channel is
 // the closest match, the hint offers a rename of its folder or of the channel instead.
 // When the root hides channel names, the hint names no channel, path, or folder: it
-// says that channels in folders have a bare name, and it suggests no channel.
+// says that channels in folders have a bare name, or that only channels have similar
+// names, which the editor shows.
 func (e *UndefinedSymbolError) GetHint() string {
 	head := e.Name
 	if dot := strings.IndexByte(head, '.'); dot > 0 {
@@ -119,14 +120,12 @@ func (e *UndefinedSymbolError) GetHint() string {
 			return hint
 		}
 	}
+	if hidden {
+		return e.hiddenHint()
+	}
 	keep := keepAll
-	switch {
-	case e.channel && hidden:
-		return ""
-	case e.channel:
+	if e.channel {
 		keep = isChannel
-	case hidden:
-		keep = isNotChannel
 	}
 	var names []string
 	for i, sym := range e.scope.suggestSimilar(e.ctx, e.Name, 2, keep) {
@@ -144,6 +143,28 @@ func (e *UndefinedSymbolError) GetHint() string {
 		return fmt.Sprintf("did you mean: %s?", strings.Join(names, ", "))
 	}
 	return ""
+}
+
+// hiddenHint returns the hint of a root that hides channel names: the similar names
+// that are not channels, or else a pointer to the editor when a channel has a similar
+// name.
+func (e *UndefinedSymbolError) hiddenHint() string {
+	if !e.channel {
+		var names []string
+		for _, sym := range e.scope.suggestSimilar(e.ctx, e.Name, 2, isNotChannel) {
+			names = append(names, sym.Name)
+		}
+		if len(names) > 0 {
+			return fmt.Sprintf("did you mean: %s?", strings.Join(names, ", "))
+		}
+	}
+	if len(e.scope.suggestSimilar(e.ctx, e.Name, 1, isChannel)) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(
+		"no channel has the name %q. open it in the editor to see similar names",
+		e.Name,
+	)
 }
 
 // holderHint returns the hint for the channels in folders whose name is e.Name, or ""

@@ -306,14 +306,28 @@ var _ = Describe("Symbol Suggestions", func() {
 				[]string{"rig.pressure", "Stand A.pressure", "pressures"},
 				`channels in folders have the name "pressure". read one by its path`,
 			),
-			Entry("a similar channel", "pressur", []string{"pressure"}, ""),
-			Entry("a similar path", "stand.pressur", []string{"stand.pressure"}, ""),
+			Entry(
+				"a similar channel",
+				"pressur",
+				[]string{"pressure"},
+				`no channel has the name "pressur". open it in the editor to see `+
+					`similar names`,
+			),
+			Entry(
+				"a similar path",
+				"stand.pressur",
+				[]string{"stand.pressure"},
+				`no channel has the name "stand.pressur". open it in the editor to `+
+					`see similar names`,
+			),
 			Entry(
 				"a similar path that Arc cannot read",
 				"Stand A.pressur",
 				[]string{"Stand A.pressure"},
-				"",
+				`no channel has the name "Stand A.pressur". open it in the editor to `+
+					`see similar names`,
 			),
+			Entry("no similar channel", "pressur", []string{"temperature"}, ""),
 		)
 
 		It("Should suggest a symbol that is not a channel when the root hides channel "+
