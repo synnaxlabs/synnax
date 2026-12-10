@@ -11,8 +11,8 @@ import { DataType, id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
-import type { Synnax } from "@/index";
 import { framer } from "@/framer";
+import type { Synnax } from "@/index";
 import {
   createTestClient,
   createTestClientWithPolicy,
