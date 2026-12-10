@@ -17,10 +17,9 @@ import { Panel } from "@/platform/panel";
 import { Session } from "@/session";
 
 /**
- * Returns whether a channel opens in a log instead of a plot. A virtual channel that no
- * calculation writes has no stored data to plot, an index plots as a diagonal line, and
- * a plot cannot draw strings, JSON, bytes, or UUIDs, so a log shows their samples. A
- * calculated channel plots like a stored one.
+ * Returns whether a channel opens in a log instead of a plot. A log shows the samples
+ * of a virtual channel that no calculation writes, an index, and a channel whose data
+ * type a plot cannot draw. A calculated channel plots like a stored one.
  */
 export const opensInLog = ({
   virtual,
