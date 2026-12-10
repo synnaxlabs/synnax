@@ -10,7 +10,7 @@
 import type { device, Synnax, task } from "@synnaxlabs/client";
 import { deep, type record } from "@synnaxlabs/x";
 import type { FC } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { DeviceModule, Holder } from "@/platform/bus/device";
 import { Device } from "@/platform/device";

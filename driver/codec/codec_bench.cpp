@@ -133,7 +133,7 @@ std::function<x::telem::Series()> bytes_sample() {
 
 const auto FLOAT_SAMPLE = sample_of(1234.5678, x::telem::FLOAT64_T);
 const std::function<x::telem::Series()> STAMP_SAMPLE = [] {
-    return x::telem::Series(x::telem::TimeStamp(1767323045123456789));
+    return x::telem::Series(x::telem::Timestamp(1767323045123456789));
 };
 const auto STRING_SAMPLE = sample_of(std::string("pump running"), x::telem::STRING_T);
 const auto JSON_SAMPLE = sample_of(

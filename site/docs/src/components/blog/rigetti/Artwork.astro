@@ -165,8 +165,9 @@ const { variant, id } = Astro.props;
         justify-content: space-between;
         gap: 16px;
         z-index: 3;
-        font: 400 0.85cqw / 1.5 var(--pluto-code-font-family);
+        font: 400 max(8px, 1.5cqw) / 1.5 var(--pluto-code-font-family);
         letter-spacing: 0.095em;
+        white-space: nowrap;
         color: light-dark(#5b6575, #99a8b8);
     }
 
@@ -236,8 +237,9 @@ const { variant, id } = Astro.props;
         display: flex;
         align-items: center;
         gap: 1.2cqw;
-        font: 400 0.84cqw / 1.5 var(--pluto-code-font-family);
+        font: 400 max(8px, 1.5cqw) / 1.5 var(--pluto-code-font-family);
         letter-spacing: 0.06em;
+        white-space: nowrap;
         color: light-dark(#647184, #93a3b2);
     }
 

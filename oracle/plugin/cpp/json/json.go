@@ -1703,7 +1703,7 @@ func jsonDefaultLiteral(field resolution.Field, table *resolution.Table) string 
 			return "{}"
 		}
 		if v.IdentValue == "now" && telem.IsTimeStamp(field.Type, table, "cpp") {
-			return "x::telem::TimeStamp::now()"
+			return "x::telem::Timestamp::now()"
 		}
 		// Other unresolvable idents have no C++ rendering; the field stays required.
 		return ""

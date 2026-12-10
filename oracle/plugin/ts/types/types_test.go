@@ -371,7 +371,7 @@ var _ = Describe("TS Types Plugin", func() {
 
 				ExpectContent(resp, "types.gen.ts").
 					ToContain(
-						`import { z } from "zod"`,
+						`import * as z from "zod"`,
 						`export const userZ = z.object(`,
 						`key: z.uuid()`,
 						`name: z.string()`,

@@ -475,6 +475,27 @@ var _ = Describe("TS Actions Plugin", func() {
 			)
 
 			It(
+				"Should import Zod as a namespace",
+				func() {
+					source := `
+					@ts output "client/ts/src/board"
+
+					Board struct {
+						key uuid
+
+						action Rename {
+							name string
+						}
+					}
+				`
+					resp := MustGenerate(source, "board", loader, p)
+					ExpectContent(resp, "actions.gen.ts").
+						ToContain(`import * as z from "zod";`).
+						ToNotContain(`import {  } from "zod";`, `import { z } from "zod";`)
+				},
+			)
+
+			It(
 				"Should add zod imports for action field types in the same namespace",
 				func() {
 					source := `
