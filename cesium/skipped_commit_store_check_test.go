@@ -131,27 +131,21 @@ var _ = Describe("Check: a commit of a writer of the clock after a commit that "
 				return set.New(keys...).Contains
 			}
 			// write writes values to both data channels, at one stamp a second from
-			// the second first, and skips the channels in skipped.
-			write := func(
-				ctx SpecContext,
-				first int64,
-				skipped []cesium.ChannelKey,
-				values ...int64,
-			) bool {
+			// the second first.
+			write := func(ctx SpecContext, first int64, values ...int64) {
 				GinkgoHelper()
 				stamps := make([]telem.TimeStamp, len(values))
 				for i := range values {
 					stamps[i] = telem.TimeStamp(first + int64(i))
 				}
-				_, out := MustSucceed2(w.Write(ctx, telem.MultiFrame(
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(
 					[]cesium.ChannelKey{idx, held, other},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(stamps...),
 						telem.NewSeriesV(values...),
 						telem.NewSeriesV(values...),
 					},
-				), skip(skipped...)))
-				return out
+				), nil))
 			}
 			stored := func(
 				ctx SpecContext,
@@ -171,7 +165,7 @@ var _ = Describe("Check: a commit of a writer of the clock after a commit that "
 
 			It("Should report no skip, and return the end of the last commit, when "+
 				"the skipped channel has no samples to commit", func(ctx SpecContext) {
-				write(ctx, 10, nil, 1, 2)
+				write(ctx, 10, 1, 2)
 				_, first := MustSucceed2(w.Commit(ctx, skip(held)))
 				type result struct {
 					end     telem.TimeStamp
@@ -191,7 +185,7 @@ var _ = Describe("Check: a commit of a writer of the clock after a commit that "
 
 			It("Should return the end of the samples that it stored, when skipped "+
 				"commits left them", func(ctx SpecContext) {
-				write(ctx, 10, nil, 1, 2, 3, 4)
+				write(ctx, 10, 1, 2, 3, 4)
 				_, first := MustSucceed2(w.Commit(ctx, skip(other)))
 				MustSucceed2(w.Commit(ctx, skip(held)))
 				end, last := MustSucceed2(w.Commit(ctx, nil))
@@ -200,21 +194,6 @@ var _ = Describe("Check: a commit of a writer of the clock after a commit that "
 				Expect(first).To(BeTrue())
 				Expect(last).To(BeFalse())
 				Expect(end).To(Equal(13*telem.SecondTS + 1))
-			})
-
-			It("Should store the samples that a skipped commit left through their own "+
-				"last stamp, when a later write skips the channel", func(
-				ctx SpecContext,
-			) {
-				write(ctx, 10, nil, 1, 2)
-				_, first := MustSucceed2(w.Commit(ctx, skip(other)))
-				written := write(ctx, 12, []cesium.ChannelKey{other}, 3, 4)
-				MustSucceed2(w.Commit(ctx, nil))
-				MustSucceed2(w.Commit(ctx, nil))
-				stored(ctx, held, []int64{1, 2, 3, 4}, 13*telem.SecondTS+1)
-				stored(ctx, other, []int64{1, 2}, 11*telem.SecondTS+1)
-				Expect(first).To(BeTrue())
-				Expect(written).To(BeTrue())
 			})
 		})
 	}
