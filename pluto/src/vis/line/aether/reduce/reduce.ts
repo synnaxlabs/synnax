@@ -236,7 +236,7 @@ const releaseReduced = (r: Reduced | null): void => {
 // it, reading past its end into the ops that continue it. With no op before it, it also
 // draws the group it starts inside. Complete groups reduce once and append to series
 // that grow, so only new groups upload. A trailing partial group reduces again into a
-// separate tail, which continues the complete groups.
+// separate tail, which starts at the last complete point so the two draw as one line.
 class Pair {
   private readonly x: Series;
   private readonly y: Series;
@@ -251,6 +251,8 @@ class Pair {
   // The op index where the last complete group ends.
   private reach = 0;
   private complete: Reduced | null = null;
+  // The last point of complete, as GL values.
+  private last: { x: number; y: number } | null = null;
   private tail: Reduced | null = null;
   private count = 0;
   private available = 0;
@@ -301,15 +303,21 @@ class Pair {
       this.next += groupSize;
       this.reach = this.next;
     }
-    if (complete.xs.length > 0)
+    if (complete.xs.length > 0) {
       this.complete = {
         x: this.append(this.complete?.x, this.x, complete.xs),
         y: this.append(this.complete?.y, this.y, complete.ys),
       };
+      const i = complete.xs.length - 1;
+      this.last = { x: complete.xs[i], y: complete.ys[i] };
+    }
     releaseReduced(this.tail);
     this.tail = null;
     if (this.next < count) {
-      const partial: Points = { xs: [], ys: [] };
+      const partial: Points =
+        this.last == null
+          ? { xs: [], ys: [] }
+          : { xs: [this.last.x], ys: [this.last.y] };
       this.reduceGroup(links, Math.max(this.next, 0), available, partial);
       this.tail = {
         x: this.series(this.x, partial.xs),
@@ -320,8 +328,10 @@ class Pair {
     this.available = available;
     this.drawn = [this.complete, this.tail]
       .filter((r) => r != null)
-      .map(({ x, y }) => ({ x, y, xOffset: 0, yOffset: 0, count: x.length }));
-    if (this.complete != null && this.tail != null) this.drawn[1].continues = true;
+      .map((r) => {
+        const { x, y } = r;
+        return { x, y, xOffset: 0, yOffset: 0, count: x.length, tail: r === this.tail };
+      });
     return this.drawn;
   }
 
@@ -344,6 +354,7 @@ class Pair {
     this.reach = 0;
     releaseReduced(this.complete);
     this.complete = null;
+    this.last = null;
   }
 
   // Appends the points the aggregation keeps from chain samples [lo, hi), where lo lies
@@ -419,7 +430,8 @@ class Pair {
   }
 
   private series(source: Series, values: number[]): Series {
-    const s = new Series({ data: values, ...this.props(source, this.next) });
+    const at = this.last == null ? this.next : this.next - this.step;
+    const s = new Series({ data: values, ...this.props(source, at) });
     s.acquire();
     return s;
   }
