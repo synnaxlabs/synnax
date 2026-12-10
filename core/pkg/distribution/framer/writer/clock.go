@@ -728,7 +728,8 @@ func (c *clockWriter) syncEntry(ctx context.Context) error {
 // domain: for skip, or when the session does not hold the clock. A session that holds
 // the clock before its first write returns true, since the handoff at that write ends
 // the domain. A session that does not write the clock ends nothing, and returns false
-// while another session leads the control of the clock.
+// while another session leads the control of the clock. With no entry, in persist only
+// mode off the pointer log, it returns true.
 func (c *clockWriter) EndDomain(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
