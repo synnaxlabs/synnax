@@ -126,11 +126,15 @@ func (w *idxWriter) write(
 	if err := w.validateWrite(fr); err != nil {
 		return fr, err
 	}
-	// Every data channel that landed in the last write ends at the last stamp of that
-	// write.
+	// A data channel that this write skips holds samples through the last stamp of the
+	// last write that landed in the index. Before that write, it holds none past the
+	// last commit.
 	var heldEnd telem.TimeStamp
-	if w.writingToIdx && !w.idx.highWaterMark.IsZero() {
-		heldEnd = w.idx.highWaterMark + 1
+	if w.writingToIdx {
+		heldEnd = w.lastCommitEnd
+		if w.sampleCount > 0 {
+			heldEnd = w.idx.highWaterMark + 1
+		}
 	}
 	// Pass 1: the index channel establishes the alignment for the whole frame. Its
 	// sample position is the space every channel it indexes is expressed in, so it must
@@ -375,9 +379,10 @@ func (w *idxWriter) Commit(
 
 // commitData commits every data channel of the group with end, except the channels for
 // which skip returns true. A held channel commits to the end of its own last sample. It
-// leaves a channel as Commit does. It returns true for skipped when it skipped a
-// channel, and true for committed when it committed one. It commits every channel, and
-// returns the first error.
+// commits no held channel whose samples end at or before the last commit of the writer,
+// and leaves other channels as Commit does. It returns true for skipped when it skipped
+// a channel or a held channel that skip holds, and true for committed when it committed
+// one. It commits every channel, and returns the first error.
 func (w *idxWriter) commitData(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -389,6 +394,10 @@ func (w *idxWriter) commitData(
 		}
 		chEnd := end
 		if heldEnd, ok := w.held[key]; ok {
+			if heldEnd != 0 && heldEnd <= w.lastCommitEnd {
+				skipped = skipped || skip != nil && skip(key)
+				continue
+			}
 			chEnd = heldEnd
 		}
 		left, keySkipped, cErr := chW.CommitHeldUnless(ctx, chEnd, &w.group, skip)
