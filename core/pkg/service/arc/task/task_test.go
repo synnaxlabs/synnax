@@ -2930,9 +2930,10 @@ var _ = Describe("Task", func() {
 				}
 				Eventually(oneRange).Should(Succeed())
 
+				// A false value runs a cycle and does not start main again.
 				for range 3 {
 					Expect(
-						w.Write(frame.NewUnary(trig.Key(), telem.NewSeriesV[uint8](1))),
+						w.Write(frame.NewUnary(trig.Key(), telem.NewSeriesV[uint8](0))),
 					).To(BeTrue())
 					time.Sleep(20 * time.Millisecond)
 				}
@@ -2982,7 +2983,7 @@ var _ = Describe("Task", func() {
 					)
 					a := "da" + "y"
 
-					true => sequence {
+					true => inline sequence {
 					    key := ranges.create(f"%s ({time.format(time.now(), a)})")
 					    time.wait(5s)
 					}
@@ -5830,7 +5831,7 @@ var _ = Describe("Task", func() {
 				"func vent() {\n    OUT = 2\n}\n"+
 					"sequence main {\n    stage a {\n        1 -> OUT\n    }\n}\n"+
 					"SRC -> vent()\nSRC => main\n",
-				[]uint8{1, 2},
+				[]uint8{2, 1},
 			),
 		)
 

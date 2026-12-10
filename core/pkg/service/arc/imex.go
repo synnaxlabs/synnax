@@ -42,7 +42,8 @@ func (*Service) Match(body map[string]any) bool {
 //
 // The Write ignores opts: the writer puts every new Arc in the root directory.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
-	a, err := versions.DecodeImExEnvelope(ctx, env)
+	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
+	a, err := versions.DecodeImExEnvelope(ctx, env, cfg)
 	if err != nil {
 		return nil, err
 	}

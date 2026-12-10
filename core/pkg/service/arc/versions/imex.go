@@ -15,6 +15,7 @@ import (
 	"encoding/json/v2"
 	"uuid"
 
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions/legacy"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
@@ -31,8 +32,13 @@ const PathVersion = v5.Version
 func FileType(t Type) string { return v4.FileType(t) }
 
 // DecodeImExEnvelope materializes env's body as a current-version Arc, keyless and
-// named after the envelope. An unknown version is a path-scoped validation error.
-func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Arc, error) {
+// named after the envelope. cfg is the parser config of the Core that imports it. An
+// unknown version is a path-scoped validation error.
+func DecodeImExEnvelope(
+	ctx context.Context,
+	env imex.Envelope,
+	cfg parser.Config,
+) (Arc, error) {
 	var (
 		a   Arc
 		err error
@@ -54,6 +60,8 @@ func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Arc, error) {
 	if err != nil {
 		return Arc{}, err
 	}
+	// A file written before inline was required has anonymous bodies with none.
+	a = v5.InlineArc(a, cfg)
 	b := a.Base()
 	// Importing always materializes a new resource, so any key on the wire is dropped
 	// and the importer mints a fresh one.

@@ -455,12 +455,12 @@ func f() {
 		Problem:  "A module has an authority block.",
 		Example:  `authority 255`,
 	}
-	// ModuleFlow is a top-level flow in a module.
+	// ModuleFlow is a top-level flow or inline in a module.
 	ModuleFlow = diagnostics.Kind{
 		Code:     "E4007",
 		Severity: protocol.DiagnosticSeverityError,
-		Message:  "a module cannot have a top-level flow",
-		Problem:  "A module has a top-level flow.",
+		Message:  "a module cannot have a top-level flow or inline",
+		Problem:  "A module has a top-level flow or `inline`.",
 		Example:  `sensor -> sensor_avg`,
 	}
 	// ExportOutsideModule is an export in a file that is not a module.
@@ -588,15 +588,15 @@ source() -> sink()`,
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "invalid transition target",
 		Problem: "A transition has a target that the code cannot reach from there, " +
-			"such as `next` outside a sequence.",
+			"such as `next` outside a stage or sequence.",
 		Example: `sensor > 10 => next`,
 	}
-	// FlowOperator is a => where the flow needs a ->.
+	// FlowOperator is the wrong arrow for the target of a flow.
 	FlowOperator = diagnostics.Kind{
 		Code:     "E5006",
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "invalid flow operator",
-		Problem:  "A `=>` sends values into `select` or into a routing table.",
+		Problem:  "A flow has the wrong arrow for its target.",
 		Example: `sensor -> select() => {
     true: 1 -> valve_cmd,
     false: 0 -> valve_cmd
@@ -613,12 +613,13 @@ source() -> sink()`,
 
 sensor > 10 => main`,
 	}
-	// NamedInlineBody is an inline stage or sequence that has a name.
-	NamedInlineBody = diagnostics.Kind{
+	// NamedFlowBody is a named stage or sequence written after inline or in a flow.
+	NamedFlowBody = diagnostics.Kind{
 		Code:     "E5008",
 		Severity: protocol.DiagnosticSeverityError,
-		Message:  "an inline stage or sequence cannot have a name",
-		Problem:  "An inline stage or sequence has a name.",
+		Message:  "a stage or sequence cannot have a name here",
+		Problem: "A stage or sequence that is written after `inline` or in a flow " +
+			"has a name.",
 		Example: `sequence main {
     stage a {
         sensor -> select() -> {
@@ -722,6 +723,30 @@ sensor -> split() -> {
 			"type for, such as bytes.",
 		Example: `frame -> sensor`,
 	}
+	// BodyDeclaration is a stage or sequence declared in a form that is not valid.
+	BodyDeclaration = diagnostics.Kind{
+		Code:     "E5017",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "invalid stage or sequence declaration",
+		Problem: "Only a named top-level stage or sequence can have parameters. " +
+			"A parameter list cannot be empty.",
+		Example: `sequence main {
+    stage hold(limit f64) {
+    }
+}`,
+	}
+	// InlineRequired is a stage or sequence that runs in place with no inline.
+	InlineRequired = diagnostics.Kind{
+		Code:     "E5018",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "missing inline",
+		Problem: "A stage or sequence that runs in place has no `inline` in front of " +
+			"it. This is an anonymous stage or sequence, or the name of one with no " +
+			"trigger.",
+		Example: `sensor > 1 => stage {
+    1 -> valve_cmd
+}`,
+	}
 	// DeclarationAfterStep is a variable declared after a step of its scope.
 	DeclarationAfterStep = diagnostics.Kind{
 		Code:     "W5000",
@@ -818,7 +843,7 @@ var All = []diagnostics.Kind{
 	TransitionTarget,
 	FlowOperator,
 	EmptySequence,
-	NamedInlineBody,
+	NamedFlowBody,
 	TriggerBinding,
 	ChannelExpected,
 	ReadOnlyWrite,
@@ -827,6 +852,8 @@ var All = []diagnostics.Kind{
 	FlowLoop,
 	ChannelLimit,
 	UnsupportedChannel,
+	BodyDeclaration,
+	InlineRequired,
 	DeclarationAfterStep,
 	PossibleFlowLoop,
 }

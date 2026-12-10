@@ -475,14 +475,15 @@ var _ = Describe("Context", func() {
 			func(specCtx SpecContext) {
 				ast := MustSucceed(parser.Parse(`
 				sequence main {
-					stage {}
+					inline stage {}
 				}
 			`))
 				ctx := analyzerContext.NewRoot(specCtx, ast, nil)
 				analyzer.AnalyzeProgram(ctx)
 				seqDecl := ast.AllTopLevelItem()[0].SequenceDeclaration()
 				seqScope := MustSucceed(ctx.Scope.Resolve(ctx, "main"))
-				stageDecl := seqDecl.AllSequenceItem()[0].StageDeclaration()
+				stageDecl := seqDecl.Body().AllBodyItem()[0].InlineBody().
+					StageDeclaration()
 				scope := MustSucceed(analyzerContext.ResolveOwnScope(
 					ctx.Child(stageDecl).WithScope(seqScope),
 				))

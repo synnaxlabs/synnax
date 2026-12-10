@@ -108,7 +108,7 @@ const (
 	KindOutput
 	// KindSequence represents a sequence (state machine) declaration.
 	KindSequence
-	// KindStage represents a stage within a sequence.
+	// KindStage represents a stage declaration.
 	KindStage
 	// KindConstant represents a pure literal value in a flow statement, or a module
 	// member whose DefaultValue is a fixed value, such as math.nan.
@@ -169,6 +169,25 @@ func (s *Symbol) IsComputed() bool {
 	return errors.Is(err, query.ErrNotFound)
 }
 
+// IsTemplate reports whether s is a named stage or sequence at the top level of a
+// program or a module. Each use of its name is a copy of it.
+func (s *Symbol) IsTemplate() bool {
+	decl, ok := s.AST.(interface{ IDENTIFIER() antlr.TerminalNode })
+	return ok && s.isBody() && s.Parent == s.Root() && decl.IDENTIFIER() != nil
+}
+
+// IsParameterized reports whether s is a sequence or a top-level stage with parameters.
+func (s *Symbol) IsParameterized() bool {
+	return s.isBody() && len(s.Type.Inputs) > 0
+}
+
+// IsSequenceInput reports whether s is a parameter of a sequence or a top-level stage.
+func (s *Symbol) IsSequenceInput() bool {
+	return s.Kind == KindInput && s.Parent != nil && s.Parent.isBody()
+}
+
+func (s *Symbol) isBody() bool { return s.Kind == KindSequence || s.Kind == KindStage }
+
 // Symbol is a named entity in an Arc program and, when it has Children, a
 // container that holds other Symbols. Variables, functions, modules, channels,
 // blocks, loops, sequences, stages, and aliases are all Symbols distinguished
@@ -177,7 +196,7 @@ func (s *Symbol) IsComputed() bool {
 // ID Assignment: Symbols whose Kind allocates a runtime slot (KindVariable,
 // KindStatefulVariable, KindChannel, KindInput, KindOutput,
 // KindLoopVariable) receive a unique ID from the nearest ancestor that owns an
-// ID counter (the root and each function or sequence).
+// ID counter (the root and each function, sequence, or top-level stage).
 type Symbol struct {
 	// Type is the symbol's type from Arc's type system.
 	Type types.Type
@@ -266,7 +285,7 @@ type Symbol struct {
 	// fields directly.
 	children []*Symbol
 	// counter assigns unique IDs to slot-allocating descendants. Non-nil on
-	// the root and on each function and sequence; nil elsewhere.
+	// the root and on each function, sequence, and top-level stage; nil elsewhere.
 	counter *int
 	// Channels tracks which Synnax channels this symbol's AST node reads
 	// from and writes to. Populated for function symbols.
@@ -433,8 +452,8 @@ func (s *Symbol) AutoName(prefix string) *Symbol {
 // compiler-emitted and skip the check. Returns an error if a locally-defined
 // symbol with the same name already exists.
 //
-// Functions and sequences receive a new ID counter so their slot IDs are
-// independent. Slot-allocating Kinds (variables, channels, params) receive an
+// Functions, sequences, and top-level stages receive a new ID counter so their slot
+// IDs are independent. Slot-allocating Kinds (variables, channels, params) receive an
 // ID from the nearest ancestor counter.
 func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 	if sym.Name != "" && !sym.Internal {
@@ -449,7 +468,8 @@ func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 	child := &Symbol{}
 	*child = sym
 	child.Parent = s
-	if sym.Kind == KindFunction || sym.Kind == KindSequence {
+	if sym.Kind == KindFunction || sym.Kind == KindSequence ||
+		(sym.Kind == KindStage && !s.isBody()) {
 		child.counter = new(int)
 	}
 	if sym.Kind == KindFunction {

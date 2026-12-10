@@ -188,7 +188,7 @@ public:
         // Two Drivers that first find the same hardware in one scan window can each
         // create it. Prefer the row on this rack, then the most recently reported one.
         const auto reported = [](const D &res) {
-            return res.status.has_value() ? res.status->time : x::telem::TimeStamp(0);
+            return res.status.has_value() ? res.status->time : x::telem::Timestamp(0);
         };
         const auto it = std::ranges::max_element(matches, [&](const D &a, const D &b) {
             if ((a.rack == found.rack) != (b.rack == found.rack))

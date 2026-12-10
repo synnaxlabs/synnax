@@ -70,7 +70,10 @@ numeric_data_type_from_pb(::x::telem::pb::NumericDataType pb) {
         default:
             return {
                 {},
-                x::errors::Error("unrecognized NumericDataType protobuf value")
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized NumericDataType protobuf value"
+                )
             };
     }
 }

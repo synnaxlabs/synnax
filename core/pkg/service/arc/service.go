@@ -17,6 +17,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/ir"
@@ -683,10 +684,23 @@ func (s *Service) buildModules(
 	return nil
 }
 
-// programChannels returns the channels of each node and function of program. For a
-// graph, only its functions count: the node configs reference their own channels.
+// programChannels returns the channels of each node, function, and declared stage and
+// sequence of program. For a graph, only its functions and declarations count: the node
+// configs reference their own channels.
 func programChannels(program ir.IR, graph bool) []types.Channels {
-	held := make([]types.Channels, 0, len(program.Nodes)+len(program.Functions))
+	// A body that no line uses has no node, so its symbol holds its channels.
+	var bodies []*symbol.Symbol
+	if program.Symbols != nil {
+		bodies = lo.Filter(
+			program.Symbols.Children(),
+			func(s *symbol.Symbol, _ int) bool { return s.IsTemplate() },
+		)
+	}
+	held := make(
+		[]types.Channels,
+		0,
+		len(program.Nodes)+len(program.Functions)+len(bodies),
+	)
 	if !graph {
 		for i := range program.Nodes {
 			held = append(held, program.Nodes[i].Channels)
@@ -694,6 +708,9 @@ func programChannels(program ir.IR, graph bool) []types.Channels {
 	}
 	for i := range program.Functions {
 		held = append(held, program.Functions[i].Channels)
+	}
+	for _, b := range bodies {
+		held = append(held, b.Channels)
 	}
 	return held
 }
