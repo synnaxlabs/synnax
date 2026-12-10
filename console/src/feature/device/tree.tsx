@@ -22,6 +22,7 @@ import { Tree } from "@/platform/tree";
 
 const useDelete = Tree.createUseDelete({
   type: "Device",
+  icon: "Device",
   useUpdate: Device.useDelete,
   convertKey: String,
 });

@@ -12,7 +12,7 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { errors } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   getIcon,

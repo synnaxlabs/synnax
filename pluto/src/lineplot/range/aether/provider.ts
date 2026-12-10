@@ -10,7 +10,7 @@
 import { type color, ranger, type Synnax } from "@synnaxlabs/client";
 import type { theme } from "@synnaxlabs/lyra/theme";
 import { bounds, box, TimeRange, TimeStamp } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { color as aetherColor } from "@/color/aether";

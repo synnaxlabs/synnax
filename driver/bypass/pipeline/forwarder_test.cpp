@@ -39,8 +39,8 @@ x::telem::Frame frame(const float value) {
 }
 
 /// @returns the start of the time range of stamped(value).
-x::telem::TimeStamp stamp(const float value) {
-    return x::telem::TimeStamp(static_cast<std::int64_t>(value) + 1);
+x::telem::Timestamp stamp(const float value) {
+    return x::telem::Timestamp(static_cast<std::int64_t>(value) + 1);
 }
 
 /// @brief moves the segment at path aside and puts a directory in its place, so each
@@ -172,15 +172,15 @@ public:
     }
 
     /// @returns the start of the config of each writer that opened, in order.
-    std::vector<x::telem::TimeStamp> starts() {
+    std::vector<x::telem::Timestamp> starts() {
         std::lock_guard lock(this->mu);
         return this->opened_starts;
     }
 
 private:
     std::vector<float> values;
-    std::vector<x::telem::TimeStamp> opened_starts;
-    x::telem::TimeStamp held_end = x::telem::TimeStamp(0);
+    std::vector<x::telem::Timestamp> opened_starts;
+    x::telem::Timestamp held_end = x::telem::Timestamp(0);
 
 public:
     void allow(const size_t frames) {
@@ -214,7 +214,7 @@ public:
 
     /// @brief makes the Core hold the frames of values, which end at end. An open
     /// that starts at or before end then fails as an overlap.
-    void hold(const std::vector<float> &held, const x::telem::TimeStamp end) {
+    void hold(const std::vector<float> &held, const x::telem::Timestamp end) {
         std::lock_guard lock(this->mu);
         this->values.insert(this->values.end(), held.begin(), held.end());
         this->held_end = end;
@@ -230,7 +230,7 @@ public:
     ) override {
         std::lock_guard lock(this->mu);
         if (this->unreachable) return {nullptr, freighter::UNREACHABLE};
-        if (config.start != x::telem::TimeStamp(0) && config.start <= this->held_end) {
+        if (config.start != x::telem::Timestamp(0) && config.start <= this->held_end) {
             this->overlapped_opens++;
             return {nullptr, x::errors::Error(x::errors::OVERLAP, "")};
         }
@@ -3213,7 +3213,7 @@ TEST_F(ForwarderSpoolTest, GivesAnUnreadSegmentToTheDrainer) {
     // The later reads fail before an open, as the outage holds the segment.
     ASSERT_EQ(
         server->starts(),
-        (std::vector<x::telem::TimeStamp>{x::telem::TimeStamp(0), stamp(6)})
+        (std::vector<x::telem::Timestamp>{x::telem::Timestamp(0), stamp(6)})
     );
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
@@ -3314,7 +3314,7 @@ TEST_F(ForwarderSpoolTest, StartsAfterTheLastOutageSegmentItGivesToTheDrainer) {
     ASSERT_NIL(forwarder.write(stamped(5)));
     ASSERT_EVENTUALLY_EQ(server->written.load(), 1);
     ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(server->starts(), std::vector<x::telem::TimeStamp>{stamp(5)});
+    ASSERT_EQ(server->starts(), std::vector<x::telem::Timestamp>{stamp(5)});
     ASSERT_EQ(server->written_values(), std::vector<float>{5});
 }
 
@@ -3593,7 +3593,7 @@ TEST_F(ForwarderSpoolTest, ClaimsTheSegmentsOfItsTaskOnceTheFirstOpenGetsChannel
     ASSERT_EVENTUALLY_EQ(server->written.load(), 2);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->written_values(), (std::vector<float>{100, 0}));
-    ASSERT_EQ(server->starts(), (std::vector{x::telem::TimeStamp(0), stamp(100)}));
+    ASSERT_EQ(server->starts(), (std::vector{x::telem::Timestamp(0), stamp(100)}));
     ASSERT_TRUE(this->spool->segments().empty());
 }
 
@@ -3904,7 +3904,7 @@ TEST_F(ForwarderSpoolTest, SpillsFramesBeforeAChangeWithTheFilterBeforeIt) {
 /// the Core refuses an index out of order.
 class OrderedCore final : public ::driver::pipeline::WriterFactory {
     std::mutex mu;
-    x::telem::TimeStamp last{0};
+    x::telem::Timestamp last{0};
     std::vector<float> values;
     std::vector<float> others;
 
@@ -3975,7 +3975,7 @@ public:
     }
 
     /// @brief makes the Core hold a frame on channel 1 at time.
-    void hold(const x::telem::TimeStamp time) {
+    void hold(const x::telem::Timestamp time) {
         std::lock_guard lock(this->mu);
         this->last = time;
     }
@@ -3994,7 +3994,7 @@ public:
 };
 
 /// @returns a frame of value on channel 1 with a time range that starts at time.
-x::telem::Frame at(const float value, const x::telem::TimeStamp time) {
+x::telem::Frame at(const float value, const x::telem::Timestamp time) {
     auto series = x::telem::Series(value);
     series.time_range = {time, time + x::telem::TimeSpan(1)};
     x::telem::Frame fr;
@@ -4005,7 +4005,7 @@ x::telem::Frame at(const float value, const x::telem::TimeStamp time) {
 /// @returns at(value, time) with a value on channel too.
 x::telem::Frame
 at(const float value,
-   const x::telem::TimeStamp time,
+   const x::telem::Timestamp time,
    const synnax::channel::Key channel) {
     auto fr = at(value, time);
     auto series = x::telem::Series(value);
@@ -4027,7 +4027,7 @@ SegmentHeader header_of(const std::vector<synnax::channel::Key> &channels) {
 /// @returns true once a writer has a mark on channel in the order of spool.
 bool marked(spool::Spool &spool, const synnax::channel::Key channel) {
     auto &order = spool.order();
-    return order.blocked(order.owner(), {channel}, x::telem::TIME_STAMP_MAX);
+    return order.blocked(order.owner(), {channel}, x::telem::TIMESTAMP_MAX);
 }
 
 /// @returns true once warnings holds message.
@@ -4060,7 +4060,7 @@ TEST_F(ForwarderSpoolTest, SendsAHandOffOfAnOutageInTimeOrder) {
          .spool = this->spool,
          .segment_header = header_of({1})}
     );
-    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     for (int i = 1; i <= 5; i++)
         ASSERT_NIL(
             high.write(at(static_cast<float>(i), base + x::telem::MILLISECOND * i))
@@ -4068,7 +4068,7 @@ TEST_F(ForwarderSpoolTest, SendsAHandOffOfAnOutageInTimeOrder) {
     ASSERT_NIL(high.set_authority({.keys = {}, .authorities = {0}}));
     // Only the change marks channel 2, and it is spooled after the frames before it.
     ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 2));
-    const auto later = x::telem::TimeStamp::now();
+    const auto later = x::telem::Timestamp::now();
     for (int i = 6; i <= 10; i++)
         ASSERT_NIL(
             low.write(at(static_cast<float>(i), later + x::telem::MILLISECOND * i))
@@ -4117,7 +4117,7 @@ TEST_F(ForwarderSpoolTest, DropsTheChannelsAWriterDidNotHoldDuringAnOutage) {
              return out;
          }}
     );
-    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     // Before the hand-off, low holds only channel 2.
     ASSERT_NIL(low.write(at(100, base, 2)));
     ASSERT_NIL(low.write(at(101, base + x::telem::MILLISECOND)));
@@ -4133,7 +4133,7 @@ TEST_F(ForwarderSpoolTest, DropsTheChannelsAWriterDidNotHoldDuringAnOutage) {
     ASSERT_EVENTUALLY_TRUE(
         order.blocked(probe, {1}, base + x::telem::MILLISECOND * 12)
     );
-    const auto later = x::telem::TimeStamp::now();
+    const auto later = x::telem::Timestamp::now();
     for (int i = 6; i <= 8; i++)
         ASSERT_NIL(
             low.write(at(static_cast<float>(i), later + x::telem::MILLISECOND * i))
@@ -4156,7 +4156,7 @@ TEST_F(ForwarderSpoolTest, DropsTheChannelsAWriterDidNotHoldDuringAnOutage) {
 TEST_F(ForwarderSpoolTest, SendsAHandOffAfterTheDrainerWritesTheStoppedGiver) {
     const auto core = std::make_shared<OrderedCore>();
     const auto low_warnings = std::make_shared<Warnings>();
-    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     {
         Forwarder high(
             core,
@@ -4182,7 +4182,7 @@ TEST_F(ForwarderSpoolTest, SendsAHandOffAfterTheDrainerWritesTheStoppedGiver) {
          .spool = this->spool,
          .segment_header = header_of({1})}
     );
-    const auto later = x::telem::TimeStamp::now();
+    const auto later = x::telem::Timestamp::now();
     for (int i = 6; i <= 10; i++)
         ASSERT_NIL(
             low.write(at(static_cast<float>(i), later + x::telem::MILLISECOND * i))
@@ -4224,19 +4224,19 @@ TEST_F(ForwarderSpoolTest, GivesARefusedReplayToTheDrainer) {
          .spool = this->spool,
          .segment_header = header_of({1})}
     );
-    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     for (int i = 1; i <= 5; i++)
         ASSERT_NIL(
             forwarder.write(at(static_cast<float>(i), base + x::telem::MILLISECOND * i))
         );
     ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
-    core->hold(x::telem::TimeStamp::now());
+    core->hold(x::telem::Timestamp::now());
     core->down = false;
     ASSERT_TRUE(forwarder.retry());
     ASSERT_EVENTUALLY_FALSE(this->spool->segments().empty());
     for (const auto key: this->spool->segments())
         ASSERT_NIL(this->spool->remove(key));
-    ASSERT_NIL(forwarder.write(at(6, x::telem::TimeStamp::now() + x::telem::SECOND)));
+    ASSERT_NIL(forwarder.write(at(6, x::telem::Timestamp::now() + x::telem::SECOND)));
     ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
     ASSERT_EQ(core->taken(), std::vector<float>{6});
     ASSERT_EVENTUALLY_TRUE(warned(*warnings, "The Core refused frames"));
@@ -4255,7 +4255,7 @@ TEST_F(ForwarderSpoolTest, KeepsTheMarksOfUnconfirmedReplayedFrames) {
          .spool = this->spool,
          .segment_header = header_of({1})}
     );
-    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     for (int i = 0; i < 3; i++)
         ASSERT_NIL(forwarder.write(
             at(static_cast<float>(i), base + x::telem::MILLISECOND * (10 * i))
@@ -4295,7 +4295,7 @@ TEST_F(ForwarderSpoolTest, SendsInterleavedOutagesInTimeOrder) {
          .spool = this->spool,
          .segment_header = header_of({1, 2})}
     );
-    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     for (int i = 1; i <= 6; i++) {
         const auto time = base + x::telem::MILLISECOND * i;
         auto &forwarder = i % 2 == 1 ? a : b;
@@ -4329,7 +4329,7 @@ TEST_F(ForwarderSpoolTest, OpensWithAQueuedFrameBeforeTheMarksOfAnother) {
          .spool = this->spool,
          .segment_header = header_of({1})}
     );
-    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     ASSERT_NIL(b.write(at(2, base + x::telem::MILLISECOND * 2)));
     ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
     // The claim of A waits for its frame, so the frame is in its queue at the open.
@@ -4375,7 +4375,7 @@ TEST_F(ForwarderSpoolTest, OpensBeforeLaterMarksOnAnUnwrittenChannel) {
          .spool = this->spool,
          .segment_header = header_of({1, 2})}
     );
-    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     ASSERT_NIL(a.write(at(1, base + x::telem::MILLISECOND)));
     ASSERT_NIL(a.write(at(3, base + x::telem::MILLISECOND * 3)));
     x::telem::Frame other;
@@ -4414,7 +4414,7 @@ TEST_F(ForwarderSpoolTest, SendsPastTheDrainerWhileOpen) {
         {.spool = this->spool, .segment_header = header_of({1})}
     );
     ASSERT_NIL(open.opened());
-    ASSERT_NIL(open.write(at(1, x::telem::TimeStamp::now())));
+    ASSERT_NIL(open.write(at(1, x::telem::Timestamp::now())));
     ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
     {
         const auto unreachable = std::make_shared<OrderedCore>();
@@ -4426,11 +4426,11 @@ TEST_F(ForwarderSpoolTest, SendsPastTheDrainerWhileOpen) {
              .spool = this->spool,
              .segment_header = header_of({1})}
         );
-        ASSERT_NIL(stopped.write(at(9, x::telem::TimeStamp::now() - x::telem::SECOND)));
+        ASSERT_NIL(stopped.write(at(9, x::telem::Timestamp::now() - x::telem::SECOND)));
         static_cast<void>(stopped.close());
     }
     ASSERT_FALSE(this->spool->segments().empty());
-    ASSERT_NIL(open.write(at(2, x::telem::TimeStamp::now())));
+    ASSERT_NIL(open.write(at(2, x::telem::Timestamp::now())));
     ASSERT_EVENTUALLY_EQ(core->taken().size(), 2);
     ASSERT_EQ(core->taken(), (std::vector<float>{1, 2}));
     ASSERT_NIL(open.close());
@@ -4448,7 +4448,7 @@ class ControlCore final : public ::driver::pipeline::WriterFactory {
     std::vector<float> values;
     std::vector<float> left_out;
     /// @brief the start of the last frame that the Core took, as for a shared index.
-    x::telem::TimeStamp last{0};
+    x::telem::Timestamp last{0};
 
     class Writer;
     std::vector<Writer *> open;
@@ -4633,7 +4633,7 @@ TEST_F(ForwarderSpoolTest, DeliversTheFramesOfATakerAfterAnOutage) {
     );
     ASSERT_NIL(low.opened());
     ASSERT_NIL(high.opened());
-    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     ASSERT_NIL(low.write(at(0, base)));
     ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
     core->lose();
@@ -4683,7 +4683,7 @@ TEST_F(ForwarderSpoolTest, DeliversTheFramesOfATakerAfterASecondOutage) {
     );
     ASSERT_NIL(low.opened());
     ASSERT_NIL(high.opened());
-    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     core->lose();
     ASSERT_NIL(low.write(at(0, base)));
     ASSERT_NIL(low.write(at(0, base + x::telem::MILLISECOND)));
@@ -4773,7 +4773,7 @@ TEST_F(ForwarderSpoolTest, GoesOnAfterTheCoreRefusesALateFrameOfATaker) {
     );
     ASSERT_NIL(low.opened());
     ASSERT_NIL(high.opened());
-    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     ASSERT_NIL(low.write(at(0, base + x::telem::MILLISECOND * 10)));
     ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
     ASSERT_NIL(high.set_authority({.keys = {}, .authorities = {200}}));
@@ -4806,7 +4806,7 @@ TEST_F(ForwarderSpoolTest, KeepsAFrameWrittenBeforeAHandOffDuringAnOutage) {
          }}
     );
     ASSERT_NIL(forwarder.opened());
-    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     ASSERT_NIL(forwarder.write(at(0, base)));
     ASSERT_EVENTUALLY_EQ(core->taken().size(), 1);
     core->lose();
@@ -4837,7 +4837,7 @@ TEST_F(ForwarderSpoolTest, SpoolsAnOpThatWaitsForItsTurnPastTheClose) {
     ASSERT_NIL(forwarder.opened());
     auto &order = this->spool->order();
     const auto other = order.owner();
-    const auto now = x::telem::TimeStamp::now();
+    const auto now = x::telem::Timestamp::now();
     order.mark_segment(1000, other, 1, now - x::telem::SECOND);
     ASSERT_NIL(forwarder.write(at(1, now)));
     ASSERT_NIL(forwarder.close());
@@ -4860,7 +4860,7 @@ TEST_F(ForwarderSpoolTest, GivesARefusedReplayCommitToTheDrainer) {
          .spool = this->spool,
          .segment_header = header_of({1})}
     );
-    const auto base = x::telem::TimeStamp::now() - x::telem::SECOND * 10;
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     for (int i = 1; i <= 3; i++)
         ASSERT_NIL(
             forwarder.write(at(static_cast<float>(i), base + x::telem::MILLISECOND * i))
@@ -4870,7 +4870,7 @@ TEST_F(ForwarderSpoolTest, GivesARefusedReplayCommitToTheDrainer) {
     core->down = false;
     ASSERT_TRUE(forwarder.retry());
     ASSERT_EVENTUALLY_FALSE(this->spool->segments().empty());
-    ASSERT_NIL(forwarder.write(at(4, x::telem::TimeStamp::now())));
+    ASSERT_NIL(forwarder.write(at(4, x::telem::Timestamp::now())));
     ASSERT_EVENTUALLY_EQ(core->taken().size(), 4);
     ASSERT_EQ(core->taken(), (std::vector<float>{1, 2, 3, 4}));
     ASSERT_EVENTUALLY_TRUE(warned(*warnings, "The Core refused frames"));

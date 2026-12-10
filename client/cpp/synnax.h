@@ -213,6 +213,8 @@ std::shared_ptr<freighter::grpc::Pool> new_pool(Config cfg);
 
 /// @brief Client to perform operations against a Synnax Core.
 class Synnax {
+    /// @brief the version of this client and the last version the Core reported.
+    std::shared_ptr<connection::Versions> versions;
     details::Transport t;
 
 public:
@@ -275,7 +277,8 @@ public:
         const Config &cfg,
         const std::vector<std::shared_ptr<freighter::Middleware>> &middleware = {}
     ):
-        t(cfg.port, cfg.host, details::new_pool(cfg)),
+        versions(std::make_shared<connection::Versions>(synnax::version::get())),
+        t(cfg.port, cfg.host, details::new_pool(cfg), this->versions),
         channels(this->t.chan_retrieve, this->t.chan_create),
         auth([&]() -> std::shared_ptr<auth::Middleware> {
             for (const auto &m: middleware)
@@ -298,7 +301,7 @@ public:
             std::make_shared<connection::Checker>(
                 std::move(this->t.connectivity_check),
                 30 * x::telem::SECOND,
-                synnax::version::get(),
+                this->versions,
                 cfg.host,
                 cfg.clock_skew_threshold
             )
@@ -317,7 +320,8 @@ public:
         telem(
             std::move(this->t.frame_stream),
             std::move(this->t.frame_write),
-            channel::Client(this->t.chan_retrieve, this->t.chan_create)
+            channel::Client(this->t.chan_retrieve, this->t.chan_create),
+            this->versions
         ),
         racks(
             std::move(this->t.rack_create_client),

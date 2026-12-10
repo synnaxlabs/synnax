@@ -10,7 +10,7 @@
 import { Form } from "@synnaxlabs/lyra/form";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Fields, Submit } from "@/ui/auth/Fields";
 import type { Action } from "@/ui/useAction";

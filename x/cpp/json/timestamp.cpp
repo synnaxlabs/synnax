@@ -176,13 +176,13 @@ std::string format_name(const TimeFormat format) {
 }
 }
 
-std::pair<telem::TimeStamp, errors::Error> parse_iso8601(std::string &text) {
+std::pair<telem::Timestamp, errors::Error> parse_iso8601(std::string &text) {
     if (text.size() > 10 && (text[10] == 't' || text[10] == ' ')) text[10] = 'T';
     if (!text.empty() && text.back() == 'z') text.back() = 'Z';
     const auto parsed = parse_rfc3339(text);
     if (!parsed.has_value())
         return {
-            telem::TimeStamp(0),
+            telem::Timestamp(0),
             errors::Error(
                 errors::VALIDATION,
                 "invalid ISO 8601 timestamp " + quote(text)
@@ -191,16 +191,16 @@ std::pair<telem::TimeStamp, errors::Error> parse_iso8601(std::string &text) {
     const auto nanos = to_nanos(parsed->first, parsed->second);
     if (!nanos.has_value())
         return {
-            telem::TimeStamp(0),
+            telem::Timestamp(0),
             errors::Error(
                 errors::VALIDATION,
                 quote(text) + " is out of range for a timestamp"
             ),
         };
-    return {telem::TimeStamp(*nanos), errors::NIL};
+    return {telem::Timestamp(*nanos), errors::NIL};
 }
 
-std::pair<telem::TimeStamp, errors::Error>
+std::pair<telem::Timestamp, errors::Error>
 details::parse_unix(std::string_view text, const TimeFormat format) {
     text = trim_space(text);
     std::optional<std::int64_t> nanos;
@@ -213,23 +213,23 @@ details::parse_unix(std::string_view text, const TimeFormat format) {
             );
     } else {
         const auto [n, err] = Number::parse_quoted(text);
-        if (err) return {telem::TimeStamp(0), err};
+        if (err) return {telem::Timestamp(0), err};
         nanos = n.to_int64_times(nanos_per_unit(format));
     }
     if (!nanos.has_value())
         return {
-            telem::TimeStamp(0),
+            telem::Timestamp(0),
             errors::Error(
                 errors::VALIDATION,
                 std::string(text) + " is out of range for a " + format_name(format) +
                     " timestamp"
             ),
         };
-    return {telem::TimeStamp(*nanos), errors::NIL};
+    return {telem::Timestamp(*nanos), errors::NIL};
 }
 
 void details::append_timestamp(
-    const telem::TimeStamp ts,
+    const telem::Timestamp ts,
     const TimeFormat format,
     std::string &out
 ) {

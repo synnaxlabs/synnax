@@ -29,7 +29,7 @@ import {
   type PhysicalPosition,
   type PhysicalSize,
 } from "@tauri-apps/api/window";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { Event, Runtime } from "@/runtime";
 import { decode, encode } from "@/serialization";

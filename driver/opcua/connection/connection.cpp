@@ -155,7 +155,7 @@ x::errors::Error untrusted_error(
 
 x::errors::Error time_invalid_error(
     const x::x509::Certificate &received,
-    const x::telem::TimeStamp now
+    const x::telem::Timestamp now
 ) {
     return {
         errors::SERVER_CERTIFICATE_TIME_INVALID,

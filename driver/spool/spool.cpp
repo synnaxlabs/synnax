@@ -177,7 +177,7 @@ std::pair<Header, x::errors::Error> decode_header(const std::string &payload) {
              .name = pb.subject().name(),
              .group = pb.subject().group()},
         .rack = pb.rack(),
-        .created = x::telem::TimeStamp(pb.created()),
+        .created = x::telem::Timestamp(pb.created()),
         .version = pb.version(),
     };
     for (const auto &dt: pb.data_types())
@@ -472,7 +472,7 @@ decode_frame(const std::string &payload, const Types &types) {
         x::telem::Series series(dt, count);
         series.write(reinterpret_cast<const std::uint8_t *>(s.data.data()), count);
         series.alignment = x::telem::Alignment(s.alignment);
-        series.time_range = {x::telem::TimeStamp(s.start), x::telem::TimeStamp(s.end)};
+        series.time_range = {x::telem::Timestamp(s.start), x::telem::Timestamp(s.end)};
         frame.emplace(key, std::move(series));
     }
     return {std::move(frame), x::errors::NIL};
@@ -569,21 +569,21 @@ bool is_bad(const x::errors::Error &err) {
     );
 }
 
-std::optional<x::telem::TimeStamp>
+std::optional<x::telem::Timestamp>
 first_timestamp(const Header &header, const x::telem::Frame &fr) {
     std::set<std::uint32_t> indexes;
     for (std::size_t i = 0; i < header.channels.size(); i++)
         if (header.indexes[i] == header.channels[i]) indexes.insert(header.channels[i]);
-    std::optional<x::telem::TimeStamp> first;
-    std::optional<x::telem::TimeStamp> range_start;
+    std::optional<x::telem::Timestamp> first;
+    std::optional<x::telem::Timestamp> range_start;
     for (std::size_t i = 0; i < fr.size(); i++) {
         const auto &series = fr.series->at(i);
         if (indexes.contains(fr.channels->at(i)) && !series.empty()) {
-            const auto ts = x::telem::TimeStamp(series.at<std::int64_t>(0));
+            const auto ts = x::telem::Timestamp(series.at<std::int64_t>(0));
             if (!first || ts < *first) first = ts;
         }
         const auto start = series.time_range.start;
-        if (start != x::telem::TimeStamp(0) && (!range_start || start < *range_start))
+        if (start != x::telem::Timestamp(0) && (!range_start || start < *range_start))
             range_start = start;
     }
     return first ? first : range_start;
