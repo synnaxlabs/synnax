@@ -29,6 +29,7 @@ import (
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -174,13 +175,9 @@ var _ = Describe("Imports", Ordered, func() {
 	It("Should plan an import, then write the file with the picks of its plan", func(
 		ctx SpecContext,
 	) {
-		kept, dropped, lost := createChannel(
-			ctx,
-		), createChannel(
-			ctx,
-		), createChannel(
-			ctx,
-		)
+		kept := createChannel(ctx)
+		dropped := createChannel(ctx)
+		lost := createChannel(ctx)
 		deleteChannel(ctx, lost.Key())
 		u := createImporter(ctx, kept.Key(), dropped.Key())
 		change := apiimpact.Change{
@@ -266,6 +263,51 @@ var _ = Describe("Imports", Ordered, func() {
 				{Record: lost.ResourceID(), Effect: impact.EffectDrop},
 			}))
 		},
+	)
+
+	DescribeTable(
+		"Should refuse an import into a parent or a group that the subject cannot "+
+			"retrieve, before any plan",
+		func(
+			ctx SpecContext,
+			name func(SpecContext, *apiimpact.ImportChange) resource.ID,
+		) {
+			u := createImporter(ctx)
+			c := importOf()
+			named := name(ctx, &c)
+			change := apiimpact.Change{Variant: c}
+			Expect(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{Change: change})).
+				Error().To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(ContainSubstring(named.String())),
+			))
+			Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{Change: change})).
+				Error().To(MatchError(access.ErrDenied))
+		},
+		Entry(
+			"a parent",
+			func(ctx SpecContext, c *apiimpact.ImportChange) resource.ID {
+				GinkgoHelper()
+				other := project.Project{Name: "Other"}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Project.NewWriter(tx).Create(ctx, &other)
+				})).To(Succeed())
+				c.Parent = new(project.ResourceID(other.Key))
+				return *c.Parent
+			},
+		),
+		Entry(
+			"a group",
+			func(ctx SpecContext, c *apiimpact.ImportChange) resource.ID {
+				GinkgoHelper()
+				g := group.Group{Name: "Logs", Scope: resource.TypeLog}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Group.NewWriter(tx).Create(ctx, &g)
+				})).To(Succeed())
+				c.Group = &g.Key
+				return g.ResourceID()
+			},
+		),
 	)
 
 	DescribeTable(
