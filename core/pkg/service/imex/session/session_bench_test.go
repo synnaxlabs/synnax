@@ -119,7 +119,7 @@ func createBenchLog(
 		}
 		for i := range n {
 			ch := channel.Channel{
-				Name:     fmt.Sprintf("pt_%d", i),
+				Name:     fmt.Sprintf("pt_%d_%d", n, i),
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    new(groups[i%benchGroups].Key),
