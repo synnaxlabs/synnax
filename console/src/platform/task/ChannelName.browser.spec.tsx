@@ -20,6 +20,7 @@ import { Modals } from "@/platform/modals";
 import { findLastButton } from "@/platform/modals/testutil";
 import { Task } from "@/platform/task";
 import { renderInTaskForm, renderInTaskFormWithClient } from "@/platform/task/testutil";
+import { Tree } from "@/platform/tree";
 import { awaitTextEditing, commitTextEdit } from "@/testutil";
 
 const path = deep.path<{ config: { name: string }; name: string; channel: number }>();
@@ -301,13 +302,13 @@ describe("ChannelName", () => {
 
     it("should show the old name when the user cancels the rename", async () => {
       const ch = await createChannel();
-      await createProgram(ch.name);
+      const program = await createProgram(ch.name);
       const editID = Task.getChannelNameID("live_ch");
       await renderInTaskFormWithClient(
-        <>
+        <Tree.Provider items={{}}>
           <Task.ChannelName channel={ch.key} namePath={path.name} id={editID} />
           <Modals.Stack />
-        </>,
+        </Tree.Provider>,
         { client, values: { name: "" } },
       );
       await waitFor(() => expect(screen.getByText(ch.name)).toBeTruthy());
@@ -316,6 +317,7 @@ describe("ChannelName", () => {
       const newName = uniqueName("renamed");
       act(() => commitTextEdit(el, newName));
       await screen.findByText(`Rename channel ${ch.name} to ${newName}`);
+      await screen.findByText(program.name);
       expect(el.textContent).toBe(newName);
       fireEvent.click(findLastButton("Cancel"));
       await waitFor(() => expect(el.textContent).toBe(ch.name));

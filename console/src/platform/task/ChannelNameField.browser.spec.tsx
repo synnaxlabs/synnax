@@ -18,6 +18,7 @@ import { Modals } from "@/platform/modals";
 import { findLastButton } from "@/platform/modals/testutil";
 import { Task } from "@/platform/task";
 import { renderInTaskForm, renderInTaskFormWithClient } from "@/platform/task/testutil";
+import { Tree } from "@/platform/tree";
 
 const path = deep.path<{ config: { name: string } }>();
 
@@ -102,10 +103,10 @@ describe("ChannelNameField", () => {
     /** Renders the field of ch, types name into it, and blurs it to commit. */
     const renameIn = async (ch: { key: number; name: string }, name: string) => {
       await renderInTaskFormWithClient(
-        <>
+        <Tree.Provider items={{}}>
           <Task.ChannelNameField channel={ch.key} namePath={path.config.name} />
           <Modals.Stack />
-        </>,
+        </Tree.Provider>,
         { client, values: { config: { name: "" } } },
       );
       const input = await screen.findByDisplayValue(ch.name);
@@ -127,10 +128,11 @@ describe("ChannelNameField", () => {
 
     it("should keep the old name when the user cancels the rename", async () => {
       const ch = await createChannel();
-      await createProgram(ch.name);
+      const program = await createProgram(ch.name);
       const name = uniqueName("renamed");
       const input = await renameIn(ch, name);
       await screen.findByText(`Rename channel ${ch.name} to ${name}`);
+      await screen.findByText(program.name);
       fireEvent.click(findLastButton("Cancel"));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(input).toHaveProperty("value", ch.name);
