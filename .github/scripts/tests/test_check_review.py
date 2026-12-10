@@ -400,3 +400,17 @@ class TestHead:
         harness.report()
         reads = [c for c in harness.gh.calls() if c[1].endswith("/pulls/42")]
         assert len(reads) == 1
+
+
+class TestHold:
+    """Tests for the hold label."""
+
+    def test_pends_a_held_pull_request_with_a_passing_review(
+        self, harness: Harness
+    ) -> None:
+        harness.pull("someone", "review/bot", "hold")
+        assert harness.run() == ("pending", "held: remove the hold label to merge")
+
+    def test_pends_a_held_dependabot_pull_request(self, harness: Harness) -> None:
+        harness.pull("dependabot[bot]", "hold")
+        assert harness.run()[0] == "pending"
