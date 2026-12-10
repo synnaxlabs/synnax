@@ -431,6 +431,45 @@ var _ = Describe("Channels", func() {
 		Expect(retrieve(ctx, s.Key).Writes).To(Equal(writes))
 	})
 
+	It("Should set one entry of the reads and keep the others", func(ctx SpecContext) {
+		s := createWithChannels(ctx)
+		read := server.ReadChannels{
+			Index:    ch[0],
+			Channels: map[string]channel.Key{"/alt": ch[2]},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Apply(ctx, s.Key, server.NewSetAction(
+				server.SetPayload{Path: []string{"reads", "entry#other"}, Value: read},
+			))
+		})).To(Succeed())
+		Expect(retrieve(ctx, s.Key).Reads).To(Equal(map[string]server.ReadChannels{
+			"entry#message": s.Reads["entry#message"],
+			"entry#other":   read,
+		}))
+	})
+
+	It("Should remove one entry of the writes and keep the others", func(
+		ctx SpecContext,
+	) {
+		s := createWithChannels(ctx)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := svc.NewWriter(tx).Apply(ctx, s.Key, server.NewSetAction(
+				server.SetPayload{
+					Path:  []string{"writes", "target#valve"},
+					Value: server.WriteChannel{Channel: ch[2]},
+				},
+			)); err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).Apply(ctx, s.Key, server.NewRemoveAction(
+				server.RemovePayload{Path: []string{"writes"}, Key: "target#cmd"},
+			))
+		})).To(Succeed())
+		Expect(retrieve(ctx, s.Key).Writes).To(Equal(map[string]server.WriteChannel{
+			"target#valve": {Channel: ch[2]},
+		}))
+	})
+
 	It("Should detach a channel that a whole-map patch adds", func(ctx SpecContext) {
 		s := createWithChannels(ctx)
 		apply(ctx, s.Key, "writes", map[string]server.WriteChannel{
