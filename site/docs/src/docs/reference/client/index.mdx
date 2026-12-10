@@ -212,5 +212,5 @@ The TypeScript client does not support:
 
 - **Cloudflare Workers and the Vercel Edge runtime** -> the client starts a connection
   check loop and opens a stream that stays open. These runtimes stop the work of a
-  request when it ends.
+  request when it ends. The constructor throws `UnsupportedRuntimeError` in them.
 - **React Native** -> it does not have the stream APIs that file downloads use.
