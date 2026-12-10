@@ -81,8 +81,8 @@ func (t *texts[K]) reset() {
 	clear(t.secondary)
 }
 
-// NewSearch returns an empty Search that waits for its bulk load. retained is as
-// in NewMulti.
+// NewSearch returns an empty Search that waits for its bulk load. retained is as in
+// NewMulti.
 func NewSearch[S Scope, K comparable](retained int) *Search[S, K] {
 	s := &Search[S, K]{population: newPopulation(), committed: search.New[K]()}
 	s.overlay.create, s.overlay.flush = newTexts[K](retained), s.flush
