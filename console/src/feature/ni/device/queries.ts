@@ -111,7 +111,7 @@ const prefixOf = (identifier?: string): string | null =>
 
 /**
  * Gives each NI device with no identifier the first suggested identifier whose channel
- * names no other device, legacy or NI, uses.
+ * names no other NI device, LabJack device, or EtherCAT slave uses.
  */
 export const { useUpdate: useConfigureMany } = Flux.createUpdate<ni.device.Key[]>({
   name: "NI devices",
@@ -119,17 +119,17 @@ export const { useUpdate: useConfigureMany } = Flux.createUpdate<ni.device.Key[]
   update: async ({ client, data: keys }) => {
     for (const key of keys) {
       // A fresh read sees the identifiers that earlier keys saved.
-      const [niDevices, devices] = await Promise.all([
+      const [niDevices, labjackDevices, slaves] = await Promise.all([
         client.ni.devices.retrieve({}),
-        client.devices.retrieve({}),
+        client.labjack.devices.retrieve({}),
+        client.ethercat.slaves.retrieve({}),
       ]);
       const dev = niDevices.find((d) => d.key === key);
       if (dev == null || dev.identifier != null) continue;
       const taken = new Set(
-        [
-          ...niDevices.filter((d) => d.key !== key).map((d) => prefixOf(d.identifier)),
-          ...devices.map(Device.channelPrefix),
-        ].filter((prefix) => prefix != null),
+        [...niDevices.filter((d) => d.key !== key), ...labjackDevices, ...slaves]
+          .map((d) => prefixOf(d.identifier))
+          .filter((prefix) => prefix != null),
       );
       const identifier = Device.firstFreeIdentifier(
         suggestIdentifiers({ location: dev.alias, name: dev.name }),

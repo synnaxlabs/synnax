@@ -94,6 +94,39 @@ describe("typed devices", async () => {
     });
   });
 
+  describe("useConfigureMany", () => {
+    it("should not give a device the identifier of a LabJack device", async () => {
+      const letters = Array.from({ length: 4 }, () =>
+        String.fromCharCode(97 + Math.floor(Math.random() * 26)),
+      ).join("");
+      const digits = String(10 + Math.floor(Math.random() * 90));
+      const full = `${letters}${digits}`;
+      const dev = await client.ni.devices.create({
+        rack: rack.key,
+        name: uniqueName("ni_dev"),
+        resourceName: id.create(),
+        model: "USB-6000",
+        alias: full,
+      });
+      await client.labjack.devices.create({
+        rack: rack.key,
+        name: uniqueName("t7"),
+        serial: Math.floor(Math.random() * 400_000) * 10_000 + 7,
+        connection: "LJM_ctUSB",
+        model: "t7",
+        ports: { model: "t7" },
+        identifier: full,
+      });
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const { result } = renderHook(() => NI.Device.useConfigureMany(), { wrapper });
+      await act(async () => {
+        await result.current.updateAsync([dev.key]);
+      });
+      const stored = await client.ni.devices.retrieve({ key: dev.key });
+      expect(stored.identifier).toBe(`${letters[0]}${digits}`);
+    });
+  });
+
   describe("useDelete", () => {
     it("should delete the device", async () => {
       const dev = await createTyped();
