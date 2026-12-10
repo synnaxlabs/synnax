@@ -190,69 +190,114 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Entry("writing the data", writer.ModePersistStream, writer.ModePersistOnly),
 	)
 
-	DescribeTable("Should sync the clock for a writer of data while the session that "+
-		"holds the clock writes, with no deadlock", func(
-		ctx SpecContext,
-		clockMode writer.Mode,
-	) {
-		const n = 50
-		clock := openMode(
-			ctx,
-			"clock",
-			clockMode,
-			[]cesium.ChannelKey{idx},
-			10*telem.SecondTS,
-			true,
-		)
-		stamps := make([]telem.TimeStamp, n)
-		for i := range stamps {
-			stamps[i] = telem.TimeStamp(10 + i)
-		}
+	It("Should keep the data of an auto commit session that closes before the "+
+		"session that holds the clock syncs its stamps", func(ctx SpecContext) {
+		clock := idleClock(ctx)
+		d := open(ctx, "data", []cesium.ChannelKey{data}, 11*telem.SecondTS, true)
+		Expect(d.Write(frame.NewUnary(
+			channel.Key(data),
+			telem.NewSeriesV[int64](1),
+		))).To(BeTrue())
 		Expect(clock.Write(frame.NewUnary(
 			channel.Key(idx),
-			telem.NewSeriesSecondsTSV(stamps...),
+			telem.NewSeriesSecondsTSV(13),
 		))).To(BeTrue())
-		d := open(ctx, "data", []cesium.ChannelKey{data}, 10*telem.SecondTS, false)
-		clocked := make(chan error, 1)
-		go func() {
-			defer GinkgoRecover()
-			for i := range n {
-				if _, err := clock.Write(frame.NewUnary(
-					channel.Key(idx),
-					telem.NewSeriesSecondsTSV(telem.TimeStamp(10+n+i)),
-				)); err != nil {
-					clocked <- err
-					return
-				}
-			}
-			clocked <- nil
-		}()
-		written := make(chan error, 1)
-		go func() {
-			defer GinkgoRecover()
-			for i := range n {
-				if _, err := d.Write(frame.NewUnary(
-					channel.Key(data),
-					telem.NewSeriesV(int64(i)),
-				)); err != nil {
-					written <- err
-					return
-				}
-				if _, _, err := d.Commit(); err != nil {
-					written <- err
-					return
-				}
-			}
-			written <- nil
-		}()
-		Eventually(clocked).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
-		Eventually(written).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
+		Expect(d.Write(frame.NewUnary(
+			channel.Key(data),
+			telem.NewSeriesV[int64](2, 3),
+		))).To(BeTrue())
 		Expect(d.Close()).To(Succeed())
 		Expect(clock.Close()).To(Succeed())
-		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Len()).
-			To(Equal(int64(n)))
-	},
-		Entry("through the shared writer", writer.ModePersistStream),
-		Entry("through its own writer", writer.ModePersistOnly),
+		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Data()).
+			To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
+	})
+
+	DescribeTable(
+		"Should sync the clock for a writer of data while the session that "+
+			"holds the clock writes, with no deadlock",
+		func(
+			ctx SpecContext,
+			clockMode writer.Mode,
+			autoCommit bool,
+		) {
+			const n = 50
+			clock := openMode(
+				ctx,
+				"clock",
+				clockMode,
+				[]cesium.ChannelKey{idx},
+				10*telem.SecondTS,
+				true,
+			)
+			stamps := make([]telem.TimeStamp, n)
+			for i := range stamps {
+				stamps[i] = telem.TimeStamp(10 + i)
+			}
+			Expect(clock.Write(frame.NewUnary(
+				channel.Key(idx),
+				telem.NewSeriesSecondsTSV(stamps...),
+			))).To(BeTrue())
+			d := open(
+				ctx,
+				"data",
+				[]cesium.ChannelKey{data},
+				10*telem.SecondTS,
+				autoCommit,
+			)
+			stop, clocked := make(chan struct{}), make(chan error, 1)
+			go func() {
+				defer GinkgoRecover()
+				for i := 0; ; i++ {
+					select {
+					case <-stop:
+						clocked <- nil
+						return
+					default:
+					}
+					if _, err := clock.Write(frame.NewUnary(
+						channel.Key(idx),
+						telem.NewSeriesSecondsTSV(telem.TimeStamp(10+n+i)),
+					)); err != nil {
+						clocked <- err
+						return
+					}
+				}
+			}()
+			written := make(chan error, 1)
+			go func() {
+				defer GinkgoRecover()
+				for i := range n {
+					if _, err := d.Write(frame.NewUnary(
+						channel.Key(data),
+						telem.NewSeriesV(int64(i)),
+					)); err != nil {
+						written <- err
+						return
+					}
+					if autoCommit {
+						continue
+					}
+					if _, _, err := d.Commit(); err != nil {
+						written <- err
+						return
+					}
+				}
+				written <- d.Close()
+			}()
+			Eventually(written).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
+			close(stop)
+			Eventually(clocked).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
+			Expect(clock.Close()).To(Succeed())
+			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Len()).
+				To(Equal(int64(n)))
+		},
+		Entry(
+			"through the shared writer, at each commit",
+			writer.ModePersistStream,
+			false,
+		),
+		Entry("through its own writer, at each commit", writer.ModePersistOnly, false),
+		Entry("through the shared writer, at close", writer.ModePersistStream, true),
+		Entry("through its own writer, at close", writer.ModePersistOnly, true),
 	)
 })

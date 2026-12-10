@@ -442,7 +442,8 @@ var _ = Describe("A Commit that syncs a writer of data against an idle clock", f
 			cesium.WithLogDeleteReserve(64<<10),
 		)
 		idx = GenerateChannelKey()
-		chs := []cesium.Channel{{Key: idx, IsIndex: true, DataType: telem.TimestampT}}
+		chs := make([]cesium.Channel, 1, channels+1)
+		chs[0] = cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT}
 		data = make([]cesium.ChannelKey, channels)
 		for i := range data {
 			data[i] = GenerateChannelKey()
@@ -562,4 +563,29 @@ var _ = Describe("A Commit that syncs a writer of data against an idle clock", f
 		Expect(w.Close()).To(Succeed())
 		Expect(clock.Close()).To(Succeed())
 	})
+
+	DescribeTable("Should keep its commits at Close, and call SyncClock only while "+
+		"their stamps are not durable", func(
+		ctx SpecContext,
+		durable bool,
+		calls int,
+	) {
+		n := 0
+		w := openData(ctx, func(ctx context.Context) {
+			n++
+			Expect(clock.Sync(ctx)).To(Succeed())
+		})
+		Expect(commitOne(ctx, w, 1, 5*time.Second)).To(Succeed())
+		if durable {
+			Expect(clock.Sync(ctx)).To(Succeed())
+		}
+		Expect(w.Close()).To(Succeed())
+		Expect(n).To(Equal(calls))
+		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data[0])).Get(data[0]).
+			Len()).To(Equal(int64(1)))
+		Expect(clock.Close()).To(Succeed())
+	},
+		Entry("not durable", false, 1),
+		Entry("durable", true, 0),
+	)
 })
