@@ -376,6 +376,7 @@ describe("log/aether/Log", () => {
       const { leaf, updateState } = setup(entries);
       updateState({ scrolling: false, empty: false });
       updateState({ scrolling: true, empty: false, wheelPos: 300 });
+      leaf.render();
       leaf.press({ x: 20, y: 20 }, false);
       updateState({ scrolling: true, empty: false, wheelPos: 0 });
       expect(leaf.state.scrolling).toBe(true);
@@ -890,6 +891,7 @@ describe("log/aether/Log", () => {
       updateState({ scrolling: true, empty: false });
       updateState({ scrolling: true, empty: false, wheelPos: 10 * leaf.lineHeight });
       expect(rowEntries(leaf).at(-1)).toBe(89);
+      leaf.render();
       leaf.press({ x: 20, y: rowY(leaf, rowEntries(leaf).length - 1) }, false);
       expect(leaf.state.selectionStart).toBe(89);
       leaf.drag(ABOVE);
@@ -901,6 +903,7 @@ describe("log/aether/Log", () => {
       const { leaf, updateState } = setup(entries);
       updateState({ scrolling: true, empty: false });
       updateState({ scrolling: true, empty: false, wheelPos: 5 * leaf.lineHeight });
+      leaf.render();
       leaf.press({ x: 20, y: rowY(leaf, rowEntries(leaf).length - 1) }, false);
       const start = leaf.state.selectionStart;
       leaf.drag(ABOVE);
@@ -921,6 +924,7 @@ describe("log/aether/Log", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
       const { leaf, updateState } = setup(entries);
       updateState({ empty: false });
+      leaf.render();
       leaf.press({ x: 20, y: rowY(leaf, 0) }, false);
       leaf.drag(BELOW);
       expect(leaf.state.selectionEnd).toBe(99);
@@ -931,6 +935,7 @@ describe("log/aether/Log", () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
       const { leaf, updateState } = setup(entries);
       updateState({ empty: false });
+      leaf.render();
       leaf.press({ x: 20, y: rowY(leaf, 0) }, false);
       leaf.drag({ x: 20, y: rowY(leaf, 3) });
       expect(leaf.state.selectionEnd).toBe(rowEntries(leaf)[3]);
@@ -952,6 +957,7 @@ describe("log/aether/Log", () => {
       const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
       const { leaf, source, updateState } = setup(entries);
       updateState({ empty: false });
+      leaf.render();
       leaf.press({ x: 20, y: rowY(leaf, 5) }, false);
       leaf.drag(BELOW);
       expect(leaf.state.selectionEnd).toBe(19);
@@ -2103,6 +2109,16 @@ describe("log/aether/Log", () => {
       expect(selection(leaf)).toEqual([1, 3]);
     });
 
+    it("should select the line on screen when entries stream in before a draw", () => {
+      const { leaf, source, at } = open(100);
+      const shown = rowEntries(leaf)[2];
+      source.push(...Array.from({ length: 5 }, (_, i) => makeEntry(100 + i)));
+      source.notify();
+      expect(rowEntries(leaf)[2]).not.toBe(shown);
+      leaf.press(at(2), false);
+      expect(selection(leaf)).toEqual([shown, shown]);
+    });
+
     it("should request no render for a drag that stays on its line", () => {
       const { leaf, recorder, at } = open(6);
       leaf.press(at(1), false);
@@ -2136,6 +2152,7 @@ describe("log/aether/Log", () => {
       source.setEntries(entries.slice(2));
       source.notify();
       expect(selection(leaf)).toEqual([1, 3]);
+      leaf.render();
       leaf.drag(at(2));
       expect(selection(leaf)).toEqual([1, 2]);
     });
@@ -2146,6 +2163,7 @@ describe("log/aether/Log", () => {
       leaf.drag(at(2));
       source.setEntries(entries.slice(1));
       source.notify();
+      leaf.render();
       leaf.drag(at(3));
       expect(selection(leaf)).toEqual([0, 3]);
     });
@@ -2179,6 +2197,7 @@ describe("log/aether/Log", () => {
       const value = Array.from({ length: 60 }, (_, i) => `w${i}`).join(" ");
       const entries = [makeEntry(0), { ...makeEntry(1), value }, makeEntry(2)];
       const { leaf } = setup(entries, REGION_500, BARE);
+      leaf.render();
       const rows = rowEntries(leaf);
       expect(rows.filter((e) => e === 1).length).toBeGreaterThan(1);
       const at = (row: number) => ({ x: 20, y: 6 + (row + 0.5) * leaf.lineHeight });
@@ -2196,6 +2215,7 @@ describe("log/aether/Log", () => {
       const region = box.construct({ x: 0, y: 100 }, { width: 400, height: 500 });
       const entries = Array.from({ length: 6 }, (_, i) => makeEntry(i));
       const { leaf } = setup(entries, region, BARE);
+      leaf.render();
       leaf.press({ x: 20, y: 100 + 6 + 1.5 * leaf.lineHeight }, false);
       expect(selection(leaf)).toEqual([1, 1]);
     });
@@ -2221,6 +2241,7 @@ describe("log/aether/Log", () => {
       it("should scroll down and select the bottom row", () => {
         const { leaf, at } = open(100);
         leaf.wheel(-40 * leaf.lineHeight);
+        leaf.render();
         const bottom = rowEntries(leaf).at(-1) ?? -1;
         leaf.press(at(0), false);
         for (let i = 0; i < 5; i++) leaf.drag(BELOW);

@@ -26,12 +26,12 @@ import {
   anchorsOf,
   copyLines,
   follow,
-  hit,
   locate,
   pastEdge,
   pressAt,
   reanchor,
   rebase,
+  rowAt,
   type ScrollState,
   SELECT_ALL_END,
   selectedOf,
@@ -186,6 +186,9 @@ export class Log
   private readonly wideRows: Lines["wideRows"] = new WeakMap();
   // Whether a press drags the end of the selection.
   private dragging = false;
+  // The entry of each row the last draw showed. Entries that streamed in after the draw
+  // are not on screen yet.
+  private drawn: LogEntry[] = [];
 
   get lineHeight(): number {
     return this.internal.lineHeight;
@@ -291,7 +294,7 @@ export class Log
   }
 
   press({ y }: xy.XY, shift: boolean): void {
-    const entry = hit(this.lines, this.viewRows(), y);
+    const entry = this.entryAt(y);
     if (entry == null) return;
     this.dragging = true;
     this.select(pressAt(this.state, entry, shift));
@@ -307,10 +310,25 @@ export class Log
     if (scrolls) this.scrollBy(past * EDGE_SCROLL_RATE);
     const { selectionStart, selectionEnd } = this.state;
     // A click that cleared the selection drags nothing.
-    const entry = selectionStart < 0 ? null : hit(this.lines, this.viewRows(), y);
+    const entry = selectionStart < 0 ? null : this.entryAt(y);
     if (entry != null && entry !== selectionEnd)
       this.select({ selectionStart, selectionEnd: entry });
     else if (scrolls) this.moved();
+  }
+
+  // Returns the entry under y, or null when there is none. Inside the region it is the
+  // row the last draw showed. Past an edge it is the edge row of the view the next draw
+  // shows, so a drag reaches the rows it scrolls in.
+  private entryAt(y: number): number | null {
+    const past = pastEdge(this.state.region, y);
+    if (past !== 0) {
+      const rows = this.viewRows();
+      return (past < 0 ? rows.at(0) : rows.at(-1))?.entry ?? null;
+    }
+    const row = rowAt(this.lines, this.drawn.length, y);
+    if (row == null) return null;
+    const entry = locate(this.entries, this.drawn[row]);
+    return entry < 0 ? null : entry;
   }
 
   release(): void {
@@ -467,7 +485,8 @@ export class Log
     if (scrollbar != null) drawScrollbar(canvas, lines, paint, scrollbar);
   }
 
-  afterDraw({ position }: Layout): void {
+  afterDraw({ rows, position }: Layout): void {
+    this.drawn = rows.map((row) => this.entries[row.entry]);
     if (this.state.position === position) return;
     this.setState((p) => ({ ...p, position }));
   }

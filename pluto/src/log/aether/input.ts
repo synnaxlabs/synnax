@@ -17,7 +17,6 @@ import {
   formatEntry,
   type Lines,
   moveView,
-  type Row,
   topOf,
 } from "@/log/aether/layout";
 import type { LogEntry } from "@/log/aether/telem/types";
@@ -110,17 +109,17 @@ export const selectedOf = ({
 };
 
 /**
- * @returns the entry of the row at y in the region, or null when the view has no rows.
- * A point above or below the rows hits the top or bottom row.
+ * @returns the row at y in the region, counted from the top, or null when there are
+ * no rows. A point above or below the rows hits the top or bottom row.
  */
-export const hit = (
+export const rowAt = (
   { lineHeight, region }: Lines,
-  rows: Row[],
+  rows: number,
   y: number,
 ): number | null => {
-  if (rows.length === 0) return null;
+  if (rows === 0) return null;
   const index = Math.floor((y - box.top(region) - CONTENT_PADDING) / lineHeight);
-  return rows[bounds.clamp({ lower: 0, upper: rows.length - 1 }, index)].entry;
+  return bounds.clamp({ lower: 0, upper: rows - 1 }, index);
 };
 
 /** @returns how far y is above the region (negative) or below it (positive). */
