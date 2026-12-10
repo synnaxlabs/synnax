@@ -281,12 +281,13 @@ type DispatchRequest = actions.DispatchRequest[calculation.Key, calculation.Acti
 // the reads that a new expression changed.
 type DispatchResponse = actions.DispatchResponse[calculation.Action]
 
-// Dispatch applies the actions to the calculation atomically. Subscribers to the
-// calculation action signals receive them after the transaction commits. It returns an
-// error wrapping access.ErrDenied when the subject cannot retrieve the data of a
-// channel that the calculation reads after the actions, directly or through another
-// calculation. An error names a channel that allowed refuses only when the request
-// names that channel.
+// Dispatch applies the actions to the calculation atomically. After the transaction
+// commits, subscribers to the calculation action signals receive one batch with an
+// action for each field that the actions changed, with its new value, or an empty batch
+// when no field changed. It returns an error wrapping access.ErrDenied when the subject
+// cannot retrieve the data of a channel that the calculation reads after the actions,
+// directly or through another calculation. An error names a channel that allowed
+// refuses only when the request names that channel.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
