@@ -1137,7 +1137,7 @@ TEST(WriteTaskSinkTest, testClockedLateWriteAfterIdleIsNotMissed) {
 }
 
 /// @brief it should wait for the next tick after a late wait before it writes again,
-/// since a late wait returns before the tick that applies the last write.
+/// since a late wait can return before the tick that applies the last write.
 TEST(WriteTaskSinkTest, testClockedLateWaitWaitsForTickBeforeNextWrite) {
     const auto written = std::make_shared<std::vector<std::vector<double>>>();
     const auto hw = std::make_shared<hardware::mock::Writer<double>>(written);
@@ -1157,6 +1157,23 @@ TEST(WriteTaskSinkTest, testClockedLateWaitWaitsForTickBeforeNextWrite) {
     ASSERT_NIL(s.stop());
     ASSERT_EQ(written->size(), 2);
     EXPECT_EQ(written->at(1), (std::vector<double>{2, 0}));
+}
+
+/// @brief it should show an error of the extra wait that follows a late wait, and
+/// return it from the next write.
+TEST(WriteTaskSinkTest, testClockedErrorOfWaitAfterLateWaitShowsAtOnce) {
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>();
+    hw->wait_responses = {{.late = true}, {.error = daqmx::DEVICE_DISCONNECTED}, {}};
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto fr = command(1, 1);
+    ASSERT_NIL(s.write(fr));
+    ASSERT_EVENTUALLY_EQ(s.held_warning().message, "Failed to write commands");
+    auto next = command(1, 2);
+    ASSERT_OCCURRED_AS(s.write(next), daqmx::TEMPORARILY_UNREACHABLE);
+    ASSERT_NIL(s.stop());
 }
 
 /// @brief it should write the pending command of a clocked sink before it stops, and
