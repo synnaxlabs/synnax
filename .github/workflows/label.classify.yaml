@@ -89,6 +89,8 @@ jobs:
           name: ${{ steps.find.outputs.name }}
           run-id: ${{ inputs.run_id }}
           path: ${{ runner.temp }}/results
+          # Below the 10 minute job timeout, so a long wait fails with its own error.
+          max-wait-seconds: 300
 
       - name: List the jobs of the run
         env:

@@ -308,6 +308,7 @@ jobs:
         with:
           sparse-checkout: |
             .github/actions/download-run-artifact
+            .github/scripts
             integration/scripts
           persist-credentials: false
 

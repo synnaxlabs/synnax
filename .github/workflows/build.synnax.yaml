@@ -1225,7 +1225,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          sparse-checkout: .github/actions/download-run-artifact
+          sparse-checkout: |
+            .github/actions/download-run-artifact
+            .github/scripts
 
       - name: Download cached Driver
         if: inputs.driver && env.DRIVER_REF_RUN_ID != ''

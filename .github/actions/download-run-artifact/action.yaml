@@ -10,7 +10,8 @@
 name: Download run artifact
 description:
   Downloads an artifact of another workflow run. When the download fails, it waits for
-  the REST budget of the token to reset, then tries one more time.
+  the REST budget of the token to reset, then tries one more time. Needs .github/scripts
+  at the root of the workspace.
 
 inputs:
   name:
@@ -22,6 +23,10 @@ inputs:
   run-id:
     description: ID of the workflow run that holds the artifact
     required: true
+  max-wait-seconds:
+    description:
+      Longest wait for the REST budget to reset. Keep it below the job's timeout.
+    default: "900"
 
 runs:
   using: composite
@@ -38,29 +43,14 @@ runs:
         run-id: ${{ inputs.run-id }}
         github-token: ${{ github.token }}
 
-    # The rate limit endpoint does not spend the budget. A reset past the wait fails
-    # the job, and so does a failure that was not a rate limit, on the second attempt.
+    # A failure that was not a rate limit fails again on the second try.
     - name: Wait for the REST budget
       if: steps.first.outcome == 'failure'
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
-        MAX_WAIT_SECONDS: 900
-      run: |
-        read -r remaining reset < <(gh api rate_limit \
-          --jq '.resources.core | "\(.remaining) \(.reset)"')
-        if [ "$remaining" -gt 0 ]; then
-          echo "::warning::The download failed with budget left. Trying again."
-          exit 0
-        fi
-        wait=$((reset - $(date +%s) + 10))
-        [ "$wait" -gt 0 ] || wait=1
-        if [ "$wait" -gt "$MAX_WAIT_SECONDS" ]; then
-          echo "::error::The REST budget resets in ${wait} s, past the wait limit."
-          exit 1
-        fi
-        echo "::warning::The REST budget is spent. Trying again in ${wait} s."
-        sleep "$wait"
+        MAX_WAIT_SECONDS: ${{ inputs.max-wait-seconds }}
+      run: .github/scripts/wait_rest_budget.sh "$MAX_WAIT_SECONDS"
 
     - name: Download the artifact again
       if: steps.first.outcome == 'failure'
