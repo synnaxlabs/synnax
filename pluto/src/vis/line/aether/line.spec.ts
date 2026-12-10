@@ -48,6 +48,64 @@ import { lineTest } from "@/vis/line/aether/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 
 describe("line", () => {
+  // The attribute locations of the line programs for the x and y of the start and end
+  // samples of a segment.
+  const LOC = { x0: 1, x1: 2, y0: 3, y1: 4 };
+  // A bridge holds four float32 values.
+  const BRIDGE_STRIDE = 16;
+  const isDraw = (c: { op: string }): boolean => c.op === "drawArraysInstanced";
+  const isPointer = (c: { op: string }): boolean =>
+    c.op === "vertexAttribPointer" || c.op === "vertexAttribIPointer";
+
+  interface Pointer {
+    buffer: unknown;
+    type: number;
+    stride: number;
+    offset: number;
+  }
+
+  interface Draw {
+    args: unknown[];
+    pointers: Map<number, Pointer>;
+    // The bytes of each buffer at the draw, by the buffer.
+    sizes: Map<unknown, number>;
+  }
+
+  // drawsOf returns each instanced draw with the attribute pointers it reads.
+  const drawsOf = (calls: canvasTest.RecordingGL["calls"]): Draw[] => {
+    const pointers = new Map<number, Pointer>();
+    const sizes = new Map<unknown, number>();
+    const draws: Draw[] = [];
+    let bound: unknown = null;
+    for (const c of calls)
+      if (c.op === "bindBuffer") bound = c.args[1];
+      else if (c.op === "bufferData") {
+        const data = c.args[1];
+        sizes.set(
+          bound,
+          typeof data === "number" ? data : (data as ArrayBuffer).byteLength,
+        );
+      } else if (isPointer(c)) {
+        const integer = c.op === "vertexAttribIPointer";
+        pointers.set(Number(c.args[0]), {
+          buffer: bound,
+          type: Number(c.args[2]),
+          stride: Number(c.args[integer ? 3 : 4]),
+          offset: Number(c.args[integer ? 4 : 5]),
+        });
+      } else if (isDraw(c))
+        draws.push({
+          args: c.args,
+          pointers: new Map(pointers),
+          sizes: new Map(sizes),
+        });
+
+    return draws;
+  };
+
+  const isBridge = (d: Draw): boolean =>
+    d.pointers.get(LOC.x0)?.stride === BRIDGE_STRIDE;
+
   describe("Line", () => {
     const series = (
       data: number[],
@@ -80,64 +138,6 @@ describe("line", () => {
       region: box.construct(0, 0, 800, 600),
       dataToDecimalScale: scale.XY.IDENTITY,
     };
-
-    // The attribute locations of the line programs for the x and y of the start and end
-    // samples of a segment.
-    const LOC = { x0: 1, x1: 2, y0: 3, y1: 4 };
-    // A bridge holds four float32 values.
-    const BRIDGE_STRIDE = 16;
-    const isDraw = (c: { op: string }): boolean => c.op === "drawArraysInstanced";
-    const isPointer = (c: { op: string }): boolean =>
-      c.op === "vertexAttribPointer" || c.op === "vertexAttribIPointer";
-
-    interface Pointer {
-      buffer: unknown;
-      type: number;
-      stride: number;
-      offset: number;
-    }
-
-    interface Draw {
-      args: unknown[];
-      pointers: Map<number, Pointer>;
-      // The bytes of each buffer at the draw, by the buffer.
-      sizes: Map<unknown, number>;
-    }
-
-    // drawsOf returns each instanced draw with the attribute pointers it reads.
-    const drawsOf = (calls: canvasTest.RecordingGL["calls"]): Draw[] => {
-      const pointers = new Map<number, Pointer>();
-      const sizes = new Map<unknown, number>();
-      const draws: Draw[] = [];
-      let bound: unknown = null;
-      for (const c of calls)
-        if (c.op === "bindBuffer") bound = c.args[1];
-        else if (c.op === "bufferData") {
-          const data = c.args[1];
-          sizes.set(
-            bound,
-            typeof data === "number" ? data : (data as ArrayBuffer).byteLength,
-          );
-        } else if (isPointer(c)) {
-          const integer = c.op === "vertexAttribIPointer";
-          pointers.set(Number(c.args[0]), {
-            buffer: bound,
-            type: Number(c.args[2]),
-            stride: Number(c.args[integer ? 3 : 4]),
-            offset: Number(c.args[integer ? 4 : 5]),
-          });
-        } else if (isDraw(c))
-          draws.push({
-            args: c.args,
-            pointers: new Map(pointers),
-            sizes: new Map(sizes),
-          });
-
-      return draws;
-    };
-
-    const isBridge = (d: Draw): boolean =>
-      d.pointers.get(LOC.x0)?.stride === BRIDGE_STRIDE;
 
     const mount = (
       x: Series[],
@@ -674,7 +674,7 @@ describe("line", () => {
         const ramp = Array.from({ length: N }, (_, i) => i);
         const y = ramp.map((i) => (i % 997 === 3 ? NaN : Math.sin(i / 10)));
         const m = mount([series(ramp, 0n, RANGE)], [series(y, 0n, RANGE)]);
-        m.xSource.sorted = true;
+        m.xSource.stamps = true;
         const showing = (lower: number, upper: number): line.LineProps => ({
           ...PROPS,
           dataToDecimalScale: new scale.XY(
@@ -721,8 +721,8 @@ describe("line", () => {
               clock,
             }),
           ]);
-        // Draws x on clock 1 against y on clock 2, and returns the strips drawn.
-        const strips = (
+        // Draws x on clock 1 against y on clock 2, and returns the runs drawn.
+        const drawn = (
           x: number[],
           xSeconds: number[],
           y: number[],
@@ -732,12 +732,12 @@ describe("line", () => {
           m.xSource.time = stamps(xSeconds, 1);
           m.ySource.time = stamps(ySeconds, 2);
           m.line.render(PROPS);
-          return m.strips();
+          return m.runs();
         };
 
         it("should draw one point per y sample with the x held at its stamp", () => {
           expect(
-            strips([10, 20, 30], [1, 2, 3], [1, 2, 3, 4], [1, 1.5, 2, 2.5]),
+            drawn([10, 20, 30], [1, 2, 3], [1, 2, 3, 4], [1, 1.5, 2, 2.5]),
           ).toEqual([[0, 4]]);
         });
 
@@ -746,15 +746,13 @@ describe("line", () => {
           m.xSource.time = stamps([1, 2], 1);
           m.ySource.time = stamps([1, 1.5, 2, 2.5], 2);
           m.line.render(PROPS);
-          expect(m.draws()).toEqual([
-            [canvasTest.GL_ENUMS.LINE_STRIP, 3],
-            [canvasTest.GL_ENUMS.LINES, 2],
-          ]);
+          expect(m.runs()).toEqual([[0, 3]]);
+          expect(m.bridges()).toEqual([1]);
         });
 
         it("should leave a gap at a y sample past the hold limit of x", () => {
           expect(
-            strips(
+            drawn(
               [1, 2, 3, 80, 90],
               [1, 2, 3, 8, 9],
               [0, 0, 0, 0, 0],
@@ -770,7 +768,7 @@ describe("line", () => {
           const m = mount([onClock([10, 20], 1)], [onClock([1, 2], 2)]);
           m.ySource.time = stamps([1, 2], 2);
           m.line.render(PROPS);
-          expect(m.strips()).toEqual([]);
+          expect(m.runs()).toEqual([]);
         });
 
         describe("an XY line", () => {
@@ -829,11 +827,11 @@ describe("line", () => {
             return m;
           };
 
-          // Returns the strips of a render.
+          // Returns the runs of a render.
           const rendered = (m: ReturnType<typeof mount>) => {
-            const before = m.strips().length;
+            const before = m.runs().length;
             m.line.render(PROPS);
-            return m.strips().slice(before);
+            return m.runs().slice(before);
           };
 
           it("should hold x's look-back for the y samples before x's first sample", () => {
@@ -1009,13 +1007,13 @@ describe("line", () => {
           it("should draw y at its own stamps before the first stamp of x", () => {
             const m = mountTime([6, 7, 8, 9, 10]);
             m.line.render(showing(0, 11));
-            expect(m.strips()).toEqual([[0, 10]]);
+            expect(m.runs()).toEqual([[0, 10]]);
           });
 
           it("should draw y across a pause of x past its hold limit", () => {
             const m = mountTime([1, 2, 3, 8, 9, 10]);
             m.line.render(showing(0, 11));
-            expect(m.strips()).toEqual([[0, 10]]);
+            expect(m.runs()).toEqual([[0, 10]]);
           });
 
           it("should find the y sample at its own stamp", () => {
@@ -1776,17 +1774,13 @@ describe("line", () => {
         },
       });
       const plotted = h.child<line.Line>("line");
-      // The y samples up to x's last stamp draw in strips, and a bridge joins the last.
+      // The y samples up to x's last stamp draw in runs, and a bridge joins the last.
       await vi.waitFor(
         () => {
           calls.length = 0;
           plotted.render(props);
-          const strips = calls.filter(
-            (c) =>
-              c.op === "drawArraysInstanced" &&
-              c.args[0] === canvasTest.GL_ENUMS.LINE_STRIP,
-          );
-          expect(math.sum(strips.map((c) => Number(c.args[2])))).toBe(19);
+          const runs = drawsOf(calls).filter((d) => !isBridge(d));
+          expect(math.sum(runs.map(({ args }) => Number(args[3]) + 1))).toBe(19);
         },
         { timeout: 10_000 },
       );
