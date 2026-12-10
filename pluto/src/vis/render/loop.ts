@@ -73,8 +73,34 @@ export type Priority = "high" | "low";
 export const priorityOf = (reason: RenderReason): Priority =>
   reason === "data" ? "low" : "high";
 
-/** The CPU time of a frame, in milliseconds, that no low request takes it past. */
-const BUDGET = 8;
+/**
+ * The share of the frame interval that the renders of a frame may take. The rest is
+ * for the work that the worker does between frames, such as reading new data.
+ */
+const BUDGET_SHARE = 0.75;
+
+/**
+ * The frame interval that the budget assumes, in milliseconds, until the loop has seen
+ * two frames in a row: that of a 120 Hz display. Until then, a display of up to 120 Hz
+ * gets a budget within its frame. A frame that probes for a faster display also takes
+ * the budget of this interval.
+ */
+const FIRST_INTERVAL = 1000 / 120;
+
+/**
+ * The longest frame interval that the budget uses, in milliseconds: that of a 60 Hz
+ * display. Frames slower than this come from slow drawing as often as from the
+ * display, and a budget that grew with them would keep the frames slow.
+ */
+const MAX_INTERVAL = 1000 / 60;
+
+/**
+ * How often, in milliseconds, one frame takes the budget of a 120 Hz display while the
+ * loop has learned a longer interval. Under load, a frame that fills a longer budget on
+ * a faster display misses the next refresh, so the loop would never see the shorter
+ * interval, as when a window moves to a faster display.
+ */
+const PROBE_PERIOD = 1000;
 
 const CANVAS_BITS: Record<CanvasVariant, number> = { gl: 1, lower2d: 2, upper2d: 4 };
 
@@ -106,13 +132,11 @@ interface LoopParams {
   present?: (drawn: Set<CanvasVariant>) => void;
   /** Records each frame while its stats are on. */
   stats?: Stats;
-  /** The clock that times each render and the stats, in milliseconds. */
-  now?: () => number;
   /**
-   * The CPU time of a frame, in milliseconds, that a low request may not take it past.
-   * Defaults to 8.
+   * The clock that times each render and the stats, in milliseconds. It must be the
+   * clock of the timestamps that requestAnimationFrame gives.
    */
-  budget?: number;
+  now?: () => number;
 }
 
 /**
@@ -127,7 +151,12 @@ interface LoopParams {
  * A frame draws every high request. It then draws low requests, oldest first, while the
  * time that their last renders on the same canvases took keeps the frame within its
  * budget, and always at least one. The rest wait for a later frame, ahead of newer
- * requests, and keep what they drew until then.
+ * requests, and keep what they drew until then. The budget is three quarters of the
+ * shortest time between two frames in a row, from the timestamps that
+ * requestAnimationFrame gives, and at most that of a 60 Hz display. Until the loop has
+ * seen two frames in a row, it assumes a 120 Hz display. While the interval is longer
+ * than that of a 120 Hz display, one frame each second takes the budget of a 120 Hz
+ * display, so that the loop sees a shorter interval when there is one.
  */
 export class Loop {
   /** Stores the current requests for rendering. */
@@ -143,7 +172,25 @@ export class Loop {
    * milliseconds.
    */
   private readonly costs = new Map<string, Map<number, number>>();
-  private readonly budget: number;
+  /**
+   * The shortest time between the timestamps of two frames in a row, in milliseconds,
+   * and at most MAX_INTERVAL, or null until the loop has seen two frames in a row. The
+   * display's refresh interval is the shortest time that can pass between two frames.
+   */
+  private interval: number | null = null;
+  /** The timestamp of the last frame, when it asked for the next one. */
+  private lastFrame: number | null = null;
+  /**
+   * The time from the timestamp of the last frame to its end. A frame that ends past
+   * one refresh interval puts two intervals or more before the next frame, so the
+   * first gap counts only when the frame before it ended in the first half of the gap.
+   */
+  private lastLength = 0;
+  /**
+   * The timestamp of the last frame that took the budget of a 120 Hz display while the
+   * interval was longer, or of the frame that learned the interval.
+   */
+  private probed = 0;
   private readonly clear: (region: box.Box, canvases: CanvasVariant[]) => void;
   /** A callback to run after each render call. */
   private readonly afterRender?: () => void;
@@ -166,10 +213,8 @@ export class Loop {
     now = () => performance.now(),
     handleError,
     clear,
-    budget = BUDGET,
   }: LoopParams) {
     this.clear = clear;
-    this.budget = budget;
     this.afterRender = afterRender;
     this.present = present;
     this.stats = stats;
@@ -231,7 +276,7 @@ export class Loop {
     this.wake();
   }
 
-  private render(): void {
+  private render(budget: number): void {
     const { requests, held, stats } = this;
     const removed = this.removed;
     this.removed = [];
@@ -246,7 +291,7 @@ export class Loop {
     const forced = new Set<string>();
     removed.forEach((r) => this.redrawUnder(r, forced));
     this.holdLost();
-    const frame = this.take(forced);
+    const frame = this.take(forced, budget);
     // Each key under the old box of a moved request joins the frame, as the frame
     // clears that box. A key that joins can have moved too, and forEach visits the
     // keys that join while it runs.
@@ -295,7 +340,7 @@ export class Loop {
   // key, then low requests in the order they were queued while their costs keep the
   // frame within its budget, and at least one. It picks before the frame clears
   // anything, so a request that waits keeps what it drew.
-  private take(forced: Set<string>): Map<string, Request> {
+  private take(forced: Set<string>, budget: number): Map<string, Request> {
     const frame = new Map<string, Request>();
     const low: Request[] = [];
     let elapsed = 0;
@@ -309,7 +354,7 @@ export class Loop {
     });
     for (let i = 0; i < low.length; i++) {
       const cost = this.cost(low[i]);
-      if (i > 0 && elapsed + cost > this.budget) break;
+      if (i > 0 && elapsed + cost > budget) break;
       frame.set(low[i].key, low[i]);
       elapsed += cost;
     }
@@ -419,13 +464,29 @@ export class Loop {
     });
   }
 
-  private readonly frame = (): void => {
+  // frame takes the timestamp that requestAnimationFrame gives, which is on the same
+  // clock as performance.now().
+  private readonly frame = (time: number): void => {
+    const gap = this.lastFrame == null ? 0 : time - this.lastFrame;
+    // A gap can only shorten an interval that the loop has learned, which lowers the
+    // budget. The first gap can raise it, so it must pass the check of lastLength.
+    if (gap > 0 && (this.interval != null || 2 * this.lastLength <= gap)) {
+      if (this.interval == null) this.probed = time;
+      this.interval = Math.min(this.interval ?? MAX_INTERVAL, gap);
+    }
+    const interval = this.interval ?? FIRST_INTERVAL;
+    const probe = interval > FIRST_INTERVAL && time - this.probed >= PROBE_PERIOD;
+    if (probe) this.probed = time;
     try {
-      this.render();
+      this.render(BUDGET_SHARE * (probe ? FIRST_INTERVAL : interval));
     } catch (e) {
       this.handleError(e, "Failed to render");
     }
     this.scheduled = false;
-    if (this.requests.size > 0 || (!this.glLost && this.held.size > 0)) this.wake();
+    this.lastFrame = null;
+    if (this.requests.size === 0 && (this.glLost || this.held.size === 0)) return;
+    this.wake();
+    this.lastFrame = time;
+    this.lastLength = this.now() - time;
   };
 }
