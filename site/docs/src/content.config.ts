@@ -65,6 +65,8 @@ const blog = defineCollection({
     author: z.string().optional(),
     authorImage: z.url().optional(),
     authorLink: z.url().optional(),
+    /** The Open Graph image. Defaults to the Synnax card. */
+    image: z.url().optional(),
   }),
 });
 
