@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -91,6 +92,53 @@ var _ = Describe(
 					Entry("when the index commits the stamps first", false),
 					Entry("when the index commits the stamps after the commit", true),
 				)
+				It("Should store none of the samples at Close, and return the error "+
+					"of the held commit, when the writer wrote after that commit", func(
+					ctx SpecContext,
+				) {
+					idx, data := GenerateChannelKey(), GenerateChannelKey()
+					Expect(db.CreateChannel(
+						ctx,
+						cesium.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+					)).To(Succeed())
+					open := func(key cesium.ChannelKey) *cesium.Writer {
+						GinkgoHelper()
+						return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: []cesium.ChannelKey{key},
+							Clock:    idx,
+							Start:    10 * telem.SecondTS,
+						}))
+					}
+					iw, dw := open(idx), open(data)
+					MustSucceed2(iw.Write(ctx, telem.MultiFrame(
+						[]cesium.ChannelKey{idx},
+						[]telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12, 13)},
+					), nil))
+					MustSucceed2(dw.Write(ctx, telem.MultiFrame(
+						[]cesium.ChannelKey{data},
+						[]telem.Series{telem.NewSeriesV[int64](1, 2, 3)},
+					), nil))
+					end, skipped := MustSucceed2(dw.Commit(ctx, nil))
+					Expect(end).To(Equal(10 * telem.SecondTS))
+					Expect(skipped).To(BeFalse())
+					MustSucceed2(dw.Write(ctx, telem.MultiFrame(
+						[]cesium.ChannelKey{data},
+						[]telem.Series{telem.NewSeriesV[int64](4)},
+					), nil))
+					Expect(MustSucceed2(iw.Commit(ctx, nil))).To(
+						Equal(13*telem.SecondTS + 1),
+					)
+					Expect(dw.Close()).To(MatchError(index.ErrDiscontinuous))
+					Expect(iw.Close()).To(Succeed())
+					Expect(MustSucceed(
+						db.Read(ctx, telem.TimeRangeMax, data),
+					).Get(data).Series).To(BeEmpty())
+				})
 			})
 		}
 	},
