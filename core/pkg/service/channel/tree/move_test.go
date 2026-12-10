@@ -210,6 +210,18 @@ var _ = Describe("Move", func() {
 			Exec(ctx, db)).To(Succeed())
 		return ch.Group
 	}
+	renameChannel := func(ctx SpecContext, k channel.Key) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channels.NewWriter(tx).Rename(ctx, k, UniqueChannelName(), false)
+		})).To(Succeed())
+	}
+	renameFolder := func(ctx SpecContext, k group.Key) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return groups.NewWriter(tx).Rename(ctx, k, UniqueChannelName())
+		})).To(Succeed())
+	}
 	panelID := func(key string) resource.ID {
 		return resource.ID{Type: "panel", Key: key}
 	}
@@ -507,6 +519,67 @@ var _ = Describe("Move", func() {
 			Expect(tombstoneExists(ctx, dead.Key())).To(BeTrue())
 		})
 
+		DescribeTable(
+			"Should fail with the plan as it is now when another viewer changes a path",
+			func(
+				ctx SpecContext,
+				change func(ctx SpecContext, ch channel.Channel, from, to group.Group),
+			) {
+				from := createFolder(ctx, nil)
+				to := createFolder(ctx, nil)
+				ch := create(ctx, UniqueChannelName(), &from)
+				keys := []channel.Key{ch.Key()}
+				planned := plan(ctx, keys, &to, impact.PlanOptions{})
+				change(ctx, ch, from, to)
+				_, err := move(
+					ctx,
+					keys,
+					&to,
+					impact.ApplyOptions{Token: planned.Token},
+				)
+				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
+				Expect(
+					changed.Plan,
+				).To(Equal(plan(ctx, keys, &to, impact.PlanOptions{})))
+				Expect(groupOf(ctx, ch.Key())).To(Equal(&from.Key))
+			},
+			Entry("a rename of the channel", func(
+				ctx SpecContext,
+				ch channel.Channel,
+				_, _ group.Group,
+			) {
+				renameChannel(ctx, ch.Key())
+			}),
+			Entry("a rename of its folder", func(
+				ctx SpecContext,
+				_ channel.Channel,
+				from, _ group.Group,
+			) {
+				renameFolder(ctx, from.Key)
+			}),
+			Entry("a rename of the folder that it moves to", func(
+				ctx SpecContext,
+				_ channel.Channel,
+				_, to group.Group,
+			) {
+				renameFolder(ctx, to.Key)
+			}),
+		)
+
+		It("Should keep the token when no path changes before the apply", func(
+			ctx SpecContext,
+		) {
+			to := createFolder(ctx, nil)
+			ch := create(ctx, UniqueChannelName(), nil)
+			keys := []channel.Key{ch.Key()}
+			planned := plan(ctx, keys, &to, impact.PlanOptions{})
+			Expect(plan(ctx, keys, &to, impact.PlanOptions{}).Token).
+				To(Equal(planned.Token))
+			MustSucceed(move(ctx, keys, &to, impact.ApplyOptions{Token: planned.Token}))
+			Expect(groupOf(ctx, ch.Key())).To(Equal(&to.Key))
+		})
+
 		It("Should return only the records when the token is empty", func(
 			ctx SpecContext,
 		) {
@@ -787,6 +860,51 @@ var _ = Describe("Move", func() {
 			Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 			Expect(nameOf(ctx, live.Key())).To(Equal(live.Name))
 		})
+
+		DescribeTable(
+			"Should fail with the plan as it is now when another viewer changes its path",
+			func(
+				ctx SpecContext,
+				change func(ctx SpecContext, ch channel.Channel, g group.Group),
+			) {
+				g := createFolder(ctx, nil)
+				live := create(ctx, UniqueChannelName(), &g)
+				name := UniqueChannelName()
+				planRename := func() impact.Plan {
+					GinkgoHelper()
+					return MustSucceed(svc.PlanRename(
+						ctx,
+						db,
+						live.Key(),
+						name,
+						impact.PlanOptions{},
+					))
+				}
+				planned := planRename()
+				change(ctx, live, g)
+				_, err := rename(ctx, live.Key(), name, impact.ApplyOptions{
+					Token: planned.Token,
+				})
+				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
+				Expect(changed.Plan).To(Equal(planRename()))
+				Expect(nameOf(ctx, live.Key())).ToNot(Equal(name))
+			},
+			Entry("a rename of the channel", func(
+				ctx SpecContext,
+				ch channel.Channel,
+				_ group.Group,
+			) {
+				renameChannel(ctx, ch.Key())
+			}),
+			Entry("a rename of its folder", func(
+				ctx SpecContext,
+				_ channel.Channel,
+				g group.Group,
+			) {
+				renameFolder(ctx, g.Key)
+			}),
+		)
 
 		It("Should return only the records when the token is empty", func(
 			ctx SpecContext,

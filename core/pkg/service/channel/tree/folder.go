@@ -73,8 +73,15 @@ func (s *Service) PlanRenameGroup(
 	pass *TextPass,
 	opts impact.PlanOptions,
 ) (impact.Plan, error) {
-	p, _, err := s.planEdit(ctx, snap, renameEdit(key, name), pass, opts)
-	return p, err
+	e := renameEdit(key, name)
+	p, _, err := s.planEdit(ctx, snap, e, pass, opts)
+	if err != nil {
+		return impact.Plan{}, err
+	}
+	if p.Token, err = s.token(ctx, snap, e.kind, p, e.values...); err != nil {
+		return impact.Plan{}, err
+	}
+	return p, nil
 }
 
 // ApplyRenameGroup renames the channel folder key to name in tx, and edits the text
@@ -129,8 +136,15 @@ func (s *Service) PlanMoveGroups(
 	pass *TextPass,
 	opts impact.PlanOptions,
 ) (impact.Plan, error) {
-	p, _, err := s.planEdit(ctx, snap, moveEdit(groups, parent), pass, opts)
-	return p, err
+	e := moveEdit(groups, parent)
+	p, _, err := s.planEdit(ctx, snap, e, pass, opts)
+	if err != nil {
+		return impact.Plan{}, err
+	}
+	if p.Token, err = s.token(ctx, snap, e.kind, p, e.values...); err != nil {
+		return impact.Plan{}, err
+	}
+	return p, nil
 }
 
 // ApplyMoveGroups moves the channel folders groups into the channel folder parent in
@@ -263,10 +277,10 @@ func (s *Service) dispatchPaths(
 	)
 }
 
-// planEdit returns the plan of e as snap sees it with the picks of opts, its token, and
-// its text part, checked against pass. Its records are the folders of e and the parent
-// of a move. A pick that names an entry or that is not a choice, or a group or parent
-// that is not a channel folder, fails with a validation error.
+// planEdit returns the plan of e as snap sees it with the picks of opts, with no token,
+// and its text part, checked against pass. Its records are the folders of e and the
+// parent of a move. A pick that names an entry or that is not a choice, or a group or
+// parent that is not a channel folder, fails with a validation error.
 func (s *Service) planEdit(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -302,15 +316,14 @@ func (s *Service) planEdit(
 	if err != nil {
 		return impact.Plan{}, texting{}, err
 	}
-	p := impact.Plan{Records: records, Entries: entries}
-	p.Token = impact.Token(e.kind, p.Records, p, e.values...)
-	return p, t, nil
+	return impact.Plan{Records: records, Entries: entries}, t, nil
 }
 
 // checkEdit plans e in tx with the picks of opts, as planEdit does, and returns the
-// plan that applying e returns and its text part. It fails before any write: a pick
-// that planEdit refuses with a validation error, and a token that names another plan
-// with an impact.PlanChangedError.
+// plan that applying e returns and its text part. With an empty token, the plan holds
+// only the records. It fails before any write: a pick that planEdit refuses with a
+// validation error, and a token that names another plan with an
+// impact.PlanChangedError.
 func (s *Service) checkEdit(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -325,8 +338,8 @@ func (s *Service) checkEdit(
 	if opts.Token == "" {
 		return impact.Plan{Records: p.Records}, t, nil
 	}
-	if p.Token != opts.Token {
-		return impact.Plan{}, texting{}, impact.PlanChangedError{Plan: p}
+	if p, err = s.check(ctx, tx, e.kind, p, opts.Token, e.values...); err != nil {
+		return impact.Plan{}, texting{}, err
 	}
 	return p, t, nil
 }

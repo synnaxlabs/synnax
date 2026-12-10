@@ -141,6 +141,12 @@ var _ = Describe("Service", Ordered, func() {
 			Exec(ctx, db)).To(Succeed())
 		return ch
 	}
+	renameFolder := func(ctx SpecContext, k group.Key) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return groups.NewWriter(tx).Rename(ctx, k, UniqueChannelName())
+		})).To(Succeed())
+	}
 	// deleteShown creates a channel that a display shows in folder g and deletes it, so
 	// a tombstone keeps its path.
 	deleteShown := func(ctx SpecContext, g group.Group) channel.Channel {
@@ -314,6 +320,33 @@ var _ = Describe("Service", Ordered, func() {
 			Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 			Expect(folderExists(ctx, g)).To(BeTrue())
 		})
+
+		DescribeTable(
+			"Should fail with the plan as it is now when another viewer changes its path",
+			func(ctx SpecContext, renamed func(g, parent group.Group) group.Key) {
+				parent := createFolder(ctx, nil)
+				g := createFolder(ctx, &parent)
+				keys := []group.Key{g.Key}
+				planned := MustSucceed(svc.PlanDelete(ctx, db, keys))
+				renameFolder(ctx, renamed(g, parent))
+				err := db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := svc.ApplyDelete(ctx, tx, keys, planned.Token)
+					return err
+				})
+				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
+				Expect(
+					changed.Plan,
+				).To(Equal(MustSucceed(svc.PlanDelete(ctx, db, keys))))
+				Expect(folderExists(ctx, g)).To(BeTrue())
+			},
+			Entry("a rename of the folder", func(g, _ group.Group) group.Key {
+				return g.Key
+			}),
+			Entry("a rename of its parent", func(_, parent group.Group) group.Key {
+				return parent.Key
+			}),
+		)
 
 		It("Should return only the records when the token is empty", func(
 			ctx SpecContext,
@@ -773,6 +806,31 @@ var _ = Describe("Service", Ordered, func() {
 				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 				Expect(folderExists(ctx, g)).To(BeTrue())
 			})
+
+			DescribeTable(
+				"Should fail with the plan as it is now when another viewer changes its "+
+					"path",
+				func(ctx SpecContext, renamed func(g, parent group.Group) group.Key) {
+					parent := createFolder(ctx, nil)
+					g := createFolder(ctx, &parent)
+					keys := []group.Key{g.Key}
+					planned := MustSucceed(svc.PlanUngroup(ctx, db, keys))
+					renameFolder(ctx, renamed(g, parent))
+					_, err := ungroup(ctx, planned.Token, g.Key)
+					changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+					Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
+					Expect(
+						changed.Plan,
+					).To(Equal(MustSucceed(svc.PlanUngroup(ctx, db, keys))))
+					Expect(folderExists(ctx, g)).To(BeTrue())
+				},
+				Entry("a rename of the folder", func(g, _ group.Group) group.Key {
+					return g.Key
+				}),
+				Entry("a rename of its parent", func(_, parent group.Group) group.Key {
+					return parent.Key
+				}),
+			)
 
 			It("Should return only the records when the token is empty", func(
 				ctx SpecContext,
