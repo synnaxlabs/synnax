@@ -952,7 +952,6 @@ the issues of these phases take their blockers from this table too.
 | 3     | Phase 7, so no Core holds calculation records without its text pass, and RFC 0120 Phase 1, which carries code moves that it needs |
 | 25    | RFC 0120 Phase 1, which carries code moves that it needs                                                                          |
 | 29    | Phase 40, which moves the folder edits to `channel/tree`                                                                          |
-| 39    | RFC 0120 Phases 20 to 28 and 52                                                                                                   |
 | 44    | Phase 29's first PR (SY-6541), the rename plan with its heals, whose hidden entries it takes out                                  |
 
 Other RFCs wait on this one: RFC 0120 Phases 21 and 24 on Phase 3, the calculation
