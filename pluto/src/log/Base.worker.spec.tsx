@@ -95,10 +95,11 @@ describe("Log.Base with its worker", () => {
   const mount = async () => {
     let root: aether.Root | null = null;
     const errors: Error[] = [];
+    const recorder = canvasTest.record();
     const SynnaxWrapper = createSynnaxWrapper({
       client: null,
       additionalRegistry: { [log.Log.TYPE]: log.Log },
-      renderContext: canvasTest.record(),
+      renderContext: recorder,
       telemFactories: [new telemTest.TestFactory()],
       onRoot: (r) => (root = r),
     });
@@ -124,6 +125,9 @@ describe("Log.Base with its worker", () => {
       expect(box.area(leaf().state.region)).toBeGreaterThan(0);
       expect(leaf().state.empty).toBe(false);
     });
+    // The recorder keeps each draw request, so the spec draws once as the loop would.
+    // A press hits the rows of the last draw.
+    act(() => recorder.renderLast(log.Log.TYPE));
     return { leaf, div, errors };
   };
 
