@@ -95,7 +95,7 @@ TEST(WriterTests, testWaitEndsOnClose) {
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
         synnax::framer::WriterConfig{
             std::vector{time.key, data.key},
-            x::telem::TimeStamp::now(),
+            x::telem::Timestamp::now(),
             std::vector{x::control::AUTHORITY_ABSOLUTE},
             x::control::Subject{"test_writer"},
         }
@@ -111,7 +111,7 @@ TEST(WriterTests, testWaitEndsOnClose) {
 TEST(WriterTests, testAcksWhileWaiting) {
     auto client = new_test_client();
     auto [time, data] = create_indexed_pair(client);
-    const auto start = x::telem::TimeStamp::now();
+    const auto start = x::telem::Timestamp::now();
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
         synnax::framer::WriterConfig{
             std::vector{time.key, data.key},
@@ -138,7 +138,7 @@ TEST(WriterTests, testAcksWhileWaiting) {
 TEST(WriterTests, testWaitEndsOnACoreError) {
     auto client = new_test_client();
     auto [time, _] = create_indexed_pair(client);
-    const auto now = x::telem::TimeStamp::now();
+    const auto now = x::telem::Timestamp::now();
     auto writer = ASSERT_NIL_P(client.telem.open_writer(
         synnax::framer::WriterConfig{
             std::vector{time.key},
@@ -152,7 +152,7 @@ TEST(WriterTests, testWaitEndsOnACoreError) {
     frame.emplace(
         time.key,
         x::telem::Series(
-            std::vector<x::telem::TimeStamp>{
+            std::vector<x::telem::Timestamp>{
                 now + x::telem::SECOND * 2,
                 now + x::telem::SECOND,
             }

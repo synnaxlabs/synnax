@@ -245,6 +245,7 @@ public:
     void close_send() override {}
 
     void cancel() override {}
+    bool read(grpc::framer::StreamerResponse &) override { return false; }
 };
 
 class BadFrameClient final : public StreamerClient {
