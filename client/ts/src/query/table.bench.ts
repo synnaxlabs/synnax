@@ -16,7 +16,10 @@ interface Entry {
 }
 
 const makeTable = (keyedSubscribers: number): query.Table<string, Entry> => {
-  const table = new query.Table<string, Entry>({ onError: () => {} });
+  const table = new query.Table<string, Entry>({
+    name: "documents",
+    onError: () => {},
+  });
   for (let i = 0; i < keyedSubscribers; i++) table.subscribe(() => {}, `key-${i}`);
   return table;
 };

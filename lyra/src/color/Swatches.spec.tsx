@@ -15,12 +15,9 @@ import { describe, expect, it, vi } from "vitest";
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Theming } from "@/theming";
-import { Triggers } from "@/triggers";
 
 const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-  <Triggers.Provider>
-    <Theming.Provider>{children}</Theming.Provider>
-  </Triggers.Provider>
+  <Theming.Provider>{children}</Theming.Provider>
 );
 
 const FREQUENT: Color.ContextState = {

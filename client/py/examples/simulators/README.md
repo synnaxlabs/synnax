@@ -67,7 +67,7 @@ Runs a Modbus TCP server on port 5020 with:
 - Discrete inputs (addresses 0-3): Rotating binary patterns
 - Coils (addresses 0-4): Static digital outputs
 
-### OPCUASim (`examples/opcua/server.py`)
+### OPCUASim (`examples/opcua/sim.py`)
 
 Runs an OPC UA server on port 4841 with:
 
@@ -76,7 +76,7 @@ Runs an OPC UA server on port 4841 with:
 - Array variables (`my_array_0` - `my_array_4`): 5-element float arrays
 - Command variables (`command_0` - `command_2`): Writable floats
 
-### OPCUATLSSim (`examples/opcua/server.py`)
+### OPCUATLSSim (`examples/opcua/sim.py`)
 
 Runs a TLS-encrypted OPC UA server on port 4842 with `Basic256Sha256_SignAndEncrypt`
 security. Exposes the same variables as `OPCUASim`. Self-signed server and client
@@ -88,7 +88,7 @@ Runs the same TLS server as `OPCUATLSSim` on port 4844. Its device uses the Driv
 certificate instead of the generated client certificate files. It trusts no server
 certificate, so the Driver pins the first one it sees.
 
-### OPCUATLSAuthSim (`examples/opcua/server.py`)
+### OPCUATLSAuthSim (`examples/opcua/sim.py`)
 
 Runs a TLS-encrypted OPC UA server on port 4843 with `Basic256Sha256_SignAndEncrypt`
 security and username/password authentication (`testuser` / `testpass`). Exposes the
@@ -133,6 +133,7 @@ if __name__ == "__main__":
 Extend `DeviceSim` for simulators that expose a network protocol endpoint:
 
 ```python
+import synnax as sy
 from examples.simulators.device_sim import DeviceSim
 from synnax import modbus
 
@@ -148,7 +149,7 @@ class MyDeviceSim(DeviceSim):
         ...
 
     @staticmethod
-    def create_device(rack_key: int) -> modbus.Device:
+    def create_device(client: sy.Synnax, rack_key: int) -> modbus.Device:
         return modbus.Device(
             host=MyDeviceSim.host,
             port=MyDeviceSim.port,

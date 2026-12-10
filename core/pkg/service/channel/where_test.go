@@ -36,7 +36,7 @@ type record struct {
 	IsIndex     bool           `json:"is_index"`
 	Index       channel.Key    `json:"index"`
 	Virtual     bool           `json:"virtual"`
-	BuiltIn     bool           `json:"built_in"`
+	Builtin     bool           `json:"builtin"`
 	Expression  string         `json:"expression"`
 }
 
@@ -75,7 +75,7 @@ var _ = Describe("Where", Ordered, func() {
 		chDB = cfg.DB
 		// The built-in records are the channels that Declare adopts by name.
 		for _, r := range v.Records {
-			if !r.BuiltIn {
+			if !r.Builtin {
 				continue
 			}
 			ch := channel.Channel{
@@ -104,9 +104,7 @@ var _ = Describe("Where", Ordered, func() {
 				return byName[ch.Name]
 			})).To(ConsistOf(c.Expected))
 		},
-		lo.Map(v.Cases, func(c vectors.Case[channel.Where], _ int) TableEntry {
-			return Entry(c.Name, c)
-		}),
+		v.Entries(),
 	)
 
 	It("Should return a path error for an invalid regex", func() {

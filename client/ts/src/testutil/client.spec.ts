@@ -7,39 +7,51 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { sleep, TimeSpan } from "@synnaxlabs/x";
+import { Unreachable } from "@synnaxlabs/freighter";
+import { id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { AuthError, type Synnax } from "@/index";
 import {
+  CacheReconciledError,
+  countRequests,
+  createEmptyRole,
+  createProxiedTestClient,
   createRequestHold,
   createTestClient,
+  createTestUser,
+  FAST_RETRY,
   holdRequests,
+  newVirtualChannel,
+  RECONCILE_RETRY,
   rejectRequests,
+  retrievesOf,
+  waitForCacheCurrent,
 } from "@/testutil";
 
 describe("createTestClient", () => {
+  it("should keep the stream denial of a restricted client out of the console", async () => {
+    const owner = createTestClient();
+    const { key: role } = await createEmptyRole(owner);
+    const { username, password } = await createTestUser(owner, { role });
+    const client = createTestClient({ username, password });
+    await expect.poll(() => client.connection.status.details.streamDenied).toBe(true);
+  });
+
   it("should retry a request without writing to the console", async () => {
-    const client = createTestClient();
-    const realFetch = globalThis.fetch;
     let failures = 0;
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(async (input, init) => {
-        if (
-          failures === 0 &&
-          typeof input === "string" &&
-          input.includes("channel/retrieve")
-        ) {
-          failures++;
-          throw new TypeError("fetch failed", {
-            cause: { code: "UND_ERR_SOCKET" },
-          });
-        }
-        return await realFetch(input, init);
-      });
-    onTestFinished(() => fetchSpy.mockRestore());
+    const client = createTestClient({
+      middleware: [
+        async (ctx, next) => {
+          if (failures === 0 && ctx.target.endsWith("/channel/retrieve")) {
+            failures++;
+            throw new Unreachable();
+          }
+          return await next(ctx);
+        },
+      ],
+    });
     const warn = vi.spyOn(console, "warn");
     onTestFinished(() => warn.mockRestore());
     await expect(client.channels.retrieve(["no-such-channel"])).resolves.toEqual([]);
@@ -67,16 +79,21 @@ describe("createTestClient lifetime", () => {
 
 describe("holdRequests", () => {
   it("should send a held request only once released", async () => {
-    const client = createTestClient();
+    const sent: string[] = [];
+    const client = createTestClient({
+      middleware: [
+        async (ctx, next) => {
+          sent.push(ctx.target);
+          return await next(ctx);
+        },
+      ],
+    });
     await client.connect();
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
-    onTestFinished(() => fetchSpy.mockRestore());
+    sent.length = 0;
     const { release } = holdRequests(client, "/channel/retrieve");
     const retrieving = client.channels.retrieve(["no-such-channel"]);
     const reachedCore = () =>
-      fetchSpy.mock.calls.some(
-        ([input]) => typeof input === "string" && input.includes("channel/retrieve"),
-      );
+      sent.some((target) => target.endsWith("/channel/retrieve"));
     await sleep.sleep(TimeSpan.milliseconds(50));
     expect(reachedCore()).toBe(false);
     release();
@@ -113,5 +130,103 @@ describe("rejectRequests", () => {
     onTestFinished(() => spy.mockRestore());
     await expect(client.ranges.retrieve({ searchTerm: "rng" })).rejects.toThrow("boom");
     await expect(client.channels.retrieve(["no-such-channel"])).resolves.toEqual([]);
+  });
+});
+
+describe("countRequests", () => {
+  it(
+    "should return the requests to a target that the client sent during the count",
+    { retry: RECONCILE_RETRY },
+    async () => {
+      const ch = await newVirtualChannel(createTestClient());
+      const client = createTestClient();
+      const count = await countRequests(client);
+      await client.channels.retrieve(ch.key);
+      expect(retrievesOf(count, [ch.key])).toHaveLength(1);
+    },
+  );
+
+  it("should throw when the change stream reconnects during the count", async () => {
+    const ch = await newVirtualChannel(createTestClient());
+    const { proxy, client } = await createProxiedTestClient({
+      retry: FAST_RETRY,
+      onRetry: () => {},
+    });
+    await client.channels.retrieve(ch.key);
+    const count = await countRequests(client);
+    await proxy.sever();
+    await expect.poll(() => client.connection.status.details.streamLive).toBe(false);
+    await proxy.restore();
+    await waitForCacheCurrent(client);
+    // The reconcile after the reconnect fetched the cached channel.
+    expect(() => retrievesOf(count, [ch.key])).toThrow(CacheReconciledError);
+  });
+
+  it(
+    "should count again from a clear once the cache is current",
+    { retry: RECONCILE_RETRY },
+    async () => {
+      const ch = await newVirtualChannel(createTestClient());
+      const { proxy, client } = await createProxiedTestClient({
+        retry: FAST_RETRY,
+        onRetry: () => {},
+      });
+      await client.channels.retrieve(ch.key);
+      const count = await countRequests(client);
+      await proxy.sever();
+      await expect.poll(() => client.connection.status.details.streamLive).toBe(false);
+      await proxy.restore();
+      await count.clear();
+      await client.channels.retrieve(ch.key);
+      expect(retrievesOf(count, [ch.key])).toEqual([]);
+    },
+  );
+
+  it(
+    "should start after the refetch that a reconnect before it started",
+    { retry: RECONCILE_RETRY },
+    async () => {
+      const { proxy, client } = await createProxiedTestClient({
+        retry: FAST_RETRY,
+        onRetry: () => {},
+      });
+      const name = id.create();
+      const list = client.channels.watch({ where: { name: { in: [name] } } });
+      onTestFinished(list.onChange(() => {}));
+      await list.retrieve();
+      await waitForCacheCurrent(client);
+      await proxy.sever();
+      await expect.poll(() => client.connection.status.details.streamLive).toBe(false);
+      await proxy.restore();
+      await waitForCacheCurrent(client);
+      const count = await countRequests(client);
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      const byName = count
+        .to("/channel/retrieve")
+        .filter((req) => (req as { where?: { name?: unknown } }).where?.name != null);
+      expect(byName).toEqual([]);
+    },
+  );
+});
+
+describe("RECONCILE_RETRY", () => {
+  let tries = 0;
+  it(
+    "should run a test again when it throws a CacheReconciledError",
+    {
+      retry: RECONCILE_RETRY,
+    },
+    () => {
+      tries++;
+      if (tries === 1) throw new CacheReconciledError();
+      expect(tries).toEqual(2);
+    },
+  );
+
+  it("should match only the message of a CacheReconciledError", () => {
+    expect(RECONCILE_RETRY.condition.test(new CacheReconciledError().message)).toBe(
+      true,
+    );
+    expect(RECONCILE_RETRY.condition.test("expected 1 to equal 0")).toBe(false);
   });
 });

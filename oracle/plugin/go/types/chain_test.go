@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin"
 	gotypes "github.com/synnaxlabs/oracle/plugin/go/types"
 	"github.com/synnaxlabs/oracle/resolution"
+	. "github.com/synnaxlabs/oracle/testutil"
 	"github.com/synnaxlabs/oracle/versions"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -937,138 +938,6 @@ Log struct {
 	})
 })
 
-// The schemas of the fixture that writePinFixture writes.
-const (
-	pinColorV0 = `
-Color struct {
-	r uint8
-
-	@go marshal
-}
-`
-	pinColorV1 = `
-Color = v0.Color
-
-Band struct {
-	color Color
-
-	@go marshal
-}
-`
-	pinColor = `
-@go output "x/go/color"
-
-Color struct {
-	r uint8
-
-	@go marshal
-}
-
-Band struct {
-	color Color
-
-	@go marshal
-}
-`
-	pinLogV0 = `
-import "schemas/x/versions/color/v0"
-
-Note struct {
-	tint color.Color
-
-	@go marshal
-}
-
-Log struct {
-	key uuid @key
-	note Note
-
-	@go marshal
-}
-`
-	pinLogV1 = `
-import "schemas/x/versions/color/v1"
-
-Note = v0.Note
-
-Log struct {
-	key uuid @key
-	note Note
-	colors color.Color[]
-	bands color.Band[]
-
-	@go marshal
-}
-`
-	pinLogV2 = `
-Note = v0.Note
-
-Log = v1.Log
-`
-	pinLog = `
-import "schemas/x/color"
-
-@go output "core/pkg/service/log"
-
-Note struct {
-	tint color.Color
-
-	@go marshal
-}
-
-Log struct {
-	key uuid @key
-	note Note
-	colors color.Color[]
-	bands color.Band[]
-
-	@go marshal
-}
-`
-)
-
-// writePinFixture writes a log whose v0 declares Note against color v0 and whose v1
-// declares Log against color v1, where color v1 only aliases v0's Color. With frozen
-// set, a log v2 aliases both, freezing v1.
-func writePinFixture(root string, frozen bool) {
-	GinkgoHelper()
-	write := func(rel, content string) {
-		GinkgoHelper()
-		full := filepath.Join(root, rel)
-		Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
-		Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
-	}
-	write("schemas/x/versions/color/v0.oracle", pinColorV0)
-	write("schemas/x/versions/color/v1.oracle", pinColorV1)
-	write("schemas/x/color.oracle", pinColor)
-	write("schemas/synnax/versions/log/v0.oracle", pinLogV0)
-	write("schemas/synnax/versions/log/v1.oracle", pinLogV1)
-	if frozen {
-		write("schemas/synnax/versions/log/v2.oracle", pinLogV2)
-	}
-	write("schemas/synnax/log.oracle", pinLog)
-}
-
-// pinRequest analyzes the fixture writePinFixture writes.
-func pinRequest(frozen bool) *plugin.Request {
-	GinkgoHelper()
-	root := GinkgoT().TempDir()
-	writePinFixture(root, frozen)
-	chains := MustSucceed(versions.Discover(root))
-	loader := analyzer.NewStandardFileLoader(root)
-	table, diag := analyzer.Analyze(
-		[]string{"schemas/x/color", "schemas/synnax/log"},
-		loader,
-		nil,
-	)
-	Expect(diag.Ok()).To(BeTrue(), diag.String())
-	return &plugin.Request{
-		Resolutions: table,
-		RepoRoot:    root,
-		Versions:    versions.NewResolver(chains, loader),
-	}
-}
-
 // generatedFile returns the content resp holds at path.
 func generatedFile(resp *plugin.Response, path string) string {
 	GinkgoHelper()
@@ -1087,7 +956,7 @@ var _ = Describe("Stored references through the importing version file", func() 
 	DescribeTable("Should import the version that log v1 imports",
 		func(frozen bool) {
 			resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).
-				Generate(pinRequest(frozen)))
+				Generate(MustPinRequest(frozen)))
 			v1 := generatedFile(resp, "core/pkg/service/log/versions/v1/types.gen.go")
 			Expect(v1).To(MatchRegexp(`\scolor "[^"]*/color/versions/v1"`))
 			Expect(v1).ToNot(ContainSubstring(`color/versions/v0"`))
@@ -1099,7 +968,7 @@ var _ = Describe("Stored references through the importing version file", func() 
 
 	It("Should import the version that log v0 imports", func() {
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).
-			Generate(pinRequest(false)))
+			Generate(MustPinRequest(false)))
 		v0 := generatedFile(resp, "core/pkg/service/log/versions/v0/types.gen.go")
 		Expect(v0).To(ContainSubstring(`x/go/color/versions/v0"`))
 		Expect(v0).ToNot(ContainSubstring(`color/versions/v1"`))

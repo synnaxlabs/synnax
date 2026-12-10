@@ -34,6 +34,14 @@ export interface CreateUseCreateParams<S extends task.Schemas = task.Schemas> {
   getInitialValues: GetInitialValues<S>;
   /** The make of the devices the task runs on. */
   deviceMake?: string;
+  /**
+   * Lists at most `limit` devices the task can run on, on the given rack if there is
+   * one. Used in place of deviceMake.
+   */
+  retrieveDevices?: (
+    client: Synnax,
+    params: { rack?: rack.Key; limit: number },
+  ) => Promise<Array<{ key: device.Key; configured: boolean }>>;
 }
 
 export interface UseCreateProps {
@@ -47,7 +55,7 @@ export interface UseCreate {
 /**
  * Creates a draft task row of the given type: rack 0 unless a rack or device rack is
  * given, no start command issued. With no device and no config, the task takes the
- * only device of its make, if exactly one exists and it is configured. The write is
+ * only device it can run on, if exactly one exists and it is configured. The write is
  * untyped: a draft holds a work-in-progress config, so the type's config schema is
  * enforced by the form and at deploy, not here.
  * @returns The created task.
@@ -56,17 +64,20 @@ const create = async <S extends task.Schemas = task.Schemas>({
   client,
   getInitialValues,
   deviceMake,
+  retrieveDevices,
   deviceKey,
   deviceKeys,
   rackKey,
   config,
 }: CreateParams &
   CreateUseCreateParams<S> & { client: Synnax }): Promise<task.Task> => {
-  if (deviceKey == null && deviceKeys == null && config == null && deviceMake != null) {
-    const devices = await client.devices.retrieve({
-      make: deviceMake,
-      limit: 2,
-    });
+  const retrieve: CreateUseCreateParams["retrieveDevices"] =
+    retrieveDevices ??
+    (deviceMake == null
+      ? undefined
+      : async (c, { limit }) => await c.devices.retrieve({ make: deviceMake, limit }));
+  if (deviceKey == null && deviceKeys == null && config == null && retrieve != null) {
+    const devices = await retrieve(client, { rack: rackKey, limit: 2 });
     // Picking a device in the form opens its configure dialog; a preset one skips it.
     if (devices.length === 1 && devices[0].configured) deviceKey = devices[0].key;
   }
@@ -92,6 +103,7 @@ const create = async <S extends task.Schemas = task.Schemas>({
 export const createUseCreate = <S extends task.Schemas = task.Schemas>({
   getInitialValues,
   deviceMake,
+  retrieveDevices,
 }: CreateUseCreateParams<S>): UseCreate => {
   const useCreate: UseCreate = ({ tabKey }: UseCreateProps = {}) => {
     const client = PSynnax.use();
@@ -104,6 +116,7 @@ export const createUseCreate = <S extends task.Schemas = task.Schemas>({
           client,
           getInitialValues,
           deviceMake,
+          retrieveDevices,
           deviceKey,
           deviceKeys,
           rackKey,

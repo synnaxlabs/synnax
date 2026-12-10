@@ -78,16 +78,16 @@ class OPCUADriverResponsiveness(OPCUAReadTaskCase):
         return _create_read_channels(client, "concurrent_ss_0")
 
     def setup(self) -> None:
-        super().setup()
         self.extra_tasks: list[sy.opcua.ReadTask] = []
         self.frozen_pid: int | None = None
         self.modbus_task: sy.modbus.ReadTask | None = None
-        device = self.client.devices.retrieve(name=self.device_name)
+        super().setup()
+        server = self.client.opcua.servers.retrieve(name=self.device_name)
         for i in range(1, self.NUM_TASKS):
             channels = _create_read_channels(self.client, f"concurrent_ss_{i}")
             task = sy.opcua.ReadTask(
                 name=f"OPCUA Driver Responsiveness {i}",
-                device=device.key,
+                device=server.key,
                 sample_rate=self.SAMPLE_RATE,
                 stream_rate=self.STREAM_RATE,
                 channels=channels,
@@ -98,11 +98,11 @@ class OPCUADriverResponsiveness(OPCUAReadTaskCase):
         self._setup_modbus_probe()
 
     def _setup_modbus_probe(self) -> None:
-        modbus_device = self.client.devices.retrieve(name=ModbusSim.device_name)
+        modbus_server = self.client.modbus.servers.retrieve(name=ModbusSim.device_name)
         channels = ModbusReadInputRegister.create_channels(self.client)
         self.modbus_task = modbus.ReadTask(
             name="Driver Responsiveness Modbus Probe",
-            device=modbus_device.key,
+            device=modbus_server.key,
             sample_rate=self.SAMPLE_RATE,
             stream_rate=self.STREAM_RATE,
             channels=channels,

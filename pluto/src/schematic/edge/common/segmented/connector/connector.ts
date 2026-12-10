@@ -81,8 +81,7 @@ export const prepareNode = ({
   targetOrientation,
   targetBox,
 }: PrepareNodeProps): Segment | undefined => {
-  // This is the case where the final connection line will not overlap with the node,
-  // so we don't need to create an extra segment.
+  // A final line that does not overlap the node needs no extra segment.
   if (!needToGoAround({ sourcePos, sourceOrientation, targetPos })) return;
 
   const sourceDirection = direction.construct(sourceOrientation);
@@ -95,11 +94,9 @@ export const prepareNode = ({
 
   const nodeEdge = box.loc(sourceBox, orientationToTravelIn);
 
-  // If they are pointing in opposite directions, we need to check if we need to
-  // go completely around the node if there isn't enough space for a connector
-  // between the two nodes.
+  // Opposite orientations go around the node when no connector fits between the two
+  // nodes.
   if (location.swap(sourceOrientation) === targetOrientation) {
-    // In this case we do need to go around the node.
     const targetNodeEdge = box.loc(targetBox, location.swap(orientationToTravelIn));
     if (Math.abs(nodeEdge - targetNodeEdge) < STUMP_LENGTH)
       orientationToTravelIn = location.swap(orientationToTravelIn);
@@ -198,8 +195,6 @@ export const compressSegments = (segments: Segment[]): Segment[] =>
 const removeShortSegments = (segments: Segment[]): Segment[] => {
   const next: Segment[] = [...segments];
   const ok = segments.findIndex((seg, i) => {
-    // If it's below the compression threshold and the user is making it smaller,
-    // then we compress.
     const mag = Math.abs(seg.length);
     if (mag < COMPRESSION_THRESHOLD) {
       if (i === 0 || i === segments.length - 1) return false;
@@ -376,8 +371,7 @@ const internalNewConnector = ({
   }
 
   const addTargetSegments = (): void => {
-    // We need to swap the orientations of the target stumps so that
-    // they create the correct path when traversing the segments.
+    // Swap the orientations of the target stumps so that the segments trace the path.
     if (extraTargetSeg != null) {
       extraTargetSeg.length *= -1;
       segments.push(extraTargetSeg);
@@ -386,36 +380,26 @@ const internalNewConnector = ({
     segments.push(targetStump);
   };
 
-  // Here is where we draw the final connection line.
-  // In this case we split the delta in half and draw three lines.
+  // Facing stumps split the delta in half and draw three lines.
   if (location.swap(sourceStumpOrientation) === target.orientation) {
     const dir = direction.construct(sourceStumpOrientation);
-    // push three segments on
-    // first segment is in same direction as source stump orientation and half way to
-    // the target stump tip
     const dist = (targetStumpTip[dir] - sourceStumpTip[dir]) / 2;
     segments.push({ direction: dir, length: dist });
     const swappedDir = direction.swap(dir);
-    // second segment is in the swapped direction of the source stump orientation and
-    // the distance between the source stump tip and the target stump tip
     segments.push({
       direction: swappedDir,
       length: targetStumpTip[swappedDir] - sourceStumpTip[swappedDir],
     });
-    // third segment is in the same direction as the source stump orientation and the
-    // remaining distance to the target stump tip
     segments.push({ direction: dir, length: dist });
     addTargetSegments();
     return segments;
   }
 
-  // In this case we draw two lines.
-  // Check the delta in the direction of the source stump
+  // All other stumps draw two lines.
   const delta =
     targetStumpTip[sourceStump.direction] - sourceStumpTip[sourceStump.direction];
   let swapped = direction.swap(sourceStump.direction);
   const swappedDelta = sourceStumpTip[swapped] - targetStumpTip[swapped];
-  // Check if the delta is in the same direction as the source stump
   let firstSeg: Segment;
   if (
     orientationFromLength(sourceStump.direction, delta) === sourceStumpOrientation &&
@@ -462,14 +446,14 @@ const internalDragSegment = ({
   const dir = direction.swap(seg.direction);
   const orientation = segmentOrientation(seg);
 
-  // If we're dragging on a stump, we need to add two new segments.
+  // A drag on a stump adds two segments.
   if (index === 0) {
     next.unshift({ direction: dir, length: magnitude });
     const stumpLength = setOrientationOnLength(orientation, STUMP_LENGTH);
     next.unshift({ direction: seg.direction, length: stumpLength });
     index += 2;
-    // Since we added a new stump in the same direction as the old one, we need to
-    // subtract the stump length from the segment.
+    // The new stump runs in the direction of the old one, so subtract its length from
+    // the segment.
     next[index] = { ...next[index], length: next[index].length - stumpLength };
   } else if (next[index - 1].direction === seg.direction) {
     // A collinear neighbor cannot absorb the drag, so a new segment joins the two.
@@ -481,7 +465,7 @@ const internalDragSegment = ({
       length: next[index - 1].length + magnitude,
     };
 
-  // If we're dragging on the target stump, we need to add two new segments.
+  // A drag on the target stump adds two segments.
   if (index === next.length - 1) {
     next.push({ direction: dir, length: -magnitude });
     const stumpLength = setOrientationOnLength(orientation, STUMP_LENGTH);
@@ -664,8 +648,8 @@ const moveNodeInDirection = (
   reverse: boolean,
 ): Segment[] => {
   const swappedDirection = direction.swap(dir);
-  // We'd always like to adjust the stump closest to the node if possible, but only
-  // if compressing it won't make it too small OR cause it to reverse its orientation.
+  // Adjust the stump closest to the node, unless compressing it makes it too small or
+  // reverses its orientation.
   const stumpIdx = reverse ? segments.length - 1 : 0;
   const stump = segments[stumpIdx];
   if (canAdjustStump(dir, stump, delta)) {
@@ -693,7 +677,6 @@ const moveNodeInDirection = (
       };
       return segments;
     }
-    // If the stump is in the right direction and its larger than the opposite stump
     if (stump.direction === dir && Math.abs(stump.length) > oppositeStump.length)
       segments[stumpIdx] = { ...stump, length: stump.length - delta[dir] };
     else
@@ -703,8 +686,7 @@ const moveNodeInDirection = (
       };
     return segments;
   }
-  // This means that there is only one segment in the 'swappedDirection' direction in
-  // the whole connector, so we split it in half and add a new segment.
+  // The connector holds one segment in swappedDirection, so split it in half.
   if (idxToAdjust === -1)
     if (segments.length === 1) {
       if (segments[0].direction === dir)

@@ -37,38 +37,39 @@ import { stringValue } from "@/vis/stringValue/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
 import { value } from "@/vis/value/aether";
 
-export const render = (): void => {
-  const REGISTRY: aether.ComponentRegistry = {
-    ...alamos.REGISTRY,
-    ...button.REGISTRY,
-    ...canvas.REGISTRY,
-    ...control.REGISTRY,
-    ...diagram.REGISTRY,
-    ...eraser.REGISTRY,
-    ...input.REGISTRY,
-    ...latestSample.REGISTRY,
-    ...line.REGISTRY,
-    ...lineplot.REGISTRY,
-    ...range.REGISTRY,
-    ...scale.REGISTRY,
-    ...color.REGISTRY,
-    ...setpoint.REGISTRY,
-    ...staleness.REGISTRY,
-    ...stateIndicator.REGISTRY,
-    ...status.REGISTRY,
-    ...stringValue.REGISTRY,
-    ...symbolNode.REGISTRY,
-    ...synnax.REGISTRY,
-    ...telem.createRegistry((client) => new LogFactory(client)),
-    ...theming.REGISTRY,
-    ...value.REGISTRY,
-    ...log.REGISTRY,
-    ...table.REGISTRY,
-    ...gauge.REGISTRY,
-  };
+/** @returns the registry of every component that the worker can build. */
+export const createRegistry = (): aether.ComponentRegistry => ({
+  ...alamos.REGISTRY,
+  ...button.REGISTRY,
+  ...canvas.REGISTRY,
+  ...control.REGISTRY,
+  ...diagram.REGISTRY,
+  ...eraser.REGISTRY,
+  ...input.REGISTRY,
+  ...latestSample.REGISTRY,
+  ...line.REGISTRY,
+  ...lineplot.REGISTRY,
+  ...range.REGISTRY,
+  ...scale.REGISTRY,
+  ...color.REGISTRY,
+  ...setpoint.REGISTRY,
+  ...staleness.REGISTRY,
+  ...stateIndicator.REGISTRY,
+  ...status.REGISTRY,
+  ...stringValue.REGISTRY,
+  ...symbolNode.REGISTRY,
+  ...synnax.REGISTRY,
+  ...telem.createRegistry((client) => new LogFactory(client)),
+  ...theming.REGISTRY,
+  ...value.REGISTRY,
+  ...log.REGISTRY,
+  ...table.REGISTRY,
+  ...gauge.REGISTRY,
+});
 
+export const render = (): void => {
   aether.render({
-    registry: REGISTRY,
+    registry: createRegistry(),
     instrumentation: new Instrumentation({
       logger: new Logger({ filters: [logThresholdFilter("info")] }),
     }),

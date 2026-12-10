@@ -63,6 +63,7 @@ export const createTab = (explorers: Explorers): Panel.Tab => {
     return <Glyph {...props} />;
   };
   return {
+    title: "View",
     Content,
     Name,
     Icon: TabIcon,

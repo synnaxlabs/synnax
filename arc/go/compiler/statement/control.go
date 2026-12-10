@@ -23,7 +23,7 @@ import (
 func compileIfStatement(
 	ctx context.Context[parser.IIfStatementContext],
 ) (diverged bool, err error) {
-	if _, err = expression.Compile(ctx.Child(ctx.AST.Expression())); err != nil {
+	if err = compileCondition(ctx.Child(ctx.AST.Expression())); err != nil {
 		return false, errors.Wrap(err, "failed to compile if condition")
 	}
 
@@ -36,7 +36,6 @@ func compileIfStatement(
 		return compileIfElse(ctx, hasElseClause, hasElseIf)
 	}
 
-	// Simple if without else
 	ctx.Writer.WriteIf(wasm.BlockTypeEmpty)
 	innerCtx := ctx.EnterBlock()
 	if _, err = CompileBlock(innerCtx.Child(ctx.AST.Block())); err != nil {
@@ -53,13 +52,11 @@ func compileIfElse(
 	ctx.Writer.WriteIf(wasm.BlockTypeEmpty)
 	innerCtx := ctx.EnterBlock()
 
-	// Compile the main if block
 	ifDiverged, err := CompileBlock(innerCtx.Child(ctx.AST.Block()))
 	if err != nil {
 		return false, errors.Wrap(err, "failed to compile if block")
 	}
 
-	// Track whether all branches diverge (starts with if branch)
 	allBranchesDiverge := ifDiverged
 
 	elseIfCtx, elseIfsDiverge, err := compileElseIfClauses(ctx, innerCtx)
@@ -68,7 +65,6 @@ func compileIfElse(
 	}
 	allBranchesDiverge = allBranchesDiverge && elseIfsDiverge
 
-	// Compile the final else clause
 	if hasElseClause {
 		ctx.Writer.WriteElse()
 		elseDiverged, err := CompileBlock(
@@ -79,19 +75,16 @@ func compileIfElse(
 		}
 		allBranchesDiverge = allBranchesDiverge && elseDiverged
 	} else if hasElseIf {
-		// If we only have else-if without final else, not all paths are covered
+		// With no final else, a path skips every branch.
 		ctx.Writer.WriteElse()
 		allBranchesDiverge = false
 	}
 
-	// Close all nested if blocks
 	for range ctx.AST.AllElseIfClause() {
 		ctx.Writer.WriteEnd()
 	}
 	ctx.Writer.WriteEnd()
 
-	// Only add unreachable if we have a complete else clause and all branches
-	// diverged
 	if hasElseClause && allBranchesDiverge {
 		ctx.Writer.WriteUnreachable()
 		return true, nil
@@ -114,11 +107,8 @@ func compileReturnStatement(ctx context.Context[parser.IReturnStatementContext])
 	if err != nil {
 		return errors.New("return statement not in function")
 	}
-	var returnType types.Type
-	if enclosingScope.Kind == symbol.KindFunction {
-		returnParam, _ := enclosingScope.Type.Outputs.Get(ir.DefaultOutputParam)
-		returnType = returnParam.Type
-	}
+	returnParam, _ := enclosingScope.Type.Outputs.Get(ir.DefaultOutputParam)
+	returnType := returnParam.Type
 	if !types.Equal(returnType, exprType) {
 		return expression.EmitCast(ctx, exprType, returnType)
 	}
@@ -130,8 +120,7 @@ func compileExpressionStatement(ctx context.Context[parser.IExpressionContext]) 
 	if err != nil {
 		return err
 	}
-	// Drop the result if the expression produced a value (statement-level expressions
-	// discard results)
+	// A statement discards the value of its expression.
 	if exprType.IsValid() {
 		ctx.Writer.WriteOpcode(wasm.OpDrop)
 	}
@@ -149,7 +138,7 @@ func compileElseIfClauses(
 	elseIfCtx := innerCtx
 	for i, elseIfClause := range ctx.AST.AllElseIfClause() {
 		ctx.Writer.WriteElse()
-		_, err := expression.Compile(elseIfCtx.Child(elseIfClause.Expression()))
+		err := compileCondition(elseIfCtx.Child(elseIfClause.Expression()))
 		if err != nil {
 			return context.Context[parser.IIfStatementContext]{}, false, errors.Wrapf(
 				err,
@@ -170,4 +159,26 @@ func compileElseIfClauses(
 		allDiverge = allDiverge && elseIfDiverged
 	}
 	return elseIfCtx, allDiverge, nil
+}
+
+// compileCondition compiles a condition and leaves an i32 that is nonzero when the
+// condition is true. A number is true when it is not 0.
+func compileCondition(ctx context.Context[parser.IExpressionContext]) error {
+	t, err := expression.Compile(ctx)
+	if err != nil {
+		return err
+	}
+	switch wasm.ConvertType(t) {
+	case wasm.I64:
+		ctx.Writer.WriteI64Const(0)
+		ctx.Writer.WriteOpcode(wasm.OpI64Ne)
+	case wasm.F32:
+		ctx.Writer.WriteF32Const(0)
+		ctx.Writer.WriteOpcode(wasm.OpF32Ne)
+	case wasm.F64:
+		ctx.Writer.WriteF64Const(0)
+		ctx.Writer.WriteOpcode(wasm.OpF64Ne)
+	case wasm.I32:
+	}
+	return nil
 }

@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vite
 
 import { Core } from "@/platform/core";
 import { renderCoreUI } from "@/platform/core/testutil";
+import { Link } from "@/platform/link";
 import { createCore, createCoreState } from "@/session/core/testutil";
 
 const CORE = createCore("Alpha", { clusterKey: "cluster-9" });
@@ -40,8 +41,6 @@ describe("CopyLinkToolbarButton", () => {
       fireEvent.click(button);
     });
     expect(writeText).toHaveBeenCalledTimes(1);
-    expect(writeText.mock.calls[0][0]).toBe(
-      "synnax://cluster/cluster-9/range/range-key",
-    );
+    expect(writeText.mock.calls[0][0]).toBe(Link.create("cluster-9", id));
   });
 });

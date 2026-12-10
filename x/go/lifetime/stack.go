@@ -26,7 +26,7 @@ import (
 // the lifetimes as one context tree: it passes each Go the context that the previous Go
 // returned. Stop ends the lifetimes from the newest to the oldest.
 //
-// Call Go and Stop from one goroutine. Failed is safe for concurrent use.
+// Call Go and Stop from one goroutine. Failed and Await are safe for concurrent use.
 type Stack struct {
 	layers []*layer
 	failed chan struct{}
@@ -76,6 +76,21 @@ func (s *Stack) Go(
 // Failed returns a channel that closes when a run returns an error. A caller selects on
 // it to start shutdown, then calls Stop to get the error.
 func (s *Stack) Failed() <-chan struct{} { return s.failed }
+
+// Await returns true once each channel in ready closes. It returns false when ctx ends
+// or Failed closes first.
+func (s *Stack) Await(ctx context.Context, ready ...<-chan struct{}) bool {
+	for _, r := range ready {
+		select {
+		case <-r:
+		case <-ctx.Done():
+			return false
+		case <-s.failed:
+			return false
+		}
+	}
+	return true
+}
 
 // Stop ends the newest lifetime, waits for its run to return, and waits for its closer
 // to return. It then does the same for each older one. It returns the errors of the

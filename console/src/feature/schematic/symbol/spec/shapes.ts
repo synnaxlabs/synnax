@@ -43,9 +43,9 @@ const TOOL_WORDS = [
 ];
 const TOOL_ID = new RegExp(`^(${TOOL_WORDS.join("|")})([-_ ]?\\d+)?_?$`, "i");
 
-// fileName returns the name the file gives a shape: its data-name, a meaningful id, its
+// filename returns the name the file gives a shape: its data-name, a meaningful id, its
 // title, or the content of a text.
-const fileName = (shape: Element): string | undefined => {
+const filename = (shape: Element): string | undefined => {
   const named = shape.getAttribute(NAME_ATTRIBUTE)?.trim();
   if (named != null && named !== "") return named;
   const { id } = shape;
@@ -94,7 +94,7 @@ export const shapesOf = (root: Element, selectors: string[]): Shape[] => {
       const shape = root.querySelector(selector);
       if (shape == null) return [];
       const name =
-        fileName(shape) ??
+        filename(shape) ??
         `${isKind(shape.localName) ? KINDS[shape.localName] : "Shape"} ${numberOf(shape)}`;
       const count = Schematic.Node.Region.graphics(root, [selector]).length;
       return [{ el: shape, shape: { selector, kind: shape.localName, name, count } }];

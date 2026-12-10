@@ -30,7 +30,7 @@
 //   - Type variables with optional constraints (numeric, integer, float)
 //
 // Function Types:
-//   - Functions with named inputs, outputs, and configuration parameters
+//   - Functions with named inputs and outputs
 //
 // # Usage
 //
@@ -44,7 +44,7 @@
 //
 //	pressureType := types.Type{Kind: types.KindF64, Unit: &types.Unit{
 //		Dimensions: types.DimPressure,
-//		Scale:      6894.76,
+//		Scale:      0.45359237 * 9.80665 / (0.0254 * 0.0254),
 //		Name:       "psi",
 //	}}
 //
@@ -269,8 +269,10 @@ func FromTelem(t telem.DataType) Type {
 	case telem.TimestampT:
 		return TimeStamp()
 	case telem.BytesT:
+		fallthrough
+	default:
+		return Type{Kind: KindInvalid}
 	}
-	return Type{Kind: KindInvalid}
 }
 
 // Zero returns the value a Param carries for the zero of t: 0 for numeric kinds,
@@ -305,6 +307,7 @@ func Zero(t Type) any {
 		KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant,
 		KindFunction, KindSequence, KindStage, KindVarRef:
 		return nil
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
-	panic("unknown type kind " + t.Kind.String())
 }

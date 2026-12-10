@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { icd } from "@synnaxlabs/client";
-import { DataType, uuid } from "@synnaxlabs/x";
+import { uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { ICD } from "@/platform/icd";
@@ -29,8 +29,6 @@ const binaryField = icd.binaryFieldZ.parse({
   kind: "unsigned",
   bitLength: 16,
 });
-
-const timestamp = jsonFieldOf({ type: "timestamp", timeFormat: "unix_ms" });
 
 const level = icd.jsonFieldZ.parse({
   key: uuid.create(),
@@ -130,78 +128,6 @@ describe("ICD", () => {
   describe("isIndexable", () => {
     it("should report that a read cannot index on no field", () => {
       expect(ICD.isIndexable(undefined)).toBe(false);
-    });
-  });
-
-  describe("suit", () => {
-    it.each([
-      [
-        "keep a data type that the field converts to",
-        DataType.FLOAT64.toString(),
-        true,
-      ],
-      [
-        "drop a data type that the field cannot convert to",
-        DataType.INT64.toString(),
-        false,
-      ],
-    ] as const)("should %s", (_, dataType, kept) => {
-      const binding = { field: level.key, channel: 7, dataType };
-      const suited = ICD.suit({ message: uuid.create(), bindings: [binding] }, [level]);
-      expect(suited.bindings).toEqual([
-        kept ? binding : { field: level.key, channel: 7 },
-      ]);
-    });
-
-    it("should keep a binding with no data type", () => {
-      const binding = { field: level.key, channel: 7 };
-      const suited = ICD.suit({ message: uuid.create(), bindings: [binding] }, [level]);
-      expect(suited.bindings).toEqual([binding]);
-    });
-
-    const message = uuid.create();
-
-    it("should drop the binding of a field that the message no longer holds", () => {
-      const read = {
-        message,
-        bindings: [
-          { field: textField.key, channel: 1 },
-          { field: uuid.create(), channel: 2 },
-        ],
-      };
-      expect(ICD.suit(read, [textField]).bindings).toEqual([read.bindings[0]]);
-    });
-
-    it("should clear a data type that the field of a binding cannot read into", () => {
-      const read = {
-        message,
-        bindings: [
-          { field: textField.key, channel: 1, dataType: "int64" },
-          { field: binaryField.key, channel: 2, dataType: "int16" },
-        ],
-      };
-      expect(ICD.suit(read, [textField, binaryField]).bindings).toEqual([
-        { field: textField.key, channel: 1 },
-        { field: binaryField.key, channel: 2 },
-      ]);
-    });
-
-    it("should drop an index on a field that is not a timestamp", () => {
-      const read = {
-        message,
-        index: textField.key,
-        bindings: [{ field: textField.key, channel: 1 }],
-      };
-      expect(ICD.suit(read, [textField])).toEqual({ message, bindings: [] });
-    });
-
-    it("should keep an index on a JSON timestamp field", () => {
-      const read = {
-        message,
-        index: timestamp.key,
-        bindings: [{ field: timestamp.key, channel: 1 }],
-      };
-      expect(ICD.suit(read, [timestamp])).toEqual(read);
     });
   });
 });

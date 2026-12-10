@@ -11,6 +11,7 @@ import "schemas/synnax/certificate"
 
 @cpp output "client/cpp/tls"
 @go output  "core/pkg/service/tls"
+@pb
 @py output  "client/py/synnax/tls"
 @ts output  "client/ts/src/tls"
 

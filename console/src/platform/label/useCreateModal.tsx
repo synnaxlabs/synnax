@@ -13,11 +13,11 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Label, Synnax } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 export interface CreateModalParams {
   /** The name the new label starts with. */
@@ -54,8 +54,8 @@ const Create = ({
             status={status.keepVariants(variant, "loading")}
             disabled={client == null}
             onClick={() => save()}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
           >
             Create
           </Button.Button>

@@ -31,7 +31,7 @@ namespace x::defer {
  * }
  * ```
  *
- * Keep in mind that this function CANNOT be used to modify return values.
+ * It cannot modify return values.
  */
 class defer {
     std::function<void()> fn;

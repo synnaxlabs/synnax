@@ -49,6 +49,13 @@ Then a read task can use it to turn each message into samples on channels.
 
 Each edit saves at once. There is no save button.
 
+To start a message from one that is like it, right-click the message in the list and
+select **Duplicate**. The copy has the same format and fields, and a name such as
+"Engine copy". It also selects the same payloads. When the message has an identifier, a
+prefix, or a match rule, both messages show a problem until you change it on the copy,
+as a task cannot read both from one source. The copy is a new message, so no task reads
+it until you add it to the task.
+
   </Fragment>
 
   <Fragment slot="python">

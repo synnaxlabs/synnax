@@ -7,9 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import override
-
-from synnax import device, icd, task
+from synnax import task
+from synnax.kafka import cluster
 from synnax.kafka.types_gen import (
     ReadConfig,
     ReadTopic,
@@ -25,7 +24,7 @@ class ReadTask(
     """A read task that consumes topics of a Kafka cluster and writes the fields of
     the ICD messages in their records to Synnax channels.
 
-    :param device: The key of the cluster device to consume from.
+    :param device: The key of the cluster to consume from.
     :param name: A human-readable name for the task.
     :param data_saving_disabled: Whether to only stream data for real-time consumption
         instead of saving it permanently within Synnax.
@@ -43,7 +42,7 @@ class ReadTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: device.Key = "",
+        device: cluster.Key | None = None,
         name: str = "",
         data_saving_disabled: bool = False,
         auto_start: bool = False,
@@ -72,7 +71,7 @@ class WriteTask(
     """A write task that sends a record to a Kafka topic each time a value is written
     to a command channel of a target.
 
-    :param device: The key of the cluster device to produce to.
+    :param device: The key of the cluster to produce to.
     :param name: A human-readable name for the task.
     :param auto_start: Whether to start the task automatically.
     :param targets: The topics and ICD messages to produce.
@@ -85,7 +84,7 @@ class WriteTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: device.Key = "",
+        device: cluster.Key | None = None,
         name: str = "",
         auto_start: bool = False,
         targets: list[WriteTarget] | None = None,
@@ -100,26 +99,3 @@ class WriteTask(
             auto_start=auto_start,
             targets=targets if targets is not None else [],
         )
-
-    @override
-    def update_device_properties(self, device_client: device.Client) -> device.Device:
-        """Sync the command channel of each field of each enabled target to device
-        properties, keyed by "topic#record_key#field", so each task on the device that
-        sends to the same topic and record key shares the channel."""
-        dev = device_client.retrieve(key=self.config.device)
-        props = dict(dev.properties)
-        write = device.ensure_object(props, "write")
-        for t in self.config.targets:
-            if t.disabled:
-                continue
-            for binding in t.message.bindings:
-                if (
-                    isinstance(binding, icd.ChannelWriteBinding)
-                    and binding.channel != 0
-                ):
-                    write[f"{t.topic}#{t.record_key}#{binding.field}"] = binding.channel
-        dev.properties = props
-        device_client.dispatch(
-            dev.key, device.set(device.SetPayload(path=["properties"], value=props))
-        )
-        return dev

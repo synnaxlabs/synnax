@@ -23,6 +23,6 @@
     }
   ],
   "data_saving_disabled": false,
-  "device": "fixture-labjack-v0-device",
+  "device": "92266dbb-c8d5-5223-be71-0b9e275c080a",
   "state_rate": 12.5
 }

@@ -299,12 +299,8 @@ func leafPrimitive(typ resolution.Type, table *resolution.Table) (string, bool, 
 // ResolveGoSliceElemType renders the Go type of a slice element ref, through alias
 // chains. Handles nested arrays (e.g., [][]string).
 //
-// Distinct types are NOT unwrapped past their declared name: a distinct
-// channel.Key over uint32 resolves as "channel.Key", because `make([]X, n)`
-// must be assignable to the field's slice type and the field uses the distinct
-// name. The one exception is when a distinct type wraps an Array directly
-// (e.g., `type Tags = string[]` distinct), where we still recurse into the
-// element so nested arrays decode correctly.
+// A distinct type keeps its declared name, even over an array: `make([]X, n)` must be
+// assignable to the field's slice type, and the field uses the distinct name.
 func ResolveGoSliceElemType(
 	ref resolution.TypeRef, table *resolution.Table,
 	goTypeNameFn func(resolution.Type) (string, error),
@@ -316,7 +312,8 @@ func ResolveGoSliceElemType(
 		if ok {
 			target, isWrapper = wrappedTypeRef(resolved, ref)
 		}
-		if !isWrapper {
+		_, isDistinct := resolved.Form.(resolution.DistinctForm)
+		if !isWrapper || isDistinct {
 			return GoTypeRefName(ref, table, goTypeNameFn)
 		}
 		if target.Name == "Array" && len(target.TypeArgs) > 0 {
@@ -329,9 +326,6 @@ func ResolveGoSliceElemType(
 				return "", err
 			}
 			return "[]" + inner, nil
-		}
-		if _, isDistinct := resolved.Form.(resolution.DistinctForm); isDistinct {
-			return GoTypeRefName(ref, table, goTypeNameFn)
 		}
 		ref = target
 	}

@@ -21,6 +21,7 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/common/scan_task.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/task/task.h"
 
 namespace driver::common {
@@ -143,7 +144,10 @@ TEST(TestScanTask, testWritesDeviceHierarchyOnce) {
 
     ScanTask scan_task(
         std::move(scanner),
-        std::make_shared<task::MockContext>(client),
+        std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        ),
         task,
         x::breaker::Config{},
         cfg,
@@ -193,7 +197,10 @@ TEST(TestScanTask, testSendsTheStatusOfANewDevice) {
     cfg.rate = x::telem::HERTZ * 100;
     ScanTask scan_task(
         std::make_unique<FixedScanner>(std::vector{dev}),
-        std::make_shared<task::MockContext>(client),
+        std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        ),
         task,
         x::breaker::Config{},
         cfg,
@@ -220,7 +227,10 @@ std::unique_ptr<ScanTask> new_scan_task(
     cfg.rate = x::telem::HERTZ * 100;
     return std::make_unique<ScanTask>(
         std::make_unique<FixedScanner>(std::move(devices)),
-        std::make_shared<task::MockContext>(client),
+        std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        ),
         task,
         x::breaker::Config{},
         cfg,

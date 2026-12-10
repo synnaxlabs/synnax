@@ -9,7 +9,7 @@
 
 import "@/feature/channel/tree.css";
 
-import { channel, isCalculated, query, status, type Synnax } from "@synnaxlabs/client";
+import { channel, query, status, type Synnax } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -18,33 +18,19 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import {
-  Access,
-  Channel as PChannel,
-  Schematic as PSchematic,
-} from "@synnaxlabs/pluto";
-import { id } from "@synnaxlabs/x";
+import { Access, Channel as PChannel, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { ContextMenu } from "@/feature/channel/ContextMenu";
 import { Open } from "@/feature/channel/open";
 import { Channel } from "@/platform/channel";
-import { ContextMenu } from "@/platform/context-menu";
-import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Group } from "@/platform/group";
-import { Link } from "@/platform/link";
 import { Tree } from "@/platform/tree";
 
-const haulItems: Tree.HaulItems = ({ name, id: { key } }, client) => {
-  const ch = client.channels.watch(Number(key)).getCached();
-  if (!query.isLive(ch) || !ch.builtIn) return [PChannel.createHaulItem(Number(key))];
-  return [
-    PSchematic.createHaulItem({
-      key: id.create(),
-      config: { variant: "value", label: { label: name }, channel: Number(key) },
-    }),
-  ];
-};
+const haulItems: Tree.HaulItems = ({ id: { key } }) => [
+  PChannel.createHaulItem(Number(key)),
+];
 
 const FACTS = ["Channel"];
 
@@ -63,94 +49,34 @@ const haulPreview: Tree.HaulPreview = ({ resource, client, count }) => {
   return <PChannel.HaulPreview channel={ch.payload} index={index} count={count} />;
 };
 
-const useDelete = Tree.createUseDelete({
-  type: "Channel",
-  useUpdate: PChannel.useDelete,
-  convertKey: Number,
-});
+const toResource = (ch: channel.Channel): Tree.Resource =>
+  Tree.toResource("channel")(ch.payload);
 
-const useRename = Tree.createUseRename({
+const useRenameChannel = Tree.createUseRename({
   useUpdate: PChannel.useRename,
   resourceID: channel.resourceID,
   convertKey: Number,
 });
 
-const useEditCalculated = () => {
-  const open = Channel.useCalculatedModal();
-  return ({ selection: { ids }, state: { getResource } }: Tree.ContextMenuProps) => {
-    if (ids.length !== 1) return;
-    const resource = getResource(ids[0]);
-    open({ channelKey: Number(resource.id.key) });
+// A built-in channel keeps its name, so Cmd+E in the tree leaves it alone.
+const useRename = () => {
+  const rename = useRenameChannel();
+  const client = PSynnax.use();
+  return (resource: Tree.Resource) => {
+    const ch = client?.channels.watch(Number(resource.id.key)).getCached();
+    if (query.isLive(ch) && ch.builtin) return;
+    rename(resource);
   };
 };
 
-const retrieve: Tree.Retrieve = async (c, key) =>
-  (await c.channels.retrieve(Number(key))).payload;
-
 const TreeContextMenu: Tree.ContextMenu = (props) => {
-  const {
-    selection: { ids, rootID, parentID },
-    state,
-  } = props;
-  const groupFromSelection = Group.useCreateFromSelection();
-  const resources = Tree.useResources(state, ids);
-  const channelKeys = ids.map((r) => Number(r.key));
-  const channels = PChannel.useMultiple({ where: { key: { in: channelKeys } } });
-  const first = resources[0];
-  const handleDelete = useDelete(props);
-
-  const hasUpdatePermission = Access.useUpdateGranted(
-    ids.map((id) => channel.resourceID(Number(id.key))),
-  );
-  const hasDeletePermission = Access.useDeleteGranted(
-    ids.map((id) => channel.resourceID(Number(id.key))),
-  );
-  const handleRename = useRename(props);
-
-  const handleLink = Core.useCopyLinkToClipboard();
-  const openCalculated = useEditCalculated();
-  const singleResource = resources.length === 1;
-  const firstChannel = channels.find(({ key }) => key === channelKeys[0]);
-  const isCalc =
-    singleResource && firstChannel != null && isCalculated(firstChannel.payload);
-  const renamable = firstChannel?.builtIn !== true;
-
+  const rename = useRename();
   return (
-    <ContextMenu.Menu>
-      {isCalc && hasUpdatePermission && (
-        <Menu.Item itemKey="openCalculated" onClick={() => openCalculated(props)}>
-          <Icon.Edit />
-          Edit calculation
-        </Menu.Item>
-      )}
-      <Menu.Divider />
-      {singleResource && hasUpdatePermission && renamable && (
-        <ContextMenu.RenameItem onClick={handleRename} />
-      )}
-      {hasUpdatePermission && (
-        <Group.ContextMenuItem
-          ids={ids}
-          shape={state.shape}
-          rootID={rootID}
-          parentID={parentID}
-          onClick={() => groupFromSelection(props)}
-        />
-      )}
-      <Menu.Divider />
-      <Tree.CopyContextMenuItem {...props} />
-      {singleResource && (
-        <>
-          <Link.CopyContextMenuItem
-            onClick={() => handleLink({ name: first.name, resourceID: first.id })}
-          />
-          <Tree.CopyPropertiesContextMenuItem {...props} retrieve={retrieve} />
-        </>
-      )}
-      <Menu.Divider />
-      {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
-      <Menu.Divider />
-      <ContextMenu.ReloadConsoleItem />
-    </ContextMenu.Menu>
+    <ContextMenu
+      keys={props.selection.ids.map(({ key }) => Number(key))}
+      onRename={(record) => rename(toResource(record))}
+      editMenuItems={<Group.CreateFromSelectionItem {...props} />}
+    />
   );
 };
 
@@ -171,7 +97,7 @@ const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
         overflow="fade"
         className={CSS.BE("channel-tree-item", "name")}
         grow
-        disabled={kind?.builtIn === true}
+        disabled={kind?.builtin === true}
         onChange
         highlight={highlight}
       />
@@ -188,9 +114,6 @@ const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
     </PTree.Item>
   );
 };
-
-const toResource = (ch: channel.Channel): Tree.Resource =>
-  Tree.toResource("channel")(ch.payload);
 
 const CreateItem = ({ group }: Group.CreateItemProps): ReactElement | null => {
   const granted = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
@@ -221,7 +144,7 @@ export const listTreeRoot = (client: Synnax): Tree.Source[] => [
   ),
   Tree.createSource(
     client.channels,
-    { where: { grouped: false, builtIn: { eq: false } } },
+    { where: { grouped: false, builtin: { eq: false } } },
     toResource,
   ),
 ];
@@ -234,6 +157,7 @@ const TreeItem = Tree.createItem({
   haulItems,
   haulPreview,
   Content,
+  useRename,
   ContextMenu: TreeContextMenu,
 });
 

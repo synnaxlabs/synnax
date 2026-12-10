@@ -25,6 +25,9 @@ Do not report:
   worse. Unchanged code that the change makes wrong is in scope, such as a type or a doc
   that still names the old shape.
 - A narrow bug, except as "How likely it is" allows.
+- A claim that rests only on a document outside the repository that you cannot read,
+  such as a standard, a regulation, a spec, vendor docs, or release notes. Your memory
+  of such a document can be out of date, and no one can show you the current text.
 
 ## How to review
 
@@ -52,6 +55,9 @@ step, and read the code it names:
    about the repository against the code, and read each file that it cites. For each
    step of a design, read the code that the step changes, and trace the step as the
    document states it.
+7. Check each claim about CI in the description or a reply with the `actions` tools,
+   which read the runs, jobs, annotations, and logs of GitHub Actions. Name the run or
+   job IDs that you read.
 
 Report a bug when you can name the input or the interleaving that breaks it, and the
 path in a real deployment or in CI that makes it. Leave out what you cannot trace.

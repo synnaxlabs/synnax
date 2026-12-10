@@ -1,0 +1,100 @@
+# Explorers and record pages
+
+## Explorer bars
+
+- An explorer has two bars. The first holds the search, then the views. The second holds
+  Filter and its chips on the left, and the sort, layouts, and Create on the right.
+- The search is 40% of the bar, from 156 to 270 px. A hairline that runs the full height
+  of the bar separates it from the views. Its icon is above the Filter icon. While it
+  holds a term, a close button ends it, and so does Esc.
+- Both bars sit in one island: an l1 card with an l5 border and the large radius, inset
+  6 px from the top and 9 px from the sides of the panel. An l4 line separates the two
+  bars. The second bar's controls are 28 px with 13 px text.
+- Each bar is 42 px (7rem) tall. The filter bar grows when its chips wrap.
+- A narrow explorer never pushes a control out of the island. Below 900 px the chips
+  take their own line under Filter and the actions. A chip wider than its line cuts its
+  value first, then its other parts, and fades each cut. Below 528 px the layouts show
+  only their icons, below 372 px the sort does, and below 282 px Filter does. Each one
+  is then a square with a tooltip that names it. Below 420 px the search folds to its
+  icon, and a press opens it over the views until it loses the focus with no term.
+- The bars have no edit toggle. The search shows on every view. On a static view, and on
+  a saved view that the user may update, the user changes the filters, the sort, and the
+  layout. Other saved views show the filter chips, the sort, and the layout read-only.
+  Create view shows when the user may create views.
+
+## View tabs
+
+- A view is a 28 px pill with the medium radius: an icon, then the name, with a 6 px
+  gap. Names are l9. The open view takes the text color, a fill, and an l6 border.
+- The add view button sits right after the last view, not at the end of the bar.
+- A view has an icon and a color, picked from "Change icon" in its context menu with the
+  same picker as panels. The fixed view shows the explorer's icon.
+- Create view opens a modal like the project modal: an icon button, then the name. The
+  name has no default value.
+- The panel stores the view each explorer tab shows, so the view lasts through a reload
+  and a move to another window, and everyone who opens the panel sees it. Opening a view
+  changes the tab in place. A user who may not change the panel cannot open another view
+  in it.
+- A panel shows a saved view in one tab at most. Opening a view that another tab shows
+  focuses that tab.
+- The panel tab name follows the view: the explorer's name ("Range explorer") on the
+  static view, and "Ranges › <view>" on a saved view. A rename of the view changes it,
+  and a rename of the tab renames the view. When the view is deleted, the tab shows that
+  it was deleted, with Close and Restore, like the tab of any deleted resource.
+- "Open in new tab" in a view's context menu, or Cmd+click (Ctrl+click on Windows and
+  Linux) on a view, opens it in a new explorer tab beside the current one. The current
+  tab keeps its view. The saved view the current tab shows has no "Open in new tab".
+- Opening the explorer from the sidebar or the command palette focuses its first tab in
+  the panel, whichever view it shows, and opens one only when the panel has none.
+
+## Filter chips
+
+- A chip is a row of parts: name, operator, value, and remove. It has an l2 fill, an l5
+  border, the medium radius, and l6 lines between its parts.
+- A chip is 26 px tall, and each part has 10.5 px of padding on each side. The text is
+  13 px.
+- The name icon and the operator are muted (l9). The remove part is 28 px wide. Its icon
+  is 12 px and l8, and it takes the text color on hover.
+- A part that opens something gets l3 on hover and l4 on press.
+- The dots of a labels value overlap a little, as one group.
+
+## Record headers
+
+- The header of a record page, such as a range overview, puts its actions on the top
+  line, beside the parents. The name takes the full width under them.
+- A parent shows its color square, as the explorer does, at 80% opacity, then its name
+  at weight 500 in gray l9. A caret the size of the text separates two parents. The
+  parents never wrap: the furthest up fades first.
+- In a narrow pane, the parents move to their own line under the actions. When the pane
+  is narrower still, the copy, download, and link buttons fold into a "⋮" menu. Plot and
+  the star stay.
+- A word of a time line ("started", "ended") wraps with its time, never alone.
+- In a narrow pane, a field of a record shows its value under its name.
+
+## Page sections
+
+- A section of a record page, such as Child ranges or Metadata, is an outlined box like
+  the channel box of a task form: an l6 outline, the large radius, an l1 body, and an l2
+  header bar 37 px tall with a line under it.
+- The header holds one text button with the section's icon, title, and caret. It
+  collapses the box to its bar. An action in the header opens the box again.
+- An empty section shows no box, only one muted "+ Noun" line that adds its first item.
+
+## Settings
+
+- The section list shows names at 800 px and wider, and only icons below. A Sidebar
+  button at its top collapses it to icons and expands it again. The choice is not saved,
+  so Settings always opens expanded.
+- The list animates over 0.15 s: the width changes, the names and group headings fade,
+  and a line fades in between groups, never above the first. A pane that turns narrow
+  snaps to icons.
+- The toggle and each icon keep their place in both modes, so the icon-only list is as
+  wide as it takes to center the icons.
+- The page padding steps down below 100rem and 72rem, as on the range overview.
+- An entry's control moves under its label when the label has less than 36rem. In a card
+  narrower than 72rem, every control goes under its label.
+- A name column is at least 24rem wide, and a short value column 12rem to 16rem. A list
+  that does not fit scrolls sideways.
+- A button beside a field, such as a create button or "Set password", goes under the
+  field when the field has less than 30rem.
+- The Profile name field is at most 50rem wide. The license stats stack below 96rem.

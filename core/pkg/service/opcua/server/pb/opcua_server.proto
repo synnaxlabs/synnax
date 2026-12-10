@@ -36,7 +36,7 @@ message SecuredChannel {
   // Driver certificate.
   optional string client_certificate = 2;
   // server_trust is which server certificates the Driver trusts.
-  ServerTrust server_trust = 3;
+  Trust server_trust = 3;
 }
 
 // Connection holds the settings that the Driver connects to a server with.
@@ -169,12 +169,12 @@ message AuthCertificatePayload {
   // not the certificate that secures the channel.
   string certificate = 1;
 }
-message ServerTrustFirstUsePayload {}
-message ServerTrustPinnedPayload {
+message TrustFirstUsePayload {}
+message TrustPinnedPayload {
   // certificate is the only server certificate that the Driver trusts.
   string certificate = 1;
 }
-message ServerTrustValidationDisabledPayload {}
+message TrustValidationDisabledPayload {}
 message SecurityNonePayload {}
 message SecuritySignPayload {
   // policy is the security policy.
@@ -183,7 +183,7 @@ message SecuritySignPayload {
   // Driver certificate.
   optional string client_certificate = 2;
   // server_trust is which server certificates the Driver trusts.
-  ServerTrust server_trust = 3;
+  Trust server_trust = 3;
 }
 message SecuritySignAndEncryptPayload {
   // policy is the security policy.
@@ -192,7 +192,7 @@ message SecuritySignAndEncryptPayload {
   // Driver certificate.
   optional string client_certificate = 2;
   // server_trust is which server certificates the Driver trusts.
-  ServerTrust server_trust = 3;
+  Trust server_trust = 3;
 }
 message UnresolvedReadPayload {
   // key is the channel key as a string, which keys the binding in the list.
@@ -227,12 +227,12 @@ message Auth {
   }
 }
 
-// ServerTrust is which server certificates the Driver trusts.
-message ServerTrust {
+// Trust is which server certificates the Driver trusts.
+message Trust {
   oneof variant {
-    ServerTrustFirstUsePayload first_use = 1;
-    ServerTrustPinnedPayload pinned = 2;
-    ServerTrustValidationDisabledPayload validation_disabled = 3;
+    TrustFirstUsePayload first_use = 1;
+    TrustPinnedPayload pinned = 2;
+    TrustValidationDisabledPayload validation_disabled = 3;
   }
 }
 

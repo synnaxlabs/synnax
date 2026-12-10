@@ -38,7 +38,7 @@ const TAB = Range.Overview.TABS[ranger.TYPE_RESOURCE_ID.type];
 const Deleted = ({ name }: Flux.Tombstone): ReactElement => <>{name} was deleted</>;
 
 /** The Core that each rendered overview connects to. */
-export const CORE = createCore("overview");
+const CORE = createCore("overview");
 
 export interface RenderOverviewResult {
   store: TestStore;

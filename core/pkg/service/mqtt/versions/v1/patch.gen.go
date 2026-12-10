@@ -62,41 +62,6 @@ func (cf *ChannelField) HashContent(h *content.Hash) {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (ec *EdgeConfig) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&ec.StartConfig.KeyedConfig.Key, c.Next())
-	case "auto_start":
-		return patch.Value(&ec.StartConfig.AutoStart, c.Next())
-	case "device":
-		return patch.Value(&ec.Device, c.Next())
-	case "group":
-		return patch.Value(&ec.Group, c.Next())
-	case "edge_node":
-		return patch.Value(&ec.EdgeNode, c.Next())
-	case "authority":
-		return patch.Value(&ec.Authority, c.Next())
-	case "tags":
-		return patch.List(&ec.Tags, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
-func (ec *EdgeConfig) HashContent(h *content.Hash) {
-	h.Bool(ec.StartConfig.AutoStart)
-	h.String(ec.Device)
-	h.String(ec.Group)
-	h.String(ec.EdgeNode)
-	h.Uint(uint64(ec.Authority))
-	h.Len(len(ec.Tags))
-	for i0 := range ec.Tags {
-		ec.Tags[i0].HashContent(h)
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
 func (et *EdgeTag) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "key":

@@ -1,0 +1,122 @@
+# Tasks and devices
+
+## Task forms
+
+- Task-wide settings (Data saving, Auto start) are toggle buttons in the task footer,
+  next to the start button. Each shows its icon and "On" or "Off", and its tooltip names
+  the setting. They stay, read-only, when the footer hides the start button.
+- A deploy that fails before its start command goes out shows in the task footer, not
+  only in a toast, until the next deploy, a new task status, or a change to the config
+  that the deploy tried. A rename keeps it. On a running task the message is "Failed to
+  deploy changes", and the footer description starts with "The task still runs its last
+  deployed config." Rejected: "Failed to start task" there, which reads as if the task
+  stopped.
+- A failed deploy, a reply to a task command, or a problem on the task status toasts
+  only if no focused window shows the task's tab when the toast would show. Where the
+  tab shows, the footer shows it, and a toast would cover it. A warning waits 5 s, so
+  the Console checks the tab when the wait ends. When the Console cannot check, it
+  toasts. A problem that did not toast because its tab showed does not toast later when
+  the tab closes, unless it turns from a warning into an error while no focused window
+  shows the tab.
+- The header stays compact: the rack name hangs under the utility buttons and adds no
+  height.
+- A disabled channel dims to half strength. Its enabled dot stays at full strength, as
+  the way to enable the channel again.
+- A new task takes the only device of its make. With two or more, the device stays
+  empty.
+- A task body without a device names the next step. With no device of its make, it says
+  so and offers to connect one ("Connect MQTT broker"), then selects the new device.
+  Otherwise it says "No device selected" and offers "Select device", which opens the
+  device select.
+- A task that reads fields of an ICD message, such as MQTT read, lists them in a tree
+  under their topic, like a group tree. Each field shows once, in the tree. The topic
+  details hold the subscription and the timestamp. A field's details hold its format,
+  which saves to the ICD, then its channel. A field that the task does not read is
+  struck through, and its dot starts reading it. Rejected: a list of topics with a
+  channel table, and a fields table in the topic details, which showed each field twice.
+- A topic that reads several messages holds a node for each, with its fields beneath. A
+  message's details hold its name and match, from the ICD, then its timestamp.
+- A topic that reads one message picks it in **Message format**, from the messages of
+  every ICD, each shown with its format, as the tree shows it, then its ICD's name.
+  Under them, "New JSON message", "New text message", and "New binary message" make an
+  empty message of that format in the topic's ICD and pick it, with no modal: the item
+  names the format, and the name is the one that Add message gives. The user renames it
+  in the ICD. The create items ignore the search, which matches ICD names and the names
+  of their messages. A new topic's message goes into the ICD that most of the task's
+  topics read. A pick deletes the message that the topic read before when it is a
+  message the task made, has no fields, and no other topic reads it, so new topics leave
+  no empty messages behind. A message that the user made in the ICD editor stays. The
+  form knows the messages that the task made only while it stays open, so after a reload
+  or a reopened tab, an empty message stays too. Rejected: a stored task-level ICD,
+  which repeats each topic's ICD key.
+- A field's format stays short, so its channel shows with no scroll: Scale and Offset
+  share a line, Units shows only for a number type, and Enumeration is one picker until
+  it links one. Enum mapping, on a string field or a field that still holds a mapping,
+  is one line until it holds a mapping.
+- A linked enumeration shows one line per entry: its color, name, value, and device
+  words, one input each. An entry with no word shows one empty input that reads "None".
+  An empty input stores no word: typing in it adds one, and clearing a word removes it
+  but keeps the input. A "+" adds an empty input, and each input of an entry with two or
+  more has a remove button. The default and the fixed write value of a field with words
+  pick from the first word of each entry, so a word that spells a number never reads as
+  that number. Each starts at the first entry that has a word.
+- A task form is at most 1000 px wide. A task whose channel table needs more room sets
+  `--console-task-form-max-width`. Modbus uses 1200 px.
+- Port banks sit side by side in columns eight ports wide, each under its title. They
+  wrap to one column in a narrow pane.
+- A port field that lists an accessory's ports, such as the 80 that a Mux80 adds to a
+  LabJack T7, shows one bank at a time. A tab for each bank names its connector and its
+  port numbers ("X3 48–71"). The tabs wrap to a second line in a narrow pane. The field
+  opens on the bank of the channel's port, and the Ports view shows every bank.
+- As the Arc task controls get narrow, the Driver name keeps its space longest. Below
+  450 px, the performance select, auto start, and redeploy show only their icons. Below
+  280 px, the Driver select shows only its icon too.
+- The Arc task controls show the Driver, performance, and auto start as task-wide
+  settings: they stay, read-only, for a user who cannot command the task.
+
+## Devices
+
+- Status sits at the right end. In a list, such as the device tree, select items, and
+  the find view, a device shows its status as a dot (`Status.Indicator`), and a Driver
+  shows its heart. A closed device select shows a badge instead (see "Menus and selects"
+  in `menus.md`). A list is for scanning, and a chosen device answers one question, so
+  it gets words.
+- The integration says how a device's location reads (`Location.Format`). The telling
+  part is gray l9 and the rest l7: the slot of an EtherCAT path, the host of an address,
+  and the first address of a list with a count. An address hides the schemes of its
+  integration, such as `https://` and `mqtts://`, because a scheme never tells two of
+  its devices apart. While any part is hidden or cut, a tooltip shows the whole
+  location.
+- A device tree item is one line: the logo, the name, and the location at the right end.
+  The location gives up its width first, down to its telling part, and then the name
+  fades. Two lines were rejected for the tree.
+- A device select item is two lines in 48 px: the name, then the location 3 px below it,
+  with the status dot at the right. It has no logo, because the select lists one make
+  and the closed select shows the logo.
+
+## Port maps
+
+- A task whose channels sit on ports shows its port map above its record table, in the
+  `map` slot of `Task.Views.List`, with no switch to a Ports view: LabJack write, NI
+  digital read and write, and the Modbus register map. Other port tasks show the map in
+  the Ports view of the narrow list pane.
+- Above the list, a section's title and its count share one line, with a thin line
+  between sections. Each bank or port is one row, with its label in a 6.5 rem gutter. A
+  port of more than eight lines wraps every eight. The rows fill columns read down, each
+  as wide as a row of eight (`Task.Port.Rows`). Titles beside the rows, rows read
+  across, and a matrix with no cell numbers were rejected.
+- The Ports view keeps each title over its grid, with a thin line between sections or
+  devices and 2.5 rem above and below it. Labels beside or above each bank were
+  rejected.
+- An NI device's location ("Dev3") is a chip at the right end of its title line: small,
+  on gray step 3. The usage text does not repeat it. Plain text alone was rejected,
+  because it stands out too little.
+- In a map, a click on a used port selects its channel. A click on a free port adds a
+  channel there: the port shows a + under the pointer, and its tooltip reads "Add a
+  channel on FIO3". The pointer stays an arrow. A used port keeps its tint, and its
+  tooltip names its channels.
+- A port field or picker moves its channel. A click on any port moves the channel there,
+  and a free port's tooltip reads "Move to FIO3". It shows no +.
+- A click on a Modbus register selects its channel, and an add selects the new channel.
+- The pointer on an item marks its port in the map, and the pointer on a port marks its
+  item (`Task.Port.HoverProvider`). A port in conflict darkens on hover.

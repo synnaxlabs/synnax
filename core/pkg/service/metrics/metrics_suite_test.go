@@ -59,14 +59,17 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: dist.Channel,
 		TS:      dist.Storage.TS,
+		Framer:  dist.Framer,
 		DB:      dist.DB,
 		HostKey: dist.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      dist.DB,
 		Channel: channelSvc,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           dist.DB,

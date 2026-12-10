@@ -75,8 +75,8 @@ const ContextMenuItem: React.FC<ContextMenuItemProps> = ({
 
 const contextMenuItems = Component.renderProp(ContextMenuItem);
 
-const resolve = (device: Device.Device, ch: WriteChannel) => ({
-  cmdChannel: Device.commandChannel(Device.fromProperties(device.properties), ch),
+const resolve = (bindings: Device.Bindings, ch: WriteChannel) => ({
+  cmdChannel: Device.commandChannel(bindings, ch),
 });
 
 const TaskForm: FC = createForm<WriteChannel>({
@@ -91,6 +91,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
 ) => {
+  if (config.device == null) throw new Error("Select a server for the task");
   const target = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(target.bindings);
   try {

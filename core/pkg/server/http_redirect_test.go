@@ -139,6 +139,9 @@ var _ = Describe("HttpRedirect", func() {
 			Expect(redirect(loopback, "192.168.1.5:9090")).
 				To(Equal("https://192.168.1.5:9090/a/b?c=d"))
 		})
+		It("Should keep an IPv6 request host that has no port", func() {
+			Expect(redirect(loopback, "[::1]")).To(Equal(target(loopback, "[::1]")))
+		})
 		It("Should redirect an absolute-form request to its path and query", func() {
 			addr := "127.0.0.1" + b.Addresses()[named].PortString()
 			conn := MustOpen(net.Dial("tcp", addr))

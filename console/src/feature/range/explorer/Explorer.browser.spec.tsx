@@ -27,7 +27,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Range } from "@/feature/range";
-import { createSiftDevice } from "@/feature/sift/testutil";
+import { createSiftEnvironment } from "@/feature/sift/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
@@ -643,7 +643,7 @@ describe("range/explorer/Explorer", () => {
     });
 
     it("should open the Sift upload modal on Upload to Sift", async () => {
-      await createSiftDevice(client);
+      await createSiftEnvironment(client);
       const rng = await createRange(uniqueName("sift"));
       await renderExplorer();
       await openMenuOf(rng);
@@ -659,7 +659,9 @@ describe("range/explorer/Explorer", () => {
       const copy = await openSubmenu("Copy");
       fireEvent.click(within(copy).getByRole("menuitem", { name: "Link" }));
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-      expect(writeText.mock.calls[0][0]).toContain(`range/${rng.key}`);
+      expect(writeText.mock.calls[0][0]).toEqual(
+        expect.stringContaining(`?type=range&key=${rng.key}`),
+      );
     });
 
     it("should open a new line plot of the range on Plot", async () => {
@@ -886,7 +888,9 @@ describe("range/explorer/Explorer", () => {
       fireEvent.click(await screen.findByText("Custom"));
       const hex = await screen.findByLabelText("Hex");
       fireEvent.change(hex, { target: { value: "123456" } });
-      fireEvent.keyDown(hex, { code: "Escape" });
+      // The first Escape leaves the field, and the second closes the picker.
+      fireEvent.keyDown(hex, { key: "Escape", code: "Escape" });
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       await waitFor(async () => {
         const { color: stored } = await client.ranges.retrieve(rng.key);
         expect(stored).toEqual({ type: "fixed", value: color.construct("#123456") });
@@ -943,6 +947,18 @@ describe("range/explorer/Explorer", () => {
       fireEvent.pointerMove(axis, { clientX: 20, pointerId: 1 });
       fireEvent.pointerUp(axis, { clientX: 20, pointerId: 1 });
       expect(screen.getByRole("button", { name: "Fit all" })).toBeTruthy();
+    });
+
+    it("should keep the axis wide when no range matches the search", async () => {
+      await renderExplorer(client, { width: "200rem" });
+      await search(uniqueToken());
+      fireEvent.click(await screen.findByRole("button", { name: /Timeline/ }));
+      await waitFor(() => expect(screen.queryAllByRole("listitem")).toEqual([]));
+      const axis = await screen.findByRole("group", { name: "Time axis" });
+      expect(axis.getBoundingClientRect().width).toBeGreaterThan(0);
+      await waitFor(() =>
+        expect(treatment(within(axis).getAllByText(/\d/)[0])).toBe("numeric"),
+      );
     });
 
     it("should pan the window on a sideways wheel", async () => {

@@ -45,7 +45,7 @@ $process = Start-Process -FilePath "cmd.exe" -ArgumentList $cmdArgs -WindowStyle
 
 try {
     for ($i = 0; $i -lt $deadline; $i++) {
-        if ((Test-Path $log) -and (Select-String -Path $log -Pattern "the embedded Driver cannot verify it" -Quiet)) {
+        if ((Test-Path $log) -and (Select-String -Path $log -Pattern "the embedded Driver cannot verify" -Quiet)) {
             Write-Host "Core refused the unverifiable advertised certificate"
             exit 0
         }
@@ -58,7 +58,7 @@ try {
         Start-Sleep -Seconds 1
     }
 
-    if ((Test-Path $log) -and (Select-String -Path $log -Pattern "the embedded Driver cannot verify it" -Quiet)) {
+    if ((Test-Path $log) -and (Select-String -Path $log -Pattern "the embedded Driver cannot verify" -Quiet)) {
         Write-Host "Core refused the unverifiable advertised certificate"
         exit 0
     }

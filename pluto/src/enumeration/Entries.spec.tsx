@@ -16,21 +16,22 @@ import {
 import { theme } from "@synnaxlabs/lyra/theme";
 import { color, id } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { type FC, type PropsWithChildren, type ReactElement, useState } from "react";
+import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeAll, describe, expect, it, type Mock, vi } from "vitest";
 
 import { Enumeration } from "@/enumeration";
+import {
+  changes,
+  createEntry,
+  createEnumeration,
+  type OnChange,
+  renderTable,
+} from "@/enumeration/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
 
 const ALARM = theme.themeZ.parse(theme.SYNNAX_LIGHT).colors.error.z;
-
-const createEntry = (
-  name: string,
-  value: number,
-  extra: Partial<enumeration.Entry> = {},
-): enumeration.Entry => ({ key: id.create(), name, value, abnormal: false, ...extra });
 
 const input = (label: string): HTMLInputElement => screen.getByLabelText(label);
 
@@ -39,14 +40,6 @@ const commit = (el: HTMLInputElement, value: string): void => {
   fireEvent.change(el, { target: { value } });
   fireEvent.blur(el);
 };
-
-type OnChange = (edit: Enumeration.Edit) => void;
-
-/** @returns the entries that each edit changes, for each edit that changes any. */
-const changes = (onChange: Mock<OnChange>): enumeration.Entry[][] =>
-  onChange.mock.calls
-    .map(([edit]) => edit.changed)
-    .filter((changed) => changed.length > 0);
 
 /** @returns the name and value of each changed entry, grouped by its edit. */
 const sentValues = (onChange: Mock<OnChange>): [string, number][][] =>
@@ -59,37 +52,6 @@ const marked = (el: HTMLInputElement): boolean =>
 
 describe("Enumeration.Table", () => {
   const wrapper = createSynnaxWrapper({ client: null });
-
-  interface HarnessProps {
-    initial: enumeration.Entry[];
-    onChange?: OnChange;
-    preview?: boolean;
-  }
-
-  // Holds the entries and applies each edit, as a form would.
-  const Harness = ({ initial, onChange, ...rest }: HarnessProps): ReactElement => {
-    const [value, setValue] = useState(initial);
-    return (
-      <Enumeration.Table
-        value={value}
-        onChange={(edit) => {
-          onChange?.(edit);
-          const { changed, added, removed } = edit;
-          setValue((prev) => [
-            ...prev
-              .filter((e) => !removed.includes(e.key))
-              .map((e) => changed.find((c) => c.key === e.key) ?? e),
-            ...added,
-          ]);
-        }}
-        onMove={vi.fn()}
-        {...rest}
-      />
-    );
-  };
-
-  const renderTable = (props: HarnessProps, as: FC<PropsWithChildren> = wrapper) =>
-    render(<Harness {...props} />, { wrapper: as });
 
   const paste = (el: HTMLInputElement, text: string): void => {
     fireEvent.focus(el);
@@ -587,18 +549,15 @@ describe("Enumeration.Entries", () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
   });
 
-  const createEnumeration = async (
-    entries: enumeration.Entry[],
-  ): Promise<enumeration.Enumeration> =>
-    await client.enumerations.create({ name: id.create(), entries });
-
   // The editor's client shows its pending actions, so the Core reads through another.
   const core = createTestClient();
   const stored = async (key: enumeration.Key): Promise<enumeration.Entry[]> =>
     (await core.enumerations.retrieve(key)).entries;
 
   it("should show read-only to a user who cannot update the enumeration", async () => {
-    const e = await createEnumeration([createEntry("Fault", 0, { abnormal: true })]);
+    const e = await createEnumeration(client, [
+      createEntry("Fault", 0, { abnormal: true }),
+    ]);
     const viewer = await new RoleClients(client).get("Viewer");
     const viewerWrapper = await createAsyncSynnaxWrapper({ client: viewer });
     // A render as a user who is not an admin suspends at first.
@@ -612,14 +571,16 @@ describe("Enumeration.Entries", () => {
   });
 
   it("should let a user who can update the enumeration edit it", async () => {
-    const e = await createEnumeration([createEntry("Fault", 0, { abnormal: true })]);
+    const e = await createEnumeration(client, [
+      createEntry("Fault", 0, { abnormal: true }),
+    ]);
     render(<Enumeration.Entries enumeration={e.key} />, { wrapper });
     const cell = await screen.findByLabelText<HTMLInputElement>("Abnormal 1");
     await waitFor(() => expect(cell.disabled).toBe(false));
   });
 
   it("should keep another user's edit to a field that a rename leaves", async () => {
-    const e = await createEnumeration([createEntry("Off", 0)]);
+    const e = await createEnumeration(client, [createEntry("Off", 0)]);
     const [off] = e.entries;
     const { client: editor, proxy } = await createProxiedTestClient();
     const editorWrapper = await createAsyncSynnaxWrapper({ client: editor });
@@ -642,7 +603,10 @@ describe("Enumeration.Entries", () => {
   });
 
   it("should save an edit to the Core", async () => {
-    const e = await createEnumeration([createEntry("Off", 0), createEntry("On", 1)]);
+    const e = await createEnumeration(client, [
+      createEntry("Off", 0),
+      createEntry("On", 1),
+    ]);
     render(<Enumeration.Entries enumeration={e.key} />, { wrapper });
     commit(await screen.findByLabelText<HTMLInputElement>("Name 2"), "Running");
     await waitFor(async () =>
@@ -652,14 +616,16 @@ describe("Enumeration.Entries", () => {
 
   it("should save a color cleared to Auto", async () => {
     const fixed = { type: "fixed" as const, value: color.construct("#2e7d32") };
-    const e = await createEnumeration([createEntry("Off", 0, { color: fixed })]);
+    const e = await createEnumeration(client, [
+      createEntry("Off", 0, { color: fixed }),
+    ]);
     render(<Enumeration.Entries enumeration={e.key} />, { wrapper });
     commit(await screen.findByLabelText<HTMLInputElement>("Color 1"), "");
     await waitFor(async () => expect((await stored(e.key))[0].color).toBeUndefined());
   });
 
   it("should save an added entry after the last one", async () => {
-    const e = await createEnumeration([createEntry("Off", 0)]);
+    const e = await createEnumeration(client, [createEntry("Off", 0)]);
     render(<Enumeration.Entries enumeration={e.key} />, { wrapper });
     fireEvent.click(await screen.findByRole("button", { name: "Add entry" }));
     await waitFor(async () =>
@@ -668,7 +634,7 @@ describe("Enumeration.Entries", () => {
   });
 
   it("should save the rows of a paste below the last entry in order", async () => {
-    const e = await createEnumeration([createEntry("Off", 0)]);
+    const e = await createEnumeration(client, [createEntry("Off", 0)]);
     render(<Enumeration.Entries enumeration={e.key} />, { wrapper });
     const name = await screen.findByLabelText<HTMLInputElement>("Name 1");
     fireEvent.focus(name);
@@ -685,7 +651,10 @@ describe("Enumeration.Entries", () => {
   });
 
   it("should save a swap of two values", async () => {
-    const e = await createEnumeration([createEntry("Off", 0), createEntry("On", 1)]);
+    const e = await createEnumeration(client, [
+      createEntry("Off", 0),
+      createEntry("On", 1),
+    ]);
     render(<Enumeration.Entries enumeration={e.key} />, { wrapper });
     commit(await screen.findByLabelText<HTMLInputElement>("Value 2"), "0");
     commit(screen.getByLabelText<HTMLInputElement>("Value 1"), "1");
@@ -695,7 +664,7 @@ describe("Enumeration.Entries", () => {
   });
 
   it("should save each hold that a remove frees", async () => {
-    const e = await createEnumeration([
+    const e = await createEnumeration(client, [
       createEntry("Off", 0),
       createEntry("On", 1),
       createEntry("Idle", 2),
@@ -713,7 +682,10 @@ describe("Enumeration.Entries", () => {
   });
 
   it("should save a removed entry", async () => {
-    const e = await createEnumeration([createEntry("Off", 0), createEntry("On", 1)]);
+    const e = await createEnumeration(client, [
+      createEntry("Off", 0),
+      createEntry("On", 1),
+    ]);
     render(<Enumeration.Entries enumeration={e.key} />, { wrapper });
     fireEvent.click(await screen.findByRole("button", { name: "Remove entry 1" }));
     await waitFor(async () =>

@@ -17,6 +17,7 @@
 
 #ifndef _WIN32
 #include <pwd.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -25,7 +26,9 @@
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/env/env.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
+#include "driver/outbox/outbox.h"
 #include "driver/rack/rack.h"
 #include "driver/rack/state.h"
 
@@ -276,7 +279,7 @@ TEST_P(StateModeTest, RefuseStateFileOfAnotherUser) {
 #endif
 }
 
-/// @brief it should refuse a readable state file given by a bare file name.
+/// @brief it should refuse a readable state file given by a bare filename.
 TEST(StateTest, RefuseReadableRelativeStateFile) {
 #ifdef _WIN32
     GTEST_SKIP() << "Windows files have no POSIX mode";
@@ -422,5 +425,79 @@ TEST_F(MigrateTest, ServiceUserReplacesStateFile) {
         ),
         1
     );
+}
+
+/// @brief returns a new temporary directory for an owner hook spec.
+std::filesystem::path owner_test_dir() {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("owner_hook_" + x::uuid::create().to_string());
+    std::filesystem::create_directories(dir);
+    return dir;
+}
+
+/// @brief it should leave the owner of new files unchanged when it is not root.
+TEST(StateTest, OwnerHookDoesNothingWithoutRoot) {
+    const auto dir = owner_test_dir();
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(dir); });
+    auto hook = ASSERT_NIL_P(state::owner_hook(dir, false));
+    ASSERT_NIL(hook(dir / "missing"));
+}
+
+/// @brief it should give a new file to the owner of the directory, and fail loud for a
+/// file it cannot give away.
+TEST(StateTest, OwnerHookGivesFilesToTheOwnerOfTheDirectory) {
+#ifdef _WIN32
+    GTEST_SKIP() << "Windows has no POSIX owners";
+#else
+    const auto dir = owner_test_dir();
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(dir); });
+    auto hook = ASSERT_NIL_P(state::owner_hook(dir, true));
+    std::ofstream(dir / "file") << "x";
+    ASSERT_NIL(hook(dir / "file"));
+    struct stat st{};
+    ASSERT_EQ(stat((dir / "file").c_str(), &st), 0);
+    EXPECT_EQ(st.st_uid, geteuid());
+    ASSERT_OCCURRED_AS(hook(dir / "missing"), STATE_ERROR);
+#endif
+}
+
+/// @brief it should fail when it cannot read the owner of the directory.
+TEST(StateTest, OwnerHookFailsWithoutTheDirectory) {
+#ifdef _WIN32
+    GTEST_SKIP() << "Windows has no POSIX owners";
+#else
+    const auto dir = owner_test_dir() / "missing";
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(dir.parent_path()); });
+    ASSERT_OCCURRED_AS_P(state::owner_hook(dir, true), STATE_ERROR);
+#endif
+}
+
+/// @brief it should give each file of an outbox that root opens to the owner of the
+/// data directory.
+TEST(StateTest, RootOutboxBelongsToTheOwnerOfTheDataDirectory) {
+#ifdef _WIN32
+    GTEST_SKIP() << "Windows has no POSIX owners";
+#else
+    const passwd *nobody = getpwnam("nobody");
+    if (geteuid() != 0 || nobody == nullptr)
+        GTEST_SKIP() << "requires root and the nobody user";
+    const auto dir = owner_test_dir();
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(dir); });
+    ASSERT_EQ(chown(dir.c_str(), nobody->pw_uid, nobody->pw_gid), 0);
+    auto hook = ASSERT_NIL_P(state::owner_hook(dir));
+    {
+        const auto outbox = ASSERT_NIL_P(
+            outbox::Outbox::open({.dir = dir / OUTBOX_DIR, .on_create = hook})
+        );
+    }
+    size_t files = 0;
+    for (const auto &entry: std::filesystem::recursive_directory_iterator(dir)) {
+        struct stat st{};
+        ASSERT_EQ(lstat(entry.path().c_str(), &st), 0);
+        EXPECT_EQ(st.st_uid, nobody->pw_uid) << entry.path();
+        files++;
+    }
+    EXPECT_GT(files, 1);
+#endif
 }
 }

@@ -12,6 +12,13 @@ name: Test - TypeScript
 on:
   workflow_call:
     inputs: &inputs
+      bench:
+        description:
+          Bench files, split by spaces, that run once after the tests to check that the
+          benches load, or empty for none
+        required: false
+        type: string
+        default: ""
       browsers:
         description: Whether the tests run in Playwright's Chromium
         required: false
@@ -81,7 +88,8 @@ on:
         type: string
       packed:
         description:
-          Whether to check the types of the packed package with attw and a strict tsc
+          Whether to check the types of the packed package with attw and a strict tsc,
+          and its browser bundle size when the package has a size script
         required: false
         type: boolean
         default: false
@@ -190,7 +198,8 @@ jobs:
           ]
         shard: [1, 2, 3, 4, 5]
         # An empty node is the one in devEngines. The test tooling (jsdom 31 and
-        # Stylelint 18) needs 22.22.2, so it stands in for the 22.12 floor.
+        # Stylelint 18) needs 22.22.2, so it stands in for the 22.20 floor. The smoke
+        # test runs the client on the floor of each line, 22.20 and 24.5.
         node: ${{ fromJSON(inputs.node_lts && '["", "22.22.2", "24"]' || '[""]') }}
         exclude:
           - os: ${{ !inputs.macos && 'macos-latest' }}
@@ -276,6 +285,7 @@ jobs:
 
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
         with:
           node: ${{ matrix.node }}
 
@@ -302,8 +312,9 @@ jobs:
           NODE_OPTIONS: "--max_old_space_size=6144"
         run: pnpm lint:"$PACKAGE"
 
-      # The packages are ES modules only, so the profile skips CommonJS and node10.
-      - name: Check the packed types
+      # The packages are ES modules only, so the profile skips CommonJS and node10. A
+      # package with a size script also holds its browser bundle to a budget.
+      - name: Check the packed package
         if: matrix.lint && inputs.packed
         shell: bash
         env:
@@ -312,6 +323,7 @@ jobs:
           scripts/pack_ts.sh "$PACKAGE" "$RUNNER_TEMP/packed"
           pnpm exec attw --profile esm-only "$RUNNER_TEMP/packed/$PACKAGE.tgz"
           scripts/check_declarations_ts.sh "$PACKAGE" "$RUNNER_TEMP/packed"
+          pnpm --filter "@synnaxlabs/$PACKAGE" run --if-present size "$RUNNER_TEMP/packed"
 
       # Without a limit, a stuck mirror holds the merge queue for up to 6 hours.
       # The Node version changes no browser run, so a Node variant runs no browser.
@@ -325,8 +337,7 @@ jobs:
           package: ${{ inputs.package }}
 
       # Only the x86 Linux runners start a Core, and not for a fork, so the others run
-      # only the spec files that create no test client. A spec also needs a Core when it
-      # imports a helper module that creates one.
+      # only the spec files that need no Core.
       - name: Skip the specs that need a Core
         if:
           inputs.test && inputs.core_image != '' && (runner.os != 'Linux' || runner.arch
@@ -334,14 +345,8 @@ jobs:
         shell: bash
         working-directory: ${{ inputs.directory }}
         run: |
-          pattern='create(Proxied)?TestClient|test(ClientParams|CoreAddress)'
-          pattern+='|CONNECTION_PARAMS'
-          while read -r helper; do
-            module=${helper#src/}
-            pattern+="|\"@/${module%.*}\""
-          done < <(git grep -l -E 'create(Proxied)?TestClient' -- 'src/*.ts' \
-            'src/*.tsx' ':!*.spec.ts' ':!*.spec.tsx')
-          specs=$(git grep -L -E "$pattern" -- '*.spec.ts' '*.spec.tsx' | tr '\n' ' ')
+          root=$(git rev-parse --show-toplevel)
+          specs=$(bash "$root/.github/scripts/specs_without_core.sh" | tr '\n' ' ')
           echo "SPECS=$specs" >> "$GITHUB_ENV"
 
       # Without a limit, a hung test run holds the job for up to 6 hours. Turbo holds a
@@ -377,6 +382,19 @@ jobs:
           fi
           pnpm "$script:$PACKAGE" --log-order=stream --log-prefix=none -- "${args[@]}"
 
+      # The test step builds the packages that the benches import. No timing gates a
+      # merge: the step only fails when a bench cannot run.
+      - name: Run the benches once
+        if: inputs.test && inputs.bench != '' && matrix.lint
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+        timeout-minutes: 5
+        env:
+          BENCH: ${{ inputs.bench }}
+        run: |
+          read -ra files <<< "$BENCH"
+          pnpm run bench --run "${files[@]}"
+
       - name: Run the examples
         if:
           inputs.test && inputs.examples_package != '' && runner.os == 'Linux' &&
@@ -390,16 +408,19 @@ jobs:
           pnpm turbo examples --filter "$PACKAGE" --log-order=stream --log-prefix=none
 
       # V8 coverage reads only Chromium, so WebKit and Firefox run here. Vitest rejects
-      # more shards than files, so a package needs more browser spec files than shards
-      # times WebKit runs. Playwright's WebKit never frees the heap of a finished spec
-      # file (https://github.com/microsoft/playwright/issues/44290), so a page that runs
-      # too many files crashes. Each run starts new pages, and the step makes enough
-      # runs that a page runs at most about webkit_files_per_page files. Set it back to
-      # 0 when the issue is fixed.
+      # more shards than files, so neither project takes more shards than it has spec
+      # files. Playwright's WebKit never frees the heap of a finished spec file
+      # (https://github.com/microsoft/playwright/issues/44290), so a page that runs too
+      # many files crashes. Each run starts new pages, and the step makes enough runs
+      # that a page runs at most about webkit_files_per_page files. Set it back to 0
+      # when the issue is fixed. Three pages starve the 4 CPUs they share with the Core
+      # and the dev server, so their waits time out, and the step opens two. A Vitest
+      # run closes its pages only when it ends, so Firefox gets a run of its own after
+      # the WebKit runs, with no WebKit heap left.
       - name: Test in WebKit and Firefox
         if: inputs.test && inputs.webkit && !matrix.node
         shell: bash
-        timeout-minutes: 15
+        timeout-minutes: 25
         env:
           DIRECTORY: ${{ inputs.directory }}
           PACKAGE: ${{ inputs.package }}
@@ -434,31 +455,73 @@ jobs:
               echo "Memory samples: $(grep -c Mem: "$log")"
               awk '/WebProcess/ && $1 > m { m = $1 }
                 END { print "Largest WebKit page: " int(m / 1024) " MB" }' "$log"
+              if [ -n "${started:-}" ]; then
+                awk -v start="$started" '
+                  /^[0-9]+-/ { on = $1 > start; samples += on; seen = 0 }
+                  on && /^Mem:/ {
+                    if (free == "" || $4 < free) free = $4
+                    if (available == "" || $7 < available) available = $7
+                  }
+                  on && /^ *[0-9]+ / && !seen { seen = 1; webkit++ }
+                  END {
+                    if (!samples) { print "No memory samples while Firefox ran"; exit }
+                    print "While Firefox ran, in " samples " samples: lowest free " \
+                      free " MB, lowest available " available " MB"
+                    if (webkit) print "::warning::A WebKit process was alive in " \
+                      webkit " samples while Firefox ran"
+                  }' "$log"
+              fi
             }
             trap report EXIT
           fi
           read -ra specs <<< "$SPECS"
+          pages=$(node -p 'Math.min(Math.max(os.availableParallelism() - 1, 1), 2)')
+          list=$(cd "$DIRECTORY" && pnpm -s test list --filesOnly \
+            --project '*webkit' --project '*firefox' "${specs[@]}")
+          webkit_files=$(grep -c -E '^\[[^] ]*webkit[] ]' <<< "$list" || true)
+          firefox_files=$(grep -c -E '^\[[^] ]*firefox[] ]' <<< "$list" || true)
+          spec_files=$(grep -c '\.spec\.' <<< "$list" || true)
+          if ((webkit_files == 0 || webkit_files + firefox_files != spec_files)); then
+            echo "::error::Vitest listed $spec_files spec files: $webkit_files with a" \
+              "WebKit label and $firefox_files with a Firefox label. The step needs" \
+              "one or more WebKit spec files, and a WebKit or Firefox label on each" \
+              "spec file."
+            exit 1
+          fi
           runs=1
           if ((PAGE_FILES > 0)); then
-            files=$(cd "$DIRECTORY" && pnpm -s test list --filesOnly \
-              --project '*webkit' "${specs[@]}" | grep -c '\.spec\.')
-            # Vitest opens one page per worker: one per core but one, and at least one.
-            pages=$(node -p 'Math.max(os.availableParallelism() - 1, 1)')
             per_run=$((SHARDS * pages * PAGE_FILES))
-            runs=$(((files + per_run - 1) / per_run))
-            echo "$files WebKit spec files in $((SHARDS * runs)) runs"
+            runs=$(((webkit_files + per_run - 1) / per_run))
+          fi
+          total=$((SHARDS * runs < webkit_files ? SHARDS * runs : webkit_files))
+          if ((PAGE_FILES > 0)); then
+            echo "$webkit_files WebKit spec files in $total runs"
           fi
           status=0
-          total=$((SHARDS * runs))
           for ((run = 1; run <= runs; run++)); do
+            index=$(((SHARD - 1) * runs + run))
+            if ((index > total)); then
+              break
+            fi
             args=()
             if ((total > 1)); then
-              args=(--shard="$(((SHARD - 1) * runs + run))/$total")
+              args=(--shard="$index/$total")
             fi
             pnpm test:"$PACKAGE" --log-order=stream --log-prefix=none -- --run \
-              --project '*webkit' --project '*firefox' "${args[@]}" "${specs[@]}" \
+              --project '*webkit' --maxWorkers="$pages" "${args[@]}" "${specs[@]}" \
               || status=1
           done
+          firefox_shards=$((SHARDS < firefox_files ? SHARDS : firefox_files))
+          if ((SHARD <= firefox_shards)); then
+            args=()
+            if ((firefox_shards > 1)); then
+              args=(--shard="$SHARD/$firefox_shards")
+            fi
+            started=$(date -u +%FT%TZ)
+            pnpm test:"$PACKAGE" --log-order=stream --log-prefix=none -- --run \
+              --project '*firefox' --maxWorkers="$pages" "${args[@]}" "${specs[@]}" \
+              || status=1
+          fi
           exit "$status"
 
       - name: Set up Deno
@@ -562,10 +625,12 @@ jobs:
       - name: Upload coverage
         if: inputs.test && inputs.coverage_flag != '' && !matrix.node
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        timeout-minutes: 10
+        continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:
           CURL_HOME: ${{ github.workspace }}/.github/codecov
         with:
-          fail_ci_if_error: ${{ github.event_name != 'merge_group' }}
+          fail_ci_if_error: true
           flags: ${{ inputs.coverage_flag }}
           directory: ${{ inputs.directory }}
 

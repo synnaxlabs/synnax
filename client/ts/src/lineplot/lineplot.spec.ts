@@ -14,7 +14,12 @@ import { NotFoundError } from "@/index";
 import { lineplot } from "@/lineplot";
 import { project } from "@/project";
 import { query } from "@/query";
-import { createTestClient, expectDeleted, expectLive } from "@/testutil";
+import {
+  createTestClient,
+  expectDeleted,
+  expectLive,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -264,5 +269,22 @@ describe("store", () => {
       lineplot.set({ path: ["name"], value: name }),
     ]);
     await expect.poll(() => cachedName(plot.key)).toBe(name);
+  });
+
+  describe("cache", () => {
+    it("should report a line plot that another client deletes", async () => {
+      const created = await client.lineplots.create({
+        project: (await client.projects.create({ name: "Line Plot" })).key,
+        name: "Line Plot",
+      });
+      const other = createTestClient();
+      await other.lineplots.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.lineplots.onDelete((key) => deleted.push(key));
+      await client.lineplots.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
+    });
   });
 });

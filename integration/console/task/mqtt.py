@@ -14,15 +14,15 @@ import re
 from playwright.sync_api import Locator, expect
 
 from console.page import PageType
+from console.task.panes import PanesTask
 from console.task_page import TaskPage
+from framework.utils import escape_role_name
 
 BROKER_FIELD_LABEL = "MQTT broker"
-_DETAILS_SELECTOR = ".console-details__form"
 # The add dialog is the element with this class.
 _DISCOVER_SELECTOR = ".console-mqtt-discover"
 _ENTRY_TITLE_SELECTOR = ".console-mqtt-entry-label > .lyra-text--overflow-fade"
 _CHANNEL_NAME_SELECTOR = ".console-task__channel-name"
-_ENTRY_LIST_SELECTOR = ".console-panes__list"
 # The tree labels the box that reads a field "Read <field name>".
 _READ_BOX_PREFIX = "Read "
 _EXPAND_SELECTOR = ".lyra-tree__expansion-indicator"
@@ -30,29 +30,18 @@ _EXPAND_SELECTOR = ".lyra-tree__expansion-indicator"
 _SUBMIT_PICKS = re.compile(r"^Add \d+ ")
 # A listen of the dialog takes a few seconds before it lists anything.
 _LISTEN_TIMEOUT = 30000
-_TAG_NAME_PLACEHOLDER = "oven/temperature"
 _NO_COMMAND_CHANNEL = "No command channel"
 
 
-class MQTTTask(TaskPage):
+class MQTTTask(PanesTask):
     """Shared MQTT read and write page. Entries come from the add dialog, which lists
     what the broker publishes."""
 
-    add_label: str
-
     def _rows(self) -> Locator:
-        return self._pane().locator(_ENTRY_LIST_SELECTOR).first.get_by_role("treeitem")
+        return self._list().get_by_role("treeitem")
 
     def _title(self, title: str) -> Locator:
         return self._rows().get_by_text(title, exact=True).first
-
-    def _details(self) -> Locator:
-        return self._pane().locator(_DETAILS_SELECTOR).first
-
-    def _add_button(self) -> Locator:
-        # The empty details pane shows an action of the same name.
-        list_ = self._pane().locator(_ENTRY_LIST_SELECTOR).first
-        return list_.get_by_role("button", name=self.add_label, exact=True)
 
     def _dialog(self) -> Locator:
         return self.page.locator(_DISCOVER_SELECTOR)
@@ -88,7 +77,7 @@ class MQTTTask(TaskPage):
     def select_broker(self, name: str) -> None:
         """Pick the broker the task talks to and wait for the form body.
 
-        :param name: Name of the broker device.
+        :param name: Name of the broker.
         """
         self.select_device(BROKER_FIELD_LABEL, name=name)
         self._add_button().wait_for(state="visible", timeout=10000)
@@ -239,10 +228,11 @@ class MQTTEdge(TaskPage):
 
     @staticmethod
     def _name_input(row: Locator) -> Locator:
-        return row.get_by_placeholder(_TAG_NAME_PLACEHOLDER, exact=True)
+        return row.get_by_label("Tag name", exact=True)
 
-    def _fill(self, placeholder: str, value: str) -> None:
-        self._pane().get_by_placeholder(placeholder, exact=True).fill(value)
+    def _fill(self, label: str, value: str) -> None:
+        name = re.compile(rf"^{escape_role_name(label)}( \*)?$")
+        self._pane().get_by_role("textbox", name=name).fill(value)
         self.page.keyboard.press("Tab")
 
     def _row(self, name: str) -> Locator:
@@ -256,15 +246,15 @@ class MQTTEdge(TaskPage):
     def select_broker(self, name: str) -> None:
         """Pick the broker the edge node publishes to and wait for the form body.
 
-        :param name: Name of the broker device.
+        :param name: Name of the broker.
         """
         self.select_device(BROKER_FIELD_LABEL, name=name)
         self._add_button().wait_for(state="visible", timeout=10000)
 
     def set_node(self, group: str, edge_node: str) -> None:
         """Set the Sparkplug B identity of the edge node."""
-        self._fill("plant", group)
-        self._fill("line1", edge_node)
+        self._fill("Group", group)
+        self._fill("Edge node", edge_node)
 
     def add_tag(self, channel_name: str, *, name: str | None = None) -> None:
         """Add a tag that publishes ``channel_name``. The tag takes the name of the

@@ -12,6 +12,7 @@ package pagerduty_test
 import (
 	"encoding/json/v2"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"time"
@@ -19,6 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	pd "github.com/synnaxlabs/synnax/pkg/service/pagerduty"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -205,7 +207,10 @@ var _ = Describe("HTTPSender", func() {
 		closed.Close()
 		sender = MustSucceed(pd.NewHTTPSender(closed.URL, client))
 		Expect(sender.SendEvent(ctx, pd.Event{RoutingKey: "rk", Action: "trigger"})).
-			Error().To(MatchError(ContainSubstring("connection refused")))
+			Error().To(MatchError(func(err error) bool {
+			opErr, ok := errors.AsType[*net.OpError](err)
+			return ok && opErr.Op == "dial"
+		}, "a dial error"))
 	})
 
 	Describe("NewHTTPSender", func() {

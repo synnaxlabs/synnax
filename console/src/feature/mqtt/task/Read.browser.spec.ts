@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, icd, mqtt, type rack, type Synnax } from "@synnaxlabs/client";
+import { icd, mqtt, type rack, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
@@ -16,10 +16,10 @@ import {
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
-import { DataType, type payload, TimeStamp, uuid } from "@synnaxlabs/x";
+import { DataType, id, type payload, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { MQTT } from "@/feature/mqtt";
 import {
@@ -29,32 +29,36 @@ import {
   type Scanner,
   type ScannerReply,
 } from "@/feature/mqtt/testutil";
+import { ICD } from "@/platform/icd";
 import {
+  createFirstKey,
+  createICDClient,
   createICDReaderClient,
   focusedIn,
   holdBatches,
+  pickMessage,
   pickMessageFormat,
   pickNewMessage,
   removeField,
+  retrieveNames,
   retrieveStoredStates,
   retype,
   searchMessageFormats,
   selectedIn,
-  setField,
 } from "@/platform/icd/testutil";
 import {
   clickDeploy,
   clickFailedDeploy,
-  countFailedSaves,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   findDetailsButton,
   findDetailsPane,
   findListButton,
   preloadForms,
   renderTaskFormTab,
+  reportTaskRunning,
   reportTaskStopped,
   START_FAILURE,
-  toggleRefused,
 } from "@/platform/task/testutil";
 import { createKeyEndingIn, findDialogTriggerByText } from "@/testutil";
 
@@ -80,13 +84,11 @@ const PAGE_SIZE = 50;
 const createField = (name: string, kind: payload.Kind): icd.JSONField =>
   icd.jsonFieldZ.parse({ name, pointer: `/${name}`, type: kind });
 
-const createTimeField = (name = "time"): icd.JSONField =>
-  icd.jsonFieldZ.parse({
-    name,
-    pointer: `/${name}`,
-    type: "timestamp",
-    timeFormat: "unix_ms",
-  });
+const createTimeField = (
+  name = "time",
+  timeFormat: payload.TimeFormat = "unix_ms",
+): icd.JSONField =>
+  icd.jsonFieldZ.parse({ name, pointer: `/${name}`, type: "timestamp", timeFormat });
 
 const createTagEntry = (
   tag: string,
@@ -114,14 +116,14 @@ interface EntryParams {
 }
 
 interface RenderParams extends Partial<Omit<EntryParams, "topic">> {
-  properties?: Partial<MQTT.Device.Properties>;
+  properties?: Partial<MQTT.Task.StoredProperties>;
   /** The entries the task reads after the one that the fields make. */
   entries?: MQTT.Task.ReadEntry[];
   /**
    * Runs after the task is saved, before the form opens. The Core saves no task that an
    * ICD edit here would make invalid.
    */
-  beforeRender?: (dev: device.Device) => Promise<unknown>;
+  beforeRender?: (dev: mqtt.broker.Broker) => Promise<unknown>;
   /** The client that renders the form, when not the one that saves the task. */
   as?: Synnax;
 }
@@ -158,6 +160,21 @@ const createEntry = async ({
 };
 
 // The form body renders against a configured broker only.
+/**
+ * Creates a time channel and a temperature channel that it indexes, and returns them as
+ * the read that a broker stores for a message. A broker stores no read with no
+ * channels.
+ */
+const createStoredRead = async () => {
+  const time = await createTimeChannel();
+  const ch = await client.channels.create({
+    name: uniqueName("temperature"),
+    dataType: DataType.FLOAT64,
+    index: time.key,
+  });
+  return { index: time.key, channels: { "/temperature": ch.key } };
+};
+
 const renderRead = async ({
   fields,
   index,
@@ -317,8 +334,7 @@ const edit = async (label: string | RegExp, value: string) => {
 };
 
 const retrieveRead = async (key: string) =>
-  (await client.devices.retrieve({ key, schemas: MQTT.Device.SCHEMAS })).properties
-    .read;
+  MQTT.Task.storedBrokerOf(await client.mqtt.brokers.retrieve({ key })).properties.read;
 
 /** @returns the channels that the device stores for the message of the topic. */
 const retrieveStored = async (key: string, message: string) =>
@@ -353,7 +369,32 @@ const addMessage = async (
   return message;
 };
 
+/** Inserts a message into the ICD of entry, which the entry does not read. */
+const insertMessage = async (
+  entry: MQTT.Task.PlainReadEntry,
+  name: string,
+  fields: icd.JSONField[],
+  match?: icd.JSONMatch,
+): Promise<icd.Message> => {
+  const message: icd.Message = {
+    key: uuid.create(),
+    name,
+    payload: { format: "json", match, fields },
+  };
+  await client.icds.dispatch(
+    entry.icd,
+    icd.insert({ path: ["messages"], value: message }),
+  );
+  return message;
+};
+
+/** @returns the name of a message select, which ends with the message that it shows. */
+const selectOf = (title: string) => new RegExp(`^Message of ${title} `);
+
 const KIND_MATCH: icd.JSONMatch = { type: "string", pointer: "/kind", value: "status" };
+
+const MISSING_TEXT =
+  "The ICD no longer has this message. Pick another message format, or remove it from the task.";
 
 const createTimeChannel = async () =>
   await client.channels.create({
@@ -1067,11 +1108,11 @@ describe("MQTT read form", () => {
       };
 
       // Holds a message of each value at /kind: status with /code and reading with
-      // /temperature. The shape holds count messages, and found sets the sample or the
-      // enum labels of /kind in it.
+      // /temperature. The shape holds count messages, and found sets the sample, the
+      // enum labels, or the constant flag of /kind in it.
       const renderKinds = async (
         count: number,
-        found: { sample?: string; enumLabels?: string[] },
+        found: { sample?: string; enumLabels?: string[]; constant?: boolean },
         ...pointers: string[]
       ) => {
         const time = createTimeField();
@@ -1115,7 +1156,7 @@ describe("MQTT read form", () => {
         // The status message reads more of the fields: /time, /kind, and /code.
         const { dialog, entry, reading } = await renderKinds(
           1,
-          { sample: '"reading"' },
+          { sample: '"reading"', constant: true },
           "/code",
           "/rpm",
         );
@@ -1199,6 +1240,212 @@ describe("MQTT read form", () => {
       });
     });
 
+    it("should read a held message that the topic does not read for a new kind, and append the picked values that it lacks", async () => {
+      const time = createTimeField();
+      const entry = await createEntry({
+        fields: [time, createField("temperature", "float")],
+        index: time.key,
+        match: { type: "present", pointer: "/temperature" },
+      });
+      const heldTime = createTimeField("time", "unix_ns");
+      const held = await insertMessage(
+        entry,
+        `${TOPIC} fault`,
+        [heldTime, createField("fault", "integer")],
+        { type: "present", pointer: "/fault" },
+      );
+      const { dev, draft } = await renderRead({ entries: [entry] });
+      const ic = await client.icds.retrieve({ key: entry.icd });
+      const fault = createShape("/fault", "integer", 11);
+      const code = { ...fault.fields[1], pointer: "/code" };
+      const dialog = await openKinds(
+        dev.rack,
+        createShape("/temperature", "float", 44),
+        { ...fault, fields: [...fault.fields, code] },
+      );
+      const select = await screen.findByRole("button", {
+        name: selectOf("Messages that have /fault"),
+      });
+      expect(select.textContent).toBe(`${TOPIC} fault of ${ic.name}`);
+      await dialog.findByText(`Adds to ${TOPIC} fault`);
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Record fault" }));
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Record code" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+      const reads = await waitFor(async () => {
+        const next = plainOf((await retrieveEntries(draft.key))[0]).messages;
+        expect(next).toHaveLength(2);
+        return next;
+      });
+      const { messages } = await client.icds.retrieve({ key: entry.icd });
+      expect(messages).toHaveLength(2);
+      const grown = messages.find(({ key }) => key === held.key);
+      if (grown?.payload.format !== "json")
+        throw new Error("expected the held message");
+      const { fields } = grown.payload;
+      expect(fields.map(({ pointer }) => pointer)).toEqual([
+        "/time",
+        "/fault",
+        "/code",
+      ]);
+      expect(reads[1]).toMatchObject({ message: held.key, index: heldTime.key });
+      expect(reads[1].bindings.map(({ field }) => field)).toEqual(
+        fields.map(({ key }) => key),
+      );
+    });
+
+    it("should offer no held message for a new kind when the message would take the documents of another kind", async () => {
+      const time = createTimeField();
+      const entry = await createEntry({
+        fields: [time, createField("temperature", "float")],
+        index: time.key,
+        match: { type: "present", pointer: "/temperature" },
+      });
+      const nsTime = () => createTimeField("time", "unix_ns");
+      // The rule of any code takes the documents of /fault and of /alarm.
+      await insertMessage(
+        entry,
+        "any code",
+        [nsTime(), createField("code", "integer")],
+        {
+          type: "present",
+          pointer: "/code",
+        },
+      );
+      await insertMessage(
+        entry,
+        `${TOPIC} fault`,
+        [nsTime(), createField("fault", "integer")],
+        { type: "present", pointer: "/fault" },
+      );
+      const { dev } = await renderRead({ entries: [entry] });
+      const ic = await client.icds.retrieve({ key: entry.icd });
+      const withCode = (shape: ReturnType<typeof createShape>) => ({
+        ...shape,
+        fields: [...shape.fields, { ...shape.fields[1], pointer: "/code" }],
+      });
+      await openKinds(
+        dev.rack,
+        createShape("/temperature", "float", 44),
+        withCode(createShape("/fault", "integer", 11)),
+        withCode(createShape("/alarm", "integer", 3)),
+      );
+      const select = await screen.findByRole("button", {
+        name: selectOf("Messages that have /fault"),
+      });
+      expect(select.textContent).toBe(`${TOPIC} fault of ${ic.name}`);
+      expect(
+        screen.queryByRole("button", { name: selectOf("Messages that have /alarm") }),
+      ).toBeNull();
+      fireEvent.click(select);
+      await screen.findByRole("option", { name: "New message" });
+      expect(
+        screen.queryByRole("option", { name: `any code of ${ic.name}` }),
+      ).toBeNull();
+    });
+
+    it("should offer no held message for a new kind whose value rule tests another pointer than the value rules of the topic", async () => {
+      const time = createTimeField();
+      const entry = await createEntry({
+        fields: [time, createField("temperature", "float")],
+        index: time.key,
+        match: KIND_MATCH,
+      });
+      const nsTime = () => createTimeField("time", "unix_ns");
+      // The Core refuses value rules of one topic at two pointers.
+      await insertMessage(
+        entry,
+        "type x",
+        [nsTime(), createField("fault", "integer")],
+        { type: "string", pointer: "/type", value: "x" },
+      );
+      await insertMessage(
+        entry,
+        `${TOPIC} fault`,
+        [nsTime(), createField("fault", "integer")],
+        { type: "string", pointer: "/kind", value: "fault" },
+      );
+      const { dev } = await renderRead({ entries: [entry] });
+      const ic = await client.icds.retrieve({ key: entry.icd });
+      const constant = (pointer: string, value: string) => ({
+        pointer,
+        type: "string",
+        sample: JSON.stringify(value),
+        kind: "string",
+        enumLabels: [],
+        optional: false,
+        constant: true,
+      });
+      const status = createShape("/temperature", "float", 44);
+      const fault = createShape("/fault", "integer", 11);
+      await openKinds(
+        dev.rack,
+        { ...status, fields: [...status.fields, constant("/kind", "status")] },
+        {
+          ...fault,
+          fields: [...fault.fields, constant("/kind", "fault"), constant("/type", "x")],
+        },
+      );
+      const select = await screen.findByRole("button", {
+        name: selectOf("Messages that have /fault"),
+      });
+      expect(select.textContent).toBe(`${TOPIC} fault of ${ic.name}`);
+      fireEvent.click(select);
+      await screen.findByRole("option", { name: "New message" });
+      expect(screen.queryByRole("option", { name: `type x of ${ic.name}` })).toBeNull();
+    });
+
+    it("should offer no held message for a new kind that holds the time of the kind in a field that is not a timestamp", async () => {
+      const time = createTimeField();
+      const entry = await createEntry({
+        fields: [time, createField("temperature", "float")],
+        index: time.key,
+        match: { type: "present", pointer: "/temperature" },
+      });
+      const match: icd.JSONMatch = { type: "present", pointer: "/fault" };
+      const fault = () => createField("fault", "integer");
+      await insertMessage(
+        entry,
+        "string time",
+        [createField("time", "string"), fault()],
+        match,
+      );
+      await insertMessage(
+        entry,
+        `${TOPIC} fault`,
+        [createTimeField("time", "iso8601"), fault()],
+        match,
+      );
+      const { dev } = await renderRead({ entries: [entry] });
+      const ic = await client.icds.retrieve({ key: entry.icd });
+      const isoTime = {
+        pointer: "/time",
+        type: "string",
+        sample: '"2026-11-23T10:00:00Z"',
+        kind: "timestamp",
+        timeFormat: "iso8601",
+        enumLabels: [],
+        optional: false,
+      };
+      const withIsoTime = ({ fields, ...rest }: ReturnType<typeof createShape>) => ({
+        ...rest,
+        fields: [isoTime, fields[1]],
+      });
+      await openKinds(
+        dev.rack,
+        withIsoTime(createShape("/temperature", "float", 44)),
+        withIsoTime(createShape("/fault", "integer", 11)),
+      );
+      const select = await screen.findByRole("button", {
+        name: selectOf("Messages that have /fault"),
+      });
+      expect(select.textContent).toBe(`${TOPIC} fault of ${ic.name}`);
+      fireEvent.click(select);
+      await screen.findByRole("option", { name: "New message" });
+      expect(
+        screen.queryByRole("option", { name: `string time of ${ic.name}` }),
+      ).toBeNull();
+    });
+
     it("should lock a shape that meets the present rules of two messages", async () => {
       const time = createTimeField();
       const entry = await createEntry({
@@ -1243,7 +1490,7 @@ describe("MQTT read form", () => {
       const { dev } = await renderRead({ entries: [entry] });
       const dialog = await openKinds(dev.rack, {
         ...createShape("/temperature", "float", 5),
-        containers: ["/fault"],
+        containers: [{ pointer: "/fault", optional: false }],
       });
       await dialog.findByText(
         `Matches messages ${TOPIC} and ${TOPIC} fault. The Core refuses these documents. Change a match rule in the ICD editor.`,
@@ -1268,6 +1515,7 @@ describe("MQTT read form", () => {
         kind: "string",
         enumLabels: [],
         optional: false,
+        constant: true,
       };
       const dialog = await openKinds(dev.rack, {
         ...shape,
@@ -1330,6 +1578,961 @@ describe("MQTT read form", () => {
     );
     const labels = await screen.findAllByText("plant/kiln");
     expect(labels.map(treatment)).not.toContain("code");
+  });
+
+  describe("reusing a held message", () => {
+    // The task reads TOPIC, so the dialog lists a new topic.
+    const PUMP = "plant/pump";
+    const SELECT = selectOf(PUMP);
+
+    const TIME = {
+      pointer: "/time",
+      type: "number",
+      sample: "1700000000000",
+      kind: "timestamp",
+      timeFormat: "unix_ms",
+      enumLabels: [],
+      optional: false,
+    };
+
+    const createValue = (name: string, kind = "float") => ({
+      pointer: `/${name}`,
+      type: "number",
+      sample: "1",
+      kind,
+      enumLabels: [],
+      optional: false,
+    });
+
+    /** @returns a shape of PUMP that the time indexes, with a value at each name. */
+    const createPumpShape = (...names: string[]) => ({
+      fields: [TIME, ...names.map((name) => createValue(name))],
+      index: "/time",
+      count: 1,
+    });
+
+    /** Opens Add data on a broker that publishes PUMP in each of shapes. */
+    const openPump = async (rackKey: rack.Key, ...shapes: object[]) => {
+      const scanner = await openScanner(client, rackKey);
+      const dialog = await openAddData();
+      await scanner.answer({
+        data: {
+          topics: [{ topic: PUMP, payload: "{}", shapes, retained: true }],
+          truncated: false,
+        },
+      });
+      return dialog;
+    };
+
+    /** @returns the entry of the task that reads PUMP, once the task saves it. */
+    const retrievePump = async (key: string) =>
+      await waitFor(async () => {
+        const entry = (await retrieveEntries(key)).find(
+          (e) => e.type === "plain" && e.topic === PUMP,
+        );
+        return plainOf(entry);
+      });
+
+    const createHeld = async (...extra: icd.JSONField[]) => {
+      const time = createTimeField();
+      const temperature = createField("temperature", "float");
+      const entry = await createEntry({
+        fields: [time, temperature, ...extra],
+        index: time.key,
+      });
+      return { time, temperature, entry };
+    };
+
+    it("should read the held message that fits a new topic, binding the field that holds each value", async () => {
+      const { time, temperature, entry } = await createHeld();
+      const { dev, draft } = await renderRead({ entries: [entry] });
+      const ic = await client.icds.retrieve({ key: entry.icd });
+      const dialog = await openPump(dev.rack, createPumpShape("temperature"));
+      fireEvent.click(
+        await dialog.findByRole("checkbox", { name: "Record temperature" }),
+      );
+      expect((await screen.findByRole("button", { name: SELECT })).textContent).toBe(
+        `${TOPIC} of ${ic.name}`,
+      );
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+      const pump = await retrievePump(draft.key);
+      expect(pump.icd).toBe(entry.icd);
+      expect(pump.messages).toHaveLength(1);
+      expect(pump.messages[0]).toMatchObject({
+        message: entry.messages[0].message,
+        index: time.key,
+      });
+      expect(pump.messages[0].bindings.map(({ field }) => field)).toEqual([
+        time.key,
+        temperature.key,
+      ]);
+      expect((await client.icds.retrieve({ key: entry.icd })).messages).toHaveLength(1);
+    });
+
+    it("should append the fields that the held message lacks to it", async () => {
+      const { entry } = await createHeld();
+      const { dev, draft } = await renderRead({ entries: [entry] });
+      const dialog = await openPump(
+        dev.rack,
+        createPumpShape("temperature", "pressure"),
+      );
+      await dialog.findByText(`Adds to ${TOPIC}`);
+      fireEvent.click(
+        await dialog.findByRole("checkbox", { name: "Record temperature" }),
+      );
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Record pressure" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+      const pump = await retrievePump(draft.key);
+      const fields = await waitFor(async () => {
+        const next = await retrieveFields(entry.icd);
+        expect(next.map(({ pointer }) => pointer)).toEqual([
+          "/time",
+          "/temperature",
+          "/pressure",
+        ]);
+        return next;
+      });
+      expect(pump.messages[0].message).toBe(entry.messages[0].message);
+      expect(pump.messages[0].bindings.map(({ field }) => field)).toEqual(
+        fields.map(({ key }) => key),
+      );
+    });
+
+    /**
+     * Opens Add data on a broker that publishes TOPIC and PUMP with a pressure value
+     * that the held message lacks, picks each topic of picks in order, and adds.
+     */
+    const addPressure = async (rackKey: rack.Key, picks: string[]) => {
+      const scanner = await openScanner(client, rackKey);
+      const dialog = await openAddData();
+      const shapes = [createPumpShape("temperature", "pressure")];
+      await scanner.answer({
+        data: {
+          topics: [TOPIC, PUMP].map((topic) => ({
+            topic,
+            payload: "{}",
+            shapes,
+            retained: true,
+          })),
+          truncated: false,
+        },
+      });
+      for (const name of picks)
+        fireEvent.click(await dialog.findByRole("checkbox", { name }));
+      fireEvent.click(await dialog.findByRole("button", { name: /^Add \d+ fields$/ }));
+    };
+
+    /** Expects one field of held at /pressure, which TOPIC and PUMP both bind. */
+    const expectOnePressure = async (
+      held: MQTT.Task.PlainReadEntry,
+      taskKey: string,
+    ) => {
+      const pressure = await waitFor(async () => {
+        const fields = await retrieveFields(held.icd);
+        expect(fields.map(({ pointer }) => pointer)).toEqual([
+          "/time",
+          "/temperature",
+          "/pressure",
+        ]);
+        return fields[2];
+      });
+      await waitFor(async () => {
+        const entries = (await retrieveEntries(taskKey)).map(plainOf);
+        for (const topic of [TOPIC, PUMP]) {
+          const [read] = entries.find((e) => e.topic === topic)?.messages ?? [];
+          expect(read?.message).toBe(held.messages[0].message);
+          expect(read?.bindings.map(({ field }) => field)).toContain(pressure.key);
+        }
+      });
+    };
+
+    it.each([
+      ["the held topic", ["Pick oven", "Pick pump"]],
+      ["the new topic", ["Pick pump", "Pick oven"]],
+    ])(
+      "should add one field to a held message for a value that a held topic and a new topic both add, and bind it in both, when the user picks %s first",
+      async (_, picks) => {
+        const { entry } = await createHeld();
+        const { dev, draft } = await renderRead({ entries: [entry] });
+        await addPressure(dev.rack, picks);
+        await expectOnePressure(entry, draft.key);
+      },
+    );
+
+    it("should add one field to a held message for a value that two topics that read it both add, and bind it in both", async () => {
+      const { entry } = await createHeld();
+      const pump = mqtt.plainReadEntryZ.parse({
+        type: "plain",
+        icd: entry.icd,
+        topic: PUMP,
+        messages: entry.messages,
+      });
+      const { dev, draft } = await renderRead({ entries: [entry, pump] });
+      await addPressure(dev.rack, ["Pick oven", "Pick pump"]);
+      await expectOnePressure(entry, draft.key);
+    });
+
+    it("should make a new message for a new topic when the user picks New message", async () => {
+      const { entry } = await createHeld();
+      const { dev, draft } = await renderRead({ entries: [entry] });
+      const dialog = await openPump(dev.rack, createPumpShape("temperature"));
+      fireEvent.click(
+        await dialog.findByRole("checkbox", { name: "Record temperature" }),
+      );
+      await pickMessage(SELECT, "New message");
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: SELECT }).textContent).toBe(
+          "New message",
+        ),
+      );
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+      const pump = await retrievePump(draft.key);
+      const { messages } = await client.icds.retrieve({ key: entry.icd });
+      expect(messages.map(({ key }) => key)).toEqual([
+        entry.messages[0].message,
+        pump.messages[0].message,
+      ]);
+    });
+
+    it("should read no held message when two fit a new topic equally", async () => {
+      const { entry } = await createHeld();
+      await insertMessage(entry, "twin", [
+        createTimeField(),
+        createField("temperature", "float"),
+      ]);
+      const { dev, draft } = await renderRead({ entries: [entry] });
+      const dialog = await openPump(dev.rack, createPumpShape("temperature"));
+      await dialog.findByText("Fits 2 messages");
+      expect(screen.getByRole("button", { name: SELECT }).textContent).toBe(
+        "New message",
+      );
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Record temperature" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+      const pump = await retrievePump(draft.key);
+      const { messages } = await client.icds.retrieve({ key: entry.icd });
+      expect(messages).toHaveLength(3);
+      expect(messages[2].key).toBe(pump.messages[0].message);
+    });
+
+    it("should read the held message whose channels the device stores at the topic before a message that fits as well", async () => {
+      const { entry } = await createHeld();
+      const held = createField("temperature", "float");
+      const twin = await insertMessage(entry, "twin", [createTimeField(), held]);
+      const time = await createTimeChannel();
+      const ch = await client.channels.create({
+        name: uniqueName("temperature"),
+        dataType: DataType.FLOAT64,
+        index: time.key,
+      });
+      const stored = { index: time.key, channels: { "/temperature": ch.key } };
+      const { dev, draft } = await renderRead({
+        entries: [entry],
+        properties: { read: { [`${PUMP}#${twin.key}`]: stored } },
+      });
+      const ic = await client.icds.retrieve({ key: entry.icd });
+      const dialog = await openPump(dev.rack, createPumpShape("temperature"));
+      expect((await screen.findByRole("button", { name: SELECT })).textContent).toBe(
+        `twin of ${ic.name}`,
+      );
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Record temperature" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+      const pump = await retrievePump(draft.key);
+      expect(pump.messages[0].message).toBe(twin.key);
+      expect(pump.messages[0].bindings).toContainEqual(
+        expect.objectContaining({ field: held.key, channel: ch.key }),
+      );
+    });
+
+    it("should read a held message whose value rule takes every document of a new topic", async () => {
+      const time = createTimeField();
+      const temperature = createField("temperature", "float");
+      const entry = await createEntry({
+        fields: [time, temperature],
+        index: time.key,
+        match: KIND_MATCH,
+      });
+      const { dev, draft } = await renderRead({ entries: [entry] });
+      const kind = {
+        pointer: "/kind",
+        type: "string",
+        sample: '"status"',
+        kind: "string",
+        enumLabels: [],
+        optional: false,
+        constant: true,
+      };
+      const shape = createPumpShape("temperature");
+      const dialog = await openPump(dev.rack, {
+        ...shape,
+        fields: [...shape.fields, kind],
+      });
+      fireEvent.click(
+        await dialog.findByRole("checkbox", { name: "Record temperature" }),
+      );
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+      const pump = await retrievePump(draft.key);
+      expect(pump.messages[0].message).toBe(entry.messages[0].message);
+      expect((await retrieveFields(entry.icd)).map(({ pointer }) => pointer)).toEqual([
+        "/time",
+        "/temperature",
+      ]);
+    });
+
+    it("should move each kind of a new topic to the ICD of the latest choice, and note the kind that moved", async () => {
+      const nsTime = () => createTimeField("time", "unix_ns");
+      // Each ICD holds a message for each kind of PUMP, so the two tie.
+      const createKinds = async (topic: string) => {
+        const entry = await createEntry({
+          topic,
+          fields: [nsTime(), createField("fault", "integer")],
+          match: { type: "present", pointer: "/fault" },
+        });
+        await addMessage(
+          entry,
+          `${topic} temperature`,
+          [nsTime(), createField("temperature", "float")],
+          { type: "present", pointer: "/temperature" },
+        );
+        return entry;
+      };
+      const x = await createKinds("plant/x");
+      const y = await createKinds("plant/y");
+      // The task reads home most, and no message of home fits PUMP.
+      const home = await createEntry({
+        topic: TOPIC,
+        fields: [createField("level", "string")],
+      });
+      const { dev, draft } = await renderRead({
+        entries: [x, y, home, { ...home, key: uuid.create(), topic: "plant/z" }],
+      });
+      const [xICD, yICD] = await client.icds.retrieve([x.icd, y.icd]);
+      const dialog = await openPump(
+        dev.rack,
+        createShape("/fault", "integer", 11),
+        createShape("/temperature", "float", 44),
+      );
+      const FAULT = selectOf("Messages that have /fault");
+      const TEMPERATURE = selectOf("Messages that have /temperature");
+      expect(await dialog.findAllByText("Fits 2 messages")).toHaveLength(2);
+      await pickMessage(FAULT, `plant/y of ${yICD.name}`);
+      await pickMessage(TEMPERATURE, `plant/x temperature of ${xICD.name}`);
+      await dialog.findByText("Moved with Messages that have /temperature");
+      expect(screen.getByRole("button", { name: FAULT }).textContent).toBe(
+        `plant/x of ${xICD.name}`,
+      );
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Record fault" }));
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Record temperature" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+      const pump = await retrievePump(draft.key);
+      expect(pump.icd).toBe(x.icd);
+      expect(pump.messages.map(({ message }) => message).sort()).toEqual(
+        x.messages.map(({ message }) => message).sort(),
+      );
+    });
+
+    it("should keep the add on for a held message that holds each picked value, and turn it off for one that lacks a value, when the user cannot update its ICD", async () => {
+      const { entry } = await createHeld();
+      const { dev } = await renderRead({
+        entries: [entry],
+        as: await createICDReaderClient(client),
+      });
+      const ic = await client.icds.retrieve({ key: entry.icd });
+      const dialog = await openPump(
+        dev.rack,
+        createPumpShape("temperature", "pressure"),
+      );
+      fireEvent.click(
+        await dialog.findByRole("checkbox", { name: "Record temperature" }),
+      );
+      const add1 = dialog.getByRole("button", { name: "Add 1 field" });
+      await screen.findByRole("button", { name: SELECT });
+      expect(add1.getAttribute("aria-disabled")).toBeNull();
+      fireEvent.click(dialog.getByRole("checkbox", { name: "Record pressure" }));
+      const add2 = dialog.getByRole("button", { name: "Add 2 fields" });
+      await waitFor(() => expect(add2.getAttribute("aria-disabled")).toBe("true"));
+      fireEvent.pointerOver(add2, { pointerType: "mouse" });
+      expect((await screen.findByRole("tooltip")).textContent).toBe(
+        `Adds to ${TOPIC} of ${ic.name}, which you cannot edit`,
+      );
+    });
+
+    describe("a stored message of an ICD that no entry reads", () => {
+      interface ElsewhereParams {
+        entries?: MQTT.Task.ReadEntry[];
+        /** The client that renders the task. */
+        as?: Synnax;
+      }
+
+      /**
+       * Renders a task with entries, while the device stores channels at PUMP for twin,
+       * a message of another ICD that holds a time and a temperature. Deletes the task
+       * and that ICD after the test.
+       */
+      const renderElsewhere = async ({ entries = [], as }: ElsewhereParams = {}) => {
+        const time = createTimeField();
+        const twin: icd.Message = {
+          key: uuid.create(),
+          name: "twin",
+          payload: {
+            format: "json",
+            fields: [time, createField("temperature", "float")],
+          },
+        };
+        const elsewhere = await client.icds.create({
+          name: uniqueName("elsewhere"),
+          messages: [twin],
+        });
+        const rendered = await renderRead({
+          entries,
+          as,
+          properties: { read: { [`${PUMP}#${twin.key}`]: await createStoredRead() } },
+        });
+        // The Core deletes no ICD that a task uses.
+        onTestFinished(async () => {
+          await client.tasks.delete(rendered.draft.key);
+          await client.icds.delete(elsewhere.key);
+        });
+        return { ...rendered, time, twin, elsewhere };
+      };
+
+      /** Waits until the message select of PUMP shows twin of elsewhere. */
+      const findTwin = async (elsewhere: icd.ICD) =>
+        await waitFor(() =>
+          expect(screen.getByRole("button", { name: SELECT }).textContent).toBe(
+            `twin of ${elsewhere.name}`,
+          ),
+        );
+
+      it("should read a stored message of an ICD that no entry reads", async () => {
+        const { entry } = await createHeld();
+        const { dev, draft, time, twin, elsewhere } = await renderElsewhere({
+          entries: [entry],
+        });
+        const dialog = await openPump(dev.rack, createPumpShape("temperature"));
+        await findTwin(elsewhere);
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Record temperature" }));
+        fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+        const pump = await retrievePump(draft.key);
+        expect(pump.icd).toBe(elsewhere.key);
+        expect(pump.messages).toHaveLength(1);
+        expect(pump.messages[0]).toMatchObject({ message: twin.key, index: time.key });
+        expect((await client.icds.retrieve({ key: elsewhere.key })).messages).toEqual([
+          twin,
+        ]);
+        expect((await client.icds.retrieve({ key: entry.icd })).messages).toHaveLength(
+          1,
+        );
+      });
+
+      it("should add a field to a stored message of an ICD that no entry reads", async () => {
+        const { entry } = await createHeld();
+        const { dev, draft, elsewhere } = await renderElsewhere({ entries: [entry] });
+        const dialog = await openPump(
+          dev.rack,
+          createPumpShape("temperature", "pressure"),
+        );
+        await findTwin(elsewhere);
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Record temperature" }));
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Record pressure" }));
+        fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+        const pump = await retrievePump(draft.key);
+        const fields = await waitFor(async () => {
+          const next = await retrieveFields(elsewhere.key);
+          expect(next.map(({ pointer }) => pointer)).toEqual([
+            "/time",
+            "/temperature",
+            "/pressure",
+          ]);
+          return next;
+        });
+        expect(pump.messages[0].bindings.map(({ field }) => field)).toEqual(
+          fields.map(({ key }) => key),
+        );
+      });
+
+      it("should add to a found ICD with no new ICD when the task reads no entries", async () => {
+        // The Core refuses this client a new ICD, so the add works only if it makes
+        // none.
+        const fresh = await createICDClient(client, ["retrieve", "update"]);
+        const { dev, draft, twin, elsewhere } = await renderElsewhere({ as: fresh });
+        const dialog = await openPump(
+          dev.rack,
+          createPumpShape("temperature", "pressure"),
+        );
+        await findTwin(elsewhere);
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Record temperature" }));
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Record pressure" }));
+        fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+        const pump = await retrievePump(draft.key);
+        expect(pump.icd).toBe(elsewhere.key);
+        expect(pump.messages.map(({ message }) => message)).toEqual([twin.key]);
+      });
+
+      it("should make a new ICD and add to a found ICD in one batch when the task reads no entries", async () => {
+        const { dev, draft, twin, elsewhere } = await renderElsewhere();
+        const scanner = await openScanner(client, dev.rack);
+        const dialog = await openAddData();
+        const kiln = { fields: [createValue("pressure")], count: 1 };
+        await scanner.answer({
+          data: {
+            topics: [
+              {
+                topic: PUMP,
+                payload: "{}",
+                shapes: [createPumpShape("temperature", "pressure")],
+                retained: true,
+              },
+              { topic: "plant/kiln", payload: "{}", shapes: [kiln], retained: true },
+            ],
+            truncated: false,
+          },
+        });
+        fireEvent.click(await dialog.findByRole("checkbox", { name: "Pick pump" }));
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Pick kiln" }));
+        fireEvent.click(dialog.getByText("pump"));
+        await findTwin(elsewhere);
+        // A second batch could fail after the first made the new ICD.
+        const send = vi.spyOn(client.batch, "send");
+        onTestFinished(() => send.mockRestore());
+        fireEvent.click(dialog.getByRole("button", { name: "Add 3 fields" }));
+        const pump = await retrievePump(draft.key);
+        expect(pump.icd).toBe(elsewhere.key);
+        expect(pump.messages.map(({ message }) => message)).toEqual([twin.key]);
+        const entries = (await retrieveEntries(draft.key)).map(plainOf);
+        const added = entries.find(({ topic }) => topic === "plant/kiln");
+        assertDefined(added);
+        expect(added.icd).not.toBe(elsewhere.key);
+        expect(send).toHaveBeenCalledTimes(1);
+      });
+
+      it("should link a new enumeration, named after a found ICD, from a field with labels that the ICD gains", async () => {
+        const { dev, draft, elsewhere } = await renderElsewhere();
+        const shape = createPumpShape("temperature");
+        const state = {
+          pointer: "/state",
+          type: "string",
+          sample: '"OFF"',
+          kind: "string",
+          enumLabels: ["OFF", "ON"],
+          optional: false,
+        };
+        const dialog = await openPump(dev.rack, {
+          ...shape,
+          fields: [...shape.fields, state],
+        });
+        await findTwin(elsewhere);
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Record state" }));
+        fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+        await retrievePump(draft.key);
+        expect(await retrieveStoredStates(elsewhere.key, "/state")).toEqual({
+          name: `${elsewhere.name}: state`,
+          entries: [
+            { name: "OFF", value: 0, words: ["OFF"] },
+            { name: "ON", value: 1, words: ["ON"] },
+          ],
+        });
+      });
+
+      describe("searching the ICDs", () => {
+        // The query of the list that the dialog searches.
+        const LIST = { limit: PAGE_SIZE };
+        // A full first page of ICDs that the Core lists before random ones.
+        let firstPage: icd.ICD[] = [];
+        beforeAll(async () => {
+          firstPage = await client.icds.create(
+            Array.from({ length: PAGE_SIZE }, () => ({
+              key: createFirstKey(),
+              name: uniqueName("first"),
+              messages: [],
+            })),
+          );
+        });
+        afterAll(async () => await client.icds.delete(firstPage.map(({ key }) => key)));
+
+        /** @returns a new client, whose list of ICDs starts empty, and that list. */
+        const createFresh = () => {
+          const fresh = createTestClient();
+          onTestFinished(async () => await fresh.close());
+          return { fresh, list: fresh.icds.watch(LIST) };
+        };
+
+        /**
+         * Holds each read of a page after the first of list until release.
+         * @returns release.
+         */
+        const holdMore = (list: ReturnType<Synnax["icds"]["watch"]>) => {
+          const read = list.more.bind(list);
+          let release = () => {};
+          const gate = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          onTestFinished(() => release());
+          vi.spyOn(list, "more").mockImplementation(async (size) => {
+            await gate;
+            return await read(size);
+          });
+          return release;
+        };
+
+        it("should search the ICDs only while Add data is open", async () => {
+          const { fresh, list } = createFresh();
+          const retrieve = vi.spyOn(list, "retrieve");
+          const more = vi.spyOn(list, "more");
+          const { entry } = await createHeld();
+          const { dev, elsewhere } = await renderElsewhere({
+            entries: [entry],
+            as: fresh,
+          });
+          await screen.findByRole("treeitem", { name: new RegExp(`JSON.*${TOPIC}`) });
+          expect(retrieve).not.toHaveBeenCalled();
+          await openPump(dev.rack, createPumpShape("temperature"));
+          await findTwin(elsewhere);
+          expect(more).toHaveBeenCalled();
+        });
+
+        it("should not search for a stored message that an open ICD holds", async () => {
+          const { fresh, list } = createFresh();
+          const more = vi.spyOn(list, "more");
+          const { entry } = await createHeld();
+          const { dev } = await renderRead({
+            entries: [entry],
+            as: fresh,
+            properties: {
+              read: {
+                [`${PUMP}#${entry.messages[0].message}`]: await createStoredRead(),
+              },
+            },
+          });
+          const ic = await client.icds.retrieve({ key: entry.icd });
+          await openPump(dev.rack, createPumpShape("temperature"));
+          await waitFor(() =>
+            expect(screen.getByRole("button", { name: SELECT }).textContent).toBe(
+              `${TOPIC} of ${ic.name}`,
+            ),
+          );
+          expect(more).not.toHaveBeenCalled();
+        });
+
+        it("should wait for a search to finish before it adds", async () => {
+          const { fresh, list } = createFresh();
+          const release = holdMore(list);
+          const { entry } = await createHeld();
+          const { dev, draft, twin, elsewhere } = await renderElsewhere({
+            entries: [entry],
+            as: fresh,
+          });
+          const dialog = await openPump(dev.rack, createPumpShape("temperature"));
+          await dialog.findByText(ICD.Reuse.SEARCHING);
+          fireEvent.click(dialog.getByRole("checkbox", { name: "Record temperature" }));
+          fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+          expect(screen.getByRole("button", { name: "Add 1 field" })).toBeDefined();
+          expect(await retrieveEntries(draft.key)).toHaveLength(1);
+          release();
+          const pump = await retrievePump(draft.key);
+          expect(pump.icd).toBe(elsewhere.key);
+          expect(pump.messages.map(({ message }) => message)).toEqual([twin.key]);
+        });
+
+        it("should refuse a held add once the search finds an ICD that the user cannot update", async () => {
+          const reader = await createICDReaderClient(client);
+          const release = holdMore(reader.icds.watch(LIST));
+          const { dev, draft, elsewhere } = await renderElsewhere({ as: reader });
+          const dialog = await openPump(
+            dev.rack,
+            createPumpShape("temperature", "pressure"),
+          );
+          await dialog.findByText(ICD.Reuse.SEARCHING);
+          fireEvent.click(dialog.getByRole("checkbox", { name: "Record temperature" }));
+          fireEvent.click(dialog.getByRole("checkbox", { name: "Record pressure" }));
+          fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+          release();
+          await waitFor(() =>
+            expect(dialog.queryByText(ICD.Reuse.SEARCHING)).toBeNull(),
+          );
+          await act(async () => {});
+          const add = dialog.getByRole("button", { name: "Add 2 fields" });
+          expect(add.getAttribute("aria-disabled")).toBe("true");
+          fireEvent.pointerOver(add, { pointerType: "mouse" });
+          expect((await screen.findByRole("tooltip")).textContent).toBe(
+            `Adds to twin of ${elsewhere.name}, which you cannot edit`,
+          );
+          expect(await retrieveEntries(draft.key)).toHaveLength(0);
+          expect(
+            (await retrieveFields(elsewhere.key)).map(({ pointer }) => pointer),
+          ).toEqual(["/time", "/temperature"]);
+        });
+
+        it("should not wait for the search of a topic that the add does not use", async () => {
+          const { fresh, list } = createFresh();
+          holdMore(list);
+          const { entry } = await createHeld();
+          const { dev, draft } = await renderElsewhere({
+            entries: [entry],
+            as: fresh,
+          });
+          const scanner = await openScanner(client, dev.rack);
+          const dialog = await openAddData();
+          const kiln = { fields: [createValue("pressure")], count: 1 };
+          await scanner.answer({
+            data: {
+              topics: [
+                {
+                  topic: PUMP,
+                  payload: "{}",
+                  shapes: [createPumpShape("temperature")],
+                  retained: true,
+                },
+                { topic: "plant/kiln", payload: "{}", shapes: [kiln], retained: true },
+              ],
+              truncated: false,
+            },
+          });
+          fireEvent.click(await dialog.findByRole("checkbox", { name: "Pick kiln" }));
+          await dialog.findByText("1 value from 1 topic selected");
+          fireEvent.click(dialog.getByText("pump"));
+          await dialog.findByText(ICD.Reuse.SEARCHING);
+          fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+          await waitFor(async () =>
+            expect(
+              (await retrieveEntries(draft.key)).map((e) => plainOf(e).topic),
+            ).toEqual([TOPIC, "plant/kiln"]),
+          );
+        });
+      });
+    });
+
+    describe("defaults", () => {
+      const createOptional = (name: string) => ({
+        ...createValue(name),
+        optional: true,
+      });
+
+      type Dialog = Awaited<ReturnType<typeof openPump>>;
+
+      /** Types text in the Default input of the value named name. */
+      const typeDefault = async (dialog: Dialog, name: string, text: string) =>
+        fireEvent.change(
+          await dialog.findByRole("textbox", { name: `Default of ${name}` }),
+          { target: { value: text } },
+        );
+
+      /** @returns the default of the field at pointer of the first message of key. */
+      const heldDefaultOf = async (key: icd.Key, pointer: string) =>
+        await waitFor(async () => {
+          const field = (await retrieveFields(key)).find((f) => f.pointer === pointer);
+          if (field == null) throw new Error(`No field is at ${pointer}`);
+          return field.default;
+        });
+
+      /** @returns the default of the field at pointer of the message PUMP reads. */
+      const pumpDefaultOf = async (task: string, pointer: string) =>
+        await waitFor(async () => {
+          const pump = await retrievePump(task);
+          const { messages } = await client.icds.retrieve({ key: pump.icd });
+          const read = messages.find(({ key }) => key === pump.messages[0].message);
+          const field = ICD.jsonFields(read).find((f) => f.pointer === pointer);
+          if (field == null) throw new Error(`No field is at ${pointer}`);
+          return field.default;
+        });
+
+      it("should append a field that the reused message lacks with the default of its Default input", async () => {
+        const { entry } = await createHeld();
+        const { dev } = await renderRead({ entries: [entry] });
+        const dialog = await openPump(
+          dev.rack,
+          createPumpShape("temperature", "pressure"),
+        );
+        fireEvent.click(
+          await dialog.findByRole("checkbox", { name: "Record temperature" }),
+        );
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Record pressure" }));
+        await typeDefault(dialog, "pressure", "0.5");
+        fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+        expect(await heldDefaultOf(entry.icd, "/pressure")).toBe(0.5);
+      });
+
+      it("should give no Default input to a field that the reused message holds", async () => {
+        // A held field that some messages lack fits only with a default.
+        const time = createTimeField();
+        const temperature = icd.jsonFieldZ.parse({
+          ...createField("temperature", "float"),
+          default: 1,
+        });
+        const entry = await createEntry({
+          fields: [time, temperature],
+          index: time.key,
+        });
+        const { dev } = await renderRead({ entries: [entry] });
+        const dialog = await openPump(dev.rack, {
+          fields: [TIME, createOptional("temperature"), createValue("pressure")],
+          index: "/time",
+          count: 1,
+        });
+        await dialog.findByText("Missing from some messages");
+        fireEvent.click(
+          await dialog.findByRole("checkbox", { name: "Record temperature" }),
+        );
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Record pressure" }));
+        await dialog.findByRole("textbox", { name: "Default of pressure" });
+        expect(
+          dialog.queryByRole("textbox", { name: "Default of temperature" }),
+        ).toBeNull();
+      });
+
+      it("should give no Default input to the timestamp that a reused message gains", async () => {
+        const entry = await createEntry({
+          fields: [createField("temperature", "float")],
+        });
+        const { dev } = await renderRead({ entries: [entry] });
+        const dialog = await openPump(
+          dev.rack,
+          createPumpShape("temperature", "pressure"),
+        );
+        fireEvent.click(
+          await dialog.findByRole("checkbox", { name: "Record pressure" }),
+        );
+        await dialog.findByRole("textbox", { name: "Default of pressure" });
+        expect(dialog.queryByRole("textbox", { name: "Default of time" })).toBeNull();
+      });
+
+      it("should give an optional field of a new message the default of its Default input, and no input to a field that every message holds", async () => {
+        const { dev, draft } = await renderRead();
+        const dialog = await openPump(dev.rack, {
+          fields: [TIME, createOptional("flow"), createValue("speed")],
+          index: "/time",
+          count: 1,
+        });
+        await dialog.findByText("Missing from some messages");
+        fireEvent.click(await dialog.findByRole("checkbox", { name: "Record flow" }));
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Record speed" }));
+        await typeDefault(dialog, "flow", "2");
+        expect(dialog.queryByRole("textbox", { name: "Default of speed" })).toBeNull();
+        fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+        expect(await pumpDefaultOf(draft.key, "/flow")).toBe(2);
+      });
+
+      it("should refuse an add while a Default input spells no default, and focus it in its topic", async () => {
+        const { dev, draft } = await renderRead();
+        const scanner = await openScanner(client, dev.rack);
+        const dialog = await openAddData();
+        const pump = {
+          fields: [TIME, createOptional("flow")],
+          index: "/time",
+          count: 1,
+        };
+        await scanner.answer({
+          data: {
+            topics: [
+              { topic: PUMP, payload: "{}", shapes: [pump], retained: true },
+              {
+                topic: "plant/kiln",
+                payload: "{}",
+                shapes: [{ fields: [createValue("level")], count: 1 }],
+                retained: true,
+              },
+            ],
+            truncated: false,
+          },
+        });
+        fireEvent.click(await dialog.findByRole("checkbox", { name: "Record flow" }));
+        await typeDefault(dialog, "flow", "fast");
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Pick kiln" }));
+        fireEvent.click(dialog.getByText("kiln"));
+        await dialog.findByRole("checkbox", { name: "Record level" });
+        fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+        const input = await dialog.findByRole("textbox", { name: "Default of flow" });
+        await waitFor(() => expect(document.activeElement).toBe(input));
+        await typeDefault(dialog, "flow", "2");
+        fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+        expect(await pumpDefaultOf(draft.key, "/flow")).toBe(2);
+      });
+
+      it("should clear a search that hides the topic of a refused Default input", async () => {
+        const { dev } = await renderRead();
+        const scanner = await openScanner(client, dev.rack);
+        const dialog = await openAddData();
+        const pump = {
+          fields: [TIME, createOptional("flow")],
+          index: "/time",
+          count: 1,
+        };
+        await scanner.answer({
+          data: {
+            topics: [
+              { topic: PUMP, payload: "{}", shapes: [pump], retained: true },
+              {
+                topic: "plant/kiln",
+                payload: "{}",
+                shapes: [{ fields: [createValue("level")], count: 1 }],
+                retained: true,
+              },
+            ],
+            truncated: false,
+          },
+        });
+        fireEvent.click(await dialog.findByRole("checkbox", { name: "Record flow" }));
+        await typeDefault(dialog, "flow", "fast");
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Pick kiln" }));
+        const search = dialog.getByPlaceholderText<HTMLInputElement>("Search topics");
+        fireEvent.change(search, { target: { value: "kiln" } });
+        await waitFor(() => expect(dialog.queryByText("pump")).toBeNull());
+        fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+        const input = await dialog.findByRole("textbox", { name: "Default of flow" });
+        await waitFor(() => expect(document.activeElement).toBe(input));
+        expect(search.value).toBe("");
+        expect(dialog.getByText("pump")).toBeTruthy();
+      });
+
+      it("should give an optional field that extends a held message the default of its Default input", async () => {
+        const { entry } = await createHeld();
+        const { dev } = await renderRead({ entries: [entry] });
+        const scanner = await openScanner(client, dev.rack);
+        const dialog = await openAddData();
+        const shape = {
+          fields: [TIME, createValue("temperature"), createOptional("flow")],
+          index: "/time",
+          count: 1,
+        };
+        await scanner.answer({
+          data: {
+            topics: [{ topic: TOPIC, payload: "{}", shapes: [shape], retained: true }],
+            truncated: false,
+          },
+        });
+        fireEvent.click(await dialog.findByRole("checkbox", { name: "Record flow" }));
+        await typeDefault(dialog, "flow", "3");
+        fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+        expect(await heldDefaultOf(entry.icd, "/flow")).toBe(3);
+      });
+
+      it("should give one Default input to a field that two topics add to one message", async () => {
+        const { entry } = await createHeld();
+        const { dev } = await renderRead({ entries: [entry] });
+        const scanner = await openScanner(client, dev.rack);
+        const dialog = await openAddData();
+        const shapes = [createPumpShape("temperature", "pressure")];
+        await scanner.answer({
+          data: {
+            topics: [PUMP, "plant/kiln"].map((topic) => ({
+              topic,
+              payload: "{}",
+              shapes,
+              retained: true,
+            })),
+            truncated: false,
+          },
+        });
+        fireEvent.click(await dialog.findByRole("checkbox", { name: "Pick pump" }));
+        fireEvent.click(dialog.getByRole("checkbox", { name: "Pick kiln" }));
+        await dialog.findByText("4 values from 2 topics selected");
+        await dialog.findByText(`Adds to ${TOPIC}`);
+        expect(
+          dialog.queryByRole("textbox", { name: "Default of pressure" }),
+        ).toBeNull();
+        fireEvent.click(dialog.getByText("pump"));
+        await dialog.findByRole("textbox", { name: "Default of pressure" });
+      });
+    });
   });
 
   describe("an ICD that the user cannot edit", () => {
@@ -1496,21 +2699,21 @@ describe("MQTT read form", () => {
     await screen.findByRole("dialog");
   });
 
-  it("should offer no add in the empty details pane while it cannot bind", async () => {
-    const missing = 2 ** 31 - 1;
-    await renderRead({
-      properties: { read: { stored: { index: 0, channels: { "/x": missing } } } },
-    });
-    const details = await findDetailsPane();
-    await within(details).findByText("No entry selected");
-    expect(within(details).queryByRole("button", { name: "Add data" })).toBeNull();
-  });
-
   it("should offer no add in the empty details pane of a preview", async () => {
     await renderRead({ as: await createTestClientWithRole(client, "Viewer") });
     const details = await findDetailsPane();
     await within(details).findByText("No entry selected");
     expect(within(details).queryByRole("button", { name: "Add data" })).toBeNull();
+  });
+
+  it("should focus the tree on the entry that an add selects", async () => {
+    const { dev } = await renderRead();
+    await addFields(dev.rack, TOPIC, "temperature");
+    const item = await screen.findByRole("treeitem", {
+      name: new RegExp(`JSON.*${TOPIC}`),
+    });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
+    expect(item.getAttribute("aria-selected")).toBe("true");
   });
 
   it("should name a new ICD after the device while the task has no name", async () => {
@@ -1612,6 +2815,24 @@ describe("MQTT read form", () => {
       expect(indexed.messages[0].bindings.map(({ field }) => field)).toEqual([
         temperature.key,
       ]);
+    });
+  });
+
+  it("should let the user read the arrival time when the index field stops being a timestamp", async () => {
+    const time = createTimeField();
+    const temperature = createField("temperature", "float");
+    const entry = await createEntry({ fields: [time, temperature], index: time.key });
+    const { draft } = await renderRead({ entries: [entry] });
+    await screen.findByRole("button", { name: "Payload value" });
+    await retype(client, messageOf(entry), time, "float");
+    await screen.findByText(
+      "The field time is no longer a timestamp, so it cannot be the index.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Arrival time" }));
+    await waitFor(async () => {
+      const [read] = plainOf((await retrieveEntries(draft.key))[0]).messages;
+      expect(read.index).toBeUndefined();
+      expect(read.bindings.map(({ field }) => field)).toEqual([temperature.key]);
     });
   });
 
@@ -1953,17 +3174,20 @@ describe("MQTT read form", () => {
     );
   });
 
-  it("should show a note for a topic whose message is gone", async () => {
+  it("should show an error for a topic whose message is gone", async () => {
     const entry = await createEntry({ fields: [createField("temperature", "float")] });
     await renderRead({ entries: [entry], beforeRender: () => removeMessage(entry) });
-    await screen.findByText("Message not found");
+    expect((await screen.findByText("Message not found")).classList).toContain(
+      "lyra--status-error",
+    );
   });
 
-  it("should mark a topic whose message is gone in the tree", async () => {
+  it("should mark a topic whose message is gone in the tree with an error", async () => {
     const entry = await createEntry({ fields: [createField("temperature", "float")] });
     await renderRead({ entries: [entry], beforeRender: () => removeMessage(entry) });
     const item = await screen.findByRole("treeitem", { name: /plant\/oven/ });
-    await within(item).findByRole("img", { name: "Message not found" });
+    const mark = await within(item).findByRole("img", { name: "Message not found" });
+    expect(mark.style.color).toBe("var(--pluto-error-z)");
   });
 
   it("should drop the mark of a topic once its message has a field", async () => {
@@ -2109,40 +3333,6 @@ describe("MQTT read form", () => {
     );
   });
 
-  it("should send a refused correction of a read once, and again on the next format change", async () => {
-    const time = createTimeField();
-    const temperature = createField("temperature", "float");
-    const mode = createField("mode", "string");
-    const entry = await createEntry({
-      fields: [time, temperature, mode],
-      index: time.key,
-    });
-    const { draft, statuses } = await renderRead({ entries: [entry] });
-    fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*plant\/oven/ }));
-    const { message } = messageOf(entry);
-    const fields = ["messages", message, "payload", "fields"];
-    // The index field takes a default, so the Core refuses each save.
-    const defaulted = icd.jsonFieldZ.parse({
-      ...time,
-      default: { type: "constant", value: TimeStamp.milliseconds(1_700_000_000_000) },
-    });
-    await client.icds.dispatch(entry.icd, [
-      icd.remove({ path: fields, key: mode.key }),
-      icd.set({ path: [...fields, time.key], value: defaulted }),
-    ]);
-    await waitFor(() => expect(countFailedSaves(statuses)).toBeGreaterThan(0));
-    await toggleRefused("Ignore retained");
-    expect(countFailedSaves(statuses)).toBe(2);
-    await setField(client, messageOf(entry), time);
-    await waitFor(async () =>
-      expect((await retrieveBindings(draft.key)).map(({ field }) => field)).toEqual([
-        time.key,
-        temperature.key,
-      ]),
-    );
-    expect(countFailedSaves(statuses)).toBe(2);
-  });
-
   describe("messages", () => {
     it("should list each message of a topic that reads several, with its fields", async () => {
       const entry = await createEntry({
@@ -2181,9 +3371,7 @@ describe("MQTT read form", () => {
       fireEvent.click(
         await screen.findByRole("treeitem", { name: /^Message not found/ }),
       );
-      await screen.findByText(
-        "The ICD has no message for this topic. Add data to make one.",
-      );
+      await screen.findByText(MISSING_TEXT);
       expect(screen.queryByRole("button", { name: "Open in editor" })).toBeNull();
     });
 
@@ -2191,7 +3379,7 @@ describe("MQTT read form", () => {
       { item: "topic", name: /JSON.*plant\/oven/ },
       { item: "message", name: /^Message not found/ },
     ])(
-      "should tell the user to remove a later message that is gone from the $item",
+      "should tell the user how to recover a later message that is gone from the $item",
       async ({ name }) => {
         const entry = await createEntry({
           fields: [createField("temperature", "float")],
@@ -2210,16 +3398,16 @@ describe("MQTT read form", () => {
               icd.remove({ path: ["messages"], key: status.key }),
             ),
         });
-        const removeIt =
-          "The ICD no longer has this message. Remove it from the topic.";
         fireEvent.click(
           await screen.findByRole("treeitem", { name: /^Message not found/ }),
         );
-        await screen.findByText(removeIt);
+        await screen.findByText(MISSING_TEXT);
         const item = screen.getByRole("treeitem", { name });
         const mark = within(item).getByRole("img", { name: "Message not found" });
         fireEvent.pointerOver(mark, { pointerType: "mouse" });
-        expect((await screen.findByRole("tooltip")).textContent).toContain(removeIt);
+        expect((await screen.findByRole("tooltip")).textContent).toContain(
+          MISSING_TEXT,
+        );
       },
     );
 
@@ -2339,11 +3527,11 @@ describe("MQTT read form", () => {
       await addMessage(entry, "status", [createField("mode", "string")], KIND_MATCH);
       await renderRead({ entries: [entry] });
       fireEvent.click(await screen.findByRole("treeitem", { name: TOPIC }));
-      fireEvent.keyDown(window, { code: "Shift" });
+      fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
       fireEvent.click(screen.getByRole("treeitem", { name: "status" }), {
         shiftKey: true,
       });
-      fireEvent.keyUp(window, { code: "Shift" });
+      fireEvent.keyUp(window, { key: "Shift" });
       fireEvent.contextMenu(screen.getByRole("treeitem", { name: "status" }));
       await screen.findByText("Reload Console");
       expect(screen.queryByText("Remove")).toBeNull();
@@ -2446,9 +3634,9 @@ describe("MQTT read form", () => {
         return found;
       });
       fireEvent.click(first);
-      fireEvent.keyDown(window, { code: "Control" });
-      fireEvent.click(second);
-      fireEvent.keyUp(window, { code: "Control" });
+      fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+      fireEvent.click(second, { ctrlKey: true });
+      fireEvent.keyUp(window, { key: "Control" });
       fireEvent.contextMenu(second);
       fireEvent.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
       const copy = await waitFor(async () => {
@@ -2790,12 +3978,14 @@ describe("MQTT read form", () => {
       };
 
       /** @returns the answer of a sample that heard one message with the payload. */
-      const sampled = (format: payload.Format, data: string) => ({
+      const sampled = (format: payload.Format, data: string, truncated = false) => ({
         data: {
           topics: [
             {
               topic: TOPIC,
-              messages: [{ time: 0, format, payload: data, retained: false }],
+              messages: [
+                { time: 0, format, payload: data, truncated, retained: false },
+              ],
             },
           ],
           shapes: [],
@@ -2833,6 +4023,277 @@ describe("MQTT read form", () => {
             "-webkit-user-select",
           ),
         ).toBe("text");
+      });
+
+      it("should mark the part of a field and show its last value", async () => {
+        const scanner = await openSampled({
+          ...TEXT,
+          fields: [
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "temperature",
+              encoding: "delimited",
+              position: 1,
+            }),
+            // The Core refuses an empty tag, so it labels no part.
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "new",
+              encoding: "tagged",
+              tag: "",
+            }),
+            // A part takes the longest tag that starts it.
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "phase",
+              encoding: "tagged",
+              tag: "P",
+            }),
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "pressure",
+              encoding: "tagged",
+              tag: "P=",
+            }),
+          ],
+        });
+        await scanner.answer(sampled("text", "$LN,21.7, P=101.2 ,ok"));
+        expect((await screen.findByText("P=101.2")).nextSibling?.textContent).toBe(
+          "2 · P=",
+        );
+        expect(screen.getByText("$LN").nextSibling?.textContent).toBe("0");
+        // The field shares the listen of its topic, so it shows the payload at once.
+        fireEvent.click(screen.getByRole("treeitem", { name: /temperature/ }));
+        await screen.findByText("Last value 21.7");
+        expect(screen.getByText("21.7").parentElement?.className).toContain(
+          "console--marked",
+        );
+        fireEvent.click(screen.getByRole("treeitem", { name: /pressure/ }));
+        await screen.findByText("Last value 101.2");
+        expect(screen.getByText("P=101.2").parentElement?.className).toContain(
+          "console--marked",
+        );
+      });
+
+      it("should say why a text field reads no part of the last payload", async () => {
+        const scanner = await openSampled({
+          ...TEXT,
+          fields: [
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "humidity",
+              encoding: "delimited",
+              position: 5,
+            }),
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "level",
+              encoding: "tagged",
+              tag: "L=",
+            }),
+          ],
+        });
+        await scanner.answer(sampled("text", "$LN,21.7"));
+        await screen.findByText("21.7");
+        fireEvent.click(screen.getByRole("treeitem", { name: /humidity/ }));
+        await screen.findByText(
+          "This field reads part 5, and the last payload has 2 parts.",
+        );
+        fireEvent.click(screen.getByRole("treeitem", { name: /level/ }));
+        await screen.findByText("No part of the last payload has the tag L=.");
+      });
+
+      it("should say that a field reads an empty part", async () => {
+        const scanner = await openSampled({
+          ...TEXT,
+          fields: [
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "humidity",
+              encoding: "delimited",
+              position: 1,
+            }),
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "pressure",
+              encoding: "tagged",
+              tag: "P=",
+            }),
+          ],
+        });
+        await scanner.answer(sampled("text", "$LN,, P= ,ok"));
+        await screen.findByText("ok");
+        fireEvent.click(screen.getByRole("treeitem", { name: /humidity/ }));
+        await screen.findByText("This field reads an empty part.");
+        expect(screen.queryByText(/^Last value/)).toBeNull();
+        fireEvent.click(screen.getByRole("treeitem", { name: /pressure/ }));
+        await waitFor(() =>
+          expect(screen.getByText("P=").parentElement?.className).toContain(
+            "console--marked",
+          ),
+        );
+        expect(screen.getByText("This field reads an empty part.")).toBeTruthy();
+      });
+
+      it("should read only the whole parts of a cut payload", async () => {
+        const scanner = await openSampled({
+          ...TEXT,
+          fields: [
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "station",
+              encoding: "delimited",
+              position: 0,
+            }),
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "humidity",
+              encoding: "delimited",
+              position: 2,
+            }),
+            icd.textFieldZ.parse({
+              key: uuid.create(),
+              name: "level",
+              encoding: "tagged",
+              tag: "L=",
+            }),
+          ],
+        });
+        // The Core cut the payload inside its last part.
+        await scanner.answer(sampled("text", "$LN,21.7,L=4", true));
+        await screen.findByText("Shows the start of the payload.");
+        fireEvent.click(screen.getByRole("treeitem", { name: /station/ }));
+        await screen.findByText("Last value $LN");
+        fireEvent.click(screen.getByRole("treeitem", { name: /humidity/ }));
+        await screen.findByText("This field reads part 2, past the whole parts shown.");
+        fireEvent.click(screen.getByRole("treeitem", { name: /level/ }));
+        await screen.findByText("No whole part shown has the tag L=.");
+        expect(screen.getByText("L=4").parentElement?.className).not.toContain(
+          "console--marked",
+        );
+      });
+
+      /** @returns an unsigned binary field that reads the bits from startBit. */
+      const createBinaryField = (
+        name: string,
+        startBit: number,
+        bitLength: number,
+        byteOrder: icd.ByteOrder = "little_endian",
+      ): icd.BinaryField =>
+        icd.binaryFieldZ.parse({
+          key: uuid.create(),
+          name,
+          kind: "unsigned",
+          startBit,
+          bitLength,
+          byteOrder,
+        });
+
+      it("should mark the bytes of a binary field", async () => {
+        const scanner = await openSampled({
+          format: "binary",
+          fields: [
+            createBinaryField("flow", 8, 16),
+            // A big-endian start bit names the most significant bit of the field.
+            createBinaryField("level", 7, 16, "big_endian"),
+            // Bits 1 and 0 of byte 2, then bits 7 and 6 of byte 3.
+            createBinaryField("tilt", 17, 4, "big_endian"),
+          ],
+        });
+        await scanner.answer(sampled("binary", "0a1b2c3d"));
+        await screen.findByText("0A");
+        const marked = () =>
+          ["0A", "1B", "2C", "3D"].filter((byte) =>
+            screen.getByText(byte).className.includes("console--marked"),
+          );
+        expect(marked()).toEqual([]);
+        fireEvent.click(screen.getByRole("treeitem", { name: /flow/ }));
+        await waitFor(() => expect(marked()).toEqual(["1B", "2C"]));
+        fireEvent.click(screen.getByRole("treeitem", { name: /level/ }));
+        await waitFor(() => expect(marked()).toEqual(["0A", "1B"]));
+        fireEvent.click(screen.getByRole("treeitem", { name: /tilt/ }));
+        await waitFor(() => expect(marked()).toEqual(["2C", "3D"]));
+      });
+
+      it("should say where a binary field reads past the bytes shown", async () => {
+        const scanner = await openSampled({
+          format: "binary",
+          fields: [
+            createBinaryField("edge", 8 * 255, 16),
+            createBinaryField("tail", 8 * 290, 16),
+            createBinaryField("beyond", 2400, 8),
+          ],
+        });
+        await scanner.answer(sampled("binary", "ab".repeat(300)));
+        await screen.findByText("Shows the first 256 bytes.");
+        fireEvent.click(screen.getByRole("treeitem", { name: /edge/ }));
+        await screen.findByText(
+          "This field reads bytes 255 to 256, and the bytes shown end at byte 255.",
+        );
+        expect(
+          screen
+            .getAllByText("AB")
+            .map(({ className }) => className.includes("console--marked")),
+        ).toEqual(Array.from({ length: 256 }, (_, i) => i === 255));
+        fireEvent.click(screen.getByRole("treeitem", { name: /tail/ }));
+        await screen.findByText(
+          "This field reads bytes 290 to 291, and the bytes shown end at byte 255.",
+        );
+        fireEvent.click(screen.getByRole("treeitem", { name: /beyond/ }));
+        await screen.findByText(
+          "This field reads byte 300, and the last payload has 300 bytes.",
+        );
+      });
+
+      it("should not give the length of a cut binary payload", async () => {
+        const scanner = await openSampled({
+          format: "binary",
+          fields: [createBinaryField("beyond", 2400, 8)],
+        });
+        await scanner.answer(sampled("binary", "ab".repeat(300), true));
+        await screen.findByText("Shows the first 256 bytes.");
+        fireEvent.click(screen.getByRole("treeitem", { name: /beyond/ }));
+        await screen.findByText(
+          "This field reads byte 300, and the bytes shown end at byte 255.",
+        );
+      });
+
+      it("should not show the payload of a topic on the next topic", async () => {
+        const entries = await Promise.all(
+          ["plant/a", "plant/b"].map(
+            async (topic) =>
+              await createEntry({
+                fields: [createField("temperature", "float")],
+                topic,
+                bound: {},
+              }),
+          ),
+        );
+        const opened: { scanner?: Scanner } = {};
+        await renderRead({
+          entries,
+          beforeRender: async (dev) => {
+            for (const entry of entries) {
+              const { icd: key, message } = messageOf(entry);
+              await client.icds.dispatch(
+                key,
+                icd.set({ path: ["messages", message, "payload"], value: TEXT }),
+              );
+            }
+            opened.scanner = await openScanner(client, dev.rack);
+          },
+        });
+        const { scanner } = opened;
+        assertDefined(scanner, "the scanner did not open");
+        fireEvent.click(
+          await screen.findByRole("treeitem", { name: /TEXT.*plant\/a/ }),
+        );
+        await scanner.answer(sampled("text", "$LN,21.7"));
+        await screen.findByText("21.7");
+        fireEvent.click(screen.getByRole("treeitem", { name: /TEXT.*plant\/b/ }));
+        // The next topic shows no payload before its own listen answers.
+        expect(screen.queryByText("21.7")).toBeNull();
+        expect(screen.getByText(MQTT.Broker.LISTENING)).toBeTruthy();
       });
 
       it("should say that the last payload is empty", async () => {
@@ -2883,7 +4344,7 @@ describe("MQTT read form", () => {
         holdRequests(client, "/task/dispatch");
         for (const topic of ["plant/a", "plant/ab", "plant/abc"])
           await edit("Topic", topic);
-        await screen.findByText("Listening for 3 seconds");
+        await screen.findByText("Listening for up to 3 seconds");
         expect(screen.queryByText("1.5")).toBeNull();
         const cmd = await scanner.answer(sampled("text", "7,8"));
         expect(cmd.args).toMatchObject({ topics: ["plant/abc"] });
@@ -2938,11 +4399,14 @@ describe("MQTT read form", () => {
   });
 
   describe("message format", () => {
-    /** Creates an ICD that holds one message of the fields, with a unique name. */
+    /**
+     * Creates an ICD that holds one message of the fields, with a unique name. The
+     * message name is one word, so a search for it matches no other message.
+     */
     const createShared = async (fields: icd.JSONField[], key?: icd.Key) => {
       const message: icd.Message = {
         key: uuid.create(),
-        name: uniqueName("status"),
+        name: `status${id.create()}`,
         payload: { format: "json", fields },
       };
       const shared = await client.icds.create({
@@ -3201,6 +4665,29 @@ describe("MQTT read form", () => {
       expect(await option(binary.name)).toBe(`BINARY${binary.name}${shared.name}`);
     });
 
+    it("should find a message by its name", async () => {
+      const entry = await createEntry({
+        fields: [createField("temperature", "float")],
+      });
+      const { shared, message } = await createShared([
+        createField("pressure", "float"),
+      ]);
+      const { draft } = await renderRead({ entries: [entry] });
+      await openTopic();
+      const dialog = await searchMessageFormats(TOPIC, message.name);
+      const option = await dialog.findByRole("option", {
+        name: new RegExp(message.name),
+      });
+      expect(option.textContent).toContain(shared.name);
+      fireEvent.click(option);
+      await waitFor(async () =>
+        expect(plainOf((await retrieveEntries(draft.key))[0])).toMatchObject({
+          icd: shared.key,
+          messages: [{ message: message.key }],
+        }),
+      );
+    });
+
     it("should read a new message in the ICD of the topic", async () => {
       const entry = await createEntry({
         fields: [createField("temperature", "float")],
@@ -3313,10 +4800,11 @@ describe("MQTT read form", () => {
       const next = createField("temperature", kind);
       const { shared, message } = await createShared([next]);
       const stored = `${TOPIC}#${entry.messages[0].message}`;
+      const time = await createTimeChannel();
       const { draft } = await renderRead({
         entries: [entry],
         properties: {
-          read: { [stored]: { index: 0, channels: { "/temperature": ch.key } } },
+          read: { [stored]: { index: time.key, channels: { "/temperature": ch.key } } },
         },
       });
       await openTopic();
@@ -3347,13 +4835,14 @@ describe("MQTT read form", () => {
       // A new client has no channels cached, so the form fetches the stored one.
       const viewer = createTestClient();
       await viewer.connect();
+      const time = await createTimeChannel();
       const { release } = holdRequests(viewer, "/channel/retrieve");
       await renderRead({
         entries: [entry],
         properties: {
           read: {
             [`${TOPIC}#${entry.messages[0].message}`]: {
-              index: 0,
+              index: time.key,
               channels: { "/temperature": ch.key },
             },
           },
@@ -3406,12 +4895,13 @@ describe("MQTT read form", () => {
         scale: 0.5,
       });
       const entry = await createEntry({ fields: [count], bound: {} });
+      const time = await createTimeChannel();
       const { draft } = await renderRead({
         entries: [entry],
         properties: {
           read: {
             [`${TOPIC}#${entry.messages[0].message}`]: {
-              index: 0,
+              index: time.key,
               channels: { "/count": ch.key },
             },
           },
@@ -3551,11 +5041,20 @@ describe("MQTT read form", () => {
         virtual: true,
       });
       const temperature = createField("temperature", "float");
-      const { draft } = await renderRead({
+      const entry = await createEntry({
         fields: [temperature, createField("pressure", "float")],
         bound: { [temperature.key]: ch.key },
+      });
+      const time = await createTimeChannel();
+      const { draft } = await renderRead({
+        entries: [entry],
         properties: {
-          read: { [TOPIC]: { index: 0, channels: { "/temperature": ch.key } } },
+          read: {
+            [`${TOPIC}#${entry.messages[0].message}`]: {
+              index: time.key,
+              channels: { "/temperature": ch.key },
+            },
+          },
         },
       });
       await selectField("temperature");
@@ -3697,80 +5196,116 @@ describe("MQTT read form", () => {
       );
     });
 
-    it("should unbind a channel that the kind of its field no longer converts to", async () => {
+    /** Deploys the task, then @returns the channel that the field count reads into. */
+    const deployCount = async ({
+      container,
+      dev,
+      draft,
+    }: Awaited<ReturnType<typeof renderRead>>) => {
+      await deploy(container, draft.key);
+      const { channels } = await retrieveStored(dev.key, firstMessage(draft));
+      return await client.channels.retrieve(channels["/count"]);
+    };
+
+    /** Creates the int64 channel that an integer field named count reads into. */
+    const createCount = async () => {
       const ch = await client.channels.create({
         name: uniqueName("count"),
         dataType: DataType.INT64,
         virtual: true,
       });
       const count = createField("count", "integer");
+      return { ch, count };
+    };
+
+    it("should keep a channel that the kind of its field no longer converts to, and replace it on deploy", async () => {
+      const { ch, count } = await createCount();
       const entry = await createEntry({
         fields: [count],
         bound: { [count.key]: ch.key },
       });
-      const { draft } = await renderRead({
+      const rendered = await renderRead({
         entries: [entry],
         beforeRender: () => retype(client, messageOf(entry), count, "float"),
       });
-      await waitFor(async () =>
-        expect(await retrieveBindings(draft.key)).toEqual([
-          { field: count.key, channel: 0 },
-        ]),
-      );
+      await selectField("count");
+      await screen.findByDisplayValue(`${rendered.dev.name}_plant_oven_count`);
+      expect(await retrieveBindings(rendered.draft.key)).toEqual([
+        { field: count.key, channel: ch.key },
+      ]);
+      const replaced = await deployCount(rendered);
+      expect(replaced.key).not.toBe(ch.key);
+      expect(replaced.dataType.toString()).toBe("float64");
     });
 
-    it("should unbind an integer channel when its field gains a scale", async () => {
-      const ch = await client.channels.create({
-        name: uniqueName("count"),
-        dataType: DataType.INT64,
-        virtual: true,
-      });
-      const count = createField("count", "integer");
+    it("should warn at the field that its channel no longer fits it", async () => {
+      const { ch, count } = await createCount();
       const entry = await createEntry({
         fields: [count],
         bound: { [count.key]: ch.key },
       });
-      const { draft } = await renderRead({ entries: [entry] });
+      await renderRead({
+        entries: [entry],
+        beforeRender: () => retype(client, messageOf(entry), count, "float"),
+      });
       await selectField("count");
-      const scale = await screen.findByLabelText("Scale");
-      fireEvent.change(scale, { target: { value: "0.5" } });
-      fireEvent.blur(scale);
-      await waitFor(async () =>
-        expect(await retrieveBindings(draft.key)).toEqual([
-          { field: count.key, channel: 0 },
-        ]),
+      const help = await screen.findByText(
+        "This field no longer fits its channel. Deploy creates a new channel for it.",
+      );
+      expect(help.classList).toContain("lyra--status-warning");
+    });
+
+    it("should say at the field that its data type no longer fits it", async () => {
+      const count = createField("count", "integer");
+      const entry = await createEntry({ fields: [count] });
+      const [read] = entry.messages;
+      const binding = { field: count.key, channel: 0, dataType: "int64" };
+      await renderRead({
+        entries: [{ ...entry, messages: [{ ...read, bindings: [binding] }] }],
+        beforeRender: () => retype(client, messageOf(entry), count, "float"),
+      });
+      await selectField("count");
+      await screen.findByText(
+        "This field no longer fits this data type. Pick another.",
       );
     });
 
-    it("should unbind a channel when the same edit drops the data type of its binding", async () => {
-      const ch = await client.channels.create({
-        name: uniqueName("count"),
-        dataType: DataType.INT64,
-        virtual: true,
+    it("should replace an integer channel with a float channel on deploy when its field gains a scale", async () => {
+      const { ch, count } = await createCount();
+      const entry = await createEntry({
+        fields: [count],
+        bound: { [count.key]: ch.key },
       });
-      const count = createField("count", "integer");
+      const rendered = await renderRead({ entries: [entry] });
+      await selectField("count");
+      await edit("Scale", "0.5");
+      const replaced = await deployCount(rendered);
+      expect(replaced.key).not.toBe(ch.key);
+      expect(replaced.dataType.toString()).toBe("float64");
+    });
+
+    it("should drop the data type of a binding that a scaled field does not take on deploy", async () => {
+      const { ch, count } = await createCount();
       const entry = await createEntry({
         fields: [count],
         bound: { [count.key]: ch.key },
       });
       const [read] = entry.messages;
       const binding = { field: count.key, channel: ch.key, dataType: "int64" };
-      const { draft } = await renderRead({
+      const rendered = await renderRead({
         entries: [{ ...entry, messages: [{ ...read, bindings: [binding] }] }],
       });
       await selectField("count");
       await screen.findByDisplayValue(ch.name);
-      const scale = await screen.findByLabelText("Scale");
-      fireEvent.change(scale, { target: { value: "0.5" } });
-      fireEvent.blur(scale);
-      await waitFor(async () =>
-        expect(await retrieveBindings(draft.key)).toEqual([
-          { field: count.key, channel: 0 },
-        ]),
-      );
+      await edit("Scale", "0.5");
+      const replaced = await deployCount(rendered);
+      expect(replaced.dataType.toString()).toBe("float64");
+      expect(await retrieveBindings(rendered.draft.key)).toEqual([
+        { field: count.key, channel: replaced.key },
+      ]);
     });
 
-    it("should stop reading the time of a field that is no longer a timestamp", async () => {
+    it("should keep the index of a field that is no longer a timestamp, and say that the task cannot start", async () => {
       const timeCh = await createTimeChannel();
       const time = createTimeField();
       const temperature = createField("temperature", "float");
@@ -3789,12 +5324,15 @@ describe("MQTT read form", () => {
             "float",
           ),
       });
-      await waitFor(async () =>
-        expect(plainOf((await retrieveEntries(draft.key))[0]).messages[0]).toEqual({
-          message: entry.messages[0].message,
-          bindings: [{ field: temperature.key, channel: 0 }],
-        }),
-      );
+      await screen.findByText("Task cannot start");
+      expect(plainOf((await retrieveEntries(draft.key))[0]).messages[0]).toEqual({
+        message: entry.messages[0].message,
+        index: time.key,
+        bindings: [
+          { field: time.key, channel: timeCh.key },
+          { field: temperature.key, channel: 0 },
+        ],
+      });
     });
 
     it("should stop reading a field that leaves the message format", async () => {
@@ -3874,7 +5412,12 @@ describe("MQTT read form", () => {
           });
         },
         properties: {
-          read: { [TOPIC]: { index: time.key, channels: { "/count": countCh.key } } },
+          read: {
+            [`${TOPIC}#${entry.messages[0].message}`]: {
+              index: time.key,
+              channels: { "/count": countCh.key },
+            },
+          },
         },
       });
       // The numbered name of temperature shows that the plan of the message is done.
@@ -4143,7 +5686,7 @@ describe("MQTT read form", () => {
       const dialog = await openAddData();
       fireEvent.click(dialog.getByRole("button", { name: "Sparkplug B" }));
       fireEvent.click(await dialog.findByRole("button", { name: "Add a tag by name" }));
-      const group = await screen.findByPlaceholderText("plant");
+      const group = await screen.findByLabelText(/^Group/);
       await waitFor(() => expect(document.activeElement).toBe(group));
     });
 
@@ -4156,7 +5699,7 @@ describe("MQTT read form", () => {
       expect(screen.getByText("Group")).toBeTruthy();
       expect(screen.getByText("Data type")).toBeTruthy();
       expect(screen.queryByText("Timestamp")).toBeNull();
-      const tag = screen.getByPlaceholderText("oven/temperature");
+      const tag = screen.getByLabelText(/^Tag( \*)?$/);
       fireEvent.change(tag, { target: { value: "zone 1/temperature" } });
       await waitFor(async () =>
         expect(await retrieveEntries(draft.key)).toMatchObject([
@@ -4272,6 +5815,50 @@ describe("MQTT read form", () => {
   });
 
   describe("deploying against a live Core", () => {
+    it("should name the ICD of each plain entry in the redeploy tooltip", async () => {
+      const temperature = await createEntry({
+        fields: [createField("temperature", "float")],
+      });
+      const pressure = await createEntry({
+        fields: [createField("pressure", "float")],
+        topic: "plant/press",
+      });
+      const { draft } = await renderRead({
+        entries: [temperature, createTagEntry("level"), pressure],
+      });
+      const [a, b] = await retrieveNames(client, [temperature.icd, pressure.icd]);
+      await reportTaskRunning(client, draft, "stale");
+      await expectRedeployTooltip(
+        `This task or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+      );
+    });
+
+    it("should keep a failed deploy once the Core rehashes the task for an ICD edit that the deploy saved", async () => {
+      const { container, draft } = await renderRead({
+        fields: [createField("temperature", "float")],
+        bound: {},
+      });
+      await selectField("temperature");
+      const name = await screen.findByDisplayValue("temperature");
+      fireEvent.change(name, { target: { value: "heat" } });
+      fireEvent.blur(name);
+      await clickFailedDeploy(container);
+      // A new client reads the Core, not the cache of the form's client.
+      const core = createTestClient();
+      onTestFinished(async () => await core.close());
+      const stored = await core.tasks.retrieve({ key: draft.key });
+      expect(stored.configHash).not.toBe(draft.configHash);
+      await waitFor(async () =>
+        expect((await client.tasks.retrieve({ key: draft.key })).configHash).toBe(
+          stored.configHash,
+        ),
+      );
+      await act(async () => {});
+      expect(
+        within(container).getByText(`The task reads no fields of ${TOPIC}`),
+      ).toBeTruthy();
+    });
+
     it("should not deploy while the message format holds an invalid edit", async () => {
       const { container, dev } = await renderRead({
         fields: [createField("temperature", "float")],
@@ -4392,9 +5979,10 @@ describe("MQTT read form", () => {
       const mode = createField("mode", "string");
       const { container, dev, draft } = await renderRead({ fields: [mode] });
       await deploy(container, draft.key);
-      const { index, channels } = await retrieveStored(dev.key, firstMessage(draft));
-      expect(index).toBe(0);
-      const ch = await client.channels.retrieve(channels["/mode"]);
+      // A broker stores no read for a message with no index.
+      expect(await retrieveStored(dev.key, firstMessage(draft))).toBeUndefined();
+      const [{ channel }] = await retrieveBindings(draft.key);
+      const ch = await client.channels.retrieve(channel);
       expect(ch.virtual).toBe(true);
       expect(ch.dataType.equals(DataType.STRING)).toBe(true);
     });
@@ -4555,11 +6143,20 @@ describe("MQTT read form", () => {
       ]);
       const mode = createField("mode", "string");
       const temperature = createField("temperature", "float");
-      const { container, dev, draft } = await renderRead({
+      const entry = await createEntry({
         fields: [mode, temperature],
         bound: { [mode.key]: boundCh.key, [temperature.key]: 0 },
+      });
+      const time = await createTimeChannel();
+      const { container, dev, draft } = await renderRead({
+        entries: [entry],
         properties: {
-          read: { [TOPIC]: { index: 0, channels: { "/mode": storedCh.key } } },
+          read: {
+            [`${TOPIC}#${entry.messages[0].message}`]: {
+              index: time.key,
+              channels: { "/mode": storedCh.key },
+            },
+          },
         },
       });
       await deploy(container, draft.key);
@@ -4600,7 +6197,12 @@ describe("MQTT read form", () => {
         entries: [entry],
         beforeRender: () => retype(client, messageOf(entry), mode, "float"),
         properties: {
-          read: { [TOPIC]: { index: 0, channels: { "/mode": streamed.key } } },
+          read: {
+            [`${TOPIC}#${entry.messages[0].message}`]: {
+              index: (await createTimeChannel()).key,
+              channels: { "/mode": streamed.key },
+            },
+          },
         },
       });
       const created = await deploy(container, draft.key);
@@ -4670,11 +6272,10 @@ describe("MQTT read form", () => {
       );
       const created = await deploy(container, draft.key);
       const [, deployed] = plainOf(created.config.entries[0]).messages;
-      const { index, channels } = await retrieveStored(dev.key, status.key);
-      expect(index).toBe(0);
+      expect(await retrieveStored(dev.key, status.key)).toBeUndefined();
       expect(deployed.index).toBeUndefined();
-      expect(deployed.bindings[0].channel).toBe(channels["/mode"]);
-      const ch = await client.channels.retrieve(channels["/mode"]);
+      const ch = await client.channels.retrieve(deployed.bindings[0].channel);
+      expect(ch.virtual).toBe(true);
       expect(ch.name).toBe(`${dev.name}_plant_oven_mode`);
     });
 
@@ -4706,7 +6307,7 @@ describe("MQTT read form", () => {
           retype(client, messageOf(entry), count, "float", temperature.key),
         properties: {
           read: {
-            [TOPIC]: {
+            [`${TOPIC}#${entry.messages[0].message}`]: {
               index: time.key,
               channels: { "/temperature": temperatureCh.key, "/count": countCh.key },
             },
@@ -4747,7 +6348,12 @@ describe("MQTT read form", () => {
         entries: [entry],
         beforeRender: () => repoint(entry, temperature, "oven"),
         properties: {
-          read: { [TOPIC]: { index: time.key, channels: { "/temperature": ch.key } } },
+          read: {
+            [`${TOPIC}#${entry.messages[0].message}`]: {
+              index: time.key,
+              channels: { "/temperature": ch.key },
+            },
+          },
         },
       });
       await screen.findByRole("checkbox", { name: "Read oven" });
@@ -4771,10 +6377,7 @@ describe("MQTT read form", () => {
     });
 
     it("should keep the stored index of a message after the message before it is removed", async () => {
-      const [before, own] = await Promise.all([
-        createTimeChannel(),
-        createTimeChannel(),
-      ]);
+      const own = await createTimeChannel();
       const valueCh = await client.channels.create({
         name: uniqueName("value"),
         dataType: DataType.FLOAT64,
@@ -4795,7 +6398,6 @@ describe("MQTT read form", () => {
         entries: [entry],
         properties: {
           read: {
-            [TOPIC]: { index: before.key, channels: {} },
             [`${TOPIC}#${status.key}`]: {
               index: own.key,
               channels: { "/value": valueCh.key },
@@ -4805,29 +6407,6 @@ describe("MQTT read form", () => {
       });
       const created = await deploy(container, draft.key);
       expect(plainOf(created.config.entries[0]).messages[0].bindings).toEqual(bindings);
-    });
-
-    it("should move the channels stored under a topic to the message that binds them", async () => {
-      const time = await createTimeChannel();
-      const ch = await client.channels.create({
-        name: uniqueName("temperature"),
-        dataType: DataType.FLOAT64,
-        index: time.key,
-      });
-      const temperature = createField("temperature", "float");
-      const entry = await createEntry({
-        fields: [temperature],
-        bound: { [temperature.key]: ch.key },
-      });
-      const stored = { index: time.key, channels: { "/temperature": ch.key } };
-      const { container, dev, draft } = await renderRead({
-        entries: [entry],
-        properties: { read: { [TOPIC]: stored } },
-      });
-      await deploy(container, draft.key);
-      expect(await retrieveRead(dev.key)).toEqual({
-        [`${TOPIC}#${entry.messages[0].message}`]: stored,
-      });
     });
 
     it("should create no channel when a later message fails to plan", async () => {
@@ -4840,137 +6419,28 @@ describe("MQTT read form", () => {
       });
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
       onTestFinished(() => error.mockRestore());
-      const { container, dev, statuses } = await renderRead({ entries: [entry] });
-      // Only the plan of the later message names a channel after its field.
+      // Only the plan of the later message names a channel after its field. The form
+      // plans on load, and the client cache answers a repeat of a load that succeeded,
+      // so the rejection starts before the form loads.
       const reject = rejectRequests(
         client,
         (target, req) =>
           target === "/channel/retrieve" && JSON.stringify(req).includes("rejected"),
         new Error("plan failed"),
       );
-      try {
-        await clickFailedDeploy(container);
-      } finally {
-        reject.mockRestore();
-      }
-      expect(statuses).toContainEqual(START_FAILURE);
-      const made = await client.channels.retrieve({ searchTerm: dev.name });
-      expect(
-        made.map(({ name }) => name).filter((n) => n.startsWith(dev.name)),
-      ).toEqual([]);
-    });
-
-    it("should store the channels under a topic for their message when an earlier message fails", async () => {
-      const time = await createTimeChannel();
-      const createFloat = async (name: string) =>
-        await client.channels.create({
-          name: uniqueName(name),
-          dataType: DataType.FLOAT64,
-          index: time.key,
-        });
-      const value = await createFloat("value");
-      const notIndex = await createFloat("not_index");
-      const entry = await createEntry({
-        fields: [createField("temperature", "float")],
-      });
-      const match = (value: string): icd.JSONMatch => ({ ...KIND_MATCH, value });
-      const failing = await addMessage(
-        entry,
-        "failing",
-        [createField("pressure", "float")],
-        match("failing"),
-      );
-      const valueField = createField("value", "float");
-      const owner = await addMessage(entry, "owner", [valueField], match("owner"));
-      entry.messages[2].bindings = [{ field: valueField.key, channel: value.key }];
-      const legacy = { index: time.key, channels: { "/value": value.key } };
-      const { container, dev, statuses } = await renderRead({
-        entries: [entry],
-        properties: {
-          read: {
-            [TOPIC]: legacy,
-            [`${TOPIC}#${failing.key}`]: { index: notIndex.key, channels: {} },
-          },
-        },
-      });
-      await clickDeploy(container);
-      await waitFor(() =>
-        expect(statuses).toContainEqual(
-          expect.objectContaining({ message: "Failed to start task" }),
-        ),
-      );
-      const read = await retrieveRead(dev.key);
-      expect(read[`${TOPIC}#${owner.key}`]).toEqual(legacy);
-      expect(read).not.toHaveProperty(TOPIC);
-    });
-
-    it("should give the index stored under a topic to an enabled entry before a disabled one", async () => {
-      const time = await createTimeChannel();
-      const [a, b] = await client.channels.create([
-        { name: uniqueName("a"), dataType: DataType.FLOAT64, index: time.key },
-        { name: uniqueName("b"), dataType: DataType.FLOAT64, index: time.key },
-      ]);
-      const aField = createField("a", "float");
-      const disabled = await createEntry({
-        fields: [aField],
-        bound: { [aField.key]: a.key },
-      });
-      disabled.disabled = true;
-      const bField = createField("b", "float");
-      const enabled = await createEntry({
-        fields: [bField],
-        bound: { [bField.key]: b.key },
-      });
-      const legacy = { index: time.key, channels: { "/a": a.key, "/b": b.key } };
-      const { container, dev, draft } = await renderRead({
-        entries: [disabled, enabled],
-        properties: { read: { [TOPIC]: legacy } },
-      });
-      const created = await deploy(container, draft.key);
-      expect(plainOf(created.config.entries[1]).messages[0].bindings[0].channel).toBe(
-        b.key,
-      );
-      const read = await retrieveRead(dev.key);
-      expect(read).not.toHaveProperty(TOPIC);
-      expect(read[`${TOPIC}#${disabled.messages[0].message}`]).toEqual({
-        index: 0,
-        channels: { "/a": a.key },
-      });
-      expect(read[`${TOPIC}#${enabled.messages[0].message}`]).toEqual(legacy);
-    });
-
-    it("should read a new index field into the index stored under the topic before a disabled entry", async () => {
-      const time = await createTimeChannel();
-      const [a, b] = await client.channels.create([
-        { name: uniqueName("a"), dataType: DataType.FLOAT64, index: time.key },
-        { name: uniqueName("b"), dataType: DataType.FLOAT64, index: time.key },
-      ]);
-      const aField = createField("a", "float");
-      const disabled = await createEntry({
-        fields: [aField],
-        bound: { [aField.key]: a.key },
-      });
-      disabled.disabled = true;
-      const bField = createField("b", "float");
-      const stamp = createTimeField();
-      const enabled = await createEntry({
-        fields: [bField, stamp],
-        bound: { [bField.key]: b.key },
-      });
-      const legacy = { index: time.key, channels: { "/a": a.key, "/b": b.key } };
-      const { draft } = await renderRead({
-        entries: [disabled, enabled],
-        properties: { read: { [TOPIC]: legacy } },
-      });
-      const topics = await screen.findAllByRole("treeitem", {
-        name: new RegExp(TOPIC),
-      });
-      fireEvent.click(topics[topics.length - 1]);
-      fireEvent.click(await screen.findByRole("button", { name: "Payload value" }));
-      await waitFor(async () =>
-        expect(
-          plainOf((await retrieveEntries(draft.key))[1]).messages[0].bindings,
-        ).toContainEqual({ field: stamp.key, channel: time.key }),
+      const prefix = await (async () => {
+        try {
+          const { container, dev, statuses } = await renderRead({ entries: [entry] });
+          await clickFailedDeploy(container);
+          await waitFor(() => expect(statuses).toContainEqual(START_FAILURE));
+          return dev.name;
+        } finally {
+          reject.mockRestore();
+        }
+      })();
+      const made = await client.channels.retrieve({ searchTerm: prefix });
+      expect(made.map(({ name }) => name).filter((n) => n.startsWith(prefix))).toEqual(
+        [],
       );
     });
 
@@ -5063,10 +6533,9 @@ describe("MQTT read form", () => {
         ],
       });
       const created = await deploy(container, draft.key);
-      const updated = await client.devices.retrieve({
-        key: dev.key,
-        schemas: MQTT.Device.SCHEMAS,
-      });
+      const updated = MQTT.Task.storedBrokerOf(
+        await client.mqtt.brokers.retrieve({ key: dev.key }),
+      );
       const [deviceTag, nodeTag] = created.config.entries.map(sparkplugOf);
       const dataCh = await client.channels.retrieve(deviceTag.channel);
       const flowCh = await client.channels.retrieve(nodeTag.channel);

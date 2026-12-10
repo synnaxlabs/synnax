@@ -295,7 +295,7 @@ export const AUTOMATE_ALARM_DIAGRAM: DiagramDef = {
       y: 175,
       w: 140,
       h: 62,
-      label: "stable_for",
+      label: "stable.for",
       icon: Icon.Calculation,
     },
     {

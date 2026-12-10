@@ -29,31 +29,24 @@ from freighter.http import HTTPClient
 from freighter.transport import Next
 from x.codec import JSONCodec
 
-from .interface import Error, Message, create_registry
+from .interface import Error, Message, create_http_client
 
 
 @pytest.fixture
 def client(endpoint: URL) -> HTTPClient:
-    return HTTPClient(
-        url=endpoint.child("unary"), codec=JSONCodec(), registry=create_registry()
-    )
+    return create_http_client(endpoint.child("unary"))
 
 
 class TestConstruction:
     def test_url_unchanged(self, endpoint: URL) -> None:
         """Should not change the protocol of the URL passed by the caller."""
-        HTTPClient(
-            url=endpoint,
-            codec=JSONCodec(),
-            registry=create_registry(),
-            ssl_context=ssl.create_default_context(),
-        )
+        create_http_client(endpoint, ssl_context=ssl.create_default_context())
         assert endpoint.protocol == ""
 
     def test_warning_filters_unchanged(self, endpoint: URL) -> None:
         """Should not change the process warning filters."""
         before = list(warnings.filters)
-        HTTPClient(url=endpoint, codec=JSONCodec(), registry=create_registry())
+        create_http_client(endpoint)
         assert warnings.filters == before
 
 
@@ -63,11 +56,7 @@ def unreachable_client(host: str) -> HTTPClient:
     with socket.socket() as sock:
         sock.bind((host, 0))
         port = sock.getsockname()[1]
-    return HTTPClient(
-        url=URL(host=host, port=port),
-        codec=JSONCodec(),
-        registry=create_registry(),
-    )
+    return create_http_client(URL(host=host, port=port))
 
 
 class TestUnreachable:
@@ -126,14 +115,55 @@ class TestReadFailure:
     def test_send(self, broken_server: URL, error: type[Exception]) -> None:
         """Should raise Unreachable on a reset and Timeout when no response arrives
         in time."""
-        client = HTTPClient(
-            url=broken_server,
-            codec=JSONCodec(),
-            registry=create_registry(),
-            timeout=0.2,
-        )
+        client = create_http_client(broken_server, timeout=0.2)
         with pytest.raises(error):
             client.send("/echo", Message(id=1, message="hello"), Message)
+
+
+@pytest.fixture
+def interrupting_server(host: str) -> Generator[tuple[URL, list[int]]]:
+    """A server that answers each request with an interrupted error. The list counts
+    the requests it receives."""
+    listener = socket.create_server((host, 0))
+    # A close does not wake a blocked accept on every OS, so the server polls a stop
+    # flag between accepts.
+    listener.settimeout(0.1)
+    stopped = threading.Event()
+    received: list[int] = []
+    body = json.dumps({"type": "freighter.interrupted", "data": "stopped"}).encode()
+    res = (
+        b"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n"
+        + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
+        + body
+    )
+
+    def serve() -> None:
+        while not stopped.is_set():
+            try:
+                conn, _ = listener.accept()
+            except TimeoutError:
+                continue
+            with conn:
+                conn.recv(1 << 16)
+                received.append(1)
+                conn.sendall(res)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    yield URL(host=host, port=listener.getsockname()[1]), received
+    stopped.set()
+    thread.join(5)
+    listener.close()
+
+
+class TestInterrupted:
+    def test_send(self, interrupting_server: tuple[URL, list[int]]) -> None:
+        """Should raise Interrupted without resending the request."""
+        url, received = interrupting_server
+        client = create_http_client(url)
+        with pytest.raises(freighter.Interrupted, match="stopped"):
+            client.send("/echo", Message(id=1, message="hello"), Message)
+        assert len(received) == 1
 
 
 @pytest.mark.http
@@ -157,6 +187,16 @@ class TestSend:
         assert res.id == 2
         assert res.message == "hello"
         assert dct["called"]
+
+    def test_params(self, client: HTTPClient) -> None:
+        """Should send the params of the call as headers, ahead of any middleware."""
+        res = client.send(
+            "/middlewareCheck",
+            Message(id=1, message="hello"),
+            Message,
+            params={"Test": "test"},
+        )
+        assert res.id == 2
 
 
 @pytest.mark.http
@@ -260,10 +300,8 @@ class TestRetries:
 
     @staticmethod
     def _retrying_client(endpoint: URL) -> HTTPClient:
-        return HTTPClient(
-            url=endpoint.child("unary"),
-            codec=JSONCodec(),
-            registry=create_registry(),
+        return create_http_client(
+            endpoint.child("unary"),
             retries=Retry(total=2, status_forcelist=[503], allowed_methods=None),
         )
 
@@ -409,13 +447,7 @@ class TestStream:
     ) -> None:
         """Should release the connection when the caller leaves the context, however
         much of the body it read."""
-        client = HTTPClient(
-            url=endpoint.child("unary"),
-            codec=JSONCodec(),
-            registry=create_registry(),
-            maxsize=1,
-            block=True,
-        )
+        client = create_http_client(endpoint.child("unary"), maxsize=1, block=True)
         with client.stream(
             "/echo", Message(id=1, message="a" * (1 << 20)), accept="application/json"
         ) as body:
@@ -425,13 +457,7 @@ class TestStream:
 
     def test_middleware_failure_releases_the_connection(self, endpoint: URL) -> None:
         """Should release the connection when a middleware fails after the request."""
-        client = HTTPClient(
-            url=endpoint.child("unary"),
-            codec=JSONCodec(),
-            registry=create_registry(),
-            maxsize=1,
-            block=True,
-        )
+        client = create_http_client(endpoint.child("unary"), maxsize=1, block=True)
         failures = [RuntimeError("stop")]
 
         def mw(ctx: Context, next: Next) -> Context:
@@ -454,9 +480,7 @@ class TestStream:
 class TestContext:
     def test_protocol_and_target(self, endpoint: URL) -> None:
         """Should give middleware the protocol and the full request URL as target."""
-        client = HTTPClient(
-            url=endpoint.child("unary"), codec=JSONCodec(), registry=create_registry()
-        )
+        client = create_http_client(endpoint.child("unary"))
         contexts: list[Context] = []
 
         def mw(ctx: Context, _: Next) -> Context:

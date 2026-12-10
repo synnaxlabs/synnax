@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package filename turns user-supplied names into file names that are safe on every
-// platform and compares file names the way a filesystem does.
+// Package filename turns user-supplied names into filenames that are safe on every
+// platform and compares filenames the way a filesystem does.
 package filename
 
 import (
@@ -43,8 +43,8 @@ var (
 	)
 )
 
-// Sanitize turns a user-supplied name into a file name that writes to disk on any
-// platform, carrying extension. It replaces every character a file name cannot hold
+// Sanitize turns a user-supplied name into a filename that writes to disk on any
+// platform, carrying extension. It replaces every character a filename cannot hold
 // with an underscore, drops trailing dots and spaces, prefixes an underscore to a
 // Windows device name or a name starting with a dot, and shortens the name until it
 // and extension together fit the longest path element a filesystem takes. Pass an
@@ -53,7 +53,7 @@ var (
 // A name that sanitizes to nothing, such as one holding dots and spaces alone, comes
 // back as a single underscore.
 //
-// It returns a validation error for an extension that fills a file name by itself,
+// It returns a validation error for an extension that fills a filename by itself,
 // which no name can rescue.
 //
 // The result is a single path element, but it is not unique: two names can sanitize to
@@ -64,7 +64,7 @@ func Sanitize(name, extension string) (string, error) {
 	if budget <= 0 {
 		return "", errors.Wrapf(
 			validate.ErrValidation,
-			"extension %q leaves no room for a file name",
+			"extension %q leaves no room for a filename",
 			extension,
 		)
 	}
@@ -113,7 +113,7 @@ func Stem(name string) string {
 	return strings.TrimSuffix(name, filepath.Ext(name))
 }
 
-// Fold reduces name to the form two file names must be compared in: case-folded and
+// Fold reduces name to the form two filenames must be compared in: case-folded and
 // Unicode-normalized. Names differing only by case or by Unicode composition address
 // the same file on macOS and Windows, so comparing the raw strings reports two files
 // where the filesystem has one.

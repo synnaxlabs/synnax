@@ -15,6 +15,7 @@ import { Session } from "@/session";
 const TAB_TYPE = "settings";
 
 const TAB = {
+  title: "Settings",
   Icon: Icon.Settings,
   iconKey: "gear",
   Name: Panel.createStaticTabName({ name: "Settings", icon: <Icon.Settings /> }),
@@ -25,6 +26,9 @@ export const TABS = { [TAB_TYPE]: TAB } satisfies Panel.Tabs;
 
 /** The key of the License section. */
 export const LICENSE_SECTION = "license";
+
+/** The key of the Keyboard shortcuts section. */
+export const KEYBOARD_SECTION = "keyboard";
 
 /**
  * Returns a function that opens the Settings tab in a draft of the user, or selects it

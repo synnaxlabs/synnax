@@ -23,7 +23,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -116,6 +118,7 @@ func testResource[K gorp.Key](k K) resource.ID {
 var (
 	db          *gorp.DB
 	channelSvc  *channel.Service
+	labelSvc    *label.Service
 	framerSvc   *framer.Service
 	nodeFramer  *distframer.Service
 	uuidTable   *gorp.Table[uuid.UUID, testUUIDEntry]
@@ -171,23 +174,30 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	db = node.DB
 	nodeFramer = node.Framer
-	MustOpen(label.OpenService(ctx, label.ServiceConfig{
+	labelSvc = MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: node.DB,
 	}))
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: node.DB,
 	}))
+	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        node.DB,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groups,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      node.DB,
 		Channel: channelSvc,
 		Status:  statusSvc,
+		Group:   groups,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           node.DB,

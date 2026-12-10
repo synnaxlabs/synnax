@@ -1,0 +1,143 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The island sits so its button lands 2rem in from the corner of the canvas, open or
+   closed. Closed, only the button shows, outlined like the canvas controls. */
+.console-schematic-layers {
+    position: absolute;
+    top: calc(1rem - var(--pluto-border-width));
+    left: calc(1rem - var(--pluto-border-width));
+    z-index: 20;
+    overflow: hidden;
+    border: var(--pluto-border-width) solid var(--pluto-gray-l6);
+    border-radius: var(--pluto-border-radius-medium);
+    background: var(--pluto-gray-l0);
+    box-shadow: var(--pluto-shadow-overlay);
+
+    & .console-toolbar__header {
+        padding: 1rem;
+        gap: 1rem;
+    }
+
+    &:not(.console-schematic-layers--open) {
+        border-color: transparent;
+        background: none;
+        box-shadow: none;
+        pointer-events: none;
+
+        & .console-toolbar__header {
+            border-bottom-color: transparent;
+            background: none;
+        }
+
+        & .console-schematic-layers__toggle {
+            pointer-events: auto;
+            background: var(--pluto-gray-l0);
+        }
+    }
+}
+
+/* Pinned to the top, so the button keeps its place as the header changes. */
+.console-schematic-layers__title {
+    flex-shrink: 0;
+    align-self: flex-start;
+}
+
+/* The panel unfolds from its button and folds back into it. The clip starts on the
+   button's box and ends past the shadow. */
+.console-schematic-layers--open {
+    --console-schematic-layers-button: inset(
+        calc(1rem + var(--pluto-border-width))
+            calc(100% - 5rem - var(--pluto-border-width))
+            calc(100% - 5rem - var(--pluto-border-width))
+            calc(1rem + var(--pluto-border-width)) round
+            var(--pluto-border-radius-medium)
+    );
+
+    bottom: 1rem;
+    height: auto;
+    border-radius: var(--pluto-border-radius-large);
+
+    /* The duration and curve of --pluto-dialog-animation. */
+    animation: console-schematic-layers-unfold 0.1s ease-in-out;
+}
+
+.console-schematic-layers--closing {
+    animation: console-schematic-layers-fold 0.1s ease-in-out forwards;
+}
+
+/* Reduced motion skips the fold. It still ends, so the panel still closes. */
+@media (prefers-reduced-motion: reduce) {
+    .console-schematic-layers--open {
+        animation-duration: 1ms;
+    }
+}
+
+@keyframes console-schematic-layers-unfold {
+    from {
+        clip-path: var(--console-schematic-layers-button);
+    }
+
+    to {
+        clip-path: inset(-3rem);
+    }
+}
+
+@keyframes console-schematic-layers-fold {
+    from {
+        clip-path: inset(-3rem);
+    }
+
+    to {
+        clip-path: var(--console-schematic-layers-button);
+    }
+}
+
+.console-schematic-layers__body {
+    min-height: 0;
+}
+
+.console-schematic-layers__name {
+    flex: 1;
+    min-width: 0;
+}
+
+.console-schematic-layers__count {
+    padding-right: 0.75rem;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Holds the place of the caret, so the icons of all items line up. */
+.console-schematic-layers__caret-space {
+    flex: 0 0 1.5rem;
+}
+
+.console-schematic-layers__item--locked .console-schematic-layers__name {
+    color: var(--pluto-gray-l8);
+}
+
+.console-schematic-layers__item--drop-before {
+    box-shadow: inset 0 2px 0 var(--pluto-primary-z);
+}
+
+.console-schematic-layers__item--drop-after {
+    box-shadow: inset 0 -2px 0 var(--pluto-primary-z);
+}
+
+.console-schematic-layers__item--drop-inside {
+    box-shadow: inset 0 0 0 2px var(--pluto-primary-z);
+}
+
+.console-schematic-layers__glyph {
+    flex: 0 0 2.5rem;
+    width: 2.5rem;
+    height: 1.75rem;
+}

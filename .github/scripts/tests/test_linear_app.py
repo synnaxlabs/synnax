@@ -8,12 +8,13 @@
 #  included in the file licenses/APL.txt.
 
 import io
+import json
 import urllib.parse
 import urllib.request
 
 import pytest
 
-from linear_app import linear_token
+from linear_app import linear, linear_token
 
 Request = tuple[str, dict[str, str]]
 
@@ -78,3 +79,16 @@ class TestLinearToken:
         with linear_token():
             pass
         assert capsys.readouterr().out == ""
+
+
+class TestLinear:
+    def test_should_raise_with_the_error_codes_only(self) -> None:
+        """Should keep the error messages out of the log, as they can quote input."""
+
+        def send(url: str, payload: dict[str, object], _: dict[str, str]) -> bytes:
+            error = {"message": "a@b.com", "extensions": {"code": "INPUT_ERROR"}}
+            return json.dumps({"errors": [error, error]}).encode()
+
+        with pytest.raises(RuntimeError) as raised:
+            linear(send, "tok", "query { viewer { id } }", {})
+        assert str(raised.value) == "the Linear API returned errors: INPUT_ERROR"

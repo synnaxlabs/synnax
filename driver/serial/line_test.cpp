@@ -23,13 +23,13 @@
 namespace driver::serial::line {
 /// @brief it should accept the default properties.
 TEST(Check, AcceptsTheDefaults) {
-    ASSERT_NIL(check(synnax::serial::Properties{}));
+    ASSERT_NIL(check(synnax::serial::port::Line{}));
 }
 
 /// @brief it should refuse each value outside the serial schema with a message that
 /// names it.
 TEST(Check, RefusesValuesOutsideTheSchema) {
-    using P = synnax::serial::Properties;
+    using P = synnax::serial::port::Line;
     const std::vector<std::pair<std::function<void(P &)>, std::string>> cases{
         {[](P &p) { p.baud_rate = 0; }, "baud rate must be greater than zero"},
         {[](P &p) { p.data_bits = 4; }, "data bits must be 5, 6, 7, or 8, got 4"},
@@ -49,8 +49,8 @@ TEST(Check, RefusesValuesOutsideTheSchema) {
 }
 
 /// @brief it should refuse properties that fail check before it writes any setting.
-TEST(Line, RefusesPropertiesThatFailCheck) {
-    synnax::serial::Properties p;
+TEST(Line, RefusesSettingsThatFailCheck) {
+    synnax::serial::port::Line p;
     p.data_bits = 9;
     const Settings before{};
     Settings s{};

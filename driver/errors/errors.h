@@ -15,7 +15,7 @@
 #include "x/cpp/lib/lib.h"
 
 namespace driver {
-/// Vendor library definitions
+/// @brief a vendor library that the Driver loads.
 struct LibraryInfo {
     std::string name;
     std::string url;

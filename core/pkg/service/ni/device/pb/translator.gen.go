@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelpb "github.com/synnaxlabs/synnax/pkg/service/channel/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	statuspb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
@@ -26,7 +27,6 @@ import (
 	xpb "github.com/synnaxlabs/x/pb"
 	spatialpb "github.com/synnaxlabs/x/spatial/pb"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // DeviceToPB converts Device to Device.
@@ -558,63 +558,6 @@ func WheresFromPB(pbs []*Where) ([]device.Where, error) {
 	return result, nil
 }
 
-// CommandStatePairToPB converts CommandStatePair to CommandStatePair.
-func CommandStatePairToPB(r device.CommandStatePair) (*CommandStatePair, error) {
-	pb := &CommandStatePair{}
-	if r.Command != nil {
-		v := uint32(*r.Command)
-		pb.Command = &v
-	}
-	if r.State != nil {
-		v := uint32(*r.State)
-		pb.State = &v
-	}
-	return pb, nil
-}
-
-// CommandStatePairFromPB converts CommandStatePair to CommandStatePair.
-func CommandStatePairFromPB(pb *CommandStatePair) (device.CommandStatePair, error) {
-	var r device.CommandStatePair
-	if pb == nil {
-		return r, nil
-	}
-	if pb.Command != nil {
-		v := channel.Key(*pb.Command)
-		r.Command = &v
-	}
-	if pb.State != nil {
-		v := channel.Key(*pb.State)
-		r.State = &v
-	}
-	return r, nil
-}
-
-// CommandStatePairsToPB converts a slice of CommandStatePair to CommandStatePair.
-func CommandStatePairsToPB(rs []device.CommandStatePair) ([]*CommandStatePair, error) {
-	result := make([]*CommandStatePair, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = CommandStatePairToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// CommandStatePairsFromPB converts a slice of CommandStatePair to CommandStatePair.
-func CommandStatePairsFromPB(pbs []*CommandStatePair) ([]device.CommandStatePair, error) {
-	result := make([]device.CommandStatePair, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = CommandStatePairFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
 // AnalogInputPortsToPB converts AnalogInputPorts to AnalogInputPorts.
 func AnalogInputPortsToPB(r device.AnalogInputPorts) (*AnalogInputPorts, error) {
 	pb := &AnalogInputPorts{}
@@ -893,9 +836,9 @@ func DigitalOutputChannelsToPB(r device.DigitalOutputChannels) (*DigitalOutputCh
 		pb.StateIndex = &v
 	}
 	if r.Lines != nil {
-		pb.Lines = make(map[uint32]*CommandStatePair, len(r.Lines))
+		pb.Lines = make(map[uint32]*channelpb.CommandStatePair, len(r.Lines))
 		for k, v := range r.Lines {
-			converted, err := CommandStatePairToPB(v)
+			converted, err := channelpb.CommandStatePairToPB(v)
 			if err != nil {
 				return nil, err
 			}
@@ -920,13 +863,13 @@ func DigitalOutputChannelsFromPB(pb *DigitalOutputChannels) (device.DigitalOutpu
 		r.StateIndex = &v
 	}
 	if pb.Lines != nil {
-		r.Lines = make(map[uint8]device.CommandStatePair, len(pb.Lines))
+		r.Lines = make(map[uint8]channel.CommandStatePair, len(pb.Lines))
 		for k, v := range pb.Lines {
 			key, err := xpb.Narrow[uint8](k)
 			if err != nil {
 				return device.DigitalOutputChannels{}, err
 			}
-			converted, err := CommandStatePairFromPB(v)
+			converted, err := channelpb.CommandStatePairFromPB(v)
 			if err != nil {
 				return device.DigitalOutputChannels{}, err
 			}
@@ -1716,82 +1659,6 @@ func HardwareListFromPB(pbs []*Hardware) ([]device.Hardware, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = HardwareFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// UpdateToPB converts Update to Update.
-func UpdateToPB(r device.Update) (*Update, error) {
-	if r.Variant == nil {
-		return nil, nil
-	}
-	pb := &Update{}
-	switch v := r.Variant.(type) {
-	case device.IdentityUpdate:
-		inner, err := IdentityToPB(v.Identity)
-		if err != nil {
-			return nil, err
-		}
-		pb.Variant = &Update_Identity{Identity: inner}
-	case device.ConfigurationUpdate:
-		inner, err := ConfigurationToPB(v.Configuration)
-		if err != nil {
-			return nil, err
-		}
-		pb.Variant = &Update_Configuration{Configuration: inner}
-	default:
-		return nil, errors.Newf("Update: unknown variant %T", r.Variant)
-	}
-	return pb, nil
-}
-
-// UpdateFromPB converts Update to Update.
-func UpdateFromPB(pb *Update) (device.Update, error) {
-	var r device.Update
-	if pb == nil {
-		return r, nil
-	}
-	switch v := pb.Variant.(type) {
-	case *Update_Identity:
-		inner, err := IdentityFromPB(v.Identity)
-		if err != nil {
-			return r, err
-		}
-		r.Variant = device.IdentityUpdate{Identity: inner}
-	case *Update_Configuration:
-		inner, err := ConfigurationFromPB(v.Configuration)
-		if err != nil {
-			return r, err
-		}
-		r.Variant = device.ConfigurationUpdate{Configuration: inner}
-	default:
-		return r, errors.Wrap(validate.ErrValidation, "Update: no variant set")
-	}
-	return r, nil
-}
-
-// UpdatesToPB converts a slice of Update to Update.
-func UpdatesToPB(rs []device.Update) ([]*Update, error) {
-	result := make([]*Update, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = UpdateToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// UpdatesFromPB converts a slice of Update to Update.
-func UpdatesFromPB(pbs []*Update) ([]device.Update, error) {
-	result := make([]device.Update, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = UpdateFromPB(pb)
 		if err != nil {
 			return nil, err
 		}

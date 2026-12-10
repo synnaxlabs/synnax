@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/modbus/server/types.gen.h"
 #include "x/cpp/json/json.h"
 
 #include "driver/common/scan_task.h"
@@ -42,15 +43,15 @@ struct ScanCommandArgs {
     /// @brief how the device paces its requests. A missing object takes every default.
     device::RequestConfig requests;
 
-    /// @brief Parses the arguments from their JSON object representation.
-    explicit ScanCommandArgs(const x::json::Parser &parser):
-        connection(device::ConnectionConfig(parser.child("connection"))),
-        requests(parser.optional_child("requests")) {}
+    /// @brief Parses the arguments from their JSON object representation: the
+    /// server_connection and request_policy of a typed server, or else the connection
+    /// and requests of a legacy device.
+    explicit ScanCommandArgs(x::json::Parser &parser);
 };
 
 /// @brief Modbus scanner implementing the common::Scanner interface. It checks each
-/// device on the connection its tasks share, and keeps that connection open between
-/// scans.
+/// server on the rack on the connection its tasks share, and keeps that connection open
+/// between scans.
 class Scanner final : public common::Scanner {
 public:
     Scanner(
@@ -62,9 +63,16 @@ public:
     /// @brief Returns scanner configuration for common::ScanTask.
     [[nodiscard]] common::ScannerConfig config() const override;
 
-    /// @brief Periodic scan method - checks health of all tracked devices.
+    /// @brief checks the health of each Modbus server on the rack and sets its status.
+    /// Returns no devices.
     std::pair<std::vector<synnax::device::Device>, x::errors::Error>
     scan(const common::ScannerContext &scan_ctx) override;
+
+    /// @brief checks the health of each server, and releases the checks of the
+    /// servers that are not in servers.
+    /// @returns the status of each server, in the order of servers.
+    std::vector<::synnax::modbus::server::Status>
+    check(const std::vector<::synnax::modbus::server::Server> &servers);
 
     /// @brief Handle Modbus-specific commands (test connection).
     bool exec(
@@ -74,11 +82,11 @@ public:
     ) override;
 
 private:
-    /// @brief a device the scanner checks, held between scans.
+    /// @brief a server the scanner checks, held between scans.
     struct Check {
-        /// @brief the device on its shared connection.
+        /// @brief the server on its shared connection.
         std::shared_ptr<device::Device> dev;
-        /// @brief when the scanner last checked the device.
+        /// @brief when the scanner last checked the server.
         device::Connection::Clock::time_point time;
     };
 
@@ -92,7 +100,7 @@ private:
     std::condition_variable probed;
     /// @brief the endpoints that a scan probes now.
     std::unordered_set<std::string> probing;
-    /// @brief the latest check of each device, by key.
+    /// @brief the latest check of each server, by key.
     std::unordered_map<std::string, Check> checks;
 
     /// @brief Test connection to a Modbus server.
@@ -107,8 +115,16 @@ private:
         const device::ConnectionConfig &cfg
     );
 
-    /// @brief sets the status of a device. A device that answered a task since the last
-    /// scan is healthy. Otherwise the scanner probes it.
-    void check_device_health(synnax::device::Device &dev);
+    /// @brief checks the health of a server and sets its status. A server that answered
+    /// a task since the last scan is healthy. Otherwise the scanner probes it.
+    void check_health(
+        const ::synnax::modbus::server::Server &server,
+        ::synnax::modbus::server::Status &status
+    );
+
+    /// @brief sets statuses, without the statuses of the servers that left the rack of
+    /// the task since the scan read them.
+    [[nodiscard]] x::errors::Error
+    set_statuses(std::vector<::synnax::modbus::server::Status> &statuses) const;
 };
 }

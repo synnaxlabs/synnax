@@ -106,12 +106,12 @@ class FileDrop(ConsoleCase):
     def test_drop_non_json_file(self) -> None:
         """Drop a non-JSON file and assert the failure surfaces."""
         self.log("Dropping a non-JSON file")
-        file_name = f"drop_notes_{self.suffix}.txt"
-        path = str(self.results_dir / file_name)
+        filename = f"drop_notes_{self.suffix}.txt"
+        path = str(self.results_dir / filename)
         with open(path, "w", encoding="utf-8") as f:
             f.write("not an envelope")
         self.console.layout.drop_files([path])
-        if not self.console.notifications.wait_for("Failed to import", name=file_name):
+        if not self.console.notifications.wait_for("Failed to import", name=filename):
             raise AssertionError(
                 "Dropping a non-JSON file did not surface a failure notification"
             )

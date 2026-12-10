@@ -16,12 +16,11 @@
 
 #include "client/clib/internal.h"
 #include "client/clib/synnax.h"
+#include "client/clib/testutil/testutil.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 
 namespace synnax::clib {
-constexpr int32_t OK = 0;
-
 /// @brief it should keep the SynnaxError byte layout the LabVIEW Array Data Pointer
 /// parse depends on: 644 bytes, code at 0, type at 4, message at 132.
 TEST(ClibError, testSynnaxErrorLayoutMatchesLabVIEWContract) {

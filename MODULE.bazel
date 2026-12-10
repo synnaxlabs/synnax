@@ -147,6 +147,17 @@ single_version_override(
     ],
 )
 
+single_version_override(
+    module_name = "boringssl",
+    patch_strip = 1,
+    patches = [
+        # BoringSSL can verify ML-DSA certificates and handshake signatures, but its
+        # clients do not offer ML-DSA by default, and gRPC gives no way to set the
+        # list. Offer it, so a Driver connects to a Core that serves ML-DSA.
+        "//patches:boringssl-verify-ml-dsa.patch",
+    ],
+)
+
 # ESI registry blob from GitHub releases
 esi = use_extension("//vendor:esi.bzl", "esi")
 use_repo(esi, "esi_registry_blob")

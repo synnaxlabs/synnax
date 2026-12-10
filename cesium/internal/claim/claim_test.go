@@ -10,6 +10,8 @@
 package claim_test
 
 import (
+	"fmt"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
@@ -306,6 +308,104 @@ var _ = Describe("Claim", func() {
 			Consistently(second).ShouldNot(Receive())
 			release()
 			Eventually(second).Should(Receive())
+		})
+	})
+
+	Describe("HeldError", func() {
+		// heldBy matches a HeldError of a region or hold on tr that the refused call
+		// reached in reached, with the given holders.
+		heldBy := func(
+			tr telem.TimeRange,
+			reached telem.TimeRange,
+			holders ...any,
+		) types.GomegaMatcher {
+			return SatisfyAll(
+				MatchError(claim.ErrHeld),
+				WithTransform(func(err error) claim.HeldError {
+					held, _ := errors.AsType[claim.HeldError](err)
+					return held
+				}, SatisfyAll(
+					HaveField("TimeRange", tr),
+					HaveField("Reached", reached),
+					HaveField("Holders", ConsistOf(holders...)),
+				)),
+			)
+		}
+		withHolder := func(cfg claim.Config[*int], holder any) claim.Config[*int] {
+			cfg.Holder = holder
+			return cfg
+		}
+
+		DescribeTable("Should build the refusal of a time range that a claim reaches",
+			func(resize bool) {
+				tr := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
+				refused := (15 * telem.SecondTS).Range(30 * telem.SecondTS)
+				reached := (15 * telem.SecondTS).Range(20 * telem.SecondTS)
+				err := claim.NewHeldError(tr, refused, []any{"a"}, resize)
+				Expect(err).To(heldBy(tr, reached, "a"))
+				if resize {
+					Expect(err).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(fmt.Sprintf(
+							"time range %v: held by another writer: validation error",
+							reached,
+						)),
+					))
+				} else {
+					Expect(err).To(SatisfyAll(
+						Not(MatchError(validate.ErrValidation)),
+						MatchError(fmt.Sprintf(
+							"time range %v: held by another writer",
+							reached,
+						)),
+					))
+				}
+			},
+			Entry("for an open or a hold", false),
+			Entry("for a resize", true),
+		)
+
+		It("Should carry the time range and each holder of a region", func() {
+			MustSucceed(s.Open(withHolder(live(10*telem.SecondTS), "a")))
+			MustSucceed(s.Open(withHolder(live(20*telem.SecondTS), "b")))
+			region := (10 * telem.SecondTS).Range(telem.TimeStampMax)
+			Expect(
+				s.Hold((5 * telem.SecondTS).Range(15 * telem.SecondTS)),
+			).Error().To(heldBy(
+				region,
+				(10 * telem.SecondTS).Range(15*telem.SecondTS),
+				"a",
+				"b",
+			))
+		})
+
+		It("Should carry the holder of a bounded claim that an open reaches", func() {
+			MustSucceed(s.Open(withHolder(bounded(10*telem.SecondTS), "a")))
+			Expect(
+				s.Open(withHolder(bounded(10*telem.SecondTS), "b")),
+			).Error().To(heldBy(
+				(10 * telem.SecondTS).SpanRange(1),
+				(10 * telem.SecondTS).SpanRange(1),
+				"a",
+			))
+		})
+
+		It("Should carry the holder of the region that a resize reaches", func() {
+			MustSucceed(s.Open(withHolder(bounded(10*telem.SecondTS), "a")))
+			c := MustSucceed(s.Open(withHolder(bounded(1*telem.SecondTS), "b")))
+			Expect(c.Reach(20 * telem.SecondTS)).To(heldBy(
+				(10 * telem.SecondTS).SpanRange(1),
+				(10 * telem.SecondTS).SpanRange(1),
+				"a",
+			))
+		})
+
+		It("Should carry no holder for a hold that a resize reaches", func() {
+			tr := (5 * telem.SecondTS).Range(15 * telem.SecondTS)
+			release := MustSucceed(s.Hold(tr))
+			c := MustSucceed(s.Open(withHolder(bounded(1*telem.SecondTS), "a")))
+			Expect(c.Reach(20 * telem.SecondTS)).To(heldBy(tr, tr))
+			release()
 		})
 	})
 

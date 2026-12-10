@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, type scale, xy } from "@synnaxlabs/x";
+import { box, type xy } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
@@ -58,9 +58,11 @@ const mount = (
       .filter((c) => c.op === "scissor")
       .map((c) => c.args[0] as box.Box);
   const origin = (): xy.XY => {
-    const applied = recorder.upper2d.calls.find((c) => c.op === "applyScale");
-    if (applied == null) throw new Error("no cell drew");
-    return (applied.args[0] as scale.XY).pos(xy.ZERO);
+    // The recorder's device pixel ratio is 1, so the translation is in drawing units.
+    const set = recorder.upper2d.raw.calls.find((c) => c.op === "setTransform");
+    if (set == null) throw new Error("no cell drew");
+    const [, , , , x, y] = set.args as number[];
+    return { x, y };
   };
   return { h, recorder, draw, drawn, origin };
 };

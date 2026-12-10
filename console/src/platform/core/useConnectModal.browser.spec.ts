@@ -11,7 +11,11 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Core } from "@/platform/core";
-import { connectNameInput, fillConnectForm } from "@/platform/core/testutil";
+import {
+  connectHostInput,
+  connectNameInput,
+  fillConnectForm,
+} from "@/platform/core/testutil";
 import {
   findButton,
   type ModalOpenerHandle,
@@ -19,7 +23,7 @@ import {
 } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
-import type { ConsolePreloadedState } from "@/testutil";
+import { type ConsolePreloadedState, getBySelector } from "@/testutil";
 
 const openConnect = async (
   args: [] | [Core.ConnectModalParams],
@@ -28,9 +32,13 @@ const openConnect = async (
   const handle = await renderModalOpener(Core.useConnectModal, args, {
     preloadedState,
   });
-  await waitFor(() => expect(screen.getByPlaceholderText("Synnax Core")).toBeTruthy());
+  await waitFor(() => expect(connectNameInput()).toBeTruthy());
   return handle;
 };
+
+// The form asks whether the Core uses TLS, so the box is checked for insecure false.
+const secureBox = (): HTMLInputElement =>
+  getBySelector<HTMLInputElement>(document.body, ".lyra-field__secure input");
 
 describe("useConnectModal", () => {
   describe("edit mode", () => {
@@ -38,10 +46,17 @@ describe("useConnectModal", () => {
       const alpha = createCore("Alpha", { host: "alpha.host" });
       await openConnect([{ coreKey: alpha.key }], createCoreState([alpha]));
       expect(connectNameInput().value).toEqual("Alpha");
-      expect(screen.getByPlaceholderText<HTMLInputElement>("localhost").value).toEqual(
-        "alpha.host",
-      );
+      expect(connectHostInput().value).toEqual("alpha.host");
       expect(findButton("Save")).toBeTruthy();
+    });
+
+    it.each([
+      [false, true],
+      [true, false],
+    ])("should check Secure for insecure %s: %s", async (insecure, checked) => {
+      const alpha = createCore("Alpha", { insecure });
+      await openConnect([{ coreKey: alpha.key }], createCoreState([alpha]));
+      expect(secureBox().checked).toBe(checked);
     });
   });
 
@@ -51,7 +66,7 @@ describe("useConnectModal", () => {
       fireEvent.click(findButton("Connect"));
       await waitFor(() => expect(screen.getByText("Host is required")).toBeTruthy());
       expect(screen.getByText("Name is required")).toBeTruthy();
-      expect(screen.getByPlaceholderText("Synnax Core")).toBeTruthy();
+      expect(connectNameInput()).toBeTruthy();
       expect(
         Object.values(store.getState()[Session.Core.SLICE_NAME].cores),
       ).toHaveLength(0);
@@ -86,9 +101,23 @@ describe("useConnectModal", () => {
         expect(created?.host).toEqual("localhost");
         expect(created?.port).toEqual(9091);
       });
-      await waitFor(() =>
-        expect(screen.queryByPlaceholderText("Synnax Core")).toBeNull(),
-      );
+      await waitFor(() => expect(screen.queryByLabelText(/^Name/)).toBeNull());
+    });
+
+    it.each([
+      [true, false],
+      [false, true],
+    ])("should save Secure %s as insecure %s", async (secure, insecure) => {
+      const { store } = await openConnect([]);
+      fillConnectForm("TLSTest", "localhost", "9092");
+      if (secureBox().checked !== secure) fireEvent.click(secureBox());
+      fireEvent.click(findButton("Connect"));
+      await waitFor(() => {
+        const created = Object.values(
+          store.getState()[Session.Core.SLICE_NAME].cores,
+        ).find((c) => c.name === "TLSTest");
+        expect(created?.insecure).toBe(insecure);
+      });
     });
 
     it("should rename the edited Core in place and preserve its login", async () => {
@@ -113,9 +142,7 @@ describe("useConnectModal", () => {
         // a new lastLogin would give the Core a new client
         expect(edited?.lastLogin).toEqual(1234);
       });
-      await waitFor(() =>
-        expect(screen.queryByPlaceholderText("Synnax Core")).toBeNull(),
-      );
+      await waitFor(() => expect(screen.queryByLabelText(/^Name/)).toBeNull());
     });
   });
 });

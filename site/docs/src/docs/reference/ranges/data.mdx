@@ -34,7 +34,8 @@ onto the **Ranges** field of the plot. See
   <Fragment slot="python">
 
 Use a channel name as a property or a key of the range. The result acts as a NumPy
-array:
+array. A range property, such as `name` or `metadata`, comes before a channel with the
+same name, so read that channel with a key: `my_range["metadata"]`.
 
 ```python
 my_range = client.ranges.retrieve(name="My Interesting Test")

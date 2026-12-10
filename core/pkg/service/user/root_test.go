@@ -45,7 +45,7 @@ func storedHash(ctx context.Context, username string) []byte {
 	return p.Hash
 }
 
-func login(ctx context.Context, username, pwd string) (auth.Identity, error) {
+func logIn(ctx context.Context, username, pwd string) (auth.Identity, error) {
 	return passwordSvc.Authenticate(ctx, auth.Proof{
 		Variant: auth.PasswordProof{
 			Credentials: auth.Credentials{Username: username, Password: pwd},
@@ -138,7 +138,7 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		Expect(root.Name).To(Equal("alpha"))
 		Expect(root.Role).To(Equal(owner))
 		Expect(findUser(ctx, "alpha")).To(Equal(root))
-		Expect(MustSucceed(login(ctx, "alpha", "p1")).Subject).
+		Expect(MustSucceed(logIn(ctx, "alpha", "p1")).Subject).
 			To(Equal(root.ResourceID()))
 	})
 	It("Should keep a root user whose username matches", func(ctx SpecContext) {
@@ -157,8 +157,8 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 			owner,
 		))
 		Expect(changed).To(BeTrue())
-		MustSucceed(login(ctx, "alpha", "p2"))
-		Expect(login(ctx, "alpha", "p1")).Error().
+		MustSucceed(logIn(ctx, "alpha", "p2"))
+		Expect(logIn(ctx, "alpha", "p1")).Error().
 			To(MatchError(auth.ErrInvalidCredentials))
 	})
 	It("Should keep the stored hash when the password matches", func(ctx SpecContext) {
@@ -190,8 +190,8 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 			Expect(findUser(ctx, "alpha").Role).To(Equal(owner))
 			Expect(findUser(ctx, "beta").RootUser).To(BeTrue())
 			Expect(rootUsers(ctx)).To(HaveLen(1))
-			MustSucceed(login(ctx, "alpha", "p1"))
-			MustSucceed(login(ctx, "beta", "p2"))
+			MustSucceed(logIn(ctx, "alpha", "p1"))
+			MustSucceed(logIn(ctx, "beta", "p2"))
 		},
 	)
 	It("Should promote a user that holds the username", func(ctx SpecContext) {
@@ -204,8 +204,8 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		Expect(findUser(ctx, "gamma").Role).To(Equal(owner))
 		Expect(findUser(ctx, "old-root").RootUser).To(BeFalse())
 		Expect(rootUsers(ctx)).To(HaveLen(1))
-		MustSucceed(login(ctx, "gamma", "p3"))
-		Expect(login(ctx, "gamma", "x")).Error().
+		MustSucceed(logIn(ctx, "gamma", "p3"))
+		Expect(logIn(ctx, "gamma", "x")).Error().
 			To(MatchError(auth.ErrInvalidCredentials))
 	})
 	It("Should broadcast the promotion and the demotion", func(ctx SpecContext) {
@@ -278,7 +278,7 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		})).To(Succeed())
 		root := provision(ctx, "orphan", "p")
 		Expect(root.Key).ToNot(Equal(other.Key))
-		Expect(MustSucceed(login(ctx, "orphan", "p")).Subject).
+		Expect(MustSucceed(logIn(ctx, "orphan", "p")).Subject).
 			To(Equal(root.ResourceID()))
 	})
 })

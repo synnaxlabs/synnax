@@ -47,11 +47,7 @@ const TREE_ID = "page-nav-tree";
     >
         <Text.Text level="small" color={11}>
             <span data-tooltip-label></span>
-            <Keys
-                trigger={["Control", collapse.SHORTCUT]}
-                level="small"
-                data-tooltip-keys
-            />
+            <Keys keys={`Mod+${collapse.SHORTCUT}`} level="small" data-tooltip-keys />
         </Text.Text>
     </div>
 </nav>

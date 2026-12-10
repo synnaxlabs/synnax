@@ -47,7 +47,7 @@ describe("symbol forms that wrap a shared form", () => {
 // The symbols toolbar draws each grouped symbol that is not a built-in with its
 // variant's preview.
 const PREVIEWED = [...new Set(Node.GROUPS.flatMap((g) => g.symbols))]
-  .filter((key) => !Node.BUILT_INS.has(key))
+  .filter((key) => !Node.BUILTINS.has(key))
   .map((key) => Node.variantZ.parse(key));
 
 describe("symbol previews", () => {

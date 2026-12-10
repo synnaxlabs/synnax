@@ -29,8 +29,6 @@
 
 namespace driver::opcua::connection {
 namespace {
-constexpr std::uint16_t PORT = 4870;
-const std::string ENDPOINT = "opc.tcp://localhost:4870";
 const std::string LOG_PREFIX = "[test] ";
 
 bool activated(UA_Client *client) {
@@ -108,9 +106,12 @@ protected:
         std::vector<std::pair<std::string, std::string>> users = {},
         const bool anonymous_disabled = false
     ) {
-        if (this->server) this->server->stop();
         auto cfg = testutil::ServerConfig::create_default();
-        cfg.port = PORT;
+        // A server started again keeps its port, as a real server does.
+        if (this->server) {
+            this->server->stop();
+            cfg.port = this->server->port();
+        }
         cfg.identity = id;
         cfg.trusted_clients = std::move(trusted_clients);
         cfg.max_sessions = max_sessions;
@@ -127,9 +128,9 @@ protected:
         );
     }
 
-    [[nodiscard]] static Config config(const std::string &policy = "Basic256Sha256") {
+    [[nodiscard]] Config config(const std::string &policy = "Basic256Sha256") const {
         Config cfg;
-        cfg.endpoint = ENDPOINT;
+        cfg.endpoint = this->server->endpoint();
         cfg.security_mode = "SignAndEncrypt";
         cfg.security_policy = policy;
         return cfg;
@@ -231,7 +232,7 @@ TEST_F(SecurityTest, FirstCertificateLocks) {
     ASSERT_EQ(server_certificate(client.get()), server_id.certificate);
     UA_Client_disconnect(client.get());
     this->start_server(other_id);
-    const auto err = reconnect(client, ENDPOINT);
+    const auto err = reconnect(client, this->server->endpoint());
     ASSERT_MATCHES(err, errors::SERVER_CERTIFICATE_UNTRUSTED);
     ASSERT_EQ(
         err.data(),
@@ -311,6 +312,25 @@ TEST_F(SecurityTest, ServerRejectsClient) {
     );
 }
 
+/// @brief it should name the key size limit of a SHA-1 policy when the server rejects
+/// a larger client key.
+TEST_F(SecurityTest, ServerRejectsClientKeyOverSha1Limit) {
+    for (const std::string policy: {"Basic128Rsa15", "Basic256"}) {
+        SCOPED_TRACE(policy);
+        this->start_server(server_id, {other_id.certificate});
+        auto cfg = config(policy);
+        cfg.server_certificate = server_id.certificate;
+        const auto err = connect(cfg, security(), "test").second;
+        ASSERT_MATCHES(err, errors::CLIENT_CERTIFICATE_REJECTED);
+        ASSERT_TRUE(err.data().ends_with(
+            " The OPC UA specification allows " + policy +
+            " RSA keys of at most 2048 bits, and the client certificate has 3072. If "
+            "the server enforces this limit, select Basic256Sha256 or a newer policy, "
+            "or a client certificate with a 2048-bit key."
+        ));
+    }
+}
+
 /// @brief it should connect to a server that trusts only the client certificate.
 TEST_F(SecurityTest, ServerTrustsClient) {
     this->start_server(server_id, {client_id.certificate});
@@ -386,7 +406,7 @@ TEST_F(SecurityTest, PoolSkipsUntrustedConnection) {
         errors::SERVER_CERTIFICATE_UNTRUSTED
     );
     ASSERT_EQ(pool.size(), 1);
-    ASSERT_EQ(pool.available_count(ENDPOINT), 1);
+    ASSERT_EQ(pool.available_count(this->server->endpoint()), 1);
     const auto conn = ASSERT_NIL_P(pool.acquire(cfg, LOG_PREFIX));
     ASSERT_EQ(conn.get(), first);
 }
@@ -404,7 +424,7 @@ TEST_F(SecurityTest, PoolSeparatesLogins) {
     second.username = "a";
     second.password = "b|c";
     ASSERT_OCCURRED_AS_P(pool.acquire(second, LOG_PREFIX), errors::SESSION_REJECTED);
-    ASSERT_EQ(pool.available_count(ENDPOINT), 1);
+    ASSERT_EQ(pool.available_count(this->server->endpoint()), 1);
 }
 
 /// @brief it should log in with a user certificate to a server that refuses anonymous
@@ -432,7 +452,7 @@ TEST_F(SecurityTest, PoolSeparatesCertificateLogins) {
     auto second = first;
     second.login_identity = client_id;
     { const auto conn = ASSERT_NIL_P(pool.acquire(second, LOG_PREFIX)); }
-    ASSERT_EQ(pool.available_count(ENDPOINT), 2);
+    ASSERT_EQ(pool.available_count(this->server->endpoint()), 2);
 }
 
 /// @brief it should stop connecting after repeated certificate rejections, and repeat
@@ -481,7 +501,7 @@ TEST_F(SecurityTest, PoolClosesIdleConnectionAfterCertificateChange) {
     auto cfg = config();
     cfg.server_certificate = server_id.certificate;
     { auto conn = ASSERT_NIL_P(pool.acquire(cfg, LOG_PREFIX)); }
-    ASSERT_EQ(pool.available_count(ENDPOINT), 1);
+    ASSERT_EQ(pool.available_count(this->server->endpoint()), 1);
     ASSERT_NIL_P(store->regenerate());
     const auto conn = ASSERT_NIL_P(pool.acquire(cfg, LOG_PREFIX));
     ASSERT_TRUE(activated(conn.get()));
@@ -532,7 +552,7 @@ TEST_F(SecurityTest, PoolRefreshClosesOldConnection) {
     conn = ASSERT_NIL_P(pool.refresh(conn, cfg, LOG_PREFIX));
     ASSERT_TRUE(conn);
     ASSERT_EQ(pool.size(), 1);
-    ASSERT_EQ(pool.available_count(ENDPOINT), 0);
+    ASSERT_EQ(pool.available_count(this->server->endpoint()), 0);
 }
 
 /// @brief it should keep the old connection when the server does not trust the new

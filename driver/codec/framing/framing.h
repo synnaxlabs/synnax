@@ -78,7 +78,7 @@ public:
 /// the checksum.
 /// @returns CONFIG_ERROR when the sync length field overlaps the sync sequence, the
 /// sync max_length is less than the bytes up to the end of the length field, or framing
-/// holds an unknown length size, byte order, or checksum algorithm.
+/// holds an unknown length size or checksum algorithm.
 std::pair<std::unique_ptr<Framer>, x::errors::Error>
 create(const synnax::icd::Framing &framing);
 }

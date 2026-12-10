@@ -21,28 +21,21 @@ func (CreatePayload) Handle(Named) (Named, error) {
 }
 
 // Handle applies the set to the named color.
-func (p SetPayload) Handle(n Named) (Named, error) { return apply(n, patch.Set(p)) }
+func (p SetPayload) Handle(n Named) (Named, error) {
+	return patch.Apply(n, patch.Set(p))
+}
 
 // Handle applies the remove to the named color.
 func (p RemovePayload) Handle(n Named) (Named, error) {
-	return apply(n, patch.Remove(p))
+	return patch.Apply(n, patch.Remove(p))
 }
 
 // Handle applies the insert to the named color.
 func (p InsertPayload) Handle(n Named) (Named, error) {
-	return apply(n, patch.Insert(p))
+	return patch.Apply(n, patch.Insert(p))
 }
 
 // Handle applies the move to the named color.
-func (p MovePayload) Handle(n Named) (Named, error) { return apply(n, patch.Move(p)) }
-
-func apply[A patch.Action](n Named, a A) (Named, error) {
-	c, err := patch.Begin(a)
-	if err == nil {
-		err = n.Patch(c)
-	}
-	if err != nil {
-		return Named{}, err
-	}
-	return n, nil
+func (p MovePayload) Handle(n Named) (Named, error) {
+	return patch.Apply(n, patch.Move(p))
 }

@@ -181,7 +181,7 @@ func (s *Service) open(sec Secret, reader rack.Key) ([]byte, error) {
 				variant.Rack,
 			)
 		}
-		value, err := s.ReadFile(variant.FileName)
+		value, err := s.ReadFile(variant.Filename)
 		if err != nil {
 			return nil, errors.Wrapf(err, "read secret %q", base.Name)
 		}

@@ -29,17 +29,6 @@ import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 
-// Covers the calls the line programs make when they compile.
-const GL = {
-  createProgram: () => ({}),
-  createShader: () => ({}),
-  shaderSource: () => {},
-  compileShader: () => {},
-  getShaderParameter: () => true,
-  attachShader: () => {},
-  linkProgram: () => {},
-};
-
 const seriesValue = (data: number[]): [bounds.Bounds, MultiSeries] => {
   const s = new Series({
     data: new Float32Array(data),
@@ -232,11 +221,16 @@ describe("YAxis", () => {
   describe("autoBoundPadding", () => {
     it("should default to 10% on a y axis and 1% on an x axis", () => {
       const m = mount({
+        lines: { line: { x: sourceSpec([0, 100]), y: sourceSpec([0, 10]) } },
         axis: { autoBoundPadding: undefined },
         xAxis: { autoBoundPadding: undefined },
       });
-      expect(m.axis.state.autoBoundPadding).toBe(0.1);
-      expect(m.xAxis.state.autoBoundPadding).toBe(0.01);
+      expect(m.axis.bounds(false, across(bounds.INFINITE))).toEqual({
+        lower: -1,
+        upper: 11,
+      });
+      expect(m.xAxis.bounds(false)).toEqual({ lower: -1, upper: 101 });
+      expect(m.axis.state.autoBoundPadding).toBeUndefined();
     });
   });
 
@@ -497,7 +491,7 @@ describe("XAxis", () => {
     xState: Record<string, unknown> = {},
     recorder: canvasTest.Recorder = canvasTest.record(),
   ): lineplot.XAxis => {
-    (recorder as { gl: unknown }).gl = GL;
+    (recorder as { gl: unknown }).gl = canvasTest.createGL().gl;
     const stack = buildStack({
       registry: {
         [lineTest.Host.TYPE]: lineTest.Host,

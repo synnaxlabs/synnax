@@ -35,7 +35,8 @@ You can also find a channel from anywhere in the Console. Click <Icon.Search /> 
 top of the left bar, or press **Ctrl+P** (**Cmd+P** on macOS), to open the
 [search palette](/reference/get-started/ui-overview#search-and-command-palette). Then
 type part of the name. Select a result to add the channel to the open line plot, or to a
-new line plot. A virtual channel opens in a log.
+new line plot. An index channel, or a virtual channel that is not calculated, opens in a
+log.
 
 <Video id="client/channels/find" label="Find a channel with the search palette" />
 
@@ -62,13 +63,14 @@ channels = client.channels.retrieve(["tank_pressure", "tank_temperature"])
 channels = client.channels.retrieve([tank_pressure.key, tank_temperature.key])
 ```
 
-When you pass one name or key, `retrieve` returns one channel. It raises
-`sy.NotFoundError` when no channel matches, and `sy.MultipleFoundError` when more than
-one channel has the name. When you pass a list, `retrieve` returns a list and leaves out
-the channels that it does not find. To get one channel for any other filter, pass
-`one=True`.
+When you pass one name or key, `retrieve` returns one channel. A name with no `.` finds
+the channel of that name at the top level. For a channel in a folder, pass its path,
+such as `engine.tank_pressure`. `retrieve` raises `sy.NotFoundError` when no channel
+matches. If you can see a channel with that name at another path, the error names the
+path. When you pass a list, `retrieve` returns a list and leaves out the channels that
+it does not find. To get one channel for any other filter, pass `one=True`.
 
-Pass names or keys, not both in one list. A key never changes, but a name can change.
+A list can hold names, paths, and keys. A key never changes, but a name can change.
 Store keys in programs that run for a long time.
 
   </Fragment>
@@ -86,13 +88,14 @@ const byName = await client.channels.retrieve(names);
 const byKey = await client.channels.retrieve([tankPressure.key, sameChannel.key]);
 ```
 
-When you pass one name or key, `retrieve` returns one channel. It throws a
-`NotFoundError` when no channel matches, and a `MultipleFoundError` when more than one
-channel has the name. When you pass an array, `retrieve` returns an array and leaves out
-the channels that it does not find. To get one channel for any other filter, pass
-`one: true`.
+When you pass one name or key, `retrieve` returns one channel. A name with no `.` finds
+the channel of that name at the top level. For a channel in a folder, pass its path,
+such as `engine.tank_pressure`. `retrieve` throws a `NotFoundError` when no channel
+matches. If you can see a channel with that name at another path, the error names the
+path. When you pass an array, `retrieve` returns an array and leaves out the channels
+that it does not find. To get one channel for any other filter, pass `one: true`.
 
-Pass names or keys, not both in one array. A key never changes, but a name can change.
+An array can hold names, paths, and keys. A key never changes, but a name can change.
 Store keys in programs that run for a long time.
 
   </Fragment>
@@ -170,7 +173,7 @@ floats = client.channels.retrieve(data_types=[sy.DataType.FLOAT32], is_index=Fal
 ```
 
 The filters are `search_term`, `data_types`, `not_data_types`, `is_index`, `virtual`,
-`built_in`, `node_key`, and `limit`. Results match all the filters. Set
+`builtin`, `node_key`, and `limit`. Results match all the filters. Set
 `include_status=True` to attach each channel's status; a channel with no status gets
 `None`.
 
@@ -213,7 +216,7 @@ const floats = await client.channels.retrieve({
 | `after`      | Come after this position in the order.   |
 
 A `where` filter matches the properties of a channel: `key`, `name`, `dataType`,
-`isIndex`, `virtual`, `builtIn`, and `leaseholder`. Use `and`, `or`, and `not` to
+`isIndex`, `virtual`, `builtin`, and `leaseholder`. Use `and`, `or`, and `not` to
 combine filters. Synnax returns only the channels that match all of the filters.
 
   </Fragment>

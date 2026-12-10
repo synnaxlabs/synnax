@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
-import "schemas/synnax/device"
 import "schemas/synnax/icd"
+import "schemas/synnax/mqtt_broker"
 import "schemas/synnax/task"
+import "schemas/x/control"
 import "schemas/x/payload"
 import "schemas/x/telem"
 
@@ -192,15 +193,15 @@ ReadEntry union on type extends BaseReadEntry {
 }
 
 ReadConfig struct extends task.PersistConfig {
-    device  device.Key = "" {
-        @doc value     "is the key of the broker device to read from."
+    device  mqtt_broker.Key? {
+        @doc value     "is the key of the MQTT broker to read from, if any."
         @ref kind      use
         @ref on_delete restrict
     }
-    entries ReadEntry[] {
+    entries ReadEntry[]      {
         @doc value "contains the topics and tags to read."
     }
-    inline  InlineRead? {
+    inline  InlineRead?      {
         @doc value  """
             holds the plain entries of a config from before ICDs. A write moves their
             fields into a new ICD, adds the entries, and clears it.
@@ -302,15 +303,15 @@ WriteTarget union on type extends BaseWriteTarget {
 }
 
 WriteConfig struct extends task.StartConfig {
-    device  device.Key = "" {
-        @doc value     "is the key of the broker device to write to."
+    device  mqtt_broker.Key? {
+        @doc value     "is the key of the MQTT broker to write to, if any."
         @ref kind      use
         @ref on_delete restrict
     }
-    targets WriteTarget[] {
+    targets WriteTarget[]    {
         @doc value "contains the topics and tags to write to."
     }
-    inline  InlineWrite?  {
+    inline  InlineWrite?     {
         @doc value  """
             holds the plain targets of a config from before ICDs. A write moves their
             payloads into a new ICD, adds the targets, and clears it.
@@ -382,8 +383,8 @@ EdgeTag struct {
 }
 
 EdgeConfig struct extends task.StartConfig {
-    device    device.Key = "" {
-        @doc value     "is the key of the broker device to publish to."
+    device    mqtt_broker.Key?  {
+        @doc value     "is the key of the MQTT broker to publish to, if any."
         @ref kind      use
         @ref on_delete restrict
     }
@@ -393,13 +394,13 @@ EdgeConfig struct extends task.StartConfig {
     edge_node string = "" {
         @doc value "is the Sparkplug edge node ID."
     }
-    authority uint8 = 0 {
+    authority control.Authority = 0 {
         @doc value """
             is the control authority, from 0 to 255, of the writes that inbound tag
             commands make.
         """
     }
-    tags      EdgeTag[]  {
+    tags      EdgeTag[]         {
         @doc value "contains the tags the edge node publishes."
     }
 
@@ -429,7 +430,7 @@ ReadField struct {
     channel     channel.Key = 0 {
         @doc value "is the Synnax channel the extracted value is written to."
     }
-    pointer     string = "" {
+    pointer     payload.Pointer = "" {
         @doc value """
             is the JSON Pointer to the value within the payload. An empty pointer takes
             the whole payload.
@@ -455,7 +456,7 @@ ReadField struct {
 }
 
 ChannelField struct {
-    pointer     string = "" {
+    pointer     payload.Pointer = "" {
         @doc value """
             is the JSON Pointer where the channel value is placed in the payload. An
             empty pointer sends the bare value as the entire payload, in which case the
@@ -498,7 +499,7 @@ BaseWriteField struct {
         @doc value "uniquely identifies the field within the target."
         @key
     }
-    pointer string = "" {
+    pointer payload.Pointer = "" {
         @doc value "is the JSON Pointer where the value is placed in the payload."
     }
 

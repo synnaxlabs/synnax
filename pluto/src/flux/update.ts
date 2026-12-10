@@ -12,7 +12,7 @@ import { useDebouncedCallback } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import { type CrudeTimeSpan, type destructor, state, type verbs } from "@synnaxlabs/x";
 import { useState } from "react";
-import type z from "zod";
+import type { z } from "zod";
 
 import {
   errorResult,

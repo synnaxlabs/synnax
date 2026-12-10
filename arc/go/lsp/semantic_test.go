@@ -35,6 +35,7 @@ const (
 	tokenTypeFunction          = uint32(7)
 	tokenTypeChannel           = uint32(9)
 	tokenTypeStatefulVariable  = uint32(13)
+	tokenTypeInput             = uint32(17)
 	tokenTypeNamespace         = uint32(19)
 	tokenTypeStringRaw         = uint32(20)
 	tokenTypeStringPlaceholder = uint32(21)
@@ -200,6 +201,35 @@ var _ = Describe("Semantic Tokens", func() {
 	})
 
 	Describe("Token Type Routing", func() {
+		It(
+			"routes a call of a built-in func to the function token type when a "+
+				"channel shares its name",
+			func(ctx SpecContext) {
+				server = MustSucceed(lsp.New(lsp.Config{
+					NewRoot: func() *symbol.Symbol {
+						return NewRoot(StaticResolver{{
+							Name: "len",
+							Type: types.Chan(types.I64()),
+							Kind: symbol.KindChannel,
+							ID:   44,
+						}})
+					},
+				}))
+				server.SetClient(&MockClient{})
+				OpenArcDocument(server, ctx, uri, "func test() {s str} i64 {\n"+
+					"    x := len\n"+
+					"    return len(s)\n"+
+					"}")
+				tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
+				Expect(tokens).To(ContainElement(decodedToken{
+					Line: 1, StartChar: 9, Length: 3, TokenType: tokenTypeChannel,
+				}))
+				Expect(tokens).To(ContainElement(decodedToken{
+					Line: 2, StartChar: 11, Length: 3, TokenType: tokenTypeFunction,
+				}))
+			},
+		)
+
 		It(
 			"routes single-quoted literals to the string token type",
 			func(ctx SpecContext) {
@@ -782,6 +812,17 @@ func cat() {
 			}
 			Expect(lengths).To(ConsistOf(uint32(6), uint32(4)))
 		})
+
+		It("routes inline to the keyword token type", func(ctx SpecContext) {
+			OpenArcDocument(server, ctx, uri, "inline stage {}\n")
+			tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
+			keywords := filterByType(tokens, tokenTypeKeyword)
+			lengths := make([]uint32, len(keywords))
+			for i, tok := range keywords {
+				lengths[i] = tok.Length
+			}
+			Expect(lengths).To(ConsistOf(uint32(6), uint32(5)))
+		})
 	})
 
 	It("should color a dashed channel name as one token", func(ctx SpecContext) {
@@ -806,6 +847,30 @@ func cat() {
 	})
 
 	Describe("variable kinds", func() {
+		It("classifies a sequence parameter as an input", func(ctx SpecContext) {
+			OpenArcDocument(
+				server,
+				ctx,
+				uri,
+				"sequence main(x f32) {\n    stage s {\n        x -> out\n    }\n}\n",
+			)
+			tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
+			Expect(filterByType(tokens, tokenTypeInput)).To(ConsistOf(
+				decodedToken{
+					Line:      0,
+					StartChar: 14,
+					Length:    1,
+					TokenType: tokenTypeInput,
+				},
+				decodedToken{
+					Line:      2,
+					StartChar: 8,
+					Length:    1,
+					TokenType: tokenTypeInput,
+				},
+			))
+		})
+
 		It(
 			"classifies literal, stateful, channel read/write, and channel-read variables distinctly",
 			func(ctx SpecContext) {

@@ -53,8 +53,8 @@ type encoder interface {
 // channel that exists. A binding to another channel takes its own data type, or else
 // float64 for a scaled field and the default of its field's kind for any other.
 // enumerations holds the enumerations that the fields of ic link. newEncoder returns a
-// validation error when wm is not valid, ic lacks the message, wm binds no channels, a
-// binding does not suit its field, or the encoder refuses the bindings.
+// validation error when wm is not valid, ic lacks the message, wm puts no field on a
+// channel, a binding does not suit its field, or the encoder refuses the bindings.
 func newEncoder(
 	wm icd.WriteMessage,
 	ic icd.ICD,
@@ -64,21 +64,14 @@ func newEncoder(
 	if err := wm.Validate(); err != nil {
 		return nil, err
 	}
-	i := slices.IndexFunc(ic.Messages, func(m icd.Message) bool {
-		return m.Key == wm.Message
-	})
-	if i < 0 {
-		return nil, validate.Errorf(
-			"message %s does not exist in ICD %s", wm.Message, ic.Name,
-		)
+	msg, err := messageOf(wm, ic)
+	if err != nil {
+		return nil, err
 	}
-	msg := ic.Messages[i]
-	if !slices.ContainsFunc(wm.Bindings, func(b icd.WriteBinding) bool {
-		return b.Type() == icd.ChannelWriteBindingType
-	}) {
-		return nil, validate.Errorf("message %s binds no channels", msg.Name)
+	if err = bindsChannels(wm, msg); err != nil {
+		return nil, err
 	}
-	p, bindings, err := bind(wm, msg.Payload, dataTypes, enumerations)
+	p, bindings, err := bind(wm, msg.Payload, dataTypes, enumerations, stop)
 	if err != nil {
 		return nil, err
 	}
@@ -103,6 +96,120 @@ func newEncoder(
 	}
 }
 
+// check checks w, a write of a message of ic, as newEncoder builds its encoder, with
+// dataTypes and enumerations as in newEncoder. It passes each error to keep, when not
+// nil, at the path of the value that the user changes to fix it. An error that depends
+// on the binding of a field is at that binding, or at the key of the field under the
+// bindings when no binding names it. An error of the ICD alone, or of the bindings as a
+// whole, such as one that puts no field on a channel, is at the message key. The error
+// of a message that ic lacks names w. check returns the first error that keep does not
+// go on past.
+func check(
+	w Write,
+	ic icd.ICD,
+	dataTypes map[channel.Key]telem.DataType,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+	keep func(err error) bool,
+) error {
+	path := slices.Concat(w.Path, []string{"message"})
+	pass := func(at []string, err error) error {
+		err = validate.PathError{Err: err, Path: slices.Concat(path, at)}
+		if keep != nil && keep(err) {
+			return nil
+		}
+		return err
+	}
+	if err := w.Message.Validate(); err != nil {
+		if err = validate.PathedError(err, path...); keep != nil && keep(err) {
+			return nil
+		}
+		return err
+	}
+	msg, ok := ic.Message(w.Message.Message)
+	if !ok {
+		return pass([]string{"message"}, noMessage(ic, w.Name))
+	}
+	if err := bindsChannels(w.Message, msg); err != nil {
+		if err = pass([]string{"message"}, err); err != nil {
+			return err
+		}
+	}
+	p, bindings, err := bind(w.Message, msg.Payload, dataTypes, enumerations, pass)
+	if err != nil {
+		return err
+	}
+	report := func(field icd.FieldKey, err error) error {
+		if field == (icd.FieldKey{}) {
+			return pass([]string{"message"}, err)
+		}
+		return pass(bindingPath(w.Message, field), err)
+	}
+	switch v := p.Variant.(type) {
+	case icd.JSONPayload:
+		return codec.CheckJSON(codec.JSONMessage{
+			Name:         msg.Name,
+			Payload:      v,
+			Bindings:     bindings,
+			Enumerations: enumerations,
+		}, report)
+	case icd.BinaryPayload:
+		return codec.CheckBinary(
+			codec.BinaryMessage{Name: msg.Name, Payload: v, Bindings: bindings},
+			report,
+		)
+	case icd.TextPayload:
+		return codec.CheckText(
+			codec.TextMessage{Name: msg.Name, Payload: v, Bindings: bindings},
+			report,
+		)
+	default:
+		panic(errors.Newf("write: unknown payload variant %T", v))
+	}
+}
+
+// messageOf returns the message of ic that wm sends. It returns a validation error when
+// ic lacks the message.
+func messageOf(wm icd.WriteMessage, ic icd.ICD) (icd.Message, error) {
+	msg, ok := ic.Message(wm.Message)
+	if !ok {
+		return icd.Message{}, noMessage(ic, "")
+	}
+	return msg, nil
+}
+
+// noMessage returns the error of a write of a message that ic does not have. A name
+// that is not empty names the write in the error.
+func noMessage(ic icd.ICD, name string) error {
+	err := validate.Errorf("the ICD %s does not have the message", ic.Name)
+	if name == "" {
+		return err
+	}
+	return errors.Wrap(err, name)
+}
+
+// bindsChannels returns a validation error when wm, which sends msg, puts no field on a
+// channel.
+func bindsChannels(wm icd.WriteMessage, msg icd.Message) error {
+	if slices.ContainsFunc(wm.Bindings, func(b icd.WriteBinding) bool {
+		return b.Type() == icd.ChannelWriteBindingType
+	}) {
+		return nil
+	}
+	return unsent(msg)
+}
+
+// bindingPath returns the path, under its message, of the binding of the field with key
+// in wm: the last binding that names the field, or else the key of the field under the
+// bindings, where a binding of it goes.
+func bindingPath(wm icd.WriteMessage, key icd.FieldKey) []string {
+	for j, b := range slices.Backward(wm.Bindings) {
+		if b.Base().Field == key {
+			return []string{"bindings", strconv.Itoa(j)}
+		}
+	}
+	return []string{"bindings", key.String()}
+}
+
 // built returns e, or a nil encoder when err is not nil.
 func built[E encoder](e E, err error) (encoder, error) {
 	if err != nil {
@@ -111,17 +218,26 @@ func built[E encoder](e E, err error) (encoder, error) {
 	return e, nil
 }
 
+// report takes each error of a write message with the path, under the message, of the
+// value that the user changes to fix it. It returns nil to go on past the error, or the
+// error to return.
+type report func(at []string, err error) error
+
+// stop is the report of an encoder, which returns the first error at its path.
+func stop(at []string, err error) error { return validate.PathedError(err, at...) }
+
 // bind returns p with the value of each value binding of wm as the default of its
 // field, and the codec binding of each channel binding, in binding order. dataTypes and
-// enumerations are as in newEncoder. bind returns a validation error at the path of a
-// value binding that names no field of p, a field that another binding names, or the
-// identifier field, or that holds a value its field cannot send. The encoder checks the
-// channel bindings.
+// enumerations are as in newEncoder. bind passes to report the error of a value binding
+// that names no field of p, a field that another binding names, or the identifier
+// field, or that holds a value its field cannot send, and leaves the value out. The
+// encoder checks the channel bindings.
 func bind(
 	wm icd.WriteMessage,
 	p icd.Payload,
 	dataTypes map[channel.Key]telem.DataType,
 	enumerations map[enumeration.Key]enumeration.Enumeration,
+	report report,
 ) (icd.Payload, []codec.Binding, error) {
 	fields := fieldsOf(p)
 	at := make(map[icd.FieldKey]int, len(fields))
@@ -134,8 +250,8 @@ func bind(
 	}
 	var bindings []codec.Binding
 	for j, b := range wm.Bindings {
-		pathed := func(err error, segment string) error {
-			return validate.PathedError(err, "bindings", strconv.Itoa(j), segment)
+		pass := func(err error, segment string) error {
+			return report([]string{"bindings", strconv.Itoa(j), segment}, err)
 		}
 		key := b.Base().Field
 		i, ok := at[key]
@@ -148,24 +264,29 @@ func bind(
 			}
 			bindings = append(bindings, codec.Binding{Field: key, DataType: dt})
 		case icd.ValueWriteBinding:
+			var err error
 			switch {
 			case !ok:
-				return icd.Payload{}, nil, pathed(
-					validate.Errorf("field %s does not exist", key), "field",
-				)
+				err = pass(validate.Errorf("field %s does not exist", key), "field")
 			case counts[key] > 1:
-				return icd.Payload{}, nil, pathed(validate.Errorf(
+				err = pass(validate.Errorf(
 					"field %s has more than one binding", fields[i].name,
 				), "field")
 			case fields[i].identifier:
-				return icd.Payload{}, nil, pathed(validate.Errorf(
+				err = pass(validate.Errorf(
 					"field %s holds the identifier, so it takes no value",
 					fields[i].name,
 				), "field")
+			default:
+				valued, valueErr := withFieldValue(p, i, v.Value, enumerations)
+				if valueErr != nil {
+					err = pass(valueErr, "value")
+				} else {
+					p = valued
+				}
 			}
-			var err error
-			if p, err = withFieldValue(p, i, v.Value, enumerations); err != nil {
-				return icd.Payload{}, nil, pathed(err, "value")
+			if err != nil {
+				return icd.Payload{}, nil, err
 			}
 		default:
 			panic(errors.Newf("write: unknown write binding variant %T", v))
@@ -201,6 +322,21 @@ func (f field) dataType() telem.DataType {
 		return telem.Float64T
 	}
 	return defaultDataTypes[f.kind]
+}
+
+// unsent returns the validation error of a write of msg that puts no field on a
+// channel. It says whether msg has no fields, only its identifier field, or no field
+// that the write puts on a channel.
+func unsent(msg icd.Message) error {
+	fields := fieldsOf(msg.Payload)
+	switch {
+	case len(fields) == 0:
+		return validate.Errorf("message %q has no fields", msg.Name)
+	case !slices.ContainsFunc(fields, func(f field) bool { return !f.identifier }):
+		return validate.Errorf("message %q has only its identifier field", msg.Name)
+	default:
+		return validate.Errorf("message %q has no field on a channel", msg.Name)
+	}
 }
 
 // fieldsOf returns the fields of p, in order. A text field encodes a float.

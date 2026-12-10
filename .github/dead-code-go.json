@@ -1,9 +1,4 @@
 {
-  "github.com/synnaxlabs/alamos_test": [
-    "mockCarrier.Get",
-    "mockCarrier.Keys",
-    "mockCarrier.Set"
-  ],
   "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy": [
     "KeysFromResourceIDs"
   ],

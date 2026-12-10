@@ -25,7 +25,7 @@ var _ = Describe("Multi", func() {
 		txn *scope
 	)
 	BeforeEach(func() {
-		m = index.NewMulti[*scope, int, string]()
+		m = index.NewMulti[*scope, int, string](index.DefaultRetained)
 		insert, finish := m.Populate()
 		insert(1, []string{"a", "b"})
 		insert(2, []string{"b"})
@@ -38,6 +38,12 @@ var _ = Describe("Multi", func() {
 		Expect(m.Get(nil, "b")).To(ConsistOf(1, 2))
 		Expect(m.Get(nil, "a", "b")).To(ConsistOf(1, 2))
 		Expect(m.Get(nil)).To(BeEmpty())
+	})
+
+	It("Should return a key that holds two of the values once, at the first", func() {
+		Expect(m.Get(nil, "b", "a")).To(Equal([]int{1, 2}))
+		m.Stage(txn, 3, []string{"c", "a"})
+		Expect(m.Get(txn, "a", "c", "b")).To(Equal([]int{1, 3, 2}))
 	})
 
 	It("Should replace all values of a key on Set", func() {
@@ -111,7 +117,7 @@ var _ = Describe("Multi", func() {
 		})
 
 		It("Should return the load error", func() {
-			failed := index.NewMulti[*scope, int, string]()
+			failed := index.NewMulti[*scope, int, string](index.DefaultRetained)
 			_, finish := failed.Populate()
 			finish(errLoad)
 			Expect(failed.GetEach(nil, []string{"a"})).Error().To(MatchError(errLoad))
@@ -173,7 +179,7 @@ var _ = Describe("Multi", func() {
 		})
 
 		It("Should return the load error", func() {
-			failed := index.NewMulti[*scope, int, string]()
+			failed := index.NewMulti[*scope, int, string](index.DefaultRetained)
 			_, finish := failed.Populate()
 			finish(errLoad)
 			Expect(failed.Holding(nil, false)).Error().To(MatchError(errLoad))
@@ -289,6 +295,59 @@ var _ = Describe("Multi", func() {
 		})
 	})
 
+	Describe("Empty", func() {
+		var empty *index.Multi[*scope, int, string]
+		BeforeEach(func() {
+			empty = index.NewMulti[*scope, int, string](index.DefaultRetained)
+			insert, finish := empty.Populate()
+			insert(1, nil)
+			finish(nil)
+		})
+
+		It("Should be true when no key holds a value", func() {
+			Expect(empty.Empty(txn)).To(BeTrue())
+			Expect(m.Empty(txn)).To(BeFalse())
+		})
+
+		It("Should be false for a scope that staged a value", func() {
+			empty.Stage(txn, 2, []string{"a"})
+			Expect(empty.Empty(txn)).To(BeFalse())
+			Expect(empty.Empty(&scope{})).To(BeTrue())
+		})
+
+		It("Should be false for every scope while a staged value commits", func() {
+			empty.Stage(txn, 2, []string{"a"})
+			txn.committing = true
+			Expect(empty.Empty(&scope{})).To(BeFalse())
+		})
+
+		It("Should be false once a staged value commits", func() {
+			empty.Stage(txn, 2, []string{"a"})
+			txn.end(true)
+			Expect(empty.Empty(&scope{})).To(BeFalse())
+		})
+
+		It("Should see a holder that a scope in its commit staged, before and "+
+			"after the commit", func() {
+			m := index.NewMulti[*scope, int, string](index.DefaultRetained)
+			_, finish := m.Populate()
+			finish(nil)
+			s := &scope{}
+			m.Stage(s, 1, []string{"a"})
+			s.committing = true
+			Expect(m.Empty(nil)).To(BeFalse())
+			s.end(true)
+			Expect(m.Empty(nil)).To(BeFalse())
+			Expect(m.Get(nil, "a")).To(ConsistOf(1))
+		})
+
+		It("Should be false before the bulk load finishes", func() {
+			Expect(
+				index.NewMulti[*scope, int, string](index.DefaultRetained).Empty(txn),
+			).To(BeFalse())
+		})
+	})
+
 	Describe("Changes of a scope", func() {
 		It("Should allocate nothing for a scope that stages nothing", func() {
 			values := []string{"a", "b"}
@@ -342,7 +401,7 @@ var _ = Describe("Multi", func() {
 		})
 
 		It("Should return the load error", func() {
-			failed := index.NewMulti[*scope, int, string]()
+			failed := index.NewMulti[*scope, int, string](index.DefaultRetained)
 			_, finish := failed.Populate()
 			finish(errLoad)
 			Expect(
@@ -372,7 +431,7 @@ var _ = Describe("Multi", func() {
 		})
 
 		It("Should not know the values before the load finishes", func() {
-			loading := index.NewMulti[*scope, int, string]()
+			loading := index.NewMulti[*scope, int, string](index.DefaultRetained)
 			_, finish := loading.Populate()
 			_, known := loading.Held(nil, 1)
 			Expect(known).To(BeFalse())
@@ -409,7 +468,7 @@ var _ = Describe("Multi", func() {
 		})
 
 		It("Should report nothing as current before the load finishes", func() {
-			loading := index.NewMulti[*scope, int, string]()
+			loading := index.NewMulti[*scope, int, string](index.DefaultRetained)
 			_, finish := loading.Populate()
 			Expect(loading.Current(nil, 1, nil)).To(BeFalse())
 			finish(errLoad)

@@ -46,9 +46,9 @@ describe("breaker", () => {
       sleepFn: mockSleep,
     });
 
-    await brk.wait(); // First attempt - 1s
-    await brk.wait(); // Second attempt - 1s * 2 = 2s;
-    await brk.wait(); // Third attempt - 2s *2 = 4s;
+    await brk.wait();
+    await brk.wait();
+    await brk.wait();
 
     expect(mockSleep).toHaveBeenNthCalledWith(1, TimeSpan.seconds(1));
     expect(mockSleep).toHaveBeenNthCalledWith(2, TimeSpan.seconds(2));

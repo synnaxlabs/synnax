@@ -1,0 +1,80 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Dismisses the change requests of a reviewer whom the author of a pull request asked
+# for a new review. A change request blocks the merge until its reviewer approves, so a
+# fixed pull request waits on the reviewer. The request lifts the block at once, so the
+# pull request can merge before the reviewer looks again. Relay - Pull request
+# dispatches this on each new review request from a person who wrote the pull request.
+
+name: Dismiss - Review
+run-name: ${{ inputs.pr }} ${{ inputs.reviewer }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Pull request number"
+        type: number
+        required: true
+      reviewer:
+        description: "Login of the reviewer asked for a new review"
+        type: string
+        required: true
+
+permissions: {}
+
+# Two runs for one reviewer would dismiss the same reviews.
+concurrency:
+  group: dismiss-review-${{ inputs.pr }}-${{ inputs.reviewer }}
+  cancel-in-progress: false
+
+jobs:
+  dismiss:
+    name: Dismiss the change requests
+    runs-on: [self-hosted, control]
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ inputs.pr }}
+      REVIEWER: ${{ inputs.reviewer }}
+    steps:
+      - name: Check out the scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      # A review leaves the reviewer out of the requested reviewers, so a reviewer who
+      # answered before this run keeps the new review.
+      - name: Dismiss the change requests
+        run: |
+          set -o pipefail
+          pull=repos/$GITHUB_REPOSITORY/pulls/$PR
+          requested=$(.github/scripts/gh_api.sh "$pull/requested_reviewers" \
+            --jq '[.users[] | select(.login == env.REVIEWER)] | length')
+          if [ "$requested" -eq 0 ]; then
+            echo "$REVIEWER is not asked for a review of #$PR"
+            exit 0
+          fi
+          ids=$(.github/scripts/gh_api.sh --paginate "$pull/reviews?per_page=100" \
+            --jq '.[] | select(.user.login == env.REVIEWER and
+              .state == "CHANGES_REQUESTED") | .id')
+          # A retried dismissal that already landed fails, so the state decides.
+          for id in $ids; do
+            if ! .github/scripts/gh_api.sh "$pull/reviews/$id/dismissals" -X PUT \
+              -f event=DISMISS -f message="The author asked $REVIEWER for a new review."
+            then
+              state=$(.github/scripts/gh_api.sh "$pull/reviews/$id" --jq .state)
+              [ "$state" = DISMISSED ] || exit 1
+            fi
+            echo "Dismissed review $id"
+          done

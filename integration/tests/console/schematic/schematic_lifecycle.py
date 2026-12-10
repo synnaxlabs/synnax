@@ -15,7 +15,13 @@ from console.case import ConsoleCase
 from console.schematic import SCHEMATIC_VERSION, Button
 from console.schematic.off_page_reference import OffPageReference
 from console.schematic.schematic import Schematic
-from framework.utils import assert_envelope, assert_link_format
+from framework.utils import (
+    assert_envelope,
+    assert_link_format,
+    create_indexed_channel,
+    create_time_index,
+)
+from tests.console.open_page import assert_opened
 from x import random_name
 
 
@@ -74,16 +80,12 @@ class SchematicLifecycle(ConsoleCase):
         self.idx_name = f"schematic_test_idx_{self.suffix}"
         self.cmd_name = f"schematic_test_cmd_{self.suffix}"
 
-        index_ch = self.client.channels.create(
-            name=self.idx_name,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
-        self.client.channels.create(
-            name=self.cmd_name,
+        index_ch = create_time_index(self.client, self.idx_name)
+        create_indexed_channel(
+            self.client,
+            self.cmd_name,
             data_type=sy.DataType.UINT8,
-            index=index_ch.key,
-            retrieve_if_name_exists=True,
+            index_key=index_ch.key,
         )
 
     def run(self) -> None:
@@ -198,19 +200,7 @@ class SchematicLifecycle(ConsoleCase):
 
         schematic = self.console.pages.open(Schematic, self.main_schematic_name)
 
-        assert schematic.is_pane_visible, (
-            f"Schematic '{self.main_schematic_name}' pane not visible after opening "
-            "from resources toolbar"
-        )
-
-        # Assert the link we used to open is the same link we get.
-        opened_link = schematic.copy_link()
-        assert opened_link == self.main_schematic_link, (
-            f"Opened schematic link should match: expected {self.main_schematic_link}, "
-            f"got {opened_link}"
-        )
-
-        schematic.close()
+        assert_opened(schematic, self.main_schematic_link)
 
     def test_drag_schematic_onto_mosaic(self) -> None:
         """Test dragging a schematic from the resources toolbar onto the mosaic."""
@@ -221,18 +211,7 @@ class SchematicLifecycle(ConsoleCase):
             Schematic, self.main_schematic_name
         )
 
-        assert schematic.is_pane_visible, (
-            f"Schematic '{self.main_schematic_name}' pane not visible after dragging "
-            "to mosaic"
-        )
-
-        opened_link = schematic.copy_link()
-        assert opened_link == self.main_schematic_link, (
-            f"Opened schematic link should match: expected {self.main_schematic_link}, "
-            f"got {opened_link}"
-        )
-
-        schematic.close()
+        assert_opened(schematic, self.main_schematic_link)
 
     def test_open_schematic_from_search(self) -> None:
         """Test opening a schematic by searching its name in the command palette."""
@@ -243,18 +222,7 @@ class SchematicLifecycle(ConsoleCase):
             Schematic, self.main_schematic_name
         )
 
-        assert schematic.is_pane_visible, (
-            f"Schematic '{self.main_schematic_name}' pane not visible after opening "
-            "from search"
-        )
-
-        opened_link = schematic.copy_link()
-        assert opened_link == self.main_schematic_link, (
-            f"Opened schematic link should match: expected {self.main_schematic_link}, "
-            f"got {opened_link}"
-        )
-
-        schematic.close()
+        assert_opened(schematic, self.main_schematic_link)
 
     def test_ctx_operations(self) -> None:
         """Test context menu operations using shared schematic."""

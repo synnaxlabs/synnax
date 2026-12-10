@@ -133,6 +133,15 @@ var _ = Describe("Batch", func() {
 			Error().To(MatchError("requests.0.payload: required: validation error"))
 	})
 
+	It("Should reject a null payload", func(ctx SpecContext) {
+		Expect(
+			exec(ctx, decode(`{"requests": [{"endpoint": "/set", "payload": null}]}`)),
+		).
+			Error().
+			To(MatchError("requests.0.payload: required: validation error"))
+		Expect(sets).To(BeZero())
+	})
+
 	It("Should reject a payload that does not decode", func(ctx SpecContext) {
 		Expect(exec(ctx, decode(`{"requests": [
 			{"endpoint": "/set", "payload": {"key": 12}}

@@ -20,6 +20,7 @@ import {
 import { Button } from "@synnaxlabs/lyra/button";
 import { Description } from "@synnaxlabs/lyra/description";
 import { Flex } from "@synnaxlabs/lyra/flex";
+import { Form } from "@synnaxlabs/lyra/form";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
@@ -214,12 +215,12 @@ const useDownloadCertificate = () => {
 interface DriverCertificateCardProps {
   certificate: CertificateInfo;
   /** The name of the downloaded file, without its extension. */
-  fileName: string;
+  filename: string;
 }
 
 const DriverCertificateCard = ({
   certificate,
-  fileName,
+  filename,
 }: DriverCertificateCardProps): ReactElement => {
   const downloadCertificate = useDownloadCertificate();
   return (
@@ -232,7 +233,7 @@ const DriverCertificateCard = ({
             variant="text"
             textColor={9}
             tooltip="Download as DER"
-            onClick={() => downloadCertificate(certificate, fileName)}
+            onClick={() => downloadCertificate(certificate, filename)}
           >
             <Icon.Download />
             Download
@@ -302,7 +303,7 @@ const DriverCertificateModal = ({
         </Text.Text>
         <DriverCertificateCard
           certificate={state.certificates.current}
-          fileName="driver"
+          filename="driver"
         />
         {renewal != null && (
           <Flex.Box y gap="medium">
@@ -313,7 +314,7 @@ const DriverCertificateModal = ({
               The Driver uses this certificate when every server trusts it. Add it to
               each server that does not accept it automatically.
             </Text.Text>
-            <DriverCertificateCard certificate={renewal} fileName="driver-renewal" />
+            <DriverCertificateCard certificate={renewal} filename="driver-renewal" />
           </Flex.Box>
         )}
       </>
@@ -420,7 +421,10 @@ const OFFER_NOTE =
 const CHANGED_NOTE =
   "The server sent a different certificate. Compare its thumbprint with the certificate on the server, then trust it.";
 
-/** Says how the device trusts a server certificate, and offers one the server sent. */
+/**
+ * Says how the device trusts a server certificate, and offers one the server sent. It
+ * lines up with the controls of the form section that holds it.
+ */
 export const ServerCertificate = ({
   trusted,
   offer,
@@ -430,7 +434,7 @@ export const ServerCertificate = ({
   if (offer != null) note = trusted ? CHANGED_NOTE : OFFER_NOTE;
   if (note == null) return null;
   return (
-    <Flex.Box y gap={2}>
+    <Form.Aligned gap={2}>
       <Text.Text level="small" color={9} className={CSS.BE("opc-certificate", "line")}>
         {note}
       </Text.Text>
@@ -449,6 +453,6 @@ export const ServerCertificate = ({
           </Description.List>
         </Card>
       )}
-    </Flex.Box>
+    </Form.Aligned>
   );
 };

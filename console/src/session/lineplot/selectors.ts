@@ -59,7 +59,7 @@ const selectControlState = (params: KeyedSelectorParams): ControlState =>
 
 export const useSelectControlState = createSelector(selectControlState);
 
-const selectViewportMode = (params: KeyedSelectorParams): Viewport.Mode =>
+export const selectViewportMode = (params: KeyedSelectorParams): Viewport.Mode =>
   selectState(params).mode;
 
 export const useSelectViewportMode = createSelector(selectViewportMode);

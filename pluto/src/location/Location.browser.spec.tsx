@@ -9,7 +9,6 @@
 
 import { renderThemed, treatment } from "@synnaxlabs/lyra/styletest";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { TimeSpan } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
@@ -20,9 +19,7 @@ import { Location } from "@/location";
 const DELAY = TimeSpan.milliseconds(10);
 
 const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-  <Triggers.Provider>
-    <Tooltip.Config delay={DELAY}>{children}</Tooltip.Config>
-  </Triggers.Provider>
+  <Tooltip.Config delay={DELAY}>{children}</Tooltip.Config>
 );
 
 const getTooltip = (): HTMLElement | null =>

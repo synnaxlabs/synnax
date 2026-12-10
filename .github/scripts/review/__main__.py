@@ -23,7 +23,8 @@ BASE_SHA, CHECK_RUN, RUN_URL, and BOT, the slug of the GitHub App the review pos
 `run` also takes POLICY_DIR, a trusted checkout that holds `.sedosaur/`, and POLICY_SHA,
 the commit its policy comes from; HEAD_DIR, a checkout of the head; REPLAY, `true` for a
 review that posts nothing; and CLAUDE_CODE_OAUTH_TOKEN, the only secret that reaches
-Claude Code. A replay needs no CHECK_RUN.
+Claude Code. Only the `actions` MCP server of Claude Code gets GH_TOKEN, so for `run`
+and `judge` it must hold read scopes only. A replay needs no CHECK_RUN.
 
 `run` writes a record of the review: when it ran, the pull request, the commits, the
 policy commit, the usage, the review, and each pass before the join. `post` posts the
@@ -72,6 +73,7 @@ from review import (
     Target,
     Unrestorable,
     UsageLimit,
+    actions,
     authority,
     carry,
     dismiss,
@@ -99,7 +101,10 @@ _HUNK = re.compile(r"(?m)^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@")
 
 
 def claude(args: list[str], stdin: str, cwd: Path) -> Iterator[str]:
-    with tempfile.TemporaryDirectory() as home:
+    with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as tools:
+        mcp = Path(tools) / "mcp.json"
+        actions.config(mcp, os.environ)
+        args = [*args, "--mcp-config", str(mcp)]
         env = {
             "PATH": os.environ["PATH"],
             "HOME": home,

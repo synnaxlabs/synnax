@@ -19,9 +19,9 @@ import { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { deep, type http as xhttp, id, payload, unique } from "@synnaxlabs/x";
-import { type Dispatch, type SetStateAction, useState } from "react";
+import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 
-import { Device } from "@/feature/http/device";
+import { Server } from "@/feature/http/server";
 import { DEFAULT_WRITE_NAME } from "@/feature/http/task/create";
 import { EndpointItem, EndpointLabel } from "@/feature/http/task/EndpointLabel";
 import {
@@ -32,7 +32,7 @@ import {
   type WriteSchemas,
 } from "@/feature/http/task/types";
 import { CSS } from "@/platform/css";
-import { Device as PlatformDevice } from "@/platform/device";
+import type { Device as PlatformDevice } from "@/platform/device";
 import { Empty } from "@/platform/empty";
 import { Form as PlatformForm } from "@/platform/form";
 import { ICD } from "@/platform/icd";
@@ -40,7 +40,7 @@ import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<WriteSchemas>>();
 
-const Properties = () => <Device.Select />;
+const Properties = () => <Server.Select />;
 
 interface MethodSelectProps {
   path: deep.Target<xhttp.Method>;
@@ -87,21 +87,17 @@ const RequestSection = ({ path, onChange }: RequestSectionProps) => (
       resourceName="parameter"
       label="Query parameters"
       keyField="parameter"
-      keyPlaceholder="limit"
-      valuePlaceholder="100"
     />
     <PlatformForm.KeyValueEditor
       path={path.headers}
       resourceName="header"
       label="Headers"
       keyField="name"
-      keyPlaceholder="Content-Type"
-      valuePlaceholder="application/json"
     />
   </PForm.Section>
 );
 
-const PATH_INPUT_PROPS = { placeholder: "/api/control" } as const;
+const PATH_INPUT_PROPS = { placeholder: "None" } as const;
 
 /** An endpoint whose request body is a message of an ICD. */
 interface ICDEndpoint extends WriteEndpoint {
@@ -116,8 +112,8 @@ const icdPath = (key: string) => root.config.endpoints[key] as deep.Path<ICDEndp
 
 /**
  * Keys and names the command channels of fields of an endpoint, as deploying does. The
- * key holds the method and path, so each endpoint on the device that sends there shares
- * the channel.
+ * address holds the method and path, so each endpoint on the server that sends there
+ * shares the channel.
  */
 const namingOf = (
   device: string,
@@ -125,10 +121,24 @@ const namingOf = (
 ): ICD.Write.ChannelNaming => {
   const prefix = channel.escapeInvalidName(device) + channel.escapeInvalidName(path);
   return {
-    key: (field) => `${method} ${path}#${field.key}`,
+    address: Server.writeAddress(method, path),
     name: (field) => ICD.Write.commandName(prefix, field),
   };
 };
+
+/** @returns the endpoints of a task that send ICD messages, as deploying keys them. */
+const commandTargets = (
+  server: string,
+  endpoints: WriteEndpoint[],
+): ICD.Write.CommandTarget[] =>
+  endpoints.filter(sendsICD).map((ep) => ({ ...ep, naming: namingOf(server, ep) }));
+
+/** Reads the endpoints of the other write tasks on a server. */
+const othersParams = (server: string) => ({
+  config: WRITE_SCHEMAS.config,
+  targetsOf: ({ endpoints }: { endpoints: WriteEndpoint[] }) =>
+    commandTargets(server, endpoints),
+});
 
 /** @returns the name that an endpoint gives the message it sends. */
 const messageName = ({ method, path }: RequestLine): string =>
@@ -143,14 +153,7 @@ const MessageMark = ({ itemKey }: { itemKey: string }) => {
   const icdKey = PForm.useFieldValue(path.icd, { optional: true });
   const message = PForm.useFieldValue(path.message.message, { optional: true });
   if (icdKey == null || message == null) return null;
-  return (
-    <ICD.MessageMark
-      icdKey={icdKey}
-      messages={[message]}
-      missingDescription={() => ICD.Write.MISSING_DESCRIPTION}
-      written
-    />
-  );
+  return <ICD.MessageMark icdKey={icdKey} messages={[message]} written />;
 };
 
 const TargetItem = (props: Tree.ItemRenderProps<string>) => (
@@ -192,11 +195,8 @@ const MessageDetails = ({ epKey, onAddField }: DetailsProps) => {
         formats={payload.FORMATS}
         preview={isPreview}
       />
-      <ICD.MessageWarning
-        message={message}
-        missingDescription={ICD.Write.MISSING_DESCRIPTION}
-        written
-      />
+      <ICD.MessageError message={message} written />
+      <ICD.Write.ChannelError path={path.message.bindings} message={message} />
     </PForm.Section>
   );
 };
@@ -274,7 +274,7 @@ const EndpointDetails = ({ epKey, onAddField, created }: EndpointDetailsProps) =
 };
 
 interface EndpointsProps {
-  device: Device.Device;
+  device: http.server.Server;
   selected: string[];
   onSelect: Dispatch<SetStateAction<string[]>>;
   expanded: string[];
@@ -302,11 +302,16 @@ const Endpoints = ({
   const endpoints = PForm.useFieldValue(root.config.endpoints);
   const sending = endpoints.filter(sendsICD);
   const addDisabledReason = ICD.useAddDisabledReason(sending);
+  const treeRef = useRef<HTMLDivElement>(null);
   const commandChannelsOf = ICD.Write.useCommandChannels();
-  const specs = sending
-    .filter(({ disabled }) => !disabled)
-    .flatMap((ep) => commandChannelsOf(ep, namingOf(device.name, ep)));
-  const plans = Task.useCommandChannelPlans(device.properties.write, specs);
+  const stored = Server.storedWrites(device);
+  const others = ICD.Write.useOthers(device.key, othersParams(device.name));
+  const specs = commandChannelsOf(
+    commandTargets(device.name, endpoints),
+    stored,
+    others,
+  );
+  const plans = Task.useCommandChannelPlans(stored, specs);
   const messageOf = (ep: WriteEndpoint): ICD.Write.TargetMessage | null => {
     if (!sendsICD(ep)) return null;
     const naming = namingOf(device.name, ep);
@@ -363,6 +368,7 @@ const Endpoints = ({
     list.push([added]);
     onSelect([added.key]);
     onExpand((prev) => unique.unique([...prev, ...ICD.Write.expandedOf([added])]));
+    treeRef.current?.focus();
   };
   // Adds run one at a time, so a second click cannot make a second ICD.
   const addExclusive = useExclusiveCallback(add);
@@ -375,6 +381,7 @@ const Endpoints = ({
       list={
         <Task.Views.TreeList
           {...tree}
+          ref={treeRef}
           onSelect={handleSelect}
           menu={contextMenu}
           emptyMessage="No endpoints"
@@ -396,14 +403,13 @@ const Endpoints = ({
           onClick={handleAdd}
         />
       )}
-      {sending.map(({ key, icd: icdKey }) => (
-        <ICD.Write.Suit key={key} icdKey={icdKey} path={icdPath(key).message} />
-      ))}
     </Task.Views.Panes>
   );
 };
 
-const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Device>) => {
+const Content = ({
+  device,
+}: PlatformDevice.TaskFormContentProps<http.server.Server>) => {
   const endpoints = PForm.useFieldValue(root.config.endpoints);
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string[]>(() =>
@@ -427,37 +433,52 @@ const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Device>)
 };
 
 /** The endpoints of the task, each with the message of an ICD that it sends. */
-const Form = PlatformDevice.wrapTaskForm({
-  use: Device.use,
-  useConfigure: Device.useConnectModal,
-  useNoneSelected: Device.useNoneSelected,
-  Content,
-});
+const Form = Server.wrapTaskForm(Content);
 
-/** Gives each channel binding of an enabled endpoint a command channel. */
+/** @returns the command channel of each channel binding of the enabled endpoints. */
+const writeBindings = (endpoints: WriteEndpoint[]): Server.WriteBinding[] =>
+  endpoints.flatMap((ep) =>
+    ep.disabled || ep.message == null
+      ? []
+      : ep.message.bindings.flatMap((b) =>
+          b.type === "channel" && b.channel !== 0
+            ? [{ request: Server.requestOf(ep), channel: b.channel, field: b.field }]
+            : [],
+        ),
+  );
+
+/**
+ * Gives each channel binding of an enabled endpoint a command channel, and stores the
+ * bindings on the server.
+ */
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
+  _,
+  task,
 ) => {
-  const dev = await client.devices.retrieve({
-    key: config.device,
-    schemas: Device.SCHEMAS,
-  });
-  const before = deep.copy(dev.properties);
+  if (config.device == null) throw new Error("Select a server for the task");
+  const server = await client.http.servers.retrieve({ key: config.device });
   try {
-    for (const ep of config.endpoints.filter(sendsICD)) {
-      if (ep.disabled) continue;
-      await ICD.Write.configureChannels(
+    await ICD.Write.configureChannels(
+      client,
+      Server.storedWrites(server),
+      commandTargets(server.name, config.endpoints),
+      await ICD.Write.retrieveOthers(
         client,
-        dev.properties.write,
-        ep,
-        namingOf(dev.name, ep),
-      );
-    }
+        { type: WRITE_TYPE, task, device: server.key },
+        othersParams(server.name),
+      ),
+    );
   } finally {
-    await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
+    await Server.bind(client, server, [], writeBindings(config.endpoints));
   }
-  return [config, dev.rack];
+  return [config, server.rack];
+};
+
+const useRedeployTooltip = () => {
+  const endpoints = PForm.useFieldValue(root.config.endpoints);
+  return ICD.useRedeployTooltip(endpoints.filter(sendsICD).map(({ icd }) => icd));
 };
 
 export const Write = Task.wrapForm({
@@ -467,4 +488,5 @@ export const Write = Task.wrapForm({
   deployConfigZ: deployWriteConfigZ,
   type: WRITE_TYPE,
   onConfigure,
+  useRedeployTooltip,
 });

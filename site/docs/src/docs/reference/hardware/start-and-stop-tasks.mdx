@@ -29,7 +29,9 @@ Before you start, you need:
   <Fragment slot="console">
 
 1. In the tasks toolbar, double-click the task to open it in a tab.
-2. At the bottom right of the tab, click <Icon.Play /> (**Start**).
+2. At the bottom right of the tab, click <Icon.Play /> (**Start**). When the last run of
+   the task did not use its current configuration and Driver, such as for a new or
+   edited task or after a start that failed, the tooltip reads **Deploy and start**.
 
 The Console checks the configuration and creates the channels that the task needs. The
 status at the bottom of the tab changes to "Started task". If it shows a warning or an
@@ -69,9 +71,9 @@ reports progress does not time out. It raises `TimeoutError` when a wait runs ou
 goes down. `run()` starts the task and stops it when the block ends, even after an
 exception.
 
-`client.tasks.configure()` puts a task on the Driver of the device that its config
-names. A config that names no device, such as an NI analog read config, puts the task on
-the rack embedded in the Core that runs its integration.
+`client.tasks.configure()` puts a task on the Driver of the devices that its config or
+its channels name. A task whose config and channels name no device stays on its Driver,
+or, when it has none, goes on the Driver embedded in the Core that runs its integration.
 
   </Fragment>
   <Fragment slot="typescript">

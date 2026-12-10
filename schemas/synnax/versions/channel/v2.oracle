@@ -22,6 +22,54 @@ OperationType = v0.OperationType
 
 Operation = v0.Operation
 
+CommandStatePair = v1.CommandStatePair
+
 Channel struct extends v1.Channel {
     -internal
+    description string = "" {
+        @doc value "is free text that says what the channel holds."
+    }
+}
+
+Tombstone struct {
+    key   Key        {
+        @doc value "is the key of the deleted channel."
+        @key
+    }
+    name  Name       {
+        @doc value "is the name of the deleted channel."
+    }
+    group group.Key? {
+        @doc value "is the group of the deleted channel, if any."
+    }
+
+    @doc value  """
+        keeps the path of a deleted channel that a display still holds, so a channel
+        made at the path later can take its place.
+    """
+    @go entry   "channel_tombstone"
+    @go marshal
+}
+
+PendingDrop struct {
+    key  uuid  {
+        @doc value "is the key of the pending drop, made by the delete."
+        @key
+    }
+    keys Key[] {
+        @doc value """
+            are the channels whose records the delete removed and whose storage it
+            drops.
+        """
+    }
+
+    @doc value  """
+        is a channel delete whose storage drop has not finished. The delete saves it in
+        the transaction that removes the records, and the drop clears it once the
+        storage is gone. Each start drops the storage of every pending drop left, then
+        clears it.
+    """
+    @go entry
+    @go marshal
+    @go migrate
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -88,6 +89,22 @@ var _ = Describe("Namer", func() {
 			ch.Name,
 		)))
 		Expect(named).To(MatchError(chErr))
+	})
+
+	It("Should name the channel of a distribution channel error", func(
+		ctx SpecContext,
+	) {
+		u := newUser(ctx)
+		grantOn(
+			ctx,
+			u.ResourceID(),
+			[]access.Action{access.ActionRetrieve},
+			channel.ResourceID(ch.Key()),
+		)
+		err := distchannel.Error{Key: ch.Key(), Err: errors.New("disk full")}
+		Expect(namer.Name(ctx, u.ResourceID(), err)).To(MatchError(
+			fmt.Sprintf("channel %q: disk full", ch.Name),
+		))
 	})
 
 	It("Should keep the key of a channel that the subject cannot retrieve", func(

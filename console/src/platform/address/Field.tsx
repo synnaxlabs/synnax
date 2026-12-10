@@ -20,8 +20,6 @@ export interface FieldProps {
   path: deep.Path<net.Address>;
   /** The port that an empty port field takes. */
   defaultPort: number;
-  /** An example host, such as "broker.example.com". */
-  hostPlaceholder: string;
   /** Whether the host input takes focus when it mounts. */
   autoFocus?: boolean;
 }
@@ -30,7 +28,6 @@ export interface FieldProps {
 export const Field = ({
   path,
   defaultPort,
-  hostPlaceholder,
   autoFocus = false,
 }: FieldProps): ReactElement => {
   const { remove } = Form.useContext();
@@ -41,7 +38,7 @@ export const Field = ({
         label="Host"
         padHelpText={false}
         grow
-        inputProps={{ placeholder: hostPlaceholder, autoFocus }}
+        inputProps={{ autoFocus }}
       />
       <Form.Field<number | undefined> path={path.port} label="Port" padHelpText={false}>
         {({ value, onChange }) => (

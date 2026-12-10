@@ -13,8 +13,9 @@ import "github.com/synnaxlabs/x/errors"
 
 // Prepared reports that the file of the log of generation next is ready, or the error
 // that kept it from being made. The log switches to a ready file before a frame would
-// pass three quarters of the live log. After an error, it asks for the file again on
-// the first such frame at least PrepareRetry later.
+// pass three quarters of the live log, or at once for a Switch that waits for it. After
+// an error, it asks for the file again on the first such frame at least PrepareRetry
+// later.
 func (l *Log) Prepared(next uint64, err error) {
 	l.mu.Lock()
 	l.mu.asked = false
@@ -24,7 +25,38 @@ func (l *Log) Prepared(next uint64, err error) {
 	} else {
 		l.mu.prepared, l.mu.prepareErr = max(l.mu.prepared, next), nil
 	}
+	asked := l.mu.switchAsked
 	l.mu.Unlock()
+	if asked {
+		l.signal()
+	}
+}
+
+// Switch asks the log to switch to the next log at the next step of the owner in which
+// the live log holds an entry and the file of the next log is ready. It returns at
+// once.
+func (l *Log) Switch() {
+	l.mu.Lock()
+	l.mu.switchAsked = true
+	l.mu.Unlock()
+	l.signal()
+}
+
+// switchIfAsked switches to the next log when a Switch waits, the live log holds an
+// entry, and the file of the next log is ready. A failed switch fails the log.
+func (l *Log) switchIfAsked() {
+	l.mu.Lock()
+	asked := l.mu.switchAsked
+	l.mu.Unlock()
+	if !asked || !l.written {
+		return
+	}
+	if ready, err := l.nextReady(); err != nil || !ready {
+		return
+	}
+	if err := l.advance(); err != nil {
+		l.fail(err)
+	}
 }
 
 // nextReady reports whether the file of the next log is ready, and asks for it again
@@ -73,6 +105,10 @@ func (l *Log) advance() error {
 		l.fail(err)
 		return l.failure()
 	}
+	l.fencedFull = false
+	l.mu.Lock()
+	l.mu.switchAsked = false
+	l.mu.Unlock()
 	if err := old.Close(); err != nil {
 		l.fail(err)
 		return l.failure()

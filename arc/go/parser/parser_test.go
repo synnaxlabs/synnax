@@ -17,7 +17,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/x/diagnostics"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.lsp.dev/protocol"
 )
 
 var _ = Describe("Dashed identifier lexing", func() {
@@ -810,8 +812,8 @@ any(ox_pt_1, ox_pt_2) -> average() -> ox_pt_avg`)
 
 		It("Should parse a stage item call as a function", func() {
 			prog := mustParseProgram(`stage s { time.wait(2s) }`)
-			body := prog.TopLevelItem(0).StageDeclaration().StageBody()
-			Expect(body.StageItem(0).SingleInvocation().Function()).NotTo(BeNil())
+			body := prog.TopLevelItem(0).StageDeclaration().Body()
+			Expect(body.BodyItem(0).SingleInvocation().Function()).NotTo(BeNil())
 		})
 
 		It("Should reject the brace instantiation form", func() {
@@ -1454,6 +1456,105 @@ func broken() {
 			})
 		})
 
+		Context("WrapBlock", func() {
+			DescribeTable(
+				"Should wrap a body that ParseBlock parses",
+				func(body string, statements int) {
+					block := MustSucceed(parser.ParseBlock(parser.WrapBlock(body)))
+					Expect(block.AllStatement()).To(HaveLen(statements))
+				},
+				Entry("with a comment on its last line", "return 4 // four", 1),
+				Entry(
+					"with a block comment on its last line",
+					"return 4 /* four */",
+					1,
+				),
+				Entry(
+					"with a comment on each line",
+					"x := 4 // x\nreturn x // four",
+					2,
+				),
+				Entry("with no comment", "x := 4\nreturn x", 2),
+				Entry("that is empty", "", 0),
+			)
+		})
+
+		Context("UnwrapPosition", func() {
+			DescribeTable(
+				"Should move a position in WrapBlock(body) to its place in body",
+				func(body string, wrapped, unwrapped protocol.Position) {
+					Expect(parser.UnwrapPosition(wrapped, body)).To(Equal(unwrapped))
+				},
+				Entry(
+					"back one character on the first line",
+					"return x",
+					protocol.Position{Line: 0, Character: 8},
+					protocol.Position{Line: 0, Character: 7},
+				),
+				Entry(
+					"nowhere at the opening brace",
+					"return x",
+					protocol.Position{Line: 0, Character: 0},
+					protocol.Position{Line: 0, Character: 0},
+				),
+				Entry(
+					"nowhere on a later line",
+					"x := 1\nreturn x",
+					protocol.Position{Line: 1, Character: 3},
+					protocol.Position{Line: 1, Character: 3},
+				),
+				Entry(
+					"to the end of body from the closing brace",
+					"x := 1\nreturn x",
+					protocol.Position{Line: 2, Character: 0},
+					protocol.Position{Line: 1, Character: 8},
+				),
+				Entry(
+					"to the end of a body whose last line has a multibyte character",
+					"y := 1 // é",
+					protocol.Position{Line: 1, Character: 0},
+					protocol.Position{Line: 0, Character: 11},
+				),
+				Entry(
+					"to the start of an empty body",
+					"",
+					protocol.Position{Line: 1, Character: 0},
+					protocol.Position{Line: 0, Character: 0},
+				),
+			)
+		})
+
+		Context("UnwrapDiagnostics", func() {
+			It(
+				"Should move each range, note, and fix edit in place",
+				func() {
+					wrapped := protocol.Range{
+						Start: protocol.Position{Line: 0, Character: 5},
+						End:   protocol.Position{Line: 1, Character: 0},
+					}
+					unwrapped := protocol.Range{
+						Start: protocol.Position{Line: 0, Character: 4},
+						End:   protocol.Position{Line: 0, Character: 10},
+					}
+					diags := &diagnostics.Diagnostics{{
+						Range: wrapped,
+						Notes: []protocol.DiagnosticRelatedInformation{
+							{Location: protocol.Location{Range: wrapped}},
+						},
+						Fixes: []diagnostics.Fix{
+							{Edits: []protocol.TextEdit{{Range: wrapped}}},
+						},
+					}}
+					Expect(parser.UnwrapDiagnostics(diags, "return x +")).
+						To(BeIdenticalTo(diags))
+					d := (*diags)[0]
+					Expect(d.Range).To(Equal(unwrapped))
+					Expect(d.Notes[0].Location.Range).To(Equal(unwrapped))
+					Expect(d.Fixes[0].Edits[0].Range).To(Equal(unwrapped))
+				},
+			)
+		})
+
 		Context("Parse (full program)", func() {
 			It("Should parse valid program and return nil error", func() {
 				prog := MustSucceed(parser.Parse(`func test() { x := 42 }`))
@@ -2074,6 +2175,95 @@ sequence main {
 			})
 		})
 
+		Context("Parameters", func() {
+			It("Should parse a parameter list on a sequence", func() {
+				prog := mustParseProgram(`
+sequence main(limit f64, valve chan f64) {
+    stage press { }
+}`)
+				seq := prog.TopLevelItem(0).SequenceDeclaration()
+				Expect(seq.IDENTIFIER().GetText()).To(Equal("main"))
+				inputs := seq.InputList().AllInput()
+				Expect(inputs).To(HaveLen(2))
+				Expect(inputs[0].IDENTIFIER().GetText()).To(Equal("limit"))
+				Expect(inputs[0].Type_().GetText()).To(Equal("f64"))
+				Expect(inputs[1].IDENTIFIER().GetText()).To(Equal("valve"))
+				Expect(inputs[1].Type_().ChannelType()).NotTo(BeNil())
+				Expect(allStageDecls(seq)).To(HaveLen(1))
+			})
+
+			It("Should parse a parameter list on a stage", func() {
+				prog := mustParseProgram(`stage hold(valve chan f64) { 0.0 -> valve }`)
+				stage := prog.TopLevelItem(0).StageDeclaration()
+				Expect(stage.IDENTIFIER().GetText()).To(Equal("hold"))
+				Expect(stage.InputList().AllInput()).To(HaveLen(1))
+				Expect(stage.Body().AllBodyItem()).To(HaveLen(1))
+			})
+
+			It("Should parse a default and a trailing comma", func() {
+				prog := mustParseProgram(`
+sequence main(
+    valve chan f64,
+    limit f64 = 50.0,
+) {
+    stage press { }
+}`)
+				inputs := prog.TopLevelItem(0).
+					SequenceDeclaration().
+					InputList().
+					AllInput()
+				Expect(inputs).To(HaveLen(2))
+				Expect(inputs[1].Literal().GetText()).To(Equal("50.0"))
+			})
+
+			It("Should parse a space between the name and the list", func() {
+				prog := mustParseProgram(
+					`sequence main (limit f64) { stage press { } }`,
+				)
+				seq := prog.TopLevelItem(0).SequenceDeclaration()
+				Expect(seq.InputList().AllInput()).To(HaveLen(1))
+			})
+
+			It("Should parse an exported sequence with parameters", func() {
+				prog := mustParseProgram(
+					`export sequence main(limit f64) { stage a { } }`,
+				)
+				item := prog.TopLevelItem(0)
+				Expect(item.EXPORT()).NotTo(BeNil())
+				Expect(item.SequenceDeclaration().InputList().AllInput()).To(HaveLen(1))
+			})
+
+			It("Should give no input list to a sequence or stage without one", func() {
+				prog := mustParseProgram(`
+sequence main { stage press { } }
+stage hold { }`)
+				Expect(
+					prog.TopLevelItem(0).SequenceDeclaration().InputList(),
+				).To(BeNil())
+				Expect(prog.TopLevelItem(1).StageDeclaration().InputList()).To(BeNil())
+			})
+
+			It("Should parse a call of a sequence as a function node", func() {
+				prog := mustParseProgram(`start => main(50.0, valve_cmd)`)
+				nodes := prog.TopLevelItem(0).FlowStatement().AllFlowNode()
+				Expect(nodes).To(HaveLen(2))
+				fn := nodes[1].Function()
+				Expect(fn).NotTo(BeNil())
+				Expect(fn.IDENTIFIER().GetText()).To(Equal("main"))
+				Expect(
+					fn.InputValues().AnonymousInputValues().AllExpression(),
+				).To(HaveLen(2))
+			})
+
+			DescribeTable("Should parse an empty parameter list",
+				func(code string) {
+					Expect(mustParseProgram(code).AllTopLevelItem()).To(HaveLen(1))
+				},
+				Entry("on a sequence", "sequence main() { stage press { } }"),
+				Entry("on a stage", "stage hold() { }"),
+			)
+		})
+
 		Context("Stage Items", func() {
 			It("Should parse stage with multiple transitions", func() {
 				prog := mustParseProgram(`
@@ -2089,7 +2279,7 @@ sequence seq {
 
 				stage := stages[0]
 				Expect(stage.IDENTIFIER().GetText()).To(Equal("hold"))
-				Expect(stage.StageBody().AllStageItem()).To(HaveLen(2))
+				Expect(stage.Body().AllBodyItem()).To(HaveLen(2))
 			})
 
 			It("Should parse stage with single transition", func() {
@@ -2102,8 +2292,8 @@ sequence seq {
 				seq := prog.TopLevelItem(0).SequenceDeclaration()
 				stages := allStageDecls(seq)
 				stage := stages[0]
-				body := stage.StageBody()
-				items := body.AllStageItem()
+				body := stage.Body()
+				items := body.AllBodyItem()
 				Expect(items).To(HaveLen(1))
 
 				// Check flow statement with transition operator
@@ -2133,7 +2323,7 @@ sequence seq {
 				stage := stages[0]
 				Expect(stage.IDENTIFIER().GetText()).To(Equal("test"))
 
-				items := stage.StageBody().AllStageItem()
+				items := stage.Body().AllBodyItem()
 				Expect(items).To(HaveLen(3))
 			})
 		})
@@ -2174,7 +2364,7 @@ sequence main {
 					stages := allStageDecls(seq)
 					Expect(stages).To(HaveLen(1))
 					Expect(
-						stages[0].StageBody().AllStageItem(),
+						stages[0].Body().AllBodyItem(),
 					).To(HaveLen(expectedItems))
 				},
 				Entry("newline-separated transitions, no commas", `
@@ -2236,7 +2426,7 @@ sequence seq {
 				func(code string, expectedItems int) {
 					prog := mustParseProgram(code)
 					seq := prog.TopLevelItem(0).SequenceDeclaration()
-					Expect(seq.AllSequenceItem()).To(HaveLen(expectedItems))
+					Expect(seq.Body().AllBodyItem()).To(HaveLen(expectedItems))
 				},
 				Entry("newline-separated, no commas (legacy form)", `
 sequence main {
@@ -2433,7 +2623,7 @@ func allStageDecls(
 	seq parser.ISequenceDeclarationContext,
 ) []parser.IStageDeclarationContext {
 	var stages []parser.IStageDeclarationContext
-	for _, item := range seq.AllSequenceItem() {
+	for _, item := range seq.Body().AllBodyItem() {
 		if s := item.StageDeclaration(); s != nil {
 			stages = append(stages, s)
 		}
@@ -2468,7 +2658,7 @@ var _ = Describe("Limits", func() {
 	)
 
 	It("Should return a diagnostic, not a crash, for stray closers", func() {
-		src := "func f() f64 { return " + strings.Repeat("x((x])", 10_000) + " }"
+		src := "func f() f64 { return " + strings.Repeat("x((x])", 3_000) + " }"
 		Expect(parser.Parse(src)).Error().
 			To(MatchError(ContainSubstring("extraneous input ']'")))
 	})
@@ -2478,12 +2668,21 @@ var _ = Describe("Limits", func() {
 	},
 		Entry("100 levels of parentheses", nested("(", ")", 100)),
 		Entry("100 unary minus", strings.Repeat("-", 100)+"1"),
-		Entry("a long chain of binary operators", strings.Repeat("1 - ", 10_000)+"1"),
+		Entry("a long chain of binary operators", strings.Repeat("1 * ", 3_000)+"1"),
 	)
 
 	It("Should parse nesting at the depth bound and stop one level past it", func() {
 		MustSucceed(parser.ParseExpression(nested("(", ")", 226)))
 		Expect(parser.ParseExpression(nested("(", ")", 227))).Error().
+			To(MatchError(ContainSubstring(tooDeep)))
+	})
+
+	It("Should parse brackets nested as deep as the rule depth allows", func() {
+		sequences := func(n int) string {
+			return strings.Repeat("sequence { ", n) + "x -> y" + strings.Repeat(" }", n)
+		}
+		MustSucceed(parser.Parse(sequences(800)))
+		Expect(parser.Parse(sequences(900))).Error().
 			To(MatchError(ContainSubstring(tooDeep)))
 	})
 

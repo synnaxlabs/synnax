@@ -16,7 +16,7 @@ import { Command } from "@/platform/command";
 import { Status as PlatformStatus } from "@/platform/status";
 
 const CreateCommand = Command.create({
-  key: "create_status",
+  key: "status_create",
   name: "Create status",
   icon: <Status.CreateIcon />,
   useOnSelect: PlatformStatus.useCreateModal,
@@ -24,7 +24,7 @@ const CreateCommand = Command.create({
 });
 
 const OpenExplorerCommand = Command.create({
-  key: "open_status_explorer",
+  key: "status_explorer_open",
   name: "Open status explorer",
   icon: <Status.ExplorerIcon />,
   useOnSelect: Explorer.useOpenTab,

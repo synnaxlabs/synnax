@@ -67,7 +67,7 @@ var _ = Describe("Metrics", Ordered, func() {
 						m := subDB.Metrics()
 						Expect(m.DiskSize).To(Equal(telem.Size(0)))
 
-						Expect(subDB.Write(ctx, 1*telem.SecondTS, telem.MultiFrame(
+						Expect(write(ctx, subDB, 1*telem.SecondTS, telem.MultiFrame(
 							[]cesium.ChannelKey{indexKey, dataKey},
 							[]telem.Series{
 								telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
@@ -84,4 +84,21 @@ var _ = Describe("Metrics", Ordered, func() {
 			})
 		})
 	}
+})
+
+var _ = Describe("Metrics on the pointer log", func() {
+	It("Should return the size of the committed samples", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, fs.NewMem(), cesium.WithPointerLog())
+		Expect(db.Metrics().DiskSize).To(Equal(telem.Size(0)))
+		indexKey, dataKey := GenerateChannelKey(), GenerateChannelKey()
+		createWithIndex(ctx, db, indexKey, dataKey, telem.Int64T)
+		Expect(write(ctx, db, 1*telem.SecondTS, telem.MultiFrame(
+			[]cesium.ChannelKey{indexKey, dataKey},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
+				telem.NewSeriesV[int64](10, 20, 30, 40, 50),
+			},
+		))).To(Succeed())
+		Expect(db.Metrics().DiskSize).To(Equal(telem.Size(80)))
+	})
 })

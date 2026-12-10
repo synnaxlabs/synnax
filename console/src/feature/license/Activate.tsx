@@ -38,7 +38,7 @@ export interface ActivateProps {
 export const Activate = ({ onBack }: ActivateProps): ReactElement => {
   const { details } = Synnax.useConnectionStatus();
   const target = Session.Core.useSelectSelected();
-  const logout = Core.useLogout();
+  const logOut = Core.useLogOut();
   const result = PLicense.useResult({});
   const fingerprint = result.data?.fingerprint ?? [];
   const expired = ExpiredLicenseError.matches(details.error);
@@ -95,7 +95,7 @@ export const Activate = ({ onBack }: ActivateProps): ReactElement => {
         </Flex.Box>
         <Flex.Box x align="center" justify="center" gap="small">
           {!Session.Runtime.CORE_EMBEDDED && (
-            <Button.Button variant="text" size="small" textColor={9} onClick={logout}>
+            <Button.Button variant="text" size="small" textColor={9} onClick={logOut}>
               Log out
             </Button.Button>
           )}

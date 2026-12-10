@@ -16,7 +16,7 @@ from synnax.cli.prompt import Prompt
 from synnax.exceptions import ConfigurationError
 
 
-def login() -> bool:
+def log_in() -> bool:
     """Logs the user into a Core, creates an API key, and saves the key and the
     connection parameters. Returns whether the login succeeded.
     """
@@ -30,4 +30,4 @@ def login() -> bool:
     except ConfigurationError as e:
         prompt.error(str(e))
         return False
-    return connect.login(prompt, clusters)
+    return connect.log_in(prompt, clusters)

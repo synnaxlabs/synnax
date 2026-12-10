@@ -81,6 +81,11 @@ class SimDAQ(Simulator):
         parser.add_argument("--port", type=int, default=0, help="Synnax server port")
         parser.add_argument("--username", default="", help="Synnax username")
         parser.add_argument("--password", default="", help="Synnax password")
+        parser.add_argument(
+            "--insecure",
+            action="store_true",
+            help="Connect without TLS, as to a Core that runs with --insecure",
+        )
         args = parser.parse_args()
 
         # Use saved credentials if no host provided, otherwise use CLI args
@@ -90,9 +95,10 @@ class SimDAQ(Simulator):
                 port=args.port,
                 username=args.username,
                 password=args.password,
+                insecure=True if args.insecure else None,
             )
         else:
-            client = sy.Synnax()
+            client = sy.Synnax(insecure=True if args.insecure else None)
 
         print(f"Starting {cls.__name__} (Ctrl+C to stop)...")
         sim = cls(client, verbose=True)

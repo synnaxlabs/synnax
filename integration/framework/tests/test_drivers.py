@@ -13,7 +13,6 @@ from pathlib import Path
 
 import pytest
 
-import synnax as sy
 from framework import drivers
 from framework.models import SynnaxConnection
 
@@ -23,17 +22,11 @@ pytestmark = pytest.mark.skipif(
 
 # Prints its arguments, then stops on a STOP line unless told to ignore it.
 FAKE_DRIVER = """#!/usr/bin/env python3
-import json
 import os
 import sys
 import time
 
 print(" ".join(sys.argv[1:]), flush=True)
-if os.environ.get("FAKE_DRIVER_API_KEY"):
-    state = sys.argv[sys.argv.index("--state-file") + 1]
-    params = json.dumps({"api_key": os.environ["FAKE_DRIVER_API_KEY"]})
-    with open(state, "w") as f:
-        json.dump({"conn_params": params}, f)
 if os.environ.get("FAKE_DRIVER_EXIT"):
     sys.exit(0)
 if os.environ.get("FAKE_DRIVER_DEAF"):
@@ -61,7 +54,6 @@ def start(
     binary: Path,
     log_path: Path,
     stop_timeout: float = 5.0,
-    integrations: list[str] | None = None,
     connection: SynnaxConnection = CONNECTION,
 ) -> drivers.Process:
     return drivers.Process(
@@ -69,7 +61,6 @@ def start(
         connection=connection,
         log_path=log_path,
         stop_timeout=stop_timeout,
-        integrations=integrations,
     )
 
 
@@ -97,34 +88,6 @@ class TestProcess:
         process.stop()
         args = log_path.read_text().splitlines()[0]
         assert "--secure=true --ca-cert /etc/synnax/ca.pem" in args
-
-    def test_integrations(self, binary: Path, tmp_path: Path) -> None:
-        """Should run only the integrations it names, NI included when named."""
-        log_path = tmp_path / "driver.log"
-        process = start(binary, log_path, integrations=["serial", "tcp"])
-        process.stop()
-        args = log_path.read_text().splitlines()[0]
-        assert "--enable-integrations serial,tcp" in args
-        assert "--disable-integrations" not in args
-
-    def test_api_key(
-        self, binary: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Should return the API key the Driver writes to its state file."""
-        monkeypatch.setenv("FAKE_DRIVER_API_KEY", "syk_rack")
-        process = start(binary, tmp_path / "driver.log")
-        try:
-            assert sy.poll(process.api_key, timeout=5, interval=0.05) == "syk_rack"
-        finally:
-            process.stop()
-
-    def test_no_api_key(self, binary: Path, tmp_path: Path) -> None:
-        """Should return None before the Driver writes its state file."""
-        process = start(binary, tmp_path / "driver.log")
-        try:
-            assert process.api_key() is None
-        finally:
-            process.stop()
 
     def test_config(self, binary: Path, tmp_path: Path) -> None:
         """Should pass a config file that names a secrets folder of the Driver's own,
@@ -166,3 +129,64 @@ class TestProcess:
         process._popen.wait()
         process.stop()
         assert process._popen.returncode == 0
+
+    def test_outage(self, binary: Path, tmp_path: Path) -> None:
+        """Should write the outage settings into the config file."""
+        process = drivers.Process(
+            binary=binary,
+            connection=CONNECTION,
+            log_path=tmp_path / "driver.log",
+            outage={"outbox_size": "1MiB", "outbox_max_calls": 500},
+        )
+        config = json.loads((process._state / "config.json").read_text())
+        process.stop()
+        assert config["outage"] == {"outbox_size": "1MiB", "outbox_max_calls": 500}
+
+    def test_no_outage(self, binary: Path, tmp_path: Path) -> None:
+        """Should leave the outage settings out of the config file by default."""
+        process = start(binary, tmp_path / "driver.log")
+        config = json.loads((process._state / "config.json").read_text())
+        process.stop()
+        assert "outage" not in config
+
+    def test_restart(self, binary: Path, tmp_path: Path) -> None:
+        """Should stop the Driver and start it again with the same arguments and
+        state directory."""
+        log_path = tmp_path / "driver.log"
+        process = start(binary, log_path)
+        kept = process._state / "kept"
+        kept.touch()
+        first = process._popen
+        process.restart()
+        try:
+            assert first.returncode == 0
+            assert process._popen.poll() is None
+            assert kept.exists()
+        finally:
+            process.stop()
+        lines = log_path.read_text().splitlines()
+        args = [line for line in lines if line.startswith("start")]
+        assert len(args) == 2
+        assert args[0] == args[1]
+        assert lines.count("stopped") == 2
+        assert not kept.exists()
+
+    def test_restart_binary(self, binary: Path, tmp_path: Path) -> None:
+        """Should start another binary on the same state directory."""
+        log_path = tmp_path / "driver.log"
+        other = tmp_path / "synnax-driver-next"
+        other.write_text(FAKE_DRIVER.replace("import os", "import os\nprint('next')"))
+        other.chmod(0o755)
+        process = start(binary, log_path)
+        process.restart(binary=other)
+        process.stop()
+        assert log_path.read_text().splitlines().count("next") == 1
+
+    def test_stop_after_failed_restart(self, binary: Path, tmp_path: Path) -> None:
+        """Should clean up on stop after a restart that failed to launch."""
+        process = start(binary, tmp_path / "driver.log")
+        state = process._state
+        with pytest.raises(FileNotFoundError):
+            process.restart(binary=tmp_path / "missing")
+        process.stop()
+        assert not state.exists()

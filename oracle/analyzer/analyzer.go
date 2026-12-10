@@ -14,6 +14,7 @@ package analyzer
 import (
 	"fmt"
 	"maps"
+	"math"
 	"math/big"
 	"regexp"
 	"slices"
@@ -126,7 +127,7 @@ func Analyze(
 	validateUniqueRules(table, diag)
 	validateIncreasingRules(table, diag)
 	validateMultipleOfRules(table, diag)
-	validateDurationRules(table, diag)
+	validateUnitRules(table, diag)
 	validatePatternRules(table, diag)
 	validateComparisonRules(table, diag)
 	validateRuleRanges(table, diag)
@@ -171,7 +172,7 @@ func AnalyzeSeeded(
 	validateUniqueRules(table, diag)
 	validateIncreasingRules(table, diag)
 	validateMultipleOfRules(table, diag)
-	validateDurationRules(table, diag)
+	validateUnitRules(table, diag)
 	validatePatternRules(table, diag)
 	validateComparisonRules(table, diag)
 	validateRuleRanges(table, diag)
@@ -463,6 +464,8 @@ func finalizeOwnTypes(c *analysisCtx) {
 		validateTypeParams(c, typ)
 		validateUnion(c, typ)
 		validateIntEnum(c, typ)
+		validateRemovedMembers(c, typ)
+		validateImexRemovedReach(c, typ)
 		validateFieldOverrides(c, typ)
 	}
 
@@ -471,7 +474,7 @@ func finalizeOwnTypes(c *analysisCtx) {
 	checkOptionalDefaultInvariant(c)
 	checkDefaultInvariant(c)
 	checkIdentDefaultResolves(c)
-	checkDurationDefaults(c)
+	checkUnitDefaults(c)
 	checkUnionDefaultConstructible(c)
 	checkArrayDefaultSize(c)
 	checkDefaultGroups(c)
@@ -1373,6 +1376,9 @@ func collectTypeShape(
 	array := resolution.TypeRef{Name: "Array", TypeArgs: []resolution.TypeRef{ref}}
 	if intLit := arrMod.INT_LIT(); intLit != nil {
 		size := parseInt(c, arrMod, intLit.GetText())
+		if size < 0 {
+			c.report(diagnostics.Errorf(arrMod, "array size %d is negative", size))
+		}
 		array.ArraySize = &size
 	}
 	return array
@@ -1520,7 +1526,7 @@ func collectDomainContent(c *analysisCtx,
 }
 
 // collectExpression collects the name and the values of e in source order. A duration
-// value becomes an int in nanoseconds.
+// value becomes an int in nanoseconds, and a rate a number in Hz.
 func collectExpression(
 	c *analysisCtx,
 	e parser.IExpressionContext,
@@ -1531,7 +1537,7 @@ func collectExpression(
 		case parser.IExpressionValueContext:
 			expr.Values = append(expr.Values, collectValue(c, v))
 		case antlr.TerminalNode:
-			expr.Values = append(expr.Values, collectDuration(c, e, v.GetText()))
+			expr.Values = append(expr.Values, collectUnitLiteral(c, e, v))
 		}
 	}
 	return expr
@@ -1546,6 +1552,9 @@ func collectFieldDefault(
 	}
 	if d := fd.DURATION_LIT(); d != nil {
 		return collectDuration(c, fd, d.GetText())
+	}
+	if r := fd.RATE_LIT(); r != nil {
+		return collectRate(c, fd, r.GetText())
 	}
 	if arr := fd.ArrayDefault(); arr != nil {
 		return collectArrayDefault(c, arr)
@@ -1674,7 +1683,7 @@ func collectDuration(
 	node antlr.ParserRuleContext,
 	lit string,
 ) resolution.ExpressionValue {
-	out := resolution.ExpressionValue{Kind: resolution.ValueKindInt, Duration: lit}
+	out := resolution.ExpressionValue{Kind: resolution.ValueKindInt, UnitLiteral: lit}
 	total := new(big.Rat)
 	for _, seg := range durationSegment.FindAllStringSubmatch(lit, -1) {
 		n, _ := new(big.Rat).SetString(seg[1])
@@ -1698,6 +1707,51 @@ func collectDuration(
 	out.IntValue = total.Num().Int64()
 	return out
 }
+
+func collectUnitLiteral(
+	c *analysisCtx,
+	node antlr.ParserRuleContext,
+	token antlr.TerminalNode,
+) resolution.ExpressionValue {
+	if token.GetSymbol().GetTokenType() == parser.OracleLexerRATE_LIT {
+		return collectRate(c, node, token.GetText())
+	}
+	return collectDuration(c, node, token.GetText())
+}
+
+// collectRate converts the rate literal lit, such as 1kHz, to a value in Hz. A whole
+// number of Hz becomes an int, as the same number written without a unit does.
+func collectRate(
+	c *analysisCtx,
+	node antlr.ParserRuleContext,
+	lit string,
+) resolution.ExpressionValue {
+	m := rateLiteral.FindStringSubmatch(lit)
+	hz, _ := new(big.Rat).SetString(m[1])
+	hz.Mul(hz, new(big.Rat).SetInt64(rateUnits[m[2]]))
+	if hz.IsInt() && hz.Num().IsInt64() {
+		return resolution.ExpressionValue{
+			Kind:        resolution.ValueKindInt,
+			IntValue:    hz.Num().Int64(),
+			UnitLiteral: lit,
+		}
+	}
+	f, _ := hz.Float64()
+	if math.IsInf(f, 0) {
+		c.report(diagnostics.Errorf(node, "rate %s does not fit in a float64", lit))
+	}
+	return resolution.ExpressionValue{
+		Kind:        resolution.ValueKindFloat,
+		FloatValue:  f,
+		UnitLiteral: lit,
+	}
+}
+
+// rateLiteral splits a rate literal into its number and its unit.
+var rateLiteral = regexp.MustCompile(`^([0-9.]+)([kM]?Hz)$`)
+
+// rateUnits maps each rate literal unit to its size in Hz.
+var rateUnits = map[string]int64{"Hz": 1, "kHz": 1e3, "MHz": 1e6}
 
 // durationSegment matches one number-unit segment of a duration literal.
 var durationSegment = regexp.MustCompile(`([0-9.]+)([a-z]+)`)
@@ -2072,6 +2126,9 @@ func collectEnum(c *analysisCtx, def parser.IEnumDefContext) {
 		}
 		for _, v := range vals {
 			member := v.IDENT().GetText()
+			if !form.Narrows() {
+				checkEnumValueKind(c, name, vals[0], v)
+			}
 			if bare := v.EQUALS() == nil; bare != form.Narrows() {
 				format := "enum %s: member %s needs a value"
 				if !bare {
@@ -2108,6 +2165,34 @@ func collectEnum(c *analysisCtx, def parser.IEnumDefContext) {
 		Domains:       domains,
 		AST:           def,
 	}))
+}
+
+// checkEnumValueKind reports member v of enum name when its value is not of the same
+// kind, integer or string, as the value of first, the enum's first member.
+func checkEnumValueKind(
+	c *analysisCtx,
+	name string,
+	first, v parser.IEnumValueContext,
+) {
+	if v.EQUALS() == nil || first.EQUALS() == nil ||
+		(v.INT_LIT() == nil) == (first.INT_LIT() == nil) {
+		return
+	}
+	kind := func(m parser.IEnumValueContext) string {
+		if m.INT_LIT() != nil {
+			return "an integer"
+		}
+		return "a string"
+	}
+	c.report(diagnostics.Errorf(
+		v,
+		"enum %s: member %s is %s, but member %s is %s",
+		name,
+		v.IDENT().GetText(),
+		kind(v),
+		first.IDENT().GetText(),
+		kind(first),
+	))
 }
 
 func collectEnumValue(c *analysisCtx, v parser.IEnumValueContext) resolution.EnumValue {
@@ -2827,6 +2912,13 @@ func validateUnionEnum(c *analysisCtx, typ resolution.Type, form resolution.Unio
 		))
 		return
 	}
+	if _, removes := enumType.Domains["removed"]; removes {
+		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+			"union %s borrows enum %s, which has @removed; stored values of the "+
+				"removed variant would not decode, so mint a new version instead",
+			typ.Name, enumType.Name))
+		return
+	}
 	members := set.New[string]()
 	for _, v := range enumForm.Values {
 		members.Add(v.StringValue())
@@ -2868,6 +2960,110 @@ func validateIntEnum(c *analysisCtx, typ resolution.Type) {
 		}
 		byValue[n] = v.Name
 	}
+}
+
+// validateRemovedMembers checks the `@removed` expressions of typ. Only an enum can
+// remove a member. Each names a member the enum no longer declares and the keys of the
+// Core migrations that delete its stored values.
+func validateRemovedMembers(c *analysisCtx, typ resolution.Type) {
+	dom, ok := typ.Domains["removed"]
+	if !ok {
+		return
+	}
+	form, ok := typ.Form.(resolution.EnumForm)
+	if !ok {
+		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+			"%s has @removed, but only an enum can remove a member", typ.Name))
+		return
+	}
+	for _, expr := range dom.Expressions {
+		if slices.ContainsFunc(form.Values, func(v resolution.EnumValue) bool {
+			return v.Name == expr.Name
+		}) {
+			c.report(diagnostics.Errorf(
+				ruleCtx(typ.AST),
+				"enum %s removes member %s, but still declares it",
+				typ.Name, expr.Name,
+			))
+		}
+		if len(expr.Values) == 0 || slices.ContainsFunc(
+			expr.Values,
+			func(v resolution.ExpressionValue) bool {
+				return v.Kind != resolution.ValueKindString || v.StringValue == ""
+			},
+		) {
+			c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+				"enum %s removes member %s, but names no migration key that deletes "+
+					"its stored values", typ.Name, expr.Name))
+		}
+	}
+}
+
+// validateImexRemovedReach refuses an `@go imex` type that reaches an enum with
+// `@removed` through an exported field. An export file that an earlier release wrote
+// can hold the removed member, and no Core migration rewrites a file.
+func validateImexRemovedReach(c *analysisCtx, typ resolution.Type) {
+	dom, ok := typ.Domains["go"]
+	if !ok {
+		return
+	}
+	if _, ok = dom.Expressions.Find("imex"); !ok {
+		return
+	}
+	visited := make(set.Set[string])
+	var walk func(ref resolution.TypeRef) string
+	walk = func(ref resolution.TypeRef) string {
+		for _, arg := range ref.TypeArgs {
+			if name := walk(arg); name != "" {
+				return name
+			}
+		}
+		t, _, ok := resolution.Dealias(ref, c.table)
+		if !ok || visited.Contains(t.QualifiedName) {
+			return ""
+		}
+		visited.Add(t.QualifiedName)
+		if _, removes := t.Domains["removed"]; removes {
+			return t.QualifiedName
+		}
+		for _, r := range storedRefs(t) {
+			if name := walk(r); name != "" {
+				return name
+			}
+		}
+		return ""
+	}
+	if name := walk(resolution.TypeRef{Name: typ.QualifiedName}); name != "" {
+		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+			"%s has @go imex and reaches enum %s, which has @removed; an export file "+
+				"can hold the removed member, so mint a new version instead",
+			typ.Name, name))
+	}
+}
+
+// storedRefs returns the types that t's stored bytes reference directly.
+func storedRefs(t resolution.Type) []resolution.TypeRef {
+	var refs []resolution.TypeRef
+	switch form := t.Form.(type) {
+	case resolution.StructForm:
+		for _, f := range form.Fields {
+			// The Core never stores an omit field, so no export holds one.
+			if m, ok := f.Domains["go"].Expressions.Find("marshal"); ok &&
+				len(m.Values) == 1 && m.Values[0].IdentValue == "omit" {
+				continue
+			}
+			refs = append(refs, f.Type)
+		}
+		refs = append(refs, form.Extends...)
+	case resolution.UnionForm:
+		for _, v := range form.Variants {
+			refs = append(refs, v.Type)
+		}
+		refs = append(refs, form.Extends...)
+	case resolution.DistinctForm:
+		refs = append(refs, form.Base)
+	}
+	return refs
 }
 
 // validateUnion checks the structural constraints on a discriminated union:

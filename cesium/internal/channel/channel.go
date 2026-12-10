@@ -7,12 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package channel defines the channels, frames, and channel errors that the Cesium
+// databases share.
 package channel
 
 import (
 	"fmt"
 
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -53,7 +54,7 @@ type Channel struct {
 	// Index is the key of the channel used to index the channel's values. The Index is
 	// used to associate a value in a data channel with a corresponding timestamp.
 	//
-	// [OPTIONAL if IsIndex is true and REQUIRED if IsIndex is false or Virtual is true]
+	// [OPTIONAL if IsIndex is true and REQUIRED if IsIndex and Virtual are false]
 	Index Key `json:"index"`
 	// IsIndex determines whether the channel acts as an index channel. If false, then
 	// the channel is a data channel, and the Index field must be set to the key of an
@@ -66,19 +67,32 @@ type Channel struct {
 	//
 	// [OPTIONAL]
 	Virtual bool `json:"virtual"`
-	// Concurrency specifies the concurrency setting for the channel's controller
-	// (Exclusive or Shared).
+	// Concurrency is the concurrency of the channel's writers. Cesium keeps it only in
+	// the stored metadata, for the Cores that read it.
 	//
 	// [OPTIONAL]
-	Concurrency control.Concurrency `json:"concurrency"`
+	Concurrency Concurrency `json:"concurrency"`
 	// Version specifies the format of files stored in this channel.
 	//
 	// [OPTIONAL]
 	Version version `json:"version"`
 }
 
-// String implements fmt.Stringer to return nicely formatted channel info.
+// Concurrency is the concurrency of a channel's writers, in the stored form of
+// x/go/control.
+type Concurrency uint8
+
+// String implements fmt.Stringer. It returns the channel key in angle brackets.
 func (c Channel) String() string { return fmt.Sprintf("<%d>", c.Key) }
+
+// Clock returns the key of the clock that times the channel: its own key for an index,
+// and its index for a data channel.
+func (c Channel) Clock() Key {
+	if c.IsIndex {
+		return c.Key
+	}
+	return c.Index
+}
 
 // ValidateSeries ensures that a given series is compatible with the channel and returns
 // an error if it is not.

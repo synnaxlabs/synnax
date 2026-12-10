@@ -11,29 +11,12 @@
 
 import reactRenderer from "@astrojs/react/server.js";
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
-import type { Element, Root } from "hast";
+import type { Element } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import Item from "@/components/problem/Item.astro";
-
-const elements = (node: Root | Element): Element[] =>
-  node.children.flatMap((child) =>
-    child.type === "element" ? [child, ...elements(child)] : [],
-  );
-
-const text = (node: Element): string =>
-  node.children
-    .map((child) =>
-      child.type === "text" ? child.value : child.type === "element" ? text(child) : "",
-    )
-    .join("")
-    .trim();
-
-const hasClass = (node: Element, name: string): boolean => {
-  const { className } = node.properties;
-  return Array.isArray(className) && className.includes(name);
-};
+import { elements, hasClass, text } from "@/testutil/hast";
 
 interface Rendered {
   /** Every element with the class. */

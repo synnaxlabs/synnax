@@ -14,10 +14,11 @@
 #include <vector>
 
 #include "client/cpp/icd/json.gen.h"
-#include "client/cpp/icd/proto.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.gen.h"
+#include "x/cpp/payload/json.gen.h"
 
 #include "core/pkg/api/icd/pb/icd.pb.h"
 #include "core/pkg/transport/grpc/icd/icd.pb.h"
@@ -31,18 +32,25 @@ using CreateClient = freighter::
 using RetrieveClient = freighter::
     UnaryClient<::api::icd::pb::RetrieveRequest, ::api::icd::pb::RetrieveResponse>;
 
+/// @brief the transport used to find the shapes of documents.
+using ShapesClient = freighter::
+    UnaryClient<::api::icd::pb::ShapesRequest, ::api::icd::pb::ShapesResponse>;
+
 /// @brief Client for creating and retrieving ICDs in a Core.
 class Client {
 public:
     /// @brief constructs a client that sends its requests on the given transports.
     /// @param create_client the transport that creates ICDs.
     /// @param retrieve_client the transport that retrieves ICDs.
+    /// @param shapes_client the transport that finds the shapes of documents.
     Client(
         std::shared_ptr<CreateClient> create_client,
-        std::shared_ptr<RetrieveClient> retrieve_client
+        std::shared_ptr<RetrieveClient> retrieve_client,
+        std::shared_ptr<ShapesClient> shapes_client
     ):
         create_client(std::move(create_client)),
-        retrieve_client(std::move(retrieve_client)) {}
+        retrieve_client(std::move(retrieve_client)),
+        shapes_client(std::move(shapes_client)) {}
 
     /// @brief retrieves the ICD with the given key.
     /// @param key the key of the ICD to retrieve.
@@ -61,9 +69,16 @@ public:
     /// @returns an error that matches VALIDATION when an ICD with the key exists.
     [[nodiscard]] x::errors::Error create(ICD &ic) const;
 
+    /// @brief returns each document of the request as a person reads it, and the
+    /// shapes of its JSON documents. The Core stores nothing.
+    /// @param req the documents, such as the bodies of responses, in order.
+    [[nodiscard]] std::pair<ShapesResponse, x::errors::Error>
+    shapes(const ShapesRequest &req) const;
+
 private:
     std::shared_ptr<CreateClient> create_client;
     std::shared_ptr<RetrieveClient> retrieve_client;
+    std::shared_ptr<ShapesClient> shapes_client;
 
     [[nodiscard]] std::pair<std::vector<ICD>, x::errors::Error>
     retrieve(const Where &where) const;

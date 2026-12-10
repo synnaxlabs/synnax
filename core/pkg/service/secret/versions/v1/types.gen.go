@@ -61,8 +61,8 @@ func (s StoredSecret) Validate() error {
 // on the rack that uses it.
 type FileSecret struct {
 	Base
-	// FileName is the name of the file in the secrets folder of the rack.
-	FileName string `json:"file_name" msgpack:"file_name"`
+	// Filename is the name of the file in the secrets folder of the rack.
+	Filename string `json:"filename" msgpack:"filename"`
 	// Rack is the rack that reads the file.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 }

@@ -10,8 +10,9 @@
 """Prints the state the Python client saves on a computer, one sorted line each.
 
 Compare the output of two revisions to see if a pull request changes what a client finds
-on disk after an upgrade. The script saves a cluster with the real client code, then
-prints each key of the config file with the type of its value, and each keyring entry.
+on disk after an upgrade. The script saves a cluster with the real client code in an
+empty Linux home, then prints each key of each file it wrote, by its path in the home,
+with the type of its value, and each keyring entry.
 
     uv run --project scripts scripts/surface_py_state.py
 """
@@ -25,7 +26,7 @@ from typing import Any
 
 from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
-from synnax.config import Cluster, Clusters, File
+from synnax.config import Cluster, Clusters, File, config_dirs
 from synnax.options import Options
 
 
@@ -60,16 +61,22 @@ def report() -> str:
         username="username",
         password="password",
         api_key="api_key",
-        secure=True,
+        insecure=False,
         ca_cert="ca_cert",
     )
     keyring = MemoryKeyring()
     with TemporaryDirectory() as directory:
-        file = File(config_dir=Path(directory))
+        home = Path(directory)
+        current, legacy = config_dirs(home, {}, "linux")
+        file = File(config_dir=current, legacy_dir=legacy)
         Clusters(file, keyring).set(Cluster(options=options))
-        lines = flatten(
-            json.loads(file.config_file.read_text()), path=file.config_file.name
-        )
+        lines = [
+            line
+            for path in sorted(p for p in home.rglob("*") if p.is_file())
+            for line in flatten(
+                json.loads(path.read_text()), path=path.relative_to(home).as_posix()
+            )
+        ]
     lines += [f"keyring {service} {entry}" for service, entry in keyring.entries]
     return "".join(f"{line}\n" for line in sorted(lines))
 

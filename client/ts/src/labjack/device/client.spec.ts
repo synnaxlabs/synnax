@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, PathError, ValidationError } from "@/index";
 import { labjack } from "@/labjack";
@@ -109,28 +109,28 @@ describe("LabJack device", async () => {
     it("should send a dispatch made during the create after it", async () => {
       const d = createOptimistic();
       const key = d.key ?? "";
-      const fetch = globalThis.fetch;
       const sending = Promise.withResolvers<void>();
       // Holds the create back so the dispatch would reach the Core first.
-      const spy = vi
-        .spyOn(globalThis, "fetch")
-        .mockImplementation(async (input, init) => {
-          if (typeof input === "string" && input.endsWith("/labjack/device/create")) {
-            sending.resolve();
-            await sleep.sleep(TimeSpan.milliseconds(200));
-          }
-          return await fetch(input, init);
-        });
-      try {
-        const created = client.labjack.devices.create(d);
-        await sending.promise;
-        const renamed = client.labjack.devices.dispatch(key, rename("During"));
-        await created;
-        await renamed;
-      } finally {
-        spy.mockRestore();
-      }
-      const retrieved = await client.labjack.devices.retrieve({ key });
+      const delayed = createTestClient({
+        middleware: [
+          async (ctx, next) => {
+            if (ctx.target.endsWith("/labjack/device/create")) {
+              sending.resolve();
+              await sleep.sleep(TimeSpan.milliseconds(200));
+            }
+            return await next(ctx);
+          },
+        ],
+      });
+      await delayed.connect();
+      const created = delayed.labjack.devices.create(d);
+      await sending.promise;
+      const renamed = delayed.labjack.devices.dispatch(key, rename("During"));
+      await created;
+      await renamed;
+      // A client with no cache reads what the Core stored. The shared client can still
+      // hold the create from its stream, before the echo of the dispatch arrives.
+      const retrieved = await createTestClient().labjack.devices.retrieve({ key });
       expect(retrieved.name).toBe("During");
     });
 

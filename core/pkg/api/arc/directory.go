@@ -28,7 +28,7 @@ func (s *Service) RetrieveDirectories(
 	snap bind.Snapshot,
 	req apidirectory.RetrieveRequest,
 ) (apidirectory.RetrieveResponse, error) {
-	var res apidirectory.RetrieveResponse
+	res := apidirectory.RetrieveResponse{Seq: snap.Seq()}
 	q, err := apidirectory.ApplyRetrieve(
 		req,
 		s.internal.NewDirectoryRetrieve().Entries(&res.Directories),

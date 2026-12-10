@@ -141,12 +141,9 @@ func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(s.Out)
 	ctx.Go(func(ctx context.Context) error {
-		// We only set demands when we start the streamer, avoiding unnecessary overhead
-		// when the streamer is not in use. We also need to make sure we send these
-		// demands before we connect to the delta, otherwise, under extreme load we may
-		// cause deadlock. When an open ack is requested, ack lets us block below until
-		// the relay has applied the demand to its taps, so the ack is a true readiness
-		// signal; otherwise there is nothing to gate and we leave it nil.
+		// Set demands only when the streamer starts, and before it connects to the
+		// delta, or extreme load can deadlock it. With an open ack, ack blocks below
+		// until the relay applies the demand to its taps, so the ack signals readiness.
 		var ack chan struct{}
 		if s.sendOpenAck {
 			ack = make(chan struct{})
@@ -160,8 +157,7 @@ func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {
 		}); err != nil {
 			return err
 		}
-		// NOTE: BEYOND THIS POINT THERE IS AN INHERENT RISK OF DEADLOCKING THE RELAY.
-		// BE CAREFUL WHEN MAKING CHANGES TO THIS SECTION.
+		// A change below this point can deadlock the relay.
 		sub, disconnect, err := s.relay.connectToDelta(
 			ctx,
 			s.accepts,
@@ -172,8 +168,8 @@ func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {
 			return err
 		}
 		defer func() {
-			// Disconnect from the relay and drain the response channel. Important that
-			// we do this before updating our demands, otherwise we may deadlock.
+			// Disconnect and drain the responses before the demands change, or the
+			// relay can deadlock.
 			disconnect()
 			s.relay.removeDemand(s.addr, state)
 		}()
@@ -221,9 +217,8 @@ func (s *streamer) awaitOpenAck(ctx context.Context, ack chan struct{}) error {
 
 // forward applies key updates from the inlet and sends matching frames from responses
 // until the context is canceled or the inlet closes. After a value on missed, it sends
-// a missed marker once it has sent every frame buffered before the drop. The next
-// response after a request that lists keys counts it in Applied. It returns errDropped
-// when responses closes.
+// a missed marker once it has sent every frame buffered before the drop. Each response
+// after a request counts it in Applied. It returns errDropped when responses closes.
 func (s *streamer) forward(
 	ctx context.Context,
 	sub *subscriber,
@@ -239,11 +234,10 @@ func (s *streamer) forward(
 	// received counts the frames taken from responses. At the top of the loop, the
 	// streamer has forwarded all of them.
 	var received uint64
-	// applied counts the requests that list keys since the last send, which the next
-	// response carries.
+	// applied counts the requests since the open, which each response carries.
 	applied := 0
 	send := func(res Response) error {
-		res.Applied, applied = applied, 0
+		res.Applied = applied
 		return signal.SendUnderContext(ctx, s.Out.Inlet(), res)
 	}
 	for {
@@ -277,9 +271,7 @@ func (s *streamer) forward(
 			// The keys must change before the demand, so the delta accepts frames for
 			// an added channel as soon as the relay taps it.
 			s.setKeys(req.Keys, req.UntimedKeys)
-			if len(req.Keys) > 0 {
-				applied++
-			}
+			applied++
 			d := demand{addr: s.addr, keys: req.Keys, state: state}
 			if req.AckRequested {
 				d.ack = make(chan struct{})

@@ -725,7 +725,7 @@ export const FieldsStatus = ({ path }: FieldsStatusProps): ReactElement | null =
   return <Input.HelpText variant={status.variant}>{status.message}</Input.HelpText>;
 };
 
-const POINTER_INPUT_PROPS = { placeholder: "/temperature" } as const;
+const POINTER_INPUT_PROPS = { placeholder: "Whole document" } as const;
 
 const FOCUSED_NAME_INPUT_PROPS = { autoFocus: true, selectOnFocus: true } as const;
 

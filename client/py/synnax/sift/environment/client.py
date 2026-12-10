@@ -22,7 +22,7 @@ from synnax.sift.environment.types_gen import (
     RetrieveResponse,
     Where,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x.lists import normalize
 
 SET_CHANNEL = "sy_sift_environment_set"
@@ -35,16 +35,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     environments: list[Environment] = Field(default_factory=list)
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -144,7 +134,7 @@ class Client:
         :param where: A filter tree that the environments must also match.
         :param search_term: A fuzzy search term matched against environment names.
         :param limit: The maximum number of environments to retrieve.
-        :param order: The order of the environments. Defaults to key order.
+        :param order: The order of the environments. Defaults to no set order.
         :param after: Retrieves the environments past this position in the order: the
             key of the last environment of the page before, and its value of the order
             field.
@@ -187,7 +177,9 @@ class Client:
         :raises NotFoundError: If no environment has the given key.
         :raises ValidationError: If an action fails or the result is invalid.
         """
-        req = _DispatchRequest(key=key, actions=normalize(actions))
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/sift/environment/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -195,5 +187,5 @@ class Client:
 
         :param keys: The key of the environment to delete, or a list of keys.
         """
-        req = _DeleteRequest(keys=normalize(keys))
+        req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/sift/environment/delete", req, Empty)

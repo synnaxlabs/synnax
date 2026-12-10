@@ -8,16 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import type { icd } from "@synnaxlabs/client";
-import { json, type payload } from "@synnaxlabs/x";
+import type { json, payload } from "@synnaxlabs/x";
 
 import { fillsOnRead } from "@/platform/icd/read";
+import { meets } from "@/platform/icd/route";
 
 /** A field of the documents of a shape, as a sample shows it. */
 export interface Field extends Pick<
   json.InferredField,
   "pointer" | "kind" | "type" | "timeFormat" | "optional"
 > {
-  /** The JSON text of the value that every document holds, when the sample tells. */
+  /** The JSON text of the value that every document holds, when they all hold one. */
   value?: string;
 }
 
@@ -36,31 +37,24 @@ export interface Shape {
   present?: string;
 }
 
-/** @returns the value at pointer in doc, or undefined when doc holds none. */
-const valueAt = (doc: unknown, pointer: string): unknown => {
-  let value = doc;
-  for (const token of json.parsePointer(pointer)) {
-    if (value == null || typeof value !== "object") return undefined;
-    value = (value as Record<string, unknown>)[token];
-  }
-  return value;
-};
-
 /**
- * @returns shape as reuse reads it. A field gets the value that each of documents holds
- * when they all hold one, and a container stays when they all hold it.
- * @param documents - The sampled documents of the shape.
+ * @returns shape as reuse reads it. A field gets its sample as its value when every
+ * document holds that value, and a container stays when every document holds it.
  */
-export const shapeOf = (shape: json.Shape, documents: unknown[]): Shape => ({
-  fields: shape.fields.map(({ pointer, kind, type, timeFormat, optional }) => {
-    const values = new Set(documents.map((d) => JSON.stringify(valueAt(d, pointer))));
-    const [value] = values;
-    const one = values.size === 1 && value != null;
-    return { pointer, kind, type, timeFormat, optional, ...(one ? { value } : {}) };
-  }),
-  containers: shape.containers.filter((pointer) =>
-    documents.every((d) => valueAt(d, pointer) != null),
+export const shapeOf = (shape: json.Shape): Shape => ({
+  fields: shape.fields.map(
+    ({ pointer, kind, type, timeFormat, optional, constant, sample }) => ({
+      pointer,
+      kind,
+      type,
+      timeFormat,
+      optional,
+      ...(constant ? { value: sample } : {}),
+    }),
   ),
+  containers: shape.containers
+    .filter(({ optional }) => !optional)
+    .map(({ pointer }) => pointer),
   present: shape.present,
 });
 
@@ -105,7 +99,7 @@ const takes = (shape: Shape, rule?: icd.JSONMatch): boolean => {
       (pointer) => pointer === rule.pointer || pointer.startsWith(`${rule.pointer}/`),
     );
   const value = held.find(({ pointer }) => pointer === rule.pointer)?.value;
-  return value != null && value === JSON.stringify(rule.value);
+  return value != null && meets(rule, JSON.parse(value));
 };
 
 /**

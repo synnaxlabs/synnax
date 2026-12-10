@@ -125,8 +125,8 @@ class StaleIndicator(ConsoleCase):
             self._assert_stale(symbol, False)
 
     def _write(self, index: int, channels: list[int]) -> None:
-        with self.client.open_writer(sy.TimeStamp.now(), [index, *channels]) as writer:
-            writer.write({index: sy.TimeStamp.now(), **dict.fromkeys(channels, 1)})
+        with self.client.open_writer(sy.Timestamp.now(), [index, *channels]) as writer:
+            writer.write({index: sy.Timestamp.now(), **dict.fromkeys(channels, 1)})
 
     def _assert_stale(self, symbol: Symbol, stale: bool) -> None:
         indicator = symbol.stale_indicator

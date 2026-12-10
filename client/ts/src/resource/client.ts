@@ -9,7 +9,7 @@
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import { compare, record, unique } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { query } from "@/query";
 import {
@@ -220,6 +220,7 @@ export class Client {
     const onSet: query.ListenerSpec<string, Resource> = {
       bind: (table): query.Listener<typeof keyedZ> => ({
         channel: set,
+        records: table.name,
         schema: keyedZ,
         // The caller may not be able to read a record that the table does not hold,
         // so the searches that cover its type and the answers of its ID refetch

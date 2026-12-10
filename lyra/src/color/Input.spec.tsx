@@ -14,8 +14,8 @@ import { describe, expect, expectTypeOf, it, type Mock, vi } from "vitest";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
+import { Shortcut } from "@/shortcut";
 import { Theming } from "@/theming";
-import { Triggers } from "@/triggers";
 
 const RED = "#ff0000";
 const GRAY = "#888888";
@@ -29,9 +29,9 @@ const FAULT: Color.Library = {
 };
 
 const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-  <Triggers.Provider>
+  <Shortcut.Provider>
     <Theming.Provider>{children}</Theming.Provider>
-  </Triggers.Provider>
+  </Shortcut.Provider>
 );
 
 const renderInput = (props: Partial<Color.InputProps> = {}): RenderResult =>

@@ -7,15 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { xy } from "@synnaxlabs/x";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
-
-import { Triggers } from "@/triggers";
 
 type MenuKeyEvent = KeyboardEvent | ReactKeyboardEvent;
 
 const keyboardMenuKey = (e: MenuKeyEvent): "F10" | "ContextMenu" | null => {
   if (e.altKey || e.ctrlKey || e.metaKey) return null;
-  const key = Triggers.eventKey(e);
+  const { key } = e;
   if (key === "ContextMenu" || (key === "F10" && e.shiftKey)) return key;
   return null;
 };
@@ -44,15 +43,20 @@ export const menuKeyUp = (e: MenuKeyEvent, open: () => void): boolean => {
   return true;
 };
 
-/** Opens the context menu of the element, as a right click on its bottom left would. */
-export const openContextMenu = (element: Element): void => {
+/**
+ * Opens the context menu of the element, as a right click would.
+ * @param element - The element whose menu opens.
+ * @param point - Where the menu opens. Defaults to the bottom left of the element.
+ */
+export const openContextMenu = (element: Element, point?: xy.XY): void => {
   const { left, bottom } = element.getBoundingClientRect();
+  const { x, y } = point ?? { x: left, y: bottom };
   element.dispatchEvent(
     new MouseEvent("contextmenu", {
       bubbles: true,
       cancelable: true,
-      clientX: left,
-      clientY: bottom,
+      clientX: x,
+      clientY: y,
     }),
   );
 };

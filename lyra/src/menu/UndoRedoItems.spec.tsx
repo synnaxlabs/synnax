@@ -11,7 +11,7 @@ import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Menu } from "@/menu";
-import { Triggers } from "@/triggers";
+import { Shortcut } from "@/shortcut";
 
 interface RenderProps extends Partial<Menu.UndoRedoItemsProps> {}
 
@@ -22,9 +22,16 @@ const renderItems = ({
   canRedo = true,
 }: RenderProps = {}) => {
   const c = render(
-    <Menu.Menu>
-      <Menu.UndoRedoItems undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} />
-    </Menu.Menu>,
+    <Shortcut.Provider bindings={{}} os="Windows">
+      <Menu.Menu>
+        <Menu.UndoRedoItems
+          undo={undo}
+          redo={redo}
+          canUndo={canUndo}
+          canRedo={canRedo}
+        />
+      </Menu.Menu>
+    </Shortcut.Provider>,
   );
   return { c, undo, redo };
 };
@@ -39,18 +46,17 @@ describe("UndoRedoItems", () => {
     expect(redo).toHaveBeenCalledTimes(1);
   });
 
-  it("should advertise the shortcuts its host binds", () => {
+  it("should show the keys of the undo and redo commands", () => {
     const { c } = renderItems();
-    // The entries never bind the shortcut themselves, so a hint that drifted from
-    // Triggers.UNDO / REDO would advertise keys that do nothing. Modifiers render as
-    // icons, so the cap count is what ties the hint back to the constant.
-    const [undoHint, redoHint] = c.getAllByLabelText("trigger-indicator");
-    const caps = (el: HTMLElement): number =>
-      el.querySelectorAll(".lyra-text--keyboard").length;
-    expect(caps(undoHint)).toBe(Triggers.UNDO.length);
-    expect(caps(redoHint)).toBe(Triggers.REDO.length);
-    expect(undoHint.textContent).toContain("Z");
-    expect(redoHint.textContent).toContain("Z");
+    const [undoHint, redoHint] = c.getAllByLabelText("shortcut");
+    expect(undoHint.textContent).toBe("CtrlZ");
+    expect(redoHint.textContent).toBe("CtrlShiftZ");
+  });
+
+  it("should not run undo when its key is pressed", () => {
+    const { undo } = renderItems();
+    fireEvent.keyDown(document.body, { key: "z", code: "KeyZ", ctrlKey: true });
+    expect(undo).not.toHaveBeenCalled();
   });
 
   it("should disable an entry whose direction has no history", () => {

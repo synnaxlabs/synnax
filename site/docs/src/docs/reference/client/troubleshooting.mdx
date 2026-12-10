@@ -92,6 +92,9 @@ The shell cannot find the `sy` command that the Python client installs.
 </Problem.Cause>
 <Problem.Fix>
 
+Run the command through the Python that has the client: `python -m synnax login`. To
+make `sy` work, find the cause:
+
 - **The client is in a virtual environment** -> activate the environment, or run the
   command through your environment manager, such as `uv run sy login` or
   `poetry run sy login`.
@@ -122,15 +125,16 @@ Error [ERR_REQUIRE_ESM]: require() of ES Module
 <Problem.Body>
 <Problem.Cause>
 
-The TypeScript client needs Node.js 22.12 or later. On Node.js 21 or earlier, `connect`
-does not return, and reads, writes, and streamers throw these errors. On Node.js 22.0 to
-22.11, `require()` of the client fails with `ERR_REQUIRE_ESM`.
+The TypeScript client needs Node.js 22.20 or later on line 22, or 24.5 or later on
+line 24. On Node.js 21 or earlier, `connect` does not return, and reads, writes, and
+streamers throw these errors. On Node.js 22.0 to 22.11, `require()` of the client fails
+with `ERR_REQUIRE_ESM`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Update Node.js to version 22.12 or later from [nodejs.org](https://nodejs.org). To see
-your version, run `node --version`.
+Update Node.js to version 22.20, 24.5, or later from [nodejs.org](https://nodejs.org).
+To see your version, run `node --version`.
 
 </Problem.Fix>
 </Problem.Body>
@@ -421,14 +425,15 @@ One of these:
 
 - The Core does not run, or the host or the port is wrong.
 - A firewall blocks the port.
-- `secure` does not match the Core.
+- `insecure` does not match the Core.
 
 </Problem.Cause>
 <Problem.Fix>
 
 1. Check that the Core runs, and that the host and the port are correct.
 2. Check that no firewall blocks the port.
-3. Set `secure` to true when the Core serves TLS, and to false when it does not.
+3. When the Core runs with `--insecure`, set `insecure` to true. When the Core serves
+   TLS, leave it out.
 
 </Problem.Fix>
 </Problem.Body>
@@ -508,14 +513,14 @@ Ask an administrator to give your user a role that allows the action. See
 ## No connection parameters were given
 
 ```
-ValidationError: No host was given and no Core is saved. Give a host, set SYNNAX_HOST, or log in with `sy login`.
+ValidationError: No host was given and no Core is saved. Give a host, set SYNNAX_CLIENT_HOST, or log in with `sy login`.
 ```
 
 <Problem.Body>
 <Problem.Cause>
 
-You created a Python client with no host. `SYNNAX_HOST` is not set, and there is no
-saved login.
+You created a Python client with no host. `SYNNAX_CLIENT_HOST` is not set, and there is
+no saved login.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -532,19 +537,20 @@ or run `sy login`. See [Connect to a Core](/reference/client/connect).
 ## No credentials were given
 
 ```
-ValidationError: No credentials were given. Set SYNNAX_API_KEY, or give an API key or a username and password.
+ValidationError: No credentials were given. Set SYNNAX_CLIENT_API_KEY, or give an API key or a username and password.
 ```
 
 <Problem.Body>
 <Problem.Cause>
 
-A host came from an argument or from `SYNNAX_HOST`, but no source gave an API key or a
-username.
+A host came from an argument or from `SYNNAX_CLIENT_HOST`, but no source gave an API key
+or a username.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Set `SYNNAX_API_KEY`, or give `api_key`, or `username` and `password`, to `sy.Synnax`.
+Set `SYNNAX_CLIENT_API_KEY`, or give `api_key`, or `username` and `password`, to
+`sy.Synnax`.
 
 </Problem.Fix>
 </Problem.Body>
@@ -554,7 +560,7 @@ Set `SYNNAX_API_KEY`, or give `api_key`, or `username` and `password`, to `sy.Sy
 ## No OS keychain is available
 
 ```
-ConfigurationError: Cannot read the login saved for core.example.com:9090. No OS keychain is available in this session. Set SYNNAX_HOST and SYNNAX_API_KEY instead.
+ConfigurationError: Cannot read the login saved for core.example.com:9090. No OS keychain is available in this session. Set SYNNAX_CLIENT_HOST and SYNNAX_CLIENT_API_KEY instead.
 ```
 
 <Problem.Body>
@@ -568,7 +574,7 @@ sentence.
 </Problem.Cause>
 <Problem.Fix>
 
-Set `SYNNAX_HOST` and `SYNNAX_API_KEY` in the session. See
+Set `SYNNAX_CLIENT_HOST` and `SYNNAX_CLIENT_API_KEY` in the session. See
 [Connect without a keychain](/reference/client/connect#connect-without-a-keychain).
 
 </Problem.Fix>
@@ -620,7 +626,7 @@ the program at the path in `desktop.json` cannot start. The
 
 Open Synnax Desktop and wait until the workspace shows, then run the script again. If
 the program cannot start, update or install Synnax Desktop again. Over SSH or in a
-session with no keychain, set `SYNNAX_HOST` and `SYNNAX_API_KEY` instead.
+session with no keychain, set `SYNNAX_CLIENT_HOST` and `SYNNAX_CLIENT_API_KEY` instead.
 
 </Problem.Fix>
 </Problem.Body>
@@ -634,11 +640,15 @@ session with no keychain, set `SYNNAX_HOST` and `SYNNAX_API_KEY` instead.
   <Fragment slot="python">
 
 ```
-NotFoundError: Found no channel where name = "tank_pressure"
+NotFoundError: tank_pressure does not exist
 ```
 
 ```
-NotFoundError: channels not found matching ["tank_pressure"]
+NotFoundError: channels not found matching [1234]
+```
+
+```
+NotFoundError: Found no channel where key = 1234
 ```
 
   </Fragment>
@@ -646,11 +656,11 @@ NotFoundError: channels not found matching ["tank_pressure"]
   <Fragment slot="typescript">
 
 ```
-Found no channel where name = "tank_pressure"
+tank_pressure does not exist
 ```
 
 ```
-channels not found matching ["tank_pressure"]
+channels not found matching [1234]
 ```
 
   </Fragment>
@@ -660,7 +670,9 @@ channels not found matching ["tank_pressure"]
 <Problem.Body>
 <Problem.Cause>
 
-No channel has this name or key. Channel names are case sensitive.
+No channel has this name or key. Channel names are case sensitive. When a channel of
+that name is in a folder, the error adds `Did you mean`, followed by the path of that
+channel. Use the path, such as `plant.tank_pressure`.
 
 </Problem.Cause>
 <Problem.Fix>

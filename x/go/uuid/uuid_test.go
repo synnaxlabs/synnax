@@ -20,11 +20,14 @@ import (
 )
 
 var _ = Describe("Encoding", func() {
-	text := "01020304-0506-0708-090a-0b0c0d0e0f10"
-	key := uuid.UUID{
-		0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d,
-		0x0e, 0x0f, 0x10,
-	}
+	const text = "01020304-0506-0708-090a-0b0c0d0e0f10"
+	var key uuid.UUID
+	BeforeEach(func() {
+		key = uuid.UUID{
+			0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c,
+			0x0d, 0x0e, 0x0f, 0x10,
+		}
+	})
 
 	It("Should encode a UUID as its lowercase 8-4-4-4-12 text", func() {
 		Expect(key.String()).To(Equal(text))
@@ -53,7 +56,10 @@ var _ = Describe("Encoding", func() {
 })
 
 var _ = Describe("NewV5", func() {
-	dns := uuid.MustParse("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
+	var dns uuid.UUID
+	BeforeEach(func() {
+		dns = uuid.MustParse("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
+	})
 
 	It("Should derive the RFC 9562 example UUID", func() {
 		Expect(xuuid.NewV5(dns, "www.example.com").String()).

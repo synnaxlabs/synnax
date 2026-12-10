@@ -39,7 +39,7 @@ var _ = Describe("Handler", func() {
 			AnalogInput: map[svcdevice.T7AnalogInputPort]channel.Key{
 				svcdevice.T7AnalogInputPortAin48: 1,
 			},
-			AnalogOutput: map[svcdevice.AnalogOutputPort]svcdevice.CommandStatePair{
+			AnalogOutput: map[svcdevice.AnalogOutputPort]channel.CommandStatePair{
 				svcdevice.AnalogOutputPortDac0: {
 					Command: 2,
 					State:   new(channel.Key(3)),
@@ -48,7 +48,7 @@ var _ = Describe("Handler", func() {
 			DigitalInput: map[svcdevice.T7DigitalPort]channel.Key{
 				svcdevice.T7DigitalPortDio0: 4,
 			},
-			DigitalOutput: map[svcdevice.T7DigitalPort]svcdevice.CommandStatePair{
+			DigitalOutput: map[svcdevice.T7DigitalPort]channel.CommandStatePair{
 				svcdevice.T7DigitalPortDio1: {Command: 5},
 			},
 		}},

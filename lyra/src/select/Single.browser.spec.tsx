@@ -8,7 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
-import { type CSSProperties, type ReactElement, useState } from "react";
+import {
+  type CSSProperties,
+  type PropsWithChildren,
+  type ReactElement,
+  useState,
+} from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Component } from "@/component";
@@ -19,9 +24,14 @@ import { Input } from "@/input";
 import { List } from "@/list";
 import { Menu } from "@/menu";
 import { Select } from "@/select";
+import { Shortcut } from "@/shortcut";
 import { mockGeometry } from "@/testutil";
 import { Text } from "@/text";
-import { Triggers } from "@/triggers";
+
+// Shortcut closes the dialog and menu on Escape.
+const Providers = ({ children }: PropsWithChildren): ReactElement => (
+  <Shortcut.Provider>{children}</Shortcut.Provider>
+);
 
 describe("Select.Single", () => {
   beforeAll(() => mockGeometry(100, 100));
@@ -101,7 +111,7 @@ describe("Select.Single", () => {
 
   it("should close the selection dialog on one Escape from the search field", () => {
     const { SelectSingle } = createSelectSingle();
-    const c = render(<SelectSingle />, { wrapper: Triggers.Provider });
+    const c = render(<SelectSingle />, { wrapper: Providers });
     fireEvent.click(c.getByText("Test Item"));
     fireEvent.keyDown(c.getByRole("textbox"), { key: "Escape", code: "Escape" });
     expect(c.queryByRole("option", { name: "First Item Option" })).toBeNull();
@@ -624,10 +634,12 @@ describe("Select.Single", () => {
 
   describe("drag", () => {
     const HAUL_TYPE = "test-item";
+    const DROP_REGION_CLASS = "lyra-haul-drop-region";
     const MIXED: Haul.Item[] = [
       { type: "foreign", key: "1" },
       { type: HAUL_TYPE, key: "3" },
     ];
+    const refuseThird = ({ key }: Haul.Item): boolean => key !== "3";
 
     const MixedSource = () => {
       const { startDrag } = Haul.useDrag({ type: "foreign", key: "mixed" });
@@ -641,6 +653,7 @@ describe("Select.Single", () => {
 
     const renderPair = (
       singleProps: Partial<Select.SingleProps<string, TestEntry>> = {},
+      multipleProps: Partial<Select.MultipleProps<string, TestEntry>> = {},
     ) => {
       const onSingleChange = vi.fn();
       const onMultipleChange = vi.fn();
@@ -668,6 +681,7 @@ describe("Select.Single", () => {
               onChange={onMultipleChange}
               resourceName="Target"
               haulType={HAUL_TYPE}
+              {...multipleProps}
             >
               {listItemRenderProp}
             </Select.Multiple>
@@ -706,6 +720,29 @@ describe("Select.Single", () => {
         ["3"],
         expect.anything(),
       );
+    });
+
+    it("should refuse a drag whose entries a single select's canDropItem refuses", () => {
+      const { source, target, mixed, onSingleChange } = renderPair({
+        triggerProps: { canDropItem: refuseThird },
+      });
+      fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
+      expect(target.classList).toContain(DROP_REGION_CLASS);
+      expect(source.classList).not.toContain(DROP_REGION_CLASS);
+      fireEvent.drop(source, { dataTransfer: new DataTransfer() });
+      expect(onSingleChange).not.toHaveBeenCalled();
+    });
+
+    it("should refuse a drag whose entries a multiple select's canDropItem refuses", () => {
+      const { source, target, mixed, onMultipleChange } = renderPair(
+        {},
+        { triggerProps: { canDropItem: refuseThird } },
+      );
+      fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
+      expect(source.classList).toContain(DROP_REGION_CLASS);
+      expect(target.classList).not.toContain(DROP_REGION_CLASS);
+      fireEvent.drop(target, { dataTransfer: new DataTransfer() });
+      expect(onMultipleChange).not.toHaveBeenCalled();
     });
 
     it("should not be draggable while disabled", () => {
@@ -750,7 +787,7 @@ describe("Select.Single", () => {
     const openDialog = (props: Partial<Select.SingleProps<string, TestEntry>> = {}) => {
       const { SelectSingle, onChange } = createSelectSingle();
       const c = render(<SelectSingle virtual={false} {...props} />, {
-        wrapper: Triggers.Provider,
+        wrapper: Providers,
       });
       fireEvent.click(c.getByText("Test Item"));
       return { c, onChange };

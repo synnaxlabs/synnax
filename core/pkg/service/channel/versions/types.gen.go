@@ -49,7 +49,20 @@ const (
 // by a reset channel.
 type Operation = v2.Operation
 
+// Tombstone keeps the path of a deleted channel that a display still holds, so a
+// channel made at the path later can take its place.
+type Tombstone = v2.Tombstone
+
 // Channel is an internal representation of a channel containing all storage and
 // cluster-routing metadata. This type is used internally by the server; clients should
 // use APIChannel instead.
 type Channel = v2.Channel
+
+// CommandStatePair is the pair of channels that writes to one port.
+type CommandStatePair = v2.CommandStatePair
+
+// PendingDrop is a channel delete whose storage drop has not finished. The delete saves
+// it in the transaction that removes the records, and the drop clears it once the
+// storage is gone. Each start drops the storage of every pending drop left, then clears
+// it.
+type PendingDrop = v2.PendingDrop

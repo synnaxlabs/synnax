@@ -15,13 +15,13 @@
 #include <string>
 #include <vector>
 
-#include "client/cpp/device/key.h"
+#include "client/cpp/http/server/json.gen.h"
 #include "client/cpp/http/types.gen.h"
 #include "client/cpp/icd/json.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/http/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::http {
@@ -31,7 +31,7 @@ inline ReadEndpoint ReadEndpoint::parse(x::json::Parser parser) {
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .disabled = parser.field<bool>("disabled", false),
         .method = parser.field<std::string>("method", "GET"),
-        .path = parser.field<std::string>("path", ""),
+        .path = parser.field<::x::http::Path>("path", ""),
         .headers = parser.field<std::vector<::x::http::Header>>(
             "headers",
             std::vector<::x::http::Header>{}
@@ -68,7 +68,7 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
     static_cast<::synnax::task::PersistConfig &>(
         result
     ) = ::synnax::task::PersistConfig::parse(parser);
-    result.device = parser.field<::synnax::device::Key>("device", "");
+    result.device = parser.field<std::optional<::synnax::http::server::Key>>("device");
     result.rate = parser.field<::x::telem::Rate>("rate", ::x::telem::Rate(1));
     result.endpoints = parser.field<std::vector<ReadEndpoint>>(
         "endpoints",
@@ -89,7 +89,7 @@ inline x::json::json ReadConfig::to_json() const {
     if (const auto parent = ::synnax::task::PersistConfig::to_json();
         parent.is_object())
         j.update(parent);
-    j["device"] = this->device;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     j["rate"] = this->rate;
     j["endpoints"] = x::json::to_array(this->endpoints);
     j["nan_fill_enabled"] = this->nan_fill_enabled;
@@ -101,7 +101,7 @@ inline WriteEndpoint WriteEndpoint::parse(x::json::Parser parser) {
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .disabled = parser.field<bool>("disabled", false),
         .method = parser.field<std::string>("method", "POST"),
-        .path = parser.field<std::string>("path", ""),
+        .path = parser.field<::x::http::Path>("path", ""),
         .headers = parser.field<std::vector<::x::http::Header>>(
             "headers",
             std::vector<::x::http::Header>{}
@@ -133,7 +133,7 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
     static_cast<::synnax::task::StartConfig &>(
         result
     ) = ::synnax::task::StartConfig::parse(parser);
-    result.device = parser.field<::synnax::device::Key>("device", "");
+    result.device = parser.field<std::optional<::synnax::http::server::Key>>("device");
     result.endpoints = parser.field<std::vector<WriteEndpoint>>(
         "endpoints",
         std::vector<WriteEndpoint>{}
@@ -145,7 +145,7 @@ inline x::json::json WriteConfig::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = ::synnax::task::StartConfig::to_json(); parent.is_object())
         j.update(parent);
-    j["device"] = this->device;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     j["endpoints"] = x::json::to_array(this->endpoints);
     return j;
 }

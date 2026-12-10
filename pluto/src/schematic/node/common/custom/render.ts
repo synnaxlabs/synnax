@@ -154,9 +154,14 @@ export interface UseRenderParams {
   /** The color of the whole symbol. */
   strokeColor?: color.Crude;
   /** Marks markup that ships with Pluto, which mounts without the sanitizer. */
-  builtIn?: boolean;
+  builtin?: boolean;
   /** motion moves the parts of the drawing by its looks. With none, nothing moves. */
   motion?: MotionParams;
+  /**
+   * mirrored turns each text of the drawing back, for a drawing that a parent flips
+   * across its vertical axis.
+   */
+  mirrored?: boolean;
 }
 
 interface RenderState {
@@ -240,6 +245,26 @@ const buildDrawing = (
   onMount?.(drawing);
 };
 
+const TEXT_CLASS = CSS.BE("symbol", "text");
+
+// A text turns back inside a group of its own, because the CSS transform that turns it
+// would replace the transform of the text, which places it and which motion writes.
+const applyMirrored = (drawing: SVGGElement, mirrored: boolean) => {
+  if (!mirrored) {
+    for (const group of drawing.querySelectorAll(`.${TEXT_CLASS}`))
+      group.replaceWith(...group.childNodes);
+    return;
+  }
+  for (const text of Region.allGraphics(drawing)) {
+    if (text.localName !== "text" || text.parentElement?.classList.contains(TEXT_CLASS))
+      continue;
+    const group = drawing.ownerDocument.createElementNS(SVG_NAMESPACE, "g");
+    group.classList.add(TEXT_CLASS);
+    text.replaceWith(group);
+    group.appendChild(text);
+  }
+};
+
 const applyStrokeScaled = (drawing: Element, strokeScaled: boolean) => {
   const pathElements = drawing.querySelectorAll(
     "path, circle, rect, line, ellipse, polygon, polyline",
@@ -252,13 +277,20 @@ const applyStrokeScaled = (drawing: Element, strokeScaled: boolean) => {
 };
 
 const runRender = (host: Element, params: UseRenderParams, state: RenderState) => {
-  const { spec, paints = NO_PAINTS, onMount, strokeColor, builtIn = false } = params;
+  const {
+    spec,
+    paints = NO_PAINTS,
+    onMount,
+    strokeColor,
+    builtin = false,
+    mirrored = false,
+  } = params;
   if (spec == null) return;
   const { markup } = spec.drawing;
   if (state.prevSvg !== markup) {
     state.prevSvg = markup;
     state.prevPaints = NO_PAINTS;
-    const root = builtIn ? Region.parseTrusted(markup) : Region.parseSVG(markup);
+    const root = builtin ? Region.parseTrusted(markup) : Region.parseSVG(markup);
     if (root == null) {
       stopMotion(state);
       state.drawing?.remove();
@@ -274,6 +306,7 @@ const runRender = (host: Element, params: UseRenderParams, state: RenderState) =
   state.prevPaints = paints;
   applySymbolStrokes(drawing, paints, strokeColor);
   applyStrokeScaled(drawing, spec.strokeScaled);
+  applyMirrored(drawing, mirrored);
   applyMotion(spec, params.motion, state);
 };
 
@@ -286,7 +319,7 @@ const runRender = (host: Element, params: UseRenderParams, state: RenderState) =
 /// StrictMode's simulated remount). The drawing updates when a param it draws changes
 /// identity, so copy the spec on change and never change it in place.
 export const useRender = (params: UseRenderParams): RefCallback<Element> => {
-  const { spec, paints, strokeColor, motion } = params;
+  const { spec, paints, strokeColor, motion, mirrored } = params;
   const hostRef = useRef<Element | null>(null);
   const paramsRef = useSyncedRef(params);
   const stateRef = useInitializerRef<RenderState>(createRenderState);
@@ -302,6 +335,7 @@ export const useRender = (params: UseRenderParams): RefCallback<Element> => {
     spec?.strokeScaled,
     paints,
     strokeRGBA,
+    mirrored,
   ]);
 
   useLayoutEffect(() => {

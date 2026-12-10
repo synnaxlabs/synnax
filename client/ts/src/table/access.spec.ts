@@ -16,6 +16,11 @@ import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 
 const client = createTestClient();
 
+const createTable = async () => {
+  const proj = await client.projects.create({ name: "test" });
+  return await client.tables.create({ project: proj.key, name: "test" });
+};
+
 describe("table", () => {
   describe("access control", () => {
     it("should deny access when no retrieve policy exists", async () => {
@@ -24,13 +29,7 @@ describe("table", () => {
         objects: [],
         actions: [],
       });
-      const proj = await client.projects.create({
-        name: "test",
-      });
-      const randomTable = await client.tables.create({
-        project: proj.key,
-        name: "test",
-      });
+      const randomTable = await createTable();
       await expect(userClient.tables.retrieve(randomTable.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
       );
@@ -42,13 +41,7 @@ describe("table", () => {
         objects: [table.resourceID("")],
         actions: ["retrieve"],
       });
-      const proj = await client.projects.create({
-        name: "test",
-      });
-      const randomTable = await client.tables.create({
-        project: proj.key,
-        name: "test",
-      });
+      const randomTable = await createTable();
       const retrieved = await userClient.tables.retrieve(randomTable.key);
       expect(retrieved.key).toBe(randomTable.key);
       expect(retrieved.name).toBe(randomTable.name);
@@ -93,13 +86,7 @@ describe("table", () => {
     });
 
     it("should allow the caller to delete tables with the correct policy", async () => {
-      const proj = await client.projects.create({
-        name: "test",
-      });
-      const randomTable = await client.tables.create({
-        project: proj.key,
-        name: "test",
-      });
+      const randomTable = await createTable();
       const userClient = await createTestClientWithPolicy(client, [
         {
           name: "test",
@@ -120,13 +107,7 @@ describe("table", () => {
         objects: [table.resourceID("")],
         actions: ["delete"],
       });
-      const proj = await client.projects.create({
-        name: "test",
-      });
-      const randomTable = await client.tables.create({
-        project: proj.key,
-        name: "test",
-      });
+      const randomTable = await createTable();
       await expect(userClient.tables.delete(randomTable.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
       );
@@ -138,13 +119,7 @@ describe("table", () => {
         objects: [table.resourceID("")],
         actions: [],
       });
-      const proj = await client.projects.create({
-        name: "test",
-      });
-      const randomTable = await client.tables.create({
-        project: proj.key,
-        name: "test",
-      });
+      const randomTable = await createTable();
       await expect(userClient.tables.delete(randomTable.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
       );

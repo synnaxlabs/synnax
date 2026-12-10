@@ -9,4 +9,11 @@
 
 export * from "@/cursor/cursor";
 export * from "@/cursor/drag";
+export {
+  type DragListener,
+  DragScope,
+  type DragScopeProps,
+  useDragReport,
+} from "@/cursor/DragScope";
+export * from "@/cursor/modifiers";
 export * from "@/cursor/virtual";

@@ -206,13 +206,14 @@ provider token is discarded.
 ### 4.3 The interface
 
 ```go
-func (s *Service) Login(ctx context.Context, proof Proof) (Session, string, error)
+func (s *Service) LogIn(ctx context.Context, proof Proof) (Session, string, error)
 func (s *Service) Authenticate(ctx context.Context, token string) (Session, error)
-func (s *Service) Logout(ctx context.Context, keys ...SessionKey) error
+func (w Writer) Delete(ctx context.Context, keys ...SessionKey) error
 ```
 
-`Login` turns a proof into a session and its token. The middleware calls `Authenticate`
-on every request. Neither names a subject type or a method. Each method implements:
+`LogIn` turns a proof into a session and its token. The middleware calls `Authenticate`
+on every request. `Writer.Delete` ends sessions in a transaction. None names a subject
+type or a method. Each method implements:
 
 ```go
 type Authenticator interface {

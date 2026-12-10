@@ -21,7 +21,7 @@ export interface PickerRowProps extends Omit<
   Button.ButtonProps,
   "value" | "onChange" | "onClick"
 > {
-  /** The displayed path or file name; empty shows the select prompt. */
+  /** The displayed path or filename; empty shows the select prompt. */
   value: string;
   /** Opens the picker. */
   onClick: () => void;

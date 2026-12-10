@@ -84,6 +84,43 @@ var _ = Describe("DB", func() {
 		},
 	)
 
+	DescribeTable(
+		"Should fail an operation on a marked key until remove",
+		func(ctx SpecContext, op hookkv.Op, run func(kv.Tx, []byte) error) {
+			Expect(set(ctx, db, "x-mark-x")).To(Succeed())
+			remove := db.FailOp(op, []byte("mark"), errRefused)
+			tx := db.OpenTx()
+			Expect(run(tx, []byte("x-mark-x"))).To(MatchError(errRefused))
+			Expect(run(tx, []byte("other"))).To(Succeed())
+			remove()
+			Expect(run(tx, []byte("x-mark-x"))).To(Succeed())
+			Expect(tx.Close()).To(Succeed())
+		},
+		Entry("a get", hookkv.OpGet, func(tx kv.Tx, key []byte) error {
+			_, closer, err := tx.Get(key)
+			if errors.Is(err, query.ErrNotFound) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			return closer.Close()
+		}),
+		Entry("an iterator", hookkv.OpIterate, func(tx kv.Tx, key []byte) error {
+			it, err := tx.OpenIterator(kv.IteratorOptions{LowerBound: key})
+			if err != nil {
+				return err
+			}
+			return it.Close()
+		}),
+		Entry("a set", hookkv.OpSet, func(tx kv.Tx, key []byte) error {
+			return tx.Set(context.Background(), key, []byte("value"))
+		}),
+		Entry("a delete", hookkv.OpDelete, func(tx kv.Tx, key []byte) error {
+			return tx.Delete(context.Background(), key)
+		}),
+	)
+
 	Describe("Hold", func() {
 		It("Should hold the first commit until release, and pass later commits",
 			func(ctx SpecContext) {

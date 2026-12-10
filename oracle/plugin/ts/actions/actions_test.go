@@ -197,12 +197,11 @@ var _ = Describe("TS Actions Plugin", func() {
 							"export const actionZ: z.ZodType<Action> = z.discriminatedUnion(\"type\", [",
 							"z.literal(\"set_value\")",
 							"z.literal(\"increment\")",
-							"export const setValue = (payload: z.input<typeof setValuePayloadZ>): Action",
-							"export const increment = (payload: z.input<typeof incrementPayloadZ>): Action",
-							"setValue: zod.parse(setValuePayloadZ, payload, {",
-							`label: "counter set_value action payload",`,
-							"increment: zod.parse(incrementPayloadZ, payload, {",
-							`label: "counter increment action payload",`,
+							`const build = actions.createBuilder("counter", actionZ);`,
+							"export const setValue: (payload: z.input<typeof setValuePayloadZ>) => "+
+								`Action = /* @__PURE__ */ build("set_value", "setValue");`,
+							"export const increment: (payload: z.input<typeof incrementPayloadZ>) => "+
+								`Action = /* @__PURE__ */ build("increment", "increment");`,
 							"export type HandlerResult = actions.HandlerResult<Action>;",
 							"export type ReduceAllResult = actions.ReduceAllResult<Counter, Action>;",
 							"export interface Handlers {",
@@ -339,7 +338,7 @@ var _ = Describe("TS Actions Plugin", func() {
 				`
 					resp := MustGenerate(source, "lineplot", loader, p)
 					ExpectContent(resp, "actions.gen.ts").
-						ToContain(`label: "line plot rename action payload",`)
+						ToContain(`actions.createBuilder("line plot", actionZ);`)
 				},
 			)
 
@@ -359,7 +358,7 @@ var _ = Describe("TS Actions Plugin", func() {
 				`
 					resp := MustGenerate(source, "arc", loader, p)
 					ExpectContent(resp, "actions.gen.ts").
-						ToContain(`label: "Arc rename action payload",`)
+						ToContain(`actions.createBuilder("Arc", actionZ);`)
 				},
 			)
 
@@ -476,6 +475,27 @@ var _ = Describe("TS Actions Plugin", func() {
 			)
 
 			It(
+				"Should import Zod as a namespace",
+				func() {
+					source := `
+					@ts output "client/ts/src/board"
+
+					Board struct {
+						key uuid
+
+						action Rename {
+							name string
+						}
+					}
+				`
+					resp := MustGenerate(source, "board", loader, p)
+					ExpectContent(resp, "actions.gen.ts").
+						ToContain(`import * as z from "zod";`).
+						ToNotContain(`import {  } from "zod";`, `import { z } from "zod";`)
+				},
+			)
+
+			It(
 				"Should add zod imports for action field types in the same namespace",
 				func() {
 					source := `
@@ -526,7 +546,7 @@ var _ = Describe("TS Actions Plugin", func() {
 					resp := MustGenerate(source, "board", loader, p)
 					ExpectContent(resp, "actions.gen.ts").
 						ToContain(
-							`import { patch, zod } from "@synnaxlabs/x";`,
+							`import { patch } from "@synnaxlabs/x";`,
 							"/** Set replaces the value at a path. */\n"+
 								"export const setPayloadZ = patch.setZ;",
 							"export type SetPayload = patch.Set;",

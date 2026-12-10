@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// CacheGate validates that the sync cache is internally consistent with what is
+// cacheGate validates that the sync cache is internally consistent with what is
 // actually on disk.
 //
 // The sync cache stores two hashes per generated file: the raw plugin output and the

@@ -47,6 +47,14 @@ describe("isInputOrContentEditable", () => {
     expect(isInputOrContentEditable({ target })).toBe(true);
   });
 
+  it("should report an element inside a contenteditable element as text entry", () => {
+    const host = document.createElement("div");
+    host.setAttribute("contenteditable", "true");
+    const target = document.createElement("b");
+    host.appendChild(target);
+    expect(isInputOrContentEditable({ target })).toBe(true);
+  });
+
   it("should report a textbox role as text entry", () => {
     const target = document.createElement("div");
     target.role = "textbox";

@@ -126,11 +126,11 @@ PersistConfig struct extends StartConfig {
 }
 
 ReadConfig struct extends PersistConfig {
-    sample_rate telem.Rate = 10 {
+    sample_rate telem.Rate = 10Hz {
         @doc value   "is the per-channel hardware sample rate, in Hertz."
-        @validate gt 0
+        @validate gt 0Hz
     }
-    stream_rate telem.Rate = 5 {
+    stream_rate telem.Rate = 5Hz {
         @doc value "is the rate at which samples are streamed to Synnax, in Hertz."
     }
 
@@ -146,9 +146,9 @@ WriteConfig struct extends PersistConfig {
 }
 
 ScanConfig struct extends KeyedConfig {
-    rate     telem.Rate = 0.2 {
+    rate     telem.Rate = 0.2Hz {
         @doc value   "is the rate at which the scan runs, in Hertz."
-        @validate gt 0
+        @validate gt 0Hz
     }
     disabled bool = false {
         @doc value "is true when scanning is paused."

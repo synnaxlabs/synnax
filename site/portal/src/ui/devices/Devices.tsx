@@ -17,7 +17,7 @@ import type { ReactElement } from "react";
 import type { schema } from "@/server/db";
 import type { Machine } from "@/server/license/desktop";
 import { statusOf } from "@/server/license/status";
-import { LogOutDialog } from "@/ui/devices/LogOutDialog";
+import { LogoutDialog } from "@/ui/devices/LogoutDialog";
 import { type Clock, machineName } from "@/ui/format";
 import { Licenses } from "@/ui/licenses";
 import { DOWNLOAD_URL } from "@/ui/links";
@@ -34,10 +34,13 @@ export interface DevicesProps {
 const COLUMNS = "minmax(0, 2fr) 14rem 16rem 16rem 18rem";
 
 /** validity says how much longer a machine keeps working. */
-const validity = (lic: schema.License, now: Date, clock: Clock): string =>
-  statusOf(lic, now) === "expired"
-    ? `Expired ${clock.date(lic.expiresAt)}. Open the app on that machine to renew.`
-    : `Valid until ${clock.date(lic.expiresAt)}`;
+const validity = (lic: schema.License, now: Date, clock: Clock): string => {
+  const status = statusOf(lic, now);
+  if (status === "revoked") return `Revoked ${clock.date(lic.revokedAt)}`;
+  if (status === "expired")
+    return `Expired ${clock.date(lic.expiresAt)}. Open the app on that machine to renew.`;
+  return `Valid until ${clock.date(lic.expiresAt)}`;
+};
 
 /** Devices lists the machines a personal user logged in from Synnax Desktop. */
 export const Devices = ({ machines, now }: DevicesProps): ReactElement => {
@@ -89,7 +92,7 @@ export const Devices = ({ machines, now }: DevicesProps): ReactElement => {
                     </Dialog.Trigger>
                   }
                 />
-                <LogOutDialog activation={a} />
+                <LogoutDialog activation={a} />
               </Flex.Box>
             </Row>
           ))}

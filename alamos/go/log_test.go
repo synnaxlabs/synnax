@@ -164,8 +164,11 @@ var _ = Describe("Log", func() {
 			encoder zapcore.Encoder
 			buffer  *bytes.Buffer
 			writer  zapcore.WriteSyncer
-			codec   = errors.NewCodec(validate.ErrorProvider())
+			codec   *errors.Codec
 		)
+		BeforeEach(func() {
+			codec = errors.NewCodec(validate.ErrorProvider())
+		})
 
 		BeforeEach(func() {
 			encoder = zapcore.NewJSONEncoder(zap.NewDevelopmentEncoderConfig())

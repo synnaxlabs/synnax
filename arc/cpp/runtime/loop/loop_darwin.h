@@ -89,7 +89,6 @@ public:
         }
         if (this->kqueue_fd != -1) return x::errors::NIL;
 
-        // Create kqueue for event multiplexing
         this->kqueue_fd = kqueue();
         if (this->kqueue_fd == -1)
             return this->fail_start(

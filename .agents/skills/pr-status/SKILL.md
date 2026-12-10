@@ -6,7 +6,8 @@ description:
   queued, merged, or drafts, or asks if a stack is backmerged. Gives each PR's link,
   state (open, draft, auto-merge, queued, merged, or closed), a one-sentence
   description, CI, Sedosaur and human review, and merge conflicts, in categories, with
-  stack order and backmerge health.
+  stack order and backmerge health. Also gives the PRs and code volume parts of a
+  progress update; use it, not a standup skill, for that update.
 ---
 
 # PR status
@@ -14,11 +15,16 @@ description:
 Report the live state of the PRs this session owns. This skill only reads. It never
 merges, pushes, backmerges, comments, or requests a review.
 
+<!-- R-97ea55 ruled Q2149 -->
+
 ## Step 1: Find the PRs
 
 The list is every PR this session opened, pushed to, or was told to own. Get it from the
 conversation. PR numbers in the arguments join the list. If the list is empty, say so
-and stop. Never fall back to all of the user's open PRs.
+and stop. Never fall back to all of the user's open PRs. A coordinator's list is every
+PR of its program, the workers' PRs included.
+
+<!-- R-668aae inherited -->
 
 ## Step 2: Read the live state
 
@@ -64,6 +70,8 @@ done
 
 GitHub computes `mergeable` on request, so the first read can return `UNKNOWN`. Read the
 PR again before you report it as unknown.
+
+<!-- R-f92621 ruled Q2149 -->
 
 ## Step 3: Work out each field
 
@@ -122,6 +130,11 @@ git merge-tree --write-tree --name-only "origin/$base" "origin/$head"
 
 An exit code of 1 confirms the conflict.
 
+**Waits on.** What the PR waits on now, in a few words: CI, Sedosaur, open threads, a
+parent PR, a restack, the queue, a conflict, or the user. For a merged PR, nothing.
+
+<!-- R-0f5f81 inherited -->
+
 ## Step 4: Check each stack
 
 A PR is in a stack if `stack` is set (a native stack) or its base is not `main` or a
@@ -143,13 +156,16 @@ the bottom up:
 gh api "repos/synnaxlabs/synnax/compare/$lower...$upper" --jq .behind_by
 ```
 
-Zero means the upper branch contains the lower one. Any other number means that it needs
-a backmerge. For the lowest open PR, if the PR below it merged, set `$lower` to that
-PR's `mergeCommit`, because the branch can be gone. A base chain PR whose base PR merged
-also needs a retarget to `main`.
+Zero means the upper branch contains the lower one. Any other number means that it is
+behind: report the count as information. The pair is broken, and needs a restack by the
+stack's owner, only if it conflicts. For the lowest open PR, if the PR below it merged,
+set `$lower` to that PR's `mergeCommit`, because the branch can be gone. A base chain PR
+whose base PR merged also needs a retarget to `main`.
 
 Also get how far the lowest open PR is behind `main`. Report that count as information.
 It is only a problem if the PR conflicts.
+
+<!-- R-ae1ebe ruled Q2149 -->
 
 ## Step 5: Report
 
@@ -162,21 +178,64 @@ that starts with a verb, in 12 words or less. Do not copy the title.
 ```markdown
 **Driver**
 
-| PR                         | State          | What                                           | CI         | Review                          | Conflicts |
-| -------------------------- | -------------- | ---------------------------------------------- | ---------- | ------------------------------- | --------- |
-| [#4167](https://github...) | 🟡 Queued at 2 | Refuses a second LabJack stream on one device. | ✅ Passing | ✅ Sedosaur 5/5                 | ✅ None   |
-| [#4166](https://github...) | 🟢 Open        | Exits the Driver with the Core on Windows.     | ⏳ Running | ⏳ Sedosaur 4/5, 2 open threads | ✅ None   |
+| PR                         | State          | What                                           | CI         | Review                          | Conflicts | Waits on              |
+| -------------------------- | -------------- | ---------------------------------------------- | ---------- | ------------------------------- | --------- | --------------------- |
+| [#4167](https://github...) | 🟡 Queued at 2 | Refuses a second LabJack stream on one device. | ✅ Passing | ✅ Sedosaur 5/5                 | ✅ None   | The queue             |
+| [#4166](https://github...) | 🟢 Open        | Exits the Driver with the Core on Windows.     | ⏳ Running | ⏳ Sedosaur 4/5, 2 open threads | ✅ None   | CI, Sedosaur, threads |
 
 **NI ports stack**, bottom to top
 
-❌ #4124 is 1 commit behind #4122. #4122 is 54 commits behind `main`.
+❌ #4124 conflicts with #4122. #4122 is 54 commits behind `main`.
 
-| PR  | State | What | CI  | Review | Conflicts |
-| --- | ----- | ---- | --- | ------ | --------- |
+| PR  | State | What | CI  | Review | Conflicts | Waits on |
+| --- | ----- | ---- | --- | ------ | --------- | -------- |
 ```
 
-The line above a stack's table starts with ✅ `Backmerged.` or lists each broken pair
-with ❌. Put merged or closed PRs in one line at the end, with their state icon:
-`🟣 Merged: #4105, #4106. 🔴 Closed: #4110.`
+The line above a stack's table starts with ✅ `No conflicts.` or lists each broken pair
+with ❌. Counts of commits behind are information. Put merged or closed PRs in one line
+at the end, with their state icon: `🟣 Merged: #4105, #4106. 🔴 Closed: #4110.`
 
-Stop after the board. No summary and no next steps.
+Stop after the board, unless the board is part of a progress update. No summary and no
+next steps.
+
+<!-- R-afa988 ruled Q2149 -->
+
+## Step 6: Count the code (for a progress update)
+
+For each PR, open or merged, count the lines it changes (additions plus deletions) in
+three groups. The PR files API still works after the head branch is deleted. Generated:
+the files `.gitattributes` marks `linguist-generated`, and lock files (`go.sum`,
+`pnpm-lock.yaml`, `package-lock.json`, `*.lock`). Tests: `_test.go`, `_test.cpp`,
+`_test.h`, `.spec.ts`, `.spec.tsx`, `test_*.py`, and every file under
+`integration/tests/`.
+
+```bash
+pr_lines() { # lines changed per file of PR $1
+  gh api --paginate "repos/synnaxlabs/synnax/pulls/$1/files?per_page=100" \
+    --jq '.[] | "\(.additions + .deletions)\t\(.filename)"'
+}
+diff_lines() { # lines changed per file of a git diff; arguments go to git diff
+  git diff --numstat --no-renames "$@" | awk -F'\t' '$1 != "-" {print $1 + $2 "\t" $3}'
+}
+classify() { # reads "count<TAB>file" lines; prints a total per group
+  locks='(^|/)(go\.sum|pnpm-lock\.yaml|package-lock\.json|[^/]*\.lock)$'
+  tests='_test\.(go|cpp|h)$|\.spec\.tsx?$|(^|/)test_[^/]*\.py$|^integration/tests/'
+  while IFS=$'\t' read -r count file; do
+    if git check-attr linguist-generated -- "$file" | grep -q ': set$' \
+      || printf '%s\n' "$file" | grep -qE "$locks"; then
+      echo "generated $count"
+    elif printf '%s\n' "$file" | grep -qE "$tests"; then
+      echo "test $count"
+    else
+      echo "hand $count"
+    fi
+  done | awk '{s[$1] += $2} END {for (k in s) print k, s[k]}'
+}
+```
+
+Use `pr_lines <number> | classify` for each PR. For prototype work, use
+`diff_lines origin/main...<branch> | classify` for each demo or experiment branch, and
+`diff_lines HEAD | classify` for uncommitted work (`git add -N` a new file first).
+Report hand-written lines in three totals: merged, in open PRs headed to `main`, and
+prototype. Give generated and test lines apart. The loop variable is `file`, not `path`:
+in zsh, `path` is tied to `$PATH`.

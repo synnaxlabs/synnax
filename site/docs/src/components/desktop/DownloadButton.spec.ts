@@ -16,20 +16,8 @@ import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
 
 import DownloadButton from "@/components/desktop/DownloadButton.astro";
+import { elements, text } from "@/testutil/hast";
 import { type Release, Releases } from "@/util/releases";
-
-const elements = (node: Root | Element): Element[] =>
-  node.children.flatMap((child) =>
-    child.type === "element" ? [child, ...elements(child)] : [],
-  );
-
-const text = (node: Element): string =>
-  node.children
-    .map((child) =>
-      child.type === "text" ? child.value : child.type === "element" ? text(child) : "",
-    )
-    .join("")
-    .trim();
 
 const RELEASES: Release[] = [
   {

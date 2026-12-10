@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type record, scheduler, sleep, TimeSpan } from "@synnaxlabs/x";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   AccessDeniedError,
@@ -37,7 +37,8 @@ type Q = { k: string };
 const qA: Q = { k: "a" };
 const qB: Q = { k: "b" };
 
-const newTable = () => new query.Table<string, Rec>({ onError: () => {} });
+const newTable = () =>
+  new query.Table<string, Rec>({ name: "documents", onError: () => {} });
 
 /** Rule-1 space: the query addresses one record by key; answers compose to
  *  that record's value. */
@@ -1193,6 +1194,161 @@ describe("Answers", () => {
       expect(expectDeleted(handler.mock.lastCall?.[0]).corpse).toEqual(6);
     });
 
+    it("empties a one-record answer when a refetch finds nothing", async () => {
+      const table = newTable();
+      const foreign = newTable();
+      let found = true;
+      const fetch = vi.fn(async () => {
+        if (!found) throw new NotFoundError("thing not found");
+        table.ingest("a", rec("a", 6));
+        return ["a"];
+      });
+      const answers = new space.Space<Q, number, string, Rec>({
+        name: "thing",
+        table,
+        fetch,
+        compose: (records) => records[0].value,
+        single: true,
+        triggers: [query.trigger(foreign, () => "refetch")],
+      });
+      const handler = vi.fn();
+      answers.onChange(qA, handler);
+      await answers.retrieve(qA);
+      found = false;
+      foreign.set("f", rec("f", 1));
+      await expect.poll(() => answers.getCached(qA)).toBeUndefined();
+      const [result, error] = handler.mock.lastCall ?? [];
+      expect(result).toBeUndefined();
+      expect(NotFoundError.matches(error)).toBe(true);
+      await expect(answers.retrieve(qA)).rejects.toThrow(NotFoundError);
+    });
+
+    // The Core answers NotFound for a record that an optimistic create has written to
+    // the table but not yet committed, so the entry must stay.
+    it("keeps the table entry of a keyed answer when a refetch finds nothing", async () => {
+      const table = newTable();
+      const foreign = newTable();
+      const fetch = vi.fn(async (): Promise<string[]> => {
+        throw new NotFoundError("thing not found");
+      });
+      const answers = new space.Space<Q, number, string, Rec>({
+        name: "thing",
+        table,
+        fetch,
+        compose: (records) => records[0].value,
+        keyOf: (q) => q.k,
+        single: true,
+        triggers: [query.trigger(foreign, () => "refetch")],
+      });
+      table.set("a", rec("a", 6));
+      answers.onChange(qA, vi.fn());
+      foreign.set("f", rec("f", 1));
+      await expect.poll(() => fetch.mock.calls.length).toBeGreaterThan(0);
+      await sleep.sleep(TimeSpan.milliseconds(10));
+      expect(table.status("a")).toEqual("present");
+      expect(answers.getCached(qA)).toEqual(6);
+    });
+
+    it("keeps a deleted one-record answer when a refetch finds nothing", async () => {
+      const table = newTable();
+      const foreign = newTable();
+      let found = true;
+      const fetch = vi.fn(async () => {
+        if (!found) throw new NotFoundError("thing not found");
+        table.set("a", rec("a", 6));
+        return ["a"];
+      });
+      const answers = new space.Space<Q, number, string, Rec>({
+        name: "thing",
+        table,
+        fetch,
+        compose: (records) => records[0].value,
+        matches: (r) => r.value < 100,
+        single: true,
+        triggers: [query.trigger(foreign, () => "refetch")],
+      });
+      const handler = vi.fn();
+      answers.onChange(qA, handler);
+      await answers.retrieve(qA);
+      table.delete("a");
+      expect(expectDeleted(handler.mock.lastCall?.[0]).corpse).toEqual(6);
+      const notified = handler.mock.calls.length;
+      found = false;
+      foreign.set("f", rec("f", 1));
+      await expect.poll(() => fetch.mock.calls.length).toBe(2);
+      await expect(fetch.mock.results[1].value).rejects.toThrow(NotFoundError);
+      await sleep.sleep(TimeSpan.milliseconds(10));
+      expect(handler).toHaveBeenCalledTimes(notified);
+      expect(expectDeleted(answers.getCached(qA)).corpse).toEqual(6);
+    });
+
+    it("refetches when a change races a refetch that finds nothing", async () => {
+      const table = newTable();
+      const foreign = newTable();
+      const { promise: gate, resolve } = Promise.withResolvers<void>();
+      const fetch = vi.fn(async () => {
+        table.ingest("a", rec("a", 7));
+        return ["a"];
+      });
+      fetch.mockImplementationOnce(async () => {
+        table.ingest("a", rec("a", 6));
+        return ["a"];
+      });
+      fetch.mockImplementationOnce(async () => {
+        await gate;
+        throw new NotFoundError("thing not found");
+      });
+      const answers = new space.Space<Q, number, string, Rec>({
+        name: "thing",
+        table,
+        fetch,
+        compose: (records) => records[0].value,
+        matches: (r) => r.value < 100,
+        single: true,
+        triggers: [query.trigger(foreign, () => "refetch")],
+      });
+      answers.onChange(qA, vi.fn());
+      await answers.retrieve(qA);
+      foreign.set("f", rec("f", 1));
+      await expect.poll(() => fetch.mock.calls.length).toBe(2);
+      table.set("a", rec("a", 7));
+      resolve();
+      await expect.poll(() => fetch.mock.calls.length).toBe(3);
+      await expect.poll(() => answers.getCached(qA)).toEqual(7);
+    });
+
+    it("answers deleted when the record is deleted while a refetch is in flight", async () => {
+      const table = newTable();
+      const foreign = newTable();
+      let gate = Promise.resolve();
+      const fetch = vi.fn(async () => {
+        await gate;
+        table.ingest("a", rec("a", 6));
+        return ["a"];
+      });
+      const answers = new space.Space<Q, number, string, Rec>({
+        name: "thing",
+        table,
+        fetch,
+        compose: (records) => records[0].value,
+        keyOf: (q) => q.k,
+        single: true,
+        triggers: [query.trigger(foreign, () => "refetch")],
+      });
+      const handler = vi.fn();
+      answers.onChange(qA, handler);
+      await answers.retrieve(qA);
+      const { promise, resolve } = Promise.withResolvers<void>();
+      gate = promise;
+      foreign.set("f", rec("f", 1));
+      await expect.poll(() => fetch.mock.calls.length).toBe(2);
+      table.delete("a");
+      resolve();
+      await fetch.mock.results[1].value;
+      expect(expectDeleted(answers.getCached(qA)).corpse).toEqual(6);
+      expect(expectDeleted(handler.mock.lastCall?.[0]).corpse).toEqual(6);
+    });
+
     it("revives a deleted answer when a new record matches", async () => {
       const table = newTable();
       const fetch = vi.fn(async () => {
@@ -2251,6 +2407,91 @@ describe("Answers", () => {
       const table = newTable();
       table.set([rec("a", 1), rec("b", 2), rec("c", 3)]);
       const fetch = vi.fn(async () => ["a"]);
+      let bump!: (epoch: number) => void;
+      const answers = searchSpace(table, fetch, {
+        onEpoch: (callback) => ((bump = callback), () => {}),
+      });
+      answers.onChange({ searchTerm: "x" }, vi.fn());
+      await answers.retrieve({ searchTerm: "x" });
+      const older = Promise.withResolvers<string[]>();
+      const newer = Promise.withResolvers<string[]>();
+      fetch
+        .mockImplementationOnce(async () => await older.promise)
+        .mockImplementationOnce(async () => await newer.promise);
+      table.set("z", rec("z", 9));
+      await expect.poll(() => fetch.mock.calls.length).toBe(2);
+      bump(2);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      older.resolve(["b"]);
+      await scheduler.nextTask();
+      expect(answers.getCached({ searchTerm: "x" })).toEqual([rec("a", 1)]);
+      newer.resolve(["c"]);
+      await expect
+        .poll(() => answers.getCached({ searchTerm: "x" }))
+        .toEqual([rec("c", 3)]);
+    });
+
+    it("refetches once more after a failed refetch that a change raced", async () => {
+      const table = newTable();
+      table.set([rec("a", 1)]);
+      const fetch = vi.fn(async (): Promise<string[]> => {
+        throw new Error("unavailable");
+      });
+      const answers = searchSpace(table, fetch);
+      answers.onChange({ searchTerm: "x" }, vi.fn());
+      await expect(answers.retrieve({ searchTerm: "x" })).rejects.toThrow(
+        "unavailable",
+      );
+      const failed = Promise.withResolvers<string[]>();
+      fetch
+        .mockImplementationOnce(async () => await failed.promise)
+        .mockImplementationOnce(async () => ["a"]);
+      table.set("z", rec("z", 9));
+      await expect.poll(() => fetch.mock.calls.length).toBe(2);
+      table.set("z", rec("z", 10));
+      failed.reject(new Error("unavailable"));
+      await expect
+        .poll(() => answers.getCached({ searchTerm: "x" }))
+        .toEqual([rec("a", 1)]);
+      expect(fetch).toHaveBeenCalledTimes(3);
+    });
+
+    it("refetches after a read supersedes a refetch in flight", async () => {
+      const table = newTable();
+      table.set([rec("a", 1), rec("b", 2)]);
+      const fetch = vi.fn(async () => ["a"]);
+      const answers = searchSpace(table, fetch);
+      answers.onChange({ searchTerm: "x" }, vi.fn());
+      await answers.retrieve({ searchTerm: "x" });
+      // A failed refetch marks the answer stale, so the next read fetches.
+      fetch.mockImplementationOnce(async () => {
+        throw new Error("unavailable");
+      });
+      table.set("z", rec("z", 9));
+      await expect.poll(() => fetch.mock.calls.length).toBe(2);
+      const inFlight = Promise.withResolvers<string[]>();
+      const read = Promise.withResolvers<string[]>();
+      fetch
+        .mockImplementationOnce(async () => await inFlight.promise)
+        .mockImplementationOnce(async () => await read.promise)
+        .mockImplementationOnce(async () => ["b"]);
+      table.set("z", rec("z", 10));
+      await expect.poll(() => fetch.mock.calls.length).toBe(3);
+      const reading = answers.retrieve({ searchTerm: "x" });
+      expect(fetch).toHaveBeenCalledTimes(4);
+      table.set("z", rec("z", 11));
+      read.resolve(["a"]);
+      expect(await reading).toEqual([rec("a", 1)]);
+      inFlight.resolve(["a"]);
+      await expect
+        .poll(() => answers.getCached({ searchTerm: "x" }))
+        .toEqual([rec("b", 2)]);
+    });
+
+    it("refetches once more after a refetch that a change raced", async () => {
+      const table = newTable();
+      table.set([rec("a", 1), rec("b", 2), rec("c", 3)]);
+      const fetch = vi.fn(async () => ["a"]);
       const answers = searchSpace(table, fetch);
       answers.onChange({ searchTerm: "x" }, vi.fn());
       await answers.retrieve({ searchTerm: "x" });
@@ -2262,10 +2503,14 @@ describe("Answers", () => {
       table.set("z", rec("z", 9));
       await expect.poll(() => fetch.mock.calls.length).toBe(2);
       table.set("z", rec("z", 10));
-      await expect.poll(() => fetch.mock.calls.length).toBe(3);
+      // Past the refetch debounce: a second refetch in flight would have started.
+      await sleep.sleep(TimeSpan.milliseconds(150));
+      expect(fetch).toHaveBeenCalledTimes(2);
       older.resolve(["b"]);
-      await scheduler.nextTask();
-      expect(answers.getCached({ searchTerm: "x" })).toEqual([rec("a", 1)]);
+      await expect
+        .poll(() => answers.getCached({ searchTerm: "x" }))
+        .toEqual([rec("b", 2)]);
+      await expect.poll(() => fetch.mock.calls.length).toBe(3);
       newer.resolve(["c"]);
       await expect
         .poll(() => answers.getCached({ searchTerm: "x" }))
@@ -2469,6 +2714,56 @@ describe("Answers", () => {
       await sleep.sleep(TimeSpan.milliseconds(30));
       expect(fetch).toHaveBeenCalledTimes(2);
     });
+
+    it("refetches within one debounce of a change while changes keep coming", async () => {
+      const table = newTable();
+      table.set("a", rec("a", 1));
+      let members = ["a"];
+      const fetch = vi.fn(async () => [...members]);
+      const answers = searchSpace(table, fetch);
+      answers.onChange({ searchTerm: "x" }, vi.fn());
+      await answers.retrieve({ searchTerm: "x" });
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const debounces = 5;
+      const gap = space.DEFAULT_DEBOUNCE.milliseconds / 2;
+      for (let i = 0; i < debounces * 2; i++) {
+        members = [`z${i}`];
+        table.set(`z${i}`, rec(`z${i}`, i));
+        await vi.advanceTimersByTimeAsync(gap);
+      }
+      expect(fetch).toHaveBeenCalledTimes(1 + debounces);
+      const last = debounces * 2 - 1;
+      expect(answers.getCached({ searchTerm: "x" })).toEqual([rec(`z${last}`, last)]);
+    });
+
+    it("publishes a refetch slower than the gap between changes", async () => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const table = newTable();
+      let members: string[] = [];
+      const fetch = vi.fn(async () => {
+        const snapshot = [...members];
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        return snapshot;
+      });
+      const answers = searchSpace(table, fetch);
+      answers.onChange({ searchTerm: "x" }, vi.fn());
+      const first = answers.retrieve({ searchTerm: "x" });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(await first).toEqual([]);
+      members = ["a"];
+      for (let i = 0; i < 20; i++) {
+        table.set(`z${i}`, rec(`z${i}`, i));
+        if (i === 0) table.set("a", rec("a", 1));
+        await vi.advanceTimersByTimeAsync(space.DEFAULT_DEBOUNCE.milliseconds / 2);
+      }
+      expect(answers.getCached({ searchTerm: "x" })).toEqual([rec("a", 1)]);
+    });
   });
 
   describe("watches", () => {
@@ -2477,8 +2772,14 @@ describe("Answers", () => {
     }
 
     it("notifies a server-computed answer of a content-only change without a fetch", async () => {
-      const primary = new query.Table<string, Rec>({ onError: () => {} });
-      const foreign = new query.Table<string, Rel>({ onError: () => {} });
+      const primary = new query.Table<string, Rec>({
+        name: "documents",
+        onError: () => {},
+      });
+      const foreign = new query.Table<string, Rel>({
+        name: "documents",
+        onError: () => {},
+      });
       primary.set("a", rec("a", 1));
       const fetch = vi.fn(async () => ["a"]);
       const answers = new space.Space<{ tag: string }, Rec[], string, Rec>({
@@ -2502,10 +2803,14 @@ describe("Answers", () => {
 
     it("rechecks and backfills keys surfaced by a foreign-table projection", async () => {
       const primary = new query.Table<string, Rec>({
+        name: "documents",
         onError: () => {},
         fetch: async (keys) => keys.map((k) => rec(k, 10)),
       });
-      const foreign = new query.Table<string, Rel>({ onError: () => {} });
+      const foreign = new query.Table<string, Rel>({
+        name: "documents",
+        onError: () => {},
+      });
       foreign.set("a", { key: "a" });
       const answers = new space.Space<{ tag: string }, Rec[], string, Rec>({
         name: "things",
@@ -2558,13 +2863,17 @@ describe("Answers", () => {
       },
     ])("handles $failure during backfill", async ({ error, reports, records }) => {
       const primary = new query.Table<string, Rec>({
+        name: "documents",
         onError: () => {},
         fetch: async (keys) => {
           if (keys.includes("gone")) throw error;
           return keys.map((k) => rec(k, 10));
         },
       });
-      const foreign = new query.Table<string, Rel>({ onError: () => {} });
+      const foreign = new query.Table<string, Rel>({
+        name: "documents",
+        onError: () => {},
+      });
       const onError = vi.fn();
       const answers = new space.Space<{ tag: string }, Rec[], string, Rec>(
         {
@@ -2593,7 +2902,10 @@ describe("Answers", () => {
 
     it("schedules a wholesale refetch when a watch projects refetch", async () => {
       const table = newTable();
-      const foreign = new query.Table<string, Rel>({ onError: () => {} });
+      const foreign = new query.Table<string, Rel>({
+        name: "documents",
+        onError: () => {},
+      });
       const fetch = vi.fn(async () => {
         table.set("a", rec("a", 1));
         return ["a"];
@@ -2610,6 +2922,111 @@ describe("Answers", () => {
       await answers.retrieve(qA);
       foreign.set("x", { key: "x" });
       await expect.poll(() => fetch.mock.calls.length).toBe(2);
+    });
+  });
+
+  describe("close", () => {
+    const searchSpace = (
+      table: query.Table<string, Rec>,
+      fetch: (query: { searchTerm: string }) => Promise<string[]>,
+    ) =>
+      new space.Space<{ searchTerm: string }, Rec[], string, Rec>({
+        name: "things",
+        table,
+        fetch,
+        compose: (records) => records,
+        serverFields: ["searchTerm"],
+      });
+
+    it("notifies no subscriber of a first fetch that ends after a close", async () => {
+      const table = newTable();
+      table.set([rec("a", 1)]);
+      const inFlight = Promise.withResolvers<string[]>();
+      const answers = searchSpace(table, async () => await inFlight.promise);
+      const handler = vi.fn();
+      answers.onChange({ searchTerm: "x" }, handler);
+      const first = answers.retrieve({ searchTerm: "x" });
+      answers.close();
+      inFlight.resolve(["a"]);
+      expect(await first).toEqual([rec("a", 1)]);
+      await scheduler.nextTask();
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("notifies no subscriber of a refetch that ends after a close", async () => {
+      const table = newTable();
+      table.set([rec("a", 1), rec("b", 2)]);
+      const fetch = vi.fn(async () => ["a"]);
+      const answers = searchSpace(table, fetch);
+      const handler = vi.fn();
+      answers.onChange({ searchTerm: "x" }, handler);
+      await answers.retrieve({ searchTerm: "x" });
+      const inFlight = Promise.withResolvers<string[]>();
+      fetch.mockImplementationOnce(async () => await inFlight.promise);
+      table.set("z", rec("z", 9));
+      await expect.poll(() => fetch.mock.calls.length).toBe(2);
+      handler.mockClear();
+      answers.close();
+      inFlight.resolve(["b"]);
+      await scheduler.nextTask();
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("fetches nothing after a close for a change that a refetch in flight replays", async () => {
+      const table = newTable();
+      table.set([rec("a", 5)]);
+      const fetch = vi.fn(async () => ["a"]);
+      let bump!: (epoch: number) => void;
+      const answers = new space.Space<{ min: number }, Rec[], string, Rec>(
+        {
+          name: "things",
+          table,
+          fetch,
+          compose: (records) => records,
+          // A negative value is one that the client cannot decide.
+          matches: (r, q) => (r.value < 0 ? null : r.value >= q.min),
+        },
+        { onEpoch: (callback) => ((bump = callback), () => {}) },
+      );
+      answers.onChange({ min: 3 }, vi.fn());
+      await answers.retrieve({ min: 3 });
+      const inFlight = Promise.withResolvers<string[]>();
+      fetch.mockImplementationOnce(async () => await inFlight.promise);
+      bump(2);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      table.set("u", rec("u", -1));
+      answers.close();
+      inFlight.resolve(["a"]);
+      // Past the refetch debounce: a refetch that the replay asked for would have run.
+      await sleep.sleep(TimeSpan.milliseconds(150));
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("notifies no subscriber that joins after a close", async () => {
+      const table = newTable();
+      table.set([rec("a", 1)]);
+      const fetch = vi.fn(async () => ["a"]);
+      const answers = searchSpace(table, fetch);
+      answers.close();
+      const handler = vi.fn();
+      answers.onChange({ searchTerm: "x" }, handler);
+      expect(await answers.retrieve({ searchTerm: "x" })).toEqual([rec("a", 1)]);
+      table.set("a", rec("a", 2));
+      await sleep.sleep(TimeSpan.milliseconds(150));
+      expect(handler).not.toHaveBeenCalled();
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("sets no timer when a subscriber leaves after a close", () => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const answers = searchSpace(newTable(), async () => []);
+      const release = answers.onChange({ searchTerm: "x" }, vi.fn());
+      answers.close();
+      release();
+      expect(vi.getTimerCount()).toBe(0);
     });
   });
 
@@ -2700,7 +3117,8 @@ describe("referential stability", () => {
     name: string;
   }
   const doc = (key: string, name: string): Doc => ({ key, name });
-  const newDocTable = () => new query.Table<string, Doc>({ onError: () => {} });
+  const newDocTable = () =>
+    new query.Table<string, Doc>({ name: "documents", onError: () => {} });
   /** Identity-compose single space: the answer is the table entry itself. */
   const identitySpace = (
     table: query.Table<string, Doc>,
@@ -2770,7 +3188,10 @@ describe("referential stability", () => {
 
   it("recomposes a subscribed answer when a watched foreign table changes", async () => {
     const table = newDocTable();
-    const foreign = new query.Table<string, Doc>({ onError: () => {} });
+    const foreign = new query.Table<string, Doc>({
+      name: "documents",
+      onError: () => {},
+    });
     let suffix = "";
     const answers = new space.Space<Q, Doc, string, Doc>({
       name: "doc",

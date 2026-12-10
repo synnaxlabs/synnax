@@ -21,6 +21,7 @@ import (
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -404,6 +405,12 @@ var _ = Describe("TextRename", func() {
 		rename := MustSucceed(v1.TextRename(db, named(map[v1.Key]string{3: "pt"})))
 		_, ok := rename.Rename("Rigs")
 		Expect(ok).To(BeFalse())
+	})
+
+	It("Should find no channel by key", func(ctx SpecContext) {
+		stage(ctx, v1.StagedRename{ID: id(3), From: "pt"})
+		rename := MustSucceed(v1.TextRename(db, named(map[v1.Key]string{3: "pt_2"})))
+		Expect(rename.ResolveKey(ctx, 3)).Error().To(MatchError(query.ErrNotFound))
 	})
 
 	It("Should return no rename when the upgrade staged none", func() {

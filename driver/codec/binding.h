@@ -13,7 +13,7 @@
 
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 
 namespace driver::codec {
 /// @brief Binding names a field of a message and the data type of the channel it feeds.

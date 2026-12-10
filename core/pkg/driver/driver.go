@@ -49,22 +49,22 @@ import (
 	"go.uber.org/zap"
 )
 
-// trustAnchorFileName is the file in the Driver's working directory that holds the
+// trustAnchorFilename is the file in the Driver's working directory that holds the
 // certificates it verifies the Core against.
-const trustAnchorFileName = "trust-anchors.pem"
+const trustAnchorFilename = "trust-anchors.pem"
 
 // grpcRootsEnv is the gRPC environment variable that replaces the system trust store
 // with a PEM file.
 const grpcRootsEnv = "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH"
 
-// stateFileName is the file in the Driver's working directory that holds its persisted
+// stateFilename is the file in the Driver's working directory that holds its persisted
 // state. Without it, the Driver uses a machine-wide directory that the Core's user may
 // not be able to write and that other Drivers on the host share.
-const stateFileName = "state.json"
+const stateFilename = "state.json"
 
-const configFileName = "config.json"
+const configFilename = "config.json"
 
-const keyFileName = "embedded-driver-key"
+const keyFilename = "embedded-driver-key"
 
 const apiKeyName = "Embedded Driver"
 
@@ -187,6 +187,7 @@ var (
 	// AllIntegrations are the integrations that the embedded Driver runs by default.
 	AllIntegrations = []string{
 		"arc",
+		"can",
 		"ethercat",
 		"file",
 		"http",
@@ -194,6 +195,9 @@ var (
 		"modbus",
 		"ni",
 		"opc",
+		"serial",
+		"tcp",
+		"udp",
 	}
 )
 
@@ -540,11 +544,17 @@ func (d *Driver) runOnce(
 	if err != nil {
 		return restart.Stop, err
 	}
+	launchedAt := time.Now()
 	stdoutPipe, stderrPipe, err := startCmd(cmd)
 	if err != nil {
 		return restart.Stop, err
 	}
 	startedAt := time.Now()
+	d.cfg.L.Info(
+		"started Driver process",
+		zap.Int("pid", cmd.Process.Pid),
+		zap.Duration("duration", startedAt.Sub(launchedAt)),
+	)
 
 	internalSCtx, cancel := signal.Isolated(
 		signal.WithInstrumentation(d.cfg.Instrumentation),
@@ -554,7 +564,7 @@ func (d *Driver) runOnce(
 	// Wait closes the pipes, so it runs only after both readers reach EOF, or a
 	// loader error written just before the exit can be lost. Cancel and the kill
 	// after WaitDelay do not depend on Wait.
-	out := d.pipeOutput(internalSCtx, stdoutPipe, stderrPipe, startedOnce)
+	out := d.pipeOutput(internalSCtx, stdoutPipe, stderrPipe, startedOnce, startedAt)
 	exited := make(chan struct{})
 	restarted := d.watchRestart(internalSCtx, stopRun, exited)
 	internalSCtx.Go(func(context.Context) error {
@@ -580,7 +590,7 @@ func (d *Driver) removeFiles(files []string) {
 	for _, f := range slices.Backward(files) {
 		if err := os.Remove(f); err != nil {
 			d.cfg.L.Error(
-				"failed to remove driver file",
+				"failed to remove Driver file",
 				zap.String("path", f),
 				zap.Error(err),
 			)
@@ -618,8 +628,18 @@ func (d *Driver) pipeOutput(
 	sCtx signal.Context,
 	stdout, stderr io.ReadCloser,
 	startedOnce *sync.Once,
+	startedAt time.Time,
 ) *output {
 	out := &output{}
+	var firstOutput sync.Once
+	onRead := func() {
+		firstOutput.Do(func() {
+			d.cfg.L.Info(
+				"Driver wrote its first output",
+				zap.Duration("since_start", time.Since(startedAt)),
+			)
+		})
+	}
 	onLoaded := func(crash bool) {
 		if crash {
 			out.crashed.Store(true)
@@ -629,7 +649,13 @@ func (d *Driver) pipeOutput(
 	}
 	pipe := func(key string, r io.ReadCloser, lastErr *string) {
 		sCtx.Go(func(context.Context) error {
-			*lastErr = log.PipeToLogger(r, d.cfg.L, d.started, startedOnce, onLoaded)
+			*lastErr = log.PipeToLogger(
+				readNotifier{ReadCloser: r, onRead: onRead},
+				d.cfg.L,
+				d.started,
+				startedOnce,
+				onLoaded,
+			)
 			out.reads.Done()
 			return nil
 		},
@@ -643,6 +669,21 @@ func (d *Driver) pipeOutput(
 	pipe("stdout_pipe", stdout, &out.stdoutErr)
 	pipe("stderr_pipe", stderr, &out.stderrErr)
 	return out
+}
+
+// readNotifier calls onRead after each read that returns data. It sees output
+// that PipeToLogger does not count as loaded, such as a loader message on stderr.
+type readNotifier struct {
+	io.ReadCloser
+	onRead func()
+}
+
+func (r readNotifier) Read(p []byte) (int, error) {
+	n, err := r.ReadCloser.Read(p)
+	if n > 0 {
+		r.onRead()
+	}
+	return n, err
 }
 
 // watchRestart calls stopRun in a goroutine of sCtx when a restart request arrives
@@ -784,7 +825,7 @@ func writeFileAtomic(path string, data []byte) error {
 
 func (d *Driver) workDir() string { return filepath.Join(d.cfg.ParentDirname, "driver") }
 
-func (d *Driver) keyPath() string { return filepath.Join(d.cfg.KeyDirname, keyFileName) }
+func (d *Driver) keyPath() string { return filepath.Join(d.cfg.KeyDirname, keyFilename) }
 
 // Close stops the Driver and waits for it to exit. It cancels the supervisor context,
 // which asks the subprocess to stop gracefully and escalates to a kill after
@@ -818,7 +859,7 @@ func (d *Driver) setupCmd(
 	}
 	var trustAnchorFile string
 	if len(d.cfg.TrustAnchorsPEM) > 0 && !*d.cfg.Insecure {
-		trustAnchorFile = filepath.Join(workDir, trustAnchorFileName)
+		trustAnchorFile = filepath.Join(workDir, trustAnchorFilename)
 		if err := os.WriteFile(
 			trustAnchorFile,
 			d.cfg.TrustAnchorsPEM,
@@ -832,7 +873,7 @@ func (d *Driver) setupCmd(
 	if err != nil {
 		return nil, tempFiles, err
 	}
-	cfgFile := filepath.Join(workDir, configFileName)
+	cfgFile := filepath.Join(workDir, configFilename)
 	if err = os.WriteFile(cfgFile, b, xfs.UserRW); err != nil {
 		return nil, tempFiles, err
 	}
@@ -848,7 +889,7 @@ func (d *Driver) setupCmd(
 	flags = append(
 		flags,
 		"--config", cfgFile,
-		"--state-file", filepath.Join(workDir, stateFileName),
+		"--state-file", filepath.Join(workDir, stateFilename),
 	)
 	cmd := exec.CommandContext(ctx, binary, flags...)
 	if trustAnchorFile != "" {
@@ -887,17 +928,28 @@ func (d *Driver) extractBinary() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	begin := time.Now()
 	sum := sha256.Sum256(data)
 	name := binaryPrefix + hex.EncodeToString(sum[:])[:binaryHashLen] +
 		filepath.Ext(driverName)
+	reused := true
 	if _, err = binFS.Stat(name); errors.Is(err, fs.ErrNotExist) {
+		reused = false
 		err = writeBinary(binFS, name, data)
 	}
 	if err != nil {
 		return "", err
 	}
+	path := filepath.Join(d.cfg.BinaryDirname, name)
+	d.cfg.L.Info(
+		"extracted Driver binary",
+		zap.String("path", path),
+		zap.Int("size", len(data)),
+		zap.Bool("reused", reused),
+		zap.Duration("duration", time.Since(begin)),
+	)
 	d.removeOldBinaries(binFS, name)
-	return filepath.Join(d.cfg.BinaryDirname, name), nil
+	return path, nil
 }
 
 // writeBinary writes data to name through a uniquely named temp file, so concurrent

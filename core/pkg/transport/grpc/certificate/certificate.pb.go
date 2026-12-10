@@ -34,18 +34,18 @@ const (
 )
 
 type Input struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Key             string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	Name            string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Source          string                 `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
-	Pem             string                 `protobuf:"bytes,4,opt,name=pem,proto3" json:"pem,omitempty"`
-	PrivateKeyPem   string                 `protobuf:"bytes,5,opt,name=private_key_pem,json=privateKeyPem,proto3" json:"private_key_pem,omitempty"`
-	CertificatePath string                 `protobuf:"bytes,6,opt,name=certificate_path,json=certificatePath,proto3" json:"certificate_path,omitempty"`
-	PrivateKeyFile  *string                `protobuf:"bytes,7,opt,name=private_key_file,json=privateKeyFile,proto3,oneof" json:"private_key_file,omitempty"`
-	Details         *pb.Details            `protobuf:"bytes,8,opt,name=details,proto3,oneof" json:"details,omitempty"`
-	Rack            uint32                 `protobuf:"varint,9,opt,name=rack,proto3" json:"rack,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Key            string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Name           string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Source         string                 `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
+	Pem            string                 `protobuf:"bytes,4,opt,name=pem,proto3" json:"pem,omitempty"`
+	PrivateKeyPem  string                 `protobuf:"bytes,5,opt,name=private_key_pem,json=privateKeyPem,proto3" json:"private_key_pem,omitempty"`
+	Path           string                 `protobuf:"bytes,6,opt,name=path,proto3" json:"path,omitempty"`
+	PrivateKeyFile *string                `protobuf:"bytes,7,opt,name=private_key_file,json=privateKeyFile,proto3,oneof" json:"private_key_file,omitempty"`
+	Details        *pb.Details            `protobuf:"bytes,8,opt,name=details,proto3,oneof" json:"details,omitempty"`
+	Rack           uint32                 `protobuf:"varint,9,opt,name=rack,proto3" json:"rack,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Input) Reset() {
@@ -113,9 +113,9 @@ func (x *Input) GetPrivateKeyPem() string {
 	return ""
 }
 
-func (x *Input) GetCertificatePath() string {
+func (x *Input) GetPath() string {
 	if x != nil {
-		return x.CertificatePath
+		return x.Path
 	}
 	return ""
 }
@@ -392,14 +392,14 @@ var File_core_pkg_transport_grpc_certificate_certificate_proto protoreflect.File
 
 const file_core_pkg_transport_grpc_certificate_certificate_proto_rawDesc = "" +
 	"\n" +
-	"5core/pkg/transport/grpc/certificate/certificate.proto\x12\x10grpc.certificate\x1a-core/pkg/api/certificate/pb/certificate.proto\x1a1core/pkg/service/certificate/pb/certificate.proto\x1a\x1bgoogle/protobuf/empty.proto\"\xce\x02\n" +
+	"5core/pkg/transport/grpc/certificate/certificate.proto\x12\x10grpc.certificate\x1a-core/pkg/api/certificate/pb/certificate.proto\x1a1core/pkg/service/certificate/pb/certificate.proto\x1a\x1bgoogle/protobuf/empty.proto\"\xb7\x02\n" +
 	"\x05Input\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
 	"\x06source\x18\x03 \x01(\tR\x06source\x12\x10\n" +
 	"\x03pem\x18\x04 \x01(\tR\x03pem\x12&\n" +
-	"\x0fprivate_key_pem\x18\x05 \x01(\tR\rprivateKeyPem\x12)\n" +
-	"\x10certificate_path\x18\x06 \x01(\tR\x0fcertificatePath\x12-\n" +
+	"\x0fprivate_key_pem\x18\x05 \x01(\tR\rprivateKeyPem\x12\x12\n" +
+	"\x04path\x18\x06 \x01(\tR\x04path\x12-\n" +
 	"\x10private_key_file\x18\a \x01(\tH\x00R\x0eprivateKeyFile\x88\x01\x01\x12>\n" +
 	"\adetails\x18\b \x01(\v2\x1f.service.certificate.pb.DetailsH\x01R\adetails\x88\x01\x01\x12\x12\n" +
 	"\x04rack\x18\t \x01(\rR\x04rackB\x13\n" +

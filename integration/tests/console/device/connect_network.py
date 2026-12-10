@@ -7,14 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import re
 
 from examples.modbus import ModbusSim
 
 import synnax as sy
 from console.task.modbus import SERVER_FIELD_LABEL, ModbusRead
 from tests.console.task.modbus_case import ModbusCase
-from x import random_name
+from x import net, random_name
 
 NETWORK = "Modbus server"
 # Nothing listens here, so the Driver's connection check fails.
@@ -23,22 +22,23 @@ CLOSED_PORT = ModbusSim.port + 1
 
 class ConnectNetwork(ModbusCase):
     """Connect Modbus servers through the connect picker and a task form. The Driver
-    checks each connection before the Console saves the device."""
+    checks each connection before the Console saves the server."""
 
     def run(self) -> None:
         self.test_connect_from_toolbar()
         self.test_connect_from_task_form()
 
-    def _retrieve_connected(self, name: str) -> sy.Device:
-        """Retrieve a device the Console connected, and track it for teardown."""
-        dev = self.client.devices.retrieve(name=name)
-        self.track_test_devices([dev])
-        assert dev.configured, f"'{name}' should be configured"
-        location = f"{ModbusSim.host}:{ModbusSim.port}"
-        assert dev.location == location, (
-            f"'{name}' should be at {location}, got {dev.location}"
+    def _retrieve_connected(self, name: str) -> sy.modbus.server.Server:
+        """Retrieve a server the Console connected, and track it for teardown."""
+        server = self.client.modbus.servers.retrieve(name=name)
+        self.track_test_modbus_servers([server.key])
+        connection = server.connection
+        assert isinstance(connection, sy.modbus.server.TCPConnection), connection
+        address = net.Address(host=ModbusSim.host, port=ModbusSim.port)
+        assert connection.address == address, (
+            f"'{name}' should be at {address}, got {connection.address}"
         )
-        return dev
+        return server
 
     def test_connect_from_toolbar(self) -> None:
         """The picker opens the form on the only Driver that runs Modbus. A server
@@ -55,19 +55,14 @@ class ConnectNetwork(ModbusCase):
 
         name = f"Toolbar server {random_name()}"
         devices.fill_connect(name=name, host=ModbusSim.host, port=CLOSED_PORT)
-        devices.modal.get_by_text(re.compile("Failed to connect")).wait_for(
-            state="visible", timeout=15000
-        )
-        assert self.client.devices.retrieve(name=name, ignore_not_found=True) is None, (
-            f"'{name}' should not exist after a failed connection"
-        )
+        self.assert_connect_failed(name)
 
         devices.fill_connect(name=name, host=ModbusSim.host, port=ModbusSim.port)
         devices.modal.wait_for(state="hidden", timeout=15000)
         devices.get(name)
-        dev = self._retrieve_connected(name)
+        server = self._retrieve_connected(name)
         rack = self.client.racks.retrieve(name=self.options.driver_rack)
-        assert dev.rack == rack.key, (
+        assert server.rack == rack.key, (
             f"'{name}' should be on '{self.options.driver_rack}'"
         )
 

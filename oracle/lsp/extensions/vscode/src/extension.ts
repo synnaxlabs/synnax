@@ -78,23 +78,17 @@ function findOracleBinary(context: ExtensionContext): string | undefined {
   const config = workspace.getConfiguration("oracle.lsp");
   const configPath = config.get<string>("path");
 
-  // Check configured path first
   if (configPath && fs.existsSync(configPath)) {
     return configPath;
   }
 
-  // Search locations
   const searchPaths = [
-    // Extension bin directory
     path.join(context.extensionPath, "bin", "oracle"),
-    // Go bin directory
     path.join(os.homedir(), "go", "bin", "oracle"),
-    // Common system locations
     "/usr/local/bin/oracle",
     "/usr/bin/oracle",
   ];
 
-  // Add Windows-specific paths
   if (process.platform === "win32") {
     searchPaths.push(
       path.join(context.extensionPath, "bin", "oracle.exe"),
@@ -108,7 +102,6 @@ function findOracleBinary(context: ExtensionContext): string | undefined {
     }
   }
 
-  // Try finding in PATH
   const pathEnv = process.env.PATH || "";
   const pathSeparator = process.platform === "win32" ? ";" : ":";
   const extensions = process.platform === "win32" ? [".exe", ""] : [""];

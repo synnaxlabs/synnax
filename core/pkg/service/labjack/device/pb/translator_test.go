@@ -14,7 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device/pb"
@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var outputs = map[device.AnalogOutputPort]device.CommandStatePair{
+var outputs = map[device.AnalogOutputPort]channel.CommandStatePair{
 	device.AnalogOutputPortDac0: {Command: 5, State: new(channel.Key(6))},
 	device.AnalogOutputPortDac1: {Command: 7},
 }
@@ -51,7 +51,7 @@ var _ = Describe("Translator", func() {
 				DigitalInput: map[device.T7DigitalPort]channel.Key{
 					device.T7DigitalPortDio0: 4,
 				},
-				DigitalOutput: map[device.T7DigitalPort]device.CommandStatePair{
+				DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
 					device.T7DigitalPortDio4: {Command: 8, State: new(channel.Key(9))},
 				},
 			}},
@@ -80,7 +80,7 @@ var _ = Describe("Translator", func() {
 			DigitalInput: map[device.T4DigitalPort]channel.Key{
 				device.T4DigitalPortDio4: 2,
 			},
-			DigitalOutput: map[device.T4DigitalPort]device.CommandStatePair{
+			DigitalOutput: map[device.T4DigitalPort]channel.CommandStatePair{
 				device.T4DigitalPortDio5: {Command: 3},
 			},
 		}}),
@@ -92,7 +92,7 @@ var _ = Describe("Translator", func() {
 			DigitalInput: map[device.T8DigitalPort]channel.Key{
 				device.T8DigitalPortDio0: 2,
 			},
-			DigitalOutput: map[device.T8DigitalPort]device.CommandStatePair{
+			DigitalOutput: map[device.T8DigitalPort]channel.CommandStatePair{
 				device.T8DigitalPortDio4: {Command: 3},
 			},
 		}}),

@@ -48,7 +48,7 @@ var _ = Describe("migrate command", func() {
 				repoDir, "schemas", "synnax", "versions", "channel", "v1.oracle",
 			)
 			content := string(MustSucceed(paths.ReadFile(next, repoDir)))
-			Expect(content).NotTo(BeEmpty())
+			Expect(content).To(ContainSubstring("Channel = v0.Channel"))
 		})
 
 		It("errors when no resources are named", func() {

@@ -12,17 +12,21 @@
 import pathlib
 
 from framework import resources
-from tests.hitl.linux_case import LinuxCase
+from tests.hitl.linux_driver import LinuxDriver
+from tests.hitl.remote_driver import RemoteDriverCase
 
 
-class CXCase(LinuxCase):
-    """Runs the Linux Driver on the CX for the length of a test. The Driver masters the
-    EtherCAT bus on the CX's enp1s0 port, and dials the Core over the office network."""
+class CX(LinuxDriver):
+    """The Linux Driver on the CX. It masters the EtherCAT bus on the enp1s0 port of the
+    CX, and dials the Core over the office network."""
 
     host = "synnax@10.1.10.232"
     ssh_key = pathlib.Path("C:/hitl/keys/cx")
     rack_name = "synnax-cx-1"
+    resource = resources.CX
 
-    @classmethod
-    def resources(cls) -> frozenset[str]:
-        return super().resources() | {resources.CX}
+
+class CXCase(RemoteDriverCase[CX]):
+    """Runs the Driver of the CX for the length of a test."""
+
+    machine = CX

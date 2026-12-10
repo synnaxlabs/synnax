@@ -150,10 +150,8 @@ The script will:
 
     args = parser.parse_args()
 
-    # Parse schematic path
     schematic_path = Path(args.schematic).expanduser().resolve()
 
-    # Parse mapping path
     mapping_path = Path(args.mapping).expanduser().resolve()
 
     # Determine output path

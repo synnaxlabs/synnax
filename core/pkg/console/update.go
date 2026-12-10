@@ -22,7 +22,7 @@ import (
 
 const updatePath = "/console/update/"
 
-// manifestName is the file name of the Tauri updater manifest of a Console release.
+// manifestName is the filename of the Tauri updater manifest of a Console release.
 const manifestName = "latest.json"
 
 // manifest is a Tauri updater manifest in the static format.
@@ -36,14 +36,16 @@ type manifest struct {
 // platform is the update for one updater target, such as windows-x86_64-msi.
 type platform struct {
 	Signature string `json:"signature"`
-	URL       string `json:"url"`
+	// MLDSASignature is absent in the manifests of releases that predate it.
+	MLDSASignature string `json:"ml_dsa_signature,omitempty"`
+	URL            string `json:"url"`
 }
 
 // update is the desktop Console update that the Core embeds. It is empty when the Core
 // embeds no file that the manifest names.
 type update struct {
 	fs fs.FS
-	// manifest holds the file name in place of each platform URL.
+	// manifest holds the filename in place of each platform URL.
 	manifest manifest
 	// files holds the name of each file that manifest names.
 	files set.Set[string]

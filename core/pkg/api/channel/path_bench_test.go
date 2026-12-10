@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
@@ -37,7 +37,7 @@ func BenchmarkPathFill(b *testing.B) {
 	gomega.RegisterTestingT(b)
 	ctx := b.Context()
 	node := disttestutil.OpenNode(ctx)
-	layer, err := svctestutil.OpenLayer(ctx, node)
+	layer, err := svclayer.Open(ctx, node)
 	if err != nil {
 		b.Fatalf("failed to open the layer: %v", err)
 	}

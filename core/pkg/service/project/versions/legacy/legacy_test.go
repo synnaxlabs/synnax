@@ -114,7 +114,7 @@ var _ = Describe("Members", func() {
 
 	It("Should reject an undecodable layout slice", func() {
 		Expect(legacy.Members([]byte("garbage"), zip.Files{})).
-			Error().To(MatchError(ContainSubstring(legacy.LayoutFileName)))
+			Error().To(MatchError(ContainSubstring(legacy.LayoutFilename)))
 	})
 })
 

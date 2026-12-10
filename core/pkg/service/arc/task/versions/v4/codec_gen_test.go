@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/task/versions/v4"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -51,6 +52,9 @@ var _ = Describe("Codec", func() {
 				Performance:        v4.Performance(""),
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v4.Config]()).To(Equal("arc_config"))
+		})
 	})
 })
 

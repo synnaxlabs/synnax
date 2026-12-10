@@ -13,12 +13,16 @@
 #include <utility>
 #include <vector>
 
+#include "google/protobuf/empty.pb.h"
+
 #include "client/cpp/opcua/server/actions.gen.h"
-#include "client/cpp/opcua/server/proto.gen.h"
+#include "client/cpp/opcua/server/json.gen.h"
 #include "client/cpp/opcua/server/types.gen.h"
+#include "client/cpp/status/json.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
 
 #include "core/pkg/api/opcua/server/pb/opcua_server.pb.h"
 #include "core/pkg/transport/grpc/opcua/server/server.pb.h"
@@ -39,13 +43,18 @@ using DispatchClient = freighter::UnaryClient<
     ::grpc::opcua_server::DispatchRequest,
     ::grpc::opcua_server::DispatchResponse>;
 
-/// @brief creates and retrieves OPC UA servers in a Core and applies actions to them.
+/// @brief the transport that deletes OPC UA servers.
+using DeleteClient = freighter::
+    UnaryClient<::grpc::opcua_server::DeleteRequest, google::protobuf::Empty>;
+
+/// @brief creates, retrieves, updates, and deletes OPC UA servers in a Core.
 class Client {
 public:
     Client(
         std::unique_ptr<CreateClient> create_client,
         std::unique_ptr<RetrieveClient> retrieve_client,
-        std::unique_ptr<DispatchClient> dispatch_client
+        std::unique_ptr<DispatchClient> dispatch_client,
+        std::unique_ptr<DeleteClient> delete_client
     );
 
     /// @brief creates the server, and sets the key that the Core assigns to it.
@@ -91,9 +100,15 @@ public:
     [[nodiscard]] std::pair<std::vector<Action>, x::errors::Error>
     dispatch(const Key &key, const std::vector<Action> &actions) const;
 
+    /// @brief deletes the servers with the given keys.
+    /// @param keys the keys of the servers.
+    /// @returns an error if the delete failed.
+    [[nodiscard]] x::errors::Error del(const std::vector<Key> &keys) const;
+
 private:
     std::unique_ptr<CreateClient> create_client;
     std::unique_ptr<RetrieveClient> retrieve_client;
     std::unique_ptr<DispatchClient> dispatch_client;
+    std::unique_ptr<DeleteClient> delete_client;
 };
 }

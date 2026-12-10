@@ -29,11 +29,8 @@ import { Button } from "@/button";
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { renderThemed } from "@/styletest";
-import { Triggers } from "@/triggers";
 
-const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-  <Triggers.Provider>{children}</Triggers.Provider>
-);
+const Wrapper = ({ children }: PropsWithChildren): ReactElement => <>{children}</>;
 
 interface OpenerProps {
   content?: ReactNode;

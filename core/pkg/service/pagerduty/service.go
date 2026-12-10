@@ -111,7 +111,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				_ context.Context,
 				_ gorp.Snapshot,
 				name string,
-				c *TaskConfig,
+				_, c *TaskConfig,
 			) (func(context.Context, gorp.Tx) error, error) {
 				return v2.ResolveTaskConfig(create, name, c), nil
 			},

@@ -12,14 +12,13 @@ import { describe, expect, it } from "vitest";
 
 import { Lines } from "@/schematic/edge/common/lines";
 import { Route } from "@/schematic/edge/common/route";
-import type { Node } from "@/schematic/node";
 
 const SIZE = { width: 40, height: 40 };
 
 const body = (
   key: string,
   at: xy.XY,
-  routing: Node.Routing = "around",
+  routing: Lines.Body["routing"] = "around",
   size = SIZE,
 ): Lines.Body => ({ key, box: box.construct(at, size), routing, keepouts: [] });
 
@@ -235,6 +234,74 @@ describe("Lines.layout", () => {
       ]);
     });
 
+    describe("a tee moved past the corners of its pipes", () => {
+      // The tee was at (200, 100). It moved down past the first corner of each pipe.
+      const tee = body("j", { x: 184, y: 184 }, "center", { width: 32, height: 32 });
+      const right = body("c", { x: 440, y: 140 });
+      const left = body("d", { x: -40, y: 40 });
+      const up = pipe("p1", end("j", 200, 216, "bottom"), end("c", 440, 160, "left"), {
+        bends: [{ x: 200, y: 160 }],
+      });
+      const aside = pipe("p2", end("j", 216, 200, "right"), end("d", 0, 60, "right"), {
+        bends: [
+          { x: 190, y: 140 },
+          { x: 100, y: 140 },
+          { x: 100, y: 60 },
+        ],
+      });
+      /** heading returns the side of the tee a line leaves toward. */
+      const heading = (points: xy.XY[]): xy.XY => ({
+        x: Math.sign(Math.round(points[1].x - points[0].x)),
+        y: Math.sign(Math.round(points[1].y - points[0].y)),
+      });
+
+      it("should turn the end of a pipe toward its corner, not hook back", () => {
+        const { points } = layout([tee, right], [up]).get("p1")!;
+        expect(points[0]).toEqual({ x: 200, y: 200 });
+        expect(points[1]).toEqual({ x: 200, y: 160 });
+      });
+
+      it("should turn two ends at one tee to different sides", () => {
+        const lines = layout([tee, right, left], [up, aside]);
+        expect(heading(lines.get("p1")!.points)).toEqual({ x: 0, y: -1 });
+        expect(heading(lines.get("p2")!.points)).toEqual({ x: -1, y: 0 });
+      });
+
+      it("should turn the same ends whatever the order of the pipes", () => {
+        const a = layout([tee, right, left], [up, aside]);
+        const b = layout([tee, right, left], [aside, up]);
+        expect(b.get("p1")!.points).toEqual(a.get("p1")!.points);
+        expect(b.get("p2")!.points).toEqual(a.get("p2")!.points);
+      });
+
+      it("should never turn an end for a line being drawn from the tee", () => {
+        // The line being drawn leaves the top port, the side p1 turns to.
+        const free = body("free", { x: 300, y: 60 }, "free", { width: 0, height: 0 });
+        const draft = pipe(
+          Lines.DRAFT,
+          end("j", 200, 184, "top"),
+          end("free", 300, 60, "left"),
+          {
+            bends: [
+              { x: 200, y: 60 },
+              { x: 300, y: 60 },
+            ],
+            unfinished: true,
+          },
+        );
+        const alone = layout([tee, right], [up]).get("p1")!.points;
+        const drawing = layout([tee, right, free], [up, draft]).get("p1")!.points;
+        expect(drawing).toEqual(alone);
+      });
+
+      it("should draw no line for a pipe a person draws again, but keep its sides", () => {
+        const before = layout([tee, right, left], [up, aside]);
+        const pulled = layout([tee, right, left], [{ ...up, replaced: true }, aside]);
+        expect(pulled.has("p1")).toBe(false);
+        expect(pulled.get("p2")!.points).toEqual(before.get("p2")!.points);
+      });
+    });
+
     it("should keep the corners of a pipe a person is still drawing", () => {
       const bends = [
         { x: 200, y: 0 },
@@ -370,6 +437,50 @@ describe("Lines.layout", () => {
     expect(new Set(jc.map((p) => p.x))).toEqual(new Set([220]));
   });
 
+  describe("a line being drawn", () => {
+    const C = body("c", { x: 180, y: 200 });
+    const FREE = body("free", { x: 300, y: 25 }, "free", { width: 0, height: 0 });
+    const DRAFT = pipe(
+      Lines.DRAFT,
+      end("c", 200, 200, "top"),
+      end("free", 300, 25, "left"),
+      {
+        bends: [
+          { x: 200, y: 25 },
+          { x: 300, y: 25 },
+        ],
+        unfinished: true,
+      },
+    );
+
+    it("should never move a placed line, even one it runs beside", () => {
+      const lines = layout([A, B, C, FREE], [A_TO_B, DRAFT]);
+      expect(lines.get("ab")?.points).toEqual([
+        { x: 38, y: 20 },
+        { x: 402, y: 20 },
+      ]);
+      expect(lines.get(Lines.DRAFT)?.points).toEqual(
+        expect.arrayContaining(DRAFT.bends),
+      );
+    });
+
+    it("should never decide where a tee sits", () => {
+      const j = body("j", { x: 215, y: 15 }, "center", { width: 10, height: 10 });
+      const below = body("d", { x: 206, y: 200 });
+      const toBelow = pipe(
+        "jd",
+        end("j", 220, 25, "bottom"),
+        end("d", 226, 200, "top"),
+      );
+      const aj = pipe("aj", end("a", 40, 20, "right"), end("j", 215, 20, "left"));
+      const jb = pipe("jb", end("j", 225, 20, "right"), end("b", 400, 20, "left"));
+      const teeOf = (branch: Lines.Pipe): xy.XY | undefined =>
+        layout([A, B, j, below], [aj, jb, branch]).get("aj")!.points.at(-1);
+      expect(teeOf(toBelow)).toEqual({ x: 226, y: 20 });
+      expect(teeOf({ ...toBelow, unfinished: true })).toEqual({ x: 220, y: 20 });
+    });
+  });
+
   it("should leave out a line whose symbol is missing", () => {
     expect(layout([A], [A_TO_B]).size).toBe(0);
   });
@@ -393,6 +504,25 @@ describe("Lines.layout", () => {
     ]);
     expect(lines.get("ab")?.gaps).toEqual([
       { at: { x: 220, y: 20 }, over: Lines.tubeWidth(4), direction: { x: 0, y: 1 } },
+    ]);
+  });
+
+  it("should bridge the line of higher rank over a wider line", () => {
+    const C = body("c", { x: 200, y: -200 });
+    const D = body("d", { x: 200, y: 200 });
+    const lines = layout(
+      [A, B, C, D],
+      [
+        { ...A_TO_B, rank: 1 },
+        pipe("cd", end("c", 220, -160, "bottom"), end("d", 220, 200, "top"), {
+          strokeWidth: 4,
+          width: Lines.tubeWidth(4),
+        }),
+      ],
+    );
+    expect(lines.get("cd")?.bridges).toEqual([]);
+    expect(lines.get("ab")?.bridges).toEqual([
+      { at: { x: 220, y: 20 }, under: Lines.tubeWidth(4), direction: { x: 0, y: 1 } },
     ]);
   });
 });

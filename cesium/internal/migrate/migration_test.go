@@ -74,7 +74,8 @@ var _ = Describe("Migration Test", func() {
 				By("Asserting that the version got migrated and the format is correct")
 				for _, ch := range testdata.Channels {
 					chInDB, err := db.RetrieveChannel(ctx, ch.Key)
-					if ch.Key == testdata.LegacyRateKey {
+					// Cesium opens nothing in the directory of a virtual channel.
+					if ch.Key == testdata.LegacyRateKey || ch.Virtual {
 						Expect(err).To(MatchError(query.ErrNotFound))
 						continue
 					} else {
@@ -112,13 +113,18 @@ var _ = Describe("Migration Test", func() {
 					cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
 					cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 				)).To(Succeed())
-				Expect(db.Write(ctx, telem.SecondTS, telem.MultiFrame(
-					[]cesium.ChannelKey{idx, data},
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(1, 2, 3),
-						telem.NewSeriesV[int64](1, 2, 3),
-					},
-				))).To(Succeed())
+				keys := []cesium.ChannelKey{idx, data}
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Clock:    idx,
+					Start:    telem.SecondTS,
+				}))
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					telem.NewSeriesV[int64](1, 2, 3),
+				}), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close()).To(Succeed())
 				Expect(db.Close()).To(Succeed())
 				old := fmt.Sprintf(
 					`{"name":"Faraday","data_type":"int64","key":%d,"index":%d,`+

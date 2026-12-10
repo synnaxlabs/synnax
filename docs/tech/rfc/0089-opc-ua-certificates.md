@@ -59,7 +59,10 @@ The first time a command or task needs it, the OPC UA factory loads the Driver's
 certificate. If there is none, it makes one with `UA_CreateCertificate`
 (`plugins/include/open62541/plugin/create_certificate.h:38`):
 
-- **Key**: RSA 2048 with SHA-256, which every policy accepts.
+- **Key**: RSA 3072 with SHA-256, the CNSA 1.0 minimum. Basic256 and Basic128Rsa15 allow
+  keys of at most 2048 bits, so a server that enforces this refuses the Driver
+  certificate with those two policies. The connection error names the limit and the fix:
+  Basic256Sha256 or a newer policy, or a client certificate with a 2048-bit key.
 - **Validity**: 3 years, the default in Ignition and Kepware.
 - **Identity**: SAN `urn:synnax:driver:<uuid>` and the host name. The URI stays the same
   across renewals and regeneration. open62541 gives every certificate serial number 1,
@@ -135,7 +138,8 @@ instead of its pause message, so the status keeps its cause. A new pin resets th
 
 Text fields replace `FS.InputPath` for the two files. It and `Runtime.pickPath` have no
 other users, so both are deleted. Basic256 and Basic128Rsa15 keep their "(deprecated)"
-labels and show a caution line: "Use only if the server supports nothing newer."
+labels and show a warning line: "This policy uses SHA-1, which is not safe. Select a
+SHA-256 policy if the server supports one."
 
 | Field                       | Shows                                                      | Actions              |
 | --------------------------- | ---------------------------------------------------------- | -------------------- |

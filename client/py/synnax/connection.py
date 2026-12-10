@@ -20,7 +20,7 @@ from pydantic import BaseModel
 from freighter import UnaryClient
 from freighter.transport import Empty
 from synnax import license as license_
-from x.telem import CrudeTimeSpan, TimeSpan, TimeStamp
+from x.telem import CrudeTimeSpan, TimeSpan, Timestamp
 from x.telem.clock_skew import ClockSkewCalculator
 
 _logger = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ class State:
 class _CheckResponse(BaseModel):
     cluster_key: str = ""
     node_version: str = ""
-    node_time: TimeStamp = TimeStamp(0)
+    node_time: Timestamp = Timestamp(0)
     license: license_.State = "ok"
 
 
@@ -133,7 +133,6 @@ class Checker:
         self._client_version = client_version
         self._name = name
         self._clock_skew_threshold = TimeSpan(abs(TimeSpan(clock_skew_threshold)))
-        self._skew_calc = ClockSkewCalculator()
         self._state = State(client_version=client_version)
         self._lock = threading.Lock()
         self._on_change_handlers: list[Callable[[State], None]] = []
@@ -156,7 +155,8 @@ class Checker:
             prev_skew_exceeded = self._state.clock_skew_exceeded
             prev_license = self._state.license
 
-        self._skew_calc.start()
+        skew_calc = ClockSkewCalculator()
+        skew_calc.start()
         try:
             res = self._client.send("/connectivity/check", Empty(), _CheckResponse)
         except Exception as e:
@@ -166,22 +166,20 @@ class Checker:
                 self._state.message = str(e)
                 state = dataclasses.replace(self._state)
         else:
-            self._skew_calc.end(res.node_time)
+            skew_calc.end(res.node_time)
             with self._lock:
-                self._state.clock_skew = self._skew_calc.skew
-                self._state.clock_skew_exceeded = self._skew_calc.exceeds(
+                self._state.clock_skew = skew_calc.skew
+                self._state.clock_skew_exceeded = skew_calc.exceeds(
                     self._clock_skew_threshold
                 )
                 if self._state.clock_skew_exceeded:
-                    direction = (
-                        "ahead of" if int(self._skew_calc.skew) > 0 else "behind"
-                    )
+                    direction = "ahead of" if int(skew_calc.skew) > 0 else "behind"
                     _logger.warning(
                         "Measured excessive clock skew between this host and "
                         "the Synnax Core. This host is %s the Synnax Core "
                         "by approximately %s.",
                         direction,
-                        abs(self._skew_calc.skew),
+                        abs(skew_calc.skew),
                     )
                 node_version = res.node_version
                 if not node_version:

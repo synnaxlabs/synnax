@@ -17,6 +17,11 @@
       "tests": [{ "case": "hitl/labjack_perf" }]
     },
     {
+      "sequence_name": "T7",
+      "isolated": true,
+      "tests": [{ "case": "hitl/server2_labjack_perf" }]
+    },
+    {
       "sequence_name": "cRIO",
       "isolated": true,
       "tests": [{ "case": "hitl/crio_perf" }]

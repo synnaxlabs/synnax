@@ -16,7 +16,8 @@ import {
   strings,
   zod,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import type { z } from "zod";
+import { $ZodAsyncError } from "zod/v4/core";
 
 import type { Entry, Store } from "@/form/store";
 import type { Status } from "@/status";
@@ -79,7 +80,7 @@ const refusesEmpty = (schema: z.ZodType, value: unknown): boolean => {
   try {
     return !schema.safeParse(empty).success;
   } catch (e) {
-    if (e instanceof z.core.$ZodAsyncError) return false;
+    if (e instanceof $ZodAsyncError) return false;
     throw errors.fromUnknown(e);
   }
 };
@@ -475,6 +476,8 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
       if (next.get(path)?.variant === "error" && variant !== "error") return;
       next.set(path, { key: path, variant, message });
     };
+    // A status outside the validated path stays while its issue remains.
+    const outside = new Set<string>();
     let success = true;
     if (result?.success === false)
       this.errorsToStatuses(result.error.issues, [], []).forEach((status) => {
@@ -485,7 +488,11 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
           deep.pathsMatch(issuePath, validationPath) ||
           deep.pathsMatch(validationPath, issuePath);
         const isTouched = validateUntouched || this.touched.has(issuePath);
-        if (!matchesPath || !isTouched) return;
+        if (!matchesPath) {
+          outside.add(issuePath);
+          return;
+        }
+        if (!isTouched) return;
         if (variant !== "warning") success = false;
         add(issuePath, status);
       });
@@ -500,7 +507,12 @@ export class State<Z extends z.ZodType> implements observe.Observable<void> {
       });
     });
     this.statuses.forEach((status, path) => {
-      if (status.variant === "success" || this.external.has(path) || next.has(path))
+      if (
+        status.variant === "success" ||
+        this.external.has(path) ||
+        next.has(path) ||
+        outside.has(path)
+      )
         return;
       this.deleteStatus(path);
     });

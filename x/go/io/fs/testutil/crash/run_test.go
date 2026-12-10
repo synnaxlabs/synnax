@@ -346,7 +346,7 @@ var _ = Describe("Run", func() {
 	})
 
 	It("Should catch a skipped checksum on a disk of one block", func(ctx SpecContext) {
-		rules := set.Set[crash.Rule]{}
+		rules := set.New[crash.Rule]()
 		for runKey := range uint64(32) {
 			err := violation(ctx, crash.Config{
 				RunKey:  runKey,

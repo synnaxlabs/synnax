@@ -14,7 +14,11 @@ import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Task } from "@/platform/task";
-import { createTaskStatus, renderInTaskFormWithClient } from "@/platform/task/testutil";
+import {
+  createTaskStatus,
+  expectRedeployTooltip,
+  renderInTaskFormWithClient,
+} from "@/platform/task/testutil";
 
 const client = createTestClient();
 
@@ -38,5 +42,35 @@ describe("Controls.Controls status", () => {
     await screen.findByText("Copy diagnostics");
     expect(treatment(screen.getByText(time.toString("time", "local")))).toBe("numeric");
     expect(treatment(screen.getByText("Read 8 channels"))).toBe("prose");
+  });
+});
+
+describe("Controls.Controls redeploy", () => {
+  // A running task whose config changed since its deploy offers Redeploy.
+  const DRIFTED = {
+    configHash: "current",
+    status: createTaskStatus({ details: { running: true, configHash: "deployed" } }),
+  };
+
+  it("should show the redeploy tooltip that it receives", async () => {
+    await renderInTaskFormWithClient(
+      <Task.Controls.Controls
+        redeployTooltip="The ICD changed. Redeploy to apply."
+        onDeploy={vi.fn()}
+        onStop={vi.fn()}
+      />,
+      { client, values: DRIFTED },
+    );
+    await expectRedeployTooltip("The ICD changed. Redeploy to apply.");
+  });
+
+  it("should say that the config changed when it receives no tooltip", async () => {
+    await renderInTaskFormWithClient(
+      <Task.Controls.Controls onDeploy={vi.fn()} onStop={vi.fn()} />,
+      { client, values: DRIFTED },
+    );
+    await expectRedeployTooltip(
+      "Configuration changed since deploy. Redeploy to apply.",
+    );
   });
 });

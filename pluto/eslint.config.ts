@@ -15,4 +15,6 @@ export default [
   ...cfg,
   reactCompiled,
   { rules: { "synnax/barrel-imports": "off" } },
+  // The bench builds each arm here.
+  { ignores: ["bench/.cache"] },
 ] as Linter.Config[];

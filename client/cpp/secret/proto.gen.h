@@ -51,7 +51,13 @@ source_from_pb(::service::secret::pb::Source pb) {
         case ::service::secret::pb::SOURCE_FILE:
             return {SOURCE_FILE, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Source protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized Source protobuf value"
+                )
+            };
     }
 }
 
@@ -72,7 +78,13 @@ order_field_from_pb(::api::secret::pb::OrderField pb) {
         case ::api::secret::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -183,7 +195,7 @@ Base::from_proto(const ::service::secret::pb::Base &pb) {
         cpp.key = v;
     }
     cpp.name = pb.name();
-    cpp.updated = ::x::telem::TimeStamp::from_proto(pb.updated());
+    cpp.updated = ::x::telem::Timestamp::from_proto(pb.updated());
     if (pb.has_uses()) {
         cpp.uses.emplace();
         if (auto err = x::pb::from_proto_repeated<::synnax::resource::ID>(
@@ -381,6 +393,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_secrets() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -392,6 +405,7 @@ RetrieveResponse::from_proto(const ::api::secret::pb::RetrieveResponse &pb) {
         if (err) return {{}, err};
         cpp.secrets.push_back(v);
     }
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 
@@ -410,7 +424,7 @@ StoredSecret::from_proto(const ::service::secret::pb::SecretStoredPayload &pb) {
 inline std::pair<::service::secret::pb::SecretFilePayload, x::errors::Error>
 FileSecret::to_proto() const {
     ::service::secret::pb::SecretFilePayload pb;
-    pb.set_file_name(this->file_name);
+    pb.set_filename(this->filename);
     pb.set_rack(this->rack);
     return {pb, x::errors::NIL};
 }
@@ -418,7 +432,7 @@ FileSecret::to_proto() const {
 inline std::pair<FileSecret, x::errors::Error>
 FileSecret::from_proto(const ::service::secret::pb::SecretFilePayload &pb) {
     FileSecret cpp;
-    cpp.file_name = pb.file_name();
+    cpp.filename = pb.filename();
     cpp.rack = pb.rack();
     return {cpp, x::errors::NIL};
 }
@@ -471,10 +485,7 @@ secret_from_proto(const ::service::secret::pb::Secret &pb) {
             return {v, x::errors::NIL};
         }
         default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Secret: no variant set")
-            };
+            return {{}, x::errors::Error(x::errors::DECODE, "Secret: no variant set")};
     }
 }
 

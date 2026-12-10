@@ -30,7 +30,6 @@ import {
   awaitTextEditingExit,
   commitTextEdit,
   uniqueToken,
-  withControlHeld,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -72,7 +71,7 @@ const setupSearch = async () => {
   searchTree(tok);
   fireEvent.click(await findTreeRow(itemName(a.name)));
   const rowB = await findTreeRow(itemName(b.name));
-  withControlHeld(() => fireEvent.click(rowB));
+  fireEvent.click(rowB, { ctrlKey: true });
   fireEvent.contextMenu(rowB);
   fireEvent.click(await screen.findByText("group selection"));
   return { tok, subID, a, b };
@@ -81,7 +80,7 @@ const setupSearch = async () => {
 const groupSelection = async (first: string, last: string) => {
   fireEvent.click(await findTreeRow(first));
   const lastRow = await findTreeRow(last);
-  withControlHeld(() => fireEvent.click(lastRow));
+  fireEvent.click(lastRow, { ctrlKey: true });
   fireEvent.contextMenu(lastRow);
   fireEvent.click(await screen.findByText("group selection"));
   return await awaitTextEditingElement();

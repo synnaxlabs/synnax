@@ -13,3 +13,8 @@ package invariants
 
 // Enabled is true in a build with the invariants or the race tag.
 const Enabled = false
+
+// GoroutineID returns the ID of the calling goroutine. It reads the ID from a stack
+// trace, so it is slow, and it returns 0 in a build without the invariants or the race
+// tag.
+func GoroutineID() uint64 { return 0 }

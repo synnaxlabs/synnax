@@ -39,6 +39,22 @@ enum TimeFormat {
   TIME_FORMAT_UNIX_NS = 5;
 }
 
+// JSONType is the JSON type a channel value is serialized as in a payload.
+enum JSONType {
+  JSON_TYPE_UNSPECIFIED = 0;
+  JSON_TYPE_NUMBER = 1;
+  JSON_TYPE_STRING = 2;
+  JSON_TYPE_BOOLEAN = 3;
+}
+
+// Format is the encoding of a whole payload.
+enum Format {
+  FORMAT_UNSPECIFIED = 0;
+  FORMAT_JSON = 1;
+  FORMAT_TEXT = 2;
+  FORMAT_BINARY = 3;
+}
+
 // StringEntry maps a payload label to a string channel value.
 message StringEntry {
   // label is the label in the payload.

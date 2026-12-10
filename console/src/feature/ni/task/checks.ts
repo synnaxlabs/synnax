@@ -35,7 +35,7 @@ import { Task } from "@/platform/task";
 
 const hardwareOf = (
   devices: Device.View[],
-  key: string,
+  key: string | undefined,
 ): ni.device.Hardware | undefined => devices.find((d) => d.key === key)?.hardware;
 
 const conflictMessage = (port: string, claim: Claim, enabled: Claim[]): string => {
@@ -46,7 +46,7 @@ const conflictMessage = (port: string, claim: Claim, enabled: Claim[]): string =
 };
 
 // Each device has its own ports, so only the channels on one device can conflict.
-const reportConflicts = <C extends Task.Channel & { device: string }>(
+const reportConflicts = <C extends Task.Channel & { device?: string }>(
   kind: PortKind<C>,
   channels: C[],
   devices: Device.View[],
@@ -229,18 +229,13 @@ export const analogReadHardwareZ = (devices: Device.View[]): z.ZodType =>
     checkAnalogRate(config, devices, report);
   });
 
-/** Checks an analog write config against the ports of its device. */
-export const analogWriteHardwareZ = (device: Device.View | undefined): z.ZodType =>
+/** Checks an analog write config against the ports of its devices. */
+export const analogWriteHardwareZ = (devices: Device.View[]): z.ZodType =>
   Task.check<ni.AnalogWriteConfig>(({ channels }, report) => {
-    const hardware = device?.hardware;
-    Task.Port.reportConflicts(
-      claimsOf(ANALOG_OUTPUT, channels, hardware),
-      channels,
-      report,
-    );
-    if (hardware == null) return;
+    reportConflicts(ANALOG_OUTPUT, channels, devices, report);
     channels.forEach((c, i) => {
-      if (c.disabled) return;
+      const hardware = hardwareOf(devices, c.device);
+      if (c.disabled || hardware == null) return;
       const name = `ao${c.port}`;
       const port = hardware.analogOutputs.find((p) => p.port === c.port);
       if (port == null)
@@ -277,23 +272,28 @@ export const counterReadHardwareZ = (devices: Device.View[]): z.ZodType =>
   });
 
 /**
- * Checks a digital config against the ports of its device: the lines two channels
- * share, each line's port, and its place in the port's width.
+ * Checks a digital config against the ports of its devices: the lines two channels on a
+ * device share, each line's port, and its place in the port's width.
  */
 export const digitalHardwareZ = (
-  device: Device.View | undefined,
+  devices: Device.View[],
   direction: "input" | "output",
 ): z.ZodType =>
   Task.check<{ channels: DigitalChannel[] }>(({ channels }, report) => {
-    Task.Port.reportConflicts(lineClaims(channels), channels, report, {
-      field: "line",
-    });
-    const hardware = device?.hardware;
-    if (hardware == null) return;
-    const ports = digitalPorts(hardware, direction);
+    unique
+      .unique(channels.map(({ device }) => device))
+      .forEach((key) =>
+        Task.Port.reportConflicts(
+          lineClaims(channels.filter(({ device }) => device === key)),
+          channels,
+          report,
+          { field: "line" },
+        ),
+      );
     channels.forEach((c, i) => {
-      if (c.disabled) return;
-      const port = ports.find((p) => p.port === c.port);
+      const hardware = hardwareOf(devices, c.device);
+      if (c.disabled || hardware == null) return;
+      const port = digitalPorts(hardware, direction).find((p) => p.port === c.port);
       if (port == null)
         return report(
           ["channels", i, "port"],

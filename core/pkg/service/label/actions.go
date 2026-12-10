@@ -22,31 +22,20 @@ func (CreatePayload) Handle(Label) (Label, error) {
 
 // Handle applies the set to the label.
 func (p SetPayload) Handle(l Label) (Label, error) {
-	return apply(l, patch.Set(p))
+	return patch.Apply(l, patch.Set(p))
 }
 
 // Handle applies the remove to the label.
 func (p RemovePayload) Handle(l Label) (Label, error) {
-	return apply(l, patch.Remove(p))
+	return patch.Apply(l, patch.Remove(p))
 }
 
 // Handle applies the insert to the label.
 func (p InsertPayload) Handle(l Label) (Label, error) {
-	return apply(l, patch.Insert(p))
+	return patch.Apply(l, patch.Insert(p))
 }
 
 // Handle applies the move to the label.
 func (p MovePayload) Handle(l Label) (Label, error) {
-	return apply(l, patch.Move(p))
-}
-
-func apply[A patch.Action](l Label, a A) (Label, error) {
-	c, err := patch.Begin(a)
-	if err == nil {
-		err = l.Patch(c)
-	}
-	if err != nil {
-		return Label{}, err
-	}
-	return l, nil
+	return patch.Apply(l, patch.Move(p))
 }

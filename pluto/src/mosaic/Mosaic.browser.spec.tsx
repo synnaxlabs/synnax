@@ -17,6 +17,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { CSS } from "@/css";
 import { Mosaic } from "@/mosaic";
+import { LeafTabs, stubLeafRects } from "@/mosaic/testutil";
 
 const WIDTH = 800;
 const HEIGHT = 500;
@@ -56,69 +57,7 @@ const leaf = (key: number): Element => {
   return el;
 };
 
-const stubRect = (el: Element, x: number, y: number, w: number, h: number): void => {
-  vi.spyOn(el, "getBoundingClientRect").mockReturnValue({
-    x,
-    y,
-    width: w,
-    height: h,
-    top: y,
-    bottom: y + h,
-    left: x,
-    right: x + w,
-    toJSON: () => ({}),
-  });
-};
-
-/**
- * Gives the leaf a 400x300 rect with a 32px tall strip across the top holding
- * 100px wide tabs, so cursor positions resolve to deterministic regions.
- */
-const stubLeafRects = (leaf: HTMLElement): void => {
-  stubRect(leaf, 0, 0, 400, 300);
-  const tabList = leaf.querySelector(Tabs.LIST_SELECTOR);
-  if (tabList != null) stubRect(tabList, 0, 0, 400, 32);
-  leaf
-    .querySelectorAll("[data-tab-key]")
-    .forEach((tab, i) => stubRect(tab, i * 100, 0, 100, 32));
-};
-
 const DRAG = { dataTransfer: new DataTransfer() };
-
-interface LeafTabsProps {
-  nodeKey: number;
-  tabs: string[];
-}
-
-const LeafTabs = ({ nodeKey, tabs }: LeafTabsProps): ReactElement => {
-  const { startDrag, onDragEnd } = Mosaic.useDragTab();
-  const selectorDropProps = Mosaic.useSelectorDropProps({ nodeKey, tabKeys: tabs });
-  return (
-    <Mosaic.Leaf nodeKey={nodeKey} data-testid={`leaf-${nodeKey}`}>
-      <Tabs.Frame initialValue={tabs[0] ?? ""}>
-        <Tabs.Selector {...selectorDropProps}>
-          {tabs.map((tab) => (
-            <Tabs.Tab
-              key={tab}
-              itemKey={tab}
-              draggable
-              onDragStart={(e) => startDrag(e, tab)}
-              onDragEnd={onDragEnd}
-            >
-              Tab {tab}
-            </Tabs.Tab>
-          ))}
-        </Tabs.Selector>
-        {tabs.map((tab) => (
-          <Tabs.Content key={tab} itemKey={tab}>
-            <span>Content {tab}</span>
-            <Mosaic.Shield />
-          </Tabs.Content>
-        ))}
-      </Tabs.Frame>
-    </Mosaic.Leaf>
-  );
-};
 
 describe("Mosaic", () => {
   it("should fill its container", async () => {

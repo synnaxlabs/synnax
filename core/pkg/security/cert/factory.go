@@ -22,6 +22,7 @@ import (
 	"encoding/pem"
 	"net"
 	"os"
+	"slices"
 
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
@@ -56,7 +57,7 @@ var _ config.Config[FactoryConfig] = FactoryConfig{}
 func DefaultFactoryConfig() FactoryConfig {
 	return FactoryConfig{
 		LoaderConfig:  DefaultLoaderConfig,
-		KeySize:       2048,
+		KeySize:       3072,
 		KeyAlgorithm:  KeyAlgorithmRSA,
 		AllowKeyReuse: new(false),
 	}
@@ -137,11 +138,15 @@ func signCACert(key crypto.Signer) ([]byte, error) {
 // caKey generates the CA private key and writes it to CAKeyPath, or reads back the key
 // already there when AllowKeyReuse permits it.
 func (f *Factory) caKey() (crypto.Signer, error) {
-	exists, err := f.cfg.FS.Exists(f.cfg.CACertPath)
+	certExists, err := f.cfg.FS.Exists(f.cfg.CACertPath)
 	if err != nil {
 		return nil, err
 	}
-	if !exists {
+	keyExists, err := f.cfg.FS.Exists(f.cfg.CAKeyPath)
+	if err != nil {
+		return nil, err
+	}
+	if !certExists && !keyExists {
 		key, err := f.cfg.KeyAlgorithm.GenerateKey(f.cfg.KeySize)
 		if err != nil {
 			return nil, err
@@ -168,6 +173,9 @@ func (f *Factory) readCAKey() (crypto.Signer, error) {
 	p, err := f.readPEM(f.cfg.CAKeyPath)
 	if err != nil {
 		return nil, err
+	}
+	if p == nil {
+		return nil, errors.Newf("CA key %s contains no PEM data", f.cfg.CAKeyPath)
 	}
 	key, err := xpem.ToPrivateKey(p)
 	if err != nil {
@@ -440,20 +448,40 @@ func (f *Factory) readPEM(p string) (*pem.Block, error) {
 }
 
 func (f *Factory) writePEM(p string, block *pem.Block, multi bool) error {
-	return f.withFile(p, f.writeFlag(), func(file xfs.File) error {
-		blocks, err := xpem.ReadMany(file)
-		if err != nil {
+	var existing []*pem.Block
+	if err := f.withFile(p, f.writeFlag(), func(file xfs.File) (err error) {
+		if existing, err = xpem.ReadMany(file); err != nil || len(existing) > 0 {
 			return err
 		}
-		if len(blocks) > 0 && !multi {
-			return errors.Newf(
-				"file %s already contains a PEM block, and multi is false",
-				p,
-			)
+		return xpem.Write(file, block)
+	}); err != nil || len(existing) == 0 {
+		return err
+	}
+	if !multi {
+		return errors.Newf(
+			"file %s already contains a PEM block, and multi is false",
+			p,
+		)
+	}
+	return f.replacePEM(p, slices.Concat(existing, []*pem.Block{block}))
+}
+
+// replacePEM writes blocks beside p and renames them over p, so a failed write leaves
+// the blocks p already holds.
+func (f *Factory) replacePEM(p string, blocks []*pem.Block) error {
+	next := p + nextSuffix
+	if err := f.cfg.FS.Remove(next); err != nil {
+		return err
+	}
+	if err := f.withFile(next, f.writeFlag(), func(file xfs.File) error {
+		if err := xpem.Write(file, blocks...); err != nil {
+			return err
 		}
-		blocks = append(blocks, block)
-		return xpem.Write(file, blocks...)
-	})
+		return file.Sync()
+	}); err != nil {
+		return err
+	}
+	return f.cfg.FS.Rename(next, p)
 }
 
 func (f *Factory) withFile(p string, flag int, fn func(fs xfs.File) error) (err error) {

@@ -19,9 +19,9 @@ import type { ComponentType, FC } from "react";
 import { assert, describe, expect, it } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
-import { createSlaveDevice } from "@/feature/ethercat/testutil";
+import { createBusSlave, createMaster } from "@/feature/ethercat/testutil";
 import { HTTP } from "@/feature/http";
-import { createHTTPDevice } from "@/feature/http/testutil";
+import { createHTTPServer } from "@/feature/http/testutil";
 import { Task } from "@/feature/task";
 import { Panel } from "@/platform/panel";
 import type { Task as PTask } from "@/platform/task";
@@ -58,11 +58,11 @@ const TabName: FC<PTask.FormTabProps> = () => <Task.TAB.Name />;
 
 describe("task tab", () => {
   it("should render the form editor matching the task row's type", async () => {
-    const dev = await createHTTPDevice(client);
+    const server = await createHTTPServer(client);
     const draft = await client.tasks.create({
       name: uniqueName("http"),
       type: HTTP.Task.READ_TYPE,
-      config: { ...HTTP.Task.READ_SCHEMAS.config.parse({}), device: dev.key },
+      config: { ...HTTP.Task.READ_SCHEMAS.config.parse({}), device: server.key },
     });
     await renderContent(draft.key);
     await findListButton("Add endpoint");
@@ -196,7 +196,7 @@ describe("task tab", () => {
         virtual: true,
       });
       const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
-      const slave = await createSlaveDevice(client, rack.key);
+      const slave = await createBusSlave(client, await createMaster(client, rack.key));
       const created = await client.tasks.create({
         name: uniqueName("ethercat"),
         type: EtherCAT.Task.READ_TYPE,
@@ -213,7 +213,7 @@ describe("task tab", () => {
       await client.tasks.retrieve({ key: created.key });
       await client.tasks.delete(created.key);
       if (deleted === "channel") await client.channels.delete(ch.key);
-      if (deleted === "slave") await client.devices.delete(slave.key);
+      if (deleted === "slave") await client.ethercat.slaves.delete(slave.key);
       await waitFor(() =>
         expect(query.Deleted.matches(client.tasks.watch(created.key).getCached())).toBe(
           true,
@@ -238,7 +238,7 @@ describe("task tab", () => {
 
     it("should say why a task whose slave was deleted cannot restore", async () => {
       await expect(restoreReadTask("slave")).rejects.toThrow(
-        "The task uses devices that were deleted. Create the task again.",
+        "The task uses slaves that were deleted. Create the task again.",
       );
     });
   });

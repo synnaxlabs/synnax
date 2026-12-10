@@ -46,6 +46,20 @@ const observe = (element: Element, callback: () => void): void => {
   onTestFinished(() => observer.disconnect());
 };
 
+// Observes the element with a callback that runs once, on the first delivery after the
+// returned arm function is called.
+const observeArmed = (element: Element, callback: () => void): (() => void) => {
+  let armed = false;
+  observe(element, () => {
+    if (!armed) return;
+    armed = false;
+    callback();
+  });
+  return () => {
+    armed = true;
+  };
+};
+
 // Each delivery grows the element, so every frame ends in a loop error.
 const grow = (element: HTMLElement): void =>
   observe(element, () => {
@@ -149,14 +163,11 @@ describe("traceResizeLoops", () => {
     const deeper = box(box(deep, "below", 10), "deeper", 5);
     const late = new ResizeObserver(() => {});
     onTestFinished(() => late.disconnect());
-    let armed = false;
-    observe(deep, () => {
-      if (!armed) return;
-      armed = false;
+    const arm = observeArmed(deep, () => {
       queueMicrotask(() => late.observe(deeper));
     });
     await frames(2);
-    armed = true;
+    arm();
     deep.style.height = "15px";
     await frames(3);
     expect(reports.length).toBeGreaterThan(0);
@@ -167,14 +178,11 @@ describe("traceResizeLoops", () => {
     const leaver = box(root, "leaver", 10);
     observe(leaver, () => {});
     const deep = box(box(root, "parent", 20), "deep", 10);
-    let armed = false;
-    observe(deep, () => {
-      if (!armed) return;
-      armed = false;
+    const arm = observeArmed(deep, () => {
       leaver.remove();
     });
     await frames(2);
-    armed = true;
+    arm();
     deep.style.height = "15px";
     await frames(3);
     expect(reports.length).toBeGreaterThan(0);
@@ -185,17 +193,14 @@ describe("traceResizeLoops", () => {
     const returner = box(root, "returner", 10);
     observe(returner, () => {});
     const deep = box(nest(root, 3), "deep", 10);
-    let armed = false;
-    observe(deep, () => {
-      if (!armed) return;
-      armed = false;
+    const arm = observeArmed(deep, () => {
       root.append(returner);
     });
     await frames(2);
     // The browser reports a zero size for the element off the page.
     returner.remove();
     await frames(2);
-    armed = true;
+    arm();
     deep.style.height = "15px";
     await frames(3);
     expect(reports.length).toBeGreaterThan(0);
@@ -211,16 +216,13 @@ describe("traceResizeLoops", () => {
     watcher.observe(child);
     onTestFinished(() => watcher.disconnect());
     const deep = box(box(root, "parent", 20), "deep", 10);
-    let armed = false;
-    observe(deep, () => {
-      if (!armed) return;
-      armed = false;
+    const arm = observeArmed(deep, () => {
       subtree.remove();
       watcher.disconnect();
     });
     grow(box(root, "grower", 10));
     await frames(2);
-    armed = true;
+    arm();
     deep.style.height = "15px";
     await frames(3);
     expect(reports.length).toBeGreaterThan(0);
@@ -232,15 +234,12 @@ describe("traceResizeLoops", () => {
     observe(shallow, () => {});
     const first = box(box(root, "parent", 20), "first", 10);
     const second = box(box(root, "parent", 20), "second", 10);
-    let armed = false;
     observe(first, () => {});
-    observe(second, () => {
-      if (!armed) return;
-      armed = false;
+    const arm = observeArmed(second, () => {
       shallow.style.height = "20px";
     });
     await frames(2);
-    armed = true;
+    arm();
     first.style.height = "15px";
     second.style.height = "15px";
     await frames(3);
@@ -253,10 +252,7 @@ describe("traceResizeLoops", () => {
     const late = box(root, "late", 10);
     observe(late, () => {});
     const deep = box(box(root, "parent", 20), "deep", 10);
-    let armed = false;
-    observe(deep, () => {
-      if (!armed) return;
-      armed = false;
+    const arm = observeArmed(deep, () => {
       let hops = 10;
       const hop = (): void => {
         hops -= 1;
@@ -266,7 +262,7 @@ describe("traceResizeLoops", () => {
       queueMicrotask(hop);
     });
     await frames(2);
-    armed = true;
+    arm();
     deep.style.height = "15px";
     await frames(3);
     expect(reports.length).toBeGreaterThan(0);
@@ -283,16 +279,13 @@ describe("traceResizeLoops", () => {
     const target = box(nest(root, 3), "target", 10);
     const late = new ResizeObserver(() => {});
     onTestFinished(() => late.disconnect());
-    let armed = false;
     observe(first, () => {});
-    observe(second, () => {
-      if (!armed) return;
-      armed = false;
+    const arm = observeArmed(second, () => {
       shallow.style.height = "20px";
       queueMicrotask(() => late.observe(target));
     });
     await frames(2);
-    armed = true;
+    arm();
     first.style.height = "15px";
     second.style.height = "15px";
     await frames(3);
@@ -335,15 +328,12 @@ describe("traceResizeLoops", () => {
     watcher.observe(other);
     onTestFinished(() => watcher.disconnect());
     const deep = box(nest(root, 3), "deep", 10);
-    let armed = false;
-    observe(deep, () => {
-      if (!armed) return;
-      armed = false;
+    const arm = observeArmed(deep, () => {
       watcher.observe(same);
       watcher.observe(other, { box: "border-box" });
     });
     await frames(2);
-    armed = true;
+    arm();
     deep.style.height = "15px";
     await frames(3);
     expect(reports.length).toBeGreaterThan(0);
@@ -359,14 +349,11 @@ describe("traceResizeLoops", () => {
     watcher.observe(element, { box: "border-box" });
     onTestFinished(() => watcher.disconnect());
     const deep = box(nest(root, 3), "deep", 10);
-    let armed = false;
-    observe(deep, () => {
-      if (!armed) return;
-      armed = false;
+    const arm = observeArmed(deep, () => {
       element.style.padding = "2px";
     });
     await frames(2);
-    armed = true;
+    arm();
     deep.style.height = "15px";
     await frames(3);
     expect(reports.length).toBeGreaterThan(0);
@@ -383,15 +370,12 @@ describe("traceResizeLoops", () => {
     const watcher = new ResizeObserver(() => {});
     watcher.observe(leaf);
     onTestFinished(() => watcher.disconnect());
-    let armed = false;
-    observe(deep, () => {
-      if (!armed) return;
-      armed = false;
+    const arm = observeArmed(deep, () => {
       shallow.style.height = "20px";
       subtree.remove();
     });
     await frames(2);
-    armed = true;
+    arm();
     deep.style.height = "15px";
     await frames(3);
     expect(reports.length).toBeGreaterThan(0);
@@ -407,15 +391,12 @@ describe("traceResizeLoops", () => {
     for (const element of deep) watcher.observe(element);
     onTestFinished(() => watcher.disconnect());
     const trigger = box(nest(root, 3), "trigger", 10);
-    let armed = false;
-    observe(trigger, () => {
-      if (!armed) return;
-      armed = false;
+    const arm = observeArmed(trigger, () => {
       shallow.style.height = "20px";
       for (const element of deep) element.style.height = "20px";
     });
     await frames(2);
-    armed = true;
+    arm();
     trigger.style.height = "15px";
     await frames(3);
     expect(reports.length).toBeGreaterThan(0);
@@ -508,15 +489,12 @@ describe("traceResizeLoops", () => {
     const scaled = box(root, "scaled", 10);
     observe(box(scaled, "inner", 10), () => {});
     const deep = box(nest(root, 3), "deep", 10);
-    let armed = false;
-    observe(deep, () => {
-      if (!armed) return;
-      armed = false;
+    const arm = observeArmed(deep, () => {
       scaled.style.transform = "scale(2)";
       shallow.style.height = "20px";
     });
     await frames(2);
-    armed = true;
+    arm();
     deep.style.height = "15px";
     await frames(3);
     expect(reports.length).toBeGreaterThan(0);
@@ -539,17 +517,14 @@ describe("traceResizeLoops", () => {
     watcher.observe(slotted);
     onTestFinished(() => watcher.disconnect());
     const trigger = box(nest(root, 3), "trigger", 10);
-    let armed = false;
     // In the flat tree, both elements sit below the trigger.
-    observe(trigger, () => {
-      if (!armed) return;
-      armed = false;
+    const arm = observeArmed(trigger, () => {
       shallow.style.height = "20px";
       hidden.style.height = "20px";
       slotted.style.height = "20px";
     });
     await frames(2);
-    armed = true;
+    arm();
     trigger.style.height = "15px";
     await frames(3);
     expect(reports.length).toBeGreaterThan(0);

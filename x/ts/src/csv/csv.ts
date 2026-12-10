@@ -31,7 +31,7 @@ export const formatValue = (value: unknown): string => {
   }
 };
 
-const QUOTE_REGEX = /["\t,\n]|^\s|\s$/;
+const QUOTE_REGEX = /["\t,\r\n]|^\s|\s$/;
 
 const maybeEscapeField = (field: string): string => {
   if (!QUOTE_REGEX.test(field)) return field;

@@ -1,0 +1,325 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "gtest/gtest.h"
+
+#include "client/cpp/bus/types.gen.h"
+#include "client/cpp/can/json.gen.h"
+#include "client/cpp/can/types.gen.h"
+#include "client/cpp/channel/types.gen.h"
+#include "client/cpp/device/types.gen.h"
+#include "client/cpp/icd/types.gen.h"
+#include "client/cpp/task/types.gen.h"
+#include "client/cpp/testutil/testutil.h"
+#include "x/cpp/breaker/breaker.h"
+#include "x/cpp/payload/number.h"
+#include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/telem.h"
+#include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
+
+#include "driver/can/can.h"
+#include "driver/can/frame.h"
+#include "driver/can/testutil.h"
+#include "driver/task/task.h"
+
+namespace driver::can {
+namespace {
+/// @brief CANConfigure configures CAN tasks on a device of a live Core, with a fake
+/// bus in place of the interface.
+class CANConfigure : public ::testing::Test {
+protected:
+    x::breaker::Breaker cancel;
+    testutil::Bus bus;
+    std::shared_ptr<synnax::Synnax> client = std::make_shared<synnax::Synnax>(
+        new_test_client()
+    );
+    std::shared_ptr<task::MockContext> ctx = std::make_shared<task::MockContext>(
+        this->client
+    );
+    std::unique_ptr<task::Factory> factory = create_factory(this->bus.open());
+    synnax::device::Device dev;
+
+    void SetUp() override {
+        const auto rack = ASSERT_NIL_P(this->client->racks.create("can_configure"));
+        this->dev = synnax::device::Device{
+            .rack = rack.key,
+            .location = "can0",
+            .make = "can",
+            .model = "can",
+            .name = "can device",
+        };
+        this->set(synnax::can::Properties{.port = "can0"});
+    }
+
+    /// @brief creates a device with props under a new key, and makes it the device of
+    /// the tasks that the test configures.
+    void set(const synnax::can::Properties &props) {
+        this->dev.key = make_unique_channel_name("can_device");
+        this->dev.properties = props.to_json();
+        ASSERT_NIL(this->client->devices.create(this->dev));
+    }
+
+    /// @returns the task of a commanded configure of a task of type with cfg, or
+    /// nullptr when the configure fails.
+    std::unique_ptr<task::Task>
+    configure(const std::string &type, const x::json::json &cfg) {
+        this->cancel.start();
+        auto [tsk, handled] = this->factory->configure_task(
+            this->ctx,
+            synnax::task::Task{
+                .key = x::uuid::create(),
+                .name = "can task",
+                .type = type,
+                .config = cfg,
+            },
+            "start-cmd",
+            this->cancel
+        );
+        this->cancel.stop();
+        EXPECT_TRUE(handled);
+        return std::move(tsk);
+    }
+
+    /// @returns the description of the last status, after a configure that fails.
+    std::string failure() {
+        const auto statuses = this->ctx->snapshot();
+        EXPECT_FALSE(statuses.empty());
+        if (statuses.empty()) return "";
+        EXPECT_EQ(statuses.back().message, "Failed to configure task");
+        return statuses.back().description;
+    }
+
+    /// @returns a binary ICD with one message per entry of ids, each with an unsigned
+    /// byte field, which it creates. An empty identifier gives a message with none.
+    synnax::icd::ICD create_icd(
+        const std::vector<std::optional<synnax::icd::CANIdentifier>> &ids,
+        const std::optional<std::uint64_t> default_ = std::nullopt
+    ) {
+        synnax::icd::ICD ic;
+        ic.key = x::uuid::create();
+        ic.name = make_unique_channel_name("can_icd");
+        for (const auto &id: ids) {
+            synnax::icd::UnsignedBinaryField v;
+            v.key = x::uuid::create();
+            v.name = "v";
+            if (default_.has_value()) v.default_ = x::payload::Unsigned{*default_};
+            synnax::icd::BinaryPayload payload{.fields = {v}};
+            if (id.has_value()) payload.identifier = *id;
+            synnax::icd::Message m;
+            m.key = x::uuid::create();
+            m.name = "m" + std::to_string(ic.messages.size());
+            m.payload = payload;
+            ic.messages.push_back(m);
+        }
+        EXPECT_NIL(this->client->icds.create(ic));
+        return ic;
+    }
+
+    /// @returns the key of a virtual float64 channel that it creates.
+    synnax::channel::Key create_channel() {
+        synnax::channel::Channel ch{
+            .name = make_unique_channel_name("can_value"),
+            .data_type = x::telem::FLOAT64_T,
+            .is_virtual = true,
+        };
+        EXPECT_NIL(this->client->channels.create(ch));
+        return ch.key;
+    }
+
+    /// @returns the config of a read task that reads message m of ic into a new
+    /// channel.
+    synnax::can::ReadConfig
+    read(const synnax::icd::ICD &ic, const synnax::icd::Message &m) {
+        const auto &f = std::get<synnax::icd::BinaryPayload>(m.payload);
+        synnax::can::ReadConfig cfg;
+        cfg.device = this->dev.key;
+        cfg.entries = {{
+            .icd = ic.key,
+            .messages = {{
+                .message = m.key,
+                .bindings = {
+                    {.field = synnax::icd::base(f.fields[0]).key,
+                     .channel = this->create_channel()}
+                },
+            }},
+        }};
+        return cfg;
+    }
+
+    /// @returns the config of a write task that sends message m of ic from a
+    /// command channel, every period when it has one.
+    synnax::can::WriteConfig write(
+        const synnax::icd::ICD &ic,
+        const synnax::icd::Message &m,
+        const std::optional<x::telem::TimeSpan> period = std::nullopt
+    ) {
+        synnax::icd::ChannelWriteBinding b;
+        b.field = synnax::icd::base(
+                      std::get<synnax::icd::BinaryPayload>(m.payload).fields[0]
+        )
+                      .key;
+        b.channel = this->create_channel();
+        synnax::can::WriteConfig cfg;
+        cfg.device = this->dev.key;
+        cfg.targets = {{
+            .icd = ic.key,
+            .message = {.message = m.key, .bindings = {b}},
+            .period = period,
+        }};
+        return cfg;
+    }
+};
+}
+
+/// @brief it should open the socket of a read task with a filter for the identifier of
+/// each message that the task reads.
+TEST_F(CANConfigure, OpensReadSocketWithFilterOfEachMessage) {
+    const auto ic = this->create_icd({
+        synnax::icd::CANIdentifier{.id = 0x123},
+        synnax::icd::CANIdentifier{
+            .id = 0x18FF0000,
+            .extended = true,
+            .mask = 0xFFFF0000
+        },
+        synnax::icd::CANIdentifier{.id = 0x200},
+    });
+    std::vector<synnax::icd::ReadMessage> reads;
+    for (std::size_t i = 0; i < 2; i++) {
+        const auto &f = std::get<synnax::icd::BinaryPayload>(ic.messages[i].payload);
+        reads.push_back({
+            .message = ic.messages[i].key,
+            .bindings = {
+                {.field = synnax::icd::base(f.fields[0]).key,
+                 .channel = this->create_channel()}
+            },
+        });
+    }
+    synnax::can::ReadConfig cfg;
+    cfg.device = this->dev.key;
+    cfg.entries = {{.icd = ic.key, .messages = reads}};
+    const auto tsk = this->configure(READ_TASK_TYPE, cfg.to_json());
+    ASSERT_NE(tsk, nullptr);
+    synnax::task::Command start{.type = "start", .key = "start"};
+    tsk->exec(start, this->cancel);
+    tsk->stop(false);
+    const auto opens = this->bus.opens();
+    ASSERT_FALSE(opens.empty());
+    ASSERT_EQ(
+        opens.back(),
+        (std::vector{
+            filter(synnax::icd::CANIdentifier{.id = 0x123}),
+            filter(
+                synnax::icd::CANIdentifier{
+                    .id = 0x18FF0000,
+                    .extended = true,
+                    .mask = 0xFFFF0000,
+                }
+            ),
+        })
+    );
+}
+
+/// @brief it should refuse a write task whose message has no CAN identifier.
+TEST_F(CANConfigure, RefusesWriteOfMessageWithNoCANIdentifier) {
+    const auto ic = this->create_icd({std::nullopt});
+    ASSERT_EQ(
+        this->configure(WRITE_TASK_TYPE, this->write(ic, ic.messages[0]).to_json()),
+        nullptr
+    );
+    ASSERT_EQ(
+        this->failure(),
+        "message m0 of ICD " + ic.name +
+            " has no CAN identifier, so a CAN task cannot match or send its frames"
+    );
+}
+
+/// @brief it should refuse a read task whose message has no CAN identifier, since its
+/// filter would take every frame on the bus.
+TEST_F(CANConfigure, RefusesReadOfMessageWithNoCANIdentifier) {
+    const auto ic = this->create_icd({std::nullopt});
+    ASSERT_EQ(
+        this->configure(READ_TASK_TYPE, this->read(ic, ic.messages[0]).to_json()),
+        nullptr
+    );
+    ASSERT_EQ(
+        this->failure(),
+        "message m0 of ICD " + ic.name +
+            " has no CAN identifier, so a CAN task cannot match or send its frames"
+    );
+}
+
+/// @brief it should send the frame of a target with a period, with the identifier of
+/// its message and the default of its field.
+TEST_F(CANConfigure, SendsFrameOfTargetWithPeriod) {
+    const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 0x321}}, 9);
+    const auto tsk = this->configure(
+        WRITE_TASK_TYPE,
+        this->write(ic, ic.messages[0], 50 * x::telem::MILLISECOND).to_json()
+    );
+    ASSERT_NE(tsk, nullptr);
+    synnax::task::Command start{.type = "start", .key = "start"};
+    tsk->exec(start, this->cancel);
+    ASSERT_EVENTUALLY_GE(this->bus.socket->writes().size(), 2U);
+    tsk->stop(false);
+    ASSERT_EQ(this->bus.socket->writes()[0], testutil::frame(0x321, {9}));
+}
+
+/// @brief it should refuse a write task on a listen-only device, and name the device.
+TEST_F(CANConfigure, RefusesWriteOnListenOnlyDevice) {
+    this->set(synnax::can::Properties{.port = "can0", .listen_only = true});
+    const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 0x123}});
+    ASSERT_EQ(
+        this->configure(WRITE_TASK_TYPE, this->write(ic, ic.messages[0]).to_json()),
+        nullptr
+    );
+    ASSERT_EQ(
+        this->failure(),
+        "The device 'can device' is listen-only, so it cannot send frames. Turn off "
+        "listen-only on the device."
+    );
+}
+
+/// @brief it should refuse a write task that sends a CAN FD message on a device with no
+/// CAN FD, as when CAN FD is turned off on the device after the task was saved.
+TEST_F(CANConfigure, RefusesWriteOfFDMessageOnDeviceWithNoFD) {
+    const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 1, .fd = true}});
+    ASSERT_EQ(
+        this->configure(WRITE_TASK_TYPE, this->write(ic, ic.messages[0]).to_json()),
+        nullptr
+    );
+    ASSERT_EQ(
+        this->failure(),
+        "message m0 of ICD " + ic.name +
+            " is a CAN FD frame, but device can device has no CAN FD"
+    );
+}
+
+/// @brief it should refuse a read task that reads a CAN FD message on a device with no
+/// CAN FD, as when CAN FD is turned off on the device after the task was saved.
+TEST_F(CANConfigure, RefusesReadOfFDMessageOnDeviceWithNoFD) {
+    const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 1, .fd = true}});
+    ASSERT_EQ(
+        this->configure(READ_TASK_TYPE, this->read(ic, ic.messages[0]).to_json()),
+        nullptr
+    );
+    ASSERT_EQ(
+        this->failure(),
+        "message m0 of ICD " + ic.name +
+            " is a CAN FD frame, but device can device has no CAN FD"
+    );
+}
+}

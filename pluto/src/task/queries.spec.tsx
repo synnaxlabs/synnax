@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { status, task } from "@synnaxlabs/client";
+import { type rack, status, task } from "@synnaxlabs/client";
 import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
 import { deep, id, map } from "@synnaxlabs/x";
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, type ReactElement, useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import z from "zod";
+import * as z from "zod";
 
 import { Task } from "@/task";
 import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
@@ -420,6 +420,20 @@ describe("queries", () => {
   });
 
   describe("useDelete", () => {
+    /** Renders the task list of a rack next to a delete hook, and loads the list. */
+    const renderListAndDelete = (rackKey: rack.Key) => {
+      const { result } = renderHook(
+        () => {
+          const list = Task.useList({ query: { where: { rack: { eq: rackKey } } } });
+          const del = Task.useDelete();
+          return { list, del };
+        },
+        { wrapper },
+      );
+      act(() => result.current.list.more());
+      return result;
+    };
+
     it("should delete a single task", async () => {
       const rack = await client.racks.create({
         name: "deleteRack",
@@ -430,15 +444,7 @@ describe("queries", () => {
         config: {},
       });
 
-      const { result } = renderHook(
-        () => {
-          const list = Task.useList({ query: { where: { rack: { eq: rack.key } } } });
-          const del = Task.useDelete();
-          return { list, del };
-        },
-        { wrapper },
-      );
-      act(() => result.current.list.more());
+      const result = renderListAndDelete(rack.key);
       await waitFor(() => expect(result.current.list.data).toEqual([testTask.key]));
 
       await act(async () => {
@@ -464,15 +470,7 @@ describe("queries", () => {
         config: {},
       });
 
-      const { result } = renderHook(
-        () => {
-          const list = Task.useList({ query: { where: { rack: { eq: rack.key } } } });
-          const del = Task.useDelete();
-          return { list, del };
-        },
-        { wrapper },
-      );
-      act(() => result.current.list.more());
+      const result = renderListAndDelete(rack.key);
       await waitFor(() => expect(result.current.list.data).toHaveLength(2));
 
       await act(async () => {

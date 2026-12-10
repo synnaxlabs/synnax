@@ -23,8 +23,8 @@ from console.task.channels.analog_input.pressure_bridge_two_point_linear import 
 from console.task.channels.analog_input.resistance import Resistance
 from console.task.channels.analog_input.rtd import RTD
 from console.task.channels.analog_input.strain_gauge import StrainGauge
-from console.task.channels.analog_input.temperature_built_in_sensor import (
-    TemperatureBuiltInSensor,
+from console.task.channels.analog_input.temperature_builtin_sensor import (
+    TemperatureBuiltinSensor,
 )
 from console.task.channels.analog_input.thermocouple import Thermocouple
 from console.task.channels.analog_input.torque_bridge_table import TorqueBridgeTable
@@ -47,7 +47,7 @@ __all__ = [
     "PressureBridgeTwoPointLinear",
     "Resistance",
     "StrainGauge",
-    "TemperatureBuiltInSensor",
+    "TemperatureBuiltinSensor",
     "Thermocouple",
     "TorqueBridgeTable",
     "TorqueBridgeTwoPointLinear",

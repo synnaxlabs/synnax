@@ -22,31 +22,20 @@ func (CreatePayload) Handle(Enumeration) (Enumeration, error) {
 
 // Handle applies the set to the enumeration.
 func (p SetPayload) Handle(e Enumeration) (Enumeration, error) {
-	return apply(e, patch.Set(p))
+	return patch.Apply(e, patch.Set(p))
 }
 
 // Handle applies the remove to the enumeration.
 func (p RemovePayload) Handle(e Enumeration) (Enumeration, error) {
-	return apply(e, patch.Remove(p))
+	return patch.Apply(e, patch.Remove(p))
 }
 
 // Handle applies the insert to the enumeration.
 func (p InsertPayload) Handle(e Enumeration) (Enumeration, error) {
-	return apply(e, patch.Insert(p))
+	return patch.Apply(e, patch.Insert(p))
 }
 
 // Handle applies the move to the enumeration.
 func (p MovePayload) Handle(e Enumeration) (Enumeration, error) {
-	return apply(e, patch.Move(p))
-}
-
-func apply[A patch.Action](e Enumeration, a A) (Enumeration, error) {
-	c, err := patch.Begin(a)
-	if err == nil {
-		err = e.Patch(c)
-	}
-	if err != nil {
-		return Enumeration{}, err
-	}
-	return e, nil
+	return patch.Apply(e, patch.Move(p))
 }

@@ -197,18 +197,18 @@ var _ = Describe("Topic", func() {
 					))
 				},
 				Entry("an empty group",
-					sparkplug.NodeID{EdgeNode: "line1"}, "group: required",
+					sparkplug.NodeID{EdgeNode: "line1"}, "the group ID is empty",
 				),
 				Entry("an empty edge node",
-					sparkplug.NodeID{Group: "plant"}, "edge_node: required",
+					sparkplug.NodeID{Group: "plant"}, "the edge node ID is empty",
 				),
 				Entry("a group with a wildcard",
 					sparkplug.NodeID{Group: "pl+nt", EdgeNode: "line1"},
-					"group: pl+nt must not hold /, +, or #",
+					"group ID pl+nt must not hold /, +, or #",
 				),
 				Entry("an edge node with a slash",
 					sparkplug.NodeID{Group: "plant", EdgeNode: "line/1"},
-					"edge_node: line/1 must not hold /, +, or #",
+					"edge node ID line/1 must not hold /, +, or #",
 				),
 			)
 		})
@@ -232,7 +232,7 @@ var _ = Describe("Topic", func() {
 		It("Should reject an empty ID", func() {
 			Expect(sparkplug.ValidateID("device", "")).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("device: required")),
+				MatchError(ContainSubstring("the device ID is empty")),
 			))
 		})
 		DescribeTable("Should reject a reserved character",
@@ -240,7 +240,7 @@ var _ = Describe("Topic", func() {
 				Expect(sparkplug.ValidateID("device", id)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						"device: "+id+" must not hold /, +, or #",
+						"device ID "+id+" must not hold /, +, or #",
 					)),
 				))
 			},

@@ -14,15 +14,10 @@ from pydantic import BaseModel
 from alamos import Instrumentation, trace
 from freighter import Empty, UnaryClient
 from synnax import group as group_
-from synnax.channel.payload import (
-    Key,
-    NormalizedNameResult,
-    Params,
-    Payload,
-    normalize_params,
-)
+from synnax.channel.payload import Key, Params, Payload, lookups
 from synnax.channel.types_gen import New
 from synnax.transport import send_batch
+from synnax.util import DispatchRequest, SetAction
 from x import patch
 
 
@@ -49,15 +44,7 @@ class _RenameAction(BaseModel):
     rename: _RenamePayload
 
 
-class _SetAction(BaseModel):
-    type: Literal["set"] = "set"
-    set: patch.Set
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[_RenameAction | _SetAction]
+_DispatchRequest = DispatchRequest[Key, _RenameAction | SetAction]
 
 
 class Writer:
@@ -86,11 +73,11 @@ class Writer:
 
     @trace("debug")
     def delete(self, channels: Params) -> None:
-        normal = normalize_params(channels)
-        if isinstance(normal, NormalizedNameResult):
-            req = _DeleteRequest(names=normal.channels)
-        else:
-            req = _DeleteRequest(keys=normal.channels)
+        refs = lookups(channels)
+        req = _DeleteRequest(
+            keys=[r for r in refs if not isinstance(r, str)],
+            names=[r for r in refs if isinstance(r, str)],
+        )
         self._client.send("/channel/delete", req, Empty)
 
     @trace("debug")
@@ -108,12 +95,12 @@ class Writer:
     @trace("debug")
     def set_group(self, keys: list[Key], group: group_.Key | None) -> None:
         value = None if group is None else str(group)
-        action = _SetAction(set=patch.Set(path=["group"], value=value))
+        action = SetAction(set=patch.Set(path=["group"], value=value))
         reqs = [_DispatchRequest(key=k, actions=[action]) for k in keys]
         send_batch(self._client, "/channel/dispatch", reqs)
 
     @trace("debug")
     def set_expression(self, key: Key, expression: str) -> None:
-        action = _SetAction(set=patch.Set(path=["expression"], value=expression))
+        action = SetAction(set=patch.Set(path=["expression"], value=expression))
         req = _DispatchRequest(key=key, actions=[action])
         self._client.send("/channel/dispatch", req, Empty)

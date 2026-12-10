@@ -34,12 +34,6 @@ var _ = Describe("Where", Ordered, func() {
 	v := MustSucceed(
 		vectors.Read[status.Status[any], status.Where]("statuses"),
 	)
-	keys := lo.MapEntries(v.Records, func(
-		alias string,
-		s status.Status[any],
-	) (status.Key, string) {
-		return s.Key, alias
-	})
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		db := DeferClose(gorp.Wrap(memkv.New()))
@@ -69,21 +63,17 @@ var _ = Describe("Where", Ordered, func() {
 
 	DescribeTable(
 		"Should match the case",
-		func(ctx SpecContext, w status.Where, expected []string) {
-			f := MustSucceed(status.MatchWhere[any](w))
+		func(ctx SpecContext, c vectors.Case[status.Where]) {
+			f := MustSucceed(status.MatchWhere[any](c.Where))
 			var res []status.Status[any]
 			Expect(svc.NewRetrieve[any]().
 				SkipMissingKeys().
 				Where(f).
 				Entries(&res).
 				Exec(ctx, tx)).To(Succeed())
-			Expect(lo.Map(res, func(s status.Status[any], _ int) string {
-				return keys[s.Key]
-			})).To(ConsistOf(expected))
+			Expect(vectors.Aliases(v, res)).To(ConsistOf(c.Expected))
 		},
-		lo.Map(v.Cases, func(c vectors.Case[status.Where], _ int) TableEntry {
-			return Entry(c.Name, c.Where, c.Expected)
-		}),
+		v.Entries(),
 	)
 
 	DescribeTable(

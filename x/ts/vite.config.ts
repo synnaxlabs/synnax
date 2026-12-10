@@ -14,7 +14,7 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   base: "/x/",
-  plugins: [lib({ name: "x", transpiled: true })],
+  plugins: [lib({ name: "x", transpiled: true, namespaces: true })],
   test: {
     setupFiles: ["src/testutil/setup.ts"],
     exclude: ["**/node_modules/**", "**/dist/**"],

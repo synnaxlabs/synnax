@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, enumeration, type group, schematic } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { theming } from "@synnaxlabs/pluto/ether";
@@ -40,23 +40,25 @@ import {
   SYMBOL_FILE_DROP_PROMPT,
   symbolNames,
 } from "@/feature/schematic/testutil";
+import { Command } from "@/platform/command";
 import {
   findButton,
   findLastButton,
-  pressSaveTrigger,
+  pressSubmit,
   renderModalOpener,
 } from "@/platform/modals/testutil";
+import { Vis } from "@/platform/vis";
 import {
   awaitTextEditingElement,
   CaptureStatuses,
   commitTextEdit,
+  dragHandle,
   fakePickedFile,
   getIconButton,
   interceptFilePicker,
   openContextMenu,
   openSubmenu,
   queryIcon,
-  withControlHeld,
 } from "@/testutil";
 
 afterEach(() => {
@@ -67,21 +69,32 @@ afterEach(() => {
 const SHAPELESS_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g id="grp"></g></svg>';
 
-// The triggers provider identifies a key by KeyboardEvent.code, not by the printed
-// character, so the zoom keys are pressed as Equal, Minus, and Digit0.
-const pressKey = (code: string): void => {
-  fireEvent.keyDown(window, { code });
-  fireEvent.keyUp(window, { code });
+// Presses a key as a keyboard types it, with its character and its code.
+const pressKey = (key: string, code: string, init: KeyboardEventInit = {}): void => {
+  const target = document.activeElement ?? document.body;
+  fireEvent.keyDown(target, { key, code, ...init });
+  fireEvent.keyUp(target, { key, code, ...init });
 };
 
 // pressGroup presses Control+G, which makes a part of the selected shapes.
-const pressGroup = (): void => withControlHeld(() => pressKey("KeyG"));
+const pressGroup = (): void => pressKey("g", "KeyG", { ctrlKey: true });
+
+// keepNewName waits for the rename that a new part or state starts, then ends it with
+// the name unchanged. A test that closes the editor first leaves the rename retrying,
+// and it fails with a console error in a later test.
+const keepNewName = async (): Promise<void> => {
+  const name = await awaitTextEditingElement();
+  commitTextEdit(name, name.textContent);
+};
 
 const createParentGroup = async (): Promise<group.Group> =>
   await client.groups.create({
     scope: "schematic_symbol",
     name: uniqueName("edit_grp"),
   });
+
+// The keys of the editor's commands: the diagram's zoom, and group to make a part.
+const BINDINGS = Command.createBindings(Vis.DIAGRAM_COMMANDS);
 
 interface OpenCreateModalParams {
   createKey?: string;
@@ -94,27 +107,27 @@ const openCreateModal = async ({ createKey, extra }: OpenCreateModalParams = {})
   const handle = await renderModalOpener(
     Schematic.Symbol.Edit.useModal,
     [{ group: grp.key, createKey }],
-    { client, additionalRegistry: theming.REGISTRY, extra },
+    { client, additionalRegistry: theming.REGISTRY, extra, bindings: BINDINGS },
   );
   return { grp, picker, handle };
 };
 
 const pickFile = async (
   picker: ReturnType<typeof interceptFilePicker>,
-  fileName: string,
+  filename: string,
   contents: string,
 ) => {
   fireEvent.click(await screen.findByRole("button", { name: "Select file" }));
   await waitFor(() => expect(picker.lastInput()).toBeDefined());
-  picker.selectFiles([fakePickedFile(fileName, contents)]);
+  picker.selectFiles([fakePickedFile(filename, contents)]);
 };
 
 const loadSVG = async (
   picker: ReturnType<typeof interceptFilePicker>,
-  fileName = "flow_meter.svg",
+  filename = "flow_meter.svg",
   contents = SHAPELESS_SVG,
 ) => {
-  await pickFile(picker, fileName, contents);
+  await pickFile(picker, filename, contents);
   await screen.findByText("Parts");
 };
 
@@ -183,7 +196,10 @@ const pick = async (
   );
 };
 
-const closeSelect = (): void => pressKey("Escape");
+const closeSelect = (): void => {
+  fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+  fireEvent.keyUp(document.body, { key: "Escape", code: "Escape" });
+};
 
 // names returns the names of the options in an open select, in order.
 const names = (options: ReturnType<typeof within>): Array<string | null> =>
@@ -308,7 +324,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await loadSVG(picker);
       const name = uniqueName("triggered_symbol");
       fireEvent.change(findNameInput(), { target: { value: name } });
-      pressSaveTrigger();
+      pressSubmit();
       await waitFor(async () => expect(await symbolNames(grp.key)).toContain(name));
     });
 
@@ -325,10 +341,30 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       });
     });
 
+    it("saves a scale drag at a whole percent", async () => {
+      const createKey = uuid.create();
+      const { picker } = await openCreateModal({ createKey });
+      await loadSVG(picker);
+      fireEvent.change(findNameInput(), {
+        target: { value: uniqueName("scaled_symbol") },
+      });
+      const scale = screen.getByLabelText<HTMLInputElement>("Scale");
+      // Past the 15 px threshold, the scale changes by half a percent per pixel.
+      const { release } = dragHandle(scale, 15 + 7);
+      await waitFor(() => expect(scale.value).toBe("104"));
+      release();
+      fireEvent.click(findButton("Create"));
+      await waitFor(async () => {
+        const created = await client.schematics.symbols.retrieve(createKey);
+        expect(created.data.scale).toBe(1.04);
+      });
+    });
+
     it("adds a part with no shapes and selects it", async () => {
       const { picker } = await openCreateModal();
       await loadSVG(picker);
       addItem("part");
+      await keepNewName();
       await expectPart("Part 1");
       expect(within(getInspector()).getByText("0 shapes")).toBeDefined();
       expect(getTreeItem("Part 1").getAttribute("aria-selected")).toBe("true");
@@ -342,6 +378,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         target: { value: uniqueName("colored_symbol") },
       });
       addItem("part");
+      await keepNewName();
       await expectPart("Part 1");
       fireEvent.click(
         (await openPaint("Stroke")).getByRole("menuitem", { name: "Color" }),
@@ -397,6 +434,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         target: { value: uniqueName("moving_symbol") },
       });
       addItem("part");
+      await keepNewName();
       await expectPart("Part 1");
       return createKey;
     };
@@ -475,21 +513,56 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       expect(overlay.style.top).toBe("50%");
     });
 
-    it("zooms the preview with keyboard shortcuts", async () => {
+    it("zooms the preview with the zoom keys of a schematic", async () => {
       await fitViewport();
       const { picker } = await openCreateModal();
       await loadSVG(picker);
       const fit = await fitZoom();
-      // Bare keys, since a browser reserves the Control chords for its own zoom. A fit
-      // can sit at the most zoom, so the keys zoom out first.
-      pressKey("Minus");
+      // A fit can sit at the most zoom, so the keys zoom out first.
+      pressKey("-", "Minus", { ctrlKey: true });
       expect(await screen.findByText(percent(fit / ZOOM_STEP))).toBeDefined();
-      pressKey("Equal");
+      pressKey("=", "Equal", { ctrlKey: true });
       expect(await screen.findByText(percent(fit))).toBeDefined();
-      pressKey("Minus");
+      pressKey("-", "Minus", { ctrlKey: true });
       expect(await screen.findByText(percent(fit / ZOOM_STEP))).toBeDefined();
-      pressKey("Digit0");
+      pressKey("!", "Digit1", { shiftKey: true });
       expect(await screen.findByText(percent(fit))).toBeDefined();
+    });
+
+    it("should step the zoom on each repeat of a held zoom key", async () => {
+      await fitViewport();
+      const { picker } = await openCreateModal();
+      await loadSVG(picker);
+      const fit = await fitZoom();
+      const target = document.activeElement ?? document.body;
+      const press = { key: "-", code: "Minus", ctrlKey: true };
+      fireEvent.keyDown(target, press);
+      fireEvent.keyDown(target, { ...press, repeat: true });
+      fireEvent.keyUp(target, press);
+      expect(await screen.findByText(percent(fit / ZOOM_STEP ** 2))).toBeDefined();
+    });
+
+    it("should leave the zoom keys to the page with no drawing", async () => {
+      await fitViewport();
+      const { picker } = await openCreateModal();
+      await screen.findByText(SYMBOL_FILE_DROP_PROMPT);
+      // Returns false when a command took the key, since it then prevents its default.
+      const press = (
+        key: string,
+        code: string,
+        init: KeyboardEventInit = {},
+      ): boolean => {
+        const free = fireEvent.keyDown(document.body, { key, code, ...init });
+        fireEvent.keyUp(document.body, { key, code, ...init });
+        return free;
+      };
+      expect(press("=", "Equal", { ctrlKey: true })).toBe(true);
+      expect(press("-", "Minus", { ctrlKey: true })).toBe(true);
+      expect(press("!", "Digit1", { shiftKey: true })).toBe(true);
+      await loadSVG(picker);
+      const fit = await fitZoom();
+      expect(press("-", "Minus", { ctrlKey: true })).toBe(false);
+      expect(await screen.findByText(percent(fit / ZOOM_STEP))).toBeDefined();
     });
 
     it("pans the preview while shift-dragging", async () => {
@@ -583,20 +656,38 @@ describe("Schematic.Symbol.Edit.useModal", () => {
     ): Promise<schematic.symbol.Symbol> =>
       await createTestClient().schematics.symbols.retrieve(key);
 
-    const renderEditor = async (
+    // openEditor opens the editor and returns before the symbol loads.
+    const openEditor = async (
       symbolKey: schematic.symbol.Key,
       grp: group.Key,
       extra?: ReactElement,
-    ) =>
-      await renderModalOpener(
+    ) => {
+      const handle = await renderModalOpener(
         Schematic.Symbol.Edit.useModal,
         [{ symbolKey, group: grp }],
         {
           client,
           additionalRegistry: theming.REGISTRY,
           extra,
+          bindings: BINDINGS,
         },
       );
+      return handle;
+    };
+
+    // renderEditor opens the editor and waits for the uses of the symbol, which load
+    // after the form. Save ignores a click until they load.
+    const renderEditor = async (
+      symbolKey: schematic.symbol.Key,
+      grp: group.Key,
+      extra?: ReactElement,
+    ) => {
+      const handle = await openEditor(symbolKey, grp, extra);
+      await screen.findByText(
+        /^(No schematic uses this symbol yet|Used on \d+ schematics?)$/,
+      );
+      return handle;
+    };
 
     // openEditModal opens the editor on a new symbol with no state, as a client or the
     // v5 migration creates one, and adds Part 1.
@@ -612,6 +703,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       const handle = await renderEditor(symbol.key, grp.key);
       await waitFor(() => expect(findNameInput().value).toBe(symbol.name));
       addItem("part");
+      await keepNewName();
       await expectPart("Part 1");
       return { symbol, handle };
     };
@@ -622,8 +714,9 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       );
 
     // openUsedSymbol opens the editor on a symbol that two schematics use. The nodes of
-    // used bind the Vent command, and the node of unbound binds nothing.
-    const openUsedSymbol = async () => {
+    // used bind the Vent command, and the node of unbound binds nothing. Each of others
+    // names one more schematic whose node binds nothing.
+    const openUsedSymbol = async (others: string[] = []) => {
       const grp = await createParentGroup();
       const payload = createSymbolPayload(uniqueName("vessel"));
       payload.data.commands = [
@@ -663,10 +756,14 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         name: uniqueName("spare"),
         nodes: [createNode("spare", "Spare vessel", false)],
       });
+      for (const name of others)
+        await client.schematics.create({
+          project: project.key,
+          name,
+          nodes: [createNode("spare", "Spare vessel", false)],
+        });
       await renderEditor(symbol.key, grp.key);
       await waitFor(() => expect(findNameInput().value).toBe(symbol.name));
-      // Save waits for the uses of the symbol to load.
-      await waitFor(() => expect(findButton("Save").disabled).toBe(false));
       return { symbol, used, unbound };
     };
 
@@ -688,7 +785,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       expect(symbol.data.previewViewport).toBeUndefined();
       await renderEditor(symbol.key, grp.key);
       const fit = await fitZoom();
-      pressKey("Minus");
+      pressKey("-", "Minus", { ctrlKey: true });
       expect(await screen.findByText(percent(fit / ZOOM_STEP))).toBeDefined();
       fireEvent.click(findButton("Save"));
       await waitFor(async () => {
@@ -769,6 +866,21 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       );
     });
 
+    it("lists the schematics that use the symbol with the numbers in names by value", async () => {
+      const base = uniqueName("rig");
+      await openUsedSymbol(["10", "2", "1"].map((n) => `${base}-${n}`));
+      removeVent();
+      fireEvent.click(findButton("Save"));
+      await screen.findByText(`${base}-10`);
+      const listed = screen.getAllByText((text) => text.startsWith(base));
+      expect(listed.map((el) => el.textContent)).toEqual([
+        `${base}-1`,
+        `${base}-2`,
+        `${base}-10`,
+      ]);
+      fireEvent.click(findLastButton("Cancel"));
+    });
+
     it("keeps the symbol and its bindings when the save confirm is canceled", async () => {
       const { symbol, used } = await openUsedSymbol();
       removeVent();
@@ -788,7 +900,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await fitViewport();
       const { symbol } = await openUsedSymbol();
       const fit = await fitZoom();
-      pressKey("Minus");
+      pressKey("-", "Minus", { ctrlKey: true });
       await screen.findByText(percent(fit / ZOOM_STEP));
       const renamed = uniqueName("renamed_vessel");
       fireEvent.change(findNameInput(), { target: { value: renamed } });
@@ -865,6 +977,29 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await expectClosed();
     });
 
+    it("asks before Cancel drops edits made while the uses load", async () => {
+      const grp = await createParentGroup();
+      const symbol = await client.schematics.symbols.create({
+        ...createSymbolPayload(uniqueName("loading")),
+        group: grp.key,
+      });
+      holdRequests(
+        client,
+        (target, req) =>
+          target === "/schematic/symbol/retrieve" &&
+          typeof req === "object" &&
+          req != null &&
+          "includeUses" in req &&
+          req.includeUses === true,
+      );
+      await openEditor(symbol.key, grp.key);
+      await waitFor(() => expect(findNameInput().value).toBe(symbol.name));
+      fireEvent.change(findNameInput(), { target: { value: uniqueName("renamed") } });
+      fireEvent.click(findButton("Cancel"));
+      expect(await screen.findByText("Discard unsaved edits?")).toBeDefined();
+      expect(screen.queryByText("No schematic uses this symbol yet")).toBeNull();
+    });
+
     it("asks before Cancel drops unsaved edits", async () => {
       await openStored();
       fireEvent.change(findNameInput(), { target: { value: uniqueName("renamed") } });
@@ -877,7 +1012,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await fitViewport();
       await openStored();
       const fit = await fitZoom();
-      pressKey("Minus");
+      pressKey("-", "Minus", { ctrlKey: true });
       // A modal takes an Escape only from an element inside it.
       const zoom = await screen.findByText(percent(fit / ZOOM_STEP));
       fireEvent.keyDown(zoom, { code: "Escape", key: "Escape" });
@@ -1501,6 +1636,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
     it("adds a state that the strip can pick", async () => {
       await openPainted({ states: [createState()] });
       addItem("state");
+      await keepNewName();
       await pickState("State 2");
       expect(
         await within(getStateStrip()).findByRole("button", { name: "State State 2" }),
@@ -1836,7 +1972,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await expectHeading("Go");
       expect(lit()).toEqual([expect.stringMatching(/^Go/)]);
       await userEvent.click(screen.getByRole("tab", { name: "Drawing" }));
-      await userEvent.click(getTreeItem("Body"));
+      await userEvent.click(await waitFor(() => getTreeItem("Body")));
       await expectPart("Body");
       expect(lit()).toEqual([]);
     });
@@ -2481,6 +2617,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await waitFor(() => expect(findButton("Save").disabled).toBe(false));
       await expectWhole();
       addItem("command");
+      await awaitTextEditingElement();
       fireEvent.click(findButton("Save"));
       await expectPart("Body");
       expect(screen.getByText(SHAPES_ISSUE)).toBeDefined();
@@ -2677,7 +2814,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       });
       await clickShape("#b");
       await expectHeading("B");
-      withControlHeld(() => fireEvent.click(getTreeItem("Lamp")));
+      fireEvent.click(getTreeItem("Lamp"), { ctrlKey: true });
       expect(await expectHeading("1 part, 1 shape")).toBeDefined();
       expect(within(getInspector()).getByText("Lamp, no part")).toBeDefined();
     });
@@ -2710,6 +2847,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         return item;
       });
       fireEvent.click(make);
+      await keepNewName();
       await expectPart("B");
       fireEvent.click(findButton("Save"));
       await waitFor(async () =>
@@ -2724,6 +2862,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await clickShape("#c");
       await expectHeading("C");
       pressGroup();
+      await keepNewName();
       await expectPart("C");
       fireEvent.click(findButton("Save"));
       await waitFor(async () =>
@@ -2742,6 +2881,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await clickShape("circle");
       await expectHeading("Circle 1");
       pressGroup();
+      await keepNewName();
       await expectPart("Circle 1");
       fireEvent.click(findButton("Save"));
       await waitFor(async () => {
@@ -2923,7 +3063,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         { parts: [BODY, { key: "lamp", name: "Lamp", selectors: [] }] },
         createElement(CaptureStatuses, { onStatuses: (s) => (statuses = s) }),
       );
-      withControlHeld(() => fireEvent.click(getTreeItem("Lamp")));
+      fireEvent.click(getTreeItem("Lamp"), { ctrlKey: true });
       await expectHeading("2 parts");
       const clipboardData = new DataTransfer();
       const setData = vi.spyOn(clipboardData, "setData");

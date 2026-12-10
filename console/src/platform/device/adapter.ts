@@ -59,7 +59,6 @@ export interface CreateLegacyAdapterArgs {
   make: string;
   /** The properties a device starts with when the user configures it. */
   zeroProperties: record.Unknown;
-  /** The schemas of the device, of which only the properties are read. */
   schemas: Pick<device.DeviceSchemas, "properties">;
   /**
    * @returns the identifiers that the form suggests for the device, which holds the

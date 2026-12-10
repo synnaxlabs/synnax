@@ -63,7 +63,7 @@ describe("manifest.filter", () => {
 });
 
 describe("manifest names", () => {
-  it("should derive video file names and CDN keys from the id", () => {
+  it("should derive video filenames and CDN keys from the id", () => {
     expect(videoName("console/ranges/create", "light")).toEqual(
       "videos/console-ranges-create-light.mp4",
     );

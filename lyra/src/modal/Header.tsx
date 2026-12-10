@@ -17,7 +17,7 @@ import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { Icon } from "@/icon";
 import { Nav } from "@/nav";
-import { Triggers } from "@/triggers";
+import { Shortcut } from "@/shortcut";
 
 export interface HeaderProps extends Omit<
   Nav.BarProps,
@@ -29,12 +29,14 @@ export interface HeaderProps extends Omit<
   /** Sits after the breadcrumb, such as a badge that says where the item is. */
   badge?: ReactNode;
   closeHidden?: boolean;
+  /** Disables the close button, such as while the modal saves. */
+  closeDisabled?: boolean;
 }
 
 const CLOSE_TOOLTIP = (
-  <Triggers.Text trigger={Triggers.ESCAPE} level="small">
+  <Shortcut.Text command={Shortcut.CANCEL_COMMAND} level="small">
     Close
-  </Triggers.Text>
+  </Shortcut.Text>
 );
 
 /**
@@ -47,6 +49,7 @@ export const Header = ({
   children,
   className,
   closeHidden = false,
+  closeDisabled = false,
   ...rest
 }: HeaderProps): ReactElement => {
   const { close } = Dialog.useContext();
@@ -78,6 +81,7 @@ export const Header = ({
           <Button.Button
             aria-label="Close"
             onClick={close}
+            disabled={closeDisabled}
             size="medium"
             variant="text"
             textColor={8}

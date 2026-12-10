@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package access defines the actions, requests, and denial errors of access control in
+// the Core. The rbac package decides each request.
 package access
 
 import (

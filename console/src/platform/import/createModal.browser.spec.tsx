@@ -40,7 +40,7 @@ afterEach(() => {
 
 const ZONE_TEXT = "Drop a .zip or folder here";
 
-const importFn = vi.fn<(bundle: UploadBody, fileName: string) => Promise<string>>();
+const importFn = vi.fn<(bundle: UploadBody, filename: string) => Promise<string>>();
 
 const useTestImport = Import.createModal({
   header: "Widget.Import",

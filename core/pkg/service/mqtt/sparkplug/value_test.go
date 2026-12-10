@@ -96,7 +96,9 @@ var _ = Describe("Value", func() {
 			}
 			receive(MustSucceed(s.Birth(nil, now)))
 			pub, _ := MustSucceed2(s.Data(
-				[]sparkplug.Metric{{Name: "tag", Value: sparkplug.ValueAt(in, 0)}},
+				[]sparkplug.Metric{
+					{Name: "tag", Value: MustSucceed(sparkplug.ValueAt(in, 0))},
+				},
 				now,
 			))
 			ev := receive(pub)
@@ -113,7 +115,7 @@ var _ = Describe("Value", func() {
 			pub := MustSucceed(sparkplug.EncodeCommand(node, "", sparkplug.Metric{
 				Name:     "tag",
 				DataType: tag,
-				Value:    sparkplug.ValueAt(in, 0),
+				Value:    MustSucceed(sparkplug.ValueAt(in, 0)),
 			}, now))
 			topic := MustSucceed(sparkplug.ParseTopic(pub.Topic))
 			cmd := e.Command(MustSucceed(sparkplug.Decode(topic, pub.Payload)))
@@ -192,7 +194,7 @@ var _ = Describe("Value", func() {
 		DescribeTable(
 			"Should return the sample as the Value of its family",
 			func(in telem.Series, expected sparkplug.Value) {
-				Expect(sparkplug.ValueAt(in, 1)).To(Equal(expected))
+				Expect(MustSucceed(sparkplug.ValueAt(in, 1))).To(Equal(expected))
 			},
 			Entry("int8", telem.NewSeriesV[int8](0, -3), sparkplug.IntValue(-3)),
 			Entry("int16", telem.NewSeriesV[int16](0, -3), sparkplug.IntValue(-3)),
@@ -214,10 +216,17 @@ var _ = Describe("Value", func() {
 				sparkplug.DateTimeValue(telem.SecondTS),
 			),
 		)
-		DescribeTable("Should panic for a data type that matches no tag",
+		DescribeTable(
+			"Should return a validation error for a data type that matches no tag",
 			func(dt telem.DataType) {
-				Expect(func() { sparkplug.ValueAt(telem.Series{DataType: dt}, 0) }).
-					To(PanicWith("sparkplug: no tag takes samples of " + dt))
+				Expect(sparkplug.ValueAt(telem.Series{DataType: dt}, 0)).Error().To(
+					SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(
+							ContainSubstring("no tag takes samples of "+string(dt)),
+						),
+					),
+				)
 			},
 			Entry("boolean", telem.BooleanT),
 			Entry("uuid", telem.UUIDT),

@@ -25,6 +25,7 @@ import synnax as sy
 from console.context_menu import ContextMenu
 from console.notifications import NotificationsClient, click_past
 from console.tree import Tree
+from framework.utils import escape_role_name
 
 AriaRole = Literal[
     "alert",
@@ -155,6 +156,20 @@ class LayoutClient:
         self.notifications = NotificationsClient(self.page)
         self.tree = Tree(self)
 
+    def download(
+        self, start: Callable[[], object], filename: str, *, timeout: float = 5000
+    ) -> str:
+        """Run start, which must start a download, and save the file in the results
+        directory as filename.
+
+        :returns: The path of the saved file.
+        """
+        with self.page.expect_download(timeout=timeout) as download:
+            start()
+        path = str(self.results_dir / filename)
+        download.value.save_as(path)
+        return path
+
     @property
     def dialog(self) -> Locator:
         """The currently open dialog: an open native modal, or a dropdown.
@@ -171,14 +186,18 @@ class LayoutClient:
         )
         return self.page.locator(".lyra-form-section").filter(has=header)
 
+    def input_item(self, scope: Locator, label: str) -> Locator:
+        """The input item in scope with the given label."""
+        name = self.page.locator(".lyra-input-label").filter(
+            has_text=re.compile(rf"^\s*{re.escape(label)}\s*$")
+        )
+        return scope.locator(".lyra-input__item").filter(has=name)
+
     def form_item(self, section: str, label: str) -> Locator:
         """The input item with the given label in the form section with the given
         title.
         """
-        name = self.page.locator(".lyra-input-label").filter(
-            has_text=re.compile(rf"^\s*{re.escape(label)}\s*$")
-        )
-        return self.form_section(section).locator(".lyra-input__item").filter(has=name)
+        return self.input_item(self.form_section(section), label)
 
     def command_palette(self, command: str) -> None:
         """Execute a command via the command palette."""
@@ -309,7 +328,7 @@ class LayoutClient:
         drawer_class = nav_drawer.first.get_attribute("class") or ""
         is_expanded = "lyra--expanded" in drawer_class
         if is_expanded:
-            # First click: collapse from expanded to anchored
+            # The first click anchors an expanded drawer.
             active_nav_btn.click()
 
             try:
@@ -317,7 +336,6 @@ class LayoutClient:
                     ".console-nav__drawer.lyra--visible.lyra--expanded:not(.lyra--location-bottom)"
                 ).wait_for(state="hidden", timeout=2000)
             except PlaywrightTimeoutError:
-                # Retry
                 active_nav_btn.click()
                 sy.sleep(0.2)
 
@@ -325,14 +343,12 @@ class LayoutClient:
                 ".console-nav__drawer.lyra--visible:not(.lyra--expanded):not(.lyra--location-bottom)"
             )
             if anchored_drawer.count() > 0 and anchored_drawer.first.is_visible():
-                # Re-find the selected button to close anchored drawer
                 selected_btn = self.page.locator(
                     f"{self._RESOURCE_NAV_ITEMS}.lyra--selected"
                 ).first
                 if selected_btn.count() > 0:
                     selected_btn.click()
         else:
-            # Drawer is anchored (not expanded), single click closes it
             active_nav_btn.click()
 
         nav_drawer.wait_for(state="hidden", timeout=5000)
@@ -476,7 +492,9 @@ class LayoutClient:
         :param exact: Match the whole item text, ignoring case, instead of a substring.
         :raises RuntimeError: If the item does not show within 5 seconds.
         """
-        name = re.compile(rf"^{re.escape(text)}$", re.IGNORECASE) if exact else text
+        name = (
+            re.compile(rf"^{escape_role_name(text)}$", re.IGNORECASE) if exact else text
+        )
         target = self.dialog.get_by_role("option", name=name)
         generic = self.dialog.locator("input[placeholder*='Search']")
         specific = (
@@ -514,17 +532,18 @@ class LayoutClient:
 
         sy.sleep(0.1)
 
-    def meta_click(self, selector: str | Locator) -> None:
-        """Click an element with platform-appropriate modifier key held.
+    def shift_click(self, selector: str | Locator) -> None:
+        """Click an element with Shift held, which adds it to a schematic selection or
+        removes it.
 
         :param selector: Either a text string to search for, or a Playwright Locator
         """
         if isinstance(selector, str):
             element = self.page.get_by_text(selector, exact=True).first
-            element.click(timeout=5000, modifiers=["ControlOrMeta"])
+            element.click(timeout=5000, modifiers=["Shift"])
         else:
             with self._bring_to_front(selector) as el:
-                el.click(timeout=5000, modifiers=["ControlOrMeta"])
+                el.click(timeout=5000, modifiers=["Shift"])
 
         sy.sleep(0.1)
 
@@ -758,7 +777,6 @@ class LayoutClient:
 
         modality = random.choice(["dblclick", "context_menu"])
 
-        # Ensure focus
         tab.click()
 
         renamed_from_menu = False
@@ -778,7 +796,6 @@ class LayoutClient:
         try:
             editable_text.wait_for(state="visible", timeout=2000)
         except PlaywrightTimeoutError:
-            # Fallback to more general selector
             editable_text = tab.locator(
                 ".lyra-text--editable[contenteditable='true']"
             ).first
@@ -850,18 +867,12 @@ class LayoutClient:
         bottom_drawer = self.page.locator(
             ".console-nav__drawer.lyra--location-bottom.lyra--visible"
         )
-        # Use combined selector to handle different page type structures
+        # Page types hold the title in a breadcrumb or in header text.
         header = bottom_drawer.locator(
             "header .lyra-breadcrumb__segment, header .lyra-header__text"
         ).first
         header.wait_for(state="visible", timeout=5000)
         return header.inner_text().strip()
-
-    # ============================================================
-    # Playwright Wrapper Methods
-    # These methods provide a consistent interface for common Playwright operations,
-    # reducing direct Playwright coupling in client code.
-    # ============================================================
 
     def wait_for_visible(self, locator: Locator) -> None:
         """Wait for a locator to become visible.

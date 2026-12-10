@@ -75,6 +75,7 @@ func (c Cursor) action() Action {
 		return Insert{Path: c.path, Value: c.value, After: c.after}
 	case kindMove:
 		return Move{Path: c.path, Key: c.key, After: c.after}
+	default:
+		panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 	}
-	panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 }

@@ -15,6 +15,25 @@ namespace driver::control {
 const x::control::Subject ARC{.key = "arc-1", .name = "arc"};
 const x::control::Subject OPERATOR{.key = "op-1", .name = "operator"};
 
+void acquire(
+    States &states,
+    const x::control::Subject &subject,
+    const x::control::Authority authority
+) {
+    states.apply(
+        x::control::Update<synnax::channel::Key>{
+            .transfers = {{
+                .from = std::nullopt,
+                .to = x::control::State<synnax::channel::Key>{
+                    .subject = subject,
+                    .resource = 1,
+                    .authority = authority
+                },
+            }}
+        }
+    );
+}
+
 TEST(StatesTest, AuthorizedWhenNoState) {
     States states;
     ASSERT_TRUE(states.is_authorized(1, ARC));
@@ -22,36 +41,14 @@ TEST(StatesTest, AuthorizedWhenNoState) {
 
 TEST(StatesTest, AcquireTransfer) {
     States states;
-    states.apply(
-        x::control::Update<synnax::channel::Key>{
-            .transfers = {{
-                .from = std::nullopt,
-                .to = x::control::State<synnax::channel::Key>{
-                    .subject = ARC,
-                    .resource = 1,
-                    .authority = 200
-                },
-            }}
-        }
-    );
+    acquire(states, ARC, 200);
     ASSERT_TRUE(states.is_authorized(1, ARC));
     ASSERT_FALSE(states.is_authorized(1, OPERATOR));
 }
 
 TEST(StatesTest, ReleaseTransfer) {
     States states;
-    states.apply(
-        x::control::Update<synnax::channel::Key>{
-            .transfers = {{
-                .from = std::nullopt,
-                .to = x::control::State<synnax::channel::Key>{
-                    .subject = ARC,
-                    .resource = 1,
-                    .authority = 200
-                },
-            }}
-        }
-    );
+    acquire(states, ARC, 200);
     ASSERT_FALSE(states.is_authorized(1, OPERATOR));
     states.apply(
         x::control::Update<synnax::channel::Key>{
@@ -68,18 +65,7 @@ TEST(StatesTest, ReleaseTransfer) {
 
 TEST(StatesTest, HandoffTransfer) {
     States states;
-    states.apply(
-        x::control::Update<synnax::channel::Key>{
-            .transfers = {{
-                .from = std::nullopt,
-                .to = x::control::State<synnax::channel::Key>{
-                    .subject = ARC,
-                    .resource = 1,
-                    .authority = 200
-                },
-            }}
-        }
-    );
+    acquire(states, ARC, 200);
     states.apply(
         x::control::Update<synnax::channel::Key>{
             .transfers = {{
@@ -100,18 +86,7 @@ TEST(StatesTest, HandoffTransfer) {
 
 TEST(StatesTest, FilterKeepsAuthorized) {
     States states;
-    states.apply(
-        x::control::Update<synnax::channel::Key>{
-            .transfers = {{
-                .from = std::nullopt,
-                .to = x::control::State<synnax::channel::Key>{
-                    .subject = ARC,
-                    .resource = 1,
-                    .authority = 200
-                },
-            }}
-        }
-    );
+    acquire(states, ARC, 200);
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
     frame.emplace(2, x::telem::Series(static_cast<float>(99.0)));
@@ -121,18 +96,7 @@ TEST(StatesTest, FilterKeepsAuthorized) {
 
 TEST(StatesTest, FilterRemovesUnauthorized) {
     States states;
-    states.apply(
-        x::control::Update<synnax::channel::Key>{
-            .transfers = {{
-                .from = std::nullopt,
-                .to = x::control::State<synnax::channel::Key>{
-                    .subject = OPERATOR,
-                    .resource = 1,
-                    .authority = 250
-                },
-            }}
-        }
-    );
+    acquire(states, OPERATOR, 250);
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
     frame.emplace(2, x::telem::Series(static_cast<float>(99.0)));
@@ -142,18 +106,7 @@ TEST(StatesTest, FilterRemovesUnauthorized) {
 
 TEST(StatesTest, FilterAllUnauthorized) {
     States states;
-    states.apply(
-        x::control::Update<synnax::channel::Key>{
-            .transfers = {{
-                .from = std::nullopt,
-                .to = x::control::State<synnax::channel::Key>{
-                    .subject = OPERATOR,
-                    .resource = 1,
-                    .authority = 250
-                },
-            }}
-        }
-    );
+    acquire(states, OPERATOR, 250);
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
     auto filtered = states.filter(frame, ARC);
@@ -162,18 +115,7 @@ TEST(StatesTest, FilterAllUnauthorized) {
 
 TEST(StatesTest, MoveFilterAllPass) {
     States states;
-    states.apply(
-        x::control::Update<synnax::channel::Key>{
-            .transfers = {{
-                .from = std::nullopt,
-                .to = x::control::State<synnax::channel::Key>{
-                    .subject = ARC,
-                    .resource = 1,
-                    .authority = 200
-                },
-            }}
-        }
-    );
+    acquire(states, ARC, 200);
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
     frame.emplace(2, x::telem::Series(static_cast<float>(99.0)));
@@ -185,18 +127,7 @@ TEST(StatesTest, MoveFilterAllPass) {
 
 TEST(StatesTest, MoveFilterPartialPass) {
     States states;
-    states.apply(
-        x::control::Update<synnax::channel::Key>{
-            .transfers = {{
-                .from = std::nullopt,
-                .to = x::control::State<synnax::channel::Key>{
-                    .subject = OPERATOR,
-                    .resource = 1,
-                    .authority = 250
-                },
-            }}
-        }
-    );
+    acquire(states, OPERATOR, 250);
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
     frame.emplace(2, x::telem::Series(static_cast<float>(99.0)));
@@ -207,18 +138,7 @@ TEST(StatesTest, MoveFilterPartialPass) {
 
 TEST(StatesTest, MoveFilterNonePass) {
     States states;
-    states.apply(
-        x::control::Update<synnax::channel::Key>{
-            .transfers = {{
-                .from = std::nullopt,
-                .to = x::control::State<synnax::channel::Key>{
-                    .subject = OPERATOR,
-                    .resource = 1,
-                    .authority = 250
-                },
-            }}
-        }
-    );
+    acquire(states, OPERATOR, 250);
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
     auto filtered = states.filter(std::move(frame), ARC);
@@ -484,18 +404,7 @@ TEST(StatesTest, OutdatedSetKeepsTheMirrorStale) {
 TEST(StatesTest, SetAppliesUpdatesThatLandDuringTheRead) {
     States states;
     const auto read = states.begin_read();
-    states.apply(
-        x::control::Update<synnax::channel::Key>{
-            .transfers = {{
-                .from = std::nullopt,
-                .to = x::control::State<synnax::channel::Key>{
-                    .subject = OPERATOR,
-                    .resource = 1,
-                    .authority = 200
-                },
-            }}
-        }
-    );
+    acquire(states, OPERATOR, 200);
     ASSERT_TRUE(states.set(
         {{.subject = ARC, .resource = 1, .authority = 200},
          {.subject = ARC, .resource = 2, .authority = 200}},
@@ -504,6 +413,61 @@ TEST(StatesTest, SetAppliesUpdatesThatLandDuringTheRead) {
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
     ASSERT_FALSE(states.is_authorized(1, ARC));
     ASSERT_TRUE(states.is_authorized(2, ARC));
+}
+
+/// @brief it should call each listener after every change of the mirror, and not after
+/// a read that it ignores or an increase that changes nothing.
+TEST(StatesTest, WatchCallsListenersOnEachChange) {
+    States states;
+    int calls = 0;
+    states.watch([&calls] { calls++; });
+    states.apply(
+        x::control::Update<synnax::channel::Key>{
+            .transfers = {{
+                .from = std::nullopt,
+                .to = x::control::State<synnax::channel::Key>{
+                    .subject = ARC,
+                    .resource = 1,
+                    .authority = 100
+                },
+            }}
+        }
+    );
+    ASSERT_EQ(calls, 1);
+    states.set({{.subject = ARC, .resource = 1, .authority = 100}});
+    ASSERT_EQ(calls, 2);
+    states.apply_increase(OPERATOR, 1, 200);
+    ASSERT_EQ(calls, 3);
+    states.apply_increase(ARC, 1, 200);
+    ASSERT_EQ(calls, 3);
+    const auto read = states.begin_read();
+    states.outdate_reads();
+    ASSERT_FALSE(states.set({}, read));
+    ASSERT_EQ(calls, 3);
+}
+
+/// @brief it should stop calling a listener once it is unwatched.
+TEST(StatesTest, UnwatchStopsCalls) {
+    States states;
+    int first = 0;
+    int second = 0;
+    const auto key = states.watch([&first] { first++; });
+    states.watch([&second] { second++; });
+    states.unwatch(key);
+    states.set({});
+    ASSERT_EQ(first, 0);
+    ASSERT_EQ(second, 1);
+}
+
+/// @brief it should return the state of a controlled channel, and nullopt for one that
+/// no subject controls.
+TEST(StatesTest, HolderReturnsTheStateOfAChannel) {
+    States states;
+    states.set({{.subject = OPERATOR, .resource = 1, .authority = 200}});
+    const auto holder = states.holder(1).value();
+    ASSERT_EQ(holder.subject, OPERATOR);
+    ASSERT_EQ(holder.authority, 200);
+    ASSERT_FALSE(states.holder(2).has_value());
 }
 
 /// @brief it should ignore a read that began before a stream restart and lands after

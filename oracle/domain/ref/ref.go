@@ -12,6 +12,7 @@
 package ref
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/synnaxlabs/oracle/resolution"
@@ -47,8 +48,10 @@ func (d Direction) String() string {
 	case Write:
 		return "write"
 	case None:
+		return "none"
+	default:
+		panic(fmt.Sprintf("unknown direction %d", d))
 	}
-	return "none"
 }
 
 // Declares reports whether f holds a reference: it has a @ref that does not set only a

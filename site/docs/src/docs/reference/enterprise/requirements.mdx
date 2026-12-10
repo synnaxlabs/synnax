@@ -26,15 +26,15 @@ load across more than one Core. Size the computer of the Core for the full workl
 
 ## Operating systems
 
-|                    | Linux                                 | Windows                | macOS                        |
-| ------------------ | ------------------------------------- | ---------------------- | ---------------------------- |
-| Core               | x86-64                                | x86-64                 | Apple silicon                |
-| Core in Docker     | `linux/amd64` image                   | Docker                 | Docker                       |
-| Console app        | No                                    | Windows 11, x86-64     | macOS Sequoia, Apple silicon |
-| Console in browser | Yes                                   | Yes                    | Yes                          |
-| Standalone Driver  | x86-64, and NI Linux Real-Time x86-64 | x86-64                 | Apple silicon                |
-| Python client      | Python 3.13 or later                  | Python 3.13 or later   | Python 3.13 or later         |
-| TypeScript client  | Node.js 22.12 or later                | Node.js 22.12 or later | Node.js 22.12 or later       |
+|                    | Linux                                 | Windows                       | macOS                         |
+| ------------------ | ------------------------------------- | ----------------------------- | ----------------------------- |
+| Core               | x86-64                                | x86-64                        | Apple silicon                 |
+| Core in Docker     | `linux/amd64` image                   | Docker                        | Docker                        |
+| Console app        | No                                    | Windows 11, x86-64            | macOS Sequoia, Apple silicon  |
+| Console in browser | Yes                                   | Yes                           | Yes                           |
+| Standalone Driver  | x86-64, and NI Linux Real-Time x86-64 | x86-64                        | Apple silicon                 |
+| Python client      | Python 3.13 or later                  | Python 3.13 or later          | Python 3.13 or later          |
+| TypeScript client  | Node.js 22.20, 24.5, or later         | Node.js 22.20, 24.5, or later | Node.js 22.20, 24.5, or later |
 
 There are no builds of the Core, the Driver, or the Console app for ARM Linux, Windows
 on ARM, or Intel Macs. On NI Linux Real-Time, the Driver runs only on x86-64 cRIOs. We

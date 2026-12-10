@@ -64,16 +64,17 @@ type Sorted[S Scope, K comparable, V cmp.Ordered] struct {
 }
 
 // NewSorted returns an empty Sorted index that waits for its bulk load. compareKeys
-// orders the keys of entries with equal values.
+// orders the keys of entries with equal values. retained is as in NewMulti.
 func NewSorted[S Scope, K comparable, V cmp.Ordered](
 	compareKeys func(a, b K) int,
+	retained int,
 ) *Sorted[S, K, V] {
 	s := &Sorted[S, K, V]{
 		population:  newPopulation(),
 		reverse:     make(map[K]V),
 		compareKeys: compareKeys,
 	}
-	s.overlay.create, s.overlay.flush = newDelta[K, V], s.flush
+	s.overlay.create, s.overlay.flush = newDelta[K, V](retained), s.flush
 	return s
 }
 
@@ -142,9 +143,9 @@ func (s *Sorted[S, K, V]) StageDelete(scope S, key K) {
 	s.overlay.load(scope).delete(key)
 }
 
-// Get returns the keys mapped to any of values, with the changes of scope applied. It
-// blocks until the bulk load finishes. The caller owns the returned slice, which is
-// never nil.
+// Get returns the keys mapped to any of values, with the changes of scope applied, in
+// the order of values. It blocks until the bulk load finishes. The caller owns the
+// returned slice, which is never nil.
 func (s *Sorted[S, K, V]) Get(scope S, values ...V) ([]K, error) {
 	if len(values) == 0 {
 		return []K{}, nil
@@ -155,13 +156,12 @@ func (s *Sorted[S, K, V]) Get(scope S, values ...V) ([]K, error) {
 	if err := s.population.err; err != nil {
 		return nil, err
 	}
-	committed := set.New[K]()
-	for _, v := range values {
+	return orderedKeys(&s.overlay, scope, values, func(keys []K, v V) []K {
 		for i, hi := s.lowerBound(v), s.upperBound(v); i < hi; i++ {
-			committed.Add(s.entries[i].Key)
+			keys = append(keys, s.entries[i].Key)
 		}
-	}
-	return mergeValues(&s.overlay, scope, committed, values), nil
+		return keys
+	}), nil
 }
 
 // Committing returns the keys that a transaction in its commit maps to any of values.

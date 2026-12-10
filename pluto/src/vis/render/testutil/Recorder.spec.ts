@@ -64,13 +64,12 @@ describe("canvasTest.record", () => {
       expect(r.lower2d.calls).toEqual([{ op: "fillRect", args: [0, 0, 10, 10] }]);
     });
 
-    it("records applyScale and returns the same recording surface", () => {
+    it("records the transform a canvas sets before the shapes it draws", () => {
       const r = canvasTest.record();
-      const scaled = r.lower2d.applyScale(scale.XY.IDENTITY);
-      (scaled as unknown as DrawableCtx).fillRect(1, 1, 2, 2);
-      expect(scaled).toBe(r.lower2d);
+      r.lower2d.setTransform(scale.XY.translate(2, 3));
+      r.lower2d.fillRect(1, 1, 2, 2);
       expect(r.lower2d.calls).toEqual([
-        { op: "applyScale", args: [scale.XY.IDENTITY] },
+        { op: "setTransform", args: [1, 0, 0, 1, 2, 3] },
         { op: "fillRect", args: [1, 1, 2, 2] },
       ]);
     });
@@ -84,10 +83,10 @@ describe("canvasTest.record", () => {
       ]);
     });
 
-    it("records textDimensions and returns a length-derived size", () => {
+    it("measures each character 8 wide and all text 12 tall", () => {
       const r = canvasTest.record();
       expect(r.lower2d.textDimensions("abcd")).toEqual({ width: 32, height: 12 });
-      expect(r.lower2d.calls).toEqual([{ op: "textDimensions", args: ["abcd"] }]);
+      expect(r.text.width("abcd", "12px mono")).toEqual(32);
     });
   });
 
@@ -141,5 +140,75 @@ describe("canvasTest.record", () => {
       expect(r.region).toEqual(region);
       expect(r.dpr).toBe(2);
     });
+  });
+});
+
+describe("canvasTest.replayTransforms", () => {
+  const ZOOM = scale.XY.magnify(xy.construct(2, 2));
+  const ZOOMED = [2, 0, 0, 2, 0, 0];
+  const NESTED = scale.XY.magnify(xy.construct(3, 3));
+  const IDENTITY = canvasTest.IDENTITY_TRANSFORM;
+
+  const transforms = (r: canvasTest.Recorder): number[][] =>
+    canvasTest
+      .replayTransforms(r.upper2d.calls)
+      .draws.map(({ transform }) => transform);
+
+  it("draws at identity before any transform is set", () => {
+    const r = canvasTest.record();
+    r.upper2d.fillText("a", 0, 0);
+    expect(transforms(r)).toEqual([IDENTITY]);
+  });
+
+  it("draws under the transform that setTransform sets", () => {
+    const r = canvasTest.record();
+    r.upper2d.setTransform(ZOOM);
+    r.upper2d.fillText("a", 0, 0);
+    expect(transforms(r)).toEqual([ZOOMED]);
+  });
+
+  it("returns to the transform of the save on restore", () => {
+    const r = canvasTest.record();
+    r.upper2d.save();
+    r.upper2d.setTransform(ZOOM);
+    r.upper2d.fillText("a", 0, 0);
+    r.upper2d.restore();
+    r.upper2d.fillText("b", 0, 0);
+    expect(transforms(r)).toEqual([ZOOMED, IDENTITY]);
+  });
+
+  it("returns a nested save to the transform of the save around it", () => {
+    const r = canvasTest.record();
+    r.upper2d.save();
+    r.upper2d.setTransform(ZOOM);
+    r.upper2d.save();
+    r.upper2d.setTransform(NESTED);
+    r.upper2d.fillText("a", 0, 0);
+    r.upper2d.restore();
+    r.upper2d.fillText("b", 0, 0);
+    r.upper2d.restore();
+    r.upper2d.fillText("c", 0, 0);
+    expect(transforms(r)).toEqual([[3, 0, 0, 3, 0, 0], ZOOMED, IDENTITY]);
+  });
+
+  it("counts each save that no restore follows", () => {
+    const r = canvasTest.record();
+    r.upper2d.save();
+    r.upper2d.save();
+    r.upper2d.restore();
+    expect(canvasTest.replayTransforms(r.upper2d.calls).depth).toEqual(1);
+  });
+
+  it("lists only the calls that place a path point or paint", () => {
+    const r = canvasTest.record();
+    r.upper2d.line({
+      stroke: "#ff0000",
+      lineWidth: 1,
+      lineDash: 0,
+      start: xy.ZERO,
+      end: xy.construct(1, 1),
+    });
+    const { draws } = canvasTest.replayTransforms(r.upper2d.calls);
+    expect(draws.map(({ op }) => op)).toEqual(["moveTo", "lineTo", "stroke"]);
   });
 });

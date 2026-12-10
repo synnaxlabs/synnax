@@ -17,8 +17,8 @@ import (
 )
 
 type Options struct {
-	// Signal is a slice of signal.RoutineOptions defining the behavior of the goroutine
-	// running the segment.
+	// Signal is a slice of signal.RoutineOption values defining the behavior of the
+	// goroutine running the segment.
 	Signal []signal.RoutineOption
 	// CloseOutputInletsOnExit indicates that the segment should close the inlets to the
 	// output streams when the segment exits.
@@ -74,8 +74,8 @@ func RecoverWithoutErrOnPanic() Option {
 }
 
 // WithRetryOnPanic attempts to recover the segment if it panics and restarts it.
-// If an argument is passed into it, it retries for the specified amount of time and
-// exits with an error if it panics on its last attempt.
+// If an argument is passed into it, it retries at most that many times and exits with
+// an error if it panics on its last attempt.
 // If at any retry the goroutine exits with or without error, the goroutine exits and
 // no longer attempts to restart.
 func WithRetryOnPanic(maxRetries ...int) Option {

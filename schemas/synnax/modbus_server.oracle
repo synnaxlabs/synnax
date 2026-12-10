@@ -17,6 +17,7 @@ import "schemas/x/telem"
 
 @cpp output "client/cpp/modbus/server"
 @go output  "core/pkg/service/modbus/server"
+@pb
 @py output  "client/py/synnax/modbus/server"
 @ts output  "client/ts/src/modbus/server"
 
@@ -102,8 +103,8 @@ BaseConnection struct {
     timeout       telem.TimeSpan = 1s {
         @doc value    "is the connect and response timeout."
         @ts type      telem.NumericTimeSpan
-        @validate max 60000000000
-        @validate min 1000000
+        @validate max 1m
+        @validate min 1ms
     }
     retries       uint8 = 1 {
         @doc value    "is the number of immediate retries after a temporary error."
@@ -194,7 +195,7 @@ RequestPolicy struct {
     delay                telem.TimeSpan = 0 {
         @doc value    "is the wait between two requests."
         @ts type      telem.NumericTimeSpan
-        @validate max 5000000000
+        @validate max 5s
         @validate min 0
     }
 
@@ -421,6 +422,7 @@ Server struct {
     name           string        {
         @doc value         "is a human-readable name for the server."
         @filter
+        @index sorted
         @patch
         @search
         @validate required

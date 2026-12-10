@@ -10,7 +10,7 @@
 import { uuid } from "@synnaxlabs/x";
 import type { APIRoute } from "astro";
 import { eq } from "drizzle-orm";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { OPTIONS as handoffPreflight, POST as handoffRoute } from "@/pages/api/handoff";
 import { POST as activateRoute } from "@/pages/api/licenses/[key]/activate";
@@ -22,7 +22,7 @@ import { POST as restoreRoute } from "@/pages/api/licenses/[key]/restore";
 import { POST as revokeRoute } from "@/pages/api/licenses/[key]/revoke";
 import { POST as issueRoute } from "@/pages/api/licenses/index";
 import { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
+import { useMemory } from "@/server/db/testutil";
 import { ADMIN_ROLE, type Team } from "@/server/directory";
 import { MAX_LABEL_LENGTH } from "@/server/license/limits";
 import { issued, restored, revoked } from "@/server/license/notice";
@@ -37,6 +37,7 @@ import {
   createHarness,
   createLicense,
   createOrganization,
+  expectError,
   type Harness,
   readKey,
   STAFF_ORG_ID,
@@ -59,16 +60,11 @@ const ACME_ADMIN: Team = { ...ACME_MEMBER, role: ADMIN_ROLE };
 const seconds = (date: Date): number => Math.floor(date.getTime() / 1000);
 
 describe("license routes", () => {
-  let store: Memory;
+  const store = useMemory();
   let h: Harness;
   let acme: schema.Organization;
 
-  beforeAll(async () => {
-    store = await openMemory();
-  });
-
   beforeEach(async () => {
-    await store.clear();
     h = createHarness(store);
     h.directory.organizations.push({ clerkOrgID: ACME, name: "Acme" });
     addPerson(STAFF, [STAFF_TEAM]);
@@ -88,20 +84,27 @@ describe("license routes", () => {
   const collect = async (code: string): Promise<Response> =>
     await call(handoffRoute, { headers: { authorization: `Bearer ${code}` } });
 
-  const expectError = async (
-    res: Response,
-    status: number,
-    error: string,
-    code?: string,
-  ): Promise<void> => {
-    expect(res.status).toBe(status);
-    expect(await body(res)).toEqual(code == null ? { error } : { error, code });
-  };
-
   const licenses = async (): Promise<schema.License[]> =>
     await store.query.select().from(schema.license);
 
   const events = async () => await store.query.select().from(schema.event);
+
+  /** Registers the checks a staff route makes before it reads the license. */
+  const itGuardsStaffRoute = (post: (key?: string) => Promise<Response>): void => {
+    it("should reject a visitor who is not logged in", async () => {
+      await expectError(await post(), 401, "Log in first");
+    });
+
+    it("should reject a member who is not staff", async () => {
+      h.signIn(MEMBER);
+      await expectError(await post(), 403, "Staff only");
+    });
+
+    it("should answer 404 for an unknown license", async () => {
+      h.signIn(STAFF);
+      await expectError(await post(uuid.create()), 404, "License not found");
+    });
+  };
 
   describe("POST /api/licenses", () => {
     const post = async (form: Record<string, string>): Promise<Response> =>
@@ -400,19 +403,7 @@ describe("license routes", () => {
       key: string = lic.key,
     ): Promise<Response> => await call(amendRoute, { params: { key }, body: form });
 
-    it("should reject a visitor who is not logged in", async () => {
-      await expectError(await post(TERMS), 401, "Log in first");
-    });
-
-    it("should reject a member who is not staff", async () => {
-      h.signIn(MEMBER);
-      await expectError(await post(TERMS), 403, "Staff only");
-    });
-
-    it("should answer 404 for an unknown license", async () => {
-      h.signIn(STAFF);
-      await expectError(await post(TERMS, uuid.create()), 404, "License not found");
-    });
+    itGuardsStaffRoute(async (key) => await post(TERMS, key));
 
     it("should reject a seat count below 1", async () => {
       h.signIn(STAFF);
@@ -733,7 +724,7 @@ describe("license routes", () => {
       );
     });
 
-    it("should answer the license key, the activation, and the file name", async () => {
+    it("should answer the license key, the activation, and the filename", async () => {
       h.signIn(MEMBER);
       const res = await post(MACHINE);
       expect(res.status).toBe(200);
@@ -975,19 +966,7 @@ describe("license routes", () => {
     const post = async (key: string = lic.key): Promise<Response> =>
       await call(floatingRoute, { params: { key } });
 
-    it("should reject a visitor who is not logged in", async () => {
-      await expectError(await post(), 401, "Log in first");
-    });
-
-    it("should reject a member who is not staff", async () => {
-      h.signIn(MEMBER);
-      await expectError(await post(), 403, "Staff only");
-    });
-
-    it("should answer 404 for an unknown license", async () => {
-      h.signIn(STAFF);
-      await expectError(await post(uuid.create()), 404, "License not found");
-    });
+    itGuardsStaffRoute(post);
 
     it("should refuse a revoked license", async () => {
       h.signIn(STAFF);
@@ -1036,19 +1015,7 @@ describe("license routes", () => {
     const post = async (key: string = lic.key): Promise<Response> =>
       await call(revokeRoute, { params: { key } });
 
-    it("should reject a visitor who is not logged in", async () => {
-      await expectError(await post(), 401, "Log in first");
-    });
-
-    it("should reject a member who is not staff", async () => {
-      h.signIn(MEMBER);
-      await expectError(await post(), 403, "Staff only");
-    });
-
-    it("should answer 404 for an unknown license", async () => {
-      h.signIn(STAFF);
-      await expectError(await post(uuid.create()), 404, "License not found");
-    });
+    itGuardsStaffRoute(post);
 
     it("should revoke the license and record it", async () => {
       h.signIn(STAFF);
@@ -1208,19 +1175,7 @@ describe("license routes", () => {
     const post = async (key: string = lic.key): Promise<Response> =>
       await call(restoreRoute, { params: { key } });
 
-    it("should reject a visitor who is not logged in", async () => {
-      await expectError(await post(), 401, "Log in first");
-    });
-
-    it("should reject a member who is not staff", async () => {
-      h.signIn(MEMBER);
-      await expectError(await post(), 403, "Staff only");
-    });
-
-    it("should answer 404 for an unknown license", async () => {
-      h.signIn(STAFF);
-      await expectError(await post(uuid.create()), 404, "License not found");
-    });
+    itGuardsStaffRoute(post);
 
     it("should restore the license and record it", async () => {
       h.signIn(STAFF);

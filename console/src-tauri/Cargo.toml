@@ -43,6 +43,12 @@ objc2-core-graphics = { version = "0.3.2", default-features = false, features = 
 webkit2gtk = "2.0.2"
 
 [dependencies]
+# prebuilt-nasm: a Windows build needs no NASM.
+aws-lc-rs = { version = "1.19.0", default-features = false, features = [
+    "aws-lc-sys",
+    "prebuilt-nasm",
+] }
+base64 = "0.23.1"
 keyring = "4.2.0"
 keyring-core = "1.0.1"
 serde = "1.0.229"
@@ -72,6 +78,7 @@ tokio = { version = "1.54.1", optional = true, features = [
 ] }
 
 [dev-dependencies]
+tauri = { version = "2.12.7", features = ["test"] }
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "test-util"] }
 

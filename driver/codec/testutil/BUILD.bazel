@@ -12,10 +12,13 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 cc_library(
     name = "testutil",
     srcs = ["fixture.cpp"],
-    hdrs = ["fixture.h"],
+    hdrs = [
+        "fixture.h",
+        "series.h",
+    ],
     visibility = [
+        "//driver/bus:__pkg__",
         "//driver/codec:__pkg__",
-        "//driver/icd:__pkg__",
     ],
     deps = [
         "//client/cpp/enumeration",

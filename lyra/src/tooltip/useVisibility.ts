@@ -12,10 +12,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { useSyncedRef } from "@/hooks";
 import { useConfig } from "@/tooltip/Config";
-import { Triggers } from "@/triggers";
 
 const CLOSE_DURATION = TimeSpan.milliseconds(150);
-const ESCAPE_TRIGGERS: Triggers.Trigger[] = [Triggers.ESCAPE];
 
 export interface UseVisibilityProps {
   /** Never opens while another tooltip is open. */
@@ -127,10 +125,17 @@ export const useVisibility = ({
     return () => window.removeEventListener("scroll", handleScroll, { capture: true });
   }, [anchor, close]);
 
-  const handleEscape = ({ stage }: Triggers.UseEvent): void => {
-    if (stage === "start" && visibleRef.current) close(true);
-  };
-  Triggers.use({ triggers: ESCAPE_TRIGGERS, callback: handleEscape, priority: 200 });
+  // Escape closes the tooltip without taking the key, so it also closes a dialog. The
+  // capture phase sees the key before a command stops it.
+  useEffect(() => {
+    if (anchor == null) return;
+    const handleKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === "Escape" && !e.repeat) close(true);
+    };
+    window.addEventListener("keydown", handleKeyDown, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", handleKeyDown, { capture: true });
+  }, [anchor, close]);
 
   useEffect(
     () => () => {

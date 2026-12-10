@@ -377,6 +377,19 @@ describe("buildDrawOperations", () => {
       });
     });
   });
+
+  it("should give each op the clock and stretch of its y series", () => {
+    const series = (alignment: bigint, clock: number): Series =>
+      new Series({ data: new Float32Array([1, 2]), alignment, clock });
+    const x = new MultiSeries([series(0n, 4), series(10n, 4)]);
+    const y = new MultiSeries([series(0n, 4), series(10n, 4)]);
+    const ops = line.buildDrawOperations(x, y, TimeSpan.ZERO, [7n, 8n]);
+    expect(ops.map(({ clock, stretch }) => [clock, stretch])).toEqual([
+      [4, 7n],
+      [4, 8n],
+    ]);
+    expect(line.buildDrawOperations(x, y, TimeSpan.ZERO)[0].stretch).toBeUndefined();
+  });
 });
 
 describe("bridgeVertices", () => {
@@ -390,6 +403,7 @@ describe("bridgeVertices", () => {
       TimeStamp.max(x.timeRange.start, y.timeRange.start),
       TimeStamp.min(x.timeRange.end, y.timeRange.end),
     ),
+    clock: y.clock,
   });
   const f32 = (...data: number[]): Series => new Series(new Float32Array(data));
   const shifted = (sampleOffset: bigint, ...data: number[]): Series =>
@@ -478,6 +492,45 @@ describe("bridgeVertices", () => {
       const whole = op(timed(0, 100, 0, 50, 99), timed(0, 100, 1, 2, 3), 3);
       const copy = op(timed(48, 100, 48, 99), timed(48, 100, 5, 6), 2);
       expect(vertices([whole, copy])).toEqual([]);
+    });
+
+    describe("stretches", () => {
+      const of = (
+        start: number,
+        end: number,
+        stretch: bigint,
+        clock = 1,
+      ): line.DrawOperation => ({
+        ...op(timed(start, end, start, end), timed(start, end, 1, 2), 2),
+        clock,
+        stretch,
+      });
+
+      it("should join ops of one clock and stretch with time between them", () => {
+        expect(vertices([of(0, 10, 1n), of(30, 40, 1n)])).toEqual([10, 2, 30, 1]);
+      });
+
+      it("should join ops of two stretches when they touch", () => {
+        expect(vertices([of(0, 10, 1n), of(10, 20, 2n)])).toEqual([10, 2, 10, 1]);
+      });
+
+      it("should not join ops of two stretches across a gap", () => {
+        expect(vertices([of(0, 10, 1n), of(30, 40, 2n)])).toEqual([]);
+      });
+
+      it("should not join ops of two clocks", () => {
+        expect(vertices([of(0, 10, 1n, 1), of(30, 40, 1n, 2)])).toEqual([]);
+      });
+
+      it("should not join ops of one stretch that overlap", () => {
+        expect(vertices([of(0, 20, 1n), of(10, 30, 1n)])).toEqual([]);
+      });
+
+      it("should join an op of an unknown stretch only where it touches", () => {
+        const unknown = op(timed(10, 20, 10, 20), timed(10, 20, 1, 2), 2);
+        expect(vertices([of(0, 10, 1n), unknown])).toEqual([10, 2, 10, 1]);
+        expect(vertices([of(0, 5, 1n), unknown])).toEqual([]);
+      });
     });
 
     it("should join an x series split across two y series", () => {

@@ -46,12 +46,12 @@ var primitiveMapper = pbprimitives.Mapper()
 type Plugin struct{ Options Options }
 
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "types.gen.proto",
+		FilenamePattern: "types.gen.proto",
 	}
 }
 
@@ -96,7 +96,12 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	); err != nil {
 		return nil, err
 	}
-	if err := p.generateEnumFiles(req, resp, structCollector); err != nil {
+	if err := p.generateEnumFiles(
+		req,
+		resp,
+		structCollector,
+		unionCollector,
+	); err != nil {
 		return nil, err
 	}
 	if err := p.generateUnionFiles(req, resp, unionCollector); err != nil {
@@ -140,6 +145,7 @@ func (p *Plugin) generateEnumFiles(
 	req *plugin.Request,
 	resp *plugin.Response,
 	structCollector *framework.Collector,
+	unionCollector *framework.Collector,
 ) error {
 	enumCollector := framework.NewCollector("pb", req).
 		WithPathFunc(func(typ resolution.Type) string {
@@ -151,7 +157,7 @@ func (p *Plugin) generateEnumFiles(
 	}
 	return enumCollector.ForEach(
 		func(outputPath string, enums []resolution.Type) error {
-			if structCollector.Has(outputPath) {
+			if structCollector.Has(outputPath) || unionCollector.Has(outputPath) {
 				return nil
 			}
 			var kept []resolution.Type
@@ -299,7 +305,11 @@ func (p *Plugin) addTypes(
 		if e.FilePath != data.filePath || omit.IsSkipped(e, "pb") {
 			continue
 		}
-		data.Enums = append(data.Enums, processEnum(e))
+		ed, err := processEnum(e)
+		if err != nil {
+			return errors.Wrapf(err, "enum %s", e.Name)
+		}
+		data.Enums = append(data.Enums, ed)
 	}
 	for _, entry := range structs {
 		if omit.IsSkipped(entry, "pb") {
@@ -349,10 +359,10 @@ func deriveGoPackage(outputPath, repoRoot string) string {
 	return gomod.ResolveImportPath(outputPath, repoRoot, defaultModulePrefix)
 }
 
-func processEnum(e resolution.Type) enumData {
+func processEnum(e resolution.Type) (enumData, error) {
 	form, ok := e.Form.(resolution.EnumForm)
 	if !ok {
-		return enumData{Name: e.Name}
+		return enumData{Name: e.Name}, nil
 	}
 	ed := enumData{
 		Name:   e.Name,
@@ -375,17 +385,45 @@ func processEnum(e resolution.Type) enumData {
 	} else {
 		ed.Values = append(ed.Values, enumValueData{Name: unspecified})
 	}
-	for i, v := range form.Values {
-		number := i + offset
+	// A legacy string enum numbers its members by position. A removed member's number
+	// stays reserved, so the members after it keep the numbers a release shipped.
+	reserved, err := pbInts(e.Domains, "reserved")
+	if err != nil {
+		return enumData{}, err
+	}
+	if len(reserved) > 0 && (!legacy || form.IsIntEnum) {
+		return enumData{}, errors.New(
+			"@pb reserved on an enum needs @pb legacy_numbers and string members",
+		)
+	}
+	if removed := len(resolution.RemovedMembers(e)); legacy && !form.IsIntEnum &&
+		removed != len(reserved) {
+		return enumData{}, errors.Newf(
+			"removes %d members but reserves %d protobuf numbers",
+			removed,
+			len(reserved),
+		)
+	}
+	slices.Sort(reserved)
+	ed.Reserved = strings.Join(lo.Map(reserved, func(n, _ int) string {
+		return strconv.Itoa(n)
+	}), ", ")
+	number := offset
+	for _, v := range form.Values {
+		for slices.Contains(reserved, number) {
+			number++
+		}
+		n := number
 		if legacy && form.IsIntEnum {
-			number = int(v.IntValue())
+			n = int(v.IntValue())
 		}
 		ed.Values = append(ed.Values, enumValueData{
-			Name:   prefix + toScreamingSnake(v.Name),
-			Number: number,
+			Name:   enum.PBValueName(e.Name, v.Name),
+			Number: n,
 		})
+		number++
 	}
-	return ed
+	return ed, nil
 }
 
 func (p *Plugin) processStruct(
@@ -615,12 +653,15 @@ func (p *Plugin) processField(
 		return fieldData{}, errors.Wrapf(err, "field %q", field.Name)
 	}
 
+	// Protobuf allows no label on a map field.
+	kind, _ := resolution.CollectionKind(field.Type, data.table)
+	isMap := kind == "Map" && !field.Type.IsTypeParam()
 	return fieldData{
 		Name:       casing.FieldSnake(field.Name),
 		Doc:        doc.Get(field.Domains),
 		Type:       protoType,
 		Number:     number,
-		IsOptional: field.Optional,
+		IsOptional: field.Optional && !isMap,
 		IsRepeated: isArray,
 	}, nil
 }
@@ -1081,9 +1122,11 @@ type fieldData struct {
 }
 
 type enumData struct {
-	Name   string
-	Doc    string
-	Values []enumValueData
+	Name string
+	Doc  string
+	// Reserved lists the reserved member numbers, comma-separated.
+	Reserved string
+	Values   []enumValueData
 }
 
 type enumValueData struct {
@@ -1116,6 +1159,9 @@ option go_package = "{{.GoPackage}}";
 {{formatDoc .Name .Doc}}
 {{- end}}
 enum {{.Name}} {
+{{- with .Reserved}}
+  reserved {{.}};
+{{- end}}
 {{- range .Values}}
   {{.Name}} = {{.Number}};
 {{- end}}

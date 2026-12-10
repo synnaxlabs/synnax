@@ -20,10 +20,9 @@ from synnax.ni.chassis.types_gen import (
     Order,
     RetrieveRequest,
     RetrieveResponse,
-    Update,
     Where,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x.lists import normalize
 
 SET_CHANNEL = "sy_ni_chassis_set"
@@ -36,25 +35,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     chassis: list[Chassis] = Field(default_factory=list)
-
-
-class _UpdateRequest(BaseModel):
-    key: Key
-    update: Update
-
-
-class _UpdateResponse(BaseModel):
-    chassis: Chassis
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -146,7 +126,7 @@ class Client:
         :param where: A filter tree that the chassis must also match.
         :param search_term: A fuzzy search term matched against chassis names.
         :param limit: The maximum number of chassis to retrieve.
-        :param order: The order of the chassis. Defaults to key order.
+        :param order: The order of the chassis. Defaults to no set order.
         :param after: Retrieves the chassis past this position in the order.
         :param include_status: Whether to populate the status of each chassis.
         :param one: Returns one chassis for any filter.
@@ -169,19 +149,6 @@ class Client:
         res = self._client.send("/ni/chassis/retrieve", req, RetrieveResponse)
         return sole("NI chassis", req, res.chassis) if single else res.chassis
 
-    def update(self, key: Key, update: Update) -> Chassis:
-        """Writes one field group of an NI chassis and keeps the other group as stored.
-        The update replaces the whole group, so a field it leaves out is cleared, such
-        as the serial of an identity update.
-
-        :param key: The key of the chassis.
-        :param update: The identity or configuration group to write.
-        :returns: The chassis as stored after the update.
-        :raises NotFoundError: If no chassis has the key.
-        """
-        req = _UpdateRequest(key=key, update=update)
-        return self._client.send("/ni/chassis/update", req, _UpdateResponse).chassis
-
     def dispatch(self, key: Key, actions: Action | list[Action]) -> None:
         """Applies actions to an NI chassis, in order, in one transaction. Each action
         edits only its path, so fields that no action names keep their stored values.
@@ -192,7 +159,7 @@ class Client:
         :raises NotFoundError: If no chassis has the key.
         :raises ValidationError: If an action fails, or the result is invalid.
         """
-        req = _DispatchRequest(key=key, actions=normalize(actions))
+        req = DispatchRequest[Key, Action](key=key, actions=normalize(actions))
         self._client.send("/ni/chassis/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -200,5 +167,5 @@ class Client:
 
         :param keys: The key of the chassis to delete, or a list of keys.
         """
-        req = _DeleteRequest(keys=normalize(keys))
+        req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/ni/chassis/delete", req, Empty)

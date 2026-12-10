@@ -30,8 +30,9 @@ import (
 type StatusHandler struct {
 	db  *gorp.DB
 	svc *status.Service
-	// mu guards stat and prior. Every write holds it, so writes land in the order of
-	// the transitions they carry. A write must not call back into the handler.
+	// mu guards stat, prior, and background. Every write holds it, so writes land in
+	// the order of the transitions they carry. A write must not call back into the
+	// handler.
 	mu sync.Mutex
 	// stat is the last status sent, seeded at construction before any send.
 	stat task.Status
@@ -42,6 +43,8 @@ type StatusHandler struct {
 		description string
 		data        msgpack.EncodedJSON
 	}
+	// background is the warning that SetBackground shows.
+	background Warning
 }
 
 // NewStatusHandler seeds a handler for a fresh instance of t: success variant, not
@@ -58,7 +61,8 @@ func NewStatusHandler(db *gorp.DB, svc *status.Service, t task.Task) *StatusHand
 
 // Send records a status transition and writes it, answering cmdKey (NoCommand for
 // unsolicited updates). It replaces the prior description, so an empty one clears it,
-// and clears the data of a prior warning.
+// and clears the data of a prior warning. A status that does not run clears the
+// background warning.
 func (h *StatusHandler) Send(
 	ctx context.Context,
 	cmdKey string,
@@ -75,7 +79,33 @@ func (h *StatusHandler) Send(
 	h.stat.Details.Data = nil
 	h.stat.Details.Running = running
 	h.stat.Details.Cmd = cmdKey
+	if !running {
+		h.background = Warning{}
+	}
 	return h.write(ctx, h.stamp())
+}
+
+// SetBackground shows w while the instance runs with no warning or error of its own. An
+// empty w stops showing it. A warning or error of the instance hides it, and clearing
+// that warning does not clear it. It does nothing while the instance does not run, or
+// when w has the text of the current one. A failed write leaves the current one, so the
+// next call writes w again.
+func (h *StatusHandler) SetBackground(ctx context.Context, w Warning) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.stat.Details.Running ||
+		(h.background.Message == w.Message && h.background.Description == w.Description) {
+		return nil
+	}
+	prev := h.background
+	h.background = w
+	stat := h.stamp()
+	stat.Details.Cmd = NoCommand
+	if err := h.write(ctx, stat); err != nil {
+		h.background = prev
+		return err
+	}
+	return nil
 }
 
 // Warn records an unsolicited warning, leaving the running state as it was. A warning
@@ -198,7 +228,7 @@ func (h *StatusHandler) Reply(
 	stat.Description = description
 	stat.Details.Cmd = cmdKey
 	stat.Details.Data = data
-	return h.write(ctx, stat)
+	return h.store(ctx, stat)
 }
 
 // stamp refreshes the status time and returns a copy.
@@ -207,9 +237,22 @@ func (h *StatusHandler) stamp() task.Status {
 	return h.stat
 }
 
-// write keeps the stored status name, since a rename updates it while the instance
-// runs.
+// write stores stat with the background warning over it, when stat runs with no
+// warning or error. Requires mu.
 func (h *StatusHandler) write(ctx context.Context, stat task.Status) error {
+	if h.background.Message != "" &&
+		stat.Details.Running &&
+		stat.Variant == status.VariantSuccess {
+		stat.Variant = status.VariantWarning
+		stat.Message = h.background.Message
+		stat.Description = h.background.Description
+	}
+	return h.store(ctx, stat)
+}
+
+// store keeps the stored status name, since a rename updates it while the instance
+// runs.
+func (h *StatusHandler) store(ctx context.Context, stat task.Status) error {
 	return h.db.WithTx(ctx, func(tx gorp.Tx) error {
 		var prev task.Status
 		if err := h.svc.NewRetrieve[task.StatusDetails]().
@@ -251,7 +294,7 @@ func (r ConfigReporter) Report(
 			Name:        t.Name,
 			Variant:     status.VariantError,
 			Message:     "Failed to configure task",
-			Description: err.Error(),
+			Description: describe(err),
 			Details:     task.StatusDetails{Rack: t.Rack},
 		}
 		var prev task.Status
@@ -268,7 +311,7 @@ func (r ConfigReporter) Report(
 				stat.Details = prev.Details
 				stat.Message = "Failed to deploy changes"
 				stat.Description = "The task still runs its last deployed config. " +
-					err.Error()
+					stat.Description
 			}
 		}
 		stat.Details.Cmd = cmdKey
@@ -282,4 +325,14 @@ func (r ConfigReporter) Report(
 			zap.Error(sErr),
 		)
 	}
+}
+
+// describe returns the description of a configure error. A Failure says what to do in
+// its own description, such as to edit the settings of a device. Any other error reads
+// as task.Describe words it.
+func describe(err error) string {
+	if f, ok := errors.AsType[Failure](err); ok {
+		return f.Description
+	}
+	return task.Describe(err)
 }

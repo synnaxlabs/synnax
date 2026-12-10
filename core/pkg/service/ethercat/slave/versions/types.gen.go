@@ -128,5 +128,35 @@ type Float64StartupParameter = v0.Float64StartupParameter
 // WriteBinding is the pair of channels that a slave maps for one output entry.
 type WriteBinding = v0.WriteBinding
 
+// Address is the address of a CoE object of a slave.
+type Address = v0.Address
+
+// Condition is a test of the value of a setting.
+type Condition = v0.Condition
+
+// Option is a value that a setting takes.
+type Option = v0.Option
+
+// Setting is a CoE object of a slave that the user sets by name.
+type Setting = v0.Setting
+
+// Requirement is a rule that rejects a set of setting values.
+type Requirement = v0.Requirement
+
+// Calibration is how the Driver turns the raw counts of an entry into physical values.
+type Calibration = v0.Calibration
+
+// CatalogEntry is an input entry that the catalog of a slave describes.
+type CatalogEntry = v0.CatalogEntry
+
+// CatalogInput is an input of a slave and its settings.
+type CatalogInput = v0.CatalogInput
+
+// CatalogMode is the mode of a slave at the scan, as its catalog describes it.
+type CatalogMode = v0.CatalogMode
+
+// Settings are the settings that the catalog of a slave describes.
+type Settings = v0.Settings
+
 // Slave is an EtherCAT slave: one module on the bus of a master.
 type Slave = v0.Slave

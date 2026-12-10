@@ -12,7 +12,13 @@ import numpy as np
 import synnax as sy
 from console.case import ConsoleCase
 from console.plot import Plot
-from framework.utils import assert_envelope, assert_link_format
+from framework.utils import (
+    assert_envelope,
+    assert_link_format,
+    create_indexed_channel,
+    create_time_index,
+)
+from tests.console.open_page import assert_opened
 from x import random_name
 
 
@@ -108,20 +114,16 @@ class LinePlot(ConsoleCase):
         index_name = f"test_idx_{suffix}"
         data_name = f"test_data_{suffix}"
 
-        index_ch = self.client.channels.create(
-            name=index_name,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
-        self.client.channels.create(
-            name=data_name,
+        index_ch = create_time_index(self.client, index_name)
+        create_indexed_channel(
+            self.client,
+            data_name,
             data_type=sy.DataType.FLOAT32,
-            index=index_ch.key,
-            retrieve_if_name_exists=True,
+            index_key=index_ch.key,
         )
 
         num_samples = 100
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         start_time = now - sy.TimeSpan.SECOND * 30
 
         timestamps = np.linspace(int(start_time), int(now), num_samples, dtype=np.int64)
@@ -244,7 +246,7 @@ class LinePlot(ConsoleCase):
         The strip hides a range with no color, such as one made from a selection. A
         start a day back sorts the range first, so it takes the strip's first lane.
         """
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         return self.client.ranges.create(
             name=f"Annotation Range {suffix}",
             time_range=sy.TimeRange(now - sy.TimeSpan.DAY, now + sy.TimeSpan.DAY),
@@ -348,17 +350,7 @@ class LinePlot(ConsoleCase):
 
         plot = self.console.pages.open(Plot, plot_name)
 
-        assert plot.pane_locator is not None, "Plot pane should be visible"
-        assert plot.pane_locator.is_visible(), "Plot pane should be visible"
-
-        opened_link = plot.copy_link()
-        # Verify link is the same between resources and visualization toolbars
-        assert opened_link == expected_link, (
-            f"Opened plot link should match: expected {expected_link}, got "
-            f"{opened_link}"
-        )
-
-        plot.close()
+        assert_opened(plot, expected_link)
 
     def test_drag_plot_onto_mosaic(self, plot_name: str, *, expected_link: str) -> None:
         """Test dragging a plot from the resources toolbar onto the mosaic."""
@@ -366,16 +358,7 @@ class LinePlot(ConsoleCase):
 
         plot = self.console.pages.drag_to_mosaic(Plot, plot_name)
 
-        assert plot.pane_locator is not None, "Plot pane should be visible"
-        assert plot.pane_locator.is_visible(), "Plot pane should be visible"
-
-        opened_link = plot.copy_link()
-        assert opened_link == expected_link, (
-            f"Opened plot link should match: expected {expected_link}, got "
-            f"{opened_link}"
-        )
-
-        plot.close()
+        assert_opened(plot, expected_link)
 
     def test_ctx_operations(self) -> None:
         """Test non-destructive context menu operations using shared plot."""
@@ -434,13 +417,4 @@ class LinePlot(ConsoleCase):
 
         plot = self.console.pages.open_from_search(Plot, plot_name)
 
-        assert plot.pane_locator is not None, "Plot pane should be visible"
-        assert plot.pane_locator.is_visible(), "Plot pane should be visible"
-
-        opened_link = plot.copy_link()
-        assert opened_link == expected_link, (
-            f"Opened plot link should match: expected {expected_link}, got "
-            f"{opened_link}"
-        )
-
-        plot.close()
+        assert_opened(plot, expected_link)

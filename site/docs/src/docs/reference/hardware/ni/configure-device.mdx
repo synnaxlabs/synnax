@@ -36,18 +36,18 @@ finds them through NI-DAQmx. Before a task can use a device, you configure it.
 
 ## How the Driver finds devices
 
-The Driver looks for NI devices every few seconds. A device shows in the
+Every few seconds, the Driver looks for the devices that NI-DAQmx lists. Where NI PXI
+Platform Services is installed, the Driver also looks for the PXI hardware that it
+lists. A network device shows only after you add it in NI MAX. A device shows in the
 [devices toolbar](/reference/hardware/devices#devices-toolbar) with:
 
 - **Name** -> `NI` and the model, such as `NI 9205` or `NI USB-6343`.
 - **Location** -> the name of the device in NI-DAQmx, such as `Dev1` or `cDAQ1Mod1`. The
   Driver uses it to address the ports of the device, such as `Dev1/ai0`.
 
-The key of an NI device is its serial number. Modules show under their chassis. The
-Driver skips CompactRIO controllers, but it finds the modules in them. The Driver also
-finds simulated devices that you create in NI MAX, so you can try Synnax without
-hardware. A simulated device has no serial number, so its key is its location, such as
-`Dev1`.
+Modules show under their chassis. The Driver skips CompactRIO controllers, but it finds
+the modules in them. The Driver also finds simulated devices that you create in NI MAX,
+so you can try Synnax without hardware. A simulated device has no serial number.
 
 To stop the search, right-click the Driver in the devices toolbar and select **Toggle NI
 device scanner**.
@@ -81,9 +81,14 @@ Configure each module that a task uses.
 Find the NI devices that the Driver found:
 
 ```python
-for dev in client.devices.retrieve(makes=["NI"]):
-    print(dev.key, dev.name, dev.model, dev.location)
+for chassis in client.ni.chassis.retrieve():
+    print(chassis.key, chassis.name, chassis.model)
+
+for dev in client.ni.devices.retrieve():
+    print(dev.key, dev.name, dev.model, dev.serial, dev.chassis)
 ```
+
+A module holds the key of its chassis in `chassis`. A standalone device has none.
 
 Configure devices in the Console.
 
@@ -93,17 +98,22 @@ Configure devices in the Console.
 Find the NI devices that the Driver found:
 
 ```typescript
-const devices = await client.devices.retrieve({ where: { make: { eq: "NI" } } });
-for (const dev of devices) console.log(dev.key, dev.name, dev.model, dev.location);
+const chassis = await client.ni.chassis.retrieve({});
+for (const c of chassis) console.log(c.key, c.name, c.model);
+
+const devices = await client.ni.devices.retrieve({});
+for (const dev of devices)
+  console.log(dev.key, dev.name, dev.model, dev.serial, dev.chassis);
 ```
+
+A module holds the key of its chassis in `chassis`. A standalone device has none.
 
 Configure devices in the Console.
 
   </Fragment>
 </Client.Tabs>
 
-Do not create NI devices in code. A device that you create has a different key than the
-device that the Driver finds, and the Console cannot use it.
+Do not create NI devices in code. The Driver adds each device that it finds.
 
 <Divider.Divider x />
 
@@ -123,6 +133,8 @@ The Driver cannot load NI-DAQmx, or it skips the device.
   scan.
 - **The device has no name** -> check that NI MAX shows the device with a name. The
   Driver skips a device that has no name.
+- **The network device is not added in NI MAX** -> add the device in NI MAX. The Driver
+  finds a network device only after you add it there.
 
 For more causes, see
 [Troubleshoot hardware](/reference/hardware/troubleshooting#a-device-does-not-show-in-the-devices-toolbar).

@@ -279,7 +279,7 @@ describe("StreamMultiChannelLog", () => {
     );
     log.value();
     await expect.poll(() => core.reads, POLL).toBeGreaterThan(1);
-    core.advance(PAST_WAIT_LIMIT, false);
+    core.pause([a], PAST_WAIT_LIMIT);
     await expect.poll(() => statuses.length, POLL).toBe(1);
     expect(statuses[0]).toMatchObject({
       variant: "warning",
@@ -622,7 +622,8 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       const log = open(core, connect(core), { channels: [a] });
       await settle(log, HISTORY);
-      core.advance(TimeSpan.days(8), false);
+      // The Core writes nothing for 8 days.
+      core.pause([core.index.key, ...core.data.map((c) => c.key)], TimeSpan.days(8));
       core.advance(TimeSpan.seconds(1));
       await settle(log, HISTORY + 10);
     });

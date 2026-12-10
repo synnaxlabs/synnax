@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -457,6 +458,9 @@ var _ = Describe("Codec", func() {
 				Channels:           []v2.AIChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.AnalogReadConfig]()).To(Equal("ni_analog_read_config"))
+		})
 	})
 	Describe("AnalogWriteConfig", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -500,6 +504,9 @@ var _ = Describe("Codec", func() {
 				Channels:           []v2.AOChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.AnalogWriteConfig]()).To(Equal("ni_analog_write_config"))
+		})
 	})
 	Describe("BaseAIChannel", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -787,6 +794,9 @@ var _ = Describe("Codec", func() {
 				Channels:           []v2.CIChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.CounterReadConfig]()).To(Equal("ni_counter_read_config"))
+		})
 	})
 	Describe("CurrentExcitation", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -938,6 +948,9 @@ var _ = Describe("Codec", func() {
 				Channels:           []v2.DIChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.DigitalReadConfig]()).To(Equal("ni_digital_read_config"))
+		})
 	})
 	Describe("DigitalWriteConfig", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -986,6 +999,9 @@ var _ = Describe("Codec", func() {
 				Channels:           []v2.DOChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.DigitalWriteConfig]()).To(Equal("ni_digital_write_config"))
+		})
 	})
 	Describe("MinMaxVal", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -1087,6 +1103,9 @@ var _ = Describe("Codec", func() {
 				IgnoredModels: []string{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.ScanConfig]()).To(Equal("ni_scanner_config"))
+		})
 	})
 	Describe("Sensitivity", func() {
 		DescribeTable("should round-trip encode and decode",

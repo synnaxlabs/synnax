@@ -37,12 +37,12 @@ var _ = Describe("Built-in channel named like a calculated channel", func() {
 			calc.Virtual,
 			calc.IsCalculated(),
 		)
-		builtIn := channel.Channel{Name: name, DataType: calc.DataType, Virtual: true}
+		builtin := channel.Channel{Name: name, DataType: calc.DataType, Virtual: true}
 		err := node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Declare(ctx, &builtIn)
+			return svc.NewWriter(tx).Declare(ctx, &builtin)
 		})
 		GinkgoWriter.Printf("Declare: %v\n", err)
-		Expect(builtIn.IsCalculated()).To(BeFalse())
-		Expect(svc.IsBuiltIn(calc.Key())).To(BeFalse())
+		Expect(builtin.IsCalculated()).To(BeFalse())
+		Expect(svc.IsBuiltin(calc.Key())).To(BeFalse())
 	})
 })

@@ -61,7 +61,7 @@ with client.control.acquire(
     read=[PRESSURE],
 ) as controller:
     # Mark the start of the sequence
-    start = sy.TimeStamp.now()
+    start = sy.Timestamp.now()
 
     # Close the vent valve
     controller[VENT_VALVE] = False
@@ -99,7 +99,7 @@ with client.control.acquire(
     controller[VENT_VALVE] = False
 
     # Mark the end of the sequence
-    end = sy.TimeStamp.now()
+    end = sy.Timestamp.now()
 
     # Label the sequence with the end time
     client.ranges.create(

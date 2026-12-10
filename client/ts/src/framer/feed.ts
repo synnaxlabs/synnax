@@ -187,7 +187,8 @@ export class Feed {
         // Requests of one count and range share one read.
         const groups = Map.groupBy(
           entries,
-          ({ req }) => `${req.count}/${req.tr.toString()}`,
+          ({ req: { count, tr } }) =>
+            `${count}/${tr.start.valueOf()}/${tr.end.valueOf()}`,
         );
         await Promise.all(
           [...groups.values()].map(async (group) => await this.fetchLatest(group)),
@@ -274,8 +275,6 @@ export class Feed {
     this.listening = true;
     try {
       const [payload] = await retrieveChannels([HISTORY_CHANGE_CHANNEL]);
-      if (payload == null)
-        throw new UnexpectedError(`${HISTORY_CHANGE_CHANNEL} not found`);
       if (this.closed) return;
       this.store.setSignalKey(payload.key);
       this.signals = this.streamer.demand([payload.key], (frame) => {

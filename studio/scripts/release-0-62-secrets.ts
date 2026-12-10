@@ -77,7 +77,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       panels.filter((p) => UNSHOWN.has(p.name)).map((p) => p.key),
     );
 
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await capture.openSettings(session, "Secrets");
     const item = page.getByRole("option", { name: ON_CALL, exact: true });
     await session.waitFor(item.getByText("Used by 2", { exact: true }));

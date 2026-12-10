@@ -39,7 +39,6 @@ func (c *column) append(sample []byte) {
 	}
 }
 
-// sample returns sample i.
 func (c *column) sample(i int) []byte {
 	if c.density != 0 {
 		return c.data[i*c.density : (i+1)*c.density]

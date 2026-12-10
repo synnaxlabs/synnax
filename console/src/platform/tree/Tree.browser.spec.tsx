@@ -19,20 +19,19 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import { stubClipboardWrite } from "@synnaxlabs/lyra/testutil";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Group } from "@synnaxlabs/pluto";
-import { map, uuid } from "@synnaxlabs/x";
+import { map, strings, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
   fireEvent,
   render,
-  renderHook,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import {
   type PropsWithChildren,
@@ -40,9 +39,10 @@ import {
   useLayoutEffect,
   useState,
 } from "react";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Access } from "@/platform/access";
+import { Link } from "@/platform/link";
 import { Tree } from "@/platform/tree";
 import {
   countHiddenTrees,
@@ -69,7 +69,6 @@ import {
   getIconButton,
   renderSuspended,
   uniqueToken,
-  withControlHeld,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -630,7 +629,7 @@ describe("Tree.Tree", () => {
         }),
       });
       fireEvent.click(await findTreeRow(names[PAGE_SIZE - 1]));
-      withControlHeld(() => fireEvent.click(getTreeRow(SHOW_MORE)));
+      fireEvent.click(getTreeRow(SHOW_MORE), { ctrlKey: true });
       await openTreeRowContextMenu(names[PAGE_SIZE - 1]);
       expect(
         await screen.findByText(resource.idToString(channel.resourceID(lastKey))),
@@ -648,7 +647,7 @@ describe("Tree.Tree", () => {
         }),
       });
       fireEvent.click(await findTreeRow(names[PAGE_SIZE - 1]));
-      withControlHeld(() => fireEvent.click(getTreeRow(SHOW_MORE)));
+      fireEvent.click(getTreeRow(SHOW_MORE), { ctrlKey: true });
       fireEvent.dragStart(getTreeRow(names[PAGE_SIZE - 1]), {
         dataTransfer: new DataTransfer(),
       });
@@ -716,7 +715,7 @@ describe("Tree.Tree", () => {
         ...createScopeTree(container.key),
       });
       fireEvent.click(await findTreeRow(child.name));
-      withControlHeld(() => fireEvent.click(getTreeRow(ch.name)));
+      fireEvent.click(getTreeRow(ch.name), { ctrlKey: true });
       fireEvent.contextMenu(getTreeRow(ch.name));
     };
 
@@ -811,7 +810,7 @@ describe("Tree.Tree", () => {
       // A click on a folded group selects it and opens it.
       fireEvent.click(await findTreeRow(outer.name));
       const innerRow = await findTreeRow(inner.name);
-      withControlHeld(() => fireEvent.click(innerRow));
+      fireEvent.click(innerRow, { ctrlKey: true });
       fireEvent.contextMenu(innerRow);
       await screen.findByText("group service menu");
       const [props] = menuSpy.mock.lastCall as [Tree.ContextMenuProps];
@@ -847,7 +846,7 @@ describe("Tree.Tree", () => {
       // Both must be selected: the menu falls back to the live selection only when
       // the right-clicked row is part of it.
       fireEvent.click(getTreeRow(doomed.name));
-      withControlHeld(() => fireEvent.click(getTreeRow(survivor.name)));
+      fireEvent.click(getTreeRow(survivor.name), { ctrlKey: true });
       await act(async () => {
         await client.groups.delete(doomed.key);
       });
@@ -954,6 +953,10 @@ describe("Tree.Tree", () => {
   describe("copying", () => {
     const CORE = createCore("Alpha", { clusterKey: "cluster-9" });
 
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
     const renderCopyTree = async (items: Tree.Items) => {
       const tok = uniqueToken();
       const root = await client.groups.create({
@@ -987,11 +990,12 @@ describe("Tree.Tree", () => {
         group: createGroupItem({ linkable: true }),
       });
       fireEvent.click(getTreeRow(a.name));
-      withControlHeld(() => fireEvent.click(getTreeRow(b.name)));
+      fireEvent.click(getTreeRow(b.name), { ctrlKey: true });
       const { setData, allowed } = copy(getTreeRow(b.name));
       expect(allowed).toBe(false);
       expect(setData).toHaveBeenCalledWith("text/plain", `${a.name}\n${b.name}`);
-      const href = (key: string) => `synnax://cluster/cluster-9/group/${key}`;
+      const href = (key: string) =>
+        strings.escapeHTML(Link.create("cluster-9", { type: "group", key }));
       expect(setData).toHaveBeenCalledWith(
         "text/html",
         `<a href="${href(a.key)}">R&amp;D &lt;a&gt; ${tok}</a><br>` +
@@ -1041,16 +1045,26 @@ describe("Tree.Tree", () => {
 
     it("should offer Copy in the menu of a type with no menu of its own", async () => {
       const { a, statuses } = await renderCopyTree(GROUP_ITEMS);
-      const writeText = stubClipboardWriteText();
+      const write = stubClipboardWrite();
       fireEvent.contextMenu(getTreeRow(a.name));
       expect(await screen.findByText("Reload Console")).toBeTruthy();
       fireEvent.click(screen.getByText("Copy"));
-      await waitFor(() => expect(writeText).toHaveBeenCalledWith(a.name));
+      await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      const [item] = write.mock.calls[0][0];
+      expect(await item.data["text/plain"].text()).toBe(a.name);
       await waitFor(() =>
         expect(statuses()).toContainEqual(
           expect.objectContaining({ message: "Copied name to clipboard" }),
         ),
       );
+    });
+
+    it("should show the copy key on Copy in a menu the tree opens", async () => {
+      const { a } = await renderCopyTree(GROUP_ITEMS);
+      fireEvent.contextMenu(getTreeRow(a.name));
+      const copy = (await screen.findByText("Copy")).closest("[role='menuitem']");
+      if (!(copy instanceof HTMLElement)) throw new Error("Copy is not a menu item");
+      expect(within(copy).getByLabelText("shortcut")).toBeTruthy();
     });
 
     it("should drop a text selection outside the tree when the tree takes focus", async () => {
@@ -1123,7 +1137,7 @@ describe("Tree.Tree", () => {
       const b = await createGroup(containerID, "b");
       await renderLiveTree({ client, root: containerID, items: DROPPABLE });
       fireEvent.click(await findTreeRow(a.name));
-      withControlHeld(() => fireEvent.click(getTreeRow(b.name)));
+      fireEvent.click(getTreeRow(b.name), { ctrlKey: true });
       fireEvent.dragStart(getTreeRow(b.name), { dataTransfer: new DataTransfer() });
       expect(previewText()).toBe(`${b.name}2`);
     });
@@ -1142,7 +1156,7 @@ describe("Tree.Tree", () => {
       // The child is clicked first: a plain click on the folder row would toggle it
       // shut and take the child's row with it.
       fireEvent.click(getTreeRow(report.name));
-      withControlHeld(() => fireEvent.click(getTreeRow(folder.name)));
+      fireEvent.click(getTreeRow(folder.name), { ctrlKey: true });
       fireEvent.dragStart(getTreeRow(folder.name), {
         dataTransfer: new DataTransfer(),
       });
@@ -1169,7 +1183,7 @@ describe("Tree.Tree", () => {
       expandTreeRow(folder.name);
       await screen.findByText(nested.name);
       fireEvent.click(getTreeRow(loose.name));
-      withControlHeld(() => fireEvent.click(getTreeRow(nested.name)));
+      fireEvent.click(getTreeRow(nested.name), { ctrlKey: true });
       fireEvent.dragStart(getTreeRow(loose.name), { dataTransfer: new DataTransfer() });
       fireEvent.drop(getTreeRow(dest.name), { dataTransfer: new DataTransfer() });
       await waitFor(async () =>
@@ -1197,7 +1211,7 @@ describe("Tree.Tree", () => {
       expandTreeRow(folderB.name);
       await screen.findByText(reportB.name);
       fireEvent.click(getTreeRow(reportA.name));
-      withControlHeld(() => fireEvent.click(getTreeRow(reportB.name)));
+      fireEvent.click(getTreeRow(reportB.name), { ctrlKey: true });
       fireEvent.dragStart(getTreeRow(reportA.name), {
         dataTransfer: new DataTransfer(),
       });
@@ -1445,20 +1459,6 @@ describe("Tree.Tree search", () => {
         expect(countHiddenTrees()).toBe(1);
       },
     );
-
-    it("should leave no key held after Enter moves into the results", async () => {
-      const { root, tok, names } = await createSearchTree(client);
-      await renderSearchableTree(client, root, useGroupSearch);
-      searchTree(tok);
-      await findTreeRow(itemName(names.charlie));
-      const { result } = renderHook(
-        () => Triggers.useHeldRef({ triggers: [["ArrowDown"]], loose: true }),
-        { wrapper: Triggers.Provider },
-      );
-      fireEvent.keyDown(field(), { key: "Enter", code: "Enter" });
-      fireEvent.keyUp(results(), { key: "Enter", code: "Enter" });
-      expect(result.current.current.held).toBe(false);
-    });
 
     it.each([
       ["an Enter", { key: "Enter", isComposing: true }],

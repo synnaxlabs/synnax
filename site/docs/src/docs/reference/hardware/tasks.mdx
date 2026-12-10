@@ -142,9 +142,9 @@ schematic valve can show the state channel, so it shows the value that the Drive
 not only the value that you clicked.
 
 The state channel holds the last value that the Driver sent. It is not a measurement of
-the output. If a LabJack write fails, the state channel keeps the old value. An NI
-analog write that is out of range is an exception: see
-[the outputs stop changing](/reference/hardware/ni/analog-write-task#the-outputs-stop-changing-after-a-command).
+the output. If a LabJack write or an out-of-range NI analog write fails, the state
+channel keeps the old value. See
+[an output does not change](/reference/hardware/ni/analog-write-task#an-output-does-not-change-after-a-command).
 The task writes the state channels at the **State update rate**, and also right after
 each command.
 
@@ -276,15 +276,16 @@ More than one user can edit a task at the same time. Each user sees the edits of
 others in the open task tab. If another user changes the task after you last saw it, the
 Driver refuses your start with "Config changed". Review the task, then start it again.
 
-| Status                                      | Meaning                                                                                                |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Task not deployed                           | The task is a draft. It has never started.                                                             |
-| Sending start command, Sending stop command | The Console sent the command and waits for the Driver.                                                 |
-| Started task, Task running                  | The task is running.                                                                                   |
-| Stopped task                                | The task stopped.                                                                                      |
-| Config changed                              | Another user changed the task after you saw it. The Driver did not start it.                           |
-| Task is not running                         | The Driver got a command, such as a tare, for a task that it does not run. Start the task, then retry. |
-| Task status unknown, No status              | The Core has no status for the task.                                                                   |
+| Status                                      | Meaning                                                                                                  |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Task not deployed                           | The task is a draft. It has never started.                                                               |
+| Sending start command, Sending stop command | The Console sent the command and waits for the Driver.                                                   |
+| Started task, Task running                  | The task is running.                                                                                     |
+| Stopped task                                | The task stopped.                                                                                        |
+| Config changed                              | Another user changed the task after you saw it. The Driver did not start it.                             |
+| Task is not running                         | The Driver got a command, such as a tare, for a task that it does not run. Start the task, then retry.   |
+| No status                                   | The Core has no status for the task.                                                                     |
+| \<name\> status unknown                     | A warning on a task from an older Core after an update. The Driver replaces it when it reports the task. |
 
 The status shows at the bottom of the task tab. Click it to see the details and to copy
 them with **Copy diagnostics**. For device and Driver statuses, see
@@ -305,7 +306,8 @@ Each task page lists the options that its task has.
 | Auto start        | `auto_start`           | `autoStart`          | Off                                   |
 
 **Data saving** and **Auto start** are toggles at the bottom of the task tab, next to
-the status.
+the status. Each toggle shows an icon and **On** or **Off**. Hover over it to see its
+name.
 
 <Divider.Divider x />
 
@@ -318,20 +320,22 @@ Double-click a task to open it in a tab.
 
 Right-click a task to open its menu:
 
-| Item                                    | What it does                                                                   |
-| --------------------------------------- | ------------------------------------------------------------------------------ |
-| Start, Stop                             | Starts or stops the selected tasks.                                            |
-| Redeploy                                | Applies saved edits to a running task. It shows only when edits are waiting.   |
-| Edit configuration                      | Opens the task in a tab.                                                       |
-| Rename                                  | Changes the task name.                                                         |
-| Enable data saving, Disable data saving | Turns [data saving](#data-saving) on or off.                                   |
-| Export                                  | Saves the task as a JSON file. Run the "Import components" command to load it. |
-| Copy link                               | Copies a link to the task. Not in Synnax Desktop.                              |
-| Delete                                  | Deletes the task.                                                              |
+| Item                                    | What it does                                                                                 |
+| --------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Start, Stop                             | Starts or stops the selected tasks.                                                          |
+| Redeploy                                | Applies saved edits to a running task. It shows only when edits are waiting.                 |
+| Edit configuration                      | Opens the task in a tab.                                                                     |
+| Rename                                  | Changes the task name.                                                                       |
+| Enable data saving, Disable data saving | Turns [data saving](#data-saving) on or off.                                                 |
+| Plot                                    | Opens a line plot of the channels of the selected read tasks. Other tasks have no Plot item. |
+| Export                                  | Saves the task as a JSON file. Run the "Import components" command to load it.               |
+| Copy link                               | Copies a link to the task. Not in Synnax Desktop.                                            |
+| Delete                                  | Deletes the task.                                                                            |
 
 The task tab has buttons to **Copy Python code**, **Copy TypeScript code**, **Copy JSON
-configuration**, **Copy link** (not in Synnax Desktop), and **Export**. The code buttons
-copy a line that retrieves the task in a script.
+configuration**, **Plot channels** (saved read tasks only), **Copy link** (not in Synnax
+Desktop), and **Export**. Each button shows its name as a tooltip. The code buttons copy
+a line that retrieves the task in a script.
 
 <Divider.Divider x />
 
@@ -351,7 +355,7 @@ task. See [Where the Driver runs](/reference/hardware#where-the-driver-runs).
 task = client.tasks.retrieve(name="Tank sensors")
 tasks = client.tasks.retrieve(names=["Tank sensors", "Tank valves"])
 
-# List the tasks on the racks embedded in the Core.
+# List the tasks on the Drivers embedded in the Core.
 for t in client.tasks.list():
     print(t.name, t.type)
 
@@ -359,8 +363,8 @@ for t in client.tasks.list():
 client.tasks.delete(task.key)
 ```
 
-`list()` with no argument returns the tasks on the racks embedded in the Core. To list
-the tasks of another Driver, pass its rack key: `client.tasks.list(rack=key)`.
+`list()` with no argument returns the tasks on the Drivers embedded in the Core. To list
+the tasks of another Driver, pass its key: `client.tasks.list(rack=key)`.
 
   </Fragment>
   <Fragment slot="typescript">
@@ -381,7 +385,7 @@ await client.tasks.delete(task.key);
 ```
 
 The `where` filter with `internal: { eq: false }` returns the tasks on every Driver. To
-list the tasks of one Driver, add its rack key:
+list the tasks of one Driver, add its key:
 `where: { rack: { eq: key }, internal: { eq: false } }`.
 
   </Fragment>

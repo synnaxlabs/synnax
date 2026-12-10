@@ -9,15 +9,7 @@
 
 from synnax.ethercat import master, slave
 from synnax.ethercat.client import Client
-from synnax.ethercat.types import (
-    MAKE,
-    MODEL,
-    Device,
-    PDOEntry,
-    ReadTask,
-    WriteTask,
-    find_entry,
-)
+from synnax.ethercat.types import ReadTask, WriteTask, find_entry
 from synnax.ethercat.types_gen import (
     BaseReadChannel,
     BaseWriteChannel,
@@ -35,15 +27,11 @@ from synnax.ethercat.types_gen import (
 )
 
 __all__ = [
-    "MAKE",
-    "MODEL",
     "BaseReadChannel",
     "BaseWriteChannel",
     "Client",
-    "Device",
     "EntryReadChannel",
     "EntryWriteChannel",
-    "PDOEntry",
     "ReadChannel",
     "ReadConfig",
     "ReadTask",

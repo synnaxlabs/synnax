@@ -7,23 +7,29 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, NotFoundError, rack as clientRack, task } from "@synnaxlabs/client";
+import {
+  type ethercat,
+  NotFoundError,
+  rack as clientRack,
+  task,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Device as PDevice } from "@synnaxlabs/pluto";
-import { id, TimeStamp } from "@synnaxlabs/x";
+import { TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
 import {
   CONTROL_ENTRY,
+  createBusSlave,
+  createIdentifier,
+  createMaster,
   createReachedStatus,
-  createSlaveDevice as createSlave,
   STATUS_ENTRY,
 } from "@/feature/ethercat/testutil";
-import { Device } from "@/platform/device";
+import { createTestSink, wrapWithSink } from "@/platform/analytics/testutil";
 import {
   answerCommand,
   answerCommandsUntil,
@@ -34,396 +40,69 @@ import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
 
+const masters = new Map<string, Promise<ethercat.master.Master>>();
+
+/** Creates a slave on the bus of the network of the rack, one master per network. */
 const createSlaveDevice = async (
   rackKey: number,
-  properties: Partial<EtherCAT.Device.SlaveProperties> = {},
-) => await createSlave(client, rackKey, properties);
+  {
+    network = "eth0",
+    ...overrides
+  }: Partial<ethercat.slave.New> & { network?: string } = {},
+): Promise<ethercat.slave.Slave> => {
+  const id = `${rackKey}/${network}`;
+  let master = masters.get(id);
+  if (master == null) {
+    master = createMaster(client, rackKey);
+    masters.set(id, master);
+  }
+  return await createBusSlave(client, await master, overrides);
+};
+
+const retrieveSlave = async (key: ethercat.slave.Key): Promise<ethercat.slave.Slave> =>
+  await client.ethercat.slaves.retrieve({ key });
 
 let wrapper: React.FC<PropsWithChildren>;
 let rack: { key: number };
 
 beforeEach(async () => {
   wrapper = await createAsyncSynnaxWrapper({ client });
-  rack = await client.racks.create({ name: `test-ethercat-rack-${id.create()}` });
-});
-
-describe("useResultSlave", () => {
-  it("should retrieve a slave device by key", async () => {
-    const dev = await createSlaveDevice(rack.key, {
-      name: "Test Slave",
-      network: "eth0",
-      position: 1,
-    });
-
-    const { result } = renderHook(
-      () => EtherCAT.Device.useResultSlave({ key: dev.key }).data,
-      { wrapper },
-    );
-
-    await waitFor(() => expect(result.current?.key).toEqual(dev.key));
-    expect(result.current?.name).toEqual("Test Slave");
-  });
-
-  it("should update when device properties change", async () => {
-    const dev = await createSlaveDevice(rack.key, {
-      name: "Original Name",
-      network: "eth0",
-    });
-
-    const { result } = renderHook(
-      () => EtherCAT.Device.useResultSlave({ key: dev.key }).data,
-      { wrapper },
-    );
-
-    await waitFor(() => expect(result.current?.name).toEqual("Original Name"));
-
-    await act(async () => {
-      await client.devices.rename(dev.key, "Updated Name");
-    });
-
-    await waitFor(() => {
-      expect(result.current?.name).toEqual("Updated Name");
-    });
-  });
-
-  it("should return proper SlaveProperties type with PDOs", async () => {
-    const pdos = {
-      inputs: [
-        {
-          name: "Status",
-          index: 0x6000,
-          subIndex: 1,
-          bitLength: 16,
-          dataType: "uint16",
-        },
-      ],
-      outputs: [
-        {
-          name: "Control",
-          index: 0x7000,
-          subIndex: 1,
-          bitLength: 16,
-          dataType: "uint16",
-        },
-      ],
-    };
-
-    const dev = await createSlaveDevice(rack.key, {
-      name: "PDO Device",
-      network: "eth0",
-      position: 2,
-      pdos,
-      enabled: true,
-    });
-
-    const { result } = renderHook(
-      () => EtherCAT.Device.useResultSlave({ key: dev.key }).data,
-      { wrapper },
-    );
-
-    await waitFor(() =>
-      expect(result.current?.properties?.pdos?.inputs).toHaveLength(1),
-    );
-    expect(result.current?.properties?.pdos?.outputs).toHaveLength(1);
-    expect(result.current?.properties?.pdos?.inputs[0].name).toEqual("Status");
-    expect(result.current?.properties?.enabled).toBe(true);
-  });
-
-  it("should serve the slave from the cache", async () => {
-    const dev = await createSlaveDevice(rack.key, { name: "Cached Test" });
-
-    const { result } = renderHook(
-      () => EtherCAT.Device.useResultSlave({ key: dev.key }).data,
-      { wrapper },
-    );
-
-    await waitFor(() => expect(result.current?.key).toEqual(dev.key));
-    expect(result.current?.name).toEqual("Cached Test");
-  });
-
-  it("should skip the read for a null query", () => {
-    const { result } = renderHook(() => EtherCAT.Device.useResultSlave(null).data, {
-      wrapper,
-    });
-    expect(result.current).toBeUndefined();
-  });
-});
-
-describe("useSlavesByKeys", () => {
-  it("should retrieve the slaves the keys name once there are keys", async () => {
-    const first = await createSlaveDevice(rack.key, { network: "eth0" });
-    const second = await createSlaveDevice(rack.key, { network: "eth1" });
-    const none: string[] = [];
-    const { result, rerender } = renderHook(
-      ({ keys }: { keys: string[] }) => EtherCAT.Device.useSlavesByKeys(keys),
-      { wrapper, initialProps: { keys: none } },
-    );
-    await act(async () => {});
-    expect(result.current).toBeUndefined();
-    rerender({ keys: [first.key, second.key] });
-    await waitFor(() =>
-      expect(result.current?.map(({ key }) => key).sort()).toEqual(
-        [first.key, second.key].sort(),
-      ),
-    );
-  });
-});
-
-describe("useSlavesOnRack", () => {
-  const setStatus = async (
-    slave: EtherCAT.Device.SlaveDevice,
-    connected: boolean,
-    message: string,
-  ) =>
-    await client.statuses.set({
-      owner: device.resourceID(slave.key),
-      name: slave.name,
-      variant: connected ? "success" : "warning",
-      message,
-      time: TimeStamp.now(),
-      details: { rack: slave.rack, connected },
-    });
-
-  it("should change only when a slave changes whether it is connected", async () => {
-    const slave = await createSlaveDevice(rack.key);
-    const { result } = renderHook(
-      () => ({
-        onRack: EtherCAT.Device.useSlavesOnRack(rack.key),
-        message: PDevice.useResultStatus({ key: slave.key }).data?.message,
-      }),
-      { wrapper },
-    );
-    await act(async () => await setStatus(slave, true, "Device connected"));
-    await waitFor(() => expect(result.current.onRack?.[0]?.connected).toBe(true));
-    const held = result.current.onRack;
-    await act(async () => await setStatus(slave, true, "Device still connected"));
-    await waitFor(() =>
-      expect(result.current.message).toEqual("Device still connected"),
-    );
-    expect(result.current.onRack).toBe(held);
-    await act(async () => await setStatus(slave, false, "Device disconnected"));
-    await waitFor(() => expect(result.current.onRack?.[0]?.connected).toBe(false));
-  });
-});
-
-describe("useCommonNetwork", () => {
-  it("should return network from first device in channels", async () => {
-    const dev = await createSlaveDevice(rack.key, {
-      name: "Network Test Device",
-      network: "test-network",
-    });
-
-    const channels: EtherCAT.Task.Channel[] = [
-      {
-        ...EtherCAT.Task.createEntryReadChannel(dev.key, STATUS_ENTRY),
-        channel: 1,
-        name: "Test Channel",
-      },
-    ];
-
-    const { result } = renderHook(() => EtherCAT.Device.useCommonNetwork(channels), {
-      wrapper,
-    });
-
-    await waitFor(() => expect(result.current).toEqual("test-network"));
-  });
-
-  it("should return empty string when channels array is empty", async () => {
-    const channels: EtherCAT.Task.Channel[] = [];
-
-    const { result } = renderHook(() => EtherCAT.Device.useCommonNetwork(channels), {
-      wrapper,
-    });
-
-    expect(result.current).toEqual("");
-  });
-
-  it("should return empty string when no channels have devices", async () => {
-    const channels: EtherCAT.Task.Channel[] = [
-      {
-        ...EtherCAT.Task.createEntryReadChannel("", STATUS_ENTRY),
-        channel: 1,
-        name: "No Device Channel",
-      },
-    ];
-
-    const { result } = renderHook(() => EtherCAT.Device.useCommonNetwork(channels), {
-      wrapper,
-    });
-
-    expect(result.current).toEqual("");
-  });
-
-  it("should update when device's network changes", async () => {
-    const dev = await createSlaveDevice(rack.key, {
-      name: "Network Change Device",
-      network: "original-network",
-    });
-
-    const channels: EtherCAT.Task.Channel[] = [
-      {
-        ...EtherCAT.Task.createEntryReadChannel(dev.key, STATUS_ENTRY),
-        channel: 1,
-        name: "Test Channel",
-      },
-    ];
-
-    const { result } = renderHook(() => EtherCAT.Device.useCommonNetwork(channels), {
-      wrapper,
-    });
-
-    await waitFor(() => expect(result.current).toEqual("original-network"));
-
-    await act(async () => {
-      await Device.setProperties(
-        client,
-        { key: dev.key, properties: { ...dev.properties, network: "updated-network" } },
-        dev.properties,
-        EtherCAT.Device.SLAVE_SCHEMAS,
-      );
-    });
-
-    await waitFor(() => expect(result.current).toEqual("updated-network"));
-  });
+  rack = await client.racks.create({ name: uniqueName("test-ethercat-rack") });
 });
 
 describe("useToggleEnabled", () => {
-  it("should toggle enabled from true to false", async () => {
-    const dev = await createSlaveDevice(rack.key, {
+  const toggle = async (keys: ethercat.slave.Key[], enabled: boolean) => {
+    const { result } = renderHook(() => EtherCAT.Device.useToggleEnabled(), {
+      wrapper,
+    });
+    await act(async () => {
+      await result.current.updateAsync({ keys, enabled });
+    });
+  };
+
+  it("should disable a slave and keep its other fields", async () => {
+    const slave = await createSlaveDevice(rack.key, { name: "Toggle Test Device" });
+    await toggle([slave.key], false);
+    expect(await retrieveSlave(slave.key)).toMatchObject({
       name: "Toggle Test Device",
-      network: "eth0",
-      enabled: true,
+      identifier: slave.identifier,
+      master: slave.master,
+      disabled: true,
     });
-
-    const { result } = renderHook(() => EtherCAT.Device.useToggleEnabled(), {
-      wrapper,
-    });
-
-    await act(async () => {
-      await result.current.updateAsync({ keys: dev.key });
-    });
-
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-    });
-    expect(updated.properties.enabled).toBe(false);
   });
 
-  it("should toggle enabled from false to true", async () => {
-    const dev = await createSlaveDevice(rack.key, {
-      name: "Toggle False Device",
-      network: "eth0",
-      enabled: false,
-    });
-
-    const { result } = renderHook(() => EtherCAT.Device.useToggleEnabled(), {
-      wrapper,
-    });
-
-    await act(async () => {
-      await result.current.updateAsync({ keys: dev.key });
-    });
-
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-    });
-    expect(updated.properties.enabled).toBe(true);
+  it("should enable a disabled slave", async () => {
+    const slave = await createSlaveDevice(rack.key, { disabled: true });
+    await toggle([slave.key], true);
+    expect((await retrieveSlave(slave.key)).disabled).toBe(false);
   });
 
-  it("should toggle multiple devices at once", async () => {
-    const dev1 = await createSlaveDevice(rack.key, {
-      name: "Multi Device 1",
-      network: "eth0",
-      enabled: true,
-    });
-    const dev2 = await createSlaveDevice(rack.key, {
-      name: "Multi Device 2",
-      network: "eth0",
-      enabled: true,
-    });
-
-    const { result } = renderHook(() => EtherCAT.Device.useToggleEnabled(), {
-      wrapper,
-    });
-
-    await act(async () => {
-      await result.current.updateAsync({ keys: [dev1.key, dev2.key] });
-    });
-
-    const updated1 = await client.devices.retrieve({
-      key: dev1.key,
-      schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-    });
-    const updated2 = await client.devices.retrieve({
-      key: dev2.key,
-      schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-    });
-    expect(updated1.properties.enabled).toBe(false);
-    expect(updated2.properties.enabled).toBe(false);
-  });
-
-  it("should apply same enabled value to all devices", async () => {
-    const dev1 = await createSlaveDevice(rack.key, {
-      name: "Same Value Device 1",
-      network: "eth0",
-      enabled: true,
-    });
-    const dev2 = await createSlaveDevice(rack.key, {
-      name: "Same Value Device 2",
-      network: "eth0",
-      enabled: false,
-    });
-
-    const { result } = renderHook(() => EtherCAT.Device.useToggleEnabled(), {
-      wrapper,
-    });
-
-    await act(async () => {
-      await result.current.updateAsync({
-        keys: [dev1.key, dev2.key],
-        enabled: true,
-      });
-    });
-
-    const updated1 = await client.devices.retrieve({
-      key: dev1.key,
-      schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-    });
-    const updated2 = await client.devices.retrieve({
-      key: dev2.key,
-      schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-    });
-    expect(updated1.properties.enabled).toBe(true);
-    expect(updated2.properties.enabled).toBe(true);
-  });
-
-  it("should keep the other properties of the slave", async () => {
-    const dev = await createSlaveDevice(rack.key, {
-      name: "Kept Properties Device",
-      network: "eth1",
-      position: 3,
-      enabled: true,
-    });
-
-    const { result } = renderHook(() => EtherCAT.Device.useToggleEnabled(), {
-      wrapper,
-    });
-
-    await act(async () => {
-      await result.current.updateAsync({ keys: dev.key });
-    });
-
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-    });
-    expect(updated.properties).toMatchObject({
-      enabled: false,
-      network: "eth1",
-      position: 3,
-    });
+  it("should give several slaves the same value", async () => {
+    const first = await createSlaveDevice(rack.key);
+    const second = await createSlaveDevice(rack.key, { disabled: true });
+    await toggle([first.key, second.key], true);
+    expect((await retrieveSlave(first.key)).disabled).toBe(false);
+    expect((await retrieveSlave(second.key)).disabled).toBe(false);
   });
 });
 
@@ -449,16 +128,16 @@ describe("useRestartTasks", () => {
       wrapper,
     });
     await act(async () => {
-      expect(await result.current.updateAsync({ rack: r.key, network: "eth0" })).toBe(
-        true,
-      );
+      expect(
+        await result.current.updateAsync({ rack: r.key, master: slave.master }),
+      ).toBe(true);
     });
     expect((await driver.answered).map((c) => c.type)).toEqual(["stop", "start"]);
   });
 });
 
 describe("useSetStandalone", () => {
-  it("should stop the running tasks on the network of the slave, then switch it", async () => {
+  it("should stop the running tasks on the bus of the slave, then switch it", async () => {
     const r = await client.racks.create({ name: uniqueName("ecat_rack") });
     const slave = await createSlaveDevice(r.key, { network: "eth0" });
     const neighbor = await createSlaveDevice(r.key, { network: "eth0" });
@@ -660,50 +339,72 @@ describe("useSetStandalone", () => {
 });
 
 describe("useReplace", () => {
+  /** Creates a configured slave that the last scan did not find on the bus. */
+  const createOld = async (
+    r: clientRack.Rack,
+    overrides: Partial<ethercat.slave.New> = {},
+  ): Promise<ethercat.slave.Slave> => {
+    const master = await createMaster(client, r.key);
+    return await client.ethercat.slaves.create({
+      rack: r.key,
+      master: master.key,
+      name: uniqueName("ecat_old"),
+      vendorId: 2,
+      productCode: 203304018,
+      revision: 1,
+      identifier: createIdentifier(),
+      ...overrides,
+    });
+  };
+
+  /** Creates a new, connected, unconfigured slave on the bus of the old slave. */
+  const createNew = async (
+    old: ethercat.slave.Slave,
+    overrides: Partial<ethercat.slave.New> = {},
+  ): Promise<ethercat.slave.Slave> => {
+    const master = await client.ethercat.masters.retrieve({ key: old.master });
+    const slave = await createBusSlave(client, master, {
+      identifier: "",
+      ...overrides,
+    });
+    await createReachedStatus(client, slave);
+    return slave;
+  };
+
   it("should give the old slave the module of the new slave, then delete the new slave", async () => {
     const r = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const old = await createSlaveDevice(r.key, {
+    const old = await createOld(r, {
       name: "Thermocouples",
       identifier: "tc",
-      network: "eth0",
-      position: 3,
       serial: 0,
-      switchedAt: 5,
+      switchedAt: TimeStamp.seconds(5),
     });
-    const slave = await createSlave(
-      client,
-      r.key,
-      { network: "eth0", position: 5, serial: 77 },
-      false,
-    );
-    await createReachedStatus(client, slave);
+    const slave = await createNew(old, { serial: 77 });
     const { result } = renderHook(() => EtherCAT.Device.useReplace(), { wrapper });
     await act(async () => {
       await result.current.updateAsync({ old: old.key, slave: slave.key });
     });
-    const kept = await client.devices.retrieve({
-      key: old.key,
-      schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-    });
-    expect(kept.name).toEqual("Thermocouples");
-    expect(kept.properties).toMatchObject({
+    const kept = await retrieveSlave(old.key);
+    expect(kept).toMatchObject({
+      name: "Thermocouples",
       identifier: "tc",
-      network: "eth0",
-      position: 5,
+      master: slave.master,
       serial: 77,
     });
-    expect(kept.properties.switchedAt).toBeUndefined();
-    await expect(client.devices.retrieve({ key: slave.key })).rejects.toThrow(
-      NotFoundError,
-    );
+    expect(kept.switchedAt).toBeUndefined();
+    const master = await client.ethercat.masters.retrieve({ key: slave.master });
+    expect(master.slaves).toEqual([old.key]);
+    await expect(retrieveSlave(slave.key)).rejects.toThrow(NotFoundError);
   });
 
-  it("should stop the running tasks on the network of the old slave and leave them stopped", async () => {
+  it("should stop the running tasks on the bus of the old slave and leave them stopped", async () => {
     const r = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const old = await createSlaveDevice(r.key, { network: "eth0" });
-    const neighbor = await createSlaveDevice(r.key, { network: "eth0" });
-    const slave = await createSlave(client, r.key, { network: "eth0" }, false);
-    await createReachedStatus(client, slave);
+    const old = await createOld(r);
+    const neighbor = await createBusSlave(
+      client,
+      await client.ethercat.masters.retrieve({ key: old.master }),
+    );
+    const slave = await createNew(old);
     const read = await createReadTask(r, neighbor.key);
     await reportTaskRunning(client, read);
     const driver = await answerCommandsUntil(client, [read], "stop");
@@ -728,14 +429,8 @@ describe("useReplace", () => {
 
   it("should change neither slave when a task fails to stop", async () => {
     const r = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const old = await createSlaveDevice(r.key, { network: "eth0", position: 3 });
-    const slave = await createSlave(
-      client,
-      r.key,
-      { network: "eth0", position: 5 },
-      false,
-    );
-    await createReachedStatus(client, slave);
+    const old = await createOld(r);
+    const slave = await createNew(old, { serial: 77 });
     const read = await createReadTask(r, old.key);
     await reportTaskRunning(client, read);
     const driver = await answerCommandsUntil(client, [read], "start", {
@@ -748,24 +443,14 @@ describe("useReplace", () => {
       );
     });
     expect((await driver.answered).map((c) => c.type)).toEqual(["stop", "start"]);
-    const kept = await client.devices.retrieve({
-      key: old.key,
-      schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-    });
-    expect(kept.properties.position).toEqual(3);
-    expect((await client.devices.retrieve({ key: slave.key })).key).toEqual(slave.key);
+    expect((await retrieveSlave(old.key)).serial).toEqual(old.serial);
+    expect((await retrieveSlave(slave.key)).key).toEqual(slave.key);
   });
 
   it("should change neither slave when the old module is back on the bus", async () => {
     const r = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const old = await createSlaveDevice(r.key, { network: "eth0", position: 3 });
-    const slave = await createSlave(
-      client,
-      r.key,
-      { network: "eth0", position: 5 },
-      false,
-    );
-    await createReachedStatus(client, slave);
+    const old = await createOld(r);
+    const slave = await createNew(old, { serial: 77 });
     await createReachedStatus(client, old);
     const { result } = renderHook(() => EtherCAT.Device.useReplace(), { wrapper });
     await act(async () => {
@@ -773,11 +458,42 @@ describe("useReplace", () => {
         false,
       );
     });
-    const kept = await client.devices.retrieve({
-      key: old.key,
-      schemas: EtherCAT.Device.SLAVE_SCHEMAS,
+    expect((await retrieveSlave(old.key)).serial).toEqual(old.serial);
+    expect((await retrieveSlave(slave.key)).key).toEqual(slave.key);
+  });
+});
+
+describe("useConfigureMany", () => {
+  it("should give each new slave a free identifier from its name", async () => {
+    const master = await createMaster(client, rack.key);
+    const name = createIdentifier();
+    const first = await createBusSlave(client, master, { name, identifier: "" });
+    const second = await createBusSlave(client, master, { name, identifier: "" });
+    const configured = await createBusSlave(client, master, { identifier: "kept" });
+    const analytics = createTestSink();
+    const { result } = renderHook(() => EtherCAT.Device.useConfigureMany(), {
+      wrapper: wrapWithSink(wrapper, analytics),
     });
-    expect(kept.properties.position).toEqual(3);
-    expect((await client.devices.retrieve({ key: slave.key })).key).toEqual(slave.key);
+    await act(async () => {
+      expect(
+        await result.current.updateAsync({
+          keys: [first.key, second.key, configured.key],
+        }),
+      ).toBe(true);
+    });
+    const saved = await client.ethercat.slaves.retrieve([
+      first.key,
+      second.key,
+      configured.key,
+    ]);
+    const [a, b, kept] = saved.map((s) => s.identifier);
+    expect(a).not.toBe("");
+    expect(b).not.toBe("");
+    expect(b).not.toBe(a);
+    expect(kept).toBe("kept");
+    expect(analytics.capture.mock.calls).toEqual([
+      ["device_configured", { make: EtherCAT.Device.MAKE }],
+      ["device_configured", { make: EtherCAT.Device.MAKE }],
+    ]);
   });
 });

@@ -25,10 +25,6 @@ service NIDeviceRetrieveService {
   rpc Exec(api.ni_device.pb.RetrieveRequest) returns (api.ni_device.pb.RetrieveResponse);
 }
 
-service NIDeviceUpdateService {
-  rpc Exec(UpdateRequest) returns (UpdateResponse);
-}
-
 service NIDeviceDispatchService {
   rpc Exec(DispatchRequest) returns (google.protobuf.Empty);
 }
@@ -43,17 +39,6 @@ message CreateRequest {
 
 message CreateResponse {
   repeated service.ni_device.pb.Device devices = 1;
-}
-
-// UpdateRequest writes one field group to the device with the given key.
-message UpdateRequest {
-  string key = 1;
-  service.ni_device.pb.Update update = 2;
-}
-
-// UpdateResponse carries the device as stored after an update.
-message UpdateResponse {
-  service.ni_device.pb.Device device = 1;
 }
 
 // DispatchRequest applies actions to one device.

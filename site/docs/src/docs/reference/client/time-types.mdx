@@ -19,19 +19,22 @@ precision:
 
 | Type        | Holds                       | Python                     | TypeScript                  |
 | ----------- | --------------------------- | -------------------------- | --------------------------- |
-| `TimeStamp` | A point in time.            | `sy.TimeStamp.now()`       | `TimeStamp.now()`           |
+| `Timestamp` | A point in time.            | `sy.Timestamp.now()`       | `TimeStamp.now()`           |
 | `TimeSpan`  | A duration.                 | `sy.TimeSpan.SECOND * 5`   | `TimeSpan.seconds(5)`       |
 | `TimeRange` | The time from start to end. | `sy.TimeRange(start, end)` | `new TimeRange(start, end)` |
 | `Rate`      | A frequency, in hertz.      | `sy.Rate.HZ * 100`         | `Rate.hz(100)`              |
 
-Methods that take a timestamp, such as `write`, also take any value that the `TimeStamp`
+Methods that take a timestamp, such as `write`, also take any value that the timestamp
 constructor takes, such as a `datetime` in Python or a `Date` in TypeScript. In Python,
 `read`, `open_iterator`, `read_csv`, `read_tdms`, and `delete` take only a
 `sy.TimeRange`.
 
+The Python client still accepts the old names `sy.TimeStamp` and `sy.CrudeTimeStamp`.
+Version 0.64 removes them.
+
 <Divider.Divider x />
 
-## TimeStamp
+## Timestamp
 
 ### Create a timestamp
 
@@ -45,19 +48,19 @@ from datetime import datetime, timezone
 import pandas as pd
 import synnax as sy
 
-now = sy.TimeStamp.now()
+now = sy.Timestamp.now()
 
 # From a datetime. A datetime with no time zone is in local time.
-start = sy.TimeStamp(datetime(2026, 10, 3, 12, 0, tzinfo=timezone.utc))
+start = sy.Timestamp(datetime(2026, 10, 3, 12, 0, tzinfo=timezone.utc))
 
 # From a pandas Timestamp.
-start = sy.TimeStamp(pd.Timestamp("2026-10-03 12:00:00", tz="UTC"))
+start = sy.Timestamp(pd.Timestamp("2026-10-03 12:00:00", tz="UTC"))
 
 # From nanoseconds since the Unix epoch.
-start = sy.TimeStamp(1_791_028_800_000_000_000)
+start = sy.Timestamp(1_791_028_800_000_000_000)
 ```
 
-The Python client does not parse strings: `sy.TimeStamp("2026-10-03")` raises a
+The Python client does not parse strings: `sy.Timestamp("2026-10-03")` raises a
 `ValueError`. Parse the string with `datetime.fromisoformat` or pandas first.
 
   </Fragment>
@@ -299,10 +302,10 @@ conversion can lose precision:
 
   <Fragment slot="python">
 
-A `datetime` keeps microseconds. `TimeStamp.datetime` rounds to the nearest microsecond:
+A `datetime` keeps microseconds. `Timestamp.datetime` rounds to the nearest microsecond:
 
 ```python
-ts = sy.TimeStamp(1_609_459_200_123_456_789)
+ts = sy.Timestamp(1_609_459_200_123_456_789)
 print(ts.datetime(tz=timezone.utc))  # 2021-01-01 00:00:00.123457+00:00
 ```
 

@@ -23,6 +23,7 @@ const organization = (
   clerkOrgID: kind === "team" ? `clerk-${key}` : null,
   ownerUserID: kind === "personal" ? "user" : null,
   desktopChannels: null,
+  bannedAt: null,
   createdAt: new Date(0),
 });
 

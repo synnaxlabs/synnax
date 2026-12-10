@@ -9,18 +9,17 @@
 
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/ni/device/device.h"
+#include "client/cpp/ni/device/proto.gen.h"
 
 namespace synnax::ni::device {
 Client::Client(
     std::unique_ptr<CreateClient> create_client,
     std::unique_ptr<RetrieveClient> retrieve_client,
-    std::unique_ptr<UpdateClient> update_client,
     std::unique_ptr<DispatchClient> dispatch_client,
     std::unique_ptr<DeleteClient> delete_client
 ):
     create_client(std::move(create_client)),
     retrieve_client(std::move(retrieve_client)),
-    update_client(std::move(update_client)),
     dispatch_client(std::move(dispatch_client)),
     delete_client(std::move(delete_client)) {}
 
@@ -80,30 +79,9 @@ std::pair<Device, x::errors::Error> Client::retrieve(
     x::filter::One,
     const RetrieveOptions &options
 ) const {
-    if (options.limit.has_value() || options.after.has_value())
-        return {Device{}, errors::paged_one_error()};
-    auto [devices, err] = this->retrieve(where, options);
-    if (err) return {Device{}, err};
-    if (const auto one_err = errors::check_one(
-            "device",
-            where.to_json(),
-            options.search_term,
-            devices.size()
-        ))
-        return {Device{}, one_err};
-    return {std::move(devices[0]), x::errors::NIL};
-}
-
-std::pair<Device, x::errors::Error>
-Client::update(const Key &key, const Update &update) const {
-    grpc::ni_device::UpdateRequest req;
-    req.set_key(key.to_string());
-    auto [pb, err] = to_proto(update);
-    if (err) return {Device{}, err};
-    *req.mutable_update() = pb;
-    auto [res, send_err] = this->update_client->send("/ni/device/update", req);
-    if (send_err) return {Device{}, send_err};
-    return Device::from_proto(res.device());
+    return errors::retrieve_one("device", where, options, [&] {
+        return this->retrieve(where, options);
+    });
 }
 
 x::errors::Error Client::del(const std::vector<Key> &keys) const {

@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -41,8 +40,7 @@ var _ = Describe("Garbage Collection", func() {
 					fs := openFS()
 					indexFS = MustSucceed(fs.Sub("index"))
 					indexDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        indexFS,
-						MetaCodec: json.Codec,
+						FS: indexFS,
 						Channel: channel.Channel{
 							Key:      indexKey,
 							DataType: telem.TimestampT,
@@ -55,8 +53,7 @@ var _ = Describe("Garbage Collection", func() {
 					}))
 					dataFS = MustSucceed(fs.Sub("data"))
 					dataDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        dataFS,
-						MetaCodec: json.Codec,
+						FS: dataFS,
 						Channel: channel.Channel{
 							Key:      dataKey,
 							DataType: telem.Int64T,
@@ -150,8 +147,7 @@ var _ = Describe("Garbage Collection", func() {
 					fs := openFS()
 					indexFS = MustSucceed(fs.Sub("index"))
 					indexDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        indexFS,
-						MetaCodec: json.Codec,
+						FS: indexFS,
 						Channel: channel.Channel{
 							Key:      indexKey,
 							DataType: telem.TimestampT,
@@ -163,8 +159,7 @@ var _ = Describe("Garbage Collection", func() {
 					}))
 					dataFS = MustSucceed(fs.Sub("data"))
 					dataDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        dataFS,
-						MetaCodec: json.Codec,
+						FS: dataFS,
 						Channel: channel.Channel{
 							Key:      dataKey,
 							DataType: telem.Int64T,
@@ -378,8 +373,7 @@ var _ = Describe("Garbage Collection", func() {
 					fs := openFS()
 					indexFS = MustSucceed(fs.Sub("index"))
 					indexDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        indexFS,
-						MetaCodec: json.Codec,
+						FS: indexFS,
 						Channel: channel.Channel{
 							Key:      indexKey,
 							DataType: telem.TimestampT,
@@ -392,8 +386,7 @@ var _ = Describe("Garbage Collection", func() {
 					}))
 					dataFS = MustSucceed(fs.Sub("data"))
 					dataDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS:        dataFS,
-						MetaCodec: json.Codec,
+						FS: dataFS,
 						Channel: channel.Channel{
 							Key:      dataKey,
 							DataType: telem.Int64T,

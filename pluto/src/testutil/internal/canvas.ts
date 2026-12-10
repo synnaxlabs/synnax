@@ -1,0 +1,146 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { box, type runtime } from "@synnaxlabs/x";
+import { afterEach, vi } from "vitest";
+
+import { aetherTest } from "@/aether/testutil";
+import {
+  buildStack,
+  type BuiltStack,
+  type ProviderOptions,
+} from "@/testutil/providers";
+import { canvas } from "@/vis/canvas/aether";
+import type { render } from "@/vis/render";
+import { canvasTest } from "@/vis/render/testutil";
+
+/** Stands in for a transferred canvas, which jsdom does not provide. */
+class FakeCanvas extends EventTarget {
+  height = 0;
+  private _width = 0;
+  private readonly context: unknown;
+  private readonly calls: canvasTest.Call[];
+
+  constructor(context: unknown, calls: canvasTest.Call[] = []) {
+    super();
+    this.context = context;
+    this.calls = calls;
+  }
+
+  get width(): number {
+    return this._width;
+  }
+
+  set width(value: number) {
+    this._width = value;
+    this.calls.push({ op: "set:width", args: [value] });
+  }
+
+  getContext(): unknown {
+    return this.context;
+  }
+}
+
+/**
+ * Options for {@link mountCanvas}. The provider toggles come from
+ * {@link ProviderOptions}.
+ */
+export interface MountCanvasOptions extends Omit<ProviderOptions, "render"> {
+  /** Makes the GL canvas give no WebGL context, as on a machine with no GPU. */
+  gpuMissing?: boolean;
+  os?: runtime.OS;
+  /** The region of the canvas, in CSS pixels. */
+  region?: box.Box;
+}
+
+/** Handle returned by {@link mountCanvas}. */
+export interface MountedCanvas {
+  readonly stack: BuiltStack;
+  /** The path of the canvas. Views mount under it. */
+  readonly path: string[];
+  readonly canvas: canvas.Canvas;
+  /** The GL canvas, which dispatches the WebGL context loss and restore events. */
+  readonly glCanvas: EventTarget;
+  /** Every call to the recording GL context. */
+  readonly calls: canvasTest.Call[];
+  /** Replaces the return values of the recording GL context's methods, by name. */
+  readonly returns: Record<string, (...args: unknown[]) => unknown>;
+  /** Records the calls to the two 2D canvases. */
+  readonly recorder: canvasTest.Recorder;
+  /** Moves the canvas to the given region, in CSS pixels. */
+  resize: (region: box.Box) => void;
+  /** Draws the given number of animation frames. Needs a fake requestAnimationFrame. */
+  frame: (count?: number) => void;
+  /** Reads the render stats and clears them. Turns them on if they are off. */
+  stats: () => render.StatsReport;
+}
+
+const pendingTeardowns = new Set<() => void>();
+
+afterEach(() => {
+  for (const teardown of pendingTeardowns) teardown();
+  pendingTeardowns.clear();
+});
+
+/**
+ * Mounts the real canvas component, with its render context and loop, in a provider
+ * stack. Its GL context records each call, and its 2D canvases record into a
+ * {@link canvasTest.Recorder}. It stubs the 2D canvas globals that jsdom lacks. The
+ * mount and the stubs are torn down after each test.
+ */
+export const mountCanvas = ({
+  gpuMissing = false,
+  os = "macOS",
+  region = box.construct(0, 0, 100, 100),
+  ...options
+}: MountCanvasOptions = {}): MountedCanvas => {
+  canvasTest.stubCanvas2D();
+  pendingTeardowns.add(() => vi.unstubAllGlobals());
+  const returns: Record<string, (...args: unknown[]) => unknown> = {};
+  const { gl, calls } = canvasTest.createGL(returns);
+  const glCanvas = new FakeCanvas(gpuMissing ? null : gl);
+  const recorder = canvasTest.record();
+  const stack = buildStack({
+    ...options,
+    registry: { ...canvas.REGISTRY, ...options.registry },
+  });
+  pendingTeardowns.add(() => stack.driver.delete([aetherTest.ROOT_KEY]));
+  const path = [...stack.basePath, "canvas"];
+  const props = {
+    bootstrap: true,
+    glCanvas,
+    lower2dCanvas: new FakeCanvas(recorder.lower2d.raw, recorder.lower2d.calls),
+    upper2dCanvas: new FakeCanvas(recorder.upper2d.raw, recorder.upper2d.calls),
+    dpr: 1,
+    os,
+  };
+  const resize = (next: box.Box): void =>
+    stack.driver.update(path, canvas.Canvas.TYPE, { ...props, region: next });
+  resize(region);
+  const c = stack.driver.find<canvas.Canvas>(path);
+  const read = (): render.StatsReport => {
+    const report = c.renderStats({ enabled: true, reset: true });
+    if (report == null) throw new Error("the canvas has no render context");
+    return report;
+  };
+  return {
+    stack,
+    path,
+    canvas: c,
+    glCanvas,
+    calls,
+    returns,
+    recorder,
+    resize,
+    frame: (count = 1) => {
+      for (let i = 0; i < count; i++) vi.advanceTimersToNextFrame();
+    },
+    stats: read,
+  };
+};

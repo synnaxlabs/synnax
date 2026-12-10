@@ -9,15 +9,16 @@
 
 import { uuid } from "@synnaxlabs/x";
 import { eq } from "drizzle-orm";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { POST as unlinkRoute } from "@/pages/api/activations/[key]/unlink";
 import { POST as linkRoute } from "@/pages/api/desktop/link";
 import { OPTIONS, POST as renewRoute } from "@/pages/api/desktop/renew";
 import { POST as desktopUnlinkRoute } from "@/pages/api/desktop/unlink";
 import { schema } from "@/server/db";
-import { type Memory, openMemory } from "@/server/db/testutil";
-import { hashSecret } from "@/server/license/desktop";
+import { useMemory } from "@/server/db/testutil";
+import { toResponse } from "@/server/errors";
+import { hashSecret, setBanned } from "@/server/license/desktop";
 import { HASH_A, HASH_B, NOW } from "@/server/license/testutil";
 import { PER_ACTOR } from "@/server/ratelimit";
 import { CONVERTED } from "@/server/referral";
@@ -53,13 +54,9 @@ interface Linked {
 }
 
 describe("desktop routes", () => {
-  let store: Memory;
+  const store = useMemory();
   let harness: Harness;
-  beforeAll(async () => {
-    store = await openMemory();
-  });
   beforeEach(async () => {
-    await store.clear();
     harness = createHarness(store);
     harness.directory.people.user_a = {
       email: "ada@example.com",
@@ -283,6 +280,21 @@ describe("desktop routes", () => {
       expect(harness.slack.posted).toHaveLength(1);
     });
 
+    it("should answer a banned user as an unexpected failure does", async () => {
+      await linkAs("user_a");
+      await setBanned(store, {
+        userID: "user_a",
+        banned: true,
+        actor: "user_staff",
+        now: NOW,
+      });
+      const res = await postLink({ fingerprint: HASH_B, name: "stand-2" });
+      const failure = toResponse(new Error("unexpected"));
+      expect(res.status).toBe(failure.status);
+      expect(await res.text()).toBe(await failure.text());
+      expect(harness.slack.posted).toHaveLength(1);
+    });
+
     it("should post a returning user's first use of a day to Slack", async () => {
       await linkAs("user_a");
       harness.portal.now = () => TOMORROW;
@@ -396,6 +408,22 @@ describe("desktop routes", () => {
       expect(res.headers.get("access-control-allow-origin")).toBe("*");
       expect(await body(res)).toEqual({
         error: "This machine is not logged in",
+        code: "unlinked",
+      });
+    });
+
+    it("should log out the machine of a banned user", async () => {
+      const linked = await linkAs("user_a");
+      await setBanned(store, {
+        userID: "user_a",
+        banned: true,
+        actor: "user_staff",
+        now: NOW,
+      });
+      const res = await postRenew(`Bearer ${linked.secret}`);
+      expect(res.status).toBe(403);
+      expect(await body(res)).toEqual({
+        error: "This machine was logged out. Log in again.",
         code: "unlinked",
       });
     });

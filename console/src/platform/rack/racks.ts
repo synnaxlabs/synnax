@@ -29,7 +29,7 @@ const canConnect = (r: rack.Payload, integration: string): boolean =>
   isReady(r) && r.integrations.includes(integration);
 
 /**
- * Returns the rack a new connection starts with: the only running rack with the
+ * Returns the rack a new connection starts with: the only ready rack that runs the
  * integration, or undefined when there are none or several.
  */
 export const getDefault = (

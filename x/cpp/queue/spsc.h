@@ -75,7 +75,7 @@ class SPSC {
             const size_t next = (h + 1) & this->mask;
             if (next == this->tail.value.load(std::memory_order_acquire)) return false;
             new (this->buffer[h].ptr()) T(std::move(value));
-            this->head.value.store(next, std::memory_order_release);
+            this->head.value.store(next, std::memory_order_seq_cst);
             return true;
         }
 
@@ -91,7 +91,7 @@ class SPSC {
 
         [[nodiscard]] bool empty() const {
             return this->tail.value.load(std::memory_order_acquire) ==
-                   this->head.value.load(std::memory_order_acquire);
+                   this->head.value.load(std::memory_order_seq_cst);
         }
 
         [[nodiscard]] size_t size() const {
@@ -106,6 +106,9 @@ class SPSC {
     RingBuffer buffer;
     std::unique_ptr<notify::Notifier> notif;
     std::atomic<bool> is_closed{false};
+    /// @brief set by the consumer before it blocks, and cleared by the push that
+    /// signals it.
+    alignas(64) std::atomic<bool> consumer_waiting{false};
 
 public:
     struct Config {
@@ -126,10 +129,17 @@ public:
     SPSC(SPSC &&) = delete;
     SPSC &operator=(SPSC &&) = delete;
 
+    /// @brief pushes value and signals the notifier only if the consumer waits.
+    /// Returns false if the queue is closed or full.
     bool push(T value) {
         if (this->is_closed.load(std::memory_order_acquire)) return false;
         if (!this->buffer.try_push(std::move(value))) return false;
-        this->notif->signal();
+        // The seq_cst store of head in try_push and this seq_cst load pair with the two
+        // seq_cst operations in prepare_wait: either this load sees the flag, or the
+        // consumer sees the item and does not block.
+        if (this->consumer_waiting.load(std::memory_order_seq_cst) &&
+            this->consumer_waiting.exchange(false, std::memory_order_relaxed))
+            this->notif->signal();
         return true;
     }
 
@@ -139,8 +149,19 @@ public:
             if (this->is_closed.load(std::memory_order_acquire)) {
                 return this->buffer.try_pop(value);
             }
-            this->notif->wait();
+            if (this->prepare_wait()) this->notif->wait();
         }
+    }
+
+    /// @brief tells the next push to signal the notifier. A consumer that blocks on
+    /// notifier() outside of pop must call it first. Consumer thread only.
+    /// @returns true if the queue is empty and the consumer can block, or false if it
+    /// holds items and the consumer must not block.
+    [[nodiscard]] bool prepare_wait() {
+        this->consumer_waiting.store(true, std::memory_order_seq_cst);
+        if (this->buffer.empty()) return true;
+        this->consumer_waiting.store(false, std::memory_order_relaxed);
+        return false;
     }
 
     bool try_pop(T &value) { return this->buffer.try_pop(value); }

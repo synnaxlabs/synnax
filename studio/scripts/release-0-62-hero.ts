@@ -149,7 +149,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await layout.resize((await layout.path("Operator")) >> 1, 0.66);
 
     await pinClock(session);
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await dropTemporal(page);
     const diagram = page.locator(".pluto-diagram:visible").first();
     await openOperator(session);

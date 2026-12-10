@@ -48,7 +48,7 @@ export { useContext };
  *     <Button.Button onClick={add}><Icon.Add /></Button.Button>
  *   </Header.Actions>
  * </Header.Header>
- * @param props.level - The font level for the header. See the {@link Typography.Text}
+ * @param props.level - The font level for the header. See the {@link Text.Text}
  * component for all possible levels. Default is "h1."
  * @param props.divided - If true, creates a divider between the start icon, header
  * text, and each action. Default is false.

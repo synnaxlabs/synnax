@@ -300,10 +300,10 @@ Engine::Input::Input(
          MIN_BUFFER_SAMPLES}
     );
     this->samples = std::make_unique<uint8_t[]>(this->capacity * this->sample_size);
-    this->times = std::make_unique<x::telem::TimeStamp[]>(this->capacity);
+    this->times = std::make_unique<x::telem::Timestamp[]>(this->capacity);
 }
 
-void Engine::Input::push(const uint8_t *image, const x::telem::TimeStamp time) {
+void Engine::Input::push(const uint8_t *image, const x::telem::Timestamp time) {
     const uint64_t h = this->head.load(std::memory_order_relaxed);
     if (h - this->tail.load(std::memory_order_acquire) >= this->capacity) {
         this->overflowed_samples.fetch_add(1, std::memory_order_relaxed);
@@ -409,13 +409,13 @@ void Engine::run() {
     x::errors::Error stored_err;
     uint64_t send_failures = 0;
     // The send time of each frame in flight, oldest first.
-    std::vector<x::telem::TimeStamp> in_flight;
+    std::vector<x::telem::Timestamp> in_flight;
     in_flight.reserve(master::MAX_FRAMES_IN_FLIGHT + 1);
     // Whether a frame is left to take before the next wait.
     bool taking = false;
     // The newest DC time of the frames taken since the last wait. The timer shifts
     // once a wait, since an older frame measured a phase that this shift corrects too.
-    std::optional<x::telem::TimeStamp> wake_dc;
+    std::optional<x::telem::Timestamp> wake_dc;
     Clock clock;
     // The working counter falls short until the slaves reach OP.
     const auto shortfall = [this](const x::errors::Error &err) {
@@ -510,8 +510,12 @@ void Engine::run() {
                                     "near a SYNC0 event";
             }
             wake_dc.reset();
-            timer.wait();
+            const auto [elapsed, on_time] = timer.wait();
             if (!this->bus.running()) break;
+            // A late wait re-anchors the timer to now, which delays each later cycle
+            // and loses its share of samples. Moving it back to the latest deadline
+            // keeps the cycles on their grid.
+            if (!on_time) timer.shift(0 - elapsed % sched->rate.period());
         }
         // Takes each frame that came back, oldest first, as the data of its own cycle.
         const auto &err = this->master->receive();

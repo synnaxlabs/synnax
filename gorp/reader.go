@@ -30,8 +30,7 @@ import (
 type Reader[K Key, E Entry[K]] struct {
 	// keyCodec encodes K to prefixed pebble keys and decodes the reverse.
 	keyCodec key.Codec[K]
-	// snap is the underlying snapshot this Reader reads through.
-	snap Snapshot
+	snap     Snapshot
 }
 
 // WrapReader wraps the given Snapshot to provide a strongly typed Reader.
@@ -158,9 +157,9 @@ type Iterator[E any] struct {
 	decoder encoding.Decoder
 }
 
-// Value returns the decoded value from the iterator. Iterate.Alive must be true
-// for calls to return a valid value. The returned pointer is reused across calls,
-// so callers must copy the value if they need it to persist.
+// Value returns the decoded value from the iterator. Iterator.Valid must be true for
+// calls to return a valid value. The returned pointer is reused across calls, so
+// callers must copy the value if they need it to persist.
 func (k *Iterator[E]) Value() (entry *E) {
 	if k.value == nil {
 		k.value = new(E)

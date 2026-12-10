@@ -35,7 +35,7 @@ const V0_PROPERTIES = {
 // OPC UA uses versioned schemas — empty `{}` is not valid for either version.
 testPropertiesSchema(
   "OPC UA",
-  OPCUA.Device.propertiesZ,
+  OPCUA.Device.SCHEMAS.properties,
   OPCUA.Device.ZERO_PROPERTIES,
   [],
   {
@@ -45,7 +45,7 @@ testPropertiesSchema(
 
 describe("OPC UA propertiesZ v0 migration", () => {
   it("should migrate v0 properties through the union", () => {
-    const result = OPCUA.Device.propertiesZ.safeParse(V0_PROPERTIES);
+    const result = OPCUA.Device.SCHEMAS.properties.safeParse(V0_PROPERTIES);
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.version).toBe("2.0.0");
@@ -58,7 +58,7 @@ describe("OPC UA propertiesZ v0 migration", () => {
       ...V0_PROPERTIES,
       read: { index: 42, channels: { "ns=2;s=Tag1": 100 } },
     };
-    const result = OPCUA.Device.propertiesZ.safeParse(v0Props);
+    const result = OPCUA.Device.SCHEMAS.properties.safeParse(v0Props);
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.version).toBe("2.0.0");
@@ -70,7 +70,7 @@ describe("OPC UA propertiesZ v0 migration", () => {
 
 describe("OPC UA propertiesZ v1 migration", () => {
   it("should fill defaults for a bare v1 properties object", () => {
-    const result = OPCUA.Device.propertiesZ.safeParse({ version: "1.0.0" });
+    const result = OPCUA.Device.SCHEMAS.properties.safeParse({ version: "1.0.0" });
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.version).toBe("2.0.0");
@@ -84,7 +84,7 @@ describe("OPC UA propertiesZ v1 migration", () => {
 
 describe("OPC UA propertiesZ v2 defaults", () => {
   it("should default certificate validation to enabled", () => {
-    const result = OPCUA.Device.propertiesZ.safeParse({ version: "2.0.0" });
+    const result = OPCUA.Device.SCHEMAS.properties.safeParse({ version: "2.0.0" });
     expect(result.success).toBe(true);
     if (result.success)
       expect(result.data.connection.certificateValidationDisabled).toBe(false);

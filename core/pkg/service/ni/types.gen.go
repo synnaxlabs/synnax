@@ -292,16 +292,16 @@ type CJCVariant = versions.CJCVariant
 type CJCType = versions.CJCType
 
 const (
-	// BuiltInCJCType reads the reference temperature from the device's own sensor.
-	BuiltInCJCType CJCType = versions.BuiltInCJCType
+	// BuiltinCJCType reads the reference temperature from the device's own sensor.
+	BuiltinCJCType CJCType = versions.BuiltinCJCType
 	// ConstValCJCType uses a fixed reference temperature.
 	ConstValCJCType CJCType = versions.ConstValCJCType
 	// ChanCJCType reads the reference temperature from another channel.
 	ChanCJCType CJCType = versions.ChanCJCType
 )
 
-// BuiltInCJC reads the reference temperature from the device's own sensor.
-type BuiltInCJC = versions.BuiltInCJC
+// BuiltinCJC reads the reference temperature from the device's own sensor.
+type BuiltinCJC = versions.BuiltinCJC
 
 // ConstValCJC uses a fixed reference temperature.
 type ConstValCJC = versions.ConstValCJC

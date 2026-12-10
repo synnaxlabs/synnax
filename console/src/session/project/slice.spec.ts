@@ -30,4 +30,22 @@ describe("project slice", () => {
       expect(next.selected).toBeUndefined();
     });
   });
+
+  describe("remove", () => {
+    it("should clear the selected project when it is removed", () => {
+      const next = Project.reducer(
+        { ...Project.ZERO_SLICE_STATE, selected },
+        Project.remove([selected]),
+      );
+      expect(next.selected).toBeUndefined();
+    });
+
+    it("should keep the selected project when another is removed", () => {
+      const next = Project.reducer(
+        { ...Project.ZERO_SLICE_STATE, selected },
+        Project.remove(["00000000-0000-0000-0000-000000000002"]),
+      );
+      expect(next.selected).toEqual(selected);
+    });
+  });
 });

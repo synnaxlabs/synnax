@@ -435,8 +435,7 @@ describe("connector", () => {
       it(spec.name, () => {
         const actual = connector.createConnector(spec.props);
         expect(actual).toEqual(spec.expected);
-        // We also want to do a sanity check to make sure that the connector actually
-        // gets to the target from the source.
+        // The connector must reach the target from the source.
         const target = connector.travelSegments(spec.props.source.position, ...actual);
         expect(target).toEqual(spec.props.target.position);
       });

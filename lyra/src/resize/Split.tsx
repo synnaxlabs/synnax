@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { bounds, box, direction, math } from "@synnaxlabs/x";
-import { Children, type ReactElement, type ReactNode, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, useRef, useState } from "react";
 
 import { CSS } from "@/css";
 import { Cursor } from "@/cursor";
@@ -91,7 +91,7 @@ export const Split = ({
   const rendered = dragSize ?? size;
   const start = useRef(size);
   const parentSize = useRef(0);
-  const [first, last] = Children.toArray(children);
+  const [first, last] = children;
 
   const handleStart = () => {
     start.current = size;

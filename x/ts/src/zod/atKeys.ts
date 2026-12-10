@@ -24,8 +24,8 @@ export interface AtKeysResult<V = unknown> {
  *
  * 1. Takes a `PropertyKey[]` instead of a dotted string, so keys containing literal
  *    `.` are handled unambiguously.
- * 2. Uses plain positional key lookup (`container[key]`) without the
- *    `defaultGetter` fallback that searches arrays for items with matching `.key`.
+ * 2. Uses plain positional key lookup (`container[key]`) without the fallback of
+ *    `deep.get` that searches arrays for items with matching `.key`.
  * 3. Distinguishes "key missing from container" from "key present with
  *    `null`/`undefined` value" by using the `in` operator, which `has` does not.
  *

@@ -1,6 +1,6 @@
 {
   "description": "A field has no name.",
-  "codec_rejects": false,
+  "codec_rejects": true,
   "problems": [
     {
       "path": "messages.0.payload.fields.0.name",

@@ -7,14 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { Code } from "@/code";
-
-const ESCAPE: Triggers.Trigger = ["Escape"];
 
 // Mock the Provider module — the real one pulls in the monaco-vscode-api runtime, whose
 // deep CSS imports cannot be evaluated under Node's ESM loader. We feed Editor a fake
@@ -27,6 +25,7 @@ const { useMonacoMock, useLanguageMock } = vi.hoisted(() => ({
 vi.mock("@/code/Provider", () => ({
   useMonaco: useMonacoMock,
   useLanguage: useLanguageMock,
+  useRetry: () => () => {},
 }));
 
 // useRenameAvailable dynamically imports this module to reach the LSP rename providers.
@@ -136,8 +135,6 @@ interface Marker {
 
 const createFakeEditor = (model: FakeModel) => {
   const content = makeEmitter<{ changes: unknown[] }>();
-  const keyDown = makeEmitter<{ browserEvent: KeyboardEvent }>();
-  const keyUp = makeEmitter<{ browserEvent: KeyboardEvent }>();
   const contextMenu = makeEmitter<{
     event: {
       posx: number;
@@ -180,8 +177,6 @@ const createFakeEditor = (model: FakeModel) => {
     getPosition: () => position,
     getSelection: () => selection,
     onDidChangeModelContent: content.on,
-    onKeyDown: keyDown.on,
-    onKeyUp: keyUp.on,
     onContextMenu: contextMenu.on,
     onDidChangeCursorPosition: cursor.on,
     focus: vi.fn(),
@@ -197,10 +192,8 @@ const createFakeEditor = (model: FakeModel) => {
       model.setValueDirect(next);
       content.emit({ changes: [{ text: next }] });
     },
-    emitKeyDown: keyDown.emit,
-    emitKeyUp: keyUp.emit,
     emitCursor: cursor.emit,
-    listeners: { content: content.listeners, keyDown: keyDown.listeners },
+    listeners: { content: content.listeners },
   };
   return editor;
 };
@@ -242,14 +235,11 @@ const createFakeMonaco = () => {
       return lastCreatedModel;
     }),
     setTheme: vi.fn(),
-    addKeybindingRule: vi.fn(),
     InjectedTextCursorStops: { Both: 0, Right: 1, Left: 2, None: 3 },
   };
   return {
     editor,
     Uri: { parse: vi.fn((raw: string) => ({ raw, toString: () => raw })) },
-    KeyMod: { CtrlCmd: 2048, Shift: 1024 },
-    KeyCode: { KeyP: 46 },
     MarkerSeverity: { ...SEVERITY, 1: "Hint", 2: "Info", 4: "Warning", 8: "Error" },
     setMarkers: (next: Marker[]) => {
       markers = next;
@@ -310,21 +300,6 @@ describe("Editor", () => {
         automaticLayout: true,
         formatOnType: true,
       });
-    });
-
-    it("should disable the monaco command palette keybindings", () => {
-      renderEditor();
-      const bindings = monaco.editor.addKeybindingRule.mock.calls.map(
-        (c) => c[0].keybinding,
-      );
-      // Ctrl+P and Ctrl+Shift+P both routed to a noop.
-      expect(bindings).toContain(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyP);
-      expect(bindings).toContain(
-        monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyP | monaco.KeyMod.Shift,
-      );
-      monaco.editor.addKeybindingRule.mock.calls.forEach((c) =>
-        expect(c[0].command).toEqual("noop"),
-      );
     });
 
     it("should always auto-close quotes so f-string prefixes close", () => {
@@ -457,39 +432,6 @@ describe("Editor", () => {
     });
   });
 
-  describe("global trigger forwarding", () => {
-    it("should redispatch modifier key events to the window", () => {
-      renderEditor();
-      const editor = monaco.editorInstance;
-      const onWindowKeyDown = vi.fn();
-      const onWindowKeyUp = vi.fn();
-      window.addEventListener("keydown", onWindowKeyDown);
-      window.addEventListener("keyup", onWindowKeyUp);
-      editor.emitKeyDown({
-        browserEvent: new KeyboardEvent("keydown", { ctrlKey: true, key: "p" }),
-      });
-      editor.emitKeyUp({
-        browserEvent: new KeyboardEvent("keyup", { metaKey: true, key: "p" }),
-      });
-      expect(onWindowKeyDown).toHaveBeenCalledTimes(1);
-      expect(onWindowKeyUp).toHaveBeenCalledTimes(1);
-      window.removeEventListener("keydown", onWindowKeyDown);
-      window.removeEventListener("keyup", onWindowKeyUp);
-    });
-
-    it("should not redispatch key events without a modifier", () => {
-      renderEditor();
-      const editor = monaco.editorInstance;
-      const onWindowKeyDown = vi.fn();
-      window.addEventListener("keydown", onWindowKeyDown);
-      editor.emitKeyDown({
-        browserEvent: new KeyboardEvent("keydown", { key: "a" }),
-      });
-      expect(onWindowKeyDown).not.toHaveBeenCalled();
-      window.removeEventListener("keydown", onWindowKeyDown);
-    });
-  });
-
   describe("extensions", () => {
     it("should apply the editor extensions passed as a prop", () => {
       const dispose = vi.fn();
@@ -541,7 +483,6 @@ describe("Editor", () => {
       unmount();
       expect(editor.dispose).toHaveBeenCalledTimes(1);
       expect(editor.listeners.content.size).toEqual(0);
-      expect(editor.listeners.keyDown.size).toEqual(0);
     });
 
     it("should dispose the block model on unmount", () => {
@@ -645,18 +586,77 @@ describe("Editor", () => {
     });
   });
 
+  describe("commands", () => {
+    let context: Shortcut.ContextValue | undefined;
+    const Bench = () => {
+      context = Shortcut.useContext();
+      return <Code.Editor language="arc" />;
+    };
+    const renderWithShortcuts = () =>
+      render(
+        <Shortcut.Provider>
+          <Bench />
+        </Shortcut.Provider>,
+      );
+
+    // Accepts a rename only at the start of the line.
+    const RENAME_AT_START = {
+      resolveRenameLocation: (_: unknown, position: { column: number }) =>
+        position.column === 1
+          ? { range: {}, text: "a" }
+          : { rejectReason: "not a symbol" },
+    };
+
+    it("should format the code when the format command runs", () => {
+      renderWithShortcuts();
+      expect(context?.run(Code.FORMAT_COMMAND)).toBe(true);
+      expect(monaco.editorInstance.trigger).toHaveBeenCalledWith(
+        "contextMenu",
+        "editor.action.formatDocument",
+        null,
+      );
+    });
+
+    it("should rename the symbol under the cursor when the rename command runs", async () => {
+      setRenameProviders([RENAME_AT_START]);
+      renderWithShortcuts();
+      await waitFor(() => expect(context?.available(Code.RENAME_COMMAND)).toBe(true));
+      expect(context?.run(Code.RENAME_COMMAND)).toBe(true);
+      expect(monaco.editorInstance.trigger).toHaveBeenCalledWith(
+        "contextMenu",
+        "editor.action.rename",
+        null,
+      );
+    });
+
+    it("should not provide rename while the cursor is not on a renameable symbol", async () => {
+      setRenameProviders([RENAME_AT_START]);
+      renderWithShortcuts();
+      await waitFor(() => expect(context?.available(Code.RENAME_COMMAND)).toBe(true));
+      const editor = monaco.editorInstance;
+      act(() => {
+        editor.setPosition({ lineNumber: 1, column: 3 });
+        editor.emitCursor({});
+      });
+      await waitFor(() => expect(context?.available(Code.RENAME_COMMAND)).toBe(false));
+      expect(context?.run(Code.RENAME_COMMAND)).toBe(false);
+      expect(editor.trigger).not.toHaveBeenCalled();
+    });
+  });
+
   describe("escape", () => {
-    const renderWithSubscriber = (callback: Mock) => {
-      const C = () => {
-        // double mirrors the app-level Escape handlers: a quick second press arrives as
-        // a double trigger, and they still need to see it.
-        Triggers.use({ triggers: ESCAPE, callback, double: true });
+    // Stands for a dialog around the editor, which Escape closes.
+    const renderInDialog = (onCancel: Mock) => {
+      const Dialog = () => {
+        Shortcut.useCommand(Shortcut.CANCEL_COMMAND, onCancel);
         return <Code.Editor language="arc" />;
       };
       return render(
-        <Triggers.Provider>
-          <C />
-        </Triggers.Provider>,
+        <Shortcut.Provider>
+          <Shortcut.Area active>
+            <Dialog />
+          </Shortcut.Area>
+        </Shortcut.Provider>,
       );
     };
 
@@ -665,35 +665,31 @@ describe("Editor", () => {
       fireEvent.keyUp(target, { key: "Escape", code: "Escape" });
     };
 
-    // Subscribers act on the press, not the release, so only the start stage counts.
-    const presses = (callback: Mock): number =>
-      callback.mock.calls.filter(([e]) => e.stage === "start").length;
-
-    it("should blur the editor without notifying other subscribers", () => {
-      const callback = vi.fn();
-      renderWithSubscriber(callback);
+    it("should blur the editor without closing the dialog around it", () => {
+      const onCancel = vi.fn();
+      renderInDialog(onCancel);
       const { inputArea } = monaco;
       inputArea.focus();
       pressEscape(inputArea);
       expect(document.activeElement).not.toBe(inputArea);
-      expect(presses(callback)).toBe(0);
+      expect(onCancel).not.toHaveBeenCalled();
     });
 
-    it("should let a second press reach other subscribers", () => {
-      const callback = vi.fn();
-      renderWithSubscriber(callback);
+    it("should let a second press close the dialog", () => {
+      const onCancel = vi.fn();
+      renderInDialog(onCancel);
       const { inputArea } = monaco;
       inputArea.focus();
       pressEscape(inputArea);
       pressEscape(document.body);
-      expect(presses(callback)).toBe(1);
+      expect(onCancel).toHaveBeenCalledOnce();
     });
 
     it("should not claim a press made outside the editor", () => {
-      const callback = vi.fn();
-      renderWithSubscriber(callback);
+      const onCancel = vi.fn();
+      renderInDialog(onCancel);
       pressEscape(document.body);
-      expect(presses(callback)).toBe(1);
+      expect(onCancel).toHaveBeenCalledOnce();
     });
   });
 

@@ -37,7 +37,7 @@ var _ = Describe("Emitter", func() {
 			received = append(received, v)
 			runtime.Gosched()
 		}
-		Expect(received).ToNot(BeEmpty())
+		Expect(received).To(HaveEach(1))
 	})
 	It("Should exit if the emitter returns an error", func(specCtx SpecContext) {
 		exitedErr := errors.New("exited")

@@ -12,7 +12,8 @@
 package v0
 
 import (
-	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	bus "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
+	server "github.com/synnaxlabs/synnax/pkg/service/tcp/server/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 )
 
@@ -21,7 +22,12 @@ func (rc ReadConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(rc.Key[:])
 	w.Bool(rc.AutoStart)
 	w.Bool(rc.DataSavingDisabled)
-	w.String(rc.Device)
+	if rc.Device != nil {
+		w.Bool(true)
+		w.Write((*rc.Device)[:])
+	} else {
+		w.Bool(false)
+	}
 	w.Bool(rc.Entries != nil)
 	if rc.Entries != nil {
 		w.Uint32(uint32(len(rc.Entries)))
@@ -46,8 +52,18 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 	if rc.DataSavingDisabled, err = r.Bool(); err != nil {
 		return err
 	}
-	if rc.Device, err = r.String(); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv server.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			rc.Device = &hv
+		}
 	}
 	{
 		present, err := r.Bool()
@@ -59,7 +75,7 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			rc.Entries = make([]icd.ReadEntry, n)
+			rc.Entries = make([]bus.ReadEntry, n)
 			for i := range rc.Entries {
 				if err = rc.Entries[i].DecodeOrc(r); err != nil {
 					return err
@@ -74,7 +90,12 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 func (wc WriteConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(wc.Key[:])
 	w.Bool(wc.AutoStart)
-	w.String(wc.Device)
+	if wc.Device != nil {
+		w.Bool(true)
+		w.Write((*wc.Device)[:])
+	} else {
+		w.Bool(false)
+	}
 	w.Bool(wc.Targets != nil)
 	if wc.Targets != nil {
 		w.Uint32(uint32(len(wc.Targets)))
@@ -96,8 +117,18 @@ func (wc *WriteConfig) DecodeOrc(r *orc.Reader) error {
 	if wc.AutoStart, err = r.Bool(); err != nil {
 		return err
 	}
-	if wc.Device, err = r.String(); err != nil {
-		return err
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv server.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			wc.Device = &hv
+		}
 	}
 	{
 		present, err := r.Bool()
@@ -109,7 +140,7 @@ func (wc *WriteConfig) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			wc.Targets = make([]icd.WriteTarget, n)
+			wc.Targets = make([]bus.WriteTarget, n)
 			for i := range wc.Targets {
 				if err = wc.Targets[i].DecodeOrc(r); err != nil {
 					return err

@@ -11,6 +11,8 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Status } from "@synnaxlabs/lyra/status";
+import { Tag } from "@synnaxlabs/lyra/tag";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement } from "react";
 
@@ -33,6 +35,7 @@ import { Licenses } from "@/ui/licenses";
 import { Modal } from "@/ui/modal";
 import { Empty, Page, Section } from "@/ui/Page";
 import { Row, Table } from "@/ui/Table";
+import { useAction } from "@/ui/useAction";
 import { useClock } from "@/ui/useClock";
 
 export interface UserProps extends Detail {
@@ -76,6 +79,11 @@ export const User = ({
         <Flex.Box x align="center" gap="small">
           {account.email}
           {isActive(usage, "day", now) && <ActiveTag />}
+          {personal?.bannedAt != null && (
+            <Tag.Tag icon={<Status.Indicator variant="error" />} size="small">
+              Banned
+            </Tag.Tag>
+          )}
         </Flex.Box>
       }
       actions={
@@ -92,6 +100,12 @@ export const User = ({
           {personal != null && (
             <ChannelsDialog account={account} personal={personal} reload={reload} />
           )}
+          {personal != null &&
+            (personal.bannedAt == null ? (
+              <BanDialog account={account} reload={reload} />
+            ) : (
+              <UnbanButton account={account} reload={reload} />
+            ))}
           <DeleteDialog account={account} />
         </>
       }
@@ -175,6 +189,61 @@ const Teams = ({ teams }: { teams: Membership[] }): ReactElement =>
       ))}
     </Table>
   );
+
+interface BanProps {
+  account: Account;
+  reload: () => void;
+}
+
+const BanDialog = ({ account, reload }: BanProps): ReactElement => (
+  <Modal.Frame
+    name={`${account.name}.Ban`}
+    icon={<Icon.Disable />}
+    trigger={
+      <Dialog.Trigger variant="outlined" status="error" hideCaret>
+        <Icon.Disable />
+        Ban
+      </Dialog.Trigger>
+    }
+  >
+    <Modal.Confirm
+      question={`Ban "${account.name}"?`}
+      confirm="Ban"
+      onConfirm={async () => {
+        await post(`/api/users/${account.userID}/ban`);
+        reload();
+      }}
+    >
+      They cannot log in to Synnax Desktop, and their machines log out at their next
+      renewal. Nothing tells them: the log-in fails as an outage does. A machine that
+      stays offline keeps its license key until it expires. Unban lets them log in
+      again.
+    </Modal.Confirm>
+  </Modal.Frame>
+);
+
+const UnbanButton = ({ account, reload }: BanProps): ReactElement => {
+  const unban = useAction(async () => {
+    await post(`/api/users/${account.userID}/unban`);
+    reload();
+  });
+  return (
+    <>
+      {unban.error != null && (
+        <Status.Summary variant="error" level="small" message={unban.error} />
+      )}
+      <Button.Button
+        variant="outlined"
+        onClick={unban.run}
+        status={unban.loading ? "loading" : undefined}
+        tooltip="Let them log in to Synnax Desktop again"
+      >
+        <Icon.Undo />
+        Unban
+      </Button.Button>
+    </>
+  );
+};
 
 const DeleteDialog = ({ account }: { account: Account }): ReactElement => (
   <Modal.Frame

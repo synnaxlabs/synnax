@@ -51,7 +51,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const world = await fixtures.testStand({ now: () => session.now() });
   try {
     const { page } = session;
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     // The hidden Automations panel stays mounted, so match visible nodes only.
     await session.click(page.getByText("Operations", { exact: true }).first());
     const diagram = page.locator(".pluto-diagram:visible").first();

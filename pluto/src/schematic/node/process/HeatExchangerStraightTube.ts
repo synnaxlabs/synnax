@@ -12,7 +12,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { Custom } from "@/schematic/node/common/custom";
 import svg from "@/schematic/node/process/HeatExchangerStraightTube.svg?raw";
 
-export const SYMBOL: schematic.symbol.Spec = Custom.createBuiltIn({
+export const SYMBOL: schematic.symbol.Spec = Custom.createBuiltin({
   svg,
   handles: [
     { key: "1", position: { x: 0.09, y: 0.0625 }, orientation: "top" },

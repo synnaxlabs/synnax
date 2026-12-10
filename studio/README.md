@@ -33,7 +33,7 @@ import { capture, fixtures } from "@/index";
 
 export default async (session: capture.CaptureSession) => {
   await fixtures.createRanges(["Hotfire 09"]);
-  await capture.login(session);
+  await capture.logIn(session);
 };
 ```
 
@@ -89,6 +89,8 @@ pnpm gallery              # write out/gallery.html for batch review
 pnpm run upload --dry-run # preview the CDN upload plan
 pnpm upload ranges        # push finals (needs DO_SPACES_KEY / DO_SPACES_SECRET)
 pnpm mail <hero id>       # make a letter's hero from a still
+pnpm mail <id>:<x>,<y>,<w>  # a letter's feature image of a box of a still, in
+                          # CSS pixels of the still
 pnpm mail <id>@<s>:<x>,<y>,<w>  # a letter's shot of a video frame, from the
                           # capture that batch --keep-frames left
 pnpm clean                # free disk: drop capture frames, keep videos

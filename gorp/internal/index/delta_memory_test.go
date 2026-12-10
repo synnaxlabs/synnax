@@ -11,12 +11,14 @@ package index_test
 
 import (
 	"cmp"
+	"math"
 	"runtime"
 	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp/internal/index"
+	"github.com/synnaxlabs/x/search"
 )
 
 // heapAlloc returns the live heap after two collections.
@@ -29,32 +31,103 @@ func heapAlloc() int64 {
 }
 
 // bytesPerScope returns the heap bytes that one run of stage in txn and the abort of
-// txn allocate, over many runs after a first one.
+// txn allocate, after a first run. MemStats counts the allocations of every goroutine,
+// and in a parallel run Ginkgo polls its server over HTTP every 500 ms. Those
+// allocations only add bytes, so the least of several short windows is the cost of
+// stage alone. Storage that grows across runs passes retained within a few runs, and
+// reset then drops it, so each window holds a new allocation.
 func bytesPerScope(txn *scope, stage func()) uint64 {
-	const runs = 100
+	const (
+		windows = 10
+		runs    = 10
+	)
 	run := func() {
 		stage()
 		txn.end(false)
 	}
 	run()
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	for range runs {
-		run()
+	least := uint64(math.MaxUint64)
+	for range windows {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		for range runs {
+			run()
+		}
+		runtime.ReadMemStats(&after)
+		least = min(least, (after.TotalAlloc-before.TotalAlloc)/runs)
 	}
-	runtime.ReadMemStats(&after)
-	return (after.TotalAlloc - before.TotalAlloc) / runs
+	return least
 }
 
 const (
-	bigTx = 200_000
+	// retained is the room for staged changes that the indexes of big transactions
+	// keep.
+	retained = 16
+	bigTx    = 5000
 	// pinLimit is the most heap that one big transaction may leave behind.
-	pinLimit = 1 << 20
+	pinLimit = 16 << 10
 	// steadyTx is the number of keys that each transaction of a steady load stages.
 	steadyTx = 512
 )
 
 var _ = Describe("Staged storage across transactions", func() {
+	It("Should keep room for the 1,024 staged keys that Gorp gives", func() {
+		m := index.NewMulti[*scope, int, string](index.DefaultRetained)
+		_, finish := m.Populate()
+		finish(nil)
+		txn := &scope{}
+		stage := func(n int) func() {
+			return func() {
+				for k := range n {
+					m.Stage(txn, k, nil)
+				}
+			}
+		}
+		Expect(index.DefaultRetained).To(Equal(1024))
+		Expect(bytesPerScope(txn, stage(1024))).To(BeNumerically("<", 64))
+		Expect(bytesPerScope(txn, stage(1025))).To(BeNumerically(">", 1024))
+	})
+
+	It("Should keep room for 1,024 staged values in a Lookup", func() {
+		l := index.NewLookup[*scope, int, string](index.DefaultRetained)
+		_, finish := l.Populate()
+		finish(nil)
+		values := make([]string, 1025)
+		for k := range values {
+			values[k] = "v" + strconv.Itoa(k)
+		}
+		txn := &scope{}
+		stage := func(n int) func() {
+			return func() {
+				for k, v := range values[:n] {
+					l.Stage(txn, k, v)
+				}
+			}
+		}
+		Expect(bytesPerScope(txn, stage(1024))).To(BeNumerically("<", 64))
+		Expect(bytesPerScope(txn, stage(1025))).To(BeNumerically(">", 1024))
+	})
+
+	It("Should keep room for 1,024 staged texts in a Search", func() {
+		s := index.NewSearch[*scope, int](index.DefaultRetained)
+		_, finish := s.Populate()
+		finish(nil)
+		texts := make([]search.Text, 1025)
+		for k := range texts {
+			texts[k] = search.Text{Primary: []string{"name-" + strconv.Itoa(k)}}
+		}
+		txn := &scope{}
+		stage := func(n int) func() {
+			return func() {
+				for k, t := range texts[:n] {
+					s.Stage(txn, k, t)
+				}
+			}
+		}
+		Expect(bytesPerScope(txn, stage(1024))).To(BeNumerically("<", 64))
+		Expect(bytesPerScope(txn, stage(1025))).To(BeNumerically(">", 1024))
+	})
+
 	DescribeTable(
 		"Should reuse its staged storage across transactions of one size",
 		func(newEngine func() engine) {
@@ -73,10 +146,13 @@ var _ = Describe("Staged storage across transactions", func() {
 			})).To(BeNumerically("<", 64))
 		},
 		Entry("Lookup", func() engine {
-			return index.NewLookup[*scope, int, string]()
+			return index.NewLookup[*scope, int, string](index.DefaultRetained)
 		}),
 		Entry("Sorted", func() engine {
-			return index.NewSorted[*scope, int, string](cmp.Compare[int])
+			return index.NewSorted[*scope, int, string](
+				cmp.Compare[int],
+				index.DefaultRetained,
+			)
 		}),
 	)
 })
@@ -85,7 +161,7 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 	It(
 		"Should not pin the keys of a scope that deletes and restages keys in none",
 		func() {
-			m := index.NewMulti[*scope, int, string]()
+			m := index.NewMulti[*scope, int, string](retained)
 			insert, finish := m.Populate()
 			for k := range bigTx {
 				insert(k, nil)
@@ -112,10 +188,10 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 	)
 
 	It("Should keep one entry and no memory for a key staged many times", func() {
-		l := index.NewLookup[*scope, int, string]()
+		l := index.NewLookup[*scope, int, string](retained)
 		_, lfinish := l.Populate()
 		lfinish(nil)
-		m := index.NewMulti[*scope, int, string]()
+		m := index.NewMulti[*scope, int, string](retained)
 		_, mfinish := m.Populate()
 		mfinish(nil)
 		before := heapAlloc()
@@ -147,7 +223,7 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 	})
 
 	It("Should keep every key of a big scope and a small one after it", func() {
-		m := index.NewMulti[*scope, int, string]()
+		m := index.NewMulti[*scope, int, string](index.DefaultRetained)
 		insert, finish := m.Populate()
 		for k := range 3000 {
 			insert(k, nil)
@@ -176,7 +252,7 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 	It(
 		"Should not pin the keys of a scope that creates and deletes new keys",
 		func() {
-			m := index.NewMulti[*scope, int, string]()
+			m := index.NewMulti[*scope, int, string](retained)
 			_, finish := m.Populate()
 			finish(nil)
 			before := heapAlloc()
@@ -198,7 +274,10 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 	It(
 		"Should not pin the forward map of a Sorted scope that creates and deletes",
 		func() {
-			s := index.NewSorted[*scope, int, string](cmp.Compare[int])
+			s := index.NewSorted[*scope, int, string](
+				cmp.Compare[int],
+				retained,
+			)
 			_, finish := s.Populate()
 			finish(nil)
 			names := make([]string, bigTx)
@@ -221,4 +300,24 @@ var _ = Describe("Memory a big transaction leaves behind", func() {
 			runtime.KeepAlive(names)
 		},
 	)
+
+	It("Should not pin the texts of a big Search scope", func() {
+		s := index.NewSearch[*scope, int](retained)
+		_, finish := s.Populate()
+		finish(nil)
+		texts := make([]search.Text, bigTx)
+		for k := range bigTx {
+			texts[k] = search.Text{Primary: []string{"name-" + strconv.Itoa(k)}}
+		}
+		before := heapAlloc()
+		txn := &scope{}
+		for k := range bigTx {
+			s.Stage(txn, k, texts[k])
+		}
+		txn.end(false)
+		after := heapAlloc()
+		Expect(after - before).To(BeNumerically("<", pinLimit))
+		runtime.KeepAlive(s)
+		runtime.KeepAlive(texts)
+	})
 })

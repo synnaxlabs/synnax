@@ -10,6 +10,8 @@
 package parser_test
 
 import (
+	"testing"
+
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,6 +22,18 @@ import (
 var _ = Describe("AST Utilities", func() {
 	parseExpr := func(code string) parser.IExpressionContext {
 		return MustSucceed(parser.ParseExpression(code))
+	}
+
+	// holdText stores the text of each token under t in the token, so a read of the
+	// text does not allocate.
+	var holdText func(t antlr.Tree)
+	holdText = func(t antlr.Tree) {
+		if term, ok := t.(antlr.TerminalNode); ok {
+			term.GetSymbol().SetText(term.GetText())
+		}
+		for i := range t.GetChildCount() {
+			holdText(t.GetChild(i))
+		}
 	}
 
 	Describe("SoleOperand", func() {
@@ -316,7 +330,7 @@ var _ = Describe("AST Utilities", func() {
 		DescribeTable("returns the name of a lone name",
 			func(code, head, tail string) {
 				Expect(parser.ExpressionName(parseExpr(code))).
-					To(Equal(parser.Name{Head: head, Tail: tail}))
+					To(And(HaveField("Head", head), HaveField("Tail", tail)))
 			},
 			Entry("bare name", "x", "x", ""),
 			Entry("qualified name", "m.doubled", "m", "doubled"),
@@ -328,6 +342,21 @@ var _ = Describe("AST Utilities", func() {
 			Entry("parenthesized", "(x)", "", ""),
 			Entry("literal", "42", "", ""),
 			Entry("negation", "-x", "", ""),
+		)
+
+		DescribeTable("Should allocate only what GetPrimaryExpression allocates",
+			func(code string, text float64) {
+				expr := parseExpr(code)
+				holdText(expr)
+				descent := testing.AllocsPerRun(100, func() {
+					parser.GetPrimaryExpression(expr)
+				})
+				Expect(testing.AllocsPerRun(100, func() {
+					parser.ExpressionName(expr)
+				})).To(Equal(descent + text))
+			},
+			Entry("bare name", "x", 0.0),
+			Entry("qualified name, plus its text", "m.doubled", 1.0),
 		)
 	})
 
@@ -465,8 +494,11 @@ var _ = Describe("AST Utilities", func() {
 		})
 
 		It("Should split a qualified identifier", func() {
-			Expect(parser.IdentifierName(identifierOf("trig -> m.f"))).
-				To(Equal(parser.Name{Head: "m", Tail: "f"}))
+			Expect(parser.IdentifierName(identifierOf("trig -> m.f"))).To(And(
+				HaveField("Head", "m"),
+				HaveField("Tail", "f"),
+				HaveField("Callee", false),
+			))
 		})
 	})
 
@@ -482,12 +514,126 @@ var _ = Describe("AST Utilities", func() {
 		})
 
 		It("Should split a qualified identifier", func() {
-			Expect(parser.PrimaryName(primaryOf("math.avg"))).
-				To(Equal(parser.Name{Head: "math", Tail: "avg"}))
+			Expect(parser.PrimaryName(primaryOf("math.avg"))).To(And(
+				HaveField("Head", "math"),
+				HaveField("Tail", "avg"),
+				HaveField("Callee", false),
+			))
+		})
+
+		It("Should join a qualified name with no allocation", func() {
+			n := parser.PrimaryName(primaryOf("stand.sensors.pt_01"))
+			Expect(testing.AllocsPerRun(100, func() { _ = n.String() })).To(BeZero())
+			Expect(n.String()).To(Equal("stand.sensors.pt_01"))
 		})
 
 		It("Should return the zero Name for a primary that is not a name", func() {
 			Expect(parser.PrimaryName(primaryOf("42"))).To(BeZero())
+		})
+
+		DescribeTable("Should allocate at most the text of a qualified name",
+			func(code string, allocs float64) {
+				primary := primaryOf(code)
+				holdText(primary)
+				Expect(testing.AllocsPerRun(100, func() {
+					parser.PrimaryName(primary)
+				})).To(Equal(allocs))
+			},
+			Entry("bare name", "x", 0.0),
+			Entry("qualified name", "math.avg", 1.0),
+			Entry("path of three segments", "stand.sensors.pt_01", 1.0),
+		)
+	})
+
+	Describe("BodyItems", func() {
+		It("Should return the items of a stage and of a sequence", func() {
+			prog := MustSucceed(parser.Parse(`
+			sequence main {
+				stage first {
+					1 -> a
+					stage {}
+				}
+				1 -> b
+			}`))
+			main := prog.TopLevelItem(0).SequenceDeclaration()
+			items := parser.BodyItems(main.Body())
+			Expect(items).To(HaveLen(2))
+			first := items[0].StageDeclaration()
+			Expect(parser.BodyItems(first.Body())).To(HaveLen(2))
+		})
+
+		It("Should return no items for a body that did not parse", func() {
+			Expect(parser.BodyItems(nil)).To(BeEmpty())
+		})
+	})
+
+	Describe("Inline stages and sequences", func() {
+		// items returns the items of the stage that source declares.
+		items := func(source string) []parser.IBodyItemContext {
+			GinkgoHelper()
+			prog := MustSucceed(parser.Parse("stage main {\n" + source + "\n}"))
+			return parser.BodyItems(prog.TopLevelItem(0).StageDeclaration().Body())
+		}
+
+		Describe("DeclarationOf", func() {
+			DescribeTable(
+				"Should return the stage or sequence that an item declares",
+				func(source, text string, inline bool) {
+					decl, isInline := parser.DeclarationOf(items(source)[0])
+					Expect(decl.GetText()).To(Equal(text))
+					Expect(isInline).To(Equal(inline))
+				},
+				Entry("a sequence", "sequence fill {}", "sequencefill{}", false),
+				Entry("an anonymous sequence", "sequence {}", "sequence{}", false),
+				Entry(
+					"a sequence after inline",
+					"inline sequence {}",
+					"sequence{}",
+					true,
+				),
+				Entry("a stage after inline", "inline stage {}", "stage{}", true),
+			)
+
+			It("Should return the stage that a flow node declares", func() {
+				node := items("a => inline stage {}")[0].FlowStatement().FlowNode(1)
+				decl, inline := parser.DeclarationOf(node)
+				Expect(decl.GetText()).To(Equal("stage{}"))
+				Expect(inline).To(BeTrue())
+			})
+
+			DescribeTable("Should return no declaration",
+				func(source string, inline bool) {
+					decl, isInline := parser.DeclarationOf(items(source)[0])
+					Expect(decl).To(BeNil())
+					Expect(isInline).To(Equal(inline))
+				},
+				Entry("for a flow", "1 -> a", false),
+				Entry("for a name after inline", "inline abort", true),
+			)
+		})
+
+		Describe("InlineUse", func() {
+			DescribeTable("Should return the name or the call after inline",
+				func(source, text string) {
+					Expect(parser.InlineUse(items(source)[0]).GetText()).To(Equal(text))
+				},
+				Entry("a name", "inline abort", "abort"),
+				Entry("a name in a module", "inline safety.abort", "safety.abort"),
+				Entry("a call", "inline watch(500)", "watch(500)"),
+			)
+
+			It("Should return the call after inline in a flow node", func() {
+				node := items("a => inline watch(500)")[0].FlowStatement().FlowNode(1)
+				Expect(parser.InlineUse(node).GetText()).To(Equal("watch(500)"))
+			})
+
+			DescribeTable("Should return nil",
+				func(source string) {
+					Expect(parser.InlineUse(items(source)[0])).To(BeNil())
+				},
+				Entry("for an item with no inline", "abort"),
+				Entry("for a stage after inline", "inline stage {}"),
+			)
 		})
 	})
 

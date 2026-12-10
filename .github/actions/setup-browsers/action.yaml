@@ -65,7 +65,10 @@ runs:
         PACKAGE: ${{ inputs.package }}
       run: |
         args=()
-        if [ "$RUNNER_OS" = Linux ]; then args=(--with-deps); fi
+        if [ "$RUNNER_OS" = Linux ]; then
+          .github/scripts/apt_lock_timeout.sh
+          args=(--with-deps)
+        fi
         pnpm "install-browsers:$PACKAGE" "${args[@]}"
 
     # Only main saves. A save on any other branch helps only reruns of that branch, and

@@ -72,6 +72,18 @@ class Operation(BaseModel):
     )
 
 
+class CommandStatePair(BaseModel):
+    """Is the pair of channels that writes to one port.
+
+    Attributes:
+        command: Is the channel that commands the port.
+        state: Is the channel that holds the state of the port.
+    """
+
+    command: Key = Field(gt=0, le=4294967295)
+    state: Key | None = Field(default=None, ge=0, le=4294967295)
+
+
 class Use(BaseModel):
     """Is a record that reads or writes a channel.
 
@@ -107,7 +119,7 @@ class Where(BaseModel):
         leaseholder: Selects by leaseholder.
         data_type: Selects by data_type.
         is_index: Selects by is_index.
-        built_in: Matches the built-in channels, or every other channel when false.
+        builtin: Matches the built-in channels, or every other channel when false.
         virtual: Matches virtual channels that are not calculated, or every other
             channel when false.
         path: Matches the channels at full paths: the names of the folders from the top,
@@ -126,7 +138,7 @@ class Where(BaseModel):
     leaseholder: filter.Set[node.Key] | None = None
     data_type: filter.Set[telem.DataType] | None = None
     is_index: filter.Bool | None = None
-    built_in: filter.Bool | None = None
+    builtin: filter.Bool | None = None
     virtual: bool | None = None
     path: filter.Set[str] | None = None
     groups: list[group_.Key] | None = None
@@ -151,7 +163,7 @@ WhereInput = TypedDict(
         "leaseholder": filter.SetInput[node.Key],
         "data_type": filter.SetInput[telem.DataType],
         "is_index": filter.BoolInput,
-        "built_in": filter.BoolInput,
+        "builtin": filter.BoolInput,
         "virtual": bool,
         "path": filter.SetInput[str],
         "groups": group_.Key | list[group_.Key],
@@ -165,7 +177,7 @@ class Order(BaseModel):
     """Is a sort of channels.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -205,7 +217,7 @@ class Payload(BaseModel):
             value with a timestamp.
         virtual: Is true if this channel does not store data in the database but can
             still be used for streaming purposes.
-        built_in: Is true for a channel that a Core service makes for its own work.
+        builtin: Is true for a channel that a Core service makes for its own work.
         expression: Is an Arc expression for calculated channels. If set, the channel is
             automatically configured as virtual.
         operations: Contains optional aggregation operations (min, max, avg, derivative)
@@ -220,6 +232,7 @@ class Payload(BaseModel):
         path: Is the names of the channel's folders from the top, then its name, joined
             by '.'. It is filled only when a retrieve request asks for it, and only when
             the caller can retrieve every folder on it.
+        description: Is free text that says what the channel holds.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -229,7 +242,7 @@ class Payload(BaseModel):
     is_index: bool = False
     index: Key = Field(default=Key(0), ge=0, le=4294967295)
     virtual: bool = False
-    built_in: bool = False
+    builtin: bool = False
     expression: str = ""
     operations: list[Operation] = Field(default_factory=list)
     concurrency: control.Concurrency = control.Concurrency.exclusive
@@ -237,6 +250,7 @@ class Payload(BaseModel):
     group: group_.Key | None = None
     uses: list[Use] | None = None
     path: str | None = None
+    description: str = Field(max_length=1024, default="")
 
     @_override
     def __hash__(self) -> int:
@@ -249,12 +263,17 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the channels to retrieve. An absent where selects all of them.
         search_term: Keeps the channels that match the term, closest match first.
-        order: Sorts the channels. An absent order sorts them by key.
+        order: Sorts the channels. An absent order returns them in no set order.
         after: Starts the channels strictly past this position in their order.
         limit: Is the most channels to return.
         include_status: Includes the status of each record.
         include_uses: Includes the uses of each record.
         include_path: Includes the path of each record.
+        strict: Looks up each key, name, and path of the where as the Core does: a name
+            is the channel of that name at the top level, and a missing one fails as not
+            found. A strict where holds only key, name, and path matches, at the top
+            level or as the branches of one or. A strict retrieve takes no search term,
+            order, cursor, or limit.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -267,6 +286,7 @@ class RetrieveRequest(BaseModel):
     include_status: bool = False
     include_uses: bool = False
     include_path: bool = False
+    strict: bool = False
 
 
 class New(BaseModel):
@@ -287,7 +307,7 @@ class New(BaseModel):
             value with a timestamp.
         virtual: Is true if this channel does not store data in the database but can
             still be used for streaming purposes.
-        built_in: Is true for a channel that a Core service makes for its own work.
+        builtin: Is true for a channel that a Core service makes for its own work.
         expression: Is an Arc expression for calculated channels. If set, the channel is
             automatically configured as virtual.
         operations: Contains optional aggregation operations (min, max, avg, derivative)
@@ -302,6 +322,7 @@ class New(BaseModel):
         path: Is the names of the channel's folders from the top, then its name, joined
             by '.'. It is filled only when a retrieve request asks for it, and only when
             the caller can retrieve every folder on it.
+        description: Is free text that says what the channel holds.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -311,7 +332,7 @@ class New(BaseModel):
     is_index: bool = False
     index: Key = Field(default=Key(0), ge=0, le=4294967295)
     virtual: bool = False
-    built_in: bool = Field(default=False, exclude=True)
+    builtin: bool = Field(default=False, exclude=True)
     expression: str = ""
     operations: list[Operation] = Field(default_factory=list)
     concurrency: control.Concurrency = control.Concurrency.exclusive
@@ -319,6 +340,7 @@ class New(BaseModel):
     group: group_.Key | None = None
     uses: list[Use] | None = Field(default=None, exclude=True)
     path: str | None = Field(default=None, exclude=True)
+    description: str = Field(max_length=1024, default="")
 
     @_override
     def __hash__(self) -> int:
@@ -330,9 +352,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         channels: Are the channels the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     channels: list[Payload] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

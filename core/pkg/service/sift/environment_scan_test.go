@@ -10,7 +10,12 @@
 package sift_test
 
 import (
+	xtls "crypto/tls"
+	"io"
+	"log"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"time"
 	"uuid"
@@ -32,7 +37,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Typed environment scan", func() {
+var _ = Describe("Environment scan", func() {
 	var (
 		f        driver.Factory
 		server   *fake.Server
@@ -41,7 +46,6 @@ var _ = Describe("Typed environment scan", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		cfg := factoryConfig()
-		cfg.Typed = true
 		f = MustOpen(sift.OpenFactory(cfg))
 		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
 		r := rack.Rack{Name: "Sift", Integrations: []string{environment.Integration}}
@@ -63,6 +67,7 @@ var _ = Describe("Typed environment scan", func() {
 		GinkgoHelper()
 		dt := MustSucceed(f.ConfigureTask(ctx, scanTask, driver.NoCommand))
 		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		StartRun(dt.Run)
 		return dt
 	}
 	// addressOf returns the address that hostPort names.
@@ -102,13 +107,11 @@ var _ = Describe("Typed environment scan", func() {
 		GinkgoHelper()
 		return store(ctx, newEnvironment(ctx, addr, key))
 	}
-	// closedAddress returns a local address that nothing listens on.
+	// closedAddress returns a local address that nothing listens on. A freed ephemeral
+	// port can go to the fake server of a parallel process, so it uses port 1.
 	closedAddress := func() xnet.Address {
 		GinkgoHelper()
-		ln := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
-		addr := ln.Addr().String()
-		Expect(ln.Close()).To(Succeed())
-		return addressOf(addr)
+		return addressOf("127.0.0.1:1")
 	}
 	eventualStatus := func(
 		ctx SpecContext,
@@ -189,6 +192,35 @@ var _ = Describe("Typed environment scan", func() {
 		Expect(stat.Description).To(ContainSubstring("Failed to reach Sift"))
 	})
 
+	It("Should offer a hybrid post-quantum key exchange over TLS",
+		func(ctx SpecContext) {
+			tlsServer := httptest.NewUnstartedServer(http.NotFoundHandler())
+			tlsServer.Config.ErrorLog = log.New(io.Discard, "", 0)
+			tlsServer.TLS = &xtls.Config{NextProtos: []string{"h2"}}
+			curves := RecordCurves(tlsServer.TLS)
+			tlsServer.StartTLS()
+			DeferCleanup(tlsServer.Close)
+			e := newEnvironment(
+				ctx,
+				addressOf(tlsServer.Listener.Addr().String()),
+				fakeKey,
+			)
+			e.Transport = environment.Transport{Variant: environment.TLSTransport{
+				TLS: tls.TLS{ServerTrust: tls.ServerTrust{
+					Variant: tls.SystemRootsServerTrust{},
+				}},
+			}}
+			e = store(ctx, e)
+			start(ctx)
+			// The system roots do not hold the test server's certificate.
+			eventualStatus(ctx, e, status.VariantWarning)
+			Eventually(curves).Should(SatisfyAll(
+				Not(BeEmpty()),
+				HaveEach(xtls.X25519MLKEM768),
+			))
+		},
+	)
+
 	It("Should leave an environment of another rack unchecked", func(
 		ctx SpecContext,
 	) {
@@ -230,7 +262,7 @@ var _ = Describe("Typed environment scan", func() {
 		eventualStatus(ctx, e, status.VariantSuccess)
 	})
 
-	It("Should answer no commands", func(ctx SpecContext) {
+	It("Should fail a command that names no environment", func(ctx SpecContext) {
 		stat := execCommand(ctx, start(ctx), scanTask, "list_assets", map[string]any{})
 		Expect(stat.Variant).To(Equal(status.VariantError))
 	})

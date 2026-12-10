@@ -50,10 +50,9 @@ func analyzeFmtStrLiteral[T antlr.ParserRuleContext](
 		return
 	}
 	sym := strTerm.GetSymbol()
-	at := bodyPositions(protocol.Position{
-		Line:      uint32(sym.GetLine() - 1),
-		Character: uint32(sym.GetColumn() + bodyOffset(text)),
-	}, body)
+	bodyStart := diagnostics.TokenStart(sym)
+	bodyStart.Character += uint32(bodyOffset(text))
+	at := bodyPositions(bodyStart, body)
 	stored, analyzed := ctx.FmtStrings[strTerm]
 	if !analyzed {
 		stored = make([]parser.FmtSegment, len(segments))

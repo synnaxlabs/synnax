@@ -63,34 +63,34 @@ type UsernameAuth = versions.UsernameAuth
 // CertificateAuth logs in with a user certificate.
 type CertificateAuth = versions.CertificateAuth
 
-// ServerTrust is which server certificates the Driver trusts.
-type ServerTrust = versions.ServerTrust
+// Trust is which server certificates the Driver trusts.
+type Trust = versions.Trust
 
-// ServerTrustVariant is implemented by every ServerTrust variant.
-type ServerTrustVariant = versions.ServerTrustVariant
+// TrustVariant is implemented by every Trust variant.
+type TrustVariant = versions.TrustVariant
 
-// ServerTrustType is the "type" value that selects a variant of ServerTrust.
-type ServerTrustType = versions.ServerTrustType
+// TrustType is the "type" value that selects a variant of Trust.
+type TrustType = versions.TrustType
 
 const (
-	// FirstUseServerTrustType trusts the first certificate that the server presents,
-	// which the scanner then pins.
-	FirstUseServerTrustType ServerTrustType = versions.FirstUseServerTrustType
-	// PinnedServerTrustType trusts one stored server certificate.
-	PinnedServerTrustType ServerTrustType = versions.PinnedServerTrustType
-	// ValidationDisabledServerTrustType accepts any server certificate.
-	ValidationDisabledServerTrustType ServerTrustType = versions.ValidationDisabledServerTrustType
+	// FirstUseTrustType trusts the first certificate that the server presents, which
+	// the scanner then pins.
+	FirstUseTrustType TrustType = versions.FirstUseTrustType
+	// PinnedTrustType trusts one stored server certificate.
+	PinnedTrustType TrustType = versions.PinnedTrustType
+	// ValidationDisabledTrustType accepts any server certificate.
+	ValidationDisabledTrustType TrustType = versions.ValidationDisabledTrustType
 )
 
-// FirstUseServerTrust trusts the first certificate that the server presents, which the
+// FirstUseTrust trusts the first certificate that the server presents, which the
 // scanner then pins.
-type FirstUseServerTrust = versions.FirstUseServerTrust
+type FirstUseTrust = versions.FirstUseTrust
 
-// PinnedServerTrust trusts one stored server certificate.
-type PinnedServerTrust = versions.PinnedServerTrust
+// PinnedTrust trusts one stored server certificate.
+type PinnedTrust = versions.PinnedTrust
 
-// ValidationDisabledServerTrust accepts any server certificate.
-type ValidationDisabledServerTrust = versions.ValidationDisabledServerTrust
+// ValidationDisabledTrust accepts any server certificate.
+type ValidationDisabledTrust = versions.ValidationDisabledTrust
 
 // SecuredChannel holds the settings of a signed or encrypted connection.
 type SecuredChannel = versions.SecuredChannel

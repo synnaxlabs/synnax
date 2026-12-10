@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // emitFmtSegments lowers the segments the analyzer stored for strTerm into WASM on
@@ -111,8 +112,8 @@ func emitFmtSegment[T antlr.ParserRuleContext](
 func emitSpecBytes[T antlr.ParserRuleContext](ctx context.Context[T], spec string) {
 	specBytes := []byte(spec)
 	offset := ctx.Module.AddData(specBytes)
-	ctx.Writer.WriteI32Const(int32(offset))
-	ctx.Writer.WriteI32Const(int32(len(specBytes)))
+	ctx.Writer.WriteI32Const(xmath.Reinterpret[int32](offset))
+	ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](len(specBytes)))
 }
 
 func emitLiteralSegment[T antlr.ParserRuleContext](
@@ -121,7 +122,7 @@ func emitLiteralSegment[T antlr.ParserRuleContext](
 ) {
 	bytes := []byte(text)
 	offset := ctx.Module.AddData(bytes)
-	ctx.Writer.WriteI32Const(int32(offset))
-	ctx.Writer.WriteI32Const(int32(len(bytes)))
+	ctx.Writer.WriteI32Const(xmath.Reinterpret[int32](offset))
+	ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](len(bytes)))
 	ctx.Resolver.EmitStringFromLiteral(ctx.Writer, ctx.WriterID)
 }

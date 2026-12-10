@@ -44,7 +44,7 @@ export interface Modal {
 export const setup = async (session: capture.CaptureSession): Promise<Modal> => {
   await fixtures.removeChannels([NAME, `${NAME}_time`]);
   const { page } = session;
-  await capture.login(session);
+  await capture.logIn(session);
 
   const placeholder = capture.tab(page, "Create component");
   if (await placeholder.isVisible().catch(() => false)) {

@@ -15,6 +15,7 @@ import "schemas/synnax/project"
 import "schemas/synnax/symbol"
 import "schemas/x/border"
 import "schemas/x/color"
+import "schemas/x/control"
 import "schemas/x/filter"
 import "schemas/x/notation"
 import "schemas/x/patch"
@@ -32,17 +33,20 @@ Key = uuid {
 
 Node struct {
     key      string     {
-        @doc value "is the unique node identifier within the schematic."
+        @doc value """
+            is the key of the node, unique among the nodes and edges of the schematic.
+        """
     }
     position spatial.XY {
         @doc value "is the top-left position of the node."
     }
     z_index  int16 = 0 {
         @doc value """
-            is the stacking order of the node within the schematic. Higher values render
-            above lower values. Set by the user via send-to-back / bring-to-front
-            actions.
+            is the level the node draws at. Nodes at 0 and above draw over the edges,
+            group boxes draw at -1, and nodes at -2 and below draw under the edges.
+            Higher values draw above lower values.
         """
+        @patch
     }
     config   NodeConfig {
         @doc value "is the symbol the node draws and its settings."
@@ -52,6 +56,13 @@ Node struct {
         @doc value """
             is the key of the group box node that contains the node. Absent when the
             node is at the top level.
+        """
+        @patch
+    }
+    locked   bool = false {
+        @doc value """
+            is true when the node stays in place. A locked group box also holds its
+            members in place.
         """
         @patch
     }
@@ -76,16 +87,26 @@ Handle struct {
 }
 
 Edge struct {
-    key    string     {
-        @doc value "is the unique edge identifier within the schematic."
+    key     string     {
+        @doc value """
+            is the key of the edge, unique among the nodes and edges of the schematic.
+        """
     }
-    source Handle     {
+    source  Handle     {
         @doc value "is the source endpoint of the edge."
     }
-    target Handle     {
+    target  Handle     {
         @doc value "is the target endpoint of the edge."
     }
-    config EdgeConfig {
+    z_index int16 = 0 {
+        @doc value """
+            is the stacking rank of the edge among the other edges. Where two edges
+            cross, the edge of higher rank passes over. Between edges of equal rank, the
+            wider edge passes over, then the flatter one.
+        """
+        @patch
+    }
+    config  EdgeConfig {
         @doc value "is the style of the connection and the path it traces."
         @patch
     }
@@ -272,7 +293,7 @@ LabeledConfig struct {
 }
 
 ControlStateConfig struct {
-    authority        uint8?           {
+    authority        control.Authority? {
         @doc value """
             is the control authority requested when the symbol acquires its command
             channel. Defaults to absolute authority when unset.
@@ -325,7 +346,7 @@ NodeConfig union on variant {
         size            ComponentSize = ComponentSizeMedium {
             @doc value "is the rendered size preset of the button."
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value "is the debounce delay applied to clicks."
             @ts type   telem.NumericTimeSpan
         }
@@ -443,7 +464,7 @@ NodeConfig union on variant {
                 is the width of the field in pixels, not counting the Set button.
             """
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value "is the debounce delay applied to clicks."
             @ts type   telem.NumericTimeSpan
         }
@@ -562,7 +583,7 @@ NodeConfig union on variant {
         disabled        bool = false {
             @doc value "indicates whether the select rejects interaction."
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value "is the debounce delay applied to clicks."
             @ts type   telem.NumericTimeSpan
         }
@@ -636,7 +657,7 @@ NodeConfig union on variant {
                 is the width of the field in pixels, not counting the Set button.
             """
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value "is the debounce delay applied to clicks."
             @ts type   telem.NumericTimeSpan
         }
@@ -831,8 +852,8 @@ NodeConfig union on variant {
         @doc value "is the configuration for tank vessel symbols."
     }
     group_box {
-        locked bool = false {
-            @doc value "pins the group and its members in place."
+        name string = "" {
+            @doc value "is the name of the group. Empty shows the default name."
         }
 
         @doc value """
@@ -853,7 +874,7 @@ NodeConfig union on variant {
         motion_disabled bool = false {
             @doc value "is true when the node draws no motion."
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value "is the debounce delay applied to clicks."
             @ts type   telem.NumericTimeSpan
         }
@@ -865,6 +886,12 @@ NodeConfig union on variant {
         }
         control         ControlStateConfig? {
             @doc value "is the control state display configuration."
+        }
+        mirrored        bool = false {
+            @doc value """
+                is true when the symbol draws flipped across its vertical axis, before
+                its orientation turns it.
+            """
         }
 
         @doc value "is the configuration for a node that draws a symbol."
@@ -963,16 +990,17 @@ Schematic struct {
 
     action Set = patch.Set {
         @doc value """
-            replaces the value at a path in the schematic's name, group, or project, or
-            in the config of a node or edge. No-op when no node or edge has the key.
+            replaces the value at a path in the schematic's name, group, or project, in
+            the config, parent, lock, or stacking order of a node, or in the config or
+            stacking order of an edge. No-op when no node or edge has the key.
         """
     }
 
     action Remove = patch.Remove {
         @doc value """
             removes an entry from a list or a field from an object in the schematic's
-            group or project, or in the config of a node or edge. No-op when no node or
-            edge has the key.
+            group or project, or in the config of a node or edge, or removes the parent
+            of a node. No-op when no node or edge has the key.
         """
     }
 

@@ -17,9 +17,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Portal } from "@synnaxlabs/lyra/portal";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { direction } from "@synnaxlabs/x";
 import { type DragEventHandler, memo, type ReactElement, type ReactNode } from "react";
 
@@ -28,6 +28,7 @@ import { Errors } from "@/errors";
 import { Mosaic as Base } from "@/mosaic";
 import { createTabDragPayload, parseTabDragPayload } from "@/panel/haul";
 import {
+  landedTabKey,
   useCanEdit,
   useLeafNode,
   useMoveTabToPanel,
@@ -107,12 +108,17 @@ interface NodeProps
   emptyContent?: ReactNode;
 }
 
-/** Creates a new tab. Bound by the embedding app; shown on the create button. */
-export const CREATE_TAB_TRIGGER: Triggers.Trigger = ["Control", "T"];
+/**
+ * The command that creates a tab. The embedding app binds and provides it, and the
+ * create button shows its keys.
+ */
+export const CREATE_TAB_COMMAND = "panel_create_tab";
 
-const CREATE_TAB_TOOLTIP = <Triggers.Text trigger={CREATE_TAB_TRIGGER} level="small" />;
+const CREATE_TAB_TOOLTIP = <Shortcut.Text command={CREATE_TAB_COMMAND} level="small" />;
 
-const EXIT_FOCUS_TOOLTIP = <Triggers.Text trigger={Triggers.ESCAPE} level="small" />;
+const EXIT_FOCUS_TOOLTIP = (
+  <Shortcut.Text command={Shortcut.CANCEL_COMMAND} level="small" />
+);
 
 interface CreateTabProps {
   /** The leaf's own selected tab, absent when the leaf holds none. */
@@ -129,14 +135,14 @@ const CreateTab = ({ selected, onAdd }: CreateTabProps): ReactElement => {
   // Create acts on the panel's focused tab, so only the leaf holding that tab may
   // advertise the shortcut. An empty leaf holds none, and "" matches no tab.
   const { head } = Select.useItemState(selected ?? "");
-  const reserved = Triggers.useReserved(CREATE_TAB_TRIGGER);
+  const bound = Shortcut.useContext().bindings(CREATE_TAB_COMMAND).length > 0;
   return (
     <Button.Button
       variant="text"
       size="small"
       onClick={onAdd}
       className={CSS.BE("panel-mosaic", "create")}
-      tooltip={head && !reserved ? CREATE_TAB_TOOLTIP : undefined}
+      tooltip={head && bound ? CREATE_TAB_TOOLTIP : undefined}
     >
       <Icon.Add color={9} />
     </Button.Button>
@@ -217,10 +223,6 @@ const Node = memo(({ nodeKey, ...rest }: NodeProps): ReactElement => {
 });
 Node.displayName = "Panel.Mosaic.Node";
 
-/** Enters a tab's overlaid (focused) state. Escape is the way out, so the exit
- * affordances hint that instead. Bound by the embedding app. */
-export const OVERLAY_TRIGGER: Triggers.Trigger = ["Control", "L"];
-
 interface OverlaidLeafProps extends Pick<TabProps, "tabName" | "onClose" | "canEdit"> {
   overlaid: panel.TabKey;
   onStopOverlay?: () => void;
@@ -254,20 +256,17 @@ const OverlaidLeaf = ({
   </Tabs.Frame>
 );
 
-/** Closes the focused tab. Bound by the embedding app; shown on the close menu item. */
-export const CLOSE_TRIGGER: Triggers.Trigger = ["Control", "W"];
-
 /** Props for {@link CloseTabMenuItem}. */
 export interface CloseTabMenuItemProps {
-  /** Shows the {@link CLOSE_TRIGGER} hint. The app binds the trigger and chooses the
-   * tab it acts on, so only the app knows whether this tab is that tab. */
-  triggerIndicator?: boolean;
+  /** The command whose keys the item shows. The app binds the close key and chooses
+   * the tab it acts on, so only the app knows whether this tab is that tab. */
+  shortcut?: string;
 }
 
 /** CloseTabMenuItem closes the context menu's tab. Hidden from a viewer who cannot
  * write the panel. Must render inside the tab context menu passed to {@link Mosaic}. */
 export const CloseTabMenuItem = ({
-  triggerIndicator = false,
+  shortcut,
 }: CloseTabMenuItemProps = {}): ReactElement | null => {
   const tabKey = TabScope.use();
   const dispatch = useSingleDispatch();
@@ -275,11 +274,7 @@ export const CloseTabMenuItem = ({
   const handleClose = () => dispatch(panel.removeTab({ key: tabKey }));
   if (!canEdit) return null;
   return (
-    <Menu.Item
-      itemKey="close"
-      onClick={handleClose}
-      triggerIndicator={triggerIndicator && CLOSE_TRIGGER}
-    >
+    <Menu.Item itemKey="close" onClick={handleClose} shortcut={shortcut}>
       <Icon.Close />
       Close
     </Menu.Item>
@@ -397,14 +392,25 @@ export const Mosaic = ({
 
   const handleClose = (key: string) => dispatch(panel.removeTab({ key }));
 
+  // The insert skips a tab whose resource is already open, so the last tab that landed
+  // is read back from the document.
+  const insertAndSelect = (payload: Parameters<typeof panel.insertTabs>[0]) => {
+    const action = panel.insertTabs(payload);
+    dispatch(action);
+    if (action.type !== "insert_tabs") return;
+    const cached = client?.panels.watch(key).getCached();
+    if (!query.isLive(cached)) return;
+    const landed = action.insertTabs.tabs
+      .map((tab) => landedTabKey(cached.root, tab))
+      .filter((tabKey) => tabKey != null)
+      .at(-1);
+    if (landed != null) onSelect?.(landed);
+  };
+
   const handleAdd = (path: number) => {
     const tab = onCreateTab?.();
     if (tab == null) return;
-    const action = panel.insertTabs({ tabs: [tab], targetLeaf: path });
-    dispatch(action);
-    const inserted =
-      action.type === "insert_tabs" ? action.insertTabs.tabs[0] : undefined;
-    if (inserted != null) onSelect?.(inserted.key);
+    insertAndSelect({ tabs: [tab], targetLeaf: path });
   };
 
   const handleCreate = ({ nodeKey, location, tabKeys, index }: Base.OnCreateProps) => {
@@ -412,11 +418,7 @@ export const Mosaic = ({
       .map((tabKey) => resolveDroppedTab?.(tabKey))
       .filter((tab): tab is panel.NewTab => tab != null);
     if (tabs.length === 0) return;
-    const action = panel.insertTabs({ tabs, targetLeaf: nodeKey, location, index });
-    dispatch(action);
-    const last =
-      action.type === "insert_tabs" ? action.insertTabs.tabs.at(-1) : undefined;
-    if (last != null) onSelect?.(last.key);
+    insertAndSelect({ tabs, targetLeaf: nodeKey, location, index });
   };
 
   const menuProps = Menu.useContextMenu();
@@ -430,7 +432,7 @@ export const Mosaic = ({
   return (
     <Portal.Context>
       <PortaledContents>{children}</PortaledContents>
-      <Select.Context value={selected} onSelect={onSelect}>
+      <Select.Context value={selected} onSelect={onSelect} reselectNoop>
         <Menu.ContextMenu menu={renderMenu} {...menuProps}>
           <Base.Frame
             onDrop={handleDrop}

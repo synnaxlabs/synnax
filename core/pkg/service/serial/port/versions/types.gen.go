@@ -59,6 +59,12 @@ const (
 // Line is the framing and speed of the characters on a serial port.
 type Line = v0.Line
 
+// ReadChannels holds the channels that a deploy made for one message.
+type ReadChannels = v0.ReadChannels
+
+// WriteChannel holds the command channel that a deploy made for one bound field.
+type WriteChannel = v0.WriteChannel
+
 // StatusDetails identifies the port and rack that a status pertains to.
 type StatusDetails = v0.StatusDetails
 

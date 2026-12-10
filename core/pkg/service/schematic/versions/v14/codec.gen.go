@@ -59,6 +59,7 @@ func (e Edge) EncodeOrc(w *orc.Writer) error {
 	if err := e.Target.EncodeOrc(w); err != nil {
 		return err
 	}
+	w.Int16(int16(e.ZIndex))
 	if err := e.Config.EncodeOrc(w); err != nil {
 		return err
 	}
@@ -75,6 +76,9 @@ func (e *Edge) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	if err = e.Target.DecodeOrc(r); err != nil {
+		return err
+	}
+	if e.ZIndex, err = r.Int16(); err != nil {
 		return err
 	}
 	if err = e.Config.DecodeOrc(r); err != nil {
@@ -360,6 +364,7 @@ func (nv Node) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.Bool(nv.Locked)
 	return nil
 }
 
@@ -390,6 +395,9 @@ func (nv *Node) DecodeOrc(r *orc.Reader) error {
 			}
 			nv.Parent = &hv
 		}
+	}
+	if nv.Locked, err = r.Bool(); err != nil {
+		return err
 	}
 	return nil
 }
@@ -926,7 +934,7 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		w.String(string(v.Side))
 	case GroupBoxNodeConfig:
 		w.String("group_box")
-		w.Bool(v.Locked)
+		w.String(v.Name)
 	case SymbolNodeConfig:
 		w.String("symbol")
 		if err := v.LabeledConfig.EncodeOrc(w); err != nil {
@@ -978,6 +986,7 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
+		w.Bool(v.Mirrored)
 	default:
 		return errors.Newf("NodeConfig: nil or unknown variant %T", nc.Variant)
 	}
@@ -1989,7 +1998,7 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 		nc.Variant = v
 	case "group_box":
 		var v GroupBoxNodeConfig
-		if v.Locked, err = r.Bool(); err != nil {
+		if v.Name, err = r.String(); err != nil {
 			return err
 		}
 		nc.Variant = v
@@ -2081,6 +2090,9 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 				}
 				v.Control = &hv
 			}
+		}
+		if v.Mirrored, err = r.Bool(); err != nil {
+			return err
 		}
 		nc.Variant = v
 	default:

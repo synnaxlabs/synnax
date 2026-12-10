@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -50,7 +50,7 @@ var _ = Describe("ClearUnissuedChannelLinks after a start that did not finish", 
 				GinkgoT().Context(),
 				distribution.LayerConfig{Storage: store.Layer},
 			)
-			return core{node: n, layer: MustSucceed(svctestutil.OpenLayer(ctx, n))}
+			return core{node: n, layer: MustSucceed(svclayer.Open(ctx, n))}
 		}
 		stop := func(c core) {
 			GinkgoHelper()

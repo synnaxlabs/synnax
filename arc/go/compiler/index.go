@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/compiler/resolve"
 	"github.com/synnaxlabs/arc/compiler/wasm"
 	"github.com/synnaxlabs/arc/types"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // compileIndexFunctions compiles the function that narrows a 64-bit series index to
@@ -32,7 +33,10 @@ func compileIndexFunctions(
 		if !rootCtx.Resolver.References(name) {
 			continue
 		}
-		rootCtx.Resolver.RegisterLocal(name, uint32(bodies+len(compiled)))
+		rootCtx.Resolver.RegisterLocal(
+			name,
+			xmath.MustNarrow[uint32](bodies+len(compiled)),
+		)
 		compiled = append(compiled, compileIndexFunction(rootCtx, name, t))
 	}
 	return compiled

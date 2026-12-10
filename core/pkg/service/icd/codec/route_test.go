@@ -94,7 +94,11 @@ var _ = Describe("Routes", func() {
 					func(f xjson.InferredField, _ int) string { return f.Pointer },
 				)
 				Expect(pointers).To(ConsistOf(c.Fields))
-				Expect(shapes[0].Containers).To(ConsistOf(c.Containers))
+				containers := lo.Map(
+					shapes[0].Containers,
+					func(c xjson.InferredContainer, _ int) string { return c.Pointer },
+				)
+				Expect(containers).To(ConsistOf(c.Containers))
 			}
 		},
 		groups,

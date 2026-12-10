@@ -12,7 +12,8 @@ import "@/table/Table.css";
 import { table } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { box, id, math, xy } from "@synnaxlabs/x";
 import {
   type ComponentPropsWithRef,
@@ -30,6 +31,7 @@ import { AddCountControl } from "@/table/AddCountControl";
 import { table as aetherTable } from "@/table/aether";
 import { Cell } from "@/table/cells";
 import { useClipboard } from "@/table/clipboard";
+import { ERASE_COMMAND } from "@/table/commands";
 import { ContextMenu } from "@/table/contextMenu";
 import { Indicator } from "@/table/indicator";
 import { Move } from "@/table/move";
@@ -49,15 +51,7 @@ import { Selection } from "@/table/selection";
 import { useKey } from "@/table/Suspended";
 import { Canvas } from "@/vis/canvas";
 
-const ERASE_TRIGGERS: Triggers.Trigger[] = [ContextMenu.ERASE_TRIGGER, ["Backspace"]];
-
-const NAV_KEYS = new Set<Triggers.Key>([
-  "Tab",
-  "ArrowLeft",
-  "ArrowRight",
-  "ArrowUp",
-  "ArrowDown",
-]);
+const NAV_KEYS = new Set(["Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 
 // The base sizes come from the schema, which declares the default size of a row and a
 // column.
@@ -148,9 +142,6 @@ export interface TableProps
   // extraMenuItems is appended to the default context menu items so
   // consumers can add app-specific entries (e.g. "Reload Console").
   extraMenuItems?: ReactNode;
-  // enableTriggers gates the in-table keyboard shortcuts (Delete/Backspace
-  // to clear, Cmd+Z to undo, Cmd+Shift+Z to redo). Defaults to true.
-  enableTriggers?: Triggers.Condition;
 }
 
 export const Table = ({
@@ -163,7 +154,6 @@ export const Table = ({
   centered = false,
   onCenteredChange,
   extraMenuItems,
-  enableTriggers = true,
   visible,
   className,
   ...rest
@@ -337,22 +327,8 @@ export const Table = ({
   const hidden = displacedCells(rows, rowShifts, colShifts);
   useEffect(() => setState((s) => ({ ...s, hidden })), [hidden]);
 
-  // Erase stays bound to the table's own region so Delete pressed elsewhere in the tab
-  // cannot wipe cells. Undo and redo are tab-wide, matching the other visualizations.
-  Triggers.use({
-    triggers: ERASE_TRIGGERS,
-    region: tableElRef,
-    enabled: enableTriggers,
-    callback: ({ stage }: Triggers.UseEvent) => {
-      if (stage !== "start" || !editable || selected.length === 0) return;
-      eraseSelected(selected);
-    },
-  });
-  Triggers.useUndoRedo({
-    undo,
-    redo,
-    enabled: () => editable && Triggers.resolveCondition(enableTriggers),
-  });
+  const tableHasFocus = (): boolean =>
+    tableElRef.current?.contains(document.activeElement) === true;
 
   const handleCellSelect = (cellKey: string, ev: React.MouseEvent) => {
     if (!editable) return;
@@ -472,8 +448,13 @@ export const Table = ({
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTableElement>) => {
     if (!editable) return;
-    const key = Triggers.eventKey(e);
-    if (key == null || !NAV_KEYS.has(key)) return;
+    const { key } = e;
+    if (!NAV_KEYS.has(key)) return;
+    if (isInputOrContentEditable(e)) {
+      // Arrow keys move the caret. Tab commits the edit and moves to the next cell.
+      if (key !== "Tab") return;
+      tableElRef.current?.focus({ preventScroll: true });
+    }
     const anchor = lastSelectedRef.current;
     if (anchor == null) return;
     const pos = findCellPosition(rowsRef.current, anchor);
@@ -535,6 +516,22 @@ export const Table = ({
       {...rest}
     >
       <div ref={canvasRef} className={CSS.BE("table-surface", "canvas")} />
+      {editable && (
+        <>
+          <Shortcut.Handler command={Shortcut.UNDO_COMMAND} onRun={undo} />
+          <Shortcut.Handler command={Shortcut.REDO_COMMAND} onRun={redo} />
+          {/* Erase keys act only from the table, so Delete elsewhere in the tab cannot
+          wipe cells. */}
+          {selected.length > 0 && (
+            <Shortcut.Area active keysActive={tableHasFocus}>
+              <Shortcut.Handler
+                command={ERASE_COMMAND}
+                onRun={() => eraseSelected(selected)}
+              />
+            </Shortcut.Area>
+          )}
+        </>
+      )}
       <div className={CSS.BE("table-surface", "scroll")} onScroll={handleScroll}>
         <div
           className={CSS.cls(

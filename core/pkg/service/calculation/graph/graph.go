@@ -13,6 +13,7 @@ package graph
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync"
 
@@ -21,6 +22,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/coalesce"
 	"github.com/synnaxlabs/x/config"
@@ -48,7 +51,8 @@ type node struct {
 
 // Graph tracks all calculated channels, their dependency edges, and their inferred
 // DataTypes. It subscribes to the channel observable and reactively re-inspects
-// affected nodes when channels are created, updated, or deleted.
+// affected nodes when channels are created, updated, or deleted, or when a channel
+// folder is renamed or moved.
 //
 // The Graph is the sole writer of calculated channel statuses. The calculation runtime
 // reports through SetRuntimeStatus instead of writing the record itself.
@@ -56,12 +60,15 @@ type Graph struct {
 	alamos.Instrumentation
 	db         *gorp.DB
 	svc        *channel.Service
+	groups     *group.Service
 	status     *status.Service
 	obs        observe.Observer[Changes]
 	disconnect observe.Disconnect
 	// changed reconciles the latest change to each channel that commits change, since a
 	// reader of a commit must not commit.
 	changed *coalesce.Worker[channel.Key, channelChange]
+	// folders reconciles the channels under each channel folder that commits update.
+	folders *coalesce.Worker[group.Key, group.Group]
 	mu      struct {
 		nodes            map[channel.Key]node
 		dependents       map[channel.Key]set.Set[channel.Key]
@@ -92,6 +99,12 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// Group is the group service, on the same DB. The Graph reads the changes to
+	// channel folders from it, since a rename or a move of a folder changes the path of
+	// each channel under it.
+	//
+	// [REQUIRED]
+	Group *group.Service
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -105,6 +118,7 @@ func (c Config) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("status", c.Status)
+	v.NotNil("group", c.Group)
 	return v.Error()
 }
 
@@ -112,12 +126,13 @@ func (c Config) Override(other Config) Config {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Status = override.Nil(c.Status, other.Status)
+	c.Group = override.Nil(c.Group, other.Group)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
 
 // Open creates a Graph, hydrates it from all existing calculated channels, and
-// subscribes to the channel observable for reactive updates.
+// subscribes to the changes to channels and channel folders for reactive updates.
 func Open(ctx context.Context, cfgs ...Config) (*Graph, error) {
 	cfg, err := config.New(Config{}, cfgs...)
 	if err != nil {
@@ -127,6 +142,7 @@ func Open(ctx context.Context, cfgs ...Config) (*Graph, error) {
 		Instrumentation: cfg.Instrumentation,
 		db:              cfg.DB,
 		svc:             cfg.Channel,
+		groups:          cfg.Group,
 		status:          cfg.Status,
 		obs:             observe.New[Changes](),
 	}
@@ -146,11 +162,33 @@ func Open(ctx context.Context, cfgs ...Config) (*Graph, error) {
 	); err != nil {
 		return nil, err
 	}
-	g.disconnect = cfg.Channel.Observe().OnChange(func(_ context.Context, r Changes) {
-		for ch := range r {
-			g.changed.Add(ch.Key, ch)
-		}
-	})
+	if g.folders, err = coalesce.Open(
+		context.WithoutCancel(ctx),
+		coalesce.Config[group.Key, group.Group]{Handle: g.handleFolderChanges},
+	); err != nil {
+		return nil, errors.Combine(err, g.changed.Close())
+	}
+	disconnectChannels := cfg.Channel.Observe().OnChange(
+		func(_ context.Context, r Changes) {
+			for ch := range r {
+				g.changed.Add(ch.Key, ch)
+			}
+		},
+	)
+	disconnectFolders := cfg.DB.Observe().OnChange(
+		func(_ context.Context, c gorp.Commit) {
+			for chg := range cfg.Group.Changes(c) {
+				if chg.Kind == gorp.ChangeUpdate &&
+					chg.Value.Scope == resource.TypeChannel {
+					g.folders.Add(chg.Key, chg.Value)
+				}
+			}
+		},
+	)
+	g.disconnect = func() {
+		disconnectChannels()
+		disconnectFolders()
+	}
 	return g, nil
 }
 
@@ -309,10 +347,10 @@ func (g *Graph) deleteStatus(ctx context.Context, tx gorp.Tx, key channel.Key) e
 	return g.status.NewWriter(tx).DeleteOwned(ctx, channel.ResourceID(key))
 }
 
-// Close disconnects the graph from the channel observable.
+// Close disconnects the graph from the channel and folder changes.
 func (g *Graph) Close() error {
 	g.disconnect()
-	return g.changed.Close()
+	return errors.Combine(g.changed.Close(), g.folders.Close())
 }
 
 func (g *Graph) hydrate(ctx context.Context, tx gorp.Tx) error {
@@ -453,10 +491,112 @@ func (g *Graph) persistRepairs(
 	return nil
 }
 
+// foldedPaths returns the path of each channel that latest creates or updates in a
+// folder, as tx holds its folders, so that a calculation that reads it by path is
+// reconciled. A channel at the top has its name as its path, and a delete heals
+// nothing.
+func foldedPaths(
+	ctx context.Context,
+	tx gorp.Tx,
+	latest map[channel.Key]channelChange,
+) ([]string, error) {
+	var folded []channel.Channel
+	for _, chg := range latest {
+		if chg.Kind != gorp.ChangeDelete && chg.Value.Group != nil {
+			folded = append(folded, chg.Value)
+		}
+	}
+	if len(folded) == 0 {
+		return nil, nil
+	}
+	paths, err := channel.Paths(ctx, tx, folded)
+	if err != nil {
+		return nil, err
+	}
+	return channel.PathTexts(paths), nil
+}
+
 // handleChanges reconciles the Graph with the latest change to each channel.
 func (g *Graph) handleChanges(
 	ctx context.Context,
 	latest map[channel.Key]channelChange,
+) {
+	g.reconcile(ctx, func(context.Context, gorp.Tx) (
+		map[channel.Key]channelChange,
+		error,
+	) {
+		return latest, nil
+	})
+}
+
+// handleFolderChanges reconciles the Graph with an update to each channel folder in
+// latest, as an update to each channel under the folder: a rename or a move of a folder
+// changes the path of each one.
+func (g *Graph) handleFolderChanges(
+	ctx context.Context,
+	latest map[group.Key]group.Group,
+) {
+	g.reconcile(ctx, func(ctx context.Context, tx gorp.Tx) (
+		map[channel.Key]channelChange,
+		error,
+	) {
+		folders, err := g.subtree(ctx, tx, slices.Collect(maps.Keys(latest)))
+		if err != nil {
+			return nil, err
+		}
+		var channels []channel.Channel
+		if err = g.svc.NewRetrieve().
+			Where(channel.MatchGroups(folders...)).
+			Entries(&channels).
+			Exec(ctx, tx); err != nil {
+			return nil, err
+		}
+		changes := make(map[channel.Key]channelChange, len(channels))
+		for _, ch := range channels {
+			changes[ch.Key()] = channelChange{
+				Key:   ch.Key(),
+				Value: ch,
+				Kind:  gorp.ChangeUpdate,
+			}
+		}
+		return changes, nil
+	})
+}
+
+// subtree returns keys and the key of each folder under them, as tx holds them. It
+// stops at a folder that it already passed, since an upgraded store can hold a cycle of
+// folders.
+func (g *Graph) subtree(
+	ctx context.Context,
+	tx gorp.Tx,
+	keys []group.Key,
+) ([]group.Key, error) {
+	passed := set.New(keys...)
+	for level := keys; len(level) > 0; {
+		var children []group.Group
+		if err := g.groups.NewRetrieve().
+			Where(group.MatchParents(group.ResourceIDs(level)...)).
+			Entries(&children).
+			Exec(ctx, tx); err != nil {
+			return nil, err
+		}
+		var next []group.Key
+		for _, c := range children {
+			if !passed.Contains(c.Key) {
+				passed.Add(c.Key)
+				next = append(next, c.Key)
+			}
+		}
+		level = next
+	}
+	return passed.Slice(), nil
+}
+
+// reconcile reconciles the Graph with the channel changes that read returns from the
+// transaction that it reconciles in.
+func (g *Graph) reconcile(
+	ctx context.Context,
+	read func(context.Context, gorp.Tx) (map[channel.Key]channelChange, error),
 ) {
 	var (
 		updates []channel.Channel
@@ -465,33 +605,23 @@ func (g *Graph) handleChanges(
 	)
 	g.mu.Lock()
 	err := g.db.WithTx(ctx, func(tx gorp.Tx) error {
-		analyzer := g.newAnalyzer(tx)
-		queued := make(set.Set[channel.Key])
-		var unresolvedNames []string
-		for _, chg := range latest {
-			batch = append(batch, chg)
-			ch := chg.Value
-			if chg.Kind == gorp.ChangeDelete {
-				g.applyDelete(ctx, tx, chg, queued)
-				if ch.Name != "" {
-					unresolvedNames = append(unresolvedNames, ch.Name)
-				}
-				continue
-			}
-			unresolvedNames = append(unresolvedNames, ch.Name)
-			if ch.IsCalculated() {
-				update, changed := g.applyCalculated(ctx, tx, chg, analyzer)
-				if changed {
-					updates = append(updates, update)
-				}
-			}
-			g.enqueueDependents(ch.Key(), queued)
+		latest, err := read(ctx, tx)
+		if err != nil {
+			return err
 		}
+		batch = slices.Collect(maps.Values(latest))
+		analyzer := g.newAnalyzer(tx)
+		queued, unresolvedNames, applied := g.applyChanges(ctx, tx, latest, analyzer)
+		paths, err := foldedPaths(ctx, tx, latest)
+		if err != nil {
+			return err
+		}
+		unresolvedNames = append(unresolvedNames, paths...)
 		var reconciled []channel.Channel
 		reconciled, valid = g.reconcileQueued(
 			ctx, tx, queued, unresolvedNames, analyzer,
 		)
-		updates = append(updates, reconciled...)
+		updates = slices.Concat(applied, reconciled)
 		return nil
 	})
 	g.mu.Unlock()
@@ -508,6 +638,40 @@ func (g *Graph) handleChanges(
 	}
 	g.obs.Notify(ctx, slices.Values(batch))
 	g.changeDataTypes(ctx, updates)
+}
+
+// applyChanges applies each change in latest to the Graph. It returns the dependents to
+// reconcile, the names that a dependent may now resolve, and the calculations whose
+// definitions changed.
+func (g *Graph) applyChanges(
+	ctx context.Context,
+	tx gorp.Tx,
+	latest map[channel.Key]channelChange,
+	analyzer *channel.CalculationAnalyzer,
+) (set.Set[channel.Key], []string, []channel.Channel) {
+	var (
+		queued          = make(set.Set[channel.Key])
+		unresolvedNames []string
+		updates         []channel.Channel
+	)
+	for _, chg := range latest {
+		ch := chg.Value
+		if chg.Kind == gorp.ChangeDelete {
+			g.applyDelete(ctx, tx, chg, queued)
+			if ch.Name != "" {
+				unresolvedNames = append(unresolvedNames, ch.Name)
+			}
+			continue
+		}
+		unresolvedNames = append(unresolvedNames, ch.Name)
+		if ch.IsCalculated() {
+			if update, changed := g.applyCalculated(ctx, tx, chg, analyzer); changed {
+				updates = append(updates, update)
+			}
+		}
+		g.enqueueDependents(ch.Key(), queued)
+	}
+	return queued, unresolvedNames, updates
 }
 
 // applyDelete removes the node of the channel that chg deletes and enqueues its

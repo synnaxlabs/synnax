@@ -100,3 +100,22 @@ describe("retrieveResponseZ", () => {
     expect(res.devices).toHaveLength(1);
   });
 });
+
+describe("statusDetailsZ", () => {
+  it("should leave a device not connected when the details omit it", () => {
+    const details = labjack.device.statusDetailsZ.parse({
+      rack: 1,
+      device: DEVICE.key,
+    });
+    expect(details.connected).toBe(false);
+  });
+
+  it("should parse a connected device", () => {
+    const details = labjack.device.statusDetailsZ.parse({
+      rack: 1,
+      device: DEVICE.key,
+      connected: true,
+    });
+    expect(details.connected).toBe(true);
+  });
+});

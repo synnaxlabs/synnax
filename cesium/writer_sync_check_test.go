@@ -127,9 +127,9 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 	) *cesium.Writer {
 		GinkgoHelper()
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels:       written,
-			Start:          start,
-			ControlSubject: testSubject,
+			Channels: written,
+			Clock:    indexKey,
+			Start:    start,
 		}))
 		series := make([]telem.Series, len(written))
 		for i, k := range written {
@@ -138,8 +138,8 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 				series[i] = telem.NewSeriesSecondsTSV(10, 11)
 			}
 		}
-		MustSucceed(w.Write(ctx, telem.MultiFrame(written, series)))
-		MustSucceed(w.Commit(ctx))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(written, series), nil))
+		MustSucceed2(w.Commit(ctx, nil))
 		return w
 	}
 	// counts reopens the DB on fs and returns the number of samples of each key.

@@ -44,7 +44,7 @@ describe("NI.Device.TYPED_HARDWARE find view", () => {
     await screen.findByText(dev.name);
     expect(await screen.findByText(configured.name)).toBeTruthy();
     fireEvent.click(findButton("Configure"));
-    fireEvent.change(await screen.findByPlaceholderText("dev1"), {
+    fireEvent.change(await screen.findByLabelText(/^Identifier/), {
       target: { value: "dev2" },
     });
     fireEvent.click(findButton("Save"));

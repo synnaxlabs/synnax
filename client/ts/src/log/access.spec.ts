@@ -16,6 +16,11 @@ import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 
 const client = createTestClient();
 
+const createLog = async () => {
+  const proj = await client.projects.create({ name: "test" });
+  return await client.logs.create({ project: proj.key, name: "test" });
+};
+
 describe("log", () => {
   describe("access control", () => {
     it("should deny access when no retrieve policy exists", async () => {
@@ -24,8 +29,7 @@ describe("log", () => {
         objects: [],
         actions: [],
       });
-      const proj = await client.projects.create({ name: "test" });
-      const randomLog = await client.logs.create({ project: proj.key, name: "test" });
+      const randomLog = await createLog();
       await expect(userClient.logs.retrieve(randomLog.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
       );
@@ -37,8 +41,7 @@ describe("log", () => {
         objects: [log.resourceID("")],
         actions: ["retrieve"],
       });
-      const proj = await client.projects.create({ name: "test" });
-      const randomLog = await client.logs.create({ project: proj.key, name: "test" });
+      const randomLog = await createLog();
       const retrieved = await userClient.logs.retrieve(randomLog.key);
       expect(retrieved.key).toBe(randomLog.key);
       expect(retrieved.name).toBe(randomLog.name);
@@ -79,8 +82,7 @@ describe("log", () => {
     });
 
     it("should allow the caller to delete logs with the correct policy", async () => {
-      const proj = await client.projects.create({ name: "test" });
-      const randomLog = await client.logs.create({ project: proj.key, name: "test" });
+      const randomLog = await createLog();
       const userClient = await createTestClientWithPolicy(client, [
         {
           name: "test",
@@ -101,8 +103,7 @@ describe("log", () => {
         objects: [log.resourceID("")],
         actions: ["delete"],
       });
-      const proj = await client.projects.create({ name: "test" });
-      const randomLog = await client.logs.create({ project: proj.key, name: "test" });
+      const randomLog = await createLog();
       await expect(userClient.logs.delete(randomLog.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
       );
@@ -114,8 +115,7 @@ describe("log", () => {
         objects: [log.resourceID("")],
         actions: [],
       });
-      const proj = await client.projects.create({ name: "test" });
-      const randomLog = await client.logs.create({ project: proj.key, name: "test" });
+      const randomLog = await createLog();
       await expect(userClient.logs.delete(randomLog.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
       );

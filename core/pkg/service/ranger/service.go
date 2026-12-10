@@ -40,8 +40,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Group *group.Service
-	// Signals is used to publish signals on channels when ranges are created, updated,
-	// or deleted.
+	// Signals publishes a signal when a range is created, updated, or deleted.
 	//
 	// [OPTIONAL] - Defaults to nil.
 	Signals *signals.Provider

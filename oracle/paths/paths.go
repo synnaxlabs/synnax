@@ -219,7 +219,7 @@ func EnsureOracleExtension(path string) string {
 
 // DeriveNamespace extracts the namespace from a file path. For
 // "schema/core/label.oracle" returns "label". A version file's namespace is its
-// resource: "schemas/x/versions/telem/v0.oracle" derives "telem" — the file name
+// resource: "schemas/x/versions/telem/v0.oracle" derives "telem" — the filename
 // carries the version, the directory carries the qualifier.
 func DeriveNamespace(path string) string {
 	if resource, _, ok := VersionFile(path); ok {

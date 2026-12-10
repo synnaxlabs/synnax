@@ -20,6 +20,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// Pointer is a JSON Pointer to a value within a JSON document. The empty pointer is the
+// whole document.
+type Pointer = v0.Pointer
+
 // Kind is the kind of value a payload field holds.
 type Kind = v0.Kind
 

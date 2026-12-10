@@ -27,9 +27,7 @@ type Children = line.Line | rule.Rule;
 
 const INVALID_SIZE_THRESHOLD = 2; // px;
 
-// There are certain cases where the plot box is too small or completely
-// negative. In these cases there is no visual area to render to the user,
-// so we can skip rendering the lines.
+// A plot box that is too small or negative has no area to render lines in.
 const invalidArea = (region: box.Box): boolean =>
   box.signedWidth(region) < INVALID_SIZE_THRESHOLD ||
   box.signedHeight(region) < INVALID_SIZE_THRESHOLD;
@@ -73,13 +71,13 @@ export class YAxis extends BaseAxis<typeof baseAxisStateZ, Children> {
   render(props: YAxisProps, raised: Array<() => void>): void {
     if (this.deleted) return;
     const [dataToDecimalScale, error] = this.dataToDecimalScale(props);
-    // We need to invert scale because the y-axis is inverted in decimal space.
+    // The y-axis is inverted in decimal space.
     const decimalToDataScale = dataToDecimalScale.invert().reverse();
     this.renderAxis(props, decimalToDataScale);
     this.renderLines(props, dataToDecimalScale, raised);
     this.renderRules(props, decimalToDataScale);
 
-    // Throw the error we encounter here so that the user still has a visible axis.
+    // Throw after the render so that the user still has a visible axis.
     if (error != null) throw error;
   }
 

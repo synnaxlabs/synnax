@@ -18,7 +18,14 @@ class UnaryClient(Transport, Protocol):
     two entities.
     """
 
-    def send(self, target: str, req: RQ, res_t: type[RS]) -> RS:
+    def send(
+        self,
+        target: str,
+        req: RQ,
+        res_t: type[RS],
+        *,
+        params: dict[str, str] | None = None,
+    ) -> RS:
         """
         Sends a request to the target server and waits until a response is returned.
 
@@ -26,6 +33,8 @@ class UnaryClient(Transport, Protocol):
         :param req: the request to issue to the server
         :param res_t: the response type expected from the server. Implementations can
             use this to validate the response.
+        :param params: context params the request starts with, ahead of any
+            middleware.
         :returns: the response returned by the server.
         :raises Unreachable: when the provided target cannot be reached
         :raises Timeout: when the target sends no response within the timeout.
@@ -40,7 +49,14 @@ class AsyncUnaryClient(AsyncTransport, Protocol):
     transport between two entities.
     """
 
-    async def send(self, target: str, req: RQ, res_t: type[RS]) -> RS:
+    async def send(
+        self,
+        target: str,
+        req: RQ,
+        res_t: type[RS],
+        *,
+        params: dict[str, str] | None = None,
+    ) -> RS:
         """
         Sends a request to the target server and waits until a response is returned.
 
@@ -48,6 +64,8 @@ class AsyncUnaryClient(AsyncTransport, Protocol):
         :param req: the request to issue to the server
         :param res_t: the response from the server. Implementations can use this to
             validate the response.
+        :param params: context params the request starts with, ahead of any
+            middleware.
         :returns: the response returned by the server.
         :raises Unreachable: when the provided target cannot be reached
         :raises Timeout: when the target sends no response within the timeout.

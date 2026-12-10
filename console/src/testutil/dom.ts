@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { xy } from "@synnaxlabs/x";
+import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach } from "vitest";
 
@@ -222,23 +224,57 @@ export const isSelectButtonSelected = (label: string): boolean => {
   return el.className.includes("lyra-context--selected");
 };
 
-/** Runs interactions while the Control key is held through the Triggers provider. */
-export const withControlHeld = (run: () => void): void => {
-  fireEvent.keyDown(window, { key: "Control", code: "ControlLeft" });
-  try {
-    run();
-  } finally {
-    fireEvent.keyUp(window, { key: "Control", code: "ControlLeft" });
-  }
+/**
+ * Drags one element onto another, with one DataTransfer carried through the drag.
+ * @param at - The point in the window where the drag goes over and drops.
+ */
+export const dragOnto = (from: HTMLElement, to: HTMLElement, at?: xy.XY): void => {
+  const dataTransfer = new DataTransfer();
+  const over = { dataTransfer, clientX: at?.x, clientY: at?.y };
+  fireEvent.dragStart(from, { dataTransfer });
+  fireEvent.dragOver(to, over);
+  fireEvent.drop(to, over);
+  fireEvent.dragEnd(from, { dataTransfer });
 };
 
-/** Drags one element onto another, with one DataTransfer carried through the drag. */
-export const dragOnto = (from: HTMLElement, to: HTMLElement): void => {
-  const dataTransfer = new DataTransfer();
-  fireEvent.dragStart(from, { dataTransfer });
-  fireEvent.dragOver(to, { dataTransfer });
-  fireEvent.drop(to, { dataTransfer });
-  fireEvent.dragEnd(from, { dataTransfer });
+/** A drag on the handle of a number input, which {@link dragHandle} starts. */
+export interface HandleDrag {
+  /** Moves the pointer to dx right of the press. */
+  move: (dx: number) => void;
+  release: () => void;
+}
+
+/**
+ * Presses the drag handle of a number input and moves the pointer dx to the right. Each
+ * pointer event carries altKey.
+ */
+export const dragHandle = (
+  input: HTMLElement,
+  dx: number,
+  { altKey = false } = {},
+): HandleDrag => {
+  const handle = input
+    .closest(".lyra-input__container")
+    ?.querySelector<HTMLElement>(".lyra-input__drag-btn");
+  assertDefined(handle, "no drag handle on the input");
+  const at = (x: number) => ({
+    pointerId: 1,
+    button: 0,
+    isPrimary: true,
+    clientX: x,
+    clientY: 0,
+    altKey,
+  });
+  let x = dx;
+  fireEvent.pointerDown(handle, at(0));
+  fireEvent.pointerMove(handle, at(x));
+  return {
+    move: (next) => {
+      x = next;
+      fireEvent.pointerMove(handle, at(x));
+    },
+    release: () => fireEvent.pointerUp(handle, at(x)),
+  };
 };
 
 /**

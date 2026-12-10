@@ -40,13 +40,19 @@ export const FallbackContextMenu = (): ReactElement => (
  * A menu that holds Copy and the reload of the Console, for a selection with no menu of
  * its own. Cmd+C copies a resource of any type.
  */
-export const CopyContextMenu = (props: ContextMenuProps): ReactElement => (
-  <ContextMenu.Menu>
-    <CopyContextMenuItem {...props} />
-    <Menu.Divider />
-    <ContextMenu.ReloadConsoleItem />
-  </ContextMenu.Menu>
-);
+export const CopyContextMenu = ({
+  selection: { ids },
+  state,
+}: ContextMenuProps): ReactElement => {
+  const resources = useResources(state, ids);
+  return (
+    <ContextMenu.Menu>
+      <CopyContextMenuItem resources={resources} />
+      <Menu.Divider />
+      <ContextMenu.ReloadConsoleItem />
+    </ContextMenu.Menu>
+  );
+};
 
 interface SelectionContextMenuProps extends ContextMenuProps {
   menu: FC<ContextMenuProps>;

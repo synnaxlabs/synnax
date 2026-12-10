@@ -25,6 +25,15 @@ const createArc = async (): Promise<arc.Arc> =>
     source: { mode: "text" },
   });
 
+/** Creates a directory in the root directory. */
+const createInRoot = async (): Promise<arc.directory.Directory> => {
+  const root = await client.arcs.directories.retrieveRoot();
+  return await client.arcs.directories.create({
+    parent: root.key,
+    name: uniqueName("d"),
+  });
+};
+
 describe("arc.directory", () => {
   it("should retrieve the root directory", async () => {
     const root = await client.arcs.directories.retrieveRoot();
@@ -92,11 +101,7 @@ describe("arc.directory", () => {
     });
 
     it("should reject a rename to a name that is not an identifier", async () => {
-      const root = await client.arcs.directories.retrieveRoot();
-      const d = await client.arcs.directories.create({
-        parent: root.key,
-        name: uniqueName("d"),
-      });
+      const d = await createInRoot();
       const renamed = client.arcs.directories.rename(d.key, "bad name");
       await expect(renamed).rejects.toSatisfy(ValidationError.matches);
       await expect(renamed).rejects.toThrow(rejection);
@@ -106,11 +111,7 @@ describe("arc.directory", () => {
   });
 
   it("should rename a directory", async () => {
-    const root = await client.arcs.directories.retrieveRoot();
-    const d = await client.arcs.directories.create({
-      parent: root.key,
-      name: uniqueName("d"),
-    });
+    const d = await createInRoot();
     const name = uniqueName("d");
     await client.arcs.directories.rename(d.key, name);
     const [res] = await client.arcs.directories.retrieve([d.key]);
@@ -118,11 +119,7 @@ describe("arc.directory", () => {
   });
 
   it("should apply a dispatched action to a directory", async () => {
-    const root = await client.arcs.directories.retrieveRoot();
-    const d = await client.arcs.directories.create({
-      parent: root.key,
-      name: uniqueName("d"),
-    });
+    const d = await createInRoot();
     const name = uniqueName("d");
     await client.arcs.directories.dispatch(
       d.key,
@@ -133,21 +130,13 @@ describe("arc.directory", () => {
   });
 
   it("should retrieve a directory by name", async () => {
-    const root = await client.arcs.directories.retrieveRoot();
-    const d = await client.arcs.directories.create({
-      parent: root.key,
-      name: uniqueName("d"),
-    });
+    const d = await createInRoot();
     const res = await client.arcs.directories.retrieve(d.name);
     expect(res.key).toBe(d.key);
   });
 
   it("should delete a directory", async () => {
-    const root = await client.arcs.directories.retrieveRoot();
-    const d = await client.arcs.directories.create({
-      parent: root.key,
-      name: uniqueName("d"),
-    });
+    const d = await createInRoot();
     await client.arcs.directories.delete(d.key);
     await expect(client.arcs.directories.retrieve([d.key])).rejects.toSatisfy(
       NotFoundError.matches,
@@ -162,11 +151,7 @@ describe("arc.directory", () => {
   });
 
   it("should move an Arc into a directory", async () => {
-    const root = await client.arcs.directories.retrieveRoot();
-    const d = await client.arcs.directories.create({
-      parent: root.key,
-      name: uniqueName("d"),
-    });
+    const d = await createInRoot();
     const a = await createArc();
     await client.arcs.directories.move(
       arc.directory.resourceID(d.key),

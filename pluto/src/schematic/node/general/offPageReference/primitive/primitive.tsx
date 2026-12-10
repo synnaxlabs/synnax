@@ -49,6 +49,7 @@ export const OffPageReference = ({
   level = "p",
   linked = false,
   pageType = "schematic",
+  title,
   onLabelChange,
 }: RenderProps): ReactElement => {
   const PageIcon = PAGE_ICONS[pageType];
@@ -69,6 +70,7 @@ export const OffPageReference = ({
       )}
       orientation={orientation}
       style={style}
+      title={title}
     >
       <div className="wrapper">
         <div className="outline">

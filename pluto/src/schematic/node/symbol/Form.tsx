@@ -26,7 +26,6 @@ import { CSS } from "@/css";
 import { Enumeration } from "@/enumeration";
 import { Notation } from "@/notation";
 import { Form as NodeForm } from "@/schematic/node/common/form";
-import { Label } from "@/schematic/node/common/label";
 import { Orientation } from "@/schematic/node/common/orientation";
 import type { FormProps } from "@/schematic/node/spec";
 import { type Resolved, useResolved } from "@/schematic/node/symbol/resolve";
@@ -547,10 +546,6 @@ const ControlForm = (): ReactElement => {
 
 const StyleForm = (): ReactElement => (
   <Base.Sections x>
-    <Base.Section title="Label">
-      <Label.Form path={path.label} />
-      <Orientation.Field path={path} hideInner label="Position" />
-    </Base.Section>
     <Base.Section title="Appearance">
       <NodeForm.ColorField path={path.color} label="Color" />
       <NodeForm.ScaleField path={path.scale} />
@@ -576,7 +571,7 @@ export const Form = ({ tab, onTabChange }: FormProps): ReactElement => {
   const tabs: Properties.TabKey[] = [];
   if (telemetry) tabs.push("telemetry");
   if (control) tabs.push("control");
-  tabs.push("style");
+  tabs.push("style", "label");
   return (
     <Properties.Tabs tabs={tabs} tab={tab} onTabChange={onTabChange}>
       {telemetry && (
@@ -591,6 +586,9 @@ export const Form = ({ tab, onTabChange }: FormProps): ReactElement => {
       )}
       <Tabs.Content itemKey="style">
         <StyleForm />
+      </Tabs.Content>
+      <Tabs.Content itemKey="label">
+        <NodeForm.LabelSections />
       </Tabs.Content>
     </Properties.Tabs>
   );

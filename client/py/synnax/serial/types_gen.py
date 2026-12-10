@@ -15,22 +15,8 @@ from typing import override as _override
 
 from pydantic import Field
 
-from synnax import bus, device as device_, icd, task
-from synnax.serial import port as port_
-
-
-class Properties(port_.Line):
-    """Configures the serial port of a serial device.
-
-    Attributes:
-        port: Is the path of the port, such as /dev/ttyUSB0 or COM3.
-        read: Holds the channels that deploying read tasks made for each message, keyed
-            by the key of the read entry and the key of the message joined as
-            <entry>#<message>. The next deploy reuses them.
-    """
-
-    port: str = Field(min_length=1)
-    read: dict[str, bus.ReadChannels] = Field(default_factory=dict)
+from synnax import bus, task
+from synnax.serial import port
 
 
 class ReadConfig(task.PersistConfig):
@@ -38,12 +24,12 @@ class ReadConfig(task.PersistConfig):
     messages and writes their fields to channels.
 
     Attributes:
-        device: Is the key of the serial device to read from.
+        device: Is the key of the serial port to read from, if any.
         entries: Contains the devices on the port and the messages each one sends.
     """
 
-    device: device_.Key = ""
-    entries: list[icd.ReadEntry] = Field(default_factory=list)
+    device: port.Key | None = None
+    entries: list[bus.ReadEntry] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:
@@ -55,12 +41,12 @@ class WriteConfig(task.StartConfig):
     the commands of channels.
 
     Attributes:
-        device: Is the key of the serial device to write to.
+        device: Is the key of the serial port to write to, if any.
         targets: Contains the messages the task sends on the port.
     """
 
-    device: device_.Key = ""
-    targets: list[icd.WriteTarget] = Field(default_factory=list)
+    device: port.Key | None = None
+    targets: list[bus.WriteTarget] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:

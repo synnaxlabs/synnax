@@ -7,21 +7,30 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { render } from "@testing-library/react";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { render, type RenderResult } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Empty } from "@/platform";
+
+const renderAction = (ui: ReactElement): RenderResult =>
+  render(
+    <Shortcut.Provider bindings={{ create: ["Mod+T"] }} os="Windows">
+      {ui}
+    </Shortcut.Provider>,
+  );
 
 const keycaps = (container: HTMLElement): number =>
   container.querySelectorAll(".lyra-text--keyboard").length;
 
 describe("Empty.Action", () => {
   it("should show the shortcut that runs the same action", () => {
-    const c = render(
+    const c = renderAction(
       <Empty.Action
         message="No components open"
         action="Create component"
-        trigger={["Control", "T"]}
+        command="create"
         onClick={vi.fn()}
       />,
     );
@@ -32,7 +41,7 @@ describe("Empty.Action", () => {
   });
 
   it("should stay unadorned when the action has no shortcut", () => {
-    const c = render(
+    const c = renderAction(
       <Empty.Action
         message="No components open"
         action="Create component"
@@ -46,8 +55,8 @@ describe("Empty.Action", () => {
   it("should withhold the hint when the action itself is withheld", () => {
     // A viewer gets no action link, so a bare shortcut floating under the message would
     // advertise something they cannot do.
-    const c = render(
-      <Empty.Action message="No components open" trigger={["Control", "T"]} />,
+    const c = renderAction(
+      <Empty.Action message="No components open" command="create" />,
     );
     expect(c.getByText("No components open")).toBeTruthy();
     expect(keycaps(c.container)).toBe(0);

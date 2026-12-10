@@ -34,7 +34,7 @@ export const createFileSecret = async (
   const s = await client.secrets.create({
     name,
     source: "file",
-    fileName: "token",
+    filename: "token",
     rack,
   });
   created.push(s.key);

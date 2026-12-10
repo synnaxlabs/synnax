@@ -62,9 +62,9 @@ Click a range to open its [range overview](#range-overview). Drag a range onto t
 **Ranges** field of a line plot to add it to the plot.
 
 To start a range now, click <Icon.Play /> in the toolbar, enter a name, and press
-**Enter**. On a running range, click <Icon.Stop /> to stop it, or click **Next** to stop
-it and start the next range under the same parent at the same time. The Console suggests
-a name and a color for the next range.
+**Enter**. On a running range, click <Icon.Stop /> to stop it, or right-click a running
+child range and select **Next** to stop it and start the next range under the same
+parent at the same time. The Console suggests a name and a color for the next range.
 
 ### Favorites
 
@@ -148,10 +148,12 @@ const sameRange = await client.ranges.retrieve(myRange.key);
 
 ### Multiple
 
-Pass a list of names or keys, or a filter, to retrieve several ranges. A name or key
-that matches no range is left out of the result. Results match all the filters. A name
-pattern takes the same [operators](/reference/channels/find#by-pattern) as a channel
-name.
+Pass a list of names or keys, or a filter, to retrieve several ranges. A name that
+matches no range is left out of the result, and so is a key in Python. In TypeScript, a
+list in which every entry is a key throws a `NotFoundError` that names each key with no
+range. A list with any entry that is not a valid key reads as a list of names. Results
+match all the filters. A name pattern takes the same
+[operators](/reference/channels/find#by-pattern) as a channel name.
 
 <Client.Tabs exclude={["console"]}>
 

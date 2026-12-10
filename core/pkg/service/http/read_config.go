@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/content"
 )
 
@@ -40,8 +41,18 @@ func (r readResolver) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	name string,
-	cfg *ReadConfig,
+	stored, cfg *ReadConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
+	keep, err := config.Ratchet(
+		stored,
+		cfg,
+		func(c *ReadConfig, keep config.Keep) error {
+			return r.reads.Check(ctx, snap, readsOf(c), nil, nil, keep)
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
 	in := enumeration.NewPendingInterner()
 	ic, ok, err := v5.ResolveReadConfig(
 		ctx, snap, r.channels, name, cfg, in.Intern, v5.NoteLift(r.ins, cfg.Key),
@@ -53,7 +64,7 @@ func (r readResolver) resolve(
 	if ok {
 		icds[ic.Key] = ic
 	}
-	err = r.reads.Check(ctx, snap, readsOf(cfg), icds, in.Pending())
+	err = r.reads.Check(ctx, snap, readsOf(cfg), icds, in.Pending(), keep)
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -79,14 +90,14 @@ func (r readResolver) hash(
 
 // checkReferences checks each enabled endpoint of cfg against its ICD and its channels,
 // read through snap, as resolve does for a config that lifts nothing. It also checks
-// that each message of the endpoint with fields binds one.
+// that each message of the endpoint binds a field.
 func (r readResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
 ) error {
 	reads := readsOf(cfg)
-	if err := r.reads.Check(ctx, snap, reads, nil, nil); err != nil {
+	if err := r.reads.Check(ctx, snap, reads, nil, nil, nil); err != nil {
 		return err
 	}
 	return r.reads.CheckBound(ctx, snap, reads)
@@ -117,6 +128,16 @@ func (r readResolver) detachReferences(
 	)
 }
 
+// endpointName names an endpoint in an error as the task tree of the Console shows it:
+// "endpoint GET /a", or "new GET endpoint" for an empty path, which reads the base URL
+// of the device.
+func endpointName(method, path string) string {
+	if path == "" {
+		return "new " + method + " endpoint"
+	}
+	return "endpoint " + method + " " + path
+}
+
 // readsOf returns the read of each enabled endpoint of cfg that names an ICD.
 func readsOf(cfg *ReadConfig) []read.Read {
 	var reads []read.Read
@@ -124,6 +145,7 @@ func readsOf(cfg *ReadConfig) []read.Read {
 		if !ep.Disabled && ep.ICD != nil {
 			reads = append(reads, read.Read{
 				Path:     []string{"endpoints", strconv.Itoa(i)},
+				Name:     endpointName(string(ep.Method), ep.Path),
 				ICD:      *ep.ICD,
 				Messages: ep.Messages,
 			})

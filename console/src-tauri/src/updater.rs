@@ -24,6 +24,8 @@ pub struct Metadata {
     version: String,
     /// True when the release is older than the running Console.
     downgrade: bool,
+    /// True when the manifest has an ML-DSA signature for the file of the release.
+    ml_dsa_signed: bool,
     raw_json: serde_json::Value,
 }
 
@@ -115,8 +117,8 @@ fn takes(current: &Version, release: &Version, core: &Version, secure: bool) -> 
 /// Checks the manifest at endpoint for a release at the minor of core_version. Only a
 /// newer release qualifies, except that a secure connection also takes a release at an
 /// older minor and sets downgrade. Returns None when the endpoint serves no manifest, or
-/// none for this platform. The plugin's download and install commands take the update by
-/// its rid.
+/// none for this platform. The `updater_download` and `updater_install` commands take the
+/// update by its rid.
 #[tauri::command]
 pub async fn updater_check<R: Runtime>(
     webview: Webview<R>,
@@ -162,6 +164,7 @@ pub async fn updater_check<R: Runtime>(
         current_version: update.current_version.clone(),
         version: update.version.clone(),
         downgrade,
+        ml_dsa_signed: crate::release::ml_dsa_signed(&update),
         raw_json: update.raw_json.clone(),
         rid: webview.resources_table().add(update),
     }))

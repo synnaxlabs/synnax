@@ -31,6 +31,7 @@ import (
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	xtypes "github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -140,6 +141,9 @@ var _ = Describe("Codec", func() {
 				Status:  nil,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(xtypes.Name[v0.Arc]()).To(Equal("Arc"))
+		})
 	})
 })
 

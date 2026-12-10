@@ -14,110 +14,7 @@ from pydantic import ValidationError
 
 import synnax as sy
 from tests.task_targets import TaskTargets
-from x import payload
-from x.strings import random_name
-
-
-@pytest.mark.tcp
-class TestTCPReadTask:
-    """Tests for TCP read task configuration."""
-
-    def test_payload_type(self) -> None:
-        """Should create a task of the TCP read type."""
-        task = sy.tcp.ReadTask(device="server-1", name="Pump read")
-        pld = task.to_payload()
-        assert pld.type == "tcp_read"
-        assert pld.name == "Pump read"
-
-    def test_configure_and_retrieve_read_task(
-        self, client: sy.Synnax, task_targets: TaskTargets
-    ) -> None:
-        """Should store a read config that the task class parses again."""
-        level = sy.icd.UnsignedBinaryField(name="level", start_bit=0, bit_length=8)
-        message = sy.icd.Message(
-            name="Reading", payload=sy.icd.BinaryPayload(fields=[level])
-        )
-        ic = client.icds.create(
-            sy.ICD(name=random_name(), messages=[message], framing=sy.icd.CobsFraming())
-        )
-        task = sy.tcp.ReadTask(
-            name="Read",
-            device="some-server",
-            data_saving_disabled=True,
-            entries=[
-                sy.icd.ReadEntry(
-                    icd=ic.key,
-                    messages=[
-                        sy.icd.ReadMessage(
-                            message=message.key,
-                            bindings=[
-                                sy.icd.ReadBinding(field=level.key, channel=1234)
-                            ],
-                        )
-                    ],
-                    poll=sy.icd.Poll(query=b"\x01", rate=sy.Rate(5)),
-                )
-            ],
-        )
-        task_targets.attach(task.config)
-        client.tasks.configure(task)
-        parsed = sy.tcp.ReadTask(client.tasks.retrieve(key=task.key))
-        assert parsed.config.data_saving_disabled is True
-        assert parsed.config.entries[0].poll == sy.icd.Poll(
-            query=b"\x01", rate=sy.Rate(5)
-        )
-        assert parsed.config.entries == task.config.entries
-
-
-@pytest.mark.tcp
-class TestTCPWriteTask:
-    """Tests for TCP write task configuration."""
-
-    def test_payload_type(self) -> None:
-        """Should create a task of the TCP write type."""
-        task = sy.tcp.WriteTask(name="Write", device="server-1")
-        assert task.to_payload().type == "tcp_write"
-
-    def test_configure_and_retrieve_write_task(
-        self, client: sy.Synnax, task_targets: TaskTargets
-    ) -> None:
-        """Should store a write config that the task class parses again."""
-        valve = sy.icd.UnsignedBinaryField(name="valve", start_bit=0, bit_length=8)
-        unit = sy.icd.UnsignedBinaryField(name="unit", start_bit=8, bit_length=8)
-        message = sy.icd.Message(
-            name="Command", payload=sy.icd.BinaryPayload(fields=[valve, unit])
-        )
-        ic = client.icds.create(
-            sy.ICD(name=random_name(), messages=[message], framing=sy.icd.CobsFraming())
-        )
-        task = sy.tcp.WriteTask(
-            name="Write",
-            device="some-server",
-            targets=[
-                sy.icd.WriteTarget(
-                    icd=ic.key,
-                    message=sy.icd.WriteMessage(
-                        message=message.key,
-                        bindings=[
-                            sy.icd.ChannelWriteBinding(field=valve.key, channel=4321),
-                            sy.icd.ValueWriteBinding(
-                                field=unit.key,
-                                value=sy.icd.UnsignedWriteValue(
-                                    value=payload.Unsigned(1)
-                                ),
-                            ),
-                        ],
-                    ),
-                    period=100 * sy.TimeSpan.MILLISECOND,
-                )
-            ],
-        )
-        task_targets.attach(task.config)
-        client.tasks.configure(task)
-        parsed = sy.tcp.WriteTask(client.tasks.retrieve(key=task.key))
-        assert parsed.config.targets[0].period == 100 * sy.TimeSpan.MILLISECOND
-        assert parsed.config.targets == task.config.targets
-
+from x.testutil import untyped
 
 SERVER = {
     "key": "22222222-2222-4222-8222-222222222222",
@@ -164,3 +61,72 @@ class TestTCPServer:
         """Should name the TCP server type in its resource ID."""
         key = uuid4()
         assert sy.tcp.server.resource_id(key).type == "tcp_server"
+
+
+@pytest.mark.tcp
+class TestTCPTask:
+    """Tests for the TCP server that a TCP read or write task names."""
+
+    @pytest.mark.parametrize("task_type", [sy.tcp.ReadTask, sy.tcp.WriteTask])
+    def test_no_server_by_default(
+        self, task_type: type[sy.tcp.ReadTask | sy.tcp.WriteTask]
+    ) -> None:
+        """Should name no server when the task gets none."""
+        assert task_type(name="Pump").config.device is None
+
+    @pytest.mark.parametrize("task_type", [sy.tcp.ReadTask, sy.tcp.WriteTask])
+    def test_server_in_payload(
+        self, task_type: type[sy.tcp.ReadTask | sy.tcp.WriteTask]
+    ) -> None:
+        """Should put the key of the server in the config of the task payload."""
+        key = uuid4()
+        task = task_type(name="Pump", device=key)
+        assert task.config.device == key
+        assert task.to_payload().config["device"] == str(key)
+
+    @pytest.mark.parametrize("task_type", [sy.tcp.ReadTask, sy.tcp.WriteTask])
+    def test_reject_device_key(
+        self, task_type: type[sy.tcp.ReadTask | sy.tcp.WriteTask]
+    ) -> None:
+        """Should refuse the key of a legacy device in place of a server key."""
+        with pytest.raises(ValidationError):
+            untyped(task_type)(name="Pump", device="legacy-device")
+
+    @pytest.mark.parametrize("task_type", [sy.tcp.ReadTask, sy.tcp.WriteTask])
+    def test_configure_on_server(
+        self,
+        task_type: type[sy.tcp.ReadTask | sy.tcp.WriteTask],
+        client: sy.Synnax,
+        task_targets: TaskTargets,
+    ) -> None:
+        """Should configure a task on a server and put it on the rack of the
+        server."""
+        server = task_targets.tcp_server()
+        task = client.tasks.configure(task_type(name="Pump", device=server))
+        stored = client.tasks.retrieve(key=task.key)
+        assert stored.rack == task_targets.rack
+        assert task_type(stored).config.device == server
+
+    @pytest.mark.parametrize("task_type", [sy.tcp.ReadTask, sy.tcp.WriteTask])
+    def test_attach_keeps_server(
+        self,
+        task_type: type[sy.tcp.ReadTask | sy.tcp.WriteTask],
+        client: sy.Synnax,
+        task_targets: TaskTargets,
+    ) -> None:
+        """Should keep the server of a task when task_targets attaches its config."""
+        server = task_targets.tcp_server()
+        task = task_type(name="Pump", device=server)
+        task_targets.attach(task.config)
+        assert task.config.device == server
+        client.tasks.configure(task)
+        assert task_type(client.tasks.retrieve(key=task.key)).config.device == server
+
+    @pytest.mark.parametrize("task_type", [sy.tcp.ReadTask, sy.tcp.WriteTask])
+    def test_reject_missing_server(
+        self, task_type: type[sy.tcp.ReadTask | sy.tcp.WriteTask], client: sy.Synnax
+    ) -> None:
+        """Should refuse to configure a task on a server that the Core does not
+        hold."""
+        with pytest.raises(sy.ValidationError):
+            client.tasks.configure(task_type(name="Pump", device=uuid4()))

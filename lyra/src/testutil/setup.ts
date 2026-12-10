@@ -14,6 +14,7 @@ import { failOnConsoleOutput } from "@synnaxlabs/x/testutil";
 import { configure } from "@testing-library/react";
 import { afterAll, beforeAll, vi } from "vitest";
 
+import { installInnerText } from "@/testutil/dom";
 import { installDragEvent } from "@/testutil/drag";
 
 configure({ asyncUtilTimeout: 5000 });
@@ -36,6 +37,7 @@ beforeAll(() => {
   HTMLElement.prototype.releasePointerCapture = () => {};
   HTMLElement.prototype.hasPointerCapture = () => false;
   Element.prototype.scrollIntoView = () => {};
+  installInnerText();
   // jsdom has no font set. Fonts never load, so no load event fires.
   Object.defineProperty(document, "fonts", {
     value: new EventTarget(),

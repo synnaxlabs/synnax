@@ -497,6 +497,10 @@ func digitalPorts(next *device.Device, p legacyProperties) error {
 		next.DigitalInput[pn] = in
 	}
 	for k, pair := range p.DigitalOutput.Channels {
+		// No write reaches a line with no command channel.
+		if pair.Command == 0 {
+			continue
+		}
 		pn, ln, err := line(k)
 		if err != nil {
 			return err
@@ -505,11 +509,11 @@ func digitalPorts(next *device.Device, p legacyProperties) error {
 		if !ok {
 			out = device.DigitalOutputChannels{
 				StateIndex: optional(p.DigitalOutput.StateIndex),
-				Lines:      make(map[uint8]device.CommandStatePair),
+				Lines:      make(map[uint8]channel.CommandStatePair),
 			}
 		}
-		out.Lines[ln] = device.CommandStatePair{
-			Command: optional(pair.Command),
+		out.Lines[ln] = channel.CommandStatePair{
+			Command: pair.Command,
 			State:   optional(pair.State),
 		}
 		next.DigitalOutput[pn] = out

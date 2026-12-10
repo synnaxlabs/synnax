@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/compiler"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -141,7 +142,7 @@ start => main`,
     }
 }
 start => main`),
-		Entry("routing table and inline stage keep their braces",
+		Entry("routing table and anonymous stage keep their braces",
 			`sequence s {
     stage a {
         flag -> select{} -> {
@@ -261,7 +262,7 @@ median3(pt_1, pt_2, pt_3) -> tank_pt`)
 			parsed := MustSucceed(text.Parse(text.Text{Raw: got}))
 			ir, diags := text.Analyze(ctx, parsed, root)
 			Expect(diags.Ok()).To(BeTrue(), diags.String())
-			MustSucceed(text.Compile(ctx, ir))
+			MustSucceed(compiler.Compile(ctx, ir))
 		})
 
 	DescribeTable("Should keep a wrapped call apart from the stage item before it",
@@ -269,9 +270,9 @@ median3(pt_1, pt_2, pt_3) -> tank_pt`)
 			got := v4.SwapBrackets(old)
 			Expect(got).To(Equal(want))
 			prog := MustSucceed(parser.Parse(got))
-			stage := prog.TopLevelItem(0).SequenceDeclaration().SequenceItem(0).
+			stage := prog.TopLevelItem(0).SequenceDeclaration().Body().BodyItem(0).
 				StageDeclaration()
-			Expect(stage.StageBody().AllStageItem()).To(HaveLen(2))
+			Expect(stage.Body().AllBodyItem()).To(HaveLen(2))
 		},
 		Entry(
 			"after a declaration",
@@ -401,7 +402,7 @@ func analyzeAndCompile(ctx SpecContext, src string) ir.IR {
 	parsed := MustSucceed(text.Parse(text.Text{Raw: src}))
 	program, diags := text.Analyze(ctx, parsed, root)
 	Expect(diags.Ok()).To(BeTrue(), diags.String())
-	MustSucceed(text.Compile(ctx, program))
+	MustSucceed(compiler.Compile(ctx, program))
 	return program
 }
 

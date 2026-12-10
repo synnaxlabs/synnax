@@ -13,11 +13,12 @@ import sys
 from collections.abc import Callable
 
 from examples.modbus import ModbusGatewaySim, ModbusSerialSim
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 from pymodbus.client import ModbusTcpClient
 
 import synnax as sy
 from framework.utils import hold
+from synnax.modbus.server import Stats
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
     assert_streamed_values,
@@ -35,21 +36,10 @@ DEMOTED = (
 )
 
 
-class Stats(BaseModel):
-    """The request counters of a unit in its device status."""
-
-    requests: int
-    retries: int
-    timeouts: int
-    exceptions: int
-    last_response: int
-    max_response: int
-
-
 class ModbusUnits(SimulatorCase):
     """Reads units 1 and 2 of a gateway at once, then adds a unit that never answers.
     The units share one connection, the Driver demotes the silent unit, the other
-    units keep reading, and each device status counts the requests of its unit."""
+    units keep reading, and each server status counts the requests of its unit."""
 
     sim_classes = [ModbusGatewaySim]
     units_sim: type[ModbusGatewaySim] | type[ModbusSerialSim] = ModbusGatewaySim
@@ -59,14 +49,15 @@ class ModbusUnits(SimulatorCase):
         self.tasks: list[sy.modbus.ReadTask | sy.modbus.WriteTask] = []
         super().setup()
         rack = self.client.racks.retrieve(name=self.options.driver_rack)
-        unit_1 = self.client.devices.retrieve(name=self.units_sim.device_name)
-        unit_2, unit_3 = self.create_test_devices(
+        unit_1 = self.client.modbus.servers.retrieve(name=self.units_sim.device_name)
+        unit_2, unit_3 = self.client.modbus.servers.create(
             [
-                self.units_sim.create_device(self.client, rack.key, unit_id=2),
-                self.units_sim.create_device(self.client, rack.key, unit_id=3),
+                self.units_sim.create_server(self.client, rack.key, unit_id=2),
+                self.units_sim.create_server(self.client, rack.key, unit_id=3),
             ]
         )
-        self.units = {1: unit_1, 2: unit_2, 3: unit_3}
+        self.track_test_modbus_servers([unit_2.key, unit_3.key])
+        self.units = {1: unit_1.key, 2: unit_2.key, 3: unit_3.key}
 
     def teardown(self) -> None:
         try:
@@ -90,7 +81,7 @@ class ModbusUnits(SimulatorCase):
         idx = create_index(self.client, f"{self.prefix}_{unit}_{addresses[0]}_time")
         task = sy.modbus.ReadTask(
             name=f"{self.prefix} {unit}",
-            device=self.units[unit].key,
+            device=self.units[unit],
             sample_rate=10 * sy.Rate.HZ,
             stream_rate=5 * sy.Rate.HZ,
             channels=[
@@ -154,7 +145,7 @@ class ModbusUnits(SimulatorCase):
     def test_stats(self) -> None:
         """Unit 1 answers every request, unit 3 times out, and unit 2 answers a read
         past its registers with an exception."""
-        self.log("Testing: Device statuses count the requests of each unit")
+        self.log("Testing: Server statuses count the requests of each unit")
         answered = self.wait_for_stats(1, lambda s: s.requests > 0)
         assert answered.timeouts == 0 and answered.exceptions == 0, answered
         assert 0 < answered.last_response <= answered.max_response, answered
@@ -170,20 +161,19 @@ class ModbusUnits(SimulatorCase):
         self.wait_for_stats(2, lambda s: s.exceptions > 0)
 
     def wait_for_stats(self, unit: int, done: Callable[[Stats], bool]) -> Stats:
-        """Wait for the device status of a unit to report counters that satisfy
-        ``done``. The Driver reports them each time it scans the device."""
+        """Wait for the server status of a unit to report counters that satisfy
+        ``done``. The Driver reports them each time it scans the server."""
         last: Stats | None = None
 
         def reported() -> Stats | None:
             nonlocal last
-            dev = self.client.devices.retrieve(
-                key=self.units[unit].key, include_status=True
+            server = self.client.modbus.servers.retrieve(
+                self.units[unit], include_status=True
             )
-            details = None if dev.status is None else dev.status.details
-            data = None if details is None else details.data
-            if data is None:
+            details = None if server.status is None else server.status.details
+            stats = None if details is None else details.stats
+            if stats is None:
                 return None
-            stats = Stats.model_validate(data["stats"])
             last = stats
             return stats if done(stats) else None
 
@@ -256,7 +246,7 @@ class ModbusSerialUnits(ModbusUnits):
         )
         write = sy.modbus.WriteTask(
             name=f"{self.prefix} write",
-            device=self.units[2].key,
+            device=self.units[2],
             channels=[
                 sy.modbus.HoldingRegisterWriteChannel(
                     channel=cmd, address=5, data_type=sy.DataType.UINT16
@@ -274,7 +264,7 @@ class ModbusSerialUnits(ModbusUnits):
         )
         read = sy.modbus.ReadTask(
             name=f"{self.prefix} state",
-            device=self.units[2].key,
+            device=self.units[2],
             sample_rate=10 * sy.Rate.HZ,
             stream_rate=5 * sy.Rate.HZ,
             channels=[

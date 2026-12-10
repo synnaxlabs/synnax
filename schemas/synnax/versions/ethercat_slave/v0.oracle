@@ -18,11 +18,16 @@ Key = uuid {
 }
 
 StatusDetails struct {
-    rack  rack.Key {
+    rack      rack.Key {
         @doc value "is the key of the rack the slave belongs to."
     }
-    slave Key      {
+    slave     Key      {
         @doc value "is the key of the slave."
+    }
+    connected bool = false {
+        @doc value """
+            is true when the Driver found the slave on the bus in its last scan.
+        """
     }
 
     @doc value "identifies the slave and rack that a status pertains to."
@@ -77,13 +82,13 @@ OpModeChoice struct {
     }
     sync0_cycle     telem.TimeSpan? {
         @doc value    "replaces the SYNC0 cycle of the mode when present."
-        @validate max 4294967295
-        @validate min 1
+        @validate max 4294967295ns
+        @validate min 1ns
     }
     sync1_cycle     telem.TimeSpan? {
         @doc value    "replaces the SYNC1 cycle of the mode when present."
-        @validate max 4294967295
-        @validate min 1
+        @validate max 4294967295ns
+        @validate min 1ns
     }
 
     @doc value  "is the synchronization mode that the user chose for a slave."
@@ -303,6 +308,195 @@ WriteBinding struct {
     @go marshal
 }
 
+Address struct {
+    index     uint16 {
+        @doc value "is the CoE object dictionary index of the object."
+    }
+    sub_index uint8  {
+        @doc value "is the CoE object dictionary sub-index of the object."
+    }
+
+    @doc value  "is the address of a CoE object of a slave."
+    @go marshal
+}
+
+Condition struct extends Address {
+    values float64[]? {
+        @doc value "holds when the object holds one of these values."
+    }
+    above  float64?   {
+        @doc value "holds when the object holds a value above this one."
+    }
+
+    @doc value  "is a test of the value of a setting."
+    @go marshal
+}
+
+Option struct {
+    value float64 {
+        @doc value "is the value of the option."
+    }
+    name  string  {
+        @doc value "is the name of the option, for display."
+    }
+
+    @doc value  "is a value that a setting takes."
+    @go marshal
+}
+
+Setting struct extends Address {
+    name         string         {
+        @doc value "is the name of the setting, for display."
+    }
+    data_type    telem.DataType {
+        @doc value "is the data type of the object."
+        @ts type   "string"
+    }
+    default      float64        {
+        @doc value "is the value the slave holds by default."
+    }
+    value        float64?       {
+        @doc value "is the value the slave held at the scan."
+    }
+    unit         string = "" {
+        @doc value "is the unit of the value, for display."
+    }
+    options      Option[]?      {
+        @doc value "are the values the setting takes. Absent allows any value."
+    }
+    min          float64?       {
+        @doc value "is the least value of the setting."
+    }
+    max          float64?       {
+        @doc value "is the greatest value of the setting."
+    }
+    visible_when Condition[] = [] {
+        @doc value "shows the setting only when each condition holds."
+    }
+
+    @doc value  "is a CoE object of a slave that the user sets by name."
+    @go marshal
+}
+
+Requirement struct {
+    when    Condition[] {
+        @doc value "are the conditions that make the rule apply."
+    }
+    then    Condition   {
+        @doc value "must hold when each condition in when holds."
+    }
+    message string      {
+        @doc value "tells the user why the rule rejects a value."
+    }
+
+    @doc value  "is a rule that rejects a set of setting values."
+    @go marshal
+}
+
+Calibration struct {
+    data_type        telem.DataType {
+        @doc value "is the data type of the gain and offset."
+        @ts type   "string"
+    }
+    index            uint16         {
+        @doc value "is the CoE object dictionary index of the gain and offset."
+    }
+    gain_sub_index   uint8          {
+        @doc value "is the CoE object dictionary sub-index of the gain."
+    }
+    offset_sub_index uint8          {
+        @doc value "is the CoE object dictionary sub-index of the offset."
+    }
+    divisor          float64        {
+        @doc value "divides the gain."
+    }
+    raw_offset       bool = false {
+        @doc value "is true when the offset adds to raw counts, before the gain."
+    }
+
+    @doc value  """
+        is how the Driver turns the raw counts of an entry into physical values.
+    """
+    @go marshal
+}
+
+CatalogEntry struct extends Address {
+    only_read_by string?      {
+        @doc value "is the one program that reads the entry, if any."
+    }
+    calibration  Calibration? {
+        @doc value "is the calibration of the entry, if any."
+    }
+
+    @doc value  "is an input entry that the catalog of a slave describes."
+    @go marshal
+}
+
+CatalogInput struct {
+    entries  CatalogEntry[] = [] {
+        @doc value "are the entries that read the input, in every PDO layout."
+    }
+    settings Setting[] = [] {
+        @doc value "are the settings of the input."
+    }
+    requires Requirement[] = [] {
+        @doc value "are the rules on the settings of the input."
+    }
+
+    @doc value  "is an input of a slave and its settings."
+    @go marshal
+}
+
+CatalogMode struct extends Address {
+    value                    float64            {
+        @doc value "is the value the slave held at the scan."
+    }
+    unlisted                 bool = false {
+        @doc value "is true when the catalog lists no mode for the value."
+    }
+    shared                   bool = false {
+        @doc value "is true when other software also sets up the slave."
+    }
+    shared_with              string?            {
+        @doc value "is the software that sets up the slave while Synnax reads it."
+    }
+    only_read_by             string?            {
+        @doc value "is the software that sets up the slave and alone reads it."
+    }
+    bus                      uint8?             {
+        @doc value    "is the EtherCAT bus of the slave that Synnax is on."
+        @validate max 2
+        @validate min 1
+    }
+    op_mode                  OpModeChoice?      {
+        @doc value "is the synchronization mode that the mode needs."
+    }
+    unlisted_assign_activate uint16?            {
+        @doc value "is the AssignActivate of a needed mode that op_modes does not list."
+    }
+    switch                   StartupParameter[] = [] {
+        @doc value "are the writes that make the slave standalone. Empty when it is."
+    }
+
+    @doc value  "is the mode of a slave at the scan, as its catalog describes it."
+    @go marshal
+}
+
+Settings struct {
+    device   Setting[] = [] {
+        @doc value "are the settings of the whole slave."
+    }
+    channels CatalogInput[] = [] {
+        @doc value "are the inputs of the slave and their settings."
+    }
+    mode     CatalogMode?   {
+        @doc value "is the mode of the slave, if its catalog describes one."
+    }
+
+    @doc value  "are the settings that the catalog of a slave describes."
+    @go marshal
+}
+
 Slave struct {
     key                Key = create {
         @doc value "uniquely identifies the slave."
@@ -315,8 +509,12 @@ Slave struct {
         @doc value         "is a human-readable name for the slave."
         @validate required
     }
-    serial             uint32 = 0 {
-        @doc value "is the serial number of the slave. 0 when the slave reports none."
+    serial             uint64 = 0 {
+        @doc value    """
+            is the serial number of the slave. 0 when the slave reports none. At most
+            2^53 - 1, so that TypeScript reads it exactly.
+        """
+        @validate max 9007199254740991
     }
     vendor_id          uint32              {
         @doc value "is the EtherCAT vendor ID of the slave."
@@ -341,6 +539,9 @@ Slave struct {
             is when the Driver last switched the slave to Synnax only. Absent when it
             never has.
         """
+    }
+    settings           Settings?           {
+        @doc value "are the settings that the catalog describes, read at the last scan."
     }
     identifier         string = "" {
         @doc value   """

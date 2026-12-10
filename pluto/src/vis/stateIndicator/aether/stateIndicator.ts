@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { destructor } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
@@ -55,7 +55,6 @@ export class StateIndicator
 
   private updateMatchedOption(): void {
     const nextValue = this.internal.source.value().data;
-    if (isNaN(nextValue)) return;
     const matched = this.state.options.find((o) => o.value === nextValue);
     const nextKey = matched?.key ?? null;
     if (nextKey === this.state.key) return;

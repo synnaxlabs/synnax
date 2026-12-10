@@ -24,10 +24,15 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/types"
 	"github.com/vmihailenco/msgpack/v5"
 )
 
 var _ = Describe("Channel", func() {
+	It("Should keep the stored name", func() {
+		Expect(types.Name[v0.Channel]()).To(Equal("Channel"))
+	})
+
 	Describe("IsCalculated", func() {
 		It("Should return true when the channel has an expression", func() {
 			Expect(v0.Channel{Expression: "a + b"}.IsCalculated()).To(BeTrue())

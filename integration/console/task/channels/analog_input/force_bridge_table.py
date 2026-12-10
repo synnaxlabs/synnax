@@ -27,13 +27,9 @@ class ForceBridgeTable(Analog):
         physical_units (str): "Newtons", "Pounds", "KilogramForce", etc.
         electrical_units (str): "mVoltsPerVolt", "VoltsPerVolt"
         custom_scale (str): "none", "linear", "map", "table"
-
-    Base kwargs from Analog:
-        port (int): Physical port number
-        terminal_config (str): "Cfg_Default", "Diff", etc.
-        min_val (float): Minimum value
-        max_val (float): Maximum value
     """
+
+    chan_type = "Force bridge table"
 
     def __init__(
         self,
@@ -50,13 +46,7 @@ class ForceBridgeTable(Analog):
         electrical_units: sy.ni.ElectricalUnits | None = None,
         **kwargs: Unpack[Options],
     ) -> None:
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Force bridge table",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Force units", force_units)
         self._configure_dropdown("Bridge configuration", bridge_configuration)

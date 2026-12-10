@@ -13,6 +13,67 @@ import { patch } from "@/patch";
 
 describe("patch", () => {
   describe("apply", () => {
+    describe("prototype", () => {
+      const actions: patch.Action[] = [
+        { type: "set", set: { path: ["__proto__", "polluted"], value: 1, guards: [] } },
+        { type: "set", set: { path: ["a", "__proto__"], value: {}, guards: [] } },
+        {
+          type: "set",
+          set: { path: ["constructor", "prototype", "polluted"], value: 1, guards: [] },
+        },
+        {
+          type: "set",
+          set: { path: ["a", "constructor", "prototype"], value: 1, guards: [] },
+        },
+        {
+          type: "insert",
+          insert: {
+            path: ["constructor", "prototype", "polluted"],
+            value: "x",
+            guards: [],
+          },
+        },
+        {
+          type: "remove",
+          remove: { path: ["constructor", "prototype"], key: "polluted", guards: [] },
+        },
+        { type: "remove", remove: { path: [], key: "__proto__", guards: [] } },
+        {
+          type: "move",
+          move: {
+            path: ["constructor", "prototype", "polluted"],
+            key: "x",
+            guards: [],
+          },
+        },
+      ];
+
+      actions.forEach((action) => {
+        it(`should not change Object.prototype: ${JSON.stringify(action)}`, () => {
+          const docs = [{ a: {} }, JSON.parse('{"__proto__": {}, "a": {}}')];
+          docs.forEach((doc) => {
+            try {
+              patch.apply(doc, action);
+            } catch {
+              // A rejected action is safe too; only the prototype matters here.
+            }
+            expect(Object.hasOwn(Object.prototype, "polluted")).toBe(false);
+            expect(Object.getPrototypeOf(doc)).toBe(Object.prototype);
+          });
+        });
+      });
+
+      it("should hold constructor and prototype as data", () => {
+        const doc: Record<string, unknown> = {};
+        patch.apply(doc, {
+          type: "set",
+          set: { path: ["constructor", "prototype", "polluted"], value: 1, guards: [] },
+        });
+        expect(doc).toEqual({ constructor: { prototype: { polluted: 1 } } });
+        expect(Object.hasOwn(Object.prototype, "polluted")).toBe(false);
+      });
+    });
+
     it("should return no inverse for an action that does nothing", () => {
       const doc = { channels: [{ key: "a" }] };
       expect(

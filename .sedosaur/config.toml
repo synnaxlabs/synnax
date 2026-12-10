@@ -8,7 +8,7 @@
 # included in the file licenses/APL.txt.
 
 # How Sedosaur reviews pull requests. A review reads this file, `prompt.md`, and the
-# rules from the base branch, so a pull request cannot change its own review.
+# rules from the default branch, so a pull request cannot change its own review.
 
 model = "claude-opus-5-5"
 effort = "high"
@@ -29,12 +29,17 @@ P1 = 4
 P2 = 4
 
 # Documents of the repository that the reviewer applies. A document with `paths` applies
-# only when the pull request changes a file that matches one of its globs. Rules written
-# for the reviewer go in `rules/*.md`, with `description` and `paths` in TOML front
-# matter between `+++` lines.
+# only when the pull request changes a file that matches one of its globs. The prompt
+# holds the text of each document that applies, except one with `on_demand`: the prompt
+# names it with its description, and the reviewer reads it when the code it checks is in
+# its subject. A later review holds the text only of the documents that apply to the
+# changes since the last review, and names the others. Rules written for the reviewer go
+# in `rules/*.md`, with `description` and `paths` in TOML front matter between `+++`
+# lines.
 [[context]]
 path = "CONTRIBUTING.md"
-description = "Review tiers, pull request rules, and the dark-launch lane"
+description = "Review tiers and pull request rules"
+on_demand = true
 
 [[context]]
 path = "AGENTS.md"
@@ -59,6 +64,11 @@ description = "TypeScript rules"
 paths = ["**/*.ts", "**/*.tsx"]
 
 [[context]]
+path = "docs/agents/toolchains/typescript-publishing.md"
+description = "TypeScript package layout and publishing"
+paths = ["**/package.json", "**/vite.config.ts"]
+
+[[context]]
 path = "docs/agents/toolchains/python.md"
 description = "Python rules"
 paths = ["**/*.py"]
@@ -74,13 +84,98 @@ description = "CSS rules"
 paths = ["**/*.css", "**/*.scss"]
 
 [[context]]
-path = "docs/agents/ux.md"
+path = "docs/agents/ux/principles.md"
 description = "How the Console, Lyra, Pluto, and the docs site look and behave"
 paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
-path = "docs/agents/ux-components.md"
-description = "UI rules for each foundation, component, and docs page"
+path = "docs/agents/ux/foundations.md"
+description = "UI rules: foundations"
+paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+
+[[context]]
+path = "docs/agents/ux/buttons.md"
+description = "UI rules: buttons, keycaps, and tags"
+paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+
+[[context]]
+path = "docs/agents/ux/shell.md"
+description = "UI rules: top bar and toolbars"
+paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+
+[[context]]
+path = "docs/agents/ux/forms.md"
+description = "UI rules: modals and forms"
+paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+
+[[context]]
+path = "docs/agents/ux/tasks.md"
+description = "UI rules: tasks and devices"
+paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+
+[[context]]
+path = "docs/agents/ux/shared-items.md"
+description = "UI rules: shared items and pickers"
+paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+
+[[context]]
+path = "docs/agents/ux/symbols.md"
+description = "UI rules: symbols and schematic editing"
+paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+
+[[context]]
+path = "docs/agents/ux/menus.md"
+description = "UI rules: menus and selects"
+paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+
+[[context]]
+path = "docs/agents/ux/lists.md"
+description = "UI rules: lists and record tables"
+paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+
+[[context]]
+path = "docs/agents/ux/explorers.md"
+description = "UI rules: explorers and record pages"
+paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+
+[[context]]
+path = "docs/agents/ux/statuses.md"
+description = "UI rules: status and toasts"
+paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+
+[[context]]
+path = "docs/agents/ux/code-and-logs.md"
+description = "UI rules: code blocks and logs"
+paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+
+[[context]]
+path = "docs/agents/ux/plots.md"
+description = "UI rules: plots"
+paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+
+[[context]]
+path = "docs/agents/ux/interaction.md"
+description = "UI rules: interaction details"
+paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+
+[[context]]
+path = "docs/agents/ux/docs-pages.md"
+description = "UI rules: docs pages"
+paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+
+[[context]]
+path = "docs/agents/ux/confirms.md"
+description = "UI rules: confirms and changes to links"
+paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+
+[[context]]
+path = "docs/agents/ux/words.md"
+description = "UI rules: words in the UI"
+paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+
+[[context]]
+path = "docs/agents/ux/prior-art.md"
+description = "UI rules: prior art"
 paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
@@ -91,7 +186,30 @@ paths = ["client/**"]
 [[context]]
 path = "docs/agents/stored-data.md"
 description = "Stored data and link principles"
+paths = ["core/**", "schemas/**", "console/**"]
+
+[[context]]
+path = "docs/agents/domain-model.md"
+description = "Domain model decisions"
 paths = ["core/**", "schemas/**"]
+
+[[context]]
+path = "docs/agents/status.md"
+description = "Status text"
+paths = [
+    "core/**",
+    "driver/**",
+    "client/**",
+    "console/**",
+    "pluto/**",
+    "arc/**",
+    "site/**",
+]
+
+[[context]]
+path = "docs/agents/AGENTS.md"
+description = "How to add rules to the shared guides"
+paths = ["docs/agents/**"]
 
 [[context]]
 path = "docs/agents/integration-test.md"
@@ -142,6 +260,11 @@ paths = ["oracle/**", "schemas/**"]
 path = "scripts/AGENTS.md"
 description = "Repository scripts"
 paths = ["scripts/**"]
+
+[[context]]
+path = "site/AGENTS.md"
+description = "Docs site and website rules"
+paths = ["site/**"]
 
 # Focused passes that run beside the pass with the rules on the first review of a pull
 # request. They see the pull request and its diff, but not the rules.

@@ -17,6 +17,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//arc/cpp/types",
+        "//x/cpp/errors",
         "//x/cpp/mem",
         "//x/cpp/telem",
     ],
@@ -48,6 +49,21 @@ cc_test(
         "//arc/cpp/runtime/testutil",
         "//arc/cpp/stl/channels",
         "//x/cpp/mem",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "channels_check_test",
+    srcs = ["channels_check_test.cpp"],
+    deps = [
+        "//arc/cpp/ir",
+        "//arc/cpp/runtime/state",
+        "//arc/cpp/runtime/testutil",
+        "//arc/cpp/stl/channels",
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",

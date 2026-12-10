@@ -17,6 +17,7 @@ import { Flux } from "@/flux";
 import { Scope } from "@/lineplot/scope";
 
 const RESOURCE_NAME = "line plot";
+const PLURAL_RESOURCE_NAME = "line plots";
 
 export type RetrieveQuery = lineplot.RetrieveSingleParams;
 
@@ -30,6 +31,22 @@ export const { use, useEnsure, useTombstone, createSelector } = Flux.createRetri
     client.lineplots.watch(query.key).onChange(handler),
   getCached: ({ client, query }) => client.lineplots.watch(query.key).getCached(),
   awaitCreation: true,
+});
+
+export type RetrieveMultipleQuery = {
+  keys: lineplot.Key[];
+};
+
+export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<
+  RetrieveMultipleQuery,
+  lineplot.LinePlot[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  retrieve: async ({ client, query: { keys } }) =>
+    await client.lineplots.retrieve(keys),
+  onChange: ({ client, query: { keys } }, handler) =>
+    client.lineplots.watch(keys).onChange(handler),
+  getCached: ({ client, query: { keys } }) => client.lineplots.watch(keys).getCached(),
 });
 
 export interface KeyParams {

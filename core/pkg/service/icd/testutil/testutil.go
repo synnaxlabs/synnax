@@ -12,6 +12,7 @@ package testutil
 
 import (
 	"context"
+	"strings"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
@@ -19,6 +20,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // ExpectStates checks that the states of f link the enumeration named name, read from
@@ -53,4 +56,13 @@ func ExpectStates(
 
 func valueAndName(e enumeration.Entry, _ int) enumeration.Entry {
 	return enumeration.Entry{Value: e.Value, Name: e.Name}
+}
+
+// KeepAt returns the keep of a check that goes on past each error at a path that starts
+// with prefix, such as "targets.0.".
+func KeepAt(prefix string) func(err error) bool {
+	return func(err error) bool {
+		p, ok := errors.AsType[validate.PathError](err)
+		return ok && strings.HasPrefix(strings.Join(p.Path, ".")+".", prefix)
+	}
 }

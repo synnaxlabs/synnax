@@ -39,9 +39,11 @@ panel for yourself. See [panels and tabs](/reference/visualize/panels).
 2. Click <Icon.Link /> (**Copy link**), or select **Copy link**.
 3. Send the link to your colleague.
 
-A link opens only in the Console app, when your colleague has the same Core added. A
-link to a visualization opens it as a tab in the project that your colleague has open.
-Synnax Desktop does not show **Copy link**, and a web browser cannot open a link.
+A link copied in the Console app opens in the Console app, when your colleague has the
+same Core added. A link copied in a web browser is the address of the Core's Console. It
+opens in a web browser after your colleague logs in to that Core. A link to a
+visualization opens it as a tab in the project that your colleague has open. Synnax
+Desktop does not show **Copy link**.
 
 <Divider.Divider x />
 
@@ -107,7 +109,7 @@ const stream = await client.projects.export(project.key, { encoding: "JSON" });
 await writeFile(file, new Uint8Array(await new Response(stream).arrayBuffer()));
 
 const bundle = new Uint8Array(await readFile(file));
-const copy = await client.projects.import(bundle, { fileName: file });
+const copy = await client.projects.import(bundle, { filename: file });
 ```
 
 `export` returns the project as a stream of bytes. `import` creates a new project from

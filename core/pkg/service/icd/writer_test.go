@@ -199,5 +199,42 @@ var _ = Describe("Writer", func() {
 				Exec(ctx, tx)).To(Succeed())
 			Expect(res).To(HaveExactElements(HaveField("Key", ic.Key)))
 		})
+
+		It("Should find an ICD by a search on the name of one of its messages",
+			func(ctx SpecContext) {
+				ic := icd.ICD{
+					Name:     "Pump",
+					Messages: []icd.Message{binaryMessage("Valve Command")},
+				}
+				Expect(svc.NewWriter(tx).Create(ctx, &ic)).To(Succeed())
+				var res []icd.ICD
+				Expect(svc.NewRetrieve().
+					Search("valve command").
+					Entries(&res).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(res).To(HaveExactElements(HaveField("Key", ic.Key)))
+			},
+		)
+
+		It("Should rank an ICD whose name matches above an ICD whose message name "+
+			"matches", func(ctx SpecContext) {
+			byMessage := icd.ICD{
+				Name:     "Pump",
+				Messages: []icd.Message{binaryMessage("Telemetry")},
+			}
+			byName := icd.ICD{Name: "Telemetry"}
+			w := svc.NewWriter(tx)
+			Expect(w.Create(ctx, &byMessage)).To(Succeed())
+			Expect(w.Create(ctx, &byName)).To(Succeed())
+			var res []icd.ICD
+			Expect(svc.NewRetrieve().
+				Search("telemetry").
+				Entries(&res).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(res).To(HaveExactElements(
+				HaveField("Key", byName.Key),
+				HaveField("Key", byMessage.Key),
+			))
+		})
 	})
 })

@@ -9,6 +9,9 @@
 
 #pragma once
 
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -48,6 +51,17 @@ const std::string CLOCK_TROUBLESHOOTING_URL = "https://docs.synnaxlabs.com/refer
                                               "enterprise/troubleshooting"
                                               "#clock-out-of-sync-with-the-core";
 
+/// @brief returns warning as a health when health is a success, and health otherwise.
+inline Health with_warning(const Health &health, const task::RackWarning &warning) {
+    if (health.variant != ::synnax::status::VARIANT_SUCCESS || warning.empty())
+        return health;
+    return Health{
+        .variant = ::synnax::status::VARIANT_WARNING,
+        .message = warning.message,
+        .description = warning.description,
+    };
+}
+
 /// @brief returns a warning when the clock skew in conn exceeds its threshold, and
 /// health otherwise. A health that is not a success takes precedence.
 inline Health
@@ -70,6 +84,41 @@ with_clock_skew(const Health &health, const synnax::connection::State &conn) {
     };
 }
 
+/// @brief a health that another thread raises and clears. Safe for concurrent use.
+class Alert {
+    mutable std::mutex mu;
+    std::optional<Health> health;
+
+public:
+    /// @brief makes the heartbeat report health.
+    void raise(Health health) {
+        std::lock_guard lock(this->mu);
+        this->health = std::move(health);
+    }
+
+    /// @brief makes the heartbeat report its own health again.
+    void clear() {
+        std::lock_guard lock(this->mu);
+        this->health.reset();
+    }
+
+    /// @returns the raised health, or std::nullopt when none is raised.
+    [[nodiscard]] std::optional<Health> get() const {
+        std::lock_guard lock(this->mu);
+        return this->health;
+    }
+};
+
+/// @brief returns the health that the first raised alert of alerts raised when health
+/// is a success, and health otherwise.
+inline Health
+with_alerts(const Health &health, const std::vector<std::shared_ptr<Alert>> &alerts) {
+    if (health.variant != ::synnax::status::VARIANT_SUCCESS) return health;
+    for (const auto &alert: alerts)
+        if (auto raised = alert->get()) return *raised;
+    return health;
+}
+
 class Source final : public driver::pipeline::Base {
     /// @brief the key of the rack the heartbeat is for.
     const synnax::rack::Key rack_key;
@@ -78,13 +127,15 @@ class Source final : public driver::pipeline::Base {
     x::loop::Timer loop;
     std::shared_ptr<task::Context> ctx;
     const Health health;
+    std::vector<std::shared_ptr<Alert>> alerts;
 
 public:
     Source(
         const synnax::rack::Rack &rack,
         synnax::task::Task task,
         const std::shared_ptr<task::Context> &ctx,
-        Health health
+        Health health,
+        std::vector<std::shared_ptr<Alert>> alerts
     ):
         Base(
             x::breaker::Config{
@@ -100,7 +151,8 @@ public:
         task(std::move(task)),
         loop(x::loop::Timer(EMISSION_RATE)),
         ctx(ctx),
-        health(std::move(health)) {}
+        health(std::move(health)),
+        alerts(std::move(alerts)) {}
 
     /// @brief writes the started status, then starts the heartbeat. The status is in
     /// place when this returns, so a status that the last run left is never kept.
@@ -112,11 +164,14 @@ public:
 
     void run() override {
         bool resend_pending = false;
-        auto last_beat = x::telem::TimeStamp::now();
+        auto last_beat = x::telem::Timestamp::now();
         while (breaker.running()) {
             this->loop.wait(breaker);
             const auto health = with_clock_skew(
-                this->health,
+                with_warning(
+                    with_alerts(this->health, this->alerts),
+                    this->ctx->rack_warning()
+                ),
                 this->ctx->client->connectivity->state()
             );
             synnax::rack::Status status{
@@ -124,7 +179,7 @@ public:
                 .variant = health.variant,
                 .message = health.message,
                 .description = health.description,
-                .time = x::telem::TimeStamp::now(),
+                .time = x::telem::Timestamp::now(),
                 .details = synnax::rack::StatusDetails{.running = true},
                 .owner = synnax::rack::resource_id(this->rack_key),
             };
@@ -137,12 +192,18 @@ public:
             VLOG(1) << "[rack_status] successfully set status for rack "
                     << this->rack_key;
             // A sleep or a slow write leaves a gap without a failed write.
-            const auto now = x::telem::TimeStamp::now();
+            const auto now = x::telem::Timestamp::now();
             if (now - last_beat > LATE_GAP) resend_pending = true;
             last_beat = now;
-            if (!resend_pending && !this->ctx->statuses_stale()) continue;
+            // A re-send also writes the device statuses that changed.
+            if (!resend_pending && !this->ctx->statuses_stale()) {
+                if (const auto flush_err = this->ctx->flush_device_statuses())
+                    LOG(ERROR) << "[rack_status] failed to write device statuses: "
+                               << flush_err;
+                continue;
+            }
             if (const auto resend_err = this->ctx->resend_statuses()) {
-                LOG(ERROR) << "[rack_status] failed to send task statuses again: "
+                LOG(ERROR) << "[rack_status] failed to send statuses again: "
                            << resend_err;
                 continue;
             }
@@ -158,7 +219,7 @@ public:
             .variant = ::synnax::status::VARIANT_ERROR,
             .message = "Failed to report Driver status",
             .description = err.data(),
-            .time = x::telem::TimeStamp::now(),
+            .time = x::telem::Timestamp::now(),
             .details =
                 synnax::task::StatusDetails{
                     .running = false,
@@ -176,7 +237,7 @@ private:
             .name = this->task.name,
             .variant = ::synnax::status::VARIANT_SUCCESS,
             .message = message,
-            .time = x::telem::TimeStamp::now(),
+            .time = x::telem::Timestamp::now(),
             .details =
                 synnax::task::StatusDetails{
                     .running = running,
@@ -197,9 +258,10 @@ public:
         const synnax::rack::Rack &rack,
         const synnax::task::Task &task,
         const std::shared_ptr<task::Context> &ctx,
-        Health health = {}
+        Health health = {},
+        std::vector<std::shared_ptr<Alert>> alerts = {}
     ):
-        pipe(rack, task, ctx, std::move(health)) {
+        pipe(rack, task, ctx, std::move(health), std::move(alerts)) {
         this->pipe.start();
     }
 
@@ -213,7 +275,8 @@ public:
     static std::unique_ptr<task::Task> configure(
         const std::shared_ptr<task::Context> &ctx,
         const synnax::task::Task &task,
-        Health health = {}
+        Health health = {},
+        std::vector<std::shared_ptr<Alert>> alerts = {}
     ) {
         auto rack_key = task.rack;
         auto [rack, rack_err] = ctx->client->racks.retrieve(rack_key);
@@ -228,15 +291,28 @@ public:
             ctx->set_status(stat);
             return nullptr;
         }
-        return std::make_unique<Task>(rack, task, ctx, std::move(health));
+        return std::make_unique<Task>(
+            rack,
+            task,
+            ctx,
+            std::move(health),
+            std::move(alerts)
+        );
     }
 };
 
 struct Factory final : task::Factory {
     /// @brief what the heartbeat of each configured task reports.
     const Health health;
+    /// @brief the healths that the heartbeat reports over a health that is a success,
+    /// the first raised one first.
+    const std::vector<std::shared_ptr<Alert>> alerts;
 
-    explicit Factory(Health health = {}): health(std::move(health)) {}
+    explicit Factory(
+        Health health = {},
+        std::vector<std::shared_ptr<Alert>> alerts = {}
+    ):
+        health(std::move(health)), alerts(std::move(alerts)) {}
 
     std::pair<std::unique_ptr<task::Task>, bool> configure_task(
         const std::shared_ptr<task::Context> &ctx,
@@ -245,7 +321,7 @@ struct Factory final : task::Factory {
         x::breaker::Breaker &cancel
     ) override {
         if (task.type == TASK_TYPE)
-            return {Task::configure(ctx, task, this->health), true};
+            return {Task::configure(ctx, task, this->health, this->alerts), true};
         return {nullptr, false};
     }
 

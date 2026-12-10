@@ -1,0 +1,64 @@
+#!/bin/sh
+
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Host settings that every seat must have. An SSM association runs this script as root
+# on each seat at each apply that changes it and every 30 minutes, so each step must be
+# safe to run again. SSM runs it with sh, so it must be POSIX sh.
+
+set -eu
+
+# Unattended upgrades run needrestart, which restarts each service that uses an upgraded
+# library. A restart of a runner, Docker, or containerd cancels the running job. A seat
+# stops once idle, so the next boot loads the new libraries.
+mkdir -p /etc/needrestart/conf.d
+cat > /etc/needrestart/conf.d/runners.conf << 'EOF'
+$nrconf{override_rc}{qr(^(?:actions\.runner\.|docker\.|containerd\.))} = 0;
+EOF
+
+# Under the bug hunt, the jobs of one day use about 170 GiB of the Go build cache, and
+# Go deletes only entries unused for 5 days, so the cache fills the disk. This keeps
+# the entries used last under a cap, and under a lower cap when less than a fifth of
+# the disk is free. Go refreshes the time of an entry it uses at most once an hour, and
+# a go command can use an entry until it ends, so entries used in the last 5 hours stay:
+# the longest agent job plus the hour.
+go_cache=/home/runner/.cache/go-build
+if [ -d "$go_cache" ]; then
+    cap_gib=80
+    if [ "$(df --output=pcent / | tail -n 1 | tr -dc 0-9)" -gt 80 ]; then
+        cap_gib=40
+    fi
+    find "$go_cache" -ignore_readdir_race -type f -printf '%T@ %s %p\n' \
+        | sort -rn | awk \
+        -v cap=$((cap_gib * 1024 * 1024 * 1024)) -v old=$(($(date +%s) - 5 * 3600)) \
+        '{ total += $2 } total > cap && $1 < old { print $3 }' \
+        | xargs -r rm -f
+fi
+
+# Bazel keeps an output base, about 4 GiB, for each workspace path it builds in, and
+# never deletes one. A worktree an agent made and removed leaves its base behind. A
+# base whose workspace is gone and that no server used for a day is deleted.
+bazel_root=/home/runner/.cache/bazel/_bazel_runner
+for base in "$bazel_root"/*; do
+    marker=$base/DO_NOT_BUILD_HERE
+    if [ ! -f "$marker" ] || [ -d "$(cat "$marker")" ]; then
+        continue
+    fi
+    if [ -z "$(find "$base" -maxdepth 2 -mmin -1440 -print -quit)" ]; then
+        rm -rf "$base"
+    fi
+done
+
+# A runner keeps the logs of each job, about 400 KiB, and never deletes them.
+if [ -d /home/runner/runners ]; then
+    find /home/runner/runners -ignore_readdir_race -path '*/_work' -prune \
+        -o -path '*/_diag/*' -type f -mtime +7 \
+        \( -name 'Worker_*.log' -o -path '*/_diag/pages/*' \) -exec rm -f {} +
+fi

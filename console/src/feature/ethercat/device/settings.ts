@@ -9,79 +9,19 @@
 
 import { ethercat } from "@synnaxlabs/client";
 import { bounds, DataType } from "@synnaxlabs/x";
-import { z } from "zod";
 
-const ADDRESS = { index: z.number(), subIndex: z.number() };
+export type Address = ethercat.slave.Address;
 
-export interface Address {
-  index: number;
-  subIndex: number;
-}
-
-/** Holds when the value of a setting is one of values, or above above. */
-const conditionZ = z.object({
-  ...ADDRESS,
-  values: z.array(z.number()).optional(),
-  above: z.number().optional(),
-});
-interface Condition extends z.infer<typeof conditionZ> {}
-
-const optionZ = z.object({ value: z.number(), name: z.string() });
+type Condition = ethercat.slave.Condition;
 
 /** A CoE object of a slave that a user sets by name. */
-const fieldZ = z.object({
-  ...ADDRESS,
-  name: z.string(),
-  dataType: z.string(),
-  default: z.number(),
-  /** The value that the slave held at the scan. */
-  value: z.number().optional(),
-  unit: z.string().default(""),
-  options: z.array(optionZ).optional(),
-  min: z.number().optional(),
-  max: z.number().optional(),
-  visibleWhen: z.array(conditionZ).default(() => []),
-});
-export interface Field extends z.infer<typeof fieldZ> {}
-
-/** Rejects values that meet every condition in when but not then. */
-const requirementZ = z.object({
-  when: z.array(conditionZ),
-  then: conditionZ,
-  message: z.string(),
-});
-
-/** How the Driver turns the integer samples of an entry into physical values. */
-const calibrationZ = z.object({
-  dataType: z.string(),
-  index: z.number(),
-  gainSubIndex: z.number(),
-  offsetSubIndex: z.number(),
-  divisor: z.number(),
-  rawOffset: z.boolean().default(false),
-});
-
-/** An entry that reads an input. onlyReadBy names the one program that reads it. */
-const entryZ = z.object({
-  ...ADDRESS,
-  onlyReadBy: z.string().optional(),
-  calibration: calibrationZ.optional(),
-});
+export type Field = ethercat.slave.Setting;
 
 /** The fields of one input, and the entries that read it in every PDO layout. */
-const inputZ = z.object({
-  entries: z.array(entryZ),
-  settings: z.array(fieldZ),
-  requires: z.array(requirementZ),
-});
-export interface Input extends z.infer<typeof inputZ> {}
+export type Input = ethercat.slave.CatalogInput;
 
 /** The fields of a slave: those of the whole slave, and those of each input. */
-export const descriptionZ = z.object({
-  device: z.array(fieldZ),
-  channels: z.array(inputZ),
-});
-export interface Description extends z.infer<typeof descriptionZ> {}
+export type Description = ethercat.slave.Settings;
 
 /** A value at an address, as a task or a startup parameter holds it. */
 export interface Value extends Address {

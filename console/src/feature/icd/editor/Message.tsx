@@ -13,50 +13,12 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { ICD as PICD, Panel } from "@synnaxlabs/pluto";
-import { array, type CrudeTimeSpan, deep, type payload, TimeSpan } from "@synnaxlabs/x";
+import { array, deep, type payload } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { useUses } from "@/feature/icd/editor/useUses";
 import { CSS } from "@/platform/css";
 import { ICD } from "@/platform/icd";
-
-const checkCycleTime = (span: TimeSpan): string | null => {
-  if (span.lessThan(TimeSpan.NANOSECOND)) return "Cycle time must be 1ns or more";
-  if (span.greaterThan(TimeSpan.MAX)) return "Cycle time is too long";
-  return null;
-};
-
-interface CycleTimeProps {
-  path: deep.Target<CrudeTimeSpan | undefined>;
-}
-
-/** Edits the cycle time of a message. A number typed alone is in milliseconds. */
-const CycleTime = ({ path }: CycleTimeProps): ReactElement => {
-  const { set, remove, mode } = Form.useContext();
-  const state = Form.useFieldState(path, { optional: true });
-  // The form store clones its values, which strips the TimeSpan class.
-  const value = state?.value == null ? undefined : new TimeSpan(state.value);
-  return (
-    <Input.Item
-      label="Cycle time"
-      padHelpText
-      helpText={state?.status.message}
-      status={state?.status.variant}
-    >
-      <Input.TimeSpan
-        inline
-        unit={TimeSpan.MILLISECOND}
-        precision={TimeSpan.NANOSECOND}
-        value={value == null ? undefined : Number(value.valueOf())}
-        onChange={(ns) => set(path, new TimeSpan(ns))}
-        onClear={() => remove(path)}
-        check={checkCycleTime}
-        placeholder="None"
-        aria-label="Cycle time"
-        preview={mode === "preview"}
-      />
-    </Input.Item>
-  );
-};
 
 export interface MessageProps {
   /** The form path of the message. */
@@ -73,15 +35,21 @@ const FORMAT_NAMES: Record<payload.Format, string> = {
   json: "JSON",
 };
 
-const formatChangeDescription = (count: number): string =>
-  count === 1
-    ? "This removes its field. Tasks that bind it lose that channel."
-    : `This removes its ${count} fields. Tasks that bind them lose those channels.`;
+const USED_DESCRIPTION =
+  "A task that uses the message shows an error until someone changes it.";
+
+const formatChangeDescription = (fields: number, used: boolean): string => {
+  const sentences: string[] = [];
+  if (fields === 1) sentences.push("This removes its field.");
+  else if (fields > 1) sentences.push(`This removes its ${fields} fields.`);
+  if (used) sentences.push(USED_DESCRIPTION);
+  return sentences.join(" ");
+};
 
 /**
  * Edits a message: its format, its cycle time, how frames match it, and its fields. A
  * format switch replaces the payload with an empty one of the new format. When the
- * message has fields, the switch asks first.
+ * message has fields or tasks use the ICD, the switch asks first.
  */
 export const Message = ({ path, autoFocus = false }: MessageProps): ReactElement => {
   const payloadPath = path.payload;
@@ -92,18 +60,20 @@ export const Message = ({ path, autoFocus = false }: MessageProps): ReactElement
   const format = Form.useFieldValue(payloadPath.format);
   const { key } = Panel.useTabResource();
   const confirm = ICD.useConfirm();
+  // Uses that did not load can hold tasks, so the switch asks then too.
+  const used = useUses(key)?.length !== 0;
   const handleFormatChange = async (next: payload.Format): Promise<void> => {
     const current = get<icd.Payload>(payloadPath, { optional: true })?.value;
     if (current == null || current.format === next) return;
     const { fields } = current;
-    if (fields.length > 0) {
+    if (fields.length > 0 || used) {
       const name = get<string>(path.name).value;
       const shown = name.trim() === "" ? "this message" : name;
       const confirmed = await confirm({
         icd: { key, name: get<string>(PICD.formPath.name).value },
         title: "ICD.Change format",
         message: `Change ${shown} to ${FORMAT_NAMES[next]}?`,
-        description: formatChangeDescription(fields.length),
+        description: formatChangeDescription(fields.length, used),
         confirm: { label: "Change format" },
       });
       if (confirmed !== true) return;
@@ -136,7 +106,12 @@ export const Message = ({ path, autoFocus = false }: MessageProps): ReactElement
             </Select.Buttons>
           </Input.Item>
         </Flex.Box>
-        <CycleTime path={path.cycleTime} />
+        <ICD.CycleField
+          path={path.cycleTime}
+          label="Cycle time"
+          placeholder="None"
+          toValue={(span) => span}
+        />
       </Form.Section>
       {format === "binary" && (
         <>

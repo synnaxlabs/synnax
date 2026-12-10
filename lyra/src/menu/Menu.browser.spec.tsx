@@ -13,8 +13,8 @@ import { page, server, userEvent } from "vitest/browser";
 
 import { Menu } from "@/menu";
 import { Select } from "@/select";
+import { Shortcut } from "@/shortcut";
 import { computed, renderThemed, resolve } from "@/styletest";
-import { Triggers } from "@/triggers";
 
 const ITEMS = (
   <Menu.Menu value="copy">
@@ -447,9 +447,9 @@ describe("Menu", () => {
     const rightClick = async (onChoose = vi.fn()) => {
       const onOpen = vi.fn();
       const { getByText } = await renderThemed(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <TargetMenu onOpen={onOpen} onChoose={onChoose} />
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       const target = getByText("Target").element();
       await userEvent.click(target, { button: "right" });
@@ -472,12 +472,12 @@ describe("Menu", () => {
     const rightClickInBox = async (el: TargetMenuProps["el"]) => {
       const onChoose = vi.fn();
       const { getByText, getByLabelText } = await renderThemed(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           {/* Keeps the focus on the box, as a right click on a button does in WebKit. */}
           <div aria-label="Box" tabIndex={-1} onMouseDown={(e) => e.preventDefault()}>
             <TargetMenu onOpen={vi.fn()} onChoose={onChoose} el={el} />
           </div>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       const box = getByLabelText("Box").element() as HTMLElement;
       box.focus();
@@ -526,9 +526,9 @@ describe("Menu", () => {
         const onChoose = vi.fn();
         const onCreate = vi.fn();
         const { getByText } = await renderThemed(
-          <Triggers.Provider>
+          <Shortcut.Provider>
             <SubChooseMenu onChoose={onChoose} onCreate={onCreate} />
-          </Triggers.Provider>,
+          </Shortcut.Provider>,
         );
         const target = getByText("Target").element();
         await userEvent.click(target, { button: "right" });

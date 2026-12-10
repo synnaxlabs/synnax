@@ -85,6 +85,12 @@ type Host struct{}
 // NewHost constructs a stable Host.
 func NewHost() *Host { return &Host{} }
 
+// ModuleName implements the node module lookup.
+func (*Host) ModuleName() string { return name }
+
+// BareNames returns the deprecated bare names that the Host still creates nodes for.
+func (*Host) BareNames() []string { return []string{bareSymbolName} }
+
 func (h *Host) Create(cfg node.Config) (node.Node, error) {
 	if cfg.Node.Type != bareSymbolName && cfg.Node.Type != qualifiedMemberName {
 		return nil, query.ErrNotFound

@@ -69,7 +69,7 @@ class ConsoleCase(TestCase):
     def setup(self) -> None:
         self._launch_browser()
         self._goto_console()
-        self._login()
+        self._log_in()
         self._bootstrap_project()
 
     def _launch_browser(self) -> None:
@@ -78,7 +78,6 @@ class ConsoleCase(TestCase):
         default_timeout = param(self.params, "default_timeout", 15000)  # 15s
         default_nav_timeout = param(self.params, "default_nav_timeout", 15000)  # 15s
 
-        # Open page
         self.log(f"Opening browser in {'headed' if headed else 'headless'} mode")
         self.playwright = sync_playwright().start()
         browser_engine = self.determine_browser(self.playwright)
@@ -109,7 +108,6 @@ class ConsoleCase(TestCase):
 
         self.page = self.context.new_page()
 
-        # Set timeouts
         self.page.set_default_timeout(default_timeout)  # 1s
         self.page.set_default_navigation_timeout(default_nav_timeout)  # 1s
 
@@ -135,7 +133,7 @@ class ConsoleCase(TestCase):
             page=self.page, client=self.client, results_dir=self.results_dir
         )
 
-    def _login(self) -> None:
+    def _log_in(self) -> None:
         username = self.synnax_connection.username
         password = self.synnax_connection.password
 
@@ -171,7 +169,6 @@ class ConsoleCase(TestCase):
         # does not render until one exists.
         self.console.layout.create_panel()
 
-        # Prevent state pollution
         self.console.close_all_tabs()
         self.console.notifications.close_connection()
 

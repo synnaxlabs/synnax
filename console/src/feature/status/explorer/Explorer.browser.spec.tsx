@@ -41,21 +41,26 @@ const TAB = { variant: "view", type: Status.Explorer.TAB_TYPE } as const;
 
 const { Content: Explorer } = Status.Explorer.TAB;
 
+const renderSearchedStatus = async (): Promise<status.Status> => {
+  const s = await client.statuses.set(
+    status.create({ name: uniqueName("status"), variant: "info", message: "m" }),
+  );
+  const { wrapper } = await createTabWrapper({ client, tab: TAB });
+  await renderLazy(
+    <>
+      <Explorer />
+      <Modals.Stack />
+    </>,
+    { wrapper },
+  );
+  const search = await screen.findByPlaceholderText("Search statuses...");
+  fireEvent.change(search, { target: { value: s.name } });
+  return s;
+};
+
 describe("status explorer", () => {
   it("should list statuses matching a search", async () => {
-    const s = await client.statuses.set(
-      status.create({ name: uniqueName("status"), variant: "info", message: "m" }),
-    );
-    const { wrapper } = await createTabWrapper({ client, tab: TAB });
-    await renderLazy(
-      <>
-        <Explorer />
-        <Modals.Stack />
-      </>,
-      { wrapper },
-    );
-    const search = await screen.findByPlaceholderText("Search statuses...");
-    fireEvent.change(search, { target: { value: s.name } });
+    const s = await renderSearchedStatus();
     expect(await screen.findByText(s.name)).toBeTruthy();
   });
 
@@ -81,19 +86,7 @@ describe("status explorer", () => {
   });
 
   it("should rename a status in place from the context menu", async () => {
-    const s = await client.statuses.set(
-      status.create({ name: uniqueName("status"), variant: "info", message: "m" }),
-    );
-    const { wrapper } = await createTabWrapper({ client, tab: TAB });
-    await renderLazy(
-      <>
-        <Explorer />
-        <Modals.Stack />
-      </>,
-      { wrapper },
-    );
-    const search = await screen.findByPlaceholderText("Search statuses...");
-    fireEvent.change(search, { target: { value: s.name } });
+    const s = await renderSearchedStatus();
     fireEvent.contextMenu(await screen.findByText(s.name));
     fireEvent.click(await screen.findByText("Rename"));
     const editor = await awaitTextEditing(List.itemNameID(s.key));

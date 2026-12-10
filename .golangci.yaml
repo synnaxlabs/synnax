@@ -191,8 +191,7 @@ linters:
       os-setenv: true
       os-temp-dir: true
     staticcheck:
-      # ST1000 (package comments) waits for its findings to be fixed.
-      checks: ["all", "-ST1000"]
+      checks: ["all"]
       dot-import-whitelist:
         - github.com/onsi/ginkgo/v2
         - github.com/onsi/gomega
@@ -247,8 +246,8 @@ linters:
       fprint:
         type: "module"
         description: >
-          Forbids dropping the error of fmt.Fprint, fmt.Fprintf, and fmt.Fprintln, except
-          on a *strings.Builder or a *bytes.Buffer.
+          Forbids dropping the error of fmt.Fprint, fmt.Fprintf, and fmt.Fprintln,
+          except on a *strings.Builder or a *bytes.Buffer.
   exclusions:
     rules:
       # golangci-lint loads a module plugin only through register.Plugin in init().

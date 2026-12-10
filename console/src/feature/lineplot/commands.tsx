@@ -8,17 +8,46 @@
 // included in the file licenses/APL.txt.
 
 import { lineplot } from "@synnaxlabs/client";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, LinePlot } from "@synnaxlabs/pluto";
 
+import { Hold } from "@/feature/lineplot/hold";
 import { Command } from "@/platform/command";
 import { LinePlot as PlatformLinePlot } from "@/platform/lineplot";
 
 const CreateCommand = Command.create({
-  key: "create_line_plot",
+  key: "lineplot_create",
   name: "Create line plot",
   icon: <LinePlot.CreateIcon />,
   useOnSelect: PlatformLinePlot.useCreate,
   useVisible: () => Access.useCreateGranted(lineplot.TYPE_RESOURCE_ID),
 });
 
-export const COMMANDS = [CreateCommand];
+// A plot provides each of these while it applies, so the palette lists it only then.
+const HoldCommand = Command.create({
+  key: Hold.COMMAND,
+  name: "Pause or resume live plotting",
+  icon: <Icon.Pause />,
+  keys: ["H"],
+});
+
+const FirstPointCommand = Command.create({
+  key: LinePlot.Measure.FIRST_POINT_COMMAND,
+  name: "Select first measure point",
+  icon: <Icon.Rule />,
+  keys: ["1"],
+});
+
+const SecondPointCommand = Command.create({
+  key: LinePlot.Measure.SECOND_POINT_COMMAND,
+  name: "Select second measure point",
+  icon: <Icon.Rule />,
+  keys: ["2"],
+});
+
+export const COMMANDS = [
+  CreateCommand,
+  HoldCommand,
+  FirstPointCommand,
+  SecondPointCommand,
+];

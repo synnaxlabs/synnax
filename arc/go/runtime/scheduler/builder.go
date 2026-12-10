@@ -280,12 +280,14 @@ func (b *builder) buildScopeState(sc *ir.Scope) *scope {
 		if !sc.IsZero() {
 			panic("scope " + sc.Key + " has no mode")
 		}
+	default:
+		panic("unknown scope mode " + sc.Mode.String())
 	}
 	state.memberByKey = make(map[string]int, len(state.members))
 	for i, m := range state.members {
 		state.memberByKey[m.key] = i
 	}
-	// Register each activation of a gated scope (an entry point or an inline
+	// Register each activation of a gated scope (an entry point or an anonymous
 	// body's trigger) on the source node's per-output table, so markChanged
 	// needs zero scheduler-wide lookups.
 	if sc.Liveness == ir.LivenessGated {

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { destructor } from "@synnaxlabs/x";
+import { array, destructor } from "@synnaxlabs/x";
 
 export interface OptimisticParams<R> {
   /**
@@ -39,4 +39,36 @@ export const optimistic = async <R>({
     await onOptimistic?.();
     return await commit();
   });
+};
+
+export interface OptimisticDeleteParams<K, R> {
+  /** The table that holds the records to delete. */
+  table: { delete: (keys: K[]) => destructor.Destructor };
+  /** The keys of the records to delete. */
+  keys: K | K[];
+  /** Notified after the records leave the table and before commit runs. */
+  onOptimistic?: () => Promise<void> | void;
+  /** The network send, with the keys as a list. */
+  commit: (keys: K[]) => Promise<R>;
+}
+
+/**
+ * Runs an optimistic delete. The records leave the table before commit runs, and again
+ * after it succeeds. When commit or `onOptimistic` fails the records come back and the
+ * error rethrows.
+ */
+export const optimisticDelete = async <K, R>({
+  table,
+  keys,
+  onOptimistic,
+  commit,
+}: OptimisticDeleteParams<K, R>): Promise<R> => {
+  const keysArr = array.toArray(keys);
+  const res = await optimistic({
+    rollbacks: [table.delete(keysArr)],
+    onOptimistic,
+    commit: async () => await commit(keysArr),
+  });
+  table.delete(keysArr);
+  return res;
 };

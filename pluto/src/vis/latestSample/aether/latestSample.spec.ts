@@ -19,12 +19,12 @@ const START = TimeStamp.seconds(1000);
 // Null stands for a source that has reported no sample time.
 const setup = (initial: TimeStamp | null = START) => {
   const source = telemTest.source<number>(1);
-  source.time = initial ?? undefined;
+  source.end = initial ?? undefined;
   const h = renderAether(latestSample.LatestSample, {
     state: { source: telemTest.numberSourceSpec(source) },
   });
   const arrive = (at: TimeStamp | null): void => {
-    source.time = at ?? undefined;
+    source.end = at ?? undefined;
     source.setValue(source.value().data + 1);
   };
   return { h, source, arrive };

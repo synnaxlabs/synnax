@@ -1,0 +1,155 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+
+#include "gtest/gtest.h"
+
+#include "client/cpp/bus/types.gen.h"
+#include "client/cpp/channel/types.gen.h"
+#include "client/cpp/icd/types.gen.h"
+#include "client/cpp/synnax.h"
+#include "client/cpp/task/types.gen.h"
+#include "x/cpp/breaker/breaker.h"
+#include "x/cpp/telem/data_type.h"
+#include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
+
+#include "driver/task/task.h"
+
+namespace driver::bus::testutil {
+/// @returns a channel of dt with key that index indexes. The channel is virtual when
+/// it has no index and is not one.
+inline synnax::channel::Channel channel(
+    const synnax::channel::Key key,
+    const x::telem::DataType &dt,
+    const synnax::channel::Key index
+) {
+    synnax::channel::Channel ch;
+    ch.key = key;
+    ch.data_type = dt;
+    ch.index = index;
+    ch.is_index = dt == x::telem::TIMESTAMP_T;
+    ch.is_virtual = index == 0 && !ch.is_index;
+    return ch;
+}
+
+/// @returns a text field named name with a new key, at position in its line.
+inline synnax::icd::DelimitedTextField
+text_field(const std::string &name, const std::uint32_t position = 0) {
+    synnax::icd::DelimitedTextField v;
+    v.key = x::uuid::create();
+    v.name = name;
+    v.position = position;
+    return v;
+}
+
+/// @brief Text names the parts of an ICD with one text message.
+struct Text {
+    /// @brief the name of the ICD.
+    std::string icd = "sensor";
+    /// @brief the name of the message.
+    std::string message = "reading";
+    /// @brief the text before the fields of each line.
+    std::string prefix;
+    /// @brief the framing of the ICD.
+    std::optional<synnax::icd::Framing> framing = synnax::icd::DelimitedFraming{};
+};
+
+/// @returns an ICD with a new key and one text message, whose only field is v.
+inline synnax::icd::ICD
+text_icd(const synnax::icd::DelimitedTextField &v, const Text &text = {}) {
+    synnax::icd::Message m;
+    m.key = x::uuid::create();
+    m.name = text.message;
+    m.payload = synnax::icd::TextPayload{.prefix = text.prefix, .fields = {v}};
+    synnax::icd::ICD ic;
+    ic.key = x::uuid::create();
+    ic.name = text.icd;
+    ic.framing = text.framing;
+    ic.messages = {m};
+    return ic;
+}
+
+/// @returns an entry that reads the field v of the message of ic into the channel
+/// with key.
+inline synnax::bus::ReadEntry read_entry(
+    const synnax::icd::ICD &ic,
+    const synnax::icd::DelimitedTextField &v,
+    const synnax::channel::Key key
+) {
+    return {
+        .icd = ic.key,
+        .messages = {{
+            .message = ic.messages[0].key,
+            .bindings = {{.field = v.key, .channel = key}},
+        }},
+    };
+}
+
+/// @returns a target that writes the channel with key to the field v of the message
+/// of ic.
+inline synnax::bus::WriteTarget write_target(
+    const synnax::icd::ICD &ic,
+    const synnax::icd::DelimitedTextField &v,
+    const synnax::channel::Key key
+) {
+    synnax::icd::ChannelWriteBinding b;
+    b.field = v.key;
+    b.channel = key;
+    return {.icd = ic.key, .message = {.message = ic.messages[0].key, .bindings = {b}}};
+}
+
+/// @returns an entry that reads lines of one text field into the channel with key,
+/// on an ICD with framing that it creates in the Core of client.
+inline synnax::bus::ReadEntry create_lines(
+    const synnax::Synnax &client,
+    const synnax::channel::Key key,
+    std::optional<synnax::icd::Framing> framing = synnax::icd::DelimitedFraming{}
+) {
+    const auto v = text_field("v");
+    auto ic = text_icd(v, {.framing = std::move(framing)});
+    EXPECT_NIL(client.icds.create(ic));
+    return read_entry(ic, v, key);
+}
+
+/// @returns a target that sends lines such as "SET,12.5" of the channel with key, on
+/// an ICD that it creates in the Core of client.
+inline synnax::bus::WriteTarget
+create_setpoints(const synnax::Synnax &client, const synnax::channel::Key key) {
+    const auto v = text_field("setpoint", 1);
+    auto ic = text_icd(
+        v,
+        {.icd = "controller", .message = "setpoint", .prefix = "SET"}
+    );
+    EXPECT_NIL(client.icds.create(ic));
+    return write_target(ic, v, key);
+}
+
+/// @returns the task that factory configures from t for the command with cmd_key, or
+/// nullptr when the configure fails.
+inline std::unique_ptr<task::Task> configure(
+    task::Factory &factory,
+    const std::shared_ptr<task::Context> &ctx,
+    x::breaker::Breaker &cancel,
+    const synnax::task::Task &t,
+    const std::string &cmd_key = "start-cmd"
+) {
+    cancel.start();
+    auto [tsk, handled] = factory.configure_task(ctx, t, cmd_key, cancel);
+    cancel.stop();
+    EXPECT_TRUE(handled);
+    return std::move(tsk);
+}
+}

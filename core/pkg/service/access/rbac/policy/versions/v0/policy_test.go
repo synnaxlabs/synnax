@@ -15,9 +15,14 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions/v0"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Policy", func() {
+	It("Should keep the stored name", func() {
+		Expect(types.Name[v0.Policy]()).To(Equal("Policy"))
+	})
+
 	Describe("GorpKey", func() {
 		It("Should return the policy's key", func() {
 			k := uuid.New()

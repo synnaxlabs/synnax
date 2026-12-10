@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -47,6 +48,9 @@ var _ = Describe("Codec", func() {
 				Disabled: false,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.ScanConfig]()).To(Equal("sift_scan_config"))
+		})
 	})
 	Describe("StreamConfig", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -84,6 +88,9 @@ var _ = Describe("Codec", func() {
 				Labels:    []uuid.UUID{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.StreamConfig]()).To(Equal("sift_stream_config"))
+		})
 	})
 })
 

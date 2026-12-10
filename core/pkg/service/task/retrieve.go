@@ -23,14 +23,14 @@ import (
 	"github.com/synnaxlabs/x/query"
 )
 
-// Retrieve is used to retrieve Task records from the database using a
-// builder pattern for constructing queries.
+// Retrieve is a query builder that retrieves Tasks from the database.
 type Retrieve struct {
 	gorp      gorp.Retrieve[Key, Task]
 	indexes   indexes
 	configs   config.Registry
 	matchArcs func(arcs ...uuid.UUID) Filter
 	icdUses   func(context.Context, gorp.Snapshot, uuid.UUID) ([]resource.ID, error)
+	holders   *config.Holders
 	entry     *Task
 	entries   *[]Task
 }
@@ -101,7 +101,7 @@ func MatchArcs(arcs ...uuid.UUID) Filter {
 func MatchICDs(icds ...uuid.UUID) Filter {
 	return func(r Retrieve) gorp.Filter[Key, Task] {
 		return gorp.MatchKeysFunc[Key, Task](func(ctx gorp.Context) ([]Key, error) {
-			if r.icdUses == nil {
+			if r.icdUses == nil || r.holders == nil {
 				return nil, errors.New("this task service cannot filter tasks by ICD")
 			}
 			var tasks []resource.ID
@@ -111,7 +111,7 @@ func MatchICDs(icds ...uuid.UUID) Filter {
 					return nil, err
 				}
 				for _, id := range uses {
-					if t, ok := config.TaskOf(
+					if t, ok := r.holders.TaskOf(
 						gorp.Target{Table: string(id.Type), Key: id.Key},
 					); ok {
 						tasks = append(tasks, t)
@@ -176,8 +176,8 @@ func (r Retrieve) Entries(es *[]Task) Retrieve {
 // Limit sets the maximum number of tasks to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

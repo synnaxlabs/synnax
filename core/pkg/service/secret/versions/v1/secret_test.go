@@ -30,7 +30,7 @@ var _ = Describe("Secret", func() {
 			Variant: v1.StoredSecret{Base: v1.Base{Key: key, Name: "Password"}},
 		}
 		file = v1.Secret{
-			Variant: v1.FileSecret{Base: v1.Base{Key: key, Name: "Key"}, FileName: "k"},
+			Variant: v1.FileSecret{Base: v1.Base{Key: key, Name: "Key"}, Filename: "k"},
 		}
 	})
 

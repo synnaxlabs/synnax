@@ -9,18 +9,26 @@
 
 import { type Mock, vi } from "vitest";
 
+// Reads each item and keeps nothing, as a granted clipboard does. A read handles the
+// rejection of an item that its writer cancels.
+const write = async (items: ClipboardItem[]): Promise<void> => {
+  await Promise.allSettled(
+    items.flatMap((item) => item.types.map(async (type) => await item.getType(type))),
+  );
+};
+
 /**
  * Installs a spy in place of navigator.clipboard.writeText (an unmockable browser seam
  * with no injection point) and returns it. By default the spy resolves; pass an
- * implementation to simulate a rejection. Call from a beforeEach so each test gets a
- * fresh spy.
+ * implementation to simulate a rejection. navigator.clipboard.write reads each item and
+ * keeps nothing. Call from a beforeEach so each test gets a fresh spy.
  */
 export const stubClipboardWriteText = (
   impl: (text: string) => Promise<void> = async () => {},
 ): Mock => {
   const writeText = vi.fn(impl);
   Object.defineProperty(navigator, "clipboard", {
-    value: { writeText },
+    value: { write, writeText },
     configurable: true,
   });
   return writeText;

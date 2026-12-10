@@ -8,7 +8,7 @@ To get started contributing to Server, read the development environment setup gu
 ## Starting a development server
 
 The easiest way to develop with synnax is to start an insecure, memory-backed server.
-Run the following command in the `synnax` direction of the repository:
+Run the following command in the `core` directory of the repository:
 
 ```bash
 go run main.go start --listen localhost:9090 --verbose --insecure --mem
@@ -22,7 +22,7 @@ go run main.go start -vmi
 
 ## Running the test suite
 
-To run the test suite, run the following command from the `synnax` directory of the
+To run the test suite, run the following command from the `core` directory of the
 repository:
 
 ```bash

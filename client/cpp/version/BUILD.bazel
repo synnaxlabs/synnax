@@ -7,13 +7,24 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
 # The Driver ships the client, so the client carries the SYNNAX_DRIVER_VERSION define.
+# Only the generated source holds it, so a new version recompiles one file and relinks.
 genrule(
-    name = "version",
-    outs = ["version.h"],
+    name = "source",
+    outs = ["version.cpp"],
     cmd = """
-        echo '#pragma once' > $@ &&
-        echo '#define SYNNAX_CLIENT_VERSION \"$(SYNNAX_DRIVER_VERSION)\"' >> $@
+        echo '#include "client/cpp/version/version.h"' > $@ &&
+        echo 'const char *synnax::version::get() {' >> $@ &&
+        echo '    return "$(SYNNAX_DRIVER_VERSION)";' >> $@ &&
+        echo '}' >> $@
     """,
+)
+
+cc_library(
+    name = "version",
+    srcs = [":source"],
+    hdrs = ["version.h"],
     visibility = ["//visibility:public"],
 )

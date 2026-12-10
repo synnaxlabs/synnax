@@ -16,16 +16,18 @@ import (
 
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
-// NameErrors returns err with each cesium.ChannelError in it naming its channel by
-// record as `channel "<name>"`. A channel with no record, or for which visible returns
-// false, keeps its key. A nil visible names every channel with a record. The returned
-// error wraps err, so it matches what err matches under errors.Is and errors.As.
+// NameErrors returns err with each channel error in it, from Cesium or from the
+// distribution layer, naming its channel by record as `channel "<name>"`. A channel
+// with no record, or for which visible returns false, keeps its key. A nil visible
+// names every channel with a record. The returned error wraps err, so it matches what
+// err matches under errors.Is and errors.As.
 func (s *Service) NameErrors(
 	ctx context.Context,
 	err error,
@@ -57,7 +59,7 @@ func (s *Service) NameErrors(
 	return newNamed(err, labels)
 }
 
-// addErrorKeys adds the key of each cesium.ChannelError in err to keys.
+// addErrorKeys adds the key of each channel error in err to keys.
 func addErrorKeys(keys set.Set[Key], err error) {
 	if multi, ok := err.(interface{ Unwrap() []error }); ok {
 		for _, member := range multi.Unwrap() {
@@ -65,19 +67,46 @@ func addErrorKeys(keys set.Set[Key], err error) {
 		}
 		return
 	}
-	if ce, ok := errors.AsType[cesium.ChannelError](err); ok {
-		keys.Add(Key(ce.Key))
+	if ce, ok := findChannelError(err); ok {
+		keys.Add(ce.key)
 	}
 	if wrapper, ok := err.(interface{ Unwrap() error }); ok {
 		addErrorKeys(keys, wrapper.Unwrap())
 	}
 }
 
+// HasError reports whether err holds a channel error, from Cesium or from the
+// distribution layer: an error that NameErrors can name.
+func HasError(err error) bool {
+	_, ok := findChannelError(err)
+	return ok
+}
+
+// channelError is a channel error from Cesium or from the distribution layer.
+type channelError struct {
+	key   Key
+	cause error
+	msg   string
+}
+
+// findChannelError returns the first channel error in err, the distribution layer's
+// before Cesium's, since a distribution error can hold a Cesium one and Cesium never
+// holds a distribution one.
+func findChannelError(err error) (channelError, bool) {
+	if de, ok := errors.AsType[distchannel.Error](err); ok {
+		return channelError{key: de.Key, cause: de.Err, msg: de.Error()}, true
+	}
+	if ce, ok := errors.AsType[cesium.ChannelError](err); ok {
+		return channelError{key: Key(ce.Key), cause: ce.Err, msg: ce.Error()}, true
+	}
+	return channelError{}, false
+}
+
 // render returns the message of err without ref, as errors.MessageWithout does, with
-// each cesium.ChannelError whose key labels holds reading that label in place of its
-// key. A nil ref removes nothing.
+// each channel error whose key labels holds reading that label in place of its key. A
+// nil ref removes nothing.
 func render(err, ref error, labels map[Key]string) string {
-	ce, ok := errors.AsType[cesium.ChannelError](err)
+	ce, ok := findChannelError(err)
 	if !ok {
 		return errors.MessageWithout(err, ref)
 	}
@@ -93,8 +122,8 @@ func render(err, ref error, labels map[Key]string) string {
 	msg := err.Error()
 	// An error with the message of the first channel error in it adds no text to that
 	// channel error, so it reads as that channel error.
-	if l, ok := labels[Key(ce.Key)]; ok && msg == ce.Error() {
-		if causeMsg := render(ce.Err, ref, labels); causeMsg != "" {
+	if l, ok := labels[ce.key]; ok && msg == ce.msg {
+		if causeMsg := render(ce.cause, ref, labels); causeMsg != "" {
 			return l + ": " + causeMsg
 		}
 		return l

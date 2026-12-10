@@ -29,7 +29,7 @@ describe("define", () => {
 
     const instance2 = getInstance();
     expect(constructorCallCount).toBe(1);
-    expect(instance2).toBe(instance1); // Same instance reference
+    expect(instance2).toBe(instance1);
   });
 
   it("should maintain separate singletons for different keys", () => {
@@ -64,7 +64,7 @@ describe("define", () => {
     // Second definition with the same key but different factory
     const createInstance2 = () => {
       constructorCallCount++;
-      return { id: 999 }; // Different value
+      return { id: 999 };
     };
 
     const getInstance2 = singleton.define(key, createInstance2);

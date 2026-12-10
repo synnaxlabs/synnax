@@ -235,14 +235,13 @@ const compactStart = (start: TimeStamp, now: TimeStamp): string => {
   });
 };
 
-// Whether the start column of a time cell shows.
 const startShown = (when: HTMLElement): boolean => {
   const start = when.querySelector(`.${CSS.BE("range-item", "start")}`);
   return start != null && getComputedStyle(start).display !== "none";
 };
 
 /** The start of a range and how long it ran, or how long it has run so far. */
-const When = ({ range }: { range: ranger.Range }): ReactElement => {
+export const When = ({ range }: { range: ranger.Range }): ReactElement => {
   const now = Ranger.useClock(range.timeRange);
   const { start, end } = range.timeRange.makeValid();
   const stage = Ranger.getStage(range.timeRange, now);

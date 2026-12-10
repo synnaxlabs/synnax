@@ -75,6 +75,16 @@ message Channel {
   string expression = 10;
   // group is the group the channel sits in, if any.
   optional string group = 11;
+  // description is free text that says what the channel holds.
+  string description = 12;
+}
+
+// CommandStatePair is the pair of channels that writes to one port.
+message CommandStatePair {
+  // command is the channel that commands the port.
+  uint32 command = 1;
+  // state is the channel that holds the state of the port.
+  optional uint32 state = 2;
 }
 message WhereList {
   repeated Where values = 1;
@@ -149,8 +159,8 @@ message Where {
   optional TelemDataTypeSet data_type = 7;
   // is_index selects by is_index.
   optional .x.filter.pb.Bool is_index = 8;
-  // built_in matches the built-in channels, or every other channel when false.
-  optional .x.filter.pb.Bool built_in = 9;
+  // builtin matches the built-in channels, or every other channel when false.
+  optional .x.filter.pb.Bool builtin = 9;
   // virtual matches virtual channels that are not calculated, or every other channel
   // when false.
   optional bool virtual = 10;

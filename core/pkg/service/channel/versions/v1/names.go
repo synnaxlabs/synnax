@@ -60,7 +60,7 @@ func migrateNameRule(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) 
 		if base == "" {
 			base = "channel_" + c.Key().String()
 		}
-		name := freeName(base, taken.Contains)
+		name := FreeName(base, taken.Contains)
 		taken.Add(name)
 		if err := StageRename(
 			ctx,

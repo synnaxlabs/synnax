@@ -26,11 +26,11 @@ func (d *disk) misdirect(p []byte, n *node, at place, nth uint64, off int64) boo
 	files := d.files(d.root, nil)
 	others := int64(-1)
 	for _, f := range files {
-		others += blockCount(f)
+		others += int64(len(f.data.blocks))
 	}
 	source := int64(d.draw(drawMisdirectSource, file, block, nth) * float64(others))
 	for _, f := range files {
-		count := blockCount(f)
+		count := int64(len(f.data.blocks))
 		if f == n && source >= at.block {
 			source++
 		}
@@ -39,16 +39,10 @@ func (d *disk) misdirect(p []byte, n *node, at place, nth uint64, off int64) boo
 			continue
 		}
 		clear(p)
-		if start := (source-at.block)*blockSize + off; start < int64(len(f.data)) {
-			copy(p, f.data[start:])
-		}
+		f.data.readAt(p, (source-at.block)*blockSize+off)
 		return true
 	}
 	return false
-}
-
-func blockCount(n *node) int64 {
-	return (int64(len(n.data)) + blockSize - 1) / blockSize
 }
 
 // files adds each file under the directory n to out, in the order of the names.

@@ -10,7 +10,7 @@
 import { channel, mqtt } from "@synnaxlabs/client";
 import { json } from "@synnaxlabs/x";
 
-import type { Device } from "@/feature/mqtt/device";
+import type { Broker } from "@/feature/mqtt/broker";
 import { createLeaves, createRawLeaf, type Leaf } from "@/feature/mqtt/task/leaves";
 import {
   fromSparkplugDataType,
@@ -43,10 +43,10 @@ export interface Shape {
   key: string;
   leaves: Leaf[];
   /**
-   * The pointers of the containers of the messages: arrays, and objects that hold no
-   * field or container.
+   * The containers of the messages: arrays, and objects that hold no field or
+   * container.
    */
-  containers: string[];
+  containers: json.InferredContainer[];
   /** The last value heard at each pointer. */
   samples: Map<string, string>;
   /** The pointer of the timestamp that indexes the messages. */
@@ -55,13 +55,15 @@ export interface Shape {
   present?: string;
   /** The number of messages heard. Absent for a payload that is not JSON. */
   count?: number;
+  /** The browsed shape of the messages. Absent for a payload that is not JSON. */
+  source?: json.Shape;
 }
 
 /**
  * @returns the shapes of the messages of a browsed topic. A topic with no JSON message
  * offers its last payload as one string.
  */
-export const shapesOf = ({ payload, shapes }: Device.BrowsedTopic): Shape[] => {
+export const shapesOf = ({ payload, shapes }: Broker.BrowsedTopic): Shape[] => {
   if (shapes.length === 0)
     return payload === ""
       ? []
@@ -73,13 +75,17 @@ export const shapesOf = ({ payload, shapes }: Device.BrowsedTopic): Shape[] => {
             samples: new Map([["", payload]]),
           },
         ];
-  return shapes.map(({ fields, containers, index, present, count }) => ({
-    key: json.shapeKey({ fields, containers }),
-    leaves: createLeaves(fields),
-    containers,
-    samples: new Map(fields.map(({ pointer, sample }) => [pointer, sample])),
-    index,
-    present,
-    count,
-  }));
+  return shapes.map((source) => {
+    const { fields, containers, index, present, count } = source;
+    return {
+      key: json.shapeKey({ fields, containers }),
+      leaves: createLeaves(fields),
+      containers,
+      samples: new Map(fields.map(({ pointer, sample }) => [pointer, sample])),
+      index,
+      present,
+      count,
+      source,
+    };
+  });
 };

@@ -140,7 +140,8 @@ export const TOOLBAR: Nav.Toolbar = {
   key: "tab",
   content: <Wrapper />,
   tooltip: "Component",
+  name: "component",
   icon: <ToolbarIcon />,
   sizeBounds: { lower: 160, upper: 300 },
-  trigger: ["V"],
+  keys: ["V"],
 };

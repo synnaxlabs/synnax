@@ -75,7 +75,7 @@ In the Console, a write task publishes ICD messages to plain topics and commands
 5. Select a field to set its **Name**, **Pointer**, and **Type**. Under **Source**,
    select **Channel** to send the commands of a channel, **Value** to send a fixed
    value, or **Default** to send the default of the field, when it has one.
-6. Click <Icon.Play /> (**Start**).
+6. Click <Icon.Play /> (**Deploy and start**).
 
 A command topic often does not show under **Topics**. To add one, click **Add a topic by
 name**, enter the topic, and click **Add**. If the search box holds the topic, click
@@ -100,7 +100,7 @@ first.
 import synnax as sy
 from synnax import mqtt
 
-broker = client.devices.retrieve(name="Plant broker")
+broker = client.mqtt.brokers.retrieve(name="Plant broker")
 cmd_time = client.channels.create(
     name="valve1_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -182,7 +182,7 @@ A binding fills one field of the message from a command channel or a fixed value
 
 | Setting                          | Default | Notes                                                               |
 | -------------------------------- | ------- | ------------------------------------------------------------------- |
-| Kind <small>`type`</small>       |         | `channel` or `value`.                                               |
+| Source <small>`type`</small>     |         | `channel` or `value`.                                               |
 | Field <small>`field`</small>     |         | The field to fill.                                                  |
 | Channel <small>`channel`</small> |         | Channel bindings only. The command channel whose commands it sends. |
 | Value <small>`value`</small>     |         | Value bindings only. The fixed value that it sends.                 |
@@ -206,7 +206,7 @@ Core connects again on its own, and the warning clears when the connection retur
 </Problem.Cause>
 </Problem.Item>
 
-<Problem.Item message={"targets: the task has no enabled targets"}>
+<Problem.Item message={"The task has no enabled targets"}>
 <Problem.Cause>
 
 The task has no targets, or each target is disabled.
@@ -219,7 +219,7 @@ Add a target, or enable one.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"target ...: channel ... does not exist"}>
+<Problem.Item message={"Target ...: channel ... does not exist"}>
 <Problem.Cause>
 
 The command channel of a target was deleted, or a channel binding of a plain target has

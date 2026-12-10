@@ -16,12 +16,12 @@ import (
 	"io"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -125,12 +125,7 @@ func (f *factory) configureRead(
 	if err := cfg.Validate(); err != nil {
 		return nil, false, err
 	}
-	if _, err := resolveConnection(
-		ctx,
-		f.cfg.DB,
-		f.cfg.Device,
-		cfg.Device,
-	); err != nil {
+	if _, err := taskConnection(ctx, f.cfg, cfg.Device); err != nil {
 		return nil, false, err
 	}
 	rt := &readTask{
@@ -176,7 +171,7 @@ func (f *factory) buildReadRecords(
 		groups  []*readGroup
 	)
 	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		c, err := check(ctx, snap, f.reads, &cfg, nil, nil)
+		c, err := check(ctx, snap, f.reads, &cfg, nil, nil, nil)
 		if err != nil {
 			return err
 		}
@@ -222,8 +217,9 @@ func enabledRecords(cfg ReadConfig) ([]topicRecord, error) {
 	var enabled []topicRecord
 	for t, topic := range cfg.Topics {
 		if topic.Name == "" {
-			return nil, errors.Wrapf(
-				validate.ErrValidation, "topics.%d.name: must not be empty", t,
+			return nil, validate.PathedError(
+				validate.Errorf("a topic has no name"),
+				"topics", strconv.Itoa(t), "name",
 			)
 		}
 		if names.Contains(topic.Name) {
@@ -237,14 +233,14 @@ func enabledRecords(cfg ReadConfig) ([]topicRecord, error) {
 				enabled = append(enabled, topicRecord{
 					topic:      topic.Name,
 					ReadRecord: rec,
-					read:       readOf(t, i, rec),
+					read:       readOf(t, i, topic.Name, rec),
 				})
 			}
 		}
 	}
 	if len(enabled) == 0 {
-		return nil, errors.Wrap(
-			validate.ErrValidation, "topics: at least one record must be enabled",
+		return nil, validate.PathedError(
+			validate.Errorf("at least one record must be enabled"), "topics",
 		)
 	}
 	return enabled, nil
@@ -297,12 +293,7 @@ func (t *readTask) group() string {
 func (t *readTask) open(
 	ctx context.Context,
 ) (run func(context.Context) error, err error) {
-	conn, err := resolveConnection(
-		ctx,
-		t.factoryCfg.DB,
-		t.factoryCfg.Device,
-		t.cfg.Device,
-	)
+	conn, err := taskConnection(ctx, t.factoryCfg, t.cfg.Device)
 	if err != nil {
 		return nil, err
 	}
@@ -355,6 +346,7 @@ func (t *readTask) consumerOpts() []kgo.Opt {
 		kgo.ConsumeResetOffset(resetOffset(t.cfg.StartOffset)),
 		kgo.AutoCommitMarks(),
 		kgo.FetchMaxWait(t.factoryCfg.FetchMaxWait.Duration()),
+		kgo.MetadataMinAge(t.factoryCfg.MetadataMinAge.Duration()),
 		kgo.OnPartitionsAssigned(
 			func(context.Context, *kgo.Client, map[string][]int32) {
 				t.reassigned.Store(true)
@@ -441,9 +433,9 @@ func (t *readTask) openWriter(ctx context.Context) (*framer.Writer, error) {
 	for _, g := range t.groups {
 		keys = append(keys, g.keys...)
 	}
-	mode := cesium.WriterModePersistStream
+	mode := framer.WriterModePersistStream
 	if t.cfg.DataSavingDisabled {
-		mode = cesium.WriterModeStreamOnly
+		mode = framer.WriterModeStreamOnly
 	}
 	return t.factoryCfg.Framer.OpenWriter(ctx, framer.WriterConfig{
 		ControlSubject: control.Subject{

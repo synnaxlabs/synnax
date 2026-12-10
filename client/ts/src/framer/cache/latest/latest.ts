@@ -159,7 +159,7 @@ export class Latest {
     private readonly notify: () => void,
   ) {
     this.buffer = this.createBuffer();
-    this.stamps = this.createStamps();
+    this.stamps = new cacheStamps.Stamps();
     this.demand = props.streamer.demand([key], (frame) => {
       const series = frame.get(key);
       if (series == null) return;
@@ -201,7 +201,7 @@ export class Latest {
   /**
    * @returns the newest samples, trimmed to the count and the window. The snapshot
    * stays the same object until its samples or status change. A stream that only grows
-   * the newest series keeps the snapshot's series and moves its time.
+   * the newest series keeps the snapshot's series and moves its end.
    */
   value(): Snapshot {
     const snapshot = this.current();
@@ -218,10 +218,10 @@ export class Latest {
   /**
    * @returns the Core's stamp of the held sample at alignment, read from the channel's
    * index or, for a channel with no index, from the write that carried it. It answers
-   * for at least the newest count samples. The first call for a channel with an index
-   * starts streaming the index, and a miss reads the index for the sample's series. The
-   * latest notifies once the stamps arrive. Null until then, until the channel is
-   * found, and when no sample it answers for has the alignment.
+   * for each held sample. The first call for a channel with an index starts streaming
+   * the index, and a miss reads the index for the sample's series. The latest notifies
+   * once the stamps arrive. Null until then, until the channel is found, and when no
+   * sample it answers for has the alignment.
    */
   timeAt(alignment: bigint): TimeStamp | null {
     this.timed = true;
@@ -260,14 +260,54 @@ export class Latest {
     )
       return this.snapshot;
     this.unserved = 0;
-    this.snapshot = {
-      series: this.snapshot.series,
+    this.snapshot = this.create(this.snapshot.series, status, reading);
+    return this.snapshot;
+  }
+
+  // Returns a snapshot of the series. Its time starts the time source when first read,
+  // as timeAt does, and stays the same object while the series do not grow.
+  private create(
+    series: MultiSeries,
+    status: status.Status,
+    reading: boolean,
+  ): Snapshot {
+    let known: MultiSeries | undefined;
+    const time = (): MultiSeries | undefined => {
+      if (known?.length !== series.length) known = this.timeOf(series.series);
+      return known;
+    };
+    return {
+      series,
+      get time() {
+        return time();
+      },
       status,
-      time: this.time(),
+      end: this.end(),
       appended: this.appended,
       reading,
     };
-    return this.snapshot;
+  }
+
+  // Returns the stamps of each held series, or undefined until the stamps of each are
+  // known.
+  private timeOf(held: Series[]): MultiSeries | undefined {
+    this.timed = true;
+    const { timeSource } = this;
+    if (timeSource == null) return undefined;
+    const times: Series[] = [];
+    for (const s of held) {
+      let time: Series | undefined;
+      if (timeSource === "self") time = s;
+      else if (timeSource === "stamps") time = this.stamps?.timeOf(s.alignmentBounds);
+      else {
+        this.indexStamps ??= this.streamIndex(timeSource.index);
+        time = this.indexStamps.timeOf(s.alignmentBounds);
+        if (time == null) void this.readIndex(timeSource.index, s.alignment);
+      }
+      if (time == null) return undefined;
+      times.push(time);
+    }
+    return new MultiSeries(times);
   }
 
   private rebuild(): Snapshot {
@@ -279,13 +319,11 @@ export class Latest {
     this.indexReads = this.indexReads.filter((r) =>
       spans.some((s) => bounds.overlapsWith(s, r.span)),
     );
-    this.snapshot = {
-      series: new MultiSeries(series),
-      status: this.status(),
-      time: this.time(),
-      appended: this.appended,
-      reading: this.running != null,
-    };
+    this.snapshot = this.create(
+      new MultiSeries(series),
+      this.status(),
+      this.running != null,
+    );
     return this.snapshot;
   }
 
@@ -307,7 +345,7 @@ export class Latest {
   private reload(): void {
     this.closeLeading();
     if (this.running != null) this.running.dropped = true;
-    else this.restart(this.series.length, { after: this.time() });
+    else this.restart(this.series.length, { after: this.end() });
     this.snapshot = null;
     this.notify();
   }
@@ -324,7 +362,7 @@ export class Latest {
       !tr.end.after(first.timeRange.start)
     )
       return;
-    const end = this.time() ?? this.running?.end;
+    const end = this.end() ?? this.running?.end;
     const repeated = this.taken && end != null;
     // The read of the samples after a drop still runs, once this read lands.
     const dropped = this.running?.dropped === true || this.running?.after != null;
@@ -356,13 +394,7 @@ export class Latest {
     this.unserved = 0;
     this.shown = false;
     this.snapshot = null;
-    if (this.stamps != null) this.stamps = this.createStamps();
-  }
-
-  // Each write holds at least one sample, so count records cover the newest count
-  // samples.
-  private createStamps(): cacheStamps.Stamps {
-    return new cacheStamps.Stamps(Math.max(this.count, 1));
+    if (this.stamps != null) this.stamps = new cacheStamps.Stamps();
   }
 
   private findTimeSource(p: channel.Payload): void {
@@ -578,7 +610,7 @@ export class Latest {
     // read starts after the newest sample of this read, not after a streamed one.
     if (dropped) {
       this.closeLeading();
-      this.restart(this.series.length, { after: this.time() });
+      this.restart(this.series.length, { after: this.end() });
     }
     this.push(streamed, false);
     this.unserved = this.total;
@@ -654,7 +686,7 @@ export class Latest {
       if (overlap >= BigInt(s.length)) return null;
       return overlap > 0n ? s.sub(Number(overlap)) : s;
     }
-    const end = this.time();
+    const end = this.end();
     if (!timed || end == null) return s;
     return s.timeRange.end.after(end) ? s : null;
   }
@@ -686,6 +718,8 @@ export class Latest {
 
   private drop(): void {
     const { length } = this.series.shift()!;
+    const oldest = this.held()[0];
+    if (oldest != null) this.stamps?.forget(oldest.alignment);
     if (this.running != null) this.running.mark = Math.max(0, this.running.mark - 1);
     this.closedTotal -= length;
     this.unserved = Math.min(this.unserved, this.total);
@@ -693,7 +727,7 @@ export class Latest {
   }
 
   // Returns the end of the newest sample's span, or undefined without a time range.
-  private time(): TimeStamp | undefined {
+  private end(): TimeStamp | undefined {
     const newest = this.newest();
     if (newest == null) return undefined;
     if (newest === this.buffer.leadingBuffer) return this.buffer.dataTimeRange?.end;

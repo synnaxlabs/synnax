@@ -228,7 +228,7 @@ var _ = Describe("C++ Types Plugin", func() {
 			})
 		})
 
-		Context("schemas with the same file name", func() {
+		Context("schemas with the same filename", func() {
 			It("Should leave out the types of a schema with no C++ output", func() {
 				loader.Add("schemas/x/color", `
 					@cpp output "x/cpp/color"
@@ -254,7 +254,7 @@ var _ = Describe("C++ Types Plugin", func() {
 					ToNotContain("Named")
 			})
 
-			It("Should qualify types from a schema with the same file name", func() {
+			It("Should qualify types from a schema with the same filename", func() {
 				loader.Add("schemas/x/color", `
 					@cpp output "x/cpp/color"
 
@@ -1241,6 +1241,25 @@ var _ = Describe("C++ Types Plugin", func() {
 			},
 		)
 
+		It("Should escape an int enum member that a termios macro names", func() {
+			source := `
+				@cpp output "client/cpp/serial"
+
+				BaudRate enum {
+					b1200 = 1200
+					b9600 = 9600
+				}
+
+				Connection struct {
+					baud_rate BaudRate = b9600
+				}
+			`
+			resp := MustGenerate(source, "serial", loader, cppPlugin)
+			ExpectContent(resp, "types.gen.h").
+				ToContain("B1200_ = 1200,").
+				ToContain("BaudRate baud_rate = BaudRate::B9600_;")
+		})
+
 		It(
 			"Should handle int enums with uint8_t underlying type",
 			func() {
@@ -2214,6 +2233,7 @@ var _ = Describe("C++ Types Plugin", func() {
 
 					TimeStamp int64 {
 						@cpp hand
+						@cpp name "Timestamp"
 					}
 
 					TimeSpan int64 {
@@ -2240,7 +2260,7 @@ var _ = Describe("C++ Types Plugin", func() {
 					ExpectContent(resp, "out/types.gen.h").
 						ToContain(
 							`duration = ::x::telem::TimeSpan(0);`,
-							`start = ::x::telem::TimeStamp(5);`,
+							`start = ::x::telem::Timestamp(5);`,
 							`sample_rate = ::x::telem::Rate(10);`,
 							`stream_rate = ::x::telem::Rate(2.500000);`,
 						)
@@ -2255,6 +2275,7 @@ var _ = Describe("C++ Types Plugin", func() {
 
 					TimeStamp int64 {
 						@cpp hand
+						@cpp name "Timestamp"
 					}
 				`)
 					source := `
@@ -2268,7 +2289,7 @@ var _ = Describe("C++ Types Plugin", func() {
 				`
 					resp := MustGenerate(source, "config", loader, cppPlugin)
 					ExpectContent(resp, "out/types.gen.h").
-						ToContain("std::optional<::x::telem::TimeStamp> start;")
+						ToContain("std::optional<::x::telem::Timestamp> start;")
 				},
 			)
 
@@ -2335,13 +2356,14 @@ var _ = Describe("C++ Types Plugin", func() {
 			)
 
 			It(
-				"Should map the now sentinel to TimeStamp::now and skip unrenderable sentinels",
+				"Should map the now sentinel to Timestamp::now and skip unrenderable sentinels",
 				func() {
 					loader.Add("schemas/telem", `
 					@cpp output "x/cpp/telem"
 
 					TimeStamp int64 {
 						@cpp hand
+						@cpp name "Timestamp"
 					}
 				`)
 					source := `
@@ -2358,7 +2380,7 @@ var _ = Describe("C++ Types Plugin", func() {
 					content := ExpectContent(resp, "out/types.gen.h")
 					content.ToContain(
 						`std::string key;`,
-						`time = x::telem::TimeStamp::now();`,
+						`time = x::telem::Timestamp::now();`,
 					)
 					content.ToNotContain(`= create;`, `= now;`)
 				},
@@ -2949,7 +2971,7 @@ var _ = Describe("C++ Union Generation", func() {
 		`
 			resp := MustGenerate(source, "ni", loader, cppPlugin)
 			ExpectContent(resp, "types.gen.h").
-				ToContain(`Scale custom_scale = NoneScale{};`)
+				ToContain(`Scale custom_scale = Scale{std::in_place_type<NoneScale>};`)
 		},
 	)
 })

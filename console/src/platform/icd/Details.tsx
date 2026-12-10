@@ -16,13 +16,20 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { ICD as PICD } from "@synnaxlabs/pluto";
+import { Channel, ICD as PICD } from "@synnaxlabs/pluto";
 import { deep, type payload } from "@synnaxlabs/x";
-import type { FC, ReactElement, ReactNode } from "react";
+import {
+  createContext,
+  type FC,
+  type PropsWithChildren,
+  type ReactElement,
+  type ReactNode,
+  useContext,
+} from "react";
 
 import { CSS } from "@/platform/css";
 import { keptChannels, type MessagePlan } from "@/platform/icd/configure";
-import { defaultDataType } from "@/platform/icd/dataType";
+import { converts, defaultDataType } from "@/platform/icd/dataType";
 import { BinaryField, FieldsStatus, JSONField, TextField } from "@/platform/icd/Fields";
 import { type FormatForm, useFormats } from "@/platform/icd/Formats";
 import { FormattedField, orError, parseUnsigned } from "@/platform/icd/FormattedField";
@@ -31,6 +38,7 @@ import { Match } from "@/platform/icd/Match";
 import { OpenInEditor } from "@/platform/icd/OpenInEditor";
 import { usePlan } from "@/platform/icd/Plans";
 import {
+  type Field,
   fieldsPath,
   hiddenDataTypes,
   isIndexable,
@@ -117,6 +125,9 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
   const timestamps = fields.filter(({ type }) => type === "timestamp");
   const indexable = timestamps.filter(isIndexable);
   const index = timestamps.find(({ key }) => key === held);
+  // An edit of the ICD can give the index field another type.
+  const lost =
+    held != null && index == null ? fields.find(({ key }) => key === held) : undefined;
   const setIndex = (next: string | undefined) =>
     set(readPath, reindex(get(readPath).value, next, indexChannel));
   const handleMode = (mode: TimingMode) =>
@@ -126,18 +137,21 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
     <>
       <Input.Item
         label="Source"
+        status={lost != null ? "error" : undefined}
         helpText={
-          encoding !== "json"
-            ? `A ${encoding} message has no timestamp field to read the time from.`
-            : timestamps.length === 0
-              ? "Give a field a timestamp type to read the time from the payload."
-              : indexable.length === 0
-                ? "Remove the default of a timestamp field to read the time from the payload."
-                : undefined
+          lost != null
+            ? `The field ${lost.name} is no longer a timestamp, so it cannot be the index.`
+            : encoding !== "json"
+              ? `A ${encoding} message has no timestamp field to read the time from.`
+              : timestamps.length === 0
+                ? "Give a field a timestamp type to read the time from the payload."
+                : indexable.length === 0
+                  ? "Remove the default of a timestamp field to read the time from the payload."
+                  : undefined
         }
       >
         <Select.Buttons<TimingMode>
-          value={index == null ? "source" : "payload"}
+          value={held == null ? "source" : "payload"}
           onChange={handleMode}
         >
           <Select.Item<TimingMode> itemKey="source">{sourceLabel}</Select.Item>
@@ -200,6 +214,8 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
 
 export interface FieldDetailsProps {
   path: deep.Path<ReadSource>;
+  /** Sections after the field, such as its last payload. */
+  children?: ReactNode;
   /** The index of the message in the source's reads. */
   read: number;
   field: TreeField;
@@ -238,6 +254,29 @@ const FIELD_SECTIONS: Record<
   ),
 };
 
+const STALE_CHANNEL_HELP =
+  "This field no longer fits its channel. Deploy creates a new channel for it.";
+
+const STALE_DATA_TYPE_HELP = "This field no longer fits this data type. Pick another.";
+
+interface StaleChannelProps {
+  channel: channel.Key;
+  field: Field;
+}
+
+/**
+ * Warns when the channel can no longer hold the values of the field. Deploy fixes it,
+ * so it is not an error.
+ */
+const StaleChannel = ({
+  channel: key,
+  field,
+}: StaleChannelProps): ReactElement | null => {
+  const { data } = Channel.useResultDataType({ key });
+  if (data == null || converts(field, data.toString())) return null;
+  return <Text.Text status="warning">{STALE_CHANNEL_HELP}</Text.Text>;
+};
+
 /**
  * The format of a field, which each edit saves to the ICD at once, then the channel
  * that the task reads it into.
@@ -248,6 +287,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   field,
   format,
   prefix,
+  children,
 }) => {
   const readPath = path.messages[read];
   const plan = usePlan(path, read);
@@ -261,13 +301,19 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
     ctx: format,
   });
   const i = bindings.findIndex(({ field: key }) => key === field.key);
+  const binding = i < 0 ? undefined : bindings[i];
+  const staleDataType =
+    binding?.channel === 0 &&
+    binding.dataType != null &&
+    binding.dataType !== "" &&
+    !converts(formatted, binding.dataType);
   const preview =
-    i < 0
+    binding == null
       ? undefined
       : previewOf(
           plan,
           field.key,
-          bindings[i].channel,
+          binding.channel,
           `${prefix}_${channel.escapeInvalidName(field.name)}`,
         );
   return (
@@ -282,6 +328,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
             ),
           })}
         </PForm.Form>
+        {children}
         <PForm.Section title="Channel">
           {preview == null ? (
             <Text.Text status="disabled">
@@ -296,6 +343,12 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
                 defaultDataType={defaultDataType(formatted)}
                 hideDataTypes={hiddenDataTypes(formatted)}
               />
+              {binding != null && binding.channel !== 0 && (
+                <StaleChannel channel={binding.channel} field={formatted} />
+              )}
+              {staleDataType && (
+                <Text.Text status="error">{STALE_DATA_TYPE_HELP}</Text.Text>
+              )}
             </>
           )}
         </PForm.Section>
@@ -309,15 +362,11 @@ export interface MessageSectionsProps extends Omit<
   "encoding" | "fields" | "plan"
 > {
   format: FormatForm;
-  /** Says why the ICD has no message for the read, and what to do now. */
-  missingDescription: string;
 }
 
-export interface MessageWarningProps {
+export interface MessageErrorProps {
   /** The message in the ICD, or null when the ICD has no message with its key. */
   message: icd.Message | null;
-  /** Says why the ICD has no such message, and what to do now. */
-  missingDescription: string;
   /** A write task sends the message, so a binary identifier field is not a field. */
   written?: boolean;
 }
@@ -326,6 +375,12 @@ interface Problem {
   message: string;
   description: string;
 }
+
+const MISSING: Problem = {
+  message: "Message not found",
+  description:
+    "The ICD no longer has this message. Pick another message format, or remove it from the task.",
+};
 
 const NO_FIELDS: Problem = {
   message: "Message has no fields",
@@ -339,75 +394,112 @@ const ONLY_IDENTIFIER: Problem = {
     "A write task sets the identifier field itself. Add another field to the message.",
 };
 
+const NO_IDENTIFIER: Record<icd.IdentifierType, Problem> = {
+  can: {
+    message: "Message has no CAN identifier",
+    description:
+      "A CAN task tells frames apart by their CAN ID. Set the identifier of the message to CAN.",
+  },
+  field: {
+    message: "Message has no field identifier",
+    description:
+      "The task tells frames apart by a field value. Set the identifier of the message to a field value.",
+  },
+};
+
+const IdentifierContext = createContext<icd.IdentifierType | undefined>(undefined);
+IdentifierContext.displayName = "ICD.IdentifierContext";
+
+export interface RequireIdentifierProps extends PropsWithChildren {
+  /** The type of identifier that each message needs. None when undefined. */
+  type?: icd.IdentifierType;
+}
+
+/** Marks each message in children with no identifier of type, as a task needs one. */
+export const RequireIdentifier = ({
+  type,
+  children,
+}: RequireIdentifierProps): ReactElement => (
+  <IdentifierContext value={type}>{children}</IdentifierContext>
+);
+
+interface ProblemArgs extends MessageErrorProps {
+  /** The type of identifier that the message needs. */
+  identifier?: icd.IdentifierType;
+}
+
 /** @returns what is wrong with the message, or null when nothing is. */
 const problemOf = ({
   message,
-  missingDescription,
   written = false,
-}: MessageWarningProps): Problem | null => {
-  if (message == null)
-    return { message: "Message not found", description: missingDescription };
+  identifier,
+}: ProblemArgs): Problem | null => {
+  if (message == null) return MISSING;
   if (message.payload.fields.length === 0) return NO_FIELDS;
-  return written && writeFields(message).length === 0 ? ONLY_IDENTIFIER : null;
+  if (written && writeFields(message).length === 0) return ONLY_IDENTIFIER;
+  if (identifier == null) return null;
+  const { payload } = message;
+  const has = payload.format === "binary" && payload.identifier?.type === identifier;
+  return has ? null : NO_IDENTIFIER[identifier];
 };
 
-const warningOf = (props: MessageWarningProps): ReactElement | null => {
+const errorOf = (props: ProblemArgs): ReactElement | null => {
   const problem = problemOf(props);
   return problem == null ? null : (
-    <Status.Summary variant="warning" {...problem} center={false} />
+    <Status.Summary variant="error" {...problem} center={false} />
   );
 };
 
 /**
- * Warns when the ICD has no such message, or when it has no fields that the task fills.
- * Place it in the section that holds the message.
+ * Shows an error when the ICD has no such message, when it has no fields that the task
+ * fills, or when it has no identifier that an enclosing RequireIdentifier needs, as the
+ * task cannot deploy it. Place it in the section that holds the message.
  */
-export const MessageWarning = (props: MessageWarningProps): ReactElement | null =>
-  warningOf(props);
+export const MessageError = (props: MessageErrorProps): ReactElement | null => {
+  const identifier = useContext(IdentifierContext);
+  return errorOf({ ...props, identifier });
+};
 
 export interface MessageMarkProps {
   icdKey: icd.Key;
   /** The messages of the item. The mark shows the problem of the first bad one. */
   messages: icd.MessageKey[];
-  /** @returns why the ICD lacks the message at the index, and what to do now. */
-  missingDescription: (index: number) => string;
   /** A write task sends the messages, so a binary identifier field is not a field. */
   written?: boolean;
 }
 
 /**
- * Marks a tree item when the ICD has no such message, or when it has no fields that the
- * task fills. Its tooltip says which.
+ * Marks a tree item with an error for the problems that {@link MessageError} shows. Its
+ * tooltip says which.
  */
 export const MessageMark = ({
   icdKey,
   messages,
-  missingDescription,
   written = false,
 }: MessageMarkProps): ReactElement | null => {
+  const identifier = useContext(IdentifierContext);
   const held = PForm.useFieldValue(PICD.formPath.messages, {
     optional: true,
     ctx: useFormats().get(icdKey),
   });
   const problem =
     messages
-      .map((key, i) =>
+      .map((key) =>
         problemOf({
           message: held?.find((m) => m.key === key) ?? null,
-          missingDescription: missingDescription(i),
           written,
+          identifier,
         }),
       )
       .find((p) => p != null) ?? null;
-  return problem == null ? null : <Task.Views.TreeWarning {...problem} />;
+  return problem == null ? null : <Task.Views.TreeError {...problem} />;
 };
 
-/** Shows the warning of {@link MessageWarning} in a section of its own. */
-const MessageStatus = (props: MessageWarningProps): ReactElement | null => {
-  const warning = warningOf(props);
-  return warning == null ? null : (
-    <PForm.Section title="Message">{warning}</PForm.Section>
-  );
+/** Shows the error of {@link MessageError} in a section of its own. */
+const MessageStatus = (props: MessageErrorProps): ReactElement | null => {
+  const identifier = useContext(IdentifierContext);
+  const error = errorOf({ ...props, identifier });
+  return error == null ? null : <PForm.Section title="Message">{error}</PForm.Section>;
 };
 
 interface FrameProps {
@@ -455,12 +547,27 @@ const Frame = ({ path, format }: FrameProps): ReactElement | null => {
   }
 };
 
-/** The timestamp of a message that a source reads, and the problems of its format. */
-export const MessageSections: FC<MessageSectionsProps> = ({
-  format,
-  missingDescription,
-  ...rest
-}) => {
+export interface MessageFrameProps {
+  /** The open form of the ICD of message. */
+  format: FormatForm;
+  message: icd.Message;
+}
+
+/**
+ * How message frames on the stream, edited in its ICD: the prefix and delimiter of a
+ * text message, or the identifier and length of a binary message.
+ */
+export const MessageFrame = ({ format, message }: MessageFrameProps): ReactElement => (
+  <PForm.Form<typeof PICD.formSchema> {...format}>
+    <Frame
+      path={PICD.formPath.messages[message.key].payload}
+      format={message.payload.format}
+    />
+  </PForm.Form>
+);
+
+/** The problems, frame, timestamp, and fields of a message that a source reads. */
+export const MessageSections: FC<MessageSectionsProps> = ({ format, ...rest }) => {
   const { path, read } = rest;
   const plan = usePlan(path, read);
   const readMessage = PForm.useFieldValue(path.messages[read]);
@@ -471,15 +578,8 @@ export const MessageSections: FC<MessageSectionsProps> = ({
   const fields = jsonFields(message);
   return (
     <>
-      <MessageStatus message={message} missingDescription={missingDescription} />
-      {message != null && (
-        <PForm.Form<typeof PICD.formSchema> {...format}>
-          <Frame
-            path={PICD.formPath.messages[message.key].payload}
-            format={message.payload.format}
-          />
-        </PForm.Form>
-      )}
+      <MessageStatus message={message} />
+      {message != null && <MessageFrame format={format} message={message} />}
       <PForm.Section title="Timestamp">
         <TimestampFields
           {...rest}

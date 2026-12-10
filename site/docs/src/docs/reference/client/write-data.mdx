@@ -35,7 +35,7 @@ that `time` indexes. To create channels like these, see
 ```python
 import synnax as sy
 
-start = sy.TimeStamp.now()
+start = sy.Timestamp.now()
 client.write(
     start,
     {
@@ -87,7 +87,7 @@ with client.open_writer(
     channels=["time", "temperature"],
 ) as writer:
     for i in range(100):
-        writer.write({"time": sy.TimeStamp.now(), "temperature": 20 + i * 0.1})
+        writer.write({"time": sy.Timestamp.now(), "temperature": 20 + i * 0.1})
         sy.sleep(0.1)
 ```
 
@@ -110,6 +110,20 @@ for (let i = 0; i < 100; i++) {
 `await using` closes the writer when the block ends, also when the code throws an error.
 It needs Node.js 24, Chrome 134, Firefox 141, Safari 27.3, or later, unless your build
 tool compiles it to older JavaScript. Elsewhere, call `close` in a `finally` block.
+
+On runtimes without `Temporal`, `TimeStamp.now()` has a resolution of one millisecond.
+These are Node.js 22 and 24, Chrome before 144, Firefox before 139, Safari before 27.3,
+Bun before 1.4, and Deno before 2.7. On them, two calls in the same millisecond return
+the same timestamp. To write faster than 1 kHz, use a runtime with `Temporal`, or
+compute each timestamp from a start time and the sample rate:
+
+```typescript
+import { Rate, TimeStamp } from "@synnaxlabs/client";
+
+const start = TimeStamp.now();
+const rate = Rate.hz(5000);
+const timestamp = (i: number) => start.add(rate.span(i));
+```
 
   </Fragment>
 
@@ -168,7 +182,7 @@ index, as [Rule 1](#rule-1) says.
 import numpy as np
 import pandas as pd
 
-now = sy.TimeStamp.now()
+now = sy.Timestamp.now()
 
 # One sample for each channel.
 writer.write({"time": now, "temperature": 22.5})
@@ -403,7 +417,7 @@ read each sample.
 
 <Field.List>
 
-<Field.Item name="start" id="python-start" type="TimeStamp">
+<Field.Item name="start" id="python-start" type="Timestamp">
   The time from which the writer controls its channels. Defaults to the time the writer
   opens on the Core. When you give a start that stored data holds, the writer fails to
   open. With no start, the first write fails instead. A writer on data channels without

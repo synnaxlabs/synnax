@@ -3,8 +3,9 @@
 ## Packages
 
 uv workspace (members defined in root `pyproject.toml`): `/client/py/` (Synnax client),
-`/alamos/py/` (instrumentation), `/freighter/py/` (transport), `/integration/` (test
-conductor). Internal deps resolve via workspace sources. Build backend: hatchling.
+`/alamos/py/` (instrumentation), `/freighter/py/` (transport), `/x/py/` (shared
+utilities), `/integration/` (test conductor), and the repo scripts. Internal deps
+resolve via workspace sources. Build backend: hatchling.
 
 The workspace and CI run the Python in `.python-version`. Published packages support
 3.13+ (SPEC 0): Ruff `target-version` and mypy `python_version` reject newer syntax and
@@ -34,7 +35,7 @@ Always prefix with `uv run`. Client CLI: `uv run sy --help`.
   `T10`, `TID252`, `W605`, `YTT`, and `PT` (not in `integration`). The published
   packages also select the preview rule `PLW1514`: pass `encoding="utf-8"` to every text
   file open.
-- mypy strict with NumPy and Pydantic plugins — fix type issues early.
+- mypy strict with the Pydantic plugin. Fix type issues early.
 - Type hints on every function signature.
 - Pydantic models for validation at API boundaries (they validate at runtime).
 

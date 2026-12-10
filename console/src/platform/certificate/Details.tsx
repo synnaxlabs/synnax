@@ -155,7 +155,7 @@ const Card = ({ certificate: c, now }: CardProps): ReactElement => {
       className={CSS.BE("certificate-field", "details")}
     >
       <Description.List level="small">
-        {c.source === "file" && <Detail label="Path">{c.certificatePath}</Detail>}
+        {c.source === "file" && <Detail label="Path">{c.path}</Detail>}
         {details != null && (
           <>
             <Detail label="Subject">{details.subject}</Detail>
@@ -207,7 +207,7 @@ export const Details = ({ certificate: c, now, rack }: DetailsProps): ReactEleme
                 <span>·</span>
               </>
             )}
-            <span>{c.certificatePath}</span>
+            <span>{c.path}</span>
           </Text.Text>
         )}
         <Button.Button

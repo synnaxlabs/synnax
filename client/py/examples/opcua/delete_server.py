@@ -60,9 +60,9 @@ print(f"Target Device Name: {DEVICE_NAME}")
 print()
 
 # Check if device exists
-existing_device = client.devices.retrieve(name=DEVICE_NAME, ignore_not_found=True)
+existing = client.opcua.servers.retrieve(name=[DEVICE_NAME])
 
-if existing_device is None:
+if not existing:
     print("✓ Device not found - nothing to delete.")
     print()
     print("The device is already disconnected from Synnax.")
@@ -71,9 +71,9 @@ if existing_device is None:
 
 # Device found - show info and prompt for confirmation
 print("Device found:")
-print(f"- Name: {existing_device.name}")
-print(f"- Key: {existing_device.key}")
-print(f"- Location: {existing_device.location}")
+print(f"- Name: {existing[0].name}")
+print(f"- Key: {existing[0].key}")
+print(f"- Endpoint: {existing[0].connection.endpoint}")
 print()
 print("Are you sure you want to delete this device? [Y/N]: ", end="", flush=True)
 
@@ -89,7 +89,7 @@ if response in ("y", "yes"):
     print("\nDeleting device...")
 
     try:
-        client.devices.delete([existing_device.key])
+        client.opcua.servers.delete(existing[0].key)
 
         print("✓ Device deleted successfully!")
         print()

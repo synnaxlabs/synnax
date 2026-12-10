@@ -16,8 +16,9 @@ cc_library(
     hdrs = ["channel.h"],
     visibility = ["//driver/ethercat:__subpackages__"],
     deps = [
-        "//client/cpp:synnax",
+        "//client/cpp/channel",
         "//client/cpp/ethercat",
+        "//client/cpp/task",
         "//driver/ethercat/pdo",
         "//driver/ethercat/slave",
         "//driver/ethercat/telem",

@@ -25,6 +25,10 @@ type Integer = v1.Integer
 // keeps every digit.
 type Unsigned = v1.Unsigned
 
+// Pointer is a JSON Pointer to a value within a JSON document. The empty pointer is the
+// whole document.
+type Pointer = v1.Pointer
+
 // Kind is the kind of value a payload field holds.
 type Kind = v1.Kind
 

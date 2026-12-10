@@ -10,6 +10,7 @@
 import type { auth } from "@synnaxlabs/client";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 // A serving Core skips the Core step, and detection reports one for every browser
 // build. The module is the only seam.
@@ -32,14 +33,14 @@ const PROVIDERS: auth.OIDCLogin[] = Array.from({ length: 10 }, (_, i) => ({
   clientId: "synnax",
 }));
 
-const serveProviders = (): void => {
+const serveProviders = (providers = PROVIDERS): void => {
   const real = globalThis.fetch;
   const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = input instanceof Request ? input.url : input.toString();
     if (!url.endsWith("/auth/methods")) return await real(input, init);
     const body = JSON.stringify({
       methods: ["password", "oidc"],
-      providers: PROVIDERS,
+      providers,
     });
     return new Response(body, { headers: { "Content-Type": "application/json" } });
   });
@@ -58,27 +59,45 @@ const buttonOf = (text: string): HTMLElement => {
   return button;
 };
 
+const renderLogin = async () => {
+  const { wrapper, store } = await createSessionConsoleWrapper({
+    client: null,
+    preloadedState: {
+      [Session.Core.SLICE_NAME]: {
+        ...Session.Core.ZERO_SLICE_STATE,
+        cores: { [CORE.key]: CORE },
+        order: [CORE.key],
+        selected: undefined,
+      },
+    },
+  });
+  render(
+    <Auth.Guard>
+      <span>workspace</span>
+    </Auth.Guard>,
+    { wrapper },
+  );
+  fireEvent.click(await screen.findByText(CORE.name));
+  return store;
+};
+
 describe("auth/Login", () => {
+  it("should log in when the user presses Enter in the password field", async () => {
+    serveProviders([]);
+    const store = await renderLogin();
+    await screen.findByDisplayValue(CORE.username);
+    const password = document.querySelector("input[type='password']");
+    assert(password instanceof HTMLInputElement);
+    await userEvent.type(password, "pass{Enter}");
+    await vi.waitFor(() =>
+      expect(store.getState().core.cores[CORE.key].lastLogin).toBeDefined(),
+    );
+    expect(store.getState().core.selected).toBe(CORE.key);
+  });
+
   it("should scroll many providers in a window of three whole buttons", async () => {
     serveProviders();
-    const { wrapper } = await createSessionConsoleWrapper({
-      client: null,
-      preloadedState: {
-        [Session.Core.SLICE_NAME]: {
-          ...Session.Core.ZERO_SLICE_STATE,
-          cores: { [CORE.key]: CORE },
-          order: [CORE.key],
-          selected: undefined,
-        },
-      },
-    });
-    render(
-      <Auth.Guard>
-        <span>workspace</span>
-      </Auth.Guard>,
-      { wrapper },
-    );
-    fireEvent.click(await screen.findByText(CORE.name));
+    await renderLogin();
     await screen.findByText("Log in with idp-9");
     const last = buttonOf("Log in with idp-9");
     const list = scrollParent(last);

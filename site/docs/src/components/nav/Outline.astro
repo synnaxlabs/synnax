@@ -11,9 +11,9 @@
 import type { MarkdownHeading } from "astro";
 import { unescapeHTML } from "@/util/html";
 
-import type { Client } from "@/components/client/choice";
+import type { choice as clientChoice } from "@/components/client/choice";
 import { INFO as CLIENTS } from "@/components/client/Client";
-import type { Platform } from "@/components/platform/choice";
+import type { choice as platformChoice } from "@/components/platform/choice";
 import { INFO as PLATFORMS } from "@/components/platform/Platform";
 import { Picker } from "@/components/tabs/Picker";
 import { InlineCode } from "@/components/text/InlineCode";
@@ -27,9 +27,9 @@ interface Props {
     /** Selects the page headings that the reading position follows. */
     select?: string;
     /** The clients a picker above the list chooses between. */
-    clients?: Client[];
+    clients?: clientChoice.Client[];
     /** The platforms a picker above the list chooses between. */
-    platforms?: Platform[];
+    platforms?: platformChoice.Platform[];
 }
 
 const {

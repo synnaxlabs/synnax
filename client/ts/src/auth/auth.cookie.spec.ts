@@ -29,7 +29,7 @@ const createTransport = () =>
       host: testClientParams().host,
       port: Number(testClientParams().port),
     }),
-    secure: false,
+    insecure: true,
   });
 
 const makeClient = () => {
@@ -39,14 +39,14 @@ const makeClient = () => {
   return client;
 };
 
-const login = async (client: auth.Client) => {
+const logIn = async (client: auth.Client) => {
   await client.middleware()(DUMMY_CTX, async () => DUMMY_CTX);
 };
 
 describe("auth cookie sessions", () => {
   it("should end a cookie session once the browser drops its cookie", async () => {
     const owner = makeClient();
-    await login(owner);
+    await logIn(owner);
     let cookie: string | undefined =
       `synnax-session-${testClientParams().port}=${owner.token}`;
     const transport = createTransport();
@@ -65,12 +65,12 @@ describe("auth cookie sessions", () => {
     // the next request logs in again instead of going out with no session
     await expect(client.sessions.retrieve()).rejects.toThrow(MissingCredentialsError);
     expect(onFailure).toHaveBeenCalledTimes(2);
-    await owner.logout();
+    await owner.logOut();
   });
 
   it("should log in again instead of ending a cookie session with credentials", async () => {
     const owner = makeClient();
-    await login(owner);
+    await logIn(owner);
     let cookie: string | undefined =
       `synnax-session-${testClientParams().port}=${owner.token}`;
     let logins = 0;
@@ -95,6 +95,6 @@ describe("auth cookie sessions", () => {
     expect(logins).toBeGreaterThan(1);
     expect(onFailure).toHaveBeenCalledOnce();
     expect(MissingCredentialsError.matches(onFailure.mock.calls[0][0])).toBe(true);
-    await owner.logout();
+    await owner.logOut();
   });
 });

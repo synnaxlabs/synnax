@@ -21,7 +21,7 @@ namespace driver::opcua::certificate {
 namespace {
 const std::string APPLICATION_URI_PREFIX = "urn:synnax:driver:";
 const std::string COMMON_NAME_PREFIX = "Synnax Driver ";
-const std::string FILE_NAME = "Synnax Driver";
+const std::string FILENAME = "Synnax Driver";
 constexpr auto DIR_PERMISSIONS = std::filesystem::perms::owner_all;
 constexpr auto KEY_PERMISSIONS = std::filesystem::perms::owner_read |
                                  std::filesystem::perms::owner_write;
@@ -66,16 +66,16 @@ std::filesystem::path Store::certs_dir() const {
 
 bool Store::is_cert_file(const std::filesystem::path &path) {
     const auto name = path.filename().string();
-    return name.starts_with(FILE_NAME + " [") && name.ends_with("].der");
+    return name.starts_with(FILENAME + " [") && name.ends_with("].der");
 }
 
 std::filesystem::path Store::cert_path(const Identity &id) const {
-    const auto name = FILE_NAME + " [" + id.certificate.thumbprint() + "].der";
+    const auto name = FILENAME + " [" + id.certificate.thumbprint() + "].der";
     return this->certs_dir() / name;
 }
 
 std::filesystem::path Store::key_path(const Identity &id) const {
-    const auto name = FILE_NAME + " [" + id.certificate.thumbprint() + "].pem";
+    const auto name = FILENAME + " [" + id.certificate.thumbprint() + "].pem";
     return this->cfg.dir / "own" / "private" / name;
 }
 

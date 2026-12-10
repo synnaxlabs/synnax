@@ -17,6 +17,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/set"
 	"go.lsp.dev/protocol"
 )
@@ -43,8 +44,8 @@ func AddImport(root *symbol.Symbol, module string) []protocol.TextEdit {
 	// Each later statement is deleted on its own, so the comments between them stay.
 	edits := []protocol.TextEdit{{
 		Range: protocol.Range{
-			Start: startOf(stmts[0].GetStart()),
-			End:   endOf(stmts[0].GetStop()),
+			Start: diagnostics.TokenStart(stmts[0].GetStart()),
+			End:   diagnostics.TokenEnd(stmts[0].GetStop()),
 		},
 		NewText: block.String(),
 	}}
@@ -104,11 +105,14 @@ func RemoveImport(item parser.IImportItemContext) protocol.TextEdit {
 		return RemoveStatement(stmt)
 	}
 	i := slices.Index(items, item)
-	r := protocol.Range{Start: startOf(item.GetStart()), End: endOf(item.GetStop())}
+	r := protocol.Range{
+		Start: diagnostics.TokenStart(item.GetStart()),
+		End:   diagnostics.TokenEnd(item.GetStop()),
+	}
 	if i < len(items)-1 {
-		r.End = startOf(items[i+1].GetStart())
+		r.End = diagnostics.TokenStart(items[i+1].GetStart())
 	} else {
-		r.Start = endOf(items[i-1].GetStop())
+		r.Start = diagnostics.TokenEnd(items[i-1].GetStop())
 	}
 	return protocol.TextEdit{Range: r}
 }
@@ -119,7 +123,10 @@ func RemoveStatement(stmt antlr.ParserRuleContext) protocol.TextEdit {
 	var (
 		first, last = stmt.GetStart(), stmt.GetStop()
 		input       = first.GetInputStream()
-		r           = protocol.Range{Start: startOf(first), End: endOf(last)}
+		r           = protocol.Range{
+			Start: diagnostics.TokenStart(first),
+			End:   diagnostics.TokenEnd(last),
+		}
 	)
 	next := input.GetText(last.GetStop()+1, last.GetStop()+2)
 	if next != "\r\n" && !strings.HasPrefix(next, "\n") {
@@ -137,8 +144,8 @@ func RemoveStatement(stmt antlr.ParserRuleContext) protocol.TextEdit {
 func Replace(node antlr.ParserRuleContext, text string) protocol.TextEdit {
 	return protocol.TextEdit{
 		Range: protocol.Range{
-			Start: startOf(node.GetStart()),
-			End:   endOf(node.GetStop()),
+			Start: diagnostics.TokenStart(node.GetStart()),
+			End:   diagnostics.TokenEnd(node.GetStop()),
 		},
 		NewText: text,
 	}
@@ -146,7 +153,7 @@ func Replace(node antlr.ParserRuleContext, text string) protocol.TextEdit {
 
 // InsertBefore returns the edit that adds text before node.
 func InsertBefore(node antlr.ParserRuleContext, text string) protocol.TextEdit {
-	start := startOf(node.GetStart())
+	start := diagnostics.TokenStart(node.GetStart())
 	return protocol.TextEdit{
 		Range:   protocol.Range{Start: start, End: start},
 		NewText: text,
@@ -155,7 +162,7 @@ func InsertBefore(node antlr.ParserRuleContext, text string) protocol.TextEdit {
 
 // RemoveToken returns the edit that removes t and the white space after it.
 func RemoveToken(t antlr.Token) protocol.TextEdit {
-	end := endOf(t)
+	end := diagnostics.TokenEnd(t)
 	for i := t.GetStop() + 1; ; i++ {
 		switch t.GetInputStream().GetText(i, i) {
 		case " ", "\t", "\r":
@@ -163,7 +170,9 @@ func RemoveToken(t antlr.Token) protocol.TextEdit {
 		case "\n":
 			end = protocol.Position{Line: end.Line + 1}
 		default:
-			return protocol.TextEdit{Range: protocol.Range{Start: startOf(t), End: end}}
+			return protocol.TextEdit{
+				Range: protocol.Range{Start: diagnostics.TokenStart(t), End: end},
+			}
 		}
 	}
 }
@@ -171,22 +180,11 @@ func RemoveToken(t antlr.Token) protocol.TextEdit {
 // ReplaceToken returns the edit that changes t to text.
 func ReplaceToken(t antlr.Token, text string) protocol.TextEdit {
 	return protocol.TextEdit{
-		Range:   protocol.Range{Start: startOf(t), End: endOf(t)},
+		Range: protocol.Range{
+			Start: diagnostics.TokenStart(t),
+			End:   diagnostics.TokenEnd(t),
+		},
 		NewText: text,
-	}
-}
-
-func startOf(t antlr.Token) protocol.Position {
-	return protocol.Position{
-		Line:      uint32(t.GetLine() - 1),
-		Character: uint32(t.GetColumn()),
-	}
-}
-
-func endOf(t antlr.Token) protocol.Position {
-	return protocol.Position{
-		Line:      uint32(t.GetLine() - 1),
-		Character: uint32(t.GetColumn() + len(t.GetText())),
 	}
 }
 

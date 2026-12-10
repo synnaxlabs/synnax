@@ -11,6 +11,7 @@ import {
   type panel,
   type project,
   query,
+  type resource,
   schematic,
   type Synnax as Client,
 } from "@synnaxlabs/client";
@@ -18,7 +19,7 @@ import { createTestClient, testCoreAddress } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
-import { scheduler, TimeSpan, uuid } from "@synnaxlabs/x";
+import { TimeSpan, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -26,7 +27,7 @@ import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { Link } from "@/feature/link";
-import type { Link as PlatformLink } from "@/platform/link";
+import { Link as PlatformLink } from "@/platform/link";
 import { Session } from "@/session";
 import {
   createSessionConsoleWrapper,
@@ -81,8 +82,8 @@ const setup = async (overrides: Partial<PlatformLink.Deps> = {}): Promise<Harnes
     },
   );
   const deps: PlatformLink.Deps = {
-    engine: "tauri",
     getCurrentURLs: async () => null,
+    markHandled: () => {},
     onOpenURL,
     ...overrides,
   };
@@ -104,6 +105,17 @@ const setup = async (overrides: Partial<PlatformLink.Deps> = {}): Promise<Harnes
   return { connect, handlers, deps, openURL: (urls) => openURL(urls) };
 };
 
+const PAGE = "https://core.example.com/console/";
+
+/** createPage returns a browser page whose address holds a web link to id. */
+const createPage = (id: resource.ID): PlatformLink.Page => {
+  const location = { href: `${PAGE}?type=${id.type}&key=${id.key}&tab=2` };
+  const replaceState = (_: unknown, __: string, url?: string | URL | null): void => {
+    if (url != null) location.href = url.toString();
+  };
+  return { location, history: { replaceState } };
+};
+
 const CORE_KEY = "local";
 const OTHER_CORE_KEY = "other";
 const THIRD_CORE_KEY = "third";
@@ -119,7 +131,7 @@ const createCoreState = (): Session.Core.SliceState => ({
       ...testCoreAddress(),
       username: "synnax",
       password: "seldon",
-      secure: false,
+      insecure: true,
     },
     [OTHER_CORE_KEY]: {
       key: OTHER_CORE_KEY,
@@ -127,7 +139,7 @@ const createCoreState = (): Session.Core.SliceState => ({
       ...testCoreAddress(),
       username: "synnax",
       password: "seldon",
-      secure: false,
+      insecure: true,
     },
     [THIRD_CORE_KEY]: {
       key: THIRD_CORE_KEY,
@@ -135,7 +147,7 @@ const createCoreState = (): Session.Core.SliceState => ({
       ...testCoreAddress(),
       username: "synnax",
       password: "seldon",
-      secure: false,
+      insecure: true,
     },
   },
   order: [CORE_KEY, OTHER_CORE_KEY, THIRD_CORE_KEY],
@@ -162,6 +174,8 @@ interface SetupSettledOptions {
   projectSelected?: boolean;
   /** When false no panel is created or selected. */
   panelSelected?: boolean;
+  /** When false no Core is selected, as before a login. */
+  coreSelected?: boolean;
 }
 
 /**
@@ -179,6 +193,7 @@ const setupSettled = async (
     preMount,
     projectSelected = true,
     panelSelected = true,
+    coreSelected = true,
   } = options;
   const resolved = client;
   const connect: Mock<PlatformLink.Connect> = vi.fn(async () => resolved);
@@ -194,8 +209,8 @@ const setupSettled = async (
     },
   );
   const deps: PlatformLink.Deps = {
-    engine: "tauri",
     getCurrentURLs: async () => null,
+    markHandled: () => {},
     onOpenURL,
     ...depOverrides,
   };
@@ -205,7 +220,12 @@ const setupSettled = async (
   const doc = panelSelected ? await createPanel(proj.key) : null;
   const { wrapper: Console, store } = await createSessionConsoleWrapper({
     client: null,
-    preloadedState: { [Session.Core.SLICE_NAME]: createCoreState() },
+    preloadedState: {
+      [Session.Core.SLICE_NAME]: {
+        ...createCoreState(),
+        selected: coreSelected ? CORE_KEY : undefined,
+      },
+    },
   });
   if (projectSelected) store.dispatch(Session.Project.select(proj.key));
   if (doc != null)
@@ -297,15 +317,6 @@ describe("useDeep", () => {
     await waitFor(() => expect(connect).toHaveBeenCalledWith("c1"));
     expect(handlers.schematic).not.toHaveBeenCalled();
     expect(handlers.range).not.toHaveBeenCalled();
-  });
-
-  it("should be a no-op when the engine is not tauri", async () => {
-    const getCurrentURLs = vi.fn(async () => ["synnax://cluster/c1/schematic/s1"]);
-    const { connect } = await setup({ engine: "web", getCurrentURLs });
-    // Async effects start after a task queue flush, so wait one out before asserting.
-    await act(async () => await scheduler.nextTask());
-    expect(getCurrentURLs).not.toHaveBeenCalled();
-    expect(connect).not.toHaveBeenCalled();
   });
 
   it("should hold a runtime link until the workspace settles", async () => {
@@ -668,6 +679,77 @@ describe("useDeep", () => {
     });
     await waitFor(() =>
       expect(next.handlers.range).toHaveBeenCalledWith(
+        expect.objectContaining({ key: "r1" }),
+      ),
+    );
+  });
+
+  it("should open a page address link on the page's Core", async () => {
+    const page = createPage({ type: "schematic", key: "s1" });
+    const h = await setupSettled({ deps: PlatformLink.createWebDeps(page) });
+    await waitFor(() =>
+      expect(h.handlers.schematic).toHaveBeenCalledWith(
+        expect.objectContaining({ key: "s1" }),
+      ),
+    );
+    expect(h.connect).not.toHaveBeenCalled();
+    await waitFor(() => expect(page.location.href).toBe(`${PAGE}?tab=2`));
+  });
+
+  it("should hold a page address link until a Core connects", async () => {
+    const deps = PlatformLink.createWebDeps(createPage({ type: "range", key: "r1" }));
+    const h = await setupSettled({ coreSelected: false, deps });
+    await act(async () => {});
+    expect(h.handlers.range).not.toHaveBeenCalled();
+    act(() => {
+      h.store.dispatch(Session.Core.select(CORE_KEY));
+    });
+    await waitFor(() =>
+      expect(h.handlers.range).toHaveBeenCalledWith(
+        expect.objectContaining({ key: "r1" }),
+      ),
+    );
+  });
+
+  it("should not time out a page address link while the login fails", async () => {
+    const page = createPage({ type: "range", key: "r1" });
+    const link = page.location.href;
+    const { markHandled } = PlatformLink.createWebDeps(page);
+    const h = await setupSettled({
+      deps: { markHandled },
+      preMount: (pre) => {
+        const { clusterKey: _, user: __, ...core } = createCoreState().cores[CORE_KEY];
+        pre.dispatch(Session.Core.set({ ...core, password: "wrong" }));
+      },
+    });
+    await waitFor(() =>
+      expect(h.activeClient()?.connection.status.variant).toBe("error"),
+    );
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    h.openURL([link]);
+    await act(async () => {});
+    await act(async () => {
+      vi.advanceTimersByTime(Number(TimeSpan.seconds(31).milliseconds));
+    });
+    vi.useRealTimers();
+    await act(async () => {});
+    expect(h.statuses()).not.toContainEqual(
+      expect.objectContaining({ message: "Failed to open link" }),
+    );
+    expect(h.handlers.range).not.toHaveBeenCalled();
+    expect(page.location.href).toBe(link);
+  });
+
+  it("should hold a page address link until a project is selected", async () => {
+    const deps = PlatformLink.createWebDeps(createPage({ type: "range", key: "r1" }));
+    const h = await setupSettled({ projectSelected: false, deps });
+    await waitFor(() => expect(h.awaitingProject()).toBe(true));
+    expect(h.handlers.range).not.toHaveBeenCalled();
+    act(() => {
+      h.store.dispatch(Session.Project.select(h.projectKey));
+    });
+    await waitFor(() =>
+      expect(h.handlers.range).toHaveBeenCalledWith(
         expect.objectContaining({ key: "r1" }),
       ),
     );

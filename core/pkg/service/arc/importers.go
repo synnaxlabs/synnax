@@ -59,7 +59,7 @@ func (s *Service) importsOf(a Arc) []string {
 	if !ok {
 		return nil
 	}
-	cfg := parser.Config{AllowDashedNames: s.AllowDashedNames()}
+	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
 	prog, diag := parser.Parse(src.Text.Materialize().Raw, cfg)
 	if diag != nil {
 		return nil
@@ -130,7 +130,7 @@ func (s *Service) resyncImporting(ctx context.Context, _ struct{}) {
 	}
 	for _, a := range arcs {
 		if len(s.importsOf(a)) > 0 {
-			s.taskSync.Trigger(a.Base().Key)
+			s.taskSync.Trigger(syncKey{arc: a.Base().Key})
 		}
 	}
 }

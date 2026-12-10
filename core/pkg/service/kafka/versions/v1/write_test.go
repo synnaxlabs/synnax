@@ -25,6 +25,7 @@ import (
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -103,7 +104,7 @@ var _ = Describe("MigrateWriteConfig", func() {
 				Channels:  old.Channels,
 			}))
 			Expect(cfg.StartConfig).To(Equal(old.StartConfig))
-			Expect(cfg.Device).To(Equal(old.Device))
+			Expect(cfg.Device).To(Equal(new(device.TypedKey(old.Device))))
 			Expect(cfg.Targets).To(BeEmpty())
 		},
 	)
@@ -111,7 +112,7 @@ var _ = Describe("MigrateWriteConfig", func() {
 	It("Should stage nothing for a config with no channels", func(ctx SpecContext) {
 		cfg := MustSucceed(v1.MigrateWriteConfig(ctx, writeConfig()))
 		Expect(cfg.Inline).To(BeNil())
-		Expect(cfg.Device).To(Equal("cluster"))
+		Expect(cfg.Device).To(Equal(new(device.TypedKey("cluster"))))
 	})
 })
 
@@ -174,13 +175,14 @@ var _ = Describe("ResolveWriteConfig", func() {
 
 	It("Should return false and keep a config with no inline channels",
 		func(ctx SpecContext) {
-			cfg := v1.WriteConfig{Device: "cluster"}
+			cfg := v1.WriteConfig{Device: new(uuid.New())}
+			want := cfg
 			ic, ok := MustSucceed2(v1.ResolveWriteConfig(
 				ctx, nil, channels, "Plant", &cfg, in.Intern, func(string, string) {},
 			))
 			Expect(ok).To(BeFalse())
 			Expect(ic).To(BeZero())
-			Expect(cfg).To(Equal(v1.WriteConfig{Device: "cluster"}))
+			Expect(cfg).To(Equal(want))
 		},
 	)
 
@@ -493,7 +495,7 @@ var _ = Describe("WriteMigration", func() {
 				To(Succeed())
 			migrate(ctx)
 			cfg := read(ctx, old.Key)
-			Expect(cfg.Device).To(Equal(old.Device))
+			Expect(cfg.Device).To(Equal(new(device.TypedKey(old.Device))))
 			Expect(cfg.Targets).To(BeEmpty())
 			Expect(cfg.Inline).To(BeNil())
 			Expect(staged(old.Key)).To(Equal(v1.InlineWrite{
@@ -510,7 +512,7 @@ var _ = Describe("WriteMigration", func() {
 		Expect(gorp.WrapWriter[uuid.UUID, v0.WriteConfig](db).Set(ctx, old)).
 			To(Succeed())
 		migrate(ctx)
-		Expect(read(ctx, old.Key).Device).To(Equal(old.Device))
+		Expect(read(ctx, old.Key).Device).To(Equal(new(device.TypedKey(old.Device))))
 		Expect(db.Get(v1.StagedChannelsKVKey(old.Key))).Error().
 			To(MatchError(query.ErrNotFound))
 	})

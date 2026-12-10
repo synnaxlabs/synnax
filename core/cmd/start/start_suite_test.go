@@ -10,10 +10,12 @@
 package start_test
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,6 +24,7 @@ import (
 	"github.com/onsi/gomega/gbytes"
 	"github.com/onsi/gomega/gexec"
 	"github.com/synnaxlabs/synnax/cmd"
+	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -33,7 +36,7 @@ const coreEnv = "SYNNAX_START_TEST_CORE"
 // from this binary without building one.
 func TestMain(m *testing.M) {
 	if os.Getenv(coreEnv) != "" {
-		cmd.RunMain()
+		cmd.RunMain(start.Options{WeakPasswordHashes: true})
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
@@ -61,15 +64,59 @@ func launchCore(flags ...string) (*gexec.Session, io.WriteCloser) {
 	return session, stdin
 }
 
-var running = regexp.MustCompile(`Synnax is running and available at (\S+)`)
+var (
+	running   = regexp.MustCompile(`Synnax is running and available at (\S+)`)
+	colorCode = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+)
+
+// startTimeout bounds the start of a Core. A Core on disk waits for a sync on each of
+// the few hundred commits of its first start, so on a busy disk a start can take over a
+// minute.
+const startTimeout = 3 * time.Minute
 
 // startCore launches a Core as launchCore does and returns once the Core is running,
-// with the address the Core bound.
+// with the address the Core bound. It fails at once when the Core exits first, and the
+// spec output holds the output of the Core. When the Core does not start within
+// startTimeout, the failure names the last line that the Core logged and how long ago
+// it logged it.
 func startCore(flags ...string) (*gexec.Session, io.WriteCloser, string) {
 	GinkgoHelper()
 	session, stdin := launchCore(flags...)
-	Eventually(session.Out, 30*time.Second).Should(gbytes.Say(running.String()))
+	var (
+		size   int
+		lastAt = time.Now()
+	)
+	Eventually(func(g Gomega) {
+		code := session.ExitCode()
+		out := session.Out.Contents()
+		if len(out) != size {
+			size, lastAt = len(out), time.Now()
+		}
+		started := running.Match(out)
+		if !started && code != -1 {
+			StopTrying(
+				fmt.Sprintf("the Core exited with code %d before it started", code),
+			).Now()
+		}
+		g.Expect(started).To(BeTrue(), func() string {
+			return fmt.Sprintf(
+				"the Core has not started; its last log line, %s ago: %s",
+				time.Since(lastAt).Round(time.Second),
+				lastLine(out),
+			)
+		})
+	}).WithTimeout(startTimeout).Should(Succeed())
+	Expect(session.Out).To(gbytes.Say(running.String()))
 	return session, stdin, running.FindStringSubmatch(string(session.Out.Contents()))[1]
+}
+
+// lastLine returns the last line of out that holds text, without its color codes.
+func lastLine(out []byte) string {
+	text := strings.TrimSpace(colorCode.ReplaceAllString(string(out), ""))
+	if text == "" {
+		return "(no output)"
+	}
+	return text[strings.LastIndexByte(text, '\n')+1:]
 }
 
 func TestStart(t *testing.T) {

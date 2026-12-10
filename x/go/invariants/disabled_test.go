@@ -25,3 +25,12 @@ var _ = Describe("Enabled", func() {
 		},
 	)
 })
+
+var _ = Describe("GoroutineID", func() {
+	It(
+		"Should return 0 in a build with neither the invariants nor the race tag",
+		func() {
+			Expect(invariants.GoroutineID()).To(BeZero())
+		},
+	)
+})

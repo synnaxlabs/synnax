@@ -23,7 +23,7 @@ import {
   type TimeZone,
   xy,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { noopLogSourceSpec } from "@/log/aether/telem/noop";
@@ -34,7 +34,7 @@ import {
 } from "@/log/aether/telem/types";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
-import { Draw2D, type SugaredOffscreenCanvasRenderingContext2D } from "@/vis/draw2d";
+import type { draw2d } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 
 export const logStateZ = log.logZ
@@ -136,7 +136,8 @@ const LIGHT_PREFIX = { hue: 1, saturation: 0.8, lightness: 0.8, alpha: 0.8 };
 interface InternalState {
   theme: theme.Theme;
   render: render.Context;
-  draw2d: Draw2D;
+  // The code font of the entries.
+  font: string;
   telem: telem.MemoizedSource<LogEntry[], LogSource>;
   configs: Record<string, log.ChannelEntry>;
   textColor: color.Color;
@@ -150,7 +151,7 @@ interface InternalState {
   namePadding: Record<string, string>;
   charWidth: number;
   lineHeight: number;
-  // Downward nudge aligning the selection band with glyph ink (see measureInkOffsetY).
+  // Downward nudge aligning the selection band with glyph ink (see inkOffsetY).
   selectionOffsetY: number;
   selectionColor: color.Color;
   stopListeningTelem?: destructor.Destructor;
@@ -208,25 +209,9 @@ const ZERO_SCROLLBACK: ScrollbackState = {
   awayFromEnd: false,
 };
 
-const measureCharWidth = (
-  canvas: SugaredOffscreenCanvasRenderingContext2D,
-  t: theme.Theme,
-  level: text.Level,
-): number => {
-  canvas.font = theme.fontString(t, { level, variant: "code" });
-  return canvas.measureText("M").width;
-};
-
 // Returns the offset that centers code-font ink in a row drawn from its top. Canvas
 // positions the em box, not the ink, which sits a few pixels lower.
-const measureInkOffsetY = (
-  canvas: SugaredOffscreenCanvasRenderingContext2D,
-  t: theme.Theme,
-  level: text.Level,
-  rowHeight: number,
-): number => {
-  canvas.font = theme.fontString(t, { level, variant: "code" });
-  const m = canvas.measureText("0M[]g_");
+const inkOffsetY = (m: TextMetrics, rowHeight: number): number => {
   const inkTop = m.fontBoundingBoxAscent - m.actualBoundingBoxAscent;
   const inkHeight = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
   return inkTop - (rowHeight - inkHeight) / 2;
@@ -359,7 +344,7 @@ export class Log
       if (this.state.visible) this.requestRender();
     });
     i.theme = theming.use(ctx);
-    i.draw2d = new Draw2D(i.render[CANVAS], i.theme);
+    i.font = theme.fontString(i.theme, { level: this.state.font, variant: "code" });
     if (this.renderKey === "") {
       this.renderKey = `${this.type}-${this.key}`;
       if (this.state.scrolling && this.state.position !== "")
@@ -369,12 +354,9 @@ export class Log
     i.textColor = this.state.color ?? i.theme.colors.gray.l11;
 
     i.lineHeight = i.theme.typography[this.state.font].size * i.theme.sizes.base;
-    const canvas = i.render[CANVAS];
-    i.charWidth = measureCharWidth(canvas, i.theme, this.state.font);
-    i.selectionOffsetY = measureInkOffsetY(
-      canvas,
-      i.theme,
-      this.state.font,
+    i.charWidth = i.render.text.width("M", i.font);
+    i.selectionOffsetY = inkOffsetY(
+      i.render.text.metrics("0M[]g_", i.font),
       i.lineHeight,
     );
 
@@ -385,7 +367,6 @@ export class Log
     const configs: Record<string, log.ChannelEntry> = {};
     for (const entry of channelEntries) configs[entry.channel] = entry;
 
-    // Rebuild color caches only when the channel colors or base color changed.
     const colorChanged =
       !color.equals(this.state.color, this.prevState.color) ||
       this.state.channelColors !== this.prevState.channelColors;
@@ -404,13 +385,12 @@ export class Log
 
     i.telem = telem.useSource(ctx, this.state.telem, i.telem);
 
-    // Always call setChannels — the source short-circuits if unchanged. This handles
-    // both initial setup (where prevState === state) and subsequent changes.
+    // The source skips an unchanged set, so each update calls setChannels, the first
+    // included.
     i.telem.wrapped.setChannels?.(channelKeys);
     const { data } = i.telem.value();
     this.entries = data;
 
-    // Compute display names (alias takes priority over server name) and padding.
     const namesChanged =
       channelsChanged ||
       this.state.channelNames !== this.prevState.channelNames ||
@@ -428,7 +408,6 @@ export class Log
     const { scrolling, wheelPos } = this.state;
     const lh = i.lineHeight;
 
-    // Scrollback: snapshot the current position when the user first pauses scrolling.
     const justEnteredScrollback = this.state.scrolling && !this.prevState.scrolling;
     if (justEnteredScrollback) {
       this.seeking = null;
@@ -441,13 +420,12 @@ export class Log
         awayFromEnd: false,
       };
     } else if (scrolling) {
-      // Adjust viewport offset based on wheel delta from the snapshot reference.
       const { scrollState } = this;
       const dist = Math.ceil((wheelPos - scrollState.scrollRef) / lh);
       if (dist !== scrollState.moved) this.seeking = null;
       this.moveView(dist - scrollState.moved, lh);
       scrollState.moved = dist;
-      // Clamp: if scrolled to top, lock wheel position to prevent over-scroll.
+      // At the top, lock the wheel position to prevent over-scroll.
       if (this.atTop(this.calcTop(lh))) {
         const { wheelPos: locked } = this.prevState;
         scrollState.moved = Math.ceil((locked - scrollState.scrollRef) / lh);
@@ -708,7 +686,8 @@ export class Log
   }
 
   render(): render.Cleanup | undefined {
-    const { render: renderCtx, lineHeight: lh, draw2d } = this.internal;
+    const { render: renderCtx, lineHeight: lh } = this.internal;
+    const canvas = renderCtx[CANVAS];
     const region = this.state.region;
     if (this.deleted || box.areaIsZero(region)) return undefined;
     if (!this.state.visible) return () => renderCtx.erase(region, xy.ZERO, CANVAS);
@@ -742,9 +721,9 @@ export class Log
 
     const reg = this.state.region;
     const clearScissor = renderCtx.scissor(reg, xy.ZERO, [CANVAS]);
-    this.renderSelection(draw2d, rowEntries, lh);
-    this.renderElements(draw2d, rows, lh);
-    this.renderScrollbar(draw2d, rows);
+    this.renderSelection(canvas, rowEntries, lh);
+    this.renderElements(canvas, rows, lh);
+    this.renderScrollbar(canvas, rows);
     clearScissor();
     const eraseRegion = box.copy(this.state.region);
     return ({ canvases }) =>
@@ -775,7 +754,7 @@ export class Log
     return { top: clamp(share(rows[0])), bottom: clamp(share(rows[rows.length - 1])) };
   }
 
-  private renderScrollbar(draw2d: Draw2D, rows: Row[]): void {
+  private renderScrollbar(canvas: draw2d.Canvas, rows: Row[]): void {
     if (!this.state.scrolling) return;
     const reg = this.state.region;
     const regHeight = box.height(reg);
@@ -787,7 +766,7 @@ export class Log
       const height = Math.min(Math.max(proportional, SCROLLBAR_MIN_HEIGHT), regHeight);
       const outside = shown.top + 1 - shown.bottom;
       const progress = outside <= 0 ? 0 : shown.top / outside;
-      this.drawThumb(draw2d, box.top(reg) + progress * (regHeight - height), height);
+      this.drawThumb(canvas, box.top(reg) + progress * (regHeight - height), height);
       return;
     }
     const { totalHeight } = this;
@@ -812,21 +791,22 @@ export class Log
         ? 0
         : bounds.clamp({ lower: 0, upper: 1 }, distFromEnd / scrollRange);
     this.drawThumb(
-      draw2d,
+      canvas,
       box.bottom(reg) - height - progress * (regHeight - height),
       height,
     );
   }
 
-  private drawThumb(draw2d: Draw2D, y: number, height: number): void {
+  private drawThumb(canvas: draw2d.Canvas, y: number, height: number): void {
     const reg = this.state.region;
-    draw2d.container({
+    const t = this.internal.theme;
+    canvas.box({
       region: box.construct(
         { x: box.right(reg) - SCROLLBAR_WIDTH, y },
         { width: SCROLLBAR_WIDTH, height },
       ),
-      bordered: false,
-      backgroundColor: (t: theme.Theme) => t.colors.gray.l6,
+      fill: t.colors.gray.l6,
+      radius: Math.round(t.sizes.border.radius.tiny * t.sizes.base),
     });
   }
 
@@ -913,7 +893,11 @@ export class Log
     this.anchors.scroll = this.entries[this.scrollState.offset - 1];
   }
 
-  private renderSelection(draw2d: Draw2D, rowEntries: number[], lh: number): void {
+  private renderSelection(
+    canvas: draw2d.Canvas,
+    rowEntries: number[],
+    lh: number,
+  ): void {
     const { selectionStart } = this.state;
     const selectionEnd = this.resolveRow(rowEntries);
     if (selectionStart < 0 || selectionEnd < 0) return;
@@ -925,7 +909,7 @@ export class Log
     const highlightEnd = rowEntries.findLastIndex(selected);
     const reg = this.state.region;
     const rowCount = highlightEnd - highlightStart + 1;
-    draw2d.container({
+    canvas.box({
       region: box.construct(
         xy.translate(box.topLeft(reg), {
           x: 0,
@@ -933,16 +917,12 @@ export class Log
         }),
         { width: box.width(reg), height: rowCount * lh },
       ),
-      bordered: false,
-      rounded: false,
-      backgroundColor: this.internal.selectionColor,
+      fill: this.internal.selectionColor,
     });
   }
 
-  // channelNamesHidden is read from state (O(1)) rather than derived by scanning all
-  // entries (O(n)). The render loop below is already O(n) over visible entries — adding
-  // a second O(n) scan here just to answer a yes/no question would double the per-frame
-  // work at up to 60fps.
+  // channelNamesHidden comes from state, since a scan of every entry would double the
+  // work of each frame.
   private formatEntry(
     entry: LogEntry,
     dated = false,
@@ -1015,11 +995,16 @@ export class Log
     return { lines, partial };
   }
 
-  private renderElements(draw2D: Draw2D, rows: Row[], lh: number): void {
+  private renderElements(canvas: draw2d.Canvas, rows: Row[], lh: number): void {
     const reg = this.state.region;
-    const font = this.state.font;
-    const { prefixColors, defaultPrefixColor, textColor, valueColors, charWidth } =
-      this.internal;
+    const {
+      font,
+      prefixColors,
+      defaultPrefixColor,
+      textColor,
+      valueColors,
+      charWidth,
+    } = this.internal;
     const regTopX = box.left(reg);
     const regTopY = box.top(reg);
     for (let i = 0; i < rows.length; i++) {
@@ -1028,30 +1013,27 @@ export class Log
       const prefixColor = prefixColors[channelKey] ?? defaultPrefixColor;
       const posX = regTopX + CONTENT_PADDING;
       const posY = regTopY + i * lh + CONTENT_PADDING;
-      draw2D.text({
+      canvas.text({
         text: prefix,
-        level: font,
+        font,
         color: prefixColor,
         position: { x: posX, y: posY },
-        variant: "code",
       });
       const valueX = posX + prefix.length * charWidth;
       const isNegative = first && value[0] === "-";
       const displayValue = isNegative ? value.slice(1) : value;
       if (isNegative)
-        draw2D.text({
+        canvas.text({
           text: "-",
-          level: font,
+          font,
           color: entryColor,
           position: { x: valueX - charWidth, y: posY },
-          variant: "code",
         });
-      draw2D.text({
+      canvas.text({
         text: displayValue,
-        level: font,
+        font,
         color: entryColor,
         position: { x: valueX, y: posY },
-        variant: "code",
       });
     }
   }

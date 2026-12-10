@@ -15,7 +15,7 @@ import { Command } from "@/platform/command";
 import { Range } from "@/platform/range";
 
 const CreateCommand = Command.create({
-  key: "define_range",
+  key: "range_create",
   name: "Create range",
   icon: <Ranger.CreateIcon />,
   useOnSelect: Range.useCreateModal,
@@ -23,7 +23,7 @@ const CreateCommand = Command.create({
 });
 
 const OpenExplorerCommand = Command.create({
-  key: "open_explorer",
+  key: "range_explorer_open",
   name: "Open range explorer",
   icon: <Ranger.ExplorerIcon />,
   useOnSelect: Explorer.useOpenTab,

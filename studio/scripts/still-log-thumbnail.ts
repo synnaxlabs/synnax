@@ -17,7 +17,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const fixture = await fixtures.sineTelemetry({ periodMs: 250 });
   try {
     const { page } = session;
-    await capture.login(session);
+    await capture.logIn(session);
 
     await capture.createComponent(session, "Log");
     await session.waitFor(page.locator(".pluto-log").first());

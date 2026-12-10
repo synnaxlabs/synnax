@@ -18,14 +18,13 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/color"
+	colortestutil "github.com/synnaxlabs/synnax/pkg/service/color/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	v8 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v8"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -172,38 +171,34 @@ var _ = Describe("Color references", func() {
 	It(
 		"Should inline a deleted named color wherever the plot uses it",
 		func(ctx SpecContext) {
-			gone := color.Named{
-				Name:  "Fault",
-				Light: MustSucceed(xcolor.Parse("#ff0000")),
-			}
-			kept := color.Named{
-				Name:  "Nominal",
-				Light: MustSucceed(xcolor.Parse("#00ff00")),
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				w := colorSvc.NewWriter(tx)
-				if err := w.Create(ctx, &gone); err != nil {
-					return err
-				}
-				return w.Create(ctx, &kept)
-			})).To(Succeed())
-			named := func(n color.Named) *color.Ref {
-				return &color.Ref{Variant: color.NamedRef{Key: n.Key}}
-			}
+			gone := colortestutil.CreateNamed(ctx, db, colorSvc, "Fault", "#ff0000")
+			kept := colortestutil.CreateNamed(ctx, db, colorSvc, "Nominal", "#00ff00")
 			window := telem.Window{Variant: telem.DynamicWindow{TimeSpan: telem.Second}}
 			plot := defaults.Fill(lineplot.LinePlot{
 				Project:  &proj.Key,
 				Name:     "colored",
 				Channels: lineplot.Channels{Y1: []channel.Key{ch5, ch6}},
 				Lines: []lineplot.Line{
-					{YAxis: lineplot.YAxisKeyY1, YChannel: ch5, Color: named(gone)},
-					{YAxis: lineplot.YAxisKeyY1, YChannel: ch6, Color: named(kept)},
+					{
+						YAxis:    lineplot.YAxisKeyY1,
+						YChannel: ch5,
+						Color:    colortestutil.Ref(gone),
+					},
+					{
+						YAxis:    lineplot.YAxisKeyY1,
+						YChannel: ch6,
+						Color:    colortestutil.Ref(kept),
+					},
 				},
 				Rules: []lineplot.Rule{
-					{Key: "r", Axis: lineplot.AxisKeyY1, Color: named(gone)},
+					{
+						Key:   "r",
+						Axis:  lineplot.AxisKeyY1,
+						Color: colortestutil.Ref(gone),
+					},
 				},
 				Ranges: []ranger.Ref{{Variant: ranger.WindowRef{
-					Window: window, Color: named(gone),
+					Window: window, Color: colortestutil.Ref(gone),
 				}}},
 			})
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -229,7 +224,7 @@ var _ = Describe("Color references", func() {
 				Exec(ctx, db)).To(Succeed())
 			Expect(res.Lines).To(HaveLen(2))
 			Expect(res.Lines[0].Color).To(Equal(fixed("#ff0000")))
-			Expect(res.Lines[1].Color).To(Equal(named(kept)))
+			Expect(res.Lines[1].Color).To(Equal(colortestutil.Ref(kept)))
 			Expect(res.Rules[0].Color).To(Equal(fixed("#ff0000")))
 			Expect(res.Ranges).To(Equal([]ranger.Ref{{Variant: ranger.WindowRef{
 				Window: window, Color: fixed("#ff0000"),

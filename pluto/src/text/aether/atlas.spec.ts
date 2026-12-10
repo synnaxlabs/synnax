@@ -99,7 +99,9 @@ const sourceOf = ({ sx, sy, sw, sh }: Copy): Bounds => ({
 });
 
 interface Harness {
-  atlas: text.Atlas;
+  service: text.Service;
+  /** The size of the canvas the atlas draws its glyphs into, in device pixels. */
+  size: { width: number; height: number };
   glyphs: Glyph[];
   glyphOf: (char: string) => Glyph;
   copy: (text: string, x: number, y: number, baseline?: CanvasTextBaseline) => Copy[];
@@ -109,47 +111,51 @@ interface Harness {
   originsOf: (text: string, x: number) => number[];
 }
 
-const setup = (characters?: string, descent = SET_DESCENT): Harness => {
+const FONT = "12px mono";
+
+const setup = (descent = SET_DESCENT, scale = SCALE_FACTOR): Harness => {
   const glyphs: Glyph[] = [];
+  const sizes: { width: number; height: number }[] = [];
   const shifts = baselineShifts(descent);
+  const measure: text.MeasureContext = {
+    font: "",
+    textBaseline: "alphabetic",
+    measureText: (t: string) => {
+      const shift = shifts[measure.textBaseline];
+      return t === "0"
+        ? metrics(DIGIT_ASCENT - shift, shift)
+        : metrics(
+            SET_ASCENT - shift,
+            descent + shift,
+            inkRight(t),
+            -bearing(t),
+            advanceOf(t),
+          );
+    },
+  };
   class Canvas {
     readonly width: number;
     readonly height: number;
     constructor(width: number, height: number) {
       this.width = width;
       this.height = height;
+      sizes.push({ width, height });
     }
     getContext() {
-      const ctx = {
+      return {
         font: "",
         textAlign: "",
-        textBaseline: "alphabetic" as CanvasTextBaseline,
+        textBaseline: "alphabetic",
         fillStyle: "",
         scale: () => {},
         clearRect: () => {},
-        measureText: (t: string) => {
-          const shift = shifts[ctx.textBaseline];
-          return t === "0"
-            ? metrics(DIGIT_ASCENT - shift, shift)
-            : metrics(
-                SET_ASCENT - shift,
-                descent + shift,
-                inkRight(t),
-                -bearing(t),
-                advanceOf(t),
-              );
-        },
         fillText: (char: string, x: number, y: number) => glyphs.push({ char, x, y }),
       };
-      return ctx;
     }
   }
   vi.stubGlobal("OffscreenCanvas", Canvas);
-  const atlas = new text.Atlas({
-    font: "12px mono",
-    textColor: "#ffffff",
-    characters,
-  });
+  const service = new text.Service(() => measure);
+  const atlas = service.atlas(FONT, "#ffffff", scale);
   const copy = (
     text: string,
     x: number,
@@ -191,7 +197,15 @@ const setup = (characters?: string, descent = SET_DESCENT): Harness => {
     const [c] = copy(text, 0, y, baseline);
     return c.dy + (glyphOf(text[0]).y - sourceOf(c).top);
   };
-  return { atlas, glyphs, glyphOf, copy, baselineOf, originsOf };
+  return {
+    service,
+    size: sizes[sizes.length - 1],
+    glyphs,
+    glyphOf,
+    copy,
+    baselineOf,
+    originsOf,
+  };
 };
 
 describe("Atlas", () => {
@@ -237,9 +251,7 @@ describe("Atlas", () => {
     });
 
     it("should place the baseline where the caller asked regardless of the set", () => {
-      expect(setup(undefined, 6).baselineOf("0", 60)).toEqual(
-        setup(undefined, 1).baselineOf("0", 60),
-      );
+      expect(setup(6).baselineOf("0", 60)).toEqual(setup(1).baselineOf("0", 60));
     });
 
     it("should drop the baseline by what each text baseline asks for", () => {
@@ -261,37 +273,45 @@ describe("Atlas", () => {
     });
 
     it("should read out the ink of a glyph that reaches past its advance", () => {
-      const { glyphOf, copy } = setup("0f");
+      const { glyphOf, copy } = setup();
       const source = sourceOf(copy("f", 0, 0)[0]);
       expect(inkOf(glyphOf("f")).right).toBeLessThanOrEqual(source.right);
     });
   });
 
-  describe("measureText", () => {
+  describe("scale", () => {
+    it("should draw its glyphs at its scale", () => {
+      expect(setup(SET_DESCENT, 8).size).toEqual({
+        width: setup().size.width * 4,
+        height: setup().size.height * 4,
+      });
+    });
+
+    it("should read a glyph out at its scale and draw it in the same place", () => {
+      const [two] = setup().copy("5", 10, 20);
+      const [eight] = setup(SET_DESCENT, 8).copy("5", 10, 20);
+      expect(eight).toEqual({
+        sx: two.sx * 4,
+        sy: two.sy * 4,
+        sw: two.sw * 4,
+        sh: two.sh * 4,
+        dx: two.dx,
+        dy: two.dy,
+      });
+    });
+  });
+
+  describe("dimensions", () => {
+    const dimensions = (value: string) =>
+      setup().service.dimensions(value, FONT, { useAtlas: true });
+
     it("should report the sum of the advances", () => {
-      expect(setup().atlas.measureText("14:05s").width).toEqual(32);
+      expect(dimensions("14:05s").width).toEqual(32);
     });
 
     // Callers center text on this height, so it must be the ink, not the cell.
     it("should report the glyph ink height, without the cell padding", () => {
-      const { atlas } = setup();
-      expect(atlas.measureText("123").height).toEqual(DIGIT_ASCENT);
+      expect(dimensions("123").height).toEqual(DIGIT_ASCENT);
     });
-  });
-});
-
-describe("AtlasRegistry", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it("should build a new atlas only after a clear", () => {
-    setup();
-    const props = { font: "12px mono", textColor: "#ffffff" };
-    const registry = new text.AtlasRegistry();
-    const atlas = registry.get(props);
-    expect(registry.get(props)).toBe(atlas);
-    registry.clear();
-    expect(registry.get(props)).not.toBe(atlas);
   });
 });

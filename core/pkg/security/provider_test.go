@@ -23,8 +23,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/security"
+	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
+	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
@@ -282,6 +284,46 @@ var _ = Describe("OtelProvider", func() {
 				))
 				Expect(prov.VerifyCertTrustAnchors(src)).To(Succeed())
 			})
+			DescribeTable("Should accept a chain that uses ML-DSA",
+				func(caAlgorithm, nodeAlgorithm cert.KeyAlgorithm) {
+					fs := xfs.NewMem()
+					newFactory := func(a cert.KeyAlgorithm) *cert.Factory {
+						GinkgoHelper()
+						return MustSucceed(cert.NewFactory(cert.FactoryConfig{
+							FS:           fs,
+							KeySize:      testutil.SmallKeySize,
+							KeyAlgorithm: a,
+							Hosts:        []address.Address{"localhost"},
+						}))
+					}
+					Expect(newFactory(caAlgorithm).CreateCAPair()).To(Succeed())
+					Expect(newFactory(nodeAlgorithm).CreateNodePair()).To(Succeed())
+					prov := MustSucceed(security.NewProvider(security.ProviderConfig{
+						FS:       fs,
+						Insecure: new(false),
+					}))
+					src := MustSucceed(file.NewSource(fs,
+						"/usr/local/synnax/certs/node.crt",
+						"/usr/local/synnax/certs/node.key",
+					))
+					Expect(prov.VerifyCertTrustAnchors(src)).To(Succeed())
+				},
+				Entry(
+					"ML-DSA key and signature",
+					cert.KeyAlgorithmMLDSA65,
+					cert.KeyAlgorithmMLDSA65,
+				),
+				Entry(
+					"RSA key signed by an ML-DSA CA",
+					cert.KeyAlgorithmMLDSA65,
+					cert.KeyAlgorithmRSA,
+				),
+				Entry(
+					"ML-DSA key signed by an RSA CA",
+					cert.KeyAlgorithmRSA,
+					cert.KeyAlgorithmMLDSA65,
+				),
+			)
 			It("Should surface a certificate source failure", func() {
 				fs := xfs.NewMem()
 				testutil.GenerateCerts(fs)

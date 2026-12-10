@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	pdversions "github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -53,6 +53,7 @@ type stack struct {
 	status *status.Service
 	secret *secret.Service
 	rack   *rack.Rack
+	device ljdevice.Key
 }
 
 // openStack opens a stack whose task service excludes excluded from import and export.
@@ -86,6 +87,10 @@ func openStack(ctx context.Context, rackName string, excluded ...string) stack {
 		Rack:   secrettestutil.CoreRack,
 	}))
 	imexSvc := imex.NewService()
+	lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+		DB:     db,
+		Status: statusSvc,
+	}))
 	taskSvc := MustOpen(task.OpenService(ctx, task.ServiceConfig{
 		DB:     db,
 		Rack:   rackSvc,
@@ -93,15 +98,7 @@ func openStack(ctx context.Context, rackName string, excluded ...string) stack {
 		ImEx:   imexSvc,
 		Configs: MustSucceed(config.NewRegistry(slices.Concat(
 			pd.Stores(),
-			MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
-				DB:     db,
-				Status: statusSvc,
-				Device: MustOpen(device.OpenService(ctx, device.ServiceConfig{
-					DB:     db,
-					Status: statusSvc,
-					Rack:   rackSvc,
-				})),
-			})).Stores(),
+			lj.Stores(),
 		)...)),
 		ImExExcluded: excluded,
 	}))
@@ -110,6 +107,7 @@ func openStack(ctx context.Context, rackName string, excluded ...string) stack {
 		return rackSvc.NewWriter(tx).Create(ctx, r)
 	})).To(Succeed())
 	return stack{
+		device: createLabJackDevice(ctx, db, lj, r.Key, 470010001),
 		db:     db,
 		task:   taskSvc,
 		imex:   imexSvc,
@@ -127,6 +125,7 @@ var _ = Describe("ImEx", Ordered, func() {
 		db        *gorp.DB
 		svc       *task.Service
 		testRack  *rack.Rack
+		ljDevice  ljdevice.Key
 		imexSvc   *imex.Service
 		statusSvc *status.Service
 		secretSvc *secret.Service
@@ -136,6 +135,7 @@ var _ = Describe("ImEx", Ordered, func() {
 		s := openStack(ctx, "Test Rack")
 		db, svc, imexSvc, statusSvc, secretSvc, testRack = s.db, s.task, s.imex,
 			s.status, s.secret, s.rack
+		ljDevice = s.device
 	})
 
 	Describe("Export", func() {
@@ -367,10 +367,13 @@ var _ = Describe("ImEx", Ordered, func() {
 			"Should name each refused field by its path in the file",
 			func(ctx SpecContext) {
 				t := &task.Task{
-					Rack:   testRack.Key,
-					Name:   "Refused Rate",
-					Type:   "labjack_read",
-					Config: msgpack.EncodedJSON{"sample_rate": 50},
+					Rack: testRack.Key,
+					Name: "Refused Rate",
+					Type: "labjack_read",
+					Config: msgpack.EncodedJSON{
+						"device":      ljDevice.String(),
+						"sample_rate": 50,
+					},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, t)

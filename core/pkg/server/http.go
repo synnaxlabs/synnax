@@ -26,7 +26,6 @@ import (
 // SecureHTTPBranch is a Branch that serves HTTP requests behind a TLS multiplexer in
 // secure mode.
 type SecureHTTPBranch struct {
-	// internal is the underlying fiber.App instance used to serve requests.
 	internal *fiber.App
 	ins      alamos.Instrumentation
 	// Transports is a list of transports that the Branch will serve.

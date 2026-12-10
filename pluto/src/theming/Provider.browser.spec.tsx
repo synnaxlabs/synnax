@@ -10,6 +10,7 @@
 import { describe, expect, it } from "vitest";
 
 import { render } from "@/testutil";
+import { recordFontLoads } from "@/testutil/internal";
 import { Theming } from "@/theming";
 
 const WIDTH = 400;
@@ -35,6 +36,7 @@ const loaded = (family: string): boolean =>
 
 describe("Theming.Provider", () => {
   it("should draw each Inter weight heavier than the one below it", async () => {
+    const loads = recordFontLoads();
     render(
       <Theming.Provider>
         <div />
@@ -46,6 +48,9 @@ describe("Theming.Provider", () => {
       [800, "Inter Eight"],
       [900, "Inter Nine"],
     ];
+    // A busy runner can take more than a poll's timeout to load the files.
+    await expect.poll(() => loads.length).toBeGreaterThanOrEqual(faces.length);
+    await Promise.allSettled(loads);
     await expect.poll(() => faces.every(([, family]) => loaded(family))).toBe(true);
     const inks = faces.map(([weight, family]) => ink(`${weight} 24px ${family}`));
     expect(inks[1]).toBeGreaterThan(inks[0]);

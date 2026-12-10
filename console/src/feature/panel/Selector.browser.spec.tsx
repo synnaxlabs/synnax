@@ -39,6 +39,7 @@ vi.mock("@/session/runtime", async (importOriginal) => {
   return await mockRuntimeEngine(importOriginal, mocks);
 });
 
+import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { Panel as PlatformPanel } from "@/platform/panel";
 import { createPanelWrapper } from "@/platform/panel/testutil";
@@ -101,11 +102,17 @@ const pillNames = (): (string | null)[] =>
 
 // The strip's own order decides which panel is a neighbor, so the row is read back
 // from the rendered pills instead of assumed from creation order.
+const BINDINGS = Command.createBindings(Panel.COMMANDS);
+
 const renderStrip = async (
   panels: panel.Panel[],
   projectKey: project.Key,
 ): Promise<{ store: TestStore; row: panel.Panel[] }> => {
-  const { wrapper, store } = await createPanelWrapper({ client, project: projectKey });
+  const { wrapper, store } = await createPanelWrapper({
+    client,
+    project: projectKey,
+    bindings: BINDINGS,
+  });
   // Production's membership synchronizer reconciles the strip order before the user
   // can touch it; the harness mounts no synchronizer, so seed the order the same way.
   act(() => {
@@ -309,7 +316,13 @@ describe("Panel.Selector", () => {
   // window, so a pill has to accept a tab and the create button has to mint one.
   describe("tab drop", () => {
     const TABS: PlatformPanel.Tabs = {
-      t: { Content: () => null, Name: () => null, Icon: () => null, iconKey: "valve" },
+      t: {
+        title: "Probe",
+        Content: () => null,
+        Name: () => null,
+        Icon: () => null,
+        iconKey: "valve",
+      },
     };
 
     interface Harness {
@@ -704,8 +717,13 @@ describe("Panel.Selector", () => {
         target: { value: "123456" },
       });
       expect(pillIcon(pan).style.getPropertyValue("--pluto-symbol-color")).toEqual("");
+      // The first Escape leaves the field, and the second closes the custom picker.
       await act(async () => {
-        fireEvent.keyDown(screen.getByLabelText("Hex"), { code: "Escape" });
+        fireEvent.keyDown(screen.getByLabelText("Hex"), {
+          key: "Escape",
+          code: "Escape",
+        });
+        fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       });
       await waitFor(() =>
         expect(pillIcon(pan).style.getPropertyValue("--pluto-symbol-color")).toEqual(
@@ -848,13 +866,13 @@ describe("Panel.Selector", () => {
     it("should show the shortcut on the selected pill", async () => {
       mocks.engine = "tauri";
       await openPillMenuBeside(true);
-      expect(screen.queryByLabelText("trigger-indicator")).not.toBeNull();
+      expect(screen.queryByLabelText("shortcut")).not.toBeNull();
     });
 
     it("should hide the shortcut on a pill that is not selected", async () => {
       mocks.engine = "tauri";
       await openPillMenuBeside(false);
-      expect(screen.queryByLabelText("trigger-indicator")).toBeNull();
+      expect(screen.queryByLabelText("shortcut")).toBeNull();
     });
   });
 });

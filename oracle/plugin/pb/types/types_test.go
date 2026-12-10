@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/pb/types"
 	"github.com/synnaxlabs/oracle/resolution"
@@ -252,6 +253,24 @@ var _ = Describe("Plugin", func() {
 			},
 		)
 
+		It("Should not mark an optional map field optional", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/thing"
+				@pb
+
+				Ports = map<string, uint32>
+
+				Thing struct {
+					ports   map<string, uint32>?
+					aliased Ports?
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "thing/pb/thing.proto").ToContain(
+				"\n  map<string, uint32> ports = 1;",
+				"\n  map<string, uint32> aliased = 2;",
+			)
+		})
+
 		It("Should fail on a list map value", func() {
 			req := MustGenerateRequest(`
 				@go output "core/pkg/service/thing"
@@ -419,6 +438,27 @@ var _ = Describe("Plugin", func() {
 				)
 			})
 
+			It("Should escape an enum value that a platform macro names", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/serial"
+					@pb
+
+					Parity enum {
+						none = "none"
+						even = "even"
+					}
+
+					Port struct {
+						parity Parity
+					}
+				`, "test", loader, p)
+				ExpectContent(resp, ".proto").ToContain(
+					"PARITY_UNSPECIFIED = 0;",
+					"PARITY_NONE_VALUE = 1;",
+					"PARITY_EVEN_VALUE = 2;",
+				)
+			})
+
 			DescribeTable("Should keep shipped numbers for @pb legacy_numbers",
 				func(enum string, expected ...string) {
 					resp := MustGenerate(`
@@ -445,6 +485,63 @@ var _ = Describe("Plugin", func() {
 						error = 3
 						@pb legacy_numbers
 					}`, "VARIANT_SUCCESS = 0;", "VARIANT_ERROR = 3;"),
+				Entry("a string enum that skips its reserved numbers", `Variant enum {
+						success = "success"
+						error = "error"
+						@pb legacy_numbers
+						@pb reserved 1
+						@removed pending "v1_drop_pending_statuses"
+					}`, "reserved 1;", "VARIANT_SUCCESS = 0;", "VARIANT_ERROR = 2;"),
+			)
+
+			DescribeTable("Should fail @pb reserved on an enum with its own numbers",
+				func(enum string) {
+					req := MustGenerateRequest(`
+					@go output "core/pkg/service/status"
+					@pb
+
+					`+enum+`
+
+					Status struct {
+						variant Variant
+					}
+				`, "test", loader)
+					Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+						"@pb reserved on an enum needs @pb legacy_numbers and string " +
+							"members",
+					)))
+				},
+				Entry("an enum with no legacy numbers", `Variant enum {
+						success = "success"
+						@pb reserved 2
+					}`),
+				Entry("an int enum", `Variant enum {
+						success = 0
+						@pb legacy_numbers
+						@pb reserved 2
+					}`),
+			)
+
+			It("Should fail a legacy string enum that removes an unreserved member",
+				func() {
+					req := MustGenerateRequest(`
+					@go output "core/pkg/service/status"
+					@pb
+
+					Variant enum {
+						success = "success"
+						@pb legacy_numbers
+						@removed error "v1_drop_error_statuses"
+					}
+
+					Status struct {
+						variant Variant
+					}
+				`, "test", loader)
+					Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+						"removes 1 members but reserves 0 protobuf numbers",
+					)))
+				},
 			)
 
 			It("Should keep an enum's own unspecified first member at zero", func() {
@@ -1478,8 +1575,8 @@ var _ = Describe("Plugin", func() {
 			)
 		})
 
-		Context("schemas with the same file name", func() {
-			It("Should import the enum of a schema with the same file name", func() {
+		Context("schemas with the same filename", func() {
+			It("Should import the enum of a schema with the same filename", func() {
 				loader.Add("schemas/x/color", `
 					@go output "x/go/color"
 					@pb
@@ -1651,6 +1748,44 @@ var _ = Describe("Protobuf Union Generation", func() {
 			))
 		},
 	)
+
+	It("Should generate one file for a schema of enums and unions", func() {
+		loader.Add("schemas/scale", `
+			@pb
+			@go output "core/pkg/service/scale"
+
+			LinearParams struct { slope float64 }
+			NoneParams struct {}
+		`)
+		source := `
+			import "schemas/scale"
+
+			@pb
+			@go output "core/pkg/service/ni"
+
+			Kind enum {
+				linear = "linear"
+				none   = "none"
+			}
+
+			Scale union on type {
+				linear scale.LinearParams
+				none   scale.NoneParams
+			}
+		`
+		resp := MustGenerate(source, "ni", loader, p)
+		paths := lo.Map(resp.Files, func(f plugin.File, _ int) string {
+			return f.Path
+		})
+		Expect(paths).To(ConsistOf(
+			"core/pkg/service/scale/pb/scale.proto",
+			"core/pkg/service/ni/pb/ni.proto",
+		))
+		ExpectContent(resp, "ni/pb/ni.proto").ToContain(
+			"enum Kind {",
+			"message Scale {",
+		)
+	})
 
 	It("Should generate messages for inline variant payloads", func() {
 		source := `

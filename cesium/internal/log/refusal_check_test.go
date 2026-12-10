@@ -23,31 +23,57 @@ import (
 )
 
 var _ = Describe("Log refusal check", func() {
-	It("Should take a Commit after an entry with no Commit that does not fit", func() {
+	// start starts a log whose next log is never ready, so it refuses what does not fit
+	// in it, and returns its close, which expects Run to return nil.
+	start := func() (*log.Log, func()) {
+		GinkgoHelper()
 		fs := xfs.NewMem()
 		Expect(log.Prepare(fs, generation, logSize)).To(Succeed())
-		// The next log is never ready, so the log refuses what does not fit in it.
 		l := MustSucceed(log.Start(log.Config{
-			FS:         fs,
-			Executor:   goExec,
-			OnDurable:  noDurable,
-			OnRefused:  func([]log.Record, error) {},
-			Prepare:    func(uint64) {},
-			OnSwitched: func(uint64) {},
-			DB:         db,
-			Generation: generation,
-			Sequence:   5,
+			FS:            fs,
+			Executor:      goExec,
+			OnDurable:     noDurable,
+			OnRefused:     func([]log.Record, error) {},
+			Prepare:       func(uint64) {},
+			OnSwitched:    func(uint64) {},
+			DB:            db,
+			Generation:    generation,
+			Sequence:      5,
+			DeleteReserve: reserve,
 		}))
 		ctx, cancel := context.WithCancel(context.Background())
 		DeferCleanup(cancel)
 		ran := make(chan error, 1)
 		go func() { ran <- l.Run(ctx) }()
-		Expect(l.Append(bigEntry(logSize)).Wait()).Error().To(MatchError(
+		return l, func() {
+			GinkgoHelper()
+			Expect(l.Close()).To(Succeed())
+			Eventually(ran).Should(Receive(BeNil()))
+		}
+	}
+
+	It("Should refuse a Commit after a fenced entry with no Commit that does not fit",
+		func() {
+			l, closeLog := start()
+			Expect(l.Append(bigEntry(logSize)).Wait()).Error().To(MatchError(
+				fmt.Sprintf("an entry of %d bytes %s", logSize, full),
+			))
+			Expect(l.Append(commitEntry(64)).Wait()).Error().To(MatchError(
+				ContainSubstring(
+					"log 3 refuses each fenced entry after one that did not fit",
+				),
+			))
+			closeLog()
+		},
+	)
+
+	It("Should take a Commit after a delete entry that does not fit", func() {
+		l, closeLog := start()
+		Expect(l.Append(deleteEntry(logSize)).Wait()).Error().To(MatchError(
 			fmt.Sprintf("an entry of %d bytes %s", logSize, full),
 		))
 		Expect(l.Append(commitEntry(64)).Wait()).To(Equal(uint64(5)))
-		Expect(l.Close()).To(Succeed())
-		Eventually(ran).Should(Receive(BeNil()))
+		closeLog()
 	})
 
 	It("Should read a header copy that fails its check as corrupt, also when its "+

@@ -98,13 +98,11 @@ sudo usermod -aG synnax $USER
 
 The Driver looks for EtherCAT modules on each wired Ethernet port every 5 seconds. It
 skips loopback, Wi-Fi, VPN, bridge, container, and other virtual ports, and it checks a
-port with no modules every 30 seconds. A module shows in the
-[devices toolbar](/reference/hardware/devices#devices-toolbar) under its Driver:
-
-- **Name** -> the name stored in the module, such as `EL3102`, or "EtherCAT module
-  \<position\>".
-- **Location** -> the position of the module on the network, such as `Slot 2`. Put the
-  pointer on it to see the port, such as `en5.Slot 2`.
+port with no modules every 30 seconds. In the
+[devices toolbar](/reference/hardware/devices#devices-toolbar), each port shows under
+its Driver with the name of its network, or the name of the port when it has none. Each
+module shows under its port with the name stored in the module, such as `EL3102`, or
+"EtherCAT module \<position\>".
 
 When no task uses the network, a module that you connect shows at the next scan, and a
 module that you remove shows **Device disconnected**. While a task uses the network, the
@@ -159,10 +157,10 @@ yet.
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the module and select **Configure**. You can also
-   click **Configure** in the "Module connected" notification. To list each module that
-   the Driver found, click <Icon.Add /> and select **EtherCAT network**. In that list,
-   click **Scan now** to scan again, or open **Not seeing your hardware?** for the
-   checks to make.
+   click **Configure** in the "EtherCAT slave connected" notification. To list each
+   module that the Driver found, click <Icon.Add /> and select **EtherCAT network**. In
+   that list, click **Scan now** to scan again, or open **Not seeing your hardware?**
+   for the checks to make.
 2. At the top of the dialog, you can change the name of the module. The name starts as
    the name that the scan found, such as `EL3102`.
 3. The badge in the header of the dialog shows the network and slot of the module, such
@@ -195,16 +193,17 @@ Configure each module that a task uses.
   </Fragment>
   <Fragment slot="python">
 
-Find modules and list their PDOs:
+Find modules and list their PDOs. A master holds the keys of its modules in bus order,
+and the position of a module is its index in that list plus 1:
 
 ```python
-for module in client.devices.retrieve(makes=["ethercat"]):
-    props = module.properties
-    print(module.name, props["network"], props["position"])
-    for pdo in props["pdos"]["inputs"]:
-        print("  in ", pdo["name"], hex(pdo["index"]), pdo["sub_index"], pdo["data_type"])
-    for pdo in props["pdos"]["outputs"]:
-        print("  out", pdo["name"], hex(pdo["index"]), pdo["sub_index"], pdo["data_type"])
+for master in client.ethercat.masters.retrieve():
+    for module in client.ethercat.slaves.retrieve(master=master.key):
+        print(module.name, master.network_name, master.slaves.index(module.key) + 1)
+        for e in module.pdos.inputs:
+            print("  in ", e.name, hex(e.index), e.sub_index, e.data_type)
+        for e in module.pdos.outputs:
+            print("  out", e.name, hex(e.index), e.sub_index, e.data_type)
 ```
 
 Configure modules in the Console.
@@ -212,18 +211,20 @@ Configure modules in the Console.
   </Fragment>
   <Fragment slot="typescript">
 
-Find modules and list their PDOs:
+Find modules and list their PDOs. A master holds the keys of its modules in bus order,
+and the position of a module is its index in that list plus 1:
 
 ```typescript
-const modules = await client.devices.retrieve({ where: { make: { eq: "ethercat" } } });
-for (const module of modules) {
-  const { network, position, pdos } = module.properties;
-  console.log(module.name, network, position, JSON.stringify(pdos));
+for (const master of await client.ethercat.masters.retrieve({})) {
+  const modules = await client.ethercat.slaves.retrieve({ master: master.key });
+  for (const module of modules) {
+    const position = master.slaves.indexOf(module.key) + 1;
+    console.log(module.name, master.networkName, position, JSON.stringify(module.pdos));
+  }
 }
 ```
 
-Configure modules in the Console. TypeScript returns device properties with the snake
-case keys that the Core stores.
+Configure modules in the Console.
 
   </Fragment>
 </Client.Tabs>
@@ -255,66 +256,65 @@ Select a DC sync mode for a module that is set to DC sync, such as a Dewesoft mo
   </Fragment>
   <Fragment slot="python">
 
-Set `op_mode` to the mode at `index` in `op_modes`. Cycles are in nanoseconds, and 0
-uses the cycle of the mode:
+Set `op_mode` to the mode at `index` in `op_modes`. Cycles are in nanoseconds. Leave out
+a cycle to use the cycle of the mode:
 
 ```python
-import synnax as sy
+from synnax import ethercat
 
-module = client.devices.retrieve(key="<module key>")
-index = 1  # the DC sync mode in module.properties["op_modes"]
+module = client.ethercat.slaves.retrieve("<module key>")
+index = 1  # the DC sync mode in module.op_modes
 op_mode = {
     "index": index,
-    "assign_activate": module.properties["op_modes"][index]["assign_activate"],
-    "sync0_cycle": 0,
+    "assign_activate": module.op_modes[index].assign_activate,
     "sync1_cycle": 1_000_000_000,  # 1 s
 }
-client.devices.dispatch(
+client.ethercat.slaves.dispatch(
     module.key,
-    sy.device.set(sy.device.SetPayload(path=["properties", "op_mode"], value=op_mode)),
+    ethercat.slave.set(ethercat.slave.SetPayload(path=["op_mode"], value=op_mode)),
 )
 ```
 
-To use the default again, remove `op_mode` from the properties:
+To use the default again, set `op_mode` to `None`:
 
 ```python
-client.devices.dispatch(
+client.ethercat.slaves.dispatch(
     module.key,
-    sy.device.remove(sy.device.RemovePayload(path=["properties"], key="op_mode")),
+    ethercat.slave.set(ethercat.slave.SetPayload(path=["op_mode"], value=None)),
 )
 ```
 
   </Fragment>
   <Fragment slot="typescript">
 
-Set `op_mode` to the mode at `index` in `op_modes`. Cycles are in nanoseconds, and 0
-uses the cycle of the mode. An action takes the snake_case keys that the Core stores:
+Set `op_mode` to the mode at `index` in `opModes`. Cycles are in nanoseconds. Leave out
+a cycle to use the cycle of the mode. An action takes the snake_case keys that the Core
+stores:
 
 ```typescript
-import { device } from "@synnaxlabs/client";
+import { ethercat } from "@synnaxlabs/client";
 
-const module = await client.devices.retrieve({ key: "<module key>" });
-const index = 1; // the DC sync mode in module.properties.op_modes
-await client.devices.dispatch(
+const module = await client.ethercat.slaves.retrieve({ key: "<module key>" });
+const index = 1; // the DC sync mode in module.opModes
+await client.ethercat.slaves.dispatch(
   module.key,
-  device.set({
-    path: ["properties", "op_mode"],
+  ethercat.slave.set({
+    path: ["op_mode"],
     value: {
       index,
-      assign_activate: module.properties.op_modes[index].assign_activate,
-      sync0_cycle: 0,
+      assign_activate: module.opModes[index].assignActivate,
       sync1_cycle: 1_000_000_000, // 1 s
     },
   }),
 );
 ```
 
-To use the default again, remove `op_mode` from the properties:
+To use the default again, set `op_mode` to `null`:
 
 ```typescript
-await client.devices.dispatch(
+await client.ethercat.slaves.dispatch(
   module.key,
-  device.remove({ path: ["properties"], key: "op_mode" }),
+  ethercat.slave.set({ path: ["op_mode"], value: null }),
 );
 ```
 
@@ -384,11 +384,11 @@ port, then start them again. To use the module again, right-click it and select
   <Fragment slot="python">
 
 ```python
-import synnax as sy
+from synnax import ethercat
 
-client.devices.dispatch(
+client.ethercat.slaves.dispatch(
     "<module key>",
-    sy.device.set(sy.device.SetPayload(path=["properties", "enabled"], value=False)),
+    ethercat.slave.set(ethercat.slave.SetPayload(path=["disabled"], value=True)),
 )
 ```
 
@@ -396,11 +396,11 @@ client.devices.dispatch(
   <Fragment slot="typescript">
 
 ```typescript
-import { device } from "@synnaxlabs/client";
+import { ethercat } from "@synnaxlabs/client";
 
-await client.devices.dispatch(
+await client.ethercat.slaves.dispatch(
   "<module key>",
-  device.set({ path: ["properties", "enabled"], value: false }),
+  ethercat.slave.set({ path: ["disabled"], value: true }),
 );
 ```
 
@@ -435,7 +435,7 @@ writes them again when a module returns after a power loss.
   <Fragment slot="python">
 
 ```python
-import synnax as sy
+from synnax import ethercat
 
 startup_parameters = [
     {
@@ -446,12 +446,10 @@ startup_parameters = [
         "name": "Filter settings",
     },
 ]
-client.devices.dispatch(
+client.ethercat.slaves.dispatch(
     "<module key>",
-    sy.device.set(
-        sy.device.SetPayload(
-            path=["properties", "startup_parameters"], value=startup_parameters
-        )
+    ethercat.slave.set(
+        ethercat.slave.SetPayload(path=["startup_parameters"], value=startup_parameters)
     ),
 )
 ```
@@ -460,12 +458,12 @@ client.devices.dispatch(
   <Fragment slot="typescript">
 
 ```typescript
-import { device } from "@synnaxlabs/client";
+import { ethercat } from "@synnaxlabs/client";
 
-await client.devices.dispatch(
+await client.ethercat.slaves.dispatch(
   "<module key>",
-  device.set({
-    path: ["properties", "startup_parameters"],
+  ethercat.slave.set({
+    path: ["startup_parameters"],
     value: [
       {
         index: 0x8000,
@@ -490,9 +488,8 @@ await client.devices.dispatch(
   `rejected startup parameter 0x8000:15 (Filter settings): Value of parameter written too high`.
   If a module rejects a value when it reconnects, it stays out of operation until the
   network starts again.
-- **Invalid properties** -> If a parameter is not valid, the status of the module shows
-  **Invalid device properties** and says which field is wrong. The network starts every
-  module on it, so no task on that network starts until you correct the parameter.
+- **Invalid parameters** -> The Core does not save a parameter that is not valid, such
+  as a value that does not fit its data type. The error names the field.
 
 <Divider.Divider x />
 
@@ -509,7 +506,6 @@ Driver updates it every 5 seconds.
 | **Failed to start**                         | The module refused SAFE-OP or OP, and the network started without it. The Driver tries it again the next time the network starts.                                      |
 | **Failed to restore the distributed clock** | The module lost its clock settings, and the Driver could not set them again. The Driver keeps it out of OP and tries again.                                            |
 | **Not responding**                          | The module does not answer. Check its power and cabling.                                                                                                               |
-| **Invalid device properties**               | A stored property, such as a [startup parameter](#set-startup-parameters), is not valid. The description names the field.                                              |
 | **Device disabled**, **Device enabled**     | You [disabled or enabled](#disable-a-device) the module.                                                                                                               |
 | **Device disconnected**                     | The last scan did not find the module.                                                                                                                                 |
 
@@ -527,27 +523,29 @@ show these statuses:
 
 <Divider.Divider x />
 
-## Device properties
+## Module fields
 
-| Property                      | Meaning                                                                                                       |
+| Field                         | Meaning                                                                                                       |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `name`                        | The name stored in the module.                                                                                |
 | `identifier`                  | The [identifier](/reference/hardware/devices#identifiers) that starts the channel names of the module.        |
 | `vendor_id`, `product_code`   | The vendor and model of the module, as numbers.                                                               |
 | `revision`, `serial`          | The revision and serial number of the module, as numbers.                                                     |
-| `network`                     | The port of the module, such as `en5`. With IgH, `igh:0`.                                                     |
-| `network_name`                | The name of the port, such as `Ethernet 2` on Windows. Read only.                                             |
-| `position`                    | The position on the network. Starts at 1.                                                                     |
-| `enabled`                     | `false` when the module is [disabled](#disable-a-device).                                                     |
+| `master`                      | The key of the master of the port. Its `interface` is the port, such as `en5`, or `igh:0` with IgH.           |
+| `disabled`                    | `true` when the module is [disabled](#disable-a-device).                                                      |
 | `op_modes`                    | The sync modes that the module lists. Read only. See below.                                                   |
 | `op_mode`                     | The [sync mode](#set-the-sync-mode) that you chose. Absent means the default.                                 |
 | `startup_parameters`          | CoE values that the Driver writes when the network starts. See [startup parameters](#set-startup-parameters). |
 | `pdos.inputs`, `pdos.outputs` | The PDO entries of the module. See below.                                                                     |
 
+The position of a module is its index in the `slaves` list of its master plus 1, so the
+first module is at position 1, as in the Console.
+
 Each entry of `op_modes` has a `name`, an `assign_activate`, and the cycles of the mode:
 `sync0_cycle`, `sync0_factor`, `sync0_shift`, `sync1_factor`, and `sync1_shift`. The
-`op_mode` property has the `index` of the mode in `op_modes`, its `assign_activate`, and
-a `sync0_cycle` and a `sync1_cycle` in nanoseconds, where 0 uses the cycle of the mode.
+`op_mode` field has the `index` of the mode in `op_modes`, its `assign_activate`, and an
+optional `sync0_cycle` and `sync1_cycle` in nanoseconds. An absent cycle uses the cycle
+of the mode.
 
 Each startup parameter has these fields:
 
@@ -562,7 +560,7 @@ Each startup parameter has these fields:
 Each PDO entry has a `name`, an `index` and a `sub_index` (its CoE address), a
 `bit_length`, a `data_type`, and a `pdo_index`, the index of the PDO that holds it. When
 the module names its PDOs, an entry also has a `pdo_name`. TypeScript uses the same
-fields, with the same snake case keys.
+fields in camel case, such as `subIndex`.
 
 <Divider.Divider x />
 

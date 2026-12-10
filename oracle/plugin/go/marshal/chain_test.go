@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/go/marshal"
 	"github.com/synnaxlabs/oracle/resolution"
+	. "github.com/synnaxlabs/oracle/testutil"
 	"github.com/synnaxlabs/oracle/versions"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -26,12 +27,7 @@ import (
 var _ = Describe("Chain frozen codecs", func() {
 	It("Should emit codecs for a frozen version's defined types only", func() {
 		root := GinkgoT().TempDir()
-		write := func(rel, content string) {
-			GinkgoHelper()
-			full := filepath.Join(root, rel)
-			Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
-			Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
-		}
+		write := schemaWriter(root)
 		write("schemas/synnax/versions/channel/v0.oracle", `
 Key = uuid
 
@@ -83,8 +79,8 @@ Channel struct {
 			Resolutions: table, RepoRoot: root, Versions: resolver,
 		}
 		resp := MustSucceed(marshal.New(marshal.Options{
-			FileNamePattern:     "codec.gen.go",
-			TestFileNamePattern: "codec_gen_test.go",
+			FilenamePattern:     "codec.gen.go",
+			TestFilenamePattern: "codec_gen_test.go",
 			RequireVersioned:    true,
 		}).Generate(req))
 		var frozen string
@@ -108,12 +104,7 @@ Channel struct {
 
 	It("Should keep frozen codecs generating for an ended chain", func() {
 		root := GinkgoT().TempDir()
-		write := func(rel, content string) {
-			GinkgoHelper()
-			full := filepath.Join(root, rel)
-			Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
-			Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
-		}
+		write := schemaWriter(root)
 		write("schemas/synnax/versions/thing/v0.oracle", `
 Thing struct {
 	key uuid @key
@@ -145,8 +136,8 @@ Thing struct {
 			Resolutions: table, RepoRoot: root, Versions: resolver,
 		}
 		resp := MustSucceed(marshal.New(marshal.Options{
-			FileNamePattern:     "codec.gen.go",
-			TestFileNamePattern: "codec_gen_test.go",
+			FilenamePattern:     "codec.gen.go",
+			TestFilenamePattern: "codec_gen_test.go",
 			RequireVersioned:    true,
 		}).Generate(req))
 		var frozen string
@@ -165,88 +156,12 @@ var _ = Describe("Stored reference through a lagging pin", func() {
 	// package's codec and its specs import v0, the version its version file imports.
 	It("Should import the pinned version from a current codec and its specs", func() {
 		root := GinkgoT().TempDir()
-		write := func(rel, content string) {
-			GinkgoHelper()
-			full := filepath.Join(root, rel)
-			Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
-			Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
-		}
-		write("schemas/x/versions/color/v0.oracle", `
-Color struct {
-	r uint8
-
-	@go marshal
-}
-`)
-		write("schemas/x/versions/color/v1.oracle", `
-Color = v0.Color
-
-Band struct {
-	color Color
-
-	@go marshal
-}
-`)
-		write("schemas/x/color.oracle", `
-@go output "x/go/color"
-
-Color struct {
-	r uint8
-
-	@go marshal
-}
-
-Band struct {
-	color Color
-
-	@go marshal
-}
-`)
-		write("schemas/synnax/versions/log/v0.oracle", `
-import "schemas/x/versions/color/v0"
-
-Log struct {
-	key uuid @key
-	color color.Color
-
-	@go marshal
-}
-`)
-		write("schemas/synnax/log.oracle", `
-import "schemas/x/color"
-
-@go output "core/pkg/service/log"
-
-Log struct {
-	key uuid @key
-	color color.Color
-
-	@go marshal
-}
-`)
-		chains := MustSucceed(versions.Discover(root))
-		loader := analyzer.NewStandardFileLoader(root)
-		table, diag := analyzer.Analyze(
-			[]string{"schemas/x/color", "schemas/synnax/log"},
-			loader,
-			nil,
+		write := schemaWriter(root)
+		writeLaggingColor(write)
+		writePinnedLog(write)
+		files := generatedFiles(
+			generateWithSpecs(root, "schemas/x/color", "schemas/synnax/log"),
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
-		req := &plugin.Request{
-			Resolutions: table,
-			RepoRoot:    root,
-			Versions:    versions.NewResolver(chains, loader),
-		}
-		resp := MustSucceed(marshal.New(marshal.Options{
-			FileNamePattern:     "codec.gen.go",
-			TestFileNamePattern: "codec_gen_test.go",
-			GenerateTests:       true,
-			RequireVersioned:    true,
-		}).Generate(req))
-		files := make(map[string]string)
-		for _, f := range resp.Files {
-			files[f.Path] = string(f.Content)
-		}
 		specs := files["core/pkg/service/log/versions/v0/codec_gen_test.go"]
 		Expect(specs).To(ContainSubstring(`x/go/color/versions/v0"`))
 		Expect(specs).ToNot(ContainSubstring(`x/go/color/versions/v1"`))
@@ -262,12 +177,7 @@ var _ = Describe("Stored reference to a struct that holds a struct", func() {
 	generate := func(color string) map[string]string {
 		GinkgoHelper()
 		root := GinkgoT().TempDir()
-		write := func(rel, content string) {
-			GinkgoHelper()
-			full := filepath.Join(root, rel)
-			Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
-			Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
-		}
+		write := schemaWriter(root)
 		shade := `
 Shade struct {
 	r uint8
@@ -291,51 +201,10 @@ Color = v0.Color
 		write("schemas/x/color.oracle", `
 @go output "x/go/color"
 `+shade+color+band)
-		write("schemas/synnax/versions/log/v0.oracle", `
-import "schemas/x/versions/color/v0"
-
-Log struct {
-	key uuid @key
-	color color.Color
-
-	@go marshal
-}
-`)
-		write("schemas/synnax/log.oracle", `
-import "schemas/x/color"
-
-@go output "core/pkg/service/log"
-
-Log struct {
-	key uuid @key
-	color color.Color
-
-	@go marshal
-}
-`)
-		chains := MustSucceed(versions.Discover(root))
-		loader := analyzer.NewStandardFileLoader(root)
-		table, diag := analyzer.Analyze(
-			[]string{"schemas/x/color", "schemas/synnax/log"},
-			loader,
-			nil,
+		writePinnedLog(write)
+		files := generatedFiles(
+			generateWithSpecs(root, "schemas/x/color", "schemas/synnax/log"),
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
-		req := &plugin.Request{
-			Resolutions: table,
-			RepoRoot:    root,
-			Versions:    versions.NewResolver(chains, loader),
-		}
-		resp := MustSucceed(marshal.New(marshal.Options{
-			FileNamePattern:     "codec.gen.go",
-			TestFileNamePattern: "codec_gen_test.go",
-			GenerateTests:       true,
-			RequireVersioned:    true,
-		}).Generate(req))
-		files := make(map[string]string)
-		for _, f := range resp.Files {
-			files[f.Path] = string(f.Content)
-		}
 		return files
 	}
 
@@ -376,43 +245,8 @@ var _ = Describe("Stored reference in a generic declaration", func() {
 	// generic fixture in the current package's specs imports v0 too.
 	It("Should import the pinned version from a generic declaration's specs", func() {
 		root := GinkgoT().TempDir()
-		write := func(rel, content string) {
-			GinkgoHelper()
-			full := filepath.Join(root, rel)
-			Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
-			Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
-		}
-		write("schemas/x/versions/color/v0.oracle", `
-Color struct {
-	r uint8
-
-	@go marshal
-}
-`)
-		write("schemas/x/versions/color/v1.oracle", `
-Color = v0.Color
-
-Band struct {
-	color Color
-
-	@go marshal
-}
-`)
-		write("schemas/x/color.oracle", `
-@go output "x/go/color"
-
-Color struct {
-	r uint8
-
-	@go marshal
-}
-
-Band struct {
-	color Color
-
-	@go marshal
-}
-`)
+		write := schemaWriter(root)
+		writeLaggingColor(write)
 		generic := `
 Wrapper struct<D?> {
 	color color.Color
@@ -435,24 +269,7 @@ Log struct {
 		write("schemas/synnax/log.oracle",
 			"\nimport \"schemas/x/color\"\n\n@go output \"core/pkg/service/log\"\n"+
 				generic)
-		chains := MustSucceed(versions.Discover(root))
-		loader := analyzer.NewStandardFileLoader(root)
-		table, diag := analyzer.Analyze(
-			[]string{"schemas/x/color", "schemas/synnax/log"},
-			loader,
-			nil,
-		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
-		resp := MustSucceed(marshal.New(marshal.Options{
-			FileNamePattern:     "codec.gen.go",
-			TestFileNamePattern: "codec_gen_test.go",
-			GenerateTests:       true,
-			RequireVersioned:    true,
-		}).Generate(&plugin.Request{
-			Resolutions: table,
-			RepoRoot:    root,
-			Versions:    versions.NewResolver(chains, loader),
-		}))
+		resp := generateWithSpecs(root, "schemas/x/color", "schemas/synnax/log")
 		specs := generatedFile(
 			resp,
 			"core/pkg/service/log/versions/v0/codec_gen_test.go",
@@ -470,43 +287,8 @@ var _ = Describe("Stored reference in a nested generic declaration", func() {
 		"Should import each declaration's pinned version in nested generic specs",
 		func() {
 			root := GinkgoT().TempDir()
-			write := func(rel, content string) {
-				GinkgoHelper()
-				full := filepath.Join(root, rel)
-				Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
-				Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
-			}
-			write("schemas/x/versions/color/v0.oracle", `
-Color struct {
-	r uint8
-
-	@go marshal
-}
-`)
-			write("schemas/x/versions/color/v1.oracle", `
-Color = v0.Color
-
-Band struct {
-	color Color
-
-	@go marshal
-}
-`)
-			write("schemas/x/color.oracle", `
-@go output "x/go/color"
-
-Color struct {
-	r uint8
-
-	@go marshal
-}
-
-Band struct {
-	color Color
-
-	@go marshal
-}
-`)
+			write := schemaWriter(root)
+			writeLaggingColor(write)
 			inner := `
 Inner struct<T?> {
 	tint color.Color
@@ -545,28 +327,12 @@ Log struct {
 			write("schemas/synnax/log.oracle",
 				"\nimport \"schemas/x/color\"\nimport \"schemas/synnax/note\"\n\n"+
 					"@go output \"core/pkg/service/log\"\n"+log)
-			chains := MustSucceed(versions.Discover(root))
-			loader := analyzer.NewStandardFileLoader(root)
-			table, diag := analyzer.Analyze(
-				[]string{
-					"schemas/x/color",
-					"schemas/synnax/note",
-					"schemas/synnax/log",
-				},
-				loader,
-				nil,
+			resp := generateWithSpecs(
+				root,
+				"schemas/x/color",
+				"schemas/synnax/note",
+				"schemas/synnax/log",
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
-			resp := MustSucceed(marshal.New(marshal.Options{
-				FileNamePattern:     "codec.gen.go",
-				TestFileNamePattern: "codec_gen_test.go",
-				GenerateTests:       true,
-				RequireVersioned:    true,
-			}).Generate(&plugin.Request{
-				Resolutions: table,
-				RepoRoot:    root,
-				Versions:    versions.NewResolver(chains, loader),
-			}))
 			specs := generatedFile(
 				resp,
 				"core/pkg/service/log/versions/v0/codec_gen_test.go",
@@ -578,138 +344,6 @@ Log struct {
 		},
 	)
 })
-
-// The schemas of the fixture that writePinFixture writes.
-const (
-	pinColorV0 = `
-Color struct {
-	r uint8
-
-	@go marshal
-}
-`
-	pinColorV1 = `
-Color = v0.Color
-
-Band struct {
-	color Color
-
-	@go marshal
-}
-`
-	pinColor = `
-@go output "x/go/color"
-
-Color struct {
-	r uint8
-
-	@go marshal
-}
-
-Band struct {
-	color Color
-
-	@go marshal
-}
-`
-	pinLogV0 = `
-import "schemas/x/versions/color/v0"
-
-Note struct {
-	tint color.Color
-
-	@go marshal
-}
-
-Log struct {
-	key uuid @key
-	note Note
-
-	@go marshal
-}
-`
-	pinLogV1 = `
-import "schemas/x/versions/color/v1"
-
-Note = v0.Note
-
-Log struct {
-	key uuid @key
-	note Note
-	colors color.Color[]
-	bands color.Band[]
-
-	@go marshal
-}
-`
-	pinLogV2 = `
-Note = v0.Note
-
-Log = v1.Log
-`
-	pinLog = `
-import "schemas/x/color"
-
-@go output "core/pkg/service/log"
-
-Note struct {
-	tint color.Color
-
-	@go marshal
-}
-
-Log struct {
-	key uuid @key
-	note Note
-	colors color.Color[]
-	bands color.Band[]
-
-	@go marshal
-}
-`
-)
-
-// writePinFixture writes a log whose v0 declares Note against color v0 and whose v1
-// declares Log against color v1, where color v1 only aliases v0's Color. With frozen
-// set, a log v2 aliases both, freezing v1.
-func writePinFixture(root string, frozen bool) {
-	GinkgoHelper()
-	write := func(rel, content string) {
-		GinkgoHelper()
-		full := filepath.Join(root, rel)
-		Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
-		Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
-	}
-	write("schemas/x/versions/color/v0.oracle", pinColorV0)
-	write("schemas/x/versions/color/v1.oracle", pinColorV1)
-	write("schemas/x/color.oracle", pinColor)
-	write("schemas/synnax/versions/log/v0.oracle", pinLogV0)
-	write("schemas/synnax/versions/log/v1.oracle", pinLogV1)
-	if frozen {
-		write("schemas/synnax/versions/log/v2.oracle", pinLogV2)
-	}
-	write("schemas/synnax/log.oracle", pinLog)
-}
-
-// pinRequest analyzes the fixture writePinFixture writes.
-func pinRequest(frozen bool) *plugin.Request {
-	GinkgoHelper()
-	root := GinkgoT().TempDir()
-	writePinFixture(root, frozen)
-	chains := MustSucceed(versions.Discover(root))
-	loader := analyzer.NewStandardFileLoader(root)
-	table, diag := analyzer.Analyze(
-		[]string{"schemas/x/color", "schemas/synnax/log"},
-		loader,
-		nil,
-	)
-	Expect(diag.Ok()).To(BeTrue(), diag.String())
-	return &plugin.Request{
-		Resolutions: table,
-		RepoRoot:    root,
-		Versions:    versions.NewResolver(chains, loader),
-	}
-}
 
 // generatedFile returns the content resp holds at path.
 func generatedFile(resp *plugin.Response, path string) string {
@@ -727,11 +361,11 @@ var _ = Describe("Stored references through the importing version file", func() 
 	generate := func(frozen bool) *plugin.Response {
 		GinkgoHelper()
 		return MustSucceed(marshal.New(marshal.Options{
-			FileNamePattern:     "codec.gen.go",
-			TestFileNamePattern: "codec_gen_test.go",
+			FilenamePattern:     "codec.gen.go",
+			TestFilenamePattern: "codec_gen_test.go",
 			GenerateTests:       true,
 			RequireVersioned:    true,
-		}).Generate(pinRequest(frozen)))
+		}).Generate(MustPinRequest(frozen)))
 	}
 
 	// log v1's Log is declared against color v1, so its codec names color v1 only.
@@ -763,3 +397,96 @@ var _ = Describe("Stored references through the importing version file", func() 
 		Entry("frozen", true),
 	)
 })
+
+// generateWithSpecs analyzes the schemas at paths under root with their version chains
+// and generates their codecs and codec specs.
+func generateWithSpecs(root string, paths ...string) *plugin.Response {
+	GinkgoHelper()
+	chains := MustSucceed(versions.Discover(root))
+	loader := analyzer.NewStandardFileLoader(root)
+	table, diag := analyzer.Analyze(paths, loader, nil)
+	Expect(diag.Ok()).To(BeTrue(), diag.String())
+	return MustSucceed(marshal.New(marshal.Options{
+		FilenamePattern:     "codec.gen.go",
+		TestFilenamePattern: "codec_gen_test.go",
+		GenerateTests:       true,
+		RequireVersioned:    true,
+	}).Generate(&plugin.Request{
+		Resolutions: table,
+		RepoRoot:    root,
+		Versions:    versions.NewResolver(chains, loader),
+	}))
+}
+
+// generatedFiles returns the content of each file in resp by its path.
+func generatedFiles(resp *plugin.Response) map[string]string {
+	files := make(map[string]string)
+	for _, f := range resp.Files {
+		files[f.Path] = string(f.Content)
+	}
+	return files
+}
+
+// schemaWriter returns a function that writes a schema file under root.
+func schemaWriter(root string) func(rel, content string) {
+	return func(rel, content string) {
+		GinkgoHelper()
+		full := filepath.Join(root, rel)
+		Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
+		Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
+	}
+}
+
+// writePinnedLog writes a log whose v0 pins color v0 and whose current version imports
+// the current color.
+func writePinnedLog(write func(rel, content string)) {
+	GinkgoHelper()
+	log := `
+Log struct {
+	key uuid @key
+	color color.Color
+
+	@go marshal
+}
+`
+	write("schemas/synnax/versions/log/v0.oracle",
+		"\nimport \"schemas/x/versions/color/v0\"\n"+log)
+	write("schemas/synnax/log.oracle",
+		"\nimport \"schemas/x/color\"\n\n@go output \"core/pkg/service/log\"\n"+log)
+}
+
+// writeLaggingColor writes a color whose v1 only aliases v0's Color.
+func writeLaggingColor(write func(rel, content string)) {
+	GinkgoHelper()
+	write("schemas/x/versions/color/v0.oracle", `
+Color struct {
+	r uint8
+
+	@go marshal
+}
+`)
+	write("schemas/x/versions/color/v1.oracle", `
+Color = v0.Color
+
+Band struct {
+	color Color
+
+	@go marshal
+}
+`)
+	write("schemas/x/color.oracle", `
+@go output "x/go/color"
+
+Color struct {
+	r uint8
+
+	@go marshal
+}
+
+Band struct {
+	color Color
+
+	@go marshal
+}
+`)
+}

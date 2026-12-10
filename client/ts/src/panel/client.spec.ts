@@ -17,6 +17,7 @@ import {
   createPanelProject,
   createTestClient,
   expectLive,
+  waitForStreamLive,
 } from "@/testutil";
 import type { user } from "@/user";
 
@@ -116,38 +117,61 @@ describe("Panel Client", () => {
     it("should send a dispatch made during the create after the create", async () => {
       const key = uuid.create();
       const tab = panel.tabZ.parse({ variant: "view", type: "test" });
-      const fetch = globalThis.fetch;
       const sending = Promise.withResolvers<void>();
       // Holds the create back so the dispatch would reach the Core first.
-      const spy = vi
-        .spyOn(globalThis, "fetch")
-        .mockImplementation(async (input, init) => {
-          if (typeof input === "string" && input.endsWith("/panel/create")) {
-            sending.resolve();
-            await sleep.sleep(TimeSpan.milliseconds(200));
-          }
-          return await fetch(input, init);
-        });
-      try {
-        const created = client.panels.create({
-          key,
-          name: `panel-${id.create()}`,
-          project: proj,
-        });
-        await sending.promise;
-        const dispatched = client.panels.dispatch(
-          key,
-          panel.insertTabs({ tabs: [tab] }),
-        );
-        await created;
-        expect(await dispatched).toBe(true);
-      } finally {
-        spy.mockRestore();
-      }
-      const cached = expectLive(client.panels.watch(key).getCached());
+      const delayed = createTestClient({
+        middleware: [
+          async (ctx, next) => {
+            if (ctx.target.endsWith("/panel/create")) {
+              sending.resolve();
+              await sleep.sleep(TimeSpan.milliseconds(200));
+            }
+            return await next(ctx);
+          },
+        ],
+      });
+      await delayed.connect();
+      const created = delayed.panels.create({
+        key,
+        name: `panel-${id.create()}`,
+        project: proj,
+      });
+      await sending.promise;
+      const dispatched = delayed.panels.dispatch(
+        key,
+        panel.insertTabs({ tabs: [tab] }),
+      );
+      await created;
+      expect(await dispatched).toBe(true);
+      const cached = expectLive(delayed.panels.watch(key).getCached());
       expect(panel.findTab(cached.root, tab.key)).toBeDefined();
       const stored = await createTestClient().panels.retrieve(key);
       expect(panel.findTab(stored.root, tab.key)).toBeDefined();
+    });
+  });
+
+  describe("cache", () => {
+    it("should report a panel that another client creates", async () => {
+      const other = createTestClient();
+      await other.connect();
+      await waitForStreamLive(other.connection);
+      const seen: string[] = [];
+      const stop = other.panels.onSet((v) => seen.push(v.key));
+      const created = await createPanel();
+      await expect.poll(() => seen).toContain(created.key);
+      stop();
+    });
+
+    it("should report a panel that another client deletes", async () => {
+      const created = await createPanel();
+      const other = createTestClient();
+      await other.panels.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.panels.onDelete((key) => deleted.push(key));
+      await client.panels.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
     });
   });
 });

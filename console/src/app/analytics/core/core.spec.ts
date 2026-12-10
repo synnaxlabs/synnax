@@ -39,6 +39,7 @@ const NEVER_STARTED: History = {
     message: "failed to start",
     uptimeSeconds: 0,
     exitCode: null,
+    frames: [],
   },
   waits: 0,
   lastWaitMs: null,
@@ -56,6 +57,7 @@ const EXITED_AFTER_READY: History = {
     message: "exited with 3",
     uptimeSeconds: 1,
     exitCode: 3,
+    frames: [],
   },
   waits: 0,
   lastWaitMs: null,
@@ -72,6 +74,7 @@ const followCore = async (initial: History) => {
     supervisor.commands.mock.calls.filter(([cmd]) => cmd === "supervisor_history")
       .length;
   return {
+    sink,
     captured: (event: Parameters<Analytics.Sink["capture"]>[0]) =>
       sink.capture.mock.calls.filter(([name]) => name === event),
     names: () => sink.capture.mock.calls.map(([name]) => name),
@@ -102,6 +105,44 @@ describe("Core.follow", () => {
     ]);
   });
 
+  it("should report what crashed the Core, grouped by its first Synnax call", async () => {
+    const frames = [
+      { function: "runtime.mapassign", file: "runtime/map.go", line: 10 },
+      {
+        function: "github.com/synnaxlabs/x/store.(*Store).Set",
+        file: "x/store/store.go",
+        line: 20,
+      },
+      { function: "github.com/synnaxlabs/core.main", file: "core/main.go", line: 5 },
+    ];
+    const message = "fatal error: concurrent map writes";
+    const { sink } = await followCore({
+      ...EXITED_AFTER_READY,
+      lastExit: { ...EXITED_AFTER_READY.lastExit!, message, frames },
+    });
+    expect(sink.exception).toHaveBeenCalledOnce();
+    const [{ error, ...rest }] = sink.exception.mock.calls[0];
+    expect(error).toEqual(expect.objectContaining({ name: "CoreCrash", message }));
+    expect(rest).toEqual({
+      goStack: frames.map((frame, i) => ({ ...frame, inApp: i > 0 })),
+      fingerprint: "core-crashed:github.com/synnaxlabs/x/store.(*Store).Set",
+    });
+  });
+
+  it("should group a crash with no Synnax call by its message", async () => {
+    const { sink } = await followCore(EXITED_AFTER_READY);
+    expect(sink.exception).toHaveBeenCalledWith({
+      error: expect.objectContaining({ message: "exited with 3" }),
+      goStack: [],
+      fingerprint: undefined,
+    });
+  });
+
+  it("should not report an exit that was not a crash as an exception", async () => {
+    const { sink } = await followCore(NEVER_STARTED);
+    expect(sink.exception).not.toHaveBeenCalled();
+  });
+
   it("should report each wait for the data directory exactly once", async () => {
     const waited = { ...EXITED_AFTER_READY, waits: 1, lastWaitMs: 28_000 };
     const { captured, change } = await followCore(waited);
@@ -124,6 +165,7 @@ describe("Core.follow", () => {
         message: "the data directory stayed locked for 60s",
         uptimeSeconds: 0,
         exitCode: 75,
+        frames: [],
       },
       waits: 1,
       lastWaitMs: 60_000,

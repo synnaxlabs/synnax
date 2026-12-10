@@ -77,16 +77,16 @@ describe("ButtonForm size", () => {
 });
 
 describe("ButtonForm label", () => {
-  const renderStyleTab = (): RenderFormResult =>
+  const renderLabelTab = (): RenderFormResult =>
     renderForm(
-      <Button.spec.Form tab="style" onTabChange={vi.fn()} />,
+      <Button.spec.Form tab="label" onTabChange={vi.fn()} />,
       Node.createConfig({ variant: "button" }),
       schematic.buttonNodeConfigZ,
       createSynnaxWrapper({ client: null }),
     );
 
   it("should keep a newline in the label", async () => {
-    const { container, value } = renderStyleTab();
+    const { container, value } = renderLabelTab();
     const field = container.querySelector("textarea");
     if (field == null) throw new Error("expected a text area");
     fireEvent.change(field, { target: { value: "LAUNCH\nPUMP VC" } });
@@ -94,7 +94,7 @@ describe("ButtonForm label", () => {
   });
 
   it("should set the wrap width", async () => {
-    const { getByText, value } = renderStyleTab();
+    const { getByText, value } = renderLabelTab();
     const field = getByText("Wrap width").parentElement?.querySelector("input");
     if (field == null) throw new Error("expected a wrap width input");
     fireEvent.change(field, { target: { value: "80" } });
@@ -103,14 +103,14 @@ describe("ButtonForm label", () => {
   });
 
   it("should show the default wrap width until a user sets one", () => {
-    const { getByText } = renderStyleTab();
+    const { getByText } = renderLabelTab();
     const field = getByText("Wrap width").parentElement?.querySelector("input");
     expect(field?.value).toBe("150");
   });
 
   it("should keep the wrap width when the input is cleared", async () => {
     const { getByText, value } = renderForm(
-      <Button.spec.Form tab="style" onTabChange={vi.fn()} />,
+      <Button.spec.Form tab="label" onTabChange={vi.fn()} />,
       Node.createConfig({ variant: "button", label: { maxInlineSize: 80 } }),
       schematic.buttonNodeConfigZ,
       createSynnaxWrapper({ client: null }),
@@ -128,7 +128,7 @@ describe("ButtonForm label", () => {
     ["80.6", 81],
     ["70000", 65535],
   ])("should store a wrap width of %s as %i", async (input, stored) => {
-    const { getByText, value } = renderStyleTab();
+    const { getByText, value } = renderLabelTab();
     const field = getByText("Wrap width").parentElement?.querySelector("input");
     if (field == null) throw new Error("expected a wrap width input");
     fireEvent.change(field, { target: { value: input } });
@@ -137,7 +137,7 @@ describe("ButtonForm label", () => {
   });
 
   it("should set the alignment", async () => {
-    const { container, value } = renderStyleTab();
+    const { container, value } = renderLabelTab();
     const start = container.querySelector("button#start");
     if (start == null) throw new Error("expected a start alignment button");
     fireEvent.click(start);

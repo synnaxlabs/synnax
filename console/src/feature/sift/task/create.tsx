@@ -9,7 +9,6 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { Device } from "@/feature/sift/device";
 import {
   STREAM_SCHEMAS,
   STREAM_TYPE,
@@ -17,6 +16,17 @@ import {
 } from "@/feature/sift/task/types";
 import type { Selector } from "@/platform/selector";
 import { Task } from "@/platform/task";
+
+// A typed environment holds its connection, so every environment is configured.
+const retrieveDevices: Task.CreateUseCreateParams["retrieveDevices"] = async (
+  client,
+  { rack, limit },
+) =>
+  (
+    await client.sift.environments.retrieve(
+      rack == null ? { limit } : { where: { rack: { eq: rack } }, limit },
+    )
+  ).map(({ key }) => ({ key, configured: true }));
 
 const getStreamInitialValues: Task.GetInitialValues<StreamSchemas> = ({
   deviceKey,
@@ -29,7 +39,7 @@ const getStreamInitialValues: Task.GetInitialValues<StreamSchemas> = ({
 
 export const useCreateStream = Task.createUseCreate({
   getInitialValues: getStreamInitialValues,
-  deviceMake: Device.MAKE,
+  retrieveDevices,
 });
 
 export const StreamSelectable: Selector.Selectable = {

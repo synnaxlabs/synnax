@@ -210,6 +210,31 @@ func newIndexes() indexes {
 					e.Ports.Variant = v5
 				}
 			},
+			Drop: func(e *Device, t channel.Key) {
+				switch v26 := e.Ports.Variant.(type) {
+				case T4Ports:
+					for k27, v28 := range v26.AnalogInput {
+						if v28 == t {
+							delete(v26.AnalogInput, k27)
+						}
+					}
+					e.Ports.Variant = v26
+				case T7Ports:
+					for k29, v30 := range v26.AnalogInput {
+						if v30 == t {
+							delete(v26.AnalogInput, k29)
+						}
+					}
+					e.Ports.Variant = v26
+				case T8Ports:
+					for k31, v32 := range v26.AnalogInput {
+						if v32 == t {
+							delete(v26.AnalogInput, k31)
+						}
+					}
+					e.Ports.Variant = v26
+				}
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -295,7 +320,7 @@ func newIndexes() indexes {
 			Detach: func(e *Device, t channel.Key) {
 				switch v5 := e.Ports.Variant.(type) {
 				case T4Ports:
-					maps.DeleteFunc(v5.AnalogOutput, func(_ AnalogOutputPort, v6 CommandStatePair) bool {
+					maps.DeleteFunc(v5.AnalogOutput, func(_ AnalogOutputPort, v6 channel.CommandStatePair) bool {
 						if v6.Command == t {
 							return true
 						}
@@ -305,7 +330,7 @@ func newIndexes() indexes {
 				}
 				switch v7 := e.Ports.Variant.(type) {
 				case T7Ports:
-					maps.DeleteFunc(v7.AnalogOutput, func(_ AnalogOutputPort, v8 CommandStatePair) bool {
+					maps.DeleteFunc(v7.AnalogOutput, func(_ AnalogOutputPort, v8 channel.CommandStatePair) bool {
 						if v8.Command == t {
 							return true
 						}
@@ -315,13 +340,45 @@ func newIndexes() indexes {
 				}
 				switch v9 := e.Ports.Variant.(type) {
 				case T8Ports:
-					maps.DeleteFunc(v9.AnalogOutput, func(_ AnalogOutputPort, v10 CommandStatePair) bool {
+					maps.DeleteFunc(v9.AnalogOutput, func(_ AnalogOutputPort, v10 channel.CommandStatePair) bool {
 						if v10.Command == t {
 							return true
 						}
 						return false
 					})
 					e.Ports.Variant = v9
+				}
+			},
+			Drop: func(e *Device, t channel.Key) {
+				switch v25 := e.Ports.Variant.(type) {
+				case T4Ports:
+					maps.DeleteFunc(v25.AnalogOutput, func(_ AnalogOutputPort, v26 channel.CommandStatePair) bool {
+						if v26.Command == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v25
+				}
+				switch v27 := e.Ports.Variant.(type) {
+				case T7Ports:
+					maps.DeleteFunc(v27.AnalogOutput, func(_ AnalogOutputPort, v28 channel.CommandStatePair) bool {
+						if v28.Command == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v27
+				}
+				switch v29 := e.Ports.Variant.(type) {
+				case T8Ports:
+					maps.DeleteFunc(v29.AnalogOutput, func(_ AnalogOutputPort, v30 channel.CommandStatePair) bool {
+						if v30.Command == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v29
 				}
 			},
 			Retarget: func(
@@ -440,6 +497,38 @@ func newIndexes() indexes {
 					e.Ports.Variant = v5
 				}
 			},
+			Drop: func(e *Device, t channel.Key) {
+				switch v26 := e.Ports.Variant.(type) {
+				case T4Ports:
+					maps.DeleteFunc(v26.AnalogOutput, func(_ AnalogOutputPort, v27 channel.CommandStatePair) bool {
+						if v27.State != nil && *v27.State == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v26
+				}
+				switch v28 := e.Ports.Variant.(type) {
+				case T7Ports:
+					maps.DeleteFunc(v28.AnalogOutput, func(_ AnalogOutputPort, v29 channel.CommandStatePair) bool {
+						if v29.State != nil && *v29.State == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v28
+				}
+				switch v30 := e.Ports.Variant.(type) {
+				case T8Ports:
+					maps.DeleteFunc(v30.AnalogOutput, func(_ AnalogOutputPort, v31 channel.CommandStatePair) bool {
+						if v31.State != nil && *v31.State == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v30
+				}
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -553,6 +642,31 @@ func newIndexes() indexes {
 					e.Ports.Variant = v5
 				}
 			},
+			Drop: func(e *Device, t channel.Key) {
+				switch v26 := e.Ports.Variant.(type) {
+				case T4Ports:
+					for k27, v28 := range v26.DigitalInput {
+						if v28 == t {
+							delete(v26.DigitalInput, k27)
+						}
+					}
+					e.Ports.Variant = v26
+				case T7Ports:
+					for k29, v30 := range v26.DigitalInput {
+						if v30 == t {
+							delete(v26.DigitalInput, k29)
+						}
+					}
+					e.Ports.Variant = v26
+				case T8Ports:
+					for k31, v32 := range v26.DigitalInput {
+						if v32 == t {
+							delete(v26.DigitalInput, k31)
+						}
+					}
+					e.Ports.Variant = v26
+				}
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -638,7 +752,7 @@ func newIndexes() indexes {
 			Detach: func(e *Device, t channel.Key) {
 				switch v5 := e.Ports.Variant.(type) {
 				case T4Ports:
-					maps.DeleteFunc(v5.DigitalOutput, func(_ T4DigitalPort, v6 CommandStatePair) bool {
+					maps.DeleteFunc(v5.DigitalOutput, func(_ T4DigitalPort, v6 channel.CommandStatePair) bool {
 						if v6.Command == t {
 							return true
 						}
@@ -648,7 +762,7 @@ func newIndexes() indexes {
 				}
 				switch v7 := e.Ports.Variant.(type) {
 				case T7Ports:
-					maps.DeleteFunc(v7.DigitalOutput, func(_ T7DigitalPort, v8 CommandStatePair) bool {
+					maps.DeleteFunc(v7.DigitalOutput, func(_ T7DigitalPort, v8 channel.CommandStatePair) bool {
 						if v8.Command == t {
 							return true
 						}
@@ -658,13 +772,45 @@ func newIndexes() indexes {
 				}
 				switch v9 := e.Ports.Variant.(type) {
 				case T8Ports:
-					maps.DeleteFunc(v9.DigitalOutput, func(_ T8DigitalPort, v10 CommandStatePair) bool {
+					maps.DeleteFunc(v9.DigitalOutput, func(_ T8DigitalPort, v10 channel.CommandStatePair) bool {
 						if v10.Command == t {
 							return true
 						}
 						return false
 					})
 					e.Ports.Variant = v9
+				}
+			},
+			Drop: func(e *Device, t channel.Key) {
+				switch v25 := e.Ports.Variant.(type) {
+				case T4Ports:
+					maps.DeleteFunc(v25.DigitalOutput, func(_ T4DigitalPort, v26 channel.CommandStatePair) bool {
+						if v26.Command == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v25
+				}
+				switch v27 := e.Ports.Variant.(type) {
+				case T7Ports:
+					maps.DeleteFunc(v27.DigitalOutput, func(_ T7DigitalPort, v28 channel.CommandStatePair) bool {
+						if v28.Command == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v27
+				}
+				switch v29 := e.Ports.Variant.(type) {
+				case T8Ports:
+					maps.DeleteFunc(v29.DigitalOutput, func(_ T8DigitalPort, v30 channel.CommandStatePair) bool {
+						if v30.Command == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v29
 				}
 			},
 			Retarget: func(
@@ -783,6 +929,38 @@ func newIndexes() indexes {
 					e.Ports.Variant = v5
 				}
 			},
+			Drop: func(e *Device, t channel.Key) {
+				switch v26 := e.Ports.Variant.(type) {
+				case T4Ports:
+					maps.DeleteFunc(v26.DigitalOutput, func(_ T4DigitalPort, v27 channel.CommandStatePair) bool {
+						if v27.State != nil && *v27.State == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v26
+				}
+				switch v28 := e.Ports.Variant.(type) {
+				case T7Ports:
+					maps.DeleteFunc(v28.DigitalOutput, func(_ T7DigitalPort, v29 channel.CommandStatePair) bool {
+						if v29.State != nil && *v29.State == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v28
+				}
+				switch v30 := e.Ports.Variant.(type) {
+				case T8Ports:
+					maps.DeleteFunc(v30.DigitalOutput, func(_ T8DigitalPort, v31 channel.CommandStatePair) bool {
+						if v31.State != nil && *v31.State == t {
+							return true
+						}
+						return false
+					})
+					e.Ports.Variant = v30
+				}
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -876,7 +1054,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Device] {
 		return r.indexes.name.Ordered(dir)
@@ -1060,8 +1238,8 @@ func (r Retrieve) Entries(es *[]Device) Retrieve {
 // Limit sets the maximum number of devices to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

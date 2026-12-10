@@ -8,12 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import type { Middleware } from "@synnaxlabs/freighter";
-import { DataType, id } from "@synnaxlabs/x";
+import { id } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import type { policy } from "@/access/policy";
 import type { role } from "@/access/role";
 import { channel } from "@/channel";
+import { createPathFixtures } from "@/channel/testutil";
 import { framer } from "@/framer";
 import { group } from "@/group";
 import type { Synnax } from "@/index";
@@ -26,6 +27,7 @@ import {
 } from "@/testutil";
 
 const root = createTestClient();
+const { createChannel } = createPathFixtures(root);
 
 type Connect = (username: string, password: string) => Synnax;
 
@@ -45,14 +47,6 @@ const streamPolicy = (r: role.Role): policy.New => ({
   objects: [channel.TYPE_RESOURCE_ID, framer.TYPE_RESOURCE_ID],
   actions: ["retrieve"],
 });
-
-const createChannel = async (folder: group.Group): Promise<channel.Channel> =>
-  await root.channels.create({
-    name: `path_${id.create()}`,
-    dataType: DataType.FLOAT32,
-    virtual: true,
-    group: folder.key,
-  });
 
 /**
  * Creates a channel in a folder under an outer folder, and a user whose role opens the

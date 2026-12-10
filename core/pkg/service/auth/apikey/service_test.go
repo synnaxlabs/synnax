@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 	xtime "github.com/synnaxlabs/x/time"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -110,16 +111,26 @@ var _ = Describe("Service", func() {
 		})
 		It("Should reject an invalid subject", func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, _, err := svc.NewWriter(tx).Create(ctx, resource.ID{}, "", 0)
+				_, _, err := svc.NewWriter(tx).Create(ctx, resource.ID{}, "ci", 0)
 				return err
 			})).
 				To(MatchError(ContainSubstring("subject")))
+		})
+		It("Should reject an empty name", func(ctx SpecContext) {
+			sub := subject()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, _, err := svc.NewWriter(tx).Create(ctx, sub, "", 0)
+				return err
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("name: required")),
+			))
 		})
 	})
 	Describe("Authenticate", func() {
 		It("Should prove the key's subject and credential", func(ctx SpecContext) {
 			sub := subject()
-			k, token := create(ctx, svc, sub, "")
+			k, token := create(ctx, svc, sub, "ci")
 			Expect(svc.Authenticate(ctx, proof(token))).To(Equal(auth.Identity{
 				Subject:    sub,
 				Credential: k.Key,
@@ -127,7 +138,7 @@ var _ = Describe("Service", func() {
 			}))
 		})
 		It("Should reject a wrong secret", func(ctx SpecContext) {
-			k, _ := create(ctx, svc, subject(), "")
+			k, _ := create(ctx, svc, subject(), "ci")
 			wrong, _ := MustSucceed2(auth.NewToken("syk_", k.Key))
 			Expect(svc.Authenticate(ctx, proof(wrong))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
@@ -138,7 +149,7 @@ var _ = Describe("Service", func() {
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should reject a malformed key", func(ctx SpecContext) {
-			_, token := create(ctx, svc, subject(), "")
+			_, token := create(ctx, svc, subject(), "ci")
 			session := strings.Replace(token, "syk_", "sys_", 1)
 			Expect(svc.Authenticate(ctx, proof(session))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
@@ -154,7 +165,7 @@ var _ = Describe("Service", func() {
 	})
 	Describe("Version", func() {
 		It("Should return when the key was created", func(ctx SpecContext) {
-			k, _ := create(ctx, svc, subject(), "")
+			k, _ := create(ctx, svc, subject(), "ci")
 			Expect(svc.Version(ctx, db, k.Key)).To(Equal(k.Created))
 		})
 		It("Should return a not found error for an unknown key", func(ctx SpecContext) {
@@ -218,7 +229,7 @@ var _ = Describe("Service", func() {
 				sub := subject()
 				expires := telem.NewTimeStamp(clock.Now()).Add(-before)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, _, err := svc.NewWriter(tx).Create(ctx, sub, "", expires)
+					_, _, err := svc.NewWriter(tx).Create(ctx, sub, "ci", expires)
 					return err
 				})).To(MatchError(ContainSubstring("expires: must be in the future")))
 			},
@@ -241,6 +252,104 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			clock.Advance(100 * 365 * 24 * time.Hour)
 			MustSucceed(svc.Authenticate(ctx, proof(never)))
+		})
+	})
+	Describe("Expires", func() {
+		var now telem.TimeStamp
+		BeforeEach(func() { now = telem.NewTimeStamp(clock.Now()) })
+		Describe("Without a maximum lifetime", func() {
+			It("Should never expire the longest key", func() {
+				Expect(svc.MaxLifetime()).To(Equal(telem.TimeSpan(0)))
+				Expect(svc.Expires(apikey.Expiry{Variant: apikey.LongestExpiry{}})).
+					To(Equal(telem.TimeStampMax))
+			})
+			It("Should read a missing expiry as the longest", func() {
+				Expect(svc.Expires(apikey.Expiry{})).To(Equal(telem.TimeStampMax))
+			})
+			It("Should end a lifetime after it passes", func() {
+				Expect(svc.Expires(apikey.Expiry{
+					Variant: apikey.LifetimeExpiry{Value: 1000 * telem.Day},
+				})).To(Equal(now.Add(1000 * telem.Day)))
+			})
+			It("Should keep a time in the future", func() {
+				at := now.Add(telem.Hour)
+				Expect(svc.Expires(apikey.Expiry{Variant: apikey.AtExpiry{Value: at}})).
+					To(Equal(at))
+			})
+			DescribeTable("Should reject an expiry that is not in the future",
+				func(expiry apikey.Expiry, msg string) {
+					Expect(svc.Expires(expiry)).Error().
+						To(MatchError(ContainSubstring(msg)))
+				},
+				Entry(
+					"a zero lifetime",
+					apikey.Expiry{
+						Variant: apikey.LifetimeExpiry{},
+					},
+					"must be positive",
+				),
+				Entry("a negative lifetime",
+					apikey.Expiry{Variant: apikey.LifetimeExpiry{Value: -telem.Second}},
+					"must be positive",
+				),
+				Entry("a zero time",
+					apikey.Expiry{Variant: apikey.AtExpiry{}}, "must be in the future"),
+			)
+			It("Should reject a time of now", func() {
+				Expect(
+					svc.Expires(apikey.Expiry{Variant: apikey.AtExpiry{Value: now}}),
+				).
+					Error().
+					To(MatchError(ContainSubstring("must be in the future")))
+			})
+		})
+		Describe("With a maximum lifetime", func() {
+			var capped *apikey.Service
+			BeforeEach(func(ctx SpecContext) {
+				other := DeferClose(gorp.Wrap(memkv.New()))
+				StartRun(other.Run)
+				capped = MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{
+					DB:          other,
+					Clock:       clock,
+					MaxLifetime: telem.Day,
+				}))
+			})
+			It("Should report the maximum lifetime", func() {
+				Expect(capped.MaxLifetime()).To(Equal(telem.Day))
+			})
+			It("Should end the longest key at the maximum lifetime", func() {
+				Expect(capped.Expires(apikey.Expiry{Variant: apikey.LongestExpiry{}})).
+					To(Equal(now.Add(telem.Day)))
+			})
+			It(
+				"Should end a key with a missing expiry at the maximum lifetime",
+				func() {
+					Expect(
+						capped.Expires(apikey.Expiry{}),
+					).To(Equal(now.Add(telem.Day)))
+				},
+			)
+			It("Should accept a lifetime equal to the maximum", func() {
+				Expect(capped.Expires(apikey.Expiry{
+					Variant: apikey.LifetimeExpiry{Value: telem.Day},
+				})).To(Equal(now.Add(telem.Day)))
+			})
+			It("Should reject a lifetime one nanosecond past the maximum", func() {
+				Expect(capped.Expires(apikey.Expiry{
+					Variant: apikey.LifetimeExpiry{Value: telem.Day + 1},
+				})).Error().To(MatchError(ContainSubstring("must be at most")))
+			})
+			It("Should accept a time at the maximum lifetime from now", func() {
+				at := now.Add(telem.Day)
+				Expect(capped.Expires(apikey.Expiry{
+					Variant: apikey.AtExpiry{Value: at},
+				})).To(Equal(at))
+			})
+			It("Should reject a time one nanosecond past the maximum lifetime", func() {
+				Expect(capped.Expires(apikey.Expiry{
+					Variant: apikey.AtExpiry{Value: now.Add(telem.Day + 1)},
+				})).Error().To(MatchError(ContainSubstring("must be at most")))
+			})
 		})
 	})
 	Describe("Subject", func() {

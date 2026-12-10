@@ -10,7 +10,7 @@
 import { color } from "@synnaxlabs/client";
 import { color as xcolor, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { MultiEdit } from "@/platform/multiedit";
 
@@ -63,6 +63,11 @@ describe("selection", () => {
   it("should read the first element that declares a field", () => {
     expect(selection.first("precision")).toBe(2);
     expect(selection.first("text")).toBe("hi");
+  });
+
+  it("should read the value of each element that declares a field", () => {
+    expect(selection.values("precision")).toEqual([2, 4]);
+    expect(selection.values("fillColor")).toEqual([FIXED_RED, undefined]);
   });
 
   it("should read the color and fallback of each element that declares a field", () => {
@@ -213,5 +218,19 @@ describe("selection", () => {
       ["x", { variant: "dial", precision: 1 } as unknown as Config],
     ]);
     expect(() => unknown.has("precision")).toThrow("[multiedit] - no schema for dial");
+  });
+});
+
+describe("common", () => {
+  it("should return the value that every entry holds", () => {
+    expect(MultiEdit.common([{ a: 1 }, { a: 1 }])).toEqual({ a: 1 });
+  });
+
+  it("should return undefined when two entries differ", () => {
+    expect(MultiEdit.common([1, 2])).toBeUndefined();
+  });
+
+  it("should return undefined for no entries", () => {
+    expect(MultiEdit.common([])).toBeUndefined();
   });
 });

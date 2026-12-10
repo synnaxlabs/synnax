@@ -18,9 +18,9 @@ import (
 	"regexp"
 	"strconv"
 
+	server "github.com/synnaxlabs/synnax/pkg/service/http/server/versions/v0"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
-	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	http "github.com/synnaxlabs/x/http/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -42,7 +42,7 @@ type ReadEndpoint struct {
 	// Method is the HTTP method used to poll the endpoint.
 	Method http.Method `json:"method" msgpack:"method"`
 	// Path is the URL path appended to the device's base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path http.Path `json:"path" msgpack:"path"`
 	// Headers contains additional headers merged into the request.
 	Headers []http.Header `json:"headers" msgpack:"headers"`
 	// QueryParams contains query parameters appended to the request URL.
@@ -138,8 +138,11 @@ func (in InlineRead) Validate() error {
 // server device and writes extracted JSON values to Synnax channels.
 type ReadConfig struct {
 	task.PersistConfig
-	// Device is the key of the HTTP server device to poll.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the HTTP server the task polls, if any.
+	Device *server.Key `json:"device,omitzero" msgpack:"device,omitempty"`
+	// Inline holds the fields of each endpoint of a config from before ICDs. A write
+	// moves them into a new ICD and clears it.
+	Inline *InlineRead `json:"inline,omitzero" msgpack:"inline,omitempty"`
 	// Rate is the polling rate applied to all endpoints, in Hertz.
 	Rate telem.Rate `json:"rate" msgpack:"rate"`
 	// Endpoints contains the endpoints to poll.
@@ -148,9 +151,6 @@ type ReadConfig struct {
 	// written as NaN. When false, the task skips every field that shares the endpoint
 	// and index channel with it.
 	NaNFillEnabled bool `json:"nan_fill_enabled" msgpack:"nan_fill_enabled"`
-	// Inline holds the fields of each endpoint of a config from before ICDs. A write
-	// moves them into a new ICD and clears it.
-	Inline *InlineRead `json:"inline,omitzero" msgpack:"inline,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -184,11 +184,11 @@ func (r ReadConfig) Validate() error {
 	v.GreaterThan("rate", r.Rate, 0)
 	v.LessThanEq("rate", r.Rate, 10000)
 	v.Finite("rate", r.Rate)
-	for i := range r.Endpoints {
-		v.Exec(func() error { return validate.PathedError(r.Endpoints[i].Validate(), "endpoints", strconv.Itoa(i)) })
-	}
 	if r.Inline != nil {
 		v.Exec(func() error { return validate.PathedError(r.Inline.Validate(), "inline") })
+	}
+	for i := range r.Endpoints {
+		v.Exec(func() error { return validate.PathedError(r.Endpoints[i].Validate(), "endpoints", strconv.Itoa(i)) })
 	}
 	return v.Error()
 }
@@ -231,7 +231,7 @@ type WriteEndpoint struct {
 	// Method is the HTTP method used to send the request.
 	Method http.Method `json:"method" msgpack:"method"`
 	// Path is the URL path appended to the device's base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path http.Path `json:"path" msgpack:"path"`
 	// Headers contains additional headers merged into the request.
 	Headers []http.Header `json:"headers" msgpack:"headers"`
 	// QueryParams contains query parameters appended to the request URL.
@@ -353,24 +353,24 @@ func (in InlineWrite) Validate() error {
 // value is written to an endpoint's command channel.
 type WriteConfig struct {
 	task.StartConfig
-	// Device is the key of the HTTP server device to write to.
-	Device device.Key `json:"device" msgpack:"device"`
-	// Endpoints contains the endpoints to write to.
-	Endpoints []WriteEndpoint `json:"endpoints" msgpack:"endpoints"`
+	// Device is the key of the HTTP server the task writes to, if any.
+	Device *server.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Inline holds the body of each endpoint of a config from before ICDs. A write
 	// moves them into a new ICD and clears it.
 	Inline *InlineWrite `json:"inline,omitzero" msgpack:"inline,omitempty"`
+	// Endpoints contains the endpoints to write to.
+	Endpoints []WriteEndpoint `json:"endpoints" msgpack:"endpoints"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteConfig) Validate() error {
 	v := validate.New("WriteConfig")
-	for i := range w.Endpoints {
-		v.Exec(func() error { return validate.PathedError(w.Endpoints[i].Validate(), "endpoints", strconv.Itoa(i)) })
-	}
 	if w.Inline != nil {
 		v.Exec(func() error { return validate.PathedError(w.Inline.Validate(), "inline") })
+	}
+	for i := range w.Endpoints {
+		v.Exec(func() error { return validate.PathedError(w.Endpoints[i].Validate(), "endpoints", strconv.Itoa(i)) })
 	}
 	return v.Error()
 }

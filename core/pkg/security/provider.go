@@ -44,6 +44,9 @@ type Provider interface {
 type ProviderConfig struct {
 	// Insecure indicates whether the node should run in insecure mode.
 	Insecure *bool
+	// KeyExchange sets the TLS key exchange groups that each listener accepts. The
+	// Provider logs one warning for each remote host that it refuses.
+	KeyExchange KeyExchange
 	cert.LoaderConfig
 }
 
@@ -53,6 +56,7 @@ var _ config.Config[ProviderConfig] = ProviderConfig{}
 func (pc ProviderConfig) Override(other ProviderConfig) ProviderConfig {
 	pc.LoaderConfig = pc.LoaderConfig.Override(other.LoaderConfig)
 	pc.Insecure = override.Nil(pc.Insecure, other.Insecure)
+	pc.KeyExchange = override.String(pc.KeyExchange, other.KeyExchange)
 	return pc
 }
 
@@ -60,6 +64,13 @@ func (pc ProviderConfig) Override(other ProviderConfig) ProviderConfig {
 func (pc ProviderConfig) Validate() error {
 	v := validate.New("security.provider")
 	v.NotNil("insecure", pc.Insecure)
+	v.Ternaryf(
+		"key_exchange",
+		!pc.KeyExchange.IsValid(),
+		"unknown mode %q, must be %s",
+		pc.KeyExchange,
+		KeyExchangeModes,
+	)
 	v.Exec(pc.LoaderConfig.Validate)
 	return v.Error()
 }
@@ -69,6 +80,7 @@ func NewProvider(configs ...ProviderConfig) (Provider, error) {
 	cfg, err := config.New(ProviderConfig{
 		LoaderConfig: cert.DefaultLoaderConfig,
 		Insecure:     new(true),
+		KeyExchange:  KeyExchangeAny,
 	}, configs...)
 	if err != nil {
 		return nil, err

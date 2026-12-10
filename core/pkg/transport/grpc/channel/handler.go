@@ -23,11 +23,10 @@ import (
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
-	createServer               = grpc.UnaryServer[
+	createRequestTranslator   struct{}
+	createResponseTranslator  struct{}
+	retrieveRequestTranslator struct{}
+	createServer              = grpc.UnaryServer[
 		channel.CreateRequest,
 		*CreateRequest,
 		channel.CreateResponse,
@@ -49,9 +48,6 @@ var (
 		nil,
 	)
 	_ grpc.Translator[channel.RetrieveRequest, *RetrieveRequest] = (*retrieveRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[channel.RetrieveResponse, *pb.RetrieveResponse] = (*retrieveResponseTranslator)(
 		nil,
 	)
 )
@@ -129,20 +125,6 @@ func (retrieveRequestTranslator) Backward(
 	return pb.RetrieveRequestFromPB(msg.Request)
 }
 
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	msg channel.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(msg)
-}
-
-func (retrieveResponseTranslator) Backward(
-	_ context.Context,
-	msg *pb.RetrieveResponse,
-) (channel.RetrieveResponse, error) {
-	return pb.RetrieveResponseFromPB(msg)
-}
-
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	c := &createServer{
 		RequestTranslator:  createRequestTranslator{},
@@ -151,10 +133,12 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	r := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &ChannelRetrieveService_ServiceDesc,
-		Errors:             errs,
+		RequestTranslator: retrieveRequestTranslator{},
+		ResponseTranslator: grpc.ForwardFunc[channel.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &ChannelRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	t.ChannelCreate = c
 	t.ChannelRetrieve = r

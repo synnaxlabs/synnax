@@ -15,56 +15,39 @@ import (
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	colortestutil "github.com/synnaxlabs/synnax/pkg/service/color/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
-	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Color references", func() {
 	It(
 		"Should inline a deleted named color into the nodes and edges that use it",
 		func(ctx SpecContext) {
-			gone := color.Named{
-				Name:  "Fault",
-				Light: MustSucceed(xcolor.Parse("#ff0000")),
-			}
-			kept := color.Named{
-				Name:  "Nominal",
-				Light: MustSucceed(xcolor.Parse("#00ff00")),
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				w := colorSvc.NewWriter(tx)
-				if err := w.Create(ctx, &gone); err != nil {
-					return err
-				}
-				return w.Create(ctx, &kept)
-			})).To(Succeed())
-			named := func(n color.Named) *color.Ref {
-				return &color.Ref{Variant: color.NamedRef{Key: n.Key}}
-			}
+			gone := colortestutil.CreateNamed(ctx, db, colorSvc, "Fault", "#ff0000")
+			kept := colortestutil.CreateNamed(ctx, db, colorSvc, "Nominal", "#00ff00")
 			box := defaults.Fill(schematic.NodeConfig{Variant: schematic.BoxNodeConfig{
-				StrokeColor: named(gone),
-				FillColor:   named(kept),
+				StrokeColor: colortestutil.Ref(gone),
+				FillColor:   colortestutil.Ref(kept),
 			}})
 			scale := defaults.Fill(schematic.NodeConfig{
 				Variant: schematic.ScaleNodeConfig{
 					ScaleIndicatorConfig: schematic.ScaleIndicatorConfig{
-						LevelColor: named(gone),
+						LevelColor: colortestutil.Ref(gone),
 					},
 				},
 			})
 			valve := defaults.Fill(schematic.NodeConfig{
 				Variant: schematic.SymbolNodeConfig{
 					Spec:  symbol.Ref{Variant: symbol.BuiltinRef{Name: "valve"}},
-					Color: named(gone),
+					Color: colortestutil.Ref(gone),
 				},
 			})
 			e := edge("e", "a", "o", "b", "i")
 			e.Config = pipeCfg("")
 			pipe := as[schematic.PipeEdgeConfig](e.Config.Variant)
-			pipe.StrokeColor = named(gone)
+			pipe.StrokeColor = colortestutil.Ref(gone)
 			e.Config.Variant = pipe
 			s := schematic.Schematic{
 				Project: &proj.Key,
@@ -100,7 +83,7 @@ var _ = Describe("Color references", func() {
 			fixed := &color.Ref{Variant: color.FixedRef{Value: gone.Light}}
 			b := as[schematic.BoxNodeConfig](res.Nodes[0].Config.Variant)
 			Expect(b.StrokeColor).To(Equal(fixed))
-			Expect(b.FillColor).To(Equal(named(kept)))
+			Expect(b.FillColor).To(Equal(colortestutil.Ref(kept)))
 			sc := as[schematic.ScaleNodeConfig](res.Nodes[1].Config.Variant)
 			Expect(sc.LevelColor).To(Equal(fixed))
 			v := as[schematic.SymbolNodeConfig](res.Nodes[2].Config.Variant)

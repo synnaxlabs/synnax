@@ -24,7 +24,7 @@ import (
 func ResolveReadConfig(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	slaves v2.Slaves,
+	slaves v2.Slaves[string],
 	cfg *ReadConfig,
 ) error {
 	found, err := v2.ReadSlaves(
@@ -63,7 +63,7 @@ func ResolveReadConfig(
 func ResolveWriteConfig(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	slaves v2.Slaves,
+	slaves v2.Slaves[string],
 	cfg *WriteConfig,
 ) error {
 	found, err := v2.ReadSlaves(

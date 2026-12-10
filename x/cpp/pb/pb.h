@@ -20,16 +20,13 @@ namespace x::pb {
 
 /// @brief converts a protobuf integer to the narrower integer type T.
 /// @param v the value to convert.
-/// @returns the value as T, and a VALIDATION error when v does not fit in T.
+/// @returns the value as T, and a DECODE error when v does not fit in T.
 template<typename T, typename S>
 std::pair<T, x::errors::Error> narrow(const S v) {
     if (!std::in_range<T>(v))
         return {
             T{},
-            x::errors::Error(
-                x::errors::VALIDATION,
-                std::to_string(v) + " is out of range"
-            )
+            x::errors::Error(x::errors::DECODE, std::to_string(v) + " is out of range")
         };
     return {static_cast<T>(v), x::errors::NIL};
 }
@@ -37,15 +34,12 @@ std::pair<T, x::errors::Error> narrow(const S v) {
 /// @brief checks that a protobuf map key names a member of a string enum.
 /// @param key the key to check.
 /// @param members the values of the enum's members.
-/// @returns a VALIDATION error when no member has the key.
+/// @returns a DECODE error when no member has the key.
 inline x::errors::Error
 member(const std::string &key, const std::initializer_list<std::string_view> members) {
     for (const auto &m: members)
         if (m == key) return x::errors::NIL;
-    return x::errors::Error(
-        x::errors::VALIDATION,
-        "\"" + key + "\" is not a valid key"
-    );
+    return x::errors::Error(x::errors::DECODE, "\"" + key + "\" is not a valid key");
 }
 
 /// @brief Converts a protobuf repeated field to a container of C++ objects.

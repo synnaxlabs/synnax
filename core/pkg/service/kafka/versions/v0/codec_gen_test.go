@@ -24,6 +24,7 @@ import (
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -87,6 +88,9 @@ var _ = Describe("Codec", func() {
 				Records:            []v0.ReadRecord{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.ReadConfig]()).To(Equal("kafka_read_config"))
+		})
 	})
 	Describe("ReadField", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -186,8 +190,8 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v0.Record{
 				ValuePointer:     "test_1",
-				ChannelPointer:   new(string("test_2")),
-				TimestampPointer: new(string("test_3")),
+				ChannelPointer:   new(payload.Pointer("test_2")),
+				TimestampPointer: new(payload.Pointer("test_3")),
 				TimeFormat:       payload.TimeFormat("iso8601"),
 				Fields: []http.WriteField{
 					{Variant: http.StaticWriteField{
@@ -206,8 +210,8 @@ var _ = Describe("Codec", func() {
 			}),
 			Entry("empty collections", v0.Record{
 				ValuePointer:     "test_1",
-				ChannelPointer:   new(string("test_2")),
-				TimestampPointer: new(string("test_3")),
+				ChannelPointer:   new(payload.Pointer("test_2")),
+				TimestampPointer: new(payload.Pointer("test_3")),
 				TimeFormat:       payload.TimeFormat("iso8601"),
 				Fields:           []http.WriteField{},
 			}),
@@ -235,6 +239,9 @@ var _ = Describe("Codec", func() {
 				Disabled: false,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.ScanConfig]()).To(Equal("kafka_scan_config"))
+		})
 	})
 	Describe("WriteChannel", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -292,8 +299,8 @@ var _ = Describe("Codec", func() {
 				RecordKey: v0.RecordKey("none"),
 				Record: v0.Record{
 					ValuePointer:     "test_7",
-					ChannelPointer:   new(string("test_8")),
-					TimestampPointer: new(string("test_9")),
+					ChannelPointer:   new(payload.Pointer("test_8")),
+					TimestampPointer: new(payload.Pointer("test_9")),
 					TimeFormat:       payload.TimeFormat("iso8601"),
 					Fields: []http.WriteField{
 						{Variant: http.StaticWriteField{
@@ -337,14 +344,17 @@ var _ = Describe("Codec", func() {
 				RecordKey: v0.RecordKey("none"),
 				Record: v0.Record{
 					ValuePointer:     "test_7",
-					ChannelPointer:   new(string("test_8")),
-					TimestampPointer: new(string("test_9")),
+					ChannelPointer:   new(payload.Pointer("test_8")),
+					TimestampPointer: new(payload.Pointer("test_9")),
 					TimeFormat:       payload.TimeFormat("iso8601"),
 					Fields:           []http.WriteField{},
 				},
 				Channels: []v0.WriteChannel{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.WriteConfig]()).To(Equal("kafka_write_config"))
+		})
 	})
 })
 
@@ -454,8 +464,8 @@ func BenchmarkEncodeDecodeReadRecord(b *testing.B) {
 func BenchmarkEncodeDecodeRecord(b *testing.B) {
 	seed := v0.Record{
 		ValuePointer:     "test_1",
-		ChannelPointer:   new(string("test_2")),
-		TimestampPointer: new(string("test_3")),
+		ChannelPointer:   new(payload.Pointer("test_2")),
+		TimestampPointer: new(payload.Pointer("test_3")),
 		TimeFormat:       payload.TimeFormat("iso8601"),
 		Fields: []http.WriteField{
 			{Variant: http.StaticWriteField{
@@ -534,8 +544,8 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 		RecordKey: v0.RecordKey("none"),
 		Record: v0.Record{
 			ValuePointer:     "test_7",
-			ChannelPointer:   new(string("test_8")),
-			TimestampPointer: new(string("test_9")),
+			ChannelPointer:   new(payload.Pointer("test_8")),
+			TimestampPointer: new(payload.Pointer("test_9")),
 			TimeFormat:       payload.TimeFormat("iso8601"),
 			Fields: []http.WriteField{
 				{Variant: http.StaticWriteField{
@@ -814,8 +824,8 @@ func FuzzDecodeRecord(f *testing.F) {
 	{
 		seed := v0.Record{
 			ValuePointer:     "test_1",
-			ChannelPointer:   new(string("test_2")),
-			TimestampPointer: new(string("test_3")),
+			ChannelPointer:   new(payload.Pointer("test_2")),
+			TimestampPointer: new(payload.Pointer("test_3")),
 			TimeFormat:       payload.TimeFormat("iso8601"),
 			Fields: []http.WriteField{
 				{Variant: http.StaticWriteField{
@@ -848,8 +858,8 @@ func FuzzDecodeRecord(f *testing.F) {
 	{
 		seed := v0.Record{
 			ValuePointer:     "test_1",
-			ChannelPointer:   new(string("test_2")),
-			TimestampPointer: new(string("test_3")),
+			ChannelPointer:   new(payload.Pointer("test_2")),
+			TimestampPointer: new(payload.Pointer("test_3")),
 			TimeFormat:       payload.TimeFormat("iso8601"),
 			Fields:           []http.WriteField{},
 		}
@@ -1006,8 +1016,8 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 			RecordKey: v0.RecordKey("none"),
 			Record: v0.Record{
 				ValuePointer:     "test_7",
-				ChannelPointer:   new(string("test_8")),
-				TimestampPointer: new(string("test_9")),
+				ChannelPointer:   new(payload.Pointer("test_8")),
+				TimestampPointer: new(payload.Pointer("test_9")),
 				TimeFormat:       payload.TimeFormat("iso8601"),
 				Fields: []http.WriteField{
 					{Variant: http.StaticWriteField{
@@ -1065,8 +1075,8 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 			RecordKey: v0.RecordKey("none"),
 			Record: v0.Record{
 				ValuePointer:     "test_7",
-				ChannelPointer:   new(string("test_8")),
-				TimestampPointer: new(string("test_9")),
+				ChannelPointer:   new(payload.Pointer("test_8")),
+				TimestampPointer: new(payload.Pointer("test_9")),
 				TimeFormat:       payload.TimeFormat("iso8601"),
 				Fields:           []http.WriteField{},
 			},

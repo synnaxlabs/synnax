@@ -49,11 +49,15 @@ type edge struct {
 }
 
 // posting places one entry in the postings of a token. slot is the index of the
-// matching term in that entry.
+// matching term in that entry, with secondaryBit set when the token is secondary.
 type posting struct {
 	id   uint32
 	slot uint32
 }
+
+// secondaryBit marks the slot of a posting, and the position of a term, whose token is
+// in secondary text only.
+const secondaryBit = 1 << 31
 
 func newTrie() trie {
 	t := trie{}
@@ -107,7 +111,7 @@ func (t *trie) alloc(parent uint32) uint32 {
 	}
 	n := t.len
 	page := n >> pageBits
-	if page == uint32(len(t.pages)) {
+	if int(page) == len(t.pages) {
 		capacity := 1 << pageBits
 		if page == 0 {
 			capacity = 0

@@ -10,9 +10,10 @@
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { Platform } from "@/components/platform";
+import type { choice } from "@/components/platform/choice";
 import { Tabs as Base } from "@/components/tabs";
 
-type Target = Exclude<Platform.Platform, "Docker"> | "ni-linux-rt";
+type Target = Exclude<choice.Platform, "Docker"> | "ni-linux-rt";
 
 const TABS: Base.TabEntry<Target>[] = [
   { tabKey: "ni-linux-rt", name: "NI Linux Real-Time", icon: <Icon.Logo.NI /> },

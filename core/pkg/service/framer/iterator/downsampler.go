@@ -32,9 +32,7 @@ func (d *downsampler) transform(
 ) (out Response, ok bool, err error) {
 	in.Frame = in.Frame.ShallowCopy()
 	for i, s := range in.Frame.SeriesI() {
-		s = s.Downsample(d.factor)
-		s.AlignmentMultiple = d.factor
-		in.Frame.SetSeriesAt(i, s)
+		in.Frame.SetSeriesAt(i, s.Downsample(d.factor))
 	}
 	return in, true, nil
 }

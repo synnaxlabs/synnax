@@ -1,0 +1,236 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// Package purge provides the command that removes data that has no channel.
+package purge
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"text/tabwriter"
+
+	"github.com/samber/lo"
+	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/cmd/service"
+	"github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/synnax/pkg/version"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// NewCmd returns the command that lists or removes the data that no channel names.
+func NewCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "purge [channel...]",
+		Short: "List or remove data that has no channel",
+		Long: "Lists the channels that have data in storage but no channel record " +
+			"and no delete in progress, with the bytes of their data. With channel " +
+			"keys, the command removes the data of those channels. Stop the Core " +
+			"first. Without --data, the command uses the data directory of the Core " +
+			"service, if there is one.",
+		Example: "synnax purge --data /mnt/ssd1\n" +
+			"synnax purge 12 13 --data /mnt/ssd1",
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
+			return viper.BindPFlags(cmd.Flags())
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cmd.SilenceUsage = true
+			keys, err := parseKeys(args)
+			if err != nil {
+				return err
+			}
+			start.DisablePermissionBits()
+			dir, err := service.DataDir()
+			if err != nil {
+				return err
+			}
+			return run(cmd.Context(), cmd.OutOrStdout(), dir, version.Get(), keys)
+		},
+	}
+	start.AddDataFlag(cmd)
+	return cmd
+}
+
+func parseKeys(args []string) ([]channel.Key, error) {
+	keys := make([]channel.Key, len(args))
+	for i, arg := range args {
+		k, err := strconv.ParseUint(arg, 10, 32)
+		if err != nil {
+			return nil, errors.Wrapf(
+				validate.ErrValidation,
+				"%q is not a channel key",
+				arg,
+			)
+		}
+		keys[i] = channel.Key(k)
+	}
+	return lo.Uniq(keys), nil
+}
+
+// run lists the data of dir that no channel names, or removes the data of keys, as a
+// Core of version vsn. A failed removal of the data of a key of keys fails a purge, and
+// every other fault that storage survives goes to w. run writes no log. When root runs
+// it, it gives the owner of dir each file that it wrote there, so a Core service that
+// runs as that owner can open them.
+func run(
+	ctx context.Context,
+	w io.Writer,
+	dir, vsn string,
+	keys []channel.Key,
+) (err error) {
+	// An open writes files also when it fails, and each path below closes the layer
+	// before it returns.
+	defer func() { err = errors.Join(err, service.MatchOwner(dir)) }()
+	var faults faultLog
+	layer, err := storage.OpenLayer(ctx, storage.LayerConfig{
+		Dirname:        dir,
+		Version:        vsn,
+		UpdateDisabled: new(true),
+		ErrorHandler:   faults.add,
+	})
+	if err != nil {
+		return err
+	}
+	if len(keys) > 0 {
+		return purge(ctx, w, layer, &faults, keys)
+	}
+	kept, err := channel.KeptData(ctx, layer.Gorp, layer.TS)
+	if err = errors.Join(err, layer.Close(ctx)); err != nil {
+		return errors.Join(report(w, faults.all()), err)
+	}
+	if err = list(w, kept); err != nil {
+		return err
+	}
+	return report(w, faults.all())
+}
+
+// report writes each fault that storage survived, such as a channel directory that the
+// open skips, which no list or purge names.
+func report(w io.Writer, faults []error) error {
+	for _, fault := range faults {
+		if _, err := fmt.Fprintf(w, "\nStorage reported: %s\n", fault); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// list writes kept as a table, or says that no channel holds such data.
+func list(w io.Writer, kept []cesium.StoredKey) error {
+	if len(kept) == 0 {
+		_, err := fmt.Fprintln(w, "No channel holds data without a channel record.")
+		return err
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	if _, err := fmt.Fprintln(tw, "CHANNEL\tBYTES"); err != nil {
+		return err
+	}
+	for _, k := range kept {
+		if _, err := fmt.Fprintf(tw, "%d\t%d\n", k.Key, k.Size); err != nil {
+			return err
+		}
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintln(
+		w,
+		"\nTo remove the data, run synnax purge <channel>. To keep it, restore the "+
+			"channel records from a backup.",
+	)
+	return err
+}
+
+// faultLog collects the errors that the storage layer survives. It is safe for
+// concurrent use, since removals report from their own routines.
+type faultLog struct {
+	mu   sync.Mutex
+	errs []error
+}
+
+func (f *faultLog) add(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.errs = append(f.errs, err)
+}
+
+func (f *faultLog) all() []error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.errs)
+}
+
+// purge removes the data of keys from layer, closes layer, and writes the result and
+// the reports of faults to w. A failed removal of the data of a key of keys fails it.
+func purge(
+	ctx context.Context,
+	w io.Writer,
+	layer *storage.Layer,
+	faults *faultLog,
+	keys []channel.Key,
+) error {
+	empty, err := channel.Purge(ctx, layer.Gorp, layer.TS, keys)
+	// Close waits for the removals, so a removal that fails reaches faults first.
+	if err = errors.Join(err, layer.Close(ctx)); err != nil {
+		return errors.Join(report(w, faults.all()), err)
+	}
+	purged := set.New(keys...)
+	failed, other := lo.FilterReject(faults.all(), func(err error, _ int) bool {
+		chErr, ok := errors.AsType[cesium.ChannelError](err)
+		return ok && purged.Contains(channel.Key(chErr.Key)) &&
+			errors.Is(err, cesium.ErrRemoveFailed)
+	})
+	if err = errors.Join(failed...); err != nil {
+		return errors.Join(report(w, other), err)
+	}
+	var result strings.Builder
+	if removed, _ := lo.Difference(keys, empty); len(removed) > 0 {
+		result.WriteString("Removed the data of " + channels(removed) + ".\n")
+	}
+	if len(empty) > 0 {
+		result.WriteString(noData(empty))
+	}
+	if _, err = io.WriteString(w, result.String()); err != nil {
+		return err
+	}
+	return report(w, other)
+}
+
+// channels names keys as prose: "channel 12", "channels 12 and 13", or "channels 12,
+// 13, and 14".
+func channels(keys []channel.Key) string {
+	names := lo.Map(keys, func(k channel.Key, _ int) string {
+		return strconv.FormatUint(uint64(k), 10)
+	})
+	switch len(names) {
+	case 1:
+		return "channel " + names[0]
+	case 2:
+		return "channels " + names[0] + " and " + names[1]
+	}
+	return "channels " + strings.Join(names[:len(names)-1], ", ") + ", and " +
+		names[len(names)-1]
+}
+
+// noData returns the line that names keys as holding no data.
+func noData(keys []channel.Key) string {
+	names := channels(keys)
+	verb := lo.Ternary(len(keys) == 1, "holds", "hold")
+	return strings.ToUpper(names[:1]) + names[1:] + " " + verb + " no data.\n"
+}

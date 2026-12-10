@@ -21,6 +21,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -31,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/filter"
@@ -96,6 +98,7 @@ func createCertificate(ctx SpecContext) certificate.Certificate {
 var _ = Describe("ServiceConfig", func() {
 	full := func() apisecret.ServiceConfig {
 		return apisecret.ServiceConfig{
+			Holders:     taskconfig.NewHolders(arc.DriftTable),
 			Secret:      &secret.Service{},
 			RBAC:        &rbac.Service{},
 			Task:        &task.Service{},
@@ -122,6 +125,11 @@ var _ = Describe("ServiceConfig", func() {
 			"certificate: must be non-nil"),
 		Entry("db", func(c *apisecret.ServiceConfig) { c.DB = nil },
 			"db: must be non-nil"),
+		Entry(
+			"holders",
+			func(c *apisecret.ServiceConfig) { c.Holders = nil },
+			"holders: must be non-nil",
+		),
 	)
 	It("Should take the other config's services when set", func() {
 		cfg := full()
@@ -133,6 +141,7 @@ var _ = Describe("ServiceConfig", func() {
 		Expect(merged.Rack).To(BeIdenticalTo(cfg.Rack))
 		Expect(merged.Certificate).To(BeIdenticalTo(cfg.Certificate))
 		Expect(merged.DB).To(BeIdenticalTo(cfg.DB))
+		Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
 	})
 })
 
@@ -152,6 +161,30 @@ var _ = Describe("Service", func() {
 			)).Error().To(MatchError(validate.ErrValidation))
 			Expect(retrieveSecret(ctx, s.Base().Key).Base().Name).To(Equal("Before"))
 		})
+		It("Should read a file secret's filename from the legacy file_name key",
+			func(ctx SpecContext) {
+				u := createUser(ctx)
+				allow(ctx, u.ResourceID(), all, secretType)
+				allow(
+					ctx,
+					u.ResourceID(),
+					[]access.Action{access.ActionRetrieve},
+					rackType,
+				)
+				var in apisecret.Input
+				Expect(json.Unmarshal([]byte(fmt.Sprintf(
+					`{"source":"file","name":"Key","file_name":"k.pem","rack":%d}`,
+					svc.Rack.EmbeddedKey,
+				)), &in)).To(Succeed())
+				res := MustSucceed(create(AuthedCtx(ctx, u),
+					apisecret.CreateRequest{Secrets: []apisecret.Input{in}},
+				))
+				file, ok := retrieveSecret(ctx, res.Secrets[0].Base().Key).
+					Variant.(secret.FileSecret)
+				Expect(ok).To(BeTrue())
+				Expect(file.Filename).To(Equal("k.pem"))
+			},
+		)
 		It("Should create stored and file secrets and never return a value",
 			func(ctx SpecContext) {
 				u := createUser(ctx)
@@ -172,7 +205,7 @@ var _ = Describe("Service", func() {
 						{
 							Source:   secret.SourceFile,
 							Name:     "Key",
-							FileName: "k.pem",
+							Filename: "k.pem",
 							Rack:     svc.Rack.EmbeddedKey,
 						},
 					}},
@@ -202,14 +235,14 @@ var _ = Describe("Service", func() {
 				`source: must be stored or file, not "cloud"`,
 			),
 			Entry(
-				"a stored secret with a file name",
+				"a stored secret with a filename",
 				apisecret.Input{
 					Source:   secret.SourceStored,
 					Name:     "A",
 					Value:    "v",
-					FileName: "a",
+					Filename: "a",
 				},
-				"file_name: must be empty for a stored secret",
+				"filename: must be empty for a stored secret",
 			),
 			Entry(
 				"a stored secret with a rack",
@@ -227,7 +260,7 @@ var _ = Describe("Service", func() {
 					Source:   secret.SourceFile,
 					Name:     "A",
 					Value:    "v",
-					FileName: "a",
+					Filename: "a",
 				},
 				"value: must be empty for a file secret",
 			),
@@ -241,7 +274,7 @@ var _ = Describe("Service", func() {
 				apisecret.CreateRequest{Secrets: []apisecret.Input{{
 					Source:   secret.SourceFile,
 					Name:     "Key",
-					FileName: "k.pem",
+					Filename: "k.pem",
 					Rack:     svc.Rack.EmbeddedKey,
 				}}},
 			)).Error().To(MatchError(
@@ -272,7 +305,7 @@ var _ = Describe("Service", func() {
 						Key:      key,
 						Source:   secret.SourceFile,
 						Name:     "Keyed",
-						FileName: "k",
+						Filename: "k",
 						Rack:     svc.Rack.EmbeddedKey,
 					},
 				}},
@@ -564,10 +597,10 @@ var _ = Describe("Service", func() {
 		createFileCertificate := func(ctx SpecContext, r rack.Key) certificate.Key {
 			GinkgoHelper()
 			c := certificate.Certificate{Variant: certificate.FileCertificate{
-				Base:            certificate.Base{Name: "Client"},
-				CertificatePath: "/pki/client.pem",
-				PrivateKeyFile:  new("client.key"),
-				Rack:            r,
+				Base:           certificate.Base{Name: "Client"},
+				Path:           "/pki/client.pem",
+				PrivateKeyFile: new("client.key"),
+				Rack:           r,
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Certificate.NewWriter(tx).Create(ctx, &c, nil)

@@ -181,6 +181,21 @@ Channel struct {
 		Expect(report.Findings[0].Diff).To(ContainSubstring("@go marshal"))
 	})
 
+	It("Should mark the on-disk lines as removed in a drift diff", func() {
+		write("schemas/synnax/versions/channel/v0.oracle", channelV0)
+		write("schemas/synnax/channel.oracle", "stale\n")
+		p := analyzeLive(liveV0)
+		p.MergedSources = map[string][]byte{
+			"schemas/synnax/channel.oracle": []byte("fresh\n"),
+		}
+		report := check.NewVersionsGate().Run(
+			GinkgoT().Context(), p,
+			check.Env{RepoRoot: root, IncludeDiffs: true},
+		)
+		Expect(report.Status).To(Equal(check.StatusFail))
+		Expect(report.Findings[0].Diff).To(ContainSubstring("\n-stale\n+fresh\n"))
+	})
+
 	It("Should fail drift when the live file is missing on disk", func() {
 		write("schemas/synnax/versions/channel/v0.oracle", channelV0)
 		p := analyzeLive(liveV0)
@@ -816,6 +831,47 @@ Channel struct {
 		}
 	})
 
+	It("Should pass a redeclaration that drops a field of its base", func() {
+		write("schemas/synnax/versions/channel/v0.oracle", `
+Base struct {
+	a int32
+	b int32
+}
+
+Channel struct extends Base {
+	key uuid @key
+
+	@go marshal
+}
+`)
+		write("schemas/synnax/versions/channel/v1.oracle", `
+Base = v0.Base
+
+Channel struct extends v0.Base {
+	-b
+	key uuid @key
+
+	@go marshal
+}
+`)
+		report := run(analyzeLive(`
+@go output "core/pkg/service/channel"
+
+Base struct {
+	a int32
+	b int32
+}
+
+Channel struct extends Base {
+	-b
+	key uuid @key
+}
+`))
+		for _, f := range report.Findings {
+			Expect(f.FixHint).ToNot(Equal("use an alias: Channel = v0.Channel"))
+		}
+	})
+
 	It("Should pass a redeclaration that references a type redeclared with it", func() {
 		write("schemas/synnax/versions/channel/v0.oracle", `
 Old struct {
@@ -1378,6 +1434,7 @@ Channel struct {
 			},
 			Entry("on a validate rule", "@validate required", "@validate"),
 			Entry("on a default", `@default group "naming"`, "@default"),
+			Entry("on a Go pattern", `@go validate pattern "^a"`, "@go validate"),
 		)
 
 		// channel v1 aliases v0's Entry, which pins label v0, which pins tone v0.

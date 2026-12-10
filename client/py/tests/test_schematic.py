@@ -99,6 +99,29 @@ class TestSchematic:
                 {"name": "Tank", "nodes": [{"key": "a", "position": {"x": 0, "y": 0}}]}
             )
 
+    def test_node_unlocked(self) -> None:
+        """Should default a node to unlocked."""
+        node = schematic.Node.model_validate(
+            {
+                "key": "g",
+                "position": {"x": 0, "y": 0},
+                "config": {"variant": "group_box"},
+            }
+        )
+        assert node.locked is False
+
+    def test_edge_rank(self) -> None:
+        """Should default an edge to the default rank."""
+        edge = schematic.Edge.model_validate(
+            {
+                "key": "e",
+                "source": {"node": "a", "param": "o"},
+                "target": {"node": "b", "param": "i"},
+                "config": {"variant": "pipe"},
+            }
+        )
+        assert edge.z_index == 0
+
     def test_hash(self) -> None:
         """Should hash a schematic by its key."""
         s = schematic.Schematic(name="Tank")
@@ -141,10 +164,10 @@ class TestNodeConfig:
         assert NODE.validate_json(NODE.dump_json(config)) == config
 
     def test_group_box(self) -> None:
-        """Should default a group box to unlocked."""
+        """Should default a group box to no name."""
         config = NODE.validate_python({"variant": "group_box"})
         assert isinstance(config, schematic.GroupBoxNodeConfig)
-        assert config.locked is False
+        assert config.name == ""
 
 
 class TestEdgeConfig:
@@ -367,6 +390,38 @@ class TestClient:
             ],
         )
         with pytest.raises(sy.ValidationError, match="ghost is not a group box"):
+            client.schematics.create(diagram)
+
+    def test_create_shared_key(self, client: sy.Synnax, project: sy.Project) -> None:
+        """Should reject an edge whose key is the key of a node."""
+        diagram = sy.Schematic(
+            project=project.key,
+            name="Shared Key",
+            nodes=[
+                schematic.Node(
+                    key="a",
+                    position=spatial.XY(x=0, y=0),
+                    config=schematic.TankNodeConfig(),
+                ),
+                schematic.Node(
+                    key="b",
+                    position=spatial.XY(x=100, y=0),
+                    config=schematic.TankNodeConfig(),
+                ),
+            ],
+            edges=[
+                schematic.Edge(
+                    key="a",
+                    source=schematic.Handle(node="a", param="outlet"),
+                    target=schematic.Handle(node="b", param="inlet"),
+                    config=schematic.PipeEdgeConfig(),
+                )
+            ],
+        )
+        with pytest.raises(
+            sy.ValidationError,
+            match=r"edges\.0\.key: a is the key of another element of the schematic",
+        ):
             client.schematics.create(diagram)
 
     def test_create_multiple(self, client: sy.Synnax, project: sy.Project) -> None:

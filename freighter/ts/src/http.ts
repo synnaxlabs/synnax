@@ -23,7 +23,7 @@ import {
   type FetchInit,
   type FetchResponse,
 } from "@/connector";
-import { asTLSFailure, Timeout, Unreachable } from "@/errors";
+import { asTLSFailure, registerErrors, Timeout, Unreachable } from "@/errors";
 import type { FileEncoding, FileOptions, FileTransport, UploadBody } from "@/file";
 import { type Context, MiddlewareCollector } from "@/middleware";
 import type { UnaryClient } from "@/unary";
@@ -217,6 +217,7 @@ export class HTTPClient
     connector = defaultConnector(),
   }: HTTPClientConfig) {
     super();
+    registerErrors();
     this.endpoint = endpoint.replace({ protocol: secure ? "https" : "http" });
     this.encoder = codec;
     this.timeout = limitOf(timeout);
@@ -258,6 +259,8 @@ export class HTTPClient
       { ...this.context(url), params: { ...params } },
       async (ctx: Context): Promise<Context> => {
         const outCtx: Context = { ...ctx, params: {} };
+        // A connector with no setup adds no tick, so requests keep their order.
+        if (this.connector.ready != null) await this.connector.ready();
         const { timeout } = this;
         const signal =
           timeout == null ? undefined : AbortSignal.timeout(timeout.milliseconds);

@@ -11,7 +11,19 @@
 
 package bus
 
-import "github.com/synnaxlabs/synnax/pkg/service/channel"
+import (
+	"github.com/synnaxlabs/synnax/pkg/service/bus/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+)
+
+// Poll is a query that a read task sends at a fixed rate.
+type Poll = versions.Poll
+
+// ReadEntry reads the messages of one device on a serial port or a socket.
+type ReadEntry = versions.ReadEntry
+
+// WriteTarget sends one message to one device on a serial port or a socket.
+type WriteTarget = versions.WriteTarget
 
 // ReadChannels holds the channels that a deploy made for one message.
 type ReadChannels struct {

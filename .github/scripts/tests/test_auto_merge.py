@@ -43,6 +43,14 @@ def pull(
     }
 
 
+def listed(*, enabled_by: str) -> dict[str, Any]:
+    return {
+        "number": 7,
+        "head": {"sha": "head7"},
+        "auto_merge": {"enabled_by": {"login": enabled_by}},
+    }
+
+
 @pytest.fixture
 def gh(tmp_path: Path) -> FakeGH:
     return FakeGH(tmp_path)
@@ -79,11 +87,65 @@ class TestAutoMerge:
         assert decision == "enabled"
         assert calls == ["pr merge 7 --repo synnaxlabs/synnax --auto --squash"]
 
-    def test_turns_on_for_a_release_branch(self, run: Run) -> None:
+    def test_turns_on_for_a_release_branch(self, gh: FakeGH, run: Run) -> None:
         """Should turn auto-merge on for a review/bot pull request into a release
-        branch."""
+        branch, then check it is up to date."""
+        gh.serve("api */pulls", [listed(enabled_by=BOT)])
+        gh.serve("api */compare/*", {"behind_by": 0})
         decision, _ = run(pull(["review/bot"], base="release/0.60"))
-        assert decision == "enabled"
+        assert decision == "enabled\n#7 unchanged: the pull request is up to date"
+
+    @pytest.mark.parametrize("enabled_by", [None, BOT, "emilbon99"])
+    def test_updates_a_behind_release_pull_request(
+        self, gh: FakeGH, run: Run, enabled_by: str | None
+    ) -> None:
+        """Should update a qualifying release pull request that is behind, whether
+        auto-merge was on before or not."""
+        gh.serve("api */pulls", [listed(enabled_by=enabled_by or BOT)])
+        gh.serve("api */compare/*", {"behind_by": 3})
+        gh.serve("api */update-branch")
+        decision, _ = run(
+            pull(["review/bot"], base="release/0.60", enabled_by=enabled_by)
+        )
+        assert decision.endswith("#7 updated")
+        compare = [c[1] for c in gh.calls() if "/compare/" in c[1]]
+        assert compare == ["repos/synnaxlabs/synnax/compare/release/0.60...head7"]
+
+    def test_updates_a_person_auto_merge_release_pull_request(
+        self, gh: FakeGH, run: Run
+    ) -> None:
+        """Should update a behind review/human release pull request whose auto-merge a
+        person turned on, and leave its auto-merge on."""
+        gh.serve("api */pulls", [listed(enabled_by="emilbon99")])
+        gh.serve("api */compare/*", {"behind_by": 1})
+        gh.serve("api */update-branch")
+        pr = pull(["review/human"], base="release/0.60", enabled_by="emilbon99")
+        decision, calls = run(pr)
+        assert decision == "unchanged\n#7 updated"
+        assert calls == []
+
+    def test_leaves_a_release_pull_request_without_auto_merge(
+        self, gh: FakeGH, run: Run
+    ) -> None:
+        """Should not update a behind release pull request without auto-merge."""
+        gh.serve("api */pulls", [])
+        decision, _ = run(pull(["review/human"], base="release/0.60"))
+        assert decision == "unchanged"
+        assert not any(c[1].endswith("/update-branch") for c in gh.calls())
+
+    @pytest.mark.parametrize(
+        "pr",
+        [
+            pull(["review/bot"], base="release/0.60", stacked=True),
+            pull(["review/bot"], base="release/0.60", state="closed"),
+        ],
+    )
+    def test_never_updates_other_release_pull_requests(
+        self, gh: FakeGH, run: Run, pr: dict[str, Any]
+    ) -> None:
+        """Should not read or update a stacked or closed release pull request."""
+        run(pr)
+        assert not any(c[1].endswith("/pulls") for c in gh.calls())
 
     def test_leaves_a_bot_tier_pull_request_already_on(self, run: Run) -> None:
         """Should not call gh when auto-merge is already on."""
@@ -161,3 +223,104 @@ class TestAutoMerge:
         gh.fail("api */pulls/7", "unexpected end of JSON input")
         decision, _ = run(pull(["review/bot"]))
         assert decision == "enabled"
+
+
+def queue(position: int | None) -> dict[str, Any]:
+    """The GraphQL answer for the merge queue entry of pull request 7."""
+    entry = None if position is None else {"position": position}
+    pull = {"id": "PR_7", "mergeQueueEntry": entry}
+    return {"data": {"repository": {"pullRequest": pull}}}
+
+
+def dequeued(gh: FakeGH) -> bool:
+    return any("dequeuePullRequest" in " ".join(c) for c in gh.calls())
+
+
+class TestHold:
+    @pytest.mark.parametrize("enabled_by", [BOT, "emilbon99"])
+    def test_turns_off_any_auto_merge_and_dequeues(
+        self, gh: FakeGH, run: Run, enabled_by: str
+    ) -> None:
+        """Should turn off auto-merge, whoever turned it on, and remove a held pull
+        request from the merge queue."""
+        gh.serve("api graphql", queue(3))
+        decision, calls = run(pull(["review/bot", "hold"], enabled_by=enabled_by))
+        assert decision == "held: removed from the merge queue"
+        assert calls == ["pr merge 7 --repo synnaxlabs/synnax --disable-auto"]
+        assert dequeued(gh)
+
+    def test_never_turns_on_for_a_held_pull_request(self, gh: FakeGH, run: Run) -> None:
+        """Should leave auto-merge off for a held review/bot pull request."""
+        gh.serve("api graphql", queue(None))
+        decision, calls = run(pull(["review/bot", "hold"]))
+        assert decision == "held"
+        assert calls == []
+        assert not dequeued(gh)
+
+    def test_dequeues_a_held_stacked_pull_request(self, gh: FakeGH, run: Run) -> None:
+        """Should remove a held pull request in a stack from the merge queue."""
+        gh.serve("api graphql", queue(1))
+        decision, _ = run(pull(["review/bot", "hold"], stacked=True))
+        assert decision == "held: removed from the merge queue"
+        assert dequeued(gh)
+
+    def test_reads_the_queue_after_a_failed_dequeue_that_landed(
+        self, gh: FakeGH, env: dict[str, str]
+    ) -> None:
+        """Should go on when a failed dequeue still removed the pull request."""
+        gh.serve("pr merge")
+        gh.serve("api */pulls/7", pull(["review/bot", "hold"], enabled_by=BOT))
+        gh.serve_each(
+            "api graphql", queue(3), FakeGH.failure("dequeue failed"), queue(None)
+        )
+        out = subprocess.run(
+            [str(SCRIPT), "7"],
+            env={**env, "DEQUEUE_DELAY": "0"},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert out.stdout.strip() == "held: removed from the merge queue"
+        merges = [c for c in gh.calls() if c[:2] == ["pr", "merge"]]
+        disable = ["pr", "merge", "7", "--repo", "synnaxlabs/synnax", "--disable-auto"]
+        assert merges == [disable]
+
+    def test_retries_a_failed_dequeue(self, gh: FakeGH, env: dict[str, str]) -> None:
+        """Should send the dequeue again while the pull request stays queued."""
+        gh.serve("pr merge")
+        gh.serve("api */pulls/7", pull(["review/bot", "hold"]))
+        gh.serve_each(
+            "api graphql",
+            queue(3),
+            FakeGH.failure("dequeue failed"),
+            queue(3),
+            {"data": {}},
+        )
+        out = subprocess.run(
+            [str(SCRIPT), "7"],
+            env={**env, "DEQUEUE_DELAY": "0"},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert out.stdout.strip() == "held: removed from the merge queue"
+        assert dequeued(gh)
+
+    def test_fails_and_keeps_auto_merge_after_three_failed_dequeues(
+        self, gh: FakeGH, env: dict[str, str]
+    ) -> None:
+        """Should exit 1 and leave auto-merge on when the pull request stays queued."""
+        gh.serve("pr merge")
+        gh.serve("api */pulls/7", pull(["review/bot", "hold"], enabled_by=BOT))
+        failed = FakeGH.failure("dequeue failed")
+        answers = [queue(3), failed] * 3
+        gh.serve_each("api graphql", *answers, queue(3))
+        out = subprocess.run(
+            [str(SCRIPT), "7"],
+            env={**env, "DEQUEUE_DELAY": "0"},
+            capture_output=True,
+            text=True,
+        )
+        assert out.returncode == 1
+        assert "could not remove" in out.stderr
+        assert not any(c[:2] == ["pr", "merge"] for c in gh.calls())

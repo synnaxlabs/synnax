@@ -1,0 +1,33 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+syntax = "proto3";
+
+package grpc.tcp_server;
+
+import "core/pkg/api/tcp/server/pb/tcp_server.proto";
+import "core/pkg/service/tcp/server/pb/tcp_server.proto";
+
+option go_package = "github.com/synnaxlabs/synnax/pkg/transport/grpc/tcp/server";
+
+service TCPServerCreateService {
+  rpc Exec(CreateRequest) returns (CreateResponse);
+}
+
+service TCPServerRetrieveService {
+  rpc Exec(api.tcp_server.pb.RetrieveRequest) returns (api.tcp_server.pb.RetrieveResponse);
+}
+
+message CreateRequest {
+  repeated service.tcp_server.pb.Server servers = 1;
+}
+
+message CreateResponse {
+  repeated service.tcp_server.pb.Server servers = 1;
+}

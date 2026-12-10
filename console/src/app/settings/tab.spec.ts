@@ -9,7 +9,7 @@
 
 import { panel } from "@synnaxlabs/client";
 import {
-  type BuiltInRole,
+  type BuiltinRole,
   createTestClient,
   RoleClients,
 } from "@synnaxlabs/client/testutil";
@@ -74,7 +74,7 @@ describe("Settings.useOpen", () => {
     expect(settingsTabs((await client.panels.retrieve(shared.key)).root)).toEqual([]);
   });
 
-  it.each<BuiltInRole>(["Viewer", "Operator"])(
+  it.each<BuiltinRole>(["Viewer", "Operator"])(
     "should open Settings in a draft for a %s, who can then delete it",
     async (role) => {
       const as = await roles.get(role);

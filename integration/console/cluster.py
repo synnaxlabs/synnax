@@ -26,8 +26,6 @@ class ClusterClient:
         self.page = layout.page
         self.layout = layout
 
-    # ---------------------------------------------------------------- badge
-
     @property
     def badge(self) -> Locator:
         """The Core badge trigger in the top nav bar."""
@@ -66,8 +64,6 @@ class ClusterClient:
     def address(self) -> str:
         """The host:port shown in the open badge dialog."""
         return self.badge_dialog.locator(".console-core-badge__address").inner_text()
-
-    # ------------------------------------------------------ cold takeover
 
     @property
     def trouble(self) -> Locator:

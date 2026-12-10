@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Color as PColor } from "@synnaxlabs/lyra/color";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Color } from "@/session/color";
 import { Core } from "@/session/core";
@@ -75,7 +75,7 @@ const cores = (legacy?: z.infer<typeof clusterZ>): Core.SliceState | undefined =
     if (core == null) return;
     // The slice schema is what the store parses on every read, so a record it
     // rejects must drop here rather than poison the whole registry later.
-    const mapped = parseBranch({ ...core, key }, Core.coreZ, `Core ${key}`);
+    const mapped = parseBranch({ ...core, key }, Core.storedCoreZ, `Core ${key}`);
     if (mapped == null) return;
     records[key] = mapped;
   });

@@ -15,7 +15,7 @@ import { useConnectModal } from "@/feature/opcua/server/Connect";
 import { Command } from "@/platform/command";
 
 const ConnectCommand = Command.create({
-  key: "opc_ua_connect_server",
+  key: "opcua_connect_server",
   name: "Connect OPC UA server",
   icon: <Icon.Logo.OPCUA />,
   useOnSelect: useConnectModal,

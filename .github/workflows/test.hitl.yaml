@@ -194,9 +194,7 @@ jobs:
           }
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
+        uses: ./.github/actions/setup-uv
 
       - name: Start Core
         id: core
@@ -207,28 +205,67 @@ jobs:
         run:
           integration/scripts/StartCore.ps1 -Listen "${env:CORE_HOST}:${env:CORE_PORT}"
 
+      # A missing device skips only the cases that need it, so the rest still run. The
+      # last step fails the job for it, and for a check that could not finish.
+      - name: Check the station's hardware
+        id: station
+        continue-on-error: true
+        timeout-minutes: 8
+        shell: powershell
+        working-directory: integration
+        env:
+          PYTHONIOENCODING: utf-8
+        run: >-
+          uv run python -m tests.hitl.station --server $env:CORE_HOST --port
+          $env:CORE_PORT
+
+      # Windows PowerShell drops an empty argument, so -x goes in only with a value. A
+      # suite with no case left does not run, as tc stops with an error for it.
       - name: Correctness tests
+        if: steps.station.outputs.hitl != 'false'
         timeout-minutes: 45
         shell: powershell
         working-directory: integration
         env:
           PYTHONIOENCODING: utf-8
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
-        run: >-
-          uv run test-conductor --name tc_hitl --server $env:CORE_HOST --port
-          $env:CORE_PORT hitl
+          EXCLUDE: ${{ steps.station.outputs.exclude }}
+        run: |
+          $skip = @(); if ($env:EXCLUDE) { $skip = '-x', $env:EXCLUDE }
+          uv run test-conductor --name tc_hitl --server $env:CORE_HOST `
+            --port $env:CORE_PORT @skip hitl
 
       - name: Performance tests
-        if: ${{ !cancelled() && steps.core.outcome == 'success' }}
+        if: >-
+          !cancelled() && steps.core.outcome == 'success' &&
+          steps.station.outputs.hitl_perf != 'false'
         timeout-minutes: 25
         shell: powershell
         working-directory: integration
         env:
           PYTHONIOENCODING: utf-8
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
-        run: >-
-          uv run test-conductor --name tc_hitl_perf --server $env:CORE_HOST --port
-          $env:CORE_PORT hitl_perf
+          EXCLUDE: ${{ steps.station.outputs.exclude }}
+        run: |
+          $skip = @(); if ($env:EXCLUDE) { $skip = '-x', $env:EXCLUDE }
+          uv run test-conductor --name tc_hitl_perf --server $env:CORE_HOST `
+            --port $env:CORE_PORT @skip hitl_perf
+
+      - name: Fail for missing hardware
+        if: >-
+          !cancelled() && (steps.station.outcome == 'failure' ||
+          steps.station.outputs.missing > 0)
+        shell: powershell
+        env:
+          MISSING: ${{ steps.station.outputs.missing }}
+        run: |
+          if (-not $env:MISSING) {
+            Write-Output "::error::The hardware check did not finish. See its step."
+          } else {
+            Write-Output ("::error::Missing HITL hardware: $env:MISSING. See the " +
+              "job summary.")
+          }
+          exit 1
 
       - name: Upload test results
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

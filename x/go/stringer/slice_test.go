@@ -86,5 +86,11 @@ var _ = Describe("Stringer Slice", func() {
 			result := stringer.TruncateAndFormatSlice(slice, 10)
 			Expect(result).To(Equal("[1 2 3]"))
 		})
+
+		It("should keep the brackets that belong to an element", func() {
+			slice := []string{"[a]", "b", "c", "[d]"}
+			result := stringer.TruncateAndFormatSlice(slice, 2)
+			Expect(result).To(Equal("[[a] ... [d]]"))
+		})
 	})
 })

@@ -120,9 +120,8 @@ class Symbol(ABC):
         self.symbol_id = None
 
     def create(self, layout: LayoutClient) -> None:
-        """Attach this symbol to a schematic (called by Schematic.create_symbol).
-
-        This method adds the symbol to the schematic UI using the SymbolToolbar factory.
+        """Add this symbol to the schematic with the SymbolToolbar (called by
+        Schematic.create_symbol).
 
         :param layout: LayoutClient for UI interactions (includes notifications)
         """
@@ -140,10 +139,8 @@ class Symbol(ABC):
 
     @abstractmethod
     def _apply_properties(self) -> None:
-        """Apply symbol-specific configuration after being added to schematic.
-
-        This method should call set_properties() with the symbol's configuration.
-        """
+        """Apply the configuration of the symbol with set_properties() after the symbol
+        is added to the schematic."""
 
     def _disable_edit_mode(self) -> None:
         # Callers press or hold the symbol next, which goes through the hit test.
@@ -176,20 +173,20 @@ class Symbol(ABC):
         self.locator.wait_for(state="visible", timeout=5000)
         self.layout.click(self.locator)
 
-    def meta_click(self) -> None:
-        """Click the symbol with the platform-appropriate modifier key (Cmd/Ctrl) held
-        down.
-        """
-        self.layout.meta_click(self.locator)
+    def shift_click(self) -> None:
+        """Click the symbol with Shift held, to add it to the selection or remove it."""
+        self.layout.shift_click(self.locator)
 
     def set_label(self, label: str) -> None:
         self.click()
         selected_node = self.page.locator(".react-flow__node.selected")
         selected_node.wait_for(state="visible", timeout=5000)
         self.layout.show_visualization_toolbar()
-        style_tab = self.page.get_by_text("Style", exact=True).first
-        style_tab.wait_for(state="visible", timeout=5000)
-        click_past(style_tab)
+        # A symbol added from the Symbols tab keeps that tab open.
+        self.open_properties_tab()
+        label_tab = self.page.locator("[data-tab-key='label']").last
+        label_tab.wait_for(state="visible", timeout=5000)
+        click_past(label_tab)
         self.layout.fill_input_field("Text", label)
         self.label = label
 
@@ -207,7 +204,8 @@ class Symbol(ABC):
     def open_form_tab(self, tab: str) -> None:
         """Select the symbol and open a tab of its form.
 
-        :param tab: The key of the tab, such as "telemetry", "control", or "style".
+        :param tab: The key of the tab, such as "telemetry", "control", "style", or
+            "label".
         """
         self.click()
         self.open_properties_tab()
@@ -288,7 +286,6 @@ class Symbol(ABC):
         target_x = start_x + delta_x
         target_y = start_y + delta_y
 
-        # Move
         self.page.mouse.move(start_x, start_y)
         self.page.mouse.down()
         self.page.mouse.move(target_x, target_y, steps=10)
@@ -307,6 +304,12 @@ class Symbol(ABC):
                 f"Could not get bounding box for symbol {self.symbol_id}"
             )
         return box
+
+    @property
+    def center(self) -> tuple[float, float]:
+        """The x and y of the center of the symbol's bounding box."""
+        box = self.position
+        return box_center_x(box), box_center_y(box)
 
     @property
     def extent(self) -> FloatRect:

@@ -44,7 +44,7 @@ every frame.
    [ports](/reference/hardware/tasks#ports).
 4. In the channel list, set the **Type** of each channel to **Analog** or **Digital**,
    then click its **Port** and select a port in the grid.
-5. Click <Icon.Play /> (**Start**).
+5. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates the channels. For a device with the identifier `lj1`, the output
 `DIO4` gives the command channel `lj1_DIO4_cmd` with the index `lj1_DIO4_cmd_time`, and
@@ -61,7 +61,7 @@ Python does not create channels. Create them first.
 import synnax as sy
 from synnax import labjack
 
-dev = client.devices.retrieve(key="<serial number>")
+dev = client.labjack.devices.retrieve(name="T7-8422")
 state_time = client.channels.create(
     name="lj1_write_state_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -96,7 +96,7 @@ TypeScript does not create channels. Create them first, as in the Python example
 ```typescript
 import { labjack } from "@synnaxlabs/client";
 
-const dev = await client.devices.retrieve({ key: "<serial number>" });
+const dev = await client.labjack.devices.retrieve({ name: "T7-8422" });
 const task = await client.tasks.create({
   name: "Valves",
   rack: dev.rack,
@@ -125,7 +125,7 @@ await task.start();
 
 | Console label     | Python field           | Default | Notes                                                     |
 | ----------------- | ---------------------- | ------- | --------------------------------------------------------- |
-| Device            | `device`               |         | The serial number of the device.                          |
+| Device            | `device`               |         | The key of the LabJack device.                            |
 | State update rate | `state_rate`           | 10 Hz   | How often the task writes the state channels.             |
 | Data saving       | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
 | Auto start        | `auto_start`           | Off     | Starts the task each time the Driver starts.              |

@@ -1,0 +1,113 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package testutil_test
+
+import (
+	"context"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/log"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/defaults"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Moves", Ordered, func() {
+	var (
+		db    *gorp.DB
+		layer *service.Layer
+		proj  project.Project
+	)
+	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		node := disttestutil.NewNode(ctx)
+		db = node.DB
+		layer = MustOpenContext(svclayer.Open(ctx, node))
+		proj = project.Project{Name: "moves"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Project.NewWriter(tx).Create(ctx, &proj)
+		})).To(Succeed())
+	})
+	moves := func() testutil.Moves[log.Key, log.Log, log.Action, log.Writer] {
+		return testutil.Moves[log.Key, log.Log, log.Action, log.Writer]{
+			DB:        db,
+			Groups:    layer.Group,
+			Projects:  layer.Project,
+			Project:   proj.Key,
+			NewWriter: layer.Log.NewWriter,
+			New: func(name string, p project.Key) log.Log {
+				return defaults.Fill(log.Log{Name: name, Project: &p})
+			},
+			Retrieve: func(
+				ctx context.Context,
+				snap gorp.Snapshot,
+				key log.Key,
+			) (l log.Log, err error) {
+				err = layer.Log.NewRetrieve().
+					Where(log.MatchKeys(key)).
+					Entry(&l).
+					Exec(ctx, snap)
+				return l, err
+			},
+			Location: func(l log.Log) (*group.Key, *project.Key) {
+				return l.Group, l.Project
+			},
+			SetGroup: func(g group.Key) log.Action {
+				return log.NewSetAction(
+					log.SetPayload{Path: []string{"group"}, Value: g},
+				)
+			},
+			SetProject: func(p project.Key) log.Action {
+				return log.NewSetAction(
+					log.SetPayload{Path: []string{"project"}, Value: p},
+				)
+			},
+			SetName: func(name string) log.Action {
+				return log.NewSetAction(
+					log.SetPayload{Path: []string{"name"}, Value: name},
+				)
+			},
+			Resource: resource.TypeLog,
+			HasGroup: func(
+				ctx context.Context,
+				snap gorp.Snapshot,
+				keys []log.Key,
+				grouped bool,
+			) (logs []log.Log, err error) {
+				err = layer.Log.NewRetrieve().
+					Where(log.MatchKeys(keys...)).
+					Where(log.MatchHasGroup(grouped)).
+					Entries(&logs).
+					Exec(ctx, snap)
+				return logs, err
+			},
+			OnAction:    layer.Log.OnAction,
+			MoveGroups:  layer.Log.MoveGroups,
+			RemoveGroup: log.NewRemoveAction(log.RemovePayload{Key: "group"}),
+			RemoveProject: log.NewRemoveAction(
+				log.RemovePayload{Key: "project"},
+			),
+		}
+	}
+	Describe("ItKeepsConcurrentMoves", func() {
+		testutil.ItKeepsConcurrentMoves("log", moves)
+	})
+	Describe("DescribeAppliedMoves", func() {
+		testutil.DescribeAppliedMoves("log", "logs", moves)
+	})
+})

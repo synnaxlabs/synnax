@@ -38,7 +38,6 @@ func jsonField(name string, v icd.JSONFieldVariant) icd.JSONField {
 	return f
 }
 
-// withScale returns f with scale and offset.
 func withScale(f icd.JSONField, scale, offset float64) icd.JSONField {
 	b := f.Base()
 	b.Scale, b.Offset = scale, offset
@@ -75,9 +74,21 @@ var (
 		Name:    "Frame",
 		Payload: icd.Payload{Variant: icd.BinaryPayload{}},
 	}
+	// ping holds only its identifier field.
+	ping = icd.Message{
+		Key:  uuid.New(),
+		Name: "Ping",
+		Payload: icd.Payload{Variant: icd.BinaryPayload{
+			Fields: []icd.BinaryField{kind},
+			Identifier: &icd.Identifier{Variant: icd.FieldIdentifier{
+				Field: kind.Base().Key,
+				Value: icd.RawValue{Variant: icd.UnsignedRawValue{Value: 1}},
+			}},
+		}},
+	}
 	plant = icd.ICD{
 		Name:     "Plant",
-		Messages: []icd.Message{setpoint, tagged, empty, binary},
+		Messages: []icd.Message{setpoint, tagged, empty, binary, ping},
 	}
 )
 
@@ -380,15 +391,19 @@ var _ = Describe("Checker.Payloads", func() {
 		),
 		Entry("a message the ICD lacks",
 			icd.WriteMessage{Message: uuid.New()},
-			"does not exist in ICD Plant",
+			"the ICD Plant does not have the message",
 		),
 		Entry("a message with no bindings",
 			writeOf(setpoint),
-			"message Setpoint binds no channels",
+			`message "Setpoint" has no field on a channel`,
 		),
 		Entry("a message with no fields",
 			writeOf(empty),
-			"message Empty binds no channels",
+			`message "Empty" has no fields`,
+		),
+		Entry("a message with only its identifier field",
+			writeOf(ping),
+			`message "Ping" has only its identifier field`,
 		),
 		Entry("a message whose bindings all have values",
 			writeOf(
@@ -396,7 +411,7 @@ var _ = Describe("Checker.Payloads", func() {
 				fixed(temp, icd.FloatWriteValue{Value: 5}),
 				fixed(limit, icd.FloatWriteValue{Value: 9}),
 			),
-			"message Setpoint binds no channels",
+			`message "Setpoint" has no field on a channel`,
 		),
 		Entry("a field with no binding and no default",
 			writeOf(setpoint, bind(limit)),

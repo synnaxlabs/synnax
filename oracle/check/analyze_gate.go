@@ -19,7 +19,7 @@ import (
 	"go.lsp.dev/protocol"
 )
 
-// AnalyzeGate surfaces every analyzer diagnostic the pipeline collected. Errors fail
+// analyzeGate surfaces every analyzer diagnostic the pipeline collected. Errors fail
 // the gate. Warnings, info, and hints are reported but only fail the gate when
 // WarningsAsErrors is set.
 //

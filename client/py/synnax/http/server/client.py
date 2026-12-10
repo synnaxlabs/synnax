@@ -22,7 +22,7 @@ from synnax.http.server.types_gen import (
     Server,
     Where,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x.lists import normalize
 
 SET_CHANNEL = "sy_http_server_set"
@@ -35,16 +35,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     servers: list[Server] = Field(default_factory=list)
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -136,7 +126,7 @@ class Client:
         :param key: Retrieves the one server with this key.
         :param where: A filter tree that the servers must also match.
         :param search_term: A fuzzy search term matched against server names.
-        :param order: Sorts the servers. With no order, they sort by key.
+        :param order: Sorts the servers. With no order, they come in no set order.
         :param limit: The maximum number of servers to retrieve.
         :param after: Retrieves the servers strictly past this position in their order.
         :param include_status: Whether to populate the status of each server.
@@ -171,7 +161,9 @@ class Client:
         :raises NotFoundError: If no server has the given key.
         :raises ValidationError: If an action fails or the result is invalid.
         """
-        req = _DispatchRequest(key=key, actions=normalize(actions))
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/http/server/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -179,5 +171,5 @@ class Client:
 
         :param keys: The key of the server to delete, or a list of keys.
         """
-        req = _DeleteRequest(keys=normalize(keys))
+        req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/http/server/delete", req, Empty)

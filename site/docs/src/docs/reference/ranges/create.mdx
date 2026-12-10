@@ -32,7 +32,8 @@ see the [reference](/reference/ranges/reference#properties).
   <Fragment slot="console">
 
 1. Open the create dialog in one of these ways:
-   - Click <Icon.Add /> in the ranges toolbar.
+   - Click <Icon.Add /> (**Create past range**) in the ranges toolbar. The dialog starts
+     with the last hour.
    - Run the "Create range" command from the
      [command palette](/reference/get-started/ui-overview#search-and-command-palette).
    - Select a region of a [line plot](/reference/visualize/line-plots#select-a-region),
@@ -42,8 +43,8 @@ see the [reference](/reference/ranges/reference#properties).
    and labels.
 4. Click **Create**.
 
-A new range starts now and has no end, so it is in progress until you stop it. A range
-that starts later shows in the ranges toolbar only when you
+From the command palette, a new range starts now and has no end, so it is in progress
+until you stop it. A range that starts later shows in the ranges toolbar only when you
 [favorite it](/reference/ranges/find#favorites).
 
 <Video id="client/ranges/create" label="Create a range in the ranges toolbar" />
@@ -60,15 +61,15 @@ import synnax as sy
 my_range = client.ranges.create(
     name="My Range",
     time_range=sy.TimeRange(
-        start=sy.TimeStamp(datetime(2023, 2, 12, 12, 30)),
-        end=sy.TimeStamp(datetime(2023, 2, 12, 14, 30)),
+        start=sy.Timestamp(datetime(2023, 2, 12, 12, 30)),
+        end=sy.Timestamp(datetime(2023, 2, 12, 14, 30)),
     ),
 )
 
 # A range that starts now and lasts two hours
 my_range = client.ranges.create(
     name="My Range",
-    time_range=sy.TimeStamp.now().span_range(sy.TimeSpan.HOUR * 2),
+    time_range=sy.Timestamp.now().span_range(sy.TimeSpan.HOUR * 2),
 )
 ```
 
@@ -148,8 +149,8 @@ Set the **Parent range** in the create dialog. You can also do one of these step
   (**Create child range**) in the child ranges section. A range with no child ranges
   shows a **Child range** line instead.
 - Right-click a range in the ranges toolbar or the range explorer and select **Start
-  child range**. In the ranges toolbar, the child range starts now: enter its name and
-  press **Enter**.
+  child range**. In the ranges toolbar, the child range of a running range starts now:
+  enter its name and press **Enter**. For another range, the create dialog opens.
 
 <Video
   id="client/ranges/create-child"

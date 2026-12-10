@@ -336,7 +336,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   let reporting = true;
   let report: Promise<void> | undefined;
   try {
-    await capture.login(session);
+    await capture.logIn(session);
     await renamePanel(session, NEW_PANEL, PANEL);
 
     const ch = await createChannels(client);

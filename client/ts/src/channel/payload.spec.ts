@@ -114,16 +114,34 @@ describe("escapeInvalidName", () => {
   });
 });
 
-describe("singleWhere", () => {
-  it("should select a key by key", () => {
-    expect(channel.singleWhere(12)).toEqual({ key: { eq: 12 } });
+describe("lookups", () => {
+  it("should keep a key as a key", () => {
+    expect(channel.lookups(12)).toEqual([12]);
   });
 
-  it("should select a name by name", () => {
-    expect(channel.singleWhere("sensor")).toEqual({ name: { eq: "sensor" } });
+  it("should keep a string as given, digits included, for the Core to read", () => {
+    expect(channel.lookups(["12abc", " 12 ", "stand.pt"])).toEqual([
+      "12abc",
+      " 12 ",
+      "stand.pt",
+    ]);
   });
 
-  it("should read a string with leading digits as a key, as the retrieve does", () => {
-    expect(channel.singleWhere("12abc")).toEqual({ key: { eq: 12 } });
+  it("should read a payload as its key", () => {
+    expect(channel.lookups([{ key: 7 } as channel.Payload])).toEqual([7]);
+  });
+});
+
+describe("lookupOf", () => {
+  it.each([
+    ["12", 12],
+    ["0012", 12],
+    ["4294967295", 4294967295],
+    ["4294967296", "4294967296"],
+    ["12abc", "12abc"],
+    [" 12", " 12"],
+    ["stand.pt", "stand.pt"],
+  ])("should read %j as %j", (text, lookup) => {
+    expect(channel.lookupOf(text)).toEqual(lookup);
   });
 });

@@ -87,7 +87,7 @@ func NewUniqueIndex[K Key, E Entry[K], V comparable](
 		name:  name,
 		space: space,
 		value: value,
-		store: index.NewLookup[*txState, K, V](),
+		store: index.NewLookup[*txState, K, V](index.DefaultRetained),
 	}
 }
 
@@ -160,6 +160,19 @@ func (u *UniqueIndex[K, E, V]) Holder(
 		}
 	}
 	return Target{}, false, nil
+}
+
+// Key returns the key of the entry of the table of u that holds v in tx, with the
+// changes that tx staged, and false when none does. A transaction holds the DB's write
+// lock, so no commit is in flight and the index alone answers, as the check of a write
+// does. A miss allocates nothing. Key waits for u to populate, and fails when it failed
+// to.
+func (u *UniqueIndex[K, E, V]) Key(ctx context.Context, tx Tx, v V) (K, bool, error) {
+	if err := u.store.Wait(ctx); err != nil {
+		var none K
+		return none, false, err
+	}
+	return u.store.Holder(tx.txIdentity(), v, nil)
 }
 
 // Filter returns a Filter that matches the entries of the table of u whose value is one
@@ -316,7 +329,6 @@ type checkedIndex[K Key, E Entry[K]] interface {
 	// release stages, in tx, the removal of the values of the entries with the text
 	// keys keys.
 	release(tx Tx, keys []string) error
-	// spaceName returns the name of the space of the index.
 	spaceName() string
 	// canJoin reports why the index cannot join its space in r. Call it with the lock
 	// of r held.

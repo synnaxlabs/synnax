@@ -203,7 +203,7 @@ export const Frame = <
     value,
     onChange,
     selectedFirst = false,
-    enableTriggers,
+    keysActive,
     ...rest
   } = props;
   const registry = useRegistry();
@@ -235,14 +235,14 @@ export const Frame = <
             <MultipleProvider
               value={value}
               onChange={onChange}
-              enableTriggers={viewing ? false : enableTriggers}
+              keysActive={viewing ? false : keysActive}
               {...rest}
             />
           ) : (
             <SingleProvider
               value={value}
               onChange={onChange}
-              enableTriggers={viewing ? false : enableTriggers}
+              keysActive={viewing ? false : keysActive}
               {...rest}
             />
           )}

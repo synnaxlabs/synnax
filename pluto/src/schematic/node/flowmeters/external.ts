@@ -8,4 +8,4 @@
 // included in the file licenses/APL.txt.
 
 export { GROUP } from "@/schematic/node/flowmeters/group";
-export { BUILT_INS, NAMES } from "@/schematic/node/flowmeters/symbols";
+export { BUILTINS, NAMES } from "@/schematic/node/flowmeters/symbols";

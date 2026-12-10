@@ -278,18 +278,21 @@ describe("lineplot/toolbar/Data", () => {
       expect(liveOption().getAttribute("aria-selected")).toBe("true");
     });
 
-    it("ignores Enter when the search is not a duration", async () => {
+    it("takes no window on Enter when the search is not a duration", async () => {
       const { key } = await renderData([rolling(FIVE_MIN)]);
       const input = openSearch();
       for (const value of ["0s", "banana"]) {
         fireEvent.change(input, { target: { value } });
-        fireEvent.keyDown(input, { key: "Enter" });
+        fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
       }
       expect(
         await screen.findByText(label(FIVE_MIN), { selector: "span" }),
       ).toBeDefined();
       expect(screen.getByPlaceholderText(SEARCH_PLACEHOLDER)).toBe(input);
-      expect((await reader.lineplots.retrieve(key)).ranges).toEqual([
+      // Enter still clicks the first range the list shows, and the ranges of other
+      // specs can lead it, so only the windows are read.
+      const { ranges } = await reader.lineplots.retrieve(key);
+      expect(ranges.filter(({ variant }) => variant === "window")).toEqual([
         expect.objectContaining(rolling(FIVE_MIN)),
       ]);
     });
@@ -298,8 +301,8 @@ describe("lineplot/toolbar/Data", () => {
       await renderData([]);
       search("banana");
       act(() => {
-        fireEvent.keyDown(window, { code: "ArrowDown" });
-        fireEvent.keyDown(window, { code: "Enter" });
+        fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
+        fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
       });
       const pressed = within(screen.getByRole("dialog"))
         .getAllByRole("button")
@@ -607,6 +610,27 @@ describe("lineplot/toolbar/Data", () => {
     const item = getInputItem("X1");
     expect(within(item).getByText("Time")).toBeDefined();
     expect(within(item).getByText("Auto")).toBeDefined();
+  });
+
+  it("leaves the bytes channels out of the Y axis channel list", async () => {
+    const prefix = uniqueName("plottable");
+    const index = await client.channels.create({
+      name: `${prefix}_time`,
+      dataType: DataType.TIMESTAMP,
+      isIndex: true,
+    });
+    const [numeric, bytes] = await client.channels.create([
+      { name: `${prefix}_numeric`, dataType: DataType.FLOAT32, index: index.key },
+      { name: `${prefix}_bytes`, dataType: DataType.BYTES, index: index.key },
+    ]);
+    await renderData();
+    fireEvent.click(within(getInputItem("Y1")).getByRole("button"));
+    fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {
+      target: { value: prefix },
+    });
+    // The Core sends both channels in one result, so the list is complete here.
+    expect(await screen.findByText(numeric.name)).toBeDefined();
+    expect(screen.queryByText(bytes.name)).toBeNull();
   });
 
   it("returns the X channel to time with the pinned time option", async () => {

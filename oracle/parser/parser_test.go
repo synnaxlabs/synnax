@@ -636,7 +636,9 @@ var _ = Describe("Parser", func() {
 
 			// Second value also has a body
 			Expect(values[1].IDENT().GetText()).To(Equal("running"))
-			Expect(values[1].EnumValueBody()).NotTo(BeNil())
+			domains1 := values[1].EnumValueBody().AllDomain()
+			Expect(domains1).To(HaveLen(1))
+			Expect(domains1[0].IDENT().GetText()).To(Equal("doc"))
 
 			// Third value has no body
 			Expect(values[2].IDENT().GetText()).To(Equal("completed"))
@@ -667,6 +669,33 @@ var _ = Describe("Parser", func() {
 			def := structDef.StructBody().FieldDef(0).FieldDefault()
 			Expect(def.DURATION_LIT()).To(BeNil())
 			Expect(def.ExpressionValue().INT_LIT().GetText()).To(Equal("5"))
+		})
+	})
+
+	Describe("Rate Defaults", func() {
+		DescribeTable("Should lex a rate literal as one token",
+			func(lit string) {
+				schema := MustSucceed(parser.Parse(
+					"Cfg struct {\n    r telem.Rate = " + lit + "\n}",
+				))
+				structDef := asStructFull(schema.Definition(0).StructDef())
+				def := structDef.StructBody().FieldDef(0).FieldDefault()
+				Expect(def.RATE_LIT().GetText()).To(Equal(lit))
+			},
+			Entry("hertz", "25Hz"),
+			Entry("kilohertz", "1kHz"),
+			Entry("megahertz", "2MHz"),
+			Entry("a fraction", "0.2Hz"),
+		)
+
+		It("Should lex a rate rule value as one token", func() {
+			schema := MustSucceed(parser.Parse(
+				"Cfg struct {\n    r telem.Rate { @validate max 50kHz }\n}",
+			))
+			structDef := asStructFull(schema.Definition(0).StructDef())
+			field := structDef.StructBody().FieldDef(0)
+			expr := field.FieldBody().AllDomain()[0].DomainContent().Expression()
+			Expect(expr.RATE_LIT(0).GetText()).To(Equal("50kHz"))
 		})
 	})
 
@@ -777,7 +806,9 @@ var _ = Describe("Parser", func() {
 			values := enumDef.EnumBody().AllEnumValue()
 			Expect(values).To(HaveLen(2))
 			Expect(values[0].EQUALS()).To(BeNil())
-			Expect(values[1].EnumValueBody()).NotTo(BeNil())
+			domains := values[1].EnumValueBody().AllDomain()
+			Expect(domains).To(HaveLen(1))
+			Expect(domains[0].IDENT().GetText()).To(Equal("doc"))
 		})
 
 		It("Should parse an enum that extends other enums", func() {

@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 func compileForStatement(
@@ -435,7 +436,7 @@ func compileForCondition(
 		ContinueDepth: continueDepth,
 	})
 
-	if _, err = expression.Compile(bodyCtx.Child(expr)); err != nil {
+	if err = compileCondition(bodyCtx.Child(expr)); err != nil {
 		return err
 	}
 	ctx.Writer.WriteI32Eqz()
@@ -509,7 +510,7 @@ func compileBreakStatement(
 	if !ok {
 		return errors.New("break outside loop")
 	}
-	label := uint32(ctx.BlockDepth() - entry.BreakDepth)
+	label := xmath.MustNarrow[uint32](ctx.BlockDepth() - entry.BreakDepth)
 	ctx.Writer.WriteBr(label)
 	return nil
 }
@@ -521,7 +522,7 @@ func compileContinueStatement(
 	if !ok {
 		return errors.New("continue outside loop")
 	}
-	label := uint32(ctx.BlockDepth() - entry.ContinueDepth)
+	label := xmath.MustNarrow[uint32](ctx.BlockDepth() - entry.ContinueDepth)
 	ctx.Writer.WriteBr(label)
 	return nil
 }
@@ -576,6 +577,8 @@ func emitZero(w *wasm.Writer, t types.Type) {
 		w.WriteI64Const(0)
 	case wasm.F32, wasm.F64:
 		panic("loop counter must be an integer, got " + t.String())
+	default:
+		panic("unknown wasm type for " + t.String())
 	}
 }
 
@@ -587,5 +590,7 @@ func emitOne(w *wasm.Writer, t types.Type) {
 		w.WriteI64Const(1)
 	case wasm.F32, wasm.F64:
 		panic("loop counter must be an integer, got " + t.String())
+	default:
+		panic("unknown wasm type for " + t.String())
 	}
 }

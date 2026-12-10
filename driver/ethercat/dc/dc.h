@@ -183,14 +183,18 @@ struct Choice {
         return choice;
     }
 
-    /// @brief serializes the choice to JSON.
+    /// @brief serializes the choice to JSON. It leaves out a zero cycle, as a cycle is
+    /// absent when the mode sets it.
     [[nodiscard]] nlohmann::json to_json() const {
-        return {
+        nlohmann::json j{
             {"index", this->index},
             {"assign_activate", this->assign_activate},
-            {"sync0_cycle", this->cycles.sync0.nanoseconds()},
-            {"sync1_cycle", this->cycles.sync1.nanoseconds()},
         };
+        if (this->cycles.sync0 != 0)
+            j["sync0_cycle"] = this->cycles.sync0.nanoseconds();
+        if (this->cycles.sync1 != 0)
+            j["sync1_cycle"] = this->cycles.sync1.nanoseconds();
+        return j;
     }
 };
 

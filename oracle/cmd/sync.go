@@ -34,42 +34,21 @@ func newSyncCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "sync",
 		Short: "Sync generated code, only writing changed files",
-		RunE:  func(cmd *cobra.Command, _ []string) error { return runSync(cmd) },
+		RunE:  runE(runSync),
 	}
 }
 
-func runSync(cmd *cobra.Command) error {
+func runSync(cmd *cobra.Command, p *printer, _ []string) error {
 	ctx := cmd.Context()
 	verbose := viper.GetBool(verboseFlag)
-	printBanner()
+	p.banner()
 	repoRoot, err := paths.RepoRoot()
 	if err != nil {
 		return errors.Wrap(err, "sync must be run within a git repository")
 	}
-
-	schemas, err := discoverSchemas(repoRoot)
+	result, err := generate(ctx, p, repoRoot)
 	if err != nil {
 		return err
-	}
-	printSchemaCount(len(schemas))
-	result, err := runPipeline(ctx, repoRoot, schemas)
-	if err != nil {
-		return err
-	}
-	if !result.Diagnostics.Ok() {
-		printDiagnostics(result.Diagnostics.String())
-		return errors.New("generation failed")
-	}
-
-	formattedSchemas, err := writeSchemaSources(result, repoRoot)
-	if err != nil {
-		return err
-	}
-	printFormattingStart(len(schemas))
-	printFormattingDone(formattedSchemas)
-
-	for name, files := range result.Outputs {
-		printPluginDone(name, len(files))
 	}
 
 	formatters, err := buildSyncFormatters(repoRoot)
@@ -78,27 +57,66 @@ func runSync(cmd *cobra.Command) error {
 	}
 	cache := format.LoadCache(repoRoot)
 
-	syncResult, err := syncOutputs(ctx, result, repoRoot, formatters, cache, 0)
+	syncResult, err := syncOutputs(ctx, p, result, repoRoot, formatters, cache, 0)
 	if err != nil {
 		return errors.Wrap(err, "failed to sync files")
 	}
 	if err := cache.Save(); err != nil {
-		printDim(fmt.Sprintf("save cache: %v", err))
+		p.dim(fmt.Sprintf("save cache: %v", err))
 	}
 	if verbose {
-		printWrittenFiles(syncResult)
+		p.writtenFiles(syncResult)
 	}
-	removeDeletions(result, repoRoot)
+	removeDeletions(p, result, repoRoot)
 	changedProtos := syncResult.ByPlugin["pb/types"]
-	if err := generateBuf(ctx, repoRoot, changedProtos, formatters, cache); err != nil {
+	if err := generateBuf(
+		ctx,
+		p,
+		repoRoot,
+		changedProtos,
+		formatters,
+		cache,
+	); err != nil {
 		return err
 	}
 
-	printSyncedCount(
+	p.syncedCount(
 		len(syncResult.Written),
 		len(syncResult.Unchanged)+len(syncResult.Skipped),
 	)
 	return nil
+}
+
+// generate runs the pipeline over every schema and rewrites the schema files whose
+// canonical form differs from the file on disk.
+func generate(
+	ctx context.Context,
+	p *printer,
+	repoRoot string,
+) (*pipeline.Result, error) {
+	schemas, err := discoverSchemas(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	p.schemaCount(len(schemas))
+	result, err := runPipeline(ctx, repoRoot, schemas)
+	if err != nil {
+		return nil, err
+	}
+	if !result.Diagnostics.Ok() {
+		p.diagnostics(result.Diagnostics.String())
+		return nil, errors.New("generation failed")
+	}
+	formattedSchemas, err := writeSchemaSources(result, repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	p.formattingStart(len(schemas))
+	p.formattingDone(formattedSchemas)
+	for name, files := range result.Outputs {
+		p.pluginDone(name, len(files))
+	}
+	return result, nil
 }
 
 // buildSyncFormatters builds the formatter registry for generated files and buf
@@ -116,8 +134,8 @@ func buildSyncFormatters(repoRoot string) (*format.Registry, error) {
 	return formatters, nil
 }
 
-// printWrittenFiles prints each written file with its plugin, sorted by path.
-func printWrittenFiles(r *syncResult) {
+// writtenFiles writes each written file with its plugin, sorted by path.
+func (p *printer) writtenFiles(r *syncResult) {
 	if len(r.Written) == 0 {
 		return
 	}
@@ -130,18 +148,18 @@ func printWrittenFiles(r *syncResult) {
 	writtenSorted := append([]string(nil), r.Written...)
 	sort.Strings(writtenSorted)
 	for _, f := range writtenSorted {
-		printFileWritten(pluginByPath[f], f)
+		p.fileWritten(pluginByPath[f], f)
 	}
 }
 
 // removeDeletions removes the files the plugins asked to delete. It prints a failed
 // removal and continues.
-func removeDeletions(result *pipeline.Result, repoRoot string) {
+func removeDeletions(p *printer, result *pipeline.Result, repoRoot string) {
 	for _, files := range result.Deletions {
 		for _, deletePath := range files {
 			abs := filepath.Join(repoRoot, deletePath)
 			if err := os.Remove(abs); err != nil && !os.IsNotExist(err) {
-				printDim(fmt.Sprintf("remove %s: %v", deletePath, err))
+				p.dim(fmt.Sprintf("remove %s: %v", deletePath, err))
 			}
 		}
 	}
@@ -150,20 +168,21 @@ func removeDeletions(result *pipeline.Result, repoRoot string) {
 // generateBuf runs buf generate for changedProtos and formats its outputs.
 func generateBuf(
 	ctx context.Context,
+	p *printer,
 	repoRoot string,
 	changedProtos []string,
 	formatters *format.Registry,
 	cache *format.Cache,
 ) error {
-	printBufGenerateStart(len(changedProtos))
+	p.bufGenerateStart(len(changedProtos))
 	bufStart := time.Now()
 	bufResult, err := codegen.RunBufGenerate(ctx, repoRoot, changedProtos, cache)
 	if err != nil {
 		return errors.Wrap(err, "buf generate")
 	}
-	printBufGenerateDone(bufResult.Cached, time.Since(bufStart))
+	p.bufGenerateDone(bufResult.Cached, time.Since(bufStart))
 	if err := cache.Save(); err != nil {
-		printDim(fmt.Sprintf("save cache: %v", err))
+		p.dim(fmt.Sprintf("save cache: %v", err))
 	}
 
 	// buf generate emits .pb.go and _grpc.pb.go files alongside their .proto sources
@@ -207,6 +226,7 @@ func writeSchemaSources(result *pipeline.Result, repoRoot string) (int, error) {
 // repeat runs can skip the formatter chain entirely when nothing has changed.
 func syncOutputs(
 	ctx context.Context,
+	p *printer,
 	result *pipeline.Result,
 	repoRoot string,
 	formatters *format.Registry,
@@ -224,11 +244,11 @@ func syncOutputs(
 		return nil, err
 	}
 	if len(toFormat) == 0 {
-		printFormatPlan(0, len(r.Skipped))
+		p.formatPlan(0, len(r.Skipped))
 		return r, nil
 	}
 
-	printFormatPlan(len(toFormat), len(r.Skipped))
+	p.formatPlan(len(toFormat), len(r.Skipped))
 	batch, err := stageOutputs(toFormat)
 	if err != nil {
 		return nil, err
@@ -240,12 +260,12 @@ func syncOutputs(
 			return nil, f.Err
 		}
 	}
-	printFormatDone(time.Since(formatStart))
+	p.arrowDone(time.Since(formatStart))
 
 	if err := writeOutputs(ctx, toFormat, formatted, cache, r, workers); err != nil {
 		return nil, err
 	}
-	printWritePlan(len(r.Written), len(r.Unchanged))
+	p.writePlan(len(r.Written), len(r.Unchanged))
 	return r, nil
 }
 

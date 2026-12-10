@@ -16,7 +16,7 @@
 #include "client/cpp/auth/apikey/types.gen.h"
 #include "client/cpp/resource/id.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/timestamp.h"
 
 namespace synnax::auth::apikey {
 
@@ -24,9 +24,9 @@ inline APIKey APIKey::parse(x::json::Parser parser) {
     return APIKey{
         .key = parser.field<Key>("key", x::uuid::create()),
         .subject = parser.field<::synnax::resource::ID>("subject"),
-        .name = parser.field<std::string>("name"),
-        .created = parser.field<::x::telem::TimeStamp>("created"),
-        .expires = parser.field<::x::telem::TimeStamp>("expires"),
+        .name = parser.required_field<std::string>("name"),
+        .created = parser.field<::x::telem::Timestamp>("created"),
+        .expires = parser.field<::x::telem::Timestamp>("expires"),
     };
 }
 

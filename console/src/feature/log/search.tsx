@@ -7,10 +7,76 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { channel, log, resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Color, Log } from "@synnaxlabs/pluto";
+import type { color } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
+import { ContextMenu as LogContextMenu } from "@/feature/log/ContextMenu";
+import { Palette } from "@/platform/palette";
+import { Panel } from "@/platform/panel";
 import { Search } from "@/platform/search";
 
-const SearchListItem = Search.createListItem({ icon: <Icon.Log /> });
+const ICON = <Icon.Log />;
 
-export const SEARCH_LIST_ITEMS: Search.ListItems = { log: SearchListItem };
+const useActions = (item: resource.Resource): Palette.Action[] => {
+  const open = Panel.useOpenResource();
+  const [enter, beside] = Search.useOpenActions(item, open);
+  const rename = Search.useRenameAction(item, Log.useRename(), "Log", String);
+  return [enter, beside, rename].filter((a) => a != null);
+};
+
+const Fields = ({ logKey }: { logKey: log.Key }): ReactElement => {
+  const { channels, project } = Log.use({ key: logKey });
+  const resolve = Color.useResolve();
+  const colors = new Map<channel.Key, color.Color | undefined>(
+    channels.map((c) => [c.channel, resolve(c.color)]),
+  );
+  return (
+    <Search.Fields
+      fields={[
+        {
+          value:
+            channels.length > 0 ? (
+              <Search.ChannelList
+                keys={channels.map((c) => c.channel)}
+                colors={colors}
+              />
+            ) : (
+              <Search.Entry icon={<Icon.Channel />}>No channels</Search.Entry>
+            ),
+        },
+        {
+          value: project != null ? <Search.ProjectName projectKey={project} /> : null,
+        },
+      ]}
+    />
+  );
+};
+
+const Pane = ({ item }: Search.PartProps): ReactElement => {
+  const actions = useActions(item);
+  return (
+    <>
+      <Search.Detail icon={ICON} title={item.name} aside="Log">
+        <Fields logKey={item.id.key} />
+      </Search.Detail>
+      <Palette.ActionBar actions={actions} />
+    </>
+  );
+};
+
+const ContextMenu = ({ item }: Search.PartProps): ReactElement => {
+  const actions = useActions(item);
+  return (
+    <LogContextMenu
+      keys={[item.id.key]}
+      primaryMenuItems={<Palette.ActionItems actions={actions} />}
+    />
+  );
+};
+
+const ListItem = Search.createListItem({ icon: ICON, Pane, ContextMenu });
+
+export const SEARCH_LIST_ITEMS: Search.ListItems = { log: ListItem };

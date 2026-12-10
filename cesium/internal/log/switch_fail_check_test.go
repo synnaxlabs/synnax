@@ -43,10 +43,11 @@ var _ = Describe("Switch failure check", func() {
 					prepared <- next
 				}()
 			},
-			OnSwitched: calls.onSwitched,
-			DB:         db,
-			Generation: generation,
-			Sequence:   5,
+			OnSwitched:    calls.onSwitched,
+			DB:            db,
+			Generation:    generation,
+			Sequence:      5,
+			DeleteReserve: reserve,
 		}))
 		ran := make(chan error, 1)
 		ctx, cancel := context.WithCancel(context.Background())

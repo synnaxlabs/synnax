@@ -17,7 +17,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
-import { createOPCDevice, createScannedDevice } from "@/feature/opcua/testutil";
+import { createOPCServer, createScannedDevice } from "@/feature/opcua/testutil";
 import {
   answerCommand,
   answerNextCommand,
@@ -29,7 +29,6 @@ import {
   getIconButton,
   getIconButtons,
   HaulProvider,
-  withControlHeld,
 } from "@/testutil";
 
 const NODE: OPCUA.Device.ScannedNode = {
@@ -68,12 +67,14 @@ describe("opc device haul utilities", () => {
 describe("Browser", () => {
   it("should surface a scan task retrieval failure as an error status", async () => {
     const client = createTestClient();
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const { wrapper } = await createConsoleWrapper({ client });
     let statuses: Status.NotificationSpec[] = [];
     const { container } = render(
       <>
-        <OPCUA.Device.Browser device={dev} />
+        <OPCUA.Device.Browser
+          target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+        />
         <CaptureStatuses onStatuses={(s) => (statuses = s)} />
       </>,
       { wrapper },
@@ -121,11 +122,20 @@ describe("Browser structures", () => {
       });
     const { wrapper } = await createConsoleWrapper({ client });
     const root = await browse([MOTOR]);
-    render(<OPCUA.Device.Browser device={dev} />, { wrapper });
+    render(
+      <OPCUA.Device.Browser
+        target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+      />,
+      { wrapper },
+    );
     // The command stream decodes the args, so node_id reads as nodeId here.
     const rootArgs = (await root.answered).args;
-    expect(rootArgs).toMatchObject({ device: dev.key, nodeId: "", field: "" });
-    expect(rootArgs).not.toHaveProperty("connection");
+    expect(rootArgs).toMatchObject({
+      serverConnection: { endpoint: dev.connection.endpoint },
+      nodeId: "",
+      field: "",
+    });
+    expect(rootArgs).not.toHaveProperty("device");
     const members = await browse([
       member("Speed", "Speed", "float64"),
       member("Position", "Position", ""),
@@ -185,7 +195,9 @@ const renderBrowser = async () => {
   const { wrapper } = await createConsoleWrapper({ client });
   const { container } = render(
     <HaulProvider>
-      <OPCUA.Device.Browser device={dev} />
+      <OPCUA.Device.Browser
+        target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+      />
     </HaulProvider>,
     { wrapper },
   );
@@ -248,11 +260,11 @@ describe("Browser search", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     const { args } = await read.answered;
     expect(args).toMatchObject({
-      device: dev.key,
+      serverConnection: { endpoint: dev.connection.endpoint },
       nodeId: "ns=2;s=TankPressure",
       field: "",
     });
-    expect(args).not.toHaveProperty("connection");
+    expect(args).not.toHaveProperty("device");
     await screen.findByText("Read, History");
   });
 
@@ -313,7 +325,7 @@ describe("Browser drag preview", () => {
   it("should count every selected node that the drag carries", async () => {
     await renderBrowser();
     fireEvent.click(screen.getByText("TankPressure"));
-    withControlHeld(() => fireEvent.click(screen.getByText("PumpSpeed")));
+    fireEvent.click(screen.getByText("PumpSpeed"), { ctrlKey: true });
     fireEvent.dragStart(screen.getByRole("treeitem", { name: /PumpSpeed/ }), {
       dataTransfer: new DataTransfer(),
     });
@@ -541,7 +553,9 @@ describe("Browser limits", () => {
     let statuses: Status.NotificationSpec[] = [];
     render(
       <>
-        <OPCUA.Device.Browser device={dev} />
+        <OPCUA.Device.Browser
+          target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+        />
         <CaptureStatuses onStatuses={(s) => (statuses = s)} />
       </>,
       { wrapper },

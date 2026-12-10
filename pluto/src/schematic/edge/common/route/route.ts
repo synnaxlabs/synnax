@@ -116,6 +116,17 @@ const uniqSorted = (values: number[]): number[] => {
   return out;
 };
 
+/**
+ * gridOf returns the sorted lines of a search grid, with lines closer than NEAR merged.
+ * A line through an end always wins its merge, so a path leaves and meets each end on
+ * the end's own line, never on a lane beside it.
+ */
+const gridOf = (ends: number[], rest: number[]): number[] =>
+  uniqSorted([
+    ...ends,
+    ...rest.filter((v) => ends.every((e) => Math.abs(v - e) > NEAR)),
+  ]);
+
 /** Heap is a binary min-heap of search states by f. Of two equal states, the one
  * farther along comes first. */
 class Heap {
@@ -582,8 +593,10 @@ const routeOne = (
           r.bottom > region.top &&
           r.top < region.bottom)),
   );
-  const xsRaw = [s1.x, t1.x, s0.x, t0.x];
-  const ysRaw = [s1.y, t1.y, s0.y, t0.y];
+  const xEnds = [s1.x, t1.x, s0.x, t0.x];
+  const yEnds = [s1.y, t1.y, s0.y, t0.y];
+  const xsRaw: number[] = [];
+  const ysRaw: number[] = [];
   for (const r of rects) {
     xsRaw.push(r.left, r.right);
     ysRaw.push(r.top, r.bottom);
@@ -593,8 +606,8 @@ const routeOne = (
     ysRaw.push(region.top, region.bottom);
   }
   // Midlines between neighboring obstacle edges give routes a channel center to use.
-  const xs = uniqSorted(xsRaw);
-  const ys = uniqSorted(ysRaw);
+  const xs = uniqSorted([...xEnds, ...xsRaw]);
+  const ys = uniqSorted([...yEnds, ...ysRaw]);
   for (let i = 1; i < xs.length; i++) xsRaw.push((xs[i] + xs[i - 1]) / 2);
   for (let j = 1; j < ys.length; j++) ysRaw.push((ys[j] + ys[j - 1]) / 2);
   const owner = req.owner ?? req.key;
@@ -609,8 +622,8 @@ const routeOne = (
   // A line may run just clear of a placed run.
   for (const b of horizontal) ysRaw.push(b.at - b.clear, b.at + b.clear);
   for (const b of vertical) xsRaw.push(b.at - b.clear, b.at + b.clear);
-  const X = uniqSorted(xsRaw);
-  const Y = uniqSorted(ysRaw);
+  const X = gridOf(xEnds, xsRaw);
+  const Y = gridOf(yEnds, ysRaw);
   const nx = X.length;
   const ny = Y.length;
   // The search visits few rows and columns of a large grid, so each builds on demand.

@@ -45,10 +45,10 @@ var _ = Describe("Service", func() {
 	var (
 		u      user.User
 		m      master.Master
-		serial uint32
+		serial uint64
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = createUser(ctx)
+		u = testutil.CreateUser(ctx, db, svc)
 		m = master.Master{
 			Key:       uuid.New(),
 			Rack:      svc.Rack.EmbeddedKey,
@@ -85,9 +85,11 @@ var _ = Describe("Service", func() {
 	// master that the slave sits under.
 	grantWrites := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, allWrites, slaveType, statusType)
-		grant(
+		testutil.Grant(ctx, db, svc, u, allWrites, slaveType, statusType)
+		testutil.Grant(
 			ctx,
+			db,
+			svc,
 			u,
 			[]access.Action{access.ActionUpdate},
 			m.Rack.ResourceID(),
@@ -116,17 +118,16 @@ var _ = Describe("Service", func() {
 		})
 		return s
 	}
-	rename := func(key slave.Key, name string) apislave.UpdateRequest {
-		return apislave.UpdateRequest{
-			Key: key,
-			Update: slave.Update{Variant: slave.ConfigurationUpdate{
-				Configuration: slave.Configuration{Name: name, Identifier: "inlet"},
-			}},
-		}
-	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, []access.Action{access.ActionRetrieve}, slaveType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionRetrieve},
+			slaveType,
+		)
 	}
 	createSlave := func(ctx SpecContext, overrides ...func(*slave.Slave)) slave.Slave {
 		GinkgoHelper()
@@ -194,14 +195,14 @@ var _ = Describe("Service", func() {
 				svc,
 				"sy_ethercat_slave_action_set",
 			)
-			MustSucceed(create(
+			res := MustSucceed(create(
 				testutil.AuthedCtx(ctx, u),
 				apislave.CreateRequest{
 					Slaves:      []slave.Slave{newSlave()},
 					DispatchKey: "dk-create",
 				},
 			))
-			Expect(next()).To(Equal("dk-create"))
+			Expect(next(res.Slaves[0].Key)).To(Equal("dk-create"))
 		})
 
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
@@ -219,8 +220,15 @@ var _ = Describe("Service", func() {
 		It("Should not create a slave without update access on its rack", func(
 			ctx SpecContext,
 		) {
-			grant(ctx, u, allWrites, slaveType, statusType)
-			grant(ctx, u, []access.Action{access.ActionUpdate}, m.ResourceID())
+			testutil.Grant(ctx, db, svc, u, allWrites, slaveType, statusType)
+			testutil.Grant(
+				ctx,
+				db,
+				svc,
+				u,
+				[]access.Action{access.ActionUpdate},
+				m.ResourceID(),
+			)
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apislave.CreateRequest{Slaves: []slave.Slave{newSlave()}},
@@ -230,8 +238,15 @@ var _ = Describe("Service", func() {
 		It("Should not create a slave without update access on its master", func(
 			ctx SpecContext,
 		) {
-			grant(ctx, u, allWrites, slaveType, statusType)
-			grant(ctx, u, []access.Action{access.ActionUpdate}, m.Rack.ResourceID())
+			testutil.Grant(ctx, db, svc, u, allWrites, slaveType, statusType)
+			testutil.Grant(
+				ctx,
+				db,
+				svc,
+				u,
+				[]access.Action{access.ActionUpdate},
+				m.Rack.ResourceID(),
+			)
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apislave.CreateRequest{Slaves: []slave.Slave{newSlave()}},
@@ -393,7 +408,7 @@ var _ = Describe("Service", func() {
 				Time:    telem.Now(),
 				Variant: status.VariantSuccess,
 				Message: "Running",
-				Details: slave.StatusDetails{Slave: s.Key},
+				Details: slave.StatusDetails{Slave: s.Key, Connected: true},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Status.NewWriter(tx).Set(ctx, &st)
@@ -411,6 +426,7 @@ var _ = Describe("Service", func() {
 			Expect(res.Slaves).To(HaveLen(1))
 			Expect(res.Slaves[0].Key).To(Equal(s.Key))
 			Expect(res.Slaves[0].Status.Message).To(Equal("Running"))
+			Expect(res.Slaves[0].Status.Details.Connected).To(BeTrue())
 		})
 
 		It("Should leave out the slaves the subject cannot retrieve", func(
@@ -517,52 +533,6 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(res.Slaves).To(BeEmpty())
-		})
-	})
-
-	Describe("Update", func() {
-		It("Should write the configuration and keep the identity", func(
-			ctx SpecContext,
-		) {
-			s := writeSlave(ctx)
-			grantWrites(ctx)
-			Expect(update(testutil.AuthedCtx(ctx, u), rename(s.Key, "Inlet"))).
-				Error().ToNot(HaveOccurred())
-			got := retrieveSlave(ctx, s.Key)
-			Expect(got.Name).To(Equal("Inlet"))
-			Expect(got.Identifier).To(Equal("inlet"))
-			Expect(got.Serial).To(Equal(s.Serial))
-		})
-
-		It("Should write the identity and keep the configuration", func(
-			ctx SpecContext,
-		) {
-			s := writeSlave(ctx)
-			grantWrites(ctx)
-			Expect(update(testutil.AuthedCtx(ctx, u), apislave.UpdateRequest{
-				Key: s.Key,
-				Update: slave.Update{Variant: slave.IdentityUpdate{
-					Identity: slave.Identity{
-						Rack:        s.Rack,
-						Serial:      9999,
-						VendorID:    s.VendorID,
-						ProductCode: s.ProductCode,
-						Master:      s.Master,
-					},
-				}},
-			})).Error().ToNot(HaveOccurred())
-			got := retrieveSlave(ctx, s.Key)
-			Expect(got.Serial).To(Equal(uint32(9999)))
-			Expect(got.Name).To(Equal(s.Name))
-		})
-
-		It("Should reject the request when update is not granted", func(
-			ctx SpecContext,
-		) {
-			s := writeSlave(ctx)
-			Expect(update(testutil.AuthedCtx(ctx, u), rename(s.Key, "Inlet"))).
-				Error().To(MatchError(access.ErrDenied))
-			Expect(retrieveSlave(ctx, s.Key).Name).To(Equal(s.Name))
 		})
 	})
 

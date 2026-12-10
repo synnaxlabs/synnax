@@ -117,6 +117,9 @@ var _ = Describe("Actions", func() {
 			device.NewCreateAction(device.CreatePayload{Device: dev}),
 		}))
 		Expect(dev.Status).ToNot(BeNil())
+		Expect(dev.Status.Variant).To(Equal(status.VariantDisabled))
+		Expect(dev.Status.Message).To(Equal("Device status unknown"))
+		Expect(dev.Status.Details.Rack).To(Equal(rackSvc.EmbeddedKey))
 	})
 
 	DescribeTable("Should store an editable field", func(

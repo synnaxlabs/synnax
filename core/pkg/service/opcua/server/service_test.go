@@ -94,10 +94,10 @@ var _ = Describe("Service", func() {
 			keyFile = new("plc.key")
 		}
 		c := certificate.Certificate{Variant: certificate.FileCertificate{
-			Base:            certificate.Base{Name: "PLC file"},
-			CertificatePath: "/etc/plc.pem",
-			PrivateKeyFile:  keyFile,
-			Rack:            e.racks.EmbeddedKey,
+			Base:           certificate.Base{Name: "PLC file"},
+			Path:           "/etc/plc.pem",
+			PrivateKeyFile: keyFile,
+			Rack:           e.racks.EmbeddedKey,
 		}}
 		Expect(e.certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 		return c.Base().Key
@@ -470,7 +470,7 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Pin", func() {
-		firstUse := server.ServerTrust{Variant: server.FirstUseServerTrust{}}
+		firstUse := server.Trust{Variant: server.FirstUseTrust{}}
 		// createSecured creates a server whose connection has the given security.
 		createSecured := func(ctx context.Context, sec server.Security) server.Server {
 			GinkgoHelper()
@@ -498,7 +498,7 @@ var _ = Describe("Service", func() {
 		}
 
 		DescribeTable("Should pin the certificate and keep every other field",
-			func(ctx SpecContext, secure func(server.ServerTrust) server.Security) {
+			func(ctx SpecContext, secure func(server.Trust) server.Security) {
 				s := createSecured(ctx, secure(firstUse))
 				cert := createCertificate(ctx, false)
 				Expect(MustSucceed(pin(ctx, s.Key, pinOf(s, cert)))).To(BeEmpty())
@@ -524,7 +524,7 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should refuse a pin that does not match the stored server",
 			func(
 				ctx SpecContext,
-				trust func(certificate.Key) server.ServerTrust,
+				trust func(certificate.Key) server.Trust,
 				change func(*server.PinPayload),
 				msg string,
 			) {
@@ -541,9 +541,9 @@ var _ = Describe("Service", func() {
 				"pins another certificate"),
 			Entry(
 				"validation disabled",
-				func(certificate.Key) server.ServerTrust {
-					return server.ServerTrust{
-						Variant: server.ValidationDisabledServerTrust{},
+				func(certificate.Key) server.Trust {
+					return server.Trust{
+						Variant: server.ValidationDisabledTrust{},
 					}
 				},
 				func(*server.PinPayload) {},
@@ -551,13 +551,13 @@ var _ = Describe("Service", func() {
 			),
 			Entry(
 				"another endpoint",
-				func(certificate.Key) server.ServerTrust { return firstUse },
+				func(certificate.Key) server.Trust { return firstUse },
 				func(p *server.PinPayload) { p.Endpoint = "opc.tcp://other:4840" },
 				"differs from the endpoint",
 			),
 			Entry(
 				"another policy",
-				func(certificate.Key) server.ServerTrust { return firstUse },
+				func(certificate.Key) server.Trust { return firstUse },
 				func(p *server.PinPayload) {
 					p.Policy = server.SecurityPolicyAes256Sha256RsaPss
 				},
@@ -661,7 +661,7 @@ var _ = Describe("Service", func() {
 		Expect(e.racks.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 		file := secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "PLC password"},
-			FileName: "plc",
+			Filename: "plc",
 			Rack:     other.Key,
 		}}
 		Expect(e.secret.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())

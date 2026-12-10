@@ -33,7 +33,7 @@ const std::string STATE_FILE = "persisted-state.json";
 std::pair<std::string, x::errors::Error>
 get_persisted_state_path(x::args::Parser &parser) {
     auto p_path = parser.field<std::string>("--state-file", "");
-    // A bare file name has no parent directory to open.
+    // A bare filename has no parent directory to open.
     if (!p_path.empty()) return {fs::absolute(p_path).string(), x::errors::NIL};
     const auto dir = state::user_dir();
     if (dir.empty() || parser.flag(MACHINE_STATE_FLAG))
@@ -174,14 +174,13 @@ x::errors::Error rack::Config::load_persisted_state(x::args::Parser &args) {
     // Load the connection config.
     std::string conn = "{}";
     const auto c_err = kv->get("conn_params", conn);
-    if (c_err && !x::errors::NOT_FOUND.matches(c_err)) return c_err;
+    if (c_err && !c_err.matches(x::errors::NOT_FOUND)) return c_err;
     auto conn_parser = x::json::Parser(conn);
     this->connection.override(conn_parser);
 
-    // Load the cached remote info
     std::string remote_info = "{}";
     const auto r_err = kv->get("remote_info", remote_info);
-    if (r_err && !x::errors::NOT_FOUND.matches(r_err)) return r_err;
+    if (r_err && !r_err.matches(x::errors::NOT_FOUND)) return r_err;
     auto remote_parser = x::json::Parser(remote_info);
     this->remote_info.override(remote_parser);
 

@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 """The log client every core script routes its output through: each line goes to a
-virtual string channel, one sample per line, and to stdout only when echo is on."""
+string channel, one sample per line, and to stdout only when echo is on."""
 
 import synnax as sy
 
@@ -17,16 +17,34 @@ from publisher import Publisher
 
 
 class Log:
-    """A failed channel write reports to stdout, since it cannot report to itself."""
+    """A failed channel write reports to stdout, since it cannot report to itself.
+    The channel is virtual unless persisted is set, which stores each line on the
+    <channel>_time index."""
 
     def __init__(
-        self, *, client: Writes, channels: Channels, channel: str, echo: bool = False
+        self,
+        *,
+        client: Writes,
+        channels: Channels,
+        channel: str,
+        echo: bool = False,
+        persisted: bool = False,
     ) -> None:
         self.channel = channel
         self.echo = echo
-        channels.virtual(channel, data_type=sy.DataType.STRING)
+        if persisted:
+            channels.data(
+                index=channels.index(f"{channel}_time"),
+                channels={channel: sy.DataType.STRING},
+            )
+        else:
+            channels.virtual(channel, data_type=sy.DataType.STRING)
         self.publisher = Publisher(
-            client=client, name=channel, channels=[channel], report=to_stdout
+            client=client,
+            name=channel,
+            channels=[channel],
+            report=to_stdout,
+            auto_index=persisted,
         )
 
     def __call__(self, line: str) -> None:

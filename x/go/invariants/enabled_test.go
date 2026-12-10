@@ -22,3 +22,20 @@ var _ = Describe("Enabled", func() {
 		Expect(invariants.Enabled).To(BeTrue())
 	})
 })
+
+var _ = Describe("GoroutineID", func() {
+	It("Should return one ID on one goroutine", func() {
+		id := invariants.GoroutineID()
+		Expect(id).ToNot(BeZero())
+		Expect(invariants.GoroutineID()).To(Equal(id))
+	})
+
+	It("Should return another ID on another goroutine", func() {
+		other := make(chan uint64, 1)
+		go func() { other <- invariants.GoroutineID() }()
+		var id uint64
+		Eventually(other).Should(Receive(&id))
+		Expect(id).ToNot(BeZero())
+		Expect(id).ToNot(Equal(invariants.GoroutineID()))
+	})
+})

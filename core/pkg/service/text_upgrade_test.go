@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -106,7 +106,7 @@ var _ = Describe("Text upgrade", func() {
 			{Key: "a", Body: ir.Body{Raw: "{ return Metrics * }"}},
 			{Key: "b", Body: ir.Body{Raw: "{ return Metrics * }"}},
 		})
-		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		Expect(keptStatuses(ctx, n)).To(HaveLen(2))
 	})
 
@@ -118,7 +118,7 @@ var _ = Describe("Text upgrade", func() {
 		storeGraph(ctx, n, ir.Functions{
 			{Key: "f", Body: ir.Body{Raw: "{ return Metrics * }"}},
 		})
-		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		Expect(keptStatuses(ctx, n)).To(HaveLen(1))
 		Expect(channelv1.StagedTextSites(n.DB)).To(BeEmpty())
 	})
@@ -133,7 +133,7 @@ var _ = Describe("Text upgrade", func() {
 			{Key: "Metrics_2", Body: ir.Body{Raw: "{ return 1.0 }"}},
 			{Key: "f", Body: ir.Body{Raw: "{ return Metrics * 2 }"}},
 		})
-		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		Expect(bodiesOf(ctx, n, key)[1]).To(Equal("{ return Metrics * 2 }"))
 		Expect(keptStatuses(ctx, n)).To(ConsistOf(HaveField(
 			"Description",
@@ -150,7 +150,7 @@ var _ = Describe("Text upgrade", func() {
 		n := testutil.NewNode(ctx)
 		storeMetrics(ctx, n)
 		storeArcs(ctx, n, []string{"Metrics_2 := 1.0\nx := Metrics"}, nil)
-		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		Expect(keptStatuses(ctx, n)).To(ConsistOf(HaveField(
 			"Description",
 			`The upgrade renamed channel "Metrics" to "Metrics_2", but the text of `+
@@ -165,7 +165,7 @@ var _ = Describe("Text upgrade", func() {
 		n := testutil.NewNode(ctx)
 		storeMetrics(ctx, n)
 		key := storeGraph(ctx, n, fns)
-		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		Expect(bodiesOf(ctx, n, key)[1]).To(Equal(want))
 		Expect(keptStatuses(ctx, n)).To(BeEmpty())
 	},
@@ -195,7 +195,7 @@ var _ = Describe("Text upgrade", func() {
 			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
 			Body:    ir.Body{Raw: "{ return Metrics * scale }"},
 		}})
-		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(layer.Open(ctx, n))
 		Expect(bodiesOf(ctx, n, key)).To(Equal([]string{"{ return Metrics * scale }"}))
 		Expect(keptStatuses(ctx, n)).To(HaveLen(1))
 	})

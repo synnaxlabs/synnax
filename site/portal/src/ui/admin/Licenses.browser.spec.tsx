@@ -40,6 +40,7 @@ describe("Admin.Licenses", () => {
         clerkOrgID: "org_acme",
         ownerUserID: null,
         desktopChannels: null,
+        bannedAt: null,
         createdAt: NOW,
       },
       seats: 0,

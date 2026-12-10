@@ -41,6 +41,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	v11 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v11"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
+	v14 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
 	"github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -595,7 +596,9 @@ var _ = Describe("A store from core/v0.62.0", func() {
 		}))
 		Expect(source("No channels")).To(Equal(schematic.ChannelSource{}))
 		Expect(nodes["Styled pump"].StalenessTimeout).To(Equal(10 * telem.Second))
-		Expect(nodes["Styled pump"].Control.Authority).To(HaveValue(Equal(uint8(200))))
+		Expect(
+			nodes["Styled pump"].Control.Authority,
+		).To(HaveValue(BeEquivalentTo(200)))
 		on := nodes["Manual enabled=True clickable=False"]
 		Expect(on.Disabled).To(BeTrue())
 		Expect(source("Manual enabled=True clickable=False")).
@@ -658,7 +661,86 @@ var _ = Describe("A store from core/v0.62.0", func() {
 		Expect(tankCopy.Data.Looks[0].Fill).To(Equal(paint))
 		Expect(tankCopy.Data.Looks[0].Stroke).To(Equal(paint))
 	})
+
+	It("Should move the lock of each group box onto its node", func(ctx SpecContext) {
+		db := openShipped(ctx)
+		stored := decodeReleased[v13.Schematic]("locked_groups.hex")
+		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		openService(ctx, db)
+		sc := retrieveSchematic(ctx, db, stored.Key)
+		locked := lo.FilterMap(sc.Nodes, func(n schematic.Node, _ int) (string, bool) {
+			return n.Key, n.Locked
+		})
+		Expect(locked).To(Equal([]string{"locked"}))
+		Expect(sc.Nodes[0].Config.Variant).To(Equal(schematic.GroupBoxNodeConfig{}))
+		parents := lo.Map(sc.Nodes, func(n schematic.Node, _ int) *string {
+			return n.Parent
+		})
+		Expect(parents).To(Equal([]*string{
+			nil, new("locked"), new("locked"), nil, new("open"),
+		}))
+	})
+
+	It("Should keep each line on the handle that it shares", func(ctx SpecContext) {
+		db := openShipped(ctx)
+		stored := decodeReleased[v13.Schematic]("shared_points.hex")
+		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		openService(ctx, db)
+		sc := retrieveSchematic(ctx, db, stored.Key)
+		at := func(node, param string) schematic.Handle {
+			return schematic.Handle{Node: node, Param: param}
+		}
+		ends := lo.Map(sc.Edges, func(e schematic.Edge, _ int) [2]schematic.Handle {
+			return [2]schematic.Handle{e.Source, e.Target}
+		})
+		Expect(ends).To(Equal([][2]schematic.Handle{
+			{at("vent_a", "2"), at("tank", "1")},
+			{at("vent_b", "2"), at("tank", "1")},
+			{at("tank", "1"), at("vent_c", "1")},
+			{at("tank", "4"), at("drain_a", "2")},
+			{at("drain_b", "1"), at("tank", "4")},
+			{at("vent_a", "1"), at("drain_a", "1")},
+		}))
+		Expect(sc.Nodes).To(HaveLen(len(stored.Nodes)))
+	})
+
+	It("Should give each line that has the key of a valve a new key", func(
+		ctx SpecContext,
+	) {
+		db := openShipped(ctx)
+		stored := decodeReleased[v13.Schematic]("colliding_keys.hex")
+		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		openService(ctx, db)
+		sc := retrieveSchematic(ctx, db, stored.Key)
+		keys := elementKeys(sc)
+		Expect(lo.Uniq(keys)).To(Equal(keys))
+		Expect(keys[:len(sc.Nodes)]).To(Equal([]string{
+			"tank", "vent_a", "vent_b", "vent_c", "drain_a", "drain_b",
+		}))
+		for i, old := range stored.Edges[3:5] {
+			line := sc.Edges[3+i]
+			Expect(MustSucceed(uuid.Parse(line.Key)).String()).To(Equal(line.Key))
+			Expect(line.Source).To(Equal(old.Source))
+			Expect(line.Target).To(Equal(old.Target))
+			cfg := MustSucceed(v14.MigrateEdgeConfig(ctx, old.Config))
+			Expect(line.Config).To(Equal(cfg))
+		}
+	})
 })
+
+// elementKeys returns the keys of the nodes of s, then the keys of its edges.
+func elementKeys(s schematic.Schematic) []string {
+	return slices.Concat(
+		lo.Map(s.Nodes, func(n schematic.Node, _ int) string { return n.Key }),
+		lo.Map(s.Edges, func(e schematic.Edge, _ int) string { return e.Key }),
+	)
+}
 
 var _ = Describe("Stored v13 state overrides", func() {
 	var (

@@ -7,43 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { primitive } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { MultipleFoundError, NotFoundError } from "@/index";
 import { util } from "@/util";
 
 describe("retrieve utils", () => {
-  describe("analyze params", () => {
-    interface Spec {
-      args: primitive.Value;
-      variantMap: util.PartialTypeNameRecord<primitive.Value>;
-      expected: util.ParamAnalysisResult<
-        primitive.Value,
-        util.PartialTypeNameRecord<primitive.Value>
-      >;
-    }
-
-    const SPECS: Spec[] = [
-      {
-        args: "abc",
-        variantMap: { string: "name" },
-        expected: { single: true, variant: "name", normalized: ["abc"], actual: "abc" },
-      },
-      {
-        args: 123,
-        variantMap: { number: "id" },
-        expected: { single: true, variant: "id", normalized: [123], actual: 123 },
-      },
-    ];
-
-    SPECS.forEach(({ args, variantMap, expected }) => {
-      it(`should analyze ${JSON.stringify(args)} with ${JSON.stringify(variantMap)}`, () => {
-        expect(util.analyzeParams(args, variantMap)).toEqual(expected);
-      });
-    });
-  });
-
   describe("check for multiple or no results", () => {
     const request = { where: { name: { startsWith: "press" } } };
 

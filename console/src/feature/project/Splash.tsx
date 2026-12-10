@@ -22,28 +22,18 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Access, Flux } from "@synnaxlabs/pluto";
 import { type ReactElement, useEffect, useState } from "react";
 
-import { ContextMenu, listItem } from "@/feature/project/Selector";
+import { listContextMenu, listItem } from "@/feature/project/Selector";
 import { useOpenSample } from "@/feature/project/useOpenSample";
 import { Shell } from "@/feature/shell";
-import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { Project as PlatformProject } from "@/platform/project";
 import { Session } from "@/session";
 
-const LogOutAction = (): ReactElement => {
-  const logout = Core.useLogout();
-  return (
-    <Header.Actions>
-      <Button.Button variant="text" textColor={9} size="medium" onClick={logout}>
-        <Icon.Logout />
-        Log out
-      </Button.Button>
-    </Header.Actions>
-  );
-};
-
-export interface SplashProps extends Pick<Shell.FrameProps, "actions"> {}
+export interface SplashProps extends Pick<
+  Shell.FrameProps,
+  "actions" | "connectionMenu"
+> {}
 
 /** Full-window project picker shown when the session has no active project. */
 export const Splash = (props: SplashProps): ReactElement => {
@@ -78,9 +68,6 @@ export const Splash = (props: SplashProps): ReactElement => {
     dispatch(Session.Project.select(p.key));
   };
 
-  const contextMenu: NonNullable<Menu.ContextMenuProps["menu"]> = (props) => (
-    <ContextMenu {...props} getItem={getItem} />
-  );
   const menuProps = Menu.useContextMenu();
   const awaitingProject = Session.Link.useSelectAwaitingProject();
 
@@ -90,14 +77,14 @@ export const Splash = (props: SplashProps): ReactElement => {
       connection={Session.Runtime.CORE_EMBEDDED ? null : activeCore}
       {...props}
     >
-      <Menu.ContextMenu menu={contextMenu} {...menuProps} />
+      <Menu.ContextMenu menu={listContextMenu} {...menuProps} />
       <Select.Frame
         data={data}
         onChange={handleSelect}
         getItem={getItem}
         subscribe={subscribe}
         onFetchMore={more}
-        enableTriggers
+        keysActive
       >
         <Flex.Box
           y
@@ -110,7 +97,6 @@ export const Splash = (props: SplashProps): ReactElement => {
               <Icon.Project />
               Projects
             </Header.Title>
-            {!Session.Runtime.CORE_EMBEDDED && <LogOutAction />}
           </Header.Header>
           {awaitingProject && (
             <Status.Summary

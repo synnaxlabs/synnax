@@ -13,18 +13,17 @@ package cmd
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
-	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/service"
+	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 )
 
 // RunMain is the entry point for the Synnax CLI on Windows. It detects whether the
 // process is running as a Windows Service or as an application and routes to the
-// appropriate startup path.
-func RunMain() {
+// appropriate startup path. The start command uses opts.
+func RunMain(opts start.Options) {
 	msgpack.RegisterUUID()
 	isService, err := service.Is()
 	cobra.CheckErr(err)
@@ -33,7 +32,5 @@ func RunMain() {
 		cobra.CheckErr(service.Run())
 		return
 	}
-	if err := NewCmd().Execute(); err != nil {
-		os.Exit(exit.Code(err))
-	}
+	execute(opts)
 }

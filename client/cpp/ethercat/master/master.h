@@ -10,22 +10,32 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include "google/protobuf/empty.pb.h"
 
 #include "client/cpp/ethercat/master/actions.gen.h"
-#include "client/cpp/ethercat/master/proto.gen.h"
+#include "client/cpp/ethercat/master/json.gen.h"
 #include "client/cpp/ethercat/master/types.gen.h"
+#include "client/cpp/status/json.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
 
 #include "core/pkg/api/ethercat/master/pb/ethercat_master.pb.h"
 #include "core/pkg/transport/grpc/ethercat/master/master.pb.h"
 
 namespace synnax::ethercat::master {
+/// @brief the channel on which the Core publishes each EtherCAT master that a write
+/// sets.
+const std::string SET_CHANNEL = "sy_ethercat_master_set";
+/// @brief the channel on which the Core publishes the key of each deleted EtherCAT
+/// master.
+const std::string DELETE_CHANNEL = "sy_ethercat_master_delete";
+
 /// @brief the transport that creates EtherCAT masters.
 using CreateClient = freighter::UnaryClient<
     grpc::ethercat_master::CreateRequest,

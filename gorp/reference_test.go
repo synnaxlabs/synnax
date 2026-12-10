@@ -808,6 +808,63 @@ var _ = Describe("Reference", func() {
 			Expect(deviceRef.rack.Referenced(ctx, db, all, 1, 2)).
 				To(Equal(set.New[uint32](1)))
 		})
+
+		It(
+			"Should count the holders of a commit that applies while it reads",
+			func(ctx SpecContext) {
+				store := &failingCommitDB{DB: memkv.New()}
+				slow := DeferClose(wrapMsgpack(store))
+				StartRun(slow.Run)
+				rackTable := MustOpen(gorp.OpenTable(
+					ctx,
+					gorp.TableConfig[uint32, refRack]{DB: slow, Name: "rack"},
+				))
+				rack := newDeviceRefs().rack
+				deviceTable := MustOpen(gorp.OpenTable(
+					ctx,
+					gorp.TableConfig[string, refDevice]{
+						DB:         slow,
+						Name:       "device",
+						References: []gorp.Reference[string, refDevice]{rack},
+					},
+				))
+				Expect(rackTable.NewCreate().
+					Entries(&[]refRack{{Key: 1}, {Key: 2}}).
+					Exec(ctx, slow)).To(Succeed())
+				tx := DeferClose(slow.OpenTx())
+				Expect(deviceTable.NewCreate().
+					Entries(&[]refDevice{{Key: "a", Rack: 1}, {Key: "b", Rack: 2}}).
+					Exec(ctx, tx)).To(Succeed())
+				var (
+					reading   = make(chan struct{})
+					committed = make(chan struct{})
+					result    = make(chan set.Set[uint32], 1)
+					once      bool
+				)
+				in := func(string) bool {
+					if !once {
+						once = true
+						close(reading)
+						select {
+						case <-committed:
+						case <-ctx.Done():
+						}
+					}
+					return true
+				}
+				store.during = func() {
+					store.during = nil
+					go func() {
+						defer GinkgoRecover()
+						result <- MustSucceed(rack.Referenced(ctx, slow, in, 1, 2))
+					}()
+					Eventually(reading).Should(BeClosed())
+				}
+				Expect(tx.Commit(ctx)).To(Succeed())
+				close(committed)
+				Eventually(result).Should(Receive(Equal(set.New[uint32](1, 2))))
+			},
+		)
 	})
 
 	Describe("FilterHolding", func() {
@@ -1806,6 +1863,59 @@ var _ = Describe("Reference", func() {
 				To(Equal([]string{"s"}))
 			Expect(retrieveDevice(ctx, "a").Rack).To(BeEquivalentTo(1))
 		})
+
+		It("Should leave the holders that RetargetKeep accepts with no Retarget", func(
+			ctx SpecContext,
+		) {
+			createRack(ctx, 2)
+			owner := &refOwner{Table: "rack", Key: "1"}
+			Expect(statuses.NewCreate().
+				Entry(&refStatus{Key: "s", Owner: owner}).
+				Exec(ctx, db)).To(Succeed())
+			Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
+			device := gorp.Target{Table: "device", Key: "a"}
+			Expect(racks.Retarget(
+				ctx,
+				db,
+				map[uint32]uint32{1: 2},
+				gorp.RetargetKeep(func(h gorp.Target) bool { return h == device }),
+			)).To(Succeed())
+			Expect(ownerRef.Get(ctx, nil, gorp.Target{Table: "rack", Key: "2"})).
+				To(Equal([]string{"s"}))
+			Expect(retrieveDevice(ctx, "a").Rack).To(BeEquivalentTo(1))
+		})
+
+		It(
+			"Should move a holder that RetargetOnly accepts and RetargetKeep does not",
+			func(
+				ctx SpecContext,
+			) {
+				for _, k := range []uint32{2, 3, 4} {
+					createRack(ctx, k)
+				}
+				Expect(statuses.NewCreate().Entries(&[]refStatus{
+					{Key: "s1", Owner: &refOwner{Table: "rack", Key: "1"}},
+					{Key: "s2", Owner: &refOwner{Table: "rack", Key: "3"}},
+				}).Exec(ctx, db)).To(Succeed())
+				Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
+				owners := gorp.ReferenceID{Table: "status", Name: "owner"}
+				kept := gorp.Target{Table: "status", Key: "s1"}
+				Expect(racks.Retarget(
+					ctx,
+					db,
+					map[uint32]uint32{1: 2, 3: 4},
+					gorp.RetargetOnly(
+						func(id gorp.ReferenceID) bool { return id == owners },
+					),
+					gorp.RetargetKeep(func(h gorp.Target) bool { return h == kept }),
+				)).To(Succeed())
+				Expect(ownerRef.Get(ctx, nil, gorp.Target{Table: "rack", Key: "1"})).
+					To(Equal([]string{"s1"}))
+				Expect(ownerRef.Get(ctx, nil, gorp.Target{Table: "rack", Key: "4"})).
+					To(Equal([]string{"s2"}))
+				Expect(retrieveDevice(ctx, "a").Rack).To(BeEquivalentTo(1))
+			},
+		)
 
 		DescribeTable("Should move the holders of a unique reference in one retarget",
 			func(ctx SpecContext, moves, owners map[string]string) {

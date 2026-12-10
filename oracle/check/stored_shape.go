@@ -109,7 +109,7 @@ func (s shapes) ref(at string, old, next resolution.TypeRef) string {
 			instanceFields(newType, next, s.next),
 		)
 	case resolution.EnumForm:
-		return enumMembers(at, o, resolution.MustForm[resolution.EnumForm](newType))
+		return enumMembers(at, o, newType)
 	case resolution.UnionForm:
 		return s.union(at, oldType, newType)
 	case resolution.BuiltinGenericForm:
@@ -304,17 +304,23 @@ func refKey(ref resolution.TypeRef) string {
 	return b.String()
 }
 
-// enumMembers requires every old member in next with the same value. Stored data holds
-// member values, so a new member leaves old data readable.
-func enumMembers(at string, old, next resolution.EnumForm) string {
+// enumMembers requires every old member in next with the same value, unless next marks
+// the member @removed. Stored data holds member values, so a new member leaves old data
+// readable.
+func enumMembers(at string, old resolution.EnumForm, nextType resolution.Type) string {
+	next := resolution.MustForm[resolution.EnumForm](nextType)
 	if old.IsIntEnum != next.IsIntEnum {
 		return at + ": changes between int and string members"
 	}
+	removed := resolution.RemovedMembers(nextType)
 	for _, ov := range old.Values {
 		i := slices.IndexFunc(next.Values, func(v resolution.EnumValue) bool {
 			return v.Name == ov.Name
 		})
 		if i < 0 {
+			if _, ok := removed[ov.Name]; ok {
+				continue
+			}
 			return fmt.Sprintf("%s: member %s removed", at, ov.Name)
 		}
 		if next.Values[i].Value != ov.Value {

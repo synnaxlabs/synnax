@@ -11,6 +11,7 @@ import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/symbol/v2"
 import "schemas/x/versions/border/v0"
 import "schemas/x/versions/color/v1"
+import "schemas/x/versions/control/v0"
 import "schemas/x/versions/notation/v0"
 import "schemas/x/versions/spatial/v0"
 import "schemas/x/versions/text/v0"
@@ -220,7 +221,7 @@ NumericTelemConfig struct {
 }
 
 ControlStateConfig struct {
-    authority        uint8?           {
+    authority        control.Authority? {
         @doc value """
             is the control authority requested when the symbol acquires its command
             channel. Defaults to absolute authority when unset.

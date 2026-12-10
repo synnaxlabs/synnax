@@ -16,6 +16,7 @@ import type { Sink } from "@/platform/analytics/sink";
 /** A sink whose every method is a spy, so a spec can read what was reported. */
 export const createTestSink = () => ({
   capture: vi.fn<Sink["capture"]>(),
+  exception: vi.fn<Sink["exception"]>(),
   screen: vi.fn<Sink["screen"]>(),
   identify: vi.fn<Sink["identify"]>(),
   reset: vi.fn<Sink["reset"]>(),

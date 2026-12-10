@@ -10,7 +10,7 @@
 import { type Middleware, Unreachable } from "@synnaxlabs/freighter";
 import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, test, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { role } from "@/access/role";
 import { AccessDeniedError, AuthError, NotFoundError, ValidationError } from "@/index";
@@ -204,28 +204,28 @@ describe("User", () => {
   describe("Change Name", () => {
     test("rename made during the create goes after the create", async () => {
       const key = uuid.create();
-      const fetch = globalThis.fetch;
       const sending = Promise.withResolvers<void>();
       // Holds the create back so the rename would reach the Core first.
-      const spy = vi
-        .spyOn(globalThis, "fetch")
-        .mockImplementation(async (input, init) => {
-          if (typeof input === "string" && input.endsWith("/user/create")) {
-            sending.resolve();
-            await sleep.sleep(TimeSpan.milliseconds(200));
-          }
-          return await fetch(input, init);
-        });
-      try {
-        const created = client.users.create({ key, name: "test", role: empty.key });
-        await sending.promise;
-        const renamed = client.users.rename(key, "renamed-during-create");
-        await created;
-        await renamed;
-      } finally {
-        spy.mockRestore();
-      }
-      const stored = await client.users.retrieve(key);
+      const delayed = createTestClient({
+        middleware: [
+          async (ctx, next) => {
+            if (ctx.target.endsWith("/user/create")) {
+              sending.resolve();
+              await sleep.sleep(TimeSpan.milliseconds(200));
+            }
+            return await next(ctx);
+          },
+        ],
+      });
+      await delayed.connect();
+      const created = delayed.users.create({ key, name: "test", role: empty.key });
+      await sending.promise;
+      const renamed = delayed.users.rename(key, "renamed-during-create");
+      await created;
+      await renamed;
+      // A client with no cache reads what the Core stored. The shared client can still
+      // hold the create from its stream, before the echo of the rename arrives.
+      const stored = await createTestClient().users.retrieve(key);
       expect(stored.name).toBe("renamed-during-create");
     });
     test("Successful", async () => {

@@ -23,9 +23,15 @@ import (
 	"github.com/synnaxlabs/x/query"
 )
 
-// restoreMarkerFile is the file in the data directory that marks a Restore that did not
-// finish. It holds the name of the backup.
-const restoreMarkerFile = "RESTORING"
+const (
+	// restoreMarkerFile is the file in the data directory that marks a Restore that did
+	// not finish. It holds the name of the backup.
+	restoreMarkerFile = "RESTORING"
+	// stagedKVDir holds the key-value store of a backup while a Restore moves it in.
+	stagedKVDir = kvDir + ".restore"
+	// retiredKVDir holds the replaced key-value store while a Restore moves it out.
+	retiredKVDir = kvDir + ".old"
+)
 
 // orphansDir is where a Restore stages, inside the Cesium directory, the channels that
 // the backup does not know.
@@ -49,7 +55,8 @@ type Restored struct {
 // Restore holds the lock on the data directory, so it fails while a Core runs on it. It
 // returns query.ErrNotFound when there is no complete backup with the name, and an
 // error without changing the data when the backup lacks a part. A failed Restore can
-// run again, and OpenLayer does not open the data until one finishes.
+// run again, and OpenLayer does not open the data until one finishes. The same holds
+// after a power loss, and a Restore that returned stays whole.
 func (b *Backups) Restore(name string) (Restored, error) {
 	return b.locked(func() (Restored, error) { return b.restore(name) })
 }
@@ -112,7 +119,15 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 	if err = b.fs.Remove(updateMarkerFile); err != nil {
 		return Restored{}, err
 	}
+	// This sync makes each change above durable before the restore marker goes, so an
+	// update marker cannot stay after it.
+	if err = b.fs.SyncDir(""); err != nil {
+		return Restored{}, err
+	}
 	if err = b.fs.Remove(restoreMarkerFile); err != nil {
+		return Restored{}, err
+	}
+	if err = b.fs.SyncDir(""); err != nil {
 		return Restored{}, err
 	}
 	res = Restored{Backup: backup}
@@ -125,10 +140,18 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 // ErrUndone is returned when an earlier undo already restored the newest backup.
 var ErrUndone = errors.New("update already undone")
 
-// Undo restores the newest backup, as Restore does. It returns an error when there is
-// no backup, and ErrUndone when an earlier undo already restored the newest backup.
+// Undo restores the newest backup, as Restore does. When a Restore did not finish, Undo
+// finishes it instead. It returns an error when there is no backup, and ErrUndone when
+// an earlier undo already restored the newest backup.
 func (b *Backups) Undo() (Restored, error) {
 	return b.locked(func() (Restored, error) {
+		pending, err := xfs.ReadFile(b.fs, restoreMarkerFile)
+		if err == nil {
+			return b.restore(string(pending))
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return Restored{}, err
+		}
 		backups, err := b.List()
 		if err != nil {
 			return Restored{}, err
@@ -217,13 +240,16 @@ func (b *Backups) restoreTS(src xfs.FS) (string, error) {
 	if err := b.fs.Rename(staged, dir); err != nil {
 		return "", err
 	}
+	if err := b.fs.SyncDir(backupsDir); err != nil {
+		return "", err
+	}
 	return dir, nil
 }
 
 // replaceKV replaces the key-value store with the copy in the backup src. The live
 // store stays in place until the copy is complete.
 func (b *Backups) replaceKV(src xfs.FS) error {
-	staged, retired := kvDir+".restore", kvDir+".old"
+	staged, retired := stagedKVDir, retiredKVDir
 	if err := b.fs.Remove(staged); err != nil {
 		return err
 	}

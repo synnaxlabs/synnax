@@ -14,15 +14,8 @@
     --pluto-control-width: 64rem;
 }
 
-/* The folders follow the name and fade first when the row is narrow, so the name fades
-   last. */
 .pluto-channel__name {
     min-width: 0;
-}
-
-.pluto-channel__folder {
-    min-width: 0;
-    flex-shrink: 1000;
 }
 
 /* The folders in a trigger follow the name and take only the room that it leaves, so a

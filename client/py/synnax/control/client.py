@@ -86,7 +86,7 @@ class Client:
         """
         single = key if key is not None else name
         if single is not None:
-            resolved = self.retriever.retrieve_one(single)
+            resolved = self.retriever.look_up(single)[0]
             states = self._exec_retrieve([resolved.key])
             return states[0] if len(states) > 0 else None
         if keys is None and names is not None:

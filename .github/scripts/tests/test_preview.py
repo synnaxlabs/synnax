@@ -7,13 +7,16 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import ast
 import os
 import re
 import subprocess
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
+import yaml
 
 SCRIPT = Path(__file__).resolve().parents[3] / "deploy" / "preview" / "preview.sh"
 
@@ -22,15 +25,26 @@ AT = "2026-11-22T10:00:00Z"
 
 # Logs each call with the license it sees. A Core answers its readiness check only once
 # the file "ready" exists, and ps lists the file "containers". lego writes a new
-# certificate when the file "renews" exists.
+# certificate when the file "renews" exists. A devices image has the simulator label in
+# the file "devices_label". A simulator container has the state and limits in the file
+# "sim", and ps lists the simulator containers in the file "sims".
 FAKE_DOCKER = """#!/usr/bin/env bash
 echo "docker $* | license=${SYNNAX_LICENSE_KEY:-}" >> "$FAKE_DIR/calls"
 case "$1 $2" in
     "exec synnax-"*) [[ -f "$FAKE_DIR/ready" ]] || exit 7 ;;
     "pull "*) [[ ! -f "$FAKE_DIR/pull_fails" ]] || exit 1 ;;
-    "inspect "*) cat "$FAKE_DIR/caddy_mounts" 2> /dev/null || exit 1 ;;
+    "image inspect") cat "$FAKE_DIR/devices_label" ;;
+    "inspect "*)
+        if [[ $* == *preview-sim* ]]; then
+            cat "$FAKE_DIR/sim" 2> /dev/null || exit 1
+        else
+            cat "$FAKE_DIR/caddy_mounts" 2> /dev/null || exit 1
+        fi
+        ;;
     "run --rm")
-        if [[ $* != *goacme/lego* ]]; then
+        if [[ $* == *devices/seed.py* ]]; then
+            [[ ! -f "$FAKE_DIR/seed_fails" ]] || exit 1
+        elif [[ $* != *goacme/lego* ]]; then
             [[ ! -f "$FAKE_DIR/sample_fails" ]] || exit 1
             exit 0
         fi
@@ -42,7 +56,9 @@ case "$1 $2" in
         ;;
     "ps "*)
         [[ ! -f "$FAKE_DIR/ps_fails" ]] || exit 1
-        if [[ $* == *--quiet* ]]; then
+        if [[ $* == *preview.sim.limits* ]]; then
+            cat "$FAKE_DIR/sims" 2> /dev/null || true
+        elif [[ $* == *--quiet* ]]; then
             awk '{ print "synnax-pr-" $1 }' "$FAKE_DIR/containers"
         else
             cat "$FAKE_DIR/containers"
@@ -99,6 +115,9 @@ class Host:
             "PREVIEW_CPUS=0.25\n"
             "PREVIEW_MEMORY=1g\n"
             "PREVIEW_GO_MEMORY=800MiB\n"
+            "PREVIEW_SIM_CPUS=0.5\n"
+            "PREVIEW_SIM_MEMORY=512m\n"
+            "PREVIEW_DEVICES_MEMORY=2g\n"
             f"PREVIEW_LOGS={self.logs}\n"
         )
         self.env = {
@@ -248,6 +267,384 @@ class TestUp:
         assert not host.site(12).exists()
 
 
+HASH = "0123456789abcdef"
+SIM = "preview-sim-0123456789ab"
+
+
+class TestDevices:
+    """Tests for the embedded Driver and the simulated devices of a preview."""
+
+    def up(
+        self, host: Host, pr: int = 12, label: str = HASH
+    ) -> subprocess.CompletedProcess[str]:
+        host.ready()
+        (host.path / "devices_label").write_text(f"{label}\n")
+        return host.run("up", str(pr), "image", "sample", "none", "100", "devices")
+
+    def sim_runs(self, host: Host) -> list[str]:
+        return [
+            c for c in host.docker() if c.startswith("docker run --detach --name pr")
+        ]
+
+    def test_should_run_no_driver_and_no_simulators_without_a_devices_image(
+        self, host: Host
+    ) -> None:
+        host.ready()
+        assert host.run("up", "12", "image", "sample", "none", "100").returncode == 0
+        docker = host.docker()
+        run = next(c for c in docker if c.startswith("docker run --detach"))
+        assert run.endswith("--mem --no-driver")
+        assert not [c for c in docker if "devices" in c or "--name preview-sim" in c]
+        assert not (host.path / "sites" / "pr-12.sim").exists()
+
+    def test_should_run_the_embedded_driver(self, host: Host) -> None:
+        result = self.up(host)
+        assert result.returncode == 0, result.stderr
+        run = next(c for c in host.docker() if c.startswith("docker run --detach"))
+        assert run.endswith("image --listen 0.0.0.0:9090 --insecure --mem")
+
+    def test_should_give_the_core_the_devices_memory_limit(self, host: Host) -> None:
+        assert self.up(host).returncode == 0
+        run = next(c for c in host.docker() if c.startswith("docker run --detach"))
+        assert "--memory 2g --memory-swap 2g --cpus 0.25" in run
+
+    def test_should_fail_without_the_devices_memory_limit(self, host: Host) -> None:
+        env = host.env["PREVIEW_ENV"]
+        text = Path(env).read_text().replace("PREVIEW_DEVICES_MEMORY=2g\n", "")
+        Path(env).write_text(text)
+        result = self.up(host)
+        assert result.returncode != 0
+        assert "PREVIEW_DEVICES_MEMORY" in result.stderr
+        assert host.docker() == []
+
+    def test_should_pull_the_devices_image_after_the_prune(self, host: Host) -> None:
+        assert self.up(host).returncode == 0
+        docker = host.docker()
+        prune = docker.index("docker image prune --all --force")
+        assert docker.index("docker pull --quiet devices") > prune
+
+    def test_should_start_the_simulators_of_the_image_version(self, host: Host) -> None:
+        result = self.up(host)
+        assert result.returncode == 0, result.stderr
+        docker = host.docker()
+        assert f"docker rm --force {SIM}" in docker
+        assert self.sim_runs(host) == [
+            f"docker run --detach --name {SIM} --network preview --restart "
+            "unless-stopped --memory 512m --memory-swap 512m --cpus 0.5 "
+            "--log-opt max-size=10m --label synnax.preview.sim.limits=0.5 512m "
+            f"devices devices/simulate.py {SIM}"
+        ]
+        assert (host.path / "sites" / "pr-12.sim").read_text() == f"{SIM}\n"
+
+    def test_should_keep_running_simulators_with_the_same_limits(
+        self, host: Host
+    ) -> None:
+        (host.path / "sim").write_text("true 0.5 512m\n")
+        assert self.up(host).returncode == 0
+        assert not self.sim_runs(host)
+        assert f"docker rm --force {SIM}" not in host.docker()
+
+    def test_should_replace_simulators_with_other_limits(self, host: Host) -> None:
+        (host.path / "sim").write_text("true 0.25 256m\n")
+        assert self.up(host).returncode == 0
+        docker = host.docker()
+        remove = docker.index(f"docker rm --force {SIM}")
+        start = next(i for i, c in enumerate(docker) if f"--name {SIM}" in c)
+        assert remove < start
+
+    def test_should_restart_stopped_simulators(self, host: Host) -> None:
+        (host.path / "sim").write_text("false 0.5 512m\n")
+        assert self.up(host).returncode == 0
+        assert self.sim_runs(host)
+
+    def test_should_give_another_simulator_version_its_own_container(
+        self, host: Host
+    ) -> None:
+        (host.path / "sites" / "pr-13.sim").write_text(f"{SIM}\n")
+        (host.path / "sims").write_text(f"{SIM}\n")
+        result = self.up(host, label="fedcba9876543210")
+        assert result.returncode == 0, result.stderr
+        assert [c.split()[4] for c in self.sim_runs(host)] == [
+            "preview-sim-fedcba987654"
+        ]
+        assert f"docker rm --force {SIM}" not in host.docker()
+
+    def test_should_remove_simulators_no_preview_uses(self, host: Host) -> None:
+        (host.path / "sites" / "pr-12.sim").write_text("preview-sim-old\n")
+        (host.path / "sims").write_text(f"preview-sim-old\n{SIM}\n")
+        assert self.up(host).returncode == 0
+        assert "docker rm --force preview-sim-old" in host.docker()
+
+    def test_should_remove_the_simulators_of_a_removed_preview(
+        self, host: Host
+    ) -> None:
+        (host.path / "sites" / "pr-12.sim").write_text(f"{SIM}\n")
+        (host.path / "sims").write_text(f"{SIM}\n")
+        assert host.run("down", "12").returncode == 0
+        assert f"docker rm --force {SIM}" in host.docker()
+        assert not (host.path / "sites" / "pr-12.sim").exists()
+
+    def test_should_fail_on_a_devices_image_with_no_simulator_label(
+        self, host: Host
+    ) -> None:
+        result = self.up(host, label="")
+        assert result.returncode != 0
+        assert "has no simulator label" in result.stderr
+        assert not self.sim_runs(host)
+
+    def test_should_seed_the_core_after_the_sample(self, host: Host) -> None:
+        assert self.up(host).returncode == 0
+        assert host.docker()[-2:] == [
+            "docker run --rm --network preview --memory 1g --cpus 0.25 sample "
+            "http://synnax-pr-12:9090",
+            "docker run --rm --init --network preview --memory 512m --cpus 0.25 "
+            f"devices devices/seed.py http://synnax-pr-12:9090 {SIM}",
+        ]
+
+    def test_should_fail_when_the_seed_fails(self, host: Host) -> None:
+        (host.path / "seed_fails").touch()
+        result = self.up(host)
+        assert result.returncode != 0
+        assert host.site(12).exists()
+
+
+WORKFLOW = Path(__file__).resolve().parents[2] / "workflows" / "preview.yaml"
+
+
+class TestWorkflowSwitch:
+    """Tests that the Driver and the devices join a deploy only when PREVIEW_DEVICES is
+    on and a Driver is found."""
+
+    @pytest.fixture
+    def jobs(self) -> dict[str, Any]:
+        workflow = yaml.safe_load(WORKFLOW.read_text())
+        jobs: dict[str, Any] = workflow["jobs"]
+        return jobs
+
+    @pytest.fixture
+    def build(self, jobs: dict[str, Any]) -> dict[str, Any]:
+        job: dict[str, Any] = jobs["build"]
+        return job
+
+    @pytest.fixture
+    def deploy(self, jobs: dict[str, Any]) -> dict[str, Any]:
+        job: dict[str, Any] = jobs["deploy"]
+        return job
+
+    def step(self, job: dict[str, Any], match: str) -> dict[str, Any]:
+        return next(s for s in job["steps"] if match in yaml.safe_dump(s))
+
+    def test_should_read_the_switch_from_the_variable(
+        self, build: dict[str, Any], deploy: dict[str, Any]
+    ) -> None:
+        for job in (build, deploy):
+            assert job["env"]["DEVICES"] == "${{ vars.PREVIEW_DEVICES == 'true' }}"
+
+    def test_should_get_the_driver_only_when_on(self, build: dict[str, Any]) -> None:
+        step = self.step(build, "preview_driver.sh")
+        assert step["if"] == "env.DEVICES == 'true'"
+
+    def test_should_embed_the_driver_only_when_found(
+        self, build: dict[str, Any]
+    ) -> None:
+        found = "${{ steps.driver.outputs.found == 'true' }}"
+        assert self.step(build, "docker-build.sh")["env"]["DRIVER_ENABLED"] == found
+        step = self.step(build, "core/Dockerfile")
+        assert f"DRIVER_ENABLED={found}" in step["with"]["build-args"]
+
+    def test_should_build_the_devices_image_only_when_found(
+        self, build: dict[str, Any]
+    ) -> None:
+        step = self.step(build, "devices.Dockerfile")
+        assert step["if"] == "steps.driver.outputs.found == 'true'"
+
+    def test_should_push_the_devices_image_only_when_found(
+        self, build: dict[str, Any], deploy: dict[str, Any]
+    ) -> None:
+        found = "${{ steps.driver.outputs.found }}"
+        assert build["outputs"]["driver_found"] == found
+        step = self.step(deploy, "push_preview_images.sh")
+        assert step["env"]["DRIVER_FOUND"] == "${{ needs.build.outputs.driver_found }}"
+        step = self.step(deploy, "run_preview_command.sh")
+        assert step["env"]["DRIVER_FOUND"] == "${{ steps.push.outputs.devices }}"
+
+    def test_should_read_registries_with_a_private_docker_config(
+        self, build: dict[str, Any]
+    ) -> None:
+        steps = [yaml.safe_dump(s) for s in build["steps"]]
+        private = next(i for i, s in enumerate(steps) if "DOCKER_CONFIG=" in s)
+        assert "$RUNNER_TEMP/" in steps[private]
+        assert "docker login" not in "".join(steps)
+        docker = ("preview_core_image.sh", "docker pull", "docker/", "docker-build.sh")
+        first = min(i for i, s in enumerate(steps) if any(d in s for d in docker))
+        assert private < first
+
+    def test_should_keep_the_aws_role_off_the_build_bots(
+        self, build: dict[str, Any], deploy: dict[str, Any]
+    ) -> None:
+        assert build["runs-on"] == "ubuntu-build-bot"
+        assert "id-token" not in build["permissions"]
+        assert not any("aws-actions" in s.get("uses", "") for s in build["steps"])
+        assert not any("push: true" in yaml.safe_dump(s) for s in build["steps"])
+        assert deploy["runs-on"] == "ubuntu-latest"
+        assert deploy["permissions"]["id-token"] == "write"
+
+    def command(self, deploy: dict[str, Any], tmp_path: Path, found: str) -> str:
+        """Runs the deploy step's script with a fake command sender, and returns the
+        command it would send."""
+        sender = tmp_path / ".github" / "scripts" / "run_preview_command.sh"
+        sender.parent.mkdir(parents=True)
+        sender.write_text('#!/usr/bin/env bash\nprintf "%s" "$COMMAND"\n')
+        sender.chmod(0o755)
+        step = self.step(deploy, "run_preview_command.sh")
+        assert "up" in step["run"]
+        env = {
+            **os.environ,
+            "PR": "12",
+            "IMAGE": f"{REGISTRY}:pr-12-{'a' * 40}-47723321835-1",
+            "MARK": "human 1764000000",
+            "DRIVER_FOUND": found,
+        }
+        result = subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", step["run"]],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return result.stdout
+
+    def test_should_send_an_up_command_the_document_admits_without_devices(
+        self, deploy: dict[str, Any], tmp_path: Path
+    ) -> None:
+        command = self.command(deploy, tmp_path, "")
+        assert not command.endswith(" ")
+        assert "-devices" not in command
+        assert re.fullmatch(allowed_pattern(), command), command
+
+    def test_should_send_an_up_command_the_document_admits_with_devices(
+        self, deploy: dict[str, Any], tmp_path: Path
+    ) -> None:
+        command = self.command(deploy, tmp_path, "true")
+        assert command.endswith("-1-devices")
+        assert re.fullmatch(allowed_pattern(), command), command
+
+    def test_should_admit_no_other_argument_after_up(self) -> None:
+        image = f"{REGISTRY}:pr-12-{'a' * 40}-1-1"
+        up = f"/usr/local/bin/preview up 12 {image} {image}-sample none 1"
+        assert re.fullmatch(allowed_pattern(), up)
+        assert not re.fullmatch(allowed_pattern(), up + " ")
+        assert not re.fullmatch(allowed_pattern(), f"{up} {image}-other")
+        assert not re.fullmatch(allowed_pattern(), f"{up} {image}-devices; true")
+
+
+MAIN_TF = Path(__file__).resolve().parents[3] / "deploy" / "preview" / "main.tf"
+REGISTRY = "123456789012.dkr.ecr.us-east-1.amazonaws.com/synnax-preview"
+
+
+def hcl_strings(block: str) -> list[str]:
+    """Returns the string literals of an HCL list, with their escapes undone."""
+    return [
+        re.sub(r"\\(.)", r"\1", m) for m in re.findall(r'"((?:[^"\\]|\\.)*)"', block)
+    ]
+
+
+def allowed_pattern() -> str:
+    """Returns the allowedPattern of the synnax-preview SSM document in main.tf, with
+    its locals filled in as terraform fills them."""
+    text = MAIN_TF.read_text()
+    image_block = re.search(r'image = join\("", \[(.*?)\]\)', text, re.DOTALL)
+    assert image_block is not None
+    url, tag = hcl_strings(image_block.group(1))[1:]
+    assert url == "\\."
+    image = re.escape(REGISTRY) + tag
+    notice = re.search(r'notice_time = "(.*?)"', text)
+    assert notice is not None
+    block = re.search(r'allowedPattern = join\("", \[(.*?)\]\)', text, re.DOTALL)
+    assert block is not None
+    pattern = "".join(hcl_strings(block.group(1)))
+    pattern = pattern.replace("${local.image}", image)
+    return pattern.replace("${local.notice_time}", notice.group(1))
+
+
+def tf_default(name: str) -> str:
+    """Returns the default of a string variable in main.tf."""
+    match = re.search(
+        rf'variable "{name}" {{.*?default\s*=\s*"(.*?)"', MAIN_TF.read_text(), re.DOTALL
+    )
+    assert match is not None
+    return match.group(1)
+
+
+class TestHostEnv:
+    """Tests for the host env that main.tf writes for preview.sh."""
+
+    def test_should_set_every_variable_the_script_needs(self) -> None:
+        needed = set(re.findall(r"\$\{(PREVIEW_\w+):\?\}", SCRIPT.read_text()))
+        block = re.search(
+            r"host_env = <<-EOT\n(.*?)\n\s*EOT", MAIN_TF.read_text(), re.DOTALL
+        )
+        assert block is not None
+        written = set(re.findall(r"^\s*(PREVIEW_\w+)=", block.group(1), re.MULTILINE))
+        assert "PREVIEW_DEVICES_MEMORY" in needed
+        assert needed <= written
+
+    def test_should_pass_the_devices_memory_limit(self) -> None:
+        assert (
+            "PREVIEW_DEVICES_MEMORY=${var.preview_devices_memory}"
+            in MAIN_TF.read_text()
+        )
+
+    def test_should_give_a_core_with_devices_twice_the_memory(self) -> None:
+        assert tf_default("preview_memory") == "320m"
+        assert tf_default("preview_devices_memory") == "640m"
+
+    def test_should_give_the_simulators_384_mib(self) -> None:
+        assert tf_default("sim_memory") == "384m"
+
+
+SEED = MAIN_TF.parent / "devices" / "seed.py"
+
+
+class TestSeed:
+    """Tests that the seed saves its read tasks without starting them."""
+
+    def calls(self) -> list[ast.Call]:
+        tree = ast.parse(SEED.read_text())
+        return [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+
+    def test_should_configure_each_read_task(self) -> None:
+        configured = [
+            ast.unparse(c.args[0].func)
+            for c in self.calls()
+            if ast.unparse(c.func) == "client.tasks.configure"
+            and isinstance(c.args[0], ast.Call)
+        ]
+        assert configured == [
+            "opcua.ReadTask",
+            "modbus.ReadTask",
+            "http.ReadTask",
+            "mqtt.ReadTask",
+        ]
+
+    def test_should_tell_reviewers_to_start_the_tasks(self) -> None:
+        jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"].values()
+        step = next(s for j in jobs for s in j["steps"] if s.get("id") == "hardware")
+        text = " ".join(step["run"].split())
+        assert "Each has a stopped read task" in text
+        assert "Start a task from the Console" in text
+
+    def test_should_start_no_task(self) -> None:
+        for call in self.calls():
+            func = call.func
+            assert not (isinstance(func, ast.Attribute) and func.attr == "start")
+            for kw in call.keywords:
+                assert kw.arg != "auto_start" or (
+                    isinstance(kw.value, ast.Constant) and kw.value.value is False
+                )
+
+
 class TestCap:
     """Tests for the limit on previews the host runs at once."""
 
@@ -262,7 +659,7 @@ class TestCap:
         assert result.returncode == 0, result.stderr
         assert self.evicted(host) == ["evicted 12"]
         assert not host.site(12).exists()
-        removed = [c for c in host.docker() if c.startswith("docker rm")]
+        removed = [c for c in host.docker() if c.startswith("docker rm --force")]
         assert removed == [
             "docker rm --force synnax-pr-12",
             "docker rm --force synnax-pr-14",
@@ -524,6 +921,8 @@ class TestDown:
         assert host.docker() == [
             "docker rm --force synnax-pr-12",
             "docker exec caddy caddy reload --config /etc/caddy/Caddyfile",
+            "docker ps --all --filter label=synnax.preview.sim.limits --format "
+            "{{.Names}}",
             "docker image prune --all --force",
         ]
         assert not host.site(12).exists()
@@ -640,6 +1039,160 @@ class TestNotices:
         assert host.notices() == ["12 expired"]
 
 
+# Labels the sample image as holding a Console when the file "shell" exists, gives each
+# "docker create" the id "sample-id", and makes "docker cp" copy "shell" as the Console
+# unless the file "cp_fails" exists. Other calls go to the fake Docker.
+CONSOLE_DOCKER = """#!/usr/bin/env bash
+case "$1 $2" in
+    "image inspect")
+        echo "docker $*" >> "$FAKE_DIR/calls"
+        if [[ -f "$FAKE_DIR/shell" ]]; then echo true; else echo "<no value>"; fi
+        ;;
+    "create "*)
+        echo "docker $*" >> "$FAKE_DIR/calls"
+        echo sample-id
+        ;;
+    "cp "*)
+        echo "docker $*" >> "$FAKE_DIR/calls"
+        [[ ! -f "$FAKE_DIR/cp_fails" ]] || exit 1
+        mkdir "$3"
+        cp "$FAKE_DIR/shell" "$3/index.html"
+        ;;
+    *) exec "$(dirname "$0")/docker-base" "$@" ;;
+esac
+"""
+
+
+@pytest.fixture
+def console_host(host: Host) -> Host:
+    docker = host.path / "bin" / "docker"
+    docker.rename(host.path / "bin" / "docker-base")
+    docker.write_text(CONSOLE_DOCKER)
+    docker.chmod(0o755)
+    return host
+
+
+def consoles(host: Host) -> list[str]:
+    path = host.path / "console"
+    return sorted(p.name for p in path.iterdir()) if path.exists() else []
+
+
+def serves(host: Host, pr: int, name: str) -> None:
+    """Puts Console folder name in place for the site of pull request pr."""
+    folder = host.path / "console" / name
+    folder.mkdir(parents=True)
+    (host.sites / f"pr-{pr}.console").write_text(f"{folder}\n")
+
+
+class TestConsole:
+    """Tests for serving the Console that a sample image holds."""
+
+    def up(self, host: Host) -> subprocess.CompletedProcess[str]:
+        host.ready()
+        return host.run(
+            "up", "12", "registry/synnax-preview:pr-12", "registry/sample:pr-12"
+        )
+
+    def test_should_copy_the_console_out_of_the_sample_image(
+        self, console_host: Host
+    ) -> None:
+        (console_host.path / "shell").write_text("shell")
+        result = self.up(console_host)
+        assert result.returncode == 0, result.stderr
+        folder = console_host.path / "console" / "pr-12-sample-id"
+        assert (folder / "index.html").read_text() == "shell"
+        assert (console_host.sites / "pr-12.console").read_text() == f"{folder}\n"
+        docker = console_host.docker()
+        create = docker.index("docker create registry/sample:pr-12")
+        assert docker[create + 1 : create + 3] == [
+            f"docker cp sample-id:/console {folder}",
+            "docker rm sample-id",
+        ]
+
+    def test_should_serve_the_console_and_send_the_core_its_paths(
+        self, console_host: Host
+    ) -> None:
+        (console_host.path / "shell").write_text("shell")
+        assert self.up(console_host).returncode == 0
+        site = console_host.site(12).read_text()
+        folder = console_host.path / "console" / "pr-12-sample-id"
+        assert (
+            "    @core path /api/* /console/update/*\n"
+            "    handle @core {\n"
+            "        reverse_proxy synnax-pr-12:9090 {\n"
+            "            stream_close_delay 1h\n"
+            "        }\n"
+            "    }\n"
+            "    handle {\n"
+            f"        root * {folder}\n"
+        ) in site
+        assert "        rewrite @page /index.html\n        file_server\n" in site
+        assert "frame-ancestors 'none'" in site
+        assert "forward_auth login:4180" in site
+
+    def test_should_replace_the_console_of_a_redeploy(self, console_host: Host) -> None:
+        serves(console_host, 12, "pr-12-old")
+        (console_host.path / "shell").write_text("shell")
+        assert self.up(console_host).returncode == 0
+        assert consoles(console_host) == ["pr-12-sample-id"]
+
+    def test_should_route_everything_to_the_core_without_a_console(
+        self, console_host: Host
+    ) -> None:
+        serves(console_host, 12, "pr-12-old")
+        assert self.up(console_host).returncode == 0
+        assert not (console_host.sites / "pr-12.console").exists()
+        assert consoles(console_host) == []
+        assert not [c for c in console_host.docker() if c.startswith("docker cp")]
+        site = console_host.site(12).read_text()
+        assert "handle" not in site.replace("handle_response", "")
+        assert (
+            "    reverse_proxy synnax-pr-12:9090 {\n"
+            "        stream_close_delay 1h\n"
+            "    }\n"
+            "}\n"
+        ) in site
+
+    def test_should_fail_and_keep_the_old_console_when_the_copy_fails(
+        self, console_host: Host
+    ) -> None:
+        serves(console_host, 12, "pr-12-old")
+        console_host.site(12).write_text("old site")
+        (console_host.path / "shell").write_text("shell")
+        (console_host.path / "cp_fails").touch()
+        result = self.up(console_host)
+        assert result.returncode != 0
+        assert "could not copy the Console" in result.stderr
+        assert console_host.site(12).read_text() == "old site"
+        assert consoles(console_host) == ["pr-12-old"]
+        assert "docker rm sample-id" in console_host.docker()
+
+    def test_should_keep_the_consoles_that_other_sites_serve(
+        self, console_host: Host
+    ) -> None:
+        serves(console_host, 13, "pr-13-other")
+        (console_host.path / "shell").write_text("shell")
+        assert self.up(console_host).returncode == 0
+        assert consoles(console_host) == ["pr-12-sample-id", "pr-13-other"]
+
+    def test_should_remove_the_console_with_the_preview(self, host: Host) -> None:
+        serves(host, 12, "pr-12-old")
+        assert host.run("down", "12").returncode == 0
+        assert not (host.sites / "pr-12.console").exists()
+        assert consoles(host) == []
+
+    def test_should_keep_the_console_of_a_running_preview_on_upgrade(
+        self, host: Host
+    ) -> None:
+        (host.path / "caddy_mounts").write_text(f"{host.logs}\n")
+        host.containers((12, 100))
+        serves(host, 12, "pr-12-old")
+        assert host.run("upgrade").returncode == 0
+        folder = host.path / "console" / "pr-12-old"
+        assert f"root * {folder}" in host.site(12).read_text()
+        assert consoles(host) == ["pr-12-old"]
+
+
 POST = Path(__file__).resolve().parents[1] / "post_preview_notices.sh"
 
 # Prints the notices in the file "notices" the way SSM does, with a tab before standard
@@ -654,11 +1207,17 @@ echo "Status: Success"
 """
 
 # Lists the preview comment of pull request N from the file "comment-N" as
-# "<id> <updated_at>", and fails a PATCH when the file "patch_fails" exists. Each call
-# is logged on one line.
+# "<id> <updated_at>", and fails a PATCH when the file "patch_fails" exists. The next
+# call fails with an HTTP 502 when the file "fails_once" exists. Each call is logged on
+# one line.
 FAKE_GH = """#!/usr/bin/env bash
 args=$*
 echo "gh ${args//$'\\n'/ }" >> "$FAKE_DIR/calls"
+if [[ -f "$FAKE_DIR/fails_once" ]]; then
+    rm "$FAKE_DIR/fails_once"
+    echo "gh: Server Error (HTTP 502)" >&2
+    exit 1
+fi
 if [[ $* == *PATCH* ]]; then
     [[ ! -f "$FAKE_DIR/patch_fails" ]] || exit 1
     exit 0
@@ -675,7 +1234,8 @@ class Poster:
         self.path = path
         scripts = path / "scripts"
         scripts.mkdir()
-        (scripts / POST.name).write_text(POST.read_text())
+        for script in (POST, POST.parent / "gh_api.sh"):
+            (scripts / script.name).write_text(script.read_text())
         bin_dir = path / "bin"
         bin_dir.mkdir()
         for fake, body in (
@@ -693,6 +1253,7 @@ class Poster:
             "FAKE_DIR": str(path),
             "INSTANCE": "i-1",
             "GITHUB_REPOSITORY": "synnaxlabs/synnax",
+            "GH_API_RETRY_DELAY": "0",
         }
 
     def run(self) -> subprocess.CompletedProcess[str]:
@@ -750,6 +1311,17 @@ class TestPostNotices:
         (poster.path / "patch_fails").touch()
         assert poster.run().returncode != 0
         assert poster.acks() == []
+
+    def test_should_retry_a_server_error(self, poster: Poster) -> None:
+        (poster.path / "notices").write_text(f"12 {AT} expired\n")
+        (poster.path / "comment-12").write_text("900 2026-11-22T09:00:00Z\n")
+        (poster.path / "fails_once").touch()
+        result = poster.run()
+        assert result.returncode == 0, result.stderr
+        assert len(poster.patches()) == 1
+        lists = [c for c in poster.calls() if c.startswith("gh api --paginate")]
+        assert len(lists) == 2
+        assert poster.acks() == [f"run /usr/local/bin/preview ack 12 {AT}"]
 
     def test_should_acknowledge_nothing_without_notices(self, poster: Poster) -> None:
         assert poster.run().returncode == 0

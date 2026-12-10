@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { act, fireEvent, screen, within } from "@testing-library/react";
+import { type FC, lazy } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Page } from "@/platform/page";
 import { Session } from "@/session";
@@ -133,6 +134,26 @@ describe("Page.Frame", () => {
     expect(nav.classList.contains(RAIL)).toBe(false);
   });
 
+  it("should draw a divider in the icon list only between groups", async () => {
+    const groups: Page.Group[] = [
+      { key: "first", name: "First", sections: [createSection("Alpha")] },
+      { key: "second", name: "Second", sections: [createSection("Beta")] },
+    ];
+    await renderWithConsole(
+      <Page.Frame page="settings" name="Settings" groups={groups} />,
+    );
+    width.set(600);
+    const divider = (section: string): string => {
+      const group = screen
+        .getByRole("menuitem", { name: section })
+        .closest(".console-page__nav-group");
+      if (group == null) throw new Error(`expected a group around ${section}`);
+      return getComputedStyle(group, "::before").borderTopStyle;
+    };
+    expect(divider("Alpha")).toEqual("none");
+    expect(divider("Beta")).toEqual("solid");
+  });
+
   it("should keep the names of the sections while its tab is hidden", async () => {
     const groups: Page.Group[] = [
       { key: "first", name: "First", sections: [createSection("Alpha")] },
@@ -171,6 +192,44 @@ describe("Page.Frame", () => {
     expect(screen.queryByRole("button", { name: "Collapse sidebar" })).toBeNull();
   });
 
+  it("should go back when the user clicks the back button", async () => {
+    const groups: Page.Group[] = [
+      { key: "first", name: "First", sections: [createSection("Alpha")] },
+    ];
+    const onClick = vi.fn();
+    await renderWithConsole(
+      <Page.Frame
+        page="settings"
+        name="Settings"
+        groups={groups}
+        back={{ name: "Projects", onClick }}
+      />,
+    );
+    const nav = screen.getByRole("navigation", { name: "Settings" });
+    fireEvent.click(within(nav).getByRole("button", { name: "Projects" }));
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it("should name the back button in its tooltip in a narrow pane", async () => {
+    const groups: Page.Group[] = [
+      { key: "first", name: "First", sections: [createSection("Alpha")] },
+    ];
+    await renderWithConsole(
+      <Page.Frame
+        page="settings"
+        name="Settings"
+        groups={groups}
+        back={{ name: "Projects", onClick: vi.fn() }}
+      />,
+    );
+    width.set(600);
+    fireEvent.pointerOver(screen.getByRole("button", { name: "Projects" }), {
+      pointerType: "mouse",
+    });
+    const tooltip = await screen.findByRole("tooltip");
+    expect(within(tooltip).getByText("Projects")).toBeTruthy();
+  });
+
   it("should name each icon of a narrow section list in its tooltip", async () => {
     const groups: Page.Group[] = [
       { key: "first", name: "First", sections: [createSection("Alpha")] },
@@ -184,5 +243,29 @@ describe("Page.Frame", () => {
     });
     const tooltip = await screen.findByRole("tooltip");
     expect(within(tooltip).getByText("Alpha")).toBeTruthy();
+  });
+
+  it("should show the page and its heading while the content of a section loads", async () => {
+    let resolve: (content: { default: FC }) => void = () => {};
+    const Content = lazy(
+      async () =>
+        await new Promise<{ default: FC }>((r) => {
+          resolve = r;
+        }),
+    );
+    const groups: Page.Group[] = [
+      {
+        key: "first",
+        name: "First",
+        sections: [{ ...createSection("Alpha"), Content }],
+      },
+    ];
+    await renderWithConsole(
+      <Page.Frame page="settings" name="Settings" groups={groups} />,
+    );
+    expect(screen.getByRole("heading", { name: "Alpha" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Alpha" })).toBeTruthy();
+    await act(async () => resolve({ default: () => <p>Alpha page</p> }));
+    expect(await screen.findByText("Alpha page")).toBeTruthy();
   });
 });

@@ -232,10 +232,7 @@ func bindHandleOps(
 			}
 			length := int(ser.Len())
 			startIdx := sliceBound(start, length)
-			endIdx := sliceBound(end, length)
-			if startIdx >= endIdx {
-				return 0
-			}
+			endIdx := max(sliceBound(end, length), startIdx)
 			density := int(ser.DataType.Density())
 			return s.Store(telem.Series{
 				DataType: ser.DataType,
@@ -256,9 +253,9 @@ func bindHandleOps(
 
 const indexOverflow = "index %d out of bounds for an i32 series index"
 
-// mustIndex returns index as an offset into ser, where a negative index counts from
+// MustIndex returns index as an offset into ser, where a negative index counts from
 // the end. It panics when index is outside ser, which traps the guest call.
-func mustIndex(ser telem.Series, index uint32) int {
+func MustIndex(ser telem.Series, index uint32) int {
 	i, n := int64(int32(index)), ser.Len()
 	if i < -n || i >= n {
 		panic(fmt.Sprintf("index %d out of bounds for series of size %d", i, n))
@@ -301,14 +298,14 @@ func bindBool(
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, handle, index, value uint32) uint32 {
 			if ser, ok := s.Get(handle); ok {
-				ser.SetValueAt(mustIndex(ser, index), bool(value != 0))
+				ser.SetValueAt(MustIndex(ser, index), bool(value != 0))
 			}
 			return handle
 		}).Export("set_element_bool")
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, handle, index uint32) uint32 {
 			if ser, ok := s.Get(handle); ok &&
-				ser.ValueAt[bool](mustIndex(ser, index)) {
+				ser.ValueAt[bool](MustIndex(ser, index)) {
 				return 1
 			}
 			return 0
@@ -405,14 +402,14 @@ func bindNumericType[T numeric, W wasmValue](
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, handle, index uint32, value W) uint32 {
 			if ser, ok := s.Get(handle); ok {
-				ser.SetValueAt(mustIndex(ser, index), T(value))
+				ser.SetValueAt(MustIndex(ser, index), T(value))
 			}
 			return handle
 		}).Export("set_element_" + suffix)
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, handle, index uint32) W {
 			if ser, ok := s.Get(handle); ok {
-				return W(ser.ValueAt[T](mustIndex(ser, index)))
+				return W(ser.ValueAt[T](MustIndex(ser, index)))
 			}
 			return 0
 		}).Export("index_" + suffix)

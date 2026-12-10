@@ -51,8 +51,8 @@ type Channel struct {
 	// Virtual is true if this channel does not store data in the database but can still
 	// be used for streaming purposes.
 	Virtual bool `json:"virtual" msgpack:"virtual"`
-	// BuiltIn is true for a channel that a Core service makes for its own work.
-	BuiltIn bool `json:"built_in" msgpack:"built_in"`
+	// Builtin is true for a channel that a Core service makes for its own work.
+	Builtin bool `json:"builtin" msgpack:"builtin"`
 	// Expression is an Arc expression for calculated channels. If set, the channel is
 	// automatically configured as virtual.
 	Expression string `json:"expression" msgpack:"expression"`
@@ -74,6 +74,8 @@ type Channel struct {
 	// '.'. It is filled only when a retrieve request asks for it, and only when the
 	// caller can retrieve every folder on it.
 	Path *string `json:"path,omitzero" msgpack:"path,omitempty"`
+	// Description is free text that says what the channel holds.
+	Description string `json:"description" msgpack:"description"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -82,6 +84,7 @@ func (c Channel) Validate() error {
 	v := validate.New("Channel")
 	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
 	v.NotEmptyString("name", c.Name)
+	v.MaxLength("description", c.Description, 1024)
 	for i := range c.Operations {
 		v.Exec(func() error { return validate.PathedError(c.Operations[i].Validate(), "operations", strconv.Itoa(i)) })
 	}
@@ -143,7 +146,7 @@ func (o OrderField) IsValid() bool {
 
 // Order is a sort of channels.
 type Order struct {
-	// Field is the field to sort by. Records with equal values sort by key.
+	// Field is the field to sort by. Records with equal values sort in storage order.
 	Field OrderField `json:"field" msgpack:"field"`
 	// Descending sorts from the greatest value to the least.
 	Descending bool `json:"descending" msgpack:"descending"`
@@ -163,7 +166,7 @@ type RetrieveRequest struct {
 	Where *servicechannel.Where `json:"where,omitzero" msgpack:"where,omitempty"`
 	// SearchTerm keeps the channels that match the term, closest match first.
 	SearchTerm string `json:"search_term" msgpack:"search_term"`
-	// Order sorts the channels. An absent order sorts them by key.
+	// Order sorts the channels. An absent order returns them in no set order.
 	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
 	// After starts the channels strictly past this position in their order.
 	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
@@ -175,6 +178,12 @@ type RetrieveRequest struct {
 	IncludeUses bool `json:"include_uses" msgpack:"include_uses"`
 	// IncludePath includes the path of each record.
 	IncludePath bool `json:"include_path" msgpack:"include_path"`
+	// Strict looks up each key, name, and path of the where as the Core does: a name is
+	// the channel of that name at the top level, and a missing one fails as not found.
+	// A strict where holds only key, name, and path matches, at the top level or as the
+	// branches of one or. A strict retrieve takes no search term, order, cursor, or
+	// limit.
+	Strict bool `json:"strict" msgpack:"strict"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -191,6 +200,9 @@ func (r RetrieveRequest) Validate() error {
 type RetrieveResponse struct {
 	// Channels are the channels the request selects.
 	Channels []Channel `json:"channels" msgpack:"channels"`
+	// Seq is the number of the last commit that the retrieve reads. The response holds
+	// each action batch with a seq at or below it.
+	Seq uint64 `json:"seq" msgpack:"seq"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

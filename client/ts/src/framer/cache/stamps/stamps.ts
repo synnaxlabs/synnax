@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { array, type bounds, type Series, TimeStamp } from "@synnaxlabs/x";
+import { array, type bounds, DataType, Series, TimeStamp } from "@synnaxlabs/x";
 
 const INITIAL_SIZE = 16;
 
 /**
- * The stamps of the last writes to a channel with no index, one record per write. The
- * Core stamps a write's samples 1ns apart. At capacity the oldest write is forgotten.
+ * The stamps of the writes to a channel with no index, one record per write. The Core
+ * stamps a write's samples 1ns apart. The caller forgets the writes it no longer holds.
  */
 export class Stamps {
   private starts: BigUint64Array;
@@ -22,11 +22,10 @@ export class Stamps {
   private head = 0;
   private length = 0;
 
-  constructor(private readonly capacity: number) {
-    const size = Math.min(capacity, INITIAL_SIZE);
-    this.starts = new BigUint64Array(size);
-    this.lengths = new Uint32Array(size);
-    this.stamps = new BigInt64Array(size);
+  constructor() {
+    this.starts = new BigUint64Array(INITIAL_SIZE);
+    this.lengths = new Uint32Array(INITIAL_SIZE);
+    this.stamps = new BigInt64Array(INITIAL_SIZE);
   }
 
   /**
@@ -38,10 +37,7 @@ export class Stamps {
     const { length, alignment: lower } = series;
     if (length === 0 || series.timeRange.isZero) return;
     while (this.length > 0 && this.startAt(this.length - 1) >= lower) this.length--;
-    if (this.length === this.capacity) {
-      this.head = (this.head + 1) % this.capacity;
-      this.length--;
-    } else if (this.length === this.size) this.grow();
+    if (this.length === this.size) this.grow();
     const i = this.slot(this.length);
     this.starts[i] = lower;
     this.lengths[i] = length;
@@ -49,28 +45,62 @@ export class Stamps {
     this.length++;
   }
 
+  /** Forgets the writes whose samples all come before the alignment. */
+  forget(before: bigint): void {
+    while (this.length > 0) {
+      const i = this.slot(0);
+      if (this.starts[i] + BigInt(this.lengths[i]) > before) return;
+      this.head = (this.head + 1) % this.size;
+      this.length--;
+    }
+  }
+
   /** @returns the stamp of the sample at alignment, else null. */
   at(alignment: bigint): TimeStamp | null {
+    const i = this.recordOf(alignment);
+    return i == null
+      ? null
+      : new TimeStamp(this.stamps[i] + alignment - this.starts[i]);
+  }
+
+  /** @returns the stamps of the samples at the alignments, else undefined. */
+  timeOf({ lower, upper }: Span): Series | undefined {
+    const data = new BigInt64Array(Number(upper - lower));
+    for (let at = lower; at < upper;) {
+      const i = this.recordOf(at);
+      if (i == null) return undefined;
+      const start = this.starts[i];
+      const end = start + BigInt(this.lengths[i]);
+      for (; at < upper && at < end; at++)
+        data[Number(at - lower)] = this.stamps[i] + at - start;
+    }
+    return new Series({ data, dataType: DataType.TIMESTAMP, alignment: lower });
+  }
+
+  // Returns the slot of the record that holds the sample at alignment, else null.
+  private recordOf(alignment: bigint): number | null {
     const lo = array.partitionPoint(this.length, (i) => this.startAt(i) > alignment);
     if (lo === 0) return null;
     const i = this.slot(lo - 1);
-    const offset = alignment - this.starts[i];
-    if (offset >= BigInt(this.lengths[i])) return null;
-    return new TimeStamp(this.stamps[i] + offset);
+    return alignment - this.starts[i] < BigInt(this.lengths[i]) ? i : null;
   }
 
-  // The head only moves once the ring reaches capacity, so it is 0 here.
+  // Copies the records in order into arrays twice the size, from slot 0.
   private grow(): void {
-    const size = Math.min(this.size * 2, this.capacity);
+    const size = this.size * 2;
     const starts = new BigUint64Array(size);
     const lengths = new Uint32Array(size);
     const stamps = new BigInt64Array(size);
-    starts.set(this.starts);
-    lengths.set(this.lengths);
-    stamps.set(this.stamps);
+    for (let i = 0; i < this.length; i++) {
+      const j = this.slot(i);
+      starts[i] = this.starts[j];
+      lengths[i] = this.lengths[j];
+      stamps[i] = this.stamps[j];
+    }
     this.starts = starts;
     this.lengths = lengths;
     this.stamps = stamps;
+    this.head = 0;
   }
 
   private get size(): number {
@@ -147,6 +177,30 @@ export class Index {
     const s = this.series[firstEndingAfter(this.series, spanOf, alignment)];
     const value = s?.atAlignment(alignment);
     return value == null ? null : new TimeStamp(value as bigint);
+  }
+
+  /** @returns the stamps of the index samples at the alignments, else undefined. */
+  timeOf(span: Span): Series | undefined {
+    const parts: Series[] = [];
+    let at = span.lower;
+    let i = firstEndingAfter(this.series, spanOf, at);
+    for (; at < span.upper && i < this.series.length; i++) {
+      const s = this.series[i];
+      const { lower, upper } = spanOf(s);
+      if (lower > at) return undefined;
+      const end = upper < span.upper ? upper : span.upper;
+      parts.push(s.sub(Number(at - lower), Number(end - lower)));
+      at = end;
+    }
+    if (at < span.upper) return undefined;
+    if (parts.length === 1) return parts[0];
+    const data = new BigInt64Array(Number(span.upper - span.lower));
+    let offset = 0;
+    for (const p of parts) {
+      data.set(p.data as BigInt64Array, offset);
+      offset += p.length;
+    }
+    return new Series({ data, dataType: DataType.TIMESTAMP, alignment: span.lower });
   }
 
   /** Drops every index series that overlaps none of the data spans. */

@@ -97,7 +97,7 @@ const selectAll = (): void =>
     .forEach((box) => fireEvent.click(box));
 
 // An Owner who is not the root user, so only being logged in locks their own line.
-const loginAsOwner = async (username = uniqueName("owner")) => {
+const logInAsOwner = async (username = uniqueName("owner")) => {
   const owner = await createUser("Owner", username);
   const as = createTestClientAs(username, "password123");
   await awaitGranted(as, user.resourceID(owner.key), "update");
@@ -223,7 +223,7 @@ describe("User.Members", () => {
   it("should not let anyone change the role of the root user or delete them", async () => {
     const root = (await client.users.retrieve({})).find((u) => u.rootUser);
     if (root == null) throw new Error("no root user");
-    const { as } = await loginAsOwner();
+    const { as } = await logInAsOwner();
     await renderMembers(as);
     await search(root.name);
     const line = screen.getByRole("option", { name: root.name });
@@ -236,7 +236,7 @@ describe("User.Members", () => {
 
   describe("the logged-in user", () => {
     it("should not let the user change their own role", async () => {
-      const { owner, as } = await loginAsOwner();
+      const { owner, as } = await logInAsOwner();
       await renderMembers(as);
       await search(owner.name);
       expect(await screen.findByText("You")).toBeTruthy();
@@ -245,7 +245,7 @@ describe("User.Members", () => {
     });
 
     it("should not let the user delete themselves", async () => {
-      const { owner, as } = await loginAsOwner();
+      const { owner, as } = await logInAsOwner();
       await renderMembers(as);
       await search(owner.name);
       await openContextMenu(owner.name);
@@ -255,7 +255,7 @@ describe("User.Members", () => {
 
     it("should not let the user delete a selection that includes them", async () => {
       const username = uniqueName("owner");
-      const { as } = await loginAsOwner(username);
+      const { as } = await logInAsOwner(username);
       const peer = await createUser("Operator", `${username}-peer`);
       await renderMembers(as);
       await search(username, 2);

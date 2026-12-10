@@ -12,7 +12,6 @@ package channel_test
 import (
 	"fmt"
 	"sync"
-	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -111,6 +110,27 @@ var _ = Describe("Unique names", Ordered, func() {
 		Expect(ok).To(BeTrue())
 		Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
 	})
+
+	It("Should refuse two new channels of one name in two folders before any key",
+		func(ctx SpecContext) {
+			first := virtual(UniqueChannelName())
+			Expect(create(ctx, &first)).To(Succeed())
+			name := UniqueChannelName()
+			inFolder := virtual(name)
+			inFolder.Group = &folder.Key
+			chs := []channel.Channel{inFolder, virtual(name)}
+			err := db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).CreateMany(ctx, &chs)
+			})
+			Expect(err).To(MatchError(ContainSubstring(
+				fmt.Sprintf("duplicate channel name '%s' in request", name),
+			)))
+			pathErr := MustBeOk(errors.AsType[validate.PathError](err))
+			Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
+			next := virtual(UniqueChannelName())
+			Expect(create(ctx, &next)).To(Succeed())
+			Expect(next.LocalKey).To(Equal(first.LocalKey + 1))
+		})
 
 	It("Should use no channel key on a create into a taken name", func(
 		ctx SpecContext,
@@ -296,24 +316,4 @@ var _ = Describe("Name normalization", func() {
 			channel.Where{Not: new(byName(filter.String{Eq: new(composed)}))},
 		),
 	)
-
-	Describe("NormalizeNames", func() {
-		It("Should return each name in NFC and leave the names it takes as they are",
-			func() {
-				names := []string{"pt", decomposed}
-				Expect(channel.NormalizeNames(names)).
-					To(Equal([]string{"pt", composed}))
-				Expect(names).To(Equal([]string{"pt", decomposed}))
-			})
-
-		It("Should return the names it takes, with no allocation, when each is in NFC",
-			func() {
-				names := []string{"pt", composed}
-				var out []string
-				Expect(testing.AllocsPerRun(10, func() {
-					out = channel.NormalizeNames(names)
-				})).To(BeZero())
-				Expect(&out[0]).To(BeIdenticalTo(&names[0]))
-			})
-	})
 })

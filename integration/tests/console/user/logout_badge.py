@@ -7,44 +7,16 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+
 """Test logging out via user badge dropdown."""
 
-from console.case import ConsoleCase
-from x import random_name
+from tests.console.user.login_logout import UserLoginLogout
 
 
-class UserLogoutBadge(ConsoleCase):
+class UserLogoutBadge(UserLoginLogout):
     """Test logging out via the user badge dropdown menu."""
 
-    def run(self) -> None:
-        # Create a new user
-        username = f"testuser_{random_name()}"
-        password = "testpassword123"
-        name = "BadgeTest User"
-        role_name = "Operator"
+    user_name = "BadgeTest User"
 
-        self.log(f"Registering user: {username}")
-
-        self.console.access.register_user(
-            username=username,
-            password=password,
-            name=name,
-            role_name=role_name,
-        )
-
-        self.log("User registered, now logging out via badge...")
-
-        # Log out via user badge
-        self.console.access.logout_via_badge()
-        self.log("Logged out via badge successfully")
-
-        # Log back in as the new user
-        self.log(f"Logging in as {username}...")
-        self.console.access.login(username=username, password=password)
-
-        # Verify we're logged in by checking for the name in the user badge
-        user_badge = self.page.get_by_text(name, exact=True)
-        user_badge.wait_for(state="visible", timeout=10000)
-        self.log(f"Logged in successfully - user badge shows: {name}")
-
-        self.log("Logout via badge test passed")
+    def log_out(self) -> None:
+        self.console.access.log_out_via_badge()

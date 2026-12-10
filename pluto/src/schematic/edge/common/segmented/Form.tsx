@@ -17,7 +17,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep, type xy } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/css";
 import type { Variant } from "@/schematic/edge/registry";
@@ -71,24 +71,33 @@ export interface RouteSectionProps {
   manual?: boolean;
   /** Called when the person resets the path so that the router draws it. */
   onReset: () => void;
+  /** Shown in the header before the reset button. */
+  note?: ReactNode;
 }
 
 /** Tells whether the router draws the path of one or more lines, and resets it. */
-export const RouteSection = ({ manual, onReset }: RouteSectionProps): ReactElement => (
+export const RouteSection = ({
+  manual,
+  onReset,
+  note,
+}: RouteSectionProps): ReactElement => (
   <Base.Section
     title="Route"
     actions={
-      manual !== false && (
-        <Button.Button
-          variant="text"
-          size="small"
-          onClick={onReset}
-          tooltip="Let the router draw the path"
-        >
-          <Icon.Reset />
-          Reset
-        </Button.Button>
-      )
+      <>
+        {note}
+        {manual !== false && (
+          <Button.Button
+            variant="text"
+            size="small"
+            onClick={onReset}
+            tooltip="Let the router draw the path"
+          >
+            <Icon.Reset />
+            Reset
+          </Button.Button>
+        )}
+      </>
     }
   >
     <Input.Item label="Path" padHelpText={false}>

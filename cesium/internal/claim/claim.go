@@ -28,27 +28,60 @@ import (
 // another writer holds.
 var ErrHeld = errors.New("held by another writer")
 
-// held returns the refusal of an open or a hold that reaches tr, which another writer
-// holds.
-func held(tr telem.TimeRange) error {
-	return errors.Wrapf(ErrHeld, "time range %v", tr)
+// HeldError refuses an open, a hold, or a resize that reaches a region or a hold. It
+// matches ErrHeld, and a refused resize also matches validate.ErrValidation.
+type HeldError struct {
+	// TimeRange is the time range of the region or the hold.
+	TimeRange telem.TimeRange
+	// Holders holds the Config.Holder of each claim of the region, in no set order. It
+	// is empty for a hold.
+	Holders []any
+	// Reached is the part of the refused time range that TimeRange holds.
+	Reached telem.TimeRange
+	resize  bool
 }
 
-// resizeError is the refusal of a resize that reaches timeRange, which another writer
-// holds. It matches both ErrHeld and validate.ErrValidation.
-type resizeError struct{ timeRange telem.TimeRange }
-
-func (e resizeError) Error() string {
-	return fmt.Sprintf(
-		"time range %v: %v: %v",
-		e.timeRange,
-		ErrHeld,
-		validate.ErrValidation,
-	)
+// NewHeldError returns the refusal of refused, which a claim of timeRange with holders
+// reaches. The refusal of a resize also matches validate.ErrValidation.
+func NewHeldError(
+	timeRange, refused telem.TimeRange,
+	holders []any,
+	resize bool,
+) HeldError {
+	return HeldError{
+		TimeRange: timeRange,
+		Holders:   holders,
+		Reached:   refused.Intersection(timeRange),
+		resize:    resize,
+	}
 }
 
-func (e resizeError) Unwrap() []error {
-	return []error{ErrHeld, validate.ErrValidation}
+// heldBy returns the refusal of tr, which r holds.
+func heldBy[R any](r *region[R], tr telem.TimeRange, resize bool) HeldError {
+	holders := make([]any, 0, len(r.claims))
+	for c := range r.claims {
+		holders = append(holders, c.holder)
+	}
+	return NewHeldError(r.timeRange, tr, holders, resize)
+}
+
+func (e HeldError) Error() string {
+	if e.resize {
+		return fmt.Sprintf(
+			"time range %v: %v: %v",
+			e.Reached,
+			ErrHeld,
+			validate.ErrValidation,
+		)
+	}
+	return fmt.Sprintf("time range %v: %v", e.Reached, ErrHeld)
+}
+
+func (e HeldError) Unwrap() []error {
+	if e.resize {
+		return []error{ErrHeld, validate.ErrValidation}
+	}
+	return []error{ErrHeld}
 }
 
 // Config is the configuration of an open claim.
@@ -62,6 +95,11 @@ type Config[R any] struct {
 	//
 	// [REQUIRED]
 	TimeRange telem.TimeRange
+	// Holder names the holder of the claim in a HeldError. The Set stores it and copies
+	// it into HeldError, and never reads, compares, or orders by it.
+	//
+	// [OPTIONAL]
+	Holder any
 	// Bounded makes the claim cover only its time range, which grows only through
 	// Reach. An open that is not bounded passes over a bounded claim.
 	//
@@ -78,7 +116,10 @@ type Set[R any] struct {
 }
 
 // Claim is the share of one writer in a region of a Set.
-type Claim[R any] struct{ region *region[R] }
+type Claim[R any] struct {
+	region *region[R]
+	holder any
+}
 
 type region[R any] struct {
 	resource R
@@ -144,14 +185,14 @@ func (s *Set[R]) joinOrCreate(cfg Config[R]) (
 			return nil, nil, r.opening, nil
 		}
 		if cfg.Bounded || joined != nil {
-			return nil, nil, nil, held(cfg.TimeRange.Intersection(r.timeRange))
+			return nil, nil, nil, heldBy(r, cfg.TimeRange, false)
 		}
 		joined = r
 	}
 	if joined == nil {
 		return nil, s.insertOpening(cfg), nil, nil
 	}
-	return joined.add(cfg.TimeRange), nil, nil, nil
+	return joined.add(cfg), nil, nil, nil
 }
 
 // finishOpening opens the resource of r and its first claim. It removes r when the
@@ -166,7 +207,7 @@ func (s *Set[R]) finishOpening(r *region[R], cfg Config[R]) (c *Claim[R], err er
 		defer s.mu.Unlock()
 		if opened {
 			r.resource = res
-			c = r.add(cfg.TimeRange)
+			c = r.add(cfg)
 		} else {
 			s.remove(r)
 		}
@@ -199,10 +240,10 @@ func (r *region[R]) wake() {
 	r.opening = nil
 }
 
-// add adds a claim on tr to r. The caller must hold r.set.mu.
-func (r *region[R]) add(tr telem.TimeRange) *Claim[R] {
-	c := &Claim[R]{region: r}
-	r.timeRange = r.timeRange.Union(tr)
+// add adds a claim of cfg to r. The caller must hold r.set.mu.
+func (r *region[R]) add(cfg Config[R]) *Claim[R] {
+	c := &Claim[R]{region: r, holder: cfg.Holder}
+	r.timeRange = r.timeRange.Union(cfg.TimeRange)
 	r.claims.Add(c)
 	return c
 }
@@ -237,7 +278,7 @@ func (s *Set[R]) hold(
 		if r.opening != nil {
 			return nil, r.opening, nil
 		}
-		return nil, nil, held(tr.Intersection(r.timeRange))
+		return nil, nil, heldBy(r, tr, false)
 	}
 	h := &hold{timeRange: tr, released: make(chan struct{})}
 	s.holds = append(s.holds, h)
@@ -345,14 +386,14 @@ func (c *Claim[R]) Reach(end telem.TimeStamp) error {
 // resize sets the time range of r to grown. The caller must hold s.mu.
 func (s *Set[R]) resize(r *region[R], grown telem.TimeRange) error {
 	if h := s.holdAt(grown); h != nil {
-		return resizeError{timeRange: grown.Intersection(h.timeRange)}
+		return NewHeldError(h.timeRange, grown, nil, true)
 	}
 	for _, o := range s.regions {
 		if o == r || (o.bounded && !r.bounded) {
 			continue
 		}
 		if o.timeRange.OverlapsWith(grown) {
-			return resizeError{timeRange: grown.Intersection(o.timeRange)}
+			return heldBy(o, grown, true)
 		}
 	}
 	r.timeRange = grown

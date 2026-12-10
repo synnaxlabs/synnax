@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 )
 
-// Reader is used to retrieve key-value pairs.
+// Reader retrieves key-value pairs.
 type Reader struct {
 	snap  gorp.Snapshot
 	table *gorp.Table[string, Pair]

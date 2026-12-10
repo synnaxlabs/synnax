@@ -18,7 +18,7 @@ import (
 var _ = Describe("Lookup holders across sizes", func() {
 	var l *index.Lookup[*scope, int, string]
 	BeforeEach(func() {
-		l = index.NewLookup[*scope, int, string]()
+		l = index.NewLookup[*scope, int, string](index.DefaultRetained)
 		_, finish := l.Populate()
 		finish(nil)
 	})

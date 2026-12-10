@@ -48,8 +48,6 @@ class ChannelClient(ResourceClient):
         super().__init__(layout)
         self.client = client
 
-    # ── Private Helpers ──────────────────────────────────────────────────
-
     def _ctx_menu_action(self, name: str, action: str) -> Locator:
         """Show channels, find item, perform context menu action, return item."""
         self.show_channels()
@@ -90,6 +88,35 @@ class ChannelClient(ResourceClient):
         modal = self.layout.locator(self.layout.MODAL_SELECTOR)
         modal.get_by_role("button", name=kind, exact=True).click()
 
+    def _fill_form(
+        self,
+        name: str,
+        data_type: sy.telem.CrudeDataType | None,
+        is_index: bool,
+        index: str,
+        virtual: bool,
+    ) -> None:
+        """Fills the fields of the open create modal for one channel."""
+        self.layout.locator("input[placeholder='Channel name']").fill(name)
+        if is_index:
+            self._select_kind("Index")
+            return
+        if virtual:
+            self._select_kind("Virtual")
+        elif not index:
+            raise ValueError(f"Index must be provided for non-index channel: {name}")
+        if data_type is None:
+            raise ValueError(
+                f"Data type must be provided for non-index channel: {name}"
+            )
+        self.layout.click_btn("Data type")
+        self.layout.select_from_dropdown(
+            str(sy.DataType(data_type)), placeholder="Search Data Types", exact=True
+        )
+        if not virtual:
+            self.layout.get_by_text("Select channel", exact=True).click()
+            self.layout.select_from_dropdown(index, placeholder="Search Channels")
+
     def create(
         self,
         *,
@@ -109,24 +136,7 @@ class ChannelClient(ResourceClient):
         :returns: True if the channel was created successfully.
         """
         self.open_create_modal()
-        self.layout.locator("input[placeholder='Channel name']").fill(name)
-        if is_index:
-            self._select_kind("Index")
-        else:
-            if virtual:
-                self._select_kind("Virtual")
-            elif not index:
-                raise ValueError("Index must be provided if is_index is False")
-            if data_type is None:
-                raise ValueError("Data type must be provided if is_index is False")
-            data_type_str = str(sy.DataType(data_type))
-            self.layout.click_btn("Data type")
-            self.layout.select_from_dropdown(
-                data_type_str, placeholder="Search Data Types", exact=True
-            )
-            if not virtual:
-                self.layout.get_by_text("Select channel", exact=True).click()
-                self.layout.select_from_dropdown(index, placeholder="Search Channels")
+        self._fill_form(name, data_type, is_index, index, virtual)
 
         self.layout.click_role("button", "Create", exact=True)
         self.layout.wait_for_selector_hidden(self.layout.MODAL_SELECTOR)
@@ -166,31 +176,7 @@ class ChannelClient(ResourceClient):
                         "Modal closed between channel creations despite 'Create more'"
                     )
 
-            self.layout.locator("input[placeholder='Channel name']").fill(name)
-
-            if is_index:
-                self._select_kind("Index")
-            else:
-                if virtual:
-                    self._select_kind("Virtual")
-                elif not index:
-                    raise ValueError(
-                        f"Index must be provided for non-index channel: {name}"
-                    )
-                if data_type is None:
-                    raise ValueError(
-                        f"Data type must be provided for non-index channel: {name}"
-                    )
-                data_type_str = str(sy.DataType(data_type))
-                self.layout.click_btn("Data type")
-                self.layout.select_from_dropdown(
-                    data_type_str, placeholder="Search Data Types", exact=True
-                )
-                if not virtual:
-                    self.layout.get_by_text("Select channel", exact=True).click()
-                    self.layout.select_from_dropdown(
-                        index, placeholder="Search Channels"
-                    )
+            self._fill_form(name, data_type, is_index, index, virtual)
 
             is_last = i == len(channels) - 1
             if not is_last:
@@ -354,8 +340,7 @@ class ChannelClient(ResourceClient):
         else:
             self.show_channels()
         group = self.tree.get_group(name)
-        if not self.tree.is_expanded(group):
-            self.tree.expand(group)
+        self.tree.expand(group)
         self.tree.delete_group(group)
 
     def move_to_group(
@@ -388,8 +373,7 @@ class ChannelClient(ResourceClient):
         """
         self.show_channels()
         group = self.tree.get_group(name)
-        if not self.tree.is_expanded(group):
-            self.tree.expand(group)
+        self.tree.expand(group)
 
     def group_exists(self, name: str, *, parent_group: str | None = None) -> bool:
         """Check if a group exists in the channel tree.
@@ -447,12 +431,12 @@ class ChannelClient(ResourceClient):
         :param timeout: Maximum time to wait.
         :returns: True if all channels exist, False if timeout reached.
         """
-        normalized_names = sy.channel.normalize_params(names)
+        name_list = [names] if isinstance(names, str) else list(names)
         timeout_ms = int(sy.TimeSpan.from_seconds(timeout) / sy.TimeSpan.MILLISECOND)
 
         self.show_channels()
         try:
-            for name in normalized_names.channels:
+            for name in name_list:
                 self.tree.wait_for_name(self.ITEM_PREFIX, str(name), timeout=timeout_ms)
             return True
         except PlaywrightTimeoutError:
@@ -473,13 +457,11 @@ class ChannelClient(ResourceClient):
         :returns: True if successful, False otherwise.
         """
         try:
-            normalized_names = sy.channel.normalize_params(names)
-            normalized_new_names = sy.channel.normalize_params(new_names)
-            if len(normalized_names.channels) != len(normalized_new_names.channels):
+            old_list = [names] if isinstance(names, str) else list(names)
+            new_list = [new_names] if isinstance(new_names, str) else list(new_names)
+            if len(old_list) != len(new_list):
                 return False
-            for old_name, new_name in zip(
-                normalized_names.channels, normalized_new_names.channels, strict=True
-            ):
+            for old_name, new_name in zip(old_list, new_list, strict=True):
                 self._rename_single_channel(
                     old_name=str(old_name), new_name=str(new_name)
                 )
@@ -498,8 +480,7 @@ class ChannelClient(ResourceClient):
 
     def delete(self, names: str | list[str] | tuple[str]) -> None:
         """Deletes one or more channels via console UI."""
-        normalized_names = sy.channel.normalize_params(names)
-        for name in normalized_names.channels:
+        for name in [names] if isinstance(names, str) else list(names):
             self._delete_single_channel(str(name))
 
     def _delete_single_channel(self, name: str) -> None:

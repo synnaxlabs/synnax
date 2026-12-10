@@ -77,6 +77,23 @@ func (m *Manager) add(path, spec, ident string) {
 	m.bind(ident, path)
 }
 
+// RemoveImport drops name from the names imported from path. It is a no-op when path
+// does not import name.
+func (m *Manager) RemoveImport(path, name string) {
+	if s, ok := m.specs[path]; ok {
+		s.Remove(name)
+		if len(s) == 0 {
+			delete(m.specs, path)
+		}
+	}
+	if s, ok := m.bound[name]; ok {
+		s.Remove(path)
+		if len(s) == 0 {
+			delete(m.bound, name)
+		}
+	}
+}
+
 // AddNamespaceImport records that the whole module at path is imported as ident.
 func (m *Manager) AddNamespaceImport(path, ident string) {
 	m.namespaces[path] = ident

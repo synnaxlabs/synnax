@@ -13,51 +13,34 @@ import { Text } from "@synnaxlabs/lyra/text";
 import type { Flux } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 
-import type { ContextMenuProps } from "@/platform/tree/types";
+import type { Resource } from "@/platform/tree/types";
 
 export interface CreateUseRenameParams<K extends record.Key> {
   useUpdate: Flux.UseUpdate<record.KeyedNamed<K>>;
   resourceID: (key: K) => resource.ID;
   convertKey: (key: string) => K;
-  beforeUpdate?: (
-    query: Flux.BeforeUpdateParams<record.KeyedNamed<K>> &
-      ContextMenuProps & { oldName: string },
-  ) => Promise<record.KeyedNamed<K> | boolean>;
 }
 
+/**
+ * Returns a hook that renames a resource in place: the tree item's name turns editable,
+ * and the committed name goes to the Core.
+ */
 export const createUseRename = <K extends record.Key>({
   useUpdate,
   resourceID,
   convertKey,
-  beforeUpdate,
-}: CreateUseRenameParams<K>): ((props: ContextMenuProps) => () => void) => {
-  const useRename = (props: ContextMenuProps) => {
-    const {
-      selection: {
-        ids: [firstID],
-      },
-      state: { getResource },
-    } = props;
+}: CreateUseRenameParams<K>): (() => (resource: Resource) => void) => {
+  const useRename = () => {
     const { update } = useUpdate({
-      beforeUpdate: async (query: Flux.BeforeUpdateParams<record.KeyedNamed<K>>) => {
-        const { data } = query;
-        const { key, name: oldName } = data;
+      beforeUpdate: async ({ data }: Flux.BeforeUpdateParams<record.KeyedNamed<K>>) => {
         const [name, renamed] = await Text.asyncEdit(
-          List.itemNameID(resource.idToString(resourceID(key))),
+          List.itemNameID(resource.idToString(resourceID(data.key))),
         );
         if (!renamed) return false;
-        if (beforeUpdate != null)
-          return await beforeUpdate({
-            ...query,
-            ...props,
-            oldName,
-            data: { ...data, name },
-          });
-        return { ...data, name: name ?? "" };
+        return { ...data, name };
       },
     });
-    return () =>
-      update({ key: convertKey(firstID.key), name: getResource(firstID).name });
+    return ({ id, name }: Resource) => update({ key: convertKey(id.key), name });
   };
   return useRename;
 };

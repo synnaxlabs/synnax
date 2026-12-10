@@ -105,6 +105,19 @@ bool is_nan(const telem::SampleValue &v) {
     return n.has_value() && std::isnan(n->to_float64());
 }
 
+/// @brief reports whether a and b are numbers of equal value, in any number types.
+bool same_number(const telem::SampleValue &a, const telem::SampleValue &b) {
+    const auto x = to_number(a);
+    const auto y = to_number(b);
+    if (!x.has_value() || !y.has_value()) return false;
+    if (const auto i = x->to_int64(), j = y->to_int64(); i.has_value() && j.has_value())
+        return *i == *j;
+    if (const auto i = x->to_uint64(), j = y->to_uint64();
+        i.has_value() && j.has_value())
+        return *i == *j;
+    return x->to_float64() == y->to_float64();
+}
+
 /// @brief marks an open array on the stack that compact keeps.
 constexpr std::size_t ARRAY = static_cast<std::size_t>(-1);
 
@@ -289,7 +302,7 @@ errors::Error
 Decoder::append_timestamp(const std::string_view raw, telem::Series &dst) {
     const auto format = this->time_format;
     const auto kind = kind_of(raw);
-    std::pair<telem::TimeStamp, errors::Error> parsed;
+    std::pair<telem::Timestamp, errors::Error> parsed;
     if (format == details::TimeFormat::ISO8601) {
         if (kind != '"')
             return invalid("expected an ISO 8601 string, got " + kind_name(raw));
@@ -378,7 +391,10 @@ std::pair<Encoder, errors::Error> Encoder::create(Field field) {
 
 const std::string *Encoder::label(const telem::SampleValue &v) const {
     for (const auto &l: this->labels)
-        if (l.sample == v || (is_nan(l.sample) && is_nan(v))) return &l.text;
+        if (l.sample == v ||
+            (l.sample.index() != v.index() && same_number(l.sample, v)) ||
+            (is_nan(l.sample) && is_nan(v)))
+            return &l.text;
     return nullptr;
 }
 
@@ -388,7 +404,7 @@ Encoder::append(const telem::Series &s, const std::size_t i, std::string &out) c
     const auto index = static_cast<int>(i);
     if (dt == telem::TIMESTAMP_T) {
         details::append_timestamp(
-            s.at<telem::TimeStamp>(index),
+            s.at<telem::Timestamp>(index),
             this->time_format,
             out
         );

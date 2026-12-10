@@ -146,6 +146,8 @@ type Service struct {
 		groups map[int]*group
 		// pending counts the requests for each channel whose add waits on a retry.
 		pending map[channel.Key]int
+		// rejected counts the requests for each channel that the graph did not add.
+		rejected map[channel.Key]int
 		// retries compiles a changed calculation again after the channels it reads
 		// changed during each compile.
 		retries *debounce.Keyed[channel.Key]
@@ -197,6 +199,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	s.state.graph = g
 	s.state.groups = make(map[int]*group)
 	s.state.pending = make(map[channel.Key]int)
+	s.state.rejected = make(map[channel.Key]int)
 	s.disconnectFromChannelChanges = cfg.ChannelGraph.Observe().OnChange(s.handleChange)
 
 	if err := cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -316,7 +319,8 @@ func (s *Service) update(ctx context.Context, ch channel.Channel) {
 }
 
 // request adds a request for ch to the graph. When the channels that ch reads changed
-// during each compile, request holds the request as pending and schedules a retry.
+// during each compile, request holds the request as pending and schedules a retry. It
+// counts a request that the graph rejects, so that its removal keeps the other ones.
 func (s *Service) request(ctx context.Context, ch channel.Channel) {
 	err := s.state.graph.Add(ctx, ch)
 	if errors.Is(err, channel.ErrLookupsChanged) {
@@ -324,9 +328,25 @@ func (s *Service) request(ctx context.Context, ch channel.Channel) {
 		s.state.retries.Trigger(ch.Key())
 		return
 	}
-	if err != nil && ctx.Err() == nil {
+	if err == nil {
+		return
+	}
+	s.state.rejected[ch.Key()]++
+	if ctx.Err() == nil {
 		s.rejectDefinition(ctx, ch, "Failed to request calculation", err)
 	}
+}
+
+// releaseUnheld removes one request for the channel with key from counts, and
+// returns false when counts holds none.
+func releaseUnheld(counts map[channel.Key]int, key channel.Key) bool {
+	if counts[key] == 0 {
+		return false
+	}
+	if counts[key]--; counts[key] == 0 {
+		delete(counts, key)
+	}
+	return true
 }
 
 // start clears the status of each calculation not in running and starts the groups of
@@ -619,10 +639,7 @@ func (s *Service) applyRequests(
 ) error {
 	running := s.state.graph.CalculatedKeys()
 	for _, k := range removed {
-		if s.state.pending[k] > 0 {
-			if s.state.pending[k]--; s.state.pending[k] == 0 {
-				delete(s.state.pending, k)
-			}
+		if releaseUnheld(s.state.pending, k) || releaseUnheld(s.state.rejected, k) {
 			continue
 		}
 		if _, err := s.state.graph.Remove(k); err != nil {

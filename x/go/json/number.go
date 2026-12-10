@@ -62,7 +62,10 @@ func parseNumber(text []byte) (number, error) {
 		case !d.negative:
 			return number{kind: uintNumber, u: d.magnitude}, nil
 		case d.magnitude <= 1<<63:
-			return number{kind: intNumber, i: int64(-d.magnitude)}, nil
+			return number{
+				kind: intNumber,
+				i:    xmath.Reinterpret[int64](-d.magnitude),
+			}, nil
 		}
 	}
 	f, exact := t.float()
@@ -158,7 +161,7 @@ func parseHex(text, digits []byte, negative bool) (number, error) {
 		case !negative:
 			return number{kind: uintNumber, u: u}, nil
 		case u <= 1<<63:
-			return number{kind: intNumber, i: int64(-u)}, nil
+			return number{kind: intNumber, i: xmath.Reinterpret[int64](-u)}, nil
 		}
 	}
 	// strconv requires the binary exponent that strtod makes optional.
@@ -449,8 +452,9 @@ func (n number) float() float64 {
 		return float64(n.u)
 	case floatNumber:
 		return n.f
+	default:
+		panic(fmt.Sprintf("json: invalid number kind %d", n.kind))
 	}
-	panic(fmt.Sprintf("json: invalid number kind %d", n.kind))
 }
 
 // appendText appends n as text: NaN, Infinity, or -Infinity when it is not finite.
@@ -461,8 +465,10 @@ func (n number) appendText(dst []byte) []byte {
 	case uintNumber:
 		return strconv.AppendUint(dst, n.u, 10)
 	case floatNumber:
+		return xstrconv.AppendFloat(dst, n.f, 64)
+	default:
+		panic(fmt.Sprintf("json: invalid number kind %d", n.kind))
 	}
-	return xstrconv.AppendFloat(dst, n.f, 64)
 }
 
 func (n number) String() string {
@@ -477,16 +483,17 @@ func (n number) String() string {
 func (n number) bits() uint64 {
 	switch n.kind {
 	case intNumber:
-		return uint64(n.i)
+		return xmath.Reinterpret[uint64](n.i)
 	case uintNumber:
 		return n.u
 	case floatNumber:
 		if n.f < 0 {
-			return uint64(int64(n.f))
+			return xmath.Reinterpret[uint64](int64(n.f))
 		}
 		return uint64(n.f)
+	default:
+		panic(fmt.Sprintf("json: invalid number kind %d", n.kind))
 	}
-	panic(fmt.Sprintf("json: invalid number kind %d", n.kind))
 }
 
 // integerBounds returns the range of the integer data type dt. ok is false when dt is
@@ -551,8 +558,9 @@ func (n number) within(lo int64, hi uint64) bool {
 	case floatNumber:
 		// float64(hi)+1 rounds to the first value past hi for every integer type.
 		return !n.outOfRange && n.f >= float64(lo) && n.f < float64(hi)+1
+	default:
+		panic(fmt.Sprintf("json: invalid number kind %d", n.kind))
 	}
-	panic(fmt.Sprintf("json: invalid number kind %d", n.kind))
 }
 
 // int64Times returns n times factor, which is positive, truncated toward zero. ok is
@@ -579,8 +587,9 @@ func (n number) int64Times(factor int64) (product int64, ok bool) {
 			return 0, false
 		}
 		return int64(f), true
+	default:
+		panic(fmt.Sprintf("json: invalid number kind %d", n.kind))
 	}
-	panic(fmt.Sprintf("json: invalid number kind %d", n.kind))
 }
 
 // appendNumber appends n as a sample of dt, which must be numeric or boolean. Check
@@ -603,8 +612,10 @@ func appendNumber(dst []byte, dt telem.DataType, n number) []byte {
 		return order.AppendUint64(dst, n.bits())[:end]
 	case telem.TimestampT, telem.UUIDT, telem.StringT, telem.BytesT,
 		telem.JSONT:
+		fallthrough
+	default:
+		panic(fmt.Sprintf("json: %q does not hold numbers", dt))
 	}
-	panic(fmt.Sprintf("json: %q does not hold numbers", dt))
 }
 
 // sampleNumber reads sample, a sample of the numeric or boolean data type dt.
@@ -617,13 +628,22 @@ func sampleNumber(dt telem.DataType, sample []byte) number {
 		f := float64(math.Float32frombits(order.Uint32(sample)))
 		return number{kind: floatNumber, f: f}
 	case telem.Int64T:
-		return number{kind: intNumber, i: int64(order.Uint64(sample))}
+		return number{
+			kind: intNumber,
+			i:    xmath.Reinterpret[int64](order.Uint64(sample)),
+		}
 	case telem.Int32T:
-		return number{kind: intNumber, i: int64(int32(order.Uint32(sample)))}
+		return number{
+			kind: intNumber,
+			i:    int64(xmath.Reinterpret[int32](order.Uint32(sample))),
+		}
 	case telem.Int16T:
-		return number{kind: intNumber, i: int64(int16(order.Uint16(sample)))}
+		return number{
+			kind: intNumber,
+			i:    int64(xmath.Reinterpret[int16](order.Uint16(sample))),
+		}
 	case telem.Int8T:
-		return number{kind: intNumber, i: int64(int8(sample[0]))}
+		return number{kind: intNumber, i: int64(xmath.Reinterpret[int8](sample[0]))}
 	case telem.Uint64T:
 		return number{kind: uintNumber, u: order.Uint64(sample)}
 	case telem.Uint32T:
@@ -640,8 +660,10 @@ func sampleNumber(dt telem.DataType, sample []byte) number {
 		return n
 	case telem.TimestampT, telem.UUIDT, telem.StringT, telem.BytesT,
 		telem.JSONT:
+		fallthrough
+	default:
+		panic(fmt.Sprintf("json: %q does not hold numbers", dt))
 	}
-	panic(fmt.Sprintf("json: %q does not hold numbers", dt))
 }
 
 // AppendFloat appends v to dst as a JSON number in the shortest form that round trips.

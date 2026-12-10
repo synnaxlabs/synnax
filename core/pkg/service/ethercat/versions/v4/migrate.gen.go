@@ -26,10 +26,16 @@ func autoMigrateReadConfig(ctx context.Context, old v3.ReadConfig) (ReadConfig, 
 	if err != nil {
 		return ReadConfig{}, err
 	}
+	startupParameters, err := lo.MapErr(old.StartupParameters, func(v v3.SlaveStartupParameters, _ int) (SlaveStartupParameters, error) {
+		return MigrateSlaveStartupParameters(ctx, v)
+	})
+	if err != nil {
+		return ReadConfig{}, err
+	}
 	return ReadConfig{
 		ReadConfig:        old.ReadConfig,
 		Channels:          channels,
-		StartupParameters: old.StartupParameters,
+		StartupParameters: startupParameters,
 	}, nil
 }
 
@@ -48,21 +54,29 @@ func autoMigrateWriteConfig(ctx context.Context, old v3.WriteConfig) (WriteConfi
 	}, nil
 }
 
-func autoMigrateReadChannel(_ context.Context, old v3.ReadChannel) (ReadChannel, error) {
+func autoMigrateReadChannel(ctx context.Context, old v3.ReadChannel) (ReadChannel, error) {
 	switch variant := old.Variant.(type) {
 	case nil:
 		return ReadChannel{}, nil
 	case v3.EntryReadChannel:
+		baseReadChannel, err := MigrateBaseReadChannel(ctx, variant.BaseReadChannel)
+		if err != nil {
+			return ReadChannel{}, err
+		}
 		return ReadChannel{Variant: EntryReadChannel{
-			BaseReadChannel: variant.BaseReadChannel,
+			BaseReadChannel: baseReadChannel,
 			Index:           variant.Index,
 			SubIndex:        variant.SubIndex,
 			Calibrated:      variant.Calibrated,
 			Scale:           variant.Scale,
 		}}, nil
 	case v3.UnresolvedReadChannel:
+		baseReadChannel, err := MigrateBaseReadChannel(ctx, variant.BaseReadChannel)
+		if err != nil {
+			return ReadChannel{}, err
+		}
 		return ReadChannel{Variant: UnresolvedReadChannel{
-			BaseReadChannel: variant.BaseReadChannel,
+			BaseReadChannel: baseReadChannel,
 			PDO:             variant.PDO,
 		}}, nil
 	default:
@@ -70,23 +84,64 @@ func autoMigrateReadChannel(_ context.Context, old v3.ReadChannel) (ReadChannel,
 	}
 }
 
-func autoMigrateWriteChannel(_ context.Context, old v3.WriteChannel) (WriteChannel, error) {
+func autoMigrateSlaveStartupParameters(ctx context.Context, old v3.SlaveStartupParameters) (SlaveStartupParameters, error) {
+	device := migrateSlaveStartupParametersDevice(ctx, old.Device)
+	return SlaveStartupParameters{
+		Device:     device,
+		Parameters: old.Parameters,
+	}, nil
+}
+
+func autoMigrateWriteChannel(ctx context.Context, old v3.WriteChannel) (WriteChannel, error) {
 	switch variant := old.Variant.(type) {
 	case nil:
 		return WriteChannel{}, nil
 	case v3.EntryWriteChannel:
+		baseWriteChannel, err := MigrateBaseWriteChannel(ctx, variant.BaseWriteChannel)
+		if err != nil {
+			return WriteChannel{}, err
+		}
 		return WriteChannel{Variant: EntryWriteChannel{
-			BaseWriteChannel: variant.BaseWriteChannel,
+			BaseWriteChannel: baseWriteChannel,
 			Index:            variant.Index,
 			SubIndex:         variant.SubIndex,
 			StopValue:        variant.StopValue,
 		}}, nil
 	case v3.UnresolvedWriteChannel:
+		baseWriteChannel, err := MigrateBaseWriteChannel(ctx, variant.BaseWriteChannel)
+		if err != nil {
+			return WriteChannel{}, err
+		}
 		return WriteChannel{Variant: UnresolvedWriteChannel{
-			BaseWriteChannel: variant.BaseWriteChannel,
+			BaseWriteChannel: baseWriteChannel,
 			PDO:              variant.PDO,
 		}}, nil
 	default:
 		return WriteChannel{}, errors.Newf("unknown WriteChannel variant %T", variant)
 	}
+}
+
+func autoMigrateBaseReadChannel(ctx context.Context, old v3.BaseReadChannel) (BaseReadChannel, error) {
+	device := migrateBaseReadChannelDevice(ctx, old.Device)
+	return BaseReadChannel{
+		Key:      old.Key,
+		Name:     old.Name,
+		Disabled: old.Disabled,
+		Channel:  old.Channel,
+		Device:   device,
+	}, nil
+}
+
+func autoMigrateBaseWriteChannel(ctx context.Context, old v3.BaseWriteChannel) (BaseWriteChannel, error) {
+	device := migrateBaseWriteChannelDevice(ctx, old.Device)
+	return BaseWriteChannel{
+		Key:              old.Key,
+		Name:             old.Name,
+		Disabled:         old.Disabled,
+		CmdChannel:       old.CmdChannel,
+		StateChannel:     old.StateChannel,
+		CmdChannelName:   old.CmdChannelName,
+		StateChannelName: old.StateChannelName,
+		Device:           device,
+	}, nil
 }

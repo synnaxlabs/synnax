@@ -17,7 +17,7 @@ import (
 )
 
 var _ = Describe("Stream", func() {
-	var addr address.Address = "addr"
+	const addr address.Address = "addr"
 	Describe("internal Stream", func() {
 		Describe("Address", func() {
 			Context("Stream", func() {

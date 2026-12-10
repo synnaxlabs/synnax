@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelpb "github.com/synnaxlabs/synnax/pkg/service/channel/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	statuspb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
@@ -27,79 +28,34 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// CommandStatePairToPB converts CommandStatePair to CommandStatePair.
-func CommandStatePairToPB(r device.CommandStatePair) (*CommandStatePair, error) {
-	pb := &CommandStatePair{
-		Command: uint32(r.Command),
-	}
-	if r.State != nil {
-		v := uint32(*r.State)
-		pb.State = &v
-	}
-	return pb, nil
-}
-
-// CommandStatePairFromPB converts CommandStatePair to CommandStatePair.
-func CommandStatePairFromPB(pb *CommandStatePair) (device.CommandStatePair, error) {
-	var r device.CommandStatePair
-	if pb == nil {
-		return r, nil
-	}
-	r.Command = channel.Key(pb.Command)
-	if pb.State != nil {
-		v := channel.Key(*pb.State)
-		r.State = &v
-	}
-	return r, nil
-}
-
-// CommandStatePairsToPB converts a slice of CommandStatePair to CommandStatePair.
-func CommandStatePairsToPB(rs []device.CommandStatePair) ([]*CommandStatePair, error) {
-	result := make([]*CommandStatePair, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = CommandStatePairToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// CommandStatePairsFromPB converts a slice of CommandStatePair to CommandStatePair.
-func CommandStatePairsFromPB(pbs []*CommandStatePair) ([]device.CommandStatePair, error) {
-	result := make([]device.CommandStatePair, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = CommandStatePairFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
 // StatusDetailsToPB converts StatusDetails to StatusDetails.
 func StatusDetailsToPB(r device.StatusDetails) (*StatusDetails, error) {
 	pb := &StatusDetails{
-		Rack:   uint32(r.Rack),
-		Device: r.Device.String(),
+		Rack:      uint32(r.Rack),
+		Connected: r.Connected,
+		Device:    r.Device.String(),
 	}
 	return pb, nil
 }
 
 // StatusDetailsFromPB converts StatusDetails to StatusDetails.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func StatusDetailsFromPB(pb *StatusDetails) (device.StatusDetails, error) {
 	var r device.StatusDetails
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Device, err = uuid.Parse(pb.Device)
 	if err != nil {
 		return device.StatusDetails{}, err
 	}
 	r.Rack = rack.Key(pb.Rack)
+	r.Connected = pb.Connected
+	defaults.FillGroups(&r)
 	return r, nil
 }
 
@@ -685,9 +641,9 @@ func T4PortsToPB(r device.T4Ports) (*PortsT4Payload, error) {
 		}
 	}
 	if r.AnalogOutput != nil {
-		pb.AnalogOutput = make(map[string]*CommandStatePair, len(r.AnalogOutput))
+		pb.AnalogOutput = make(map[string]*channelpb.CommandStatePair, len(r.AnalogOutput))
 		for k, v := range r.AnalogOutput {
-			converted, err := CommandStatePairToPB(v)
+			converted, err := channelpb.CommandStatePairToPB(v)
 			if err != nil {
 				return nil, err
 			}
@@ -701,9 +657,9 @@ func T4PortsToPB(r device.T4Ports) (*PortsT4Payload, error) {
 		}
 	}
 	if r.DigitalOutput != nil {
-		pb.DigitalOutput = make(map[string]*CommandStatePair, len(r.DigitalOutput))
+		pb.DigitalOutput = make(map[string]*channelpb.CommandStatePair, len(r.DigitalOutput))
 		for k, v := range r.DigitalOutput {
-			converted, err := CommandStatePairToPB(v)
+			converted, err := channelpb.CommandStatePairToPB(v)
 			if err != nil {
 				return nil, err
 			}
@@ -734,13 +690,13 @@ func T4PortsFromPB(pb *PortsT4Payload) (device.T4Ports, error) {
 		}
 	}
 	if pb.AnalogOutput != nil {
-		r.AnalogOutput = make(map[device.AnalogOutputPort]device.CommandStatePair, len(pb.AnalogOutput))
+		r.AnalogOutput = make(map[device.AnalogOutputPort]channel.CommandStatePair, len(pb.AnalogOutput))
 		for k, v := range pb.AnalogOutput {
 			key, err := xpb.Enum[device.AnalogOutputPort](k)
 			if err != nil {
 				return device.T4Ports{}, err
 			}
-			converted, err := CommandStatePairFromPB(v)
+			converted, err := channelpb.CommandStatePairFromPB(v)
 			if err != nil {
 				return device.T4Ports{}, err
 			}
@@ -758,13 +714,13 @@ func T4PortsFromPB(pb *PortsT4Payload) (device.T4Ports, error) {
 		}
 	}
 	if pb.DigitalOutput != nil {
-		r.DigitalOutput = make(map[device.T4DigitalPort]device.CommandStatePair, len(pb.DigitalOutput))
+		r.DigitalOutput = make(map[device.T4DigitalPort]channel.CommandStatePair, len(pb.DigitalOutput))
 		for k, v := range pb.DigitalOutput {
 			key, err := xpb.Enum[device.T4DigitalPort](k)
 			if err != nil {
 				return device.T4Ports{}, err
 			}
-			converted, err := CommandStatePairFromPB(v)
+			converted, err := channelpb.CommandStatePairFromPB(v)
 			if err != nil {
 				return device.T4Ports{}, err
 			}
@@ -813,9 +769,9 @@ func T7PortsToPB(r device.T7Ports) (*PortsT7Payload, error) {
 		}
 	}
 	if r.AnalogOutput != nil {
-		pb.AnalogOutput = make(map[string]*CommandStatePair, len(r.AnalogOutput))
+		pb.AnalogOutput = make(map[string]*channelpb.CommandStatePair, len(r.AnalogOutput))
 		for k, v := range r.AnalogOutput {
-			converted, err := CommandStatePairToPB(v)
+			converted, err := channelpb.CommandStatePairToPB(v)
 			if err != nil {
 				return nil, err
 			}
@@ -829,9 +785,9 @@ func T7PortsToPB(r device.T7Ports) (*PortsT7Payload, error) {
 		}
 	}
 	if r.DigitalOutput != nil {
-		pb.DigitalOutput = make(map[string]*CommandStatePair, len(r.DigitalOutput))
+		pb.DigitalOutput = make(map[string]*channelpb.CommandStatePair, len(r.DigitalOutput))
 		for k, v := range r.DigitalOutput {
-			converted, err := CommandStatePairToPB(v)
+			converted, err := channelpb.CommandStatePairToPB(v)
 			if err != nil {
 				return nil, err
 			}
@@ -863,13 +819,13 @@ func T7PortsFromPB(pb *PortsT7Payload) (device.T7Ports, error) {
 		}
 	}
 	if pb.AnalogOutput != nil {
-		r.AnalogOutput = make(map[device.AnalogOutputPort]device.CommandStatePair, len(pb.AnalogOutput))
+		r.AnalogOutput = make(map[device.AnalogOutputPort]channel.CommandStatePair, len(pb.AnalogOutput))
 		for k, v := range pb.AnalogOutput {
 			key, err := xpb.Enum[device.AnalogOutputPort](k)
 			if err != nil {
 				return device.T7Ports{}, err
 			}
-			converted, err := CommandStatePairFromPB(v)
+			converted, err := channelpb.CommandStatePairFromPB(v)
 			if err != nil {
 				return device.T7Ports{}, err
 			}
@@ -887,13 +843,13 @@ func T7PortsFromPB(pb *PortsT7Payload) (device.T7Ports, error) {
 		}
 	}
 	if pb.DigitalOutput != nil {
-		r.DigitalOutput = make(map[device.T7DigitalPort]device.CommandStatePair, len(pb.DigitalOutput))
+		r.DigitalOutput = make(map[device.T7DigitalPort]channel.CommandStatePair, len(pb.DigitalOutput))
 		for k, v := range pb.DigitalOutput {
 			key, err := xpb.Enum[device.T7DigitalPort](k)
 			if err != nil {
 				return device.T7Ports{}, err
 			}
-			converted, err := CommandStatePairFromPB(v)
+			converted, err := channelpb.CommandStatePairFromPB(v)
 			if err != nil {
 				return device.T7Ports{}, err
 			}
@@ -940,9 +896,9 @@ func T8PortsToPB(r device.T8Ports) (*PortsT8Payload, error) {
 		}
 	}
 	if r.AnalogOutput != nil {
-		pb.AnalogOutput = make(map[string]*CommandStatePair, len(r.AnalogOutput))
+		pb.AnalogOutput = make(map[string]*channelpb.CommandStatePair, len(r.AnalogOutput))
 		for k, v := range r.AnalogOutput {
-			converted, err := CommandStatePairToPB(v)
+			converted, err := channelpb.CommandStatePairToPB(v)
 			if err != nil {
 				return nil, err
 			}
@@ -956,9 +912,9 @@ func T8PortsToPB(r device.T8Ports) (*PortsT8Payload, error) {
 		}
 	}
 	if r.DigitalOutput != nil {
-		pb.DigitalOutput = make(map[string]*CommandStatePair, len(r.DigitalOutput))
+		pb.DigitalOutput = make(map[string]*channelpb.CommandStatePair, len(r.DigitalOutput))
 		for k, v := range r.DigitalOutput {
-			converted, err := CommandStatePairToPB(v)
+			converted, err := channelpb.CommandStatePairToPB(v)
 			if err != nil {
 				return nil, err
 			}
@@ -989,13 +945,13 @@ func T8PortsFromPB(pb *PortsT8Payload) (device.T8Ports, error) {
 		}
 	}
 	if pb.AnalogOutput != nil {
-		r.AnalogOutput = make(map[device.AnalogOutputPort]device.CommandStatePair, len(pb.AnalogOutput))
+		r.AnalogOutput = make(map[device.AnalogOutputPort]channel.CommandStatePair, len(pb.AnalogOutput))
 		for k, v := range pb.AnalogOutput {
 			key, err := xpb.Enum[device.AnalogOutputPort](k)
 			if err != nil {
 				return device.T8Ports{}, err
 			}
-			converted, err := CommandStatePairFromPB(v)
+			converted, err := channelpb.CommandStatePairFromPB(v)
 			if err != nil {
 				return device.T8Ports{}, err
 			}
@@ -1013,13 +969,13 @@ func T8PortsFromPB(pb *PortsT8Payload) (device.T8Ports, error) {
 		}
 	}
 	if pb.DigitalOutput != nil {
-		r.DigitalOutput = make(map[device.T8DigitalPort]device.CommandStatePair, len(pb.DigitalOutput))
+		r.DigitalOutput = make(map[device.T8DigitalPort]channel.CommandStatePair, len(pb.DigitalOutput))
 		for k, v := range pb.DigitalOutput {
 			key, err := xpb.Enum[device.T8DigitalPort](k)
 			if err != nil {
 				return device.T8Ports{}, err
 			}
-			converted, err := CommandStatePairFromPB(v)
+			converted, err := channelpb.CommandStatePairFromPB(v)
 			if err != nil {
 				return device.T8Ports{}, err
 			}

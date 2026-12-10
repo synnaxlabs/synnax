@@ -105,7 +105,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.Role.NewRetrieve().Entries(&res.Roles))
 	if err != nil {
 		return RetrieveResponse{}, err

@@ -45,6 +45,15 @@
     stroke: transparent;
 }
 
+/* A line's press zone is 18 screen pixels wide, the size of the tee grip, and never
+   narrower than the line. */
+.pluto-schematic .pluto-diagram-edge__body .react-flow__edge-interaction {
+    stroke-width: max(
+        var(--pluto-diagram-edge-zone),
+        calc(18px / var(--pluto-diagram-zoom, 1))
+    );
+}
+
 /* A copy of the label that a person presses to slide it. The lines' layer draws it. */
 .pluto-diagram-edge__label {
     fill: transparent;
@@ -82,7 +91,7 @@
     width: 18px;
     height: 18px;
     translate: -50% -50%;
-    scale: calc(1 / var(--pluto-diagram-zoom, 1));
+    scale: var(--pluto-diagram-handle-scale, calc(1 / var(--pluto-diagram-zoom, 1)));
     z-index: 2000;
     pointer-events: all;
     cursor: move;
@@ -99,7 +108,9 @@
 
 .lyra--editable:not(.pluto-lines--drawing)
     .react-flow__edge:not(.selected):hover
-    .pluto-diagram-edge__band {
+    .pluto-diagram-edge__band,
+.lyra--editable:not(.pluto-lines--drawing) .pluto-diagram-edge__band--follows,
+.pluto-diagram-edge__band--highlighted {
     stroke: var(--pluto-primary-z);
     stroke-opacity: 0.4;
 }

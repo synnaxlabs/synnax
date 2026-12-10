@@ -369,28 +369,14 @@ func (t T8DigitalPort) IsValid() bool {
 	}
 }
 
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair struct {
-	// Command is the channel that commands the port.
-	Command channel.Key `json:"command" msgpack:"command"`
-	// State is the channel that holds the state of the port.
-	State *channel.Key `json:"state,omitzero" msgpack:"state,omitempty"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (c CommandStatePair) Validate() error {
-	v := validate.New("CommandStatePair")
-	v.NonZero("command", c.Command)
-	return v.Error()
-}
-
 // StatusDetails identifies the device and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the device belongs to.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Device is the key of the device.
 	Device Key `json:"device" msgpack:"device"`
+	// Connected is true when the latest Driver scan found the device.
+	Connected bool `json:"connected" msgpack:"connected"`
 }
 
 // Status is the operational status of a device.
@@ -406,11 +392,11 @@ type T4Ports struct {
 	// AnalogInput maps an analog input port to the channel that holds its samples.
 	AnalogInput map[T4AnalogInputPort]channel.Key `json:"analog_input" msgpack:"analog_input"`
 	// AnalogOutput maps an analog output port to the channels that write to it.
-	AnalogOutput map[AnalogOutputPort]CommandStatePair `json:"analog_output" msgpack:"analog_output"`
+	AnalogOutput map[AnalogOutputPort]channel.CommandStatePair `json:"analog_output" msgpack:"analog_output"`
 	// DigitalInput maps a digital port to the channel that holds its samples.
 	DigitalInput map[T4DigitalPort]channel.Key `json:"digital_input" msgpack:"digital_input"`
 	// DigitalOutput maps a digital port to the channels that write to it.
-	DigitalOutput map[T4DigitalPort]CommandStatePair `json:"digital_output" msgpack:"digital_output"`
+	DigitalOutput map[T4DigitalPort]channel.CommandStatePair `json:"digital_output" msgpack:"digital_output"`
 }
 
 func (T4Ports) isPortsVariant() {}
@@ -448,11 +434,11 @@ type T7Ports struct {
 	// AnalogInput maps an analog input port to the channel that holds its samples.
 	AnalogInput map[T7AnalogInputPort]channel.Key `json:"analog_input" msgpack:"analog_input"`
 	// AnalogOutput maps an analog output port to the channels that write to it.
-	AnalogOutput map[AnalogOutputPort]CommandStatePair `json:"analog_output" msgpack:"analog_output"`
+	AnalogOutput map[AnalogOutputPort]channel.CommandStatePair `json:"analog_output" msgpack:"analog_output"`
 	// DigitalInput maps a digital port to the channel that holds its samples.
 	DigitalInput map[T7DigitalPort]channel.Key `json:"digital_input" msgpack:"digital_input"`
 	// DigitalOutput maps a digital port to the channels that write to it.
-	DigitalOutput map[T7DigitalPort]CommandStatePair `json:"digital_output" msgpack:"digital_output"`
+	DigitalOutput map[T7DigitalPort]channel.CommandStatePair `json:"digital_output" msgpack:"digital_output"`
 }
 
 func (T7Ports) isPortsVariant() {}
@@ -487,11 +473,11 @@ type T8Ports struct {
 	// AnalogInput maps an analog input port to the channel that holds its samples.
 	AnalogInput map[T8AnalogInputPort]channel.Key `json:"analog_input" msgpack:"analog_input"`
 	// AnalogOutput maps an analog output port to the channels that write to it.
-	AnalogOutput map[AnalogOutputPort]CommandStatePair `json:"analog_output" msgpack:"analog_output"`
+	AnalogOutput map[AnalogOutputPort]channel.CommandStatePair `json:"analog_output" msgpack:"analog_output"`
 	// DigitalInput maps a digital port to the channel that holds its samples.
 	DigitalInput map[T8DigitalPort]channel.Key `json:"digital_input" msgpack:"digital_input"`
 	// DigitalOutput maps a digital port to the channels that write to it.
-	DigitalOutput map[T8DigitalPort]CommandStatePair `json:"digital_output" msgpack:"digital_output"`
+	DigitalOutput map[T8DigitalPort]channel.CommandStatePair `json:"digital_output" msgpack:"digital_output"`
 }
 
 func (T8Ports) isPortsVariant() {}

@@ -19,6 +19,7 @@
 #include "open62541/types.h"
 
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/opcua/connection/connection.h"

@@ -61,24 +61,12 @@ var _ = Describe("Create durability", func() {
 		stop := GoRun(ctx, db.Run)
 		index, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{index, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:      index,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      data,
-				Index:    index,
-				DataType: telem.Int64T,
-			},
-		)).To(Succeed())
+		createWithIndex(ctx, db, index, data, telem.Int64T)
 		m.armed.Store(true)
 		m.take("return of CreateChannel")
 		for i := range 3 {
 			first := telem.TimeStamp(10*i + 1)
-			Expect(db.Write(ctx, first*telem.SecondTS, telem.MultiFrame(
+			Expect(commitFrame(ctx, db, first*telem.SecondTS, telem.MultiFrame(
 				keys,
 				[]telem.Series{
 					telem.NewSeriesSecondsTSV(first, first+1),

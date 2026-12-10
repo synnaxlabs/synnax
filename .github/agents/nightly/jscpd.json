@@ -22,6 +22,7 @@
     "arc/go/parser/**",
     "oracle/parser/**",
     "**/versions/v*/**",
+    "**/versions/legacy/**",
     "**/testdata/**"
   ]
 }

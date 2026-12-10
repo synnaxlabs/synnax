@@ -12,7 +12,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { LICENSE_SECTION } from "@/app/settings/tab";
+import { KEYBOARD_SECTION, LICENSE_SECTION } from "@/app/settings/tab";
 import { Account } from "@/feature/account";
 import { Core } from "@/feature/core";
 import { License } from "@/feature/license";
@@ -22,6 +22,7 @@ import { Theme } from "@/feature/theme";
 import { User } from "@/feature/user";
 import { Version } from "@/feature/version";
 import type { Page } from "@/platform/page";
+import { Panel } from "@/platform/panel";
 import { Session } from "@/session";
 
 const useUsersVisible = (): boolean => Access.useUpdateGranted(user.TYPE_RESOURCE_ID);
@@ -83,6 +84,16 @@ const CONSOLE: Page.Section[] = [
     name: "Appearance",
     icon: <Icon.DarkMode />,
     Content: Theme.Settings,
+  },
+  {
+    key: KEYBOARD_SECTION,
+    name: "Keyboard shortcuts",
+    icon: <Icon.Keyboard.Command />,
+    // The page lists every command of the Console, so it loads only when opened.
+    Content: Panel.lazyComponent(
+      async () => ({ Keyboard: (await import("@/app/command")).Command.Keyboard }),
+      "Keyboard",
+    ),
   },
   {
     key: "storage",

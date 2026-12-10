@@ -9,6 +9,7 @@
 
 import {
   type certificate,
+  type opcua,
   rack as clientRack,
   type secret,
   status,
@@ -19,6 +20,7 @@ import { type record, TimeSpan } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import { type SCAN_SCHEMAS, SCAN_TYPE } from "@/feature/opcua/device/scan";
+import { retrieveGrantItems } from "@/feature/opcua/server/command";
 
 interface SendScanCommandParams {
   type: string;
@@ -63,6 +65,34 @@ export const sendScanCommand = async (
   });
   return await scanTask.executeCommandSync({ type, timeout, args: { grant } });
 };
+
+/** A server that scan commands reach. */
+export interface ScanTarget {
+  key: string;
+  name: string;
+  rack: number;
+  /** The connection of a typed server, which commands carry in place of its key. */
+  connection?: opcua.server.Connection;
+  /** How long a read node command may take. */
+  readNodeTimeout: TimeSpan;
+}
+
+/**
+ * @returns the parameters that name the target in a scan command, with the secrets and
+ * certificates that its connection reads.
+ */
+export const targetParams = async (
+  client: Synnax,
+  { key, connection }: ScanTarget,
+): Promise<
+  Required<Pick<SendScanCommandParams, "args" | "secrets" | "certificates">>
+> =>
+  connection == null
+    ? { args: { device: key }, secrets: [], certificates: [] }
+    : {
+        args: { serverConnection: connection },
+        ...(await retrieveGrantItems(client, connection)),
+      };
 
 interface ExecuteScanCommandParams<Z extends z.ZodType> extends SendScanCommandParams {
   /** The schema of the data of the reply. */

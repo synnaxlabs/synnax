@@ -19,16 +19,18 @@ import { Portal } from "@synnaxlabs/lyra/portal";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, ICD, Panel } from "@synnaxlabs/pluto";
 import { deep, uuid } from "@synnaxlabs/x";
-import { type ReactElement, useEffect, useRef, useState } from "react";
+import { type ReactElement, useEffect, useId, useRef, useState } from "react";
+import type { z } from "zod";
 
 import { Framing } from "@/feature/icd/editor/Framing";
 import { Message } from "@/feature/icd/editor/Message";
 import { Messages } from "@/feature/icd/editor/Messages";
+import { useUses } from "@/feature/icd/editor/useUses";
 import { useImport } from "@/feature/icd/useImport";
-import { FLAGS } from "@/flags";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { Task } from "@/platform/task";
+import { UsedBy } from "@/platform/used-by";
 import { Session } from "@/session";
 
 const uniqueName = (messages: icd.Message[]): string => {
@@ -64,9 +66,16 @@ interface BodyProps {
   focused?: icd.FieldKey;
   /** Called once the body tried to focus the field. */
   onFocused: () => void;
+  savable: () => z.infer<typeof ICD.formSchema>;
 }
 
-const Body = ({ selected, onSelect, focused, onFocused }: BodyProps): ReactElement => {
+const Body = ({
+  selected,
+  onSelect,
+  focused,
+  onFocused,
+  savable,
+}: BodyProps): ReactElement => {
   const { focus, mode } = Form.useContext();
   const messages = Form.useFieldList(ICD.formPath.messages);
   const { data } = messages;
@@ -98,7 +107,14 @@ const Body = ({ selected, onSelect, focused, onFocused }: BodyProps): ReactEleme
   return (
     <Task.Views.Panes
       listTitle="Messages"
-      list={<Messages selected={shown} onSelect={handleSelect} onAdd={handleAdd} />}
+      list={
+        <Messages
+          selected={shown}
+          onSelect={handleSelect}
+          onAdd={handleAdd}
+          savable={savable}
+        />
+      }
       detailsPath={path}
       title={path == null ? undefined : <Title path={path} />}
     >
@@ -141,11 +157,14 @@ export const Editor = (): ReactElement => {
     dispatch(Session.ICD.setCreated({ key, created: false }));
   }, [created, attached]);
   const canEdit = Access.useUpdateGranted(icd.resourceID(key));
-  const { form } = ICD.useForm({
+  const { form, savable } = ICD.useForm({
     query: { key },
     mode: canEdit ? "normal" : "preview",
   });
   ICD.useCheck({ key, form });
+  const uses = useUses(key);
+  // The ICD's item in the settings list names its popover by the ICD's key.
+  const usesID = useId();
   const handleImport = useImport();
   return (
     <Form.Form<typeof ICD.formSchema> {...form}>
@@ -174,6 +193,7 @@ export const Editor = (): ReactElement => {
               />
             )}
           </Form.Field>
+          <UsedBy.Popover itemKey={usesID} kind="ICD" uses={uses} anchor={null} />
           {canEdit && (
             <Button.Button variant="outlined" onClick={() => handleImport(key)}>
               <Icon.Import />
@@ -181,7 +201,7 @@ export const Editor = (): ReactElement => {
             </Button.Button>
           )}
         </Flex.Box>
-        {FLAGS.bus && <Framing />}
+        <Framing />
         <Flex.Box x bordered grow empty className={CSS.BE("icd-editor", "body")}>
           <Body
             selected={selected}
@@ -189,6 +209,7 @@ export const Editor = (): ReactElement => {
             // Detached content cannot take focus, so the request waits for the tab.
             focused={attached ? focused : undefined}
             onFocused={handleFocused}
+            savable={savable}
           />
         </Flex.Box>
       </Flex.Box>

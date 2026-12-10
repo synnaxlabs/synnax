@@ -41,11 +41,11 @@ while read -r pr at reason by <&3; do
     body=$(printf '%s\n\n%s %s\n%s' "### Preview" "$why, so the link no longer works." \
         "To bring it back, remove and add the **preview** label, or push a commit." \
         "$marker")
-    comment=$(gh api --paginate "$issues/$pr/comments" --jq \
+    comment=$("$dir/gh_api.sh" --paginate "$issues/$pr/comments" --jq \
         ".[] | select(.body | contains(\"$marker\")) | \"\(.id) \(.updated_at)\"")
     read -r id updated <<< "$comment"
     if [[ -n $id && $updated < $at ]]; then
-        gh api -X PATCH "$issues/comments/$id" -f body="$body" > /dev/null
+        "$dir/gh_api.sh" -X PATCH "$issues/comments/$id" -f body="$body" > /dev/null
     fi
     handled+=("$pr" "$at")
 done 3<<< "$notices"

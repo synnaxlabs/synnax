@@ -10,9 +10,10 @@
 import { Unreachable } from "@synnaxlabs/freighter";
 import {
   type Aggregation,
-  math,
-  type MultiSeries,
+  errors,
+  MultiSeries,
   scheduler,
+  type Series,
   sync,
   type TimeRange,
   TimeSpan,
@@ -21,17 +22,39 @@ import {
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
-import { UnexpectedError } from "@/errors";
+import { NotFoundError, UnexpectedError } from "@/errors";
 import type { block } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { reader } from "@/framer/cache/reader";
 import type { store as cacheStore } from "@/framer/cache/store";
+import type { Frame } from "@/framer/frame";
+
+// Returns the time that the read brought for the series, reduced with it, or undefined
+// for a series that the read left untimed.
+const timeOf = (frame: Frame, s: Series): Series | undefined => {
+  try {
+    return frame.time(s);
+  } catch (e) {
+    if (NotFoundError.matches(e)) return undefined;
+    throw errors.fromUnknown(e);
+  }
+};
 
 /** Identifies one tile of one channel, reduced under a point limit. */
 export interface Spec extends grid.Bounds {
   key: channel.Key;
   pointLimit: number;
   aggregation: Aggregation;
+}
+
+/** The reduced samples of one channel's tile. */
+export interface Result {
+  series: MultiSeries;
+  /**
+   * The time of each series, with the same length, reduced with the samples. Undefined
+   * when the read brought no time for a series.
+   */
+  time?: MultiSeries;
 }
 
 export interface ReaderProps {
@@ -56,19 +79,24 @@ export interface ReaderProps {
   now?: () => TimeStamp;
 }
 
-/** A cached tile: one channel's reduced samples. */
+/**
+ * A cached tile: one channel's reduced samples. Every series of a tile is shared: the
+ * tiles of one read share their clock's time, and an index tile's time is its samples.
+ */
 class Tile implements block.Block {
-  readonly bytes: number;
+  readonly bytes = 0;
+  readonly shared: Series[];
   readonly sealed: boolean;
   pins = 0;
 
   constructor(
     readonly channel: channel.Key,
     readonly range: TimeRange,
-    readonly series: MultiSeries,
+    readonly result: Result,
     readonly fetchedAt: TimeStamp,
   ) {
-    this.bytes = math.sum(series.series.map((s) => s.byteCapacity.valueOf()));
+    const { series, time } = result;
+    this.shared = [...series.series, ...(time?.series ?? [])];
     this.sealed = series.series.some((s) => s.timeRange.end.afterEq(range.end));
   }
 
@@ -100,9 +128,9 @@ export const requestKey = (spec: Spec): string => {
 /** Reads reduced tiles of channel data, caching each finished tile in the store. */
 export class Reader {
   private readonly props: Required<Omit<ReaderProps, "batchDebounce">>;
-  private readonly batcher: scheduler.Batcher<Spec, MultiSeries>;
+  private readonly batcher: scheduler.Batcher<Spec, Result>;
   // pending holds each tile's fetching reads by channel, keyed by tile request key.
-  private readonly pending = new Map<string, Map<channel.Key, Promise<MultiSeries>>>();
+  private readonly pending = new Map<string, Map<channel.Key, Promise<Result>>>();
   private closed = false;
 
   constructor(props: ReaderProps) {
@@ -127,7 +155,7 @@ export class Reader {
    * @throws {UnexpectedError} if the reader is closed while the read is pending.
    * @throws {Unreachable} if the fetch serving the read exceeds the fetch timeout.
    */
-  async read(spec: Spec): Promise<MultiSeries> {
+  async read(spec: Spec): Promise<Result> {
     if (this.closed) throw new UnexpectedError("tile reader is closed");
     if (isCut(spec)) return await this.readFresh(spec);
     const { store } = this.props;
@@ -143,7 +171,7 @@ export class Reader {
         await Promise.resolve();
         if (this.closed) throw new UnexpectedError("tile reader is closed");
         // Samples written into the tile since it was cached can change its group size.
-        if (!this.pending.has(tile)) return cached.series;
+        if (!this.pending.has(tile)) return cached.result;
       }
     let reads = this.pending.get(tile);
     const pending = reads?.get(spec.key);
@@ -155,13 +183,13 @@ export class Reader {
     const fetched = this.readFresh(spec);
     reads.set(spec.key, fetched);
     try {
-      const series = await fetched;
+      const result = await fetched;
       if (!this.closed)
         store.set(
           key,
-          new Tile(spec.key, grid.tileRange(spec), series, this.props.now()),
+          new Tile(spec.key, grid.tileRange(spec), result, this.props.now()),
         );
-      return series;
+      return result;
     } finally {
       reads.delete(spec.key);
       if (reads.size === 0) this.pending.delete(tile);
@@ -170,7 +198,7 @@ export class Reader {
 
   // Fetches the tile again while a history change over its span lands during the fetch,
   // since the fetch can hold samples from before the change.
-  private async readFresh(spec: Spec): Promise<MultiSeries> {
+  private async readFresh(spec: Spec): Promise<Result> {
     const span = grid.tileRange(spec);
     for (;;) {
       let changed = false;
@@ -178,8 +206,8 @@ export class Reader {
         if ((ch == null || ch === spec.key) && tr.overlapsWith(span)) changed = true;
       });
       try {
-        const series = await this.batcher.enqueue(spec);
-        if (!changed) return series;
+        const result = await this.batcher.enqueue(spec);
+        if (!changed) return result;
       } finally {
         stopWatching();
       }
@@ -187,7 +215,7 @@ export class Reader {
   }
 
   private async batchRead(
-    entries: Array<scheduler.BatcherEntry<Spec, MultiSeries>>,
+    entries: Array<scheduler.BatcherEntry<Spec, Result>>,
   ): Promise<void> {
     const groups = Map.groupBy(entries, (entry) => requestKey(entry.req));
     await Promise.all([...groups.values()].map(async (g) => await this.fetch(g)));
@@ -195,7 +223,7 @@ export class Reader {
 
   // Never throws: every outcome settles the group's entries.
   private async fetch(
-    group: Array<scheduler.BatcherEntry<Spec, MultiSeries>>,
+    group: Array<scheduler.BatcherEntry<Spec, Result>>,
   ): Promise<void> {
     const { readRemote, fetchTimeout } = this.props;
     const spec = group[0].req;
@@ -215,7 +243,16 @@ export class Reader {
           }),
       );
       if (this.closed) return;
-      const results = new Map(keys.map((key) => [key, frame.get(key)]));
+      const results = new Map(
+        keys.map((key) => {
+          const series = frame.get(key);
+          const times = series.series.map((s) => timeOf(frame, s));
+          const time = times.every((t) => t != null)
+            ? new MultiSeries(times)
+            : undefined;
+          return [key, { series, time }];
+        }),
+      );
       group.forEach(({ req, resolve }) => resolve(results.get(req.key)!));
     } catch (err) {
       group.forEach(({ reject }) => reject(err));

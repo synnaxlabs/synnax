@@ -16,72 +16,69 @@
 #include "driver/common/sample_clock.h"
 
 namespace driver::common {
+namespace {
+/// @returns the config of a clock that samples at 2 Hz, streams at 1 Hz, reads the
+/// system time from now, and corrects nothing.
+HardwareTimedSampleClockConfig config(const x::telem::TimeSpan &now) {
+    return {
+        .now = [&now] { return x::telem::Timestamp(now); },
+        .sample_rate = x::telem::HERTZ * 2,
+        .stream_rate = x::telem::HERTZ * 1,
+        .k_p = 0,
+        .k_i = 0,
+        .k_d = 0,
+    };
+}
+}
+
 /// @brief it should correctly use the system clock to time samples.
 TEST(TestSampleClock, testSoftwareTimedSampleClock) {
     auto clock = SoftwareTimedSampleClock(x::telem::HERTZ * 250);
-    auto now = x::telem::TimeStamp::now();
+    auto now = x::telem::Timestamp::now();
     x::breaker::Breaker b;
     const auto start = clock.wait(b);
     EXPECT_GE(start, now);
-    now = x::telem::TimeStamp::now();
+    now = x::telem::Timestamp::now();
     const auto end = clock.end();
     ASSERT_GE(end, now);
 }
 
 /// @brief it should correctly rely on steady sample spacing to time samples.
 TEST(TestSampleClock, testHardwareTimedSampleClockNominal) {
-    const auto sample_rate = x::telem::HERTZ * 2;
-    const auto stream_rate = x::telem::HERTZ * 1;
     auto now_v = 0 * x::telem::SECOND;
-    auto now_f = [&now_v] { return x::telem::TimeStamp(now_v); };
-    auto clock = HardwareTimedSampleClock(
-        {.now = now_f,
-         .sample_rate = sample_rate,
-         .stream_rate = stream_rate,
-         .k_p = 0,
-         .k_i = 0,
-         .k_d = 0}
-    );
+    auto clock = HardwareTimedSampleClock(config(now_v));
     x::breaker::Breaker b;
 
     auto start = clock.wait(b);
-    ASSERT_EQ(start, x::telem::TimeStamp(now_v));
+    ASSERT_EQ(start, x::telem::Timestamp(now_v));
     now_v = x::telem::SECOND * 1;
     auto end = clock.end();
-    ASSERT_EQ(end, x::telem::TimeStamp(x::telem::SECOND * 1));
+    ASSERT_EQ(end, x::telem::Timestamp(x::telem::SECOND * 1));
 
     start = clock.wait(b);
-    ASSERT_EQ(start, x::telem::TimeStamp(x::telem::SECOND * 1));
+    ASSERT_EQ(start, x::telem::Timestamp(x::telem::SECOND * 1));
     now_v = x::telem::SECOND * 2;
     end = clock.end();
-    ASSERT_EQ(end, x::telem::TimeStamp(x::telem::SECOND * 2));
+    ASSERT_EQ(end, x::telem::Timestamp(x::telem::SECOND * 2));
 }
 
 /// @brief it should apply proportional correction when system time runs late.
 TEST(TestSampleClock, testHardwareTimedSampleClockNowIsLater) {
-    const auto sample_rate = x::telem::HERTZ * 2;
-    const auto stream_rate = x::telem::HERTZ * 1;
     auto now_v = 0 * x::telem::SECOND;
-    auto now_f = [&now_v] { return x::telem::TimeStamp(now_v); };
     constexpr double k_p = 0.1;
-    auto clock = HardwareTimedSampleClock(
-        {.now = now_f,
-         .sample_rate = sample_rate,
-         .stream_rate = stream_rate,
-         .k_p = k_p,
-         .k_i = 0,
-         .k_d = 0}
-    );
+    auto cfg = config(now_v);
+    cfg.k_p = k_p;
+    auto clock = HardwareTimedSampleClock(cfg);
     x::breaker::Breaker b;
 
     auto start = clock.wait(b);
-    ASSERT_EQ(start, x::telem::TimeStamp(now_v));
+    ASSERT_EQ(start, x::telem::Timestamp(now_v));
     now_v = x::telem::SECOND * 1;
     auto end = clock.end();
-    ASSERT_EQ(end, x::telem::TimeStamp(x::telem::SECOND * 1));
+    ASSERT_EQ(end, x::telem::Timestamp(x::telem::SECOND * 1));
 
     start = clock.wait(b);
-    ASSERT_EQ(start, x::telem::TimeStamp(x::telem::SECOND * 1));
+    ASSERT_EQ(start, x::telem::Timestamp(x::telem::SECOND * 1));
 
     const auto skew = x::telem::MILLISECOND * 250;
     now_v = x::telem::SECOND * 2 + skew;
@@ -92,7 +89,7 @@ TEST(TestSampleClock, testHardwareTimedSampleClockNowIsLater) {
 /// @brief it should not corrupt the end time when no system time passes between
 /// two readings of the clock.
 TEST(TestSampleClock, testHardwareTimedSampleClockFrozenNow) {
-    const auto now_f = [] { return x::telem::TimeStamp(x::telem::SECOND * 5); };
+    const auto now_f = [] { return x::telem::Timestamp(x::telem::SECOND * 5); };
     auto clock = HardwareTimedSampleClock(
         {.now = now_f,
          .sample_rate = x::telem::HERTZ * 2,
@@ -103,60 +100,44 @@ TEST(TestSampleClock, testHardwareTimedSampleClockFrozenNow) {
     );
     x::breaker::Breaker b;
     const auto start = clock.wait(b);
-    ASSERT_EQ(start, x::telem::TimeStamp(x::telem::SECOND * 5));
-    ASSERT_EQ(clock.end(), x::telem::TimeStamp(x::telem::SECOND * 6));
+    ASSERT_EQ(start, x::telem::Timestamp(x::telem::SECOND * 5));
+    ASSERT_EQ(clock.end(), x::telem::Timestamp(x::telem::SECOND * 6));
 }
 
 /// @brief it should reset clock state for new acquisition cycle.
 TEST(TestSampleClock, testHardwareTimedSampleClockReset) {
-    const auto sample_rate = x::telem::HERTZ * 2;
-    const auto stream_rate = x::telem::HERTZ * 1;
     auto now_v = x::telem::SECOND * 5;
-    auto now_f = [&now_v] { return x::telem::TimeStamp(now_v); };
-    auto clock = HardwareTimedSampleClock(
-        {.now = now_f,
-         .sample_rate = sample_rate,
-         .stream_rate = stream_rate,
-         .k_p = 0,
-         .k_i = 0,
-         .k_d = 0}
-    );
+    auto clock = HardwareTimedSampleClock(config(now_v));
     x::breaker::Breaker b;
 
     // First cycle
     auto start = clock.wait(b);
-    ASSERT_EQ(start, x::telem::TimeStamp(now_v));
+    ASSERT_EQ(start, x::telem::Timestamp(now_v));
     now_v += x::telem::SECOND * 1;
     auto end = clock.end();
 
     clock.reset();
 
     start = clock.wait(b);
-    ASSERT_EQ(start, x::telem::TimeStamp(now_v));
+    ASSERT_EQ(start, x::telem::Timestamp(now_v));
     now_v += x::telem::SECOND * 1;
     end = clock.end();
-    ASSERT_EQ(end, x::telem::TimeStamp(now_v));
+    ASSERT_EQ(end, x::telem::Timestamp(now_v));
 }
 
 /// @brief it should apply PID correction when system runs slower than expected.
 TEST(TestSampleClock, testHardwareTimedSampleClockPIDCorrection) {
-    const auto sample_rate = x::telem::HERTZ * 2;
-    const auto stream_rate = x::telem::HERTZ * 1;
     auto now_v = 0 * x::telem::SECOND;
-    auto now_f = [&now_v] { return x::telem::TimeStamp(now_v); };
-    auto clock = HardwareTimedSampleClock(
-        {.now = now_f,
-         .sample_rate = sample_rate,
-         .stream_rate = stream_rate,
-         .k_p = 0.5,
-         .k_i = 0.1,
-         .k_d = 0.1}
-    );
+    auto cfg = config(now_v);
+    cfg.k_p = 0.5;
+    cfg.k_i = 0.1;
+    cfg.k_d = 0.1;
+    auto clock = HardwareTimedSampleClock(cfg);
     x::breaker::Breaker b;
 
     // First sample - establish baseline
     const auto start = clock.wait(b);
-    ASSERT_EQ(start, x::telem::TimeStamp(now_v));
+    ASSERT_EQ(start, x::telem::Timestamp(now_v));
 
     // Simulate system running slower than expected
     now_v = x::telem::SECOND * 1 + x::telem::MILLISECOND * 100; // 100ms delay
@@ -165,32 +146,22 @@ TEST(TestSampleClock, testHardwareTimedSampleClockPIDCorrection) {
     // The PID controller should attempt to correct for the delay
     // The exact value depends on the PID parameters, but it should be less than
     // the actual system time to compensate for the delay
-    ASSERT_LT(end, x::telem::TimeStamp(now_v.nanoseconds()));
+    ASSERT_LT(end, x::telem::Timestamp(now_v.nanoseconds()));
 }
 
 /// @brief it should maintain timing continuity across multiple consecutive cycles.
 TEST(TestSampleClock, testHardwareTimedSampleClockConsecutiveCycles) {
-    const auto sample_rate = x::telem::HERTZ * 2;
-    const auto stream_rate = x::telem::HERTZ * 1;
     auto now_v = 0 * x::telem::SECOND;
-    auto now_f = [&now_v] { return x::telem::TimeStamp(now_v); };
-    auto clock = HardwareTimedSampleClock(
-        {.now = now_f,
-         .sample_rate = sample_rate,
-         .stream_rate = stream_rate,
-         .k_p = 0,
-         .k_i = 0,
-         .k_d = 0}
-    );
+    auto clock = HardwareTimedSampleClock(config(now_v));
     x::breaker::Breaker b;
 
     // Test multiple consecutive cycles
     for (int i = 0; i < 3; i++) {
         auto start = clock.wait(b);
-        ASSERT_EQ(start, x::telem::TimeStamp(now_v));
+        ASSERT_EQ(start, x::telem::Timestamp(now_v));
         now_v += x::telem::SECOND * 1; // Advance time by exactly one period
         auto end = clock.end();
-        ASSERT_EQ(end, x::telem::TimeStamp(now_v));
+        ASSERT_EQ(end, x::telem::Timestamp(now_v));
 
         // Verify that the next start time matches the previous end time
         auto next_start = clock.wait(b);
@@ -200,31 +171,22 @@ TEST(TestSampleClock, testHardwareTimedSampleClockConsecutiveCycles) {
 
 /// @brief it should limit back correction to prevent excessive timestamp adjustments.
 TEST(TestSampleClock, testHardwareTimedSampleClockMaxBackCorrection) {
-    const auto sample_rate = x::telem::HERTZ * 2;
-    const auto stream_rate = x::telem::HERTZ * 1;
     auto now_v = 0 * x::telem::SECOND;
-    auto now_f = [&now_v] { return x::telem::TimeStamp(now_v); };
-
     // Set a large P gain to ensure correction would exceed max if unconstrained
     constexpr double k_p = 2.0;
     constexpr double max_back_correction_factor = 0.1; // 10% of period
-    auto clock = HardwareTimedSampleClock(
-        {.now = now_f,
-         .sample_rate = sample_rate,
-         .stream_rate = stream_rate,
-         .k_p = k_p,
-         .k_i = 0,
-         .k_d = 0,
-         .max_back_correction_factor = max_back_correction_factor}
-    );
+    auto cfg = config(now_v);
+    cfg.k_p = k_p;
+    cfg.max_back_correction_factor = max_back_correction_factor;
+    auto clock = HardwareTimedSampleClock(cfg);
     x::breaker::Breaker b;
 
     const auto start = clock.wait(b);
-    ASSERT_EQ(start, x::telem::TimeStamp(now_v));
+    ASSERT_EQ(start, x::telem::Timestamp(now_v));
     /// now is way way earlier than end.
     now_v = x::telem::MILLISECOND * 500;
     const auto end = clock.end();
-    const auto expected_time = x::telem::TimeStamp(x::telem::MILLISECOND * 900);
+    const auto expected_time = x::telem::Timestamp(x::telem::MILLISECOND * 900);
     ASSERT_EQ(end, expected_time);
 }
 
@@ -246,8 +208,8 @@ protected:
     x::telem::TimeSpan current_time = 0 * x::telem::SECOND;
     int current_cycle = 0;
 
-    [[nodiscard]] x::telem::TimeStamp now_func() const {
-        return x::telem::TimeStamp(current_time);
+    [[nodiscard]] x::telem::Timestamp now_func() const {
+        return x::telem::Timestamp(current_time);
     }
 
     void advance_system_time(const x::telem::TimeSpan expected_advance) {
@@ -323,7 +285,6 @@ TEST_P(HardwareTimedSampleClockPIDTest, ConvergenceTest) {
     EXPECT_LT(max_error.abs(), params.stream_rate.period() * 0.05);
 }
 
-// Define test parameters
 INSTANTIATE_TEST_SUITE_P(
     PIDTests,
     HardwareTimedSampleClockPIDTest,
@@ -435,17 +396,17 @@ TEST(TestCommonReadTask, testGenerateIndexDataSingleIndex) {
     fr.emplace(2, x::telem::Series(x::telem::TIMESTAMP_T, 3)); // Index channel
 
     const std::set<synnax::channel::Key> index_keys = {2};
-    const auto start = x::telem::TimeStamp(1000);
-    const auto end = x::telem::TimeStamp(4000);
+    const auto start = x::telem::Timestamp(1000);
+    const auto end = x::telem::Timestamp(4000);
     constexpr size_t n_read = 3;
     constexpr size_t offset = 1; // Index starts after data channel
 
     generate_index_data(fr, index_keys, start, end, n_read, offset);
 
     // Check index values are evenly spaced
-    EXPECT_EQ(fr.series->at(1).at<x::telem::TimeStamp>(0), x::telem::TimeStamp(1000));
-    EXPECT_EQ(fr.series->at(1).at<x::telem::TimeStamp>(1), x::telem::TimeStamp(2000));
-    EXPECT_EQ(fr.series->at(1).at<x::telem::TimeStamp>(2), x::telem::TimeStamp(3000));
+    EXPECT_EQ(fr.series->at(1).at<x::telem::Timestamp>(0), x::telem::Timestamp(1000));
+    EXPECT_EQ(fr.series->at(1).at<x::telem::Timestamp>(1), x::telem::Timestamp(2000));
+    EXPECT_EQ(fr.series->at(1).at<x::telem::Timestamp>(2), x::telem::Timestamp(3000));
 }
 
 /// @brief it should generate identical timestamps for multiple index channels.
@@ -457,8 +418,8 @@ TEST(TestCommonReadTask, testGenerateIndexDataMultipleIndices) {
     fr.emplace(3, x::telem::Series(x::telem::TIMESTAMP_T, 3));
 
     const std::set<synnax::channel::Key> index_keys = {2, 3};
-    const auto start = x::telem::TimeStamp(1000);
-    const auto end = x::telem::TimeStamp(4000);
+    const auto start = x::telem::Timestamp(1000);
+    const auto end = x::telem::Timestamp(4000);
     constexpr size_t n_read = 3;
     constexpr size_t offset = 1;
 
@@ -466,16 +427,16 @@ TEST(TestCommonReadTask, testGenerateIndexDataMultipleIndices) {
 
     for (size_t i = 1; i <= 2; i++) {
         EXPECT_EQ(
-            fr.series->at(i).at<x::telem::TimeStamp>(0),
-            x::telem::TimeStamp(1000)
+            fr.series->at(i).at<x::telem::Timestamp>(0),
+            x::telem::Timestamp(1000)
         );
         EXPECT_EQ(
-            fr.series->at(i).at<x::telem::TimeStamp>(1),
-            x::telem::TimeStamp(2000)
+            fr.series->at(i).at<x::telem::Timestamp>(1),
+            x::telem::Timestamp(2000)
         );
         EXPECT_EQ(
-            fr.series->at(i).at<x::telem::TimeStamp>(2),
-            x::telem::TimeStamp(3000)
+            fr.series->at(i).at<x::telem::Timestamp>(2),
+            x::telem::Timestamp(3000)
         );
     }
 }
@@ -487,8 +448,8 @@ TEST(TestCommonReadTask, testGenerateIndexDataEmptyIndices) {
     fr.emplace(1, x::telem::Series(x::telem::FLOAT64_T, 3));
 
     const std::set<synnax::channel::Key> index_keys;
-    const auto start = x::telem::TimeStamp(1000);
-    const auto end = x::telem::TimeStamp(4000);
+    const auto start = x::telem::Timestamp(1000);
+    const auto end = x::telem::Timestamp(4000);
     constexpr size_t n_read = 3;
     constexpr size_t offset = 0;
 

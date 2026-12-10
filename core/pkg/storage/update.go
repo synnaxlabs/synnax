@@ -38,7 +38,13 @@ type Update struct {
 }
 
 // Commit keeps the updated data, so that a later failure no longer undoes the update.
-func (u *Update) Commit() error { return u.backups.fs.Remove(updateMarkerFile) }
+// The commit stays after a power loss once Commit returns.
+func (u *Update) Commit() error {
+	if err := u.backups.fs.Remove(updateMarkerFile); err != nil {
+		return err
+	}
+	return u.backups.fs.SyncDir("")
+}
 
 // Undo puts back the backup taken before the update and records the update as failed. A
 // Core of version To then refuses the data until Backups.Retry. Undo returns an error
@@ -155,7 +161,7 @@ func (b *Backups) failedVersion() (string, error) {
 
 // Retry removes the record of the failed update, so that its Core version can update
 // the data again. It returns the version of the update, and an error when no update
-// failed.
+// failed. The retry stays after a power loss once Retry returns.
 func (b *Backups) Retry() (string, error) {
 	failed, err := b.failedVersion()
 	if err != nil {
@@ -164,7 +170,13 @@ func (b *Backups) Retry() (string, error) {
 	if failed == "" {
 		return "", errors.New("there is no failed update to retry")
 	}
-	return failed, b.fs.Remove(failedUpdateFile)
+	if err = b.fs.Remove(failedUpdateFile); err != nil {
+		return "", err
+	}
+	if err = b.fs.SyncDir(""); err != nil {
+		return "", err
+	}
+	return failed, nil
 }
 
 // UpdateState is the progress of an update of the data to a Core version.

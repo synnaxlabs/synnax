@@ -9,4 +9,4 @@
 
 export { GROUP } from "@/schematic/node/vessels/group";
 export { JUNCTIONS } from "@/schematic/node/vessels/Junction";
-export { BUILT_INS, NAMES, REGISTRY } from "@/schematic/node/vessels/symbols";
+export { BUILTINS, NAMES, REGISTRY } from "@/schematic/node/vessels/symbols";

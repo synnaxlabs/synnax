@@ -43,3 +43,35 @@
         }
     }
 }
+
+/* A guide is one screen pixel wide at every zoom. */
+.pluto-diagram__snap-guide {
+    position: absolute;
+    pointer-events: none;
+    border: 0 dashed var(--pluto-primary-z);
+
+    &.pluto-diagram__snap-guide--x {
+        border-top-width: calc(1px / var(--pluto-diagram-zoom, 1));
+    }
+
+    &.pluto-diagram__snap-guide--y {
+        border-left-width: calc(1px / var(--pluto-diagram-zoom, 1));
+    }
+}
+
+/* The level sits over a hidden "000%", so the control keeps one width at every zoom. */
+.pluto-diagram__zoom-level {
+    display: inline-grid;
+    justify-items: center;
+    font-variant-numeric: tabular-nums;
+
+    & > *,
+    &::after {
+        grid-area: 1 / 1;
+    }
+
+    &::after {
+        content: "000%";
+        visibility: hidden;
+    }
+}

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError } from "@synnaxlabs/client";
+import { mqtt, NotFoundError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -30,7 +30,9 @@ describe("MQTT broker queries", async () => {
       wrapper,
     });
     await waitFor(() => expect(result.current.data?.key).toBe(broker.key));
-    expect(result.current.data?.status).toBeDefined();
+    expect(result.current.data?.status?.owner).toEqual(
+      mqtt.broker.resourceID(broker.key),
+    );
   });
 
   it("should rename the broker and keep its other fields", async () => {

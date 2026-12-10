@@ -10,7 +10,7 @@
 import { ethercat } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -31,6 +31,20 @@ const ChangeIdentifierMenuItem = Device.createChangeIdentifierMenuItem({
   adapter: EtherCAT.Slave.ADAPTER,
   icon: "Logo.EtherCAT",
 });
+
+// Renders the identifier change hook of the slave adapter. The getter reads its result.
+const renderChangeIdentifier = async () => {
+  let change: ReturnType<typeof EtherCAT.Slave.ADAPTER.useChangeIdentifier> | undefined;
+  const Change = () => {
+    change = EtherCAT.Slave.ADAPTER.useChangeIdentifier();
+    return null;
+  };
+  await renderMenuItem(<Change />, { client });
+  return () => {
+    assertDefined(change);
+    return change;
+  };
+};
 
 describe("EtherCAT.Slave.ADAPTER", async () => {
   const rack = await client.racks.create({ name: uniqueName("ethercat_rack") });
@@ -117,15 +131,9 @@ describe("EtherCAT.Slave.ADAPTER", async () => {
   it("should change the identifier and keep the name", async () => {
     const identifier = createIdentifier();
     const slave = await createSlave(client, await createMaster(client, rack.key));
-    let change:
-      ReturnType<typeof EtherCAT.Slave.ADAPTER.useChangeIdentifier> | undefined;
-    const Change = () => {
-      change = EtherCAT.Slave.ADAPTER.useChangeIdentifier();
-      return null;
-    };
-    await renderMenuItem(<Change />, { client });
+    const change = await renderChangeIdentifier();
     await act(async () => {
-      await change?.updateAsync({ key: slave.key, identifier });
+      await change().updateAsync({ key: slave.key, identifier });
     });
     await waitFor(async () => {
       const got = await client.ethercat.slaves.retrieve({ key: slave.key });
@@ -135,6 +143,15 @@ describe("EtherCAT.Slave.ADAPTER", async () => {
   });
 
   describe("identifier clash", () => {
+    // Changes the identifier of the slave, and expects a refusal for the clash.
+    const expectClash = async (key: ethercat.slave.Key, identifier: string) => {
+      const change = await renderChangeIdentifier();
+      await act(async () => {
+        expect(await change().updateAsync({ key, identifier })).toBe(false);
+      });
+      expect(change().status.description).toMatch(/same channel names/);
+    };
+
     const createTaken = async (): Promise<string> => {
       const identifier = createIdentifier();
       const slave = await createSlave(client, await createMaster(client, rack.key));
@@ -169,17 +186,7 @@ describe("EtherCAT.Slave.ADAPTER", async () => {
       const identifier = createIdentifier();
       await createTestDevice(client, { properties: { identifier } });
       const slave = await createSlave(client, await createMaster(client, rack.key));
-      let change:
-        ReturnType<typeof EtherCAT.Slave.ADAPTER.useChangeIdentifier> | undefined;
-      const Change = () => {
-        change = EtherCAT.Slave.ADAPTER.useChangeIdentifier();
-        return null;
-      };
-      await renderMenuItem(<Change />, { client });
-      await act(async () => {
-        expect(await change?.updateAsync({ key: slave.key, identifier })).toBe(false);
-      });
-      expect(change?.status.description).toMatch(/same channel names/);
+      await expectClash(slave.key, identifier);
     });
 
     it("should reject an identifier that a typed NI device has", async () => {
@@ -192,33 +199,13 @@ describe("EtherCAT.Slave.ADAPTER", async () => {
         identifier,
       });
       const slave = await createSlave(client, await createMaster(client, rack.key));
-      let change:
-        ReturnType<typeof EtherCAT.Slave.ADAPTER.useChangeIdentifier> | undefined;
-      const Change = () => {
-        change = EtherCAT.Slave.ADAPTER.useChangeIdentifier();
-        return null;
-      };
-      await renderMenuItem(<Change />, { client });
-      await act(async () => {
-        expect(await change?.updateAsync({ key: slave.key, identifier })).toBe(false);
-      });
-      expect(change?.status.description).toMatch(/same channel names/);
+      await expectClash(slave.key, identifier);
     });
 
     it("should reject an identifier change that another slave has", async () => {
       const identifier = await createTaken();
       const slave = await createSlave(client, await createMaster(client, rack.key));
-      let change:
-        ReturnType<typeof EtherCAT.Slave.ADAPTER.useChangeIdentifier> | undefined;
-      const Change = () => {
-        change = EtherCAT.Slave.ADAPTER.useChangeIdentifier();
-        return null;
-      };
-      await renderMenuItem(<Change />, { client });
-      await act(async () => {
-        expect(await change?.updateAsync({ key: slave.key, identifier })).toBe(false);
-      });
-      expect(change?.status.description).toMatch(/same channel names/);
+      await expectClash(slave.key, identifier);
       expect(
         (await client.ethercat.slaves.retrieve({ key: slave.key })).identifier,
       ).toBe("");

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { status } from "@synnaxlabs/client";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import {
@@ -24,6 +24,9 @@ export const aggregatorStateZ = z.object({ statuses: status.statusZ().array() })
 export interface AggregatorState extends z.infer<typeof aggregatorStateZ> {}
 
 const CONTEXT_KEY = "status.aggregator";
+
+/** The number of statuses the aggregator keeps for main to read. */
+export const HISTORY = 50;
 
 interface ContextValue {
   add: Adder;
@@ -48,7 +51,7 @@ export class Aggregator extends aether.Composite<typeof aggregatorStateZ> {
     const stat = status.create(spec);
     this.setState((p) => ({
       ...p,
-      statuses: [...p.statuses.filter((s) => s.key !== stat.key), stat],
+      statuses: [...p.statuses.filter((s) => s.key !== stat.key), stat].slice(-HISTORY),
     }));
   }
 }

@@ -9,9 +9,11 @@
 
 import { resource } from "@synnaxlabs/client";
 import { stubClipboardWrite, stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import { strings } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { Link } from "@/platform/link";
 import { Tree } from "@/platform/tree";
 import { createResource, renderCopyContextMenuItem } from "@/platform/tree/testutil";
 import { createCore, createCoreState } from "@/session/core/testutil";
@@ -65,7 +67,8 @@ describe("CopyContextMenuItem", () => {
     const [item] = write.mock.calls[0][0];
     expect(await item.data["text/plain"].text()).toBe("R&D <pressure>\nmy_rack");
     expect(await item.data["text/html"].text()).toBe(
-      '<a href="synnax://cluster/cluster-9/channel/1">R&amp;D &lt;pressure&gt;</a>' +
+      `<a href="${strings.escapeHTML(Link.create("cluster-9", { type: "channel", key: "1" }))}">` +
+        "R&amp;D &lt;pressure&gt;</a>" +
         "<br>my_rack",
     );
   });
@@ -121,6 +124,12 @@ describe("CopyContextMenuItem", () => {
         }),
       ),
     );
+  });
+
+  it("should show no key outside the tree, where no key copies", async () => {
+    await render([rack]);
+    expect(screen.getByText("Copy")).toBeTruthy();
+    expect(screen.queryByLabelText("shortcut")).toBeNull();
   });
 
   it("should render nothing when the tree no longer holds the resources", async () => {

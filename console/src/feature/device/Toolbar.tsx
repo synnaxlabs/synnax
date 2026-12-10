@@ -9,7 +9,7 @@
 
 import { device, rack } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Access } from "@synnaxlabs/pluto";
+import { Access, Rack as PRack } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { useConnectModal } from "@/feature/device/Connect";
@@ -42,10 +42,10 @@ const Content = (): ReactElement => {
               <Tree.SearchAction search={search} />
               {canCreateRack && (
                 <Toolbar.CreateAction
-                  tooltip="Create rack"
+                  tooltip="Create Driver"
                   onClick={() => openCreateRack()}
                 >
-                  <Icon.Rack />
+                  <PRack.CreateIcon />
                 </Toolbar.CreateAction>
               )}
               {canCreate && (
@@ -81,8 +81,9 @@ export const TOOLBAR: Nav.Toolbar = {
   icon: <Icon.Device />,
   content: <Content />,
   tooltip: "Devices",
+  name: "devices",
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 600 },
-  trigger: ["D"],
+  keys: ["D"],
   useVisible: () => Access.useRetrieveGranted(device.TYPE_RESOURCE_ID),
 };

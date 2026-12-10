@@ -57,21 +57,19 @@ type (
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
-	dispatchRequestTranslator  struct{}
-	deleteRequestTranslator    struct{}
+	createRequestTranslator   struct{}
+	createResponseTranslator  struct{}
+	retrieveRequestTranslator struct{}
+	dispatchRequestTranslator struct{}
+	deleteRequestTranslator   struct{}
 )
 
 var (
-	_ grpc.BackwardTranslator[slave.CreateRequest, *CreateRequest]         = createRequestTranslator{}
-	_ grpc.ForwardTranslator[slave.CreateResponse, *CreateResponse]        = createResponseTranslator{}
-	_ grpc.BackwardTranslator[slave.RetrieveRequest, *pb.RetrieveRequest]  = retrieveRequestTranslator{}
-	_ grpc.ForwardTranslator[slave.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
-	_ grpc.BackwardTranslator[slave.DispatchRequest, *DispatchRequest]     = dispatchRequestTranslator{}
-	_ grpc.BackwardTranslator[slave.DeleteRequest, *DeleteRequest]         = deleteRequestTranslator{}
+	_ grpc.BackwardTranslator[slave.CreateRequest, *CreateRequest]        = createRequestTranslator{}
+	_ grpc.ForwardTranslator[slave.CreateResponse, *CreateResponse]       = createResponseTranslator{}
+	_ grpc.BackwardTranslator[slave.RetrieveRequest, *pb.RetrieveRequest] = retrieveRequestTranslator{}
+	_ grpc.BackwardTranslator[slave.DispatchRequest, *DispatchRequest]    = dispatchRequestTranslator{}
+	_ grpc.BackwardTranslator[slave.DeleteRequest, *DeleteRequest]        = deleteRequestTranslator{}
 )
 
 // invalid types a request parse error as a validation error at path.
@@ -113,13 +111,6 @@ func (retrieveRequestTranslator) Backward(
 		return slave.RetrieveRequest{}, invalid(err)
 	}
 	return r, nil
-}
-
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	res slave.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(res)
 }
 
 func (dispatchRequestTranslator) Backward(
@@ -166,10 +157,12 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	}
 	t.EtherCATSlaveCreate = create
 	retrieve := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &EtherCATSlaveRetrieveService_ServiceDesc,
-		Errors:             errs,
+		RequestTranslator: retrieveRequestTranslator{},
+		ResponseTranslator: grpc.ForwardFunc[slave.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &EtherCATSlaveRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	t.EtherCATSlaveRetrieve = retrieve
 	dispatch := &dispatchServer{

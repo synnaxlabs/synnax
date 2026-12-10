@@ -13,6 +13,7 @@ syntax = "proto3";
 
 package service.labjack_device.pb;
 
+import "core/pkg/service/channel/pb/channel.proto";
 import "core/pkg/service/status/pb/status.proto";
 import "x/go/filter/pb/filter.proto";
 
@@ -244,20 +245,14 @@ enum T8DigitalPort {
   T_8_DIGITAL_PORT_DIO_19 = 20;
 }
 
-// CommandStatePair is the pair of channels that writes to one port.
-message CommandStatePair {
-  // command is the channel that commands the port.
-  uint32 command = 1;
-  // state is the channel that holds the state of the port.
-  optional uint32 state = 2;
-}
-
 // StatusDetails identifies the device and rack that a status pertains to.
 message StatusDetails {
   // rack is the key of the rack the device belongs to.
   uint32 rack = 1;
   // device is the key of the device.
   string device = 2;
+  // connected is true when the latest Driver scan found the device.
+  bool connected = 3;
 }
 
 // Device is a LabJack T-series device.
@@ -370,11 +365,11 @@ message PortsT4Payload {
   // analog_input maps an analog input port to the channel that holds its samples.
   map<string, uint32> analog_input = 1;
   // analog_output maps an analog output port to the channels that write to it.
-  map<string, CommandStatePair> analog_output = 2;
+  map<string, .service.channel.pb.CommandStatePair> analog_output = 2;
   // digital_input maps a digital port to the channel that holds its samples.
   map<string, uint32> digital_input = 3;
   // digital_output maps a digital port to the channels that write to it.
-  map<string, CommandStatePair> digital_output = 4;
+  map<string, .service.channel.pb.CommandStatePair> digital_output = 4;
 }
 message PortsT7Payload {
   // mux80_attached is true when a Mux80 is attached, which adds the analog input ports
@@ -383,21 +378,21 @@ message PortsT7Payload {
   // analog_input maps an analog input port to the channel that holds its samples.
   map<string, uint32> analog_input = 2;
   // analog_output maps an analog output port to the channels that write to it.
-  map<string, CommandStatePair> analog_output = 3;
+  map<string, .service.channel.pb.CommandStatePair> analog_output = 3;
   // digital_input maps a digital port to the channel that holds its samples.
   map<string, uint32> digital_input = 4;
   // digital_output maps a digital port to the channels that write to it.
-  map<string, CommandStatePair> digital_output = 5;
+  map<string, .service.channel.pb.CommandStatePair> digital_output = 5;
 }
 message PortsT8Payload {
   // analog_input maps an analog input port to the channel that holds its samples.
   map<string, uint32> analog_input = 1;
   // analog_output maps an analog output port to the channels that write to it.
-  map<string, CommandStatePair> analog_output = 2;
+  map<string, .service.channel.pb.CommandStatePair> analog_output = 2;
   // digital_input maps a digital port to the channel that holds its samples.
   map<string, uint32> digital_input = 3;
   // digital_output maps a digital port to the channels that write to it.
-  map<string, CommandStatePair> digital_output = 4;
+  map<string, .service.channel.pb.CommandStatePair> digital_output = 4;
 }
 
 // Ports holds the configuration that depends on the model: the channel maps and the

@@ -48,10 +48,10 @@ class TestStall:
     ) -> None:
         """Should raise Unreachable from a writer whose link stalls."""
         idx, data = indexed_pair
-        w = keep_alive_client.open_writer(sy.TimeStamp.now(), [idx.key, data.key])
+        w = keep_alive_client.open_writer(sy.Timestamp.now(), [idx.key, data.key])
         start = _stall(proxy)
         with pytest.raises(Unreachable, match="no keep-alive"):
-            w.write({idx.key: [sy.TimeStamp.now()], data.key: [1.0]})
+            w.write({idx.key: [sy.Timestamp.now()], data.key: [1.0]})
             w.commit()
         _assert_failed_in_time(start)
 
@@ -166,7 +166,7 @@ class TestStreamerKeepAliveArgument:
 
 
 def _write(client: sy.Synnax, ch: sy.Channel, count: int) -> None:
-    with client.open_writer(sy.TimeStamp.now(), ch.key) as w:
+    with client.open_writer(sy.Timestamp.now(), ch.key) as w:
         for i in range(count):
             w.write({ch.key: [float(i)]})
 

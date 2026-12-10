@@ -1,0 +1,309 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package impact_test
+
+import (
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/gorp"
+	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
+	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("Folder renames and moves", Ordered, func() {
+	var (
+		layer *service.Layer
+		db    *gorp.DB
+		plan  freighter.UnaryHandler[apiimpact.PlanRequest, apiimpact.Response]
+		apply freighter.UnaryHandler[apiimpact.ApplyRequest, apiimpact.Response]
+	)
+	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		node := testutil.NewNode(ctx)
+		db = node.DB
+		layer = MustOpenContext(svclayer.Open(ctx, node))
+		svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
+			RBAC:    layer.RBAC,
+			Impact:  layer.Impact,
+			Tree:    layer.Tree,
+			Channel: layer.Channel,
+		}))
+		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
+			IdempotencySecret: []byte("secret"),
+			Holders:           layer.TaskHolders,
+			DB:                db,
+			RBAC:              layer.RBAC,
+			Held:              apiauth.HeldTables(),
+			Mirrors:           channel.MirrorTables(),
+		}))
+		plan = bind.Read(binder, svc.Plan)
+		apply = svc.ApplyHandler(binder)
+	})
+
+	createFolder := func(ctx SpecContext, parent *group.Group) group.Group {
+		GinkgoHelper()
+		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
+		if parent != nil {
+			g.Parent = new(parent.ResourceID())
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Group.NewWriter(tx).Create(ctx, &g)
+		})).To(Succeed())
+		return g
+	}
+	retrieve := func(ctx SpecContext, g group.Group) group.Group {
+		GinkgoHelper()
+		var got group.Group
+		Expect(layer.Group.NewRetrieve().
+			Where(group.MatchKeys(g.Key)).
+			Entry(&got).
+			Exec(ctx, db)).To(Succeed())
+		return got
+	}
+	createUser := func(
+		ctx SpecContext,
+		actions []access.Action,
+		objects ...resource.ID,
+	) user.User {
+		GinkgoHelper()
+		u := MustSucceed(rbactestutil.CreateUser(
+			ctx,
+			db,
+			layer.RBAC,
+			layer.User,
+			user.User{Name: uuid.New().String()},
+		))
+		MustSucceed(rbactestutil.Grant(
+			ctx,
+			db,
+			layer.RBAC,
+			layer.User,
+			u.Key,
+			actions,
+			objects...,
+		))
+		return u
+	}
+	renameGroup := func(g group.Group, name string) apiimpact.Change {
+		return apiimpact.Change{Variant: apiimpact.RenameGroupChange{
+			Group: g.Key,
+			Name:  name,
+		}}
+	}
+	moveGroups := func(parent group.Group, folders ...group.Group) apiimpact.Change {
+		keys := make([]group.Key, len(folders))
+		for i, f := range folders {
+			keys[i] = f.Key
+		}
+		return apiimpact.Change{Variant: apiimpact.MoveGroupsChange{
+			Groups: keys,
+			Parent: &parent.Key,
+		}}
+	}
+	all := []access.Action{access.ActionRetrieve, access.ActionUpdate}
+	retrieveOnly := []access.Action{access.ActionRetrieve}
+
+	It("Should plan and apply a rename, under its own type", func(ctx SpecContext) {
+		g := createFolder(ctx, nil)
+		u := createUser(ctx, all, g.ResourceID())
+		name := UniqueChannelName()
+		change := renameGroup(g, name)
+		planned := MustSucceed(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
+			Change: change,
+		}))
+		renamed, ok := planned.Variant.(apiimpact.RenameGroupResponse)
+		Expect(ok).To(BeTrue())
+		Expect(renamed.Plan.Records).To(Equal([]resource.ID{g.ResourceID()}))
+		Expect(renamed.Plan.Entries).To(BeEmpty())
+		applied := MustSucceed(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+			Change: change,
+			Token:  renamed.Plan.Token,
+		}))
+		Expect(applied).To(Equal(planned))
+		Expect(retrieve(ctx, g).Name).To(Equal(name))
+	})
+
+	It("Should plan and apply a move, under its own type", func(ctx SpecContext) {
+		from, to := createFolder(ctx, nil), createFolder(ctx, nil)
+		g := createFolder(ctx, &from)
+		u := createUser(
+			ctx,
+			all,
+			g.ResourceID(),
+			from.ResourceID(),
+			to.ResourceID(),
+		)
+		change := moveGroups(to, g)
+		planned := MustSucceed(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
+			Change: change,
+		}))
+		moved, ok := planned.Variant.(apiimpact.MoveGroupsResponse)
+		Expect(ok).To(BeTrue())
+		Expect(moved.Plan.Records).To(Equal([]resource.ID{
+			g.ResourceID(),
+			to.ResourceID(),
+		}))
+		Expect(moved.Plan.Entries).To(BeEmpty())
+		applied := MustSucceed(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+			Change: change,
+			Token:  moved.Plan.Token,
+		}))
+		Expect(applied).To(Equal(planned))
+		Expect(retrieve(ctx, g).Parent).To(Equal(new(to.ResourceID())))
+	})
+
+	It("Should move folders to the top when the parent is absent", func(
+		ctx SpecContext,
+	) {
+		from := createFolder(ctx, nil)
+		g := createFolder(ctx, &from)
+		u := createUser(ctx, all, g.ResourceID(), from.ResourceID())
+		change := apiimpact.Change{Variant: apiimpact.MoveGroupsChange{
+			Groups: []group.Key{g.Key},
+		}}
+		MustSucceed(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{Change: change}))
+		Expect(retrieve(ctx, g).Parent).To(BeNil())
+	})
+
+	DescribeTable(
+		"Should refuse a change that names a folder the subject cannot retrieve, "+
+			"before any plan",
+		func(ctx SpecContext, change func(g, to group.Group) apiimpact.Change) {
+			g, to := createFolder(ctx, nil), createFolder(ctx, nil)
+			u := createUser(ctx, all, g.ResourceID())
+			Expect(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
+				Change: change(g, to),
+			})).Error().To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(ContainSubstring(to.ResourceID().String())),
+			))
+			Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+				Change: change(g, to),
+			})).Error().To(MatchError(access.ErrDenied))
+			Expect(retrieve(ctx, to).Name).To(Equal(to.Name))
+			Expect(retrieve(ctx, g).Parent).To(BeNil())
+		},
+		Entry("the folder of a rename", func(_, to group.Group) apiimpact.Change {
+			return renameGroup(to, UniqueChannelName())
+		}),
+		Entry("a folder of a move", func(g, to group.Group) apiimpact.Change {
+			return moveGroups(g, to)
+		}),
+		Entry("the parent of a move", func(g, to group.Group) apiimpact.Change {
+			return moveGroups(to, g)
+		}),
+	)
+
+	It("Should refuse a rename of a folder the subject may only retrieve", func(
+		ctx SpecContext,
+	) {
+		g := createFolder(ctx, nil)
+		u := createUser(ctx, retrieveOnly, g.ResourceID())
+		change := renameGroup(g, UniqueChannelName())
+		planned := MustSucceed(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
+			Change: change,
+		}))
+		renamed, ok := planned.Variant.(apiimpact.RenameGroupResponse)
+		Expect(ok).To(BeTrue())
+		Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+			Change: change,
+			Token:  renamed.Plan.Token,
+		})).Error().To(SatisfyAll(
+			MatchError(access.ErrDenied),
+			MatchError(ContainSubstring(g.ResourceID().String())),
+		))
+		Expect(retrieve(ctx, g).Name).To(Equal(g.Name))
+	})
+
+	DescribeTable(
+		"Should refuse a move that the subject may not update a place of, "+
+			"and move nothing",
+		func(ctx SpecContext, refusedOn func(g, from, to group.Group) resource.ID) {
+			from, to := createFolder(ctx, nil), createFolder(ctx, nil)
+			g := createFolder(ctx, &from)
+			refused := refusedOn(g, from, to)
+			u := createUser(ctx, retrieveOnly, refused)
+			for _, id := range []resource.ID{
+				g.ResourceID(),
+				from.ResourceID(),
+				to.ResourceID(),
+			} {
+				if id != refused {
+					MustSucceed(rbactestutil.Grant(
+						ctx,
+						db,
+						layer.RBAC,
+						layer.User,
+						u.Key,
+						all,
+						id,
+					))
+				}
+			}
+			Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+				Change: moveGroups(to, g),
+			})).Error().To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(ContainSubstring(refused.String())),
+			))
+			Expect(retrieve(ctx, g).Parent).To(Equal(new(from.ResourceID())))
+		},
+		Entry("the folder", func(g, _, _ group.Group) resource.ID {
+			return g.ResourceID()
+		}),
+		Entry("the old parent", func(_, from, _ group.Group) resource.ID {
+			return from.ResourceID()
+		}),
+		Entry("the new parent", func(_, _, to group.Group) resource.ID {
+			return to.ResourceID()
+		}),
+	)
+
+	DescribeTable(
+		"Should refuse a pick whose key is not a record",
+		func(ctx SpecContext, change func(g group.Group) apiimpact.Change) {
+			g := createFolder(ctx, nil)
+			u := createUser(ctx, all, g.ResourceID())
+			Expect(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
+				Change: change(g),
+				Picks:  map[string]impact.Effect{"nowhere": impact.EffectKeep},
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("nowhere is not a record")),
+			))
+		},
+		Entry("in a rename", func(g group.Group) apiimpact.Change {
+			return renameGroup(g, UniqueChannelName())
+		}),
+		Entry("in a move", func(g group.Group) apiimpact.Change {
+			return apiimpact.Change{Variant: apiimpact.MoveGroupsChange{
+				Groups: []group.Key{g.Key},
+			}}
+		}),
+	)
+})

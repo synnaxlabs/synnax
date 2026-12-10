@@ -15,20 +15,20 @@ import pytest
 import synnax as sy
 from synnax.task.types_gen import resource_id as task_resource_id
 from tests.conftest import HOST, PORT
+from x import net
 from x.strings import random_name
 from x.testutil import assert_eventually
 
 
 def create_read_task(client: sy.Synnax, ch: sy.Channel) -> sy.Task:
     rack = client.racks.create(name=f"test_{random_name()}")
-    device = client.devices.create(
-        sy.Device(
-            key=f"test_{random_name()}",
-            name="plc",
+    device = client.modbus.servers.create(
+        sy.modbus.server.Server(
             rack=rack.key,
-            location="127.0.0.1:502",
-            make="modbus",
-            model="modbus",
+            name="plc",
+            connection=sy.modbus.server.TCPConnection(
+                address=net.Address(host="127.0.0.1")
+            ),
         )
     )
     return client.tasks.create(
@@ -36,7 +36,7 @@ def create_read_task(client: sy.Synnax, ch: sy.Channel) -> sy.Task:
         type="modbus_read",
         rack=rack.key,
         config={
-            "device": device.key,
+            "device": str(device.key),
             "channels": [{"type": "coil", "key": "coil", "channel": ch.key}],
         },
     )
@@ -100,9 +100,12 @@ class TestImpact:
         assert now.token != stale.token
         assert client.channels.retrieve(virtual_channel.key).key == virtual_channel.key
 
-    def test_hidden(self, client: sy.Synnax, virtual_channel: sy.Channel) -> None:
-        """Should count a record that the caller cannot see as hidden"""
-        create_read_task(client, virtual_channel)
+    def test_hidden_holder(
+        self, client: sy.Synnax, virtual_channel: sy.Channel
+    ) -> None:
+        """Should refuse a plan that holds a record that the caller cannot retrieve,
+        with a denial that names no record"""
+        task = create_read_task(client, virtual_channel)
         role = client.access.roles.create(sy.Role(name=f"impact_{random_name()}"))
         client.access.policies.create(
             sy.Policy(
@@ -118,18 +121,144 @@ class TestImpact:
             username, password, subject=sy.user.resource_id(user.key)
         )
         user_client = sy.Synnax(
-            host=HOST, port=PORT, username=username, password=password, secure=False
+            host=HOST, port=PORT, username=username, password=password, insecure=True
         )
-        plan = user_client.impact.plan(delete_of(virtual_channel))
-        assert plan.entries == []
-        assert plan.hidden == sy.impact.Hidden(
-            restrict=1,
-            cascade=0,
-            detach=0,
-            rename=0,
-            delete=0,
-            drop=0,
-            retarget=0,
-            keep=0,
-            update_text=0,
+        with pytest.raises(sy.AccessDenied) as planned:
+            user_client.impact.plan(delete_of(virtual_channel))
+        assert str(task.key) not in str(planned.value)
+        picks = [
+            sy.impact.Pick(record=task_resource_id(task.key), effect="delete"),
+        ]
+        with pytest.raises(sy.AccessDenied) as applied:
+            user_client.impact.apply(delete_of(virtual_channel), picks=picks)
+        assert str(task.key) not in str(applied.value)
+        assert client.channels.retrieve(virtual_channel.key).key == virtual_channel.key
+
+    def test_folder_delete(self, client: sy.Synnax) -> None:
+        """Should plan and apply the delete of an empty channel folder"""
+        g = client.groups.create(str(uuid4()), scope="channel")
+        change = sy.impact.delete_groups([g.key])
+        planned = client.impact.plan(change)
+        assert planned.records == [sy.group.resource_id(g.key)]
+        assert planned.entries == []
+        applied = client.impact.apply(change, token=planned.token)
+        assert applied == planned
+        with pytest.raises(sy.NotFoundError):
+            client.impact.plan(change)
+
+    def test_folder_ungroup(self, client: sy.Synnax) -> None:
+        """Should ungroup a channel folder, moving its channel out of any folder"""
+        g = client.groups.create(str(uuid4()), scope="channel")
+        ch = client.channels.create(
+            name=f"test_{random_name()}",
+            data_type=sy.DataType.TIMESTAMP,
+            is_index=True,
+            group=g.key,
         )
+        change = sy.impact.ungroup_groups([g.key])
+        planned = client.impact.plan(change)
+        assert planned.records == [sy.group.resource_id(g.key)]
+        assert planned.entries == []
+        applied = client.impact.apply(change, token=planned.token)
+        assert applied == planned
+        assert client.channels.retrieve(ch.key).group is None
+        with pytest.raises(sy.NotFoundError):
+            client.impact.plan(change)
+
+    def test_move_channels(self, client: sy.Synnax) -> None:
+        """Should move a channel into a channel folder"""
+        g = client.groups.create(str(uuid4()), scope="channel")
+        ch = client.channels.create(
+            name=f"test_{random_name()}",
+            data_type=sy.DataType.TIMESTAMP,
+            is_index=True,
+        )
+        change = sy.impact.move_channels([ch.key], g.key)
+        planned = client.impact.plan(change)
+        assert planned.records == [
+            ch.resource_id,
+            sy.group.resource_id(g.key),
+        ]
+        assert planned.entries == []
+        applied = client.impact.apply(change, token=planned.token)
+        assert applied == planned
+        assert client.channels.retrieve(ch.key).group == g.key
+
+    def test_rename_channel(self, client: sy.Synnax) -> None:
+        """Should rename a channel"""
+        ch = client.channels.create(
+            name=f"test_{random_name()}",
+            data_type=sy.DataType.TIMESTAMP,
+            is_index=True,
+        )
+        name = f"test_{random_name()}"
+        change = sy.impact.rename_channel(ch.key, name)
+        planned = client.impact.plan(change)
+        assert planned.records == [ch.resource_id]
+        assert planned.entries == []
+        applied = client.impact.apply(change, token=planned.token)
+        assert applied == planned
+        assert client.channels.retrieve(ch.key).name == name
+
+    def test_rename_channel_stale_name(self, client: sy.Synnax) -> None:
+        """Should refuse the token of a channel rename to another name"""
+        ch = client.channels.create(
+            name=f"test_{random_name()}",
+            data_type=sy.DataType.TIMESTAMP,
+            is_index=True,
+        )
+        planned = client.impact.plan(
+            sy.impact.rename_channel(ch.key, f"test_{random_name()}")
+        )
+        with pytest.raises(sy.impact.PlanChangedError):
+            client.impact.apply(
+                sy.impact.rename_channel(ch.key, f"test_{random_name()}"),
+                token=planned.token,
+            )
+
+    def test_rename_group(self, client: sy.Synnax) -> None:
+        """Should rename a channel folder"""
+        g = client.groups.create(str(uuid4()), scope="channel")
+        name = str(uuid4())
+        change = sy.impact.rename_group(g.key, name)
+        planned = client.impact.plan(change)
+        assert planned.records == [sy.group.resource_id(g.key)]
+        assert planned.entries == []
+        applied = client.impact.apply(change, token=planned.token)
+        assert applied == planned
+        assert client.groups.retrieve(g.key).name == name
+
+    def test_move_groups(self, client: sy.Synnax) -> None:
+        """Should move a channel folder into a channel folder"""
+        parent = client.groups.create(str(uuid4()), scope="channel")
+        g = client.groups.create(str(uuid4()), scope="channel")
+        change = sy.impact.move_groups([g.key], parent.key)
+        planned = client.impact.plan(change)
+        assert planned.records == [
+            sy.group.resource_id(g.key),
+            sy.group.resource_id(parent.key),
+        ]
+        assert planned.entries == []
+        applied = client.impact.apply(change, token=planned.token)
+        assert applied == planned
+        assert client.groups.retrieve(g.key).parent == sy.group.resource_id(parent.key)
+
+    def test_rename_group_stale_name(self, client: sy.Synnax) -> None:
+        """Should refuse the token of a folder rename to another name"""
+        g = client.groups.create(str(uuid4()), scope="channel")
+        planned = client.impact.plan(sy.impact.rename_group(g.key, str(uuid4())))
+        with pytest.raises(sy.impact.PlanChangedError):
+            client.impact.apply(
+                sy.impact.rename_group(g.key, str(uuid4())), token=planned.token
+            )
+
+    def test_folder_delete_pick(self, client: sy.Synnax) -> None:
+        """Should refuse a pick on a folder delete"""
+        g = client.groups.create(str(uuid4()), scope="channel")
+        with pytest.raises(sy.ValidationError):
+            client.impact.plan(
+                sy.impact.delete_groups([g.key]),
+                picks=[
+                    sy.impact.Pick(record=sy.resource.ID("channel:1"), effect="delete")
+                ],
+            )

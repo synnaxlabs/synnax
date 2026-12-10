@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -19,9 +20,6 @@
 
 namespace arc::stl::series {
 
-namespace {
-/// @brief returns a trap when index is outside a series of size samples. A negative
-/// index counts from the end.
 std::optional<wasmtime::Trap> check_index(const uint32_t index, const size_t size) {
     const auto i = static_cast<int32_t>(index);
     const auto n = static_cast<int64_t>(size);
@@ -32,6 +30,7 @@ std::optional<wasmtime::Trap> check_index(const uint32_t index, const size_t siz
     );
 }
 
+namespace {
 /// @brief returns bound as an offset into a series of size samples. A negative bound
 /// counts from the end, and a bound outside the series stops at the nearer end.
 size_t slice_bound(const uint32_t bound, const size_t size) {
@@ -57,6 +56,39 @@ std::optional<wasmtime::Trap> check_divisor(const x::telem::Series &divisor) {
             if (auto trap = check_divisor(divisor.at<T>(static_cast<int>(i))))
                 return trap;
     return std::nullopt;
+}
+
+/// @brief returns a copy of s with fn applied to each sample of type T.
+template<typename T, typename Fn>
+x::telem::Series map_samples(const x::telem::Series &s, Fn fn) {
+    auto result = s.deep_copy();
+    for (size_t i = 0; i < s.size(); ++i) {
+        const auto idx = static_cast<int>(i);
+        result.set(idx, fn(s.at<T>(idx)));
+    }
+    return result;
+}
+
+/// @brief divides each sample of s by divisor. A float divisor of zero follows IEEE
+/// 754, which the Series operator rejects. The caller traps an integer zero.
+template<typename T>
+x::telem::Series divide(const x::telem::Series &s, const T divisor) {
+    if constexpr (std::is_floating_point_v<T>)
+        return map_samples<T>(s, [divisor](const T a) { return a / divisor; });
+    else
+        return s / divisor;
+}
+
+/// @brief takes the modulo of each sample of s by divisor. A float divisor of zero
+/// gives NaN, which the Series operator rejects. The caller traps an integer zero.
+template<typename T>
+x::telem::Series modulo(const x::telem::Series &s, const T divisor) {
+    if constexpr (std::is_floating_point_v<T>)
+        return map_samples<T>(s, [divisor](const T a) {
+            return std::fmod(a, divisor);
+        });
+    else
+        return s % divisor;
 }
 
 /// @brief returns a trap for an index that does not fit in an i32.
@@ -170,8 +202,7 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
                     if (s == nullptr) return uint32_t{0};                              \
                     if (auto trap = check_divisor(static_cast<cpptype>(v)))            \
                         return std::move(*trap);                                       \
-                    if (static_cast<cpptype>(v) == 0) return uint32_t{0};              \
-                    auto result = *s / static_cast<cpptype>(v);                        \
+                    auto result = divide(*s, static_cast<cpptype>(v));                 \
                     return ss->store(std::move(result));                               \
                 }                                                                      \
             )                                                                          \
@@ -186,8 +217,7 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
                     if (s == nullptr) return uint32_t{0};                              \
                     if (auto trap = check_divisor(static_cast<cpptype>(v)))            \
                         return std::move(*trap);                                       \
-                    if (static_cast<cpptype>(v) == 0) return uint32_t{0};              \
-                    auto result = *s % static_cast<cpptype>(v);                        \
+                    auto result = modulo(*s, static_cast<cpptype>(v));                 \
                     return ss->store(std::move(result));                               \
                 }                                                                      \
             )                                                                          \
@@ -703,7 +733,8 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
                 if (src == nullptr) return 0;
                 const auto first = slice_bound(start, src->size());
                 const auto last = slice_bound(end, src->size());
-                if (first >= last) return 0;
+                if (first >= last)
+                    return ss->store(x::telem::Series(src->data_type(), 0));
                 const auto slice_len = last - first;
                 auto sliced = x::telem::Series(src->data_type(), slice_len);
                 const auto density = src->data_type().density();

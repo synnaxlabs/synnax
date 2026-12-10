@@ -7,13 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import * as z from "zod";
+
 import type { aether } from "@/aether/aether";
 
-export interface Requestor {
-  (reason: string): void;
-}
+export const renderReasonZ = z.enum(["layout", "data", "tool"]);
+export type RenderReason = z.infer<typeof renderReasonZ>;
 
-export type RenderReason = "layout" | "data" | "tool";
+export interface Requestor {
+  (reason: RenderReason): void;
+}
 
 const CONTEXT_KEY = "pluto-vis-renderer";
 

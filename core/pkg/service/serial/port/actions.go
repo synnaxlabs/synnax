@@ -23,28 +23,21 @@ func (CreatePayload) Handle(Port) (Port, error) {
 }
 
 // Handle applies the set to the port.
-func (p SetPayload) Handle(s Port) (Port, error) { return apply(s, patch.Set(p)) }
+func (p SetPayload) Handle(s Port) (Port, error) {
+	return patch.Apply(s, patch.Set(p))
+}
 
 // Handle applies the remove to the port.
 func (p RemovePayload) Handle(s Port) (Port, error) {
-	return apply(s, patch.Remove(p))
+	return patch.Apply(s, patch.Remove(p))
 }
 
 // Handle applies the insert to the port.
 func (p InsertPayload) Handle(s Port) (Port, error) {
-	return apply(s, patch.Insert(p))
+	return patch.Apply(s, patch.Insert(p))
 }
 
 // Handle applies the move to the port.
-func (p MovePayload) Handle(s Port) (Port, error) { return apply(s, patch.Move(p)) }
-
-func apply[A patch.Action](s Port, a A) (Port, error) {
-	c, err := patch.Begin(a)
-	if err == nil {
-		err = s.Patch(c)
-	}
-	if err != nil {
-		return Port{}, err
-	}
-	return s, nil
+func (p MovePayload) Handle(s Port) (Port, error) {
+	return patch.Apply(s, patch.Move(p))
 }

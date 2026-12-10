@@ -25,10 +25,6 @@ service NIChassisRetrieveService {
   rpc Exec(api.ni_chassis.pb.RetrieveRequest) returns (api.ni_chassis.pb.RetrieveResponse);
 }
 
-service NIChassisUpdateService {
-  rpc Exec(UpdateRequest) returns (UpdateResponse);
-}
-
 service NIChassisDispatchService {
   rpc Exec(DispatchRequest) returns (google.protobuf.Empty);
 }
@@ -43,17 +39,6 @@ message CreateRequest {
 
 message CreateResponse {
   repeated service.ni_chassis.pb.Chassis chassis = 1;
-}
-
-// UpdateRequest writes one field group to the chassis with the given key.
-message UpdateRequest {
-  string key = 1;
-  service.ni_chassis.pb.Update update = 2;
-}
-
-// UpdateResponse carries the chassis as stored after an update.
-message UpdateResponse {
-  service.ni_chassis.pb.Chassis chassis = 1;
 }
 
 // DispatchRequest applies actions to one chassis.

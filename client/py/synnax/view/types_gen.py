@@ -57,7 +57,7 @@ class Order(BaseModel):
     """Is a sort of views.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -166,7 +166,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the views to retrieve. An absent where selects all of them.
         search_term: Keeps the views that match the term, closest match first.
-        order: Sorts the views. An absent order sorts them by key.
+        order: Sorts the views. An absent order returns them in no set order.
         after: Starts the views strictly past this position in their order.
         limit: Is the most views to return.
     """
@@ -185,9 +185,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         views: Are the views the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     views: list[View] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

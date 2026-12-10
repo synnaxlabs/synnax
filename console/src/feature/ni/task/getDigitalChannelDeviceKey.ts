@@ -11,3 +11,7 @@ import type { DigitalChannel } from "@/feature/ni/task/types";
 
 export const getDigitalChannelDeviceKey = ({ line, port }: DigitalChannel) =>
   `${port}l${line}`;
+
+/** Keys the line of a channel among the lines of every device in its task. */
+export const getDigitalChannelTaskKey = (channel: DigitalChannel) =>
+  `${channel.device}/${getDigitalChannelDeviceKey(channel)}`;

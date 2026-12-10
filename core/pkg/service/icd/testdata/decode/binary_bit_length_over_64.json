@@ -1,5 +1,6 @@
 {
   "description": "A field can have at most 64 bits.",
+  "parse_rejects_at": "messages.0.payload.fields.0.bit_length",
   "messages": [
     {
       "name": "frame",

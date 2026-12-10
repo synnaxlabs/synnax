@@ -13,8 +13,8 @@ import { errors, verbs } from "@synnaxlabs/x";
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
 
-const RESOURCE_NAME = "rack";
-const PLURAL_RESOURCE_NAME = "racks";
+const RESOURCE_NAME = "Driver";
+const PLURAL_RESOURCE_NAME = "Drivers";
 
 export type RetrieveQuery = {
   key: rack.Key;
@@ -102,9 +102,9 @@ export interface CreateResult {
 }
 
 /**
- * Creates a rack together with the API key its Driver logs in with. Deletes the rack
- * when the key cannot be created. If that delete also fails, the thrown error names
- * the rack and carries the key error as its cause.
+ * Creates a rack together with the API key its Driver logs in with, as long-lived as
+ * the Core allows. Deletes the rack when the key cannot be created. If that delete also
+ * fails, the thrown error names the rack and carries the key error as its cause.
  */
 export const { useUpdate: useCreate } = Flux.createUpdate<CreateParams, CreateResult>({
   name: RESOURCE_NAME,
@@ -121,7 +121,7 @@ export const { useUpdate: useCreate } = Flux.createUpdate<CreateParams, CreateRe
       // a rack without a key is one no Driver can log in as
       await client.racks.delete(created.key).catch((deleteErr: unknown) => {
         const { message } = errors.fromUnknown(deleteErr);
-        throw new Error(`rack ${created.key} was not deleted: ${message}`, {
+        throw new Error(`Driver ${created.key} was not deleted: ${message}`, {
           cause: keyErr,
         });
       });

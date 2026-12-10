@@ -23,6 +23,7 @@ run the "Connect device" command. Then select the integration and follow its set
 | Integration                                                                                                                                                       | Next step                                                                                                |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | [OPC UA](/reference/hardware/opc-ua/connect-server), [Modbus](/reference/hardware/modbus/connect-server), [HTTP](/reference/hardware/http/connect-server)         | Enter the address or serial port of the server. Select a Driver in **Connect from**.                     |
+| [Serial](/reference/hardware/serial/connect-port), [TCP](/reference/hardware/tcp/connect-server), [UDP](/reference/hardware/udp/connect-socket)                   | Enter the serial port or the address of the device. Select a Driver in **Connect from**.                 |
 | [NI](/reference/hardware/ni/configure-device), [LabJack](/reference/hardware/labjack/configure-device), [EtherCAT](/reference/hardware/ethercat/configure-device) | The Driver finds the hardware. Click **Configure**, then enter a name and an [identifier](#identifiers). |
 | [MQTT](/reference/hardware/mqtt/connect-broker), [Kafka](/reference/hardware/kafka/connect-cluster)                                                               | Enter the address of the broker, or the brokers of the cluster. The tasks run inside the Core.           |
 
@@ -33,8 +34,8 @@ run the "Connect device" command. Then select the integration and follow its set
 
 You can also start from two other places:
 
-- **Notification** -> when the Driver finds new hardware, the Console shows "New
-  \<model\> connected". Click **Configure**.
+- **Notification** -> when the Driver finds new hardware, the Console shows "\<model\>
+  connected". Click **Configure**.
 - **Task form** -> each device select ends with an item such as **Connect NI hardware**.
   The device that you connect becomes the selected device.
 
@@ -58,8 +59,9 @@ device is: the NI MAX name of an NI device, such as `cdaq1mod1`, and the slot of
 EtherCAT module, such as `s3`. For a LabJack device, it suggests them from the model and
 serial number, such as `t7` and `t7_0002`.
 
-**Change identifier** changes the prefix of channels that tasks create later. Existing
-channels keep their names.
+**Change identifier**, or the **Identifier** of an EtherCAT module in **Configure**,
+changes the prefix of channels that tasks create later. Existing channels keep their
+names.
 
 <Divider.Divider x />
 
@@ -86,20 +88,22 @@ chassis. Each device shows its vendor logo, its name, its location, and a status
 
 Hover over a status dot to see its message.
 
-| Message                                        | Shown on                         | Meaning                                                   |
-| ---------------------------------------------- | -------------------------------- | --------------------------------------------------------- |
-| Driver is running                              | Driver                           | The Driver is connected to the Core.                      |
-| Driver not running                             | Driver                           | The Core has not heard from the Driver for a few seconds. |
-| Device present                                 | NI and LabJack devices           | The Driver found the device.                              |
-| Device connected                               | Modbus and HTTP devices          | The Driver reached the server.                            |
-| Server connected                               | OPC UA devices                   | The Driver reached the server.                            |
-| Failed to reach device, Failed to reach server | Modbus, OPC UA, and HTTP devices | The Driver cannot connect to the server.                  |
-| Health check failed                            | HTTP devices                     | The server answered, but the health check failed.         |
-| Discovered (\<n\> inputs, \<m\> outputs)       | EtherCAT devices                 | The Driver found the module on the network.               |
-| Failed to discover PDOs                        | EtherCAT devices                 | The Driver found the module, but not its PDOs.            |
-| Device disabled, Device enabled                | EtherCAT devices                 | You turned the module off or on for tasks.                |
-| Device disconnected                            | Found devices                    | The Driver no longer finds the device.                    |
-| Device status unknown                          | Any device                       | The device has no status yet.                             |
+| Message                                        | Shown on                                      | Meaning                                                                         |
+| ---------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------- |
+| Driver is running                              | Driver                                        | The Driver is connected to the Core.                                            |
+| Driver not running                             | Driver                                        | The Core has not heard from the Driver for a few seconds.                       |
+| Device present                                 | NI and LabJack devices                        | The Driver found the device.                                                    |
+| Device connected                               | TCP and serial devices                        | The Driver reached the server or the device.                                    |
+| Server connected                               | Modbus, OPC UA, and HTTP devices              | The Driver reached the server.                                                  |
+| Failed to reach device, Failed to reach server | Modbus, OPC UA, HTTP, TCP, and serial devices | The Driver cannot connect to the server or the device.                          |
+| Device not connected                           | TCP and serial devices                        | No task on the device runs. The Driver connects while a task runs.              |
+| Connection not monitored                       | UDP devices                                   | UDP has no connection, so nothing checks whether the Driver reaches the device. |
+| Health check failed                            | HTTP devices                                  | The server answered, but the health check failed.                               |
+| Discovered (\<n\> inputs, \<m\> outputs)       | EtherCAT devices                              | The Driver found the module on the network.                                     |
+| Failed to discover PDOs                        | EtherCAT devices                              | The Driver found the module, but not its PDOs.                                  |
+| Device disabled, Device enabled                | EtherCAT devices                              | You turned the module off or on for tasks.                                      |
+| Device disconnected                            | Found devices                                 | The Driver no longer finds the device.                                          |
+| Device status unknown                          | Any device                                    | The device has no status yet.                                                   |
 
 To fix a warning or an error, see
 [Troubleshoot hardware](/reference/hardware/troubleshooting).
@@ -110,18 +114,19 @@ To fix a warning or an error, see
 
 Right-click a device in the devices toolbar to open its menu.
 
-| Item                                | What it does                                                                                   |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Rename                              | Changes the device name.                                                                       |
-| Group selection                     | Puts the selected devices in a new group.                                                      |
-| Configure                           | Names a new NI, LabJack, or EtherCAT device and sets its identifier.                           |
-| Change identifier                   | Changes the identifier of a configured NI, LabJack, or EtherCAT device.                        |
-| Edit connection                     | Changes the address and settings of a Modbus, OPC UA, or HTTP server.                          |
-| Disable, Enable                     | Turns an [EtherCAT module](/reference/hardware/ethercat/configure-device) off or on for tasks. |
-| Create read task, Create write task | Creates a task for the device. NI devices have one item for each NI task type.                 |
-| Copy link                           | Copies a link to the device. Not in Synnax Desktop.                                            |
-| Copy properties                     | Copies the device properties to the clipboard as JSON.                                         |
-| Delete                              | Removes the device. The Driver adds found hardware back as a new device at its next scan.      |
+| Item                                | What it does                                                                                                                            |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Rename                              | Changes the device name.                                                                                                                |
+| Group selection                     | Puts the selected devices in a new group. Not for NI devices.                                                                           |
+| Configure                           | Names a new NI or LabJack device and sets its identifier. Changes the name, identifier, and settings of an EtherCAT module at any time. |
+| Change identifier                   | Changes the identifier of a configured NI or LabJack device.                                                                            |
+| Edit connection                     | Changes the address and settings of a Modbus, OPC UA, HTTP, serial, TCP, or UDP device.                                                 |
+| Disable, Enable                     | Turns an [EtherCAT module](/reference/hardware/ethercat/configure-device) off or on for tasks.                                          |
+| Create read task, Create write task | Creates a task for the device. NI devices have one item for each NI task type.                                                          |
+| Copy                                | Copies the names of the selected devices.                                                                                               |
+| Copy link                           | Copies a link to the device. Not for NI devices, and not in Synnax Desktop.                                                             |
+| Copy as JSON                        | Copies the device properties to the clipboard as JSON. Not for NI devices.                                                              |
+| Delete                              | Removes the device. The Driver adds found hardware back as a new device at its next scan.                                               |
 
 Creating a task for a device that is not configured opens **Configure** first.
 
@@ -136,5 +141,6 @@ Right-click a Driver to open its menu:
 | Toggle NI device scanner       | Turns the search for NI hardware off or on.                                                                                    |
 | Show OPC UA Driver certificate | Shows the certificate that the Driver gives to [OPC UA servers](/reference/hardware/opc-ua/connect-server#client-certificate). |
 | Manage sign-in                 | Lists the API keys of the Driver. You can create and delete keys.                                                              |
-| Copy properties                | Copies the Driver properties to the clipboard as JSON.                                                                         |
+| Copy                           | Copies the names of the selected Drivers.                                                                                      |
+| Copy as JSON                   | Copies the Driver properties to the clipboard as JSON.                                                                         |
 | Delete                         | Removes the Driver.                                                                                                            |

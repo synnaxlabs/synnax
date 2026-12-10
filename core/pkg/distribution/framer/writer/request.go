@@ -10,7 +10,6 @@
 package writer
 
 import (
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -33,17 +32,21 @@ const (
 	CommandEndDomain
 )
 
-// Mode configures the persistence and streaming behavior of a writer.
-type Mode = cesium.WriterMode
+// Mode sets whether a writer persists its frames, streams them, or both.
+type Mode uint8
 
 const (
 	// ModePersistStream persists and streams written frames.
-	ModePersistStream = cesium.WriterModePersistStream
-	// ModePersistOnly persists written frames and does not stream them.
-	ModePersistOnly = cesium.WriterModePersistOnly
-	// ModeStreamOnly streams written frames and does not persist them.
-	ModeStreamOnly = cesium.WriterModeStreamOnly
+	ModePersistStream Mode = iota + 1
+	// ModePersistOnly persists written frames and does not stream them. The writer
+	// holds only the time it has committed, so it can write behind a live writer.
+	ModePersistOnly
+	// ModeStreamOnly streams written frames and does not persist them. The writer opens
+	// unstored Cesium writers, which check and stamp its frames and store no sample.
+	ModeStreamOnly
 )
+
+func (m Mode) stream() bool { return m != ModePersistOnly }
 
 // AlwaysIndexPersistOnAutoCommit is the AutoIndexPersistInterval of a writer that syncs
 // every auto commit.
@@ -57,7 +60,7 @@ type Request struct {
 	// Frame is the telemetry frame. This field is only acknowledged during Write
 	// commands.
 	Frame frame.Frame
-	// SeqNum is used to match the request with the response.
+	// SeqNum matches the request with its response.
 	SeqNum int
 	// Command is the command to execute on the writer.
 	Command Command
@@ -71,8 +74,8 @@ type Response struct {
 	// SeqNum is the current sequence number of the command. This value will correspond
 	// to the Request.SeqNum that executed the command.
 	SeqNum int
-	// End is the end timestamp of the domain on commit. This value is only valid during
-	// calls to WriterCommit, and it is zero if the commit fails or lacks control.
+	// End is the end timestamp of the domain on commit. This value is only valid for
+	// CommandCommit, and it is zero if the commit fails or lacks control.
 	End telem.TimeStamp
 	// Command is the command that was executed on the writer.
 	Command Command

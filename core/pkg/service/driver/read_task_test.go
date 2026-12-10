@@ -120,6 +120,7 @@ var _ = Describe("ReadTask", func() {
 			Breaker:  brk,
 		}))
 		DeferCleanup(func() { Expect(rt.Stop()).To(Succeed()) })
+		StartRun(rt.Run)
 		return rt
 	}
 
@@ -303,6 +304,7 @@ var _ = Describe("ReadTask", func() {
 					Task:     t,
 				}))
 				DeferCleanup(func() { Expect(rt.Stop()).To(Succeed()) })
+				StartRun(rt.Run)
 				Expect(rt.Start(ctx, driver.NoCommand)).To(Succeed())
 				src.results <- readResult{frame: frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesSecondsTSV(5, 6),
@@ -357,6 +359,7 @@ var _ = Describe("ReadTask", func() {
 					Task:     t,
 				}))
 				DeferCleanup(func() { Expect(rt.Stop()).To(Succeed()) })
+				StartRun(rt.Run)
 				Expect(rt.Start(ctx, driver.NoCommand)).To(Succeed())
 				src.results <- readResult{frame: frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesSecondsTSV(20, 21),
@@ -431,19 +434,31 @@ var _ = Describe("ReadTask", func() {
 			Expect(src.closes.Load()).To(BeZero())
 		})
 
-		It("Should answer the start with the error of a source that fails to open",
-			func(ctx SpecContext) {
-				src.openErr = errors.New("broker refused the connection")
+		DescribeTable("Should answer the start with the error of a source that fails "+
+			"to open",
+			func(ctx SpecContext, openErr error, description string) {
+				src.openErr = openErr
 				rt := open(breaker.InfiniteRetries)
 				Expect(rt.Exec(ctx, task.Command{Type: "start", Key: "cmd-5"})).
 					To(Succeed())
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to start task"))
-				Expect(stat.Description).To(Equal("broker refused the connection"))
+				Expect(stat.Description).To(Equal(description))
 				Expect(stat.Details.Cmd).To(Equal("cmd-5"))
 				Expect(stat.Details.Running).To(BeFalse())
 			},
+			Entry("the text of an error",
+				errors.New("broker refused the connection"),
+				"broker refused the connection",
+			),
+			Entry("the description of a Failure",
+				driver.Failure{
+					Message:     "Invalid broker settings",
+					Description: "The port must be 1 to 65535. Edit the broker settings.",
+				},
+				"The port must be 1 to 65535. Edit the broker settings.",
+			),
 		)
 
 		It("Should reject a command it does not support", func(ctx SpecContext) {

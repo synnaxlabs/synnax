@@ -34,7 +34,7 @@
 
 namespace driver::icd {
 namespace {
-const x::telem::TimeStamp RECEIVED(1000);
+const x::telem::Timestamp RECEIVED(1000);
 
 using x::testutil::bytes;
 
@@ -194,6 +194,16 @@ Config frame() {
     return e;
 }
 
+/// @brief returns a config that reads a binary message named frame with the CAN
+/// identifier id, whose first byte v writes to channel 2.
+Config can_frame(const std::uint32_t id) {
+    auto e = frame();
+    synnax::icd::CANIdentifier can;
+    can.id = id;
+    std::get<synnax::icd::BinaryPayload>(e.ic.messages[0].payload).identifier = can;
+    return e;
+}
+
 /// @brief returns a config that reads a binary message named frame with a multiplexor
 /// in its first byte, and returns the key of the multiplexor.
 std::pair<Config, synnax::icd::FieldKey> multiplexed() {
@@ -214,6 +224,40 @@ TEST(Reader, ReadsBinaryMessage) {
     ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{1, 2}));
     ASSERT_EQ(fr.at<std::int64_t>(1, 0), RECEIVED.nanoseconds());
     ASSERT_EQ(fr.at<double>(2, 0), 7.0);
+}
+
+/// @brief it should read a CAN frame into the channels of the message of its
+/// identifier.
+TEST(Reader, ReadsCANFrameOfItsIdentifier) {
+    auto r = ASSERT_NIL_P(can_frame(0x123).create());
+    x::telem::Frame fr(2);
+    const std::vector<std::uint8_t> payload{7};
+    ASSERT_EQ(ASSERT_NIL_P(r.read(0x123, false, payload, RECEIVED, fr)), 0U);
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{1, 2}));
+    ASSERT_EQ(fr.at<std::int64_t>(1, 0), RECEIVED.nanoseconds());
+    ASSERT_EQ(fr.at<double>(2, 0), 7.0);
+}
+
+/// @brief it should add nothing for a CAN frame whose identifier matches no message.
+TEST(Reader, ReturnsNothingForCANFrameOfOtherIdentifier) {
+    auto r = ASSERT_NIL_P(can_frame(0x123).create());
+    x::telem::Frame fr(2);
+    const std::vector<std::uint8_t> payload{7};
+    ASSERT_FALSE(ASSERT_NIL_P(r.read(0x124, false, payload, RECEIVED, fr)).has_value());
+    ASSERT_FALSE(ASSERT_NIL_P(r.read(0x123, true, payload, RECEIVED, fr)).has_value());
+    ASSERT_TRUE(fr.empty());
+}
+
+/// @brief it should reject a CAN frame when its messages are not binary.
+TEST(Reader, RejectsCANFrameForMessagesThatAreNotBinary) {
+    auto r = ASSERT_NIL_P(reading().create());
+    x::telem::Frame fr(2);
+    const std::vector<std::uint8_t> payload{7};
+    ASSERT_OCCURRED_AS_P(
+        r.read(0x123, false, payload, RECEIVED, fr),
+        x::errors::VALIDATION
+    );
+    ASSERT_TRUE(fr.empty());
 }
 
 /// @brief it should read a text line into the channels of its message.
@@ -649,14 +693,10 @@ TEST(Reader, ReadsNothingWithNoMessages) {
 /// @brief it should reject a read of a message that the ICD does not hold.
 TEST(Reader, RejectsMessageNotInICD) {
     auto e = reading();
-    const auto key = x::uuid::create();
-    e.reads[0].message = key;
+    e.reads[0].message = x::uuid::create();
     const auto err = e.create().second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_EQ(
-        err.data(),
-        "message " + key.to_string() + " does not exist in ICD sensors"
-    );
+    ASSERT_EQ(err.data(), "the ICD sensors does not have the message");
 }
 
 /// @brief it should reject two reads of one message.
@@ -677,13 +717,23 @@ TEST(Reader, RejectsMessagesOfDifferentFormats) {
     ASSERT_EQ(err.data(), "messages reading and frame have different formats");
 }
 
-/// @brief it should reject a message that binds no fields.
-TEST(Reader, RejectsMessageThatBindsNoFields) {
+/// @brief it should reject a read that reads no fields of its message.
+TEST(Reader, RejectsReadOfNoFields) {
     auto e = reading();
     e.reads[0].bindings.clear();
     const auto err = e.create().second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_EQ(err.data(), "message reading binds no fields");
+    ASSERT_EQ(err.data(), "the task reads no fields of message \"reading\"");
+}
+
+/// @brief it should reject a read of a message with no fields.
+TEST(Reader, RejectsMessageWithNoFields) {
+    auto e = reading();
+    e.reads[0].bindings.clear();
+    std::visit([](auto &p) { p.fields.clear(); }, e.ic.messages[0].payload);
+    const auto err = e.create().second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(err.data(), "message \"reading\" has no fields");
 }
 
 /// @brief it should reject a binding whose channel does not exist.
@@ -736,7 +786,7 @@ TEST(Reader, RejectsIndexFieldWithDefault) {
     auto &fields = std::get<synnax::icd::JSONPayload>(e.ic.messages[0].payload).fields;
     std::get<synnax::icd::TimestampJSONField>(fields.back())
         .default_ = synnax::icd::ConstantTimestampDefault{
-        .value = x::telem::TimeStamp(5)
+        .value = x::telem::Timestamp(5)
     };
     const auto err = e.create().second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);

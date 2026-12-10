@@ -10,6 +10,7 @@
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Button, Properties, Schematic, Symbol, Value
+from framework.utils import create_indexed_channel, create_time_index
 
 CHANNEL_NAME = "button_cmd"
 INDEX_NAME = "button_idx"
@@ -65,17 +66,9 @@ class EditProps(ConsoleCase):
     def run(self) -> None:
         client = self.client
 
-        index_ch = client.channels.create(
-            name=INDEX_NAME,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
-        client.channels.create(
-            name=CHANNEL_NAME,
-            data_type=sy.DataType.UINT8,
-            is_index=False,
-            index=index_ch.key,
-            retrieve_if_name_exists=True,
+        index_ch = create_time_index(client, INDEX_NAME)
+        create_indexed_channel(
+            client, CHANNEL_NAME, data_type=sy.DataType.UINT8, index_key=index_ch.key
         )
 
         schematic = self.console.pages.create(Schematic, "edit_symbol_props")

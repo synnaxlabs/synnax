@@ -1,0 +1,303 @@
+{
+  "edges": [
+    {
+      "key": "feed_a",
+      "source": {
+        "node": "vent_a",
+        "param": "2"
+      },
+      "target": {
+        "node": "tank",
+        "param": "1"
+      },
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2
+      }
+    },
+    {
+      "key": "feed_b",
+      "source": {
+        "node": "vent_b",
+        "param": "2"
+      },
+      "target": {
+        "node": "tank",
+        "param": "1"
+      },
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2
+      }
+    },
+    {
+      "key": "feed_c",
+      "source": {
+        "node": "tank",
+        "param": "1"
+      },
+      "target": {
+        "node": "vent_c",
+        "param": "1"
+      },
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2
+      }
+    },
+    {
+      "key": "pipe_drain_a",
+      "source": {
+        "node": "tank",
+        "param": "4"
+      },
+      "target": {
+        "node": "drain_a",
+        "param": "2"
+      },
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2
+      }
+    },
+    {
+      "key": "pipe_drain_b",
+      "source": {
+        "node": "drain_b",
+        "param": "1"
+      },
+      "target": {
+        "node": "tank",
+        "param": "4"
+      },
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2
+      }
+    },
+    {
+      "key": "bypass",
+      "source": {
+        "node": "vent_a",
+        "param": "1"
+      },
+      "target": {
+        "node": "drain_a",
+        "param": "1"
+      },
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2
+      }
+    }
+  ],
+  "name": "Shared points",
+  "nodes": [
+    {
+      "key": "tank",
+      "position": {
+        "x": 300,
+        "y": 260
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "tank",
+        "label": {
+          "label": "Tank",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "bounds": {
+          "lower": 0,
+          "upper": 100
+        },
+        "units": "",
+        "level_hidden": false,
+        "caret_side": "right",
+        "level": "small",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "dimensions": {
+          "width": 125,
+          "height": 200
+        },
+        "caret_visible": false,
+        "scale_visible": false,
+        "side": "left"
+      }
+    },
+    {
+      "key": "vent_a",
+      "position": {
+        "x": 150,
+        "y": 100
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "valve",
+        "label": {
+          "label": "Vent A",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "state_channel": 0,
+        "command_channel": 0,
+        "control": {
+          "hidden": false,
+          "chip_hidden": false,
+          "indicator_hidden": false,
+          "orientation": "bottom"
+        },
+        "on_click_delay": "0"
+      }
+    },
+    {
+      "key": "vent_b",
+      "position": {
+        "x": 320,
+        "y": 100
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "valve",
+        "label": {
+          "label": "Vent B",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "state_channel": 0,
+        "command_channel": 0,
+        "control": {
+          "hidden": false,
+          "chip_hidden": false,
+          "indicator_hidden": false,
+          "orientation": "bottom"
+        },
+        "on_click_delay": "0"
+      }
+    },
+    {
+      "key": "vent_c",
+      "position": {
+        "x": 490,
+        "y": 100
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "valve",
+        "label": {
+          "label": "Vent C",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "state_channel": 0,
+        "command_channel": 0,
+        "control": {
+          "hidden": false,
+          "chip_hidden": false,
+          "indicator_hidden": false,
+          "orientation": "bottom"
+        },
+        "on_click_delay": "0"
+      }
+    },
+    {
+      "key": "drain_a",
+      "position": {
+        "x": 200,
+        "y": 560
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "valve",
+        "label": {
+          "label": "Drain A",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "state_channel": 0,
+        "command_channel": 0,
+        "control": {
+          "hidden": false,
+          "chip_hidden": false,
+          "indicator_hidden": false,
+          "orientation": "bottom"
+        },
+        "on_click_delay": "0"
+      }
+    },
+    {
+      "key": "drain_b",
+      "position": {
+        "x": 430,
+        "y": 560
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "valve",
+        "label": {
+          "label": "Drain B",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "state_channel": 0,
+        "command_channel": 0,
+        "control": {
+          "hidden": false,
+          "chip_hidden": false,
+          "indicator_hidden": false,
+          "orientation": "bottom"
+        },
+        "on_click_delay": "0"
+      }
+    }
+  ],
+  "type": "schematic",
+  "version": 13
+}

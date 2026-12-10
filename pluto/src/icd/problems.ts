@@ -16,10 +16,7 @@ import { deep } from "@synnaxlabs/x";
  * of the value it names, with element keys in place of array indexes.
  */
 const toFormPath = (path: string[], value: unknown): deep.Target<unknown> =>
-  deep
-    .resolvePath(path.join("."), value)
-    .split(".")
-    .reduce<deep.Path<unknown>>((target, part) => target[part], deep.path<unknown>());
+  deep.target(deep.resolvePath(path.join(deep.SEPARATOR), value));
 
 /**
  * Puts each problem as an error status on the form path it names in the value.

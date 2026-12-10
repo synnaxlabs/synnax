@@ -27,6 +27,7 @@ const listing = (...tags: string[]): Releases =>
 
 const failing = new Releases({
   fetch: async () => new Response(null, { status: 500 }),
+  retry: { maxRetries: 0 },
 });
 
 describe("releases manifest", () => {
@@ -56,6 +57,64 @@ describe("releases manifest", () => {
       expect(res.headers.get("Location")).toEqual(
         "https://github.com/synnaxlabs/synnax/releases/download/console/v0.61.0/latest.json",
       );
+    });
+
+    describe("on a train", () => {
+      const releases = listing(
+        "console/v0.58.4",
+        "console/v0.58.10",
+        "console/v0.58.11-rc.1",
+        "console/v0.62.1",
+        "console/v0.63.0-rc.1",
+        "core/v0.58.12",
+      );
+      const base = "https://github.com/synnaxlabs/synnax/releases/download";
+
+      it("should redirect to the highest stable release on the train", async () => {
+        const res = await manifest(releases, "console", "stable", "0.58");
+        expect(res.status).toEqual(302);
+        expect(res.headers.get("Location")).toEqual(
+          `${base}/console/v0.58.10/latest.json`,
+        );
+      });
+
+      it("should include candidates on the train for next", async () => {
+        const res = await manifest(releases, "console", "next", "0.58");
+        expect(res.headers.get("Location")).toEqual(
+          `${base}/console/v0.58.11-rc.1/latest.json`,
+        );
+      });
+
+      it("should answer 503 when the train has no release", async () => {
+        const res = await manifest(releases, "console", "stable", "0.59");
+        expect(res.status).toEqual(503);
+        expect(await res.text()).toEqual(
+          "GitHub lists no stable console release on train 0.59",
+        );
+      });
+
+      it("should answer 404 for a malformed train", async () => {
+        const res = await manifest(releases, "console", "stable", "latest");
+        expect(res.status).toEqual(404);
+      });
+    });
+
+    describe("on a Desktop train", () => {
+      const releases = listing(
+        "desktop/v1.0.4",
+        "desktop/v1.0.5",
+        "desktop/v1.1.2",
+        "desktop/v1.2.0",
+        "console/v1.0.9",
+      );
+
+      it("should redirect to the highest stable Desktop release on the train", async () => {
+        const res = await manifest(releases, "desktop", "stable", "1.0");
+        expect(res.status).toEqual(302);
+        expect(res.headers.get("Location")).toEqual(
+          "https://github.com/synnaxlabs/synnax/releases/download/desktop/v1.0.5/latest.json",
+        );
+      });
     });
   });
 });

@@ -9,18 +9,17 @@
 
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/ni/chassis/chassis.h"
+#include "client/cpp/ni/chassis/proto.gen.h"
 
 namespace synnax::ni::chassis {
 Client::Client(
     std::unique_ptr<CreateClient> create_client,
     std::unique_ptr<RetrieveClient> retrieve_client,
-    std::unique_ptr<UpdateClient> update_client,
     std::unique_ptr<DispatchClient> dispatch_client,
     std::unique_ptr<DeleteClient> delete_client
 ):
     create_client(std::move(create_client)),
     retrieve_client(std::move(retrieve_client)),
-    update_client(std::move(update_client)),
     dispatch_client(std::move(dispatch_client)),
     delete_client(std::move(delete_client)) {}
 
@@ -80,30 +79,9 @@ std::pair<Chassis, x::errors::Error> Client::retrieve(
     x::filter::One,
     const RetrieveOptions &options
 ) const {
-    if (options.limit.has_value() || options.after.has_value())
-        return {Chassis{}, errors::paged_one_error()};
-    auto [chassis, err] = this->retrieve(where, options);
-    if (err) return {Chassis{}, err};
-    if (const auto one_err = errors::check_one(
-            "chassis",
-            where.to_json(),
-            options.search_term,
-            chassis.size()
-        ))
-        return {Chassis{}, one_err};
-    return {std::move(chassis[0]), x::errors::NIL};
-}
-
-std::pair<Chassis, x::errors::Error>
-Client::update(const Key &key, const Update &update) const {
-    grpc::ni_chassis::UpdateRequest req;
-    req.set_key(key.to_string());
-    auto [pb, err] = to_proto(update);
-    if (err) return {Chassis{}, err};
-    *req.mutable_update() = pb;
-    auto [res, send_err] = this->update_client->send("/ni/chassis/update", req);
-    if (send_err) return {Chassis{}, send_err};
-    return Chassis::from_proto(res.chassis());
+    return errors::retrieve_one("chassis", where, options, [&] {
+        return this->retrieve(where, options);
+    });
 }
 
 x::errors::Error Client::del(const std::vector<Key> &keys) const {

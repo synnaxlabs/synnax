@@ -11,6 +11,7 @@ package gorp_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,6 +24,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/kv/pebblekv"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -79,6 +81,9 @@ func (f gatedFile) SyncData() error {
 	f.fs.wait()
 	return f.File.SyncData()
 }
+
+// waitWarning is the wait past which the DBs of these specs warn.
+const waitWarning = 100 * time.Millisecond
 
 var _ = Describe("DB", func() {
 	Describe("Run", func() {
@@ -151,13 +156,14 @@ var _ = Describe("DB", func() {
 				memkv.New(),
 				gorp.WithCodec(msgpack.Codec),
 				gorp.WithInstrumentation(ins),
+				gorp.WithWaitWarning(waitWarning),
 			))
 			opened := make(chan error, 1)
 			go func() {
 				_, err := openTable(ctx)
 				opened <- err
 			}()
-			Consistently(opened, 600*time.Millisecond).ShouldNot(Receive())
+			Consistently(opened, 2*waitWarning).ShouldNot(Receive())
 			StartRun(runDB.Run)
 			Eventually(opened).Should(Receive(BeNil()))
 			Expect(logs.FilterMessage(
@@ -306,6 +312,7 @@ var _ = Describe("DB", func() {
 				memkv.New(),
 				gorp.WithCodec(msgpack.Codec),
 				gorp.WithInstrumentation(ins),
+				gorp.WithWaitWarning(waitWarning),
 			))
 			StartRun(lockDB.Run)
 		})
@@ -442,7 +449,7 @@ var _ = Describe("DB", func() {
 		It("Should warn when a transaction waits long for the lock", func() {
 			first := lockDB.OpenTx()
 			opened := openAsync()
-			Consistently(opened, 600*time.Millisecond).ShouldNot(Receive())
+			Consistently(opened, 2*waitWarning).ShouldNot(Receive())
 			Expect(first.Close()).To(Succeed())
 			var second gorp.Tx
 			Eventually(opened).Should(Receive(&second))
@@ -465,7 +472,7 @@ var _ = Describe("DB", func() {
 						Entry(&entry{ID: 1, Data: "One"}).
 						Exec(ctx, lockDB)
 				}()
-				Consistently(committed, 600*time.Millisecond).ShouldNot(Receive())
+				Consistently(committed, 2*waitWarning).ShouldNot(Receive())
 				close(release)
 				Eventually(committed).Should(Receive(Succeed()))
 				Expect(logs.FilterMessage(
@@ -473,6 +480,30 @@ var _ = Describe("DB", func() {
 				).Len()).To(Equal(1))
 			},
 		)
+
+		It("Should warn about a wait past 500 ms by default", func() {
+			core, logs := observer.New(zap.WarnLevel)
+			ins := alamos.New("gorp", alamos.WithLogger(MustSucceed(
+				alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+			)))
+			db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithInstrumentation(ins)))
+			wait := func(d time.Duration) {
+				first := db.OpenTx()
+				opened := make(chan gorp.Tx, 1)
+				go func() { opened <- db.OpenTx() }()
+				Consistently(opened, d).ShouldNot(Receive())
+				Expect(first.Close()).To(Succeed())
+				var second gorp.Tx
+				Eventually(opened).Should(Receive(&second))
+				Expect(second.Close()).To(Succeed())
+			}
+			wait(200 * time.Millisecond)
+			Expect(logs.Len()).To(BeZero())
+			wait(time.Second)
+			Expect(logs.FilterMessage(
+				"gorp transaction waited long for the write lock",
+			).Len()).To(Equal(1))
+		})
 
 		It("Should not warn when a transaction gets the lock at once", func() {
 			Expect(lockDB.OpenTx().Close()).To(Succeed())
@@ -738,7 +769,7 @@ var _ = Describe("DB", func() {
 							return nil
 						})
 					}()
-					Consistently(done, 600*time.Millisecond).ShouldNot(Receive())
+					Consistently(done, 2*waitWarning).ShouldNot(Receive())
 					Expect(tx.Close()).To(Succeed())
 					Eventually(done).Should(Receive(Succeed()))
 					Expect(logs.FilterMessage(
@@ -847,9 +878,130 @@ var _ = Describe("DB", func() {
 		})
 	})
 
+	Describe("AfterEnd", func() {
+		var (
+			hookDB *gorp.DB
+			events []string
+			hook   = func(name string) func(bool) {
+				return func(committed bool) {
+					events = append(events, fmt.Sprintf("%s %v", name, committed))
+				}
+			}
+			create = func(ctx context.Context, tx gorp.Tx) error {
+				return gorp.NewCreate[int32, entry]().
+					Entry(&entry{ID: 1, Data: "One"}).
+					Exec(ctx, tx)
+			}
+		)
+		BeforeEach(func() {
+			events = nil
+			hookDB = DeferClose(gorp.Wrap(
+				storeCommits{DB: memkv.New(), events: &events},
+				gorp.WithCodec(msgpack.Codec),
+			))
+		})
+
+		It(
+			"Should run hooks in registration order once the store commit returns",
+			func(ctx SpecContext) {
+				Expect(hookDB.WithTx(ctx, func(tx gorp.Tx) error {
+					gorp.AfterEnd(tx, hook("first"))
+					gorp.AfterEnd(tx, hook("second"))
+					return create(ctx, tx)
+				})).To(Succeed())
+				Expect(events).To(Equal(
+					[]string{"store commit", "first true", "second true"},
+				))
+			},
+		)
+
+		It(
+			"Should run hooks with committed false when the transaction closes without "+
+				"a commit",
+			func(ctx SpecContext) {
+				Expect(hookDB.WithTx(ctx, func(tx gorp.Tx) error {
+					gorp.AfterEnd(tx, hook("first"))
+					return query.ErrNotFound
+				})).To(MatchError(query.ErrNotFound))
+				Expect(events).To(Equal([]string{"first false"}))
+			},
+		)
+
+		It(
+			"Should run hooks with committed false when work of BeforeCommit fails",
+			func(ctx SpecContext) {
+				Expect(hookDB.WithTx(ctx, func(tx gorp.Tx) error {
+					gorp.AfterEnd(tx, hook("first"))
+					gorp.BeforeCommit(tx, func(context.Context) error {
+						return query.ErrNotFound
+					})
+					return create(ctx, tx)
+				})).To(MatchError(query.ErrNotFound))
+				Expect(events).To(Equal([]string{"first false"}))
+			},
+		)
+
+		It(
+			"Should run hooks with committed false when the store commit fails",
+			func(ctx SpecContext) {
+				failing := DeferClose(gorp.Wrap(
+					&failingKV{DB: memkv.New(), failed: true},
+					gorp.WithCodec(msgpack.Codec),
+				))
+				Expect(failing.WithTx(ctx, func(tx gorp.Tx) error {
+					gorp.AfterEnd(tx, hook("first"))
+					return create(ctx, tx)
+				})).To(MatchError(errCommit))
+				Expect(events).To(Equal([]string{"first false"}))
+			},
+		)
+
+		It("Should let a hook open a transaction", func(ctx SpecContext) {
+			var found bool
+			Expect(hookDB.WithTx(ctx, func(tx gorp.Tx) error {
+				gorp.AfterEnd(tx, func(bool) {
+					Expect(hookDB.WithTx(ctx, func(tx gorp.Tx) error {
+						found = MustSucceed(gorp.NewRetrieve[int32, entry]().
+							Where(gorp.MatchKeys[int32, entry](1)).
+							Exists(ctx, tx))
+						return nil
+					})).To(Succeed())
+				})
+				return create(ctx, tx)
+			})).To(Succeed())
+			Expect(found).To(BeTrue())
+		})
+
+		It("Should panic when registering on a DB", func() {
+			Expect(func() { gorp.AfterEnd(hookDB, hook("first")) }).
+				To(PanicWith("[gorp] - AfterEnd needs a transaction, not a DB"))
+		})
+	})
+
 	Describe("KV", func() {
 		It("Should return the underlying key-value store for the DB", func() {
 			Expect(db.KV()).To(BeIdenticalTo(kvDB))
 		})
 	})
 })
+
+// storeCommits records in events each time a commit of the store returns.
+type storeCommits struct {
+	kv.DB
+	events *[]string
+}
+
+func (s storeCommits) OpenTx() kv.Tx {
+	return storeCommit{Tx: s.DB.OpenTx(), events: s.events}
+}
+
+type storeCommit struct {
+	kv.Tx
+	events *[]string
+}
+
+func (c storeCommit) Commit(ctx context.Context, opts ...any) error {
+	err := c.Tx.Commit(ctx, opts...)
+	*c.events = append(*c.events, "store commit")
+	return err
+}

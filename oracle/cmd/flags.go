@@ -10,19 +10,15 @@
 package cmd
 
 import (
-	"fmt"
-
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/x/errors"
 )
 
-// bindFlags binds cobra flags to viper for a command.
-// This allows flags to be set via environment variables.
-func bindFlags(cmd *cobra.Command) {
+// bindFlags binds the flags of cmd to viper, so environment variables can set them.
+func bindFlags(cmd *cobra.Command) error {
 	if err := viper.BindPFlags(cmd.PersistentFlags()); err != nil {
-		fmt.Printf("warning: failed to bind persistent flags: %v\n", err)
+		return errors.Wrap(err, "bind persistent flags")
 	}
-	if err := viper.BindPFlags(cmd.Flags()); err != nil {
-		fmt.Printf("warning: failed to bind flags: %v\n", err)
-	}
+	return errors.Wrap(viper.BindPFlags(cmd.Flags()), "bind flags")
 }

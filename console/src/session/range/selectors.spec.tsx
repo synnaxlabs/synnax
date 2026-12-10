@@ -49,14 +49,14 @@ describe("range selectors", () => {
 
     it("should offer the rolling ranges whatever the session holds", () => {
       const store = createStore();
-      const { result } = renderHook(() => Range.useSelectState(Range.BUILT_IN[0].key), {
+      const { result } = renderHook(() => Range.useSelectState(Range.BUILTIN[0].key), {
         wrapper: createWrapper(store),
       });
-      expect(result.current).toEqual(Range.BUILT_IN[0]);
+      expect(result.current).toEqual(Range.BUILTIN[0]);
       act(() => {
-        store.dispatch(Range.remove({ keys: [Range.BUILT_IN[0].key] }));
+        store.dispatch(Range.remove({ keys: [Range.BUILTIN[0].key] }));
       });
-      expect(result.current).toEqual(Range.BUILT_IN[0]);
+      expect(result.current).toEqual(Range.BUILTIN[0]);
     });
   });
 

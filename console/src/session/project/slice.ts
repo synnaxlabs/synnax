@@ -9,7 +9,7 @@
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { project } from "@synnaxlabs/client";
-import z from "zod";
+import * as z from "zod";
 
 export const sliceStateZ = z.object({
   version: z.literal(0).default(0),
@@ -36,9 +36,13 @@ export const { actions, reducer } = createSlice({
     clearSelected: (state) => {
       state.selected = undefined;
     },
+    remove: (state, { payload: keys }: PayloadAction<project.Key[]>) => {
+      if (state.selected != null && keys.includes(state.selected))
+        state.selected = undefined;
+    },
   },
 });
 
-export const { select, clearSelected } = actions;
+export const { select, clearSelected, remove } = actions;
 
 export type Action = ReturnType<(typeof actions)[keyof typeof actions]>;

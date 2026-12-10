@@ -10,12 +10,12 @@
 package cmd
 
 import (
+	"io"
 	"log"
 
 	"github.com/samber/lo"
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/oracle/lsp"
-	xos "github.com/synnaxlabs/x/os"
 )
 
 func newLSPCmd() *cobra.Command {
@@ -24,7 +24,8 @@ func newLSPCmd() *cobra.Command {
 		Short: "Start the language server",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			logger := log.New(cmd.ErrOrStderr(), "oracle lsp: ", log.LstdFlags)
-			return lsp.New(logger).Serve(cmd.Context(), xos.StdIO)
+			rwc := stdio{Reader: cmd.InOrStdin(), Writer: cmd.OutOrStdout()}
+			return lsp.New(logger).Serve(cmd.Context(), rwc)
 		},
 	}
 	// LSP clients conventionally launch servers with --stdio; accept and
@@ -33,3 +34,12 @@ func newLSPCmd() *cobra.Command {
 	lo.Must0(cmd.Flags().MarkHidden("stdio"))
 	return cmd
 }
+
+// stdio joins the input and output streams of a command into the stream that the
+// language server serves. Close leaves both streams open.
+type stdio struct {
+	io.Reader
+	io.Writer
+}
+
+func (stdio) Close() error { return nil }

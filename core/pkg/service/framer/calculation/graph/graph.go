@@ -94,6 +94,9 @@ type Graph struct {
 	cfg      Config
 	channels map[channel.Key]*channelInfo
 	groups   map[int]*groupInfo
+	// examined holds every channel the graph has read, including ones that a failed
+	// Add or Update left out.
+	examined set.Set[channel.Key]
 	alamos.Instrumentation
 	nextGroupID int
 }
@@ -109,6 +112,7 @@ func New(cfgs ...Config) (*Graph, error) {
 		cfg:             cfg,
 		channels:        make(map[channel.Key]*channelInfo),
 		groups:          make(map[int]*groupInfo),
+		examined:        make(set.Set[channel.Key]),
 		nextGroupID:     0,
 	}, nil
 }
@@ -599,6 +603,7 @@ func (g *Graph) addInternal(
 		return nil
 	}
 
+	g.examined.Add(ch.Key())
 	info := &channelInfo{processing: true}
 	g.channels[ch.Key()] = info
 	defer func() { info.processing = false }()
@@ -674,11 +679,11 @@ func (g *Graph) addDeps(
 	return depChannels, calcDeps, nil
 }
 
-// fetchChannels retrieves channels by their keys.
 func (g *Graph) fetchChannels(
 	ctx context.Context,
 	keys []channel.Key,
 ) ([]channel.Channel, error) {
+	g.examined.Add(keys...)
 	var channels []channel.Channel
 	if err := g.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return g.cfg.Channel.NewRetrieve().
@@ -922,7 +927,8 @@ func (g *Graph) CalculateGrouped() map[int][]compiler.Module {
 
 // CalculateFlat returns all modules in a flat list sorted in topological order
 // (dependencies first). Unlike CalculateGrouped, this does not group modules and
-// returns a single sorted list.
+// returns a single sorted list. The order is the same on each call for the same
+// channels.
 func (g *Graph) CalculateFlat() []compiler.Module {
 	if len(g.channels) == 0 {
 		return nil
@@ -941,6 +947,7 @@ func (g *Graph) CalculateFlat() []compiler.Module {
 				deps = append(deps, depKey)
 			}
 		}
+		slices.Sort(deps)
 		graph[key] = deps
 	}
 
@@ -969,7 +976,7 @@ func (g *Graph) CalculateFlat() []compiler.Module {
 		return nil
 	}
 
-	for key := range g.channels {
+	for _, key := range slices.Sorted(maps.Keys(g.channels)) {
 		if err := visit(key); err != nil {
 			continue
 		}
@@ -982,6 +989,10 @@ func (g *Graph) CalculateFlat() []compiler.Module {
 
 	return sortedModules
 }
+
+// Examined returns the keys of every channel that the graph has read since it was
+// created, including ones that a failed Add or Update left out.
+func (g *Graph) Examined() set.Set[channel.Key] { return g.examined.Copy() }
 
 // CalculatedKeys returns the set of all calculated channel keys managed by this
 // allocator.

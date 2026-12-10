@@ -28,6 +28,16 @@ export const FAST_RETRY: breaker.Config = {
   scale: 1.5,
 };
 
+/** What the proxy holds back from the clients' WebSockets. */
+export interface StreamHold {
+  /** The number of chunks that the proxy holds. */
+  held: () => number;
+  /** Forwards the oldest chunk that the proxy holds on each WebSocket. */
+  releaseOne: () => void;
+  /** Forwards every chunk that the proxy holds, and stops holding. */
+  release: () => void;
+}
+
 export interface SeverableProxyTarget {
   host?: string;
   port?: number;
@@ -60,6 +70,12 @@ export interface SeverableProxy {
    * removes the limit.
    */
   limitBandwidth: (bytesPerSecond: number) => () => void;
+  /**
+   * Holds what the cluster sends on each WebSocket once the client has sent its first
+   * message on it, as a link that delays one direction. The upgrade and HTTP requests
+   * forward at once, so the cluster streams to a client that does not see it yet.
+   */
+  holdStreams: () => StreamHold;
   /** Accepts connections again on the same port. */
   restore: () => Promise<void>;
   /** Shuts the proxy down for good. */
@@ -73,6 +89,15 @@ interface ProxiedPair {
   limiter: Transform;
   /** Whether a WebSocket upgrade was observed on this connection. */
   ws: boolean;
+  hold: PairHold;
+}
+
+interface PairHold {
+  /** Whether the cluster accepted the WebSocket upgrade. */
+  switched: boolean;
+  /** Whether the client sent a message on the WebSocket. */
+  sent: boolean;
+  chunks: Buffer[];
 }
 
 /**
@@ -94,13 +119,19 @@ export const createSeverableProxy = async (
   let severed = false;
   let stalled = false;
   let bytesPerSecond: number | null = null;
-  const newLimiter = (): Transform => {
+  let holding = false;
+  const newLimiter = (hold: PairHold): Transform => {
     // When the bytes forwarded so far are due at the limit, in milliseconds. A timer
     // that fires late on a loaded machine shortens the next waits, so the rate holds.
     // An idle link saves up at most MAX_LAG of sending.
     let due = 0;
     return new Transform({
       transform: (chunk: Buffer, _, callback) => {
+        if (holding && hold.sent) {
+          hold.chunks.push(chunk);
+          return callback();
+        }
+        if (!hold.switched) hold.switched = isSwitch(chunk);
         if (bytesPerSecond == null) return callback(null, chunk);
         const now = performance.now();
         due = Math.max(due, now - MAX_LAG.milliseconds);
@@ -111,6 +142,8 @@ export const createSeverableProxy = async (
   };
   const isUpgrade = (chunk: Buffer): boolean =>
     /upgrade:\s*websocket/i.test(chunk.toString("latin1"));
+  const isSwitch = (chunk: Buffer): boolean =>
+    chunk.toString("latin1").startsWith("HTTP/1.1 101");
   // Cuts the pair off from the cluster and holds the client side open and silent.
   const blackhole = (pair: ProxiedPair): void => {
     const { downstream, upstream, limiter } = pair;
@@ -140,13 +173,15 @@ export const createSeverableProxy = async (
       return;
     }
     const upstream = connect(port, host);
-    const limiter = newLimiter();
-    const pair: ProxiedPair = { downstream, upstream, limiter, ws: false };
+    const hold: PairHold = { switched: false, sent: false, chunks: [] };
+    const limiter = newLimiter(hold);
+    const pair: ProxiedPair = { downstream, upstream, limiter, ws: false, hold };
     pairs.add(pair);
     // The upgrade can arrive on any request of a pooled keep-alive connection, not just
     // the first, so every chunk is sniffed until one is seen. Registered before the
     // pipe, so a stalled upgrade never reaches the cluster.
     downstream.on("data", (chunk: Buffer) => {
+      if (hold.switched) hold.sent = true;
       if (pair.ws || !isUpgrade(chunk)) return;
       if (stalled) return blackhole(pair);
       pair.ws = true;
@@ -212,6 +247,24 @@ export const createSeverableProxy = async (
       bytesPerSecond = limit;
       return () => {
         bytesPerSecond = null;
+      };
+    },
+    holdStreams: () => {
+      holding = true;
+      return {
+        held: () => [...pairs].reduce((n, { hold }) => n + hold.chunks.length, 0),
+        releaseOne: () =>
+          pairs.forEach(({ hold, limiter }) => {
+            const chunk = hold.chunks.shift();
+            if (chunk != null) limiter.push(chunk);
+          }),
+        release: () => {
+          holding = false;
+          pairs.forEach(({ hold, limiter }) => {
+            hold.chunks.forEach((chunk) => limiter.push(chunk));
+            hold.chunks = [];
+          });
+        },
       };
     },
     restore: async () => {

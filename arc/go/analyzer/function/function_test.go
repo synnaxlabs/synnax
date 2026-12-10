@@ -1245,22 +1245,36 @@ var _ = Describe("Function Analyzer", func() {
 					`func foo(s str = f"{x}") str { return s }`,
 					ContainSubstring("is not a compile-time constant"),
 				),
+				Entry(
+					"a call with an argument for a parameter with an invalid default",
+					`func h(a f64, b f64 = "a") f64 { return a + b }
+					func k() {v f64} f64 { return h(v, 2.0) }`,
+					ContainSubstring("invalid default value for input parameter b"),
+				),
 			)
+
+			It("should keep a parameter with an invalid default as optional", func(
+				bCtx SpecContext,
+			) {
+				ctx := analyzeExpectError(
+					bCtx,
+					`func foo() {x i8 = 128} i8 { return x }`,
+					nil,
+					ContainSubstring("out of range for i8"),
+				)
+				Expect(ctx.Scope.Children()[0].Type.Inputs).To(Equal(types.Params{
+					{Name: "x", Type: types.I8(), Value: int8(0)},
+				}))
+			})
 		})
 	})
 
-	Describe("BlockAlwaysReturns", func() {
-		parseBlock := func(src string) parser.IBlockContext {
-			GinkgoHelper()
-			prog := MustSucceed(parser.Parse(src))
-			return prog.TopLevelItem(0).FunctionDeclaration().Block()
-		}
+	Describe("Return paths", func() {
 		DescribeTable(
-			"should return true when all paths return",
-			func(src string) {
-				Expect(function.BlockAlwaysReturns(parseBlock(src))).To(BeTrue())
+			"should accept a function when all paths return",
+			func(bCtx SpecContext, src string) {
+				analyzeExpectSuccess(bCtx, src, nil)
 			},
-			Entry("bare return", `func f() { return }`),
 			Entry("return with value", `func f() i64 { return 1 }`),
 			Entry(
 				"if/else both return",
@@ -1277,21 +1291,19 @@ var _ = Describe("Function Analyzer", func() {
 			Entry("return after non-returning statement",
 				`func f() i64 { x := 1 return x }`),
 		)
-		DescribeTable("should return false when some paths do not return",
-			func(src string) {
-				Expect(function.BlockAlwaysReturns(parseBlock(src))).To(BeFalse())
+		DescribeTable("should reject a function when some paths do not return",
+			func(bCtx SpecContext, src string) {
+				analyzeExpectError(bCtx, src, nil, Equal(
+					"invalid return: function 'f' must return a value of type i64 on all paths",
+				))
 			},
-			Entry("empty body", `func f() {}`),
-			Entry("no return", `func f() { x := 1 }`),
-			Entry("if without else", `func f() { if 1 > 0 { return } }`),
+			Entry("empty body", `func f() i64 {}`),
+			Entry("if without else", `func f() i64 { if 1 > 0 { return 1 } }`),
 			Entry("if/else with one branch missing return",
-				`func f() { if 1 > 0 { return } else { x := 1 } }`),
+				`func f() i64 { if 1 > 0 { return 1 } else { x := 1 } }`),
 			Entry("if/else-if missing else",
-				`func f() { if 1 > 0 { return } else if 2 > 0 { return } }`),
+				`func f() i64 { if 1 > 0 { return 1 } else if 2 > 0 { return 2 } }`),
 		)
-		It("should return false for nil block", func() {
-			Expect(function.BlockAlwaysReturns(nil)).To(BeFalse())
-		})
 	})
 
 	Describe("Named Output Parameters", func() {
@@ -1409,6 +1421,31 @@ var _ = Describe("Function Analyzer", func() {
 				`, nil)
 			})
 
+			It("should detect assignment in a for loop", func(bCtx SpecContext) {
+				analyzeExpectSuccess(bCtx, `
+					func compute() (result i64) {
+						for i := range(3) {
+							result = i
+						}
+					}
+				`, nil)
+			})
+
+			It(
+				"should detect assignment in an if in a for loop",
+				func(bCtx SpecContext) {
+					analyzeExpectSuccess(bCtx, `
+					func compute() (result i64) {
+						for i := range(3) {
+							if i > 1 {
+								result = i
+							}
+						}
+					}
+				`, nil)
+				},
+			)
+
 			It("should detect assignment in else clause", func(bCtx SpecContext) {
 				analyzeExpectSuccess(bCtx, `
 					func compute() (result f64) {
@@ -1434,5 +1471,111 @@ var _ = Describe("Function Analyzer", func() {
 				},
 			)
 		})
+	})
+})
+
+var _ = Describe("Input lists", func() {
+	// inputList parses the input list of a function with the given parameters.
+	inputList := func(
+		bCtx SpecContext,
+		params string,
+	) (context.Context[parser.IProgramContext], parser.IInputListContext) {
+		GinkgoHelper()
+		prog := MustSucceed(parser.Parse("func f(" + params + ") {}"))
+		ctx := context.NewRoot(bCtx, prog, NewRoot(nil))
+		return ctx, prog.TopLevelItem(0).FunctionDeclaration().InputList()
+	}
+
+	Describe("CollectInputs", func() {
+		It("Should append the type and default of each input", func(bCtx SpecContext) {
+			ctx, list := inputList(bCtx, "valve chan f64, limit f64 = 50.0")
+			var inputs types.Params
+			function.CollectInputs(ctx, list, &inputs)
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(inputs).To(Equal(types.Params{
+				{Name: "valve", Type: types.Chan(types.F64())},
+				{Name: "limit", Type: types.F64(), Value: 50.0},
+			}))
+		})
+
+		It("Should append nothing for a missing list", func(bCtx SpecContext) {
+			ctx, _ := inputList(bCtx, "limit f64")
+			var inputs types.Params
+			function.CollectInputs(ctx, nil, &inputs)
+			Expect(inputs).To(BeEmpty())
+		})
+
+		It("Should keep an input with a default of the wrong type as optional", func(
+			bCtx SpecContext,
+		) {
+			ctx, list := inputList(bCtx, `limit f64 = "high"`)
+			var inputs types.Params
+			function.CollectInputs(ctx, list, &inputs)
+			Expect(*ctx.Diagnostics).To(HaveLen(1))
+			Expect(inputs).To(Equal(types.Params{
+				{Name: "limit", Type: types.F64(), Value: float64(0)},
+			}))
+		})
+
+		DescribeTable("rejections",
+			func(bCtx SpecContext, params, message string) {
+				ctx, list := inputList(bCtx, params)
+				var inputs types.Params
+				function.CollectInputs(ctx, list, &inputs)
+				Expect(*ctx.Diagnostics).To(HaveLen(1))
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring(message))
+			},
+			Entry("a default of the wrong type", `limit f64 = "high"`,
+				"invalid default value for input parameter limit"),
+			Entry(
+				"a required input after an optional one",
+				"limit f64 = 1.0, gain f64",
+				"required input parameter gain cannot follow optional input parameters",
+			),
+		)
+	})
+
+	Describe("AddInputsToScope", func() {
+		It("Should add each input to the scope as an input symbol", func(
+			bCtx SpecContext,
+		) {
+			ctx, list := inputList(bCtx, "valve chan f64, limit f64 = 50.0")
+			scope := MustSucceed(ctx.Scope.Add(bCtx, symbol.Symbol{
+				Name: "main", Kind: symbol.KindSequence,
+			}))
+			function.AddInputsToScope(ctx, list, scope)
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			valve := MustSucceed(scope.Resolve(bCtx, "valve"))
+			Expect(valve.Kind).To(Equal(symbol.KindInput))
+			Expect(valve.Type).To(Equal(types.Chan(types.F64())))
+			limit := MustSucceed(scope.Resolve(bCtx, "limit"))
+			Expect(limit.Kind).To(Equal(symbol.KindInput))
+			Expect(limit.DefaultValue).To(Equal(50.0))
+		})
+
+		It("Should add nothing for a missing list", func(bCtx SpecContext) {
+			ctx, _ := inputList(bCtx, "limit f64")
+			scope := MustSucceed(ctx.Scope.Add(bCtx, symbol.Symbol{
+				Name: "main", Kind: symbol.KindSequence,
+			}))
+			function.AddInputsToScope(ctx, nil, scope)
+			Expect(scope.Children()).To(BeEmpty())
+		})
+
+		DescribeTable("rejections",
+			func(bCtx SpecContext, params, message string) {
+				ctx, list := inputList(bCtx, params)
+				scope := MustSucceed(ctx.Scope.Add(bCtx, symbol.Symbol{
+					Name: "main", Kind: symbol.KindSequence,
+				}))
+				function.AddInputsToScope(ctx, list, scope)
+				Expect(*ctx.Diagnostics).To(HaveLen(1))
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring(message))
+			},
+			Entry("a default of the wrong type", `limit f64 = "high"`,
+				"invalid default value for input parameter limit"),
+			Entry("two inputs with one name", "limit f64, limit f64",
+				"name limit conflicts with existing input parameter"),
+		)
 	})
 })

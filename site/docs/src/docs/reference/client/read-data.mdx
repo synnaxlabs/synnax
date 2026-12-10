@@ -211,7 +211,7 @@ The Core writes the CSV file, so your code never holds the whole export in memor
 client.read_csv(tr, ["temperature", "pressure"], dest="tank.csv")
 ```
 
-The file name must end in `.csv`.
+The filename must end in `.csv`.
 
   </Fragment>
 
@@ -227,18 +227,19 @@ const csv = await client.readCSV(tr, ["temperature", "pressure"]);
 await csv.pipeTo(Writable.toWeb(createWriteStream("tank.csv")));
 ```
 
-To export only the newest or oldest rows of each index channel, give `latest` or
-`earliest` in the options, as in `client.readCSV(tr, channels, { latest: 100 })`.
-`readTDMS` takes the same options.
+To export only the newest or oldest rows, give `latest` or `earliest` in the options, as
+in `client.readCSV(tr, channels, { latest: 100 })`. `readTDMS` takes the same options.
 
   </Fragment>
 
 </Client.Tabs>
 
-The export adds the index channel of each channel that you give. The first line holds
-the channel names. Each index channel has a column, followed by a column for each
-channel that it timestamps. Each line holds the samples of one timestamp, in time order.
-A cell is empty where its channel has no sample at that timestamp. Lines end in `\n`.
+The first line holds `time`, then the channel names. Each line holds one timestamp, in
+nanoseconds since the Unix epoch (UTC), then the samples of each channel at that
+timestamp, in time order. A cell is empty where its channel has no sample at that
+timestamp. An index channel that you give has no column of its own: its timestamps are
+in the `time` column. A channel named `time` takes its key after its name, as in
+`time (1048577)`. Lines end in `\n`.
 
 To export fewer samples, give a stride as the `reduction`. An export does not take a
 limit. A channel with no index channel, such as a virtual channel, makes the export
@@ -258,7 +259,7 @@ Export samples to an NI TDMS file:
 client.read_tdms(tr, ["temperature", "pressure"], dest="tank.tdms")
 ```
 
-The file name must end in `.tdms`.
+The filename must end in `.tdms`.
 
   </Fragment>
 
@@ -276,11 +277,12 @@ await tdms.pipeTo(Writable.toWeb(createWriteStream("tank.tdms")));
 
 </Client.Tabs>
 
-The file has a group for each index channel. The group holds the index channel, then the
-float channels that it timestamps. A float channel holds NaN where it has no sample, and
-NI tools read NaN as no value. Each channel of a different data type gets a group of its
-own, with the timestamps of its samples, then the samples. Reductions and channels with
-no index work as in a [CSV export](#export-to-csv).
+The `time` group holds a `time` channel with one timestamp per row, then the float
+channels. An index channel that you give has no channel of its own: its timestamps are
+in the `time` channel. A float channel holds NaN where it has no sample, and NI tools
+read NaN as no value. Each channel of a different data type gets a group of its own,
+with a `time` channel of the timestamps of its samples, then the samples. Reductions and
+channels with no index work as in a [CSV export](#export-to-csv).
 
 <Divider.Divider x />
 

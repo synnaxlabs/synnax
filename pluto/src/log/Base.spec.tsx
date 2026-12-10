@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { log } from "@synnaxlabs/client";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardUnavailable, stubCopyCommand } from "@synnaxlabs/lyra/testutil";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { box, color } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
@@ -21,34 +21,37 @@ import { log as aetherLog } from "@/log/aether";
 import { createAetherSetup, DEFAULT_STATE, initialStateOf } from "@/log/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 
-// Partial Aether mock: only intercepts type "log" for controlling worker-computed
-// state (empty, scrolling, selectionStart, etc.). All other Aether consumers
-// (Status, Flux, etc.) get the real implementation via the test providers.
-// Type assertions below follow existing vi.mock patterns (vitest doesn't expose
-// module types from importOriginal without import() annotations, which lint forbids).
+// Controls the worker-computed log state, such as empty, scrolling, and selectionStart.
 const mockAetherUse = vi.hoisted(() => vi.fn());
 vi.mock("@/aether", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  const realAether = actual.Aether as Record<string, unknown>;
-  return {
-    ...actual,
-    Aether: {
-      ...realAether,
-      use: (...args: unknown[]) => {
-        const opts = args[0] as { type?: string } | undefined;
-        if (opts?.type === "log") return mockAetherUse(...args);
-        return (realAether.use as (...a: unknown[]) => unknown)(...args);
-      },
-    },
-  };
+  const { mockLogAether } = await import("@/log/testutil");
+  return await mockLogAether(importOriginal, mockAetherUse);
 });
+
+// The keys of the log commands, as the Console binds them.
+const BINDINGS: Record<string, string[]> = {
+  [Log.SELECT_ALL_COMMAND]: ["Mod+A"],
+  [Log.CLEAR_SELECTION_COMMAND]: ["Escape"],
+  [Log.HOLD_COMMAND]: ["H"],
+};
 
 const SynnaxWrapper = createSynnaxWrapper({ client: null });
 const Wrapper: FC<PropsWithChildren> = ({ children }) => (
   <SynnaxWrapper>
-    <Triggers.Provider>{children}</Triggers.Provider>
+    <Shortcut.Provider bindings={BINDINGS} os="Linux">
+      {children}
+    </Shortcut.Provider>
   </SynnaxWrapper>
 );
+
+const press = (init: KeyboardEventInit): void => {
+  fireEvent.keyDown(document.body, init);
+  fireEvent.keyUp(document.body, init);
+};
+
+const pressH = (): void => press({ code: "KeyH", key: "h" });
+const pressEscape = (): void => press({ code: "Escape", key: "Escape" });
+const pressCtrlA = (): void => press({ code: "KeyA", key: "a", ctrlKey: true });
 
 const setupAether = createAetherSetup(mockAetherUse);
 
@@ -213,11 +216,10 @@ describe("log/Base", () => {
       expect(results).not.toContain(false);
     });
 
-    it("should write the pause into aether state on the H trigger", () => {
+    it("should write the pause into aether state on H", () => {
       const { setState, state } = setupAether({ empty: false, scrolling: false });
-      renderLog({ enableTriggers: true });
-      fireEvent.keyDown(document.body, { code: "KeyH" });
-      fireEvent.keyUp(document.body, { code: "KeyH" });
+      renderLog();
+      pressH();
       expect(scrollingResults(setState, state)).toContain(true);
     });
 
@@ -252,12 +254,11 @@ describe("log/Base", () => {
       expect(onHold).not.toHaveBeenCalled();
     });
 
-    it("should call onHold with the toggled value on the H trigger", () => {
+    it("should call onHold with the toggled value on H", () => {
       setupAether({ empty: false, scrolling: false });
       const onHold = vi.fn();
-      renderLog({ onHold, enableTriggers: true });
-      fireEvent.keyDown(document.body, { code: "KeyH" });
-      fireEvent.keyUp(document.body, { code: "KeyH" });
+      renderLog({ onHold });
+      pressH();
       expect(onHold).toHaveBeenCalledWith(true);
     });
 
@@ -316,15 +317,6 @@ describe("log/Base", () => {
       const onHold = vi.fn();
       renderLog({ onHold });
       pushAetherState({ scrolling: false, resumedAt: 1 });
-      expect(onHold).not.toHaveBeenCalled();
-    });
-
-    it("should not call onHold on the H trigger when enableTriggers returns false", () => {
-      setupAether({ empty: false, scrolling: false });
-      const onHold = vi.fn();
-      renderLog({ onHold, enableTriggers: () => false });
-      fireEvent.keyDown(document.body, { code: "KeyH" });
-      fireEvent.keyUp(document.body, { code: "KeyH" });
       expect(onHold).not.toHaveBeenCalled();
     });
   });
@@ -703,7 +695,7 @@ describe("log/Base", () => {
     });
   });
 
-  describe("keyboard triggers", () => {
+  describe("keys", () => {
     const PRIMED_STATE = {
       ...DEFAULT_STATE,
       empty: false,
@@ -724,53 +716,52 @@ describe("log/Base", () => {
       return undefined;
     };
 
-    const fireCtrlA = () => {
-      fireEvent.keyDown(document.body, { code: "ControlLeft" });
-      fireEvent.keyDown(document.body, { code: "KeyA", ctrlKey: true });
-      fireEvent.keyUp(document.body, { code: "KeyA", ctrlKey: true });
-      fireEvent.keyUp(document.body, { code: "ControlLeft" });
-    };
-
     const isSelectAll = (r: Record<string, unknown>) =>
       r.selectionStart === 0 && r.selectionEnd === Number.MAX_SAFE_INTEGER;
     const isClearSelection = (r: Record<string, unknown>) =>
       r.selectionStart === -1 && r.selectionEnd === -1;
 
-    it("should fire setState selecting all entries on Ctrl+A when enableTriggers is true", () => {
-      const { setState } = setupAether({ empty: false });
-      renderLog({ enableTriggers: true });
-      fireCtrlA();
-      expect(findUpdaterResult(setState, isSelectAll)).toBeDefined();
-    });
-
-    it("should not fire setState on Ctrl+A when enableTriggers returns false", () => {
-      const { setState } = setupAether({ empty: false });
-      renderLog({ enableTriggers: () => false });
-      fireCtrlA();
-      expect(findUpdaterResult(setState, isSelectAll)).toBeUndefined();
-    });
-
-    it("should fire setState selecting all on Ctrl+A when enableTriggers is undefined", () => {
+    it("should select every entry on Ctrl+A", () => {
       const { setState } = setupAether({ empty: false });
       renderLog();
-      fireCtrlA();
+      pressCtrlA();
       expect(findUpdaterResult(setState, isSelectAll)).toBeDefined();
     });
 
-    it("should clear selection on Escape when enableTriggers is true", () => {
-      const { setState } = setupAether({ empty: false });
-      renderLog({ enableTriggers: true });
-      fireEvent.keyDown(document.body, { code: "Escape" });
-      fireEvent.keyUp(document.body, { code: "Escape" });
+    it("should clear the selection on Escape", () => {
+      const { setState } = setupAether({
+        empty: false,
+        selectionStart: 2,
+        selectionEnd: 7,
+      });
+      renderLog();
+      pressEscape();
       expect(findUpdaterResult(setState, isClearSelection)).toBeDefined();
     });
 
-    it("should not clear selection on Escape when enableTriggers returns false", () => {
+    it("should leave Escape to other areas when nothing is selected", () => {
       const { setState } = setupAether({ empty: false });
-      renderLog({ enableTriggers: () => false });
-      fireEvent.keyDown(document.body, { code: "Escape" });
-      fireEvent.keyUp(document.body, { code: "Escape" });
+      const onEscape = vi.fn();
+      render(
+        <>
+          <Shortcut.Handler command={Shortcut.CANCEL_COMMAND} onRun={onEscape} />
+          <Log.Base />
+        </>,
+        { wrapper: Wrapper },
+      );
+      pressEscape();
       expect(findUpdaterResult(setState, isClearSelection)).toBeUndefined();
+      expect(onEscape).toHaveBeenCalledOnce();
+    });
+
+    it("should run undo and redo on their keys when given undoRedo", () => {
+      setupAether({ empty: false });
+      const undoRedo = { undo: vi.fn(), redo: vi.fn(), canUndo: true, canRedo: true };
+      renderLog({ undoRedo });
+      press({ code: "KeyZ", key: "z", ctrlKey: true });
+      expect(undoRedo.undo).toHaveBeenCalledOnce();
+      press({ code: "KeyZ", key: "Z", ctrlKey: true, shiftKey: true });
+      expect(undoRedo.redo).toHaveBeenCalledOnce();
     });
   });
 

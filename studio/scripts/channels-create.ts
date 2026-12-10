@@ -18,7 +18,7 @@ import { kindButton, selectItem, switchFor } from "./common/channel-dialog";
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
-  await capture.login(session);
+  await capture.logIn(session);
 
   await capture.clearPanel(session);
   await capture.openToolbar(session, "channel");

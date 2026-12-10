@@ -23,8 +23,8 @@ import {
 import { Dialog } from "@/dialog";
 import { List } from "@/list";
 import { Select } from "@/select";
+import { Shortcut } from "@/shortcut";
 import { mockGeometry } from "@/testutil";
-import { Triggers } from "@/triggers";
 
 const row = ({ key, ...rest }: List.ItemProps<string>): ReactElement => (
   <Select.Item key={key} {...rest}>
@@ -37,32 +37,42 @@ describe("Select keyboard hover", () => {
 
   interface RenderHoverOptions {
     initialHover?: number;
-    enableTriggers?: Triggers.Condition;
+    keysActive?: Shortcut.Condition;
     dialog?: boolean;
+    areaActive?: boolean;
   }
 
   const renderHover = (
     data: string[],
     onSelect: (key: string) => void,
-    { initialHover, enableTriggers, dialog = true }: RenderHoverOptions = {},
+    {
+      initialHover,
+      keysActive,
+      dialog = true,
+      areaActive = true,
+    }: RenderHoverOptions = {},
   ) => {
     const wrapper = ({ children }: PropsWithChildren): ReactElement => {
       const content = (
-        <Triggers.Provider>
-          <Select.Frame
-            data={data}
-            onChange={(key: string) => onSelect(key)}
-            initialHover={initialHover}
-            enableTriggers={enableTriggers}
-          >
-            {children}
-            <List.Scroll>
-              <Select.Items<string>>{row}</Select.Items>
-            </List.Scroll>
-          </Select.Frame>
-        </Triggers.Provider>
+        <Select.Frame
+          data={data}
+          onChange={(key: string) => onSelect(key)}
+          initialHover={initialHover}
+          keysActive={keysActive}
+        >
+          {children}
+          <List.Scroll>
+            <Select.Items<string>>{row}</Select.Items>
+          </List.Scroll>
+        </Select.Frame>
       );
-      return dialog ? <Dialog.Frame visible>{content}</Dialog.Frame> : content;
+      return (
+        <Shortcut.Provider>
+          <Shortcut.Area active={areaActive}>
+            {dialog ? <Dialog.Frame visible>{content}</Dialog.Frame> : content}
+          </Shortcut.Area>
+        </Shortcut.Provider>
+      );
     };
     const { result, unmount } = renderHook(() => Select.useContext<string>(), {
       wrapper,
@@ -70,17 +80,23 @@ describe("Select keyboard hover", () => {
     return { hover: () => result.current.getState().hover, unmount };
   };
 
-  const keyDown = (code: string): void => {
-    fireEvent.keyDown(window, { code });
+  const keyDown = (key: string): void => {
+    fireEvent.keyDown(window, { key });
   };
-  const keyUp = (code: string): void => {
-    fireEvent.keyUp(window, { code });
+  const keyUp = (key: string): void => {
+    fireEvent.keyUp(window, { key });
   };
 
   it("should shift the hover position of the list when the down arrow is pressed", () => {
     const { hover } = renderHover(DATA, vi.fn());
     keyDown("ArrowDown");
     expect(hover()).toBe("alpha");
+  });
+
+  it("should ignore keys while an area around it is inactive", () => {
+    const { hover } = renderHover(DATA, vi.fn(), { areaActive: false });
+    keyDown("ArrowDown");
+    expect(hover()).toBeUndefined();
   });
 
   it("should accept an initial hover value", () => {
@@ -106,9 +122,9 @@ describe("Select keyboard hover", () => {
     expect(hover()).toBe("alpha");
   });
 
-  const tap = (code: string): void => {
-    keyDown(code);
-    keyUp(code);
+  const tap = (key: string): void => {
+    keyDown(key);
+    keyUp(key);
   };
 
   it("should move the hover to the ends on Home and End", () => {
@@ -124,8 +140,17 @@ describe("Select keyboard hover", () => {
     const input = document.createElement("input");
     document.body.appendChild(input);
     onTestFinished(() => input.remove());
-    fireEvent.keyDown(input, { code: "End" });
+    fireEvent.keyDown(input, { key: "End", code: "End" });
     expect(hover()).toBe("bravo");
+  });
+
+  it("should keep the arrows from moving the caret of a focused text field", () => {
+    const { hover } = renderHover(DATA, vi.fn(), { initialHover: 1 });
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    onTestFinished(() => input.remove());
+    expect(fireEvent.keyDown(input, { key: "ArrowUp", code: "ArrowUp" })).toBe(false);
+    expect(hover()).toBe("alpha");
   });
 
   it("should wrap around on a new press at either end", () => {
@@ -144,9 +169,15 @@ describe("Select keyboard hover", () => {
       });
     });
 
+    // The OS repeats a held key, and the cursor then repeats it at its own pace.
+    const hold = (key: string): void => {
+      keyDown(key);
+      fireEvent.keyDown(window, { key, repeat: true });
+    };
+
     it("should repeat until the last option, then stop", () => {
       const { hover } = renderHover(DATA, vi.fn());
-      keyDown("ArrowDown");
+      hold("ArrowDown");
       expect(hover()).toBe("alpha");
       act(() => {
         vi.advanceTimersByTime(300);
@@ -166,7 +197,7 @@ describe("Select keyboard hover", () => {
       let enabled = true;
       const { hover } = renderHover(DATA, vi.fn(), {
         dialog: false,
-        enableTriggers: () => enabled,
+        keysActive: () => enabled,
       });
       keyDown("ArrowDown");
       enabled = false;
@@ -177,9 +208,18 @@ describe("Select keyboard hover", () => {
       expect(hover()).toBe("alpha");
     });
 
+    it("should move once on a press the OS does not repeat", () => {
+      const { hover } = renderHover(DATA, vi.fn());
+      keyDown("ArrowDown");
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(hover()).toBe("alpha");
+    });
+
     it("should stop repeating after it unmounts", () => {
       const { hover, unmount } = renderHover(DATA, vi.fn());
-      keyDown("ArrowDown");
+      hold("ArrowDown");
       act(() => {
         vi.advanceTimersByTime(300);
       });
@@ -232,7 +272,7 @@ describe("Select keyboard hover", () => {
     it("should not watch the pointer while the keyboard triggers are turned off", () => {
       const listen = vi.spyOn(window, "addEventListener");
       onTestFinished(() => listen.mockRestore());
-      renderHover(DATA, vi.fn(), { enableTriggers: false });
+      renderHover(DATA, vi.fn(), { keysActive: false });
       const events = listen.mock.calls.map(([type]) => type);
       expect(events).not.toContain("pointermove");
     });
@@ -252,7 +292,7 @@ describe("Select keyboard hover", () => {
     });
   });
 
-  describe("enableTriggers", () => {
+  describe("keysActive", () => {
     it("should ignore keyboard triggers outside a dialog by default", () => {
       const onSelect = vi.fn();
       const { hover } = renderHover(DATA, onSelect, {
@@ -270,7 +310,7 @@ describe("Select keyboard hover", () => {
       const { hover } = renderHover(DATA, onSelect, {
         initialHover: 0,
         dialog: false,
-        enableTriggers: true,
+        keysActive: true,
       });
       keyDown("ArrowDown");
       keyUp("ArrowDown");
@@ -284,7 +324,7 @@ describe("Select keyboard hover", () => {
       const { hover } = renderHover(DATA, vi.fn(), {
         initialHover: 0,
         dialog: false,
-        enableTriggers: () => enabled,
+        keysActive: () => enabled,
       });
       keyDown("ArrowDown");
       keyUp("ArrowDown");
@@ -305,29 +345,27 @@ describe("Select keyboard hover", () => {
       virtual = false,
     ) =>
       render(
-        <Triggers.Provider>
-          <Dialog.Frame visible>
-            <Select.Frame
-              data={data}
-              onChange={(key: string) => onChange(key)}
-              initialHover={0}
-              itemHeight={33}
-              virtual={virtual}
-            >
-              <List.Scroll>
-                <Select.Items<string>>{item}</Select.Items>
-              </List.Scroll>
-            </Select.Frame>
-          </Dialog.Frame>
-        </Triggers.Provider>,
+        <Dialog.Frame visible>
+          <Select.Frame
+            data={data}
+            onChange={(key: string) => onChange(key)}
+            initialHover={0}
+            itemHeight={33}
+            virtual={virtual}
+          >
+            <List.Scroll>
+              <Select.Items<string>>{item}</Select.Items>
+            </List.Scroll>
+          </Select.Frame>
+        </Dialog.Frame>,
       );
 
     const pressEnter = (): void => {
       act(() => {
-        fireEvent.keyDown(window, { code: "Enter" });
+        fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
       });
       act(() => {
-        fireEvent.keyUp(window, { code: "Enter" });
+        fireEvent.keyUp(window, { key: "Enter", code: "Enter" });
       });
     };
 
@@ -358,29 +396,33 @@ describe("Select keyboard hover", () => {
       expect(onChange).not.toHaveBeenCalled();
     });
 
-    it("should not fetch more when only the pinned last row is mounted", () => {
+    /** Renders a virtual list of 300 rows that hovers its last row. */
+    const renderHoveredLast = () => {
       const onFetchMore = vi.fn();
-      const data = Array.from({ length: 300 }, (_, i) => `${i}`);
+      const data = Array.from({ length: 300 }, (_, k) => `${k}`);
       const c = render(
-        <Triggers.Provider>
-          <Dialog.Frame visible>
-            <Select.Frame
-              data={data}
-              onChange={vi.fn()}
-              onFetchMore={onFetchMore}
-              initialHover={data.length - 1}
-              itemHeight={33}
-              virtual
-            >
-              <List.Scroll>
-                <Select.Items<string>>{row}</Select.Items>
-              </List.Scroll>
-            </Select.Frame>
-          </Dialog.Frame>
-        </Triggers.Provider>,
+        <Dialog.Frame visible>
+          <Select.Frame
+            data={data}
+            onChange={vi.fn()}
+            onFetchMore={onFetchMore}
+            initialHover={data.length - 1}
+            itemHeight={33}
+            virtual
+          >
+            <List.Scroll>
+              <Select.Items<string>>{row}</Select.Items>
+            </List.Scroll>
+          </Select.Frame>
+        </Dialog.Frame>,
       );
       const scroller = c.container.querySelector<HTMLElement>(".lyra-list__scroll");
       if (scroller == null) throw new Error("scroll container not found");
+      return { c, data, onFetchMore, scroller };
+    };
+
+    it("should not fetch more when only the pinned last row is mounted", () => {
+      const { c, onFetchMore, scroller } = renderHoveredLast();
       act(() => {
         scroller.scrollTop = 33;
         fireEvent.scroll(scroller);
@@ -395,28 +437,7 @@ describe("Select keyboard hover", () => {
     });
 
     it("should fetch more when the hovered last item scrolls into view", () => {
-      const onFetchMore = vi.fn();
-      const data = Array.from({ length: 300 }, (_, i) => `${i}`);
-      const c = render(
-        <Triggers.Provider>
-          <Dialog.Frame visible>
-            <Select.Frame
-              data={data}
-              onChange={vi.fn()}
-              onFetchMore={onFetchMore}
-              initialHover={data.length - 1}
-              itemHeight={33}
-              virtual
-            >
-              <List.Scroll>
-                <Select.Items<string>>{row}</Select.Items>
-              </List.Scroll>
-            </Select.Frame>
-          </Dialog.Frame>
-        </Triggers.Provider>,
-      );
-      const scroller = c.container.querySelector<HTMLElement>(".lyra-list__scroll");
-      if (scroller == null) throw new Error("scroll container not found");
+      const { data, onFetchMore, scroller } = renderHoveredLast();
       const calls = onFetchMore.mock.calls.length;
       act(() => {
         scroller.scrollTop = data.length * 33 - 100;
@@ -429,21 +450,19 @@ describe("Select keyboard hover", () => {
       const onChange = vi.fn();
       const data = Array.from({ length: 300 }, (_, i) => `${i}`);
       const c = render(
-        <Triggers.Provider>
-          <Dialog.Frame visible>
-            <Select.Frame
-              data={data}
-              onChange={(key: string) => onChange(key)}
-              initialHover={200}
-              itemHeight={33}
-              virtual
-            >
-              <List.Scroll>
-                <Select.Items<string>>{row}</Select.Items>
-              </List.Scroll>
-            </Select.Frame>
-          </Dialog.Frame>
-        </Triggers.Provider>,
+        <Dialog.Frame visible>
+          <Select.Frame
+            data={data}
+            onChange={(key: string) => onChange(key)}
+            initialHover={200}
+            itemHeight={33}
+            virtual
+          >
+            <List.Scroll>
+              <Select.Items<string>>{row}</Select.Items>
+            </List.Scroll>
+          </Select.Frame>
+        </Dialog.Frame>,
       );
       expect(c.queryByText("199", { exact: true })).toBeNull();
       pressEnter();
@@ -477,19 +496,82 @@ describe("Select.useCursor", () => {
 
   it("should move a hover through options outside a list", () => {
     const click = vi.fn();
-    const { result } = renderHook(
-      () =>
-        Select.useCursor({
-          order: { getOrder, subscribe, scrollTo: vi.fn(), click },
-          enableTriggers: true,
-        }),
-      { wrapper: Triggers.Provider },
+    const { result } = renderHook(() =>
+      Select.useCursor({
+        order: { getOrder, subscribe, scrollTo: vi.fn(), click },
+        keysActive: true,
+      }),
     );
-    fireEvent.keyDown(window, { code: "ArrowDown" });
-    fireEvent.keyUp(window, { code: "ArrowDown" });
+    fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
+    fireEvent.keyUp(window, { key: "ArrowDown", code: "ArrowDown" });
     expect(result.current.hover).toBe("alpha");
-    fireEvent.keyDown(window, { code: "Enter" });
+    fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
     expect(click).toHaveBeenCalledExactlyOnceWith("alpha");
+  });
+
+  const focusButton = (expanded?: boolean): HTMLButtonElement => {
+    const button = document.createElement("button");
+    if (expanded != null) button.setAttribute("aria-expanded", String(expanded));
+    document.body.append(button);
+    onTestFinished(() => button.remove());
+    button.focus();
+    return button;
+  };
+
+  const renderCursor = (click: (key: string) => void) =>
+    renderHook(() =>
+      Select.useCursor({
+        order: { getOrder, subscribe, scrollTo: vi.fn(), click },
+        keysActive: true,
+      }),
+    );
+
+  const hoverFirst = (): void => {
+    fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
+    fireEvent.keyUp(window, { key: "ArrowDown", code: "ArrowDown" });
+  };
+
+  it("should leave Enter to a focused button when nothing is hovered", () => {
+    const click = vi.fn();
+    renderCursor(click);
+    const button = focusButton();
+    expect(fireEvent.keyDown(button, { key: "Enter", code: "Enter" })).toBe(true);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it("should leave Enter to a focused button that did not open the options", () => {
+    const click = vi.fn();
+    renderCursor(click);
+    hoverFirst();
+    const button = focusButton(false);
+    expect(fireEvent.keyDown(button, { key: "Enter", code: "Enter" })).toBe(true);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it("should click the hover on Enter from the button that opened the options", () => {
+    const click = vi.fn();
+    renderCursor(click);
+    hoverFirst();
+    const button = focusButton(true);
+    expect(fireEvent.keyDown(button, { key: "Enter", code: "Enter" })).toBe(false);
+    expect(click).toHaveBeenCalledExactlyOnceWith("alpha");
+  });
+
+  it("should forget a pointer move after it stops tracking the pointer", () => {
+    const { result, rerender } = renderHook(
+      ({ keysActive }: { keysActive: boolean }) =>
+        Select.useCursor({
+          order: { getOrder, subscribe, scrollTo: vi.fn(), click: vi.fn() },
+          keysActive,
+        }),
+      { initialProps: { keysActive: true } },
+    );
+    fireEvent.pointerMove(window, { clientX: 1 });
+    fireEvent.pointerMove(window, { clientX: 2 });
+    rerender({ keysActive: false });
+    rerender({ keysActive: true });
+    act(() => result.current.setHover("bravo"));
+    expect(result.current.hover).toBeUndefined();
   });
 
   it("should not re-render when the options change around its target", () => {
@@ -499,16 +581,13 @@ describe("Select.useCursor", () => {
       return () => {};
     };
     let renders = 0;
-    renderHook(
-      () => {
-        renders++;
-        return Select.useCursor({
-          order: { getOrder, subscribe: listen, scrollTo: vi.fn(), click: vi.fn() },
-          initialHover: 0,
-        });
-      },
-      { wrapper: Triggers.Provider },
-    );
+    renderHook(() => {
+      renders++;
+      return Select.useCursor({
+        order: { getOrder, subscribe: listen, scrollTo: vi.fn(), click: vi.fn() },
+        initialHover: 0,
+      });
+    });
     const mounted = renders;
     act(() => notify());
     expect(renders).toBe(mounted);
@@ -516,22 +595,20 @@ describe("Select.useCursor", () => {
 
   it("should subscribe a selection to its order once across renders", () => {
     const onSubscribe = vi.fn(() => () => {});
-    const { rerender } = renderHook(
-      () =>
-        Select.useCursor({
-          cursor: "selection",
-          order: {
-            getOrder,
-            subscribe: onSubscribe,
-            scrollTo: vi.fn(),
-            click: vi.fn(),
-            doubleClick: vi.fn(),
-            contextMenu: vi.fn(),
-          },
-          selected: ["alpha"],
-          select: vi.fn(),
-        }),
-      { wrapper: Triggers.Provider },
+    const { rerender } = renderHook(() =>
+      Select.useCursor({
+        cursor: "selection",
+        order: {
+          getOrder,
+          subscribe: onSubscribe,
+          scrollTo: vi.fn(),
+          click: vi.fn(),
+          doubleClick: vi.fn(),
+          contextMenu: vi.fn(),
+        },
+        selected: ["alpha"],
+        select: vi.fn(),
+      }),
     );
     rerender();
     rerender();
@@ -564,7 +641,7 @@ describe("Select keyboard selection", () => {
   const Component = ({ onDoubleClick }: { onDoubleClick: (key: string) => void }) => {
     const [value, setValue] = useState<string | null>(null);
     return (
-      <Triggers.Provider>
+      <>
         <Select.Frame<string, record.Keyed<string>>
           data={DATA}
           value={value ?? undefined}
@@ -575,16 +652,16 @@ describe("Select keyboard selection", () => {
           <KeyList onDoubleClick={onDoubleClick} />
         </Select.Frame>
         <button onClick={() => setValue("bravo")}>Select bravo</button>
-      </Triggers.Provider>
+      </>
     );
   };
 
   const renderList = (onDoubleClick: (key: string) => void = vi.fn()) => {
     const c = render(<Component onDoubleClick={onDoubleClick} />);
     const list = c.getByLabelText("options");
-    const press = (code: string): void => {
-      fireEvent.keyDown(list, { code });
-      fireEvent.keyUp(list, { code });
+    const press = (key: string): void => {
+      fireEvent.keyDown(list, { key });
+      fireEvent.keyUp(list, { key });
     };
     const selected = (): string[] =>
       c
@@ -605,7 +682,7 @@ describe("Select keyboard selection", () => {
 
   it("should leave the selection alone on keys pressed elsewhere in the window", () => {
     const { selected } = renderList();
-    fireEvent.keyDown(window, { code: "ArrowDown" });
+    fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
     expect(selected()).toEqual([]);
   });
 

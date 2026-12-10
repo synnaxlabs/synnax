@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
-import "schemas/synnax/device"
+import "schemas/synnax/modbus_server"
 import "schemas/synnax/task"
 import "schemas/x/telem"
 
@@ -141,12 +141,12 @@ WriteChannel union on type extends BaseWriteChannel {
 }
 
 ReadConfig struct extends task.ReadConfig {
-    device   device.Key = "" {
-        @doc value     "is the key of the device the task acquires from."
+    device   modbus_server.Key? {
+        @doc value     "is the key of the Modbus server the task reads from, if any."
         @ref kind      use
         @ref on_delete restrict
     }
-    channels ReadChannel[] {
+    channels ReadChannel[]      {
         @doc value "are the channels the task acquires."
     }
 
@@ -159,8 +159,13 @@ ReadConfig struct extends task.ReadConfig {
     @retrieve references
 }
 
-WriteConfig struct extends task.WriteConfig {
-    channels WriteChannel[] {
+WriteConfig struct extends task.PersistConfig {
+    device   modbus_server.Key? {
+        @doc value     "is the key of the Modbus server the task writes to, if any."
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    channels WriteChannel[]     {
         @doc value "are the channels the task drives."
     }
 

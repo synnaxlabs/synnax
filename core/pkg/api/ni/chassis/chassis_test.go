@@ -10,7 +10,6 @@
 package chassis_test
 
 import (
-	"bytes"
 	"slices"
 	"uuid"
 
@@ -43,17 +42,31 @@ var (
 
 var _ = Describe("Service", func() {
 	var u user.User
-	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
+	BeforeEach(func(ctx SpecContext) { u = testutil.CreateUser(ctx, db, svc) })
 
 	// grantWrites lets u write any NI chassis, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		grant(ctx, u, allWrites, chassisType, statusType)
-		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
+		testutil.Grant(ctx, db, svc, u, allWrites, chassisType, statusType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionUpdate},
+			r.ResourceID(),
+		)
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, []access.Action{access.ActionRetrieve}, chassisType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionRetrieve},
+			chassisType,
+		)
 	}
 	createChassis := func(
 		ctx SpecContext,
@@ -181,7 +194,7 @@ var _ = Describe("Service", func() {
 				},
 			))
 			deleteChassis(ctx, res.Chassis[0].Key)
-			Expect(next()).To(Equal("dk-create"))
+			Expect(next(res.Chassis[0].Key)).To(Equal("dk-create"))
 		})
 
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
@@ -358,25 +371,15 @@ var _ = Describe("Service", func() {
 			)
 			BeforeEach(func(ctx SpecContext) {
 				prefix = uuid.New().String()
-				named := func(name string) chassis.Key {
-					GinkgoHelper()
-					return createChassis(
-						ctx,
-						func(d *chassis.Chassis) { d.Name = prefix + name },
-					).Key
-				}
-				beta := named("beta")
-				upper := named("Alpha")
-				gamma := named("Gamma")
-				lower := named("alpha")
-				tie := []chassis.Key{upper, lower}
-				// Gorp orders equal names by the trailing bytes of the key.
-				slices.SortFunc(tie, func(a, b chassis.Key) int {
-					slices.Reverse(a[:])
-					slices.Reverse(b[:])
-					return bytes.Compare(a[:], b[:])
-				})
-				byName = []chassis.Key{tie[0], tie[1], beta, gamma}
+				byName = testutil.CreateNameOrder(
+					prefix,
+					func(name string) chassis.Key {
+						return createChassis(
+							ctx,
+							func(d *chassis.Chassis) { d.Name = name },
+						).Key
+					},
+				)
 				grantRetrieve(ctx)
 			})
 			page := func(ctx SpecContext, order apichassis.Order) []chassis.Key {
@@ -390,12 +393,7 @@ var _ = Describe("Service", func() {
 						testutil.AuthedCtx(ctx, u),
 						apichassis.RetrieveRequest{
 							Where: &chassis.Where{Name: &filter.String{
-								In: []string{
-									prefix + "beta",
-									prefix + "Alpha",
-									prefix + "Gamma",
-									prefix + "alpha",
-								},
+								In: testutil.OrderNames(prefix),
 							}},
 							Order: &order,
 							After: after,
@@ -527,70 +525,6 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Update", func() {
-		rename := func(key chassis.Key) apichassis.UpdateRequest {
-			return apichassis.UpdateRequest{
-				Key: key,
-				Update: chassis.Update{Variant: chassis.ConfigurationUpdate{
-					Configuration: chassis.Configuration{
-						Name: "Renamed",
-					},
-				}},
-			}
-		}
-
-		It("Should write only the configuration group", func(ctx SpecContext) {
-			d := createChassis(ctx)
-			grantWrites(ctx, d.Rack)
-			res := MustSucceed(update(testutil.AuthedCtx(ctx, u), rename(d.Key)))
-			got := retrieveChassis(ctx, d.Key)
-			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Serial).To(Equal(d.Serial))
-			Expect(res.Chassis).To(Equal(got))
-		})
-
-		It("Should write only the identity group", func(ctx SpecContext) {
-			d := createChassis(ctx)
-			grantWrites(ctx, d.Rack)
-			res := MustSucceed(update(
-				testutil.AuthedCtx(ctx, u),
-				apichassis.UpdateRequest{
-					Key: d.Key,
-					Update: chassis.Update{Variant: chassis.IdentityUpdate{
-						Identity: chassis.Identity{
-							Rack:         d.Rack,
-							Serial:       "02B",
-							ResourceName: d.ResourceName,
-							Model:        d.Model,
-						},
-					}},
-				},
-			))
-			got := retrieveChassis(ctx, d.Key)
-			Expect(got.Serial).To(Equal("02B"))
-			Expect(got.Name).To(Equal(d.Name))
-			Expect(res.Chassis).To(Equal(got))
-		})
-
-		It("Should reject a request with no group", func(ctx SpecContext) {
-			d := createChassis(ctx)
-			grantWrites(ctx, d.Rack)
-			Expect(update(
-				testutil.AuthedCtx(ctx, u),
-				apichassis.UpdateRequest{Key: d.Key},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
-		It("Should reject the request when update is not granted", func(
-			ctx SpecContext,
-		) {
-			d := createChassis(ctx)
-			Expect(update(testutil.AuthedCtx(ctx, u), rename(d.Key))).
-				Error().To(MatchError(access.ErrDenied))
-			Expect(retrieveChassis(ctx, d.Key).Name).To(Equal(d.Name))
-		})
-	})
-
 	Describe("Dispatch", func() {
 		rename := func(key chassis.Key) apichassis.DispatchRequest {
 			return apichassis.DispatchRequest{
@@ -651,8 +585,10 @@ var _ = Describe("Service", func() {
 			c := createChassis(ctx)
 			d := createModule(ctx, c)
 			grantWrites(ctx, c.Rack)
-			grant(
+			testutil.Grant(
 				ctx,
+				db,
+				svc,
 				u,
 				[]access.Action{access.ActionUpdate, access.ActionDelete},
 				deviceType,

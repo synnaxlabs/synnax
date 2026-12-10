@@ -19,42 +19,42 @@ import { Command } from "@/platform/command";
 import { Session } from "@/session";
 
 const OpenDiagnosticsCommand = Command.create({
-  key: "open-diagnostics",
+  key: "core_open_diagnostics",
   name: "Open diagnostics",
   icon: <Icon.Hardware />,
   useOnSelect: useDiagnosticsModal,
 });
 
 const ConnectCommand = Command.create({
-  key: "connect-from-code",
+  key: "core_connect_from_code",
   name: "Connect from code",
   icon: <Icon.Code />,
   useOnSelect: useConnectModal,
 });
 
 const RestartCommand = Command.create({
-  key: "restart-synnax",
+  key: "core_restart",
   name: "Restart Synnax",
   icon: <Icon.Refresh />,
   useOnSelect: useRestart,
 });
 
 const ShowLogsCommand = Command.create({
-  key: "show-logs",
+  key: "core_show_logs",
   name: "Show logs",
   icon: <Icon.Log />,
   useOnSelect: () => useReveal(showLogs, "Failed to show logs"),
 });
 
 const ShowDataCommand = Command.create({
-  key: "show-data-folder",
+  key: "core_show_data_folder",
   name: "Show data folder",
   icon: <Icon.Explore />,
   useOnSelect: () => useReveal(showData, "Failed to show data folder"),
 });
 
 const EraseDataCommand = Command.create({
-  key: "erase-all-data",
+  key: "core_erase_all_data",
   name: "Erase all data",
   icon: <Icon.Delete />,
   useOnSelect: useReset,

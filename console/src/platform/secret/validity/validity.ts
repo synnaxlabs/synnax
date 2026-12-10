@@ -31,7 +31,7 @@ const UTC = createFormat("UTC");
  */
 export const describeSecret = (s: secret.Secret): string =>
   s.source === "file"
-    ? `Read from ${s.fileName}`
+    ? `Read from ${s.filename}`
     : `Set on ${LOCAL.format(s.updated.date())}`;
 
 export interface Validity {
@@ -73,6 +73,6 @@ export const describeCertificate = (
   now: TimeStamp,
 ): Validity => {
   if (c.source === "stored") return describeDetails(c.details, now);
-  if (c.details == null) return { text: c.certificatePath };
+  if (c.details == null) return { text: c.path };
   return describeDetails(c.details, now);
 };

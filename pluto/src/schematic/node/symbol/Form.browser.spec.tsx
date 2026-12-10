@@ -120,7 +120,7 @@ describe("Symbol form", () => {
     await findByText("Closed");
     fireEvent.click(await findByRole("button", { name: /^Enumeration/ }));
     fireEvent.click(await screen.findByRole("option", { name: "New enumeration" }));
-    const [state] = Node.BUILT_INS.get("valve")?.states ?? [];
+    const [state] = Node.BUILTINS.get("valve")?.states ?? [];
     if (state?.type !== "enumeration" || state.enumeration == null)
       throw new Error("expected the valve to draw an enumeration");
     const drawn = await client.enumerations.retrieve({ key: state.enumeration });

@@ -11,6 +11,7 @@ package ni_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -26,12 +27,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
+	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -68,9 +73,11 @@ var _ = Describe("Cutover", func() {
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
+			Group:   groups,
 		}))
 		devices = MustOpen(legacy.OpenService(ctx, legacy.ServiceConfig{
 			DB:     node.DB,
@@ -195,6 +202,7 @@ var _ = Describe("Cutover", func() {
 					"stateIndex": keys[10],
 					"channels": map[string]any{
 						"1l2": map[string]any{"command": keys[11], "state": keys[9]},
+						"1l4": map[string]any{"command": 0, "state": keys[9]},
 					},
 				},
 			},
@@ -230,8 +238,8 @@ var _ = Describe("Cutover", func() {
 		Expect(d.DigitalOutput).To(Equal(map[uint16]device.DigitalOutputChannels{
 			1: {
 				StateIndex: &keys[10],
-				Lines: map[uint8]device.CommandStatePair{
-					2: {Command: &keys[11], State: &keys[9]},
+				Lines: map[uint8]channel.CommandStatePair{
+					2: {Command: keys[11], State: &keys[9]},
 				},
 			},
 		}))
@@ -715,5 +723,79 @@ var _ = Describe("Cutover", func() {
 		Expect(string(b)).To(ContainSubstring(parent))
 		Expect(svc.Chassis.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 		Expect(retrieveDevice(ctx, svc, "01BB4F2A").Chassis).To(BeNil())
+	})
+
+	It("Should clear the device of a stored config whose device did not move", func(
+		ctx SpecContext,
+	) {
+		createLegacy(ctx, legacy.Device{
+			Key:        "01BB4F2A",
+			Name:       "Module",
+			Make:       "NI",
+			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
+		})
+		channels := []v2.DOChannel{{Key: "do"}}
+		moved := v2.DigitalWriteConfig{
+			Key:      uuid.New(),
+			Device:   "01BB4F2A",
+			Channels: channels,
+		}
+		gone := v2.DigitalWriteConfig{
+			Key:      uuid.New(),
+			Device:   "MISSING1",
+			Channels: channels,
+		}
+		stored := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[
+			uuid.UUID,
+			v2.DigitalWriteConfig,
+		]{DB: node.DB, Name: config.TableName("ni_digital_write")}))
+		Expect(gorp.NewCreate[uuid.UUID, v2.DigitalWriteConfig]().
+			Entries(&[]v2.DigitalWriteConfig{moved, gone}).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(stored.Close()).To(Succeed())
+		svc := openNI(ctx)
+		channelOf := func(key uuid.UUID) map[string]any {
+			cfg := MustSucceed(svc.DigitalWrite.Read(ctx, node.DB, key))
+			chs, ok := cfg["channels"].([]any)
+			Expect(ok).To(BeTrue())
+			ch, ok := chs[0].(map[string]any)
+			Expect(ok).To(BeTrue())
+			return ch
+		}
+		Expect(channelOf(moved.Key)["device"]).
+			To(Equal(legacy.TypedKey("01BB4F2A").String()))
+		Expect(channelOf(gone.Key)["device"]).To(BeNil())
+	})
+
+	It("Should refuse to delete a moved device that a task config uses", func(
+		ctx SpecContext,
+	) {
+		createLegacy(ctx, legacy.Device{
+			Key:        "01BB4F2A",
+			Name:       "Module",
+			Make:       "NI",
+			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
+		})
+		svc := openNI(ctx)
+		tasks := MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
+			DB:     node.DB,
+			Status: stat,
+			Rack:   rackSvc,
+			Device: devices,
+			Stores: svc.Stores(),
+		}))
+		key := legacy.TypedKey("01BB4F2A")
+		MustSucceed(tasks.Create(ctx, svc.AnalogRead, msgpack.EncodedJSON{
+			"channels": []any{map[string]any{
+				"type":   "ai_voltage",
+				"device": key.String(),
+			}},
+		}))
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Devices.NewWriter(tx).Delete(ctx, key)
+		})).To(MatchError(validate.ErrValidation))
+		Expect(svc.Devices.NewRetrieve().
+			Where(device.MatchKeys(key)).
+			Exists(ctx, node.DB)).To(BeTrue())
 	})
 })

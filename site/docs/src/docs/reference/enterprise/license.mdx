@@ -250,10 +250,13 @@ computer with no internet access:
 The Core checks the term when it starts and when a key is activated. A running Core does
 not stop when its license expires. It keeps its license state until its next restart. If
 the system clock is more than 24 hours behind the last time the Core recorded, the Core
-cannot check the term and treats a license with an expiry date as expired.
+cannot check the term. A license with an expiry date then expires, unless its version
+cap covers the Core.
 
 ### Channel limit
 
 A license can set a limit on the number of channels. Virtual channels do not count. Past
 the limit, creating a channel fails with "using more channels than allowed by the
-license", and channels created past the limit cannot be read.
+license". When the Core holds more channels than a new license allows, it starts and
+keeps every channel working, but it refuses new channels and shows a warning status
+until you delete channels or activate a license that allows more.

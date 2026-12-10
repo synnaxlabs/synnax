@@ -18,16 +18,16 @@ import type {
 
 import { CSS } from "@/css";
 
-export type LogoVariant = "icon" | "title";
+export type Variant = "icon" | "title";
 
 export interface LogoProps extends HTMLAttributes<SVGElement> {
-  variant?: LogoVariant;
+  variant?: Variant;
   color?: "white" | "black" | "gradient" | "auto";
 }
 
-interface InternalLogoProps extends ComponentPropsWithoutRef<"svg"> {}
+interface InternalProps extends ComponentPropsWithoutRef<"svg"> {}
 
-const Icon = (props: InternalLogoProps): ReactElement => (
+const Icon = (props: InternalProps): ReactElement => (
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 189.34" {...props}>
     <defs>
       <linearGradient
@@ -54,7 +54,7 @@ const Icon = (props: InternalLogoProps): ReactElement => (
   </svg>
 );
 
-const Title = (props: InternalLogoProps): ReactElement => (
+const Title = (props: InternalProps): ReactElement => (
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1050 285" {...props}>
     <defs>
       <linearGradient
@@ -77,7 +77,7 @@ const Title = (props: InternalLogoProps): ReactElement => (
   </svg>
 );
 
-const VARIANTS: Record<LogoVariant, ComponentType<InternalLogoProps>> = {
+const VARIANTS: Record<Variant, ComponentType<InternalProps>> = {
   icon: Icon,
   title: Title,
 };

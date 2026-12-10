@@ -9,6 +9,14 @@
 
 import "schemas/x/versions/telem/v0"
 
+Pointer = string {
+    @doc value   """
+        is a JSON Pointer to a value within a JSON document. The empty pointer is the
+        whole document.
+    """
+    @go validate pattern "^(/([^~/]|~[01])*)*$" "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1"
+}
+
 Kind enum {
     float     = "float" {
         @doc value "is a floating point number."

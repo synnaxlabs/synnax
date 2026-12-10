@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -49,6 +50,9 @@ var _ = Describe("Codec", func() {
 				Label:   "",
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.Link]()).To(Equal("Link"))
+		})
 	})
 })
 

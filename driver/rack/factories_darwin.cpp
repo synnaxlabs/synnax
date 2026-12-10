@@ -7,16 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include "driver/labjack/labjack.h"
 #include "driver/ni/names.h"
 #include "driver/rack/factories.h"
 
 namespace driver::rack {
 std::vector<std::string> platform_integrations() {
-    return {labjack::INTEGRATION_NAME};
+    return {};
 }
 
-void configure_ni(const Config &, FactoryList &factories) {
+void configure_ni(
+    const Config &,
+    FactoryList &factories,
+    const std::shared_ptr<x::thread::rt::Manager> &
+) {
     factories.push_back(
         std::make_unique<UnavailableFactory>(
             ni::INTEGRATION_NAME,
@@ -27,9 +30,5 @@ void configure_ni(const Config &, FactoryList &factories) {
     );
 }
 
-void configure_labjack(const Config &config, FactoryList &factories) {
-    configure_integration(config, factories, labjack::INTEGRATION_NAME, [&config]() {
-        return labjack::Factory::create(config.timing);
-    });
-}
+void configure_can(const Config &, FactoryList &) {}
 }

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { connection } from "@/connection";
 import { type Info, infoZ, type State } from "@/license/types.gen";
@@ -60,7 +60,7 @@ export class Client {
     this.unary = unary;
     this.connection = connection;
     const table = cache.createTable<typeof KEY, Entry>({
-      name: "license",
+      name: "licenses",
       fetch: async () => [await this.fetch()],
       listen: [query.createFetchListener(SET_CHANNEL_NAME, z.literal(KEY))],
     });

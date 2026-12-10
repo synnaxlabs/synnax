@@ -21,21 +21,25 @@ export const Symbol = ({
   nodeKey,
   selected,
   draggable,
-  onConfigChange,
-  config: { locked },
+  locked = false,
+  onLockChange,
 }: NodeProps<Config>): ReactElement => {
   const members = useMembers(nodeKey);
   return (
     <Grid.Grid allowCenter allowRotate={false} editable={selected} nodeKey={nodeKey}>
-      <Primitive nodeKey={nodeKey} members={members} />
-      {/* A nested group gets no chip. A locked box is undraggable but must keep
-    its chip so it can be unlocked. */}
-      {selected && (locked === true || draggable !== false) && (
+      <Primitive
+        nodeKey={nodeKey}
+        members={members}
+        className={CSS.cls(CSS.selected(selected))}
+      />
+      {/* A group inside a locked group gets no chip. A locked box is not draggable
+          but keeps its chip, so it can be unlocked. */}
+      {selected && onLockChange != null && (locked || draggable !== false) && (
         <button
           className={CSS.cls("nodrag", CSS.BE("group-box", "lock"))}
-          onClick={() => onConfigChange({ locked: locked !== true })}
+          onClick={() => onLockChange(!locked)}
         >
-          {locked === true ? <Icon.Lock /> : <Icon.Unlock />}
+          {locked ? <Icon.Lock /> : <Icon.Unlock />}
         </button>
       )}
     </Grid.Grid>

@@ -133,7 +133,7 @@ class TestStreamToFile:
         assert list(tmp_path.glob("*.part")) == []
 
     def test_long_dest_name(self, tmp_path: Path) -> None:
-        """Should write a dest whose name is at the file name length limit."""
+        """Should write a dest whose name is at the filename length limit."""
         dest = tmp_path / ("a" * 250 + ".json")
         stream_to_file([b"{}"], dest)
         assert dest.read_bytes() == b"{}"

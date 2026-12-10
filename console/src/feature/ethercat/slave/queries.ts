@@ -7,11 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ethercat, type Synnax, ValidationError } from "@synnaxlabs/client";
+import { ethercat, type rack, type Synnax, ValidationError } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { verbs } from "@synnaxlabs/x";
+import { caseconv, deep, verbs } from "@synnaxlabs/x";
 
-import { Device } from "@/platform/device";
+import {
+  clashMessage,
+  findClash,
+  retrieveHolders,
+} from "@/feature/ethercat/device/identifier";
 
 const RESOURCE_NAME = "EtherCAT slave";
 
@@ -32,6 +36,54 @@ export const { use: useSuspended, useResult: useRetrieve } = Flux.createRetrieve
   getCached: ({ client, query }) => client.ethercat.slaves.watch(query).getCached(),
 });
 
+/** The EtherCAT slaves that the request selects, with their statuses. */
+export const { useResult: useRetrieveMultiple } = Flux.createRetrieve<
+  ethercat.slave.RetrieveRequest,
+  ethercat.slave.Slave[]
+>({
+  name: "EtherCAT slaves",
+  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
+  retrieve: async ({ client, query }) =>
+    (await client.ethercat.slaves.watch(query).retrieve()).records,
+  onChange: ({ client, query }, handler) =>
+    client.ethercat.slaves.watch(query).onChange((w) => handler(w?.records)),
+  getCached: ({ client, query }) =>
+    client.ethercat.slaves.watch(query).getCached()?.records,
+});
+
+type Field = keyof Omit<ethercat.slave.Slave, "key" | "status">;
+
+/**
+ * @returns an action for each field that differs between base and next, in the form
+ * the Core stores: a set, or a remove for a field that next does not hold.
+ */
+export const diff = (
+  base: ethercat.slave.Slave,
+  next: ethercat.slave.Slave,
+  fields: Field[],
+): ethercat.slave.Action[] =>
+  fields.flatMap((field) => {
+    if (deep.equal(base[field], next[field])) return [];
+    const { path, convert } = caseconv.camelToSnakePath([field], {
+      schema: ethercat.slave.slaveZ,
+    });
+    const value = next[field];
+    if (value === undefined) return [ethercat.slave.remove({ path: [], key: path[0] })];
+    return [ethercat.slave.set({ path, value: convert(value) })];
+  });
+
+/** The slaves with the keys, with their statuses. None without keys. */
+export const useRetrieveByKeys = (
+  keys: ethercat.slave.Key[],
+): Flux.Result<ethercat.slave.Slave[]> =>
+  useRetrieveMultiple(keys.length === 0 ? null : { where: { key: { in: keys } } });
+
+/** The slaves on the rack, with their statuses. None without a rack. */
+export const useRetrieveOnRack = (
+  rack: rack.Key | undefined,
+): Flux.Result<ethercat.slave.Slave[]> =>
+  useRetrieveMultiple(rack == null ? null : { where: { rack: { eq: rack } } });
+
 export interface RenameParams extends Pick<ethercat.slave.Slave, "key" | "name"> {}
 
 export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
@@ -47,9 +99,6 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   },
 });
 
-const prefixOf = (identifier?: string): string | null =>
-  Device.channelPrefix({ properties: { identifier } });
-
 /**
  * @throws {ValidationError} if another slave or device, legacy or typed, has an
  * identifier that gives the same channel names.
@@ -59,27 +108,8 @@ const checkClash = async (
   key: ethercat.slave.Key,
   identifier: string,
 ): Promise<void> => {
-  const prefix = prefixOf(identifier);
-  if (prefix == null) return;
-  const [slaves, niDevices, labjackDevices, devices] = await Promise.all([
-    client.ethercat.slaves.retrieve({}),
-    client.ni.devices.retrieve({}),
-    client.labjack.devices.retrieve({}),
-    client.devices.retrieve({}),
-  ]);
-  const typed = [
-    ...slaves.filter((s) => s.key !== key),
-    ...niDevices,
-    ...labjackDevices,
-  ];
-  const other =
-    typed.find((d) => prefixOf(d.identifier) === prefix) ??
-    devices.find((d) => Device.channelPrefix(d) === prefix);
-  if (other != null)
-    throw new ValidationError(
-      `${other.name} has an identifier that gives the same channel names. Pick ` +
-        "another identifier.",
-    );
+  const other = findClash({ key, identifier }, await retrieveHolders(client));
+  if (other != null) throw new ValidationError(clashMessage(other));
 };
 
 export interface SaveParams extends Pick<

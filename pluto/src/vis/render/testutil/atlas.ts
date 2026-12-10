@@ -11,7 +11,7 @@ import { box, xy } from "@synnaxlabs/x";
 import { vi } from "vitest";
 
 import { text } from "@/text/aether";
-import { SugaredOffscreenCanvasRenderingContext2D } from "@/vis/draw2d";
+import { draw2d } from "@/vis/draw2d";
 import type { render } from "@/vis/render";
 
 const PADDING = 2;
@@ -56,6 +56,7 @@ class StubOffscreenCanvas {
 
   getContext() {
     const ctx = {
+      font: "",
       textBaseline: "alphabetic" as CanvasTextBaseline,
       scale: () => {},
       clearRect: () => {},
@@ -71,9 +72,34 @@ class StubOffscreenCanvas {
   }
 }
 
+/** Stands in for Path2D. It draws nothing. */
+class StubPath2D {
+  addPath(): void {}
+  arc(): void {}
+  arcTo(): void {}
+  bezierCurveTo(): void {}
+  closePath(): void {}
+  ellipse(): void {}
+  lineTo(): void {}
+  moveTo(): void {}
+  quadraticCurveTo(): void {}
+  rect(): void {}
+  roundRect(): void {}
+}
+
+/**
+ * Stubs the 2D canvas globals that jsdom lacks: OffscreenCanvas, which a text atlas
+ * draws its glyphs on, and Path2D. The caller must call `vi.unstubAllGlobals` after the
+ * test.
+ */
+export const stubCanvas2D = (): void => {
+  vi.stubGlobal("OffscreenCanvas", StubOffscreenCanvas);
+  vi.stubGlobal("Path2D", StubPath2D);
+};
+
 export interface AtlasSurface {
   /** Canvas that draws text through a real atlas onto the recording surface. */
-  canvas: SugaredOffscreenCanvasRenderingContext2D;
+  canvas: draw2d.Canvas;
   /** A `render.Context`-shaped value whose canvases are all {@link canvas}. */
   context: render.Context;
   /** Where the atlas put the origin of each glyph, in draw order. */
@@ -83,14 +109,14 @@ export interface AtlasSurface {
 }
 
 /**
- * Construct a surface that runs the production text path: a real Sugared context over a
- * real atlas, recording where every glyph lands. Use it to assert where text was drawn,
+ * Construct a surface that runs the production text path: a real canvas over a real
+ * atlas, recording where every glyph lands. Use it to assert where text was drawn,
  * which the {@link Recorder} cannot show, since it stands in for the atlas instead of
- * feeding it. Stubs `OffscreenCanvas`, so the caller must call `vi.unstubAllGlobals`
+ * feeding it. Calls {@link stubCanvas2D}, so the caller must call `vi.unstubAllGlobals`
  * after the test.
  */
 export const atlasSurface = (): AtlasSurface => {
-  vi.stubGlobal("OffscreenCanvas", StubOffscreenCanvas);
+  stubCanvas2D();
   const glyphs: xy.XY[] = [];
   const target: Record<string, unknown> = {
     font: "",
@@ -110,17 +136,15 @@ export const atlasSurface = (): AtlasSurface => {
       return t[prop];
     },
   }) as unknown as OffscreenCanvasRenderingContext2D;
-  const canvas = new SugaredOffscreenCanvasRenderingContext2D(
-    surface,
-    new text.AtlasRegistry(),
-    1,
-  );
+  const texts = new text.Service(() => new StubOffscreenCanvas(1, 1).getContext());
+  const canvas = new draw2d.Canvas(surface, texts);
   return {
     canvas,
     context: {
       upper2d: canvas,
       lower2d: canvas,
       gl: canvas,
+      text: texts,
       region: box.ZERO,
       dpr: 1,
       loop: { set: () => {} },

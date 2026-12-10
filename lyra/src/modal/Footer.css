@@ -22,3 +22,16 @@
         }
     }
 }
+
+/* Under a body, the footer lines up with the content edge of the body, as the fields
+   do: a leading status starts on it, and the buttons end on it. A modal with full
+   bleed panes and no body keeps the modal inset. */
+.lyra-modal__body ~ .lyra-modal__footer .lyra-navbar__content {
+    &.lyra--start > :is(.lyra-status__summary, .lyra-status__text):first-child {
+        margin-left: calc(var(--pluto-modal-body-inset) - var(--pluto-modal-inset));
+    }
+
+    &.lyra--end {
+        padding-right: var(--pluto-modal-body-inset);
+    }
+}

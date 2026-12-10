@@ -39,7 +39,9 @@ const (
 // names, references between fields, the limits of each bus, and the entry values that a
 // field cannot hold. enumerations holds the enumerations that the fields link. Each
 // error wraps validate.ErrValidation. Problems do not stop a save. Messages and fields
-// with no key do not count as duplicates, as a save assigns their keys.
+// with no key do not count as duplicates, as a save assigns their keys. Two messages
+// that match the same payloads each get a problem, as a task cannot read both from one
+// source.
 func Check(
 	ic ICD,
 	enumerations map[enumeration.Key]enumeration.Enumeration,
@@ -52,6 +54,7 @@ func Check(
 		c.checkUnique(path, messages, m.Key, m.Name)
 		c.checkMessage(path, m, ic.Framing)
 	}
+	c.checkClaims(ic.Messages)
 	if ic.Framing != nil {
 		c.checkSync(*ic.Framing)
 	}
@@ -193,6 +196,205 @@ func (c *checker) checkBinaryPayload(path []string, p BinaryPayload) {
 	}
 	c.checkOverlaps(pathOf(path, "fields"), p.Fields)
 	c.checkIdentifier(path, p, binary)
+}
+
+// claims holds the match rules of the messages checked so far, as the codecs that read
+// them do: the Core codecs for field identifiers, text prefixes, and JSON rules, and
+// the Driver for CAN identifiers. A message with no rule claims nothing.
+type claims struct {
+	identifiers map[identifierClaim]int
+	cans        CANClaims
+	prefixes    map[string]int
+	// values holds the JSON value rules at each pointer.
+	values map[string]*JSONClaims
+	// pointers holds the pointer of each JSON rule.
+	pointers []pointerClaim
+}
+
+// pointerClaim is the pointer of the JSON rule of a message.
+type pointerClaim struct {
+	pointer xjson.Pointer
+	present bool
+	message int
+}
+
+type identifierClaim struct {
+	bits BitRange
+	raw  uint64
+}
+
+// clash is a rule of one message that meets the payloads of an earlier message.
+type clash struct {
+	// taken is the index of the earlier message.
+	taken int
+	// at is the path of the rule in the payload.
+	at []string
+	// format and args say what both messages match.
+	format string
+	args   []any
+}
+
+// checkClaims adds a problem to each of two messages that match the same payloads.
+// Rules that other checks report as invalid claim nothing.
+func (c *checker) checkClaims(messages []Message) {
+	cl := claims{
+		identifiers: make(map[identifierClaim]int),
+		prefixes:    make(map[string]int),
+		values:      make(map[string]*JSONClaims),
+	}
+	for i, m := range messages {
+		found, ok := cl.add(m.Payload, i)
+		if !ok {
+			continue
+		}
+		for _, pair := range [2][2]int{{i, found.taken}, {found.taken, i}} {
+			c.addf(
+				pathOf(
+					[]string{"messages", strconv.Itoa(pair[0]), "payload"},
+					found.at...,
+				),
+				"message %q "+found.format+", so a task cannot read both from one source",
+				append([]any{messages[pair[1]].Name}, found.args...)...,
+			)
+		}
+	}
+}
+
+// add adds the match rule of message i, and returns the clash when an earlier message
+// matches the same payloads.
+func (cl *claims) add(p Payload, i int) (clash, bool) {
+	switch p := p.Variant.(type) {
+	case BinaryPayload:
+		return cl.addIdentifier(p, i)
+	case TextPayload:
+		return cl.addPrefix(p.Prefix, i)
+	case JSONPayload:
+		return cl.addMatch(p.Match, i)
+	}
+	return clash{}, false
+}
+
+func (cl *claims) addIdentifier(p BinaryPayload, i int) (clash, bool) {
+	if p.Identifier == nil {
+		return clash{}, false
+	}
+	switch id := p.Identifier.Variant.(type) {
+	case CANIdentifier:
+		taken, shared, ok := cl.cans.Claim(id, i)
+		if !ok {
+			return clash{}, false
+		}
+		return clash{
+			taken:  taken,
+			at:     []string{"identifier", "id"},
+			format: "matches the same %sCAN ID 0x%X",
+			args:   []any{extendedLabel(id), shared},
+		}, true
+	case FieldIdentifier:
+		bits, raw, err := IdentifierBits(id, p)
+		if err != nil {
+			return clash{}, false
+		}
+		taken := claim(cl.identifiers, identifierClaim{bits: bits, raw: raw}, i)
+		if taken < 0 {
+			return clash{}, false
+		}
+		return clash{
+			taken:  taken,
+			at:     []string{"identifier", "value"},
+			format: "matches the same identifier value %s",
+			args:   []any{id.Value},
+		}, true
+	}
+	return clash{}, false
+}
+
+func (cl *claims) addPrefix(prefix string, i int) (clash, bool) {
+	if prefix == "" {
+		return clash{}, false
+	}
+	taken := claim(cl.prefixes, prefix, i)
+	if taken < 0 {
+		return clash{}, false
+	}
+	return clash{
+		taken:  taken,
+		at:     []string{"prefix"},
+		format: "has the same prefix %q",
+		args:   []any{prefix},
+	}, true
+}
+
+func (cl *claims) addMatch(match *JSONMatch, i int) (clash, bool) {
+	if match == nil {
+		return clash{}, false
+	}
+	pointer, err := xjson.ParsePointer(match.Base().Pointer)
+	if err != nil {
+		return clash{}, false
+	}
+	_, present := match.Variant.(PresentJSONMatch)
+	if present && len(pointer) == 0 {
+		return clash{}, false
+	}
+	if !present {
+		values, ok := cl.values[pointer.String()]
+		if !ok {
+			values = NewJSONClaims()
+			cl.values[pointer.String()] = values
+		}
+		taken, value, typed := values.Claim(*match, i)
+		if !typed {
+			return clash{}, false
+		}
+		if taken >= 0 {
+			return clash{
+				taken:  taken,
+				at:     []string{"match", "value"},
+				format: "matches the same value %s",
+				args:   []any{value},
+			}, true
+		}
+	}
+	return cl.addPointer(pointerClaim{pointer: pointer, present: present, message: i})
+}
+
+// addPointer adds the pointer of a JSON rule, and returns the clash with the earliest
+// message whose rule meets a payload that p meets, because one of the two is a present
+// rule at or above the pointer of the other.
+func (cl *claims) addPointer(p pointerClaim) (clash, bool) {
+	held := cl.pointers
+	cl.pointers = append(cl.pointers, p)
+	for _, h := range held {
+		if at, ok := overlap(h, p); ok {
+			return clash{
+				taken:  h.message,
+				at:     []string{"match", "pointer"},
+				format: "also matches payloads with a value at %q",
+				args:   []any{at.String()},
+			}, true
+		}
+	}
+	return clash{}, false
+}
+
+// overlap returns the deeper pointer of a and b when one of them is a present rule at
+// or above the pointer of the other, so both meet a payload with a value there.
+func overlap(a, b pointerClaim) (xjson.Pointer, bool) {
+	switch {
+	case a.present && b.pointer.HasPrefix(a.pointer):
+		return b.pointer, true
+	case b.present && a.pointer.HasPrefix(b.pointer):
+		return a.pointer, true
+	}
+	return nil, false
+}
+
+func extendedLabel(id CANIdentifier) string {
+	if id.Extended {
+		return "extended "
+	}
+	return ""
 }
 
 // checkFrameLength checks a binary payload length against the frame that holds it.

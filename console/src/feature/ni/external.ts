@@ -12,3 +12,4 @@ export * from "@/feature/ni/ContextMenuItems";
 export * from "@/feature/ni/device";
 export * from "@/feature/ni/RackMenuItems";
 export * from "@/feature/ni/task";
+export * from "@/feature/ni/tree";

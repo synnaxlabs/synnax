@@ -26,11 +26,13 @@ const client = createTestClient();
 
 const TAB = View.createTab({
   range: {
+    title: "Ranges",
     Content: () => <>range explorer</>,
     Name: () => <>Range explorer</>,
     Icon: Icon.Range,
   },
   status: {
+    title: "Statuses",
     Content: () => <>status explorer</>,
     Name: () => <>Status explorer</>,
     Icon: Icon.Status,

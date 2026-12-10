@@ -1,0 +1,122 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/bus"
+import "schemas/synnax/channel"
+import "schemas/synnax/device"
+import "schemas/synnax/task"
+
+@cpp output "client/cpp/can"
+@go output  "core/pkg/service/can"
+@py output  "client/py/synnax/can"
+@ts output  "client/ts/src/can"
+
+Backend enum {
+    socketcan = "socketcan" {
+        @doc value "reaches the bus through a Linux SocketCAN network interface."
+    }
+
+    @doc value "is the driver library that the Driver reaches a CAN bus through."
+}
+
+FD struct {
+    data_bitrate uint32 = 2000000 {
+        @doc value   "is the bitrate of the data phase of a CAN FD frame, in bits/s."
+        @validate gt 0
+    }
+
+    @doc value "configures the CAN FD data phase of a bus."
+}
+
+Properties struct {
+    backend     Backend = socketcan {
+        @doc value "is the driver library that the Driver reaches the bus through."
+    }
+    port        string                        {
+        @doc value           "is the name of the interface of the bus, such as can0."
+        @validate min_length 1
+    }
+    bitrate     uint32 = 500000 {
+        @doc value   "is the nominal bitrate of the bus, in bits/s."
+        @validate gt 0
+    }
+    fd          FD?                           {
+        @doc value "configures CAN FD. Absent when the bus carries only classic frames."
+    }
+    listen_only bool = false {
+        @doc value """
+            is true when the device never sends or acknowledges a frame. Only read tasks
+            can use the device.
+        """
+    }
+    read        map<string, bus.ReadChannels> = {} {
+        @cpp omit
+        @doc value        """
+            holds the channels that deploying read tasks made for each message, keyed by
+            the key of the read entry and the key of the message joined as
+            <entry>#<message>. The next deploy reuses them.
+        """
+        @ts preserve_keys
+    }
+    write       map<string, channel.Key> = {} {
+        @cpp omit
+        @doc value        """
+            holds the command channel that deploying write tasks made for each bound
+            field, keyed by the key of the write target and the key of the field joined
+            as <target>#<field>. The next deploy reuses them.
+        """
+        @ts preserve_keys
+    }
+
+    @doc value "configures the bus of a CAN device."
+}
+
+ReadConfig struct extends task.PersistConfig {
+    device  device.Key = "" {
+        @doc value     "is the key of the CAN device to read from."
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    entries bus.ReadEntry[] {
+        @doc value "contains the devices on the bus and the messages each one sends."
+    }
+
+    @doc value           """
+        configures a CAN read task, which reads the frames of a CAN bus as ICD messages
+        and writes their fields to channels.
+    """
+    @go entry            "can_read_config"
+    @go imex             body
+    @go marshal
+    @go migrate
+    @patch
+    @retrieve references
+}
+
+WriteConfig struct extends task.StartConfig {
+    device  device.Key = "" {
+        @doc value     "is the key of the CAN device to write to."
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    targets bus.WriteTarget[] {
+        @doc value "contains the messages the task sends on the bus."
+    }
+
+    @doc value           """
+        configures a CAN write task, which sends ICD messages on a CAN bus from the
+        commands of channels.
+    """
+    @go entry            "can_write_config"
+    @go imex             body
+    @go marshal
+    @go migrate
+    @patch
+    @retrieve references
+}

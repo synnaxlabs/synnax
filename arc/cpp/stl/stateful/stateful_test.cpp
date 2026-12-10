@@ -26,6 +26,8 @@ const std::string_view BOOL_WAT = R"wat(
   (import "stateful" "store_bool" (func $store_bool (param i32 i32)))
   (import "stateful" "load_series_bool" (func $load_series_bool (param i32 i32) (result i32)))
   (import "stateful" "store_series_bool" (func $store_series_bool (param i32 i32)))
+  (import "stateful" "set_series_element_bool"
+    (func $set_series_element_bool (param i32 i32 i32 i32) (result i32)))
 
   (func (export "load_bool") (param i32 i32) (result i32)
     (call $load_bool (local.get 0) (local.get 1)))
@@ -35,6 +37,9 @@ const std::string_view BOOL_WAT = R"wat(
     (call $load_series_bool (local.get 0) (local.get 1)))
   (func (export "store_series_bool") (param i32 i32)
     (call $store_series_bool (local.get 0) (local.get 1)))
+  (func (export "set_series_element_bool") (param i32 i32 i32 i32) (result i32)
+    (call $set_series_element_bool
+      (local.get 0) (local.get 1) (local.get 2) (local.get 3)))
 )
 )wat";
 
@@ -72,6 +77,14 @@ struct Fixture {
         (void) this->get(name)
             .call(this->store, {wasmtime::Val(a), wasmtime::Val(b)})
             .unwrap();
+    }
+
+    wasmtime::TrapResult<std::vector<wasmtime::Val>>
+    call4(const std::string &name, int32_t a, int32_t b, int32_t c, int32_t d) {
+        return this->get(name).call(
+            this->store,
+            {wasmtime::Val(a), wasmtime::Val(b), wasmtime::Val(c), wasmtime::Val(d)}
+        );
     }
 
 private:
@@ -121,6 +134,39 @@ TEST(StatefulModule, LoadAndStoreBoolSeriesViaHandles) {
     ASSERT_NE(ser2, nullptr);
     EXPECT_EQ(ser2->size(), 2);
     EXPECT_EQ(ser2->at<uint8_t>(0), 0);
+}
+
+/// @brief it should set a series element in place, in the handle and the stored state.
+TEST(StatefulModule, SetSeriesElementWritesHandleAndState) {
+    Fixture f{std::string(BOOL_WAT)};
+    f.vars->set_current_node_key("node1");
+    const auto init_h = static_cast<int32_t>(
+        f.series_state->store(make_bool_series({0, 0, 0}))
+    );
+    f.call2("load_series_bool", 0, init_h);
+    const auto local_h = f.call2("load_series_bool", 0, 0);
+    const auto result = f.call4("set_series_element_bool", 0, local_h, -1, 42).unwrap();
+    EXPECT_EQ(result[0].i32(), local_h);
+    EXPECT_EQ(f.series_state->get(local_h)->at<uint8_t>(2), 1);
+    EXPECT_EQ(f.vars->get_series(0)->at<uint8_t>(2), 1);
+    EXPECT_EQ(f.vars->get_series(0)->at<uint8_t>(0), 0);
+}
+
+/// @brief it should trap on an out-of-bounds index and leave the state unchanged.
+TEST(StatefulModule, SetSeriesElementTrapsOutOfBounds) {
+    Fixture f{std::string(BOOL_WAT)};
+    f.vars->set_current_node_key("node1");
+    const auto init_h = static_cast<int32_t>(
+        f.series_state->store(make_bool_series({0, 0}))
+    );
+    f.call2("load_series_bool", 0, init_h);
+    const auto result = f.call4("set_series_element_bool", 0, init_h, 2, 1);
+    ASSERT_FALSE(static_cast<bool>(result));
+    EXPECT_NE(
+        result.err_ref().message().find("index 2 out of bounds for series of size 2"),
+        std::string::npos
+    );
+    EXPECT_EQ(f.vars->get_series(0)->at<uint8_t>(0), 0);
 }
 
 TEST(StatefulModule, ClearNodeResetsBoolState) {

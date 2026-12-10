@@ -27,23 +27,9 @@
 #include "driver/codec/errors.h"
 
 namespace driver::codec {
-std::pair<BitRange, x::errors::Error>
-BitRange::create(const synnax::icd::BinaryBaseField &field) {
+BitRange BitRange::create(const synnax::icd::BinaryBaseField &field) {
     const auto length = field.bit_length;
-    if (length < 1 || length > 64)
-        return {
-            BitRange{},
-            x::errors::Error(
-                CONFIG_ERROR,
-                "bit length must be from 1 to 64, got " + std::to_string(length)
-            ),
-        };
     const bool big = field.byte_order == synnax::icd::BYTE_ORDER_BIG_ENDIAN;
-    if (!big && field.byte_order != synnax::icd::BYTE_ORDER_LITTLE_ENDIAN)
-        return {
-            BitRange{},
-            x::errors::Error(CONFIG_ERROR, "unknown byte order " + field.byte_order),
-        };
     // Number the bits of either order as one run: a little-endian position counts up
     // from the least significant bit of byte 0, and a big-endian position counts up
     // from the most significant bit of byte 0.
@@ -67,7 +53,7 @@ BitRange::create(const synnax::icd::BinaryBaseField &field) {
             s.dest = static_cast<std::uint8_t>(lo - first);
         }
     }
-    return {r, x::errors::NIL};
+    return r;
 }
 
 std::pair<Encoding, x::errors::Error> encoding_of(const synnax::icd::BinaryField &f) {

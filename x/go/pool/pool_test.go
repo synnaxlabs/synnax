@@ -25,7 +25,6 @@ import (
 // channel lets a test gate when Close is allowed to return so we can exercise
 // concurrent Close + Acquire ordering.
 type fakeAdapter struct {
-	id         int
 	healthy    bool
 	closed     atomic.Bool
 	closeErr   error
@@ -45,7 +44,6 @@ func (a *fakeAdapter) Close() error {
 
 type fakeFactory struct {
 	mu         sync.Mutex
-	nextID     int
 	healthy    bool
 	closeErr   error
 	closeBlock chan struct{}
@@ -63,12 +61,10 @@ func (f *fakeFactory) Open(string) (*fakeAdapter, error) {
 		return nil, errors.New("factory: failed")
 	}
 	a := &fakeAdapter{
-		id:         f.nextID,
 		healthy:    f.healthy,
 		closeErr:   f.closeErr,
 		closeBlock: f.closeBlock,
 	}
-	f.nextID++
 	f.created = append(f.created, a)
 	return a, nil
 }

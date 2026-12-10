@@ -67,7 +67,13 @@ security_policy_from_pb(::service::opcua_server::pb::SecurityPolicy pb) {
         case ::service::opcua_server::pb::SECURITY_POLICY_AES_256_SHA_256_RSA_PSS:
             return {SECURITY_POLICY_AES_256_SHA_256_RSA_PSS, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized SecurityPolicy protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized SecurityPolicy protobuf value"
+                )
+            };
     }
 }
 
@@ -89,7 +95,13 @@ order_field_from_pb(::api::opcua_server::pb::OrderField pb) {
         case ::api::opcua_server::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -191,9 +203,7 @@ SecuredChannel::from_proto(const ::service::opcua_server::pb::SecuredChannel &pb
         cpp.client_certificate = v;
     }
     {
-        auto [v, err] = ::synnax::opcua::server::server_trust_from_proto(
-            pb.server_trust()
-        );
+        auto [v, err] = ::synnax::opcua::server::trust_from_proto(pb.server_trust());
         if (err) return {{}, err};
         cpp.server_trust = v;
     }
@@ -554,6 +564,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_servers() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -562,6 +573,7 @@ RetrieveResponse::from_proto(const ::api::opcua_server::pb::RetrieveResponse &pb
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<Server>(cpp.servers, pb.servers()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 
@@ -616,32 +628,28 @@ inline std::pair<CertificateAuth, x::errors::Error> CertificateAuth::from_proto(
     return {cpp, x::errors::NIL};
 }
 
-inline std::
-    pair<::service::opcua_server::pb::ServerTrustFirstUsePayload, x::errors::Error>
-    FirstUseServerTrust::to_proto() const {
-    ::service::opcua_server::pb::ServerTrustFirstUsePayload pb;
+inline std::pair<::service::opcua_server::pb::TrustFirstUsePayload, x::errors::Error>
+FirstUseTrust::to_proto() const {
+    ::service::opcua_server::pb::TrustFirstUsePayload pb;
     return {pb, x::errors::NIL};
 }
 
-inline std::pair<FirstUseServerTrust, x::errors::Error> FirstUseServerTrust::from_proto(
-    const ::service::opcua_server::pb::ServerTrustFirstUsePayload &pb
-) {
-    FirstUseServerTrust cpp;
+inline std::pair<FirstUseTrust, x::errors::Error>
+FirstUseTrust::from_proto(const ::service::opcua_server::pb::TrustFirstUsePayload &pb) {
+    FirstUseTrust cpp;
     return {cpp, x::errors::NIL};
 }
 
-inline std::
-    pair<::service::opcua_server::pb::ServerTrustPinnedPayload, x::errors::Error>
-    PinnedServerTrust::to_proto() const {
-    ::service::opcua_server::pb::ServerTrustPinnedPayload pb;
+inline std::pair<::service::opcua_server::pb::TrustPinnedPayload, x::errors::Error>
+PinnedTrust::to_proto() const {
+    ::service::opcua_server::pb::TrustPinnedPayload pb;
     pb.set_certificate(this->certificate.to_string());
     return {pb, x::errors::NIL};
 }
 
-inline std::pair<PinnedServerTrust, x::errors::Error> PinnedServerTrust::from_proto(
-    const ::service::opcua_server::pb::ServerTrustPinnedPayload &pb
-) {
-    PinnedServerTrust cpp;
+inline std::pair<PinnedTrust, x::errors::Error>
+PinnedTrust::from_proto(const ::service::opcua_server::pb::TrustPinnedPayload &pb) {
+    PinnedTrust cpp;
     {
         auto [v, err] = x::uuid::UUID::parse(pb.certificate());
         if (err) return {{}, err};
@@ -650,19 +658,18 @@ inline std::pair<PinnedServerTrust, x::errors::Error> PinnedServerTrust::from_pr
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<
-    ::service::opcua_server::pb::ServerTrustValidationDisabledPayload,
-    x::errors::Error>
-ValidationDisabledServerTrust::to_proto() const {
-    ::service::opcua_server::pb::ServerTrustValidationDisabledPayload pb;
+inline std::
+    pair<::service::opcua_server::pb::TrustValidationDisabledPayload, x::errors::Error>
+    ValidationDisabledTrust::to_proto() const {
+    ::service::opcua_server::pb::TrustValidationDisabledPayload pb;
     return {pb, x::errors::NIL};
 }
 
-inline std::pair<ValidationDisabledServerTrust, x::errors::Error>
-ValidationDisabledServerTrust::from_proto(
-    const ::service::opcua_server::pb::ServerTrustValidationDisabledPayload &pb
+inline std::pair<ValidationDisabledTrust, x::errors::Error>
+ValidationDisabledTrust::from_proto(
+    const ::service::opcua_server::pb::TrustValidationDisabledPayload &pb
 ) {
-    ValidationDisabledServerTrust cpp;
+    ValidationDisabledTrust cpp;
     return {cpp, x::errors::NIL};
 }
 
@@ -710,9 +717,7 @@ SignSecurity::from_proto(const ::service::opcua_server::pb::SecuritySignPayload 
         cpp.client_certificate = v;
     }
     {
-        auto [v, err] = ::synnax::opcua::server::server_trust_from_proto(
-            pb.server_trust()
-        );
+        auto [v, err] = ::synnax::opcua::server::trust_from_proto(pb.server_trust());
         if (err) return {{}, err};
         cpp.server_trust = v;
     }
@@ -754,9 +759,7 @@ SignAndEncryptSecurity::from_proto(
         cpp.client_certificate = v;
     }
     {
-        auto [v, err] = ::synnax::opcua::server::server_trust_from_proto(
-            pb.server_trust()
-        );
+        auto [v, err] = ::synnax::opcua::server::trust_from_proto(pb.server_trust());
         if (err) return {{}, err};
         cpp.server_trust = v;
     }
@@ -845,26 +848,23 @@ auth_from_proto(const ::service::opcua_server::pb::Auth &pb) {
             return {v, x::errors::NIL};
         }
         default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Auth: no variant set")
-            };
+            return {{}, x::errors::Error(x::errors::DECODE, "Auth: no variant set")};
     }
 }
 
-inline std::pair<::service::opcua_server::pb::ServerTrust, x::errors::Error>
-to_proto(const ServerTrust &value) {
-    ::service::opcua_server::pb::ServerTrust pb;
+inline std::pair<::service::opcua_server::pb::Trust, x::errors::Error>
+to_proto(const Trust &value) {
+    ::service::opcua_server::pb::Trust pb;
     const auto visit_err = std::visit(
         [&pb](const auto &v) -> x::errors::Error {
             using V = std::decay_t<decltype(v)>;
             auto [inner, err] = v.to_proto();
             if (err) return err;
-            if constexpr (std::is_same_v<V, FirstUseServerTrust>)
+            if constexpr (std::is_same_v<V, FirstUseTrust>)
                 *pb.mutable_first_use() = inner;
-            else if constexpr (std::is_same_v<V, PinnedServerTrust>)
+            else if constexpr (std::is_same_v<V, PinnedTrust>)
                 *pb.mutable_pinned() = inner;
-            else if constexpr (std::is_same_v<V, ValidationDisabledServerTrust>)
+            else if constexpr (std::is_same_v<V, ValidationDisabledTrust>)
                 *pb.mutable_validation_disabled() = inner;
             return x::errors::NIL;
         },
@@ -873,31 +873,28 @@ to_proto(const ServerTrust &value) {
     return {pb, visit_err};
 }
 
-inline std::pair<ServerTrust, x::errors::Error>
-server_trust_from_proto(const ::service::opcua_server::pb::ServerTrust &pb) {
+inline std::pair<Trust, x::errors::Error>
+trust_from_proto(const ::service::opcua_server::pb::Trust &pb) {
     switch (pb.variant_case()) {
-        case ::service::opcua_server::pb::ServerTrust::kFirstUse: {
-            auto [v, err] = FirstUseServerTrust::from_proto(pb.first_use());
+        case ::service::opcua_server::pb::Trust::kFirstUse: {
+            auto [v, err] = FirstUseTrust::from_proto(pb.first_use());
             if (err) return {{}, err};
             return {v, x::errors::NIL};
         }
-        case ::service::opcua_server::pb::ServerTrust::kPinned: {
-            auto [v, err] = PinnedServerTrust::from_proto(pb.pinned());
+        case ::service::opcua_server::pb::Trust::kPinned: {
+            auto [v, err] = PinnedTrust::from_proto(pb.pinned());
             if (err) return {{}, err};
             return {v, x::errors::NIL};
         }
-        case ::service::opcua_server::pb::ServerTrust::kValidationDisabled: {
-            auto [v, err] = ValidationDisabledServerTrust::from_proto(
+        case ::service::opcua_server::pb::Trust::kValidationDisabled: {
+            auto [v, err] = ValidationDisabledTrust::from_proto(
                 pb.validation_disabled()
             );
             if (err) return {{}, err};
             return {v, x::errors::NIL};
         }
         default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "ServerTrust: no variant set")
-            };
+            return {{}, x::errors::Error(x::errors::DECODE, "Trust: no variant set")};
     }
 }
 
@@ -943,7 +940,7 @@ security_from_proto(const ::service::opcua_server::pb::Security &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "Security: no variant set")
+                x::errors::Error(x::errors::DECODE, "Security: no variant set")
             };
     }
 }
@@ -983,7 +980,7 @@ unresolved_from_proto(const ::service::opcua_server::pb::Unresolved &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "Unresolved: no variant set")
+                x::errors::Error(x::errors::DECODE, "Unresolved: no variant set")
             };
     }
 }

@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/task/task.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/telem/telem.h"
 
@@ -111,7 +111,7 @@ public:
     /// when the current step has run past its limit, with a loading status, so the
     /// warning is not final. An operation with no step only logs. Does nothing after
     /// the final status or close.
-    void check(x::telem::TimeStamp now);
+    void check(x::telem::Timestamp now);
 
     /// @brief stops the statuses of check, once the worker is done with the operation.
     /// Waits for a check in progress, so no status of check follows a status that the
@@ -147,7 +147,7 @@ private:
     /// @brief the last step sent.
     std::optional<synnax::task::Status> current;
     /// @brief when the current step started, or the operation when it has no step.
-    x::telem::TimeStamp step_started;
+    x::telem::Timestamp step_started;
     x::telem::TimeSpan limit;
     bool warned = false;
     /// @brief true when a stop command cancelled the operation.

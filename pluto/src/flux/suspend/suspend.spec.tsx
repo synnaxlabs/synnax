@@ -218,13 +218,25 @@ const mountReaders = async ({
 };
 
 describe("Suspend.usePendingFetch", () => {
-  it("fulfills a first value of undefined, then keeps its promise", async () => {
-    const { result } = renderHook(() =>
-      Suspend.usePendingFetch<{ key: string }, undefined>({ key: "a" }),
+  it("gives the next render the promises an attempt held, until a render commits", () => {
+    const q = { key: "a" };
+    const { result, rerender } = renderHook(() => Suspend.usePendingFetch(q));
+    const signal = Promise.resolve();
+    void result.current.hold(1, signal);
+    rerender();
+    expect(result.current.signals[1]).toBe(signal);
+    rerender();
+    expect(result.current.signals).toEqual([]);
+  });
+
+  it("drops the promises held for another query", () => {
+    const { result, rerender } = renderHook(
+      ({ q }: { q: { key: string } }) => Suspend.usePendingFetch(q),
+      { initialProps: { q: { key: "a" } } },
     );
-    const promise = result.current.fulfill(undefined);
-    await expect(promise).resolves.toBeUndefined();
-    expect(result.current.fulfill(undefined)).toBe(promise);
+    void result.current.hold(0, Promise.resolve());
+    rerender({ q: { key: "b" } });
+    expect(result.current.signals).toEqual([]);
   });
 });
 

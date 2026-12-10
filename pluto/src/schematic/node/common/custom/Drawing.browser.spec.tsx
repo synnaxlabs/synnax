@@ -11,6 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { color, type dimensions, location, TimeSpan, type xy } from "@synnaxlabs/x";
+import { ReactFlow } from "@xyflow/react";
 import type { FC, ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -79,7 +80,7 @@ const renderCustom = async (theme: Theming.ThemeSpec): Promise<Paint> => {
   return { stroke: computed(rect, "stroke"), fill: computed(rect, "fill") };
 };
 
-const renderBuiltIn = async (theme: Theming.ThemeSpec): Promise<Element> => {
+const renderBuiltin = async (theme: Theming.ThemeSpec): Promise<Element> => {
   const { container } = await render(
     <Theming.Provider theme={theme}>
       <Primitive.SVG dimensions={{ width: 10, height: 10 }} strokeColor={STROKE}>
@@ -108,10 +109,10 @@ describe("Custom theme band", () => {
     ["dark", Theming.SYNNAX_DARK],
   ])("%s theme", (_, theme) => {
     it("should draw a color stroke the same as a built-in symbol stroke", async () => {
-      const builtIn = computed(await renderBuiltIn(theme), "stroke");
+      const builtin = computed(await renderBuiltin(theme), "stroke");
       const { stroke: custom } = await renderCustom(theme);
       expect(custom).not.toBe(resolve(color.hex(STROKE), "stroke"));
-      const want = srgb(builtIn);
+      const want = srgb(builtin);
       // Pluto rounds the band to 8 bits. Chromium drops the hue of a near gray in the
       // CSS band, which moves it up to 4 steps.
       srgb(custom).forEach((c, i) =>
@@ -236,7 +237,7 @@ const renderColored = async (strokeColor?: color.Crude) => {
   };
 };
 
-const renderColoredBuiltIn = async (strokeColor: color.Crude) => {
+const renderColoredBuiltin = async (strokeColor: color.Crude) => {
   const { container } = await render(
     <Theming.Provider theme={Theming.SYNNAX_DARK}>
       <Primitive.SVG dimensions={{ width: 10, height: 10 }} strokeColor={strokeColor}>
@@ -252,15 +253,15 @@ const renderColoredBuiltIn = async (strokeColor: color.Crude) => {
 
 describe("Custom.Drawing symbol color", () => {
   it("should give the root svg the display color of a built-in symbol", async () => {
-    const builtIn = await renderColoredBuiltIn(STALE);
+    const builtin = await renderColoredBuiltin(STALE);
     const { display } = await renderColored(STALE);
-    expect(display()).toBe(builtIn.display);
+    expect(display()).toBe(builtin.display);
   });
 
   it.each(SHOWN)("should paint the %s stroke as a built-in symbol", async (shape) => {
-    const builtIn = await renderColoredBuiltIn(STALE);
+    const builtin = await renderColoredBuiltin(STALE);
     const { stroke } = await renderColored(STALE);
-    expect(stroke(shape)).toBe(builtIn.stroke);
+    expect(stroke(shape)).toBe(builtin.stroke);
   });
 
   it.each(HIDDEN)("should keep the %s stroke hidden", async (shape) => {
@@ -362,7 +363,7 @@ const HOLD_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
   '<rect width="10" height="10" stroke="red" fill="none"/></svg>';
 
-const BUILT_IN_HOLD = (
+const BUILTIN_HOLD = (
   <Toggle.Button onClickDelay={HOLD_DELAY}>
     <Primitive.SVG dimensions={{ width: 10, height: 10 }} strokeColor={STALE}>
       <rect width="10" height="10" />
@@ -539,23 +540,23 @@ describe("Custom.Drawing part clicks", () => {
 
 describe("Custom.Drawing hold fill", () => {
   it("should fill the drawing while held, as a built-in symbol does", async () => {
-    const builtIn = readHoldFill(await renderHeld(BUILT_IN_HOLD));
+    const builtin = readHoldFill(await renderHeld(BUILTIN_HOLD));
     const button = await renderCustomHeld();
-    expect(readHoldFill(button)).toEqual(builtIn);
+    expect(readHoldFill(button)).toEqual(builtin);
     const source = findMaskSource(findHoldFill(button));
     expect(source?.querySelector("rect[stroke=red]")).not.toBeNull();
   });
 
   it("should not draw a box over a held custom symbol", async () => {
-    const builtIn = await renderHeld(BUILT_IN_HOLD);
+    const builtin = await renderHeld(BUILTIN_HOLD);
     const custom = await renderCustomHeld();
     expect(getComputedStyle(custom, "::after").content).toBe(
-      getComputedStyle(builtIn, "::after").content,
+      getComputedStyle(builtin, "::after").content,
     );
   });
 });
 
-const BUILT_IN_TOGGLE_SPEC = Custom.createBuiltIn({
+const BUILTIN_TOGGLE_SPEC = Custom.createBuiltin({
   family: "valve",
   svg:
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
@@ -609,13 +610,13 @@ describe("Custom.Drawing built-in toggle", () => {
     "should tint the shapes of a %s toggle as it tints a plain drawing",
     async (_, interact) => {
       const plain = await renderToggleShape(PLAIN_DRAWING, interact);
-      const builtIn = await renderToggleShape(
-        <Custom.Drawing spec={BUILT_IN_TOGGLE_SPEC} builtIn />,
+      const builtin = await renderToggleShape(
+        <Custom.Drawing spec={BUILTIN_TOGGLE_SPEC} builtin />,
         interact,
       );
       expect(plain.changed.stroke).not.toBe(plain.rest.stroke);
-      expect(builtIn.rest.fill).toBe("none");
-      expect(builtIn.changed).toEqual(plain.changed);
+      expect(builtin.rest.fill).toBe("none");
+      expect(builtin.changed).toEqual(plain.changed);
     },
   );
 });
@@ -662,10 +663,11 @@ const renderMarkerCenter = async (
   spec: schematic.symbol.Spec,
   Container: FC<ContainerProps>,
   orientation: location.Outer,
+  mirrored = false,
 ): Promise<xy.XY> => {
   const { container } = await render(
     <Container orientation={orientation}>
-      <Custom.Drawing spec={spec} orientation={orientation} />
+      <Custom.Drawing spec={spec} orientation={orientation} mirrored={mirrored} />
     </Container>,
   );
   const svg = container.querySelector("svg");
@@ -717,6 +719,124 @@ describe("Custom.Drawing orientation", () => {
         },
       );
     });
+  });
+});
+
+// Where the marker's center lands when the drawing flips across its vertical axis, then
+// turns.
+const MIRRORED_MARKER_CENTERS: Record<location.Outer, xy.XY> = {
+  left: { x: 0.875, y: 0.25 },
+  right: { x: 0.125, y: 0.75 },
+  top: { x: 0.25, y: 0.125 },
+  bottom: { x: 0.75, y: 0.875 },
+};
+
+describe("Custom.Drawing mirrored", () => {
+  const spec = createOrientedSpec(`${BODY}${MARKER}`);
+
+  it.each(location.OUTER_LOCATIONS)(
+    "should flip the drawing before it turns to %s",
+    async (orientation) => {
+      const center = await renderMarkerCenter(spec, Primitive.Div, orientation, true);
+      expect(center.x).toBeCloseTo(MIRRORED_MARKER_CENTERS[orientation].x, 3);
+      expect(center.y).toBeCloseTo(MIRRORED_MARKER_CENTERS[orientation].y, 3);
+    },
+  );
+
+  it("should keep the text of a flipped drawing readable", async () => {
+    const withText = createOrientedSpec(`${BODY}<text x="5" y="10">PT</text>`);
+    const { container } = await render(
+      <Primitive.Div>
+        <Custom.Drawing spec={withText} mirrored />
+      </Primitive.Div>,
+    );
+    const text = container.querySelector("text");
+    if (!(text instanceof SVGGraphicsElement)) throw new Error("text not mounted");
+    const matrix = text.getScreenCTM();
+    if (matrix == null) throw new Error("text has no screen matrix");
+    expect(matrix.a).toBeGreaterThan(0);
+  });
+
+  it("should keep the transform of a text in a flipped drawing", async () => {
+    const withText = createOrientedSpec(
+      `${BODY}<text transform="translate(5 10)">PT</text>`,
+    );
+    const renderText = async (mirrored: boolean) => {
+      const { container } = await render(
+        <Primitive.Div>
+          <Custom.Drawing spec={withText} mirrored={mirrored} />
+        </Primitive.Div>,
+      );
+      const svg = container.querySelector("svg");
+      const text = container.querySelector("text");
+      if (svg == null || !(text instanceof SVGGraphicsElement))
+        throw new Error("text not mounted");
+      // The center of the text as fractions of the symbol's box.
+      const center = (): xy.XY => {
+        const box = svg.getBoundingClientRect();
+        const { left, top, width, height } = text.getBoundingClientRect();
+        return {
+          x: (left + width / 2 - box.left) / box.width,
+          y: (top + height / 2 - box.top) / box.height,
+        };
+      };
+      return { text, center };
+    };
+    const plain = (await renderText(false)).center();
+    const { text, center } = await renderText(true);
+    expect(text.getAttribute("transform")).toBe("translate(5 10)");
+    expect(text.getScreenCTM()?.a).toBeGreaterThan(0);
+    // WebKit lays out the glyphs of a text a few pixels apart from one render to the
+    // next, so the centers match to a twentieth of the box.
+    expect(center().x).toBeCloseTo(1 - plain.x, 1);
+    expect(center().y).toBeCloseTo(plain.y, 1);
+    // Motion writes the transform of a text, and the text still moves.
+    text.setAttribute("transform", "translate(15 10)");
+    expect(center().x).toBeCloseTo(1 - plain.x - 0.25, 1);
+  });
+
+  it("should draw the text as before once the drawing turns back", async () => {
+    const withText = createOrientedSpec(`${BODY}<text x="5" y="10">PT</text>`);
+    const { container, rerender } = await render(
+      <Primitive.Div>
+        <Custom.Drawing spec={withText} mirrored />
+      </Primitive.Div>,
+    );
+    await rerender(
+      <Primitive.Div>
+        <Custom.Drawing spec={withText} />
+      </Primitive.Div>,
+    );
+    const text = container.querySelector("text");
+    if (!(text instanceof SVGGraphicsElement)) throw new Error("text not mounted");
+    expect(container.querySelector(`.${CSS.BE("symbol", "text")}`)).toBeNull();
+    expect(text.getScreenCTM()?.a).toBeGreaterThan(0);
+  });
+
+  it("should move a handle to the mirrored spot and turn it to face out", async () => {
+    const withHandle: schematic.symbol.Spec = {
+      ...spec,
+      handles: [{ key: "in", position: { x: 0.25, y: 0.5 }, orientation: "left" }],
+    };
+    // Handles draw only inside a React Flow node.
+    const MirroredNode = (): ReactElement => (
+      <Primitive.Div>
+        <Custom.Drawing spec={withHandle} mirrored />
+      </Primitive.Div>
+    );
+    const { container } = await render(
+      <div style={{ width: 400, height: 400 }}>
+        <ReactFlow
+          nodes={[{ id: "n", type: "mirrored", position: { x: 0, y: 0 }, data: {} }]}
+          nodeTypes={{ mirrored: MirroredNode }}
+        />
+      </div>,
+    );
+    const handle = await vi.waitUntil(() =>
+      container.querySelector<HTMLElement>(".react-flow__handle"),
+    );
+    expect(handle.style.left).toBe("75%");
+    expect(handle.getAttribute("data-handlepos")).toBe("right");
   });
 });
 

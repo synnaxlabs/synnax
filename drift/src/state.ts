@@ -9,7 +9,7 @@
 
 import { createSlice, type PayloadAction, type Reducer } from "@reduxjs/toolkit";
 import { box, deep, type dimensions, id, TimeSpan, xy } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { group, groupEnd, log } from "@/debug";
 import {
@@ -267,23 +267,23 @@ const reduceCreateWindow = (
 
   group(s.config.debug, "reducer create window");
 
-  const mainWin = s.windows.main;
-  payload.position = maybePositionInCenter(
-    mainWin,
-    payload.position,
-    payload.size ?? s.config.defaultWindowProps.size,
-  );
-
   if (key in s.keyLabels) {
     log(s.config.debug, "window already exists, un-minimize and focus it");
     const existingLabel = s.keyLabels[payload.key];
     s.windows[existingLabel].visible = true;
     s.windows[existingLabel].focusCount += 1;
     s.windows[existingLabel].minimized = false;
-    s.windows[existingLabel].position = payload.position;
+    if (payload.position != null) s.windows[existingLabel].position = payload.position;
     groupEnd(s.config.debug);
     return;
   }
+
+  const mainWin = s.windows.main;
+  payload.position = maybePositionInCenter(
+    mainWin,
+    payload.position,
+    payload.size ?? s.config.defaultWindowProps.size,
+  );
 
   const [availableLabel, available] = Object.entries(s.windows).find(
     ([, w]) => !w.reserved,

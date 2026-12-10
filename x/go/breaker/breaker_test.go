@@ -24,12 +24,15 @@ import (
 
 var _ = Describe("Config", func() {
 	Describe("Validate", func() {
-		valid := breaker.Config{
-			BaseInterval: time.Second,
-			Scale:        1,
-			MaxRetries:   3,
-			Clock:        xtime.Real,
-		}
+		var valid breaker.Config
+		BeforeEach(func() {
+			valid = breaker.Config{
+				BaseInterval: time.Second,
+				Scale:        1,
+				MaxRetries:   3,
+				Clock:        xtime.Real,
+			}
+		})
 
 		It("Should accept a fully specified config", func() {
 			Expect(valid.Validate()).To(Succeed())

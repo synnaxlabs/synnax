@@ -17,7 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	chassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
@@ -25,6 +25,7 @@ import (
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Codec", func() {
@@ -139,21 +140,6 @@ var _ = Describe("Codec", func() {
 				TerminalConfigs: []v2.TerminalConfig{},
 				Types:           []v2.AOChannelType{},
 			}),
-		)
-	})
-	Describe("CommandStatePair", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v2.CommandStatePair) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v2.CommandStatePair
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", v2.CommandStatePair{Command: new(channel.Key(2)), State: new(channel.Key(3))}),
-			Entry("zero values", v2.CommandStatePair{Command: nil, State: nil}),
 		)
 	})
 	Describe("CounterInputChannels", func() {
@@ -288,7 +274,7 @@ var _ = Describe("Codec", func() {
 				DigitalOutput: map[uint16]v2.DigitalOutputChannels{
 					64: {
 						StateIndex: new(channel.Key(65)),
-						Lines:      map[uint8]v2.CommandStatePair{66: {Command: new(channel.Key(67)), State: new(channel.Key(68))}},
+						Lines:      map[uint8]channel.CommandStatePair{66: {Command: channel.Key(67), State: new(channel.Key(68))}},
 					},
 				},
 			}),
@@ -350,6 +336,9 @@ var _ = Describe("Codec", func() {
 				DigitalOutput: map[uint16]v2.DigitalOutputChannels{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v2.Device]()).To(Equal("ni_device"))
+		})
 	})
 	Describe("DigitalInputChannels", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -386,15 +375,15 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v2.DigitalOutputChannels{
 				StateIndex: new(channel.Key(2)),
-				Lines:      map[uint8]v2.CommandStatePair{3: {Command: new(channel.Key(4)), State: new(channel.Key(5))}},
+				Lines:      map[uint8]channel.CommandStatePair{3: {Command: channel.Key(4), State: new(channel.Key(5))}},
 			}),
 			Entry("zero values", v2.DigitalOutputChannels{
 				StateIndex: nil,
-				Lines:      map[uint8]v2.CommandStatePair{},
+				Lines:      map[uint8]channel.CommandStatePair{},
 			}),
 			Entry("empty collections", v2.DigitalOutputChannels{
 				StateIndex: new(channel.Key(2)),
-				Lines:      map[uint8]v2.CommandStatePair{},
+				Lines:      map[uint8]channel.CommandStatePair{},
 			}),
 		)
 	})
@@ -603,23 +592,6 @@ func BenchmarkEncodeDecodeAnalogOutputPort(b *testing.B) {
 	}
 }
 
-func BenchmarkEncodeDecodeCommandStatePair(b *testing.B) {
-	seed := v2.CommandStatePair{Command: new(channel.Key(2)), State: new(channel.Key(3))}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v2.CommandStatePair
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
 func BenchmarkEncodeDecodeCounterInputChannels(b *testing.B) {
 	seed := v2.CounterInputChannels{
 		Index:   new(channel.Key(2)),
@@ -745,7 +717,7 @@ func BenchmarkEncodeDecodeDevice(b *testing.B) {
 		DigitalOutput: map[uint16]v2.DigitalOutputChannels{
 			64: {
 				StateIndex: new(channel.Key(65)),
-				Lines:      map[uint8]v2.CommandStatePair{66: {Command: new(channel.Key(67)), State: new(channel.Key(68))}},
+				Lines:      map[uint8]channel.CommandStatePair{66: {Command: channel.Key(67), State: new(channel.Key(68))}},
 			},
 		},
 	}
@@ -787,7 +759,7 @@ func BenchmarkEncodeDecodeDigitalInputChannels(b *testing.B) {
 func BenchmarkEncodeDecodeDigitalOutputChannels(b *testing.B) {
 	seed := v2.DigitalOutputChannels{
 		StateIndex: new(channel.Key(2)),
-		Lines:      map[uint8]v2.CommandStatePair{3: {Command: new(channel.Key(4)), State: new(channel.Key(5))}},
+		Lines:      map[uint8]channel.CommandStatePair{3: {Command: channel.Key(4), State: new(channel.Key(5))}},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1119,45 +1091,6 @@ func FuzzDecodeAnalogOutputPort(f *testing.F) {
 	})
 }
 
-func FuzzDecodeCommandStatePair(f *testing.F) {
-	{
-		seed := v2.CommandStatePair{Command: new(channel.Key(2)), State: new(channel.Key(3))}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v2.CommandStatePair{Command: nil, State: nil}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v2.CommandStatePair
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v2.CommandStatePair
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
 func FuzzDecodeCounterInputChannels(f *testing.F) {
 	{
 		seed := v2.CounterInputChannels{
@@ -1336,7 +1269,7 @@ func FuzzDecodeDevice(f *testing.F) {
 			DigitalOutput: map[uint16]v2.DigitalOutputChannels{
 				64: {
 					StateIndex: new(channel.Key(65)),
-					Lines:      map[uint8]v2.CommandStatePair{66: {Command: new(channel.Key(67)), State: new(channel.Key(68))}},
+					Lines:      map[uint8]channel.CommandStatePair{66: {Command: channel.Key(67), State: new(channel.Key(68))}},
 				},
 			},
 		}
@@ -1496,7 +1429,7 @@ func FuzzDecodeDigitalOutputChannels(f *testing.F) {
 	{
 		seed := v2.DigitalOutputChannels{
 			StateIndex: new(channel.Key(2)),
-			Lines:      map[uint8]v2.CommandStatePair{3: {Command: new(channel.Key(4)), State: new(channel.Key(5))}},
+			Lines:      map[uint8]channel.CommandStatePair{3: {Command: channel.Key(4), State: new(channel.Key(5))}},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1507,7 +1440,7 @@ func FuzzDecodeDigitalOutputChannels(f *testing.F) {
 	{
 		seed := v2.DigitalOutputChannels{
 			StateIndex: nil,
-			Lines:      map[uint8]v2.CommandStatePair{},
+			Lines:      map[uint8]channel.CommandStatePair{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1518,7 +1451,7 @@ func FuzzDecodeDigitalOutputChannels(f *testing.F) {
 	{
 		seed := v2.DigitalOutputChannels{
 			StateIndex: new(channel.Key(2)),
-			Lines:      map[uint8]v2.CommandStatePair{},
+			Lines:      map[uint8]channel.CommandStatePair{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

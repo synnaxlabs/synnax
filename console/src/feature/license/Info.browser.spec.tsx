@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax } from "@synnaxlabs/client";
+import { connection, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
@@ -19,7 +19,7 @@ import { findPortalLink, HANDOFF_CODE } from "@/feature/license/testutil";
 import { License as PlatformLicense } from "@/platform/license";
 import { findButton } from "@/platform/modals/testutil";
 import { Portal } from "@/platform/portal";
-import { createConsoleWrapper } from "@/testutil";
+import { createConsoleWrapper, createStatusConsoleWrapper } from "@/testutil";
 
 const renderInfo = async (client: Synnax): Promise<void> => {
   const { wrapper } = await createConsoleWrapper({ client });
@@ -38,6 +38,22 @@ describe("License.Info", () => {
       await screen.findByText(`${PlatformLicense.editionLabel(lic)} license`),
     ).toBeTruthy();
     expect(treatment(screen.getByText(`License ${lic.jti}`))).toBe("prose");
+  });
+
+  it("should show the Core and Console versions with a v prefix", async () => {
+    const { wrapper } = await createStatusConsoleWrapper({
+      client: null,
+      status: {
+        ...connection.DEFAULT_STATUS,
+        variant: "success",
+        message: "Connected",
+        details: { ...connection.DEFAULT_STATUS.details, nodeVersion: "1.5.0" },
+      },
+    });
+    render(<License.Info />, { wrapper });
+    expect(
+      await screen.findByText(/^Core v1\.5\.0( at \S+)?, Console v1\.5\.0$/),
+    ).toBeTruthy();
   });
 
   it("should copy the license diagnostics", async () => {

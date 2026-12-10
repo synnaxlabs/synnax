@@ -12,10 +12,128 @@
 package v4
 
 import (
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	slave "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (brc BaseReadChannel) EncodeOrc(w *orc.Writer) error {
+	w.String(brc.Key)
+	w.String(brc.Name)
+	w.Bool(brc.Disabled)
+	w.Uint32(uint32(brc.Channel))
+	if brc.Device != nil {
+		w.Bool(true)
+		w.Write((*brc.Device)[:])
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (brc *BaseReadChannel) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if brc.Key, err = r.String(); err != nil {
+		return err
+	}
+	if brc.Name, err = r.String(); err != nil {
+		return err
+	}
+	if brc.Disabled, err = r.Bool(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		brc.Channel = channel.Key(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv slave.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			brc.Device = &hv
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (bwc BaseWriteChannel) EncodeOrc(w *orc.Writer) error {
+	w.String(bwc.Key)
+	w.String(bwc.Name)
+	w.Bool(bwc.Disabled)
+	w.Uint32(uint32(bwc.CmdChannel))
+	w.Uint32(uint32(bwc.StateChannel))
+	w.String(bwc.CmdChannelName)
+	w.String(bwc.StateChannelName)
+	if bwc.Device != nil {
+		w.Bool(true)
+		w.Write((*bwc.Device)[:])
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (bwc *BaseWriteChannel) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if bwc.Key, err = r.String(); err != nil {
+		return err
+	}
+	if bwc.Name, err = r.String(); err != nil {
+		return err
+	}
+	if bwc.Disabled, err = r.Bool(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		bwc.CmdChannel = channel.Key(rawV)
+	}
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		bwc.StateChannel = channel.Key(rawV)
+	}
+	if bwc.CmdChannelName, err = r.String(); err != nil {
+		return err
+	}
+	if bwc.StateChannelName, err = r.String(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv slave.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			bwc.Device = &hv
+		}
+	}
+	return nil
+}
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (rc ReadChannel) EncodeOrc(w *orc.Writer) error {
@@ -191,6 +309,62 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 			rc.StartupParameters = make([]SlaveStartupParameters, n)
 			for i := range rc.StartupParameters {
 				if err = rc.StartupParameters[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (ssp SlaveStartupParameters) EncodeOrc(w *orc.Writer) error {
+	if ssp.Device != nil {
+		w.Bool(true)
+		w.Write((*ssp.Device)[:])
+	} else {
+		w.Bool(false)
+	}
+	w.Bool(ssp.Parameters != nil)
+	if ssp.Parameters != nil {
+		w.Uint32(uint32(len(ssp.Parameters)))
+		for i := range ssp.Parameters {
+			if err := ssp.Parameters[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (ssp *SlaveStartupParameters) DecodeOrc(r *orc.Reader) error {
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv slave.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			ssp.Device = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			ssp.Parameters = make([]StartupParameter, n)
+			for i := range ssp.Parameters {
+				if err = ssp.Parameters[i].DecodeOrc(r); err != nil {
 					return err
 				}
 			}

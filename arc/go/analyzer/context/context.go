@@ -28,7 +28,7 @@
 // Example usage:
 //
 //	// Create root context
-//	rootCtx := context.CreateRoot(stdContext, program, resolver)
+//	rootCtx := context.NewRoot(stdContext, program, root)
 //
 //	// Create child context with different AST node
 //	funcCtx := rootCtx.Child(functionDecl)
@@ -43,6 +43,7 @@ package context
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
@@ -90,8 +91,8 @@ type VarRead struct {
 //
 // Context uses a hybrid approach to state management. The AST field is copied when
 // creating child contexts (each context points to a different node). Shared state
-// (Diagnostics, Constraints, TypeMap, Scope) is referenced via pointers. TypeHint
-// and InTypeInferenceMode are copied by value.
+// (Diagnostics, Constraints, TypeMap, Scope) is referenced via pointers. TypeHint,
+// InTypeInferenceMode, and KeyOnly are copied by value.
 //
 // This design allows child contexts to accumulate diagnostics and constraints that
 // are visible to parent contexts, while maintaining immutability for local state.
@@ -121,6 +122,9 @@ type Context[AST antlr.ParserRuleContext] struct {
 	TypeHint types.Type
 	// InTypeInferenceMode indicates whether type inference is active.
 	InTypeInferenceMode bool
+	// KeyOnly marks a channel argument that the callee uses only by its key, so the
+	// data type of the channel need not have an Arc type.
+	KeyOnly bool
 	// Config carries per-parse language settings (e.g. dashed channel names).
 	Config parser.Config
 	// Module analyzes the program as a module, under the module rules.
@@ -175,14 +179,12 @@ func (c Context[AST]) WithConfig(cfg parser.Config) Context[AST] {
 	return c
 }
 
-// ResolveQualified resolves a possibly-qualified name. head is the first
-// segment (always present); tail is the second segment, empty when the
-// reference is bare. When tail is non-empty, ResolveQualified follows
-// the head and then resolves tail through it; an alias head transparently
-// dispatches to its Target inside Resolve. Deprecation warnings fire on
-// whichever segment resolved to the deprecated symbol.
-func (c Context[AST]) ResolveQualified(head, tail string) (*symbol.Symbol, error) {
-	sym, err := c.Scope.ResolveMember(c, head, tail)
+// ResolveCallee resolves the function that a call or a flow node names, as
+// Symbol.ResolveCallee does. head is the first segment; tail is the rest, empty when
+// the name is bare. Deprecation warnings fire on whichever segment resolved to the
+// deprecated symbol.
+func (c Context[AST]) ResolveCallee(head, tail string) (*symbol.Symbol, error) {
+	sym, err := c.Scope.ResolveCallee(c, head, tail)
 	if err != nil {
 		return nil, err
 	}
@@ -257,35 +259,40 @@ func (c Context[AST]) withReplacement(
 	repl *symbol.Symbol,
 ) diagnostics.Diagnostic {
 	var (
-		root  = c.Scope.Root()
-		name  = repl.QualifiedName()
-		edits []protocol.TextEdit
+		name    = repl.QualifiedName()
+		imports []protocol.TextEdit
 	)
 	if module := repl.Parent; module != nil && module.Kind == symbol.KindModule {
-		for _, child := range root.Children() {
-			if child.Kind == symbol.KindModuleAlias && child.Target != nil &&
-				child.Target.Name == module.Name {
-				name = child.Name + "." + repl.Name
-				break
-			}
-		}
-		edits = formatter.AddImport(root, module.Name)
+		name, imports = c.ModuleMember(module.Name, repl.Name)
 	}
-	line, column := uint32(token.GetLine()-1), uint32(token.GetColumn())
-	edits = append(edits, protocol.TextEdit{
+	replacement := protocol.TextEdit{
 		Range: protocol.Range{
-			Start: protocol.Position{Line: line, Character: column},
-			End: protocol.Position{
-				Line:      line,
-				Character: column + uint32(len(token.GetText())),
-			},
+			Start: diagnostics.TokenStart(token),
+			End:   diagnostics.TokenEnd(token),
 		},
 		NewText: name,
-	})
+	}
 	return d.WithEdits(
 		fmt.Sprintf("Replace '%s' with '%s'", token.GetText(), name),
-		edits...,
+		slices.Concat(imports, []protocol.TextEdit{replacement})...,
 	)
+}
+
+// ModuleMember returns the name that the file gives member of module, and the edits
+// that import module when the file does not.
+func (c Context[AST]) ModuleMember(
+	module, member string,
+) (string, []protocol.TextEdit) {
+	root := c.Scope.Root()
+	name := module + "." + member
+	for _, child := range root.Children() {
+		if child.Kind == symbol.KindModuleAlias && child.Target != nil &&
+			child.Target.Name == module {
+			name = child.Name + "." + member
+			break
+		}
+	}
+	return name, formatter.AddImport(root, module)
 }
 
 // bareIdentifier returns the first identifier in node that is name and not qualified.
@@ -333,7 +340,7 @@ func (c Context[AST]) ScopedKey(prefix string, node antlr.ParserRuleContext) str
 //
 // The root parameter is the pre-built program root. Callers in the consumer
 // layer (LSP, compiler, graph mode, services) build it via symbol.NewRoot
-// with any external (DynamicResolver / channel) resolution before passing
+// with any external (symbol.Resolver / channel) resolution before passing
 // it in. The analyzer does not know about STL or external services; it
 // only walks the scope tree it is given.
 //
@@ -366,7 +373,7 @@ func NewRoot[ASTNode antlr.ParserRuleContext](
 //
 // The child context references the same shared state (Diagnostics, Constraints,
 // TypeMap, Scope) as the parent, points to a different AST node, and preserves the
-// parent's TypeHint and InTypeInferenceMode.
+// parent's TypeHint, InTypeInferenceMode, and KeyOnly.
 //
 // The type parameter N is the child AST node type and can be different from the
 // parent's.
@@ -383,6 +390,7 @@ func (ctx Context[P]) Child[N antlr.ParserRuleContext](next N) Context[N] {
 		AST:                 next,
 		TypeHint:            ctx.TypeHint,
 		InTypeInferenceMode: ctx.InTypeInferenceMode,
+		KeyOnly:             ctx.KeyOnly,
 		Config:              ctx.Config,
 		Module:              ctx.Module,
 	}

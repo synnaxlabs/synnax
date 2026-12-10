@@ -27,6 +27,8 @@ class EdgeCount(Counter):
         initial_count (int): Initial count value
     """
 
+    chan_type = "Edge count"
+
     def __init__(
         self,
         layout: LayoutClient,
@@ -40,13 +42,7 @@ class EdgeCount(Counter):
         **kwargs: Unpack[Options],
     ) -> None:
         """Initialize edge count channel with configuration."""
-        super().__init__(
-            layout=layout,
-            name=name,
-            device=device,
-            chan_type="Edge count",
-            **kwargs,
-        )
+        super().__init__(layout=layout, name=name, device=device, **kwargs)
 
         self._configure_dropdown("Active edge", active_edge)
         self._configure_dropdown("Count direction", count_direction)

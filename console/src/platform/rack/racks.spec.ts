@@ -110,7 +110,7 @@ describe("getBlockedReason", () => {
       });
 
     it("should say that the Driver of a rack with a warning is not running", () => {
-      const r = createDownRack("warning", "Rack status unknown", "");
+      const r = createDownRack("warning", "Driver status unknown", "");
       expect(Rack.getBlockedReason([r], { ...OPC, rack: 1 })).toEqual({
         message: "Driver not running",
         description: "Start the Driver on Rack 1.",

@@ -16,7 +16,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from x.telem.quantity import TimeRange, TimeSpan
+from x.telem.time_range import TimeRange
+from x.telem.time_span import TimeSpan
 
 
 class DataTypeCode(IntEnum):

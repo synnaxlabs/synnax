@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
+	stltestutil "github.com/synnaxlabs/arc/stl/testutil"
 	"github.com/synnaxlabs/arc/stl/variable"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
@@ -113,6 +114,25 @@ func emit[T telem.Sample](n *node.State, value T, seconds telem.TimeStamp) {
 	n.MarkFresh(0)
 }
 
+// emitAll writes one sample of data and one second-precision timestamp for each value
+// to a node's first output.
+func emitAll(n *node.State, values []int64, seconds []telem.TimeStamp) {
+	*n.Output(0) = telem.NewSeriesV(values...)
+	*n.OutputTime(0) = telem.NewSeriesSecondsTSV(seconds...)
+	n.MarkFresh(0)
+}
+
+// expectAStampPerSample expects one distinct, increasing timestamp for each sample of
+// v's output.
+func expectAStampPerSample(v *node.State) {
+	GinkgoHelper()
+	stamps := v.OutputTime(0).Unmarshal[telem.TimeStamp]()
+	Expect(stamps).To(HaveLen(int(v.Output(0).Len())))
+	for i := 1; i < len(stamps); i++ {
+		Expect(stamps[i]).To(BeNumerically(">", stamps[i-1]))
+	}
+}
+
 var _ = Describe("Variable", func() {
 	var (
 		factory *variable.Host
@@ -122,9 +142,11 @@ var _ = Describe("Variable", func() {
 	BeforeEach(func(ctx SpecContext) {
 		factory = variable.NewHost()
 		marked = nil
-		nodeCtx = node.Context{Context: ctx, MarkChanged: func(i int) {
-			marked = append(marked, i)
-		}}
+		nodeCtx = node.Context{
+			Context:       ctx,
+			MarkChanged:   func(i int) { marked = append(marked, i) },
+			ReserveStamps: stltestutil.ReserveStamps(0),
+		}
 	})
 
 	Describe("Create", func() {
@@ -260,6 +282,14 @@ var _ = Describe("Variable", func() {
 				Expect(*v.Output(0)).To(MatchSeriesDataV[int64](7))
 			},
 		)
+
+		It("Should stamp each sample of a feeder's value", func() {
+			n := mk("variable")
+			emitAll(f, []int64{1, 2, 3}, []telem.TimeStamp{10, 11, 12})
+			n.Next(nodeCtx)
+			Expect(*v.Output(0)).To(MatchSeriesDataV[int64](1, 2, 3))
+			expectAStampPerSample(v)
+		})
 
 		It("Should not alias the feeder's output buffer", func() {
 			n := mk("variable")
@@ -497,6 +527,13 @@ var _ = Describe("Variable", func() {
 				marked,
 			).To(ConsistOf(0), "the dispatcher only emits data-driven values")
 			Expect(*v.Output(0)).To(MatchSeriesDataV[int64](9))
+		})
+
+		It("Should stamp each sample of the dispatcher's value", func() {
+			emitAll(d, []int64{1, 2, 3}, []telem.TimeStamp{10, 11, 12})
+			n.Next(nodeCtx)
+			Expect(*v.Output(0)).To(MatchSeriesDataV[int64](1, 2, 3))
+			expectAStampPerSample(v)
 		})
 
 		It("Should not alias the dispatcher's output buffer", func() {

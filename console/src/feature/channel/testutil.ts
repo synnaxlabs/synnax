@@ -1,0 +1,186 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import {
+  channel,
+  DataType,
+  type lineplot,
+  NotFoundError,
+  query,
+  type Synnax,
+  type task,
+} from "@synnaxlabs/client";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { expect } from "vitest";
+
+import { Channel } from "@/feature/channel";
+import { CSS } from "@/platform/css";
+import { findLastButton } from "@/platform/modals/testutil";
+import { Tree } from "@/platform/tree";
+import {
+  createHostItems,
+  createResource,
+  renderTreeContextMenu,
+} from "@/platform/tree/testutil";
+
+/** Creates a virtual float channel, which no index or data holds. */
+export const createVirtualChannel = async (client: Synnax): Promise<channel.Channel> =>
+  await client.channels.create({
+    name: uniqueName("ch"),
+    dataType: DataType.FLOAT32,
+    virtual: true,
+  });
+
+/** Creates a Modbus read task, on a rack and server of its own, that reads channels. */
+export const createReadTask = async (
+  client: Synnax,
+  channels: channel.Key[],
+): Promise<task.Task> => {
+  const rack = await client.racks.create({ name: uniqueName("rack") });
+  const server = await client.modbus.servers.create({
+    rack: rack.key,
+    name: uniqueName("plc"),
+    connection: { transport: "tcp", address: { host: "127.0.0.1", port: 502 } },
+  });
+  return await rack.createTask({
+    name: uniqueName("read"),
+    type: "modbus_read",
+    config: {
+      device: server.key,
+      channels: channels.map((ch, i) => ({
+        type: "coil",
+        key: `coil-${i}`,
+        channel: ch,
+      })),
+    },
+  });
+};
+
+/** Creates a line plot, in a project of its own, that plots ch. */
+export const createPlot = async (
+  client: Synnax,
+  ch: channel.Key,
+  name: string = uniqueName("plot"),
+): Promise<lineplot.LinePlot> => {
+  const proj = await client.projects.create({ name: uniqueName("proj") });
+  return await client.lineplots.create({
+    project: proj.key,
+    name,
+    channels: { y1: [ch] },
+  });
+};
+
+/** The spinner that the delete dialog shows while its first plan is slow. */
+const LISTING = "Listing the records that this delete touches";
+
+/**
+ * Waits until the delete dialog shows its first plan and, when it lists a pick, gives
+ * the focus to the first pick. That focus closes a selector opened before it.
+ */
+const waitForShown = async (): Promise<void> =>
+  await waitFor(() => {
+    const frame = document.querySelector<HTMLElement>(`.${CSS.B("impact")}`);
+    assertDefined(frame);
+    expect(frame).not.toHaveClass(CSS.BM("impact", "unpainted"));
+    // A slow first plan shows the dialog with this spinner and no pick yet.
+    expect(within(frame).queryByText(LISTING)).toBeNull();
+    const first = frame.querySelector(
+      `.${CSS.BE("impact", "pick")} :is(input, button)`,
+    );
+    if (first != null) expect(first).toHaveFocus();
+  });
+
+/**
+ * Opens the delete dialog of channels from the channel tree menu, as client, and waits
+ * until it shows. extra renders beside the menu, such as a feed of the statuses that
+ * the dialog adds.
+ */
+export const openDelete = async (
+  client: Synnax,
+  channels: channel.Channel[],
+  extra?: ReactNode,
+): Promise<void> => {
+  const menu = Channel.TREE_ITEMS.channel.ContextMenu;
+  assertDefined(menu);
+  await renderTreeContextMenu(menu, {
+    client,
+    resources: channels.map((ch) =>
+      createResource(channel.resourceID(ch.key), ch.name),
+    ),
+    extra,
+  });
+  fireEvent.click(await screen.findByText("Delete"));
+  await waitForShown();
+};
+
+/** Returns the drawn box of a check, inside the larger area that takes its click. */
+export const boxOf = (check: HTMLElement): Element => {
+  const box = check.nextElementSibling;
+  assertDefined(box);
+  return box;
+};
+
+/** Returns the right edge of the content of the delete dialog entry that holds el. */
+export const entryEndOf = (el: Element): number => {
+  const entry = el.closest(`.${CSS.BE("impact", "entry")}`);
+  assertDefined(entry);
+  return (
+    entry.getBoundingClientRect().right -
+    parseFloat(getComputedStyle(entry).paddingRight)
+  );
+};
+
+/**
+ * Finds the selector of the pick for the record named name in the delete dialog, once
+ * the dialog shows. The dialog focuses its first pick control when it shows, which
+ * closes a selector opened before.
+ */
+export const findChoiceOf = async (name: string): Promise<HTMLElement> => {
+  const choice = await screen.findByRole("button", {
+    name: (accessible) => accessible.startsWith(`${name} `),
+  });
+  await waitFor(() =>
+    expect(document.querySelector(`.${CSS.BM("impact", "unpainted")}`)).toBeNull(),
+  );
+  return choice;
+};
+
+/** Picks option, by its name, in the selector of the record named name. */
+export const pickChoice = async (name: string, option: string): Promise<void> => {
+  fireEvent.click(await findChoiceOf(name));
+  fireEvent.click(
+    await screen.findByRole("option", {
+      name: (accessible) => accessible.startsWith(option),
+    }),
+  );
+};
+
+/** Waits until the dialog's Delete button takes a click. */
+export const waitForDelete = async (): Promise<void> =>
+  await waitFor(() =>
+    expect(findLastButton("Delete").getAttribute("aria-disabled")).toBeNull(),
+  );
+
+/** Waits until retrieve rejects with a not-found error. */
+export const expectGone = async (retrieve: () => Promise<unknown>): Promise<void> =>
+  await waitFor(async () => {
+    await expect(retrieve()).rejects.toSatisfy((e) => NotFoundError.matches(e));
+  });
+
+/** Returns tree items that host channels under the host root, outside any group. */
+export const hostChannels = (...channels: { key: channel.Key }[]) =>
+  createHostItems((c) => [
+    Tree.createSource(
+      c.channels,
+      query.keysRequest(channels.map((ch) => ch.key)),
+      (ch) => Tree.toResource("channel")(ch.payload),
+    ),
+  ]);

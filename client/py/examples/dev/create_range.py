@@ -18,7 +18,7 @@ conditions = ["High", "Low", "Medium", "Controlled", "Variable"]
 locations = ["Lab1", "Chamber2", "Station3", "Unit4", "Bay5"]
 
 client = sy.Synnax()
-start_time = sy.TimeStamp.now()
+start_time = sy.Timestamp.now()
 
 # Create 100 ranges with random but relevant names
 for i in range(100):

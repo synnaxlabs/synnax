@@ -120,12 +120,13 @@ jobs:
     # A lookup that failed set no output, so CI runs.
     if: ${{ !cancelled() && needs.green-run.outputs.green != 'true' }}
     # A called workflow gets no more than its caller grants. In CI, the fail-fast job
-    # asks for actions: write and checks: read, and the paths filter asks for
-    # pull-requests: read.
+    # asks for actions: write and checks: read, the shepherd job asks for issues: read,
+    # and the paths filter asks for pull-requests: read.
     permissions:
       actions: write
       checks: read
       contents: write
+      issues: read
       packages: write
       pull-requests: read
     uses: ./.github/workflows/ci.yaml
@@ -148,8 +149,6 @@ jobs:
       PAGERDUTY_ROUTING_KEY: ${{ secrets.PAGERDUTY_ROUTING_KEY }}
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
-      TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-      TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # The CI verdict of the commit: a green run exists, or CI passed in this run. A job
@@ -360,9 +359,23 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # GitHub refuses the Actions token when a release or tag points at a commit whose
+      # workflow files differ from main's, as on a release branch. So each job that
+      # creates or publishes a release, or creates a tag, mints this token.
+      - &mint
+        name: Mint the release token
+        id: mint
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
+
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
+          token: ${{ steps.mint.outputs.token }}
           tag: ${{ needs.resolve.outputs.console_tag }}
           title: Console v${{ needs.resolve.outputs.console_version }}
           previous_tag: ${{ needs.resolve.outputs.console_previous_tag }}
@@ -402,16 +415,65 @@ jobs:
       DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
       KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
-      TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-      TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
-  # The Core embeds the manifest with the other Console update files, so it goes into
-  # the draft before the Core builds. Its links work when the release is public.
-  manifest-console:
-    name: Write Console updater manifest
+  # The builds run many npm, Cargo, and Bazel build scripts, so they never get the
+  # updater key. Only the sign jobs read it, from the release-signing environment, and
+  # they build nothing. Each signs the files of one release. A bundle signature carries
+  # the app version, which the updater compares with the manifest.
+  sign-console:
+    name: Sign Console bundles
     needs: [resolve, build-console]
     if: ${{ !cancelled() && needs.build-console.result == 'success' }}
+    environment: release-signing
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ needs.resolve.outputs.console_tag }}
+      VERSION: ${{ needs.resolve.outputs.console_version }}
+    steps:
+      - name: Download updater bundles
+        run: |
+          APP_VERSION="${VERSION/-rc./-}"
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+          gh release download "$TAG" --dir files --pattern Synnax.app.tar.gz \
+            --pattern "Synnax_${APP_VERSION}_x64-setup.exe" \
+            --pattern "Synnax_${APP_VERSION}_x64_en-US.msi"
+
+      - &sign_files
+        name: Sign files
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::release-signing has no TAURI_PRIVATE_KEY"
+            exit 1
+          fi
+          ARGS=()
+          if [ -n "${APP_VERSION:-}" ]; then ARGS=(--app-version "$APP_VERSION"); fi
+          for FILE in files/*; do
+            # A rerun downloads the signatures of the first run too, and the Core and
+            # Driver releases hold the ML-DSA signatures of sign-ml-dsa.
+            case "$FILE" in *.sig | *.mldsa) continue ;; esac
+            npx --yes @tauri-apps/cli@2.12.6 signer sign "${ARGS[@]}" "$FILE"
+          done
+
+      - &upload_signatures
+        name: Upload signatures
+        run: gh release upload --clobber "$TAG" files/*.sig
+
+  # The Core embeds the manifest with the other Console update files, so it goes into
+  # the draft before the Core builds. Its links work when the release is public. The
+  # manifest carries the ML-DSA signatures of the bundles, so the job reads the ML-DSA
+  # key and never the updater key.
+  manifest-console:
+    name: Write Console updater manifest
+    needs: [resolve, sign-console]
+    if: ${{ !cancelled() && needs.sign-console.result == 'success' }}
+    environment: release-signing
     permissions:
       actions: read
       contents: write
@@ -429,6 +491,7 @@ jobs:
           tag: ${{ needs.resolve.outputs.console_tag }}
           version: ${{ needs.resolve.outputs.console_version }}
           app: Synnax
+          ml_dsa_key: ${{ secrets.RELEASE_ML_DSA_KEY }}
 
   draft-driver:
     name: Draft Driver
@@ -447,9 +510,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - *mint
+
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
+          token: ${{ steps.mint.outputs.token }}
           tag: ${{ needs.resolve.outputs.driver_tag }}
           title: Driver v${{ needs.resolve.outputs.driver_version }}
           previous_tag: ${{ needs.resolve.outputs.driver_previous_tag }}
@@ -488,9 +554,25 @@ jobs:
       DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
       KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
-      TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-      TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  sign-driver:
+    name: Sign Driver binaries
+    needs: [resolve, build-driver]
+    if: ${{ !cancelled() && needs.build-driver.result == 'success' }}
+    environment: release-signing
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ needs.resolve.outputs.driver_tag }}
+    steps:
+      - name: Download Driver binaries
+        run: gh release download "$TAG" --dir files --pattern 'synnax-driver-v*'
+
+      - *sign_files
+      - *upload_signatures
 
   # Packages have no candidate channel, so a candidate run never builds or publishes
   # them. The package builds read nothing from the products, so they start at dispatch
@@ -518,6 +600,7 @@ jobs:
 
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       # npm hides a staged version until a maintainer approves it, so the tag goes up
       # only after a stage succeeds, and a run whose tag already names this commit has
@@ -650,9 +733,13 @@ jobs:
         with:
           persist-credentials: false
 
+      # Mint before the stage, so a failed mint leaves nothing on the registry.
+      - *mint
+
       # The stage reads only the tarballs, so no dependency code runs in this job.
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
         with:
           cache: false
           install: false
@@ -707,6 +794,7 @@ jobs:
         if: steps.claim.outputs.staged != 'true'
         env:
           TAG: ${{ needs.resolve.outputs.ts_tag }}
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
         run:
           gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
 
@@ -741,10 +829,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       # A run at the commit that the tag names finishes a partial publish, since the
       # registry skips what already went up. Any other run stops, so one version never
@@ -825,10 +910,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - *claim-py
 
@@ -841,11 +923,14 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - *mint
+
       # The tag claims the version before anything publishes.
       - name: Tag
         if: steps.claim.outputs.claimed != 'true'
         env:
           TAG: ${{ needs.resolve.outputs.py_tag }}
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
         run:
           gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
 
@@ -902,9 +987,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - *mint
+
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
+          token: ${{ steps.mint.outputs.token }}
           tag: ${{ needs.resolve.outputs.core_tag }}
           title: Core v${{ needs.resolve.outputs.core_version }}
           previous_tag: ${{ needs.resolve.outputs.core_previous_tag }}
@@ -959,9 +1047,25 @@ jobs:
       DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
       KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
-      TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-      TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  sign-core:
+    name: Sign Core binaries
+    needs: [resolve, build-core]
+    if: ${{ !cancelled() && needs.build-core.result == 'success' }}
+    environment: release-signing
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ needs.resolve.outputs.core_tag }}
+    steps:
+      - name: Download Core binaries
+        run: gh release download "$TAG" --dir files --pattern 'synnax-v*'
+
+      - *sign_files
+      - *upload_signatures
 
   windows-installer:
     name: Build Windows installer
@@ -1038,9 +1142,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - *mint
+
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
+          token: ${{ steps.mint.outputs.token }}
           tag: ${{ needs.resolve.outputs.desktop_tag }}
           title: Synnax Desktop v${{ needs.resolve.outputs.desktop_version }}
           previous_tag: ${{ needs.resolve.outputs.desktop_previous_tag }}
@@ -1083,8 +1190,6 @@ jobs:
       DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
       KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
-      TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-      TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # When the run releases the Driver and the Core on one minor, Desktop takes the Driver
@@ -1113,15 +1218,60 @@ jobs:
       updater_channel: ${{ inputs.prerelease && 'next' || 'stable' }}
     secrets: *desktop_secrets
 
+  # Desktop bundles reach the draft only as artifacts, so the signatures go back as an
+  # artifact that upload-desktop takes with the bundles.
+  sign-desktop:
+    name: Sign Desktop bundles
+    needs: [resolve, build-desktop, build-desktop-with-driver]
+    if: >-
+      !cancelled() && (needs.build-desktop.result == 'success' ||
+      needs.build-desktop-with-driver.result == 'success')
+    environment: release-signing
+    permissions:
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.resolve.outputs.desktop_version }}
+    steps:
+      - name: Download updater bundles
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: synnax-desktop-*
+          merge-multiple: true
+          path: bundles
+
+      - name: Pick updater bundles
+        run: |
+          APP_VERSION="${VERSION/-rc./-}"
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+          mkdir files
+          for FILE in Synnax-Desktop.app.tar.gz \
+            "Synnax-Desktop_${APP_VERSION}_x64-setup.exe" \
+            "Synnax-Desktop_${APP_VERSION}_x64_en-US.msi"; do
+            mv "bundles/$FILE" files/
+          done
+
+      - *sign_files
+
+      - name: Upload signatures as artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: synnax-desktop-signatures
+          path: files/*.sig
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
   # The bundles and the updater manifest go into the draft, so the publish only makes
-  # the draft public.
+  # the draft public. Like manifest-console, the job reads only the ML-DSA key.
   upload-desktop:
     name: Upload Desktop bundles
-    needs: [resolve, draft-desktop, build-desktop, build-desktop-with-driver]
+    needs: [resolve, draft-desktop, sign-desktop]
     if: >-
       !cancelled() && needs.draft-desktop.result == 'success' &&
-      (needs.build-desktop.result == 'success' || needs.build-desktop-with-driver.result
-      == 'success')
+      needs.sign-desktop.result == 'success'
+    environment: release-signing
     permissions:
       actions: read
       contents: write
@@ -1151,6 +1301,7 @@ jobs:
           tag: ${{ needs.resolve.outputs.desktop_tag }}
           version: ${{ needs.resolve.outputs.desktop_version }}
           app: Synnax Desktop
+          ml_dsa_key: ${{ secrets.RELEASE_ML_DSA_KEY }}
 
   # The only job that makes a release public. It runs after Verify, the migration audit,
   # and every build of the run pass. A publish of a release that is already public
@@ -1163,7 +1314,8 @@ jobs:
         verify,
         migration-audit,
         manifest-console,
-        build-driver,
+        sign-driver,
+        sign-core,
         windows-installer,
         upload-desktop,
         build-ts,
@@ -1174,34 +1326,39 @@ jobs:
       && needs.resolve.result == 'success' && needs.verify.result == 'success' &&
       (!inputs.migration_audit || needs.migration-audit.result == 'success') &&
       (!inputs.console || needs.manifest-console.result == 'success') && (!inputs.driver
-      || needs.build-driver.result == 'success') && (!inputs.core ||
-      needs.windows-installer.result == 'success') && (!inputs.desktop ||
-      needs.upload-desktop.result == 'success') && (!inputs.typescript ||
-      inputs.prerelease || needs.build-ts.result == 'success') && (!inputs.python ||
-      inputs.prerelease || needs.build-py.result == 'success')
+      || needs.sign-driver.result == 'success') && (!inputs.core ||
+      needs.sign-core.result == 'success' && needs.windows-installer.result ==
+      'success') && (!inputs.desktop || needs.upload-desktop.result == 'success') &&
+      (!inputs.typescript || inputs.prerelease || needs.build-ts.result == 'success') &&
+      (!inputs.python || inputs.prerelease || needs.build-py.result == 'success')
     permissions:
       actions: read
       contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - *mint
+
       # The repo has one Latest badge, and a publish takes it by default. It belongs to
       # the newest stable Core, so a Console, Driver, or Desktop publish declines it.
       - name: Publish Driver
         if: inputs.driver
         env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
           TAG: ${{ needs.resolve.outputs.driver_tag }}
         run: gh release edit "$TAG" --draft=false --latest=false
 
       - name: Publish Console
         if: inputs.console
         env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
           TAG: ${{ needs.resolve.outputs.console_tag }}
         run: gh release edit "$TAG" --draft=false --latest=false
 
       - name: Publish Desktop
         if: inputs.desktop
         env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
           TAG: ${{ needs.resolve.outputs.desktop_tag }}
         run: gh release edit "$TAG" --draft=false --latest=false
 
@@ -1210,6 +1367,7 @@ jobs:
       - name: Publish Core
         if: inputs.core
         env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
           TAG: ${{ needs.resolve.outputs.core_tag }}
           LATEST:
             ${{ inputs.prerelease && 'false' || needs.resolve.outputs.core_latest }}

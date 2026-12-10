@@ -94,10 +94,10 @@ ReadConfig struct extends task.ReadConfig {
 }
 
 WriteConfig struct extends task.PersistConfig {
-    state_rate     telem.Rate = 25 {
+    state_rate     telem.Rate = 25Hz {
         @doc value "is the rate at which output state is reported to Synnax, in Hertz."
     }
-    execution_rate telem.Rate = 1000 {
+    execution_rate telem.Rate = 1kHz {
         @doc value "is the rate at which commands are applied to the bus, in Hertz."
     }
     channels       WriteChannel[] {

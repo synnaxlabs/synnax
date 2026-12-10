@@ -10,29 +10,17 @@
 import type { device, Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { record } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Device } from "@/platform/device";
 import {
+  ChangeIdentifierMenuItem,
+  ConfigureMenuItem,
   createDeviceResource,
   createTestDevice,
   renderMenuItem,
 } from "@/platform/device/testutil";
 import { createSelection } from "@/platform/tree/testutil";
-
-const ADAPTER = Device.createLegacyAdapter({
-  make: "acme",
-  zeroProperties: {},
-  schemas: { properties: record.unknownZ() },
-  suggestIdentifiers: () => [],
-});
-const ConfigureMenuItem = Device.createConfigureMenuItem(ADAPTER);
-const ChangeIdentifierMenuItem = Device.createChangeIdentifierMenuItem({
-  adapter: ADAPTER,
-  icon: "Hardware",
-});
 
 const client = createTestClient();
 const roles = new RoleClients(client);

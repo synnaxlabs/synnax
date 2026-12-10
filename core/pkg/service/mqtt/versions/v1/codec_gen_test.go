@@ -19,10 +19,12 @@ import (
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v1"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -134,7 +136,7 @@ var _ = Describe("Codec", func() {
 				Device:    "test_3",
 				Group:     "test_4",
 				EdgeNode:  "test_5",
-				Authority: 7,
+				Authority: control.Authority(7),
 				Tags: []v1.EdgeTag{
 					{
 						Key:                "test_8",
@@ -153,7 +155,7 @@ var _ = Describe("Codec", func() {
 				Device:    "",
 				Group:     "",
 				EdgeNode:  "",
-				Authority: 0,
+				Authority: control.Authority(0),
 				Tags:      []v1.EdgeTag{},
 			}),
 			Entry("empty collections", v1.EdgeConfig{
@@ -162,10 +164,13 @@ var _ = Describe("Codec", func() {
 				Device:    "test_3",
 				Group:     "test_4",
 				EdgeNode:  "test_5",
-				Authority: 7,
+				Authority: control.Authority(7),
 				Tags:      []v1.EdgeTag{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.EdgeConfig]()).To(Equal("mqtt_sparkplug_edge_config"))
+		})
 	})
 	Describe("EdgeTag", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -251,6 +256,9 @@ var _ = Describe("Codec", func() {
 				Entries:            []v1.ReadEntry{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.ReadConfig]()).To(Equal("mqtt_read_config"))
+		})
 	})
 	Describe("ReadEntry", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -359,6 +367,9 @@ var _ = Describe("Codec", func() {
 				Disabled: false,
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.ScanConfig]()).To(Equal("mqtt_scan_config"))
+		})
 	})
 	Describe("WriteConfig", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -413,6 +424,9 @@ var _ = Describe("Codec", func() {
 				Targets:   []v1.WriteTarget{},
 			}),
 		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v1.WriteConfig]()).To(Equal("mqtt_write_config"))
+		})
 	})
 	Describe("WriteField", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -567,7 +581,7 @@ func BenchmarkEncodeDecodeEdgeConfig(b *testing.B) {
 		Device:    "test_3",
 		Group:     "test_4",
 		EdgeNode:  "test_5",
-		Authority: 7,
+		Authority: control.Authority(7),
 		Tags: []v1.EdgeTag{
 			{
 				Key:                "test_8",
@@ -1045,7 +1059,7 @@ func FuzzDecodeEdgeConfig(f *testing.F) {
 			Device:    "test_3",
 			Group:     "test_4",
 			EdgeNode:  "test_5",
-			Authority: 7,
+			Authority: control.Authority(7),
 			Tags: []v1.EdgeTag{
 				{
 					Key:                "test_8",
@@ -1071,7 +1085,7 @@ func FuzzDecodeEdgeConfig(f *testing.F) {
 			Device:    "",
 			Group:     "",
 			EdgeNode:  "",
-			Authority: 0,
+			Authority: control.Authority(0),
 			Tags:      []v1.EdgeTag{},
 		}
 		w := orc.NewWriter(0)
@@ -1087,7 +1101,7 @@ func FuzzDecodeEdgeConfig(f *testing.F) {
 			Device:    "test_3",
 			Group:     "test_4",
 			EdgeNode:  "test_5",
-			Authority: 7,
+			Authority: control.Authority(7),
 			Tags:      []v1.EdgeTag{},
 		}
 		w := orc.NewWriter(0)

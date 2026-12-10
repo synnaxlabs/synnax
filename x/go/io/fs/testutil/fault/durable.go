@@ -10,7 +10,6 @@
 package fault
 
 import (
-	"bytes"
 	"cmp"
 	"iter"
 	"math/bits"
@@ -53,14 +52,6 @@ func (b *blocks) all() iter.Seq[int64] {
 	}
 }
 
-// resized returns data with the length size. New bytes are zeros.
-func resized(data []byte, size int64) []byte {
-	if grow := size - int64(len(data)); grow > 0 {
-		return append(data, make([]byte, grow)...)
-	}
-	return data[:size]
-}
-
 // wrote notes that a write or a change of the length put the range s in the file n.
 func (n *node) wrote(s Span) {
 	last := len(n.written) - 1
@@ -71,7 +62,7 @@ func (n *node) wrote(s Span) {
 	n.written = append(n.written, s)
 }
 
-// sync makes the bytes and the length of the file n at the path p durable. It copies
+// sync makes the bytes and the length of the file n at the path p durable. It takes
 // only the dirty blocks. A sync that fails drops them and counts one sync error on n.
 func (d *disk) sync(n *node, p string) {
 	if len(n.dirty) > 0 {
@@ -82,16 +73,15 @@ func (d *disk) sync(n *node, p string) {
 			return
 		}
 	}
-	size := int64(len(n.data))
-	n.durable = resized(n.durable, size)
+	size := n.data.size
+	n.durable.resize(size)
 	var changed blocks
 	for b := range n.dirty.all() {
 		if from := b * blockSize; from < size {
-			to := min(from+blockSize, size)
-			if !bytes.Equal(n.durable[from:to], n.data[from:to]) {
-				changed.mark(from, to)
+			if !n.durable.sameBlock(&n.data, b) {
+				changed.mark(from, min(from+blockSize, size))
 			}
-			copy(n.durable[from:to], n.data[from:to])
+			n.durable.take(&n.data, b)
 		}
 	}
 	if synced := n.writtenIn(changed, size); len(synced) > 0 {
@@ -137,17 +127,10 @@ func (d *disk) syncFails(file, nth uint64) bool {
 // its new bytes for a read, or at the eviction rate goes back to its durable bytes. The
 // written ranges stay: a later Sync of their block makes them durable.
 func (d *disk) drop(n *node, file, nth uint64) {
-	size := int64(len(n.data))
 	for b := range n.dirty.all() {
-		from := b * blockSize
 		evicted := d.draw(drawEvict, file, nth, uint64(b)) < d.cfg.EvictionRate
-		if from >= size || !evicted {
-			continue
-		}
-		block := n.data[from:min(from+blockSize, size)]
-		clear(block)
-		if from < int64(len(n.durable)) {
-			copy(block, n.durable[from:])
+		if b*blockSize < n.data.size && evicted {
+			n.data.take(&n.durable, b)
 		}
 	}
 	n.dirty = nil
@@ -161,10 +144,9 @@ func (d *disk) writeback(n *node) {
 		}
 		return
 	}
-	n.durable, n.dirty, n.written = slices.Clone(n.data), nil, nil
+	n.durable, n.dirty, n.written = n.data.clone(), nil, nil
 }
 
-// entry names one directory entry.
 type entry struct {
 	dir  *node
 	name string

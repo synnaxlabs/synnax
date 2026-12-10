@@ -21,8 +21,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -58,7 +58,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 	var (
 		broker  *testBroker
 		rackKey rack.Key
-		dev     device.Device
+		dev     mqttbroker.Broker
 		factory driver.Factory
 		node    *testEdgeNode
 	)
@@ -66,14 +66,17 @@ var _ = Describe("Sparkplug B read entries", func() {
 	BeforeEach(func(ctx SpecContext) {
 		broker = startBroker(0)
 		rackKey = createRack(ctx)
-		dev = createBrokerDevice(ctx, rackKey, broker.port, nil)
+		dev = createBroker(ctx, rackKey, broker.port)
 		factory = MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
-			Device:  deviceSvc,
-			Channel: channelSvc,
-			Framer:  framerSvc,
-			DB:      db, Status: statusSvc, ICD: icdSvc,
-			RebirthInterval: testRebirthInterval,
-			BirthGrace:      testBirthGrace,
+			Brokers:     mqttSvc.Brokers,
+			Secret:      secretSvc,
+			Certificate: certSvc,
+			Channel:     channelSvc,
+			Framer:      framerSvc,
+			DB:          db, Status: statusSvc, ICD: icdSvc,
+			RebirthInterval:   testRebirthInterval,
+			BirthGrace:        testBirthGrace,
+			ReconnectInterval: testReconnectInterval,
 		}))
 		node = startEdgeNode(broker, "plant", "line1")
 	})
@@ -841,7 +844,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 					_, data := createIndexed(ctx, telem.Float64T)
 					return readConfig(
 						ctx, dev, tagEntry("plant", "", "", "temperature", data[0]),
-					), "edge_node: required"
+					), "the edge node ID is empty"
 				},
 			),
 			Entry("a group with a topic separator",
@@ -851,7 +854,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 						ctx,
 						dev,
 						tagEntry("plant/a", "line1", "", "temperature", data[0]),
-					), "group: plant/a must not hold /, +, or #"
+					), "group ID plant/a must not hold /, +, or #"
 				},
 			),
 			Entry("an entry with no tag",
@@ -862,7 +865,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 							dev,
 							tagEntry("plant", "line1", "", "", data[0]),
 						),
-						"tag: required"
+						"the tag name is empty"
 				},
 			),
 			Entry("a tag that appears two times",

@@ -9,7 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import type { Names } from "@/schematic/node/builtIns";
+import type { Names } from "@/schematic/node/builtins";
 import { SYMBOL as CAP } from "@/schematic/node/fittings/Cap";
 import { SYMBOL as FILTER } from "@/schematic/node/fittings/Filter";
 import { SYMBOL as FLOW_STRAIGHTENER } from "@/schematic/node/fittings/FlowStraightener";
@@ -24,8 +24,8 @@ import { SYMBOL as STRAINER_CONE } from "@/schematic/node/fittings/StrainerCone"
 import { SYMBOL as THRUSTER } from "@/schematic/node/fittings/Thruster";
 import { SYMBOL as VENT } from "@/schematic/node/fittings/Vent";
 
-/** BUILT_INS maps the name of each built-in symbol to its spec. */
-export const BUILT_INS = {
+/** BUILTINS maps the name of each built-in symbol to its spec. */
+export const BUILTINS = {
   cap: CAP,
   filter: FILTER,
   flow_straightener: FLOW_STRAIGHTENER,
@@ -56,4 +56,4 @@ export const NAMES = {
   strainer_cone: { name: "Cone", label: "Strainer cone" },
   thruster: { name: "Thruster", label: "Thruster" },
   vent: { name: "Vent", label: "Vent" },
-} as const satisfies Record<keyof typeof BUILT_INS, Names>;
+} as const satisfies Record<keyof typeof BUILTINS, Names>;

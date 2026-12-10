@@ -33,16 +33,30 @@ type Module struct {
 	// Channels is the channel state that the host functions write to.
 	Channels      *stlchannels.ProgramState
 	NodeKeySetter NodeKeySetter
-	arena         *arena
+	// BatchCapacity is the guest memory in bytes that one call of a node over a series
+	// can take. A longer series runs in slices that fit. The batched nodes of the
+	// module share one region that grows to at most this, rounded up to whole pages.
+	// Create refuses a node when one sample does not fit.
+	//
+	// [REQUIRED]
+	BatchCapacity uint32
+	// InputsJoined marks a module whose nodes take inputs that a join pairs by sample
+	// time. A node's outputs then take the alignment and time range of the input that
+	// gives their stamps, not the sum of its inputs' alignments.
+	//
+	// [OPTIONAL] - Defaults to false.
+	InputsJoined bool
+	arena        *arena
 }
 
 // Create returns a node that calls the function cfg names. It returns a validation
-// error when Strings or Channels is nil, and query.ErrNotFound when the module does
-// not export the function.
+// error when Strings or Channels is nil or one sample of the node does not fit
+// BatchCapacity, and query.ErrNotFound when the module does not export the function.
 func (w *Module) Create(cfg node.Config) (node.Node, error) {
 	v := validate.New("arc.wasm")
 	v.NotNil("strings", w.Strings)
 	v.NotNil("channels", w.Channels)
+	v.Positive("batch_capacity", w.BatchCapacity)
 	if err := v.Error(); err != nil {
 		return nil, err
 	}
@@ -100,7 +114,10 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 		stringOutputs: kindFlags(irFn.Outputs, types.KindString),
 		strings:       w.Strings,
 		channels:      w.Channels,
-		batch:         w.newBatchCall(cfg, irFn, base),
+		inputsJoined:  w.InputsJoined,
+	}
+	if n.batch, err = w.newBatchCall(cfg, irFn, base); err != nil {
+		return nil, err
 	}
 	return n, nil
 }

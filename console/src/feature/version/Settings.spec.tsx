@@ -52,7 +52,7 @@ describe("Version.Settings", () => {
   it("should offer the update that the Core serves on Desktop", async () => {
     mockUpdater({ served: "1.5.1" });
     render(<Version.Settings />, { wrapper: await createWrapper() });
-    expect(await screen.findByText("Version 1.5.1 available")).toBeTruthy();
+    expect(await screen.findByText("Version v1.5.1 available")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Update and restart" })).toBeTruthy();
   });
 

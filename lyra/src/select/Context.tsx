@@ -47,7 +47,10 @@ export interface ContextProps<K extends record.Key = record.Key>
     PropsWithChildren,
     Partial<Pick<ContextValue<K>, "onSelect" | "setSelected" | "clear">>,
     SelectionState<K> {
-  /** True when clicking the sole selected item changes nothing. */
+  /**
+   * True when a click on the sole selected item, or on the head of the selection,
+   * changes nothing.
+   */
   reselectNoop?: boolean;
   /** Moves the hover onto the item under the pointer. */
   setHover?: (key: K) => void;
@@ -123,8 +126,9 @@ export const Context = <K extends record.Key = record.Key>({
 );
 
 /**
- * useReselectNoop returns whether the enclosing frame turns a click on an
- * already-selected item into a no-op. See {@link ContextProps.reselectNoop}.
+ * useReselectNoop returns whether the enclosing frame turns a click on the sole
+ * selected item, or on the head of the selection, into a no-op. See
+ * {@link ContextProps.reselectNoop}.
  */
 export const useReselectNoop = (): boolean => useReselectNoopContext();
 
@@ -179,6 +183,13 @@ export const useItemState = <K extends record.Key>(key: K): UseItemStateReturn =
 export const useSelectedAmong = <K extends record.Key = record.Key>(
   keys: K[],
 ): K | undefined => Members.useMemberAmong(keys) as K | undefined;
+
+/**
+ * Returns the hovered key of the enclosing select, or undefined when nothing is
+ * hovered. The caller re-renders each time the hover moves.
+ */
+export const useHovered = <K extends record.Key = record.Key>(): K | undefined =>
+  Hover.usePresent() as K | undefined;
 
 /** useSelected returns the currently selected keys. */
 export const useSelected = <K extends record.Key = record.Key>(): K[] =>

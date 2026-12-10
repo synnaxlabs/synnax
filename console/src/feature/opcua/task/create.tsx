@@ -9,7 +9,6 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { MAKE } from "@/feature/opcua/device/types";
 import {
   READ_SCHEMAS,
   READ_TYPE,
@@ -20,6 +19,17 @@ import {
 } from "@/feature/opcua/task/types";
 import type { Selector } from "@/platform/selector";
 import { Task } from "@/platform/task";
+
+// A typed server holds its connection, so every server is configured.
+const retrieveDevices: Task.CreateUseCreateParams["retrieveDevices"] = async (
+  client,
+  { rack, limit },
+) =>
+  (
+    await client.opcua.servers.retrieve(
+      rack == null ? { limit } : { where: { rack: { eq: rack } }, limit },
+    )
+  ).map(({ key }) => ({ key, configured: true }));
 
 const getReadInitialValues: Task.GetInitialValues<ReadSchemas> = ({
   deviceKey,
@@ -32,7 +42,7 @@ const getReadInitialValues: Task.GetInitialValues<ReadSchemas> = ({
 
 export const useCreateRead = Task.createUseCreate({
   getInitialValues: getReadInitialValues,
-  deviceMake: MAKE,
+  retrieveDevices,
 });
 
 export const ReadSelectable: Selector.Selectable = {
@@ -54,7 +64,7 @@ const getWriteInitialValues: Task.GetInitialValues<WriteSchemas> = ({
 
 export const useCreateWrite = Task.createUseCreate({
   getInitialValues: getWriteInitialValues,
-  deviceMake: MAKE,
+  retrieveDevices,
 });
 
 export const WriteSelectable: Selector.Selectable = {

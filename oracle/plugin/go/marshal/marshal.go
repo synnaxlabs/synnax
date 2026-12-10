@@ -34,8 +34,8 @@ type Plugin struct{ Options Options }
 
 // Options configures the go/marshal plugin.
 type Options struct {
-	FileNamePattern     string
-	TestFileNamePattern string
+	FilenamePattern     string
+	TestFilenamePattern string
 	GenerateTests       bool
 	// RequireVersioned rejects codecs targeting a package outside versions/vN so
 	// persisted wire formats stay pinned to an immutable shape. Disabled by unit tests
@@ -46,8 +46,8 @@ type Options struct {
 // DefaultOptions returns the default plugin options.
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern:     "codec.gen.go",
-		TestFileNamePattern: "codec_gen_test.go",
+		FilenamePattern:     "codec.gen.go",
+		TestFilenamePattern: "codec_gen_test.go",
 		GenerateTests:       true,
 		RequireVersioned:    true,
 	}
@@ -256,7 +256,7 @@ func (p *Plugin) codecFiles(
 			return nil, errors.Wrapf(err, "failed to generate codec for %s", goPath)
 		}
 		files = append(files, plugin.File{
-			Path:    fmt.Sprintf("%s/%s", goPath, p.Options.FileNamePattern),
+			Path:    fmt.Sprintf("%s/%s", goPath, p.Options.FilenamePattern),
 			Content: content,
 		})
 	}
@@ -294,7 +294,7 @@ func (p *Plugin) testFiles(
 				Path: fmt.Sprintf(
 					"%s/%s",
 					goPath,
-					p.Options.TestFileNamePattern,
+					p.Options.TestFilenamePattern,
 				),
 				Content: testContent,
 			})

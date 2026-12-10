@@ -11,13 +11,10 @@ package builtin
 
 import (
 	"context"
-	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 )
 
 // ProvisionResult contains the keys of all provisioned built-in roles.
@@ -34,140 +31,52 @@ type ProvisionResult struct {
 	ViewerKey role.Key
 }
 
-// Provision creates or updates all built-in roles and their associated policies.
-// This is idempotent and should be called on every startup to ensure policy
-// definitions stay up to date.
+// Provision creates each built-in role and policy that is missing, with its shipped
+// values. It never changes one that exists.
 func Provision(
 	ctx context.Context,
 	db *gorp.DB,
 	policySvc *policy.Service,
 	roleSvc *role.Service,
-) (result ProvisionResult, err error) {
-	err = db.WithTx(ctx, func(tx gorp.Tx) error {
-		if result.ViewerKey, err = provisionRole(
-			ctx,
-			viewerRole,
-			[]policy.Policy{viewerPolicy},
-			tx,
-			policySvc,
-			roleSvc,
-		); err != nil {
-			return err
-		}
-		if result.DriverKey, err = provisionRole(
-			ctx,
-			driverRole,
-			driverPolicies,
-			tx,
-			policySvc,
-			roleSvc,
-		); err != nil {
-			return err
-		}
-		if result.OperatorKey, err = provisionRole(
-			ctx,
-			operatorRole,
-			operatorPolicies,
-			tx,
-			policySvc,
-			roleSvc,
-		); err != nil {
-			return err
-		}
-		if result.EngineerKey, err = provisionRole(
-			ctx,
-			engineerRole,
-			engineerPolicies,
-			tx,
-			policySvc,
-			roleSvc,
-		); err != nil {
-			return err
-		}
-		if result.OwnerKey, err = provisionRole(
-			ctx,
-			ownerRole,
-			[]policy.Policy{ownerPolicy},
-			tx,
-			policySvc,
-			roleSvc,
-		); err != nil {
-			return err
+) (ProvisionResult, error) {
+	err := db.WithTx(ctx, func(tx gorp.Tx) error {
+		roles := roleSvc.NewWriter(tx, true)
+		policies := policySvc.NewWriter(tx, true)
+		for _, b := range Roles() {
+			exists, err := roleSvc.NewRetrieve().
+				Where(role.MatchKeys(b.Role.Key)).
+				Exists(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				if err = roles.Create(ctx, &b.Role); err != nil {
+					return err
+				}
+			}
+			for _, p := range b.Policies {
+				if exists, err = policySvc.NewRetrieve().
+					Where(policy.MatchKeys(p.Key)).
+					Exists(ctx, tx); err != nil {
+					return err
+				}
+				if !exists {
+					if err = policies.Create(ctx, &p); err != nil {
+						return err
+					}
+				}
+			}
 		}
 		return nil
 	})
-	return result, err
-}
-
-func provisionRole(
-	ctx context.Context,
-	desired role.Role,
-	policies []policy.Policy,
-	tx gorp.Tx,
-	policySvc *policy.Service,
-	roleSvc *role.Service,
-) (role.Key, error) {
-	roles := roleSvc.NewWriter(tx, true)
-	var rol role.Role
-	err := roleSvc.NewRetrieve().
-		Where(role.MatchNames(storedNames(desired.Name)...)).
-		Where(role.MatchInternal(true)).
-		Entry(&rol).
-		Exec(ctx, tx)
-	if errors.Is(err, query.ErrNotFound) {
-		rol = desired
-		err = roles.Create(ctx, &rol)
-	} else if err == nil && rol.Name != desired.Name {
-		err = roles.Apply(
-			ctx,
-			rol.Key,
-			role.NewSetAction(
-				role.SetPayload{Path: []string{"name"}, Value: desired.Name},
-			),
-			role.NewSetAction(role.SetPayload{
-				Path:  []string{"description"},
-				Value: desired.Description,
-			}),
-		)
-	}
 	if err != nil {
-		return uuid.Nil(), err
+		return ProvisionResult{}, err
 	}
-	writer := policySvc.NewWriter(tx, true)
-	for _, pol := range policies {
-		pol.Role = rol.Key
-		var stored policy.Policy
-		err = policySvc.NewRetrieve().
-			Where(policy.MatchNames(storedNames(pol.Name)...)).
-			Where(policy.MatchInternal(true)).
-			Where(policy.MatchRoles(rol.Key)).
-			Entry(&stored).
-			Exec(ctx, tx)
-		if errors.Is(err, query.ErrNotFound) {
-			err = writer.Create(ctx, &pol)
-		} else if err == nil {
-			err = writer.Apply(
-				ctx,
-				stored.Key,
-				setPolicy("name", pol.Name),
-				setPolicy("objects", pol.Objects),
-				setPolicy("actions", pol.Actions),
-			)
-		}
-		if err != nil {
-			return uuid.Nil(), err
-		}
-	}
-	return rol.Key, nil
-}
-
-func setPolicy(member string, value any) policy.Action {
-	return policy.NewSetAction(policy.SetPayload{Path: []string{member}, Value: value})
-}
-
-func storedNames(name string) []string {
-	if former, ok := formerNames[name]; ok {
-		return []string{name, former}
-	}
-	return []string{name}
+	return ProvisionResult{
+		OwnerKey:    ownerKey,
+		EngineerKey: engineerKey,
+		OperatorKey: operatorKey,
+		DriverKey:   driverKey,
+		ViewerKey:   viewerKey,
+	}, nil
 }

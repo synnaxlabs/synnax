@@ -7,17 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, ni, type Synnax } from "@synnaxlabs/client";
-import { Device as PDevice, Flux } from "@synnaxlabs/pluto";
+import { ni, type Synnax } from "@synnaxlabs/client";
+import { Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
 
-import { type Device, SCHEMAS } from "@/feature/ni/device/types";
-
-const { useResult: useResultMultiple } = PDevice.createRetrieveMultiple(SCHEMAS);
-
-/** The devices the keys name, or undefined until they resolve or on failure. */
-export const useByKeys = (keys: device.Key[]): Device[] | undefined =>
-  useResultMultiple(keys.length === 0 ? null : { where: { key: { in: keys } } }).data;
+import { suggestIdentifiers } from "@/feature/ni/device/identifier";
+import { Device } from "@/platform/device";
 
 const { useResult: useTypedResult } = Flux.createRetrieve<
   { keys: ni.device.Key[] },
@@ -108,6 +103,46 @@ export const { useUpdate: useSave } = Flux.createUpdate<SaveParams>({
     const { key, name, identifier } = data;
     await configure(client, key, { name, identifier });
     return data;
+  },
+});
+
+const prefixOf = (identifier?: string): string | null =>
+  Device.channelPrefix({ properties: { identifier } });
+
+/**
+ * Gives each NI device with no identifier the first suggested identifier whose channel
+ * names no other device, legacy or NI, uses.
+ */
+export const { useUpdate: useConfigureMany } = Flux.createUpdate<ni.device.Key[]>({
+  name: "NI devices",
+  verbs: verbs.UPDATE,
+  update: async ({ client, data: keys }) => {
+    for (const key of keys) {
+      // A fresh read sees the identifiers that earlier keys saved.
+      const [niDevices, devices] = await Promise.all([
+        client.ni.devices.retrieve({}),
+        client.devices.retrieve({}),
+      ]);
+      const dev = niDevices.find((d) => d.key === key);
+      if (dev == null || dev.identifier != null) continue;
+      const taken = new Set(
+        [
+          ...niDevices.filter((d) => d.key !== key).map((d) => prefixOf(d.identifier)),
+          ...devices.map(Device.channelPrefix),
+        ].filter((prefix) => prefix != null),
+      );
+      const identifier = Device.firstFreeIdentifier(
+        suggestIdentifiers({ location: dev.alias, name: dev.name }),
+        taken,
+      );
+      if (identifier == null)
+        throw new Error(
+          `Synnax cannot suggest a free identifier for ${dev.name}. Configure the ` +
+            "device by hand.",
+        );
+      await configure(client, key, { identifier });
+    }
+    return keys;
   },
 });
 

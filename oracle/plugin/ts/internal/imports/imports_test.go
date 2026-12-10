@@ -121,6 +121,43 @@ var _ = Describe("Manager", func() {
 			Expect(m.Conflicts()).To(BeNil())
 		})
 	})
+
+	Describe("RemoveImport", func() {
+		It("Should drop one name and keep the others of its path", func() {
+			m.AddImport("@synnaxlabs/x", "zod")
+			m.AddImport("@synnaxlabs/x", "filter")
+			m.RemoveImport("@synnaxlabs/x", "zod")
+			Expect(m.SynnaxImports()).To(Equal([]imports.NamedImport{
+				{Path: "@synnaxlabs/x", Names: []string{"filter"}},
+			}))
+		})
+
+		It("Should drop the path when it imports no other name", func() {
+			m.AddImport("@synnaxlabs/x", "zod")
+			m.RemoveImport("@synnaxlabs/x", "zod")
+			Expect(m.SynnaxImports()).To(BeNil())
+		})
+
+		It("Should clear the conflict that the name caused", func() {
+			m.AddImport("@synnaxlabs/x", "zod")
+			m.AddImport("@/zod", "zod")
+			Expect(m.Conflicts()).To(HaveKey("zod"))
+			m.RemoveImport("@/zod", "zod")
+			Expect(m.Conflicts()).To(BeNil())
+			m.RemoveImport("@synnaxlabs/x", "zod")
+			m.AddImport("@/zod", "zod")
+			Expect(m.Conflicts()).To(BeNil())
+		})
+
+		It("Should do nothing when the path does not import the name", func() {
+			m.AddImport("@synnaxlabs/x", "filter")
+			m.RemoveImport("@synnaxlabs/x", "zod")
+			m.RemoveImport("@/zod", "zod")
+			Expect(m.SynnaxImports()).To(Equal([]imports.NamedImport{
+				{Path: "@synnaxlabs/x", Names: []string{"filter"}},
+			}))
+		})
+	})
 })
 
 var _ = Describe("Aliases", func() {

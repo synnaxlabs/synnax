@@ -21,7 +21,7 @@
 #include "client/cpp/secret/types.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/timestamp.h"
 
 namespace synnax::secret {
 
@@ -29,7 +29,7 @@ inline Base Base::parse(x::json::Parser parser) {
     return Base{
         .key = parser.field<Key>("key", x::uuid::create()),
         .name = parser.required_field<std::string>("name"),
-        .updated = parser.field<::x::telem::TimeStamp>("updated"),
+        .updated = parser.field<::x::telem::Timestamp>("updated"),
         .uses = parser.field<std::optional<std::vector<::synnax::resource::ID>>>(
             "uses"
         ),
@@ -121,14 +121,16 @@ inline x::json::json RetrieveRequest::to_json() const {
 
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
-        .secrets = [&] {
-            std::vector<Secret> result;
-            if (parser.has("secrets"))
-                parser.iter("secrets", [&result](x::json::Parser &p) {
-                    result.push_back(parse_secret(p));
-                });
-            return result;
-        }(),
+        .secrets =
+            [&] {
+                std::vector<Secret> result;
+                if (parser.has("secrets"))
+                    parser.iter("secrets", [&result](x::json::Parser &p) {
+                        result.push_back(parse_secret(p));
+                    });
+                return result;
+            }(),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
@@ -140,6 +142,7 @@ inline x::json::json RetrieveResponse::to_json() const {
             arr.push_back(::synnax::secret::to_json(item));
         j["secrets"] = arr;
     }
+    j["seq"] = this->seq;
     return j;
 }
 
@@ -160,7 +163,7 @@ inline x::json::json StoredSecret::to_json() const {
 inline FileSecret FileSecret::parse(x::json::Parser parser) {
     FileSecret result;
     static_cast<Base &>(result) = Base::parse(parser);
-    result.file_name = parser.field<std::string>("file_name");
+    result.filename = parser.field<std::string>("filename");
     result.rack = parser.required_field<::synnax::rack::Key>("rack");
     result.source = parser.field<std::string>("source");
     return result;
@@ -169,7 +172,7 @@ inline FileSecret FileSecret::parse(x::json::Parser parser) {
 inline x::json::json FileSecret::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = Base::to_json(); parent.is_object()) j.update(parent);
-    j["file_name"] = this->file_name;
+    j["filename"] = this->filename;
     j["rack"] = this->rack;
     j["source"] = this->source;
     return j;

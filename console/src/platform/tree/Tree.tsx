@@ -11,9 +11,10 @@ import { NotFoundError, resource, type Synnax as Client } from "@synnaxlabs/clie
 import { Component } from "@synnaxlabs/lyra/component";
 import { context } from "@synnaxlabs/lyra/context";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { useCombinedStateAndRef } from "@synnaxlabs/lyra/hooks";
+import { useCombinedRefs, useCombinedStateAndRef } from "@synnaxlabs/lyra/hooks";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as Base } from "@synnaxlabs/lyra/tree";
@@ -24,15 +25,23 @@ import {
   type KeyboardEvent,
   type ReactElement,
   type ReactNode,
+  type RefObject,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 
 import { Clipboard } from "@/platform/clipboard";
+import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import type { Source } from "@/platform/tree/children";
-import { useContextMenus, useItems } from "@/platform/tree/context";
+import {
+  type MenuCommands,
+  MenuCommandsContext,
+  useContextMenus,
+  useItems,
+} from "@/platform/tree/context";
 import { LIMIT } from "@/platform/tree/createSearch";
 import { type DragAndDrop, useDragAndDrop } from "@/platform/tree/dragAndDrop";
 import { DefaultItem, type Item } from "@/platform/tree/item";
@@ -154,6 +163,61 @@ const TreeItem = (props: Base.ItemProps<string>) =>
   );
 
 const itemRenderProp = Component.renderProp(TreeItem);
+
+const MENU_COMMANDS: MenuCommands = {
+  copy: Shortcut.COPY_COMMAND,
+  rename: ContextMenu.RENAME_COMMAND,
+};
+
+interface RenameCommandProps {
+  /** Renames the selected item. Without it, the command renames nothing. */
+  onRename?: () => void;
+}
+
+// A press inside a name that is being edited renames nothing.
+const RenameCommand = ({ onRename }: RenameCommandProps): null => {
+  Shortcut.useCommand(ContextMenu.RENAME_COMMAND, () => {
+    const { activeElement } = document;
+    if (activeElement instanceof HTMLElement && activeElement.isContentEditable) return;
+    onRename?.();
+  });
+  return null;
+};
+
+interface RenameKeysProps extends RenameCommandProps {
+  treeRef: RefObject<HTMLDivElement | null>;
+}
+
+// Provides the rename command while the tree has the focus, even with nothing to
+// rename, so that the key never renames the focused tab from inside the tree.
+const RenameKeys = ({ treeRef, onRename }: RenameKeysProps): ReactElement => (
+  <Shortcut.Area active focus={treeRef}>
+    <RenameCommand onRename={onRename} />
+  </Shortcut.Area>
+);
+
+interface SelectedRenameKeysProps extends Pick<RenameKeysProps, "treeRef"> {
+  id: resource.ID;
+  store: Store.Store;
+  onRename: (resource: Resource) => void;
+}
+
+// Renames the one selected item when the user may rename it.
+const SelectedRenameKeys = ({
+  id,
+  store,
+  treeRef,
+  onRename,
+}: SelectedRenameKeysProps): ReactElement => {
+  const canRename = Access.useUpdateGranted(id);
+  const handleRename = () => {
+    const renamed = store.get(resource.idToString(id));
+    if (renamed != null) onRename(renamed);
+  };
+  return (
+    <RenameKeys treeRef={treeRef} onRename={canRename ? handleRename : undefined} />
+  );
+};
 
 interface CreateStoreParams extends Pick<
   InternalProps,
@@ -296,10 +360,33 @@ const Internal = ({
     const resources = getItem(selectedRef.current);
     return resources.length === 0 ? null : content(resources);
   });
+  const treeRef = useRef<HTMLDivElement>(null);
+  const combinedRef = useCombinedRefs(ref, treeRef);
+  const renameID =
+    selected.length === 1 && !Store.isMoreKey(selected[0])
+      ? resource.parseID(selected[0])
+      : null;
+  const RenameItem = renameID == null ? null : resolveItem(renameID.type);
 
   return (
     <Context value={{ store, ...dragAndDrop }}>
-      <Menu.ContextMenu menu={renderMenu} {...menuProps} />
+      <MenuCommandsContext value={MENU_COMMANDS}>
+        <Menu.ContextMenu menu={renderMenu} {...menuProps} />
+      </MenuCommandsContext>
+      {renameID != null && RenameItem?.renamable === true ? (
+        <RenameItem.OnRename>
+          {(onRename) => (
+            <SelectedRenameKeys
+              id={renameID}
+              store={store}
+              treeRef={treeRef}
+              onRename={onRename}
+            />
+          )}
+        </RenameItem.OnRename>
+      ) : (
+        <RenameKeys treeRef={treeRef} />
+      )}
       <Base.Tree<string, Resource>
         {...treeProps}
         showRules
@@ -317,7 +404,7 @@ const Internal = ({
         pinned={shape.keys.filter(store.isDraft)}
         onContextMenu={menuProps.open}
         {...copyProps}
-        ref={ref}
+        ref={combinedRef}
         onKeyDown={onKeyDown}
       >
         {itemRenderProp}

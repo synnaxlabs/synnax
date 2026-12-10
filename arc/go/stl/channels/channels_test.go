@@ -983,6 +983,9 @@ var _ = Describe("Channel", func() {
 					emitted, errs := next(ctx, source)
 					Expect(emitted).To(BeFalse())
 					Expect(errs).To(HaveLen(1))
+					emitted, errs = next(ctx, source)
+					Expect(emitted).To(BeFalse())
+					Expect(errs).To(BeEmpty(), "a skipped series must not report again")
 				})
 
 			It(
@@ -1694,6 +1697,23 @@ var _ = Describe("Channel", func() {
 				).To(BeFalse(), "below-watermark sample must not fire")
 			})
 
+			It(
+				"Should keep the mark through a dropped stale series",
+				func(ctx SpecContext) {
+					src := newSource("s0", 10)
+					writeData(10, 99, 1, 100, al(5))
+					Expect(firesOn(ctx, src)).To(BeTrue())
+					channelState.ClearReads()
+					writeData(10, 99, 2, 90, al(2))
+					Expect(firesOn(ctx, src)).To(BeFalse())
+					channelState.ClearReads()
+					writeData(10, 99, 3, 95, al(4))
+					Expect(
+						firesOn(ctx, src),
+					).To(BeFalse(), "a stale series must not move the mark back")
+				},
+			)
+
 			It("Should not fire again without new data", func(ctx SpecContext) {
 				src := newSource("s0", 10)
 				writeIndexNoise(99, 10, al(0))
@@ -1823,6 +1843,151 @@ var _ = Describe("Channel", func() {
 					Expect(firesOn(ctx, src)).To(BeTrue())
 					Expect(emittedValue("s0")).To(Equal(float32(2)))
 					Expect(emittedTS("s0")).To(Equal(telem.TimeStamp(400)))
+				},
+			)
+
+			It(
+				"Should ignore data buffered before a Reset whose index arrives after it",
+				func(ctx SpecContext) {
+					src := newSource("s0", 10)
+					writeDataOnly(10, 1, al(0))
+					src.Reset(rnode.Context{Now: 100})
+					writeIndexNoise(99, 200, al(0))
+					Expect(firesOn(ctx, src)).To(BeFalse())
+					channelState.ClearReads()
+					writeData(10, 99, 2, 300, al(1))
+					Expect(firesOn(ctx, src)).To(BeTrue())
+					Expect(emittedValue("s0")).To(Equal(float32(2)))
+				},
+			)
+		})
+
+		Describe("Stretches", func() {
+			st := telem.NewAlignment
+			expectFire := func(ctx SpecContext, src rnode.Node, value float32) {
+				GinkgoHelper()
+				Expect(firesOn(ctx, src)).To(BeTrue(), "%v must fire", value)
+				Expect(emittedValue("s0")).To(Equal(value))
+			}
+
+			It(
+				"Should fire on each sample of a stored session after a stream-only session",
+				func(ctx SpecContext) {
+					src := newSource("s0", 30)
+					writeData(30, 31, 1, 1000, st(telem.LeadingDomain, 0))
+					expectFire(ctx, src, 1)
+					for i := range uint32(3) {
+						channelState.ClearReads()
+						writeData(
+							30,
+							31,
+							float32(2+i),
+							telem.TimeStamp(2000+i),
+							st(5, i),
+						)
+						expectFire(ctx, src, float32(2+i))
+					}
+				},
+			)
+
+			It(
+				"Should fire on live data after a backfill with a higher stretch number",
+				func(ctx SpecContext) {
+					src := newSource("s0", 30)
+					writeData(30, 31, 1, 3000, st(3, 0))
+					expectFire(ctx, src, 1)
+					channelState.ClearReads()
+					writeData(30, 31, 2, 1000, st(7, 0))
+					expectFire(ctx, src, 2)
+					channelState.ClearReads()
+					writeData(30, 31, 3, 3001, st(3, 1))
+					expectFire(ctx, src, 3)
+				},
+			)
+
+			It(
+				"Should fire on each series of a buffer of two stretches on two passes",
+				func(ctx SpecContext) {
+					src := newSource("s0", 30)
+					writeData(30, 31, 7, 1000, st(7, 0))
+					writeData(30, 31, 3, 2000, st(3, 0))
+					expectFire(ctx, src, 7)
+					expectFire(ctx, src, 3)
+					Expect(firesOn(ctx, src)).To(BeFalse())
+				},
+			)
+
+			It(
+				"Should pair a stored session with its own stretch after a skipped session",
+				func(ctx SpecContext) {
+					src := newSource("s0", 10)
+					writeData(10, 99, 1, 100, st(3, 0))
+					expectFire(ctx, src, 1)
+					channelState.ClearReads()
+					writeData(12, 99, 9, 200, st(4, 0))
+					writeData(10, 99, 2, 300, st(telem.LeadingDomain, 0))
+					expectFire(ctx, src, 2)
+					for i := range uint32(2) {
+						writeData(
+							10,
+							99,
+							float32(3+i),
+							telem.TimeStamp(400+i),
+							st(5, i),
+						)
+						expectFire(ctx, src, float32(3+i))
+						Expect(emittedTS("s0")).To(Equal(telem.TimeStamp(400 + i)))
+					}
+				},
+			)
+
+			It(
+				"Should fire on a later series of a lower stretch after a Reset",
+				func(ctx SpecContext) {
+					src := newSource("s0", 30)
+					writeData(30, 31, 3, 900, st(3, 0))
+					writeData(30, 31, 7, 1000, st(7, 0))
+					src.Reset(rnode.Context{Now: 1500})
+					Expect(firesOn(ctx, src)).To(BeFalse(),
+						"no series buffered before the Reset may fire")
+					channelState.ClearReads()
+					writeData(30, 31, 1, 1400, st(3, 1))
+					Expect(firesOn(ctx, src)).To(BeFalse(),
+						"a sample stamped before the entry must not fire")
+					channelState.ClearReads()
+					writeData(30, 31, 3, 2000, st(3, 2))
+					expectFire(ctx, src, 3)
+				},
+			)
+
+			It(
+				"Should fire on no series buffered before a Reset, even one stamped "+
+					"after the entry",
+				func(ctx SpecContext) {
+					src := newSource("s0", 30)
+					writeData(30, 31, 7, 2000, st(7, 0))
+					writeData(30, 31, 3, 2100, st(3, 0))
+					src.Reset(rnode.Context{Now: 1500})
+					Expect(firesOn(ctx, src)).To(BeFalse())
+					channelState.ClearReads()
+					writeData(30, 31, 5, 2200, st(3, 1))
+					expectFire(ctx, src, 5)
+				},
+			)
+
+			It(
+				"Should fire on each series of two stretches once",
+				func(ctx SpecContext) {
+					src := newSource("s0", 30)
+					writeData(30, 31, 7, 1000, st(7, 0))
+					expectFire(ctx, src, 7)
+					Expect(firesOn(ctx, src)).To(BeFalse())
+					channelState.ClearReads()
+					writeData(30, 31, 3, 2000, st(3, 0))
+					expectFire(ctx, src, 3)
+					Expect(firesOn(ctx, src)).To(BeFalse())
+					channelState.ClearReads()
+					Expect(firesOn(ctx, src)).To(BeFalse())
 				},
 			)
 		})
@@ -2522,6 +2687,30 @@ var _ = Describe("Source Rebind", func() {
 			Expect(changed).To(BeTrue())
 			out := *progState.Node("source").Output(0)
 			Expect(out.ValueAt[float32](-1)).To(Equal(float32(7.7)))
+		},
+	)
+
+	It(
+		"Should fire on the new key below the old key's mark after a rebind",
+		func(ctx SpecContext) {
+			fires := func() bool {
+				changed := false
+				source.Next(rnode.Context{
+					Context:       ctx,
+					ReserveStamps: testutil.ReserveStamps(0),
+					MarkChanged:   func(int) { changed = true },
+				})
+				return changed
+			}
+			ingest(10, 5, 1.5)
+			Expect(fires()).To(BeTrue())
+			*progState.Node("bind").Output(0) = telem.NewSeriesV[uint32](20)
+			channelState.ClearReads()
+			ingest(20, 0, 9.9)
+			Expect(fires()).To(BeFalse(), "a rebind is not a value")
+			channelState.ClearReads()
+			ingest(20, 1, 7.7)
+			Expect(fires()).To(BeTrue())
 		},
 	)
 

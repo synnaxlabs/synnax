@@ -41,6 +41,41 @@ func labelLink(k string) gorp.Link {
 	return gorp.Link{Target: gorp.NewTarget("label", k), Kind: gorp.Use}
 }
 
+// refReader reads and writes labels through two references with their own tags.
+type refReader struct {
+	Key    string
+	Reads  []string
+	Writes []string
+}
+
+func (r refReader) GorpKey() string { return r.Key }
+
+const (
+	readTag  uint8 = 1
+	writeTag uint8 = 2
+)
+
+func newReaderRefs() []gorp.Reference[string, refReader] {
+	ref := func(
+		name string,
+		tag uint8,
+		targets func(*refReader) []string,
+	) gorp.Reference[string, refReader] {
+		return gorp.NewKeyReference(gorp.KeyReferenceConfig[string, refReader, string]{
+			Name:     name,
+			Table:    "label",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Tag:      tag,
+			Targets:  targets,
+		})
+	}
+	return []gorp.Reference[string, refReader]{
+		ref("reads", readTag, func(r *refReader) []string { return r.Reads }),
+		ref("writes", writeTag, func(r *refReader) []string { return r.Writes }),
+	}
+}
+
 var errUndecodable = errors.New("undecodable")
 
 // deviceRefusingCodec fails to decode a refDevice, as a store does with a record that a
@@ -54,11 +89,15 @@ func (c deviceRefusingCodec) Decode(data []byte, value any) error {
 	return c.Codec.Decode(data, value)
 }
 
+var (
+	record  = gorp.NewTarget("record", int32(1))
+	created = []gorp.Link{rackLink(1), labelLink("l1"), labelLink("l2")}
+)
+
 var _ = Describe("Changes", func() {
 	var (
 		db      *gorp.DB
 		records *gorp.Table[int32, entry]
-		record  = gorp.NewTarget("record", int32(1))
 		// encodeB returns the encoded entry 1 with data "b".
 		encodeB = func() []byte {
 			GinkgoHelper()
@@ -209,8 +248,7 @@ var _ = Describe("Changes", func() {
 		var (
 			labels  *gorp.Table[string, refLabel]
 			devices *gorp.Table[string, refDevice]
-			device  = refDevice{Key: "d", Rack: 1, Labels: []string{"l1", "l2"}}
-			created = []gorp.Link{rackLink(1), labelLink("l1"), labelLink("l2")}
+			device  refDevice
 			unlink  = func(ctx SpecContext, tx gorp.Tx) error {
 				return devices.NewDelete().
 					Where(gorp.MatchKeys[string, refDevice]("d")).
@@ -219,6 +257,7 @@ var _ = Describe("Changes", func() {
 		)
 
 		BeforeEach(func(ctx SpecContext) {
+			device = refDevice{Key: "d", Rack: 1, Labels: []string{"l1", "l2"}}
 			racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, refRack]{
 				DB:   db,
 				Name: "rack",
@@ -443,6 +482,34 @@ var _ = Describe("Changes", func() {
 			))
 		})
 
+		It(
+			"Should record a change of a link's tag alone as a removed and an added link",
+			func(ctx SpecContext) {
+				readers := MustOpen(
+					gorp.OpenTable(ctx, gorp.TableConfig[string, refReader]{
+						DB:         db,
+						Name:       "reader",
+						References: newReaderRefs(),
+					}),
+				)
+				Expect(readers.NewCreate().
+					Entry(&refReader{Key: "r", Reads: []string{"l1"}}).
+					Exec(ctx, db)).To(Succeed())
+				tx := DeferClose(db.OpenTx())
+				Expect(readers.NewCreate().
+					Entry(&refReader{Key: "r", Writes: []string{"l1"}}).
+					Exec(ctx, tx)).To(Succeed())
+				read, write := labelLink("l1"), labelLink("l1")
+				read.Tag, write.Tag = readTag, writeTag
+				Expect(gorp.ChangesOf(tx)).To(HaveExactElements(SatisfyAll(
+					HaveField("Kind", gorp.ChangeUpdate),
+					HaveField("Added", []gorp.Link{write}),
+					HaveField("Removed", []gorp.Link{read}),
+					HaveField("Links", []gorp.Link{write}),
+				)))
+			},
+		)
+
 		It("Should mark a cascaded delete as derived", func(ctx SpecContext) {
 			Expect(devices.NewCreate().Entries(&[]refDevice{
 				{Key: "a", Rack: 1},
@@ -569,6 +636,63 @@ var _ = Describe("Changes", func() {
 				HaveField("Added", []gorp.Link{rackLink(2), labelLink("l3")}),
 				HaveField("Removed", []gorp.Link{rackLink(1), labelLink("l1")}),
 			)))
+		},
+		Entry("when the index has loaded", true),
+		Entry("when the index has not loaded", false),
+	)
+
+	DescribeTable(
+		"Should read the links of a deleted record from the index or the record "+
+			"that the delete read",
+		func(ctx SpecContext, loaded bool) {
+			kvs := DeferClose(memkv.New())
+			pre := gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec))
+			Expect(gorp.NewCreate[uint32, refRack]().
+				Entry(&refRack{Key: 1}).
+				Exec(ctx, pre)).To(Succeed())
+			Expect(gorp.NewCreate[string, refLabel]().
+				Entries(&[]refLabel{{Key: "l1"}, {Key: "l2"}}).
+				Exec(ctx, pre)).To(Succeed())
+			Expect(gorp.NewCreate[string, refDevice]().
+				Entry(&refDevice{Key: "d", Rack: 1, Labels: []string{"l1", "l2"}}).
+				Exec(ctx, pre)).To(Succeed())
+			store := kvs
+			if !loaded {
+				store = &failOnceDB{DB: kvs, err: errors.New("populate failed")}
+			}
+			linked := gorp.Wrap(store, gorp.WithCodec(msgpack.Codec))
+			StartRun(linked.Run)
+			refs := newDeviceRefs()
+			devices := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, refDevice]{
+				DB:         linked,
+				Name:       "device",
+				References: []gorp.Reference[string, refDevice]{refs.rack, refs.labels},
+			}))
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, refRack]{
+				DB:   linked,
+				Name: "rack",
+			}))
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, refLabel]{
+				DB:   linked,
+				Name: "label",
+			}))
+			if loaded {
+				Expect(refs.rack.Get(ctx, nil, 1)).To(ConsistOf("d"))
+			} else {
+				Expect(refs.rack.Get(ctx, nil, 1)).Error().
+					To(MatchError(gorp.ErrIndexInvalid))
+			}
+			tx := DeferClose(linked.OpenTx())
+			Expect(devices.NewDelete().
+				Where(gorp.MatchKeys[string, refDevice]("d")).
+				Exec(ctx, tx)).To(Succeed())
+			links := []gorp.Link{rackLink(1), labelLink("l1"), labelLink("l2")}
+			Expect(gorp.ChangesOf(tx)).To(HaveExactElements(gorp.Change{
+				Record:  gorp.NewTarget("device", "d"),
+				Kind:    gorp.ChangeDelete,
+				Removed: links,
+				Links:   links,
+			}))
 		},
 		Entry("when the index has loaded", true),
 		Entry("when the index has not loaded", false),

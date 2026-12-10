@@ -21,11 +21,12 @@ var versionOwnedGo = set.New(
 
 // versionOwned reports whether a domain expression belongs to the version files: the
 // live file must match chain resolution on it exactly. The resource type is version
-// owned because stored ontology keys hold it. Everything else (outputs, language
+// owned because stored ontology keys hold it, and a removed enum member because stored
+// data may hold it. Everything else (outputs, language
 // bindings, validation, indexing) is live-owned and authored directly in the live file.
 func versionOwned(domain, exprName string) bool {
 	switch domain {
-	case "key", "doc", "resource":
+	case "key", "doc", "resource", "removed":
 		return true
 	case "go":
 		return versionOwnedGo.Contains(exprName)

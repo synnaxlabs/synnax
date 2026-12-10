@@ -13,7 +13,7 @@ import { Command } from "@/platform/command";
 import { Import } from "@/platform/import";
 
 const ImportCommand = Command.create({
-  key: "import",
+  key: "component_import",
   name: "Import components",
   icon: <Icon.Import />,
   useOnSelect: Import.use,

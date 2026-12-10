@@ -23,7 +23,12 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type Middleware, trustCA } from "@synnaxlabs/freighter";
+import {
+  type Middleware,
+  NoTLS,
+  trustCA,
+  UntrustedCertificate,
+} from "@synnaxlabs/freighter";
 import { TimeSpan, url } from "@synnaxlabs/x";
 import {
   afterAll,
@@ -34,12 +39,14 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 import { WebSocketServer } from "ws";
-import { z } from "zod";
+import * as z from "zod";
 
-import type { connection } from "@/connection";
+import { auth } from "@/auth";
+import { connection } from "@/connection";
 import {
   APIKeyUnavailableError,
   DisconnectedError,
@@ -70,10 +77,10 @@ const FAST_RETRY = {
 
 describe("constructor", () => {
   beforeEach(() => {
-    vi.stubEnv("SYNNAX_HOST", "core.env");
-    vi.stubEnv("SYNNAX_PORT", "9091");
-    vi.stubEnv("SYNNAX_API_KEY", "syk_env");
-    vi.stubEnv("SYNNAX_SECURE", "true");
+    vi.stubEnv("SYNNAX_CLIENT_HOST", "core.env");
+    vi.stubEnv("SYNNAX_CLIENT_PORT", "9091");
+    vi.stubEnv("SYNNAX_CLIENT_API_KEY", "syk_env");
+    vi.stubEnv("SYNNAX_CLIENT_INSECURE", "true");
   });
 
   afterEach(() => {
@@ -85,7 +92,7 @@ describe("constructor", () => {
     expect(client.params).toMatchObject({
       host: "core.env",
       port: 9091,
-      secure: true,
+      insecure: true,
     });
     await client.close();
   });
@@ -95,12 +102,13 @@ describe("constructor", () => {
     expect(client.params).toMatchObject({
       host: "rig",
       port: 1,
-      secure: true,
+      insecure: true,
     });
     await client.close();
   });
 
   it("should throw when no argument, variable, or Synnax Desktop gives a host", () => {
+    vi.stubEnv("SYNNAX_CLIENT_HOST", "");
     vi.stubEnv("SYNNAX_HOST", "");
     const home = mkdtempSync(join(tmpdir(), "synnax-home-"));
     vi.stubEnv("HOME", home);
@@ -109,7 +117,7 @@ describe("constructor", () => {
     vi.stubEnv("XDG_CONFIG_HOME", join(home, ".config"));
     try {
       expect(() => new Synnax()).toThrow(ValidationError);
-      expect(() => new Synnax()).toThrow(/^give a host, or set SYNNAX_HOST$/);
+      expect(() => new Synnax()).toThrow(/^give a host, or set SYNNAX_CLIENT_HOST$/);
     } finally {
       rmSync(home, { recursive: true });
     }
@@ -121,7 +129,9 @@ describe.skipIf(process.platform === "win32")("constructor with Synnax Desktop",
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "synnax-home-"));
+    vi.stubEnv("SYNNAX_CLIENT_HOST", "");
     vi.stubEnv("SYNNAX_HOST", "");
+    vi.stubEnv("SYNNAX_CLIENT_API_KEY", "");
     vi.stubEnv("SYNNAX_API_KEY", "");
     vi.stubEnv("HOME", home);
     vi.stubEnv("XDG_CONFIG_HOME", join(home, ".config"));
@@ -145,7 +155,7 @@ describe.skipIf(process.platform === "win32")("constructor with Synnax Desktop",
     }
     writeFileSync(
       join(home, ".synnax", "desktop.json"),
-      JSON.stringify({ host, port, secure: false, api_key_helper: helper }),
+      JSON.stringify({ host, port, insecure: true, api_key_helper: helper }),
     );
   };
 
@@ -242,7 +252,10 @@ const PEM = "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n";
 
 describe("constructor with caCert", () => {
   beforeEach(() => {
+    vi.stubEnv("SYNNAX_CLIENT_INSECURE", "");
     vi.stubEnv("SYNNAX_SECURE", "");
+    vi.stubEnv("SYNNAX_CLIENT_CA_CERT", "");
+    vi.stubEnv("SYNNAX_CA_CERT", "");
   });
 
   afterEach(() => {
@@ -250,25 +263,34 @@ describe("constructor with caCert", () => {
     vi.unstubAllGlobals();
   });
 
-  it("should reject a CA certificate with secure false", () => {
+  it("should reject a CA certificate with insecure true", () => {
     expect(
-      () => new Synnax({ host: "localhost", port: 9090, secure: false, caCert: PEM }),
-    ).toThrow("caCert requires secure; leave secure out or set it to true");
+      () => new Synnax({ host: "localhost", port: 9090, insecure: true, caCert: PEM }),
+    ).toThrow("caCert requires TLS; leave insecure out or set it to false");
   });
 
-  it("should use TLS when nothing gives secure", async () => {
+  it("should reject a CA certificate with insecure true beside SYNNAX_CA_CERT", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubEnv("SYNNAX_CA_CERT", "ca.crt");
+    expect(
+      () => new Synnax({ host: "localhost", port: 9090, insecure: true, caCert: PEM }),
+    ).toThrow("caCert requires TLS; leave insecure out or set it to false");
+    vi.restoreAllMocks();
+  });
+
+  it("should use TLS when nothing gives insecure", async () => {
     const client = new Synnax({ host: "localhost", port: 9090 });
-    expect(client.params.secure).toBe(true);
+    expect(client.params.insecure).toBe(false);
     await client.close();
   });
 
-  it("should not use TLS with secure false", async () => {
-    const client = new Synnax({ host: "localhost", port: 9090, secure: false });
-    expect(client.params.secure).toBe(false);
+  it("should not use TLS with insecure true", async () => {
+    const client = new Synnax({ host: "localhost", port: 9090, insecure: true });
+    expect(client.params.insecure).toBe(true);
     await client.close();
   });
 
-  it("should name a Core that does not use TLS when secure is left out", async () => {
+  it("should name a Core that does not use TLS when insecure is left out", async () => {
     const server = createHTTPServer((_, res) => res.end());
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
@@ -282,16 +304,23 @@ describe("constructor with caCert", () => {
       onRetry: () => {},
       onInternalError: () => {},
     });
-    await expect(client.channels.retrieve(["ch"])).rejects.toThrow(
+    const err = await client.channels.retrieve(["ch"]).catch((e: unknown) => e);
+    expect(NoTLS.matches(err)).toBe(true);
+    expect(err).toHaveProperty(
+      "message",
       `The Core at 127.0.0.1:${port} does not use TLS. If it runs with --insecure, ` +
-        "set secure: false or SYNNAX_SECURE=false.",
+        "set insecure: true or SYNNAX_CLIENT_INSECURE=true.",
+    );
+    expect(err).toHaveProperty(
+      "cause.message",
+      `https://127.0.0.1:${port}/api/v1/auth/session/create does not use TLS`,
     );
     await client.close();
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
   });
 
-  it("should name an insecure Core when secure is left out", async () => {
+  it("should name an insecure Core when insecure is left out", async () => {
     const { host, port } = testCoreAddress();
     const client = new Synnax({
       host,
@@ -303,7 +332,7 @@ describe("constructor with caCert", () => {
     });
     await expect(client.channels.retrieve(["ch"])).rejects.toThrow(
       `The Core at ${host}:${port} does not use TLS. If it runs with --insecure, ` +
-        "set secure: false or SYNNAX_SECURE=false.",
+        "set insecure: true or SYNNAX_CLIENT_INSECURE=true.",
     );
     await client.close();
   });
@@ -316,8 +345,8 @@ describe("constructor with caCert", () => {
     );
   });
 
-  it("should not fill SYNNAX_API_KEY in next to an OpenID Connect code", async () => {
-    vi.stubEnv("SYNNAX_API_KEY", "syk_env");
+  it("should not fill SYNNAX_CLIENT_API_KEY in next to an OpenID Connect code", async () => {
+    vi.stubEnv("SYNNAX_CLIENT_API_KEY", "syk_env");
     const logins: string[] = [];
     const server = createHTTPServer((req, res) => {
       let body = "";
@@ -334,7 +363,7 @@ describe("constructor with caCert", () => {
     const client = new Synnax({
       host: "127.0.0.1",
       port: address.port,
-      secure: false,
+      insecure: true,
       oidc: CODE,
       retry: FAST_RETRY,
       onRetry: () => {},
@@ -351,60 +380,69 @@ describe("constructor with caCert", () => {
     });
   });
 
-  it("should use TLS for a CA certificate with SYNNAX_SECURE false", async () => {
-    vi.stubEnv("SYNNAX_SECURE", "false");
+  it("should use TLS for a CA certificate with SYNNAX_CLIENT_INSECURE true", async () => {
+    vi.stubEnv("SYNNAX_CLIENT_INSECURE", "true");
     const client = new Synnax({ host: "localhost", port: 9090, caCert: PEM });
-    expect(client.params.secure).toBe(true);
+    expect(client.params.insecure).toBe(false);
     await client.close();
   });
 
   it("should reject a CA certificate that is not PEM text", () => {
     expect(
       () =>
-        new Synnax({ host: "localhost", port: 9090, secure: true, caCert: "ca.crt" }),
+        new Synnax({
+          host: "localhost",
+          port: 9090,
+          insecure: false,
+          caCert: "ca.crt",
+        }),
     ).toThrow("The CA certificate must be PEM text");
   });
 
   it("should throw for a CA certificate in a browser", () => {
     vi.stubGlobal("process", undefined);
     expect(
-      () => new Synnax({ host: "localhost", port: 9090, secure: true, caCert: PEM }),
+      () => new Synnax({ host: "localhost", port: 9090, insecure: false, caCert: PEM }),
     ).toThrow("browser");
   });
 
   it("should tell a Deno user to leave out caCert", () => {
     vi.stubGlobal("Deno", {});
     expect(
-      () => new Synnax({ host: "localhost", port: 9090, secure: true, caCert: PEM }),
+      () => new Synnax({ host: "localhost", port: 9090, insecure: false, caCert: PEM }),
     ).toThrow("Deno cannot use caCert. Leave it out and start Deno with --cert");
   });
 
-  it("should use TLS with no CA for SYNNAX_CA_CERT in Deno", async () => {
-    vi.stubEnv("SYNNAX_CA_CERT", join(tmpdir(), "synnax-missing-ca.pem"));
+  it("should use TLS with no CA for SYNNAX_CLIENT_CA_CERT in Deno", async () => {
+    vi.stubEnv("SYNNAX_CLIENT_CA_CERT", join(tmpdir(), "synnax-missing-ca.pem"));
     vi.stubGlobal("Deno", {});
     const client = new Synnax({ host: "localhost", port: 9090 });
-    expect(client.params.secure).toBe(true);
+    expect(client.params.insecure).toBe(false);
     expect(client.params.caCert).toBeUndefined();
     await client.close();
   });
 
-  it("should reject SYNNAX_CA_CERT with SYNNAX_SECURE false in Deno", () => {
-    vi.stubEnv("SYNNAX_SECURE", "false");
-    vi.stubEnv("SYNNAX_CA_CERT", join(tmpdir(), "synnax-missing-ca.pem"));
+  it("should reject SYNNAX_CLIENT_CA_CERT with SYNNAX_CLIENT_INSECURE true in Deno", () => {
+    vi.stubEnv("SYNNAX_CLIENT_INSECURE", "true");
+    vi.stubEnv("SYNNAX_CLIENT_CA_CERT", join(tmpdir(), "synnax-missing-ca.pem"));
     vi.stubGlobal("Deno", {});
     expect(() => new Synnax({ host: "localhost", port: 9090 })).toThrow(
-      "SYNNAX_CA_CERT requires SYNNAX_SECURE",
+      "SYNNAX_CLIENT_CA_CERT requires TLS",
     );
   });
 });
 
 describe("caCert", () => {
   beforeEach(() => {
+    vi.stubEnv("SYNNAX_CLIENT_INSECURE", "");
     vi.stubEnv("SYNNAX_SECURE", "");
+    vi.stubEnv("SYNNAX_CLIENT_CA_CERT", "");
+    vi.stubEnv("SYNNAX_CA_CERT", "");
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
   });
 
   let dir: string;
@@ -445,34 +483,203 @@ describe("caCert", () => {
   });
 
   it.each([
-    ["no secure", {}],
-    ["secure true", { secure: true }],
-  ])("should connect with TLS and the CA certificate with %s", async (_, secure) => {
+    ["no insecure", {}],
+    ["insecure false", { insecure: false }],
+  ])("should connect with TLS and the CA certificate with %s", async (_, tls) => {
     requests.length = 0;
     const client = new Synnax({
       host: "127.0.0.1",
       port,
-      ...secure,
+      ...tls,
       caCert,
       ...TEST_CREDENTIALS,
       retry: FAST_RETRY,
       onRetry: () => {},
       onInternalError: () => {},
     });
-    expect(client.params.secure).toBe(true);
+    expect(client.params.insecure).toBe(false);
     await expect(client.connect()).rejects.toThrow("HTTP 500");
     expect(requests).toContain("/api/v1/auth/session/create");
+    await client.close();
+  });
+
+  it("should name the Core and caCert when the certificate is not trusted", async () => {
+    const client = new Synnax({
+      host: "127.0.0.1",
+      port,
+      ...TEST_CREDENTIALS,
+      retry: FAST_RETRY,
+      onRetry: () => {},
+      onInternalError: () => {},
+    });
+    const err = await client.connect().catch((e: unknown) => e);
+    expect(UntrustedCertificate.matches(err)).toBe(true);
+    expect(err).toHaveProperty(
+      "message",
+      `The certificate of the Core at 127.0.0.1:${port} is not trusted. Set caCert ` +
+        "or SYNNAX_CLIENT_CA_CERT to the CA certificate that signed it.",
+    );
+    expect(err).toHaveProperty("cause.message", expect.stringMatching(/not trusted$/));
+    await client.close();
+  });
+
+  it("should name the Deno CA settings when the certificate is not trusted", async () => {
+    vi.stubGlobal("Deno", {});
+    const client = new Synnax({
+      host: "127.0.0.1",
+      port,
+      ...TEST_CREDENTIALS,
+      retry: FAST_RETRY,
+      onRetry: () => {},
+      onInternalError: () => {},
+    });
+    const err = await client.connect().catch((e: unknown) => e);
+    expect(UntrustedCertificate.matches(err)).toBe(true);
+    expect(err).toHaveProperty(
+      "message",
+      `The certificate of the Core at 127.0.0.1:${port} is not trusted. Start Deno ` +
+        "with --cert, or set DENO_CERT, to the CA certificate that signed it.",
+    );
     await client.close();
   });
 
   it("should open a transport stream through the CA certificate", async () => {
     const transport = new Transport({
       url: new url.URL({ host: "127.0.0.1", port }),
-      secure: true,
+      insecure: false,
       connector: trustCA(caCert),
     });
     const stream = await transport.stream.stream("/stream", z.unknown(), z.unknown());
     stream.closeSend();
+  });
+});
+
+describe("tlsProxy", () => {
+  let proxy: ReturnType<typeof createHTTPServer>;
+  let base: string;
+  const requests: string[] = [];
+
+  beforeAll(async () => {
+    proxy = createHTTPServer((req, res) => {
+      requests.push(req.url ?? "");
+      res.statusCode = 500;
+      res.end();
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+    base = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}/secret`;
+  });
+
+  beforeEach(() => {
+    requests.length = 0;
+  });
+
+  afterAll(async () => {
+    proxy.closeAllConnections();
+    await new Promise((resolve) => proxy.close(resolve));
+  });
+
+  it("should send the requests of a client through the proxy", async () => {
+    const client = new Synnax({
+      host: "core.lan",
+      port: 9090,
+      tlsProxy: base,
+      ...TEST_CREDENTIALS,
+      retry: FAST_RETRY,
+      onRetry: () => {},
+      onInternalError: () => {},
+    });
+    await expect(client.connect()).rejects.toThrow("HTTP 500");
+    expect(requests).toContain("/secret/core.lan/9090/api/v1/auth/session/create");
+    await client.close();
+  });
+
+  it("should check a connection through the proxy", async () => {
+    await connection.check({ host: "core.lan", port: 9090, tlsProxy: base });
+    expect(requests).toEqual(["/secret/core.lan/9090/api/v1/connectivity/check"]);
+  });
+
+  it("should send a tokenless request through the proxy", async () => {
+    const client = auth.createTokenlessClient({
+      host: "core.lan",
+      port: 9090,
+      tlsProxy: base,
+    });
+    await expect(auth.retrieveMethods(client)).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatch(/^\/secret\/core\.lan\/9090\/api\/v1\//);
+  });
+
+  it("should reject a proxy with insecure true", () => {
+    expect(
+      () =>
+        new Synnax({ host: "core.lan", port: 9090, insecure: true, tlsProxy: base }),
+    ).toThrow("tlsProxy requires TLS; leave insecure out or set it to false");
+  });
+
+  it("should not read the TLS variables with a proxy", async () => {
+    vi.stubEnv("SYNNAX_CLIENT_CA_CERT", "/missing/ca.pem");
+    vi.stubEnv("SYNNAX_CLIENT_INSECURE", "true");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const client = new Synnax({
+      host: "core.lan",
+      port: 9090,
+      tlsProxy: base,
+      ...TEST_CREDENTIALS,
+      retry: FAST_RETRY,
+      onRetry: () => {},
+      onInternalError: () => {},
+    });
+    await expect(client.connect()).rejects.toThrow("HTTP 500");
+    expect(requests).toContain("/secret/core.lan/9090/api/v1/auth/session/create");
+    await client.close();
+  });
+
+  it("should fail a check through a proxy with insecure true", async () => {
+    const status = await connection.check({
+      host: "core.lan",
+      port: 9090,
+      insecure: true,
+      tlsProxy: base,
+    });
+    expect(status.variant).toEqual("error");
+    expect(requests).toEqual([]);
+  });
+
+  it("should reject a tokenless client through a proxy with insecure true", () => {
+    expect(() =>
+      auth.createTokenlessClient({
+        host: "core.lan",
+        port: 9090,
+        insecure: true,
+        tlsProxy: base,
+      }),
+    ).toThrow("tlsProxy requires TLS; leave insecure out or set it to false");
+  });
+
+  it("should reject a proxy with a CA certificate", () => {
+    expect(
+      () => new Synnax({ host: "core.lan", port: 9090, caCert: PEM, tlsProxy: base }),
+    ).toThrow("leave caCert out with tlsProxy");
+  });
+
+  it("should reject a proxy that is not an http or https URL", () => {
+    expect(
+      () => new Synnax({ host: "core.lan", port: 9090, tlsProxy: "127.0.0.1:5000" }),
+    ).toThrow(/tlsProxy/);
+  });
+});
+
+describe("params", () => {
+  it("should keep the deprecated secure as the inverse of insecure", () => {
+    // A plain type for the deprecated field keeps lint from flagging each read.
+    const secureOf = ({ params }: { params: { secure: boolean } }): boolean =>
+      params.secure;
+    const plain = createTestClient({ insecure: true });
+    const tls = createTestClient({ insecure: false });
+    expect(secureOf(plain)).toBe(false);
+    expect(secureOf(tls)).toBe(true);
   });
 });
 
@@ -635,7 +842,7 @@ describe("logout", () => {
     ["an OpenID Connect code", { oidc: { ...CODE, code: "secret" } }],
   ])("should keep no copy of %s on the client", async (_, given) => {
     const client = new Synnax({ host: "localhost", port: 9090, ...given });
-    await client.auth.logout();
+    await client.auth.logOut();
     const text = JSON.stringify(client.params, (_, v: unknown) =>
       typeof v === "bigint" ? v.toString() : v,
     );
@@ -654,7 +861,7 @@ describe("close", () => {
   it("should not wait past the deadline for a logout the Core never answers", async () => {
     const client = createTestClient();
     await client.connect();
-    vi.spyOn(client.auth, "logout").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(client.auth, "logOut").mockReturnValue(new Promise(() => {}));
     const start = performance.now();
     await client.close();
     expect(performance.now() - start).toBeLessThan(5000);

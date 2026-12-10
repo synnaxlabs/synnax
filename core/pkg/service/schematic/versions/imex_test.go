@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	"github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -148,6 +149,22 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		pipe, ok := sch.Edges[0].Config.Variant.(versions.PipeEdgeConfig)
 		Expect(ok).To(BeTrue())
 		Expect(pipe.StrokeColor).To(HaveValue(Equal(fixed(5))))
+	})
+
+	It("Should move the lock of a group box in a v0.62 export onto its node", func(
+		ctx SpecContext,
+	) {
+		sch := decode(ctx, "../testdata/released/v0.62.0/locked_groups.json")
+		Expect(sch.Nodes).To(HaveLen(5))
+		locked := set.New[string]()
+		for _, n := range sch.Nodes {
+			if n.Locked {
+				locked.Add(n.Key)
+			}
+		}
+		Expect(locked).To(Equal(set.New("locked")))
+		Expect(nodeConfig(sch, "locked").Variant).
+			To(Equal(versions.GroupBoxNodeConfig{}))
 	})
 
 	It("Should lift a v7 envelope, dropping measured", func(ctx SpecContext) {

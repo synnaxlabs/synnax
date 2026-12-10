@@ -56,21 +56,19 @@ type (
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
-	deleteRequestTranslator    struct{}
-	dispatchRequestTranslator  struct{}
+	createRequestTranslator   struct{}
+	createResponseTranslator  struct{}
+	retrieveRequestTranslator struct{}
+	deleteRequestTranslator   struct{}
+	dispatchRequestTranslator struct{}
 )
 
 var (
-	_ grpc.Translator[device.CreateRequest, *CreateRequest]          = createRequestTranslator{}
-	_ grpc.Translator[device.CreateResponse, *CreateResponse]        = createResponseTranslator{}
-	_ grpc.Translator[device.RetrieveRequest, *RetrieveRequest]      = retrieveRequestTranslator{}
-	_ grpc.Translator[device.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
-	_ grpc.Translator[device.DeleteRequest, *DeleteRequest]          = deleteRequestTranslator{}
-	_ grpc.Translator[device.DispatchRequest, *DispatchRequest]      = dispatchRequestTranslator{}
+	_ grpc.Translator[device.CreateRequest, *CreateRequest]     = createRequestTranslator{}
+	_ grpc.Translator[device.CreateResponse, *CreateResponse]   = createResponseTranslator{}
+	_ grpc.Translator[device.RetrieveRequest, *RetrieveRequest] = retrieveRequestTranslator{}
+	_ grpc.Translator[device.DeleteRequest, *DeleteRequest]     = deleteRequestTranslator{}
+	_ grpc.Translator[device.DispatchRequest, *DispatchRequest] = dispatchRequestTranslator{}
 )
 
 func (createRequestTranslator) Forward(
@@ -140,20 +138,6 @@ func (retrieveRequestTranslator) Backward(
 	return pb.RetrieveRequestFromPB(r.Request)
 }
 
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	res device.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(res)
-}
-
-func (retrieveResponseTranslator) Backward(
-	_ context.Context,
-	res *pb.RetrieveResponse,
-) (device.RetrieveResponse, error) {
-	return pb.RetrieveResponseFromPB(res)
-}
-
 func (deleteRequestTranslator) Forward(
 	_ context.Context,
 	req device.DeleteRequest,
@@ -177,10 +161,12 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	}
 	t.DeviceCreate = create
 	retrieve := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &DeviceRetrieveService_ServiceDesc,
-		Errors:             errs,
+		RequestTranslator: retrieveRequestTranslator{},
+		ResponseTranslator: grpc.ForwardFunc[device.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &DeviceRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	t.DeviceRetrieve = retrieve
 	del := &deleteServer{

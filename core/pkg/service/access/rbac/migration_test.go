@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/builtin"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	policyversions "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions"
 	policyv1 "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy/versions/v1"
@@ -182,5 +183,145 @@ var _ = Describe("Migration chain", func() {
 		Expect(svc.NewEnforcer(db).Enforce(ctx, req)).To(Succeed())
 		req.Subject = rck.ResourceID()
 		Expect(svc.NewEnforcer(db).Enforce(ctx, req)).To(Succeed())
+	})
+})
+
+var _ = Describe("Built-in role keys", func() {
+	It("Should move each built-in role of a v0.62.0 store to its key", func(
+		ctx SpecContext,
+	) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		names := []string{"Owner", "Engineer", "Operator", "Host", "Viewer"}
+		stored := map[string]role.Role{}
+		storedPolicies := make([]policy.Policy, 0, len(names))
+		for _, name := range names {
+			r := role.Role{Key: uuid.New(), Name: name, Internal: true}
+			stored[name] = r
+			storedPolicies = append(storedPolicies, policy.Policy{
+				Key:      uuid.New(),
+				Name:     name,
+				Role:     r.Key,
+				Objects:  []resource.ID{{Type: resource.TypeChannel}},
+				Actions:  []access.Action{access.ActionRetrieve},
+				Internal: true,
+			})
+		}
+		custom := role.Role{Key: uuid.New(), Name: "Owner"}
+		customPolicy := policy.Policy{
+			Key:     uuid.New(),
+			Name:    "custom",
+			Role:    custom.Key,
+			Objects: []resource.ID{{Type: resource.TypeLabel}},
+			Actions: []access.Action{access.ActionRetrieve},
+		}
+		added := policy.Policy{
+			Key:  uuid.New(),
+			Name: "added",
+			Role: stored["Engineer"].Key,
+			Objects: []resource.ID{
+				role.ResourceID(stored["Owner"].Key),
+				role.ResourceID(custom.Key),
+			},
+			Actions: []access.Action{access.ActionRetrieve},
+		}
+		Expect(gorp.WrapWriter[role.Key, role.Role](db).
+			Set(ctx, append(lo.Values(stored), custom)...)).To(Succeed())
+		Expect(gorp.WrapWriter[policy.Key, policy.Policy](db).
+			Set(ctx, append(storedPolicies, customPolicy, added)...)).To(Succeed())
+		owner := user.User{Key: uuid.New(), Name: "owner", Role: stored["Owner"].Key}
+		other := user.User{Key: uuid.New(), Name: "other", Role: custom.Key}
+		Expect(gorp.WrapWriter[user.Key, user.User](db).Set(ctx, owner, other)).
+			To(Succeed())
+		rck := rack.Rack{Key: rack.NewKey(1, 10), Name: "r", Role: stored["Host"].Key}
+		Expect(gorp.WrapWriter[rack.Key, rack.Rack](db).Set(ctx, rck)).To(Succeed())
+		markApplied(ctx, db, types.Name[role.Role](), roleversions.Migrations)
+		markApplied(ctx, db, types.Name[policy.Policy](), policyversions.Migrations)
+		markApplied(ctx, db, types.Name[user.User](), userversions.Migrations)
+		markApplied(
+			ctx,
+			db,
+			types.Name[rack.Rack](),
+			rackversions.NewMigrations(rackversions.MigrationsConfig{}),
+		)
+		markApplied(ctx, db, "RBAC", []gorp.Migration{
+			migrate.New("v0.permission_assignment", nil),
+			migrate.New("v1.user_role", nil),
+		})
+
+		roles := MustOpen(rbac.OpenRoles(ctx, rbac.RolesConfig{DB: db}))
+		users := MustOpen(user.OpenService(ctx, user.ServiceConfig{DB: db}))
+		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+			DB:         db,
+			HostKey:    1,
+			Status:     statuses,
+			DriverRole: roles.Builtin.DriverKey,
+		}))
+		svc := MustSucceed(rbac.NewService(ctx, rbac.ServiceConfig{
+			DB:    db,
+			Roles: roles,
+			User:  users,
+			Rack:  racks,
+		}))
+
+		Expect(svc.RolesOf(ctx, db, owner.ResourceID())).
+			To(Equal([]role.Key{roles.Builtin.OwnerKey}))
+		Expect(svc.RolesOf(ctx, db, other.ResourceID())).
+			To(Equal([]role.Key{custom.Key}))
+		Expect(svc.RolesOf(ctx, db, rck.ResourceID())).
+			To(Equal([]role.Key{roles.Builtin.DriverKey}))
+		var internal []role.Role
+		Expect(svc.Role.NewRetrieve().
+			Where(role.MatchInternal(true)).
+			Entries(&internal).
+			Exec(ctx, db)).To(Succeed())
+		Expect(lo.Map(internal, func(r role.Role, _ int) role.Key { return r.Key })).
+			To(ConsistOf(
+				roles.Builtin.OwnerKey,
+				roles.Builtin.EngineerKey,
+				roles.Builtin.OperatorKey,
+				roles.Builtin.DriverKey,
+				roles.Builtin.ViewerKey,
+			))
+		Expect(svc.Policy.NewRetrieve().
+			Where(policy.MatchKeys(lo.Map(
+				storedPolicies,
+				func(p policy.Policy, _ int) policy.Key { return p.Key },
+			)...)).
+			Exists(ctx, db)).To(BeFalse())
+		var kept role.Role
+		Expect(svc.Role.NewRetrieve().
+			Where(role.MatchKeys(custom.Key)).
+			Entry(&kept).
+			Exec(ctx, db)).To(Succeed())
+		Expect(kept).To(Equal(custom))
+		var policies []policy.Policy
+		Expect(svc.Policy.NewRetrieve().
+			Where(policy.MatchKeys(customPolicy.Key, added.Key)).
+			Entries(&policies).
+			Exec(ctx, db)).To(Succeed())
+		Expect(policies).To(ConsistOf(customPolicy, policy.Policy{
+			Key:  added.Key,
+			Name: added.Name,
+			Role: roles.Builtin.EngineerKey,
+			Objects: []resource.ID{
+				role.ResourceID(roles.Builtin.OwnerKey),
+				role.ResourceID(custom.Key),
+			},
+			Actions: added.Actions,
+		}))
+		var driver []policy.Policy
+		Expect(svc.Policy.NewRetrieve().
+			Where(policy.MatchRoles(roles.Builtin.DriverKey)).
+			Entries(&driver).
+			Exec(ctx, db)).To(Succeed())
+		shipped, _ := lo.Find(builtin.Roles(), func(b builtin.Role) bool {
+			return b.Role.Key == roles.Builtin.DriverKey
+		})
+		Expect(driver).To(ConsistOf(lo.Map(
+			shipped.Policies,
+			func(p policy.Policy, _ int) any { return Equal(p) },
+		)...))
 	})
 })

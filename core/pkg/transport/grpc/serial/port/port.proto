@@ -1,0 +1,33 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+syntax = "proto3";
+
+package grpc.serial_port;
+
+import "core/pkg/api/serial/port/pb/serial_port.proto";
+import "core/pkg/service/serial/port/pb/serial_port.proto";
+
+option go_package = "github.com/synnaxlabs/synnax/pkg/transport/grpc/serial/port";
+
+service SerialPortCreateService {
+  rpc Exec(CreateRequest) returns (CreateResponse);
+}
+
+service SerialPortRetrieveService {
+  rpc Exec(api.serial_port.pb.RetrieveRequest) returns (api.serial_port.pb.RetrieveResponse);
+}
+
+message CreateRequest {
+  repeated service.serial_port.pb.Port ports = 1;
+}
+
+message CreateResponse {
+  repeated service.serial_port.pb.Port ports = 1;
+}

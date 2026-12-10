@@ -32,7 +32,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     timeRange: new TimeRange(now.sub(TimeSpan.hours(1)), now.add(TimeSpan.hours(1))),
     labels: [keys.Hotfire],
   });
-  await capture.login(session);
+  await capture.logIn(session);
   await capture.openToolbar(session, "range");
   await capture.resizeToolbar(session, 400);
   await page.getByRole("button", { name: "Open range explorer", exact: true }).click();

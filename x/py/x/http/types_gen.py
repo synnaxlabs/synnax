@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, TypeAlias
 
 from pydantic import BaseModel, Field
 
@@ -33,6 +33,8 @@ METHOD_QUERY: Literal["QUERY"] = "QUERY"
 
 
 Method = Literal["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "QUERY"]
+
+Path: TypeAlias = str
 
 
 class Header(BaseModel):

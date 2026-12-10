@@ -17,10 +17,10 @@
 #include <windows.h>
 #endif
 
-#include "client/cpp/serial/types.gen.h"
+#include "client/cpp/serial/port/types.gen.h"
 #include "x/cpp/errors/errors.h"
 
-/// @brief the mapping from serial properties onto the platform's line settings.
+/// @brief the mapping from serial line settings onto the platform's line settings.
 namespace driver::serial::line {
 #if defined(__linux__)
 /// @brief the kernel's termios2, which carries any baud rate. It conflicts with
@@ -34,13 +34,14 @@ using Settings = ::DCB;
 
 /// @returns CONFIG_ERROR when props holds a baud rate of 0, data bits outside 5 to 8,
 /// or a parity, stop bits, or flow control that the serial schema does not define.
-x::errors::Error check(const synnax::serial::Properties &props);
+x::errors::Error check(const synnax::serial::port::Line &props);
 
 /// @brief writes the baud rate, character size, parity, stop bits, and flow control in
 /// props onto settings, and keeps its other fields. On Linux and macOS, it also puts
-/// the line in raw mode. On macOS, a baud rate outside the termios table leaves the
-/// speeds unchanged, and the port sets the rate after it applies settings.
+/// the line in raw mode. On Windows, it also turns off the settings that drop, replace,
+/// or abort on received bytes. On macOS, a baud rate outside the termios table leaves
+/// the speeds unchanged, and the port sets the rate after it applies settings.
 /// @returns CONFIG_ERROR when props fails check or the platform cannot express a
 /// setting.
-x::errors::Error apply(const synnax::serial::Properties &props, Settings &settings);
+x::errors::Error apply(const synnax::serial::port::Line &props, Settings &settings);
 }

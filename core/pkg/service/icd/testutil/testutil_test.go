@@ -18,8 +18,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("ExpectStates", func() {
@@ -123,5 +125,27 @@ var _ = Describe("ExpectStates", func() {
 			"Expected\n    <[]v1.Word | len:2, cap:2>: [\n        "+
 				`{Text: "idle", Entry: "b"},`,
 		),
+	)
+})
+
+var _ = Describe("KeepAt", func() {
+	broken := errors.Wrap(validate.ErrValidation, "value is broken")
+	DescribeTable("Should go on past an error only at a path under its prefix",
+		func(err error, kept bool) {
+			Expect(testutil.KeepAt("targets.0.")(err)).To(Equal(kept))
+		},
+		Entry(
+			"a path under the prefix",
+			validate.PathError{
+				Err:  broken,
+				Path: []string{"targets", "0", "key"},
+			},
+			true,
+		),
+		Entry("the path of the prefix",
+			validate.PathError{Err: broken, Path: []string{"targets", "0"}}, true),
+		Entry("a path that shares the text of the prefix",
+			validate.PathError{Err: broken, Path: []string{"targets", "01"}}, false),
+		Entry("an error with no path", broken, false),
 	)
 })

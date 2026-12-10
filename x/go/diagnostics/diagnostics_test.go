@@ -661,6 +661,23 @@ var _ = Describe("Diagnostics", func() {
 			Expect(d.String()).To(Equal("1:0 error: m"))
 		})
 
+		It("Should give a token with no place in the source an empty range", func() {
+			ctx := ruleCtxAt(&fakeToken{line: 0, column: -1, text: "<EOF>"}, nil)
+			Expect(diagnostics.Errorf(ctx, "m").Range).To(Equal(protocol.Range{}))
+		})
+
+		It("Should end at the start when the stop has no place in the source", func() {
+			ctx := ruleCtxAt(
+				&fakeToken{line: 4, column: 2, text: "x"},
+				&fakeToken{line: 0, column: -1, text: "<missing ';'>"},
+			)
+			start := protocol.Position{Line: 3, Character: 2}
+			Expect(diagnostics.Errorf(ctx, "m").Range).To(Equal(protocol.Range{
+				Start: start,
+				End:   start,
+			}))
+		})
+
 		It("Should keep the position set by WithRange", func() {
 			var d diagnostics.Diagnostics
 			d.Add(diagnostics.Error(errors.New("m"), nil).WithRange(
@@ -786,11 +803,14 @@ var _ = Describe("Diagnostics", func() {
 		})
 
 		Describe("Kind", func() {
-			kind := diagnostics.Kind{
-				Code:     "TEST004",
-				Severity: protocol.DiagnosticSeverityWarning,
-				Message:  "deprecated symbol",
-			}
+			var kind diagnostics.Kind
+			BeforeEach(func() {
+				kind = diagnostics.Kind{
+					Code:     "TEST004",
+					Severity: protocol.DiagnosticSeverityWarning,
+					Message:  "deprecated symbol",
+				}
+			})
 
 			It("Should make a diagnostic of the kind at the context", func() {
 				d := kind.At(
@@ -845,6 +865,16 @@ var _ = Describe("Diagnostics", func() {
 					"type mismatch: expected i32",
 					"type mismatch: expected i32",
 				),
+				Entry(
+					"a detail that ends with the headline",
+					"x has a type mismatch",
+					"x has a type mismatch",
+				),
+				Entry(
+					"a detail that ends with the headline joined to a word",
+					"x has atype mismatch",
+					"type mismatch: x has atype mismatch",
+				),
 			)
 
 			It("Should move the text of a wrapping error to the end", func() {
@@ -864,10 +894,13 @@ var _ = Describe("Diagnostics", func() {
 		})
 
 		Describe("Kind.Mark", func() {
-			kind := diagnostics.Kind{
-				Code:     "TEST008",
-				Severity: protocol.DiagnosticSeverityWarning,
-			}
+			var kind diagnostics.Kind
+			BeforeEach(func() {
+				kind = diagnostics.Kind{
+					Code:     "TEST008",
+					Severity: protocol.DiagnosticSeverityWarning,
+				}
+			})
 
 			It("Should give the diagnostic of a marked error the kind", func() {
 				d := diagnostics.Error(kind.Errorf("value %d out of range", 300), nil)
@@ -939,6 +972,11 @@ var _ = Describe("Diagnostics", func() {
 		Describe("WithFix", func() {
 			const source = "if x + 1 { }"
 			var (
+				first *fakeToken
+				last  *fakeToken
+				at    protocol.Range
+			)
+			BeforeEach(func() {
 				first = &fakeToken{
 					line:   1,
 					column: 3,
@@ -953,7 +991,7 @@ var _ = Describe("Diagnostics", func() {
 					Start: protocol.Position{Character: 3},
 					End:   protocol.Position{Character: 8},
 				}
-			)
+			})
 
 			It("Should add a fix and a hint at the range of the diagnostic", func() {
 				ctx := ruleCtxAt(first, last)
@@ -1002,6 +1040,12 @@ var _ = Describe("Diagnostics", func() {
 		Describe("WithReplacements", func() {
 			const source = "if x + 1 { }"
 			var (
+				x     *fakeToken
+				one   *fakeToken
+				atX   protocol.Range
+				atOne protocol.Range
+			)
+			BeforeEach(func() {
 				x = &fakeToken{
 					line: 1, column: 3, text: "x", source: source, start: 3, stop: 3,
 				}
@@ -1016,7 +1060,7 @@ var _ = Describe("Diagnostics", func() {
 					Start: protocol.Position{Character: 7},
 					End:   protocol.Position{Character: 8},
 				}
-			)
+			})
 
 			It("Should add one fix and one hint for the replacements", func() {
 				d := diagnostics.Warningf(ruleCtxAt(x, one), "numeric").
@@ -1095,6 +1139,36 @@ var _ = Describe("Diagnostics", func() {
 			Expect(start).To(Equal(protocol.Position{Line: 1, Character: 1}))
 		})
 	})
+
+	DescribeTable("TokenStart",
+		func(line, column int, expected protocol.Position) {
+			t := &fakeToken{line: line, column: column, text: "x"}
+			Expect(diagnostics.TokenStart(t)).To(Equal(expected))
+		},
+		Entry("Should drop the 1-indexed line by one", 3, 4,
+			protocol.Position{Line: 2, Character: 4}),
+		Entry("Should start a token at line 0 at line 0", 0, 4,
+			protocol.Position{Character: 4}),
+		Entry("Should start a token at column -1 at character 0", 3, -1,
+			protocol.Position{Line: 2}),
+		Entry("Should start a token with no place in the source at 0", 0, -1,
+			protocol.Position{}),
+	)
+
+	DescribeTable("TokenEnd",
+		func(line, column int, text string, expected protocol.Position) {
+			t := &fakeToken{line: line, column: column, text: text}
+			Expect(diagnostics.TokenEnd(t)).To(Equal(expected))
+		},
+		Entry("Should count the code points of the text", 3, 4, "é1",
+			protocol.Position{Line: 2, Character: 6}),
+		Entry("Should end a text with a newline on its last line", 3, 4, "a\nbc",
+			protocol.Position{Line: 3, Character: 2}),
+		Entry("Should end a token with no place in the source at its start", 0, -1,
+			"<EOF>", protocol.Position{}),
+		Entry("Should end a token at column -1 at its start", 3, -1, "<EOF>",
+			protocol.Position{Line: 2}),
+	)
 
 	Describe("Diagnostic.WithRange", func() {
 		It("Should override Start and End regardless of prior values", func() {

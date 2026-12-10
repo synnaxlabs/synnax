@@ -13,11 +13,11 @@ import (
 	"context"
 	"sync"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/x/confluence"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -63,55 +63,149 @@ func (f *freeWriteAlignments) reserve(
 func (s *Service) newFree(
 	mode Mode,
 	sync bool,
-	keys []channel.Key,
-	freeIndexes map[channel.Key]channel.Key,
-	alignments map[channel.Key]telem.Alignment,
+	a *aligner,
 	group uint32,
+	g *gates,
+	release func(),
 ) StreamWriter {
-	if freeIndexes == nil {
-		freeIndexes = make(map[channel.Key]channel.Key)
-	}
-	unindexed := lo.Filter(keys, func(k channel.Key, _ int) bool {
-		_, indexed := freeIndexes[k]
-		return !indexed
-	})
-	w := &freeWriter{
+	return &freeWriter{
+		sync:         sync,
 		writes:       s.cfg.Writes,
 		relayStopped: s.cfg.RelayStopped,
 		mode:         mode,
-		sync:         sync,
 		group:        group,
-		indexes:      freeIndexes,
-		alignments:   alignments,
-		stamper:      newUnindexedStamper(unindexed),
+		aligner:      a,
+		gates:        g,
+		controls:     s.controls,
+		release:      release,
 	}
-	w.Transform = w.transform
-	return w
 }
 
-// freeWriter is used to write data for free channels into the distribution relay.
+// freeWriter writes the free channels of a writer into the distribution relay, and the
+// leased virtual channels of a writer with no stored channels.
 type freeWriter struct {
-	// indexes maps each free channel with an index to that index channel's key.
-	indexes map[channel.Key]channel.Key
-	// alignments tracks the current alignment for each free index channel and each free
-	// channel with no index.
-	alignments map[channel.Key]telem.Alignment
-	stamper    *unindexedStamper[channel.Key]
-	confluence.LinearTransform[Request, Response]
+	branch
+	aligner *aligner
 	// writes is where the writer sends its frames for the relay to stream.
 	writes       confluence.Inlet[relay.Response]
 	relayStopped <-chan struct{}
-	// mode is the mode of the writer.
-	mode Mode
-	// sync is true if the writer should receive acknowledgments for all requests,
-	// including Write commands.
-	sync bool
+	mode         Mode
+	// gates gate the writes of the writer on its control of each leased virtual
+	// channel. Free channels have no control, so gates is nil when the writer holds no
+	// leased virtual channel.
+	gates    *gates
+	controls *controls
+	// release releases the writer's hold on its leased virtual channels. It is nil for
+	// a writer that holds none.
+	release func()
 	// group is the writer group identifier, used for server-side deduplication.
 	group uint32
+	// writeRefused is true when a write was refused for no control since the last
+	// commit.
+	writeRefused bool
 }
 
-func (w *freeWriter) alignFrame(fr frame.Frame) frame.Frame {
-	w.stamper.stamp(fr.Frame)
+// Flow implements confluence.Flow. A writer that holds leased virtual channels releases
+// its gates and its hold when it exits.
+func (w *freeWriter) Flow(sCtx signal.Context, opts ...confluence.Option) {
+	o := confluence.NewOptions(opts)
+	o.AttachClosables(w.Out)
+	sCtx.Go(func(ctx context.Context) error {
+		if w.release != nil {
+			defer func() {
+				w.controls.notify(w.gates.release())
+				w.release()
+			}()
+		}
+		return w.run(ctx, w.exec)
+	}, o.Signal...)
+}
+
+func (w *freeWriter) exec(
+	ctx context.Context,
+	req Request,
+) (telem.TimeStamp, bool, error) {
+	switch req.Command {
+	case CommandWrite:
+		fr, refused := req.Frame, false
+		if w.gates != nil {
+			defer w.gates.end()
+			fr, refused = w.gates.exclude(fr)
+			if _, err := w.gates.drain(ctx, nil); err != nil {
+				return 0, false, err
+			}
+			fr = w.gates.discard(fr)
+			refused = refused || len(w.gates.dropped) > 0
+		}
+		w.writeRefused = w.writeRefused || refused
+		if w.mode.stream() {
+			if err := sendWrite(
+				ctx,
+				w.writes,
+				w.relayStopped,
+				relay.Response{Frame: w.aligner.align(fr), Group: w.group},
+			); err != nil {
+				return 0, false, err
+			}
+		}
+		return 0, !refused, nil
+	case CommandCommit:
+		authorized := !w.writeRefused
+		w.writeRefused = false
+		return 0, authorized, nil
+	case CommandSetAuthority:
+		if w.gates == nil {
+			return 0, true, nil
+		}
+		transfers, err := w.gates.setAuthority(req.Config)
+		if err != nil {
+			return 0, false, err
+		}
+		w.controls.notify(transfers)
+	case CommandOpen, CommandEndDomain:
+	}
+	return 0, true, nil
+}
+
+// aligner sets the alignment of each series of a frame of channels that Cesium does not
+// store, and times the series of the channels with no index from the host's clock. It
+// is not safe for concurrent use.
+type aligner struct {
+	// indexes maps each channel with an index to that index channel's key.
+	indexes map[channel.Key]channel.Key
+	// alignments is the next alignment of each index channel and each channel with no
+	// index.
+	alignments map[channel.Key]telem.Alignment
+	stamper    *unindexedStamper[channel.Key]
+}
+
+// newAligner returns the aligner of keys. indexes maps each key with an index to that
+// index, and reserved holds the first alignment of each index and each key with no
+// index.
+func newAligner(
+	keys []channel.Key,
+	indexes map[channel.Key]channel.Key,
+	reserved map[channel.Key]telem.Alignment,
+) *aligner {
+	a := &aligner{
+		indexes:    indexes,
+		alignments: make(map[channel.Key]telem.Alignment, len(keys)),
+	}
+	var unindexed []channel.Key
+	for _, key := range keys {
+		idx, indexed := indexes[key]
+		if !indexed {
+			idx = key
+			unindexed = append(unindexed, key)
+		}
+		a.alignments[idx] = reserved[idx]
+	}
+	a.stamper = newUnindexedStamper(unindexed)
+	return a
+}
+
+func (a *aligner) align(fr frame.Frame) frame.Frame {
+	a.stamper.stamp(fr.Frame)
 	var (
 		idx channel.Key
 		ok  bool
@@ -121,51 +215,24 @@ func (w *freeWriter) alignFrame(fr frame.Frame) frame.Frame {
 			continue
 		}
 		key := fr.RawKeyAt(rawI)
-		if idx, ok = w.indexes[key]; ok {
-			s.Alignment = w.alignments[idx]
+		if idx, ok = a.indexes[key]; ok {
+			s.Alignment = a.alignments[idx]
 		} else {
-			s.Alignment = w.alignments[key]
-			w.alignments[key] = s.Alignment.AddSamples(uint32(s.Len()))
+			s.Alignment = a.alignments[key]
+			a.alignments[key] = s.Alignment.AddSamples(uint32(s.Len()))
 		}
 		fr.SetRawSeriesAt(rawI, s)
 	}
-
 	for rawI, rawKey := range fr.RawKeys() {
 		if fr.ShouldExcludeRaw(rawI) {
 			continue
 		}
-		idx, ok = w.indexes[rawKey]
+		idx, ok = a.indexes[rawKey]
 		if !ok || rawKey != idx {
 			continue
 		}
 		s := fr.RawSeriesAt(rawI)
-		w.alignments[idx] = w.alignments[idx].AddSamples(uint32(s.Len()))
+		a.alignments[idx] = a.alignments[idx].AddSamples(uint32(s.Len()))
 	}
 	return fr
-}
-
-func (w *freeWriter) transform(
-	ctx context.Context,
-	req Request,
-) (res Response, ok bool, err error) {
-	if req.Command == CommandWrite {
-		if w.mode.Stream() {
-			if err = sendWrite(
-				ctx,
-				w.writes,
-				w.relayStopped,
-				relay.Response{Frame: w.alignFrame(req.Frame), Group: w.group},
-			); err != nil {
-				return res, false, err
-			}
-		}
-		if !w.sync {
-			return res, false, nil
-		}
-	}
-	return Response{
-		Command:    req.Command,
-		SeqNum:     req.SeqNum,
-		Authorized: true,
-	}, true, nil
 }

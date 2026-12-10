@@ -67,6 +67,20 @@ const createBound = (
 const createIndex = async (name: string) =>
   await client.channels.create({ name, dataType: "timestamp", isIndex: true });
 
+/** @returns a function that creates a float channel stored on the index. */
+const createStoredOn =
+  (index: channel.Channel, prefix: string) => async (name: string) =>
+    await client.channels.create({
+      name: `${prefix}_${name}`,
+      dataType: "float64",
+      index: index.key,
+    });
+
+const retrieveBindings = async ({ bindings }: { bindings: icd.ReadBinding[] }) =>
+  await Promise.all(
+    bindings.map(async ({ channel }) => await client.channels.retrieve(channel)),
+  );
+
 interface Kind {
   /** The name of the timestamp field that the kind reads as its index, if any. */
   index?: string;
@@ -166,13 +180,8 @@ const deployKinds = async (
   );
   for (const [i, b] of bound.entries()) await ICD.applyMessage(client, b, plans[i]);
   return await Promise.all(
-    bound.map(
-      async ({ source, read }) =>
-        await Promise.all(
-          source.messages[read].bindings.map(
-            async ({ channel }) => (await client.channels.retrieve(channel)).name,
-          ),
-        ),
+    bound.map(async ({ source, read }) =>
+      (await retrieveBindings(source.messages[read])).map(({ name }) => name),
     ),
   );
 };
@@ -202,11 +211,7 @@ const deployMessage = async (
   const source = createSource(message);
   const bound = ICD.boundMessage(new Map([[source.icd, [message]]]), source, 0, "src");
   await ICD.applyMessage(client, bound, await planMessage(bound, prefix, props));
-  return await Promise.all(
-    source.messages[0].bindings.map(
-      async ({ channel }) => await client.channels.retrieve(channel),
-    ),
-  );
+  return await retrieveBindings(source.messages[0]);
 };
 
 const describeChannel = ({ name, dataType }: channel.Channel) => ({
@@ -451,12 +456,7 @@ describe("planMessage", () => {
   it("should keep its index and take back a stored channel that another message borrows", async () => {
     const prefix = uniqueName("src");
     const index = await createIndex(`${prefix}_time`);
-    const createStored = async (name: string) =>
-      await client.channels.create({
-        name: `${prefix}_${name}`,
-        dataType: "float64",
-        index: index.key,
-      });
+    const createStored = createStoredOn(index, prefix);
     const shared = await createStored("temp");
     const stored = await createStored("pressure");
     const onIndex = await createStored("flow");
@@ -470,11 +470,7 @@ describe("planMessage", () => {
     };
     const plan = await planMessage(bound, prefix, props, new Set([shared.key]));
     await ICD.applyMessage(client, bound, plan);
-    const [time, ...data] = await Promise.all(
-      bound.source.messages[0].bindings.map(
-        async ({ channel }) => await client.channels.retrieve(channel),
-      ),
-    );
+    const [time, ...data] = await retrieveBindings(bound.source.messages[0]);
     expect(time.key).toBe(index.key);
     expect(data.map(({ index }) => index)).toEqual([time.key, time.key, time.key]);
     expect(data.map(({ key }) => key)).toEqual([shared.key, stored.key, onIndex.key]);
@@ -483,12 +479,7 @@ describe("planMessage", () => {
   it("should leave an index that another message writes when its bindings write nothing on it", async () => {
     const prefix = uniqueName("src");
     const index = await createIndex(`${prefix}_time`);
-    const createStored = async (name: string) =>
-      await client.channels.create({
-        name: `${prefix}_${name}`,
-        dataType: "float64",
-        index: index.key,
-      });
+    const createStored = createStoredOn(index, prefix);
     const shared = await createStored("temp");
     const stored = await createStored("pressure");
     const bound = createBound({ time: 0, temp: 0, pressure: 0 }, "time");
@@ -498,11 +489,7 @@ describe("planMessage", () => {
     };
     const plan = await planMessage(bound, prefix, props, new Set([shared.key]));
     await ICD.applyMessage(client, bound, plan);
-    const [time, ...data] = await Promise.all(
-      bound.source.messages[0].bindings.map(
-        async ({ channel }) => await client.channels.retrieve(channel),
-      ),
-    );
+    const [time, ...data] = await retrieveBindings(bound.source.messages[0]);
     expect(time.key).not.toBe(index.key);
     expect(data.map(({ index }) => index)).toEqual([time.key, time.key]);
     expect(data.map(({ name }) => name)).toEqual([

@@ -7,6 +7,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
+import { Video } from "@/components/media/Media";
 import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
@@ -28,8 +29,9 @@ The body of each endpoint is the payload of one message of an
 [JSON](/reference/hardware/icds/reference#json-messages),
 [text](/reference/hardware/icds/reference#text-messages), or
 [binary](/reference/hardware/icds/reference#binary-messages), sent as
-`application/json`, `text/plain`, or `application/octet-stream`. Each field of the
-message sends a command from a command channel, a fixed value, or its
+`application/json`, `text/plain`, or `application/octet-stream`. A `Content-Type` header
+that you set on the endpoint replaces this type. Each field of the message sends a
+command from a command channel, a fixed value, or its
 [default](/reference/hardware/icds/reference#defaults).
 
 - **Commands** -> request 1 holds the first new command of each channel of the message,
@@ -70,7 +72,7 @@ becomes the one field of its message, so the body is still the value alone.
 3. Click **Add field** for each value in the body, then set its **Name**, **Pointer**,
    and **Type**.
 4. A new field sends the commands of a channel. To send a fixed value, select **Value**.
-5. Click <Icon.Play /> (**Start**).
+5. Click <Icon.Play /> (**Deploy and start**).
 
 The first endpoint creates an ICD named after the task, and each new endpoint adds a
 message to it. To send a message of another ICD, select it in **Message format**.
@@ -82,6 +84,8 @@ commands. For a server named "Pump controller", the path `/api/control`, and the
 when they send the same field of the same ICD message to the same method and path, in
 one task or several. To rename a channel, edit **Channel** after you start.
 
+<Video id="hardware/http/write-task" label="Create and start an HTTP write task" />
+
   </Fragment>
   <Fragment slot="python">
 
@@ -92,7 +96,7 @@ first.
 import synnax as sy
 from synnax import http
 
-server = client.devices.retrieve(name="Pump controller")
+server = client.http.servers.retrieve(name="Pump controller")
 cmd_time = client.channels.create(
     name="pump_setpoint_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -141,9 +145,7 @@ first.
 ```typescript
 import { http, icd } from "@synnaxlabs/client";
 
-const [server] = await client.devices.retrieve({
-  where: { name: { eq: "Pump controller" } },
-});
+const server = await client.http.servers.retrieve({ name: "Pump controller" });
 const cmdTime = await client.channels.create({
   name: "pump_setpoint_cmd_time",
   isIndex: true,

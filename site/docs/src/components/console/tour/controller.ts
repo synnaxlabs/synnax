@@ -260,7 +260,7 @@ const mount = (root: HTMLElement): (() => void) => {
       else back(tour);
       return;
     }
-    const step = STEPS.find((s) => s.trigger?.toLowerCase() === e.key.toLowerCase());
+    const step = STEPS.find((s) => s.keys?.toLowerCase() === e.key.toLowerCase());
     if (step == null) return;
     e.preventDefault();
     select(tour, step.key);

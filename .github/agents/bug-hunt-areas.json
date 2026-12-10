@@ -1,0 +1,45 @@
+{
+  "py-client": ["client/py", "x/py", "alamos/py", "freighter/py"],
+  "py-integration": ["integration"],
+  "go-core": ["core", ":(exclude)core/pkg/service"],
+  "go-core-service-a-l": [
+    ":(glob)core/pkg/service/*",
+    ":(glob)core/pkg/service/[a-l]*/**"
+  ],
+  "go-core-service-m-z": [":(glob)core/pkg/service/[m-z]*/**"],
+  "go-storage": ["cesium", "gorp"],
+  "go-arc": ["arc/go"],
+  "go-oracle": ["oracle", ":(exclude)oracle/plugin"],
+  "go-oracle-plugin": ["oracle/plugin"],
+  "go-x": ["x/go", "freighter/go", "alamos/go"],
+  "ts-console-feature": ["console/src/feature"],
+  "ts-console": ["console/src", ":(exclude)console/src/feature", "console/src-tauri"],
+  "ts-pluto-vis": ["pluto/src/schematic", "pluto/src/vis"],
+  "ts-pluto": ["pluto/src", ":(exclude)pluto/src/schematic", ":(exclude)pluto/src/vis"],
+  "ts-client": ["client/ts"],
+  "ts-x": ["x/ts", "drift", "freighter/ts", "alamos/ts", "arc/ts"],
+  "ts-lyra": ["lyra"],
+  "ts-site": ["site"],
+  "cpp-driver-ni": [
+    "driver/ni",
+    ":(exclude)driver/ni/daqmx/nidaqmx.h",
+    ":(exclude)driver/ni/syscfg/nisyscfg*.h"
+  ],
+  "cpp-driver-labjack": [
+    "driver/labjack",
+    ":(exclude)driver/labjack/ljm/LabJackM*.h",
+    ":(exclude)driver/labjack/ljm/LJM_*.h"
+  ],
+  "cpp-driver-io": ["driver/ethercat", "driver/opcua", "driver/modbus", "driver/http"],
+  "cpp-driver": [
+    "driver",
+    ":(exclude)driver/ni",
+    ":(exclude)driver/labjack",
+    ":(exclude)driver/ethercat",
+    ":(exclude)driver/opcua",
+    ":(exclude)driver/modbus",
+    ":(exclude)driver/http"
+  ],
+  "cpp-arc": ["arc/cpp"],
+  "cpp-x": ["x/cpp", "client/cpp", "client/clib", "freighter/cpp"]
+}

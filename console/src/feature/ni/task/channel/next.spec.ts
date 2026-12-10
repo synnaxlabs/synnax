@@ -64,6 +64,16 @@ describe("Channel", () => {
       const result = Channel.createNextDI(channels, { copy: "1" });
       expect(result).toMatchObject({ port: 1, line: 1 });
     });
+
+    it("should give a DI channel the lowest free line of its own device", () => {
+      const channels: NI.Task.DIChannel[] = [
+        { ...NI.Task.createDIChannel(), key: "1", device: "a", port: 0, line: 0 },
+        { ...NI.Task.createDIChannel(), key: "2", device: "a", port: 0, line: 1 },
+        { ...NI.Task.createDIChannel(), key: "3", device: "b", port: 0, line: 0 },
+      ];
+      const result = Channel.createNextDI(channels, { device: "b" });
+      expect(result).toMatchObject({ device: "b", port: 0, line: 1 });
+    });
   });
 
   describe("Channel.createNextDO", () => {
@@ -92,6 +102,16 @@ describe("Channel", () => {
       expect(result.key).not.toBe("1");
       expect(result.key).not.toBe("2");
       expect(result.key.length).toBeGreaterThan(0);
+    });
+
+    it("should give a DO channel the lowest free line of its own device", () => {
+      const channels: NI.Task.DOChannel[] = [
+        { ...NI.Task.createDOChannel(), key: "1", device: "a", port: 0, line: 0 },
+        { ...NI.Task.createDOChannel(), key: "2", device: "b", port: 0, line: 0 },
+        { ...NI.Task.createDOChannel(), key: "3", device: "b", port: 0, line: 1 },
+      ];
+      const result = Channel.createNextDO(channels, { device: "a" });
+      expect(result).toMatchObject({ device: "a", port: 0, line: 1 });
     });
   });
 
@@ -250,6 +270,16 @@ describe("Channel", () => {
       expect(result.port).toBe(2);
       expect(result.key).toBeDefined();
       expect(result).toMatchObject({ cmdChannel: 0, stateChannel: 0 });
+    });
+
+    it("should give a channel the lowest free port of its own device", () => {
+      const channels: NI.Task.AOChannel[] = [
+        { ...NI.Task.createAOChannel(), key: "1", device: "a", port: 0 },
+        { ...NI.Task.createAOChannel(), key: "2", device: "a", port: 1 },
+        { ...NI.Task.createAOChannel(), key: "3", device: "b", port: 0 },
+      ];
+      const result = Channel.createNextAO(channels, { device: "b" });
+      expect(result).toMatchObject({ device: "b", port: 1 });
     });
 
     it("should copy a commanded channel without its Synnax channels", () => {

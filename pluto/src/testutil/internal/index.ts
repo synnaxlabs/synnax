@@ -7,5 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/testutil/internal/canvas";
+export * from "@/testutil/internal/fonts";
 export * from "@/testutil/internal/renderAether";
 export * from "@/testutil/providers";

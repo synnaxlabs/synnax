@@ -42,3 +42,21 @@ export const thermocoupleRateZ = (model: Device.Model): z.ZodType =>
       );
     },
   );
+
+/**
+ * Checks that a T7 task maps no Mux80 address line next to a Mux80 port. The Mux80
+ * picks the port it reads with DIO20 to DIO22, so neither can carry a channel then.
+ */
+export const mux80AddressLinesZ = (model: Device.Model): z.ZodType =>
+  Task.check<{ channels: Channel[] }>(({ channels }, report) => {
+    if (model !== Device.T7_MODEL) return;
+    const mux80 = channels.find(({ port }) => Device.isMux80Port(port));
+    if (mux80 == null) return;
+    channels.forEach(({ port }, i) => {
+      if (Device.MUX80_ADDRESS_LINES.includes(port))
+        report(
+          ["channels", i, "port"],
+          `${port} addresses the Mux80 that ${mux80.port} uses`,
+        );
+    });
+  });

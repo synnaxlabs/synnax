@@ -10,12 +10,14 @@
 import "@/code/Editor.css";
 
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import {
   computed,
   renderThemed,
   resolve,
   selectedByTripleClick,
 } from "@synnaxlabs/lyra/styletest";
+import type { ReactElement } from "react";
 import {
   afterEach,
   beforeEach,
@@ -40,30 +42,58 @@ type MarkerCode = Code.Monaco.editor.IMarkerData["code"];
 // Monaco takes the opener of the first provider of the page, so every editor gets it.
 const openLink = vi.fn(async (_: string) => {});
 
-/** Renders a real editor and resolves once Monaco has created it. */
-const renderEditor = async (
+type Bindings = Record<string, string[]>;
+
+interface MountedEditor {
+  editor: Code.Monaco.editor.IStandaloneCodeEditor;
+  /** Renders the editor again under a shortcut provider with the bindings. */
+  rebind: (bindings: Bindings) => Promise<void>;
+}
+
+/**
+ * Renders a real editor, under a shortcut provider when bindings are given, and
+ * resolves once Monaco has created it.
+ */
+const mountEditor = async (
   props: Partial<Code.EditorProps> = {},
-): Promise<Code.Monaco.editor.IStandaloneCodeEditor> => {
+  bindings?: Bindings,
+): Promise<MountedEditor> => {
   let editor: Code.Monaco.editor.IStandaloneCodeEditor | undefined;
   const capture: Code.EditorExtension = (e) => {
     editor = e;
     return { dispose: () => {} };
   };
-  await renderThemed(
-    <Code.Provider openLink={openLink}>
-      <Code.Editor
-        language="plaintext"
-        initialValue={CODE}
-        extensions={[capture]}
-        style={{ width: 600, height: 300 }}
-        {...props}
-      />
-    </Code.Provider>,
-  );
+  // New extensions create a new editor, so every render passes the same ones.
+  const extensions = [capture];
+  const element = (b?: Bindings): ReactElement => {
+    const code = (
+      <Code.Provider openLink={openLink}>
+        <Code.Editor
+          language="plaintext"
+          initialValue={CODE}
+          extensions={extensions}
+          style={{ width: 600, height: 300 }}
+          {...props}
+        />
+      </Code.Provider>
+    );
+    return b == null ? (
+      code
+    ) : (
+      <Shortcut.Provider bindings={b}>{code}</Shortcut.Provider>
+    );
+  };
+  const { rerender } = await renderThemed(element(bindings));
   await expect.poll(() => editor, { timeout: MONACO_TIMEOUT }).toBeDefined();
   if (editor == null) throw new Error("editor was not created");
-  return editor;
+  return { editor, rebind: async (b) => await rerender(element(b)) };
 };
+
+/** Renders a real editor and resolves once Monaco has created it. */
+const renderEditor = async (
+  props: Partial<Code.EditorProps> = {},
+): Promise<Code.Monaco.editor.IStandaloneCodeEditor> =>
+  (await mountEditor(props)).editor;
 
 const codeLine = (): Element => {
   const line = document.querySelector(".monaco-editor .view-line > span");
@@ -196,6 +226,12 @@ const quickFixTitle = async (title: string): Promise<Element> => {
       { timeout: 10_000, interval: 1000 },
     )
     .not.toBeNull();
+  // WebKit keeps the menu open after the editor unmounts, and the open menu takes
+  // Mod+Enter in the next editor.
+  onTestFinished(async () => {
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(shown).toBeNull();
+  });
   return shown() as Element;
 };
 
@@ -250,6 +286,113 @@ describe("Editor", () => {
         const row = await hoverWarning(await linkedCode());
         expect(row.querySelector("a.code-link")).not.toBeNull();
         expect(computed(row.children[1], "display")).toEqual("none");
+      },
+      MONACO_TIMEOUT,
+    );
+  });
+
+  describe("keys", () => {
+    // Monaco reads Mod as Cmd on macOS and as Ctrl elsewhere.
+    const MOD = navigator.userAgent.includes("Macintosh") ? "Meta" : "Control";
+
+    // Keys of the page around the editor. Monaco binds Mod+P and Mod+Shift+P to
+    // workbench commands.
+    const PAGE_BINDINGS: Bindings = { search: ["Mod+P"], commands: ["Mod+Shift+P"] };
+
+    /** @returns the key downs of the code that the window sees while keys are typed. */
+    const recordKeyDowns = async (
+      editor: Code.Monaco.editor.IStandaloneCodeEditor,
+      keys: string,
+      code: string,
+    ): Promise<KeyboardEvent[]> => {
+      editor.focus();
+      const seen: KeyboardEvent[] = [];
+      const record = (e: KeyboardEvent): void => {
+        if (e.code === code) seen.push(e);
+      };
+      window.addEventListener("keydown", record);
+      onTestFinished(() => window.removeEventListener("keydown", record));
+      await userEvent.keyboard(keys);
+      window.removeEventListener("keydown", record);
+      return seen;
+    };
+
+    const keyDowns = async (
+      keys: string,
+      code: string,
+      bindings: Bindings = PAGE_BINDINGS,
+    ): Promise<KeyboardEvent[]> => {
+      const { editor } = await mountEditor({}, bindings);
+      return await recordKeyDowns(editor, keys, code);
+    };
+
+    it.each([
+      ["p", "p", "KeyP"],
+      ["Shift+P", "{Shift>}p{/Shift}", "KeyP"],
+      ["s", "s", "KeyS"],
+      ["=", "=", "Equal"],
+    ])(
+      "should send Mod+%s to the window once",
+      async (_, keys, code) => {
+        expect(await keyDowns(`{${MOD}>}${keys}{/${MOD}}`, code)).toHaveLength(1);
+      },
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should send the repeats of a held Mod+P to the window as repeats",
+      async () => {
+        const seen = await keyDowns(`{${MOD}>}{p>3}{/p}{/${MOD}}`, "KeyP");
+        expect(seen.map((e) => e.repeat)).toEqual([false, true, true]);
+      },
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should send a key that a person changes to the window",
+      async () => {
+        const { editor, rebind } = await mountEditor({}, PAGE_BINDINGS);
+        await rebind({ search: ["Mod+Shift+O"] });
+        const changed = await recordKeyDowns(
+          editor,
+          `{${MOD}>}{Shift>}o{/Shift}{/${MOD}}`,
+          "KeyO",
+        );
+        expect(changed).toHaveLength(1);
+        const old = await recordKeyDowns(editor, `{${MOD}>}p{/${MOD}}`, "KeyP");
+        expect(old).toHaveLength(0);
+      },
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should keep a page key that the editing of the editor binds",
+      async () => {
+        const seen = await keyDowns(`{${MOD}>}/{/${MOD}}`, "Slash", {
+          sheet: ["Mod+/"],
+        });
+        expect(seen).toHaveLength(0);
+      },
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should keep a key the editor binds from the window",
+      async () => expect(await keyDowns("{Tab}", "Tab")).toHaveLength(0),
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should give Mod+Enter to the page around the editor",
+      async () => {
+        const { editor } = await mountEditor({}, PAGE_BINDINGS);
+        const reached = vi.fn();
+        window.addEventListener("keydown", reached);
+        onTestFinished(() => window.removeEventListener("keydown", reached));
+        editor.focus();
+        await userEvent.keyboard(`{${MOD}>}{Enter}{/${MOD}}`);
+        expect(reached).toHaveBeenCalledWith(expect.objectContaining({ key: "Enter" }));
+        expect(editor.getValue()).toBe(CODE);
       },
       MONACO_TIMEOUT,
     );

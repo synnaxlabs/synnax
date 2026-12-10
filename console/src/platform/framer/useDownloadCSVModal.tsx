@@ -17,6 +17,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import type { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, Synnax } from "@synnaxlabs/pluto";
@@ -30,12 +31,11 @@ import {
   TimeStamp,
 } from "@synnaxlabs/x";
 import { useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Runtime } from "@/platform/runtime";
-import { Triggers } from "@/platform/triggers";
 
 const path = deep.path<z.infer<typeof formSchema>>();
 
@@ -237,8 +237,8 @@ const DownloadButton = ({ handleFinish, toRead }: DownloadButtonProps) => {
       variant="filled"
       disabled={isDisabled}
       onClick={handleClick}
-      trigger={Triggers.SAVE}
-      triggerIndicator
+      command={Shortcut.SUBMIT_COMMAND}
+      shortcut
     >
       <Icon.Download />
       Download

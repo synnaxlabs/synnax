@@ -170,6 +170,26 @@ func Matches(domains map[string]resolution.Domain, lang string) *Match {
 	return m
 }
 
+// FieldMatches returns the pattern rule that field sets for lang, or the first one its
+// type chain sets when it sets none. It returns nil when neither sets one.
+func FieldMatches(field resolution.Field, table *resolution.Table, lang string) *Match {
+	if m := Matches(field.Domains, lang); m != nil {
+		return m
+	}
+	return TypeMatches(TypeChain(field.Type, table), lang)
+}
+
+// TypeMatches returns the first pattern rule that a type of chain sets for lang, or nil
+// when none sets one.
+func TypeMatches(chain []resolution.Type, lang string) *Match {
+	for _, t := range chain {
+		if m := Matches(t.Domains, lang); m != nil {
+			return m
+		}
+	}
+	return nil
+}
+
 // FieldRules returns the rules that apply to field: its own rules merged with the
 // TypeRules of its type chain. Skip comes from the field alone.
 func FieldRules(field resolution.Field, table *resolution.Table) *Rules {

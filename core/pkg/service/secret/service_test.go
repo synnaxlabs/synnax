@@ -140,16 +140,16 @@ func (e *env) createStored(ctx SpecContext, name, value string) secret.Secret {
 	return s
 }
 
-// createFile creates a secret that names the file fileName on the rack r.
+// createFile creates a secret that names the file filename on the rack r.
 func (e *env) createFile(
 	ctx SpecContext,
-	name, fileName string,
+	name, filename string,
 	r rack.Key,
 ) secret.Secret {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.FileSecret{
 		Base:     secret.Base{Name: name},
-		FileName: fileName,
+		Filename: filename,
 		Rack:     r,
 	}}
 	Expect(e.write(ctx, func(w secret.Writer) error {
@@ -219,7 +219,7 @@ var _ = Describe("Service", func() {
 				Expect(e.retrieve(ctx, base.Key)).To(Equal(secret.Secret{
 					Variant: secret.FileSecret{
 						Base:     base,
-						FileName: "k",
+						Filename: "k",
 						Rack:     coreRack,
 					},
 				}))
@@ -346,6 +346,36 @@ var _ = Describe("Service", func() {
 				}))
 				Expect(names[created.Base().Key]).To(Equal("Created"))
 				Expect(names[renamed.Base().Key]).To(Equal("After"))
+			},
+		)
+	})
+
+	Describe("Observe", func() {
+		It("Should notify on each committed create, replace, and delete",
+			func(ctx SpecContext) {
+				e := newEnv(ctx)
+				var kinds []gorp.ChangeKind
+				DeferCleanup(e.svc.Observe().OnChange(func(
+					_ context.Context,
+					r gorp.TxReader[secret.Key, secret.Secret],
+				) {
+					for ch := range r {
+						kinds = append(kinds, ch.Kind)
+					}
+				}))
+				s := e.createStored(ctx, "Password", "a")
+				Expect(e.write(ctx, func(w secret.Writer) error {
+					_, err := w.Apply(ctx, s.Base().Key, secret.NewReplaceValueAction(
+						secret.ReplaceValuePayload{Value: "b"},
+					))
+					return err
+				})).To(Succeed())
+				Expect(e.write(ctx, func(w secret.Writer) error {
+					return w.Delete(ctx, s.Base().Key)
+				})).To(Succeed())
+				Expect(kinds).To(Equal([]gorp.ChangeKind{
+					gorp.ChangeCreate, gorp.ChangeUpdate, gorp.ChangeDelete,
+				}))
 			},
 		)
 	})

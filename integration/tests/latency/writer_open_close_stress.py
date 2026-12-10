@@ -59,7 +59,6 @@ class WriterOpenCloseStress(TestCase):
         self._stop = threading.Event()
         threads: list[threading.Thread] = []
 
-        # Start writer threads
         for _ in range(NUM_THREADS):
             t = threading.Thread(target=self._stress_loop, daemon=True)
             t.start()
@@ -97,7 +96,7 @@ class WriterOpenCloseStress(TestCase):
                 ch = self._channel_names[i % len(self._channel_names)]
                 op_timer = sy.Timer()
                 w = client.open_writer(
-                    start=sy.TimeStamp.now(),
+                    start=sy.Timestamp.now(),
                     channels=[ch],
                     enable_auto_commit=True,
                 )

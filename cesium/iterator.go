@@ -47,37 +47,52 @@ type IteratorConfig struct {
 // Iterator reads the channels of a DB in time order. It is not safe for concurrent use.
 type Iterator struct {
 	internal []*unary.Iterator
-	// releases let the DBs of the indexes of the data channels in internal close. The
-	// iterator retains them until Close, as it reads through them.
-	releases []func()
 	// cache is shared by every iterator in internal, so channels on one index resolve
 	// each index lookup once. It is reset before each call and each chunk, because
 	// writes can change the index between them.
 	cache *index.Cache
+	// clocks holds the view and the index of each clock of a read on the pointer log.
+	// Each step loads the views again with the reset of cache. clockArr backs it for a
+	// read on one clock.
+	clocks   []*logClock
+	clockArr [1]*logClock
+	// byClock finds the clocks of a read on more than maxScannedClocks clocks, once the
+	// open of the read builds it.
+	byClock map[ChannelKey]*logClock
 	// limited is true when the read has a limit reduction. A limited read is never
 	// chunked, because a chunk edge would cut its groups.
 	limited   bool
 	chunkSize int64
 	frame     Frame
 	ins       alamos.Instrumentation
-	closed    bool
+	// guard catches a skip predicate of a writer that calls into the iterator.
+	guard  *skipGuard
+	closed bool
+	// err is the error of the last Next or Prev, which return only a bool. It stops the
+	// iterator until a seek or SetBounds clears it.
+	err error
 }
 
 // Next reads all data occupying the next span of time, returning true if any channel
 // read data. A channel whose read fails reads nothing more until a seek or SetBounds,
-// and the iterator logs its error once. Note: If the internal iterators have different
-// views, then they will each read the next span of time, ending at different times. For
-// example, if the iterator on channel 1 has view [00:01, 00:02) while the iterator on
-// channel 2 has view [00:03, 00:04), then they will read [00:02, 00:07) and [00:04,
-// 00:09), respectively, after a call to Next(5).
-func (i *Iterator) Next(span telem.TimeSpan) bool {
-	ok, err := i.NextChunks(context.Background(), span, i.collect)
-	return ok && err == nil
-}
+// and the iterator logs its error once. A failed index lookup stops the iterator until
+// a seek or SetBounds, and Error and Close return its error. When the internal
+// iterators have different views, each reads the next span of time from its own view.
+// For example, if the iterator on channel 1 has view [00:01, 00:02) and the iterator on
+// channel 2 has view [00:03, 00:04), Next(5) reads [00:02, 00:07) and [00:04, 00:09).
+func (i *Iterator) Next(span telem.TimeSpan) bool { return i.move(span, false) }
 
 // Prev reads all data occupying the previous span of time, as Next does forward.
-func (i *Iterator) Prev(span telem.TimeSpan) bool {
-	ok, err := i.PrevChunks(context.Background(), span, i.collect)
+func (i *Iterator) Prev(span telem.TimeSpan) bool { return i.move(span, true) }
+
+// move reads span as Next or Prev do, and keeps the error of a failed read.
+func (i *Iterator) move(span telem.TimeSpan, prev bool) bool {
+	i.guard.check()
+	if i.err != nil {
+		return false
+	}
+	ok, err := i.read(context.Background(), span, prev, i.collect)
+	i.err = err
 	return ok && err == nil
 }
 
@@ -90,6 +105,7 @@ func (i *Iterator) NextChunks(
 	span telem.TimeSpan,
 	emit func(Frame) error,
 ) (bool, error) {
+	i.guard.check()
 	return i.read(ctx, span, false, emit)
 }
 
@@ -100,33 +116,38 @@ func (i *Iterator) PrevChunks(
 	span telem.TimeSpan,
 	emit func(Frame) error,
 ) (bool, error) {
+	i.guard.check()
 	return i.read(ctx, span, true, emit)
 }
 
 // SeekFirst moves the iterator to the start of its bounds, returning true if any
 // channel holds data there.
 func (i *Iterator) SeekFirst() bool {
+	i.guard.check()
 	ctx := context.Background()
-	return i.each(func(u *unary.Iterator) bool { return u.SeekFirst(ctx) })
+	return i.seek(func(u *unary.Iterator) bool { return u.SeekFirst(ctx) })
 }
 
 // SeekLast moves the iterator to the end of its bounds, returning true if any channel
 // holds data there.
 func (i *Iterator) SeekLast() bool {
+	i.guard.check()
 	ctx := context.Background()
-	return i.each(func(u *unary.Iterator) bool { return u.SeekLast(ctx) })
+	return i.seek(func(u *unary.Iterator) bool { return u.SeekLast(ctx) })
 }
 
 // SeekLE moves the iterator to the last sample at or before ts.
 func (i *Iterator) SeekLE(ts telem.TimeStamp) bool {
+	i.guard.check()
 	ctx := context.Background()
-	return i.each(func(u *unary.Iterator) bool { return u.SeekLE(ctx, ts) })
+	return i.seek(func(u *unary.Iterator) bool { return u.SeekLE(ctx, ts) })
 }
 
 // SeekGE moves the iterator to the first sample at or after ts.
 func (i *Iterator) SeekGE(ts telem.TimeStamp) bool {
+	i.guard.check()
 	ctx := context.Background()
-	return i.each(func(u *unary.Iterator) bool { return u.SeekGE(ctx, ts) })
+	return i.seek(func(u *unary.Iterator) bool { return u.SeekGE(ctx, ts) })
 }
 
 // Valid returns true if any channel's iterator points to data.
@@ -134,13 +155,16 @@ func (i *Iterator) Valid() bool {
 	return i.each(func(u *unary.Iterator) bool { return u.Valid() })
 }
 
-// Error returns the first error of a channel's iterator, or ErrIteratorClosed once the
-// iterator is closed.
+// Error returns the error of the last Next or Prev, or else the first error of a
+// channel's iterator, or ErrIteratorClosed once the iterator is closed.
 func (i *Iterator) Error() error {
 	if i.closed {
 		return ErrIteratorClosed
 	}
 	i.frame = Frame{}
+	if i.err != nil {
+		return i.err
+	}
 	for _, u := range i.internal {
 		if err := u.Error(); err != nil {
 			return err
@@ -152,7 +176,8 @@ func (i *Iterator) Error() error {
 // SetBounds sets the iterator's bounds. The iterator is invalidated, and will not be
 // valid until a seeking call is made.
 func (i *Iterator) SetBounds(bounds telem.TimeRange) {
-	i.each(func(u *unary.Iterator) bool { u.SetBounds(bounds); return true })
+	i.guard.check()
+	i.seek(func(u *unary.Iterator) bool { u.SetBounds(bounds); return true })
 }
 
 // Value returns the data that the last Next or Prev read.
@@ -161,18 +186,38 @@ func (i *Iterator) Value() Frame { return i.frame }
 // Close closes the iterator and returns the error that stopped it, unless a seek or
 // SetBounds has cleared that error since. Closing a closed iterator returns nil.
 func (i *Iterator) Close() error {
+	i.guard.check()
 	if i.closed {
 		return nil
 	}
 	i.closed = true
-	var err error
+	err := i.err
 	for _, u := range i.internal {
 		err = errors.Join(err, u.Close())
 	}
-	for _, release := range i.releases {
-		release()
+	for _, c := range i.clocks {
+		c.release()
 	}
+	clear(i.clocks)
+	i.byClock = nil
 	return err
+}
+
+// reset starts a step of the read: it resets the cache and makes each view load again
+// at its next seek, since writes can change the state between steps.
+func (i *Iterator) reset() {
+	i.cache.Reset()
+	for _, c := range i.clocks {
+		c.live()
+		c.view.stale()
+	}
+}
+
+// seek runs f on the iterator of each channel as each does, and clears the error of the
+// last Next or Prev.
+func (i *Iterator) seek(f func(*unary.Iterator) bool) bool {
+	i.err = nil
+	return i.each(f)
 }
 
 // each runs f on the iterator of each channel and returns true if f returned true for
@@ -182,7 +227,7 @@ func (i *Iterator) each(f func(*unary.Iterator) bool) (ok bool) {
 		return false
 	}
 	i.frame = Frame{}
-	i.cache.Reset()
+	i.reset()
 	for _, u := range i.internal {
 		if f(u) {
 			ok = true
@@ -222,7 +267,7 @@ func (i *Iterator) read(
 		return false, ErrIteratorClosed
 	}
 	i.frame = Frame{}
-	i.cache.Reset()
+	i.reset()
 	if !i.limited && span != AutoSpan {
 		return i.readInChunks(ctx, span, prev, emit)
 	}
@@ -270,14 +315,11 @@ func (i *Iterator) readInChunks(
 		probed = make(set.Set[channel.Key], len(i.internal))
 	)
 	for {
-		i.cache.Reset()
+		i.reset()
 		end := last
 		clear(probed)
 		for j, u := range i.internal {
-			idx := u.Channel.Index
-			if u.Channel.IsIndex {
-				idx = u.Channel.Key
-			}
+			idx := u.Channel.Clock()
 			if u.View().End >= ends[j] || probed.Contains(idx) {
 				continue
 			}

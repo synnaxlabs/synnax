@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { array, DataType, id, Series, TimeStamp } from "@synnaxlabs/x";
+import { DataType, id, Series, TimeStamp } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
@@ -16,10 +16,80 @@ import { Frame, NotFoundError } from "@/index";
 import { createTestClient } from "@/testutil";
 
 const client = createTestClient();
-const retrieveChannels: ChannelRetriever = async (params) =>
-  (await client.channels.retrieve(array.toArray(params) as channel.Key[])).map(
-    (ch) => ch.payload,
-  );
+const retrieveChannels: ChannelRetriever = async (lookups) =>
+  (
+    await client.channels.lookUp(lookups, {
+      includePath: lookups.some((l) => typeof l === "string"),
+    })
+  ).map((ch) => ({
+    ...ch.payload,
+    path: ch.path,
+  }));
+
+/** Creates a channel in a new folder, and returns it with its path. */
+const createInFolder = async (
+  folderName: string = id.create(),
+): Promise<{ ch: channel.Channel; path: string }> => {
+  const folder = await client.groups.create({ name: folderName, scope: "channel" });
+  const ch = await client.channels.create({
+    name: id.create(),
+    dataType: DataType.FLOAT32,
+    virtual: true,
+  });
+  await client.batch.send(client.channels.setGroupRequest(ch.key, folder.key));
+  return { ch, path: `${folder.name}.${ch.name}` };
+};
+
+interface UpdateContext {
+  adapter: () => { update: (channels: channel.Params) => Promise<boolean> };
+  timeCh: () => channel.Channel;
+  dataCh: () => channel.Channel;
+}
+
+/** Tests whether an adapter's update reports a change to its channels. */
+const itReportsUpdates = ({ adapter, timeCh, dataCh }: UpdateContext): void => {
+  it("should return false when updating with the same channels", async () => {
+    const hasChanged = await adapter().update([timeCh().key, dataCh().key]);
+    expect(hasChanged).toBe(false);
+  });
+
+  it("should return true when adding a new channel", async () => {
+    const newCh = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT32,
+      index: timeCh().key,
+    });
+    const hasChanged = await adapter().update([timeCh().key, dataCh().key, newCh.key]);
+    expect(hasChanged).toBe(true);
+  });
+
+  it("should return true when removing a channel", async () => {
+    const hasChanged = await adapter().update([timeCh().key]);
+    expect(hasChanged).toBe(true);
+  });
+
+  it("should return true when replacing channels", async () => {
+    const newCh = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT32,
+      index: timeCh().key,
+    });
+    const hasChanged = await adapter().update([timeCh().key, newCh.key]);
+    expect(hasChanged).toBe(true);
+  });
+
+  it("should return false when updating with same channels in different order", async () => {
+    await adapter().update([timeCh().key, dataCh().key]);
+    const hasChanged = await adapter().update([dataCh().key, timeCh().key]);
+    expect(hasChanged).toBe(false);
+  });
+
+  it("should return false when updating with channel names that resolve to same keys", async () => {
+    await adapter().update([timeCh().key, dataCh().key]);
+    const hasChanged = await adapter().update([timeCh().name, dataCh().name]);
+    expect(hasChanged).toBe(false);
+  });
+};
 
 describe("WriteFrameAdapter", () => {
   let timeCh: channel.Channel;
@@ -75,7 +145,7 @@ describe("WriteFrameAdapter", () => {
     const pattern = `(${timeCh.name}|${dataCh.name})`;
     const adapt = adapter.adapt(pattern, new Series(1));
     await expect(adapt).rejects.toThrow(NotFoundError);
-    await expect(adapt).rejects.toThrow(`Found no channel where name = "${pattern}"`);
+    await expect(adapt).rejects.toThrow(`${pattern} does not exist`);
   });
 
   it("should correctly adapt multiple names to multiple series", async () => {
@@ -90,6 +160,15 @@ describe("WriteFrameAdapter", () => {
     expect(res4.get(dataCh.key).at(0)).toEqual(1);
   });
 
+  it("should refuse a different number of series than channels", async () => {
+    await expect(adapter.adapt([dataCh.key], [1, 2, 3])).rejects.toThrow(
+      "Received 1 channels but 3 series.",
+    );
+    await expect(adapter.adapt([dataCh.key, timeCh.key], [[1]])).rejects.toThrow(
+      "Received 2 channels but 1 series.",
+    );
+  });
+
   it("should correctly adapt a frame keyed by name", async () => {
     const ts = TimeStamp.now().valueOf();
     const fr = new Frame({
@@ -101,6 +180,41 @@ describe("WriteFrameAdapter", () => {
     expect(res.series).toHaveLength(2);
     expect(res.get(timeCh.key).at(0)).toEqual(ts);
     expect(res.get(dataCh.key).at(0)).toEqual(1);
+  });
+
+  it("should key a frame column by a path that names a channel of a writer opened by key", async () => {
+    const { ch, path } = await createInFolder();
+    const byKey = await WriteAdapter.open(retrieveChannels, [ch.key]);
+    const res = await byKey.adapt(
+      new Frame({ [path]: new Series(new Float32Array([1])) }),
+    );
+    expect(res.columns).toEqual([ch.key]);
+  });
+
+  it("should refuse a frame column that names no channel of the writer", async () => {
+    const { ch } = await createInFolder();
+    const other = await createInFolder();
+    const byKey = await WriteAdapter.open(retrieveChannels, [ch.key]);
+    for (const col of [other.path, id.create()])
+      await expect(
+        byKey.adapt(new Frame({ [col]: new Series(new Float32Array([1])) })),
+      ).rejects.toThrow(
+        "was not provided in the list of channels when opening the writer",
+      );
+  });
+
+  it("should adapt a record keyed by the path that the writer opened with", async () => {
+    const { ch, path } = await createInFolder();
+    const byPath = await WriteAdapter.open(retrieveChannels, [path]);
+    const res = await byPath.adapt({ [path]: 1 });
+    expect(res.get(ch.key).at(0)).toEqual(1);
+  });
+
+  it("should adapt a record keyed by a path whose folder name starts with digits", async () => {
+    const { ch, path } = await createInFolder(`2024_${id.create()}`);
+    const byPath = await WriteAdapter.open(retrieveChannels, [path]);
+    const res = await byPath.adapt({ [path]: 1 });
+    expect(res.get(ch.key).at(0)).toEqual(1);
   });
 
   it("should not modify a frame keyed by key", async () => {
@@ -173,46 +287,10 @@ describe("WriteFrameAdapter", () => {
   });
 
   describe("update", () => {
-    it("should return false when updating with the same channels", async () => {
-      const hasChanged = await adapter.update([timeCh.key, dataCh.key]);
-      expect(hasChanged).toBe(false);
-    });
-
-    it("should return true when adding a new channel", async () => {
-      const newCh = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        index: timeCh.key,
-      });
-      const hasChanged = await adapter.update([timeCh.key, dataCh.key, newCh.key]);
-      expect(hasChanged).toBe(true);
-    });
-
-    it("should return true when removing a channel", async () => {
-      const hasChanged = await adapter.update([timeCh.key]);
-      expect(hasChanged).toBe(true);
-    });
-
-    it("should return true when replacing channels", async () => {
-      const newCh = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        index: timeCh.key,
-      });
-      const hasChanged = await adapter.update([timeCh.key, newCh.key]);
-      expect(hasChanged).toBe(true);
-    });
-
-    it("should return false when updating with same channels in different order", async () => {
-      await adapter.update([timeCh.key, dataCh.key]);
-      const hasChanged = await adapter.update([dataCh.key, timeCh.key]);
-      expect(hasChanged).toBe(false);
-    });
-
-    it("should return false when updating with channel names that resolve to same keys", async () => {
-      await adapter.update([timeCh.key, dataCh.key]);
-      const hasChanged = await adapter.update([timeCh.name, dataCh.name]);
-      expect(hasChanged).toBe(false);
+    itReportsUpdates({
+      adapter: () => adapter,
+      timeCh: () => timeCh,
+      dataCh: () => dataCh,
     });
   });
 });
@@ -553,46 +631,10 @@ describe("ReadFrameAdapter", () => {
   });
 
   describe("update", () => {
-    it("should return false when updating with the same channels", async () => {
-      const hasChanged = await adapter.update([timeCh.key, dataCh.key]);
-      expect(hasChanged).toBe(false);
-    });
-
-    it("should return true when adding a new channel", async () => {
-      const newCh = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        index: timeCh.key,
-      });
-      const hasChanged = await adapter.update([timeCh.key, dataCh.key, newCh.key]);
-      expect(hasChanged).toBe(true);
-    });
-
-    it("should return true when removing a channel", async () => {
-      const hasChanged = await adapter.update([timeCh.key]);
-      expect(hasChanged).toBe(true);
-    });
-
-    it("should return true when replacing channels", async () => {
-      const newCh = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        index: timeCh.key,
-      });
-      const hasChanged = await adapter.update([timeCh.key, newCh.key]);
-      expect(hasChanged).toBe(true);
-    });
-
-    it("should return false when updating with same channels in different order", async () => {
-      await adapter.update([timeCh.key, dataCh.key]);
-      const hasChanged = await adapter.update([dataCh.key, timeCh.key]);
-      expect(hasChanged).toBe(false);
-    });
-
-    it("should return false when updating with channel names that resolve to same keys", async () => {
-      await adapter.update([timeCh.key, dataCh.key]);
-      const hasChanged = await adapter.update([timeCh.name, dataCh.name]);
-      expect(hasChanged).toBe(false);
+    itReportsUpdates({
+      adapter: () => adapter,
+      timeCh: () => timeCh,
+      dataCh: () => dataCh,
     });
 
     it("should throw a NotFoundError when updating with a key that does not exist", async () => {
@@ -605,12 +647,26 @@ describe("ReadFrameAdapter", () => {
       const name = id.create();
       const update = adapter.update([timeCh.name, name]);
       await expect(update).rejects.toThrow(NotFoundError);
-      await expect(update).rejects.toThrow(`channels not found matching ["${name}"]`);
+      await expect(update).rejects.toThrow(`${name} does not exist`);
     });
   });
 });
 
 describe("ReadAdapter", () => {
+  it("should key frames by key when the first lookup is the text of a key", async () => {
+    const { ch, path } = await createInFolder();
+    const adapter = await ReadAdapter.open(retrieveChannels, [String(ch.key), path]);
+    const series = new Series(new Float32Array([1]));
+    expect(adapter.adapt(new Frame([ch.key], [series])).columns).toEqual([ch.key]);
+  });
+
+  it("should key frames by the path that the reader opened with", async () => {
+    const { ch, path } = await createInFolder();
+    const adapter = await ReadAdapter.open(retrieveChannels, [path]);
+    const series = new Series(new Float32Array([1]));
+    expect(adapter.adapt(new Frame([ch.key], [series])).columns).toEqual([path]);
+  });
+
   describe("update", () => {
     const payload = {
       key: 1,

@@ -42,6 +42,11 @@ var _ = Describe("Codec", func() {
 		),
 		)
 	})
+	It("Should return an error when encoding a nil value", func() {
+		Expect(gob.Codec.Encode(nil)).Error().
+			To(MatchError(ContainSubstring("kind=invalid, type=<nil>")))
+	})
+
 	It("Should include a stack trace on encoding errors", func() {
 		_, err := gob.Codec.Encode(make(chan int))
 		Expect(err).To(MatchError(ContainSubstring("failed to encode value")))

@@ -28,7 +28,7 @@ describe("Where", () => {
       const keys = new Map<number, number>();
       const nameOf = (name: string): string => `${name}_${run}`;
       const creatable = (ch: channel.Payload): boolean =>
-        ch.leaseholder === 1 && !ch.builtIn && !channel.isCalculated(ch);
+        ch.leaseholder === 1 && !ch.builtin && !channel.isCalculated(ch);
       return {
         client,
         target: "/channel/retrieve",

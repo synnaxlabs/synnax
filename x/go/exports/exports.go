@@ -14,15 +14,18 @@ import (
 	"context"
 	"fmt"
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -357,13 +360,17 @@ func check(ctx context.Context, cfg Config) (findings []Finding, err error) {
 	if err != nil {
 		return nil, err
 	}
+	root, err := goroot(ctx, work)
+	if err != nil {
+		return nil, err
+	}
 	m := merge{
 		findings: map[string]*Finding{},
 		kept:     set.Set[string]{},
 		internal: set.Set[string]{},
 	}
 	for _, goos := range cfg.GOOS {
-		syms, err := load(ctx, work, goos, modules)
+		syms, err := load(ctx, work, goos, root, modules)
 		if err != nil {
 			return nil, err
 		}
@@ -486,13 +493,17 @@ var versionsPattern = regexp.MustCompile(`/versions/(.+/)?v[0-9]+$`)
 // declaration position, with kept set on each identifier that must stay exported.
 func load(
 	ctx context.Context,
-	work, goos string,
+	work, goos, root string,
 	modules []string,
 ) (map[string]*symbol, error) {
 	patterns := make([]string, len(modules))
 	for i, m := range modules {
 		patterns[i] = m + "/..."
 	}
+	var parsed loadFiles
+	// The symbols that load returns hold resolved positions, so no caller reads the
+	// positions of these files after load returns.
+	defer parsed.remove(stdFiles.fset)
 	pkgs, err := packages.Load(&packages.Config{
 		Context: ctx,
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax |
@@ -501,6 +512,8 @@ func load(
 			// Type checking every dependency from source costs less than compiling
 			// export data for it.
 			packages.NeedDeps,
+		Fset:      stdFiles.fset,
+		ParseFile: parseFile(root, &parsed),
 		Env: append(
 			os.Environ(),
 			"GOOS="+goos, "GOWORK="+work, "GOFLAGS=-buildvcs=false",
@@ -513,6 +526,10 @@ func load(
 	var loadErrs []string
 	packages.Visit(pkgs, nil, func(p *packages.Package) {
 		for _, e := range p.Errors {
+			// The bodies that parseFile drops leave imports unused.
+			if e.Kind == packages.TypeError && inRoot(root, e.Pos) {
+				continue
+			}
 			loadErrs = append(loadErrs, e.Error())
 		}
 	})
@@ -544,6 +561,100 @@ func load(
 		keepRest(pkgs[0].Fset, pkgs, syms)
 	}
 	return syms, nil
+}
+
+// goroot returns the root of the Go toolchain that loads the packages of work.
+func goroot(ctx context.Context, work string) (string, error) {
+	var stderr strings.Builder
+	cmd := exec.CommandContext(ctx, "go", "env", "GOROOT")
+	cmd.Env, cmd.Stderr = append(os.Environ(), "GOWORK="+work), &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", errors.Wrapf(
+			err, "exports: find GOROOT: %s", strings.TrimSpace(stderr.String()),
+		)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func inRoot(root, path string) bool {
+	return strings.HasPrefix(path, root+string(filepath.Separator))
+}
+
+// stdFiles holds the parsed files of the standard library for the life of the process,
+// so that each load after the first skips their parse. Each load uses fset, which holds
+// the positions of these files, and removes its other files from fset when it ends. The
+// files under GOROOT do not change while a process runs.
+var stdFiles = struct {
+	sync.Mutex
+	fset  *token.FileSet
+	files map[string]*ast.File
+}{fset: token.NewFileSet(), files: map[string]*ast.File{}}
+
+// parseFile parses the files of packages. Check reads only the declarations of the
+// standard library, so for a file under root it drops each function body, which saves
+// most of the cost of the type check. An init function keeps an empty body. It adds
+// each file outside root to parsed.
+func parseFile(
+	root string,
+	parsed *loadFiles,
+) func(*token.FileSet, string, []byte) (*ast.File, error) {
+	return func(fset *token.FileSet, file string, src []byte) (*ast.File, error) {
+		if !inRoot(root, file) {
+			const mode = parser.AllErrors | parser.ParseComments
+			f, err := parser.ParseFile(fset, file, src, mode)
+			if tf := fset.File(f.FileStart); tf != nil {
+				parsed.add(tf)
+			}
+			return f, err
+		}
+		stdFiles.Lock()
+		f, ok := stdFiles.files[file]
+		stdFiles.Unlock()
+		if ok {
+			return f, nil
+		}
+		f, err := parser.ParseFile(fset, file, src, parser.SkipObjectResolution)
+		if err == nil {
+			dropBodies(f)
+			stdFiles.Lock()
+			stdFiles.files[file] = f
+			stdFiles.Unlock()
+		}
+		return f, err
+	}
+}
+
+// loadFiles holds the files that one load parsed outside GOROOT.
+type loadFiles struct {
+	mu    sync.Mutex
+	files []*token.File
+}
+
+func (l *loadFiles) add(f *token.File) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.files = append(l.files, f)
+}
+
+// remove removes the files of l from fset.
+func (l *loadFiles) remove(fset *token.FileSet) {
+	for _, f := range l.files {
+		fset.RemoveFile(f)
+	}
+}
+
+// dropBodies drops each function body of f, and empties the body of each init function.
+func dropBodies(f *ast.File) {
+	for _, decl := range f.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
+			if fn.Recv == nil && fn.Name.Name == "init" {
+				fn.Body.List = nil
+			} else {
+				fn.Body = nil
+			}
+		}
+	}
 }
 
 // isTestVariant reports whether p is a test binary, an external test package, or a

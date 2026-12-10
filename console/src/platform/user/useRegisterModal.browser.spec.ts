@@ -44,13 +44,26 @@ describe("User.useRegisterModal", () => {
     await openModal(User.useRegisterModal, { client });
     await screen.findByText("Role");
     await waitFor(() => expect(screen.queryByText("Username")).toBeNull());
-    expect(screen.queryByPlaceholderText("password")).toBeNull();
+    expect(screen.queryByText("Password")).toBeNull();
+  });
+
+  it("should show None in the optional login fields", async () => {
+    const client = createTestClient();
+    await openModal(User.useRegisterModal, { client });
+    const username = await screen.findByLabelText<HTMLInputElement>(/^Username/);
+    expect(username.placeholder).toEqual("None");
+    expect(screen.getByLabelText<HTMLInputElement>(/^Password/).placeholder).toEqual(
+      "None",
+    );
+    expect(screen.getByLabelText<HTMLInputElement>(/^Name/).placeholder).toEqual(
+      "Full name",
+    );
   });
 
   it("should reject a username with no password", async () => {
     const client = createTestClient();
     await openModal(User.useRegisterModal, { client });
-    fireEvent.change(await screen.findByPlaceholderText("username"), {
+    fireEvent.change(await screen.findByLabelText(/^Username/), {
       target: { value: "ada" },
     });
     fireEvent.click(findButton("Register"));
@@ -61,7 +74,7 @@ describe("User.useRegisterModal", () => {
   it("should reject a password with no username", async () => {
     const client = createTestClient();
     await openModal(User.useRegisterModal, { client });
-    fireEvent.change(await screen.findByPlaceholderText("password"), {
+    fireEvent.change(await screen.findByLabelText(/^Password/), {
       target: { value: "seldon" },
     });
     fireEvent.click(findButton("Register"));
@@ -74,7 +87,7 @@ describe("User.useRegisterModal", () => {
     const [role] = await client.access.roles.retrieve({ limit: 1 });
     const name = uniqueName("user");
     await openModal(User.useRegisterModal, { client });
-    fireEvent.change(await screen.findByPlaceholderText("Richard Feynman"), {
+    fireEvent.change(await screen.findByLabelText(/^Name/), {
       target: { value: name },
     });
     fireEvent.click(await screen.findByText("Select role"));
@@ -83,7 +96,7 @@ describe("User.useRegisterModal", () => {
     fireEvent.click(findButton("Register"));
 
     await screen.findByText("No API keys");
-    expect(screen.queryByPlaceholderText("Richard Feynman")).toBeNull();
+    expect(screen.queryByLabelText(/^Name/)).toBeNull();
     await screen.findByText("Create password");
     const users = await client.users.retrieve({});
     const created = users.find((u) => u.name === name);
@@ -103,13 +116,13 @@ describe("User.useRegisterModal", () => {
 
     await openModal(User.useRegisterModal, { client });
     await screen.findByText("Username");
-    fireEvent.change(screen.getByPlaceholderText("Richard Feynman"), {
+    fireEvent.change(screen.getByLabelText(/^Name/), {
       target: { value: "Ada Lovelace" },
     });
-    fireEvent.change(screen.getByPlaceholderText("username"), {
+    fireEvent.change(screen.getByLabelText(/^Username/), {
       target: { value: username },
     });
-    fireEvent.change(screen.getByPlaceholderText("password"), {
+    fireEvent.change(screen.getByLabelText(/^Password/), {
       target: { value: "password123" },
     });
     fireEvent.click(await screen.findByText("Select role"));

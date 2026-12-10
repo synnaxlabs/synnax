@@ -26,6 +26,10 @@ CRIO = "crio"
 CX = "cx"
 """The Beckhoff CX5140 of the HITL station. Only one Driver at a time runs on it."""
 
+NPORT = "nport"
+"""The Moxa NPort serial server of the HITL station. Only one test at a time uses its
+ports."""
+
 SERVER_2 = "server 2"
 """The Linux tower of the HITL station, synnax-server-2. Only one Driver at a time runs
 on it."""

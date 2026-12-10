@@ -157,6 +157,17 @@ func (c stallConn) Invoke(
 	return c.ClientConnInterface.Invoke(ctx, method, args, reply, opts...)
 }
 
+var _ = Describe("DefaultConfig", func() {
+	It("Should retry after 1 s, doubling to a cap of 30 s, without a limit", func() {
+		Expect(ingest.DefaultConfig.Retry).To(And(
+			HaveField("BaseInterval", time.Second),
+			HaveField("Scale", 2.0),
+			HaveField("MaxInterval", 30*time.Second),
+			HaveField("MaxRetries", breaker.InfiniteRetries),
+		))
+	})
+})
+
 var _ = Describe("Engine", func() {
 	var (
 		server *fake.Server
@@ -196,7 +207,26 @@ var _ = Describe("Engine", func() {
 		}}, cfgs...)...))
 	}
 
+	Describe("DefaultConfig", func() {
+		It("Should read 100,000 index samples at a time", func() {
+			Expect(ingest.DefaultConfig.ChunkSize).To(BeEquivalentTo(100_000))
+		})
+	})
+
 	Describe("New", func() {
+		It("Should reject a negative chunk size", func(ctx SpecContext) {
+			Expect(ingest.New(ctx, ingest.Config{
+				DB:           db,
+				Framer:       framerSvc,
+				Channel:      channelSvc,
+				Conn:         conn,
+				Asset:        "stand",
+				Keys:         channel.Keys{1},
+				OnCheckpoint: rec.onCheckpoint,
+				ChunkSize:    -1,
+			})).Error().To(MatchError(ContainSubstring("chunk_size")))
+		})
+
 		It("Should reject a config without an asset", func(ctx SpecContext) {
 			Expect(ingest.New(ctx, ingest.Config{
 				DB:           db,
@@ -431,7 +461,7 @@ var _ = Describe("Engine", func() {
 
 		It("Should send every sample of a channel that starts after its index",
 			func(ctx SpecContext) {
-				const before, count = 150_000, 120_000
+				const chunkSize, before, count = 100, 150, 120
 				idx := createIndex(ctx)
 				stamps := make([]telem.TimeStamp, before)
 				for i := range before {
@@ -447,7 +477,11 @@ var _ = Describe("Engine", func() {
 				}
 				write(ctx, idx, later,
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeries(values)})
-				e := open(ctx, channel.Keys{ch.Key()})
+				e := open(
+					ctx,
+					channel.Keys{ch.Key()},
+					ingest.Config{ChunkSize: chunkSize},
+				)
 				Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(3)}, nil)).
 					To(Succeed())
 				points := server.Points("stand", ch.Name)

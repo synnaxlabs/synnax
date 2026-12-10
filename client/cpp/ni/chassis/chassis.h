@@ -17,11 +17,13 @@
 #include "google/protobuf/empty.pb.h"
 
 #include "client/cpp/ni/chassis/actions.gen.h"
-#include "client/cpp/ni/chassis/proto.gen.h"
+#include "client/cpp/ni/chassis/json.gen.h"
 #include "client/cpp/ni/chassis/types.gen.h"
+#include "client/cpp/status/json.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/filter/json.gen.h"
 
 #include "core/pkg/api/ni/chassis/pb/ni_chassis.pb.h"
 #include "core/pkg/transport/grpc/ni/chassis/chassis.pb.h"
@@ -41,10 +43,6 @@ using RetrieveClient = freighter::UnaryClient<
     ::api::ni_chassis::pb::RetrieveRequest,
     ::api::ni_chassis::pb::RetrieveResponse>;
 
-/// @brief the transport that writes one field group to an NI chassis.
-using UpdateClient = freighter::
-    UnaryClient<grpc::ni_chassis::UpdateRequest, grpc::ni_chassis::UpdateResponse>;
-
 /// @brief the transport that applies actions to an NI chassis.
 using DispatchClient = freighter::
     UnaryClient<grpc::ni_chassis::DispatchRequest, google::protobuf::Empty>;
@@ -59,7 +57,6 @@ public:
     Client(
         std::unique_ptr<CreateClient> create_client,
         std::unique_ptr<RetrieveClient> retrieve_client,
-        std::unique_ptr<UpdateClient> update_client,
         std::unique_ptr<DispatchClient> dispatch_client,
         std::unique_ptr<DeleteClient> delete_client
     );
@@ -101,15 +98,6 @@ public:
         const RetrieveOptions &options = {}
     ) const;
 
-    /// @brief writes one field group to the chassis with the given key, and keeps the
-    /// other group as stored.
-    /// @param key the key of the chassis.
-    /// @param update the field group to write.
-    /// @returns the chassis as stored after the update, and an error that matches
-    /// NOT_FOUND when no chassis has the key.
-    [[nodiscard]] std::pair<Chassis, x::errors::Error>
-    update(const Key &key, const Update &update) const;
-
     /// @brief applies the actions to the chassis with the given key in one transaction.
     /// Each action edits only its path, so concurrent edits to different fields both
     /// survive.
@@ -128,7 +116,6 @@ public:
 private:
     std::unique_ptr<CreateClient> create_client;
     std::unique_ptr<RetrieveClient> retrieve_client;
-    std::unique_ptr<UpdateClient> update_client;
     std::unique_ptr<DispatchClient> dispatch_client;
     std::unique_ptr<DeleteClient> delete_client;
 };

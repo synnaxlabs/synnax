@@ -21,6 +21,7 @@ import (
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	v14 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -67,7 +68,7 @@ var _ = Describe("SymbolNode", func() {
 		in.StateChannel, in.CommandChannel = 1, 2
 		in.StalenessTimeout, in.StalenessColor = 10*telem.Second, shade(3)
 		in.OnClickDelay = 500 * telem.Millisecond
-		in.Control.Authority = new(uint8(200))
+		in.Control.Authority = new(control.Authority(200))
 		in.StrokeColor = shade(2)
 		want := expected("pump")
 		want.StalenessTimeout = 10 * telem.Second
@@ -206,15 +207,20 @@ var _ = Describe("SymbolNode", func() {
 })
 
 var _ = Describe("InternLights", func() {
-	var calls []interned
-	BeforeEach(func() { calls = nil })
+	var (
+		calls []interned
+		keys  []enumerationv0.Key
+	)
+	BeforeEach(func() { calls, keys = nil, nil })
 	var intern symbol.Intern = func(
 		_ context.Context,
 		name string,
 		entries []enumerationv0.Entry,
 	) (enumerationv0.Enumeration, error) {
+		key := uuid.New()
 		calls = append(calls, interned{name: name, entries: entries})
-		return enumerationv0.Enumeration{Key: uuid.New()}, nil
+		keys = append(keys, key)
+		return enumerationv0.Enumeration{Key: key}, nil
 	}
 	// lift returns a schematic named Panel with a light for each config, lifted to v14.
 	lift := func(ctx SpecContext, lights ...v13.LightNodeConfig) (v14.Schematic, v13.Schematic) {
@@ -245,7 +251,7 @@ var _ = Describe("InternLights", func() {
 		n, ok := s.Nodes[0].Config.Variant.(v14.SymbolNodeConfig)
 		Expect(ok).To(BeTrue())
 		Expect(n.Spec.Variant).To(Equal(symbol.BuiltinRef{Name: "light"}))
-		Expect(n.States[0].Enumeration).ToNot(BeNil())
+		Expect(n.States[0].Enumeration).To(HaveValue(Equal(keys[0])))
 	})
 
 	It("Should leave a light with no on color", func(ctx SpecContext) {

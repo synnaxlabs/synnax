@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, lineplot } from "@synnaxlabs/client";
+import { type channel, lineplot } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -20,7 +20,7 @@ import { CSS } from "@/platform/css";
 
 const SEARCH_QUERY: Channel.ListQuery = {
   where: {
-    not: { dataType: { in: [DataType.STRING, DataType.JSON, DataType.UUID] } },
+    not: { dataType: { in: LinePlot.UNPLOTTABLE_DATA_TYPES } },
     virtual: false,
   },
 };

@@ -29,7 +29,7 @@ ReadConfig struct extends task.PersistConfig {
     device           device.Key = "" {
         @doc value "is the key of the HTTP server device to poll."
     }
-    rate             telem.Rate = 1 {
+    rate             telem.Rate = 1Hz {
         @doc value "is the polling rate applied to all endpoints, in Hertz."
     }
     endpoints        ReadEndpoint[] {

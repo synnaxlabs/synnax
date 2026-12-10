@@ -86,64 +86,46 @@ A server on a serial port uses the same dialog:
 
 ```python
 from synnax import modbus
+from x import net
 
 rack = client.racks.retrieve_embedded_rack("modbus")
-device = client.devices.create(
-    modbus.Device(
+server = client.modbus.servers.create(
+    modbus.server.Server(
         name="Pump skid PLC",
-        host="192.168.1.20",
-        port=502,
-        location="192.168.1.20:502",
         rack=rack.key,
-        configured=True,
+        connection=modbus.server.TCPConnection(
+            address=net.Address(host="192.168.1.20", port=502)
+        ),
     )
 )
 ```
 
-For a serial device, pass `transport="rtu"` and the line settings:
+For a serial device, pass an `RtuConnection` with the line settings:
 
 ```python
-device = client.devices.create(
-    modbus.Device(
+server = client.modbus.servers.create(
+    modbus.server.Server(
         name="Flow meter",
-        transport="rtu",
-        serial_port="/dev/ttyUSB0",
-        baud_rate=9600,
-        parity="none",
-        unit_id=3,
-        location="/dev/ttyUSB0",
         rack=rack.key,
-        configured=True,
+        connection=modbus.server.RtuConnection(
+            serial_port="/dev/ttyUSB0", baud_rate=9600, parity="none", unit_id=3
+        ),
     )
 )
 ```
 
-Python does not test the connection. Pass the key of a rack, or the device has no
-Driver. Pass `configured=True`, or the Console asks you to configure the server.
+Python does not test the connection. The rack sets the Driver that connects to the
+server.
 
   </Fragment>
   <Fragment slot="typescript">
 
 ```typescript
 const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
-await client.devices.create({
-  key: crypto.randomUUID(),
+await client.modbus.servers.create({
   name: "Pump skid PLC",
   rack: rack.key,
-  location: "192.168.1.20:502",
-  make: "Modbus",
-  model: "Modbus",
-  configured: true,
-  properties: {
-    connection: {
-      host: "192.168.1.20",
-      port: 502,
-      swap_bytes: false,
-      swap_words: false,
-    },
-    read: { index: 0, channels: {} },
-    write: { channels: {} },
-  },
+  connection: { transport: "tcp", address: { host: "192.168.1.20", port: 502 } },
 });
 ```
 
@@ -152,18 +134,14 @@ For a serial device, set `connection` to the serial fields:
 ```typescript
 connection: {
   transport: "rtu",
-  serial_port: "/dev/ttyUSB0",
-  baud_rate: 9600,
+  serialPort: "/dev/ttyUSB0",
+  baudRate: 9600,
   parity: "none",
-  stop_bits: 1,
-  unit_id: 3,
-  swap_bytes: false,
-  swap_words: false,
+  unitId: 3,
 },
 ```
 
-Write the keys of `properties` in snake case, as the Core stores them. TypeScript does
-not test the connection.
+TypeScript does not test the connection.
 
   </Fragment>
 </Client.Tabs>
@@ -182,36 +160,36 @@ address, the unit ID, the byte order, and **Connect from**. **Timing** holds the
 timeout, the retries, and the request delay. **Requests** holds the other options. The
 **Timeout** and **Request delay** fields take a duration, such as `500ms` or `2s`.
 
-| Console label     | Python field               | Default               | Notes                                                                                |
-| ----------------- | -------------------------- | --------------------- | ------------------------------------------------------------------------------------ |
-| Transport         | `transport`                | `tcp`                 | `tcp` for Modbus TCP, or `rtu` for Modbus RTU on a serial port.                      |
-| Host              | `host`                     |                       | TCP only. An IPv4 address, an IPv6 address, or a hostname.                           |
-| Port              | `port`                     | `502`                 | TCP only. Python has no default.                                                     |
-| Serial port       | `serial_port`              |                       | RTU only. Such as `/dev/ttyUSB0` or `COM3`.                                          |
-| Baud rate         | `baud_rate`                | `19200`               | RTU only. See [serial devices](#serial-devices).                                     |
-| Parity            | `parity`                   | `even`                | RTU only. `none`, `even`, or `odd`.                                                  |
-| Stop bits         | `stop_bits`                | `1`                   | RTU only. `1` or `2`.                                                                |
-| Connect from      | `rack`                     |                       | The Driver that connects to the server.                                              |
-| Unit ID           | `unit_id`                  | `255`, or `1` for RTU | The unit that requests go to: 0 to 255 for TCP, and 1 to 247 for RTU.                |
-| Byte order        | `swap_bytes`, `swap_words` | Word swap             | See the table below.                                                                 |
-| Timeout           | `timeout_ms`               | `1000`                | The time to connect, and to wait for each reply, from 1 to 60000 milliseconds.       |
-| Retries           | `retries`                  | `1`                   | How many times the Driver sends a request again at once after a fault, from 0 to 10. |
-| Request delay     | `delay_ms`                 | `0`                   | The wait between requests on the connection, from 0 to 5000 milliseconds.            |
-| Max registers     | `max_registers`            | `125`                 | The most registers in one read, from 1 to 125.                                       |
-| Max gap           | `max_gap`                  | `125`                 | The widest gap between channels that one read spans. `0` reads only yours.           |
-| Write codes       | `write_codes`              | `multiple`            | `multiple` writes with function codes 15 and 16. `single` uses 05 and 06.            |
-| Mask write (FC22) | `mask_write_supported`     | `false`               | Bit writes in a holding register use function code 22, in one request.               |
+| Console label     | Python field                                           | Default               | Notes                                                                                |
+| ----------------- | ------------------------------------------------------ | --------------------- | ------------------------------------------------------------------------------------ |
+| Transport         | `connection.transport`                                 | `tcp`                 | `tcp` for Modbus TCP, or `rtu` for Modbus RTU on a serial port.                      |
+| Host              | `connection.address.host`                              |                       | TCP only. An IPv4 address, an IPv6 address, or a hostname.                           |
+| Port              | `connection.address.port`                              | `502`                 | TCP only.                                                                            |
+| Serial port       | `connection.serial_port`                               |                       | RTU only. Such as `/dev/ttyUSB0` or `COM3`.                                          |
+| Baud rate         | `connection.baud_rate`                                 | `19200`               | RTU only. See [serial devices](#serial-devices).                                     |
+| Parity            | `connection.parity`                                    | `even`                | RTU only. `none`, `even`, or `odd`.                                                  |
+| Stop bits         | `connection.stop_bits`                                 | `1`                   | RTU only. `1` or `2`.                                                                |
+| Connect from      | `rack`                                                 |                       | The Driver that connects to the server.                                              |
+| Unit ID           | `connection.unit_id`                                   | `255`, or `1` for RTU | The unit that requests go to: 0 to 255 for TCP, and 1 to 247 for RTU.                |
+| Byte order        | `connection.bytes_swapped`, `connection.words_swapped` | Word swap             | See the table below.                                                                 |
+| Timeout           | `connection.timeout`                                   | `1s`                  | The time to connect, and to wait for each reply, from 1 ms to 60 s.                  |
+| Retries           | `connection.retries`                                   | `1`                   | How many times the Driver sends a request again at once after a fault, from 0 to 10. |
+| Request delay     | `request_policy.delay`                                 | `0`                   | The wait between requests on the connection, from 0 to 5 s.                          |
+| Max registers     | `request_policy.max_read_registers`                    | `125`                 | The most registers in one read, from 1 to 125.                                       |
+| Max gap           | `request_policy.max_gap`                               | `125`                 | The widest gap between channels that one read spans. `0` reads only yours.           |
+| Write codes       | `request_policy.write_function`                        | `multiple`            | `multiple` writes with function codes 15 and 16. `single` uses 05 and 06.            |
+| Mask write (FC22) | `request_policy.mask_write_supported`                  | `false`               | Bit writes in a holding register use function code 22, in one request.               |
 
 **Byte order** sets the order of every register channel of the server. A channel can
 override it. The letters show the bytes of a 32-bit value in the order the device sends
 them, with A the most significant byte.
 
-| Byte order           | `swap_bytes` | `swap_words` |
-| -------------------- | ------------ | ------------ |
-| Big-endian (ABCD)    | `False`      | `True`       |
-| Byte swap (BADC)     | `True`       | `True`       |
-| Word swap (CDAB)     | `False`      | `False`      |
-| Little-endian (DCBA) | `True`       | `False`      |
+| Byte order           | `bytes_swapped` | `words_swapped` |
+| -------------------- | --------------- | --------------- |
+| Big-endian (ABCD)    | `False`         | `True`          |
+| Byte swap (BADC)     | `True`          | `True`          |
+| Word swap (CDAB)     | `False`         | `False`         |
+| Little-endian (DCBA) | `True`          | `False`         |
 
 A request that times out or loses its connection is sent again at once, up to
 **Retries** times. When the unit does not reply to three attempts in a row, the Driver

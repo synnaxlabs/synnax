@@ -46,7 +46,7 @@ current_values: dict[int | str, float] = {}
 
 with (
     client.open_writer(
-        start=sy.TimeStamp.now(),
+        start=sy.Timestamp.now(),
         channels=["simple_average_time", "simple_average_data"],
     ) as writer,
     client.open_streamer(TO_READ) as streamer,

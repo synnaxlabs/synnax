@@ -9,17 +9,17 @@
 
 import { theme } from "@synnaxlabs/lyra/theme";
 import { border, box, color, location, notation, scale, text, xy } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
 import type { diagram } from "@/vis/diagram/aether";
-import type { FillTextOptions } from "@/vis/draw2d";
+import type { draw2d } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 import { staleness } from "@/vis/staleness/aether";
 
-const FILL_TEXT_OPTIONS: FillTextOptions = { useAtlas: true };
+const FILL_TEXT_OPTIONS: draw2d.FillTextOptions = { useAtlas: true };
 
 // Below this contrast against the background a color is illegible and gets swapped for
 // a legible gray.
@@ -173,7 +173,8 @@ export class Value
     const bTopLeft = box.topLeft(b);
     const bWidth = box.width(b);
     const bHeight = box.height(b);
-    const canvas = renderCtx.upper2d.applyScale(viewportScale);
+    if (requestRender == null) renderCtx.erase(box.construct(this.prevState.box));
+    const canvas = renderCtx.upper2d;
     let value = telem.value().data;
     canvas.font = fontString;
     canvas.textAlign = "left";
@@ -186,7 +187,6 @@ export class Value
     const dims = canvas.textDimensions(value, FILL_TEXT_OPTIONS);
     const width = dims.width + theme.sizes.base;
     const height = dims.height;
-    if (requestRender == null) renderCtx.erase(box.construct(this.prevState.box));
 
     this.maybeUpdateWidth(width);
     const labelOffset = { ...xy.ZERO };
@@ -196,6 +196,8 @@ export class Value
 
     const labelPosition = xy.translate(bTopLeft, labelOffset);
 
+    canvas.save();
+    canvas.setTransform(viewportScale);
     const undoClip = this.state.clip
       ? canvas.scissor(b, xy.ZERO, this.state.borderRadius)
       : null;
@@ -215,20 +217,20 @@ export class Value
       const textColor = this.getTextColor();
       canvas.fillStyle = color.hex(textColor);
 
-      // If the value is negative, chop of the negative sign and draw it separately so
-      // that the first digit always stays in the same position, regardless of the sign.
+      // A negative sign draws apart from the digits, so the first digit stays in place
+      // for any sign.
       if (isNegative)
         canvas.fillText(
           "-",
           // 0.6 is a multiplier of the font height that seems to keep the sign in
           // the right place.
           ...xy.couple(xy.translateX(labelPosition, -fontHeight * 0.6)),
-          undefined,
           FILL_TEXT_OPTIONS,
         );
-      canvas.fillText(value, ...xy.couple(labelPosition), undefined, FILL_TEXT_OPTIONS);
+      canvas.fillText(value, ...xy.couple(labelPosition), FILL_TEXT_OPTIONS);
     } finally {
       undoClip?.();
+      canvas.restore();
     }
   }
 }

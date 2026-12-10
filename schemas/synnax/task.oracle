@@ -225,11 +225,11 @@ PersistConfig struct extends StartConfig {
 }
 
 ReadConfig struct extends PersistConfig {
-    sample_rate telem.Rate = 10 {
+    sample_rate telem.Rate = 10Hz {
         @doc value "is the per-channel hardware sample rate, in Hertz."
         @ts type   "number"
     }
-    stream_rate telem.Rate = 5 {
+    stream_rate telem.Rate = 5Hz {
         @doc value "is the rate at which samples are streamed to Synnax, in Hertz."
         @ts type   "number"
     }
@@ -240,9 +240,7 @@ ReadConfig struct extends PersistConfig {
 
 WriteConfig struct extends PersistConfig {
     device device.Key = "" {
-        @doc value     "is the key of the device the task writes to."
-        @ref kind      use
-        @ref on_delete restrict
+        @doc value "is the key of the device the task writes to."
     }
 
     @doc value "carries the configuration fields shared by hardware control tasks."
@@ -250,7 +248,7 @@ WriteConfig struct extends PersistConfig {
 }
 
 ScanConfig struct extends KeyedConfig {
-    rate     telem.Rate = 0.2 {
+    rate     telem.Rate = 0.2Hz {
         @doc value "is the rate at which the scan runs, in Hertz."
         @ts type   "number"
     }

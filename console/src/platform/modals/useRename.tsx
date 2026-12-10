@@ -12,10 +12,10 @@ import type { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { useState } from "react";
 
 import { createPrompt } from "@/platform/modals/factory";
-import { Triggers } from "@/platform/triggers";
 import type { Session } from "@/session";
 
 export interface RenameParams {
@@ -73,8 +73,8 @@ const Rename = ({
             disabled={!allowEmpty && name.length === 0}
             variant="filled"
             onClick={handleClick}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
           >
             {action}
           </Button.Button>

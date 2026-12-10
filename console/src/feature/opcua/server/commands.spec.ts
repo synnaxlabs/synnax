@@ -9,37 +9,28 @@
 
 import { opcua } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import { Access } from "@synnaxlabs/pluto";
-import { assertDefined } from "@synnaxlabs/x/testutil";
-import { waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
-import { findCommand } from "@/platform/command/testutil";
-import { renderHookWithConsole } from "@/testutil";
+import { expectOffered, expectWithheld } from "@/platform/command/testutil";
 
 const roles = new RoleClients(createTestClient());
 
 describe("OPCUA.Server commands", () => {
-  const gate = findCommand(OPCUA.Server.COMMANDS, "Connect OPC UA server").useVisible;
-  assertDefined(gate);
-
   it("should offer Connect OPC UA server to an engineer", async () => {
-    const { result } = await renderHookWithConsole(gate, {
-      client: await roles.get("Engineer"),
-    });
-    await waitFor(() => expect(result.current).toBe(true));
+    await expectOffered(
+      OPCUA.Server.COMMANDS,
+      "Connect OPC UA server",
+      await roles.get("Engineer"),
+    );
   });
 
   it("should withhold Connect OPC UA server from a viewer", async () => {
-    const { result } = await renderHookWithConsole(
-      () => ({
-        visible: gate(),
-        loaded: Access.useRetrieveGranted(opcua.server.TYPE_RESOURCE_ID),
-      }),
-      { client: await roles.get("Viewer") },
+    await expectWithheld(
+      OPCUA.Server.COMMANDS,
+      "Connect OPC UA server",
+      await roles.get("Viewer"),
+      opcua.server.TYPE_RESOURCE_ID,
     );
-    await waitFor(() => expect(result.current.loaded).toBe(true));
-    expect(result.current.visible).toBe(false);
   });
 });

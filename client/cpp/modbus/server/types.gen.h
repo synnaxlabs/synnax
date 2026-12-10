@@ -22,14 +22,18 @@
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/types.gen.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/net/types.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
 #include "x/cpp/telem/types.gen.h"
 #include "x/cpp/uuid/uuid.h"
+
+#include "core/pkg/api/modbus/server/pb/modbus_server.pb.h"
+#include "core/pkg/service/modbus/server/pb/modbus_server.pb.h"
 
 namespace synnax::modbus::server {
 
@@ -42,6 +46,7 @@ struct Where;
 struct Cursor;
 struct StatusDetails;
 struct RequestPolicy;
+struct Order;
 struct RetrieveRequest;
 struct Read;
 struct Write;
@@ -51,20 +56,22 @@ struct RetrieveResponse;
 constexpr const char *WRITE_FUNCTION_MULTIPLE = "multiple";
 constexpr const char *WRITE_FUNCTION_SINGLE = "single";
 
+constexpr const char *ORDER_FIELD_NAME = "name";
+
 constexpr const char *PARITY_NONE_ = "none";
 constexpr const char *PARITY_EVEN_ = "even";
 constexpr const char *PARITY_ODD_ = "odd";
 
 enum class BaudRate : std::uint32_t {
-    B1200 = 1200,
-    B2400 = 2400,
-    B4800 = 4800,
-    B9600 = 9600,
-    B19200 = 19200,
-    B38400 = 38400,
-    B57600 = 57600,
-    B115200 = 115200,
-    B230400 = 230400,
+    B1200_ = 1200,
+    B2400_ = 2400,
+    B4800_ = 4800,
+    B9600_ = 9600,
+    B19200_ = 19200,
+    B38400_ = 38400,
+    B57600_ = 57600,
+    B115200_ = 115200,
+    B230400_ = 230400,
 };
 
 enum class StopBits : std::uint8_t {
@@ -88,6 +95,13 @@ struct BaseConnection {
 
     static BaseConnection parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::BaseConnection;
+    [[nodiscard]] std::
+        pair<::service::modbus_server::pb::BaseConnection, x::errors::Error>
+        to_proto() const;
+    static std::pair<BaseConnection, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::BaseConnection &pb);
 };
 
 /// @brief Number is a number that fills one or more registers.
@@ -103,6 +117,12 @@ struct Number {
 
     static Number parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::Number;
+    [[nodiscard]] std::pair<::service::modbus_server::pb::Number, x::errors::Error>
+    to_proto() const;
+    static std::pair<Number, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::Number &pb);
 };
 
 /// @brief RegisterBit is one bit of a register.
@@ -112,6 +132,12 @@ struct RegisterBit {
 
     static RegisterBit parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::RegisterBit;
+    [[nodiscard]] std::pair<::service::modbus_server::pb::RegisterBit, x::errors::Error>
+    to_proto() const;
+    static std::pair<RegisterBit, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::RegisterBit &pb);
 };
 
 /// @brief BaseLocation carries the address that every location has.
@@ -121,6 +147,13 @@ struct BaseLocation {
 
     static BaseLocation parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::BaseLocation;
+    [[nodiscard]] std::
+        pair<::service::modbus_server::pb::BaseLocation, x::errors::Error>
+        to_proto() const;
+    static std::pair<BaseLocation, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::BaseLocation &pb);
 };
 
 /// @brief Stats holds the request counters of a server.
@@ -141,6 +174,12 @@ struct Stats {
 
     static Stats parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::Stats;
+    [[nodiscard]] std::pair<::service::modbus_server::pb::Stats, x::errors::Error>
+    to_proto() const;
+    static std::pair<Stats, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::Stats &pb);
 };
 
 /// @brief Where is a filter that selects Modbus servers.
@@ -185,6 +224,12 @@ struct Where {
 
     static Where parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::Where;
+    [[nodiscard]] std::pair<::service::modbus_server::pb::Where, x::errors::Error>
+    to_proto() const;
+    static std::pair<Where, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::Where &pb);
 };
 
 /// @brief Cursor is a position in an order of servers: the sort value and the key of a
@@ -192,9 +237,18 @@ struct Where {
 struct Cursor {
     /// @brief key is the key of the server at the position.
     Key key;
+    /// @brief name is the name of the server at the position, when the order sorts by
+    /// it.
+    std::optional<std::string> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::modbus_server::pb::Cursor;
+    [[nodiscard]] std::pair<::api::modbus_server::pb::Cursor, x::errors::Error>
+    to_proto() const;
+    static std::pair<Cursor, x::errors::Error>
+    from_proto(const ::api::modbus_server::pb::Cursor &pb);
 };
 
 /// @brief WholeValue is a number that fills one or more registers.
@@ -203,6 +257,13 @@ struct WholeValue : public Number {
 
     static WholeValue parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::ValueWholePayload;
+    [[nodiscard]] std::
+        pair<::service::modbus_server::pb::ValueWholePayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<WholeValue, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::ValueWholePayload &pb);
 };
 
 /// @brief BitValue is one bit of a register.
@@ -211,6 +272,13 @@ struct BitValue : public RegisterBit {
 
     static BitValue parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::ValueBitPayload;
+    [[nodiscard]] std::
+        pair<::service::modbus_server::pb::ValueBitPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<BitValue, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::ValueBitPayload &pb);
 };
 
 /// @brief StringValue is a fixed-length string that read tasks read.
@@ -224,6 +292,13 @@ struct StringValue {
 
     static StringValue parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::ValueStringPayload;
+    [[nodiscard]] std::
+        pair<::service::modbus_server::pb::ValueStringPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<StringValue, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::ValueStringPayload &pb);
 };
 
 /// @brief Value is how one or more registers hold a value.
@@ -231,6 +306,10 @@ using Value = std::variant<WholeValue, BitValue, StringValue>;
 
 Value parse_value(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const Value &value);
+[[nodiscard]] std::pair<::service::modbus_server::pb::Value, x::errors::Error>
+to_proto(const Value &value);
+std::pair<Value, x::errors::Error>
+value_from_proto(const ::service::modbus_server::pb::Value &pb);
 
 /// @brief WholeWriteValue is a number that fills one or more registers.
 struct WholeWriteValue : public Number {
@@ -238,6 +317,13 @@ struct WholeWriteValue : public Number {
 
     static WholeWriteValue parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::WriteValueWholePayload;
+    [[nodiscard]] std::
+        pair<::service::modbus_server::pb::WriteValueWholePayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<WholeWriteValue, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::WriteValueWholePayload &pb);
 };
 
 /// @brief BitWriteValue is one bit of a register.
@@ -246,6 +332,13 @@ struct BitWriteValue : public RegisterBit {
 
     static BitWriteValue parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::WriteValueBitPayload;
+    [[nodiscard]] std::
+        pair<::service::modbus_server::pb::WriteValueBitPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<BitWriteValue, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::WriteValueBitPayload &pb);
 };
 
 /// @brief WriteValue is how a holding register holds a value that write tasks write.
@@ -253,6 +346,10 @@ using WriteValue = std::variant<WholeWriteValue, BitWriteValue>;
 
 WriteValue parse_write_value(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const WriteValue &value);
+[[nodiscard]] std::pair<::service::modbus_server::pb::WriteValue, x::errors::Error>
+to_proto(const WriteValue &value);
+std::pair<WriteValue, x::errors::Error>
+write_value_from_proto(const ::service::modbus_server::pb::WriteValue &pb);
 
 /// @brief StatusDetails identifies the server and rack that a status pertains to.
 struct StatusDetails {
@@ -268,6 +365,13 @@ struct StatusDetails {
 
     static StatusDetails parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::StatusDetails;
+    [[nodiscard]] std::
+        pair<::service::modbus_server::pb::StatusDetails, x::errors::Error>
+        to_proto() const;
+    static std::pair<StatusDetails, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::StatusDetails &pb);
 };
 
 /// @brief RequestPolicy limits and paces the requests that the Driver sends to a
@@ -294,6 +398,13 @@ struct RequestPolicy {
 
     static RequestPolicy parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::RequestPolicy;
+    [[nodiscard]] std::
+        pair<::service::modbus_server::pb::RequestPolicy, x::errors::Error>
+        to_proto() const;
+    static std::pair<RequestPolicy, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::RequestPolicy &pb);
 };
 
 /// @brief TCPConnection connects to a server over Modbus TCP.
@@ -306,6 +417,13 @@ struct TCPConnection : public BaseConnection {
 
     static TCPConnection parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::ConnectionTcpPayload;
+    [[nodiscard]] std::
+        pair<::service::modbus_server::pb::ConnectionTcpPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<TCPConnection, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::ConnectionTcpPayload &pb);
 };
 
 /// @brief RtuConnection connects to a unit on a serial line over Modbus RTU.
@@ -314,7 +432,7 @@ struct RtuConnection : public BaseConnection {
     /// @brief serial_port is the serial port of the line, such as /dev/ttyUSB0 or COM3.
     std::string serial_port;
     /// @brief baud_rate is the baud rate of the line.
-    BaudRate baud_rate = BaudRate::B19200;
+    BaudRate baud_rate = BaudRate::B19200_;
     /// @brief parity is the parity of the line.
     std::string parity = PARITY_EVEN_;
     /// @brief stop_bits is the number of stop bits of the line. Modbus asks for two
@@ -325,6 +443,13 @@ struct RtuConnection : public BaseConnection {
 
     static RtuConnection parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::ConnectionRtuPayload;
+    [[nodiscard]] std::
+        pair<::service::modbus_server::pb::ConnectionRtuPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<RtuConnection, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::ConnectionRtuPayload &pb);
 };
 
 /// @brief Connection holds the settings that the Driver connects to a server with.
@@ -332,16 +457,180 @@ using Connection = std::variant<TCPConnection, RtuConnection>;
 
 Connection parse_connection(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const Connection &value);
+[[nodiscard]] std::pair<::service::modbus_server::pb::Connection, x::errors::Error>
+to_proto(const Connection &value);
+std::pair<Connection, x::errors::Error>
+connection_from_proto(const ::service::modbus_server::pb::Connection &pb);
 
 /// @brief returns the fields every variant of the union shares.
 [[nodiscard]] inline const BaseConnection &base(const Connection &value) {
     return std::visit([](const auto &v) -> const BaseConnection & { return v; }, value);
 }
 
+/// @brief Order is a sort of servers.
+struct Order {
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
+    std::string field;
+    /// @brief descending sorts from the greatest value to the least.
+    bool descending = false;
+
+    static Order parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::modbus_server::pb::Order;
+    [[nodiscard]] std::pair<::api::modbus_server::pb::Order, x::errors::Error>
+    to_proto() const;
+    static std::pair<Order, x::errors::Error>
+    from_proto(const ::api::modbus_server::pb::Order &pb);
+};
+
+/// @brief CoilLocation is a coil, which tasks can read and write.
+struct CoilLocation : public BaseLocation {
+    std::string table = "coil";
+
+    static CoilLocation parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::LocationCoilPayload;
+    [[nodiscard]] std::
+        pair<::service::modbus_server::pb::LocationCoilPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<CoilLocation, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::LocationCoilPayload &pb);
+};
+
+/// @brief DiscreteInputLocation is a discrete input, which tasks can only read.
+struct DiscreteInputLocation : public BaseLocation {
+    std::string table = "discrete_input";
+
+    static DiscreteInputLocation parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::LocationDiscreteInputPayload;
+    [[nodiscard]] std::pair<
+        ::service::modbus_server::pb::LocationDiscreteInputPayload,
+        x::errors::Error>
+    to_proto() const;
+    static std::pair<DiscreteInputLocation, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::LocationDiscreteInputPayload &pb);
+};
+
+/// @brief HoldingRegisterLocation is a holding register value, which tasks can read and
+/// write.
+struct HoldingRegisterLocation : public BaseLocation {
+    std::string table = "holding_register";
+    /// @brief value is how the registers hold the value.
+    Value value;
+
+    static HoldingRegisterLocation parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::LocationHoldingRegisterPayload;
+    [[nodiscard]] std::pair<
+        ::service::modbus_server::pb::LocationHoldingRegisterPayload,
+        x::errors::Error>
+    to_proto() const;
+    static std::pair<HoldingRegisterLocation, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::LocationHoldingRegisterPayload &pb);
+};
+
+/// @brief InputRegisterLocation is an input register value, which tasks can only read.
+struct InputRegisterLocation : public BaseLocation {
+    std::string table = "input_register";
+    /// @brief value is how the registers hold the value.
+    Value value;
+
+    static InputRegisterLocation parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::LocationInputRegisterPayload;
+    [[nodiscard]] std::pair<
+        ::service::modbus_server::pb::LocationInputRegisterPayload,
+        x::errors::Error>
+    to_proto() const;
+    static std::pair<InputRegisterLocation, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::LocationInputRegisterPayload &pb);
+};
+
+/// @brief Location identifies a value by its Modbus table and address.
+using Location = std::variant<
+    CoilLocation,
+    DiscreteInputLocation,
+    HoldingRegisterLocation,
+    InputRegisterLocation>;
+
+Location parse_location(x::json::Parser parser);
+[[nodiscard]] x::json::json to_json(const Location &value);
+[[nodiscard]] std::pair<::service::modbus_server::pb::Location, x::errors::Error>
+to_proto(const Location &value);
+std::pair<Location, x::errors::Error>
+location_from_proto(const ::service::modbus_server::pb::Location &pb);
+
+/// @brief returns the fields every variant of the union shares.
+[[nodiscard]] inline const BaseLocation &base(const Location &value) {
+    return std::visit([](const auto &v) -> const BaseLocation & { return v; }, value);
+}
+
+/// @brief CoilWriteLocation is a coil.
+struct CoilWriteLocation : public BaseLocation {
+    std::string table = "coil";
+
+    static CoilWriteLocation parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::WriteLocationCoilPayload;
+    [[nodiscard]] std::
+        pair<::service::modbus_server::pb::WriteLocationCoilPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<CoilWriteLocation, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::WriteLocationCoilPayload &pb);
+};
+
+/// @brief HoldingRegisterWriteLocation is a holding register value.
+struct HoldingRegisterWriteLocation : public BaseLocation {
+    std::string table = "holding_register";
+    /// @brief value is how the registers hold the value.
+    WriteValue value;
+
+    static HoldingRegisterWriteLocation parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::
+        WriteLocationHoldingRegisterPayload;
+    [[nodiscard]] std::pair<
+        ::service::modbus_server::pb::WriteLocationHoldingRegisterPayload,
+        x::errors::Error>
+    to_proto() const;
+    static std::pair<HoldingRegisterWriteLocation, x::errors::Error> from_proto(
+        const ::service::modbus_server::pb::WriteLocationHoldingRegisterPayload &pb
+    );
+};
+
+/// @brief WriteLocation identifies a value that write tasks write, by its Modbus table
+/// and address.
+using WriteLocation = std::variant<CoilWriteLocation, HoldingRegisterWriteLocation>;
+
+WriteLocation parse_write_location(x::json::Parser parser);
+[[nodiscard]] x::json::json to_json(const WriteLocation &value);
+[[nodiscard]] std::pair<::service::modbus_server::pb::WriteLocation, x::errors::Error>
+to_proto(const WriteLocation &value);
+std::pair<WriteLocation, x::errors::Error>
+write_location_from_proto(const ::service::modbus_server::pb::WriteLocation &pb);
+
+/// @brief returns the fields every variant of the union shares.
+[[nodiscard]] inline const BaseLocation &base(const WriteLocation &value) {
+    return std::visit([](const auto &v) -> const BaseLocation & { return v; }, value);
+}
+
+using Status = ::synnax::status::Status<StatusDetails>;
+
 /// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
 struct RetrieveOptions {
     /// @brief search_term keeps the servers that match the term, closest match first.
     std::string search_term = "";
+    /// @brief order sorts the servers. An absent order returns them in no set order.
+    std::optional<Order> order;
     /// @brief after starts the servers strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most servers to return.
@@ -357,6 +646,8 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the servers that match the term, closest match first.
     std::string search_term = "";
+    /// @brief order sorts the servers. An absent order returns them in no set order.
+    std::optional<Order> order;
     /// @brief after starts the servers strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most servers to return.
@@ -369,6 +660,7 @@ struct RetrieveRequest {
         return {
             .where = std::move(where),
             .search_term = options.search_term,
+            .order = options.order,
             .after = options.after,
             .limit = options.limit,
             .include_status = options.include_status,
@@ -377,91 +669,13 @@ struct RetrieveRequest {
 
     static RetrieveRequest parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::modbus_server::pb::RetrieveRequest;
+    [[nodiscard]] std::pair<::api::modbus_server::pb::RetrieveRequest, x::errors::Error>
+    to_proto() const;
+    static std::pair<RetrieveRequest, x::errors::Error>
+    from_proto(const ::api::modbus_server::pb::RetrieveRequest &pb);
 };
-
-/// @brief CoilLocation is a coil, which tasks can read and write.
-struct CoilLocation : public BaseLocation {
-    std::string table = "coil";
-
-    static CoilLocation parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief DiscreteInputLocation is a discrete input, which tasks can only read.
-struct DiscreteInputLocation : public BaseLocation {
-    std::string table = "discrete_input";
-
-    static DiscreteInputLocation parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief HoldingRegisterLocation is a holding register value, which tasks can read and
-/// write.
-struct HoldingRegisterLocation : public BaseLocation {
-    std::string table = "holding_register";
-    /// @brief value is how the registers hold the value.
-    Value value;
-
-    static HoldingRegisterLocation parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief InputRegisterLocation is an input register value, which tasks can only read.
-struct InputRegisterLocation : public BaseLocation {
-    std::string table = "input_register";
-    /// @brief value is how the registers hold the value.
-    Value value;
-
-    static InputRegisterLocation parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief Location identifies a value by its Modbus table and address.
-using Location = std::variant<
-    CoilLocation,
-    DiscreteInputLocation,
-    HoldingRegisterLocation,
-    InputRegisterLocation>;
-
-Location parse_location(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Location &value);
-
-/// @brief returns the fields every variant of the union shares.
-[[nodiscard]] inline const BaseLocation &base(const Location &value) {
-    return std::visit([](const auto &v) -> const BaseLocation & { return v; }, value);
-}
-
-/// @brief CoilWriteLocation is a coil.
-struct CoilWriteLocation : public BaseLocation {
-    std::string table = "coil";
-
-    static CoilWriteLocation parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief HoldingRegisterWriteLocation is a holding register value.
-struct HoldingRegisterWriteLocation : public BaseLocation {
-    std::string table = "holding_register";
-    /// @brief value is how the registers hold the value.
-    WriteValue value;
-
-    static HoldingRegisterWriteLocation parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief WriteLocation identifies a value that write tasks write, by its Modbus table
-/// and address.
-using WriteLocation = std::variant<CoilWriteLocation, HoldingRegisterWriteLocation>;
-
-WriteLocation parse_write_location(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const WriteLocation &value);
-
-/// @brief returns the fields every variant of the union shares.
-[[nodiscard]] inline const BaseLocation &base(const WriteLocation &value) {
-    return std::visit([](const auto &v) -> const BaseLocation & { return v; }, value);
-}
-
-using Status = ::synnax::status::Status<StatusDetails>;
 
 /// @brief Read binds a value that read tasks read to its channel.
 struct Read {
@@ -474,6 +688,12 @@ struct Read {
 
     static Read parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::Read;
+    [[nodiscard]] std::pair<::service::modbus_server::pb::Read, x::errors::Error>
+    to_proto() const;
+    static std::pair<Read, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::Read &pb);
 };
 
 /// @brief Write binds a value that write tasks write to its command channel.
@@ -485,6 +705,12 @@ struct Write {
 
     static Write parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::Write;
+    [[nodiscard]] std::pair<::service::modbus_server::pb::Write, x::errors::Error>
+    to_proto() const;
+    static std::pair<Write, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::Write &pb);
 };
 
 /// @brief Server is a Modbus server that a rack's Driver connects to.
@@ -508,15 +734,31 @@ struct Server {
 
     static Server parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::modbus_server::pb::Server;
+    [[nodiscard]] std::pair<::service::modbus_server::pb::Server, x::errors::Error>
+    to_proto() const;
+    static std::pair<Server, x::errors::Error>
+    from_proto(const ::service::modbus_server::pb::Server &pb);
 };
 
 /// @brief RetrieveResponse holds the servers a RetrieveRequest selects.
 struct RetrieveResponse {
     /// @brief servers are the servers the request selects.
     std::vector<Server> servers;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::modbus_server::pb::RetrieveResponse;
+    [[nodiscard]] std::
+        pair<::api::modbus_server::pb::RetrieveResponse, x::errors::Error>
+        to_proto() const;
+    static std::pair<RetrieveResponse, x::errors::Error>
+    from_proto(const ::api::modbus_server::pb::RetrieveResponse &pb);
 };
 
 const synnax::resource::ID TYPE_RESOURCE_ID("modbus_server", "");

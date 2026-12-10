@@ -164,6 +164,9 @@ type Codec struct {
 		// staged holds the states that Stage resolved and Apply has not taken, oldest
 		// first. pendingMu guards it.
 		staged []*state
+		// applied is the number of stages that Apply took. Only the caller of Apply
+		// touches it, so Apply reads it with no lock.
+		applied int
 		// seqNum corresponds to the most recent update in states. This is incremented
 		// and communicated each time a state is added.
 		seqNum uint32
@@ -244,7 +247,8 @@ type ChannelResolver interface {
 
 // NewDynamic creates a new codec that can be dynamically updated by resolving channel
 // data types through the provided ChannelResolver. Codec.Update must be called before
-// the first call to Codec.Encode and Codec.Decode.
+// the first call to Codec.Encode, and Update or UpdateDecodeOnly before the first call
+// to Codec.Decode.
 func NewDynamic(channelResolver ChannelResolver, opts ...Option) *Codec {
 	c := newCodec(opts)
 	c.channelResolver = channelResolver
@@ -276,13 +280,24 @@ func (c *Codec) Update(ctx context.Context, keys []channel.Key) error {
 	return nil
 }
 
+// UpdateDecodeOnly updates the codec to decode frames of the given keys without
+// resolving their data types, since a decoder reads them from the frames. Encode panics
+// while the state is the codec's newest.
+func (c *Codec) UpdateDecodeOnly(keys []channel.Key) {
+	c.update(newDecodeOnlyState(keys))
+}
+
 // Stage resolves the state of keys as Update does, and holds it until Apply takes it,
 // so a stream can swap its state when its relay applies the request. States apply in
-// the order of their stages.
+// the order of their stages. Stage takes every request after the open, one with no keys
+// too.
 func (c *Codec) Stage(ctx context.Context, keys []channel.Key) error {
-	s, err := c.resolve(ctx, keys)
-	if err != nil {
-		return err
+	var s *state
+	if len(keys) > 0 {
+		var err error
+		if s, err = c.resolve(ctx, keys); err != nil {
+			return err
+		}
 	}
 	c.mu.pendingMu.Lock()
 	c.mu.staged = append(c.mu.staged, s)
@@ -290,18 +305,32 @@ func (c *Codec) Stage(ctx context.Context, keys []channel.Key) error {
 	return nil
 }
 
-// Apply makes the oldest state that Stage holds the state of the next Encode. It
-// returns an error when Stage holds none.
-func (c *Codec) Apply() error {
+// Apply takes the stages of the requests up to applied, the total of requests since the
+// open, in order. Each stage that names keys becomes the state in turn, so the next
+// Encode uses the last of them. A total at or below that of an earlier call takes
+// nothing. The stage of a request with no keys leaves the state and its sequence number
+// as they are, since clients advance only on a request that names keys. It returns an
+// error when applied passes the stages that Stage made. Apply is not safe for
+// concurrent use with itself, but Stage may run beside it.
+func (c *Codec) Apply(applied int) error {
+	if applied <= c.mu.applied {
+		return nil
+	}
 	c.mu.pendingMu.Lock()
-	if len(c.mu.staged) == 0 {
+	n := applied - c.mu.applied
+	if n > len(c.mu.staged) {
 		c.mu.pendingMu.Unlock()
 		return errors.New("framer codec: a request applied that no stage holds")
 	}
-	s := c.mu.staged[0]
-	c.mu.staged = c.mu.staged[1:]
+	taken := c.mu.staged[:n]
+	c.mu.staged = c.mu.staged[n:]
 	c.mu.pendingMu.Unlock()
-	c.update(s)
+	c.mu.applied = applied
+	for _, s := range taken {
+		if s != nil {
+			c.update(s)
+		}
+	}
 	return nil
 }
 
@@ -323,8 +352,8 @@ func (c *Codec) resolve(ctx context.Context, keys []channel.Key) (*state, error)
 	return newState(keys, dataTypes), nil
 }
 
-// Initialized returns true if the codec was initialized using NewStatic or Update
-// has been called at least once when using NewDynamic.
+// Initialized returns true if the codec was initialized using NewStatic, or if Update
+// or UpdateDecodeOnly has been called at least once when using NewDynamic.
 func (c *Codec) Initialized() bool {
 	return c.mu.seqNum > 0 || c.mu.updateAvailable.Load()
 }
@@ -352,7 +381,7 @@ func (c *Codec) processUpdates() {
 }
 
 type flags struct {
-	// equalsLens is true when all series in the frame have the same number of samples.
+	// equalLens is true when all series in the frame have the same number of samples.
 	// This lets us consolidate the length of all series into one number.
 	equalLens bool
 	// equalTimeRanges is true when all series in the frame have the same time range.
@@ -364,10 +393,8 @@ type flags struct {
 	// allChannelsPresent is true if all channels for the codec are also present in the
 	// frame. This lets us omit the channel mapping from the frame.
 	allChannelsPresent bool
-	// equalAlignments is true if the alignments for all series are equal.
-	equalAlignments bool
-	// zeroAlignments is true if all alignments are zero
-	zeroAlignments bool
+	equalAlignments    bool
+	zeroAlignments     bool
 	// multiplesPresent is true when each series carries its alignment multiple after
 	// its alignment. It is set only when a series has a multiple above one.
 	multiplesPresent bool
@@ -450,6 +477,16 @@ func (c *Codec) panicIfNotUpdated(opName string) {
 			"dynamic codec was not updated for first call to " + opName,
 		)
 	}
+}
+
+// encodeState returns the newest state. It panics when UpdateDecodeOnly made the
+// state, since such a state has no types to encode with.
+func (c *Codec) encodeState() *state {
+	s := c.mu.states[c.mu.seqNum]
+	if s.decodeOnly {
+		panic("framer codec: Encode called on a state from UpdateDecodeOnly")
+	}
+	return s
 }
 
 // mergeable returns true when s2 can join s1 in one series: both have the same clock,
@@ -618,7 +655,7 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 	c.processUpdates()
 	c.panicIfNotUpdated("Encode")
 	c.prune(c.mu.seqNum)
-	currState := c.mu.states[c.mu.seqNum]
+	currState := c.encodeState()
 	diff := c.sortSeries(src, currState)
 	mergedSeries := c.mergeContiguousSeries(
 		c.encodeSorter.keys,
@@ -1144,6 +1181,8 @@ func (c *Codec) decodeSeries(h *decodeHeader, a *agreed) (telem.Series, error) {
 			)
 		}
 	case bitLayout:
+	default:
+		panic(errors.Newf("codec: unknown layout %d", a.layout))
 	}
 	h.decoded += size + SeriesOverhead
 	if err = c.checkDecodeLimit(h); err != nil {

@@ -23,13 +23,15 @@ import { Store } from "@synnaxlabs/lyra/store";
 import { Text } from "@synnaxlabs/lyra/text";
 import { ICD as PICD } from "@synnaxlabs/pluto";
 import type { destructor, payload, record } from "@synnaxlabs/x";
-import { type ReactElement, useEffect, useRef } from "react";
+import pluralize from "pluralize";
+import { type ReactElement, useEffect, useId, useRef } from "react";
 
 import { CSS } from "@/platform/css";
 import { useFormats } from "@/platform/icd/Formats";
 import { OpenInEditor } from "@/platform/icd/OpenInEditor";
 import { FORMAT_KINDS } from "@/platform/icd/payload";
 import { Task } from "@/platform/task";
+import { UsedBy } from "@/platform/used-by";
 
 /** A message of an ICD, as one option of the field. */
 interface Choice extends record.KeyedNamed<string> {
@@ -92,6 +94,35 @@ const formatChoiceRenderProp = Component.renderProp(FormatChoiceItem);
 
 const DIALOG_PROPS = { className: CSS.BE("message-format", "dialog") };
 
+interface UsesProps {
+  icdKey: icd.Key;
+}
+
+const ICD_ICON = <Icon.Library />;
+
+/**
+ * Names the ICD, after the icon of an ICD, and counts the tasks that use it. Hovering
+ * the count lists them. The count is of the ICD, not of the message, so the text names
+ * the ICD.
+ */
+const Uses = ({ icdKey }: UsesProps): ReactElement | null => {
+  const { data } = PICD.useResult({ key: icdKey, includeUses: true });
+  // Two fields can show one ICD, and its item in the settings list uses its key.
+  const id = useId();
+  if (data?.uses == null || data.uses.length === 0) return null;
+  const { name } = data;
+  return (
+    <UsedBy.Popover
+      itemKey={id}
+      kind="ICD"
+      uses={data.uses.map((resourceID) => ({ id: resourceID }))}
+      anchor={null}
+      icon={ICD_ICON}
+      label={(count) => `${name} · Used by ${pluralize("task", count, true)}`}
+    />
+  );
+};
+
 export interface MessageFormatFieldProps extends Pick<
   Input.ItemProps,
   "helpText" | "status" | "padHelpText"
@@ -118,8 +149,9 @@ export interface MessageFormatFieldProps extends Pick<
 
 /**
  * Picks a message from the messages of every ICD in formats, beside a button that opens
- * the editor at it. A search matches ICD names on the Core and lists every message of
- * each match in formats. The field shows a picked message of any format.
+ * the editor at it. A search matches the names of ICDs and of their messages on the
+ * Core, and lists every message of each match in formats. The field shows a picked
+ * message of any format, and under it the tasks that use its ICD.
  */
 export const MessageFormatField = ({
   icdKey,
@@ -251,6 +283,12 @@ export const MessageFormatField = ({
           <OpenInEditor icdKey={icdKey} message={message} />
         )}
       </Flex.Box>
+      {icdKey != null && (
+        // The line keeps its space while the uses load, so the fields below stay put.
+        <Flex.Box x align="center" className={CSS.BE("message-format", "uses")}>
+          <Uses icdKey={icdKey} />
+        </Flex.Box>
+      )}
     </Input.Item>
   );
 };

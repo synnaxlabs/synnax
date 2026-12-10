@@ -16,7 +16,6 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "client/cpp/channel/types.gen.h"
@@ -30,7 +29,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/spatial/types.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/ni/device/pb/ni_device.pb.h"
@@ -38,21 +37,20 @@
 
 namespace synnax::ni::device {
 
-struct CommandStatePair;
 struct AnalogInputPorts;
 struct AnalogOutputChannels;
 struct CounterInputChannels;
 struct DigitalInputChannels;
+struct DigitalOutputChannels;
 struct DigitalPort;
 struct Where;
 struct StatusDetails;
 struct Cursor;
-struct DigitalOutputChannels;
+struct Configuration;
 struct AnalogInputPort;
 struct AnalogOutputPort;
 struct CounterPort;
 struct Order;
-struct Configuration;
 struct Hardware;
 struct RetrieveRequest;
 struct Device;
@@ -123,24 +121,6 @@ constexpr const char *CI_CHANNEL_TYPE_CI_DUTY_CYCLE = "ci_duty_cycle";
 constexpr const char *ORDER_FIELD_NAME = "name";
 
 using Key = x::uuid::UUID;
-
-/// @brief CommandStatePair is the pair of channels that writes to one port.
-struct CommandStatePair {
-    /// @brief command is the channel that commands the port.
-    std::optional<::synnax::channel::Key> command;
-    /// @brief state is the channel that holds the state of the port.
-    std::optional<::synnax::channel::Key> state;
-
-    static CommandStatePair parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ni_device::pb::CommandStatePair;
-    [[nodiscard]] std::
-        pair<::service::ni_device::pb::CommandStatePair, x::errors::Error>
-        to_proto() const;
-    static std::pair<CommandStatePair, x::errors::Error>
-    from_proto(const ::service::ni_device::pb::CommandStatePair &pb);
-};
 
 /// @brief AnalogInputPorts holds the channels that a device reads analog input into.
 struct AnalogInputPorts {
@@ -217,6 +197,24 @@ struct DigitalInputChannels {
         to_proto() const;
     static std::pair<DigitalInputChannels, x::errors::Error>
     from_proto(const ::service::ni_device::pb::DigitalInputChannels &pb);
+};
+
+/// @brief DigitalOutputChannels holds the channels of one digital output port.
+struct DigitalOutputChannels {
+    /// @brief state_index is the index channel of the state channels.
+    std::optional<::synnax::channel::Key> state_index;
+    /// @brief lines maps a line number to the channels that write to it.
+    std::unordered_map<std::uint8_t, ::synnax::channel::CommandStatePair> lines = {};
+
+    static DigitalOutputChannels parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ni_device::pb::DigitalOutputChannels;
+    [[nodiscard]] std::
+        pair<::service::ni_device::pb::DigitalOutputChannels, x::errors::Error>
+        to_proto() const;
+    static std::pair<DigitalOutputChannels, x::errors::Error>
+    from_proto(const ::service::ni_device::pb::DigitalOutputChannels &pb);
 };
 
 /// @brief DigitalPort is a digital port of an NI device.
@@ -336,22 +334,32 @@ struct Cursor {
     from_proto(const ::api::ni_device::pb::Cursor &pb);
 };
 
-/// @brief DigitalOutputChannels holds the channels of one digital output port.
-struct DigitalOutputChannels {
-    /// @brief state_index is the index channel of the state channels.
-    std::optional<::synnax::channel::Key> state_index;
-    /// @brief lines maps a line number to the channels that write to it.
-    std::unordered_map<std::uint8_t, CommandStatePair> lines = {};
+/// @brief Configuration holds the device fields that the user owns.
+struct Configuration {
+    /// @brief name is a human-readable name for the device.
+    std::string name;
+    /// @brief identifier is the prefix of the device's channel names. Absent while the
+    /// device is unconfigured.
+    std::optional<std::string> identifier;
+    /// @brief analog_input are the channels of the analog input ports.
+    AnalogInputPorts analog_input = {};
+    /// @brief analog_output maps an analog output port number to its channels.
+    std::unordered_map<std::uint16_t, AnalogOutputChannels> analog_output = {};
+    /// @brief counter_input maps a counter number to its channels.
+    std::unordered_map<std::uint16_t, CounterInputChannels> counter_input = {};
+    /// @brief digital_input maps a digital port number to its input channels.
+    std::unordered_map<std::uint16_t, DigitalInputChannels> digital_input = {};
+    /// @brief digital_output maps a digital port number to its output channels.
+    std::unordered_map<std::uint16_t, DigitalOutputChannels> digital_output = {};
 
-    static DigitalOutputChannels parse(x::json::Parser parser);
+    static Configuration parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 
-    using proto_type = ::service::ni_device::pb::DigitalOutputChannels;
-    [[nodiscard]] std::
-        pair<::service::ni_device::pb::DigitalOutputChannels, x::errors::Error>
-        to_proto() const;
-    static std::pair<DigitalOutputChannels, x::errors::Error>
-    from_proto(const ::service::ni_device::pb::DigitalOutputChannels &pb);
+    using proto_type = ::service::ni_device::pb::Configuration;
+    [[nodiscard]] std::pair<::service::ni_device::pb::Configuration, x::errors::Error>
+    to_proto() const;
+    static std::pair<Configuration, x::errors::Error>
+    from_proto(const ::service::ni_device::pb::Configuration &pb);
 };
 
 /// @brief AnalogInputPort is an analog input port of an NI device.
@@ -419,7 +427,8 @@ struct CounterPort {
 
 /// @brief Order is a sort of devices.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -435,34 +444,6 @@ struct Order {
 };
 
 using Status = ::synnax::status::Status<StatusDetails>;
-
-/// @brief Configuration holds the device fields that the user owns.
-struct Configuration {
-    /// @brief name is a human-readable name for the device.
-    std::string name;
-    /// @brief identifier is the prefix of the device's channel names. Absent while the
-    /// device is unconfigured.
-    std::optional<std::string> identifier;
-    /// @brief analog_input are the channels of the analog input ports.
-    AnalogInputPorts analog_input = {};
-    /// @brief analog_output maps an analog output port number to its channels.
-    std::unordered_map<std::uint16_t, AnalogOutputChannels> analog_output = {};
-    /// @brief counter_input maps a counter number to its channels.
-    std::unordered_map<std::uint16_t, CounterInputChannels> counter_input = {};
-    /// @brief digital_input maps a digital port number to its input channels.
-    std::unordered_map<std::uint16_t, DigitalInputChannels> digital_input = {};
-    /// @brief digital_output maps a digital port number to its output channels.
-    std::unordered_map<std::uint16_t, DigitalOutputChannels> digital_output = {};
-
-    static Configuration parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ni_device::pb::Configuration;
-    [[nodiscard]] std::pair<::service::ni_device::pb::Configuration, x::errors::Error>
-    to_proto() const;
-    static std::pair<Configuration, x::errors::Error>
-    from_proto(const ::service::ni_device::pb::Configuration &pb);
-};
 
 /// @brief Hardware is what the Driver reads from DAQmx about the ports, rates, and
 /// ranges of an NI device.
@@ -516,7 +497,7 @@ struct Hardware {
 struct RetrieveOptions {
     /// @brief search_term keeps the devices that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the devices. An absent order sorts them by key.
+    /// @brief order sorts the devices. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the devices strictly past this position in their order.
     std::optional<Cursor> after;
@@ -533,7 +514,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the devices that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the devices. An absent order sorts them by key.
+    /// @brief order sorts the devices. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the devices strictly past this position in their order.
     std::optional<Cursor> after;
@@ -630,8 +611,7 @@ struct Identity {
     /// @brief chassis is the chassis that holds the device. Absent for a standalone
     /// device.
     std::optional<::synnax::ni::chassis::Key> chassis;
-    /// @brief hardware is what the Driver read from DAQmx about the device. An update
-    /// without it keeps the stored value.
+    /// @brief hardware is what the Driver read from DAQmx about the device.
     std::optional<Hardware> hardware;
 
     static Identity parse(x::json::Parser parser);
@@ -648,6 +628,9 @@ struct Identity {
 struct RetrieveResponse {
     /// @brief devices are the devices the request selects.
     std::vector<Device> devices;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -658,45 +641,6 @@ struct RetrieveResponse {
     static std::pair<RetrieveResponse, x::errors::Error>
     from_proto(const ::api::ni_device::pb::RetrieveResponse &pb);
 };
-
-/// @brief IdentityUpdate writes the fields that the scanner owns.
-struct IdentityUpdate : public Identity {
-    std::string group = "identity";
-
-    static IdentityUpdate parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ni_device::pb::Identity;
-    [[nodiscard]] std::pair<::service::ni_device::pb::Identity, x::errors::Error>
-    to_proto() const;
-    static std::pair<IdentityUpdate, x::errors::Error>
-    from_proto(const ::service::ni_device::pb::Identity &pb);
-};
-
-/// @brief ConfigurationUpdate replaces the fields that the user owns. A client sends
-/// the whole group, because a field it leaves out is cleared.
-struct ConfigurationUpdate : public Configuration {
-    std::string group = "configuration";
-
-    static ConfigurationUpdate parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ni_device::pb::Configuration;
-    [[nodiscard]] std::pair<::service::ni_device::pb::Configuration, x::errors::Error>
-    to_proto() const;
-    static std::pair<ConfigurationUpdate, x::errors::Error>
-    from_proto(const ::service::ni_device::pb::Configuration &pb);
-};
-
-/// @brief Update is a write to one field group of a device.
-using Update = std::variant<IdentityUpdate, ConfigurationUpdate>;
-
-Update parse_update(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Update &value);
-[[nodiscard]] std::pair<::service::ni_device::pb::Update, x::errors::Error>
-to_proto(const Update &value);
-std::pair<Update, x::errors::Error>
-update_from_proto(const ::service::ni_device::pb::Update &pb);
 
 const synnax::resource::ID TYPE_RESOURCE_ID("ni_device", "");
 

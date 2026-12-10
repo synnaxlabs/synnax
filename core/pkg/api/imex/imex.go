@@ -12,6 +12,7 @@
 package imex
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -122,8 +123,12 @@ func (s *Service) Import(
 }
 
 type importParams struct {
-	// FileName is the name of the file the envelope was read from, e.g. "table.json".
-	FileName string `json:"file_name"`
+	// Filename is the name of the file the envelope was read from, e.g. "table.json".
+	Filename string `json:"filename"`
+	// LegacyFilename is the key that clients before v0.63 send for Filename.
+	//
+	// Deprecated: remove in v0.64.
+	LegacyFilename string `json:"file_name"`
 	// Parent carries the compact "type:key" string form clients send, or is empty for
 	// none.
 	Parent string `json:"parent"`
@@ -133,7 +138,7 @@ type importParams struct {
 
 // parseImportOptions decodes the required "params" request param — a JSON object
 // carrying the out-of-band import options. A missing param, malformed JSON, a missing
-// file name, or an invalid field returns a validation error scoped to the offending
+// filename, or an invalid field returns a validation error scoped to the offending
 // field.
 func parseImportOptions(ctx context.Context) (imex.ImportOptions, error) {
 	v, ok := freighter.MDFromContext(ctx).Get("params")
@@ -151,12 +156,13 @@ func parseImportOptions(ctx context.Context) (imex.ImportOptions, error) {
 			"params",
 		)
 	}
-	if params.FileName == "" {
+	filename := cmp.Or(params.Filename, params.LegacyFilename)
+	if filename == "" {
 		return imex.ImportOptions{}, validate.PathedError(
-			validate.ErrRequired, "file_name",
+			validate.ErrRequired, "filename",
 		)
 	}
-	opts := imex.ImportOptions{FileName: params.FileName, Group: params.Group}
+	opts := imex.ImportOptions{Filename: filename, Group: params.Group}
 	if params.Parent == "" {
 		return opts, nil
 	}

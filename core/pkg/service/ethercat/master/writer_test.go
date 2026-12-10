@@ -16,58 +16,40 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Writer", func() {
 	var (
-		svc     *master.Service
-		slaves  *slave.Service
-		stat    *status.Service
-		rackSvc *rack.Service
-		tx      gorp.Tx
-		w       master.Writer
+		env    *racktestutil.Services
+		svc    *master.Service
+		slaves *slave.Service
+		tx     gorp.Tx
+		w      master.Writer
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    1,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
+		env = racktestutil.OpenServices(ctx)
 		svc = MustOpen(master.OpenService(ctx, master.ServiceConfig{
-			DB:     db,
-			Status: stat,
+			DB:     env.DB,
+			Status: env.Status,
 		}))
 		slaves = MustOpen(slave.OpenService(ctx, slave.ServiceConfig{
-			DB:     db,
-			Status: stat,
+			DB:     env.DB,
+			Status: env.Status,
 		}))
-		tx = DeferClose(db.OpenTx())
+		tx = DeferClose(env.DB.OpenTx())
 		w = svc.NewWriter(tx)
 	})
 
 	newMaster := func() master.Master {
 		return master.Master{
-			Rack:      rackSvc.EmbeddedKey,
+			Rack:      env.Rack.EmbeddedKey,
 			Name:      "EtherCAT eth0",
 			Interface: "eth0",
 		}
@@ -90,7 +72,7 @@ var _ = Describe("Writer", func() {
 	statusOf := func(ctx context.Context, m master.Master) master.Status {
 		GinkgoHelper()
 		var s master.Status
-		Expect(stat.NewRetrieve[master.StatusDetails]().
+		Expect(env.Status.NewRetrieve[master.StatusDetails]().
 			Where(status.MatchOwners[master.StatusDetails](m.ResourceID())).
 			Entry(&s).
 			Exec(ctx, tx)).To(Succeed())
@@ -146,32 +128,25 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
-	rename := func(ctx context.Context, key master.Key, name string) error {
-		return w.ApplyUpdate(
-			ctx,
-			key,
-			master.Update{Variant: master.ConfigurationUpdate{
-				Configuration: master.Configuration{Name: name},
-			}},
-		)
+	set := func(ctx context.Context, key master.Key, path string, value any) error {
+		return w.Apply(ctx, key, master.NewSetAction(master.SetPayload{
+			Path:  []string{path},
+			Value: value,
+		}))
 	}
 
 	Describe("Status", func() {
 		It("Should rename the status with the master", func(ctx SpecContext) {
 			m := create(ctx)
-			Expect(rename(ctx, m.Key, "Renamed")).To(Succeed())
+			Expect(set(ctx, m.Key, "name", "Renamed")).To(Succeed())
 			Expect(statusOf(ctx, m).Name).To(Equal("Renamed"))
 		})
 
 		It("Should move the status with the rack", func(ctx SpecContext) {
 			m := create(ctx)
 			other := rack.Rack{Name: "Other"}
-			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-			Expect(
-				w.ApplyUpdate(ctx, m.Key, master.Update{Variant: master.IdentityUpdate{
-					Identity: master.Identity{Rack: other.Key, Interface: m.Interface},
-				}}),
-			).To(Succeed())
+			Expect(env.Rack.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			Expect(set(ctx, m.Key, "rack", other.Key)).To(Succeed())
 			Expect(statusOf(ctx, m).Details.Rack).To(Equal(other.Key))
 		})
 
@@ -179,87 +154,13 @@ var _ = Describe("Writer", func() {
 			ctx SpecContext,
 		) {
 			m := create(ctx)
-			Expect(stat.NewWriter(tx).DeleteOwned(ctx, m.ResourceID())).To(Succeed())
-			Expect(rename(ctx, m.Key, "Renamed")).To(Succeed())
+			Expect(
+				env.Status.NewWriter(tx).DeleteOwned(ctx, m.ResourceID()),
+			).To(Succeed())
+			Expect(set(ctx, m.Key, "name", "Renamed")).To(Succeed())
 			s := statusOf(ctx, m)
 			Expect(s.Message).To(Equal("Waiting for the Driver"))
 			Expect(s.Name).To(Equal("Renamed"))
-		})
-	})
-
-	Describe("Apply", func() {
-		It("Should write the identity and keep the configuration", func(
-			ctx SpecContext,
-		) {
-			m := create(ctx)
-			order := []uuid.UUID{uuid.New(), uuid.New()}
-			Expect(
-				w.ApplyUpdate(ctx, m.Key, master.Update{Variant: master.IdentityUpdate{
-					Identity: master.Identity{
-						Rack:        m.Rack,
-						Interface:   "eth1",
-						NetworkName: "Ethernet 2",
-						Slaves:      order,
-					},
-				}}),
-			).To(Succeed())
-			got := retrieve(ctx, m.Key)
-			Expect(got.Interface).To(Equal("eth1"))
-			Expect(got.Slaves).To(Equal(order))
-			Expect(got.NetworkName).To(Equal("Ethernet 2"))
-			Expect(got.Name).To(Equal(m.Name))
-		})
-
-		It("Should write the configuration and keep the identity", func(
-			ctx SpecContext,
-		) {
-			m := create(ctx)
-			Expect(w.ApplyUpdate(ctx, m.Key, master.Update{
-				Variant: master.ConfigurationUpdate{
-					Configuration: master.Configuration{Name: "Bench bus"},
-				},
-			})).To(Succeed())
-			got := retrieve(ctx, m.Key)
-			Expect(got.Name).To(Equal("Bench bus"))
-			Expect(got.Interface).To(Equal(m.Interface))
-		})
-
-		It("Should reject a bus order that repeats a slave", func(ctx SpecContext) {
-			m := create(ctx)
-			k := uuid.New()
-			Expect(
-				w.ApplyUpdate(ctx, m.Key, master.Update{Variant: master.IdentityUpdate{
-					Identity: master.Identity{
-						Rack:      m.Rack,
-						Interface: m.Interface,
-						Slaves:    []uuid.UUID{k, uuid.New(), k},
-					},
-				}}),
-			).To(MatchError(validate.ErrValidation))
-			Expect(retrieve(ctx, m.Key).Slaves).To(BeEmpty())
-		})
-
-		It("Should reject an identity without an interface", func(ctx SpecContext) {
-			m := create(ctx)
-			Expect(
-				w.ApplyUpdate(ctx, m.Key, master.Update{Variant: master.IdentityUpdate{
-					Identity: master.Identity{Rack: m.Rack},
-				}}),
-			).To(MatchError(validate.ErrValidation))
-		})
-
-		It("Should reject an update with no field group", func(ctx SpecContext) {
-			m := create(ctx)
-			Expect(w.ApplyUpdate(ctx, m.Key, master.Update{})).
-				To(MatchError(validate.ErrValidation))
-		})
-
-		It("Should return not found for a missing master", func(ctx SpecContext) {
-			Expect(w.ApplyUpdate(ctx, uuid.New(), master.Update{
-				Variant: master.ConfigurationUpdate{
-					Configuration: master.Configuration{Name: "Bus"},
-				},
-			})).To(MatchError(query.ErrNotFound))
 		})
 	})
 
@@ -297,7 +198,7 @@ var _ = Describe("Writer", func() {
 			Expect(slaves.NewRetrieve().Where(slave.MatchKeys(s.Key)).Exists(ctx, tx)).
 				To(BeFalse())
 			var statuses []master.Status
-			Expect(stat.NewRetrieve[master.StatusDetails]().
+			Expect(env.Status.NewRetrieve[master.StatusDetails]().
 				Where(status.MatchOwners[master.StatusDetails](m.ResourceID())).
 				Entries(&statuses).
 				Exec(ctx, tx)).To(Succeed())

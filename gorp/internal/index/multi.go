@@ -44,17 +44,21 @@ type Multi[S Scope, K, V comparable] struct {
 	// endFresh is finishFresh, bound once so that registering it allocates nothing.
 	endFresh func(committed bool)
 	overlay  overlay[S, *delta[K, V]]
+	retained int
 }
 
-// NewMulti returns an empty Multi that waits for its bulk load.
-func NewMulti[S Scope, K, V comparable]() *Multi[S, K, V] {
+// NewMulti returns an empty Multi that waits for its bulk load. The storage of staged
+// changes keeps room for retained entries between scopes, and a scope that stages more
+// drops it when it ends.
+func NewMulti[S Scope, K, V comparable](retained int) *Multi[S, K, V] {
 	m := &Multi[S, K, V]{
 		population: newPopulation(),
 		forward:    make(map[V]holders[K]),
 		reverse:    make(map[K][]V),
 		none:       make(set.Set[K]),
+		retained:   retained,
 	}
-	m.overlay.create, m.overlay.flush = newDelta[K, V], m.flush
+	m.overlay.create, m.overlay.flush = newDelta[K, V](retained), m.flush
 	m.endFresh = m.finishFresh
 	return m
 }
@@ -158,7 +162,7 @@ func (m *Multi[S, K, V]) finishFresh(committed bool) {
 	if committed {
 		maps.Copy(m.none, m.fresh.keys)
 	}
-	if m.fresh.peak > retained {
+	if m.fresh.peak > m.retained {
 		m.fresh.keys = nil
 	} else {
 		clear(m.fresh.keys)
@@ -211,9 +215,10 @@ func (m *Multi[S, K, V]) StageDelete(scope S, key K) {
 	m.overlay.load(scope).delete(key)
 }
 
-// Get returns the keys that hold any of values, with the changes of scope applied. It
-// blocks until the bulk load finishes. The caller owns the returned slice, which is
-// never nil.
+// Get returns the keys that hold any of values, with the changes of scope applied, in
+// the order of values. A key that holds more than one of values comes once, at the
+// first of them. It blocks until the bulk load finishes. The caller owns the returned
+// slice, which is never nil.
 func (m *Multi[S, K, V]) Get(scope S, values ...V) ([]K, error) {
 	if len(values) == 0 {
 		return []K{}, nil
@@ -224,11 +229,9 @@ func (m *Multi[S, K, V]) Get(scope S, values ...V) ([]K, error) {
 	if err := m.population.err; err != nil {
 		return nil, err
 	}
-	committed := set.New[K]()
-	for _, v := range values {
-		m.forward[v].addTo(committed)
-	}
-	return mergeValues(&m.overlay, scope, committed, values), nil
+	return orderedKeys(&m.overlay, scope, values, func(keys []K, v V) []K {
+		return m.forward[v].appendTo(keys)
+	}), nil
 }
 
 // GetEach returns, at each position of values, the keys that hold that value, as Get
@@ -260,6 +263,36 @@ func (m *Multi[S, K, V]) GetEach(scope S, values []V) ([][]K, error) {
 		out[i] = d.merge(committed, values[i:i+1])
 	}
 	return out, nil
+}
+
+// Empty reports whether no key holds a value in committed state, in the changes of
+// scope, or in the changes of a scope in its commit. It is false until the bulk load
+// finishes, and after the load fails.
+func (m *Multi[S, K, V]) Empty(scope S) bool {
+	select {
+	case <-m.population.done:
+	default:
+		return false
+	}
+	// The changes go first: a commit flushes them into committed state before it drops
+	// them, so a holder in either is seen.
+	if m.staged(scope) {
+		return false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.population.err == nil && len(m.forward) == 0
+}
+
+// staged reports whether scope, or a scope in its commit, staged a value.
+func (m *Multi[S, K, V]) staged(scope S) bool {
+	o := &m.overlay
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	if isNone(o.scope) || (o.scope != scope && !o.scope.Committing()) {
+		return false
+	}
+	return len(o.d.forward) > 0
 }
 
 // CommittingEach returns, at each position of values, the keys that a transaction in

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package versions holds the ordered Gorp migrations that upgrade stored secret grants.
 package versions
 
 import (

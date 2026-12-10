@@ -16,20 +16,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 var _ = Describe("Retrieve", func() {
@@ -39,23 +32,8 @@ var _ = Describe("Retrieve", func() {
 		breaker    broker.Broker
 	)
 	BeforeEach(func(ctx SpecContext) {
-		retrieveDB = DeferClose(gorp.Wrap(memkv.New()))
-		StartRun(retrieveDB.Run)
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: retrieveDB, NameRules: channeltestutil.NameRules()},
-		))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: retrieveDB}))
-		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: retrieveDB}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: retrieveDB}))
-		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:      retrieveDB,
-			HostKey: 1,
-			Status:  stat,
-			DriverRole: MustSucceed(
-				racktestutil.CreateDriverRole(ctx, retrieveDB, roleSvc),
-			),
-		}))
+		env := racktestutil.OpenServices(ctx)
+		retrieveDB = env.DB
 		secrets := secrettestutil.OpenService(
 			ctx,
 			retrieveDB,
@@ -63,18 +41,18 @@ var _ = Describe("Retrieve", func() {
 		)
 		svc = MustOpen(broker.OpenService(ctx, broker.ServiceConfig{
 			DB:     retrieveDB,
-			Status: stat,
+			Status: env.Status,
 			Secret: secrets,
 			Certificate: MustOpen(
 				certificate.OpenService(ctx, certificate.ServiceConfig{
 					DB:      retrieveDB,
 					Secret:  secrets,
-					Status:  stat,
-					Rack:    racks.EmbeddedKey,
+					Status:  env.Status,
+					Rack:    env.Rack.EmbeddedKey,
 					HostKey: 1,
 				}),
 			),
-			Rack: racks,
+			Rack: env.Rack,
 		}))
 		created := lo.Map([]string{"Valve", "amber", "Breaker"}, func(
 			name string,
@@ -83,7 +61,7 @@ var _ = Describe("Retrieve", func() {
 			var b broker.Broker
 			b.SetDefaults()
 			b.Key = uuid.New()
-			b.Rack = racks.EmbeddedKey
+			b.Rack = env.Rack.EmbeddedKey
 			b.Name = name
 			b.Address = net.Address{Host: "mqtt.example.com"}
 			return b

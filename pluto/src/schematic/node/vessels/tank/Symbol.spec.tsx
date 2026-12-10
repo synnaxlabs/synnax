@@ -20,7 +20,7 @@ import {
 import { ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Aether } from "@/aether";
 import { aether } from "@/aether/aether";
@@ -53,7 +53,7 @@ const renderTank = async (
   const [workerSide, mainSide] = aether.createMockPair();
   aether.render({ worker: workerSide, registry: { [StubScale.TYPE]: StubScale } });
   const ui = (channel: channel.Key): ReactElement => (
-    <Aether.Provider worker={mainSide}>
+    <Aether.Provider worker={mainSide} strictWriters>
       <ReactFlowProvider>
         <Haul.Provider>
           <div data-id="t1">

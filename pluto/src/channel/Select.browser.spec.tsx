@@ -7,10 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, group } from "@synnaxlabs/client";
-import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
+import { type channel, DataType, group, type Synnax } from "@synnaxlabs/client";
+import {
+  builtinsFetches,
+  createChannelGroup,
+  createTestClient,
+  holdRequests,
+  newVirtualChannel,
+  spyOnSend,
+} from "@synnaxlabs/client/testutil";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { id } from "@synnaxlabs/x";
+import { fireEvent } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-react";
@@ -78,21 +88,6 @@ describe("Channel select", () => {
     const client = createTestClient();
     const Wrapper = createSynnaxWrapper({ client });
 
-    const createFolder = async (parent?: group.Group): Promise<group.Group> =>
-      await client.groups.create(
-        parent == null
-          ? { name: id.create(), scope: "channel" }
-          : { name: id.create(), parent: group.resourceID(parent.key) },
-      );
-
-    const createChannel = async (folder?: group.Group): Promise<channel.Channel> =>
-      await client.channels.create({
-        name: `path_${id.create()}`,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        group: folder?.key,
-      });
-
     const expectFolder = async (text: string): Promise<void> => {
       const folder = page.getByText(text, { exact: true });
       await expect.element(folder).toBeVisible();
@@ -100,13 +95,13 @@ describe("Channel select", () => {
     };
 
     it("should show the folders of each listed channel's path", async () => {
-      const outer = await createFolder();
-      const inner = await createFolder(outer);
-      const other = await createFolder();
+      const outer = await createChannelGroup(client);
+      const inner = await createChannelGroup(client, outer);
+      const other = await createChannelGroup(client);
       const [nested, sibling, top] = await Promise.all([
-        createChannel(inner),
-        createChannel(other),
-        createChannel(),
+        newVirtualChannel(client, inner),
+        newVirtualChannel(client, other),
+        newVirtualChannel(client),
       ]);
       const query = { where: { key: { in: [nested.key, sibling.key, top.key] } } };
       const c = await render(
@@ -121,8 +116,8 @@ describe("Channel select", () => {
     });
 
     it("should show the folders of the selected channel in the trigger", async () => {
-      const folder = await createFolder();
-      const ch = await createChannel(folder);
+      const folder = await createChannelGroup(client);
+      const ch = await newVirtualChannel(client, folder);
       const c = await render(
         <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />,
         { wrapper: Wrapper },
@@ -134,8 +129,8 @@ describe("Channel select", () => {
     });
 
     it("should show a cached channel in the trigger at once and its folders when its path arrives", async () => {
-      const folder = await createFolder();
-      const ch = await createChannel(folder);
+      const folder = await createChannelGroup(client);
+      const ch = await newVirtualChannel(client, folder);
       const local = createTestClient();
       await local.channels.retrieve(ch.key);
       const { release } = holdRequests(local, "/channel/retrieve");
@@ -152,8 +147,11 @@ describe("Channel select", () => {
     });
 
     it("should show the folders of a selected channel that the list leaves out", async () => {
-      const folder = await createFolder();
-      const [ch, other] = await Promise.all([createChannel(folder), createChannel()]);
+      const folder = await createChannelGroup(client);
+      const [ch, other] = await Promise.all([
+        newVirtualChannel(client, folder),
+        newVirtualChannel(client),
+      ]);
       const c = await render(
         <Channel.SelectSingle
           value={ch.key}
@@ -180,7 +178,7 @@ describe("Channel select", () => {
           name: `Pressure transducers bank ${i} ${id.create()}`,
           parent: group.resourceID(folder.key),
         });
-      const ch = await createChannel(folder);
+      const ch = await newVirtualChannel(client, folder);
       const c = await render(
         <div style={{ width: "220px" }}>
           <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />
@@ -199,8 +197,8 @@ describe("Channel select", () => {
     });
 
     it("should show the folders right after the name in a wide trigger", async () => {
-      const folder = await createFolder();
-      const ch = await createChannel(folder);
+      const folder = await createChannelGroup(client);
+      const ch = await newVirtualChannel(client, folder);
       const c = await render(
         <div style={{ width: "600px" }}>
           <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />
@@ -229,7 +227,7 @@ describe("Channel select", () => {
         name: `Instrumentation and sensors ${id.create()}`,
         scope: "channel",
       });
-      const ch = await createChannel(folder);
+      const ch = await newVirtualChannel(client, folder);
       const c = await render(
         <div style={{ display: "inline-flex" }}>
           <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />
@@ -245,8 +243,8 @@ describe("Channel select", () => {
     });
 
     it("should show the folders of each channel in a multiple select", async () => {
-      const folder = await createFolder();
-      const ch = await createChannel(folder);
+      const folder = await createChannelGroup(client);
+      const ch = await newVirtualChannel(client, folder);
       const c = await render(
         <Channel.SelectMultiple
           value={[]}
@@ -298,6 +296,194 @@ describe("Channel select", () => {
       await expect.element(text(third.name)).toBeInTheDocument();
       expect(search.element()).toBe(searchElement);
       await expect.element(search).toHaveValue(term);
+    });
+  });
+
+  describe("drops", () => {
+    const DROP_REGION_CLASS = "lyra-haul-drop-region";
+    const TARGET = "Target";
+    // Like a line plot axis, the select hides the channels that a plot cannot draw.
+    const NUMERIC: Channel.ListQuery = {
+      where: { not: { dataType: { in: [DataType.STRING, DataType.JSON] } } },
+    };
+    const isNumeric = (ch: channel.Channel): boolean => !ch.dataType.isVariable;
+    // Like the Sift selects, the select hides calculated channels.
+    const isStored = (ch: channel.Channel): boolean => !ch.isCalculated;
+
+    // The client checks a list query from its cache once it holds the keys of the
+    // built-in channels, which it reads after it connects.
+    const createReadyClient = async (): Promise<Synnax> => {
+      const client = createTestClient();
+      const send = spyOnSend(client);
+      await expect.poll(() => builtinsFetches(send).length).toBeGreaterThan(0);
+      await builtinsFetches(send)[0];
+      return client;
+    };
+
+    /**
+     * Renders the select under test beside a select that hides no channel, and creates
+     * a numeric channel and a text channel to drag.
+     */
+    const setUp = async (target: ReactElement) => {
+      const client = await createReadyClient();
+      const [numeric, text] = await client.channels.create([
+        { name: `drop_${id.create()}`, dataType: DataType.FLOAT32, virtual: true },
+        { name: `drop_${id.create()}`, dataType: DataType.STRING, virtual: true },
+      ]);
+      let dragged: channel.Key[] = [];
+      const Source = (): ReactElement => {
+        const { startDrag } = Haul.useDrag({ type: "source", key: "source" });
+        return (
+          <button
+            aria-label="Source"
+            onDragStart={(event) =>
+              startDrag({
+                event,
+                items: dragged.map(Channel.createHaulItem),
+                preview: null,
+              })
+            }
+          />
+        );
+      };
+      const Wrapper = createSynnaxWrapper({ client });
+      await render(
+        <Haul.Provider>
+          <Wrapper>
+            {target}
+            <Channel.SelectMultiple
+              value={[]}
+              onChange={vi.fn()}
+              triggerProps={{ "aria-label": "Every channel" }}
+            />
+            <Source />
+          </Wrapper>
+        </Haul.Provider>,
+      );
+      const every = page.getByRole("button", { name: "Every channel" });
+      const source = page.getByRole("button", { name: "Source" });
+      // The select that hides no channel marks itself in the same render as the target.
+      const drag = async (keys: channel.Key[]): Promise<void> => {
+        dragged = keys;
+        fireEvent.dragStart(source.element(), { dataTransfer: new DataTransfer() });
+        await expect.element(every).toHaveClass(DROP_REGION_CLASS);
+      };
+      const element = page.getByRole("button", { name: TARGET }).element();
+      const drop = () => fireEvent.drop(element, { dataTransfer: new DataTransfer() });
+      return { client, numeric, text, drag, drop, element };
+    };
+
+    it("should refuse a channel that a multiple select's query hides", async () => {
+      const onChange = vi.fn();
+      const { text, drag, drop, element } = await setUp(
+        <Channel.SelectMultiple
+          value={[]}
+          onChange={onChange}
+          query={NUMERIC}
+          triggerProps={{ "aria-label": TARGET }}
+        />,
+      );
+      await drag([text.key]);
+      expect(element).not.toHaveClass(DROP_REGION_CLASS);
+      drop();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should take only the channels that a multiple select's query lists", async () => {
+      const onChange = vi.fn();
+      const { numeric, text, drag, drop, element } = await setUp(
+        <Channel.SelectMultiple
+          value={[]}
+          onChange={onChange}
+          query={NUMERIC}
+          triggerProps={{ "aria-label": TARGET }}
+        />,
+      );
+      await drag([numeric.key, text.key]);
+      expect(element).toHaveClass(DROP_REGION_CLASS);
+      drop();
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(
+        [numeric.key],
+        expect.anything(),
+      );
+    });
+
+    it("should refuse a channel that a single select's query hides", async () => {
+      const onChange = vi.fn();
+      const { text, drag, drop, element } = await setUp(
+        <Channel.SelectSingle
+          value={0}
+          onChange={onChange}
+          query={NUMERIC}
+          triggerProps={{ "aria-label": TARGET }}
+        />,
+      );
+      await drag([text.key]);
+      expect(element).not.toHaveClass(DROP_REGION_CLASS);
+      drop();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should refuse a channel that a select's filter hides", async () => {
+      const onChange = vi.fn();
+      const { text, drag, drop, element } = await setUp(
+        <Channel.SelectMultiple
+          value={[]}
+          onChange={onChange}
+          filter={isNumeric}
+          triggerProps={{ "aria-label": TARGET }}
+        />,
+      );
+      await drag([text.key]);
+      expect(element).not.toHaveClass(DROP_REGION_CLASS);
+      drop();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should refuse a calculated channel that a select's filter hides", async () => {
+      const onChange = vi.fn();
+      const { client, drag, drop, element } = await setUp(
+        <Channel.SelectMultiple
+          value={[]}
+          onChange={onChange}
+          filter={isStored}
+          triggerProps={{ "aria-label": TARGET }}
+        />,
+      );
+      const creator = createTestClient();
+      const source = await creator.channels.create({
+        name: `drop_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      const calculated = await creator.channels.create({
+        name: `drop_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: `return ${source.name} * 2`,
+      });
+      // A fetch without statuses caches a calculated channel with no status.
+      await client.channels.retrieve([calculated.key]);
+      await drag([calculated.key]);
+      expect(element).not.toHaveClass(DROP_REGION_CLASS);
+      drop();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should take a channel when only the Core can match the select's query", async () => {
+      const onChange = vi.fn();
+      const { text, drag, drop, element } = await setUp(
+        <Channel.SelectMultiple
+          value={[]}
+          onChange={onChange}
+          query={{ where: { name: { regex: "^no_channel$" } } }}
+          triggerProps={{ "aria-label": TARGET }}
+        />,
+      );
+      await drag([text.key]);
+      expect(element).toHaveClass(DROP_REGION_CLASS);
+      drop();
+      expect(onChange).toHaveBeenCalledExactlyOnceWith([text.key], expect.anything());
     });
   });
 });

@@ -57,7 +57,7 @@ func certificateReference(certs *certificate.Service) gorp.Reference[Key, Server
 				if c.ClientCertificate != nil {
 					keys = append(keys, *c.ClientCertificate)
 				}
-				if pinned, ok := c.ServerTrust.Variant.(PinnedServerTrust); ok {
+				if pinned, ok := c.ServerTrust.Variant.(PinnedTrust); ok {
 					keys = append(keys, pinned.Certificate)
 				}
 			}

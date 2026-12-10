@@ -271,9 +271,7 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 			Side:             variant.Side,
 		}}, nil
 	case v13.GroupBoxNodeConfig:
-		return NodeConfig{Variant: GroupBoxNodeConfig{
-			Locked: variant.Locked,
-		}}, nil
+		return NodeConfig{Variant: GroupBoxNodeConfig{}}, nil
 	default:
 		return NodeConfig{}, errors.Newf("unknown NodeConfig variant %T", variant)
 	}

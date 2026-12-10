@@ -17,7 +17,8 @@ import { nodeText, useMatches, usePathChildren } from "@/menu/filter";
 import { useContext } from "@/menu/Menu";
 import { useSubmenusContext } from "@/menu/submenus";
 
-export interface ItemProps extends Button.ButtonProps {
+/** A menu item shows a command's keys with `shortcut`, and provides no command. */
+export interface ItemProps extends Omit<Button.ButtonProps, "command"> {
   itemKey: string;
   /**
    * The item's name as plain text, for children that hold no text. The filter of a

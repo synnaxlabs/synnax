@@ -250,6 +250,177 @@ var _ = Describe("Payloads", func() {
 		Expect(w.Description).To(HavePrefix("Command for target plant/point: "))
 	})
 
+	DescribeTable("Series of another data type than the channel's",
+		func(
+			dt telem.DataType,
+			field icd.JSONFieldVariant,
+			commands telem.Series,
+			payloads []string,
+			skipped string,
+		) {
+			x := jsonField("x", field)
+			m := jsonMessage("Command", x)
+			d := MustSucceed(payloadsOf(
+				GinkgoT().Context(),
+				icdSvc,
+				db,
+				writeOf(m, channelOf(x.Base().Key, xKey, nil)),
+				icd.ICD{Name: "Plant", Messages: []icd.Message{m}},
+				map[channel.Key]icdv0.Channel{xKey: {Name: "x_cmd", DataType: dt}},
+				"target plant/x",
+			))
+			Expect(from(d, frame.NewUnary(xKey, commands))).To(ConsistOf(payloads))
+			w := skips.Warning(time.Now())
+			if skipped == "" {
+				Expect(w).To(BeNil())
+				return
+			}
+			Expect(w).ToNot(BeNil())
+			Expect(w.Description).To(Equal("Command for target plant/x: " + skipped))
+		},
+		Entry(
+			"Should encode an int32 series on a float64 channel",
+			telem.Float64T,
+			icd.FloatJSONField{},
+			telem.NewSeriesV[int32](3),
+			[]string{`{"x":3}`},
+			"",
+		),
+		Entry(
+			"Should encode a float64 series on a uint8 channel",
+			telem.Uint8T,
+			icd.UnsignedJSONField{},
+			telem.NewSeriesV(1.0),
+			[]string{`{"x":1}`},
+			"",
+		),
+		Entry(
+			"Should skip a command that the channel's data type cannot hold and send "+
+				"the rest of its series",
+			telem.Uint8T,
+			icd.UnsignedJSONField{},
+			telem.NewSeriesV(300.0, 2.0),
+			[]string{`{"x":2}`},
+			"channel x_cmd: value 300 of a float64 series is out of range of uint8",
+		),
+		Entry(
+			"Should skip a float with a fraction on an integer channel and send the "+
+				"rest of its series",
+			telem.Int32T,
+			icd.IntegerJSONField{},
+			telem.NewSeriesV(2.7, 2.0),
+			[]string{`{"x":2}`},
+			"channel x_cmd: value 2.7 of a float64 series is not a whole number, so "+
+				"int32 cannot hold it",
+		),
+		Entry(
+			"Should skip a NaN on an integer channel as out of range",
+			telem.Int32T,
+			icd.IntegerJSONField{},
+			telem.NewSeriesV(math.NaN(), 2.0),
+			[]string{`{"x":2}`},
+			"channel x_cmd: value NaN of a float64 series is out of range of int32",
+		),
+		Entry(
+			"Should skip an integer with more significant bits than a float64 holds "+
+				"and send the rest of its series",
+			telem.Float64T,
+			icd.FloatJSONField{},
+			telem.NewSeriesV[int64](9007199254740993, 2),
+			[]string{`{"x":2}`},
+			"channel x_cmd: value 9007199254740993 of an int64 series has too many "+
+				"significant bits, so float64 cannot hold it",
+		),
+		Entry(
+			"Should skip an integer with more significant bits than a float32 holds "+
+				"and send the rest of its series",
+			telem.Float32T,
+			icd.FloatJSONField{},
+			telem.NewSeriesV[uint32](16777217, 2),
+			[]string{`{"x":2}`},
+			"channel x_cmd: value 16777217 of a uint32 series has too many "+
+				"significant bits, so float32 cannot hold it",
+		),
+		Entry(
+			"Should encode each large integer that a float32 holds exactly",
+			telem.Float32T,
+			icd.FloatJSONField{},
+			telem.NewSeriesV[int64](-33554432, 16777215),
+			[]string{`{"x":-33554432}`, `{"x":16777215}`},
+			"",
+		),
+		Entry(
+			"Should round a float64 to the nearest float32",
+			telem.Float32T,
+			icd.FloatJSONField{},
+			telem.NewSeriesV(0.1),
+			[]string{`{"x":0.10000000149011612}`},
+			"",
+		),
+		Entry(
+			"Should skip a float64 past the range of a float32 and send the rest of "+
+				"its series",
+			telem.Float32T,
+			icd.FloatJSONField{},
+			telem.NewSeriesV(1e39, 2.0),
+			[]string{`{"x":2}`},
+			"channel x_cmd: value 1e+39 of a float64 series is out of range of float32",
+		),
+		Entry(
+			"Should skip a float other than 0 or 1 on a boolean channel and send the "+
+				"rest of its series",
+			telem.BooleanT,
+			icd.BooleanJSONField{},
+			telem.NewSeriesV(0.5, 1.0),
+			[]string{`{"x":true}`},
+			"channel x_cmd: value 0.5 of a float64 series is not 0 or 1, so boolean "+
+				"cannot hold it",
+		),
+		Entry(
+			"Should skip a NaN on a boolean channel",
+			telem.BooleanT,
+			icd.BooleanJSONField{},
+			telem.NewSeriesV(math.NaN(), 0.0),
+			[]string{`{"x":false}`},
+			"channel x_cmd: value NaN of a float64 series is not 0 or 1, so boolean "+
+				"cannot hold it",
+		),
+		Entry(
+			"Should skip an integer other than 0 or 1 on a boolean channel",
+			telem.BooleanT,
+			icd.BooleanJSONField{},
+			telem.NewSeriesV[int32](2, 0),
+			[]string{`{"x":false}`},
+			"channel x_cmd: value 2 of an int32 series is not 0 or 1, so boolean "+
+				"cannot hold it",
+		),
+		Entry(
+			"Should skip an unsigned integer other than 0 or 1 on a boolean channel",
+			telem.BooleanT,
+			icd.BooleanJSONField{},
+			telem.NewSeriesV[uint8](2, 1),
+			[]string{`{"x":true}`},
+			"channel x_cmd: value 2 of a uint8 series is not 0 or 1, so boolean "+
+				"cannot hold it",
+		),
+		Entry(
+			"Should skip each command of a series that does not convert",
+			telem.Uint8T,
+			icd.UnsignedJSONField{},
+			telem.NewSeriesV("open"),
+			[]string{},
+			"channel x_cmd: cannot convert a string series to uint8",
+		),
+		Entry(
+			"Should encode a series of the channel's own data type",
+			telem.Uint8T,
+			icd.UnsignedJSONField{},
+			telem.NewSeriesV[uint8](5),
+			[]string{`{"x":5}`},
+			"",
+		),
+	)
+
 	It("Should return the command channel of each channel binding in order", func() {
 		Expect(point(icd.FloatJSONField{}).Channels()).
 			To(Equal(channel.Keys{xKey, yKey}))

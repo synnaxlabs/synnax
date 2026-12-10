@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from x.telem.quantity import CrudeTimeSpan, TimeSpan, TimeStamp
+from x.telem.time_span import CrudeTimeSpan, TimeSpan
+from x.telem.timestamp import Timestamp
 
 
 class ClockSkewCalculator:
@@ -19,15 +20,15 @@ class ClockSkewCalculator:
     synchronization algorithm.
     """
 
-    def __init__(self, now: Callable[[], TimeStamp] | None = None) -> None:
-        self._now = now or TimeStamp.now
-        self._local_start_t = TimeStamp(0)
+    def __init__(self, now: Callable[[], Timestamp] | None = None) -> None:
+        self._now = now or Timestamp.now
+        self._local_start_t = Timestamp(0)
         self._last_skew = TimeSpan(0)
 
     def start(self) -> None:
         self._local_start_t = self._now()
 
-    def end(self, remote_midpoint_t: TimeStamp) -> None:
+    def end(self, remote_midpoint_t: Timestamp) -> None:
         local_end_t = self._now()
         start = int(self._local_start_t)
         end = int(local_end_t)

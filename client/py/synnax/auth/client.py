@@ -10,6 +10,7 @@
 import asyncio
 import base64
 import threading
+import warnings
 from contextvars import ContextVar
 from uuid import UUID
 
@@ -147,7 +148,7 @@ class Client:
         if own and isinstance(self.proof, PasswordProof):
             self.proof = self.proof.model_copy(update={"username": username})
 
-    def logout(self) -> None:
+    def log_out(self) -> None:
         """Ends the client's own session and forgets it. A later request logs in
         again. A session the Core already ended counts as logged out.
         """
@@ -164,13 +165,22 @@ class Client:
         finally:
             self._logout_token.reset(reset)
 
+    def logout(self) -> None:
+        """Deprecated: use log_out. The next minor release removes it."""
+        warnings.warn(
+            "auth.Client.logout is deprecated. Use log_out.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        self.log_out()
+
     def _forget(self, token: str) -> None:
         # A failure on an older session must not erase one logged in since.
         with self._login_lock:
             if self.token == token:
                 self.authenticated = False
 
-    def _login(self) -> None:
+    def _log_in(self) -> None:
         """Logs in unless a concurrent renewal already did."""
         with self._login_lock:
             if not self.authenticated:
@@ -194,7 +204,7 @@ class Client:
         def mw(ctx: Context, _next: Next) -> Context:
             retry = self._prepare(ctx)
             if retry:
-                self._login()
+                self._log_in()
                 ctx.set(_AUTHORIZATION_HEADER, _TOKEN_PREFIX + self.token)
             sent = self.token
             try:
@@ -213,7 +223,7 @@ class Client:
             if retry:
                 # The login is a blocking request, so it runs off the event loop.
                 if not self.authenticated:
-                    await asyncio.to_thread(self._login)
+                    await asyncio.to_thread(self._log_in)
                 ctx.set(_AUTHORIZATION_HEADER, _TOKEN_PREFIX + self.token)
             sent = self.token
             try:

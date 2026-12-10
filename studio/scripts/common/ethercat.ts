@@ -11,7 +11,7 @@ import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
 
-import { DRIVER, fieldItem, rackItem } from "./task";
+import { DRIVER, expandTreeParent, fieldItem, rackItem } from "./task";
 
 /** The EL3102 as the Driver finds it, with the modes that its ESI file lists. */
 const SLAVE: fixtures.SimulatedDevice = {
@@ -51,14 +51,15 @@ export const configureScript =
     const driver = await fixtures.simulatedDriver({ devices: [SLAVE] });
     try {
       const { page } = session;
-      await capture.login(session);
+      await capture.logIn(session);
       await capture.clearPanel(session);
       await capture.openToolbar(session, "device");
       await capture.resizeToolbar(session, 400);
       const rack = rackItem(page, DRIVER);
       await session.waitFor(rack);
       await session.click(rack, { text: true });
-      const item = capture.treeItem(page, "device:", SLAVE.name);
+      await expandTreeParent(session, SLAVE.treeParent);
+      const item = capture.treeItem(page, "ethercat_slave:", SLAVE.name);
       await session.waitFor(item);
       await session.moveTo({ x: 800, y: 450 });
 
@@ -86,7 +87,9 @@ export const configureScript =
       await capture.clickButton(session, "Save");
       session.endZoom();
       await session.waitForHidden(modal);
-      await session.waitFor(capture.treeItem(page, "device:", "Tank pressures"));
+      await session.waitFor(
+        capture.treeItem(page, "ethercat_slave:", "Tank pressures"),
+      );
       await session.hold(3000);
     } finally {
       await driver.stop();

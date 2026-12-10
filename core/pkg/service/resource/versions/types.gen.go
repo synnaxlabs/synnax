@@ -47,8 +47,6 @@ const (
 	TypeRack Type = v0.TypeRack
 	// TypeRange identifies a range.
 	TypeRange Type = v0.TypeRange
-	// TypeRangeAlias identifies a range alias. The Core no longer stores range aliases.
-	TypeRangeAlias Type = v0.TypeRangeAlias
 	// TypeRole identifies an access control role.
 	TypeRole Type = v0.TypeRole
 	// TypeSchematic identifies a schematic.
@@ -96,6 +94,8 @@ const (
 	TypeUDPSocket Type = v0.TypeUDPSocket
 	// TypeSerialPort identifies a serial port.
 	TypeSerialPort Type = v0.TypeSerialPort
+	// TypeCANBus identifies a CAN bus.
+	TypeCANBus Type = v0.TypeCANBus
 )
 
 // ID is a unique identifier for a Resource. An example:

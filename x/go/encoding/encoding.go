@@ -73,9 +73,9 @@ func SugarEncodingError(value any, base error) error {
 	val := reflect.ValueOf(value)
 	main := errors.Wrapf(
 		errors.New("failed to encode"),
-		"failed to encode value: kind=%s, type=%s, value=%+v",
+		"failed to encode value: kind=%s, type=%v, value=%+v",
 		val.Kind(),
-		val.Type(),
+		reflect.TypeOf(value),
 		value,
 	)
 	return errors.WithStack(errors.Combine(main, base))

@@ -20,9 +20,14 @@ import (
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("Resource", func() {
+	It("Should keep the stored name", func() {
+		Expect(types.Name[v0.Resource]()).To(Equal("Resource"))
+	})
+
 	Describe("GorpKey", func() {
 		It("Should return the resource ID formatted as type:key", func() {
 			r := v0.Resource{ID: resource.ID{Type: "channel", Key: "qux"}}

@@ -16,13 +16,13 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { type Flux, View as PView } from "@synnaxlabs/pluto";
 import type { color } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Appearance } from "@/platform/appearance";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 const path = PView.formPath;
 
@@ -113,8 +113,8 @@ const Create = ({
             status={status.keepVariants(variant, "loading")}
             variant="filled"
             onClick={() => save()}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
           >
             Create
           </Button.Button>

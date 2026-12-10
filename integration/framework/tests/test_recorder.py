@@ -19,7 +19,7 @@ WAIT = 5.0
 
 def status(message: str) -> sy.Frame:
     raw = sy.Status(
-        key="status", variant="error", message=message, time=sy.TimeStamp.now()
+        key="status", variant="error", message=message, time=sy.Timestamp.now()
     ).model_dump(mode="json")
     return sy.Frame({SET_CHANNEL: sy.Series([raw])})
 

@@ -97,6 +97,10 @@ type Service struct {
 	closer  xio.MultiCloser
 }
 
+// danglingDevices clears each config reference to a device that did not move into the
+// typed device table, such as a quarantined device.
+const danglingDevices = "v63_ni_config_dangling_devices"
+
 // OpenService opens the NI service with the provided configuration. If error is nil,
 // the service is ready for use and must be closed by calling Close to prevent resource
 // leaks.
@@ -143,6 +147,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: []gorp.Migration{
 				v3.AnalogReadMigration,
 				v4.AnalogReadMigration,
+				gorp.DanglingMigration(danglingDevices),
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_analog_read",
@@ -169,6 +174,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: []gorp.Migration{
 				v3.AnalogWriteMigration,
 				v4.AnalogWriteMigration,
+				gorp.DanglingMigration(danglingDevices),
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_analog_write",
@@ -190,6 +196,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: []gorp.Migration{
 				v3.CounterReadMigration,
 				v4.CounterReadMigration,
+				gorp.DanglingMigration(danglingDevices),
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_counter_read",
@@ -216,6 +223,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: []gorp.Migration{
 				v3.DigitalReadMigration,
 				v4.DigitalReadMigration,
+				gorp.DanglingMigration(danglingDevices),
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_digital_read",
@@ -242,6 +250,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: []gorp.Migration{
 				v3.DigitalWriteMigration,
 				v4.DigitalWriteMigration,
+				gorp.DanglingMigration(danglingDevices),
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_digital_write",

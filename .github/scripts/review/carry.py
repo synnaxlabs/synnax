@@ -10,7 +10,6 @@
 """Gives a new head the newest review of its pull request when the diff did not
 change, as after a merge of the base, so the head needs no review of its own."""
 
-import json
 import re
 
 from review.post import (
@@ -18,6 +17,7 @@ from review.post import (
     Target,
     authority,
     current,
+    json_lines,
     newest,
     recheck,
     reviewed,
@@ -68,7 +68,7 @@ def _diff(t: Target, gh: GH, commit: str) -> list[tuple[str, ...]] | None:
     binary file and of a text diff too large to show."""
     compare = f"repos/{t.repo}/compare/{t.base}...{commit}"
     out = gh("api", compare, "--jq", ".files[] | tojson")
-    files = [json.loads(line) for line in out.splitlines() if line]
+    files = json_lines(out)
     if len(files) >= LISTED or any(f.get("patch") is None for f in files):
         return None
     return [
