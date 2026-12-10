@@ -9,8 +9,9 @@ import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
-This page lists the properties of a [channel](/reference/channels), the data types that
-it can have, and the errors that channel operations can return.
+This page lists the properties of a [channel](/reference/channels) and of a calculation,
+the data types that a channel can have, and the errors that channel operations can
+return.
 
 <Divider.Divider x />
 
@@ -79,15 +80,31 @@ it can have, and the errors that channel operations can return.
 
 <Divider.Divider x />
 
-## Calculated channel properties
+## Calculation properties
 
-A [calculated channel](/reference/channels/calculated) has a name and the properties
-below. Synnax sets its data type, its index, and its `virtual` property. You can change
-all of these properties after you create the channel.
+A [calculation](/reference/channels/calculated#how-calculations-work) computes the
+values of one calculated channel. You can change its expression and its operations after
+you create it. Synnax sets the other properties.
 
 <Field.List>
 
-<Field.Item label="Expression" field="expression" type="string" required>
+<Field.Item
+  label="Key"
+  id="calculation-key"
+  field="key"
+  type="string"
+  changeable={false}
+>
+  A UUID that identifies the calculation. Synnax sets the key when you create the
+  calculation.
+</Field.Item>
+
+<Field.Item label="Output" field="output" type="number" changeable={false}>
+  The key of the channel that the calculation writes. A channel has at most one
+  calculation, and a delete of the channel also deletes its calculation.
+</Field.Item>
+
+<Field.Item label="Expression" field="expression" type="string" required changeable>
   The [Arc](/reference/control/arc) expression that computes each value. See [write an
   expression](/reference/channels/calculated#write-an-expression).
 </Field.Item>
@@ -97,10 +114,21 @@ all of these properties after you create the channel.
   console="Operation"
   field="operations"
   type="list of operations"
+  default="[]"
+  changeable
 >
   The [operations](#operation-properties) that Synnax applies to the result of the
-  expression. The Console sets one operation. The client libraries accept a list, and
-  Synnax applies the operations in order.
+  expression, in order. The Console sets one operation.
+</Field.Item>
+
+<Field.Item label="Reads" field="reads" type="list of numbers" changeable={false}>
+  The keys of the channels that the expression reads, from the last compile that
+  succeeded.
+</Field.Item>
+
+<Field.Item label="Status" field="status" type="status" changeable={false}>
+  The [status](/reference/channels/calculated#status) of the calculation. Retrieve it
+  with `include_status=True` in Python or `includeStatus: true` in TypeScript.
 </Field.Item>
 
 </Field.List>
@@ -110,7 +138,8 @@ all of these properties after you create the channel.
 <Field.List>
 
 <Field.Item label="Type" console="Operation" field="type" type="string" required>
-  `min`, `max`, `avg`, `derivative`, or `none`.
+  `min`, `max`, `avg`, or `derivative`. In Python, use the class of the operation, such
+  as `sy.calculation.AvgOperation`.
 </Field.Item>
 
 <Field.Item label="Window" field="duration" type="TimeSpan" default="0">
@@ -118,14 +147,9 @@ all of these properties after you create the channel.
   never resets.
 </Field.Item>
 
-<Field.Item
-  label="Reset channel"
-  field={{ py: "reset_channel", ts: "resetChannel" }}
-  type="number"
-  default="0"
->
+<Field.Item label="Reset channel" field="reset" type="number">
   The key of a `boolean` channel. `min`, `max`, or `avg` resets when this channel
-  receives `true`, and `0` means no reset channel.
+  receives `true`. Leave it unset for no reset channel.
 </Field.Item>
 
 </Field.List>
@@ -231,14 +255,28 @@ only in their Unicode form are the same name.
 
 <Problem.List>
 
-<Problem.Item message={"calculated channels cannot specify an index manually"}>
-  <Problem.Cause>A calculated channel has an index setting.</Problem.Cause>
-  <Problem.Fix>Remove the index setting. Synnax creates the index.</Problem.Fix>
+<Problem.Item message={"undefined symbol: <name>"}>
+  <Problem.Cause>
+    An expression uses a name that no channel at the top level has.
+  </Problem.Cause>
+  <Problem.Fix>
+    Correct the name, use the path of a channel in a group, or create the channel.
+  </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"undefined symbol: <name>"}>
-  <Problem.Cause>An expression uses a channel name that does not exist.</Problem.Cause>
-  <Problem.Fix>Correct the name, or create the channel.</Problem.Fix>
+<Problem.Item message={"<path> does not exist"}>
+  <Problem.Cause>An expression uses a channel path that does not exist.</Problem.Cause>
+  <Problem.Fix>Correct the path, or create the channel.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"ExpressionChangedError"}>
+  <Problem.Cause>
+    A script set an expression with a `base`, and someone changed the expression to a
+    different value since.
+  </Problem.Cause>
+  <Problem.Fix>
+    Read the stored expression from the error, then set the expression again.
+  </Problem.Fix>
 </Problem.Item>
 
 </Problem.List>

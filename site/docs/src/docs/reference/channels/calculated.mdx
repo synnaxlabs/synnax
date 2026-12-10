@@ -24,7 +24,13 @@ an [Arc](/reference/control/arc) expression. Use a calculated channel to:
 
 <Divider.Divider x />
 
-## How calculated channels work
+## How calculations work
+
+A calculated channel is a virtual channel that a calculation writes. The calculation
+holds the expression, the [operations](#operations), and the list of channels that the
+expression reads. Each calculation writes one channel, and each channel has at most one
+calculation. A calculation has no name of its own: it shows the name and the group of
+its channel.
 
 Synnax does not store the values of a calculated channel. It computes them when you
 stream or read the channel, and it stops when nothing uses the channel.
@@ -37,12 +43,13 @@ stream or read the channel, and it stops when nothing uses the channel.
 - **Samples** -> the expression runs once for each new sample of any input, after every
   input has at least one sample. Each channel name gives one value, and an input with no
   new sample gives its last value.
-- **Data type** -> Synnax gets the data type from the value that the expression returns.
-  `return 1` gives an `int64` channel, and `return 1.0` gives a `float64` channel.
-- **Index** -> Synnax creates a virtual index channel named `<name>_time` for each
-  calculated channel.
-- **Chains** -> a calculated channel can use other calculated channels as inputs. A
-  chain cannot loop back to itself.
+- **Data type** -> Synnax gets the data type of the channel from the value that the
+  expression returns, and changes it when the expression changes. `return 1` gives an
+  `int64` channel, and `return 1.0` gives a `float64` channel.
+- **Index** -> when a calculation creates its channel, Synnax also creates a virtual
+  index channel named `<name>_time` in the same group.
+- **Chains** -> a calculation can read other calculated channels. A chain cannot loop
+  back to itself.
 
 <Divider.Divider x />
 
@@ -60,7 +67,8 @@ stream or read the channel, and it stops when nothing uses the channel.
 3. Write the [expression](#write-an-expression).
 4. Optional: select an [operation](#operations). For **Min**, **Max**, and **Average**,
    you can also set a **Window** and a **Reset channel**.
-5. Click **Create**.
+5. Optional: select the group of the channel in **Folder**.
+6. Click **Create**.
 
 <Video
   id="client/calculated-channels/create"
@@ -70,6 +78,9 @@ stream or read the channel, and it stops when nothing uses the channel.
   </Fragment>
 
   <Fragment slot="python">
+
+`create` makes the calculation and its channel, and returns the calculation. The
+`output` field of the calculation holds the key of the new channel.
 
 ```python
 import synnax as sy
@@ -86,9 +97,15 @@ avg_pressure = client.calculations.create(
 )
 ```
 
+To put the new channel in a [group](/reference/channels#groups-and-paths), pass the key
+of the group as `group`.
+
   </Fragment>
 
   <Fragment slot="typescript">
+
+`create` makes the calculation and its channel, and returns the calculation. The
+`output` field of the calculation holds the key of the new channel.
 
 ```typescript
 import { TimeSpan } from "@synnaxlabs/client";
@@ -102,6 +119,38 @@ const avgPressure = await client.calculations.create({
   name: "avg_tank_pressure",
   expression: "return tank_pressure",
   operations: [{ type: "avg", duration: TimeSpan.seconds(10) }],
+});
+```
+
+To put the new channel in a [group](/reference/channels#groups-and-paths), pass the key
+of the group as `group`.
+
+  </Fragment>
+
+</Client.Tabs>
+
+### Compute a virtual channel that exists
+
+In Python and TypeScript, a calculation can also write a virtual channel that exists.
+Pass the key of the channel as `output`, in place of `name`. The channel must be
+virtual, and nothing else can write it. Synnax creates no index for the channel.
+
+<Client.Tabs exclude={["console"]}>
+
+  <Fragment slot="python">
+
+```python
+rps = client.calculations.create(output=pump_rps.key, expression="return pump_rpm / 60.0")
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const rps = await client.calculations.create({
+  output: pumpRps.key,
+  expression: "return pump_rpm / 60.0",
 });
 ```
 
@@ -129,44 +178,100 @@ the name, the expression, or the operation, then click **Save**.
 
   <Fragment slot="python">
 
-Retrieve the calculation that writes the channel, then call `set_expression` with its
-key. The Core sets the data type from the new expression.
+Call `set_expression` with the key of the calculation. To find the calculation of a
+channel, retrieve it by its output.
 
 ```python
-calc = client.calculations.retrieve(output=pressure_drop.key, one=True)
+calc = client.calculations.retrieve(output=pressure_drop.output, one=True)
 client.calculations.set_expression(
     calc.key,
     "return (inlet_pressure - outlet_pressure) * 0.0689",
 )
 ```
 
+When a script edits a calculation that other people also edit, pass the expression that
+the script started from as `base`. If someone changed the expression to a different
+value since, the Core changes nothing and raises `ExpressionChangedError`, which holds
+the stored expression.
+
   </Fragment>
 
   <Fragment slot="typescript">
 
-Call `client.calculations.setExpression` with the key of the calculation that writes the
-channel. The channel holds that key. The Core sets the data type from the new
-expression.
+Call `setExpression` with the key of the calculation. To find the calculation of a
+channel, retrieve it by its output.
 
 ```typescript
-const key = pressureDrop.payload.calculation;
-if (key == null) throw new Error("You cannot retrieve the calculation.");
+const [calc] = await client.calculations.retrieve({ output: pressureDrop.output });
 await client.calculations.setExpression(
-  key,
+  calc.key,
   "return (inlet_pressure - outlet_pressure) * 0.0689",
 );
 ```
+
+To change the operations, dispatch a `set` action:
+
+```typescript
+import { calculation, TimeSpan } from "@synnaxlabs/client";
+
+await client.calculations.dispatch(
+  calc.key,
+  calculation.set({
+    path: ["operations"],
+    value: [{ type: "avg", duration: TimeSpan.seconds(5) }],
+  }),
+);
+```
+
+When a script edits a calculation that other people also edit, pass the expression that
+the script started from as the third argument of `setExpression`. If someone changed the
+expression to a different value since, the Core changes nothing and throws
+`ExpressionChangedError`, which holds the stored expression.
 
   </Fragment>
 
 </Client.Tabs>
 
+Synnax sets the data type of the channel from the new expression. You can change the
+expression and the operations of a calculation, but not the channel that it writes.
+
+<Divider.Divider x />
+
+## Inputs
+
+The channels that an expression names are its inputs.
+
+### Names and paths
+
+Refer to an input at the top level by its name, such as `tank_pressure`. Refer to an
+input in a group by its path, such as `stand_a.tank_pressure`. A name with no group
+reads only the channel at the top level. See
+[groups and paths](/reference/channels#groups-and-paths).
+
+### Rename, move, or delete an input
+
+A calculation keeps the text of its expression when its inputs change. Update the
+expression when you rename, move, or delete an input:
+
+| Change                                                  | Result                                                                                                                        |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Rename an input, or a group in its path                 | The calculation shows "Failed to compile calculation". Rename it back, or edit the expression.                                |
+| Move an input that the expression names without a group | The name no longer finds the input, and the calculation shows "Failed to compile calculation". Use its path.                  |
+| Delete an input                                         | The calculation stays and shows "Failed to compile calculation". A new channel at the same path takes the place of the input. |
+
+### Use inputs that share an index
+
+Synnax pairs the samples of the input channels in the order that they arrive. It does
+not match them by time. When the inputs share an index, each pair of samples has the
+same timestamp. When the inputs have different indexes, a pair can have samples from
+different times. For correct results, use inputs that share an index.
+
 <Divider.Divider x />
 
 ## Write an expression
 
-An expression is the body of an Arc function. Refer to channels by name, and return the
-value of the calculated channel. An expression can have many statements.
+An expression is the body of an Arc function. Refer to the inputs by name or path, and
+return the value of the calculated channel. An expression can have many statements.
 
 ```arc
 drop := inlet_pressure - outlet_pressure
@@ -194,13 +299,6 @@ The Arc reference describes [operators](/reference/control/arc/reference/operato
 [variables](/reference/control/arc/reference/variables), and
 [if statements](/reference/control/arc/reference/statements#if-statements).
 
-### Use inputs that share an index
-
-Synnax pairs the samples of the input channels in the order that they arrive. It does
-not match them by time. When the inputs share an index, each pair of samples has the
-same timestamp. When the inputs have different indexes, a pair can have samples from
-different times. For correct results, use inputs that share an index.
-
 <Divider.Divider x />
 
 ## Operations
@@ -225,21 +323,22 @@ applies to the result of the expression.
   ]}
 />
 
-| Operation    | Output                                                            |
-| ------------ | ----------------------------------------------------------------- |
-| `min`        | The smallest value since the last reset.                          |
-| `max`        | The largest value since the last reset.                           |
-| `avg`        | The mean of all values since the last reset.                      |
-| `derivative` | The rate of change per second. The data type is always `float64`. |
+| Console        | `type`       | Output                                                            |
+| -------------- | ------------ | ----------------------------------------------------------------- |
+| **Min**        | `min`        | The smallest value since the last reset.                          |
+| **Max**        | `max`        | The largest value since the last reset.                           |
+| **Average**    | `avg`        | The mean of all values since the last reset.                      |
+| **Derivative** | `derivative` | The rate of change per second. The data type is always `float64`. |
 
 `min`, `max`, and `avg` give one output sample for each group of input samples that
 Synnax receives, not one for each input sample. They reset in two ways:
 
-- **Window** -> the operation resets at the end of each window. A 10-second window gives
-  the average of each 10-second period, not a moving average, and a window of `0` never
-  resets.
-- **Reset channel** -> the operation resets when a `boolean` reset channel receives
-  `true`. A schematic button or an Arc automation can write to the reset channel.
+- **Window** (`duration`) -> the operation resets at the end of each window. A 10-second
+  window gives the average of each 10-second period, not a moving average, and a window
+  of `0` never resets.
+- **Reset channel** (`reset`) -> the operation resets when a `boolean` reset channel
+  receives `true`. A schematic button or an Arc automation can write to the reset
+  channel. The reset channel is optional.
 
 `derivative` has no window and no reset channel.
 
@@ -262,7 +361,7 @@ starts again from the current value, 75.
 
 ### Operation examples
 
-| Use case                         | `type`       | `duration` | Reset channel    |
+| Use case                         | `type`       | `duration` | `reset`          |
 | -------------------------------- | ------------ | ---------- | ---------------- |
 | Average of each 10-second period | `avg`        | `10s`      | None             |
 | Maximum until a button press     | `max`        | `0s`       | `reset_max_cmd`  |
@@ -274,17 +373,86 @@ live. The output of `min`, `max`, and `avg` can then be different from the live 
 
 <Divider.Divider x />
 
+## Status
+
+When a calculation fails, its channel shows a status icon in the channels toolbar. Hover
+over the icon to see the message and the reason.
+
+| Message                         | When                                                                                  |
+| ------------------------------- | ------------------------------------------------------------------------------------- |
+| "Failed to compile calculation" | The expression has an error, or it names a channel that does not exist.               |
+| "Failed to request calculation" | Synnax could not start the calculation when something streamed or read the channel.   |
+| "Failed to run calculation"     | The calculation failed while it computed a value.                                     |
+| "Calculation running"           | The calculation computes values again after a failure, and the status icon goes away. |
+
+In Python and TypeScript, retrieve the calculation with its status:
+
+<Client.Tabs exclude={["console"]}>
+
+  <Fragment slot="python">
+
+```python
+calc = client.calculations.retrieve(key=pressure_drop.key, include_status=True)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const calc = await client.calculations.retrieve({
+  key: pressureDrop.key,
+  includeStatus: true,
+});
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Delete a calculation
+
+Deleting a calculated channel also deletes its calculation. See
+[rename and delete channels](/reference/channels/rename-and-delete).
+
+To stop the calculation and keep the channel, delete the calculation in Python or
+TypeScript. The channel stays as a virtual channel that nothing writes.
+
+<Client.Tabs exclude={["console"]}>
+
+  <Fragment slot="python">
+
+```python
+client.calculations.delete(pressure_drop.key)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+await client.calculations.delete(pressureDrop.key);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+<Divider.Divider x />
+
 ## Troubleshooting
 
 <Problem.List>
 
 <Problem.Item symptom={"The channel shows an error icon in the toolbar."}>
   <Problem.Cause>
-    The expression is not correct, or it uses a channel that does not exist.
+    The expression is not correct, or it names a channel that does not exist.
   </Problem.Cause>
   <Problem.Fix>
-    Hover over the icon to see the error, then correct the expression. The error clears
-    when a channel with the missing name exists.
+    Hover over the icon to see the reason, then correct the expression. The error clears
+    when a channel with the missing name or path exists.
   </Problem.Fix>
 </Problem.Item>
 
@@ -315,16 +483,35 @@ live. The output of `min`, `max`, and `avg` can then be different from the live 
 </Problem.Item>
 
 <Problem.Item message={["channel \"<name>_time\" already exists and cannot serve as the index for a calculated channel", "channel \"<name>_time\" in the same request cannot serve as the index for calculated channel \"<name>\""]}>
-  <Problem.Cause>A channel named `<name>_time` exists and is not a virtual index.</Problem.Cause>
+  <Problem.Cause>A channel named `<name>_time` exists in the group and is not a virtual index.</Problem.Cause>
   <Problem.Fix>Rename or delete that channel.</Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"calculated channels cannot specify an index manually"}>
-  <Problem.Cause>You set an index.</Problem.Cause>
-  <Problem.Fix>Remove the index setting. Synnax creates the index.</Problem.Fix>
+<Problem.Item
+  message={[
+    "channel <name> stores its samples, so no calculation writes it",
+    "channel <name> is an index, so no calculation writes it",
+    "another record already writes channel <name>",
+  ]}
+>
+  <Problem.Cause>
+    The `output` of the calculation is not a virtual channel, or something else writes
+    it.
+  </Problem.Cause>
+  <Problem.Fix>
+    Use a virtual channel that nothing else writes, or create the calculation with a
+    `name`.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"the calculations of <a> -> <b> -> <a> read each other"}>
+  <Problem.Cause>
+    The expression reads a calculated channel whose calculation reads this channel back.
+  </Problem.Cause>
+  <Problem.Fix>Remove one of the reads from the chain.</Problem.Fix>
 </Problem.Item>
 
 </Problem.List>
 
-[Calculated channel properties](/reference/channels/reference#calculated-channel-properties)
-lists each property that you can set.
+[Calculation properties](/reference/channels/reference#calculation-properties) lists
+each property of a calculation.
