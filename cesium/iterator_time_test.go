@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -293,6 +294,57 @@ var _ = Describe("Timed read", func() {
 		clockErr := MustBeOk(errors.AsType[cesium.ChannelError](dataErr.Err))
 		Expect(clockErr.Key).To(Equal(timedIdx))
 		Expect(iter.Close()).To(MatchError(msg))
+	})
+
+	It("Should read the stamps of a timed read whose clock domain a commit extends "+
+		"during the read", func(ctx SpecContext) {
+		fs := newReadGateFS(xfs.NewMem())
+		db := mustOpenDBOnFS(ctx, fs)
+		createTimed(ctx, db, 0)
+		keys := []cesium.ChannelKey{timedIdx, timedData, timedOther}
+		frame := func(seconds ...telem.TimeStamp) cesium.Frame {
+			ints := make([]int64, len(seconds))
+			for j, s := range seconds {
+				ints[j] = int64(s)
+			}
+			return telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(seconds...),
+				telem.NewSeries(ints),
+				telem.NewSeries(make([]float64, len(seconds))),
+			})
+		}
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    timedIdx,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{timedData},
+			Timed:    []cesium.ChannelKey{timedData},
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		fs.arm(strconv.Itoa(int(timedData)) + "/")
+		next := make(chan bool, 1)
+		go func() { next <- iter.Next(wholeSpan) }()
+		Eventually(fs.g.entered).Should(BeClosed())
+		MustSucceed2(w.Write(ctx, frame(12, 13), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		close(fs.g.release)
+		var ok bool
+		Eventually(next).Should(Receive(&ok))
+		fr := iter.Value()
+		Expect(iter.Error()).To(Succeed())
+		Expect(ok).To(BeTrue())
+		Expect(fr.Get(timedData).Series).To(HaveLen(1))
+		Expect(fr.Get(timedData).Series[0]).To(MatchSeriesDataV[int64](10, 11))
+		Expect(fr.Get(timedIdx).Series).To(HaveLen(1))
+		Expect(fr.Get(timedIdx).Series[0]).
+			To(MatchSeriesDataV(10*telem.SecondTS, 11*telem.SecondTS))
+		Expect(iter.Close()).To(Succeed())
+		Expect(w.Close()).To(Succeed())
 	})
 })
 

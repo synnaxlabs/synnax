@@ -886,8 +886,9 @@ func (i *Iterator) readSegment(
 }
 
 // readTime reads the stamps of seg from the clock of the current range by their offset
-// in its domain, reduced as readSegment reduces the samples of seg. It fails with an
-// error of the clock when the domain of seg is gone from the clock.
+// in its domain, reduced as readSegment reduces the samples of seg. A commit can extend
+// the domain after seg loads. It fails with an error of the clock when the domain of
+// seg is gone from the clock.
 func (i *Iterator) readTime(
 	ctx context.Context,
 	seg index.Segment,
@@ -911,7 +912,9 @@ func (i *Iterator) readTime(
 	noStamps := func() error {
 		return errors.Newf("has no stamps for the samples in %s", series.TimeRange)
 	}
-	if !cursor.SeekFirst(ctx) || cursor.TimeRange() != seg.TimeRange {
+	if !cursor.SeekFirst(ctx) ||
+		cursor.TimeRange().Start != seg.TimeRange.Start ||
+		!cursor.TimeRange().ContainsRange(seg.TimeRange) {
 		return segmentRead{}, noStamps()
 	}
 	// The cursor is on the domain of seg, so the alignments give the position of seg.
