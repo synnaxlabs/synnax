@@ -43,7 +43,7 @@ export interface Findable extends PlatformDevice.Hardware {
   useCreateWrite?: Task.UseCreate;
 }
 
-export interface Hardware extends Findable, Menus {}
+export interface Hardware extends PlatformDevice.Hardware, Menus {}
 
 export type Integration = Network | Hardware;
 
@@ -60,21 +60,18 @@ export const NETWORK: Network[] = [
   CAN.Bus.NETWORK,
 ];
 
-const withNIMenus = (hardware: PlatformDevice.Hardware): Hardware => ({
-  ...hardware,
+const NI_HARDWARE: Hardware = {
+  ...NI.Device.HARDWARE,
   RackMenuItems: NI.RackMenuItems,
-  useCreateRead: NI.Task.useCreateAnalogRead,
-});
+};
 
-const NI_HARDWARE = withNIMenus(NI.Device.HARDWARE);
-
-const ETHERCAT_HARDWARE: Hardware = {
+const ETHERCAT_HARDWARE: Findable = {
   ...EtherCAT.Device.HARDWARE,
   useCreateRead: EtherCAT.Task.useCreateRead,
   useCreateWrite: EtherCAT.Task.useCreateWrite,
 };
 
-export const HARDWARE: Hardware[] = [NI_HARDWARE, ETHERCAT_HARDWARE];
+const HARDWARE: Hardware[] = [NI_HARDWARE, ETHERCAT_HARDWARE];
 
 export const INTEGRATIONS: Integration[] = [...NETWORK, ...HARDWARE];
 
@@ -83,7 +80,7 @@ export const INTEGRATIONS: Integration[] = [...NETWORK, ...HARDWARE];
  * tables of NI and LabJack.
  */
 export const FIND_HARDWARE: Findable[] = [
-  withNIMenus(NI.Device.TYPED_HARDWARE),
+  { ...NI.Device.TYPED_HARDWARE, useCreateRead: NI.Task.useCreateAnalogRead },
   { ...LabJack.Device.HARDWARE, useCreateRead: LabJack.Task.useCreateRead },
   ETHERCAT_HARDWARE,
 ];

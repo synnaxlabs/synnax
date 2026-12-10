@@ -10,7 +10,7 @@
 import type { device } from "@synnaxlabs/client";
 import type { ComponentType, ReactElement } from "react";
 
-import { FIND_HARDWARE, type Findable, HARDWARE } from "@/feature/device/integrations";
+import { FIND_HARDWARE, type Findable } from "@/feature/device/integrations";
 
 interface HardwareProps {
   deviceKey: device.Key;
@@ -61,11 +61,11 @@ const createConfigure = ({
 };
 
 const CONFIGURES = new Map<Findable, ComponentType<HardwareProps>>(
-  [...HARDWARE, ...FIND_HARDWARE].map((entry) => [entry, createConfigure(entry)]),
+  FIND_HARDWARE.map((entry) => [entry, createConfigure(entry)]),
 );
 
 export interface ConfigureHardwareProps extends HardwareProps {
-  /** An entry in {@link HARDWARE} or {@link FIND_HARDWARE}. */
+  /** An entry in {@link FIND_HARDWARE}. */
   hardware: Findable;
 }
 
