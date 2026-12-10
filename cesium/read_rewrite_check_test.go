@@ -222,6 +222,164 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					}
 				}),
 			)
+
+			DescribeTable(
+				"Should give each instant of a rewritten domain that crosses the "+
+					"position of a read at most once in each direction, in time order, "+
+					"with no error",
+				func(ctx SpecContext, step telem.TimeSpan, forward, turns bool) {
+					db := mustOpenDBOnFS(ctx, makeFS())
+					idx, a := GenerateChannelKey(), GenerateChannelKey()
+					keys := []cesium.ChannelKey{idx, a}
+					Expect(db.CreateChannel(
+						ctx,
+						cesium.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						cesium.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+					)).To(Succeed())
+					// write writes one domain with a sample at each second from first
+					// to last, with the value base at first and one more at each
+					// second after it.
+					write := func(first, last int, base int64) {
+						GinkgoHelper()
+						stamps := make([]telem.TimeStamp, 0, last-first+1)
+						values := make([]int64, 0, last-first+1)
+						for s := first; s <= last; s++ {
+							stamps = append(stamps, telem.TimeStamp(s)*telem.SecondTS)
+							values = append(values, base+int64(s-first))
+						}
+						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: keys,
+							Clock:    idx,
+							Start:    stamps[0],
+						}))
+						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+							telem.NewSeries(stamps),
+							telem.NewSeries(values),
+						}), nil))
+						MustSucceed2(w.Commit(ctx, nil))
+						Expect(w.Close()).To(Succeed())
+					}
+					// span returns the values from first to last, one more at each
+					// step.
+					span := func(first, last int64) []int64 {
+						out := make([]int64, 0, last-first+1)
+						for v := first; v <= last; v++ {
+							out = append(out, v)
+						}
+						return out
+					}
+					iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+						Bounds:   telem.TimeRangeMax,
+						Channels: []cesium.ChannelKey{a},
+					}))
+					DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
+					move := func(forward bool) bool {
+						if forward {
+							return iter.Next(step)
+						}
+						return iter.Prev(step)
+					}
+					read := func() []int64 {
+						series := iter.Value().Get(a)
+						out := make([]int64, 0, series.Len())
+						for _, s := range series.Series {
+							out = append(out, s.Unmarshal[int64]()...)
+						}
+						return out
+					}
+					// drain moves the read in one direction until it finds nothing, and
+					// returns the values of each move.
+					drain := func(forward bool) [][]int64 {
+						GinkgoHelper()
+						var moves [][]int64
+						for move(forward) {
+							moves = append(moves, read())
+						}
+						Expect(iter.Error()).To(Succeed())
+						return moves
+					}
+					// The old domain holds 0 to 9 at 10 s to 19 s for a forward read,
+					// or at 20 s to 29 s for a backward read. The rewrite holds 100 to
+					// 119 at 10 s to 29 s.
+					old, ahead, behind := 10, span(110, 119), span(100, 109)
+					if forward {
+						write(10, 19, 0)
+						Expect(iter.SeekFirst()).To(BeTrue())
+					} else {
+						old, ahead, behind = 20, behind, ahead
+						write(20, 29, 0)
+						Expect(iter.SeekLast()).To(BeTrue())
+					}
+					Expect(move(forward)).To(BeTrue())
+					Expect(read()).To(Equal(span(0, 9)))
+					Expect(db.DeleteTimeRange(
+						ctx,
+						keys,
+						telem.NewRangeSeconds(old, old+10),
+					)).To(Succeed())
+					write(10, 29, 100)
+					if !turns {
+						Expect(drain(forward)).To(Equal([][]int64{ahead}))
+						return
+					}
+					Expect(move(forward)).To(BeTrue())
+					Expect(read()).To(Equal(ahead))
+					By("Turning back")
+					Expect(drain(!forward)).To(Equal([][]int64{behind}))
+				},
+				Entry(
+					"when the read moves forward by 10 s",
+					10*telem.Second,
+					true,
+					false,
+				),
+				Entry(
+					"when the read moves backward by 10 s",
+					10*telem.Second,
+					false,
+					false,
+				),
+				Entry(
+					"when the read moves forward by 10 s, then back",
+					10*telem.Second,
+					true,
+					true,
+				),
+				Entry(
+					"when the read moves backward by 10 s, then forward",
+					10*telem.Second,
+					false,
+					true,
+				),
+				Entry(
+					"when the read moves forward by chunks",
+					cesium.AutoSpan,
+					true,
+					false,
+				),
+				Entry(
+					"when the read moves backward by chunks",
+					cesium.AutoSpan,
+					false,
+					false,
+				),
+				Entry(
+					"when the read moves forward by chunks, then back",
+					cesium.AutoSpan,
+					true,
+					true,
+				),
+				Entry(
+					"when the read moves backward by chunks, then forward",
+					cesium.AutoSpan,
+					false,
+					true,
+				),
+			)
 		})
 	}
 })
