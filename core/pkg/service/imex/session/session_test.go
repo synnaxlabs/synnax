@@ -96,13 +96,12 @@ var _ = Describe("Session", func() {
 		})
 
 		It(
-			"Should write the links of a frozen envelope after the snapshot changes",
+			"Should write the links when it exports, not when the file is marshaled",
 			func(
 				ctx SpecContext,
 			) {
 				exp := session.NewExport(ctx, l.ImEx, l.Channel, db, readAll)
-				exported := MustSucceed(exp.Export(log.ResourceID(lg.Key)))
-				env := MustSucceed(exported.Freeze())
+				env := MustSucceed(exp.Export(log.ResourceID(lg.Key)))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return l.Channel.NewWriter(tx).
 						Rename(ctx, ch.Key(), "renamed", false)

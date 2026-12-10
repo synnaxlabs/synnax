@@ -127,8 +127,6 @@ type Envelope struct {
 	codec encoding.Codec
 	raw   []byte
 	body  map[string]any
-	// encodeOptions are the options that WithEncodeOptions added.
-	encodeOptions []json.Options
 	// encoded is the body as Freeze wrote it, or nil.
 	encoded jsontext.Value
 	// decodeOptions are the options that WithDecodeOptions added.
@@ -148,22 +146,14 @@ func (e Envelope) MarshalJSONTo(enc *jsontext.Encoder) error {
 			"envelope has no body; build one with Encode before marshaling",
 		)
 	}
-	return json.MarshalEncode(enc, e.body, e.encodeOptions...)
+	return json.MarshalEncode(enc, e.body)
 }
 
-// WithEncodeOptions returns e with opts added to each marshal of its body. An export
-// passes the options that write its channel links, which read the Core: marshal e
-// while that read is valid, or Freeze it first.
-func (e *Envelope) WithEncodeOptions(opts ...json.Options) Envelope {
-	c := *e
-	c.encodeOptions = append(slices.Clip(c.encodeOptions), opts...)
-	return c
-}
-
-// Freeze returns e with its body written now with its encode options, in a
-// deterministic order, so that a later marshal reads nothing that those options read.
-// It returns an error when e has no body or the options fail to write it.
-func (e *Envelope) Freeze() (Envelope, error) {
+// Freeze returns e with its body written now with opts, in a deterministic order, so
+// that a later marshal reads nothing that opts read. An export passes the options that
+// write its channel links, which read the Core. It returns an error when e has no body
+// or opts fail to write it.
+func (e *Envelope) Freeze(opts ...json.Options) (Envelope, error) {
 	if e.body == nil {
 		return Envelope{}, errors.New(
 			"envelope has no body; build one with Encode before freezing",
@@ -171,7 +161,7 @@ func (e *Envelope) Freeze() (Envelope, error) {
 	}
 	encoded, err := json.Marshal(
 		e.body,
-		append([]json.Options{json.Deterministic(true)}, e.encodeOptions...)...,
+		append([]json.Options{json.Deterministic(true)}, opts...)...,
 	)
 	if err != nil {
 		return Envelope{}, errors.Wrap(err, "encode envelope body")

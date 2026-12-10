@@ -220,10 +220,6 @@ func (s *Service) Export(
 	snap bind.Snapshot,
 	req ExportRequest,
 ) (ExportResponse, error) {
-	env, err := session.NewExport(ctx, s.internal, s.channel, snap, snap.Allowed).
+	return session.NewExport(ctx, s.internal, s.channel, snap, snap.Allowed).
 		Export(resource.ID(req))
-	if err != nil {
-		return ExportResponse{}, err
-	}
-	return env.Freeze()
 }

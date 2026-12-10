@@ -305,18 +305,17 @@ var _ = Describe("ImEx", func() {
 			)
 		})
 
-		Describe("WithEncodeOptions", func() {
-			It("Should marshal the body with the options", func() {
+		Describe("Freeze", func() {
+			It("Should write the body with the options", func() {
 				env := imex.Envelope{Version: 1, Type: "log"}
 				Expect(env.Encode(tagged{Name: "n", Tag: 7})).To(Succeed())
-				Expect(json.Marshal(env.WithEncodeOptions(tagWriter))).To(MatchJSON(
+				env = MustSucceed(env.Freeze(tagWriter))
+				Expect(json.Marshal(env)).To(MatchJSON(
 					`{"version":1,"type":"log","name":"n","tag":"tag-7"}`,
 				))
 			})
-		})
 
-		Describe("Freeze", func() {
-			It("Should write the body with its encode options once", func() {
+			It("Should run the options once, when it freezes", func() {
 				env := imex.Envelope{Version: 1, Type: "log"}
 				Expect(env.Encode(tagged{Name: "n", Tag: 7})).To(Succeed())
 				calls := 0
@@ -326,8 +325,7 @@ var _ = Describe("ImEx", func() {
 						return enc.WriteToken(jsontext.String(fmt.Sprintf("tag-%d", t)))
 					},
 				))
-				env = env.WithEncodeOptions(counting)
-				env = MustSucceed(env.Freeze())
+				env = MustSucceed(env.Freeze(counting))
 				Expect(json.Marshal(env)).To(MatchJSON(
 					`{"version":1,"type":"log","name":"n","tag":"tag-7"}`,
 				))
@@ -339,8 +337,7 @@ var _ = Describe("ImEx", func() {
 
 			It("Should error on an envelope with no body", func() {
 				env := imex.Envelope{Version: 1, Type: "log", Name: "n"}
-				env = env.WithEncodeOptions(tagWriter)
-				Expect(env.Freeze()).Error().
+				Expect(env.Freeze(tagWriter)).Error().
 					To(MatchError(ContainSubstring("envelope has no body")))
 			})
 		})

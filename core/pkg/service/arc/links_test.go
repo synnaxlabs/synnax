@@ -136,9 +136,9 @@ var _ = Describe("Channel links", func() {
 	exportFile := func(ctx SpecContext, a arc.Arc) []byte {
 		GinkgoHelper()
 		env := MustSucceed(svc.Export(ctx, db, arc.ResourceID(a.Base().Key)))
-		return MustSucceed(json.Marshal(env.WithEncodeOptions(
+		return MustSucceed(json.Marshal(MustSucceed(env.Freeze(
 			channelSvc.LinkWriter(ctx, db, func(resource.ID) bool { return true }),
-		)))
+		))))
 	}
 
 	It("Should write each channel input as its path and leave other inputs", func(

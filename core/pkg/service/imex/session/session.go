@@ -48,14 +48,14 @@ func NewExport(
 	}
 }
 
-// Export returns the envelope of the record id, whose channel links encode as paths.
-// Marshal it while the snapshot is open, or freeze it first.
+// Export returns the envelope of the record id, with its body written now and each
+// channel link written as a path, so a later marshal reads nothing from the snapshot.
 func (e *Export) Export(id resource.ID) (imex.Envelope, error) {
 	env, err := e.imex.Export(e.ctx, e.snap, id)
 	if err != nil {
 		return imex.Envelope{}, err
 	}
-	return env.WithEncodeOptions(e.links), nil
+	return env.Freeze(e.links)
 }
 
 // Import decodes the files of one import. It is not safe for concurrent use.
