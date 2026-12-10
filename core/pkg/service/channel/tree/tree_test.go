@@ -814,14 +814,14 @@ var _ = Describe("Service", Ordered, func() {
 					parent := createFolder(ctx, nil)
 					g := createFolder(ctx, &parent)
 					keys := []group.Key{g.Key}
-					planned := MustSucceed(svc.PlanUngroup(ctx, db, keys))
+					planned := MustSucceed(svc.PlanUngroup(ctx, db, keys, nil))
 					renameFolder(ctx, renamed(g, parent))
 					_, err := ungroup(ctx, planned.Token, g.Key)
 					changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
 					Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
 					Expect(
 						changed.Plan,
-					).To(Equal(MustSucceed(svc.PlanUngroup(ctx, db, keys))))
+					).To(Equal(MustSucceed(svc.PlanUngroup(ctx, db, keys, nil))))
 					Expect(folderExists(ctx, g)).To(BeTrue())
 				},
 				Entry("a rename of the folder", func(g, _ group.Group) group.Key {
