@@ -137,8 +137,7 @@ func subjectOf(ctx context.Context, req CreateRequest) (resource.ID, error) {
 }
 
 // PrepareCreate hashes the password that Create stores. It returns a validation error
-// when the password method is off or the subject is not a user,
-// [auth.ErrRepeatedUsername] for the root username, and an error wrapping
+// when the password method is off or the subject is not a user, and an error wrapping
 // access.ErrDenied when the caller cannot create and update another user.
 func (s *Service) PrepareCreate(
 	ctx context.Context,
@@ -146,9 +145,6 @@ func (s *Service) PrepareCreate(
 ) (password.Hash, error) {
 	if err := s.auth.Accepts(auth.MethodPassword); err != nil {
 		return password.Hash{}, err
-	}
-	if s.rootUsername != "" && req.Username == s.rootUsername {
-		return password.Hash{}, auth.ErrRepeatedUsername
 	}
 	subject, err := subjectOf(ctx, req)
 	if err != nil {
@@ -181,9 +177,9 @@ func (s *Service) PrepareCreate(
 }
 
 // Create gives the caller, or another user, its first password. It returns
-// [auth.ErrRepeatedUsername] when another user holds the username,
-// [auth.ErrPasswordExists] when the user already has a password, and an error wrapping
-// query.ErrNotFound when the user does not exist.
+// [auth.ErrRepeatedUsername] when another user holds the username or it is the root
+// username, [auth.ErrPasswordExists] when the user already has a password, and an error
+// wrapping query.ErrNotFound when the user does not exist.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -212,6 +208,9 @@ func (s *Service) Create(
 	}
 	if exists {
 		return struct{}{}, errors.Wrapf(auth.ErrPasswordExists, "%s", subject)
+	}
+	if s.rootUsername != "" && req.Username == s.rootUsername {
+		return struct{}{}, auth.ErrRepeatedUsername
 	}
 	return struct{}{}, s.password.NewWriter(tx).Set(ctx, subject, req.Username, hash)
 }
