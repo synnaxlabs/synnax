@@ -10,6 +10,7 @@
 import {
   calculation,
   channel,
+  framer,
   NotFoundError,
   type Synnax as Client,
 } from "@synnaxlabs/client";
@@ -30,7 +31,9 @@ import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const root = createTestClient();
 
-const FRAMER = { type: "framer", key: "" };
+const FRAMER = framer.TYPE_RESOURCE_ID;
+
+const PATH = Channel.calculatedFormPath;
 
 const createCalculation = async (expression: string) =>
   await root.calculations.create({ name: id.create(), expression });
@@ -103,14 +106,14 @@ describe("Check: calculation queries", () => {
         { wrapper },
       );
       await waitFor(() =>
-        expect(result.current.form.get("expression").value).toEqual(calc.expression),
+        expect(result.current.form.get(PATH.expression).value).toEqual(calc.expression),
       );
       const next = `return ${src.name} * 3`;
       await root.calculations.setExpression(calc.key, next);
       await waitFor(() =>
-        expect(result.current.form.get("expression").value).toEqual(next),
+        expect(result.current.form.get(PATH.expression).value).toEqual(next),
       );
-      expect(result.current.form.get("calculation").value).toEqual(calc.key);
+      expect(result.current.form.get(PATH.calculation).value).toEqual(calc.key);
     });
 
     it("should keep the values when the Core refuses a create", async () => {
@@ -122,8 +125,8 @@ describe("Check: calculation queries", () => {
       });
       await waitFor(() => expect(result.current).not.toBeNull());
       act(() => {
-        result.current.form.set("name", name);
-        result.current.form.set("expression", "return nope");
+        result.current.form.set(PATH.name, name);
+        result.current.form.set(PATH.expression, "return nope");
       });
       let saved = true;
       await act(async () => {
@@ -131,9 +134,9 @@ describe("Check: calculation queries", () => {
       });
       expect(saved).toBe(false);
       expect(result.current.variant).toEqual("error");
-      expect(result.current.form.get("key").value).toEqual(0);
-      expect(result.current.form.get("calculation").value).toBeUndefined();
-      expect(result.current.form.get("expression").value).toEqual("return nope");
+      expect(result.current.form.get(PATH.key).value).toEqual(0);
+      expect(result.current.form.get(PATH.calculation).value).toBeUndefined();
+      expect(result.current.form.get(PATH.expression).value).toEqual("return nope");
       await expect(root.channels.retrieve(name)).rejects.toSatisfy(
         NotFoundError.matches,
       );
