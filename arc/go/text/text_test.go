@@ -11701,7 +11701,7 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				scope.Transitions[0].Target.Variant,
 			).To(Equal(ir.StepTarget{Key: step}))
 		},
-		Entry("at the top", "a", "run", "a"),
+		Entry("at the top", "a", "run", "$a_0"),
 		Entry("at a stage", "a.idle", "a", "idle"),
 	)
 
@@ -11799,6 +11799,74 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		`, "phase", "hold"),
 	)
 
+	DescribeTable(
+		"Should bind a flow only to the copy of a variable with the name of a body",
+		func(ctx SpecContext, source string, bound int) {
+			var count func(s ir.Scope) int
+			count = func(s ir.Scope) int {
+				n := min(len(s.Activations), 1)
+				for _, m := range slices.Concat(slices.Concat(s.Strata...), s.Steps) {
+					if m.Scope != nil {
+						n += count(*m.Scope)
+					}
+				}
+				return n
+			}
+			Expect(count(analyze(ctx, source).Root)).To(Equal(bound))
+		},
+		Entry("a stage of its own body", `
+			sequence pressurize {
+				stage press {
+					1.0 -> valve
+					pressure > 10.0 => next
+				}
+				stage vent {
+					0.0 -> valve
+				}
+			}
+			vent := pressurize
+			start => vent
+		`, 1),
+		Entry("a sequence in a stage", `
+			sequence purge_seq {
+				stage open {
+					1.0 -> valve
+				}
+			}
+			stage station {
+				sequence purge {
+					stage open {
+						0.0 -> valve
+						pressure > 10.0 => next
+					}
+				}
+			}
+			purge := purge_seq
+			start => station
+			pressure > 80.0 => purge
+		`, 2),
+		Entry("a sequence that is a step of a sequence", `
+			sequence purge_seq {
+				stage open {
+					1.0 -> valve
+				}
+			}
+			sequence run {
+				stage first {
+					pressure > 10.0 => next
+				}
+				sequence purge {
+					stage open {
+						0.0 -> valve
+					}
+				}
+			}
+			purge := purge_seq
+			start => run
+			pressure > 80.0 => purge
+		`, 2),
+	)
+
 	It("Should put the copy of a body first in the path when it has an exit", func(
 		ctx SpecContext,
 	) {
@@ -11824,9 +11892,9 @@ var _ = Describe("Sequences and stages with parameters", func() {
 				return m.Scope != nil && len(m.Scope.Activations) > 0
 			},
 		)).Scope
-		Expect(top.Steps[0].Scope.Key).To(Equal("a"))
+		Expect(top.Steps[0].Scope.Key).To(Equal("$a_0"))
 		Expect(top.Activations).To(HaveLen(1))
-		Expect(top.Activations[0].Path).To(Equal([]string{"a", "vent"}))
+		Expect(top.Activations[0].Path).To(Equal([]string{"$a_0", "vent"}))
 	})
 
 	It("Should leave the body of a flow that starts at a member", func(

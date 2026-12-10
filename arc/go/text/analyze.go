@@ -1940,7 +1940,7 @@ func lowerBodyCopy(
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (varEntry, bool) {
-	body, key := sym.Target, sym.QualifiedName()
+	body := sym.Target
 	// A copy of a body that reaches its own declaration holds itself with no end.
 	if shell.declaring.Contains(ctx.AST) {
 		ctx.Diagnostics.Add(codes.CircularCall.Atf(
@@ -1952,10 +1952,8 @@ func lowerBodyCopy(
 	}
 	shell.declaring.Add(ctx.AST)
 	defer shell.declaring.Remove(ctx.AST)
-	if shell.run != nil {
-		// A variable that a body declares has a key for each declaration.
-		key = kg.generate("$"+sym.Name, "")
-	}
+	// A declared name has no "$", so the key cannot match one.
+	key := kg.generate("$"+sym.Name, "")
 	line := ctx.AST.GetStart().GetLine()
 	shell.names[key] = sym
 	shell.addressed.Add(key)

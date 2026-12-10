@@ -230,7 +230,7 @@ export a := fill(out8)
 			scopes := lo.Filter(
 				slices.Concat(i.Root.Strata...),
 				func(m ir.Member, _ int) bool {
-					return m.Scope != nil && m.Scope.Key == "m.a"
+					return m.Scope != nil && m.Scope.Key == "m.$a_0"
 				},
 			)
 			Expect(scopes).To(HaveLen(1))
@@ -253,7 +253,7 @@ export a := fill(out8)
 				func(m ir.Member, _ int) string { return m.Key() },
 			)
 			Expect(keys).ToNot(ContainElement("u"))
-			Expect(findMember(i.Root, "m.a").Scope.Activations).To(ConsistOf(
+			Expect(findMember(i.Root, "m.$a_0").Scope.Activations).To(ConsistOf(
 				HaveField("Path", BeEmpty()),
 				HaveField("Path", Equal([]string{"close"})),
 			))
@@ -277,7 +277,7 @@ export waiter := starter
 				sources["m"] = module + waiter("a")
 				i, diag := analyzeIR(ctx, "import m\n\ntrig == 1 => m.a.close")
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
-				Expect(findMember(i.Root, "m.a").Scope.Activations).To(ConsistOf(
+				Expect(findMember(i.Root, "m.$a_0").Scope.Activations).To(ConsistOf(
 					HaveField("Path", BeEmpty()),
 					HaveField("Path", Equal([]string{"close"})),
 				))
@@ -289,7 +289,7 @@ export waiter := starter
 				sources["outer"] = "import m\n" + waiter("m.a.close")
 				i, diag := analyzeIR(ctx, "import outer\n\ntrig == 1 => outer.waiter")
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
-				Expect(findMember(i.Root, "m.a").Scope.Activations).To(ConsistOf(
+				Expect(findMember(i.Root, "m.$a_0").Scope.Activations).To(ConsistOf(
 					HaveField("Path", Equal([]string{"close"})),
 				))
 			})
