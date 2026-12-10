@@ -91,7 +91,7 @@ func newStreamTask(
 	return st, nil
 }
 
-func (t *streamTask) open(ctx context.Context) (func(context.Context) error, error) {
+func (t *streamTask) open(ctx context.Context) (driver.Run, error) {
 	// Data written once the task reports that it started must reach Sift.
 	start := telem.Now()
 	env, err := retrieveEnvironment(ctx, t.factoryCfg, *t.cfg.Device, t.task.Rack)
@@ -137,9 +137,9 @@ func (t *streamTask) open(ctx context.Context) (func(context.Context) error, err
 		}
 	}
 	p.begin(ctx, from)
-	return func(ctx context.Context) error {
+	return func(ctx, runCtx context.Context) error {
 		defer closeConn()
-		return t.stream(ctx, runs, from, behind)
+		return t.stream(ctx, runCtx, runs, from, behind)
 	}, nil
 }
 
@@ -175,15 +175,16 @@ func (t *streamTask) newEngine(
 }
 
 // stream sends the channels of the task to Sift from the positions in from, and syncs
-// runs when the task has labels, until ctx ends or either fails.
+// runs when the task has labels, until runCtx ends or either fails. It confirms what
+// it sent on ctx.
 func (t *streamTask) stream(
-	ctx context.Context,
+	ctx, runCtx context.Context,
 	runs *runSync,
 	from ingest.Positions,
 	behind ingest.ChannelPositions,
 ) error {
 	sCtx, cancel := signal.WithCancel(
-		ctx,
+		runCtx,
 		signal.WithInstrumentation(t.factoryCfg.Instrumentation),
 	)
 	defer cancel()
@@ -195,8 +196,8 @@ func (t *streamTask) stream(
 		runs.signal()
 		sCtx.Go(runs.run, signal.RecoverWithErrOnPanic(), signal.CancelOnFail())
 	}
-	sCtx.Go(func(ctx context.Context) error {
-		return runs.engine.Stream(ctx, from, behind)
+	sCtx.Go(func(runCtx context.Context) error {
+		return runs.engine.Stream(ctx, runCtx, from, behind)
 	}, signal.RecoverWithErrOnPanic(), signal.CancelOnFail())
 	return errors.Skip(sCtx.Wait(), context.Canceled)
 }

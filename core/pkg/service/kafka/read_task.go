@@ -292,7 +292,7 @@ func (t *readTask) group() string {
 // ctx ends, then commits the marked offsets and releases both.
 func (t *readTask) open(
 	ctx context.Context,
-) (run func(context.Context) error, err error) {
+) (run driver.Run, err error) {
 	conn, err := taskConnection(ctx, t.factoryCfg, t.cfg.Device)
 	if err != nil {
 		return nil, err
@@ -329,7 +329,7 @@ func (t *readTask) open(
 	t.skips = driver.NewSkips("record", t.factoryCfg.SkipHold.Duration())
 	t.skipped = make(set.Set[recordID])
 	t.disconnected = false
-	return func(ctx context.Context) (err error) {
+	return func(_, ctx context.Context) (err error) {
 		defer func() {
 			err = errors.Combine(err, errors.Combine(t.closeClient(), t.closeWriter()))
 			cancelWriter()

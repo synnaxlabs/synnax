@@ -318,9 +318,9 @@ func (u *uploader) schedule(ctx context.Context) error {
 
 // start runs the upload of s. u.mu must be held.
 func (u *uploader) start(s UploadStatus) {
-	ctx, cancel := context.WithCancel(u.sCtx)
+	runCtx, cancel := context.WithCancel(u.sCtx)
 	u.running[s.Details.Device] = &upload{key: s.Key, cancel: cancel}
-	u.sCtx.Go(func(context.Context) error {
+	u.sCtx.Go(func(ctx context.Context) error {
 		defer func() {
 			cancel()
 			u.mu.Lock()
@@ -328,7 +328,7 @@ func (u *uploader) start(s UploadStatus) {
 			u.mu.Unlock()
 			u.signal()
 		}()
-		u.finish(ctx, &s, u.send(ctx, &s))
+		u.finish(runCtx, &s, u.send(ctx, runCtx, &s))
 		return nil
 	}, signal.WithKeyf("upload-%s", s.Key), signal.RecoverWithErrOnPanic())
 }
@@ -351,18 +351,19 @@ func (u *uploader) finish(ctx context.Context, s *UploadStatus, err error) {
 	u.write(ctx, s)
 }
 
-// send sends the data of s to Sift, saving progress in s as Sift confirms it. An upload
-// of a range then makes the run of the range.
-func (u *uploader) send(ctx context.Context, s *UploadStatus) error {
+// send sends the data of s to Sift until runCtx ends, saving progress in s as Sift
+// confirms it. An upload of a range then makes the run of the range. A stopped upload
+// confirms what it sent on ctx.
+func (u *uploader) send(ctx, runCtx context.Context, s *UploadStatus) error {
 	d := &s.Details
 	var env environment.Environment
 	if err := u.cfg.Environments.NewRetrieve().
 		Where(environment.MatchKeys(d.Device)).
 		Entry(&env).
-		Exec(ctx, u.cfg.DB); err != nil {
+		Exec(runCtx, u.cfg.DB); err != nil {
 		return err
 	}
-	conn, err := connect(ctx, u.cfg, env)
+	conn, err := connect(runCtx, u.cfg, env)
 	if err != nil {
 		return err
 	}
@@ -377,14 +378,14 @@ func (u *uploader) send(ctx context.Context, s *UploadStatus) error {
 		s.Description = uploadProgress(*d)
 	}
 	uploading()
-	u.write(ctx, s)
+	u.write(runCtx, s)
 	retrying := func(ctx context.Context, err error) {
 		s.Variant = status.VariantWarning
 		s.Message = "Retrying upload to Sift"
 		s.Description = err.Error()
 		u.write(ctx, s)
 	}
-	e, err := ingest.New(ctx, ingest.Config{
+	e, err := ingest.New(runCtx, ingest.Config{
 		DB:                 u.cfg.DB,
 		Instrumentation:    u.cfg.Child("upload"),
 		Framer:             u.cfg.Framer,
@@ -407,14 +408,19 @@ func (u *uploader) send(ctx context.Context, s *UploadStatus) error {
 	if err != nil {
 		return err
 	}
-	if err = e.Upload(ctx, d.TimeRange, fromPositions(d.Positions)); err != nil {
+	if err = e.Upload(
+		ctx,
+		runCtx,
+		d.TimeRange,
+		fromPositions(d.Positions),
+	); err != nil {
 		return err
 	}
 	// A plain time span makes no run.
 	if d.Range == nil {
 		return nil
 	}
-	return u.setRun(ctx, e, *d.Range, d.TimeRange)
+	return u.setRun(runCtx, e, *d.Range, d.TimeRange)
 }
 
 // setRun makes the Sift run of the range with key rk, whose data in tr was uploaded.

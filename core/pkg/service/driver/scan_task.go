@@ -249,7 +249,7 @@ func NewScanTask[K gorp.Key, R Resource[K], D any](
 		Channel:         cfg.Channel,
 		Instrumentation: cfg.Instrumentation,
 		Task:            cfg.Task,
-		Open: func(context.Context) (func(context.Context) error, error) {
+		Open: func(context.Context) (Run, error) {
 			return s.open(), nil
 		},
 	})
@@ -303,7 +303,7 @@ type resourceScan[K gorp.Key, R Resource[K], D any] struct {
 
 // open subscribes to resource changes before the run starts, so the subscription
 // exists when Start returns.
-func (t *resourceScan[K, R, D]) open() func(context.Context) error {
+func (t *resourceScan[K, R, D]) open() Run {
 	changed := make(chan struct{}, 1)
 	disconnect := t.cfg.Resources.Observe.OnChange(func(
 		_ context.Context,
@@ -320,7 +320,7 @@ func (t *resourceScan[K, R, D]) open() func(context.Context) error {
 			return
 		}
 	})
-	return func(ctx context.Context) error {
+	return func(_, ctx context.Context) error {
 		defer disconnect()
 		return t.run(ctx, changed)
 	}

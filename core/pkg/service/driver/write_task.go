@@ -173,7 +173,7 @@ func (s stream) close() error {
 	return nil
 }
 
-func (t *WriteTask) open(ctx context.Context) (func(context.Context) error, error) {
+func (t *WriteTask) open(ctx context.Context) (Run, error) {
 	skips := NewSkips("command", t.cfg.SkipHold)
 	w, err := t.cfg.Sink.Open(ctx, skips)
 	if err != nil {
@@ -183,7 +183,7 @@ func (t *WriteTask) open(ctx context.Context) (func(context.Context) error, erro
 	if err != nil {
 		return nil, errors.Combine(err, w.Close())
 	}
-	return func(ctx context.Context) error { return t.run(ctx, w, s, skips) }, nil
+	return func(_, ctx context.Context) error { return t.run(ctx, w, s, skips) }, nil
 }
 
 // openStream returns once the relay streams the channels, so the task misses no
