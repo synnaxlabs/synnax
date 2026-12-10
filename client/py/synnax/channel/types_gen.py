@@ -122,6 +122,9 @@ class Where(BaseModel):
         builtin: Matches the built-in channels, or every other channel when false.
         virtual: Matches virtual channels, or every other channel when false. The
             channel API counts the output of a calculation as not virtual.
+        calculated: Matches the channels that calculations write, or every other channel
+            when false. It counts every calculation, also one that the subject cannot
+            retrieve.
         path: Matches the channels at full paths: the names of the folders from the top,
             then the channel's name, joined by '.'.
         groups: Matches the channels in any of the given groups.
@@ -140,6 +143,7 @@ class Where(BaseModel):
     is_index: filter.Bool | None = None
     builtin: filter.Bool | None = None
     virtual: bool | None = None
+    calculated: bool | None = None
     path: filter.Set[str] | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
@@ -165,6 +169,7 @@ WhereInput = TypedDict(
         "is_index": filter.BoolInput,
         "builtin": filter.BoolInput,
         "virtual": bool,
+        "calculated": bool,
         "path": filter.SetInput[str],
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,

@@ -10,6 +10,7 @@
 package channel_test
 
 import (
+	"context"
 	"encoding/json/v2"
 	"slices"
 
@@ -64,8 +65,15 @@ var _ = Describe("Where", Ordered, func() {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		cfg, _ := serviceConfig(ctx, testutil.NewNode(ctx), db)
+		var outputs channel.Keys
+		cfg.Outputs = func(context.Context, gorp.Snapshot) (channel.Keys, error) {
+			return outputs, nil
+		}
 		chs := make([]channel.Channel, 0, len(v.Records))
 		for alias, r := range v.Records {
+			if r.Calculated {
+				outputs = append(outputs, r.Key)
+			}
 			byName[r.Name] = alias
 			chs = append(chs, channel.Channel{
 				Name:        r.Name,

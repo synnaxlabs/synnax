@@ -34,7 +34,6 @@ import (
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
@@ -458,11 +457,7 @@ func (s *Service) retrieve(
 	}
 	lookups := exactLookups(req.Where)
 	if req.Where != nil && hasVirtual(*req.Where) {
-		outputs, err := s.outputs(ctx, snap)
-		if err != nil {
-			return nil, err
-		}
-		where := withOldVirtual(*req.Where, outputs)
+		where := withOldVirtual(*req.Where)
 		req.Where = &where
 	}
 	var res []channel.Channel
@@ -492,22 +487,6 @@ func (s *Service) retrieve(
 	return res, nil
 }
 
-// outputs returns the output of every calculation, whether or not the subject of snap
-// can retrieve the calculation. A channel that the subject cannot retrieve stays out of
-// a retrieve through the channel access filter.
-func (s *Service) outputs(
-	ctx context.Context,
-	snap bind.Snapshot,
-) ([]channel.Key, error) {
-	var calcs []calculation.Calculation
-	if err := s.calculations.NewRetrieve().Entries(&calcs).Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	return lo.Map(calcs, func(c calculation.Calculation, _ int) channel.Key {
-		return c.Output
-	}), nil
-}
-
 // hasVirtual reports whether w or a child of w filters on virtual.
 func hasVirtual(w channel.Where) bool {
 	return w.Virtual != nil ||
@@ -517,31 +496,27 @@ func hasVirtual(w channel.Where) bool {
 }
 
 // withOldVirtual returns w with the meaning of virtual that the old channel API keeps:
-// a calculation's output is not virtual. outputs are the outputs of every calculation.
-func withOldVirtual(w channel.Where, outputs []channel.Key) channel.Where {
+// a calculation's output is not virtual.
+func withOldVirtual(w channel.Where) channel.Where {
 	// An empty Or matches nothing, so a nil child list stays nil.
 	if w.And != nil {
 		w.And = lo.Map(w.And, func(c channel.Where, _ int) channel.Where {
-			return withOldVirtual(c, outputs)
+			return withOldVirtual(c)
 		})
 	}
 	if w.Or != nil {
 		w.Or = lo.Map(w.Or, func(c channel.Where, _ int) channel.Where {
-			return withOldVirtual(c, outputs)
+			return withOldVirtual(c)
 		})
 	}
 	if w.Not != nil {
-		not := withOldVirtual(*w.Not, outputs)
+		not := withOldVirtual(*w.Not)
 		w.Not = &not
 	}
-	if w.Virtual == nil || len(outputs) == 0 {
+	if w.Virtual == nil {
 		return w
 	}
-	output := channel.Where{Key: &filter.Set[channel.Key]{In: outputs}}
-	virtual := channel.Where{And: []channel.Where{
-		{Virtual: new(true)},
-		{Not: &output},
-	}}
+	virtual := channel.Where{Virtual: new(true), Calculated: new(false)}
 	line := virtual
 	if !*w.Virtual {
 		line = channel.Where{Not: &virtual}
@@ -747,7 +722,8 @@ func looksUp(w channel.Where) bool {
 func lookupsOnly(w channel.Where) bool {
 	return len(w.And) == 0 && w.Not == nil && w.Leaseholder == nil &&
 		w.DataType == nil && w.IsIndex == nil && w.Builtin == nil &&
-		w.Virtual == nil && len(w.Groups) == 0 && w.Grouped == nil
+		w.Virtual == nil && w.Calculated == nil && len(w.Groups) == 0 &&
+		w.Grouped == nil
 }
 
 // exactLookups returns a where for each line of where that names channels: an exact

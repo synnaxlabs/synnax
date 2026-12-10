@@ -25,6 +25,8 @@ type Retrieve struct {
 	folders *folderAccess
 	// builtin holds the filters of MatchBuiltin.
 	builtin *builtinFilters
+	// calculated holds the filters of MatchCalculated.
+	calculated *calculatedFilters
 }
 
 // folderAccess holds the folders that a path can pass.

@@ -159,11 +159,14 @@ message Where {
   // virtual matches virtual channels, or every other channel when false. The channel
   // API counts the output of a calculation as not virtual.
   optional bool virtual = 10;
+  // calculated matches the channels that calculations write, or every other channel
+  // when false. It counts every calculation, also one that the subject cannot retrieve.
+  optional bool calculated = 11;
   // path matches the channels at full paths: the names of the folders from the top,
   // then the channel's name, joined by '.'.
-  optional StringSet path = 11;
+  optional StringSet path = 12;
   // groups matches the channels in any of the given groups.
-  GroupKeyList groups = 12;
+  GroupKeyList groups = 13;
   // grouped matches the channels in a group, or in no group when false.
-  optional bool grouped = 13;
+  optional bool grouped = 14;
 }

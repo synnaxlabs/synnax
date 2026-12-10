@@ -101,6 +101,7 @@ export type Where = {
   isIndex?: filter.Bool;
   builtin?: filter.Bool;
   virtual?: boolean;
+  calculated?: boolean;
   path?: filter.Set<z.ZodString>;
   groups?: group.Key[];
   grouped?: boolean;
@@ -124,6 +125,12 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
      * API counts the output of a calculation as not virtual.
      */
     virtual: z.boolean().optional(),
+    /**
+     * calculated matches the channels that calculations write, or every other channel
+     * when false. It counts every calculation, also one that the subject cannot
+     * retrieve.
+     */
+    calculated: z.boolean().optional(),
     /**
      * path matches the channels at full paths: the names of the folders from the top,
      * then the channel's name, joined by '.'.

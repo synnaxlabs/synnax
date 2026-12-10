@@ -387,6 +387,7 @@ class Client:
         is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
+        calculated: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -415,6 +416,7 @@ class Client:
         is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
+        calculated: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -440,6 +442,7 @@ class Client:
         is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
+        calculated: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -470,6 +473,7 @@ class Client:
         is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
+        calculated: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -503,6 +507,7 @@ class Client:
         is_index: filter.BoolInput = ...,
         builtin: filter.BoolInput = ...,
         virtual: bool = ...,
+        calculated: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -561,6 +566,8 @@ class Client:
         :param is_index: Keeps only index or only non-index channels.
         :param builtin: Keeps only built-in or only other channels.
         :param virtual: Keeps only virtual channels that are not calculated, or only
+            the other channels.
+        :param calculated: Keeps only the channels that calculations write, or only
             the other channels.
         :param path: Keeps channels at this full path: the names of the channel's
             folders from the top, then its name, joined by '.', such as
