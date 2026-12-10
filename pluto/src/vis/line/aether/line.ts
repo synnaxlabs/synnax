@@ -175,9 +175,9 @@ export interface Layout {
   /** The group size that reduced ops. */
   groupSize: number;
   /** The aggregation of the data of ops. */
-  aggregation?: Aggregation;
-  /** Whether a source of ops loads. */
-  loadingState?: LoadingState;
+  aggregation: Aggregation;
+  /** How the sources of ops load. */
+  loadingState: LoadingState;
   /** True once both sources leave loading, until either source or spec changes. */
   loaded: boolean;
   /** The log2 span of the view that the line read. */
@@ -395,7 +395,14 @@ export class Line
     i.yTelem = telem.useSource(ctx, this.state.y, i.yTelem, createOptions);
     const { x, y } = this.state;
     const prev = this.prevState;
-    i.drawn ??= { ops: [], xBounds: bounds.INVALID, groupSize: 1, loaded: false };
+    i.drawn ??= {
+      ops: [],
+      xBounds: bounds.INVALID,
+      groupSize: 1,
+      aggregation: DEFAULT_AGGREGATION,
+      loadingState: "none",
+      loaded: false,
+    };
     if (
       i.xTelem !== xTelem ||
       i.yTelem !== yTelem ||
@@ -618,7 +625,7 @@ export class Line
   ): telem.ValueProps {
     const { drawn, settleTimer } = this.internal;
     if (zoomOf(b) !== drawn.zoom || settleTimer != null) return { bounds: b, span };
-    const perGroup = POINTS_PER_GROUP[drawn.aggregation ?? DEFAULT_AGGREGATION];
+    const perGroup = POINTS_PER_GROUP[drawn.aggregation];
     return { bounds: b, points: width * this.state.groupsPerColumn * perGroup, span };
   }
 
@@ -630,8 +637,7 @@ export class Line
     const { drawn, xTelem, yTelem, reducer } = this.internal;
     const props = this.absolute(ctx);
     const span = props.span ?? bounds.INFINITE;
-    if (!this.state.visible)
-      return { ...drawn, props, ops: [], loadingState: undefined };
+    if (!this.state.visible) return { ...drawn, props, ops: [], loadingState: "none" };
     const { groupsPerColumn, loadingHidden } = this.state;
     const v = view(props);
     const zoom = zoomOf(v.bounds);
@@ -641,7 +647,7 @@ export class Line
     // A line whose span holds no time draws nothing, as when another line of its group
     // draws all of its window. Its sources still read the span, so they fetch no tiles.
     if (!(span.lower < span.upper))
-      return { ...drawn, props, zoom, ops: [], loadingState: undefined };
+      return { ...drawn, props, zoom, ops: [], loadingState: "none" };
     // Full-resolution data reduces with the aggregation of the source's reduced reads.
     const aggregation = y.aggregation ?? DEFAULT_AGGREGATION;
     // A gap in a source that has not loaded can hold samples not yet read.
