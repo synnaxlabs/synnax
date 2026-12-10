@@ -13,6 +13,7 @@ import {
   type NumericTimeRange,
   type TimeSpan as XTimeSpan,
   TimeStamp,
+  type TimeZone,
 } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
@@ -71,6 +72,8 @@ export interface DateTimeProps extends Control<number | undefined, number>, Base
   placeholder?: string;
   /** The action that clears the input back to `emptyValue`. */
   clearLabel?: string;
+  /** The zone the input shows, reads, and nudges in. Defaults to local. */
+  timeZone?: TimeZone;
 }
 
 const resolveAnchors = (
@@ -105,9 +108,9 @@ const FIXED_LAYOUT_RE =
 /**
  * A date-time input. The value is nanoseconds since the Unix epoch. At rest it reads
  * as content (`Today 14:05:32`); clicking opens an editor with the instant in a fixed
- * local layout, where typing replaces it with an expression and Up and Down nudge
- * the unit under the caret (Shift for ten). Enter or a click outside commits. Unlisted
- * props go to the trigger.
+ * layout in `timeZone`, where typing replaces it with an expression and Up and Down
+ * nudge the unit under the caret (Shift for ten). Enter or a click outside commits.
+ * Unlisted props go to the trigger.
  */
 export const DateTime = ({
   value,
@@ -122,14 +125,15 @@ export const DateTime = ({
   clearLabel = "Clear",
   className,
   tooltip,
+  timeZone = "local",
   ...rest
 }: DateTimeProps): ReactElement => {
   const isEmpty = value == null || (emptyValue != null && value === emptyValue);
   const stamp = isEmpty ? null : fromNumeric(value);
-  const formatted = stamp?.toPreciseString("local") ?? "";
+  const formatted = stamp?.toPreciseString(timeZone) ?? "";
   const parentStart = parent?.start;
   const language = useLanguage();
-  const today = useNow(TelemText.nextMidnight);
+  const today = useNow((now) => TelemText.nextMidnight(now, timeZone));
 
   // Editor memoizes the readings on this function. Anchors resolve on each call, so
   // `now` inside a reading is the moment of the edit.
@@ -139,14 +143,17 @@ export const DateTime = ({
       language,
       current: isEmpty ? undefined : fromNumeric(value),
       bound,
+      timeZone,
     });
 
   // Digits in the fixed layout nudge; a phrase walks its readings.
   const nudgeText = (text: string, caret: number, steps: number): string | null => {
     if (!FIXED_LAYOUT_RE.test(text.trim())) return null;
-    const parsed = parseTimeStamp(text, resolveAnchors(start, end, parentStart));
+    const anchors = resolveAnchors(start, end, parentStart);
+    const parsed = parseTimeStamp(text, anchors, timeZone);
     if (!parsed.ok) return null;
-    return nudge(parsed.value, unitAt(caret), steps).toPreciseString("local");
+    const moved = nudge(parsed.value, unitAt(caret), steps, timeZone);
+    return moved.toPreciseString(timeZone);
   };
 
   const commit = (next: number): void => {
@@ -187,20 +194,21 @@ export const DateTime = ({
   if (stamp == null)
     label = <span className={CSS.BE("datetime", "empty")}>{placeholder}</span>;
   else {
-    const showDay = sharedDay == null || !stamp.isSameDay(sharedDay, "local");
+    const showDay = sharedDay == null || !stamp.isSameDay(sharedDay, timeZone);
     label = (
       <>
         {showDay && (
           <span className={CSS.BE("datetime", "day")}>
-            {TelemText.describeDay(stamp, today)}
+            {TelemText.describeDay(stamp, today, timeZone)}
           </span>
         )}
-        <span>{TelemText.formatTime(stamp, resolution)}</span>
+        <span>{TelemText.formatTime(stamp, resolution, timeZone)}</span>
       </>
     );
   }
 
-  const exactTooltip = stamp == null ? undefined : `${formatted} ${zoneName(stamp)}`;
+  const exactTooltip =
+    stamp == null ? undefined : `${formatted} ${zoneName(stamp, timeZone)}`;
 
   return (
     <Editor<TimeStamp>
@@ -234,9 +242,9 @@ export const DateTime = ({
           <>
             <span>
               <span className={CSS.BE("datetime", "day")}>
-                {TelemText.describeDay(candidate, now)}
+                {TelemText.describeDay(candidate, now, timeZone)}
               </span>{" "}
-              {TelemText.formatTime(candidate)}
+              {TelemText.formatTime(candidate, undefined, timeZone)}
             </span>
             <Text.Text
               level="small"

@@ -11,26 +11,38 @@ import { type TimeSpan, TimeStamp, type TimeZone } from "@synnaxlabs/x";
 
 const DAY_MS = 86_400_000;
 
-const localMidnight = (date: Date): number =>
-  new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+const midnight = (date: Date, timeZone: TimeZone): number =>
+  timeZone === "UTC"
+    ? Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+    : new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 
 /**
- * Names the local day of `ts` the way a person would relative to `now`: `Today`,
- * `Yesterday`, `Tomorrow`, a weekday within six days, else `Aug 21`, with the year
- * appended only when it differs from the current one.
+ * Names the day of `ts` in `timeZone` the way a person would relative to `now`:
+ * `Today`, `Yesterday`, `Tomorrow`, a weekday within six days, else `Aug 21`, with the
+ * year appended only when it differs from the current one.
  */
-export const describeDay = (ts: TimeStamp, now: TimeStamp): string => {
+export const describeDay = (
+  ts: TimeStamp,
+  now: TimeStamp,
+  timeZone: TimeZone = "local",
+): string => {
   const date = ts.date();
-  const days = Math.round((localMidnight(date) - localMidnight(now.date())) / DAY_MS);
+  const days = Math.round(
+    (midnight(date, timeZone) - midnight(now.date(), timeZone)) / DAY_MS,
+  );
   if (days === 0) return "Today";
   if (days === -1) return "Yesterday";
   if (days === 1) return "Tomorrow";
+  const zone = timeZone === "UTC" ? "UTC" : undefined;
   if (Math.abs(days) <= 6)
-    return date.toLocaleDateString(undefined, { weekday: "long" });
+    return date.toLocaleDateString(undefined, { weekday: "long", timeZone: zone });
+  const sameYear =
+    timeZone === "UTC" ? ts.year === now.year : ts.localYear === now.localYear;
   return date.toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
-    year: ts.localYear === now.localYear ? undefined : "numeric",
+    year: sameYear ? undefined : "numeric",
+    timeZone: zone,
   });
 };
 
@@ -46,12 +58,16 @@ export const nextMidnight = (
 };
 
 /**
- * The local time of day: `14:05`, then `:32` when seconds are set, then the fractional
- * groups of `TimeStamp.toPreciseString` when they are set. Digits below `resolution`
- * are dropped first.
+ * The time of day in `timeZone`: `14:05`, then `:32` when seconds are set, then the
+ * fractional groups of `TimeStamp.toPreciseString` when they are set. Digits below
+ * `resolution` are dropped first.
  */
-export const formatTime = (ts: TimeStamp, resolution?: TimeSpan): string => {
+export const formatTime = (
+  ts: TimeStamp,
+  resolution?: TimeSpan,
+  timeZone: TimeZone = "local",
+): string => {
   const shown = resolution == null ? ts : ts.truncate(resolution);
-  const full = shown.toPreciseString("local").slice(11);
+  const full = shown.toPreciseString(timeZone).slice(11);
   return full.endsWith(":00") ? full.slice(0, 5) : full;
 };
