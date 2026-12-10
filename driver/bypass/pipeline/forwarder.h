@@ -117,6 +117,9 @@ struct ForwarderConfig {
     /// once it has sent an op. The bound is longer for a Core slower than an eighth of
     /// it per op.
     x::telem::TimeSpan stall_floor = 2 * x::telem::MILLISECOND;
+    /// @brief how long a task shows that it lags after a write waits for the queue to
+    /// drain.
+    x::telem::TimeSpan paced_lag = x::telem::SECOND;
 };
 
 /// @brief delivers a task's frames and authority changes to the Core in order, on its
@@ -147,9 +150,6 @@ class Forwarder {
     /// @brief how many ops in a row must take stall() or longer before the Core
     /// counts as slower, not stalled.
     static constexpr int64_t SLOW_RUN = 3;
-    /// @brief how long a task shows that it lags after a write waits for the queue to
-    /// drain.
-    static constexpr std::chrono::nanoseconds PACED_LAG = std::chrono::seconds(1);
     /// @brief the description of a lag from a write that waits for the queue to drain.
     static constexpr auto PACED_DESCRIPTION =
         "The Core takes frames more slowly than this task writes them, so the task "
@@ -171,6 +171,7 @@ class Forwarder {
     const x::breaker::Config backoff;
     const x::telem::TimeSpan subject_wait;
     const std::chrono::nanoseconds stall_floor;
+    const std::chrono::nanoseconds paced_lag;
 
     // Only the forwarder thread touches these.
     size_t failures = 0;
@@ -364,7 +365,7 @@ class Forwarder {
                             this->pacing.load(std::memory_order_relaxed)) &&
                            std::chrono::steady_clock::now().time_since_epoch().count() -
                                    this->paced_at.load(std::memory_order_relaxed) <
-                               PACED_LAG.count();
+                               this->paced_lag.count();
         if (!paced && (queued == 0 || bytes * 4 < this->budget->size()))
             this->lagging = false;
         else if (
@@ -813,6 +814,7 @@ public:
         backoff(cfg.breaker),
         subject_wait(cfg.subject_wait),
         stall_floor(cfg.stall_floor.chrono()),
+        paced_lag(cfg.paced_lag.chrono()),
         open_canceler(std::move(open_canceler)) {
         this->thread = std::thread([this] { this->run(); });
     }

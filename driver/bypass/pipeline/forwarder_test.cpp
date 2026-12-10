@@ -687,10 +687,15 @@ TEST(ForwarderTest, WarnsWhileFallingBehindTheCore) {
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.budget = std::make_shared<Budget>(8 * FRAME_SIZE), .warn = record(warnings)}
+        {.budget = std::make_shared<Budget>(8 * FRAME_SIZE),
+         .warn = record(warnings),
+         .paced_lag = x::telem::TimeSpan(0)}
     );
     // A failed assertion must not leave the forwarder waiting on the Core forever.
     x::defer::defer release([&server] { server->allow(1000); });
+    // A write after the open waits for the queue, so the lag of that wait must end
+    // before the spec checks that the warning clears.
+    ASSERT_NIL(forwarder.opened());
     for (int i = 0; i < 5; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
     server->allow(1);
