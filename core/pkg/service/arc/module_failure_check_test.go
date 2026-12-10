@@ -23,32 +23,32 @@ import (
 func moduleName() string { return "mf_" + strings.ToLower(rand.Text()) }
 
 var _ = Describe("Check: a build that a module fails to load", func() {
-	It("Should name the path and offer a folder rename for a module that fails at "+
-		"depth 2", func(ctx SpecContext) {
-		name := channeltestutil.UniqueChannelName()
-		holders := createRepeatHolders(ctx, name, placeUnreadable)
-		inner, outer := moduleName(), moduleName()
-		importOlderArc(
-			ctx,
-			"arc-module",
-			inner,
-			"export func h() f32 { return "+name+" }",
-		)
-		importOlderArc(
-			ctx,
-			"arc-module",
-			outer,
-			"import "+inner+"\n\nexport func g() f32 { return "+inner+".h() }",
-		)
-		importer := importOlderArc(
-			ctx,
-			"arc",
-			"mf_"+rand.Text(),
-			"import "+outer+"\n\nfunc f() f32 { return "+outer+".g() }",
-		)
-		Expect(svc.CompileProgram(ctx, importer)).Error().
-			To(noRootError(holders, true))
-	})
+	It("Should refuse a module that fails at depth 2, with no folder named",
+		func(ctx SpecContext) {
+			name := channeltestutil.UniqueChannelName()
+			holders := createRepeatHolders(ctx, name, placeUnreadable)
+			inner, outer := moduleName(), moduleName()
+			importOlderArc(
+				ctx,
+				"arc-module",
+				inner,
+				"export func h() f32 { return "+name+" }",
+			)
+			importOlderArc(
+				ctx,
+				"arc-module",
+				outer,
+				"import "+inner+"\n\nexport func g() f32 { return "+inner+".h() }",
+			)
+			importer := importOlderArc(
+				ctx,
+				"arc",
+				"mf_"+rand.Text(),
+				"import "+outer+"\n\nfunc f() f32 { return "+outer+".g() }",
+			)
+			Expect(svc.CompileProgram(ctx, importer)).Error().
+				To(storedGuard(name, false, foldersOf(holders)...))
+		})
 
 	It("Should keep the importer's own error beside the failure of its module",
 		func(ctx SpecContext) {
@@ -70,7 +70,7 @@ var _ = Describe("Check: a build that a module fails to load", func() {
 					"func k() f32 { return "+missing+" }",
 			)
 			_, err := svc.CompileProgram(ctx, importer)
-			Expect(err).To(noRootError(holders, true))
+			Expect(err).To(storedGuard(name, false, foldersOf(holders)...))
 			Expect(err).To(MatchError(ContainSubstring(missing)))
 		})
 

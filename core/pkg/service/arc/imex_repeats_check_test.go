@@ -12,6 +12,7 @@ package arc_test
 import (
 	"crypto/rand"
 	"encoding/json/v2"
+	"fmt"
 	"strings"
 	"uuid"
 
@@ -173,34 +174,98 @@ func repeatWarnings(ctx SpecContext, name string) []status.Status[any] {
 	return named
 }
 
-// quotedPaths returns a matcher for text that quotes the path of each of holders.
-func quotedPaths(holders []repeatHolder) OmegaMatcher {
-	matchers := make([]OmegaMatcher, len(holders))
-	for i, h := range holders {
-		matchers[i] = ContainSubstring(`"` + h.path + `"`)
+// folderOf returns the folder of h, or "" when h is a top-level channel.
+func folderOf(h repeatHolder) string {
+	if h.path == h.Name {
+		return ""
 	}
-	return SatisfyAll(matchers...)
+	return strings.TrimSuffix(h.path, "."+h.Name)
 }
 
-// noRootError returns a matcher for a compile error that names the path of each of
-// holders. With rename, it also offers a folder rename when Arc cannot read a folder of
-// one of them.
-func noRootError(holders []repeatHolder, rename bool) OmegaMatcher {
-	var matchers []OmegaMatcher
+// foldersOf returns the folder of each of holders that is not a top-level channel.
+func foldersOf(holders []repeatHolder) []string {
+	var folders []string
 	for _, h := range holders {
-		matchers = append(matchers, ContainSubstring(h.path))
-		if rename && strings.HasPrefix(h.path, "Stand ") {
-			matchers = append(matchers, ContainSubstring("rename the folder"))
+		if folder := folderOf(h); folder != "" {
+			folders = append(folders, folder)
 		}
 	}
+	return folders
+}
+
+// guardHint is the hint of a guard error of a stored compile.
+const guardHint = "open it in the editor to see the channel and how to fix it"
+
+// compileText returns a matcher for the error of a stored compile that holds each of
+// texts. A stored compile has no one subject, so the error names none of folders and
+// offers no folder rename.
+func compileText(folders []string, texts ...OmegaMatcher) OmegaMatcher {
+	matchers := make([]OmegaMatcher, 0, 1+len(texts)+len(folders))
+	matchers = append(matchers, Not(ContainSubstring("rename the folder")))
+	matchers = append(matchers, texts...)
+	for _, folder := range folders {
+		matchers = append(matchers, Not(ContainSubstring(folder)))
+	}
 	return MatchError(SatisfyAll(matchers...))
+}
+
+// storedHint returns a matcher for the error of a stored compile of a text that reads
+// the bare name name, which only channels in folders hold.
+func storedHint(name string, folders ...string) OmegaMatcher {
+	return compileText(folders, ContainSubstring(fmt.Sprintf(
+		"channels in folders have the name %q. read one by its path",
+		name,
+	)))
+}
+
+// storedGuard returns a matcher for the error of a stored compile of a text that reads
+// by the bare name name a listed channel in a folder whose name Arc cannot read. top is
+// whether a top-level channel has the name.
+func storedGuard(name string, top bool, folders ...string) OmegaMatcher {
+	text := fmt.Sprintf(
+		"%q read a channel in a folder whose name Arc cannot read, but a bare name "+
+			"now reads only a channel that is not in a folder",
+		name,
+	)
+	suffix := text + ", and no such channel has the name"
+	match := ContainSubstring(suffix)
+	if top {
+		match = SatisfyAll(ContainSubstring(text), Not(ContainSubstring(suffix)))
+	}
+	return compileText(folders, match, ContainSubstring(guardHint))
+}
+
+// storedMoved returns a matcher for the error of a stored compile of a text whose bare
+// name name now reads a top-level channel in place of a listed channel in a folder.
+func storedMoved(name string, folders ...string) OmegaMatcher {
+	return compileText(
+		folders,
+		ContainSubstring(fmt.Sprintf(
+			"%q now reads a channel that is not in a folder, but it read a channel in "+
+				"a folder before",
+			name,
+		)),
+		ContainSubstring(guardHint),
+	)
+}
+
+// expectRepeatWarning expects warnings to hold one warning that names the bare name of
+// holders and none of their folders.
+func expectRepeatWarning(warnings []status.Status[any], holders []repeatHolder) {
+	GinkgoHelper()
+	Expect(warnings).To(HaveLen(1))
+	text := warnings[0].Message + "\n" + warnings[0].Description
+	Expect(text).To(ContainSubstring(holders[0].Name))
+	for _, folder := range foldersOf(holders) {
+		Expect(text).ToNot(ContainSubstring(folder))
+	}
 }
 
 var _ = Describe("Check: a bare name of an older Arc file that several channels hold",
 	func() {
 		DescribeTable(
 			"Should keep the bare name, read the top-level channel, and write one "+
-				"warning that names each path",
+				"warning that names no folder",
 			func(ctx SpecContext, places ...string) {
 				name := channeltestutil.UniqueChannelName()
 				holders := createRepeatHolders(ctx, name, places...)
@@ -213,9 +278,7 @@ var _ = Describe("Check: a bare name of an older Arc file that several channels 
 				for _, h := range holders[1:] {
 					Expect(reads).ToNot(ContainElement(h.Key()))
 				}
-				warnings := repeatWarnings(ctx, arcName)
-				Expect(warnings).To(HaveLen(1))
-				Expect(warnings[0].Description).To(quotedPaths(holders))
+				expectRepeatWarning(repeatWarnings(ctx, arcName), holders)
 			},
 			Entry(
 				"a folder that Arc cannot read",
@@ -246,8 +309,8 @@ var _ = Describe("Check: a bare name of an older Arc file that several channels 
 
 		DescribeTable(
 			"Should keep a bare name that only channels in folders hold, refuse to "+
-				"build the Arc with each path, and write one warning that names each "+
-				"path",
+				"build the Arc with no folder named, and write one warning that names "+
+				"no folder",
 			func(ctx SpecContext, places ...string) {
 				name := channeltestutil.UniqueChannelName()
 				holders := createRepeatHolders(ctx, name, places...)
@@ -256,12 +319,15 @@ var _ = Describe("Check: a bare name of an older Arc file that several channels 
 				key := importOlderArc(ctx, "arc", arcName, raw)
 				Expect(storedText(ctx, key)).To(Equal(raw))
 				Expect(svc.CompileProgram(ctx, key)).Error().
-					To(noRootError(holders, false))
-				warnings := repeatWarnings(ctx, arcName)
-				Expect(warnings).To(HaveLen(1))
-				Expect(warnings[0].Description).To(quotedPaths(holders))
+					To(storedHint(name, foldersOf(holders)...))
+				expectRepeatWarning(repeatWarnings(ctx, arcName), holders)
 			},
 			Entry("two folders that Arc can read", placeReadable, placeReadable),
+			Entry(
+				"two folders that Arc cannot read",
+				placeUnreadable,
+				placeUnreadable,
+			),
 			Entry(
 				"a folder that Arc cannot read, with the lower key",
 				placeUnreadable,
@@ -276,9 +342,8 @@ var _ = Describe("Check: a bare name of an older Arc file that several channels 
 
 		DescribeTable(
 			"Should refuse to build an automation that imports a module whose "+
-				"bare name only channels in folders hold, with each path and a "+
-				"folder rename",
-			func(ctx SpecContext, places ...string) {
+				"bare name only channels in folders hold, with no folder named",
+			func(ctx SpecContext, listed bool, places ...string) {
 				name := channeltestutil.UniqueChannelName()
 				holders := createRepeatHolders(ctx, name, places...)
 				module := "repm_" + strings.ToLower(rand.Text())
@@ -294,21 +359,50 @@ var _ = Describe("Check: a bare name of an older Arc file that several channels 
 					"rep_"+rand.Text(),
 					"import "+module+"\n\nfunc f() f32 { return "+module+".g() }",
 				)
-				Expect(svc.CompileProgram(ctx, importer)).Error().
-					To(noRootError(holders, true))
+				want := storedHint(name, foldersOf(holders)...)
+				if listed {
+					want = storedGuard(name, false, foldersOf(holders)...)
+				}
+				Expect(svc.CompileProgram(ctx, importer)).Error().To(want)
 			},
-			Entry("one folder that Arc cannot read", placeUnreadable),
+			Entry("one folder that Arc cannot read", true, placeUnreadable),
+			Entry(
+				"two folders that Arc cannot read",
+				false,
+				placeUnreadable,
+				placeUnreadable,
+			),
 			Entry(
 				"a folder that Arc cannot read, with the lower key",
+				false,
 				placeUnreadable,
 				placeReadable,
 			),
 			Entry(
 				"a folder that Arc cannot read, with the higher key",
+				false,
 				placeReadable,
 				placeUnreadable,
 			),
 		)
+
+		It("Should refuse the bare name of a listed channel in a folder that Arc "+
+			"cannot read when a top-level channel takes the name, with no folder "+
+			"named", func(ctx SpecContext) {
+			name := channeltestutil.UniqueChannelName()
+			holders := createRepeatHolders(ctx, name, placeUnreadable)
+			key := importOlderArc(
+				ctx,
+				"arc",
+				"rep_"+rand.Text(),
+				"func f() f32 { return "+name+" }",
+			)
+			Expect(svc.CompileProgram(ctx, key)).Error().
+				To(storedGuard(name, false, foldersOf(holders)...))
+			createRepeatHolders(ctx, name, placeTop)
+			Expect(svc.CompileProgram(ctx, key)).Error().
+				To(storedGuard(name, true, foldersOf(holders)...))
+		})
 
 		DescribeTable(
 			"Should warn about a bare name that several channels hold when the "+
@@ -331,9 +425,7 @@ var _ = Describe("Check: a bare name of an older Arc file that several channels 
 				raw := prefix + "func f() f32 { return " + name + " + " + other + " }"
 				key := importOlderArc(ctx, "arc", arcName, raw)
 				Expect(storedText(ctx, key)).To(Equal(raw))
-				warnings := repeatWarnings(ctx, arcName)
-				Expect(warnings).To(HaveLen(1))
-				Expect(warnings[0].Description).To(quotedPaths(holders))
+				expectRepeatWarning(repeatWarnings(ctx, arcName), holders)
 			},
 			Entry("a symbol that nothing defines", false),
 			Entry("an imported module", true),

@@ -67,9 +67,9 @@ var _ = Describe(
 
 		// refused stores an Arc that reads the path of a channel in a folder, waits for
 		// its lists, and edits the path to the bare name, which a top-level channel
-		// also
-		// holds. It returns the key of the Arc, the top-level channel, and the text.
-		refused := func(ctx SpecContext) (arc.Key, channel.Key, string) {
+		// also holds. It returns the key of the Arc, the top-level channel, the text,
+		// and a matcher for the error of a stored compile of the text.
+		refused := func(ctx SpecContext) (arc.Key, channel.Key, string, OmegaMatcher) {
 			GinkgoHelper()
 			name := channeltestutil.UniqueChannelName()
 			plant := MustSucceed(groupSvc.CreateOrRetrieve(
@@ -131,23 +131,14 @@ var _ = Describe(
 			Eventually(reads(ctx, key)).Should(Equal([]channel.Key{chs[1].Key()}))
 			bare := "func f() f32 { return " + name + " }"
 			overwrite(ctx, key, bare)
-			Expect(svc.CompileProgram(ctx, key)).Error().To(MatchError(SatisfyAll(
-				ContainSubstring(
-					`"`+name+`" now reads a channel that is not in a folder, `+
-						`but it read channel "`+path+`" before`,
-				),
-				ContainSubstring(
-					`write the path "`+path+`" to read that channel. to read `+
-						`the channel that is not in a folder, remove "`+name+`" and save a `+
-						`text that builds with no errors. then add "`+name+`" again`,
-				),
-			)))
-			return key, chs[0].Key(), bare
+			stored := storedMoved(name, plant.Name)
+			Expect(svc.CompileProgram(ctx, key)).Error().To(stored)
+			return key, chs[0].Key(), bare, stored
 		}
 
 		It("Should read the top-level channel after a save without the name that "+
 			"builds, as the hint says", func(ctx SpecContext) {
-			key, top, bare := refused(ctx)
+			key, top, bare, _ := refused(ctx)
 			overwrite(ctx, key, "func f() f32 { return 1.0 }")
 			Eventually(reads(ctx, key)).Should(BeEmpty())
 			overwrite(ctx, key, bare)
@@ -159,13 +150,12 @@ var _ = Describe(
 			"build, since the lists follow the last build that succeeded", func(
 			ctx SpecContext,
 		) {
-			key, _, bare := refused(ctx)
+			key, _, bare, stored := refused(ctx)
 			overwrite(ctx, key, "func f() f32 { return  }")
 			// Forty times the resync delay of the suite.
 			time.Sleep(200 * time.Millisecond)
 			overwrite(ctx, key, bare)
-			Expect(svc.CompileProgram(ctx, key)).Error().
-				To(MatchError(ContainSubstring("now reads a channel that is not in a folder")))
+			Expect(svc.CompileProgram(ctx, key)).Error().To(stored)
 		})
 	},
 )
