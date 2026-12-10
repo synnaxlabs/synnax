@@ -1083,18 +1083,21 @@ describe("auth", () => {
   });
 
   describe("rotateAPIKey", () => {
-    it("should give the key a new secret and log in with it", async () => {
+    it("should give the key a new secret and keep the session", async () => {
       const owner = createTestClient().auth;
       const { token, key } = await owner.apiKeys.create({ name: "rotated" });
       const keyed = createTestAuthClient({ apiKey: token });
       await keyed.sessions.retrieve();
+      const session = keyed.session?.key;
       const rotated = await keyed.rotateAPIKey();
       expect(rotated.key.key).toEqual(key.key);
       expect(rotated.token).not.toEqual(token);
       expect(rotated.key.name).toEqual("rotated");
       expect(rotated.key.subject).toEqual(key.subject);
       await keyed.sessions.retrieve();
-      expect(keyed.session?.credential).toEqual(rotated.key.key);
+      expect(keyed.session?.key).toEqual(session);
+      await createTestAuthClient({ apiKey: token }).sessions.retrieve();
+      await createTestAuthClient({ apiKey: rotated.token }).sessions.retrieve();
       const old = createTestAuthClient({ apiKey: token });
       await expect(old.sessions.retrieve()).rejects.toThrow(InvalidCredentialsError);
       const again = await keyed.rotateAPIKey();
@@ -1116,40 +1119,18 @@ describe("auth", () => {
       await owner.apiKeys.delete(key.key);
     });
 
-    it("should keep the old token when the new token cannot log in", async () => {
+    it("should log in with the new token after a rotation", async () => {
       const owner = createTestClient().auth;
-      const { token, key } = await owner.apiKeys.create({ name: "raced" });
-      const connect = () => {
-        const { host, port } = testClientParams();
-        const transport = new Transport({
-          url: new url.URL({ host, port: Number(port) }),
-          insecure: true,
-        });
-        const client = new auth.Client(transport.unary, { apiKey: token });
-        transport.use(client.middleware());
-        return { client, unary: transport.unary };
-      };
-      const keyed = connect();
-      await keyed.client.sessions.retrieve();
-      // A rotate with the old token replaces the new secret before keyed logs in.
-      const racer = connect().unary;
-      const send = keyed.unary.send.bind(keyed.unary);
-      vi.spyOn(keyed.unary, "send").mockImplementation(async (...args) => {
-        const res = await send(...args);
-        if (args[0] === "/auth/api-key/rotate")
-          await racer.send(
-            "/auth/api-key/rotate",
-            { token },
-            z.object({ token: z.string() }),
-            z.object({}),
-          );
-        return res;
-      });
-      await expect(keyed.client.rotateAPIKey()).rejects.toThrow(
-        InvalidCredentialsError,
-      );
-      await keyed.client.sessions.retrieve();
-      expect(keyed.client.session?.credential).toEqual(key.key);
+      const { token, key } = await owner.apiKeys.create({ name: "relogin" });
+      const keyed = createTestAuthClient({ apiKey: token });
+      await keyed.sessions.retrieve();
+      const rotated = await keyed.rotateAPIKey();
+      await keyed.sessions.delete(keyed.session?.key ?? "");
+      await keyed.sessions.retrieve();
+      expect(keyed.session?.credential).toEqual(key.key);
+      const old = createTestAuthClient({ apiKey: token });
+      await expect(old.sessions.retrieve()).rejects.toThrow(InvalidCredentialsError);
+      await createTestAuthClient({ apiKey: rotated.token }).sessions.retrieve();
       await owner.apiKeys.delete(key.key);
     });
 

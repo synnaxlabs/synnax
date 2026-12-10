@@ -438,10 +438,10 @@ export class Client {
   }
 
   /**
-   * Gives the API key that the client logged in with a new secret, then logs in with
-   * the new token, so the old token stops working. The key lasts as long as it did
-   * before, at most the Core's lifetime limit. When that login fails, the client keeps
-   * the old token, which still works, and rotateAPIKey throws.
+   * Gives the API key that the client logged in with a new secret. The session stays
+   * open, and later logins use the new token. The old token logs in until the new
+   * token does. The key lasts as long as it did before, at most the Core's lifetime
+   * limit.
    * @throws {ValidationError} when the client did not log in with an API key, or when
    * it loads its key, since the loader keeps giving the old token.
    * @throws {AuthError} when the key has expired.
@@ -457,17 +457,8 @@ export class Client {
       rotateAPIKeyReqZ,
       rotateAPIKeyResZ,
     );
-    const old = this.apiKey;
     this.apiKey = rotated.token;
-    // the old token logs in until the new token does, so log in with it now
-    this.authState = { authenticated: false };
-    this.authenticating = this.login();
-    const err = await this.authenticating;
-    if (err == null) return rotated;
-    // the old token still logs in, so a later rotation can try again with it
-    this.apiKey = old;
-    this.authenticating = undefined;
-    throw err;
+    return rotated;
   }
 
   /**
