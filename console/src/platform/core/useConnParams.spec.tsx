@@ -17,7 +17,9 @@ import { act, render, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
-const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "web" }));
+const mocks = vi.hoisted((): { engine: "web" | "tauri"; tlsProxy?: string } => ({
+  engine: "web",
+}));
 
 vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
@@ -32,6 +34,7 @@ import {
   disableActEnvironment,
   pinLocationOrigin,
   renderHookWithConsole,
+  TLS_PROXY,
 } from "@/testutil";
 
 const CORE = createCore("Alpha", { host: "example.com", port: 9095, password: "" });
@@ -44,6 +47,7 @@ const renderParams = async (core = CORE) =>
 describe("Core.useConnParams", () => {
   beforeEach(() => {
     mocks.engine = "web";
+    mocks.tlsProxy = undefined;
   });
 
   it("should give no parameters while no Core is selected", async () => {
@@ -217,6 +221,26 @@ describe("Core.useConnParams", () => {
     });
     expect(Session.Core.selectState(store.getState(), CORE.key)?.password).toBe("new");
     expect(result.current).toBe(before);
+  });
+
+  it("should reach a CNSA 2.0 Core through the TLS proxy", async () => {
+    mocks.tlsProxy = TLS_PROXY;
+    const { result } = await renderParams({ ...CORE, password: "pw", cnsa2: true });
+    expect(result.current).toMatchObject({ host: "example.com", tlsProxy: TLS_PROXY });
+  });
+
+  it("should give new parameters when the user turns CNSA 2.0 off", async () => {
+    mocks.tlsProxy = TLS_PROXY;
+    const { result, store } = await renderParams({
+      ...CORE,
+      password: "pw",
+      cnsa2: true,
+    });
+    act(() => {
+      store.dispatch(Session.Core.set({ ...CORE, password: "pw", cnsa2: false }));
+    });
+    expect(result.current).toMatchObject({ host: "example.com" });
+    expect(result.current?.tlsProxy).toBeUndefined();
   });
 
   it("should give new parameters for a new login", async () => {
