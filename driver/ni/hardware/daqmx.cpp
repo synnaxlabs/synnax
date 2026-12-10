@@ -7,9 +7,79 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <chrono>
+#include <sstream>
+#include <string>
+#include <vector>
+
 #include "absl/log/log.h"
 
 #include "driver/ni/hardware/hardware.h"
+
+
+namespace {
+// Debug probe: records every write and wait of a clocked task, and logs the 8 calls
+// before and after each late or failed call in one line, after the window closes.
+using probe_clock = std::chrono::steady_clock;
+struct ProbeEntry {
+    const char *kind;
+    int late;
+    std::string code;
+    long long since_us;
+    long long dur_us;
+};
+probe_clock::time_point probe_last_return = probe_clock::now();
+std::vector<ProbeEntry> probe_ring(8);
+std::size_t probe_ring_pos = 0;
+std::vector<ProbeEntry> probe_collected;
+int probe_remaining = 0;
+long long probe_events = 0;
+
+long long probe_us(probe_clock::time_point a, probe_clock::time_point b) {
+    return std::chrono::duration_cast<std::chrono::microseconds>(b - a).count();
+}
+
+void probe_record(
+    const char *kind,
+    int late,
+    const x::errors::Error &err,
+    probe_clock::time_point t0,
+    probe_clock::time_point t1
+) {
+    ProbeEntry e{
+        kind,
+        late,
+        err ? err.type() : std::string("nil"),
+        probe_us(probe_last_return, t0),
+        probe_us(t0, t1)
+    };
+    const bool odd = late != 0 || err;
+    if (odd) {
+        probe_events++;
+        if (probe_remaining == 0) {
+            probe_collected.clear();
+            for (std::size_t i = 0; i < probe_ring.size(); i++) {
+                const auto &r = probe_ring[(probe_ring_pos + i) % probe_ring.size()];
+                if (r.kind != nullptr) probe_collected.push_back(r);
+            }
+        }
+        probe_remaining = 8;
+    }
+    if (probe_remaining > 0) {
+        probe_collected.push_back(e);
+        if (!odd && --probe_remaining == 0) {
+            std::ostringstream os;
+            os << "[probe] event " << probe_events << ":";
+            for (const auto &c: probe_collected)
+                os << " | " << c.kind << " late=" << c.late << " code=" << c.code
+                   << " since=" << c.since_us << "us dur=" << c.dur_us << "us";
+            LOG(INFO) << os.str();
+        }
+    }
+    probe_ring[probe_ring_pos] = std::move(e);
+    probe_ring_pos = (probe_ring_pos + 1) % probe_ring.size();
+}
+}
 
 namespace driver::ni::hardware::daqmx {
 Base::Base(TaskHandle task_handle, std::shared_ptr<ni::daqmx::SugaredAPI> dmx):
@@ -37,11 +107,15 @@ x::errors::Error Base::abort() {
 std::pair<bool, x::errors::Error>
 Base::wait_for_clock(const x::telem::TimeSpan timeout) {
     bool32 late = 0;
+    const auto t0 = probe_clock::now();
     const auto err = this->dmx->WaitForNextSampleClock(
         this->task_handle,
         timeout.seconds(),
         &late
     );
+    const auto t1 = probe_clock::now();
+    probe_record("wait", late, err, t0, t1);
+    probe_last_return = t1;
     // A write that came after its tick also fails the wait that follows it. After a
     // chain of late writes, DAQmx can count two writes in one tick: the task keeps
     // running and applies the newest value.
@@ -79,7 +153,8 @@ AnalogWriter::AnalogWriter(
     Base(task_handle, dmx) {}
 
 x::errors::Error AnalogWriter::write(const std::vector<double> &data) {
-    return this->dmx->WriteAnalogF64(
+    const auto t0 = probe_clock::now();
+    auto err = this->dmx->WriteAnalogF64(
         this->task_handle,
         1,
         1,
@@ -89,6 +164,8 @@ x::errors::Error AnalogWriter::write(const std::vector<double> &data) {
         nullptr,
         nullptr
     );
+    probe_record("write", 0, err, t0, probe_clock::now());
+    return err;
 }
 
 DigitalReader::DigitalReader(

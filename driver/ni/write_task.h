@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstdlib>
+
 #include <algorithm>
 #include <condition_variable>
 #include <functional>
@@ -474,7 +476,8 @@ private:
                 auto [wait_late, wait_err] = this->hw_writer->wait(timeout);
                 // A late wait can return before the tick that applies the write, and
                 // DAQmx rejects a second write before that tick.
-                if (wait_late && !wait_err)
+                static const bool probe_extra = std::getenv("SY_PROBE_NO_EXTRA_WAIT") == nullptr;
+                if (probe_extra && wait_late && !wait_err)
                     wait_err = this->hw_writer->wait(timeout).second;
                 flagged = flagged || wait_late;
                 err = std::move(wait_err);
