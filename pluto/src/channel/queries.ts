@@ -13,7 +13,9 @@ import {
   channel,
   DataType,
   ExpressionChangedError,
+  group,
   query,
+  type Synnax as Client,
 } from "@synnaxlabs/client";
 import {
   control,
@@ -21,6 +23,7 @@ import {
   errors,
   primitive,
   scheduler,
+  telem,
   TimeSpan,
   verbs,
 } from "@synnaxlabs/x";
@@ -41,7 +44,6 @@ import { flux } from "@/flux/aether";
 import { Synnax } from "@/synnax";
 
 export const formSchema = channel.payloadZ
-  .required({ expression: true })
   .extend({
     name: channel.nameZ,
     dataType: DataType.z.transform((v) => v.toString()),
@@ -54,25 +56,45 @@ export const formSchema = channel.payloadZ
       path: ["dataType"],
     },
   )
-  .refine((v) => v.isIndex || v.index !== 0 || v.virtual || v.expression !== "", {
+  .refine((v) => v.isIndex || v.index !== 0 || v.virtual, {
     message: "Data channel must have an index",
     path: ["index"],
   });
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
-export const calculatedFormSchema = formSchema.safeExtend({
+/**
+ * An operation as the calculated form edits it: the form edits one operation, and
+ * "none" stands for a calculation with no operations.
+ */
+const formOperationZ = z.object({
+  type: z.enum(["none", ...calculation.OPERATION_TYPES]),
+  /** The channel whose samples reset the operation, or 0 for none. */
+  resetChannel: channel.keyZ,
+  duration: telem.timeSpanZ,
+});
+
+type FormOperation = z.infer<typeof formOperationZ>;
+
+/** The output channel and the calculation that writes it. */
+export const calculatedFormSchema = z.object({
+  /** The key of the output channel, zero until the Core creates it. */
+  key: channel.keyZ,
+  calculation: calculation.keyZ.optional(),
+  name: channel.nameZ,
+  group: group.keyZ.optional(),
   expression: z
     .string()
     .min(1, "Expression must not be empty")
     .refine((v) => v.includes("return"), {
       message: "Expression must contain a return statement",
     }),
+  operations: formOperationZ.array(),
 });
 
 export const calculatedFormPath = deep.path<z.infer<typeof calculatedFormSchema>>();
 
-const ZERO_OPERATION: channel.Operation = {
+const ZERO_OPERATION: FormOperation = {
   type: "none",
   resetChannel: 0,
   duration: TimeSpan.ZERO,
@@ -87,9 +109,7 @@ const channelToFormValues = (ch: channel.Channel) => ({
 
 export type { RetrieveMultipleQuery, RetrieveQuery } from "@/channel/aether/queries";
 
-export const ZERO_FORM_VALUES: z.infer<
-  typeof formSchema | typeof calculatedFormSchema
-> = {
+export const ZERO_FORM_VALUES: z.infer<typeof formSchema> = {
   key: 0,
   name: "",
   index: 0,
@@ -187,57 +207,14 @@ const getCachedFormValues = ({
 };
 
 /** A channel that the Core has not created has the zero key. */
-const isNew = ({ key }: Pick<channel.Payload, "key">): boolean => primitive.isZero(key);
-
-type FormValues = z.infer<typeof formSchema | typeof calculatedFormSchema>;
-
-/**
- * @returns the actions that save the expression and the operations of values to the
- * calculation that writes the channel. The set of the expression carries the stored
- * expression that its edit started from, so the Core refuses it when the stored
- * expression changed since.
- */
-const calculationEdits = (
-  stored: FormValues | undefined,
-  base: FormValues | undefined,
-  values: FormValues,
-): calculation.Action[] => {
-  const edits: calculation.Action[] = [];
-  if (stored?.expression !== values.expression)
-    edits.push(
-      calculation.setExpression({
-        expression: values.expression,
-        base: base?.expression,
-      }),
-    );
-  if (!deep.equal(stored?.operations, values.operations))
-    edits.push(
-      calculation.set({
-        path: ["operations"],
-        value: calculation.fromChannelOperations(values.operations),
-      }),
-    );
-  return edits;
-};
-
-/** @throws {AccessDeniedError} if the Core sent no key, as it does to a subject that
- * cannot retrieve the calculation. */
-const calculationOf = (values: FormValues): calculation.Key => {
-  if (values.calculation == null)
-    throw new AccessDeniedError(
-      "cannot retrieve the calculation that writes the channel",
-    );
-  return values.calculation;
-};
+const isNew = ({ key }: { key: channel.Key }): boolean => primitive.isZero(key);
 
 const updateForm = async ({
   client,
   set,
   value,
   stored,
-  base,
-  discard,
-}: Flux.FormUpdateParams<typeof formSchema | typeof calculatedFormSchema>) => {
+}: Flux.FormUpdateParams<typeof formSchema>) => {
   const values = value();
   if (values.requires != null) delete values.requires;
   if (isNew(values)) {
@@ -245,34 +222,11 @@ const updateForm = async ({
     set(formPath.key, ch.key);
     return;
   }
-  const edits = calculationEdits(stored, base, values);
-  const rename =
-    stored?.name === values.name ? null : channel.rename({ name: values.name });
-  if (edits.length === 0) {
-    if (rename != null) await client.channels.dispatch(values.key, rename);
-    return;
-  }
-  const key = calculationOf(values);
-  try {
-    // Before the rename, so a refused calculation edit saves nothing.
-    await client.calculations.dispatch(key, edits);
-  } catch (e) {
-    if (e instanceof ExpressionChangedError)
-      discard(calculatedFormPath.expression, e.expression);
-    throw errors.fromUnknown(e);
-  }
-  if (rename != null) await client.channels.dispatch(values.key, rename);
+  if (stored?.name !== values.name)
+    await client.channels.dispatch(values.key, channel.rename({ name: values.name }));
 };
 
 export type FormQuery = RetrieveQuery;
-
-const formMountListeners: Flux.CreateFormParams<
-  FormQuery,
-  typeof formSchema | typeof calculatedFormSchema
->["mountListeners"] = ({ client, query: { key }, reset }) =>
-  client.channels.watch({ key }).onChange((result) => {
-    if (query.isLive(result)) reset(channelToFormValues(result));
-  });
 
 export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   name: RESOURCE_NAME,
@@ -283,8 +237,149 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   retrieve: retrieveInitialFormValues,
   getCached: getCachedFormValues,
   update: updateForm,
-  mountListeners: formMountListeners,
+  mountListeners: ({ client, query: { key }, reset }) =>
+    client.channels.watch({ key }).onChange((result) => {
+      if (query.isLive(result)) reset(channelToFormValues(result));
+    }),
 });
+
+type CalculatedFormValues = z.infer<typeof calculatedFormSchema>;
+
+export const ZERO_CALCULATED_FORM_VALUES: CalculatedFormValues = {
+  key: 0,
+  name: "",
+  expression: "",
+  operations: [ZERO_OPERATION],
+};
+
+/** @returns the operation that the form edits, from the calculation's operations. */
+const toFormOperations = (ops: calculation.Operation[]): FormOperation[] => {
+  const [op] = ops;
+  if (op == null) return [ZERO_OPERATION];
+  if (op.type === "derivative") return [{ ...ZERO_OPERATION, type: "derivative" }];
+  return [{ type: op.type, resetChannel: op.reset ?? 0, duration: op.duration }];
+};
+
+/** @returns the operations of a calculation that the form's operations stand for. */
+const fromFormOperations = (ops: FormOperation[]): calculation.Operation[] =>
+  ops.flatMap((op): calculation.Operation[] => {
+    if (op.type === "none") return [];
+    if (op.type === "derivative") return [{ type: "derivative" }];
+    const { type, duration, resetChannel } = op;
+    if (resetChannel === 0) return [{ type, duration }];
+    return [{ type, duration, reset: resetChannel }];
+  });
+
+const toCalculatedFormValues = (
+  ch: channel.Channel,
+  calc: calculation.Calculation,
+): CalculatedFormValues => ({
+  key: ch.key,
+  calculation: calc.key,
+  name: ch.name,
+  group: ch.group,
+  expression: calc.expression,
+  operations: toFormOperations(calc.operations),
+});
+
+/**
+ * @throws {AccessDeniedError} if the Core sent no key, as it does to a subject that
+ * cannot retrieve the calculation.
+ */
+const calculationOf = (ch: channel.Channel): calculation.Key => {
+  const { calculation: key } = ch.payload;
+  if (key == null)
+    throw new AccessDeniedError(
+      "cannot retrieve the calculation that writes the channel",
+    );
+  return key;
+};
+
+const retrieveCalculatedFormValues = async ({
+  query: { key },
+  client,
+}: Flux.RetrieveParams<FormQuery>) => {
+  const ch = await client.channels.retrieve(key);
+  const calc = await client.calculations.retrieve({ key: calculationOf(ch) });
+  return toCalculatedFormValues(ch, calc);
+};
+
+/** @returns the form's values from the cached channel and calculation, if both are. */
+const cachedCalculatedFormValues = (
+  client: Client,
+  key: channel.Key,
+): CalculatedFormValues | undefined => {
+  const ch = client.channels.watch({ key }).getCached();
+  if (!query.isLive(ch)) return undefined;
+  const calcKey = ch.payload.calculation;
+  if (calcKey == null) return undefined;
+  const calc = client.calculations.watch({ key: calcKey }).getCached();
+  return query.isLive(calc) ? toCalculatedFormValues(ch, calc) : undefined;
+};
+
+/**
+ * @returns the actions that save the expression and the operations of values to the
+ * calculation. The set of the expression carries the stored expression that its edit
+ * started from, so the Core refuses it when the stored expression changed since.
+ */
+const calculationEdits = (
+  stored: CalculatedFormValues | undefined,
+  base: CalculatedFormValues | undefined,
+  values: CalculatedFormValues,
+): calculation.Action[] => {
+  const edits: calculation.Action[] = [];
+  if (stored?.expression !== values.expression)
+    edits.push(
+      calculation.setExpression({
+        expression: values.expression,
+        base: base?.expression,
+      }),
+    );
+  const operations = fromFormOperations(values.operations);
+  if (!deep.equal(fromFormOperations(stored?.operations ?? []), operations))
+    edits.push(calculation.set({ path: ["operations"], value: operations }));
+  return edits;
+};
+
+const updateCalculatedForm = async ({
+  client,
+  set,
+  value,
+  stored,
+  base,
+  discard,
+}: Flux.FormUpdateParams<typeof calculatedFormSchema>) => {
+  const values = value();
+  if (isNew(values)) {
+    const calc = await client.calculations.create({
+      name: values.name,
+      group: values.group,
+      expression: values.expression,
+      operations: fromFormOperations(values.operations),
+    });
+    set(calculatedFormPath.calculation, calc.key);
+    set(calculatedFormPath.key, calc.output);
+    return;
+  }
+  const edits = calculationEdits(stored, base, values);
+  const rename =
+    stored?.name === values.name ? null : channel.rename({ name: values.name });
+  if (edits.length > 0) {
+    if (values.calculation == null)
+      throw new AccessDeniedError(
+        "cannot retrieve the calculation that writes the channel",
+      );
+    try {
+      // Before the rename, so a refused calculation edit saves nothing.
+      await client.calculations.dispatch(values.calculation, edits);
+    } catch (e) {
+      if (e instanceof ExpressionChangedError)
+        discard(calculatedFormPath.expression, e.expression);
+      throw errors.fromUnknown(e);
+    }
+  }
+  if (rename != null) await client.channels.dispatch(values.key, rename);
+};
 
 export const useCalculatedForm = Flux.createForm<
   FormQuery,
@@ -292,12 +387,39 @@ export const useCalculatedForm = Flux.createForm<
 >({
   name: "calculated channel",
   schema: calculatedFormSchema,
-  initialValues: ZERO_FORM_VALUES,
+  initialValues: ZERO_CALCULATED_FORM_VALUES,
   isNew,
-  retrieve: retrieveInitialFormValues,
-  getCached: getCachedFormValues,
-  update: updateForm,
-  mountListeners: formMountListeners,
+  retrieve: retrieveCalculatedFormValues,
+  getCached: ({ client, query: { key } }) => cachedCalculatedFormValues(client, key),
+  update: updateCalculatedForm,
+  mountListeners: ({ client, query: { key }, reset }) => {
+    const resetFromCache = () => {
+      const values = cachedCalculatedFormValues(client, key);
+      if (values != null) reset(values);
+    };
+    // The channel names its calculation, so the calculation watch follows the channel.
+    let watched: calculation.Key | undefined;
+    let stopCalculation: (() => void) | undefined;
+    const onChannel = () => {
+      const ch = client.channels.watch({ key }).getCached();
+      const calcKey = query.isLive(ch) ? ch.payload.calculation : undefined;
+      if (calcKey !== watched) {
+        stopCalculation?.();
+        watched = calcKey;
+        stopCalculation =
+          calcKey == null
+            ? undefined
+            : client.calculations.watch({ key: calcKey }).onChange(resetFromCache);
+      }
+      resetFromCache();
+    };
+    onChannel();
+    const stopChannel = client.channels.watch({ key }).onChange(onChannel);
+    return () => {
+      stopChannel();
+      stopCalculation?.();
+    };
+  },
 });
 
 export type ListQuery = channel.RetrieveMultipleParams;
