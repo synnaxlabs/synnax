@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package testutil
+package testutil_test
 
 import (
 	"bytes"
@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 // blockUntil waits for release to close. A dump names it as the stuck function.
@@ -25,29 +26,28 @@ func blockUntil(release <-chan struct{}) error {
 	return nil
 }
 
-var _ = Describe("awaitStop", func() {
+var _ = Describe("AwaitStop", func() {
 	It("Should write the stack of every goroutine when the run does not return in "+
 		"time", func() {
 		release := make(chan struct{})
 		DeferCleanup(func() { close(release) })
 		var w bytes.Buffer
-		returned, err := awaitStop(
+		returned := MustSucceed(AwaitStop(
 			func() error { return blockUntil(release) },
 			10*time.Millisecond,
 			&w,
-		)
-		Expect(err).ToNot(HaveOccurred())
+		))
 		Expect(returned).To(BeFalse())
 		dump := w.String()
 		Expect(dump).To(HavePrefix("the run did not return within 10ms of its stop"))
-		Expect(dump).To(ContainSubstring("testutil.blockUntil"))
+		Expect(dump).To(ContainSubstring("testutil_test.blockUntil"))
 		Expect(strings.Count(dump, "\ngoroutine ")).To(BeNumerically(">", 1))
 	})
 
 	It("Should return the error of a run that returns in time, and write nothing",
 		func() {
 			var w bytes.Buffer
-			returned, err := awaitStop(
+			returned, err := AwaitStop(
 				func() error { return errors.New("run failed") },
 				time.Minute,
 				&w,
