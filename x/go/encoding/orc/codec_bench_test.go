@@ -259,9 +259,10 @@ func BenchmarkReaderStream(b *testing.B) {
 }
 
 func BenchmarkNewReader(b *testing.B) {
+	readers := make([]*orc.Reader, 1)
 	b.ReportAllocs()
 	for b.Loop() {
-		orc.NewReader(nil)
+		readers[0] = orc.NewReader(nil)
 	}
 }
 
@@ -288,8 +289,9 @@ func BenchmarkReaderLimits(b *testing.B) {
 
 func BenchmarkNewReaderConfig(b *testing.B) {
 	cfg := orc.Config{MaxStringLen: 1 << 20, MaxCollectionLen: 1 << 16}
+	readers := make([]*orc.Reader, 1)
 	b.ReportAllocs()
 	for b.Loop() {
-		orc.NewReader(nil, cfg)
+		readers[0] = orc.NewReader(nil, cfg)
 	}
 }
