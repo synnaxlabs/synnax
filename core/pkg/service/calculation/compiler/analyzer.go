@@ -159,9 +159,9 @@ func calculationSymbols() []*symbol.Symbol {
 	})
 }
 
-// AnalysisResult holds the output of a calculation analysis. When the analysis refuses
-// the expression, Deps holds the channels that resolved and Unresolved the names that
-// did not, and the other fields are zero. On any other error, the result is zero.
+// AnalysisResult holds the output of a calculation analysis. When the analysis fails
+// with *diagnostics.Diagnostics, Deps holds the channels that resolved, Unresolved the
+// names that did not, and the other fields are zero. Other errors give a zero result.
 type AnalysisResult struct {
 	// ChanDataType is the inferred type of the expression when combined with
 	// operations. For example, a derivative operation will convert the channels return
