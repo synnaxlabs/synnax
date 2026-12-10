@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -175,8 +176,7 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 			of := alignments(ctx)
 			if between {
 				// The third writer's session takes the kept stretch, so the last
-				// session
-				// goes on with none.
+				// session goes on with none.
 				Expect(of).To(HaveLen(9))
 				Expect(of[second(13)].DomainIndex()).
 					ToNot(Equal(of[second(12)].DomainIndex()))
@@ -220,8 +220,9 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 	})
 
 	It("Should go on with the stretch when a file size cap sealed the segment of a "+
-		"data channel and not the segment of the clock, and store nothing of another "+
-		"writer in its gap", func(ctx SpecContext) {
+		"data channel and not the segment of the clock, and store nothing of a writer "+
+		"of the data channel alone that starts in its gap, where the clock has no "+
+		"stamp", func(ctx SpecContext) {
 		// Two stamps fill 16 bytes of the clock's segment, and two samples of wide fill
 		// 32 bytes of its segment.
 		capped := cesium.WithFileSizeCap(32)
@@ -234,25 +235,15 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 		Expect(of[second(13)]).To(Equal(of[second(10)].AddSamples(2)))
 		Expect(of[second(14)]).To(Equal(of[second(10)].AddSamples(3)))
 		gap := []cesium.ChannelKey{wide}
-		w, err := db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: gap,
-			Clock:    idx,
-			Start:    second(12),
-			Bounded:  true,
-		})
-		if err == nil {
-			_, _, err = w.Write(ctx, frame(gap, second(12)), nil)
-			if err == nil {
-				_, _, err = w.Commit(ctx, nil)
-			}
-			GinkgoWriter.Printf(
-				"data writer in the gap: %v, close: %v\n",
-				err,
-				w.Close(),
-			)
-		} else {
-			GinkgoWriter.Printf("data writer in the gap refused at open: %v\n", err)
-		}
+		w := writerAt(ctx, gap, second(12), true)
+		MustSucceed2(w.Write(ctx, frame(gap, second(12)), nil))
+		noStamp := SatisfyAll(
+			MatchError(index.ErrDiscontinuous),
+			MatchError(ContainSubstring("does not exist in the index")),
+		)
+		Expect(w.Commit(ctx, nil)).Error().To(noStamp)
+		Expect(w.Commit(ctx, nil)).Error().To(noStamp)
+		Expect(w.Close()).To(noStamp)
 		Expect(alignments(ctx)).To(Equal(of))
 		reopen(ctx, capped)
 		Expect(alignments(ctx)).To(Equal(of))
