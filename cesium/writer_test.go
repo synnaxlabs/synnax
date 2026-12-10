@@ -5351,7 +5351,7 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 	DescribeTable("Should store the samples of a writer of the data alone through the "+
 		"commit of a writer that takes the channel from it, and drop the samples of the "+
 		"taker with one report",
-		func(ctx SpecContext, clockOpen, takerWritesFirst bool) {
+		func(ctx SpecContext, clockOpen, takerWritesFirst bool, report string) {
 			clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{index},
 				Clock:    index,
@@ -5388,13 +5388,33 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{1, 2, 3}))
 			Expect(values(ctx, telem.NewRangeSeconds(12, 13), data)).
 				To(Equal([]int64{3}))
-			Expect(reports).To(Receive(matchDiscontinuous("dropped the samples")))
+			Expect(reports).To(Receive(matchDiscontinuous(report)))
 			Expect(reports).ToNot(Receive())
 		},
-		Entry("with the clock open, when the taker writes first", true, true),
-		Entry("with the clock open, after the skipped commit", true, false),
-		Entry("with the clock closed, when the taker writes first", false, true),
-		Entry("with the clock closed, after the skipped commit", false, false),
+		Entry(
+			"with the clock open, when the taker writes first",
+			true,
+			true,
+			"before it closed",
+		),
+		Entry(
+			"with the clock open, after the skipped commit",
+			true,
+			false,
+			"before it closed",
+		),
+		Entry(
+			"with the clock closed, when the taker writes first",
+			false,
+			true,
+			"dropped the samples",
+		),
+		Entry(
+			"with the clock closed, after the skipped commit",
+			false,
+			false,
+			"dropped the samples",
+		),
 	)
 
 	It(
