@@ -296,7 +296,7 @@ var _ = Describe("Timed read", func() {
 		Expect(iter.Close()).To(MatchError(msg))
 	})
 
-	It("Should read the stamps of a timed read whose clock domain a commit extends "+
+	It("Should give the stamps of a timed read whose clock domain a commit extends "+
 		"during the read", func(ctx SpecContext) {
 		fs := newReadGateFS(xfs.NewMem())
 		db := mustOpenDBOnFS(ctx, fs)
@@ -313,7 +313,7 @@ var _ = Describe("Timed read", func() {
 				telem.NewSeries(make([]float64, len(seconds))),
 			})
 		}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		w := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    timedIdx,
 			Start:    10 * telem.SecondTS,
@@ -344,7 +344,40 @@ var _ = Describe("Timed read", func() {
 		Expect(fr.Get(timedIdx).Series[0]).
 			To(MatchSeriesDataV(10*telem.SecondTS, 11*telem.SecondTS))
 		Expect(iter.Close()).To(Succeed())
-		Expect(w.Close()).To(Succeed())
+	})
+
+	It("Should fail a timed read whose clock domain a delete cuts at the start "+
+		"during the read", func(ctx SpecContext) {
+		fs := newReadGateFS(xfs.NewMem())
+		db := mustOpenDBOnFS(ctx, fs)
+		createTimed(ctx, db, 10, 10)
+		// The cut leaves enough stamps for a chunk of 4 samples, so the size check
+		// alone does not fail the read.
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:        telem.TimeRangeMax,
+			Channels:      []cesium.ChannelKey{timedData},
+			Timed:         []cesium.ChannelKey{timedData},
+			AutoChunkSize: 4,
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		fs.arm(strconv.Itoa(int(timedData)) + "/")
+		next := make(chan bool, 1)
+		go func() { next <- iter.Next(cesium.AutoSpan) }()
+		Eventually(fs.g.entered).Should(BeClosed())
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{timedIdx, timedData, timedOther},
+			(10 * telem.SecondTS).Range(11*telem.SecondTS),
+		)).To(Succeed())
+		close(fs.g.release)
+		Eventually(next).Should(Receive(BeFalse()))
+		msg := fmt.Sprintf(
+			"channel <%d>: channel <%d>: has no stamps for the samples in ",
+			timedData,
+			timedIdx,
+		)
+		Expect(iter.Error()).To(MatchError(ContainSubstring(msg)))
+		Expect(iter.Close()).To(MatchError(ContainSubstring(msg)))
 	})
 })
 

@@ -888,7 +888,7 @@ func (i *Iterator) readSegment(
 // readTime reads the stamps of seg from the clock of the current range by their offset
 // in its domain, reduced as readSegment reduces the samples of seg. A commit can extend
 // the domain after seg loads. It fails with an error of the clock when the domain of
-// seg is gone from the clock.
+// seg is gone from the clock or a delete cut it.
 func (i *Iterator) readTime(
 	ctx context.Context,
 	seg index.Segment,
