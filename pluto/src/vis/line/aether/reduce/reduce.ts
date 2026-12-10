@@ -328,7 +328,10 @@ class Pair {
     this.available = available;
     this.drawn = [this.complete, this.tail]
       .filter((r) => r != null)
-      .map(({ x, y }) => ({ x, y, xOffset: 0, yOffset: 0, count: x.length }));
+      .map((r) => {
+        const { x, y } = r;
+        return { x, y, xOffset: 0, yOffset: 0, count: x.length, tail: r === this.tail };
+      });
     return this.drawn;
   }
 

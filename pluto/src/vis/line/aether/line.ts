@@ -657,7 +657,8 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     const ops = reducer.reduce(cut, i.aggregation, size);
     i.drawn = ops;
     if (ops.length === 0) return;
-    ops.forEach(({ x, y }) => {
+    const buffered = ops.filter((op) => op.tail !== true);
+    buffered.forEach(({ x, y }) => {
       x.updateGLBuffer(ctx.renderCtx.buffers);
       y.updateGLBuffer(ctx.renderCtx.buffers);
     });
@@ -675,14 +676,13 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     try {
       const regionTransform = ctx.renderCtx.scaleRegion(props.region).transform;
       // Each op draws with the program of its y GL data type, one pass per type.
-      const first = ops[0].y.glDataType;
-      this.drawPass(ctx, ops, first, dataToDecimalScale, regionTransform);
-      for (let i = 1; i < ops.length; i++) {
-        const dt = ops[i].y.glDataType;
-        if (dt.equals(first)) continue;
+      for (let i = 0; i < buffered.length; i++) {
+        const dt = buffered[i].y.glDataType;
         let drawn = false;
-        for (let j = 1; j < i && !drawn; j++) drawn = ops[j].y.glDataType.equals(dt);
-        if (!drawn) this.drawPass(ctx, ops, dt, dataToDecimalScale, regionTransform);
+        for (let j = 0; j < i && !drawn; j++)
+          drawn = buffered[j].y.glDataType.equals(dt);
+        if (!drawn)
+          this.drawPass(ctx, buffered, dt, dataToDecimalScale, regionTransform);
       }
       const bridges = bridgeVertices(ops, dataToDecimalScale);
       if (bridges.length > 0) {
