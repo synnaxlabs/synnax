@@ -14,7 +14,6 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Calculation } from "@/calculation";
-import { Channel } from "@/channel";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const FAILED = "Failed to compile calculation";
@@ -96,24 +95,6 @@ describe("Calculation", () => {
         expect(result.current.data?.variant).toEqual("error");
         expect(result.current.data?.message).toEqual(FAILED);
       });
-    });
-  });
-
-  describe("Channel.useResultCalculation", () => {
-    it("should read the key of the calculation that writes a channel", async () => {
-      const { calc, source } = await createReading();
-      const { result } = renderHook(
-        () => ({
-          output: Channel.useResultCalculation({ key: calc.output }),
-          source: Channel.useResultCalculation({ key: source.key }),
-        }),
-        { wrapper: await createAsyncSynnaxWrapper({ client }) },
-      );
-      await waitFor(() => {
-        expect(result.current.output.data).toEqual(calc.key);
-        expect(result.current.source.variant).toEqual("success");
-      });
-      expect(result.current.source.data).toBeUndefined();
     });
   });
 });

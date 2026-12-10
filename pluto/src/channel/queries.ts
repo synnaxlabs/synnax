@@ -282,11 +282,11 @@ const toCalculatedFormValues = (
 });
 
 /**
- * @throws {AccessDeniedError} if the Core sent no key, as it does to a subject that
- * cannot retrieve the calculation.
+ * @returns the key of the calculation that writes a channel.
+ * @throws {AccessDeniedError} if key is absent, as the Core leaves it out for a
+ * subject that cannot retrieve the calculation.
  */
-const calculationOf = (ch: channel.Channel): calculation.Key => {
-  const { calculation: key } = ch.payload;
+const calculationOf = (key: calculation.Key | undefined): calculation.Key => {
   if (key == null)
     throw new AccessDeniedError(
       "cannot retrieve the calculation that writes the channel",
@@ -299,7 +299,9 @@ const retrieveCalculatedFormValues = async ({
   client,
 }: Flux.RetrieveParams<FormQuery>) => {
   const ch = await client.channels.retrieve(key);
-  const calc = await client.calculations.retrieve({ key: calculationOf(ch) });
+  const calc = await client.calculations.retrieve({
+    key: calculationOf(ch.payload.calculation),
+  });
   return toCalculatedFormValues(ch, calc);
 };
 
@@ -364,13 +366,10 @@ const updateCalculatedForm = async ({
   const rename =
     stored?.name === values.name ? null : channel.rename({ name: values.name });
   if (edits.length > 0) {
-    if (values.calculation == null)
-      throw new AccessDeniedError(
-        "cannot retrieve the calculation that writes the channel",
-      );
+    const key = calculationOf(values.calculation);
     try {
       // Before the rename, so a refused calculation edit saves nothing.
-      await client.calculations.dispatch(values.calculation, edits);
+      await client.calculations.dispatch(key, edits);
     } catch (e) {
       if (e instanceof ExpressionChangedError)
         discard(calculatedFormPath.expression, e.expression);

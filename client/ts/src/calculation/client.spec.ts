@@ -18,6 +18,7 @@ import {
   createChannelGroup,
   createTestClient,
   expectLive,
+  holdResponses,
   newVirtualChannel,
   waitForStreamLive,
 } from "@/testutil";
@@ -102,15 +103,26 @@ describe("calculation", () => {
       expect(outputs.map((ch) => ch.name)).toEqual(names);
     });
 
-    it("should refuse an input that names both an output and a name", async () => {
+    it("should cache an input that names both an output and a name until the Core refuses it", async () => {
       const output = await newVirtualChannel(client);
-      await expect(
-        client.calculations.create({
-          output: output.key,
-          name: id.create(),
-          expression: "return 2",
-        }),
-      ).rejects.toThrow(PathError);
+      const local = createTestClient();
+      const { responded, release } = holdResponses(local, "/calculation/create");
+      const key = uuid.create();
+      const cachedExpression = () => {
+        const cached = local.calculations.watch({ key }).getCached();
+        return query.isLive(cached) ? cached.expression : undefined;
+      };
+      const created = local.calculations.create({
+        key,
+        output: output.key,
+        name: id.create(),
+        expression: "return 2",
+      });
+      await expect.poll(cachedExpression).toEqual("return 2");
+      await responded;
+      release();
+      await expect(created).rejects.toThrow(PathError);
+      expect(cachedExpression()).toBeUndefined();
     });
 
     it("should refuse an input that names neither an output nor a name", async () => {
