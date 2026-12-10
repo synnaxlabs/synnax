@@ -70,7 +70,7 @@ const Calculated = ({
   } = Channel.useCalculatedForm({
     query: primitive.isZero(channelKey) ? null : { key: channelKey },
     afterSave: ({ reset }) => {
-      // The save of an edit closes the editor once its rename applies.
+      // handleSave closes the editor of an edit, which can wait for a rename to apply.
       if (isEdit) return;
       capture("channel_created", { calculated: true });
       if (!createMore) {

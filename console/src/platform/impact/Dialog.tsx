@@ -59,9 +59,10 @@ export interface DialogParams {
   /** to is the path of the group that a move goes to. Absent moves out of any group. */
   to?: string;
   /**
-   * beforeApply runs once the user confirms, before the change applies, such as the
-   * save of a form's other edits. When it resolves false, the change does not apply and
-   * the dialog closes as on Cancel.
+   * beforeApply runs right before the change applies, such as the save of a form's
+   * other edits: once the user confirms, or at once for a first plan that touches
+   * nothing. When it resolves false, the change does not apply and the dialog closes as
+   * on Cancel.
    */
   beforeApply?: () => Promise<boolean>;
 }
@@ -176,13 +177,13 @@ const MOVED_CHANNELS: PathSubject = {
   path: "a new path",
 };
 
-/** Returns the groups of a rename or move whose moved channel is subject. */
 /** Returns the groups of the text that a change of paths edits, or cannot edit. */
 const textGroups = (edited: string): GroupSpec[] => [
   { effect: "keep", title: "Text that cannot be edited" },
   { effect: "update_text", title: `Text edited to ${edited}` },
 ];
 
+/** Returns the groups of a rename or move whose moved channel is subject. */
 const pathGroups = (
   subject: PathSubject,
   edited: string,
@@ -1379,10 +1380,10 @@ const Dialog = ({
     setFooter(null);
     let applied: impact.Plan | null = null;
     let failure: unknown = null;
-    let ready = true;
+    let prepared = true;
     try {
-      if (beforeApply != null) ready = await beforeApply();
-      if (ready)
+      if (beforeApply != null) prepared = await beforeApply();
+      if (prepared)
         applied = await client.impact.apply(change, {
           token: v.plan.token,
           picks: picksOf(picks),
@@ -1391,7 +1392,7 @@ const Dialog = ({
       failure = e;
     }
     setApplying(false);
-    if (!ready) {
+    if (!prepared) {
       close();
       return;
     }
@@ -1631,6 +1632,6 @@ const Dialog = ({
  * Opens a dialog that plans a change, shows every record that it touches, takes the
  * user's picks, and applies it. A change other than a channel delete applies with no
  * dialog when its first plan touches nothing. Resolves true once the change applies,
- * or null when the user cancels it.
+ * or null when the user cancels it or beforeApply resolves false.
  */
 export const useDialog = Modals.createPrompt<boolean, DialogParams>(Dialog);

@@ -227,7 +227,7 @@ describe("queries", () => {
       });
     });
 
-    it("should retrieve and edit existing channel", async () => {
+    it("should retrieve an existing channel and leave its name on save", async () => {
       const name = id.create();
       const existingChannel = await client.channels.create({
         name,
@@ -245,16 +245,16 @@ describe("queries", () => {
       expect(result.current.form.value().dataType).toEqual(DataType.FLOAT64.toString());
       expect(result.current.form.value().virtual).toBe(true);
 
-      const updatedName = id.create();
-
       act(() => {
-        result.current.form.set(path.name, updatedName);
-        result.current.save({ signal: controller.signal });
+        result.current.form.set(path.name, id.create());
       });
-
-      await waitFor(() => {
-        expect(result.current.form.value().name).toEqual(updatedName);
+      await act(async () => {
+        await result.current.saveAsync({ signal: controller.signal });
       });
+      expect(result.current.variant).toEqual("success");
+      // The caller renames the channel apart, through a plan of what it changes.
+      const stored = await client.channels.retrieve(existingChannel.key);
+      expect(stored.name).toEqual(name);
     });
 
     it("should update form when channel is updated externally", async () => {
