@@ -13,6 +13,7 @@
 package apikey
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"uuid"
@@ -181,8 +182,9 @@ func (s *Service) renewedExpiry(k APIKey, now telem.TimeStamp) telem.TimeStamp {
 }
 
 // Authenticate implements [auth.Authenticator]. It accepts the key's current secret,
-// and its previous secret until the current secret logs in. A malformed key, an unknown
-// key, a wrong secret, and an expired key all return [auth.ErrInvalidCredentials].
+// and its previous secret until the current secret logs in or the pending session
+// handles a request. A malformed key, an unknown key, a wrong secret, and an expired
+// key all return [auth.ErrInvalidCredentials].
 func (s *Service) Authenticate(
 	ctx context.Context,
 	proof auth.Proof,
@@ -209,8 +211,8 @@ func (s *Service) Authenticate(
 		return auth.Identity{}, err
 	}
 	if !previous && len(k.PreviousHash) > 0 {
-		if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return s.NewWriter(tx).dropPrevious(ctx, creds.Key)
+		if err := s.confirm(ctx, k.Key, func(stored APIKey) bool {
+			return bytes.Equal(stored.Hash, k.Hash)
 		}); err != nil {
 			return auth.Identity{}, err
 		}
@@ -220,6 +222,45 @@ func (s *Service) Authenticate(
 		Credential: k.Key,
 		Version:    k.Created,
 	}, nil
+}
+
+// Confirm implements [auth.Confirmer].
+func (s *Service) Confirm(ctx context.Context, credential, session uuid.UUID) error {
+	var k APIKey
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.NewRetrieve().Where(MatchKeys(credential)).Entry(&k).Exec(ctx, snap)
+	}); err != nil {
+		return err
+	}
+	if len(k.PreviousHash) == 0 || k.PendingSession != session {
+		return nil
+	}
+	return s.confirm(ctx, k.Key, func(stored APIKey) bool {
+		return stored.PendingSession == session
+	})
+}
+
+// confirm ends the previous secret of the key when received returns true for the key
+// as stored. received tells that the holder of the current secret has it.
+func (s *Service) confirm(
+	ctx context.Context,
+	key Key,
+	received func(APIKey) bool,
+) error {
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		var k APIKey
+		if err := s.NewRetrieve().
+			Where(MatchKeys(key)).
+			Entry(&k).
+			Exec(ctx, tx); err != nil {
+			return err
+		}
+		if len(k.PreviousHash) == 0 || !received(k) {
+			return nil
+		}
+		k.PreviousHash, k.PendingSession = nil, uuid.Nil()
+		return s.NewWriter(tx).write(ctx, &k)
+	})
 }
 
 // verify returns the key that token proves, and true when token holds the key's

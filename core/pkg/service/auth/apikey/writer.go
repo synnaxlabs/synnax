@@ -76,12 +76,13 @@ func (w Writer) write(ctx context.Context, k *APIKey) error {
 
 // Rotate gives the API key a new secret and expiry, sets Created to now, and returns
 // the key with its new token. token must hold the key's current or previous secret, and
-// that secret becomes the previous secret. It logs in until the new secret does, so a
-// caller that loses the new token can rotate again. The key keeps its key, subject, and
-// name, so a delete of the key still ends it. The key lasts as long as before, at most
-// the maximum lifetime, so a key that never expires lasts the maximum lifetime or still
-// never expires. Rotate returns [auth.ErrInvalidCredentials] when token does not hold a
-// secret of the key or the key has expired.
+// that secret becomes the previous secret. It logs in until the new secret logs in or
+// the pending session handles a request, so a caller that loses the new token can
+// rotate again. The key keeps its key, subject, and name, so a delete of the key still
+// ends it. The key lasts as long as before, at most the maximum lifetime, so a key that
+// never expires lasts the maximum lifetime or still never expires. Rotate returns
+// [auth.ErrInvalidCredentials] when token does not hold a secret of the key or the key
+// has expired.
 func (w Writer) Rotate(
 	ctx context.Context,
 	key Key,
@@ -113,14 +114,22 @@ func (w Writer) Rotate(
 	return k, newToken, nil
 }
 
-// dropPrevious clears the previous secret of the key when token holds its current
-// secret.
-func (w Writer) dropPrevious(ctx context.Context, token string) error {
-	k, previous, err := w.svc.verify(ctx, w.tx, token)
-	if err != nil || previous || len(k.PreviousHash) == 0 {
+// SetPendingSession keeps the previous secret of the key until session handles a
+// request or the current secret logs in. It returns an error wrapping
+// query.ErrNotFound when the key does not exist.
+func (w Writer) SetPendingSession(
+	ctx context.Context,
+	key Key,
+	session uuid.UUID,
+) error {
+	var k APIKey
+	if err := w.svc.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&k).
+		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	k.PreviousHash = nil
+	k.PendingSession = session
 	return w.write(ctx, &k)
 }
 

@@ -416,31 +416,53 @@ var _ = Describe("API keys", func() {
 			ctx context.Context,
 			sessionToken string,
 			keyToken string,
-		) (apiapikey.CreateResponse, error) {
+		) (apiapikey.RotateResponse, error) {
 			return rotateKey(
 				authed(ctx, sessionToken),
 				apiapikey.RotateRequest{Token: keyToken},
 			)
 		}
-		It("Should replace the secret and keep the sessions of the key", func(
+		It(
+			"Should replace the caller's session and keep the key's other sessions",
+			func(
+				ctx SpecContext,
+			) {
+				old := MustSucceed(create(ctx, rootToken, rackID))
+				rackToken := logIn(ctx, keyProof(old.Token))
+				other := logIn(ctx, keyProof(old.Token))
+				res := MustSucceed(rotate(ctx, rackToken, old.Token))
+				Expect(res.Key.Key).To(Equal(old.Key.Key))
+				Expect(res.Key.Subject).To(Equal(rackID))
+				Expect(res.Key.Name).To(Equal(old.Key.Name))
+				Expect(authSvc.Authenticate(ctx, rackToken)).Error().
+					To(MatchError(auth.ErrInvalidToken))
+				session := MustSucceed(authSvc.Authenticate(ctx, res.SessionToken))
+				Expect(session.Key).To(Equal(res.Session.Key))
+				Expect(session.Subject).To(Equal(rackID))
+				Expect(session.Credential).To(Equal(res.Key.Key))
+				Expect(MustSucceed(authSvc.Authenticate(ctx, other)).Credential).
+					To(Equal(res.Key.Key))
+				MustSucceed(authSvc.Authenticate(ctx, logIn(ctx, keyProof(res.Token))))
+			},
+		)
+		It("Should accept the old token until the new session handles a request", func(
 			ctx SpecContext,
 		) {
-			old := MustSucceed(create(ctx, rootToken, rackID))
-			rackToken := logIn(ctx, keyProof(old.Token))
-			other := logIn(ctx, keyProof(old.Token))
-			res := MustSucceed(rotate(ctx, rackToken, old.Token))
-			Expect(res.Key.Key).To(Equal(old.Key.Key))
-			Expect(res.Key.Subject).To(Equal(rackID))
-			Expect(res.Key.Name).To(Equal(old.Key.Name))
-			for _, token := range []string{rackToken, other} {
-				session := MustSucceed(authSvc.Authenticate(ctx, token))
-				Expect(session.Credential).To(Equal(res.Key.Key))
-			}
-			session := MustSucceed(authSvc.Authenticate(
-				ctx,
-				logIn(ctx, keyProof(res.Token)),
-			))
-			Expect(session.Subject).To(Equal(rackID))
+			old := MustSucceed(create(ctx, bobToken, resource.ID{}))
+			res := MustSucceed(rotate(ctx, logIn(ctx, keyProof(old.Token)), old.Token))
+			MustSucceed(authSvc.Authenticate(ctx, logIn(ctx, keyProof(old.Token))))
+			MustSucceed(authSvc.Authenticate(ctx, res.SessionToken))
+			Expect(authSvc.LogIn(ctx, keyProof(old.Token))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			MustSucceed(authSvc.Authenticate(ctx, res.SessionToken))
+		})
+		It("Should accept the old token until the new token logs in", func(
+			ctx SpecContext,
+		) {
+			old := MustSucceed(create(ctx, bobToken, resource.ID{}))
+			res := MustSucceed(rotate(ctx, logIn(ctx, keyProof(old.Token)), old.Token))
+			logIn(ctx, keyProof(old.Token))
+			logIn(ctx, keyProof(res.Token))
 			Expect(authSvc.LogIn(ctx, keyProof(old.Token))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
@@ -501,21 +523,19 @@ var _ = Describe("API keys", func() {
 		})
 		It("Should refuse a token that the key no longer has", func(ctx SpecContext) {
 			old := MustSucceed(create(ctx, bobToken, resource.ID{}))
-			keyToken := logIn(ctx, keyProof(old.Token))
-			res := MustSucceed(rotate(ctx, keyToken, old.Token))
-			MustSucceed(rotate(ctx, keyToken, res.Token))
-			Expect(rotate(ctx, keyToken, old.Token)).Error().
+			res := MustSucceed(rotate(ctx, logIn(ctx, keyProof(old.Token)), old.Token))
+			next := MustSucceed(rotate(ctx, res.SessionToken, res.Token))
+			Expect(rotate(ctx, next.SessionToken, old.Token)).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should end a rotated key when the key is deleted", func(ctx SpecContext) {
 			old := MustSucceed(create(ctx, bobToken, resource.ID{}))
-			keyToken := logIn(ctx, keyProof(old.Token))
-			res := MustSucceed(rotate(ctx, keyToken, old.Token))
+			res := MustSucceed(rotate(ctx, logIn(ctx, keyProof(old.Token)), old.Token))
 			MustSucceed(deleteKeys(
 				authed(ctx, bobToken),
 				apiapikey.DeleteRequest{Keys: []apikey.Key{old.Key.Key}},
 			))
-			Expect(authSvc.Authenticate(ctx, keyToken)).Error().
+			Expect(authSvc.Authenticate(ctx, res.SessionToken)).Error().
 				To(MatchError(auth.ErrInvalidToken))
 			Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))

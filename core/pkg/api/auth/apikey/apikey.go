@@ -130,37 +130,67 @@ type RotateRequest struct {
 	Token string `json:"token"`
 }
 
-// Rotate gives the API key that the caller's session logged in with a new secret, and
-// returns the key with its new token. The key's sessions stay open. The token that the
-// caller rotated with logs in until the new token does, so a caller that loses the
-// response can rotate again with it. The key then lasts as long as it did before, at
-// most the maximum key lifetime. Rotate returns a validation error when the API key
-// method is off or the token is empty, and [auth.ErrInvalidCredentials] when the key
-// has expired or the token is not the current or previous token of the session's key.
+// RotateResponse is the rotated API key and the session that replaces the caller's.
+type RotateResponse struct {
+	// Token is the API key to log in with. It is the only copy of its new secret.
+	Token string `json:"token"`
+	// Key is the rotated key.
+	Key APIKey `json:"key"`
+	// SessionToken is the token of the new session.
+	SessionToken string `json:"session_token"`
+	// Session is the session that replaces the caller's.
+	Session auth.Session `json:"session"`
+}
+
+// Rotate gives the API key that the caller's session logged in with a new secret. It
+// ends the caller's session and returns the key, its new token, and a new session on
+// the new secret. The key's other sessions stay open. The token that the caller rotated
+// with logs in until the new token logs in or the new session handles a request, so a
+// caller that loses the response can log in and rotate again with it. The key then
+// lasts as long as it did before, at most the maximum key lifetime. Rotate returns a
+// validation error when the API key method is off or the token is empty, and
+// [auth.ErrInvalidCredentials] when the key has expired or the token is not the
+// current or previous token of the session's key.
 func (s *Service) Rotate(
 	ctx context.Context,
 	tx gorp.Tx,
 	req RotateRequest,
-) (CreateResponse, error) {
+) (RotateResponse, error) {
 	if err := s.auth.Accepts(auth.MethodAPIKey); err != nil {
-		return CreateResponse{}, err
+		return RotateResponse{}, err
 	}
 	if req.Token == "" {
-		return CreateResponse{}, errors.Wrap(
+		return RotateResponse{}, errors.Wrap(
 			validate.ErrValidation,
 			"the session did not log in with an API key",
 		)
 	}
-	k, token, err := s.apiKey.NewWriter(tx).
-		Rotate(ctx, apiauth.GetSession(ctx).Credential, req.Token)
+	caller := apiauth.GetSession(ctx)
+	w := s.apiKey.NewWriter(tx)
+	k, token, err := w.Rotate(ctx, caller.Credential, req.Token)
 	if err != nil {
-		return CreateResponse{}, err
+		return RotateResponse{}, err
 	}
-	if err = s.auth.NewWriter(tx).
-		SetCredentialVersion(ctx, k.Key, k.Created); err != nil {
-		return CreateResponse{}, err
+	sessions := s.auth.NewWriter(tx)
+	if err = sessions.Delete(ctx, caller.Key); err != nil {
+		return RotateResponse{}, err
 	}
-	return CreateResponse{Token: token, Key: apiKey(k)}, nil
+	if err = sessions.SetCredentialVersion(ctx, k.Key, k.Created); err != nil {
+		return RotateResponse{}, err
+	}
+	session, sessionToken, err := sessions.Open(ctx, k.Subject, k.Key)
+	if err != nil {
+		return RotateResponse{}, err
+	}
+	if err = w.SetPendingSession(ctx, k.Key, session.Key); err != nil {
+		return RotateResponse{}, err
+	}
+	return RotateResponse{
+		Token:        token,
+		Key:          apiKey(k),
+		SessionToken: sessionToken,
+		Session:      session,
+	}, nil
 }
 
 // RetrieveRequest selects API keys to list.

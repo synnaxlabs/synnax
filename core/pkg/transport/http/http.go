@@ -118,7 +118,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/auth/api-key/delete",
 		),
-		AuthAPIKeyRotate: unary[apikey.RotateRequest, apikey.CreateResponse](
+		AuthAPIKeyRotate: unary[apikey.RotateRequest, apikey.RotateResponse](
 			router,
 			"/api/v1/auth/api-key/rotate",
 		),

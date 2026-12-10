@@ -12,6 +12,8 @@
 package v1
 
 import (
+	"uuid"
+
 	v0 "github.com/synnaxlabs/synnax/pkg/service/auth/apikey/versions/v0"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -36,8 +38,12 @@ type APIKey struct {
 	// Expires is when the key stops logging in. TimeStamp max means never.
 	Expires telem.TimeStamp `json:"expires" msgpack:"expires"`
 	// PreviousHash is the SHA-256 hash of the secret before the last rotation, or
-	// empty. It logs in until the current secret does.
+	// empty. It logs in until the current secret logs in or the pending session handles
+	// a request.
 	PreviousHash []byte `json:"previous_hash" msgpack:"previous_hash"`
+	// PendingSession is the key of the session that the last rotation opened, or zero.
+	// It is zero when previous_hash is empty.
+	PendingSession uuid.UUID `json:"pending_session" msgpack:"pending_session"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

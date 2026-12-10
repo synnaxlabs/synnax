@@ -441,6 +441,61 @@ var _ = Describe("Service", func() {
 			Expect(svc.Authenticate(ctx, proof(oldToken))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
+		Describe("Confirm", func() {
+			rotatePending := func(
+				ctx context.Context,
+				key apikey.Key,
+				token string,
+				session uuid.UUID,
+			) string {
+				GinkgoHelper()
+				var rotated string
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					w := svc.NewWriter(tx)
+					if _, rotated, err = w.Rotate(ctx, key, token); err != nil {
+						return err
+					}
+					return w.SetPendingSession(ctx, key, session)
+				})).To(Succeed())
+				return rotated
+			}
+			It("Should end the old token when the pending session confirms", func(
+				ctx SpecContext,
+			) {
+				old, oldToken := create(ctx, svc, subject(), "rotated")
+				session := uuid.New()
+				token := rotatePending(ctx, old.Key, oldToken, session)
+				MustSucceed(svc.Authenticate(ctx, proof(oldToken)))
+				Expect(svc.Confirm(ctx, old.Key, session)).To(Succeed())
+				Expect(svc.Authenticate(ctx, proof(oldToken))).Error().
+					To(MatchError(auth.ErrInvalidCredentials))
+				MustSucceed(svc.Authenticate(ctx, proof(token)))
+			})
+			It("Should keep the old token when another session confirms", func(
+				ctx SpecContext,
+			) {
+				old, oldToken := create(ctx, svc, subject(), "rotated")
+				rotatePending(ctx, old.Key, oldToken, uuid.New())
+				Expect(svc.Confirm(ctx, old.Key, uuid.New())).To(Succeed())
+				MustSucceed(svc.Authenticate(ctx, proof(oldToken)))
+			})
+			It("Should keep the old token for the session of a lost rotation", func(
+				ctx SpecContext,
+			) {
+				old, oldToken := create(ctx, svc, subject(), "rotated")
+				lost := uuid.New()
+				rotatePending(ctx, old.Key, oldToken, lost)
+				rotatePending(ctx, old.Key, oldToken, uuid.New())
+				Expect(svc.Confirm(ctx, old.Key, lost)).To(Succeed())
+				MustSucceed(svc.Authenticate(ctx, proof(oldToken)))
+			})
+			It("Should return an error when the key does not exist", func(
+				ctx SpecContext,
+			) {
+				Expect(svc.Confirm(ctx, uuid.New(), uuid.New())).
+					To(MatchError(query.ErrNotFound))
+			})
+		})
 		It("Should keep only the secret that the key rotated with", func(
 			ctx SpecContext,
 		) {

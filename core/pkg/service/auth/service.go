@@ -279,11 +279,11 @@ func (s *Service) CheckHolds(ctx context.Context) error {
 		}
 		live = make(set.Set[SessionKey], len(sessions))
 		for _, e := range sessions {
-			current, err := s.current(ctx, snap, e)
+			a, err := s.current(ctx, snap, e)
 			if err != nil {
 				return err
 			}
-			if current {
+			if a != nil {
 				live.Add(e.Key)
 			} else {
 				stale = append(stale, e.Key)
@@ -314,28 +314,44 @@ func (s *Service) version(
 	snap gorp.Snapshot,
 	credential uuid.UUID,
 ) (telem.TimeStamp, error) {
-	for _, m := range s.cfg.Authenticators.Methods() {
-		v, err := s.cfg.Authenticators.get(m).Version(ctx, snap, credential)
-		if !errors.Is(err, query.ErrNotFound) {
-			return v, err
-		}
-	}
-	return 0, errors.Wrapf(query.ErrNotFound, "credential %s", credential)
+	_, v, err := s.holder(ctx, snap, credential)
+	return v, err
 }
 
-// current returns true when the session holds the current version of its credential in
-// snap. A session's version changes only through SetCredentialVersion. A session whose
-// method is off, or whose credential no longer logs in, is never current.
+// holder returns the authenticator that holds the credential with the credential's
+// version, and the errors of version.
+func (s *Service) holder(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	credential uuid.UUID,
+) (Authenticator, telem.TimeStamp, error) {
+	for _, m := range s.cfg.Authenticators.Methods() {
+		a := s.cfg.Authenticators.get(m)
+		v, err := a.Version(ctx, snap, credential)
+		if !errors.Is(err, query.ErrNotFound) {
+			return a, v, err
+		}
+	}
+	return nil, 0, errors.Wrapf(query.ErrNotFound, "credential %s", credential)
+}
+
+// current returns the authenticator of the session's credential when the session holds
+// the current version of the credential in snap, and nil otherwise. A session's version
+// changes only through SetCredentialVersion. A session whose method is off, or whose
+// credential no longer logs in, is never current.
 func (s *Service) current(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	session Session,
-) (bool, error) {
-	v, err := s.version(ctx, snap, session.Credential)
+) (Authenticator, error) {
+	a, v, err := s.holder(ctx, snap, session.Credential)
 	if errors.Is(err, query.ErrNotFound) || errors.Is(err, ErrInvalidCredentials) {
-		return false, nil
+		return nil, nil
 	}
-	return err == nil && session.CredentialVersion == v, err
+	if err != nil || session.CredentialVersion != v {
+		return nil, err
+	}
+	return a, nil
 }
 
 func (s *Service) endHold(key SessionKey) {
@@ -435,8 +451,9 @@ func (s *Service) LogIn(
 // activity. It returns [ErrInvalidToken] when no session matches the token, the
 // session's credential changed since login or no longer logs in, or its method is off,
 // and [ErrExpiredToken] when the session has been idle for the idle timeout. Both of
-// the latter delete the session. It reads two records under the shared read lock, so
-// it waits for a write that is in progress.
+// the latter delete the session. A request on a session that a [Confirmer] waits for
+// ends the replaced secret of its credential. It reads its records under the shared
+// read lock, so it waits for a write that is in progress.
 func (s *Service) Authenticate(ctx context.Context, token string) (Session, error) {
 	key, hash, err := ParseToken(tokenPrefix, token)
 	if err != nil {
@@ -444,7 +461,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 	}
 	var (
 		session Session
-		current bool
+		current Authenticator
 	)
 	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		if err := s.NewRetrieve().
@@ -464,7 +481,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 	}); err != nil {
 		return Session{}, err
 	}
-	if !current {
+	if current == nil {
 		if err = s.logOut(ctx, key); err != nil {
 			return Session{}, err
 		}
@@ -476,6 +493,11 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 			return Session{}, err
 		}
 		return Session{}, ErrExpiredToken
+	}
+	if c, ok := current.(Confirmer); ok {
+		if err = c.Confirm(ctx, session.Credential, key); err != nil {
+			return Session{}, err
+		}
 	}
 	if time.Duration(now-session.LastActive) > s.cfg.IdleTimeout/4 {
 		if err = s.touch(ctx, map[SessionKey]telem.TimeStamp{key: now}); err != nil {

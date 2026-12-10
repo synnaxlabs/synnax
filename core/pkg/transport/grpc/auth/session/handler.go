@@ -92,15 +92,6 @@ func proofBackward(p *grpcauth.Proof) (auth.Proof, error) {
 	}
 }
 
-func sessionForward(s auth.Session) *grpcauth.Session {
-	return &grpcauth.Session{
-		Key:        s.Key.String(),
-		Subject:    grpcauth.SubjectForward(s.Subject),
-		Credential: s.Credential.String(),
-		LastActive: int64(s.LastActive),
-	}
-}
-
 func userForward(u *session.User) *grpcauth.User {
 	if u == nil {
 		return nil
@@ -125,7 +116,7 @@ func (createResponseTranslator) Forward(
 ) (*grpcauth.SessionCreateResponse, error) {
 	return &grpcauth.SessionCreateResponse{
 		Token:   r.Token,
-		Session: sessionForward(r.Session),
+		Session: grpcauth.SessionForward(r.Session),
 		User:    userForward(r.User),
 	}, nil
 }

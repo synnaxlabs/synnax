@@ -49,8 +49,8 @@ type (
 	rotateServer = grpc.UnaryServer[
 		apikey.RotateRequest,
 		*grpcauth.APIKeyRotateRequest,
-		apikey.CreateResponse,
-		*grpcauth.APIKeyCreateResponse,
+		apikey.RotateResponse,
+		*grpcauth.APIKeyRotateResponse,
 	]
 )
 
@@ -61,6 +61,7 @@ type (
 	retrieveResponseTranslator struct{}
 	deleteRequestTranslator    struct{}
 	rotateRequestTranslator    struct{}
+	rotateResponseTranslator   struct{}
 )
 
 var (
@@ -80,6 +81,9 @@ var (
 		nil,
 	)
 	_ grpc.BackwardTranslator[apikey.RotateRequest, *grpcauth.APIKeyRotateRequest] = (*rotateRequestTranslator)(
+		nil,
+	)
+	_ grpc.ForwardTranslator[apikey.RotateResponse, *grpcauth.APIKeyRotateResponse] = (*rotateResponseTranslator)(
 		nil,
 	)
 )
@@ -169,6 +173,18 @@ func (rotateRequestTranslator) Backward(
 	return apikey.RotateRequest{Token: r.Token}, nil
 }
 
+func (rotateResponseTranslator) Forward(
+	_ context.Context,
+	r apikey.RotateResponse,
+) (*grpcauth.APIKeyRotateResponse, error) {
+	return &grpcauth.APIKeyRotateResponse{
+		Token:        r.Token,
+		Key:          apiKeyForward(r.Key),
+		SessionToken: r.SessionToken,
+		Session:      grpcauth.SessionForward(r.Session),
+	}, nil
+}
+
 // New binds the API key servers onto t. The servers encode errors with errs.
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	create := &createServer{
@@ -191,7 +207,7 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	}
 	rotate := &rotateServer{
 		RequestTranslator:  rotateRequestTranslator{},
-		ResponseTranslator: createResponseTranslator{},
+		ResponseTranslator: rotateResponseTranslator{},
 		ServiceDesc:        &grpcauth.AuthAPIKeyRotateService_ServiceDesc,
 		Errors:             errs,
 	}
