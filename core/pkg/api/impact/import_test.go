@@ -12,6 +12,7 @@ package impact_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -145,15 +146,13 @@ var _ = Describe("Imports", Ordered, func() {
 	}
 	// importOf returns the import into proj of a log file whose entries hold keys.
 	importOf := func(keys ...channel.Key) apiimpact.ImportChange {
-		file := `{"version":2,"type":"log","name":"Pressures","channels":[`
+		entries := make([]string, len(keys))
 		for i, k := range keys {
-			if i > 0 {
-				file += ","
-			}
-			file += fmt.Sprintf(`{"channel":%d}`, k)
+			entries[i] = fmt.Sprintf(`{"channel":%d}`, k)
 		}
 		return apiimpact.ImportChange{
-			File:     file + "]}",
+			File: `{"version":2,"type":"log","name":"Pressures","channels":[` +
+				strings.Join(entries, ",") + "]}",
 			Filename: "Pressures.json",
 			Parent:   new(project.ResourceID(proj.Key)),
 		}
