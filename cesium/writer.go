@@ -191,9 +191,9 @@ func (w *Writer) Write(
 // On the old layout, a writer of data channels without their clock commits nothing
 // while the clock does not stamp all its samples yet. It calls skip once for each
 // channel, with no lock held, and returns as with nothing to commit, or true when it
-// skipped a channel. A later commit commits the samples under its own skip, unless a
-// write skipped a channel after this commit and no later write landed. If no later
-// commit does, Close commits them except the channels that this commit skipped. When
+// skipped a channel. Until a later write adds samples, a later commit or Close commits
+// the samples under those answers, without calling skip, and leaves the channels that
+// this commit skipped. After a write that skipped every channel, only Close does. When
 // skip holds every channel, the samples stay uncommitted. The commit fails when the
 // start of the writer lies inside a committed domain of the clock and is not a stamp.
 func (w *Writer) Commit(

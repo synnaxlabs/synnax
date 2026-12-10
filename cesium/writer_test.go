@@ -1610,59 +1610,83 @@ var _ = Describe("Writer Behavior", func() {
 						},
 					)
 
-					It(
-						"Should commit at Close under the skip of the held commit",
-						func(ctx SpecContext) {
+					DescribeTable(
+						"Should commit a held commit under the skip answers that it "+
+							"recorded",
+						func(ctx SpecContext, retake, holdAgain, commitLater bool) {
 							a, b, iw, dw := openPairBehindClock(ctx)
 							lost := set.New(b)
 							end, skipped := MustSucceed2(dw.Commit(ctx, lost.Contains))
 							Expect(end).To(BeZero())
 							Expect(skipped).To(BeTrue())
-							// The held commit records the answers of skip, so a later
-							// change to lost does not reach Close.
-							lost.Add(a)
+							if retake {
+								lost = set.New[cesium.ChannelKey]()
+							} else {
+								lost.Add(a)
+							}
+							if holdAgain {
+								end, skipped = MustSucceed2(
+									dw.Commit(ctx, lost.Contains),
+								)
+								Expect(end).To(Equal(10 * telem.SecondTS))
+								Expect(skipped).To(BeFalse())
+							}
 							Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
+							if commitLater {
+								end, skipped = MustSucceed2(
+									dw.Commit(ctx, lost.Contains),
+								)
+								Expect(end).To(Equal(12*telem.SecondTS + 1))
+								Expect(skipped).To(BeFalse())
+							}
 							Expect(dw.Close()).To(Succeed())
 							Expect(iw.Close()).To(Succeed())
 							expectData(ctx, a)
 							expectNoData(ctx, b)
 						},
+						Entry(
+							"at Close, when the skip later holds every channel",
+							false,
+							false,
+							false,
+						),
+						Entry(
+							"at a later commit, when the skip later holds every "+
+								"channel",
+							false,
+							false,
+							true,
+						),
+						Entry(
+							"at a later commit, when the writer takes back every "+
+								"channel",
+							true,
+							false,
+							true,
+						),
+						Entry(
+							"at a later commit after a second held commit",
+							true,
+							true,
+							true,
+						),
 					)
 
-					DescribeTable(
-						"Should answer a later commit after a held commit skips",
-						func(
-							ctx SpecContext,
-							all bool,
-							end telem.TimeStamp,
-							expect func(SpecContext, cesium.ChannelKey),
-						) {
+					It(
+						"Should commit nothing at a later commit when the held commit "+
+							"skipped every channel",
+						func(ctx SpecContext) {
 							a, b, iw, dw := openPairBehindClock(ctx)
-							lost := set.New(b)
-							if all {
-								lost.Add(a)
-							}
-							_, skipped := MustSucceed2(dw.Commit(ctx, lost.Contains))
+							all := set.New(a, b)
+							_, skipped := MustSucceed2(dw.Commit(ctx, all.Contains))
 							Expect(skipped).To(BeTrue())
 							Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
-							Expect(mustCommit(ctx, dw)).To(Equal(end))
+							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
 							Expect(dw.Close()).To(Succeed())
 							Expect(iw.Close()).To(Succeed())
-							expect(ctx, a)
-							expect(ctx, b)
+							expectNoData(ctx, a)
+							expectNoData(ctx, b)
 						},
-						Entry(
-							"when it skipped one channel, under the later skip",
-							false,
-							12*telem.SecondTS+1,
-							expectData,
-						),
-						Entry(
-							"when it skipped every channel, with nothing to commit",
-							true,
-							10*telem.SecondTS,
-							expectNoData,
-						),
 					)
 
 					It(
