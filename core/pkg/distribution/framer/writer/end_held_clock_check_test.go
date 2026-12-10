@@ -1,0 +1,113 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package writer_test
+
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	xcontrol "github.com/synnaxlabs/x/control"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe(
+	"Check: an end of the domain of a clock that another writer holds",
+	func() {
+		for fsName, openFS := range FileSystems {
+			Context("FS: "+fsName, func() {
+				DescribeTable(
+					"Should refuse the end as a write or a commit is refused, and keep the "+
+						"domain of the holder",
+					func(ctx SpecContext, openedFirst, errOnUnauthorized bool) {
+						db := mustOpenLogDBOnFS(ctx, openFS())
+						idx, data := GenerateChannelKey(), GenerateChannelKey()
+						Expect(db.CreateChannel(
+							ctx,
+							cesium.Channel{
+								Key:      idx,
+								IsIndex:  true,
+								DataType: telem.TimestampT,
+							},
+							cesium.Channel{
+								Key:      data,
+								Index:    idx,
+								DataType: telem.Int64T,
+							},
+						)).To(Succeed())
+						open := func(
+							subject string,
+							keys []cesium.ChannelKey,
+							authority xcontrol.Authority,
+							errOnUnauthorized bool,
+						) *writer.Writer {
+							GinkgoHelper()
+							return MustSucceed(db.OpenWriter(ctx, storageConfig{
+								ControlSubject: xcontrol.Subject{
+									Key:  subject,
+									Name: subject,
+								},
+								Channels:          keys,
+								Authorities:       []xcontrol.Authority{authority},
+								Start:             10 * telem.SecondTS,
+								ErrOnUnauthorized: new(errOnUnauthorized),
+							})).w
+						}
+						clock := func(seconds ...telem.TimeStamp) frame.Frame {
+							return frame.NewUnary(
+								channel.Key(idx),
+								telem.NewSeriesSecondsTSV(seconds...),
+							)
+						}
+						var w *writer.Writer
+						both := []cesium.ChannelKey{idx, data}
+						if openedFirst {
+							w = open("lower", both, 200, errOnUnauthorized)
+						}
+						holder := open("holder", []cesium.ChannelKey{idx}, 250, false)
+						if !openedFirst {
+							w = open("lower", both, 200, errOnUnauthorized)
+						}
+						Expect(holder.Write(clock(10, 11))).To(BeTrue())
+						_, authorized := MustSucceed2(holder.Commit())
+						Expect(authorized).To(BeTrue())
+						By("Refusing the end by the writer below the holder")
+						end := channel.KeysFromUint32([]cesium.ChannelKey{idx})
+						Expect(w.EndDomain(end)).To(BeFalse())
+						By("Keeping one domain for the samples of the holder")
+						Expect(holder.Write(clock(12))).To(BeTrue())
+						_, authorized = MustSucceed2(holder.Commit())
+						Expect(authorized).To(BeTrue())
+						Expect(holder.Close()).To(Succeed())
+						Expect(w.Close()).To(Succeed())
+						series := MustSucceed(
+							db.Read(ctx, telem.TimeRangeMax, idx),
+						).Get(idx).Series
+						Expect(series).To(HaveLen(1))
+						Expect(series[0].Data).
+							To(Equal(telem.NewSeriesSecondsTSV(10, 11, 12).Data))
+					},
+					Entry("when the writer opened after the holder", false, false),
+					Entry("when the writer opened before the holder", true, false),
+					Entry(
+						"when the writer opened before the holder, with errors on "+
+							"unauthorized calls",
+						true,
+						true,
+					),
+				)
+			})
+		}
+	},
+)
