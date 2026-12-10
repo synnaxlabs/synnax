@@ -96,6 +96,12 @@ class Slave {
     /// @brief whether a request that stall_next delays has arrived. Guarded by mu.
     bool stalled = false;
     std::condition_variable stalled_cv;
+    /// @brief the units whose next reply waits for release. Guarded by mu.
+    std::set<int> holds;
+    /// @brief whether release was called since the last held reply went out. Guarded
+    /// by mu.
+    bool released = false;
+    std::condition_variable released_cv;
     /// @brief the units whose next reply goes out damaged. Guarded by mu.
     std::set<int> damaged;
     /// @brief the frame that goes out in place of the next reply to each unit. Guarded
@@ -263,6 +269,7 @@ class Slave {
         VLOG(1) << "Request length: " << length << ", function code: 0x" << std::hex
                 << static_cast<int>(function_code);
         std::chrono::milliseconds stall{0};
+        bool held = false;
         {
             std::lock_guard lock(mu);
             if (const auto it = stalls.find(unit); it != stalls.end()) {
@@ -270,10 +277,15 @@ class Slave {
                 stalls.erase(it);
                 stalled = true;
             }
+            if (this->holds.erase(unit) > 0) held = stalled = true;
         }
         stalled_cv.notify_all();
         std::this_thread::sleep_for(stall);
         std::unique_lock lock(mu);
+        if (held) {
+            this->released_cv.wait(lock, [this] { return this->released; });
+            this->released = false;
+        }
         requests_by_function[function_code]++;
         requests_by_unit[unit]++;
         request_log.push_back(function_code);
@@ -485,6 +497,10 @@ public:
         }
 
         modbus_set_debug(ctx, FALSE);
+        {
+            std::lock_guard lock(mu);
+            this->released = false;
+        }
         running = true;
 
         server_thread = std::thread([this] {
@@ -500,6 +516,7 @@ public:
     void stop() {
         if (!running) return;
 
+        this->release();
         this->drop_connections();
         running = false;
         if (server_thread.joinable()) { server_thread.join(); }
@@ -582,6 +599,22 @@ public:
     bool wait_for_stall(const std::chrono::milliseconds timeout) {
         std::unique_lock lock(mu);
         return stalled_cv.wait_for(lock, timeout, [this] { return stalled; });
+    }
+
+    /// @brief holds the next reply to the unit until release, blocking the server
+    /// while it holds. wait_for_stall returns once the request arrives.
+    void hold_next(const int unit) {
+        std::lock_guard lock(mu);
+        this->holds.insert(unit);
+    }
+
+    /// @brief sends the reply that hold_next holds.
+    void release() {
+        {
+            std::lock_guard lock(mu);
+            this->released = true;
+        }
+        this->released_cv.notify_all();
     }
 
     /// @brief flips the last CRC byte of the next reply to the unit, as line noise
