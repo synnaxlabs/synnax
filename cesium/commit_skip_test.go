@@ -434,8 +434,8 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 		},
 	)
 	It(
-		"Should commit the earlier samples of a skipped data channel after a later "+
-			"write lands in it",
+		"Should commit the earlier samples of a skipped data channel at the next "+
+			"commit, and its later samples after a write lands in it",
 		func(ctx SpecContext) {
 			clock := openClock(ctx, data)
 			mustWrite(ctx, clock, clockFrame(10, data))
@@ -443,7 +443,7 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			Expect(skipped).To(BeTrue())
 			Expect(mustCommit(ctx, clock)).To(Equal(11*telem.SecondTS + 1))
 			Expect(stamps(ctx)).To(HaveLen(2))
-			Expect(stored(ctx, data)).To(BeEmpty())
+			Expect(stored(ctx, data)).To(Equal([]int64{10}))
 			mustWrite(ctx, clock, clockFrame(12, data))
 			Expect(mustCommit(ctx, clock)).To(Equal(12*telem.SecondTS + 1))
 			Expect(stored(ctx, data)).To(Equal([]int64{10, 12}))
@@ -510,6 +510,32 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 				Expect(end).To(BeZero())
 			},
 		),
+	)
+	DescribeTable(
+		"Should commit the earlier samples of a skipped data channel through their "+
+			"own stamp at the next commit with control",
+		func(ctx SpecContext, refusedFirst bool) {
+			clock := openClock(ctx, data)
+			mustWrite(ctx, clock, clockFrame(10, data))
+			Expect(mustCommit(ctx, clock)).To(Equal(10*telem.SecondTS + 1))
+			mustWrite(ctx, clock, clockFrame(11, data))
+			_, skipped := MustSucceed2(clock.Write(ctx, clockFrame(12, data), skipData))
+			Expect(skipped).To(BeTrue())
+			if refusedFirst {
+				end, refused := MustSucceed2(clock.Commit(ctx, skipData))
+				Expect(refused).To(BeTrue())
+				Expect(end).To(BeZero())
+				Expect(stored(ctx, data)).To(Equal([]int64{10}))
+			}
+			Expect(mustCommit(ctx, clock)).To(Equal(12*telem.SecondTS + 1))
+			Expect(stamps(ctx)).To(HaveLen(3))
+			Expect(stored(ctx, data)).To(Equal([]int64{10, 11}))
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+			Expect(fr.Get(data).Series[0].TimeRange.End).
+				To(Equal(11*telem.SecondTS + 1))
+		},
+		Entry("right after the write", false),
+		Entry("after a commit that skip refused", true),
 	)
 	DescribeTable(
 		"Should commit the earlier samples of a skipped data channel through their own "+
