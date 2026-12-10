@@ -54,8 +54,8 @@ const [PendingContext, usePendingContext] = context.create<PendingContextValue>(
 /**
  * Keeps the modal unseen while pending is true, for content that waits for its first
  * data: the modal holds the page and Escape, but it draws nothing and assistive
- * technology skips it. It draws once pending turns false, or PENDING_LIMIT after it
- * opens. Does nothing outside a modal.
+ * technology skips it. A click anywhere closes it, as Escape does. It draws once
+ * pending turns false, or 300 ms after it opens. Does nothing outside a modal.
  * @returns whether the modal draws, so the content can take the focus once it does.
  */
 export const usePending = (pending: boolean): boolean => {

@@ -70,8 +70,9 @@ export interface FrameProps extends Omit<
   /**
    * Keeps an open modal unseen while true, for content that waits for its first data.
    * The modal holds the page and the cancel command, but it draws nothing and assistive
-   * technology skips it. It takes the focus once pending turns false. The page is
-   * blocked while it is true, so keep it short.
+   * technology skips it. A click anywhere closes it, as the cancel command does. It
+   * takes the focus once pending turns false. The page is blocked while it is true, so
+   * keep it short.
    */
   pending?: boolean;
   /**
