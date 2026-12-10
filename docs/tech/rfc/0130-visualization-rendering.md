@@ -575,22 +575,24 @@ requests by age while the predicted start of the next one stays under the budget
 least one. The prediction is each key's last measured render time, so a key whose cost
 grows can pass the budget for one frame. A clock check during the draws would stop after
 the clears and leave a blank region. Each request is timed on every frame. A "data"
-reason is low; "layout" and "tool" are high. The budget is 0.75 of the display's frame
-interval: the shortest gap between the `requestAnimationFrame` timestamps of two frames
-in a row, capped at 60 Hz, and 120 Hz until the first gap. A gap counts only when the
-frame before it asked for the next one and ended within the interval, so a CPU-bound or
-idle stretch cannot grow the budget. A gap counts toward a rise only when the frame
-before it ended in the first half of the gap, and once the loop has learned an interval,
-a gap longer than two 60 Hz frames never counts. Each second, the loop learns the
-interval again from the gaps that counted, so the budget rises when a window moves to a
-slower display. A shorter gap lowers the interval at once. While the interval is longer
-than 120 Hz, one frame per second takes the 120 Hz budget. Under load on a faster
-display, a full budget misses each refresh and every gap reads as 60 Hz; the short frame
-ends in time, so the loop sees the real interval within a second, as when a window moves
-to a faster display. At 60 Hz this costs under 1% of the data draws. A fixed 8 ms left
-the worker idle for about 10 ms of each 60 Hz frame: in WebKit, with eight live plots,
-the new budget raises each plot's draws from 18 to 29 per second for 4.6 ms more time
-from event to draw (browser bench, contend case, 2026-12-10).
+reason is low; "layout" and "tool" are high. A requestor can ask for low priority with
+any reason. The range strip's timer and its loads do, because no input made the change.
+The budget is 0.75 of the display's frame interval: the shortest gap between the
+`requestAnimationFrame` timestamps of two frames in a row, capped at 60 Hz, and 120 Hz
+until the first gap. A gap counts only when the frame before it asked for the next one
+and ended within the interval, so a CPU-bound or idle stretch cannot grow the budget. A
+gap counts toward a rise only when the frame before it ended in the first half of the
+gap, and once the loop has learned an interval, a gap longer than two 60 Hz frames never
+counts. Each second, the loop learns the interval again from the gaps that counted, so
+the budget rises when a window moves to a slower display. A shorter gap lowers the
+interval at once. While the interval is longer than 120 Hz, one frame per second takes
+the 120 Hz budget. Under load on a faster display, a full budget misses each refresh and
+every gap reads as 60 Hz; the short frame ends in time, so the loop sees the real
+interval within a second, as when a window moves to a faster display. At 60 Hz this
+costs under 1% of the data draws. A fixed 8 ms left the worker idle for about 10 ms of
+each 60 Hz frame: in WebKit, with eight live plots, the new budget raises each plot's
+draws from 18 to 29 per second for 4.6 ms more time from event to draw (browser bench,
+contend case, 2026-12-10).
 
 ### 4.7 Damage instead of erase
 
