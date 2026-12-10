@@ -152,6 +152,19 @@ describe("NI device tree item", async () => {
     });
   });
 
+  it("should delete the device after the user confirms", async () => {
+    const name = await renderDeviceTree();
+    await openTreeRowContextMenu(name);
+    fireEvent.click(await screen.findByText("Delete"));
+    await screen.findByText(`Are you sure you want to delete ${name}?`);
+    fireEvent.click(findLastButton("Delete"));
+    await waitFor(async () =>
+      expect(
+        await client.ni.devices.retrieve({ where: { name: { eq: name } } }),
+      ).toHaveLength(0),
+    );
+  });
+
   it("should report a delete that a task config refuses", async () => {
     const dev = await createTypedNIDevice(client, rack.key);
     const tsk = await rack.createTask(
