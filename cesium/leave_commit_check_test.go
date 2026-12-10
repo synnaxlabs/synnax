@@ -53,9 +53,9 @@ func (s leaveStep) String() string {
 	)
 }
 
-// leaveSteps returns every list of n steps of two writers in which writer 0 calls
-// first and no writer writes again before a write. Only lists with again hold a write
-// again at the last stamp.
+// leaveSteps returns every list of n steps of two writers in which writer 0 calls first
+// and no writer writes again before a write. Only lists with again hold a write again
+// at the last stamp.
 func leaveSteps(n int, again bool) [][]leaveStep {
 	lists := [][]leaveStep{nil}
 	for range n {
