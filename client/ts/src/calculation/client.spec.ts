@@ -251,6 +251,26 @@ describe("calculation", () => {
       );
       expect((await storedOf(c)).operations).toEqual(operations);
     });
+
+    it("should leave a watcher's calculation equal to the stored one after several actions", async () => {
+      const { calc } = await createReading();
+      const next = await newVirtualChannel(client);
+      const watcher = createTestClient();
+      await watcher.connect();
+      await waitForStreamLive(watcher.connection);
+      await watcher.calculations.retrieve({ key: calc.key });
+      const live = watcher.calculations.watch({ key: calc.key });
+      await client.calculations.dispatch(calc.key, [
+        calculation.setExpression({ expression: `return ${next.name}` }),
+        calculation.set({
+          path: ["operations"],
+          value: [{ type: "avg", duration: TimeSpan.seconds(5) }],
+        }),
+      ]);
+      const stored = await storedOf(calc);
+      expect(stored.reads).toEqual([next.key]);
+      await expect.poll(() => live.getCached()).toEqual(stored);
+    });
   });
 
   describe("delete", () => {
