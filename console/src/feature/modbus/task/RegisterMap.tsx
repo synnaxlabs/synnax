@@ -212,12 +212,10 @@ export const RegisterMap = <C extends Channel>({
                   onClick={(e) => {
                     e.stopPropagation();
                     onSelect([channel.key]);
-                    document
-                      .getElementById(channel.key)
-                      ?.scrollIntoView({
-                        block: "nearest",
-                        behavior: scrollBehavior(),
-                      });
+                    document.getElementById(channel.key)?.scrollIntoView({
+                      block: "nearest",
+                      behavior: scrollBehavior(),
+                    });
                   }}
                 />
               ))}
