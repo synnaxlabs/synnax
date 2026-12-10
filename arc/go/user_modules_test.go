@@ -109,7 +109,7 @@ var _ = Describe("User modules", func() {
 	}
 	// all returns every sample written to key across frames.
 	all := func(frames []telem.Frame[uint32], key uint32) []int64 {
-		var r []int64
+		r := make([]int64, 0, len(frames))
 		for _, fr := range frames {
 			r = append(r, readAll[int64](fr, key)...)
 		}
