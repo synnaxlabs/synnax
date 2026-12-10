@@ -13,6 +13,7 @@ import {
   type Replayable,
   type UnaryClient,
   Unreachable,
+  viaTLSProxy,
 } from "@synnaxlabs/freighter";
 import {
   breaker,
@@ -140,6 +141,8 @@ export interface CheckParams {
   secure?: boolean;
   /** Human-readable cluster name for status messages. */
   name?: string;
+  /** The base URL of a TLS proxy to the Core. See the tlsProxy of the Synnax client. */
+  tlsProxy?: string;
 }
 
 /**
@@ -162,7 +165,9 @@ export const check = async (params: CheckParams): Promise<Status> => {
   try {
     const insecure = env.resolveInsecure(params, { warn: false }) ?? false;
     const endpoint = new url.URL({ host, port: Number(port) });
-    const transport = new Transport({ url: endpoint, insecure });
+    const connector =
+      params.tlsProxy == null ? undefined : viaTLSProxy(params.tlsProxy);
+    const transport = new Transport({ url: endpoint, insecure, connector });
     transport.use(
       createErrorsMiddleware(endpoint, env.nodeSystem()?.caCertUnsupported === true),
     );
