@@ -9,7 +9,7 @@
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { http } from "@/http";
 import { query } from "@/query";

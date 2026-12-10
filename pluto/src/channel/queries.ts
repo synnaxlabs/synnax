@@ -23,7 +23,6 @@ import {
   errors,
   primitive,
   scheduler,
-  telem,
   TimeSpan,
   verbs,
 } from "@synnaxlabs/x";
@@ -71,7 +70,7 @@ const formOperationZ = z.object({
   type: z.enum(["none", ...calculation.OPERATION_TYPES]),
   /** The channel whose samples reset the operation, or 0 for none. */
   resetChannel: channel.keyZ,
-  duration: telem.timeSpanZ,
+  duration: TimeSpan.z,
 });
 
 type FormOperation = z.infer<typeof formOperationZ>;
@@ -143,7 +142,9 @@ export const useResultDataType = createResultSelector(
   (a, b) => a.equals(b),
 );
 
-/** The icon of the channel, and whether it is built-in or virtual. Compared by value. */
+/**
+ * The icon of the channel, and whether it is built-in or virtual. Compared by value.
+ */
 export const useResultKind = createResultSelector(
   (ch) => ({
     icon: resolveIcon(ch.payload),

@@ -19,7 +19,7 @@ import {
   TimeStamp,
 } from "@synnaxlabs/x";
 
-import { channel } from "@/channel";
+import type { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { dynamic } from "@/framer/cache/dynamic";
