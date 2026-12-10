@@ -209,8 +209,8 @@ var _ = Describe("ImEx paths", func() {
 			Expect(b.Writes).To(BeEmpty())
 			MustSucceed(svc.CompileProgram(ctx, b.Key))
 			Expect(warnings(ctx, b.Name)).To(ConsistOf(SatisfyAll(
-				ContainSubstring(`reads "`+name+`", which more than one channel holds`),
-				ContainSubstring(`"`+name+`", "`+place+"."+name+`"`),
+				ContainSubstring(`reads "`+name+`", which 2 channels hold`),
+				Not(ContainSubstring(place)),
 				ContainSubstring("It reads the top-level channel"),
 			)))
 		},
@@ -308,8 +308,9 @@ var _ = Describe("ImEx paths", func() {
 	It("Should warn about a name that several channels hold in an imported Arc that "+
 		"imports a module", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
+		folder := "plant_" + rand.Text()
 		createIn(ctx, "", name)
-		createIn(ctx, "plant_"+rand.Text(), name)
+		createIn(ctx, folder, name)
 		module := "m_" + strings.ToLower(rand.Text())
 		importText(ctx, 4, "arc-module", module, "export func f() f32 { return 1.0 }")
 		arcName := "paths_" + rand.Text()
@@ -318,7 +319,8 @@ var _ = Describe("ImEx paths", func() {
 		b := importText(ctx, 4, "arc", arcName, text)
 		Expect(rawOf(b)).To(Equal(text))
 		Expect(warnings(ctx, arcName)).To(ConsistOf(SatisfyAll(
-			ContainSubstring(`reads "`+name+`", which more than one channel holds`),
+			ContainSubstring(`reads "`+name+`", which 2 channels hold`),
+			Not(ContainSubstring(folder)),
 			ContainSubstring("It reads the top-level channel"),
 		)))
 	})

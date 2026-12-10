@@ -13,8 +13,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/parser"
@@ -156,13 +154,6 @@ func (s *Service) reportRepeats(
 		if !used.Contains(c.Key()) || len(repeated) < 2 {
 			continue
 		}
-		paths, err := channel.Paths(ctx, tx, repeated)
-		if err != nil {
-			return err
-		}
-		quoted := lo.Map(channel.PathTexts(paths), func(p string, _ int) string {
-			return strconv.Quote(p)
-		})
 		reads := "It reads the top-level channel, as a bare name now does. To read " +
 			"another, use its path."
 		if lo.NoneBy(repeated, func(h channel.Channel) bool { return h.Group == nil }) {
@@ -174,17 +165,17 @@ func (s *Service) reportRepeats(
 			Variant: status.VariantWarning,
 			Message: "Kept a channel name that several channels hold",
 			Description: fmt.Sprintf(
-				"The text of Arc %q reads %q, which more than one channel holds: %s. "+
-					"A file from an older Core cannot tell which one it means, so the "+
-					"import kept the name. %s",
+				"The text of Arc %q reads %q, which %d channels hold. A file from an "+
+					"older Core cannot tell which one it means, so the import kept the "+
+					"name. %s",
 				name,
 				c.Name,
-				strings.Join(quoted, ", "),
+				len(repeated),
 				reads,
 			),
 			Time: telem.Now(),
 		}
-		if err = w.Set(ctx, &st); err != nil {
+		if err := w.Set(ctx, &st); err != nil {
 			return err
 		}
 	}

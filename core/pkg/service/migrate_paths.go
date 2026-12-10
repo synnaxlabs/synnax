@@ -304,8 +304,7 @@ func (p *pathPass) reportRepeats(
 	keys := read.Slice()
 	slices.Sort(keys)
 	for _, k := range keys {
-		path, folded := p.renames.Path(k)
-		if !folded {
+		if _, folded := p.renames.Path(k); !folded {
 			continue
 		}
 		name := p.pathName(k)
@@ -313,29 +312,19 @@ func (p *pathPass) reportRepeats(
 		if len(holders) < 2 {
 			continue
 		}
-		var others []string
-		for _, h := range holders {
-			if other, ok := p.renames.Path(h); h != k {
-				if !ok {
-					other = name
-				}
-				others = append(others, fmt.Sprintf("%q", other))
-			}
-		}
 		s := status.Status[any]{
 			Name:    holder,
 			Variant: status.VariantWarning,
 			Message: "Chose one of several channels of a name",
 			Description: fmt.Sprintf(
-				"The text of %s %q reads %q, which more than one channel holds. An "+
-					"older Core read any one of them, in no fixed order. The upgrade "+
-					"chose %q, the one with the highest key. The others are %s. To "+
-					"read another, use its path.",
+				"The text of %s %q reads %q, which %d channels hold. An older Core "+
+					"read any one of them, in no fixed order. The upgrade chose the "+
+					"one with the highest key, and the text now reads it by its path. "+
+					"To read another, use its path.",
 				noun,
 				holder,
 				name,
-				path,
-				strings.Join(others, ", "),
+				len(holders),
 			),
 			Time: telem.Now(),
 		}
