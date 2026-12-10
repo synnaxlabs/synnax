@@ -63,7 +63,13 @@ variant_from_pb(::service::status::pb::Variant pb) {
         case ::service::status::pb::VARIANT_DISABLED:
             return {VARIANT_DISABLED, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Variant protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized Variant protobuf value"
+                )
+            };
     }
 }
 
@@ -84,7 +90,13 @@ order_field_from_pb(::api::status::pb::OrderField pb) {
         case ::api::status::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 

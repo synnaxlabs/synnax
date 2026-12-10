@@ -40,7 +40,13 @@ type Module struct {
 	//
 	// [REQUIRED]
 	BatchCapacity uint32
-	arena         *arena
+	// InputsJoined marks a module whose nodes take inputs that a join pairs by sample
+	// time. A node's outputs then take the alignment and time range of the input that
+	// gives their stamps, not the sum of its inputs' alignments.
+	//
+	// [OPTIONAL] - Defaults to false.
+	InputsJoined bool
+	arena        *arena
 }
 
 // Create returns a node that calls the function cfg names. It returns a validation
@@ -108,6 +114,7 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 		stringOutputs: kindFlags(irFn.Outputs, types.KindString),
 		strings:       w.Strings,
 		channels:      w.Channels,
+		inputsJoined:  w.InputsJoined,
 	}
 	if n.batch, err = w.newBatchCall(cfg, irFn, base); err != nil {
 		return nil, err

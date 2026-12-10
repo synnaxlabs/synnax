@@ -17,6 +17,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/arc/arc.h"
+#include "client/cpp/can/client.h"
 #include "client/cpp/certificate/certificate.h"
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/connection/checker.h"
@@ -212,6 +213,8 @@ std::shared_ptr<freighter::grpc::Pool> new_pool(Config cfg);
 
 /// @brief Client to perform operations against a Synnax Core.
 class Synnax {
+    /// @brief the version of this client and the last version the Core reported.
+    std::shared_ptr<connection::Versions> versions;
     details::Transport t;
 
 public:
@@ -248,6 +251,8 @@ public:
     ::synnax::tcp::Client tcp;
     /// @brief Clients for managing serial ports.
     ::synnax::serial::Client serial;
+    /// @brief Clients for managing CAN buses.
+    ::synnax::can::Client can;
     /// @brief Clients for managing UDP sockets.
     ::synnax::udp::Client udp;
     /// @brief Client for managing statuses.
@@ -269,7 +274,8 @@ public:
     /// sets neither secure nor ca_cert, the client reads the CA certificate from
     /// SYNNAX_CLIENT_CA_CERT.
     explicit Synnax(const Config &cfg):
-        t(cfg.port, cfg.host, details::new_pool(cfg)),
+        versions(std::make_shared<connection::Versions>(synnax::version::get())),
+        t(cfg.port, cfg.host, details::new_pool(cfg), this->versions),
         channels(this->t.chan_retrieve, this->t.chan_create),
         auth([&]() -> std::shared_ptr<auth::Middleware> {
             auto mw = std::make_shared<auth::Middleware>(
@@ -290,7 +296,7 @@ public:
             std::make_shared<connection::Checker>(
                 std::move(this->t.connectivity_check),
                 30 * x::telem::SECOND,
-                synnax::version::get(),
+                this->versions,
                 cfg.host,
                 cfg.clock_skew_threshold
             )
@@ -309,7 +315,8 @@ public:
         telem(
             std::move(this->t.frame_stream),
             std::move(this->t.frame_write),
-            channel::Client(this->t.chan_retrieve, this->t.chan_create)
+            channel::Client(this->t.chan_retrieve, this->t.chan_create),
+            this->versions
         ),
         racks(
             std::move(this->t.rack_create_client),
@@ -390,6 +397,12 @@ public:
             .ports = ::synnax::serial::port::Client(
                 std::move(this->t.serial_port_create),
                 std::move(this->t.serial_port_retrieve)
+            ),
+        },
+        can{
+            .buses = ::synnax::can::bus::Client(
+                std::move(this->t.can_bus_create),
+                std::move(this->t.can_bus_retrieve)
             ),
         },
         udp{

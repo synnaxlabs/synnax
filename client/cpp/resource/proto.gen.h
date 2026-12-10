@@ -169,7 +169,10 @@ type_from_pb(::service::resource::pb::Type pb) {
         case ::service::resource::pb::TYPE_CAN_BUS:
             return {TYPE_CAN_BUS, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Type protobuf value")};
+            return {
+                {},
+                x::errors::Error(x::errors::DECODE, "unrecognized Type protobuf value")
+            };
     }
 }
 
