@@ -2074,7 +2074,8 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				)
 				Specify(
 					"End of a shared domain after another writer wrote samples that the "+
-						"index does not stamp",
+						"index does not stamp, which leaves the next commit of that "+
+						"writer",
 					func(ctx SpecContext) {
 						Expect(unary.Write(
 							ctx,
@@ -2118,7 +2119,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							nil,
 							nil,
 						))
-						Expect(left).To(BeFalse())
+						Expect(left).To(BeTrue())
 						Expect(skipped).To(BeFalse())
 						f := MustSucceed(ReadUnary(ctx, dataDB, telem.TimeRangeMax))
 						var values []int64
@@ -3148,6 +3149,248 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						MatchError(ContainSubstring("overlaps")),
 					))
 				})
+				Describe("After another holder ended the domain", func() {
+					// read returns the samples of dataDB from start to end seconds.
+					read := func(ctx SpecContext, start, end int) []int64 {
+						GinkgoHelper()
+						values := []int64{}
+						for s := range MustSucceed(ReadUnary(
+							ctx,
+							dataDB,
+							telem.NewRangeSeconds(start, end),
+						)).Series() {
+							values = append(values, s.Unmarshal[int64]()...)
+						}
+						return values
+					}
+					open := func(ctx SpecContext, start telem.TimeStamp) *unary.Writer {
+						GinkgoHelper()
+						return DeferClose(MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: start},
+						)))
+					}
+					write := func(ctx SpecContext, w *unary.Writer, values ...int64) {
+						GinkgoHelper()
+						MustSucceed2(w.WriteUnless(ctx, telem.NewSeries(values), nil))
+					}
+					It(
+						"Should commit nothing into the later domain, and return the "+
+							"end of the domain of the last write",
+						func(ctx SpecContext) {
+							Expect(unary.Write(
+								ctx,
+								indexDB,
+								10*telem.SecondTS,
+								telem.NewSeriesSecondsTSV(10, 11),
+							)).To(Succeed())
+							Expect(unary.Write(
+								ctx,
+								indexDB,
+								22*telem.SecondTS,
+								telem.NewSeriesSecondsTSV(22, 23),
+							)).To(Succeed())
+							d := open(ctx, 10*telem.SecondTS)
+							write(ctx, d, 100, 110, 120)
+							Expect(MustSucceed(d.Commit(ctx))).
+								To(Equal(11*telem.SecondTS + 1))
+							x := open(ctx, 15*telem.SecondTS)
+							Expect(x.EndDomainUnless(ctx, nil)).To(BeFalse())
+							g := open(ctx, 22*telem.SecondTS)
+							write(ctx, g, 220)
+							Expect(MustSucceed(d.Commit(ctx))).
+								To(Equal(11*telem.SecondTS + 1))
+							Expect(read(ctx, 22, 24)).To(BeEmpty())
+							Expect(MustSucceed(g.Commit(ctx))).
+								To(Equal(22*telem.SecondTS + 1))
+							Expect(read(ctx, 10, 12)).To(Equal([]int64{100, 110}))
+							Expect(read(ctx, 22, 24)).To(Equal([]int64{220}))
+						},
+					)
+					It(
+						"Should return the end of the domain of a dropped write once "+
+							"another holder ended it",
+						func(ctx SpecContext) {
+							Expect(unary.Write(
+								ctx,
+								indexDB,
+								10*telem.SecondTS,
+								telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+							)).To(Succeed())
+							Expect(unary.Write(
+								ctx,
+								indexDB,
+								30*telem.SecondTS,
+								telem.NewSeriesSecondsTSV(30, 31),
+							)).To(Succeed())
+							e := open(ctx, 10*telem.SecondTS)
+							x := open(ctx, 20*telem.SecondTS)
+							write(ctx, e, 100)
+							Expect(MustSucceed(e.Commit(ctx))).
+								To(Equal(10*telem.SecondTS + 1))
+							Expect(x.EndDomainUnless(ctx, nil)).To(BeFalse())
+							write(ctx, open(ctx, 12*telem.SecondTS), 120, 130, 140)
+							write(ctx, e, 998, 999)
+							Expect(e.Dropped()).To(BeTrue())
+							Expect(x.EndDomainUnless(ctx, nil)).To(BeFalse())
+							f := open(ctx, 30*telem.SecondTS)
+							write(ctx, f, 300)
+							Expect(MustSucceed(e.Commit(ctx))).
+								To(Equal(13*telem.SecondTS + 1))
+							Expect(read(ctx, 30, 32)).To(BeEmpty())
+							Expect(read(ctx, 10, 14)).
+								To(Equal([]int64{100, 120, 130}))
+						},
+					)
+					It(
+						"Should commit a dropped write only through the samples of "+
+							"the domain at the drop",
+						func(ctx SpecContext) {
+							Expect(unary.Write(
+								ctx,
+								indexDB,
+								10*telem.SecondTS,
+								telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+							)).To(Succeed())
+							e := open(ctx, 10*telem.SecondTS)
+							write(ctx, e, 100)
+							Expect(MustSucceed(e.Commit(ctx))).
+								To(Equal(10*telem.SecondTS + 1))
+							x := open(ctx, 20*telem.SecondTS)
+							Expect(x.EndDomainUnless(ctx, nil)).To(BeFalse())
+							d := open(ctx, 12*telem.SecondTS)
+							write(ctx, d, 120)
+							write(ctx, e, 998, 999)
+							Expect(e.Dropped()).To(BeTrue())
+							write(ctx, d, 130)
+							Expect(MustSucceed(e.Commit(ctx))).
+								To(Equal(12*telem.SecondTS + 1))
+							Expect(read(ctx, 12, 14)).To(Equal([]int64{120}))
+							Expect(MustSucceed(d.Commit(ctx))).
+								To(Equal(13*telem.SecondTS + 1))
+							Expect(read(ctx, 12, 14)).To(Equal([]int64{120, 130}))
+						},
+					)
+					// held matches the report of the third sample of a domain that
+					// another holder ended, which no commit stored.
+					held := SatisfyAll(
+						MatchError(index.ErrDiscontinuous),
+						MatchError(ContainSubstring("samples 2 to 2")),
+						MatchError(ContainSubstring("before their domain ended")),
+					)
+					dropped := SatisfyAll(
+						MatchError(index.ErrDiscontinuous),
+						MatchError(
+							ContainSubstring("dropped the samples of the writer"),
+						),
+						Not(MatchError(ContainSubstring("before their domain ended"))),
+					)
+					DescribeTable(
+						"Should report the samples of the domain that a commit held "+
+							"once, at the first write of the writer in a later domain "+
+							"that drops, beside the report of the drop",
+						func(ctx SpecContext, drops int) {
+							Expect(unary.Write(
+								ctx,
+								indexDB,
+								10*telem.SecondTS,
+								telem.NewSeriesSecondsTSV(10, 11),
+							)).To(Succeed())
+							Expect(unary.Write(
+								ctx,
+								indexDB,
+								20*telem.SecondTS,
+								telem.NewSeriesSecondsTSV(20, 21, 22, 23),
+							)).To(Succeed())
+							d := open(ctx, 10*telem.SecondTS)
+							write(ctx, d, 100, 110, 120)
+							Expect(MustSucceed(d.Commit(ctx))).
+								To(Equal(11*telem.SecondTS + 1))
+							x := open(ctx, 15*telem.SecondTS)
+							Expect(x.EndDomainUnless(ctx, nil)).To(BeFalse())
+							write(ctx, open(ctx, 22*telem.SecondTS), 220)
+							Expect(reports).To(BeEmpty())
+							for i := range drops {
+								write(ctx, d, 130+int64(i)*10)
+								Expect(d.Dropped()).To(BeTrue())
+								Expect(reports).To(ConsistOf(held, dropped))
+							}
+							Expect(d.Close()).To(Succeed())
+							Expect(reports).To(ConsistOf(held, dropped))
+						},
+						Entry("one drop", 1),
+						Entry("a second drop in the same domain", 2),
+					)
+					// endUnasked writes three samples with d against two stamps, and
+					// ends the domain with another holder before any commit of d.
+					endUnasked := func(ctx SpecContext) *unary.Writer {
+						GinkgoHelper()
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11),
+						)).To(Succeed())
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							20*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(20, 21),
+						)).To(Succeed())
+						d := open(ctx, 10*telem.SecondTS)
+						write(ctx, d, 100, 110, 120)
+						x := open(ctx, 15*telem.SecondTS)
+						Expect(x.EndDomainUnless(ctx, nil)).To(BeFalse())
+						Expect(read(ctx, 10, 12)).To(Equal([]int64{100, 110}))
+						Expect(reports).To(BeEmpty())
+						return d
+					}
+					It(
+						"Should report the samples of the domain that no commit asked "+
+							"to store at the next write of the writer, in a later "+
+							"domain",
+						func(ctx SpecContext) {
+							d := endUnasked(ctx)
+							write(ctx, open(ctx, 20*telem.SecondTS), 200)
+							write(ctx, d, 130)
+							Expect(reports).To(ConsistOf(held))
+							Expect(d.Close()).To(Succeed())
+							Expect(reports).To(ConsistOf(held))
+						},
+					)
+					It(
+						"Should report the samples of the domain that no commit asked "+
+							"to store at Close when the writer writes no more",
+						func(ctx SpecContext) {
+							d := endUnasked(ctx)
+							Expect(d.Close()).To(Succeed())
+							Expect(reports).To(ConsistOf(held))
+						},
+					)
+				})
+				It(
+					"Should report nothing at Close for the samples of a live domain "+
+						"that no commit asked to store",
+					func(ctx SpecContext) {
+						Expect(unary.Write(
+							ctx,
+							indexDB,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11, 12),
+						)).To(Succeed())
+						w := MustSucceed(dataDB.OpenWriter(
+							ctx,
+							unary.WriterConfig{Start: 10 * telem.SecondTS},
+						))
+						MustSucceed2(
+							w.WriteUnless(ctx, telem.NewSeries([]int64{100, 110}), nil),
+						)
+						Expect(w.Close()).To(Succeed())
+						Expect(reports).To(BeEmpty())
+						Expect(stored(ctx)).To(BeEmpty())
+					},
+				)
+
 				Describe("Auto file switch", func() {
 					writeAcrossFileSwitch := func(ctx SpecContext) {
 						GinkgoHelper()
