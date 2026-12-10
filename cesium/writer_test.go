@@ -1326,15 +1326,75 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(w.Close()).To(Succeed())
 					})
 
+					// expectData expects the samples 1, 2, and 3 of data in one series.
+					expectData := func(ctx SpecContext, data cesium.ChannelKey) {
+						GinkgoHelper()
+						f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+						Expect(f.Get(data).Series).To(HaveLen(1))
+						Expect(f.SeriesAt(0).Data).To(
+							Equal(telem.NewSeriesV[int64](1, 2, 3).Data),
+						)
+					}
+					// expectNoData expects no stored samples of data.
+					expectNoData := func(ctx SpecContext, data cesium.ChannelKey) {
+						GinkgoHelper()
+						Expect(MustSucceed(
+							db.Read(ctx, telem.TimeRangeMax, data),
+						).Get(data).Series).To(BeEmpty())
+					}
+					// openBehindClock opens a writer of an index and a writer of its
+					// data alone at 10s, and writes the stamps 10s to 12s and the
+					// samples 1 to 3
+					// with no commit of the index.
+					openBehindClock := func(
+						ctx SpecContext,
+						autoCommit bool,
+					) (data cesium.ChannelKey, iw, dw *cesium.Writer) {
+						GinkgoHelper()
+						idx := GenerateChannelKey()
+						data = GenerateChannelKey()
+						createWithIndex(ctx, db, idx, data, telem.Int64T)
+						iw = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: []cesium.ChannelKey{idx},
+							Clock:    idx,
+							Start:    10 * telem.SecondTS,
+						}))
+						dw = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Channels:         []cesium.ChannelKey{data},
+							Clock:            idx,
+							Start:            10 * telem.SecondTS,
+							EnableAutoCommit: new(autoCommit),
+						}))
+						mustWrite(ctx, iw, telem.MultiFrame(
+							[]cesium.ChannelKey{idx},
+							[]telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12)},
+						))
+						mustWrite(ctx, dw, telem.MultiFrame(
+							[]cesium.ChannelKey{data},
+							[]telem.Series{telem.NewSeriesV[int64](1, 2, 3)},
+						))
+						return data, iw, dw
+					}
+
 					DescribeTable(
 						"Should hold a commit until the clock commits its stamps",
-						func(ctx SpecContext, committed int) {
+						func(ctx SpecContext, committed int, later bool) {
 							var (
 								idx     = GenerateChannelKey()
 								data    = GenerateChannelKey()
 								seconds = []telem.TimeStamp{10, 11, 12}
 							)
 							createWithIndex(ctx, db, idx, data, telem.Int64T)
+							if later {
+								Expect(
+									write(ctx, db, 20*telem.SecondTS, telem.MultiFrame(
+										[]cesium.ChannelKey{idx},
+										[]telem.Series{
+											telem.NewSeriesSecondsTSV(20, 21),
+										},
+									)),
+								).To(Succeed())
+							}
 							iw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 								Channels: []cesium.ChannelKey{idx},
 								Clock:    idx,
@@ -1371,23 +1431,85 @@ var _ = Describe("Writer Behavior", func() {
 								[]telem.Series{telem.NewSeriesV[int64](1, 2, 3)},
 							))
 							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
-							Expect(MustSucceed(
-								db.Read(ctx, telem.TimeRangeMax, data),
-							).Get(data).Series).To(BeEmpty())
+							expectNoData(ctx, data)
 
 							Expect(mustCommit(ctx, iw)).To(Equal(12*telem.SecondTS + 1))
 							Expect(mustCommit(ctx, dw)).To(Equal(12*telem.SecondTS + 1))
 							Expect(dw.Close()).To(Succeed())
 							Expect(iw.Close()).To(Succeed())
-							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-							Expect(f.Get(data).Series).To(HaveLen(1))
-							Expect(f.SeriesAt(0).Data).To(
-								Equal(telem.NewSeriesV[int64](1, 2, 3).Data),
-							)
+							expectData(ctx, data)
 						},
-						Entry("when the clock has committed no stamps", 0),
-						Entry("when the clock has committed only some stamps", 2),
+						Entry("when the clock has committed no stamps", 0, false),
+						Entry(
+							"when the clock has committed only some stamps",
+							2,
+							false,
+						),
+						Entry(
+							"when the clock has committed some stamps before a later domain",
+							2,
+							true,
+						),
 					)
+
+					It(
+						"Should fail Close when the clock never stamps a held commit",
+						func(
+							ctx SpecContext,
+						) {
+							data, iw, dw := openBehindClock(ctx, false)
+							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
+							Expect(dw.Close()).To(SatisfyAll(
+								MatchError(index.ErrDiscontinuous),
+								MatchError(ContainSubstring(
+									"no stamps for the samples written from 1970-01-01T00:00:10Z",
+								)),
+							))
+							Expect(dw.Close()).To(MatchError(index.ErrDiscontinuous))
+							Expect(iw.Close()).To(Succeed())
+							expectNoData(ctx, data)
+						},
+					)
+
+					It(
+						"Should commit a held commit at Close once the clock stamps it",
+						func(
+							ctx SpecContext,
+						) {
+							data, iw, dw := openBehindClock(ctx, false)
+							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
+							Expect(mustCommit(ctx, iw)).To(Equal(12*telem.SecondTS + 1))
+							Expect(dw.Close()).To(Succeed())
+							Expect(iw.Close()).To(Succeed())
+							expectData(ctx, data)
+						},
+					)
+
+					It(
+						"Should keep a held commit through EndDomain",
+						func(ctx SpecContext) {
+							data, iw, dw := openBehindClock(ctx, false)
+							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
+							Expect(dw.EndDomain(ctx, nil)).To(BeFalse())
+							Expect(mustCommit(ctx, iw)).To(Equal(12*telem.SecondTS + 1))
+							Expect(mustCommit(ctx, dw)).To(Equal(12*telem.SecondTS + 1))
+							Expect(dw.Close()).To(Succeed())
+							Expect(iw.Close()).To(Succeed())
+							expectData(ctx, data)
+						},
+					)
+
+					It("Should hold an auto-commit until the clock stamps it", func(
+						ctx SpecContext,
+					) {
+						data, iw, dw := openBehindClock(ctx, true)
+						expectNoData(ctx, data)
+						Expect(mustCommit(ctx, iw)).To(Equal(12*telem.SecondTS + 1))
+						Expect(mustCommit(ctx, dw)).To(Equal(12*telem.SecondTS + 1))
+						Expect(dw.Close()).To(Succeed())
+						Expect(iw.Close()).To(Succeed())
+						expectData(ctx, data)
+					})
 				})
 
 				Context("Variable Channels", func() {

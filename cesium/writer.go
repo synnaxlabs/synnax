@@ -105,13 +105,19 @@ func (w *idxWriter) persist() error {
 	return nil
 }
 
-// Close releases the writer and makes its commits durable, as Sync does. It does not
-// commit. It returns the error that broke the writer, if any, joined with any error
-// from the release. A second Close returns the same error.
+// Close releases the writer and makes its commits durable, as Sync does. It commits
+// only the samples that a Commit held because their clock had no stamps for them yet.
+// If the clock still has none, Close stores none of those samples and returns an error
+// that wraps index.ErrDiscontinuous. It returns the error that broke the writer, if
+// any,
+// joined with any error from the release. A second Close returns the same error.
 func (w *Writer) Close() error {
 	w.guard.check()
 	if w.closed {
 		return w.err
+	}
+	if w.log == nil && w.idx.unstamped {
+		w.commitUnstamped()
 	}
 	w.closed = true
 	if w.log != nil {
@@ -121,6 +127,14 @@ func (w *Writer) Close() error {
 	err := errors.Join(w.idx.persist(), w.idx.Close())
 	w.err = errors.Combine(w.err, err)
 	return w.err
+}
+
+// commitUnstamped commits the samples that a Commit held, and breaks the writer when
+// their clock still has no stamps for them.
+func (w *Writer) commitUnstamped() {
+	if _, _, err := w.Commit(context.Background(), nil); err == nil && w.idx.unstamped {
+		w.err = unstampedError(w.idx.lastCommitEnd)
+	}
 }
 
 // Write writes fr except the channels for which skip returns true, and returns it
@@ -180,6 +194,11 @@ func (w *Writer) Write(
 // commit. The samples of a skipped channel stay uncommitted. Commit calls skip as Write
 // does. A nil skip skips nothing. A group that a write skipped since its last commit,
 // with no later write landing in it, commits nothing.
+//
+// On the old layout, a writer of data channels without their clock commits nothing
+// while the clock has not committed the stamps of its samples, and returns the end of
+// the last commit. A later Commit, or Close, commits them. The commit fails when the
+// start of the writer lies inside a committed domain of the clock and is not a stamp.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,

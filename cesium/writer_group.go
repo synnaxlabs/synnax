@@ -68,6 +68,9 @@ type idxWriter struct {
 	// later Commit commits it with the index, and leaves each channel that another
 	// holder's commit stored.
 	dataPending bool
+	// unstamped is true when the last commit found no stamps of the clock for the
+	// samples of the group yet. The samples stay uncommitted for a later commit.
+	unstamped bool
 	// writeSkipped is true when a write skipped a channel of the group and no later
 	// write landed in it. The next Commit then commits nothing.
 	writeSkipped bool
@@ -280,7 +283,8 @@ func (w *idxWriter) landed() {
 // at or past the end of the commit. It returns true when it skipped a channel and the
 // group had samples to commit. The first commit after a write that skipped a channel
 // commits nothing and returns the end of the last commit. So does a commit that leaves
-// every channel of the samples that a skipped index held back.
+// every channel of the samples that a skipped index held back, and a commit of a group
+// whose clock has not committed the stamps of its samples yet.
 func (w *idxWriter) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -293,9 +297,13 @@ func (w *idxWriter) Commit(
 		return w.lastCommitEnd, false, nil
 	}
 	heldBack := !w.hasUncommittedData
-	end, err := w.resolveCommitEnd(ctx)
+	end, stamped, err := w.resolveCommitEnd(ctx)
 	if err != nil {
 		return 0, false, err
+	}
+	w.unstamped = !stamped
+	if w.unstamped {
+		return w.lastCommitEnd, false, nil
 	}
 	// because the range is exclusive, we need to add 1 nanosecond to the end
 	end.Lower++
@@ -556,22 +564,50 @@ func (w *idxWriter) validateIndexSeries(s telem.Series) error {
 
 // resolveCommitEnd returns the end timestamp for a commit. For an index channel, this
 // returns the high watermark. For a non-index channel, this returns a stamp to the
-// approximation of the end.
+// approximation of the end. It returns false when the clock has not committed the
+// stamps of the samples yet, and a later commit of the clock can still stamp them.
 func (w *idxWriter) resolveCommitEnd(
 	ctx context.Context,
-) (index.TimeStampApproximation, error) {
+) (index.TimeStampApproximation, bool, error) {
 	if w.writingToIdx {
-		return index.Exactly(w.idx.highWaterMark), nil
+		return index.Exactly(w.idx.highWaterMark), true, nil
 	}
 	approx, err := w.idx.Stamp(ctx, w.start, w.sampleCount-1, index.MustBeContinuous)
+	if errors.IsAny(err, index.ErrDiscontinuous, domain.ErrRangeNotFound) {
+		final, fErr := w.startUnstampable(ctx)
+		if fErr != nil || !final {
+			return approx, false, fErr
+		}
+	}
 	if err != nil {
-		return approx, err
+		return approx, false, err
 	}
 	// An inexact approximation means w.start is not an exact sample in the index, so
 	// there is no defined timestamp for the samples written by this writer. Committing
 	// anyway would use the approximation's zero-valued lower bound as the commit end.
 	if !approx.Exact() {
-		return approx, index.NewDiscontinuousStampError(w.start)
+		return approx, false, index.NewDiscontinuousStampError(w.start)
 	}
-	return approx, nil
+	return approx, true, nil
+}
+
+// startUnstampable reports whether the clock holds a committed domain over the start of
+// the group in which the start is not a stamp. No later commit of the clock can stamp
+// the start then.
+func (w *idxWriter) startUnstampable(ctx context.Context) (bool, error) {
+	approx, err := w.idx.Stamp(ctx, w.start, 0, index.MustBeContinuous)
+	if errors.Is(err, domain.ErrRangeNotFound) {
+		return false, nil
+	}
+	return err == nil && !approx.Exact(), err
+}
+
+// unstampedError is the error of a writer closed while its clock had no stamps for the
+// samples written from start.
+func unstampedError(start telem.TimeStamp) error {
+	return errors.Wrapf(
+		index.ErrDiscontinuous,
+		"the index holds no stamps for the samples written from %s",
+		start,
+	)
 }
