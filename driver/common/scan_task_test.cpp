@@ -1576,7 +1576,7 @@ TEST(TestScanTask, testStartOnRunningTaskAcknowledges) {
         .type = synnax::task::START_CMD_TYPE,
         .key = "start_again",
     };
-    const auto before = x::telem::TimeStamp::now();
+    const auto before = x::telem::Timestamp::now();
     cancel.start();
     scan_task->exec(cmd, cancel);
     cancel.stop();

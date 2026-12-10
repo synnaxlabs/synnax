@@ -18,7 +18,7 @@ import { Steps } from "@synnaxlabs/lyra/steps";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep, strings } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { read } from "@/server/license/fingerprint";
 import { MAX_NAME_LENGTH } from "@/server/license/limits";

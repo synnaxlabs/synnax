@@ -35,7 +35,7 @@ import {
   vi,
 } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
-import { z } from "zod";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { framer } from "@/framer";

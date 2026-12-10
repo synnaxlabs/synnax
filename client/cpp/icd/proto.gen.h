@@ -61,7 +61,10 @@ checksum_algorithm_from_pb(::service::icd::pb::ChecksumAlgorithm pb) {
         default:
             return {
                 {},
-                x::errors::Error("unrecognized ChecksumAlgorithm protobuf value")
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized ChecksumAlgorithm protobuf value"
+                )
             };
     }
 }
@@ -86,7 +89,13 @@ byte_order_from_pb(::service::icd::pb::ByteOrder pb) {
         case ::service::icd::pb::BYTE_ORDER_BIG_ENDIAN:
             return {BYTE_ORDER_BIG_ENDIAN, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized ByteOrder protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized ByteOrder protobuf value"
+                )
+            };
     }
 }
 
@@ -107,7 +116,13 @@ order_field_from_pb(::api::icd::pb::OrderField pb) {
         case ::api::icd::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized OrderField protobuf value"
+                )
+            };
     }
 }
 
@@ -135,7 +150,13 @@ length_size_from_pb(::service::icd::pb::LengthSize pb) {
         case ::service::icd::pb::LENGTH_SIZE_FOUR:
             return {LENGTH_SIZE_FOUR, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized LengthSize protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized LengthSize protobuf value"
+                )
+            };
     }
 }
 
@@ -875,7 +896,7 @@ ConstantTimestampDefault::from_proto(
     const ::service::icd::pb::TimestampDefaultConstantPayload &pb
 ) {
     ConstantTimestampDefault cpp;
-    cpp.value = ::x::telem::TimeStamp::from_proto(pb.value());
+    cpp.value = ::x::telem::Timestamp::from_proto(pb.value());
     return {cpp, x::errors::NIL};
 }
 
@@ -1468,7 +1489,7 @@ identifier_from_proto(const ::service::icd::pb::Identifier &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "Identifier: no variant set")
+                x::errors::Error(x::errors::DECODE, "Identifier: no variant set")
             };
     }
 }
@@ -1542,7 +1563,7 @@ binary_field_from_proto(const ::service::icd::pb::BinaryField &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "BinaryField: no variant set")
+                x::errors::Error(x::errors::DECODE, "BinaryField: no variant set")
             };
     }
 }
@@ -1598,7 +1619,7 @@ text_field_from_proto(const ::service::icd::pb::TextField &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "TextField: no variant set")
+                x::errors::Error(x::errors::DECODE, "TextField: no variant set")
             };
     }
 }
@@ -1638,10 +1659,7 @@ timestamp_default_from_proto(const ::service::icd::pb::TimestampDefault &pb) {
         default:
             return {
                 {},
-                x::errors::Error(
-                    x::errors::VALIDATION,
-                    "TimestampDefault: no variant set"
-                )
+                x::errors::Error(x::errors::DECODE, "TimestampDefault: no variant set")
             };
     }
 }
@@ -1681,7 +1699,7 @@ uuid_default_from_proto(const ::service::icd::pb::UUIDDefault &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "UUIDDefault: no variant set")
+                x::errors::Error(x::errors::DECODE, "UUIDDefault: no variant set")
             };
     }
 }
@@ -1821,7 +1839,7 @@ json_field_from_proto(const ::service::icd::pb::JSONField &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "JSONField: no variant set")
+                x::errors::Error(x::errors::DECODE, "JSONField: no variant set")
             };
     }
 }
@@ -1925,7 +1943,7 @@ json_match_from_proto(const ::service::icd::pb::JSONMatch &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "JSONMatch: no variant set")
+                x::errors::Error(x::errors::DECODE, "JSONMatch: no variant set")
             };
     }
 }
@@ -1970,10 +1988,7 @@ payload_from_proto(const ::service::icd::pb::Payload &pb) {
             return {v, x::errors::NIL};
         }
         default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Payload: no variant set")
-            };
+            return {{}, x::errors::Error(x::errors::DECODE, "Payload: no variant set")};
     }
 }
 
@@ -2031,10 +2046,7 @@ framing_from_proto(const ::service::icd::pb::Framing &pb) {
             return {v, x::errors::NIL};
         }
         default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Framing: no variant set")
-            };
+            return {{}, x::errors::Error(x::errors::DECODE, "Framing: no variant set")};
     }
 }
 
@@ -2073,7 +2085,7 @@ raw_value_from_proto(const ::service::icd::pb::RawValue &pb) {
         default:
             return {
                 {},
-                x::errors::Error(x::errors::VALIDATION, "RawValue: no variant set")
+                x::errors::Error(x::errors::DECODE, "RawValue: no variant set")
             };
     }
 }

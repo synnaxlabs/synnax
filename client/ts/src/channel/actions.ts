@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { control, patch, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { keyZ, localKeyZ, nameZ, operationZ } from "@/channel/types.gen";

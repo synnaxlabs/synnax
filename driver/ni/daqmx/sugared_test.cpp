@@ -65,7 +65,11 @@ public:
 
     int32 StartTask(TaskHandle) override { return this->start_status; }
 
+    /// @brief the number of GetExtendedErrorInfo calls.
+    int message_lookups = 0;
+
     int32 GetExtendedErrorInfo(char errorString[], const uInt32 bufferSize) override {
+        this->message_lookups++;
         if (errorString == nullptr) return static_cast<int32>(ERROR_MESSAGE.size() + 1);
         std::strncpy(errorString, ERROR_MESSAGE.c_str(), bufferSize);
         return 0;
@@ -91,6 +95,27 @@ TEST(SugaredAPITest, testParsesNegativeStatus) {
     const auto err = dmx.StartTask(nullptr);
     EXPECT_EQ(err.type(), ATTRIBUTE_NOT_SUPPORTED.type());
     EXPECT_EQ(err.data(), ERROR_MESSAGE);
+}
+
+/// @brief it should return a lateness status of a hardware-timed loop without a
+/// message lookup.
+TEST(SugaredAPITest, testParsesLatenessWithoutMessageLookup) {
+    const std::vector<std::pair<int32, x::errors::Error>> cases = {
+        {DAQmxWarningWriteNotCompleteBeforeSampClk, WRITE_LATE},
+        {DAQmxErrorWriteNotCompleteBeforeSampClk, WRITE_LATE},
+        {DAQmxWarningWaitForNextSampClkDetectedMissedSampClk, MISSED_SAMPLE_CLOCK},
+        {DAQmxErrorWaitForNextSampClkDetectedMissedSampClk, MISSED_SAMPLE_CLOCK},
+        {DAQmxErrorWaitForNextSampleClockOrReadDetected3OrMoreMissedSampClks,
+         MISSED_SAMPLE_CLOCKS},
+    };
+    for (const auto &[status, expected]: cases) {
+        auto api = std::make_shared<FakeAPI>();
+        api->start_status = status;
+        SugaredAPI dmx(api);
+        const auto err = dmx.StartTask(nullptr);
+        EXPECT_EQ(err.type(), expected.type()) << status;
+        EXPECT_EQ(api->message_lookups, 0) << status;
+    }
 }
 
 /// @brief it should ask for the size of a string first, so a long value is not cut.

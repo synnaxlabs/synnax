@@ -255,7 +255,7 @@ inline spool::Header segment_header(
         base.data_types.push_back(ch.data_type);
     }
     base.subject = subject;
-    base.created = x::telem::TimeStamp::now();
+    base.created = x::telem::Timestamp::now();
     return base;
 }
 

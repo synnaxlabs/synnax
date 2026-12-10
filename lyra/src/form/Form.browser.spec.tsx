@@ -11,7 +11,7 @@ import { deep, TimeSpan } from "@synnaxlabs/x";
 import { fireEvent, render } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";

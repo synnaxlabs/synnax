@@ -35,6 +35,25 @@ $listing = Invoke-RestMethod -Headers $headers -Uri "$api`?name=$name"
 $listed = $listing.total_count
 if ($null -eq $listed) { throw 'No runner count in the GitHub response' }
 
+# The NVMeScratch boot task replaces the runner's work folder and caches, so a job
+# must not start before it ends. A task that a deploy registered again has not run
+# (267011) until the next boot.
+if (Get-ScheduledTask -TaskName 'NVMeScratch' -ErrorAction Ignore) {
+    $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+    $deadline = (Get-Date).AddMinutes(10)
+    while ($true) {
+        $info = Get-ScheduledTaskInfo -TaskName 'NVMeScratch'
+        $running = (Get-ScheduledTask -TaskName 'NVMeScratch').State -eq 'Running'
+        $done = $info.LastTaskResult -eq 267011 -or $info.LastRunTime -ge $boot
+        if ($done -and -not $running) { break }
+        if ((Get-Date) -gt $deadline) { throw 'NVMeScratch did not run in 10 minutes' }
+        Start-Sleep -Seconds 5
+    }
+    if ($info.LastTaskResult -notin 0, 267011) {
+        throw "NVMeScratch failed with $($info.LastTaskResult)"
+    }
+}
+
 Set-Location $PSScriptRoot
 if (((Test-Path '.runner') -or (Test-Path '.runner_migrated')) -and $listed -gt 0) {
     # Sets the pool's labels in place, which a new registration would do but would

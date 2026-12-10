@@ -63,7 +63,7 @@ struct Variant {
     /// JSON value.
     std::optional<std::string> fallback;
     std::optional<double> float_fallback;
-    std::optional<x::telem::TimeStamp> timestamp_fallback;
+    std::optional<x::telem::Timestamp> timestamp_fallback;
     /// @brief entry_default is true when the default is an entry value, which takes no
     /// scale.
     bool entry_default = false;
@@ -641,7 +641,7 @@ x::errors::Error JSONEncoder::Default::append(std::string &out) {
     if (this->err) return this->err.wrap("default");
     switch (this->generator) {
         case Generator::NOW:
-            this->sample.set(0, x::telem::TimeStamp::now());
+            this->sample.set(0, x::telem::Timestamp::now());
             return this->now.append(this->sample, 0, out);
         case Generator::UUID:
             out += '"';
@@ -747,7 +747,7 @@ x::errors::Error JSONEncoder::Field::append(
     auto sample = command_at(s, i);
     // A boolean matches and converts as 0 or 1.
     if (s.data_type() == x::telem::BOOLEAN_T) sample = x::telem::BOOLEAN_T.cast(sample);
-    if (const auto *ts = std::get_if<x::telem::TimeStamp>(&sample))
+    if (const auto *ts = std::get_if<x::telem::Timestamp>(&sample))
         sample = ts->nanoseconds();
     // An enum label writes a value that the ICD names, with no conversion or check.
     if (const auto *label = this->encoder.label(sample)) {

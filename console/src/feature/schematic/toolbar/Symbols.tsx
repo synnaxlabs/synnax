@@ -30,7 +30,7 @@ import {
   useEffect,
   useState,
 } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Symbol } from "@/feature/schematic/symbol";
 import { ContextMenu } from "@/platform/context-menu";

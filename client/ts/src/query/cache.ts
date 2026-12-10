@@ -17,7 +17,7 @@ import {
   sync,
   type TimeStamp,
 } from "@synnaxlabs/x";
-import type z from "zod";
+import type { z } from "zod";
 
 import { AccessDeniedError, InternalError } from "@/errors";
 import type { framer } from "@/framer";

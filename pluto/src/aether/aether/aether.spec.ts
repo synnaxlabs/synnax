@@ -10,7 +10,7 @@
 import { alamos } from "@synnaxlabs/alamos";
 import { scheduler } from "@synnaxlabs/x";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 

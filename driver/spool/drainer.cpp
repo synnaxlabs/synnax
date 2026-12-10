@@ -44,21 +44,21 @@ bool retries(const x::errors::Error &err) {
 }
 }
 
-std::optional<x::telem::TimeStamp>
+std::optional<x::telem::Timestamp>
 first_timestamp(const Header &header, const x::telem::Frame &fr) {
     std::set<std::uint32_t> indexes;
     for (std::size_t i = 0; i < header.channels.size(); i++)
         if (header.indexes[i] == header.channels[i]) indexes.insert(header.channels[i]);
-    std::optional<x::telem::TimeStamp> first;
-    std::optional<x::telem::TimeStamp> range_start;
+    std::optional<x::telem::Timestamp> first;
+    std::optional<x::telem::Timestamp> range_start;
     for (std::size_t i = 0; i < fr.size(); i++) {
         const auto &series = fr.series->at(i);
         if (indexes.contains(fr.channels->at(i)) && !series.empty()) {
-            const auto ts = x::telem::TimeStamp(series.at<std::int64_t>(0));
+            const auto ts = x::telem::Timestamp(series.at<std::int64_t>(0));
             if (!first || ts < *first) first = ts;
         }
         const auto start = series.time_range.start;
-        if (start != x::telem::TimeStamp(0) && (!range_start || start < *range_start))
+        if (start != x::telem::Timestamp(0) && (!range_start || start < *range_start))
             range_start = start;
     }
     return first ? first : range_start;
@@ -147,7 +147,7 @@ x::errors::Error Drainer::check_cluster() const {
 }
 
 std::pair<synnax::framer::Writer, x::errors::Error>
-Drainer::open(const Header &header, const x::telem::TimeStamp start) const {
+Drainer::open(const Header &header, const x::telem::Timestamp start) const {
     return this->cfg.client->telem.open_writer(
         {
             .channels = header.channels,

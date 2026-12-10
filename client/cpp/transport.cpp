@@ -9,6 +9,7 @@
 
 #include "google/protobuf/empty.pb.h"
 
+#include "client/cpp/connection/checked.h"
 #include "client/cpp/transport.h"
 #include "freighter/cpp/grpc/grpc.h"
 
@@ -59,32 +60,47 @@
 #include "core/pkg/transport/grpc/udp/socket/socket.grpc.pb.h"
 
 namespace synnax::details {
+namespace {
+template<typename RQ, typename RS, typename Service>
+std::unique_ptr<freighter::UnaryClient<RQ, RS>> unary(
+    const std::shared_ptr<freighter::grpc::Pool> &pool,
+    const std::string &target,
+    const std::shared_ptr<connection::Versions> &versions
+) {
+    return std::make_unique<connection::Checked<RQ, RS>>(
+        std::make_unique<freighter::grpc::UnaryClient<RQ, RS, Service>>(pool, target),
+        versions
+    );
+}
+}
+
 Transport::Transport(
     const uint16_t port,
     const std::string &ip,
-    const std::shared_ptr<freighter::grpc::Pool> &pool
+    const std::shared_ptr<freighter::grpc::Pool> &pool,
+    const std::shared_ptr<connection::Versions> &versions
 ) {
     auto base_target = x::url::URL(ip, port, "").to_string();
-    this->auth_session_create = std::make_unique<freighter::grpc::UnaryClient<
+    this->auth_session_create = unary<
         grpc::auth::SessionCreateRequest,
         grpc::auth::SessionCreateResponse,
-        grpc::auth::AuthSessionCreateService>>(pool, base_target);
-    this->auth_session_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::auth::AuthSessionCreateService>(pool, base_target, versions);
+    this->auth_session_delete = unary<
         grpc::auth::SessionDeleteRequest,
         google::protobuf::Empty,
-        grpc::auth::AuthSessionDeleteService>>(pool, base_target);
-    this->auth_api_key_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::auth::AuthSessionDeleteService>(pool, base_target, versions);
+    this->auth_api_key_create = unary<
         grpc::auth::APIKeyCreateRequest,
         grpc::auth::APIKeyCreateResponse,
-        grpc::auth::AuthAPIKeyCreateService>>(pool, base_target);
-    this->auth_api_key_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::auth::AuthAPIKeyCreateService>(pool, base_target, versions);
+    this->auth_api_key_retrieve = unary<
         grpc::auth::APIKeyRetrieveRequest,
         grpc::auth::APIKeyRetrieveResponse,
-        grpc::auth::AuthAPIKeyRetrieveService>>(pool, base_target);
-    this->auth_api_key_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::auth::AuthAPIKeyRetrieveService>(pool, base_target, versions);
+    this->auth_api_key_delete = unary<
         grpc::auth::APIKeyDeleteRequest,
         google::protobuf::Empty,
-        grpc::auth::AuthAPIKeyDeleteService>>(pool, base_target);
+        grpc::auth::AuthAPIKeyDeleteService>(pool, base_target, versions);
     this->frame_stream = std::make_unique<freighter::grpc::StreamClient<
         grpc::framer::StreamerRequest,
         grpc::framer::StreamerResponse,
@@ -93,290 +109,322 @@ Transport::Transport(
         grpc::framer::WriterRequest,
         grpc::framer::WriterResponse,
         grpc::framer::FrameWriterService>>(pool, base_target);
-    this->chan_create = std::make_unique<freighter::grpc::UnaryClient<
+    this->chan_create = unary<
         grpc::channel::CreateRequest,
         grpc::channel::CreateResponse,
-        grpc::channel::ChannelCreateService>>(pool, base_target);
-    this->chan_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::channel::ChannelCreateService>(pool, base_target, versions);
+    this->chan_retrieve = unary<
         grpc::channel::RetrieveRequest,
         ::api::channel::pb::RetrieveResponse,
-        grpc::channel::ChannelRetrieveService>>(pool, base_target);
-    this->range_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::channel::ChannelRetrieveService>(pool, base_target, versions);
+    this->range_retrieve = unary<
         grpc::ranger::RetrieveRequest,
         ::api::ranger::pb::RetrieveResponse,
-        grpc::ranger::RangeRetrieveService>>(pool, base_target);
-    this->range_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ranger::RangeRetrieveService>(pool, base_target, versions);
+    this->range_create = unary<
         grpc::ranger::CreateRequest,
         grpc::ranger::CreateResponse,
-        grpc::ranger::RangeCreateService>>(pool, base_target);
-    this->range_dispatch = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ranger::RangeCreateService>(pool, base_target, versions);
+    this->range_dispatch = unary<
         grpc::ranger::DispatchRequest,
         google::protobuf::Empty,
-        grpc::ranger::RangeDispatchService>>(pool, base_target);
-    this->rack_create_client = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ranger::RangeDispatchService>(pool, base_target, versions);
+    this->rack_create_client = unary<
         grpc::rack::CreateRequest,
         grpc::rack::CreateResponse,
-        grpc::rack::RackCreateService>>(pool, base_target);
-    this->rack_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::rack::RackCreateService>(pool, base_target, versions);
+    this->rack_retrieve = unary<
         grpc::rack::RetrieveRequest,
         ::api::rack::pb::RetrieveResponse,
-        grpc::rack::RackRetrieveService>>(pool, base_target);
-    this->rack_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::rack::RackRetrieveService>(pool, base_target, versions);
+    this->rack_delete = unary<
         grpc::rack::DeleteRequest,
         google::protobuf::Empty,
-        grpc::rack::RackDeleteService>>(pool, base_target);
-    this->rack_dispatch = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::rack::RackDeleteService>(pool, base_target, versions);
+    this->rack_dispatch = unary<
         grpc::rack::DispatchRequest,
         google::protobuf::Empty,
-        grpc::rack::RackDispatchService>>(pool, base_target);
-    this->task_create = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::rack::RackDispatchService>(pool, base_target, versions);
+    this->task_create = unary<
         grpc::task::CreateRequest,
         grpc::task::CreateResponse,
-        grpc::task::TaskCreateService>>(pool, base_target);
-    this->task_retrieve = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::task::TaskCreateService>(pool, base_target, versions);
+    this->task_retrieve = unary<
         grpc::task::RetrieveRequest,
         ::api::task::pb::RetrieveResponse,
-        grpc::task::TaskRetrieveService>>(pool, base_target);
-    this->task_delete = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::task::TaskRetrieveService>(pool, base_target, versions);
+    this->task_delete = unary<
         grpc::task::DeleteRequest,
         google::protobuf::Empty,
-        grpc::task::TaskDeleteService>>(pool, base_target);
-    this->task_dispatch = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::task::TaskDeleteService>(pool, base_target, versions);
+    this->task_dispatch = unary<
         grpc::task::DispatchRequest,
         google::protobuf::Empty,
-        grpc::task::TaskDispatchService>>(pool, base_target);
-    this->device_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::task::TaskDispatchService>(pool, base_target, versions);
+    this->device_create = unary<
         grpc::device::CreateRequest,
         grpc::device::CreateResponse,
-        grpc::device::DeviceCreateService>>(pool, base_target);
-    this->device_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::device::DeviceCreateService>(pool, base_target, versions);
+    this->device_retrieve = unary<
         grpc::device::RetrieveRequest,
         ::api::device::pb::RetrieveResponse,
-        grpc::device::DeviceRetrieveService>>(pool, base_target);
-    this->device_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::device::DeviceRetrieveService>(pool, base_target, versions);
+    this->device_delete = unary<
         grpc::device::DeleteRequest,
         google::protobuf::Empty,
-        grpc::device::DeviceDeleteService>>(pool, base_target);
-    this->device_dispatch = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::device::DeviceDeleteService>(pool, base_target, versions);
+    this->device_dispatch = unary<
         grpc::device::DispatchRequest,
         google::protobuf::Empty,
-        grpc::device::DeviceDispatchService>>(pool, base_target);
-    this->labjack_device_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::device::DeviceDispatchService>(pool, base_target, versions);
+    this->labjack_device_create = unary<
         grpc::labjack_device::CreateRequest,
         grpc::labjack_device::CreateResponse,
-        grpc::labjack_device::LabJackDeviceCreateService>>(pool, base_target);
-    this->labjack_device_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::labjack_device::LabJackDeviceCreateService>(pool, base_target, versions);
+    this->labjack_device_retrieve = unary<
         ::api::labjack_device::pb::RetrieveRequest,
         ::api::labjack_device::pb::RetrieveResponse,
-        grpc::labjack_device::LabJackDeviceRetrieveService>>(pool, base_target);
-    this->labjack_device_dispatch = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::labjack_device::LabJackDeviceRetrieveService>(
+        pool,
+        base_target,
+        versions
+    );
+    this->labjack_device_dispatch = unary<
         grpc::labjack_device::DispatchRequest,
         google::protobuf::Empty,
-        grpc::labjack_device::LabJackDeviceDispatchService>>(pool, base_target);
-    this->labjack_device_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::labjack_device::LabJackDeviceDispatchService>(
+        pool,
+        base_target,
+        versions
+    );
+    this->labjack_device_delete = unary<
         grpc::labjack_device::DeleteRequest,
         google::protobuf::Empty,
-        grpc::labjack_device::LabJackDeviceDeleteService>>(pool, base_target);
-    this->ni_device_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::labjack_device::LabJackDeviceDeleteService>(pool, base_target, versions);
+    this->ni_device_create = unary<
         grpc::ni_device::CreateRequest,
         grpc::ni_device::CreateResponse,
-        grpc::ni_device::NIDeviceCreateService>>(pool, base_target);
-    this->ni_device_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ni_device::NIDeviceCreateService>(pool, base_target, versions);
+    this->ni_device_retrieve = unary<
         ::api::ni_device::pb::RetrieveRequest,
         ::api::ni_device::pb::RetrieveResponse,
-        grpc::ni_device::NIDeviceRetrieveService>>(pool, base_target);
-    this->ni_device_dispatch = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ni_device::NIDeviceRetrieveService>(pool, base_target, versions);
+    this->ni_device_dispatch = unary<
         grpc::ni_device::DispatchRequest,
         google::protobuf::Empty,
-        grpc::ni_device::NIDeviceDispatchService>>(pool, base_target);
-    this->ni_device_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ni_device::NIDeviceDispatchService>(pool, base_target, versions);
+    this->ni_device_delete = unary<
         grpc::ni_device::DeleteRequest,
         google::protobuf::Empty,
-        grpc::ni_device::NIDeviceDeleteService>>(pool, base_target);
-    this->ni_chassis_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ni_device::NIDeviceDeleteService>(pool, base_target, versions);
+    this->ni_chassis_create = unary<
         grpc::ni_chassis::CreateRequest,
         grpc::ni_chassis::CreateResponse,
-        grpc::ni_chassis::NIChassisCreateService>>(pool, base_target);
-    this->ni_chassis_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ni_chassis::NIChassisCreateService>(pool, base_target, versions);
+    this->ni_chassis_retrieve = unary<
         ::api::ni_chassis::pb::RetrieveRequest,
         ::api::ni_chassis::pb::RetrieveResponse,
-        grpc::ni_chassis::NIChassisRetrieveService>>(pool, base_target);
-    this->ni_chassis_dispatch = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ni_chassis::NIChassisRetrieveService>(pool, base_target, versions);
+    this->ni_chassis_dispatch = unary<
         grpc::ni_chassis::DispatchRequest,
         google::protobuf::Empty,
-        grpc::ni_chassis::NIChassisDispatchService>>(pool, base_target);
-    this->ni_chassis_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ni_chassis::NIChassisDispatchService>(pool, base_target, versions);
+    this->ni_chassis_delete = unary<
         grpc::ni_chassis::DeleteRequest,
         google::protobuf::Empty,
-        grpc::ni_chassis::NIChassisDeleteService>>(pool, base_target);
-    this->ethercat_master_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ni_chassis::NIChassisDeleteService>(pool, base_target, versions);
+    this->ethercat_master_create = unary<
         grpc::ethercat_master::CreateRequest,
         grpc::ethercat_master::CreateResponse,
-        grpc::ethercat_master::EtherCATMasterCreateService>>(pool, base_target);
-    this->ethercat_master_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ethercat_master::EtherCATMasterCreateService>(
+        pool,
+        base_target,
+        versions
+    );
+    this->ethercat_master_retrieve = unary<
         ::api::ethercat_master::pb::RetrieveRequest,
         ::api::ethercat_master::pb::RetrieveResponse,
-        grpc::ethercat_master::EtherCATMasterRetrieveService>>(pool, base_target);
-    this->ethercat_master_dispatch = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ethercat_master::EtherCATMasterRetrieveService>(
+        pool,
+        base_target,
+        versions
+    );
+    this->ethercat_master_dispatch = unary<
         grpc::ethercat_master::DispatchRequest,
         google::protobuf::Empty,
-        grpc::ethercat_master::EtherCATMasterDispatchService>>(pool, base_target);
-    this->ethercat_master_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ethercat_master::EtherCATMasterDispatchService>(
+        pool,
+        base_target,
+        versions
+    );
+    this->ethercat_master_delete = unary<
         grpc::ethercat_master::DeleteRequest,
         google::protobuf::Empty,
-        grpc::ethercat_master::EtherCATMasterDeleteService>>(pool, base_target);
-    this->ethercat_slave_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ethercat_master::EtherCATMasterDeleteService>(
+        pool,
+        base_target,
+        versions
+    );
+    this->ethercat_slave_create = unary<
         grpc::ethercat_slave::CreateRequest,
         grpc::ethercat_slave::CreateResponse,
-        grpc::ethercat_slave::EtherCATSlaveCreateService>>(pool, base_target);
-    this->ethercat_slave_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ethercat_slave::EtherCATSlaveCreateService>(pool, base_target, versions);
+    this->ethercat_slave_retrieve = unary<
         ::api::ethercat_slave::pb::RetrieveRequest,
         ::api::ethercat_slave::pb::RetrieveResponse,
-        grpc::ethercat_slave::EtherCATSlaveRetrieveService>>(pool, base_target);
-    this->ethercat_slave_dispatch = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ethercat_slave::EtherCATSlaveRetrieveService>(
+        pool,
+        base_target,
+        versions
+    );
+    this->ethercat_slave_dispatch = unary<
         grpc::ethercat_slave::DispatchRequest,
         google::protobuf::Empty,
-        grpc::ethercat_slave::EtherCATSlaveDispatchService>>(pool, base_target);
-    this->ethercat_slave_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ethercat_slave::EtherCATSlaveDispatchService>(
+        pool,
+        base_target,
+        versions
+    );
+    this->ethercat_slave_delete = unary<
         grpc::ethercat_slave::DeleteRequest,
         google::protobuf::Empty,
-        grpc::ethercat_slave::EtherCATSlaveDeleteService>>(pool, base_target);
-    this->opcua_server_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ethercat_slave::EtherCATSlaveDeleteService>(pool, base_target, versions);
+    this->opcua_server_create = unary<
         grpc::opcua_server::CreateRequest,
         grpc::opcua_server::CreateResponse,
-        grpc::opcua_server::OPCUAServerCreateService>>(pool, base_target);
-    this->http_server_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::opcua_server::OPCUAServerCreateService>(pool, base_target, versions);
+    this->http_server_create = unary<
         grpc::http_server::CreateRequest,
         grpc::http_server::CreateResponse,
-        grpc::http_server::HTTPServerCreateService>>(pool, base_target);
-    this->http_server_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::http_server::HTTPServerCreateService>(pool, base_target, versions);
+    this->http_server_retrieve = unary<
         ::api::http_server::pb::RetrieveRequest,
         ::api::http_server::pb::RetrieveResponse,
-        grpc::http_server::HTTPServerRetrieveService>>(pool, base_target);
-    this->opcua_server_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::http_server::HTTPServerRetrieveService>(pool, base_target, versions);
+    this->opcua_server_retrieve = unary<
         ::api::opcua_server::pb::RetrieveRequest,
         ::api::opcua_server::pb::RetrieveResponse,
-        grpc::opcua_server::OPCUAServerRetrieveService>>(pool, base_target);
-    this->opcua_server_dispatch = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::opcua_server::OPCUAServerRetrieveService>(pool, base_target, versions);
+    this->opcua_server_dispatch = unary<
         grpc::opcua_server::DispatchRequest,
         grpc::opcua_server::DispatchResponse,
-        grpc::opcua_server::OPCUAServerDispatchService>>(pool, base_target);
-    this->opcua_server_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::opcua_server::OPCUAServerDispatchService>(pool, base_target, versions);
+    this->opcua_server_delete = unary<
         grpc::opcua_server::DeleteRequest,
         google::protobuf::Empty,
-        grpc::opcua_server::OPCUAServerDeleteService>>(pool, base_target);
-    this->modbus_server_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::opcua_server::OPCUAServerDeleteService>(pool, base_target, versions);
+    this->modbus_server_create = unary<
         grpc::modbus_server::CreateRequest,
         grpc::modbus_server::CreateResponse,
-        grpc::modbus_server::ModbusServerCreateService>>(pool, base_target);
-    this->modbus_server_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::modbus_server::ModbusServerCreateService>(pool, base_target, versions);
+    this->modbus_server_retrieve = unary<
         ::api::modbus_server::pb::RetrieveRequest,
         ::api::modbus_server::pb::RetrieveResponse,
-        grpc::modbus_server::ModbusServerRetrieveService>>(pool, base_target);
-    this->tcp_server_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::modbus_server::ModbusServerRetrieveService>(pool, base_target, versions);
+    this->tcp_server_create = unary<
         grpc::tcp_server::CreateRequest,
         grpc::tcp_server::CreateResponse,
-        grpc::tcp_server::TCPServerCreateService>>(pool, base_target);
-    this->tcp_server_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::tcp_server::TCPServerCreateService>(pool, base_target, versions);
+    this->tcp_server_retrieve = unary<
         ::api::tcp_server::pb::RetrieveRequest,
         ::api::tcp_server::pb::RetrieveResponse,
-        grpc::tcp_server::TCPServerRetrieveService>>(pool, base_target);
-    this->serial_port_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::tcp_server::TCPServerRetrieveService>(pool, base_target, versions);
+    this->serial_port_create = unary<
         grpc::serial_port::CreateRequest,
         grpc::serial_port::CreateResponse,
-        grpc::serial_port::SerialPortCreateService>>(pool, base_target);
-    this->serial_port_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::serial_port::SerialPortCreateService>(pool, base_target, versions);
+    this->serial_port_retrieve = unary<
         ::api::serial_port::pb::RetrieveRequest,
         ::api::serial_port::pb::RetrieveResponse,
-        grpc::serial_port::SerialPortRetrieveService>>(pool, base_target);
-    this->udp_socket_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::serial_port::SerialPortRetrieveService>(pool, base_target, versions);
+    this->udp_socket_create = unary<
         grpc::udp_socket::CreateRequest,
         grpc::udp_socket::CreateResponse,
-        grpc::udp_socket::UDPSocketCreateService>>(pool, base_target);
-    this->udp_socket_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::udp_socket::UDPSocketCreateService>(pool, base_target, versions);
+    this->udp_socket_retrieve = unary<
         ::api::udp_socket::pb::RetrieveRequest,
         ::api::udp_socket::pb::RetrieveResponse,
-        grpc::udp_socket::UDPSocketRetrieveService>>(pool, base_target);
-    this->control_retrieve = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::udp_socket::UDPSocketRetrieveService>(pool, base_target, versions);
+    this->control_retrieve = unary<
         grpc::control::RetrieveRequest,
         grpc::control::RetrieveResponse,
-        grpc::control::ControlRetrieveService>>(pool, base_target);
-    this->status_retrieve = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::control::ControlRetrieveService>(pool, base_target, versions);
+    this->status_retrieve = unary<
         grpc::status::RetrieveRequest,
         ::api::status::pb::RetrieveResponse,
-        grpc::status::StatusRetrieveService>>(pool, base_target);
-    this->status_set = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::status::StatusRetrieveService>(pool, base_target, versions);
+    this->status_set = unary<
         grpc::status::SetRequest,
         grpc::status::SetResponse,
-        grpc::status::StatusSetService>>(pool, base_target);
-    this->status_delete = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::status::StatusSetService>(pool, base_target, versions);
+    this->status_delete = unary<
         grpc::status::DeleteRequest,
         google::protobuf::Empty,
-        grpc::status::StatusDeleteService>>(pool, base_target);
-    this->status_set_by_key_or_name = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::status::StatusDeleteService>(pool, base_target, versions);
+    this->status_set_by_key_or_name = unary<
         grpc::status::SetByKeyOrNameRequest,
         grpc::status::SetByKeyOrNameResponse,
-        grpc::status::StatusSetByKeyOrNameService>>(pool, base_target);
-    this->secret_retrieve = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::status::StatusSetByKeyOrNameService>(pool, base_target, versions);
+    this->secret_retrieve = unary<
         ::api::secret::pb::RetrieveRequest,
         ::api::secret::pb::RetrieveResponse,
-        grpc::secret::SecretRetrieveService>>(pool, base_target);
-    this->secret_resolve = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::secret::SecretRetrieveService>(pool, base_target, versions);
+    this->secret_resolve = unary<
         grpc::secret::ResolveRequest,
         grpc::secret::ResolveResponse,
-        grpc::secret::SecretResolveService>>(pool, base_target);
-    this->certificate_retrieve = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::secret::SecretResolveService>(pool, base_target, versions);
+    this->certificate_retrieve = unary<
         ::api::certificate::pb::RetrieveRequest,
         ::api::certificate::pb::RetrieveResponse,
-        grpc::certificate::CertificateRetrieveService>>(pool, base_target);
-    this->certificate_create = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::certificate::CertificateRetrieveService>(pool, base_target, versions);
+    this->certificate_create = unary<
         grpc::certificate::CreateRequest,
         grpc::certificate::CreateResponse,
-        grpc::certificate::CertificateCreateService>>(pool, base_target);
-    this->certificate_refresh = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::certificate::CertificateCreateService>(pool, base_target, versions);
+    this->certificate_refresh = unary<
         grpc::certificate::RefreshRequest,
         google::protobuf::Empty,
-        grpc::certificate::CertificateRefreshService>>(pool, base_target);
-    this->certificate_dispatch = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::certificate::CertificateRefreshService>(pool, base_target, versions);
+    this->certificate_dispatch = unary<
         grpc::certificate::DispatchRequest,
         google::protobuf::Empty,
-        grpc::certificate::CertificateDispatchService>>(pool, base_target);
-    this->certificate_delete = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::certificate::CertificateDispatchService>(pool, base_target, versions);
+    this->certificate_delete = unary<
         grpc::certificate::DeleteRequest,
         google::protobuf::Empty,
-        grpc::certificate::CertificateDeleteService>>(pool, base_target);
-    this->arc_create = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::certificate::CertificateDeleteService>(pool, base_target, versions);
+    this->arc_create = unary<
         grpc::arc::CreateRequest,
         grpc::arc::CreateResponse,
-        grpc::arc::ArcCreateService>>(pool, base_target);
-    this->arc_retrieve = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::arc::ArcCreateService>(pool, base_target, versions);
+    this->arc_retrieve = unary<
         grpc::arc::RetrieveRequest,
         ::api::arc::pb::RetrieveResponse,
-        grpc::arc::ArcRetrieveService>>(pool, base_target);
-    this->arc_calculations = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::arc::ArcRetrieveService>(pool, base_target, versions);
+    this->arc_calculations = unary<
         grpc::arc::CalculationsRequest,
         grpc::arc::CalculationsResponse,
-        grpc::arc::ArcCalculationsService>>(pool, base_target);
-    this->icd_create = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::arc::ArcCalculationsService>(pool, base_target, versions);
+    this->icd_create = unary<
         grpc::icd::CreateRequest,
         grpc::icd::CreateResponse,
-        grpc::icd::ICDCreateService>>(pool, base_target);
-    this->icd_retrieve = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::icd::ICDCreateService>(pool, base_target, versions);
+    this->icd_retrieve = unary<
         ::api::icd::pb::RetrieveRequest,
         ::api::icd::pb::RetrieveResponse,
-        grpc::icd::ICDRetrieveService>>(pool, base_target);
-    this->icd_shapes = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::icd::ICDRetrieveService>(pool, base_target, versions);
+    this->icd_shapes = unary<
         ::api::icd::pb::ShapesRequest,
         ::api::icd::pb::ShapesResponse,
-        grpc::icd::ICDShapesService>>(pool, base_target);
-    this->enumeration_retrieve = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::icd::ICDShapesService>(pool, base_target, versions);
+    this->enumeration_retrieve = unary<
         ::api::enumeration::pb::RetrieveRequest,
         ::api::enumeration::pb::RetrieveResponse,
-        grpc::enumeration::EnumerationRetrieveService>>(pool, base_target);
-    this->connectivity_check = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::enumeration::EnumerationRetrieveService>(pool, base_target, versions);
+    this->connectivity_check = unary<
         google::protobuf::Empty,
         grpc::connectivity::CheckResponse,
-        grpc::connectivity::ConnectivityService>>(pool, base_target);
+        grpc::connectivity::ConnectivityService>(pool, base_target, versions);
 };
 
 void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
