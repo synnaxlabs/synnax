@@ -49,6 +49,7 @@ import {
   pickChoice,
   waitForDelete,
 } from "@/feature/channel/testutil";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { ContextMenu } from "@/platform/context-menu";
 import { findLastButton, findSurface } from "@/platform/modals/testutil";
 import {
@@ -61,7 +62,12 @@ import {
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
 import { Session } from "@/session";
-import { awaitTextEditingElement, commitTextEdit, resolveFocusedTab } from "@/testutil";
+import {
+  awaitTextEditingElement,
+  commitTextEdit,
+  createTestClientWithGrants,
+  resolveFocusedTab,
+} from "@/testutil";
 
 const client = createTestClient();
 const roles = new RoleClients(client);
@@ -668,6 +674,25 @@ describe("channel/tree", () => {
       const edit = await screen.findByText("Edit calculation");
       await act(async () => fireEvent.click(edit));
       expect(await screen.findByDisplayValue(calc.name)).toBeTruthy();
+    });
+
+    it("should show the calculation icon to a reader that cannot read the calculation", async () => {
+      const calc = await createTestCalculatedChannel(client);
+      const reader = await createTestClientWithGrants(client, {
+        retrieve: [channelClient.TYPE_RESOURCE_ID],
+      });
+      const read = await reader.channels.retrieve(calc.key);
+      expect(read.calculated).toBe(true);
+      expect(read.payload.calculation).toBeUndefined();
+      await renderLiveTree({
+        client: reader,
+        projectClient: client,
+        root: HOST_ID,
+        items: { ...Channel.TREE_ITEMS, ...hostChannels(calc) },
+      });
+      await waitFor(async () =>
+        expect(await findTreeRowIcon(calc.name, "calculation")).not.toBeNull(),
+      );
     });
 
     it("should show the message and description of a calculation's status", async () => {
