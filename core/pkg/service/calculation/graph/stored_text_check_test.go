@@ -201,6 +201,58 @@ var _ = Describe("Check: the stored text of a calculation that reads a bare name
 				Should(noFolder(folders, hintText(name)))
 		})
 
+		It("Should give a calculation whose top-level channel is renamed to a near "+
+			"name a status with the hint and no near name", func(ctx SpecContext) {
+			name := "st_" + strings.ToLower(rand.Text())
+			folders := []string{readable(), unreadable()}
+			top := holders(ctx, name, true, folders...)
+			c := MustSucceed(
+				calcs.Create(ctx, calc(name+"_calc", "return "+name+" + 1")),
+			)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Rename(ctx, top.Key(), name+"_2", false)
+			})).To(Succeed())
+			Eventually(statusText(ctx, c.Key()), 2*time.Second, 10*time.Millisecond).
+				Should(noFolder(
+					folders,
+					hintText(name),
+					Not(ContainSubstring(name+"_2")),
+					Not(ContainSubstring(name+"_calc")),
+				))
+		})
+
+		It("Should refuse to create a calculation of a bare name that no channel "+
+			"holds, with the similar names hint and no similar name", func(
+			ctx SpecContext,
+		) {
+			name := "st_" + strings.ToLower(rand.Text())
+			holders(ctx, name+"_2", true)
+			output := "out_" + strings.ToLower(rand.Text())
+			Expect(calcs.Create(ctx, calc(output, "return "+name+" + 1"))).Error().
+				To(MatchError(SatisfyAll(
+					ContainSubstring(fmt.Sprintf(
+						"no channel has the name %q. open it in the editor to see "+
+							"similar names",
+						name,
+					)),
+					Not(ContainSubstring(name+"_2")),
+				)))
+		})
+
+		It("Should refuse to create a calculation of a bare name that no channel "+
+			"holds or nears, with no channel hint", func(ctx SpecContext) {
+			name := "neither_" + strings.ToLower(rand.Text())
+			output := "out_" + strings.ToLower(rand.Text())
+			Expect(calcs.Create(ctx, calc(output, "return "+name+" + 1"))).Error().
+				To(MatchError(SatisfyAll(
+					ContainSubstring(name),
+					Not(ContainSubstring("did you mean")),
+					Not(ContainSubstring("channels in folders")),
+					Not(ContainSubstring("no channel has the name")),
+					Not(ContainSubstring("open it in the editor")),
+				)))
+		})
+
 		It("Should refuse an edit from the path of a read channel to its bare name, "+
 			"which a top-level channel holds, with no folder named", func(
 			ctx SpecContext,
