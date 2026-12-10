@@ -12,7 +12,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { reload } from "@/ui/api";
 import { type User, useUser } from "@/ui/clerk";

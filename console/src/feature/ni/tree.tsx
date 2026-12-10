@@ -28,6 +28,7 @@ const NO_KEYS: ni.device.Key[] = [];
 
 const useDeleteDevice = Tree.createUseDelete({
   type: "NI device",
+  icon: "Logo.NI",
   useUpdate: Device.useDelete,
   convertKey: String,
 });

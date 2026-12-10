@@ -16,7 +16,8 @@ import {
   strings,
   zod,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import type { z } from "zod";
+import { $ZodAsyncError } from "zod/v4/core";
 
 import type { Entry, Store } from "@/form/store";
 import type { Status } from "@/status";
@@ -79,7 +80,7 @@ const refusesEmpty = (schema: z.ZodType, value: unknown): boolean => {
   try {
     return !schema.safeParse(empty).success;
   } catch (e) {
-    if (e instanceof z.core.$ZodAsyncError) return false;
+    if (e instanceof $ZodAsyncError) return false;
     throw errors.fromUnknown(e);
   }
 };

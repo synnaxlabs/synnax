@@ -17,7 +17,7 @@ import {
   type record,
   zod,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { actions } from "@/actions";
 import { createOf, reduceAll } from "@/device/actions";

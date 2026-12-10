@@ -9,7 +9,7 @@
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import { filter, zod } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { createOf, reduceAll } from "@/access/policy/actions";
 import { type Action, scopedActionZ } from "@/access/policy/actions.gen";
