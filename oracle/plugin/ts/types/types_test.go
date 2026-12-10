@@ -572,7 +572,7 @@ var _ = Describe("TS Types Plugin", func() {
 			content := string(resp.Files[0].Content)
 			Expect(
 				content,
-			).To(ContainSubstring(`name: z.string().check(zod.minLength(1, { label: "Name" })).check(zod.maxLength(255, { label: "Name" }))`))
+			).To(ContainSubstring(`name: z.string().min(1, "Name is required").check(zod.maxLength(255, { label: "Name", when: zod.filled }))`))
 			Expect(content).To(ContainSubstring(`email: z.string()`))
 			Expect(content).To(ContainSubstring(`age: z.int32().min(0).max(150)`))
 		})
@@ -1127,7 +1127,7 @@ var _ = Describe("TS Types Plugin", func() {
 				Expect(content).To(ContainSubstring(`username: z.string()`))
 				Expect(
 					content,
-				).To(ContainSubstring(`password: z.string().check(zod.minLength(1, { label: "Password" }))`))
+				).To(ContainSubstring(`password: z.string().min(1, "Password is required")`))
 				Expect(content).To(ContainSubstring(`firstName: z.string().optional()`))
 				Expect(content).To(ContainSubstring(`lastName: z.string().optional()`))
 				Expect(

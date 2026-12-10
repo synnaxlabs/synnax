@@ -129,7 +129,7 @@ describe("icdZ", () => {
         "an empty delimiter",
         { type: "delimited", delimiter: "" },
         ["delimiter"],
-        "Delimiter must be at least 1 characters long",
+        "Delimiter is required",
       ],
       [
         "an unknown framing type",

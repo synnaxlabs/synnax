@@ -583,7 +583,7 @@ var _ = Describe("Validation Rules", func() {
 		content := MustContentOf(resp, "types.gen.ts")
 		Expect(
 			content,
-		).To(ContainSubstring(`.check(zod.minLength(1, { label: "Name" })).check(zod.maxLength(64, { label: "Name" }))`))
+		).To(ContainSubstring(`name: z.string().min(1, "Name is required").check(zod.maxLength(64, { label: "Name", when: zod.filled }))`))
 		Expect(content).To(ContainSubstring(`import { zod } from "@synnaxlabs/x"`))
 	})
 
@@ -831,6 +831,23 @@ var _ = Describe("Validation Rules", func() {
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").ToContain(
 			`host: z.string().min(1, "Host is required").check(zod.maxLength(253, { label: "Host", when: zod.filled })).refine((v) => /^[a-z]+$/.test(v), { error: "must be lowercase letters", when: zod.filled })`,
+		)
+	})
+
+	It("Should treat a minimum length of 1 as required", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				host string @validate {
+					min_length 1
+					pattern "^[a-z]+$" "must be lowercase letters"
+				}
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`host: z.string().min(1, "Host is required").refine((v) => /^[a-z]+$/.test(v), { error: "must be lowercase letters", when: zod.filled })`,
 		)
 	})
 

@@ -3156,21 +3156,19 @@ func applyStringRules(
 	fieldName string,
 	data *templateData,
 ) string {
-	if rules.Required {
+	// A minimum length of 1 refuses only an empty string, so it reads as required, as
+	// in Go and C++. Zod's .min and .max count UTF-16 code units, but the other
+	// languages count code points. The two agree on whether a string is empty.
+	required := rules.Required || (rules.MinLength != nil && *rules.MinLength == 1)
+	if required {
 		zodType = fmt.Sprintf(
 			"%s.min(1, \"%s is required\")",
 			zodType,
 			casing.Label(fieldName),
 		)
 	}
-	params := lengthParams(fieldName, rules.Required)
-	// Zod's .min and .max count UTF-16 code units, but the other languages count code
-	// points. A minimum of 0, or of 1 on a required string, refuses nothing more.
-	floor := int64(0)
-	if rules.Required {
-		floor = 1
-	}
-	if rules.MinLength != nil && *rules.MinLength > floor {
+	params := lengthParams(fieldName, required)
+	if rules.MinLength != nil && *rules.MinLength > 1 {
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
 		zodType = fmt.Sprintf(
 			"%s.check(zod.minLength(%d%s))",
@@ -3199,7 +3197,7 @@ func applyStringRules(
 	}
 	switch {
 	case rules.Pattern == nil:
-	case rules.Required:
+	case required:
 		// Zod's .regex takes no when, so the check is a refine.
 		message := "must match " + *rules.Pattern
 		if rules.PatternMessage != nil {
