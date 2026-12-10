@@ -484,6 +484,22 @@ func (s *Service) untimed(
 	return untimed, nil
 }
 
+// unopenedIndexes returns the index of each stored data channel in channels that
+// channels does not hold, once each.
+func unopenedIndexes(channels []channel.Channel) channel.Keys {
+	keys := channel.KeysFromChannels(channels)
+	var indexes channel.Keys
+	for _, ch := range channels {
+		index := ch.Index()
+		if ch.IsIndex || ch.Virtual || index == 0 || keys.Contains(index) ||
+			indexes.Contains(index) {
+			continue
+		}
+		indexes = append(indexes, index)
+	}
+	return indexes
+}
+
 // untimedKeys returns untimed with the keys that untimed adds for the channels of keys.
 func (s *Service) untimedKeys(
 	ctx context.Context,
@@ -883,7 +899,8 @@ type WriterConfig struct {
 	// each Write call is stamped with the Core's current time, or 1ns after Start or
 	// the last generated stamp of its index when either is later. The remaining
 	// samples are spaced 1ns apart, so the stamps of each index rise across Write
-	// calls.
+	// calls. The writer also stamps the index of each stored data channel in Keys that
+	// Keys does not hold, so the subject needs create access to that index.
 	AutoIndex bool `json:"auto_index"`
 }
 
@@ -1024,11 +1041,30 @@ func (s *Service) openWriter(
 		return nil, err
 	}
 
-	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
+	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		enforcer := s.access.NewEnforcer(snap)
+		if err = enforcer.Enforce(ctx, access.Request{
 			Subject: subject,
 			Action:  access.ActionCreate,
 			Objects: framer.ResourceIDs(req.Config.Keys),
+		}); err != nil {
+			return err
+		}
+		var channels []channel.Channel
+		if err = s.channel.NewRetrieve().
+			Entries(&channels).
+			Where(channel.MatchKeys(req.Config.Keys...)).
+			Exec(ctx, snap); err != nil {
+			return err
+		}
+		indexes := unopenedIndexes(channels)
+		if !req.Config.AutoIndex || len(indexes) == 0 {
+			return nil
+		}
+		return enforcer.Enforce(ctx, access.Request{
+			Subject: subject,
+			Action:  access.ActionCreate,
+			Objects: framer.ResourceIDs(indexes),
 		})
 	}); err != nil {
 		return nil, err
