@@ -91,9 +91,16 @@ func (r *resolver) Resolve(ctx context.Context, name string) (*symbol.Symbol, er
 
 // NewCalculationRoot returns the root that a calculation's expression resolves in: the
 // channels that resolver gives and the standard library with no module that a program
-// can import, since a calculation imports none. cfg is how the expression is lexed.
+// can import, since a calculation imports none. cfg is how the expression is lexed. Its
+// diagnostics name no channel that the expression does not, since no reader filters
+// resolver.
 func NewCalculationRoot(resolver arc.SymbolResolver, cfg parser.Config) *symbol.Symbol {
-	return symbol.NewRoot(resolver, calculationSymbols(), symbol.WithParserConfig(cfg))
+	return symbol.NewRoot(
+		resolver,
+		calculationSymbols(),
+		symbol.WithParserConfig(cfg),
+		symbol.WithChannelNamesHidden(true),
+	)
 }
 
 func calculationSymbols() []*symbol.Symbol {
@@ -120,7 +127,8 @@ type CalculationAnalysisResult struct {
 // Analyze parses the channel's expression, infers its return type, and extracts the set
 // of channel dependencies. The analyzed channel is cached so that subsequent calls can
 // reference it by name. An expression that fails analysis returns
-// *diagnostics.Diagnostics. A channel read that fails returns its error.
+// *diagnostics.Diagnostics, which name no channel that the expression does not. A
+// channel read that fails returns its error.
 func (a *CalculationAnalyzer) Analyze(
 	ctx context.Context,
 	ch Channel,
@@ -135,7 +143,12 @@ func (a *CalculationAnalyzer) Analyze(
 	if a.stl == nil {
 		a.stl = calculationSymbols()
 	}
-	root := symbol.NewRoot(a.resolver, a.stl, symbol.WithParserConfig(a.cfg))
+	root := symbol.NewRoot(
+		a.resolver,
+		a.stl,
+		symbol.WithParserConfig(a.cfg),
+		symbol.WithChannelNamesHidden(true),
+	)
 	aCtx := acontext.NewRoot(ctx, t, root).WithConfig(a.cfg)
 	dataType := statement.AnalyzeFunctionBody(aCtx)
 	if a.resolver.readErr != nil {

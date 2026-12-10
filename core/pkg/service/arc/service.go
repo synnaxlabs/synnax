@@ -234,13 +234,18 @@ func (s *Service) checkedRoot(
 		s.cfg.Channel.NewCheckedResolver(snap, lookups),
 		s.checkedModuleSource(snap, lookups),
 		nil,
+		true,
 	)
 }
 
+// newRoot builds a root that resolves its channel names with channels. With hidden, its
+// diagnostics name no channel that its text does not, for a root whose channels are not
+// only those that the reader of the diagnostics may see.
 func (s *Service) newRoot(
 	channels symbol.Resolver,
 	source func(context.Context, string) (arctext.Text, error),
 	paths func(context.Context) ([]string, error),
+	hidden bool,
 ) *symbol.Symbol {
 	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
 	modules := arctext.NewLoader(arctext.LoaderConfig{
@@ -256,6 +261,7 @@ func (s *Service) newRoot(
 		symbol.WithModules(modules),
 		symbol.WithParserConfig(cfg),
 		symbol.WithLocalChannelLimit(s.cfg.LocalChannelLimit),
+		symbol.WithChannelNamesHidden(hidden),
 	)
 }
 
@@ -378,6 +384,7 @@ func (s *Service) newLSPRoot(
 		),
 		s.moduleSource(s.cfg.DB, readable),
 		s.modulePaths(access.allows),
+		false,
 	)
 }
 
