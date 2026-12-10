@@ -12,7 +12,7 @@ import { aether, canvas } from "@synnaxlabs/pluto/ether";
 import { id } from "@synnaxlabs/x";
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Log } from "@/feature/log";
 import { client, renderLog } from "@/feature/log/toolbar/testutil";

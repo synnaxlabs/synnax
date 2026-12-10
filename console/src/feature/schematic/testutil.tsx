@@ -37,7 +37,7 @@ import {
   type ReactElement,
   Suspense,
 } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Project } from "@/feature/project";
 import { Schematic } from "@/feature/schematic";

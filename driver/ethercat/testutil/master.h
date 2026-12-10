@@ -70,11 +70,11 @@ class Master final : public master::Master {
     /// nullopt when it does not follow the host clock.
     std::optional<double> host_dc_rate;
     /// @brief the host time at which the distributed clock read master::DC_EPOCH.
-    std::optional<x::telem::TimeStamp> host_dc_start;
-    x::telem::TimeStamp last_sent;
+    std::optional<x::telem::Timestamp> host_dc_start;
+    x::telem::Timestamp last_sent;
     /// @brief a frame that send() sent and no receive() took.
     struct Frame {
-        x::telem::TimeStamp sent_at;
+        x::telem::Timestamp sent_at;
         /// @brief whether the frame comes back a cycle late.
         bool late = false;
     };
@@ -82,7 +82,7 @@ class Master final : public master::Master {
     std::deque<Frame> frames;
     /// @brief whether the next frame sent comes back a cycle late.
     bool hold_next{false};
-    x::telem::TimeStamp dc_now;
+    x::telem::Timestamp dc_now;
     pdo::Offsets pdo_offset_cache;
     /// @brief the working counter share of each slave in the latest activation.
     std::map<uint16_t, master::WorkingCounterShare> shares;
@@ -146,7 +146,7 @@ class Master final : public master::Master {
     bool op_progress{false};
     /// @brief how many more frames record_dc() asked for.
     size_t frames_to_record{0};
-    std::vector<x::telem::TimeStamp> recorded;
+    std::vector<x::telem::Timestamp> recorded;
     std::condition_variable recorded_cv;
     /// @brief what name() returns.
     std::string network_name = "eth0";
@@ -180,7 +180,7 @@ public:
 
     /// @brief waits up to 10 s for the frames that record_dc() asked for, then returns
     /// the DC time of each recorded frame.
-    std::vector<x::telem::TimeStamp> recorded_dc() {
+    std::vector<x::telem::Timestamp> recorded_dc() {
         std::unique_lock lock(this->mu);
         this->recorded_cv.wait_for(lock, std::chrono::seconds(10), [this] {
             return this->frames_to_record == 0;
@@ -864,7 +864,7 @@ public:
         return this->latest_inputless;
     }
 
-    std::optional<x::telem::TimeStamp> dc_time() const override {
+    std::optional<x::telem::Timestamp> dc_time() const override {
         std::lock_guard lock(this->mu);
         if (!this->dc_step && !this->host_dc_rate) return std::nullopt;
         return this->dc_now;

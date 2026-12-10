@@ -13,7 +13,7 @@ import { deep } from "@synnaxlabs/x";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Orientation } from "@/schematic/node/common/orientation";
 import { renderForm } from "@/testutil";

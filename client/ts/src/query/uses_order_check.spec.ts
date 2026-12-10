@@ -9,7 +9,7 @@
 
 import { Series } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { framer } from "@/framer";
 import { query } from "@/query";
