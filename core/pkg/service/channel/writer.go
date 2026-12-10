@@ -939,9 +939,7 @@ func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
 		return err
 	}
 	for _, c := range stored {
-		w.dispatcher.Attach(w.tx, c.Key(), NewCreateAction(CreatePayload{
-			Channel: Created{Channel: c},
-		}))
+		w.dispatcher.Attach(w.tx, c.Key(), NewCreateAction(CreatePayload{Channel: c}))
 	}
 	return nil
 }

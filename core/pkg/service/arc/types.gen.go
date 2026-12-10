@@ -12,8 +12,11 @@
 package arc
 
 import (
+	"github.com/synnaxlabs/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/validate"
 	"uuid"
 )
 
@@ -81,9 +84,6 @@ const (
 	TypeModule     Type = versions.TypeModule
 )
 
-// Calculation is a calculated channel that an automation reads, compiled to a module.
-type Calculation = versions.Calculation
-
 // Where is a filter that selects Arcs.
 type Where struct {
 	// And matches when every child matches.
@@ -98,4 +98,20 @@ type Where struct {
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Directories matches the Arcs in any of the given directories.
 	Directories []uuid.UUID `json:"directories,omitzero" msgpack:"directories,omitempty"`
+}
+
+// Calculation is a calculated channel that an automation reads, compiled to a module.
+type Calculation struct {
+	// Channel is the key of the calculated channel.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// Program is the compiled module that computes the channel.
+	Program program.Program `json:"program" msgpack:"program"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c Calculation) Validate() error {
+	v := validate.New("Calculation")
+	v.Exec(func() error { return validate.PathedError(c.Program.Validate(), "program") })
+	return v.Error()
 }

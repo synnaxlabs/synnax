@@ -282,8 +282,8 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		}))
 	}
 	w.attach(next, slices.Concat(changes(c, next), computed)...)
-	if next.Expression != c.Expression || !sameOperations(next, c) {
-		w.svc.announceFields(w.tx, w.channelWriter(), next, true)
+	if !slices.Equal(w.svc.Channels(next), w.svc.Channels(c)) {
+		w.svc.announceKey(w.tx, w.channelWriter(), next, true)
 	}
 	return computed, nil
 }
@@ -334,13 +334,6 @@ func changes(c, next Calculation) []Action {
 		}))
 	}
 	return acts
-}
-
-func sameOperations(a, b Calculation) bool {
-	return slices.Equal(
-		ToChannelOperations(a.Operations),
-		ToChannelOperations(b.Operations),
-	)
 }
 
 // compile analyzes c as the calculation that writes output. It returns the analysis
@@ -425,7 +418,7 @@ func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 		return err
 	}
 	w.attach(c, NewCreateAction(CreatePayload{Calculation: c}))
-	w.svc.announceFields(w.tx, w.channelWriter(), c, true)
+	w.svc.announceKey(w.tx, w.channelWriter(), c, true)
 	return nil
 }
 

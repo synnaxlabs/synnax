@@ -349,10 +349,9 @@ func (s *Service) Retrieve(
 }
 
 // Compiled returns a handler that runs retrieve and then, when the request includes
-// programs, compiles each automation that retrieve returns and each calculated channel
-// that the automation reads. Compilation runs after retrieve releases its snapshot. A
-// rack's request is its Driver taking the programs to run, so it records each program's
-// channels for the task that the rack holds.
+// programs, compiles each automation that retrieve returns. Compilation runs after
+// retrieve releases its snapshot. A rack's request is its Driver taking the programs to
+// run, so it records each program's channels for the task that the rack holds.
 func (s *Service) Compiled(
 	retrieve freighter.UnaryHandler[RetrieveRequest, RetrieveResponse],
 ) freighter.UnaryHandler[RetrieveRequest, RetrieveResponse] {
@@ -481,8 +480,7 @@ func materialize(a Arc) Arc {
 	return a
 }
 
-// compile compiles the source of an automation into its program and the calculated
-// channels that the program reads, as resolver.RetryChanged does, and leaves a module
+// compile compiles the source of an automation into its program, and leaves a module
 // as is. A rack's compile records the program's channels for the rack's task. Returns
 // an error if parsing, analysis, or compilation fails.
 func (s *Service) compile(ctx context.Context, a *Arc) error {
@@ -494,20 +492,7 @@ func (s *Service) compile(ctx context.Context, a *Arc) error {
 	if err != nil {
 		return err
 	}
-	reads := make(set.Set[channel.Key])
-	for _, n := range prog.Nodes {
-		for key := range n.Channels.Read {
-			reads.Add(channel.Key(key))
-		}
-	}
-	compiled, err := resolver.RetryChanged(ctx, func() (CalculationsResponse, error) {
-		return s.compileCalculations(ctx, reads, false)
-	})
-	if err != nil {
-		return err
-	}
 	automation.Program = &prog
-	automation.Calculations = compiled.Calculations
 	a.Variant = automation
 	return nil
 }
@@ -583,8 +568,8 @@ func (s *Service) CheckCalculations(
 }
 
 // Calculations returns a handler that compiles the calculated channels that a program
-// reading req.Channels needs, as compile does for an automation. A requested channel
-// that does not exist is left out. check runs on the requested channels before the
+// reading req.Channels needs. A requested channel that does not exist is left out.
+// check runs on the requested channels before the
 // compile, and on every channel in the response after it, so the subject needs
 // retrieve on each. A denial after the compile names no channel, so that it does not
 // show a channel the request did not name. The compile runs outside the snapshot of
@@ -598,7 +583,7 @@ func (s *Service) Calculations(
 		}
 		reads := set.New(req.Channels...)
 		res, err := resolver.RetryChanged(ctx, func() (CalculationsResponse, error) {
-			return s.compileCalculations(ctx, reads, true)
+			return s.compileCalculations(ctx, reads)
 		})
 		if err != nil {
 			return CalculationsResponse{}, err
@@ -621,12 +606,11 @@ func (s *Service) Calculations(
 // compileCalculations compiles the calculated channels in reads and the ones they read
 // in turn, dependencies first. It leaves out a channel whose expression fails analysis
 // or that reads itself through other channels, and each channel that reads it. The
-// Core cannot compute such a channel either. A key in reads with no channel returns
-// a not found error, unless skipMissing is true.
+// Core cannot compute such a channel either. A key in reads with no channel is left
+// out.
 func (s *Service) compileCalculations(
 	ctx context.Context,
 	reads set.Set[channel.Key],
-	skipMissing bool,
 ) (CalculationsResponse, error) {
 	res := CalculationsResponse{
 		Calculations: []arc.Calculation{},
@@ -641,13 +625,11 @@ func (s *Service) compileCalculations(
 		calcs    map[channel.Key]calculation.Calculation
 	)
 	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		q := s.channel.NewRetrieve().
+		if err = s.channel.NewRetrieve().
 			Entries(&channels).
-			Where(channel.MatchKeys(reads.Slice()...))
-		if skipMissing {
-			q = q.SkipMissingKeys()
-		}
-		if err = q.Exec(ctx, snap); err != nil {
+			Where(channel.MatchKeys(reads.Slice()...)).
+			SkipMissingKeys().
+			Exec(ctx, snap); err != nil {
 			return err
 		}
 		calcs, err = s.calculation.Outputs(ctx, snap, reads.Slice()...)

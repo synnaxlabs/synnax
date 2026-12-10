@@ -18,51 +18,40 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
-// fieldsOf returns the channel actions that set the expression, operations, and
-// calculation of the output of c to those of c, or to none when c no longer writes it.
-func fieldsOf(c Calculation, writes bool) []channel.Action {
-	expression, operations := "", []channel.Operation{}
+// keyOf returns the channel action that sets the calculation of the output of c to the
+// key of c, or to none when c no longer writes it.
+func keyOf(c Calculation, writes bool) channel.Action {
 	var key *uuid.UUID
 	if writes {
-		expression, operations = c.Expression, ToChannelOperations(c.Operations)
 		key = new(c.Key)
 	}
-	return []channel.Action{
-		channel.NewSetAction(channel.SetPayload{
-			Path:  []string{"expression"},
-			Value: expression,
-		}),
-		channel.NewSetAction(channel.SetPayload{
-			Path:  []string{"operations"},
-			Value: operations,
-		}),
-		channel.NewSetAction(channel.SetPayload{
-			Path:  []string{"calculation"},
-			Value: key,
-		}),
-	}
+	return channel.NewSetAction(channel.SetPayload{
+		Path:  []string{"calculation"},
+		Value: key,
+	})
 }
 
 // announce attaches through cw a set of whether c writes its output, in a batch that
-// goes to every subject who reads the output, then the fields of c as announceFields
-// does.
+// goes to every subject who reads the output, then the key of c as announceKey does.
 func (s *Service) announce(tx gorp.Tx, cw channel.Writer, c Calculation, writes bool) {
 	cw.Announce(c.Output, channel.NewSetAction(channel.SetPayload{
 		Path:  []string{"calculated"},
 		Value: writes,
 	}))
-	s.announceFields(tx, cw, c, writes)
+	s.announceKey(tx, cw, c, writes)
 }
 
-// announceFields attaches through cw a set of the fields of c for its output, or of no
-// fields when writes is false, as one batch that goes only to a subject who reads c.
-func (s *Service) announceFields(
+// announceKey attaches through cw a set of the calculation of the output of c to the
+// key of c, or to none when writes is false, as one batch that goes only to a subject
+// who reads c. The channels that c links decide who reads it, so an update that changes
+// them announces the key again.
+func (s *Service) announceKey(
 	tx gorp.Tx,
 	cw channel.Writer,
 	c Calculation,
 	writes bool,
 ) {
-	id := cw.Announce(c.Output, fieldsOf(c, writes)...)
+	id := cw.Announce(c.Output, keyOf(c, writes))
 	s.outputChecks.Add(tx, batchCheck[channel.Key]{
 		batch: batchID[channel.Key]{key: c.Output, id: id},
 		check: s.Readable(c),
@@ -70,7 +59,7 @@ func (s *Service) announceFields(
 }
 
 // AnnounceOutputs announces through w, in tx, that a calculation writes each channel
-// among keys that one writes, and the fields of that calculation.
+// among keys that one writes, and the key of that calculation.
 func (s *Service) AnnounceOutputs(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -88,9 +77,9 @@ func (s *Service) AnnounceOutputs(
 }
 
 // ChannelBatchChecks returns the lookup of the check of each channel action batch that
-// c holds, by the key of its channel and its ID. A batch that announces the expression,
-// operations, and calculation of an output goes only to a subject who reads the
-// calculation, and any other batch has no check of its own.
+// c holds, by the key of its channel and its ID. A batch that announces the calculation
+// of an output goes only to a subject who reads the calculation, and any other batch
+// has no check of its own.
 func (s *Service) ChannelBatchChecks(
 	c gorp.Commit,
 ) func(key channel.Key, id uint64) (func(allowed func(resource.ID) bool) bool, bool) {

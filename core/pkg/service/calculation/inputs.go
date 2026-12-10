@@ -28,16 +28,7 @@ import (
 func resets(ops []Operation) []channel.Key {
 	var keys []channel.Key
 	for _, op := range ops {
-		var w Window
-		switch v := op.Variant.(type) {
-		case MinOperation:
-			w = v.Window
-		case MaxOperation:
-			w = v.Window
-		case AvgOperation:
-			w = v.Window
-		}
-		if w.Reset != nil {
+		if w := windowOf(op); w.Reset != nil {
 			keys = append(keys, *w.Reset)
 		}
 	}

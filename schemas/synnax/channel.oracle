@@ -10,7 +10,6 @@
 import "schemas/synnax/group"
 import "schemas/synnax/node"
 import "schemas/synnax/resource"
-import "schemas/synnax/status"
 import "schemas/x/control"
 import "schemas/x/filter"
 import "schemas/x/patch"
@@ -50,58 +49,6 @@ Name = string {
         be unique across channels.
     """
     @go output "core/pkg/service/channel"
-}
-
-OperationType enum {
-    min        = "min" {
-        @doc value "keeps the lowest sample since the last reset."
-    }
-    max        = "max" {
-        @doc value "keeps the highest sample since the last reset."
-    }
-    avg        = "avg" {
-        @doc value "keeps the mean of the samples since the last reset."
-    }
-    none       = "none" {
-        @doc value "applies no aggregation."
-    }
-    derivative = "derivative" {
-        @doc value "computes the rate of change of the samples."
-    }
-
-    @doc value """
-        is the type of aggregation operation to apply to channel data over time.
-    """
-    @go output "core/pkg/service/channel"
-    @pb
-}
-
-Operation struct {
-    type          OperationType  {
-        @doc value """
-            is the aggregation operation type: min, max, avg, derivative, or none.
-        """
-    }
-    reset_channel Key = 0 {
-        @doc value """
-            is the key of a channel that resets the aggregation when it receives a
-            sample. If 0, no reset channel is used.
-        """
-    }
-    duration      telem.TimeSpan = 0s {
-        @doc value """
-            is the interval at which the aggregation resets. If 0, the aggregation is
-            not reset on a timer.
-        """
-    }
-
-    @doc value """
-        defines an aggregation operation applied to channel data. Operations calculate
-        min, max, average, or derivative values over a time duration or triggered by a
-        reset channel.
-    """
-    @go output "core/pkg/service/channel"
-    @pb
 }
 
 Tombstone struct {
@@ -184,7 +131,7 @@ Channel struct {
     }
 
     action Create {
-        channel Created
+        channel Channel
 
         @doc value """
             replaces the channel with the given created state. Emitted by the Core when
@@ -225,28 +172,6 @@ Channel struct {
     @ts hand
 }
 
-Created struct extends Channel {
-    expression string      {
-        @doc value """
-            is empty. A set after the create carries the expression to each subject who
-            reads the calculation that writes the channel.
-        """
-    }
-    operations Operation[] {
-        @doc value "are empty. A set after the create carries them, as the expression."
-    }
-
-    @cpp omit
-    @doc value """
-        is a channel that a create action carries. It holds no field that a retrieve
-        hides, so its expression and operations are empty.
-    """
-    @go output "core/pkg/service/channel"
-    @pb omit
-    @py omit
-    @ts omit
-}
-
 CommandStatePair struct {
     command Key  {
         @doc value     "is the channel that commands the port."
@@ -264,11 +189,6 @@ CommandStatePair struct {
     @doc value  "is the pair of channels that writes to one port."
     @go marshal
     @go output  "core/pkg/service/channel"
-}
-
-Status = status.Status<nil> {
-    @doc value "is channel-specific status information."
-    @go output "core/pkg/api/channel"
 }
 
 APIChannel struct {
@@ -316,27 +236,11 @@ APIChannel struct {
         @doc value "is true for a channel that a Core service makes for its own work."
         @output
     }
-    expression  string = "" {
-        @doc value """
-            is an Arc expression for calculated channels. If set, the channel is
-            automatically configured as virtual.
-        """
-    }
-    operations  Operation[] = [] {
-        @doc value """
-            contains optional aggregation operations (min, max, avg, derivative) applied
-            to channel data over time or triggered by a reset channel.
-        """
-    }
     concurrency control.Concurrency = control.ConcurrencyExclusive {
         @doc value """
             sets the policy for concurrent writes to the channel's data. Only virtual
             channels can have a policy of shared concurrency.
         """
-    }
-    status      Status?             {
-        @doc value "is the current operational status of the channel."
-        @include
     }
     group       group.Key?          {
         @cpp omit
@@ -396,16 +300,9 @@ APIChannel struct {
 }
 
 New struct extends APIChannel {
-    -status
     -uses
     -builtin
     -path
-    data_type? {
-        @doc value """
-            is the data type of samples stored in this channel. A calculated channel
-            leaves it out, and the Core derives it from the expression.
-        """
-    }
 
     @cpp omit
     @doc value "contains parameters for creating a new channel."

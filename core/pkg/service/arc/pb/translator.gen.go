@@ -559,13 +559,8 @@ func AutomationArcToPB(r arc.AutomationArc) (*ArcAutomationPayload, error) {
 	if err != nil {
 		return nil, err
 	}
-	calculationsVal, err := CalculationsToPB(r.Calculations)
-	if err != nil {
-		return nil, err
-	}
 	pb := &ArcAutomationPayload{
-		Changes:      changesVal,
-		Calculations: calculationsVal,
+		Changes: changesVal,
 	}
 	if r.Program != nil {
 		var err error
@@ -585,10 +580,6 @@ func AutomationArcFromPB(pb *ArcAutomationPayload) (arc.AutomationArc, error) {
 	}
 	var err error
 	r.Changes, err = ChangesFromPB(pb.Changes)
-	if err != nil {
-		return arc.AutomationArc{}, err
-	}
-	r.Calculations, err = CalculationsFromPB(pb.Calculations)
 	if err != nil {
 		return arc.AutomationArc{}, err
 	}

@@ -1012,7 +1012,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.UserDispatch.BindHandler(bind.Write(l.binder, l.User.Dispatch))
 
 	// CHANNEL
-	t.ChannelCreate.BindHandler(bind.WriteRetrievable(l.binder, l.Channel.Create))
+	t.ChannelCreate.BindHandler(bind.Write(l.binder, l.Channel.Create))
 	t.ChannelRetrieve.BindHandler(bind.Read(l.binder, l.Channel.Retrieve))
 	t.ConnectivityCheck.BindHandler(l.Connectivity.Check)
 	t.ChannelDelete.BindHandler(bind.Write(l.binder, l.Channel.Delete))
@@ -1444,7 +1444,6 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		DB:          cfg.Distribution.DB,
 		RBAC:        cfg.Service.RBAC,
 		Channel:     cfg.Service.Channel,
-		Status:      cfg.Service.Status,
 		Calculation: cfg.Service.Calculation,
 		Holders:     cfg.Service.TaskHolders,
 		Impact:      cfg.Service.Impact,

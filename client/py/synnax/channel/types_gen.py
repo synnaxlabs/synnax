@@ -15,25 +15,12 @@ from typing import Any, Literal, TypeAlias, TypedDict, override as _override
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import group as group_, node, resource, status as status_
+from synnax import group as group_, node, resource
 from synnax.resource import ID
 from x import control, filter, telem
 from x.filter import shorthand
 
 Key: TypeAlias = int
-
-OPERATION_TYPE_MIN: Literal["min"] = "min"
-
-OPERATION_TYPE_MAX: Literal["max"] = "max"
-
-OPERATION_TYPE_AVG: Literal["avg"] = "avg"
-
-OPERATION_TYPE_NONE: Literal["none"] = "none"
-
-OPERATION_TYPE_DERIVATIVE: Literal["derivative"] = "derivative"
-
-
-OperationType = Literal["min", "max", "avg", "none", "derivative"]
 
 DIRECTION_READ: Literal["read"] = "read"
 
@@ -48,28 +35,6 @@ ORDER_FIELD_NAME: Literal["name"] = "name"
 OrderField = Literal["name"]
 
 Name: TypeAlias = str
-
-Status: TypeAlias = status_.Status
-
-
-class Operation(BaseModel):
-    """Defines an aggregation operation applied to channel data. Operations calculate
-    min, max, average, or derivative values over a time duration or triggered by a reset
-    channel.
-
-    Attributes:
-        type: Is the aggregation operation type: min, max, avg, derivative, or none.
-        reset_channel: Is the key of a channel that resets the aggregation when it
-            receives a sample. If 0, no reset channel is used.
-        duration: Is the interval at which the aggregation resets. If 0, the aggregation
-            is not reset on a timer.
-    """
-
-    type: OperationType
-    reset_channel: Key = Field(default=Key(0), ge=0, le=4294967295)
-    duration: telem.TimeSpan = Field(
-        default=telem.TimeSpan(0), ge=-9223372036854775808, le=9223372036854775807
-    )
 
 
 class CommandStatePair(BaseModel):
@@ -223,13 +188,8 @@ class Payload(BaseModel):
         virtual: Is true if this channel does not store data in the database but can
             still be used for streaming purposes.
         builtin: Is true for a channel that a Core service makes for its own work.
-        expression: Is an Arc expression for calculated channels. If set, the channel is
-            automatically configured as virtual.
-        operations: Contains optional aggregation operations (min, max, avg, derivative)
-            applied to channel data over time or triggered by a reset channel.
         concurrency: Sets the policy for concurrent writes to the channel's data. Only
             virtual channels can have a policy of shared concurrency.
-        status: Is the current operational status of the channel.
         group: Is the group the channel sits in, if any.
         uses: Are the records that read or write the channel and that the caller can
             retrieve, filled only when a retrieve request asks for them. A task config
@@ -250,10 +210,7 @@ class Payload(BaseModel):
     index: Key = Field(default=Key(0), ge=0, le=4294967295)
     virtual: bool = False
     builtin: bool = False
-    expression: str = ""
-    operations: list[Operation] = Field(default_factory=list)
     concurrency: control.Concurrency = control.Concurrency.exclusive
-    status: Status | None = None
     group: group_.Key | None = None
     uses: list[Use] | None = None
     path: str | None = None
@@ -274,7 +231,6 @@ class RetrieveRequest(BaseModel):
         order: Sorts the channels. An absent order returns them in no set order.
         after: Starts the channels strictly past this position in their order.
         limit: Is the most channels to return.
-        include_status: Includes the status of each record.
         include_uses: Includes the uses of each record.
         include_path: Includes the path of each record.
         strict: Looks up each key, name, and path of the where as the Core does: a name
@@ -291,67 +247,27 @@ class RetrieveRequest(BaseModel):
     order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
-    include_status: bool = False
     include_uses: bool = False
     include_path: bool = False
     strict: bool = False
 
 
-class New(BaseModel):
+class New(Payload):
     """Contains parameters for creating a new channel.
 
     Attributes:
-        key: Is the unique identifier for this channel, automatically assigned by
-            Synnax.
-        name: Is the human-readable channel name.
-        leaseholder: Is the node that holds the lease for this channel. Mostly for
-            internal use.
-        data_type: Is the data type of samples stored in this channel. A calculated
-            channel leaves it out, and the Core derives it from the expression.
-        is_index: Is true if this is an index channel. Index channels must have int64
-            values (TIMESTAMP data type) written in ascending order, and are most
-            commonly Unix nanosecond timestamps.
-        index: Is the channel used to index this channel's values, associating each
-            value with a timestamp.
-        virtual: Is true if this channel does not store data in the database but can
-            still be used for streaming purposes.
-        builtin: Is true for a channel that a Core service makes for its own work.
-        expression: Is an Arc expression for calculated channels. If set, the channel is
-            automatically configured as virtual.
-        operations: Contains optional aggregation operations (min, max, avg, derivative)
-            applied to channel data over time or triggered by a reset channel.
-        concurrency: Sets the policy for concurrent writes to the channel's data. Only
-            virtual channels can have a policy of shared concurrency.
-        status: Is the current operational status of the channel.
-        group: Is the group the channel sits in, if any.
         uses: Are the records that read or write the channel and that the caller can
             retrieve, filled only when a retrieve request asks for them. A task config
             shows as its task.
+        builtin: Is true for a channel that a Core service makes for its own work.
         path: Is the names of the channel's folders from the top, then its name, joined
             by '.'. It is filled only when a retrieve request asks for it, and only when
             the caller can retrieve every folder on it.
-        description: Is free text that says what the channel holds.
-        calculated: Is true if a calculation writes the channel, whether or not the
-            caller can retrieve the calculation.
     """
 
-    key: Key = Field(default=Key(0), ge=0, le=4294967295)
-    name: Name = Field(min_length=1)
-    leaseholder: node.Key = Field(default=node.Key(0), ge=0, le=4095)
-    data_type: telem.DataType | None = None
-    is_index: bool = False
-    index: Key = Field(default=Key(0), ge=0, le=4294967295)
-    virtual: bool = False
-    builtin: bool = Field(default=False, exclude=True)
-    expression: str = ""
-    operations: list[Operation] = Field(default_factory=list)
-    concurrency: control.Concurrency = control.Concurrency.exclusive
-    status: Status | None = Field(default=None, exclude=True)
-    group: group_.Key | None = None
     uses: list[Use] | None = Field(default=None, exclude=True)
+    builtin: bool = Field(default=False, exclude=True)
     path: str | None = Field(default=None, exclude=True)
-    description: str = Field(max_length=1024, default="")
-    calculated: bool = False
 
     @_override
     def __hash__(self) -> int:
