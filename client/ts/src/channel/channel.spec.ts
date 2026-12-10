@@ -790,7 +790,7 @@ describe("cached reads", () => {
     );
 
     it(
-      "coalesces the status lookups of concurrent calculated retrieves",
+      "reads no status for concurrent calculated retrieves",
       { retry: RECONCILE_RETRY },
       async () => {
         const source = await createVirtual();
@@ -815,9 +815,8 @@ describe("cached reads", () => {
           keys.map(async (key) => await local.channels.retrieve(key)),
         );
         expect(res.map(({ key }) => key)).toEqual(keys);
-        // One fetch of the channels, then one read of their statuses.
         expect(retrievesOf(count, keys)).toHaveLength(1);
-        expect(count.to("/status/retrieve")).toHaveLength(1);
+        expect(count.to("/status/retrieve")).toHaveLength(0);
       },
     );
 
