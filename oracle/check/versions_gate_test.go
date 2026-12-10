@@ -533,6 +533,74 @@ Range struct {
 		},
 	)
 
+	DescribeTable("Should fail a lagging pin that the surface reaches inside its file",
+		func(v0, v1 string) {
+			write(
+				"schemas/x/versions/telem/v0.oracle",
+				"TimeStamp = int64\n\nSpan = int64\n",
+			)
+			write(
+				"schemas/x/versions/telem/v1.oracle",
+				"TimeStamp = v0.TimeStamp\n\nSpan = int32\n",
+			)
+			write("schemas/x/telem.oracle", "TimeStamp = int64\n\nSpan = int32\n")
+			write("schemas/synnax/versions/channel/v0.oracle", v0)
+			write("schemas/synnax/versions/channel/v1.oracle", v1)
+			messages := make([]string, 0)
+			for _, f := range run(analyzeLive(liveV0)).Findings {
+				messages = append(messages, f.Message)
+			}
+			Expect(messages).To(ContainElement(
+				"schemas/synnax/channel's current surface resolves telem at v0, but " +
+					"schemas/x/telem's current version is v1",
+			))
+		},
+		Entry("through a same-file type named without a qualifier", `
+import "schemas/x/versions/telem/v0"
+
+Config struct {
+	span telem.Span
+}
+
+Channel struct {
+	key uuid @key
+	created telem.TimeStamp
+	cfg Config
+
+	@go marshal
+}
+`, `
+Config struct {
+	name string
+}
+
+Channel = v0.Channel
+`),
+		Entry("through an inline union variant", `
+import "schemas/x/versions/telem/v0"
+
+Shape union on kind {
+	circle {
+		span telem.Span
+	}
+
+	@go marshal
+}
+
+Channel struct {
+	key uuid @key
+	created telem.TimeStamp
+	shape Shape
+
+	@go marshal
+}
+`, `
+Shape = v0.Shape
+
+Channel = v0.Channel
+`),
+	)
+
 	It(
 		"Should fail a stored subset whose superset pin lags its current version",
 		func() {
