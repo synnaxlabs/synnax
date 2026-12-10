@@ -26,7 +26,7 @@ The base class provides the run() method that tests:
 4. Task operation after simulator restart
 """
 
-from abc import ABC
+from abc import ABC, abstractmethod
 from uuid import UUID
 
 import synnax as sy
@@ -62,17 +62,17 @@ class DisconnectTask[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT]
     - self.simulator_process: Running simulator process
     """
 
+    @abstractmethod
     def device_key(self) -> str:
-        """Return the key of the device that the task uses."""
-        return self.client.devices.retrieve(name=self.device_name).key
+        """Return the key of the resource that the task uses."""
 
+    @abstractmethod
     def delete_device(self, key: str) -> None:
-        """Delete the device that the task uses."""
-        self.client.devices.delete([key])
+        """Delete the resource that the task uses."""
 
+    @abstractmethod
     def assert_device_kept(self, key: str) -> None:
-        """Assert that the device that the task uses still exists."""
-        self.assert_device_exists(device_key=key)
+        """Assert that the resource that the task uses still exists."""
 
     def run(self) -> None:
         """Execute the disconnect/reconnect test sequence."""
