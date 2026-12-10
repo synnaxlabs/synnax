@@ -824,33 +824,43 @@ func (s *Service) subtree(
 }
 
 // rebinds returns, sorted, each holder record whose text holds a bare reference that
-// Arc binds, at its scope, to a channel of keys at a path that Arc cannot read bare, as
+// Arc binds, at its scope, to one of deleted at a path that Arc cannot read bare, as
 // snap sees it. It reads the index, lexes under the caller's lock only the records
 // written since the index's stamps, and analyzes only the records whose text holds such
-// a name.
+// a name. It reads no path when no text can name one of deleted.
 func (s *Service) rebinds(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	keys []channel.Key,
+	deleted []channel.Channel,
 ) ([]resource.ID, error) {
-	byKey, err := s.cfg.Channel.PathsByKeys(ctx, snap, keys)
-	if err != nil {
-		return nil, err
+	// touched reads only the names of a rebind, so each name maps to no keys.
+	watched := make(map[string]set.Set[channel.Key], len(deleted))
+	for _, ch := range deleted {
+		watched[ch.Name] = nil
 	}
-	names := s.unreadableNames(byKey)
-	if len(names) == 0 {
-		return nil, nil
-	}
-	cfg := s.textConfig()
-	touched, stamps := s.index.touched(change{rebind: names})
-	candidates := set.New(touched...)
+	touched, stamps := s.index.touched(change{rebind: watched})
+	var written []resource.ID
 	for t, h := range s.cfg.TextHolders {
 		ids, _, err := h.Written(ctx, snap, stamps[t])
 		if err != nil {
 			return nil, err
 		}
-		candidates.Add(ids...)
+		written = append(written, ids...)
 	}
+	if len(touched) == 0 && len(written) == 0 {
+		return nil, nil
+	}
+	paths, err := channel.Paths(ctx, snap, deleted)
+	if err != nil {
+		return nil, err
+	}
+	names := s.unreadableNames(deleted, paths)
+	if len(names) == 0 {
+		return nil, nil
+	}
+	candidates := set.New(touched...)
+	candidates.Add(written...)
+	cfg := s.textConfig()
 	var out []resource.ID
 	for id := range candidates {
 		h := s.cfg.TextHolders[id.Type]
@@ -881,20 +891,21 @@ func (s *Service) rebinds(
 	return out, nil
 }
 
-// unreadableNames maps the name of each channel of byKey at a path that Arc cannot read
-// bare to the keys of those channels.
+// unreadableNames maps the name of each of channels whose path, at the same index in
+// paths, Arc cannot read bare to the keys of those channels.
 func (s *Service) unreadableNames(
-	byKey map[channel.Key]channel.Path,
+	channels []channel.Channel,
+	paths []channel.Path,
 ) map[string]set.Set[channel.Key] {
 	names := make(map[string]set.Set[channel.Key])
-	for k, p := range byKey {
+	for i, p := range paths {
 		if s.readable(channel.PathTexts([]channel.Path{p})[0]) {
 			continue
 		}
 		if names[p.Name] == nil {
 			names[p.Name] = make(set.Set[channel.Key])
 		}
-		names[p.Name].Add(k)
+		names[p.Name].Add(channels[i].Key())
 	}
 	return names
 }

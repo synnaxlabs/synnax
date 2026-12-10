@@ -18,14 +18,12 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("KeysByPaths", func() {
@@ -129,70 +127,5 @@ var _ = Describe("KeysByPaths", func() {
 	It("Should refuse a key that no channel holds", func(ctx SpecContext) {
 		Expect(svc.KeysByPaths(ctx, db, nil, []string{"4294967"})).Error().
 			To(MatchError(query.ErrNotFound))
-	})
-})
-
-var _ = Describe("PathsByKeys", func() {
-	It("Should return the path of each channel, at the top and in a folder", func(
-		ctx SpecContext,
-	) {
-		node := testutil.NewNode(ctx)
-		pathSvc := openService(ctx, node)
-		g := group.Group{
-			Key:   uuid.New(),
-			Name:  UniqueChannelName(),
-			Scope: resource.TypeChannel,
-		}
-		Expect(gorp.WrapWriter[group.Key, group.Group](node.DB).Set(ctx, g)).
-			To(Succeed())
-		idx := channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
-			Leaseholder: 1,
-		}
-		inFolder := channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    telem.Int64T,
-			Leaseholder: 1,
-			Group:       &g.Key,
-		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			w := pathSvc.NewWriter(tx)
-			if err := w.Create(ctx, &idx); err != nil {
-				return err
-			}
-			inFolder.LocalIndex = idx.LocalKey
-			return w.Create(ctx, &inFolder)
-		})).To(Succeed())
-		paths := MustSucceed(pathSvc.PathsByKeys(
-			ctx,
-			node.DB,
-			[]channel.Key{idx.Key(), inFolder.Key()},
-		))
-		Expect(paths).To(HaveLen(2))
-		Expect(
-			channel.PathTexts([]channel.Path{paths[idx.Key()], paths[inFolder.Key()]}),
-		).
-			To(Equal([]string{idx.Name, g.Name + "." + inFolder.Name}))
-	})
-
-	It("Should give no path to a key that holds no channel", func(ctx SpecContext) {
-		ch := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
-		paths := MustSucceed(svc.PathsByKeys(
-			ctx,
-			db,
-			[]channel.Key{ch.Key(), channel.Key(1 << 30)},
-		))
-		Expect(paths).To(HaveLen(1))
-		Expect(channel.PathTexts([]channel.Path{paths[ch.Key()]})).
-			To(Equal([]string{ch.Name}))
 	})
 })

@@ -231,32 +231,6 @@ func (s *Service) KeysByPaths(
 	return keys, nil
 }
 
-// PathsByKeys returns the path of the channel of each of keys, as snap sees it. A key
-// that holds no channel gets no path, as a delete skips it.
-func (s *Service) PathsByKeys(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	keys []Key,
-) (map[Key]Path, error) {
-	var channels []Channel
-	if err := s.NewRetrieve().
-		Where(MatchKeys(keys...)).
-		SkipMissingKeys().
-		Entries(&channels).
-		Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	paths, err := Paths(ctx, snap, channels)
-	if err != nil {
-		return nil, err
-	}
-	byKey := make(map[Key]Path, len(channels))
-	for i, ch := range channels {
-		byKey[ch.Key()] = paths[i]
-	}
-	return byKey, nil
-}
-
 // notFound returns the query.ErrNotFound error of path, which names the path of each
 // channel of its last name that a subject that allowed accepts can see.
 func (s *Service) notFound(
