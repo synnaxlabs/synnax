@@ -66,6 +66,8 @@ func (*recordingImporter) Match(body map[string]any) bool {
 	return ok
 }
 
+func (*recordingImporter) KeepsZeroLinks() bool { return false }
+
 // namingExporter exports a channel as an envelope named by the key of the channel.
 type namingExporter struct{}
 

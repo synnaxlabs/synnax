@@ -89,6 +89,30 @@ Change union on type {
 
         @doc value "moves channel folders into a channel folder, or to the top."
     }
+    import {
+        file     string       {
+            @doc value """
+                is the text of the file to import, as the import route takes it.
+            """
+        }
+        filename string       {
+            @doc value """
+                is the name of the file, which names the imported record when the file
+                holds no name.
+            """
+        }
+        parent   resource.ID? {
+            @doc value "is the record to create the imported record under."
+        }
+        group    group.Key?   {
+            @doc value "is the group to put the imported record in."
+        }
+
+        @doc value """
+            imports one file, and plans each channel link of the file that holds a raw
+            key.
+        """
+    }
 
     @doc value "is a change that a plan covers."
 }
@@ -142,6 +166,13 @@ Response union on type {
         }
 
         @doc value "answers a move of channel folders."
+    }
+    import {
+        plan impact.Plan {
+            @doc value "is the plan of the import."
+        }
+
+        @doc value "answers an import of a file."
     }
 
     @doc value "is the plan of a change, under the type of the change."

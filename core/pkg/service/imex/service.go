@@ -128,6 +128,35 @@ func (s *Service) ResolveType(envelope Envelope) (string, error) {
 	return "", newFieldError("type", "file does not match any known resource format")
 }
 
+// KeepsZeroLinks returns the Importer.KeepsZeroLinks of the Importer that Decode routes
+// envelope to. It fails as Decode fails when nothing claims envelope.
+func (s *Service) KeepsZeroLinks(envelope Envelope) (bool, error) {
+	importer, _, err := s.importerOf(envelope)
+	if err != nil {
+		return false, err
+	}
+	return importer.KeepsZeroLinks(), nil
+}
+
+// importerOf returns the Importer of envelope and its type, which ResolveType finds
+// when envelope has none.
+func (s *Service) importerOf(envelope Envelope) (Importer, string, error) {
+	typ := envelope.Type
+	if typ == "" {
+		var err error
+		if typ, err = s.ResolveType(envelope); err != nil {
+			return nil, "", err
+		}
+	}
+	s.mu.RLock()
+	importer, ok := s.importers[typ]
+	s.mu.RUnlock()
+	if !ok {
+		return nil, "", notFoundError(typ, "importer")
+	}
+	return importer, typ, nil
+}
+
 // Decode routes envelope to its Importer, which decodes and migrates it with no
 // transaction, and returns the Write that persists it. A nameless envelope takes the
 // extension-stripped base of file as its name. It returns a validation error scoped
@@ -138,19 +167,11 @@ func (s *Service) Decode(
 	envelope Envelope,
 	file string,
 ) (Write, error) {
-	if envelope.Type == "" {
-		typ, err := s.ResolveType(envelope)
-		if err != nil {
-			return nil, err
-		}
-		envelope.Type = typ
+	importer, typ, err := s.importerOf(envelope)
+	if err != nil {
+		return nil, err
 	}
-	s.mu.RLock()
-	importer, ok := s.importers[envelope.Type]
-	s.mu.RUnlock()
-	if !ok {
-		return nil, notFoundError(envelope.Type, "importer")
-	}
+	envelope.Type = typ
 	if envelope.Name == "" {
 		envelope.Name = filename.Stem(file)
 	}

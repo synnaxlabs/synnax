@@ -38,6 +38,9 @@ func (s *Service) Type() resource.Type { return resource.TypeICD }
 // Match reports false: ICDs have no Console-era file shape to recognize.
 func (*Service) Match(map[string]any) bool { return false }
 
+// KeepsZeroLinks reports false: the file holds no channel link.
+func (*Service) KeepsZeroLinks() bool { return false }
+
 // file is the body of an ICD file: the ICD and each enumeration that its fields link.
 type file struct {
 	ICD

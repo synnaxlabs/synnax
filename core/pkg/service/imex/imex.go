@@ -474,6 +474,11 @@ type Importer interface {
 	// markers Match tests are frozen — they describe historical file shapes. Importers
 	// with no typeless legacy formats return false.
 	Match(data map[string]any) bool
+	// KeepsZeroLinks reports whether the Write that Decode returns keeps a channel link
+	// that holds 0, as an unbound slot, where other importers remove the link. An
+	// import
+	// plan offers to drop a channel link only in the file of an Importer that does not.
+	KeepsZeroLinks() bool
 }
 
 // Exporter serializes a stored resource as an Envelope, stamping its own per-schema

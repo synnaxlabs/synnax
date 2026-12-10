@@ -173,6 +173,31 @@ export const moveGroups = (keys: group.Key[], parent?: group.Key): Change => ({
   parent,
 });
 
+/** The options of {@link importFile}. */
+export interface ImportFileOptions {
+  /**
+   * filename is the name of the file, which names the imported record when the file
+   * holds no name.
+   */
+  filename: string;
+  /** parent is the record to create the imported record under. */
+  parent?: resource.ID;
+  /** group is the group to put the imported record in. */
+  group?: group.Key;
+}
+
+/**
+ * Returns the change that imports the file with the text file, as `client.imex.import`
+ * does. Its plan holds one entry for each channel key in the file: the entry of a live
+ * channel keeps the link, or drops it when the file's type can drop a link, and shows
+ * the path of the channel; the entry of a key of no channel drops the link, or detaches
+ * it for a task.
+ */
+export const importFile = (
+  file: string,
+  { filename, parent, group }: ImportFileOptions,
+): Change => ({ type: "import", file, filename, parent, group });
+
 /** Returns the plan as it is now, which error carries. */
 export const planOf = (error: PlanChangedError): Plan =>
   planZ.parse(caseconv.snakeToCamel(JSON.parse(error.plan), { schema: planZ }));

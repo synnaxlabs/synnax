@@ -60,8 +60,9 @@ class Entry(BaseModel):
         effect: Is what the change does to the record.
         choices: Are the picks the caller may make, empty when it has none.
         default: Is the pick that applies when the caller makes none.
-        path: Is the path of the deleted channel of a tombstone entry, with its segments
-            joined by a dot. Absent on other entries.
+        path: Is the path of the channel that a tombstone entry or an import entry
+            names, with its segments joined by a dot. Absent on other entries, and on an
+            import entry whose path passes a group that the caller cannot retrieve.
     """
 
     record: resource.ID
@@ -128,6 +129,16 @@ class MoveGroupsChange(BaseModel):
     parent: group_.Key | None = None
 
 
+class ImportChange(BaseModel):
+    """Imports one file, and plans each channel link of the file that holds a raw key."""
+
+    type: Literal["import"] = "import"
+    file: str
+    filename: str
+    parent: resource.ID | None = None
+    group: group_.Key | None = None
+
+
 # Is a change that a plan covers.
 Change = Annotated[
     DeleteChange
@@ -136,7 +147,8 @@ Change = Annotated[
     | MoveChannelsChange
     | RenameChannelChange
     | RenameGroupChange
-    | MoveGroupsChange,
+    | MoveGroupsChange
+    | ImportChange,
     Field(discriminator="type"),
 ]
 
@@ -150,7 +162,8 @@ class Plan(BaseModel):
             change. They need no pick, so they are not entries.
         token: Is the hex form of a hash of the change and each entry, with the caller's
             picks. Apply refuses a token that no longer matches.
-        records: Are the records that the change names.
+        records: Are the records that the change names, and after the apply of an
+            import, the record that it made.
     """
 
     entries: list[Entry] = Field(default_factory=list)
@@ -234,6 +247,13 @@ class MoveGroupsResponse(BaseModel):
     plan: Plan
 
 
+class ImportResponse(BaseModel):
+    """Answers an import of a file."""
+
+    type: Literal["import"] = "import"
+    plan: Plan
+
+
 # Is the plan of a change, under the type of the change.
 Response = Annotated[
     DeleteResponse
@@ -242,6 +262,7 @@ Response = Annotated[
     | MoveChannelsResponse
     | RenameChannelResponse
     | RenameGroupResponse
-    | MoveGroupsResponse,
+    | MoveGroupsResponse
+    | ImportResponse,
     Field(discriminator="type"),
 ]

@@ -34,6 +34,9 @@ func (*Service) Match(body map[string]any) bool {
 	return hasAxes && hasChannels
 }
 
+// KeepsZeroLinks reports false: the import drops each channel link that holds 0.
+func (*Service) KeepsZeroLinks() bool { return false }
+
 // Decode decodes env into a LinePlot that its Write creates under opts.Parent, which
 // must be a project. A group must be in the parent project. The key on the wire is
 // discarded so every import mints a new resource. The plot drops each channel the Core

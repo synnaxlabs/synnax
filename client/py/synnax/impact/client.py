@@ -21,6 +21,8 @@ from synnax.impact.types_gen import (
     DeleteGroupsResponse,
     DeleteResponse,
     Effect,
+    ImportChange,
+    ImportResponse,
     MoveChannelsChange,
     MoveChannelsResponse,
     MoveGroupsChange,
@@ -107,6 +109,21 @@ def move_groups(
     return MoveGroupsChange(groups=keys, parent=parent)
 
 
+def import_file(
+    file: str,
+    filename: str,
+    parent: resource.ID | None = None,
+    group: group.Key | None = None,
+) -> ImportChange:
+    """Returns the change that imports the file with the text file. Its plan holds one
+    entry for each channel key in the file: the entry of a live channel keeps the link,
+    or drops it when the file's type can drop a link, and shows the path of the
+    channel; the entry of a key of no channel drops the link, or detaches it for a
+    task.
+    """
+    return ImportChange(file=file, filename=filename, parent=parent, group=group)
+
+
 def _response_type(
     change: Change,
 ) -> (
@@ -117,6 +134,7 @@ def _response_type(
     | type[RenameChannelResponse]
     | type[RenameGroupResponse]
     | type[MoveGroupsResponse]
+    | type[ImportResponse]
 ):
     """Returns the type of the response to change."""
     if isinstance(change, DeleteGroupsChange):
@@ -131,6 +149,8 @@ def _response_type(
         return RenameGroupResponse
     if isinstance(change, MoveGroupsChange):
         return MoveGroupsResponse
+    if isinstance(change, ImportChange):
+        return ImportResponse
     return DeleteResponse
 
 

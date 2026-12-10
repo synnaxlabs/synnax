@@ -57,8 +57,9 @@ type Entry struct {
 	Choices []Effect `json:"choices" msgpack:"choices"`
 	// Default is the pick that applies when the caller makes none.
 	Default *Effect `json:"default,omitzero" msgpack:"default,omitempty"`
-	// Path is the path of the deleted channel of a tombstone entry, with its segments
-	// joined by a dot. Absent on other entries.
+	// Path is the path of the channel that a tombstone entry or an import entry names,
+	// with its segments joined by a dot. Absent on other entries, and on an import
+	// entry whose path passes a group that the caller cannot retrieve.
 	Path *string `json:"path,omitzero" msgpack:"path,omitempty"`
 }
 
@@ -84,7 +85,8 @@ type Plan struct {
 	// Token is the hex form of a hash of the change and each entry, with the caller's
 	// picks. Apply refuses a token that no longer matches.
 	Token string `json:"token" msgpack:"token"`
-	// Records are the records that the change names.
+	// Records are the records that the change names, and after the apply of an import,
+	// the record that it made.
 	Records []resource.ID `json:"records" msgpack:"records"`
 }
 

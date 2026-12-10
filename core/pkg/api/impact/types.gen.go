@@ -45,6 +45,9 @@ const (
 	RenameGroupChangeType ChangeType = "rename_group"
 	// MoveGroupsChangeType moves channel folders into a channel folder, or to the top.
 	MoveGroupsChangeType ChangeType = "move_groups"
+	// ImportChangeType imports one file, and plans each channel link of the file that
+	// holds a raw key.
+	ImportChangeType ChangeType = "import"
 )
 
 // ChangeVariant is implemented by every Change variant.
@@ -130,6 +133,32 @@ type MoveGroupsChange struct {
 
 func (MoveGroupsChange) isChangeVariant() {}
 
+// ImportChange imports one file, and plans each channel link of the file that holds a
+// raw key.
+type ImportChange struct {
+	// File is the text of the file to import, as the import route takes it.
+	File string `json:"file" msgpack:"file"`
+	// Filename is the name of the file, which names the imported record when the file
+	// holds no name.
+	Filename string `json:"filename" msgpack:"filename"`
+	// Parent is the record to create the imported record under.
+	Parent *resource.ID `json:"parent,omitzero" msgpack:"parent,omitempty"`
+	// Group is the group to put the imported record in.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+}
+
+func (ImportChange) isChangeVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (i ImportChange) Validate() error {
+	v := validate.New("ImportChange")
+	if i.Parent != nil {
+		v.Exec(func() error { return validate.PathedError(i.Parent.Validate(), "parent") })
+	}
+	return v.Error()
+}
+
 // Change is a change that a plan covers.
 type Change struct {
 	Variant ChangeVariant
@@ -175,6 +204,11 @@ func (u Change) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type ChangeType `json:"type"`
 			MoveGroupsChange
 		}{Type: MoveGroupsChangeType, MoveGroupsChange: v})
+	case ImportChange:
+		return json.MarshalEncode(enc, struct {
+			Type ChangeType `json:"type"`
+			ImportChange
+		}{Type: ImportChangeType, ImportChange: v})
 	default:
 		return errors.Newf("Change: unknown variant %T", v)
 	}
@@ -263,6 +297,15 @@ func (u *Change) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.MoveGroupsChange
+	case ImportChangeType:
+		var v struct {
+			Type ChangeType `json:"type"`
+			ImportChange
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ImportChange
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -290,6 +333,8 @@ func (u Change) Type() ChangeType {
 		return RenameGroupChangeType
 	case MoveGroupsChange:
 		return MoveGroupsChangeType
+	case ImportChange:
+		return ImportChangeType
 	}
 	return ""
 }
@@ -301,6 +346,8 @@ func (u Change) Validate() error {
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case DeleteChange:
+		v.Exec(variant.Validate)
+	case ImportChange:
 		v.Exec(variant.Validate)
 	}
 	return v.Error()
@@ -324,6 +371,8 @@ const (
 	RenameGroupResponseType ResponseType = "rename_group"
 	// MoveGroupsResponseType answers a move of channel folders.
 	MoveGroupsResponseType ResponseType = "move_groups"
+	// ImportResponseType answers an import of a file.
+	ImportResponseType ResponseType = "import"
 )
 
 // ResponseVariant is implemented by every Response variant.
@@ -443,6 +492,22 @@ func (m MoveGroupsResponse) Validate() error {
 	return v.Error()
 }
 
+// ImportResponse answers an import of a file.
+type ImportResponse struct {
+	// Plan is the plan of the import.
+	Plan serviceimpact.Plan `json:"plan" msgpack:"plan"`
+}
+
+func (ImportResponse) isResponseVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (i ImportResponse) Validate() error {
+	v := validate.New("ImportResponse")
+	v.Exec(func() error { return validate.PathedError(i.Plan.Validate(), "plan") })
+	return v.Error()
+}
+
 // Response is the plan of a change, under the type of the change.
 type Response struct {
 	Variant ResponseVariant
@@ -488,6 +553,11 @@ func (u Response) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type ResponseType `json:"type"`
 			MoveGroupsResponse
 		}{Type: MoveGroupsResponseType, MoveGroupsResponse: v})
+	case ImportResponse:
+		return json.MarshalEncode(enc, struct {
+			Type ResponseType `json:"type"`
+			ImportResponse
+		}{Type: ImportResponseType, ImportResponse: v})
 	default:
 		return errors.Newf("Response: unknown variant %T", v)
 	}
@@ -576,6 +646,15 @@ func (u *Response) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.MoveGroupsResponse
+	case ImportResponseType:
+		var v struct {
+			Type ResponseType `json:"type"`
+			ImportResponse
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ImportResponse
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -603,6 +682,8 @@ func (u Response) Type() ResponseType {
 		return RenameGroupResponseType
 	case MoveGroupsResponse:
 		return MoveGroupsResponseType
+	case ImportResponse:
+		return ImportResponseType
 	}
 	return ""
 }
@@ -626,6 +707,8 @@ func (u Response) Validate() error {
 	case RenameGroupResponse:
 		v.Exec(variant.Validate)
 	case MoveGroupsResponse:
+		v.Exec(variant.Validate)
+	case ImportResponse:
 		v.Exec(variant.Validate)
 	}
 	return v.Error()

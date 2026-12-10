@@ -12,6 +12,7 @@ package channel_test
 import (
 	"encoding/json/v2"
 	"io"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -197,6 +198,39 @@ var _ = Describe("Links", Ordered, func() {
 		})
 	})
 
+	Describe("LinkPaths", func() {
+		It(
+			"Should give the path that LinkWriter writes, or empty for a raw key",
+			func(ctx SpecContext) {
+				Expect(svc.LinkPaths(
+					ctx,
+					db,
+					readable,
+					0,
+					root.Key(),
+					nested.Key(),
+					hidden.Key(),
+					inSecret.Key(),
+					deleted,
+					4_000_000,
+				)).To(Equal(map[channel.Key]string{
+					root.Key():     root.Name,
+					nested.Key():   stand + "." + sensors + "." + nested.Name,
+					hidden.Key():   "",
+					inSecret.Key(): "",
+				}))
+			},
+		)
+
+		It("Should give every path when readable is nil", func(ctx SpecContext) {
+			Expect(svc.LinkPaths(ctx, db, nil, hidden.Key(), inSecret.Key())).
+				To(Equal(map[channel.Key]string{
+					hidden.Key():   hidden.Name,
+					inSecret.Key(): stand + "." + hush + "." + inSecret.Name,
+				}))
+		})
+	})
+
 	Describe("LinkReader", func() {
 		read := func(r *channel.LinkReader, data string) linkHolder {
 			GinkgoHelper()
@@ -209,16 +243,69 @@ var _ = Describe("Links", Ordered, func() {
 			return svc.NewLinkReader(ctx, db, readable)
 		}
 
-		It("Should read a number as a raw key, also one that this Core never issued",
+		It(
+			"Should read a number as the raw key of a live channel",
 			func(ctx SpecContext) {
 				r := reader(ctx)
-				Expect(read(r, `{"channel": 4000000, "list": [`+
+				Expect(read(r, `{"channel": `+hidden.Key().String()+`, "list": [`+
 					root.Key().String()+`]}`)).To(Equal(linkHolder{
-					Channel: 4_000_000,
+					Channel: hidden.Key(),
 					List:    []channel.Key{root.Key()},
 				}))
 				Expect(r.Err()).To(Succeed())
-			})
+			},
+		)
+
+		It(
+			"Should read the raw key of no live channel as 0, a key never issued and a "+
+				"deleted key alike",
+			func(ctx SpecContext) {
+				r := reader(ctx)
+				Expect(read(r, `{"channel": 4000000, "list": [`+
+					deleted.String()+`, `+root.Key().String()+`]}`)).To(Equal(linkHolder{
+					List: []channel.Key{0, root.Key()},
+				}))
+				Expect(r.Err()).To(Succeed())
+			},
+		)
+
+		It("Should refuse a number that is not a channel key", func(ctx SpecContext) {
+			var v linkHolder
+			Expect(json.Unmarshal(
+				[]byte(`{"channel": 1.5}`),
+				&v,
+				reader(ctx).Options(),
+			)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("1.5 is not a channel key")),
+			))
+		})
+
+		It(
+			"Should list each key other than 0 read as a number in RawKeys, once and "+
+				"sorted",
+			func(ctx SpecContext) {
+				r := reader(ctx)
+				read(r, `{"channel": `+top.Key().String()+`, "list": [0, `+
+					deleted.String()+`, `+root.Key().String()+`, `+top.Key().String()+
+					`], "map": {"a": "`+root.Name+`"}}`)
+				read(r, `{"channel": `+root.Key().String()+`}`)
+				Expect(r.RawKeys()).To(Equal(
+					sorted(root.Key(), top.Key(), deleted),
+				))
+			},
+		)
+
+		It("Should read each raw key passed to Drop as 0", func(ctx SpecContext) {
+			r := reader(ctx)
+			r.Drop(root.Key())
+			Expect(read(r, `{"channel": "`+root.Name+`", "list": [`+
+				root.Key().String()+`, `+top.Key().String()+`]}`)).To(Equal(linkHolder{
+				Channel: root.Key(),
+				List:    []channel.Key{0, top.Key()},
+			}))
+			Expect(r.RawKeys()).To(Equal(sorted(root.Key(), top.Key())))
+		})
 
 		It(
 			"Should read a string as the exact path of a channel",
@@ -478,4 +565,10 @@ func (s *countingSnapshot) Get(key []byte, opts ...any) ([]byte, io.Closer, erro
 func (s *countingSnapshot) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
 	s.reads++
 	return s.Snapshot.OpenIterator(opts)
+}
+
+// sorted returns keys in ascending order.
+func sorted(keys ...channel.Key) []channel.Key {
+	slices.Sort(keys)
+	return keys
 }

@@ -37,7 +37,43 @@ func (s *Service) LinkWriter(
 	snap gorp.Snapshot,
 	readable func(resource.ID) bool,
 ) json.Options {
-	w := &linkWriter{
+	return json.WithMarshalers(
+		json.MarshalToFunc(s.newLinkWriter(ctx, snap, readable).write),
+	)
+}
+
+// LinkPaths returns the path that LinkWriter writes for each of keys that holds a
+// channel in snap, or "" for one whose raw key it writes, because readable refuses the
+// channel or a folder above it. A key of no channel has no entry.
+func (s *Service) LinkPaths(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	readable func(resource.ID) bool,
+	keys ...Key,
+) (map[Key]string, error) {
+	w := s.newLinkWriter(ctx, snap, readable)
+	paths := make(map[Key]string, len(keys))
+	for _, k := range keys {
+		l, err := w.link(k)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case l.hidden:
+			paths[k] = ""
+		case l.text != "":
+			paths[k] = l.text
+		}
+	}
+	return paths, nil
+}
+
+func (s *Service) newLinkWriter(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	readable func(resource.ID) bool,
+) *linkWriter {
+	return &linkWriter{
 		ctx:      ctx,
 		snap:     snap,
 		svc:      s,
@@ -45,7 +81,6 @@ func (s *Service) LinkWriter(
 		links:    make(map[Key]link),
 		folders:  make(map[group.Key]link),
 	}
-	return json.WithMarshalers(json.MarshalToFunc(w.write))
 }
 
 // link is how a channel or a folder appears in an exported file: its path text, or
@@ -138,9 +173,12 @@ func (w *linkWriter) prefix(folder group.Key) (link, error) {
 }
 
 // LinkReader decodes the channel links of imported files. A JSON number is a raw key,
-// as every file of core/v0.62.0 and older holds. A JSON string is always the exact path
-// of a channel, also one of digits only, which it resolves once against the snapshot
-// that it was made with. A path that matches no channel, or that passes a folder or
+// as every file of core/v0.62.0 and older holds, and a raw key of no live channel in
+// the
+// snapshot that it was made with decodes as 0, so the importer drops the link. A JSON
+// string is always the exact path of a channel, also one of digits only, which it
+// resolves once against that snapshot. A path that matches no channel, or that passes a
+// folder or
 // names a channel that the importer cannot retrieve, decodes as 0, and Err then fails,
 // so an import never shows that a hidden path exists. A LinkReader is not safe for
 // concurrent use.
@@ -152,6 +190,11 @@ type LinkReader struct {
 	keys     map[string]Key
 	folders  map[string]group.Key
 	missing  set.Set[string]
+	// raw holds each key other than 0 read as a number.
+	raw set.Set[Key]
+	// zero holds each key of raw that holds no live channel, and each key passed to
+	// Drop. Each reads as 0.
+	zero set.Set[Key]
 }
 
 // NewLinkReader returns a LinkReader that resolves paths against snap through the
@@ -171,8 +214,21 @@ func (s *Service) NewLinkReader(
 		keys:     make(map[string]Key),
 		folders:  make(map[string]group.Key),
 		missing:  make(set.Set[string]),
+		raw:      make(set.Set[Key]),
+		zero:     make(set.Set[Key]),
 	}
 }
+
+// RawKeys returns each key other than 0 that r read as a number, sorted.
+func (r *LinkReader) RawKeys() []Key {
+	keys := r.raw.Slice()
+	slices.Sort(keys)
+	return keys
+}
+
+// Drop makes r read each of keys as 0 when a file holds it as a number, so the importer
+// drops the link, as it drops a link to no channel.
+func (r *LinkReader) Drop(keys ...Key) { r.zero.Add(keys...) }
 
 // Options returns the JSON options that decode each channel key through r.
 func (r *LinkReader) Options() json.Options {
@@ -198,15 +254,45 @@ func (r *LinkReader) Err() error {
 }
 
 func (r *LinkReader) read(dec *jsontext.Decoder, k *Key) error {
-	if dec.PeekKind() != '"' {
-		return errors.ErrUnsupported
+	switch dec.PeekKind() {
+	case '"':
+		tok, err := dec.ReadToken()
+		if err != nil {
+			return err
+		}
+		*k, err = r.resolve(tok.String())
+		return err
+	case '0':
+		return r.readRaw(dec, k)
 	}
-	tok, err := dec.ReadToken()
+	return errors.ErrUnsupported
+}
+
+func (r *LinkReader) readRaw(dec *jsontext.Decoder, k *Key) error {
+	v, err := dec.ReadValue()
 	if err != nil {
 		return err
 	}
-	*k, err = r.resolve(tok.String())
-	return err
+	raw, err := strconv.ParseUint(string(v), 10, 32)
+	if err != nil {
+		return errors.Wrapf(validate.ErrValidation, "%s is not a channel key", v)
+	}
+	key := Key(raw)
+	if key != 0 && !r.raw.Contains(key) {
+		r.raw.Add(key)
+		live, err := r.svc.NewRetrieve().Where(MatchKeys(key)).Exists(r.ctx, r.snap)
+		if err != nil {
+			return err
+		}
+		if !live {
+			r.zero.Add(key)
+		}
+	}
+	if r.zero.Contains(key) {
+		key = 0
+	}
+	*k = key
+	return nil
 }
 
 func (r *LinkReader) resolve(path string) (Key, error) {

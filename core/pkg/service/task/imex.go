@@ -88,6 +88,10 @@ var retiredTypes = set.New("sequence", "heartbeat", "opcScanner", "Rack State")
 // body is never a task.
 func (*Service) Match(map[string]any) bool { return false }
 
+// KeepsZeroLinks reports true: a channel of a task config that holds 0 stays as an
+// unbound slot, which the task status reports when the task configures.
+func (*Service) KeepsZeroLinks() bool { return true }
+
 // Decode decodes env as a task file — the flat body is the task's config with the type,
 // name, and version headers stamped on top — that its Write creates as a draft on the
 // rack of the devices that its config uses, or on no rack when it uses none. The

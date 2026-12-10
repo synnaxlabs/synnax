@@ -34,6 +34,9 @@ func (*Service) Match(body map[string]any) bool {
 	return ok
 }
 
+// KeepsZeroLinks reports false: the file holds no channel link.
+func (*Service) KeepsZeroLinks() bool { return false }
+
 // Decode decodes env into a Symbol that its Write creates in opts.Group. opts.Parent is
 // ignored: a symbol has no parent. The key on the wire is discarded so every import
 // mints a new resource. A state keeps an enumeration that the Core has and clears one
