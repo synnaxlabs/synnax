@@ -53,8 +53,6 @@ class Harness:
             "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
             "GITHUB_REPOSITORY": "synnaxlabs/synnax",
         }
-        self.runs: dict[str, list[dict[str, Any]]] = {}
-        self.last = "head"
         self.pull("someone")
         self.commits(commit())
         self.reviews("head", review())
@@ -63,7 +61,7 @@ class Harness:
         """Sets the account that opened the pull request, its labels, and whether its
         head is in a fork."""
         bot = author.endswith("[bot]")
-        self.node = {
+        node = {
             "headRefOid": "head",
             "baseRefName": "main",
             "isCrossRepository": fork,
@@ -73,12 +71,7 @@ class Harness:
             },
             "labels": {"nodes": [{"name": n} for n in labels or ("review/bot",)]},
         }
-        self.serve()
-
-    def last_commit(self, sha: str) -> None:
-        """Sets the last commit of the pull request's commit list."""
-        self.last = sha
-        self.serve()
+        self.gh.serve("api graphql", {"data": {"repository": {"pullRequest": node}}})
 
     def commits(self, *commits: dict[str, object]) -> None:
         """Sets the commits on the pull request's branch."""
@@ -86,36 +79,7 @@ class Harness:
 
     def reviews(self, sha: str, *runs: dict[str, Any]) -> None:
         """Sets the Sedosaur Review check runs of a commit."""
-        self.runs[sha] = list(runs)
-        self.serve()
-
-    def suites(self, sha: str) -> dict[str, Any]:
-        """Returns the check suites of a commit as GraphQL serves them."""
-        by_app: dict[str, list[dict[str, Any]]] = {}
-        for run in self.runs.get(sha, []):
-            by_app.setdefault(run["app"]["slug"], []).append(
-                {
-                    "externalId": run["external_id"],
-                    "startedAt": run["started_at"],
-                    "conclusion": (run["conclusion"] or "").upper() or None,
-                    "title": run["output"]["title"],
-                }
-            )
-        return {
-            "checkSuites": {
-                "nodes": [
-                    {"app": {"slug": app}, "checkRuns": {"nodes": nodes}}
-                    for app, nodes in by_app.items()
-                ]
-            }
-        }
-
-    def serve(self) -> None:
-        """Serves both GraphQL queries of the script from one response."""
-        last = {"oid": self.last, **self.suites(self.last)}
-        node = {**self.node, "commits": {"nodes": [{"commit": last}]}}
-        repository = {"pullRequest": node, "object": self.suites("head")}
-        self.gh.serve("api graphql", {"data": {"repository": repository}})
+        self.gh.serve(f"api */commits/{sha}/check-runs*", {"check_runs": list(runs)})
 
     def report(self) -> tuple[str, str, str]:
         """Runs the script and returns the (state, description, head) it reports."""
@@ -204,28 +168,9 @@ class TestReview:
 
     def test_asks_only_for_the_sedosaur_check_runs(self, harness: Harness) -> None:
         harness.run()
-        [call] = [c for c in harness.gh.calls() if c[1] == "graphql"]
-        query = next(a for a in call if a.startswith("query="))
-        assert 'checkName: "Sedosaur Review", checkType: ALL' in query
-
-    def test_reads_the_head_when_it_is_not_the_last_commit(
-        self, harness: Harness
-    ) -> None:
-        """Should read the reviews of the head when the commit list ends elsewhere."""
-        harness.last_commit("older")
-        assert harness.run() == ("success", "Sedosaur scored the head 5/5")
-        reads = [c for c in harness.gh.calls() if c[1] == "graphql"]
-        assert len(reads) == 2
-        assert "oid=head" in reads[1]
-
-    def test_ignores_the_reviews_of_another_last_commit(self, harness: Harness) -> None:
-        harness.last_commit("older")
-        harness.reviews("older", review())
-        harness.reviews("head")
-        assert harness.run() == (
-            "pending",
-            "waiting for the Sedosaur review of the head",
-        )
+        [call] = [c for c in harness.gh.calls() if "check-runs" in c[1]]
+        assert "check_name=Sedosaur%20Review" in call[1]
+        assert "filter=all" in call[1]
 
 
 class TestScore:
@@ -424,10 +369,11 @@ class TestTier:
         harness.pull("someone", "review/human")
         assert harness.run() == ("success", "Sedosaur scored the head 5/5")
 
-    def test_retries_an_empty_response(self, harness: Harness) -> None:
+    @pytest.mark.parametrize("route", ["api graphql", "api */check-runs*"])
+    def test_retries_an_empty_response(self, harness: Harness, route: str) -> None:
         """Should decide from the retry when GitHub answers a read with nothing."""
         harness.env["GH_API_RETRY_DELAY"] = "0"
-        harness.gh.fail("api graphql", "unexpected end of JSON input")
+        harness.gh.fail(route, "unexpected end of JSON input")
         assert harness.run() == ("success", "Sedosaur scored the head 5/5")
 
 
@@ -451,6 +397,23 @@ class TestHead:
         harness.pull("dependabot[bot]")
         assert harness.report()[::2] == ("success", "head")
 
-    def test_reads_once_through_graphql(self, harness: Harness) -> None:
+    def test_reads_the_pull_request_once_through_graphql(
+        self, harness: Harness
+    ) -> None:
         harness.report()
-        assert [c[1] for c in harness.gh.calls()] == ["graphql"]
+        calls = [c[1] for c in harness.gh.calls()]
+        assert calls.count("graphql") == 1
+        assert not any(c.endswith("/pulls/42") for c in calls)
+
+    def test_reports_a_ghost_author(self, harness: Harness) -> None:
+        """Should keep the fields in place when the author's account is gone."""
+        node = {
+            "headRefOid": "head",
+            "baseRefName": "main",
+            "isCrossRepository": False,
+            "author": None,
+            "labels": {"nodes": [{"name": "review/bot"}]},
+        }
+        repository = {"pullRequest": node}
+        harness.gh.serve("api graphql", {"data": {"repository": repository}})
+        assert harness.report() == ("success", "Sedosaur scored the head 5/5", "head")

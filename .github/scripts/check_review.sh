@@ -28,43 +28,20 @@ report() {
     exit 0
 }
 
-# One GraphQL query reads the pull request and the Sedosaur reviews of its last commit,
-# which is almost always the head. The GraphQL limit is apart from the REST limit.
-RUNS='checkSuites(first: 100, filterBy: {checkName: "Sedosaur Review"}) { nodes {
-    app { slug }
-    checkRuns(first: 100, filterBy: {checkName: "Sedosaur Review", checkType: ALL}) {
-        nodes { externalId startedAt conclusion title } } } }'
+# GraphQL reads the pull request, since its limit is apart from the REST limit. The
+# check runs stay on REST: with the workflow token, GraphQL shows no Sedosaur suites.
 PULL_QUERY='query($owner: String!, $name: String!, $pr: Int!) {
     repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
         headRefOid baseRefName isCrossRepository
         author { __typename login }
-        labels(first: 100) { nodes { name } }
-        commits(last: 1) { nodes { commit { oid '"$RUNS"' } } } } } }'
-HEAD_QUERY='query($owner: String!, $name: String!, $oid: GitObjectID!) {
-    repository(owner: $owner, name: $name) {
-        object(oid: $oid) { ... on Commit { '"$RUNS"' } } } }'
-# Prints "<conclusion> <score>" of the newest Sedosaur review of this pull request and
-# base. Only the Sedosaur app can write its check runs, so the score is its own.
-REVIEW='def review($key): [.checkSuites.nodes[] | select(.app.slug == "sedosaur")
-    | .checkRuns.nodes[] | select(.externalId == $key)]
-    | max_by(.startedAt) // {}
-    | "\((.conclusion // "none") | ascii_downcase) \(.title // ""
-        | capture("^Confidence Score: (?<n>[0-9])/5$").n // "none")";'
-export PR
-OWNER=${REPO%%/*}
-NAME=${REPO#*/}
-PULL=$("$GH_API" graphql -f query="$PULL_QUERY" -f owner="$OWNER" -f name="$NAME" \
-    -F pr="$PR" --jq "$REVIEW"' .data.repository.pullRequest
-        | (env.PR + ":" + .baseRefName) as $key
-        | (.commits.nodes[0].commit // {}) as $last
+        labels(first: 100) { nodes { name } } } } }'
+PULL=$("$GH_API" graphql -f query="$PULL_QUERY" -f owner="${REPO%%/*}" \
+    -f name="${REPO#*/}" -F pr="$PR" --jq '.data.repository.pullRequest
         | "\(.headRefOid) \(.baseRefName) \(.isCrossRepository) \(
             (.author.login // "ghost") + (if .author.__typename == "Bot"
             then "[bot]" else "" end)) \(
-            [.labels.nodes[].name | select(startswith("review/"))] | join(","))",
-        if $last.oid == .headRefOid then $last | review($key)
-        else "unknown unknown" end')
-read -r HEAD BASE FORK AUTHOR TIER <<< "${PULL%%$'\n'*}"
-LAST_REVIEW=${PULL#*$'\n'}
+            [.labels.nodes[].name | select(startswith("review/"))] | join(","))"')
+read -r HEAD BASE FORK AUTHOR TIER <<< "$PULL"
 
 # Git author emails are free to set, so a commit counts as Dependabot's only when GitHub
 # also signed and committed it.
@@ -99,13 +76,16 @@ fi
 # push leaves the diff the same, it gets the last review at once, and changes of the
 # base outside the diff are left to CI. The newest review of this pull request and base
 # decides, since a commit can head two pull requests and a rerun must not be shadowed by
-# an earlier success.
+# an earlier success. Only the Sedosaur app can write its check runs, so the score in
+# the title is its own.
 export KEY="${PR}:${BASE}"
-if [ "$LAST_REVIEW" = "unknown unknown" ]; then
-    LAST_REVIEW=$("$GH_API" graphql -f query="$HEAD_QUERY" -f owner="$OWNER" \
-        -f name="$NAME" -f oid="$HEAD" --jq "$REVIEW"' .data.repository.object | review(env.KEY)')
-fi
-read -r CONCLUSION SCORE <<< "$LAST_REVIEW"
+RUNS="repos/${REPO}/commits/${HEAD}/check-runs"
+REVIEW=$("$GH_API" "${RUNS}?check_name=Sedosaur%20Review&filter=all&per_page=100" \
+    --jq '[.check_runs[] | select(.app.slug == "sedosaur" and .external_id == env.KEY)]
+        | max_by(.started_at) // {}
+        | "\(.conclusion // "none") \(.output.title // ""
+            | capture("^Confidence Score: (?<n>[0-9])/5$").n // "none")"')
+read -r CONCLUSION SCORE <<< "$REVIEW"
 case "$CONCLUSION:$SCORE" in
     none:*) report pending "waiting for the Sedosaur review of the head" ;;
     success:5) report success "Sedosaur scored the head 5/5" ;;

@@ -133,7 +133,6 @@ jobs:
     if: github.event.action == 'synchronize'
     runs-on: ubuntu-latest
     permissions:
-      checks: read
       contents: read
       pull-requests: read
       statuses: read
@@ -149,7 +148,15 @@ jobs:
           for pr in 10976 10977 10978 10981 10982 10792 9472; do
             .github/scripts/check_review.sh "$pr"
           done
-          gh api rate_limit --jq '.resources | {core, graphql}'
+          # shellcheck disable=SC2016 # The GraphQL query uses GraphQL variables.
+          query='query($owner: String!, $name: String!, $oid: GitObjectID!) {
+            repository(owner: $owner, name: $name) { object(oid: $oid) {
+              ... on Commit { status { context(name: "Review gate") {
+                state description } } } } } }'
+          gh api graphql -f query="$query" -f owner=synnaxlabs -f name=synnax \
+            -f oid=21e4bfb56a715ba23971af1d5d011f03dac4646e \
+            --jq '.data.repository.object.status.context // empty
+              | "\(.state | ascii_downcase)\t\(.description)"'
 
   sedosaur:
     name: Relay review request
