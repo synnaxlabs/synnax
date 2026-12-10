@@ -24,6 +24,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/filter"
@@ -140,9 +141,17 @@ var _ = Describe("Rack fetch breaker 3", Ordered, ContinueOnFailure, func() {
 		Expect(describe(rackErr)).To(Equal(describe(userErr)))
 	})
 
-	It("Should give a rack the program and calculations that a user's fetch of a "+
-		"text automation gives", func(ctx SpecContext) {
-		a := create(ctx, textBase("bk3_same_text", "bk3_in * 2.0 -> bk3_out"))
+	It("Should give a rack the program and the calculations that a user's fetch of "+
+		"a text automation gives", func(ctx SpecContext) {
+		calc := MustSucceed(calctestutil.Creator{
+			DB:          db,
+			Channel:     channelSvc,
+			Calculation: svc.Calculation,
+		}.Create(ctx, calctestutil.Calculation{
+			Name:       "bk3_calc",
+			Expression: "return bk3_in * 2.0",
+		}))
+		a := create(ctx, textBase("bk3_same_text", "bk3_calc * 2.0 -> bk3_out"))
 		deploy(ctx, a)
 		user, rack, userErr, rackErr := fetch(ctx, a.Base().Key)
 		Expect(userErr).ToNot(HaveOccurred())
@@ -155,8 +164,20 @@ var _ = Describe("Rack fetch breaker 3", Ordered, ContinueOnFailure, func() {
 		Expect(
 			json.Marshal(*r.Program),
 		).To(Equal(MustSucceed(json.Marshal(*u.Program))))
-		Expect(json.Marshal(r.Calculations)).
-			To(Equal(MustSucceed(json.Marshal(u.Calculations))))
+		grantOn(
+			ctx,
+			author.ResourceID(),
+			access.ActionRetrieve,
+			channel.ResourceID(calc.Key()),
+			channel.ResourceID(in.Key()),
+		)
+		req := apiarc.CalculationsRequest{Channels: channel.Keys{calc.Key()}}
+		fromUser := MustSucceed(calculations(AuthedCtx(ctx, author), req))
+		Expect(fromUser.Calculations).To(HaveLen(1))
+		fromRack := MustSucceed(
+			calculations(SubjectCtx(ctx, testRack.ResourceID()), req),
+		)
+		Expect(json.Marshal(fromRack)).To(Equal(MustSucceed(json.Marshal(fromUser))))
 	})
 
 	It("Should give a rack the program that a user's fetch of a graph automation "+
