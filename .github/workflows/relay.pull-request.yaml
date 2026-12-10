@@ -128,36 +128,6 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: python3 .github/scripts/pr_rules.py "$PR" 180
 
-  gate-proof:
-    name: Prove the gate reads (temporary)
-    if: github.event.action == 'synchronize'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: read
-      statuses: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-      - name: Run the gate with the workflow token
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for pr in 10976 10977 10978 10981 10982 10792 9472; do
-            .github/scripts/check_review.sh "$pr"
-          done
-          # shellcheck disable=SC2016 # The GraphQL query uses GraphQL variables.
-          query='query($owner: String!, $name: String!, $oid: GitObjectID!) {
-            repository(owner: $owner, name: $name) { object(oid: $oid) {
-              ... on Commit { status { context(name: "Review gate") {
-                state description } } } } } }'
-          gh api graphql -f query="$query" -f owner=synnaxlabs -f name=synnax \
-            -f oid=21e4bfb56a715ba23971af1d5d011f03dac4646e \
-            --jq '.data.repository.object.status.context // empty
-              | "\(.state | ascii_downcase)\t\(.description)"'
-
   sedosaur:
     name: Relay review request
     # Asks Sedosaur for a review when a pull request opens, reopens, leaves draft, gets a
