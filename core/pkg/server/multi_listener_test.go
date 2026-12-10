@@ -235,7 +235,7 @@ var _ = Describe("MultiListener", func() {
 				ctx,
 				fhttp.RouterConfig{Errors: errors.NewCodec()},
 			))
-			r.NewUnaryServer[int, int]("/basic").
+			r.NewUnaryServer[int, int]("/api/basic").
 				BindHandler(func(_ context.Context, req int) (int, error) {
 					return req + 1, nil
 				})
@@ -270,7 +270,7 @@ var _ = Describe("MultiListener", func() {
 				req := MustSucceed(http.NewRequestWithContext(
 					ctx,
 					http.MethodPost,
-					"https://"+target+"/basic",
+					"https://"+target+"/api/basic",
 					bytes.NewReader(MustSucceed(json.Marshal(1))),
 				))
 				req.Header.Set("Content-Type", "application/json")
