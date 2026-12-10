@@ -159,25 +159,41 @@ interface Command {
   name: string;
 }
 
-// Reuses the channel of a generated command name only when it has the data type of the
-// command and no Modbus server binds it to a write, since the Core returns any channel
-// of the name. A typed name never reuses a channel, so a taken name fails the deploy.
+// Reuses the channel of an entry, else of its generated command name, only when it has
+// the data type of the command and no Modbus server binds it to a write. A write that
+// overlaps the entry can drop its binding, and the Core returns any channel of the
+// name. A typed name never reuses a channel of the name, so a taken name fails the
+// deploy.
 const retrieveUnbound = async (
   client: Synnax,
   commands: Command[],
 ): Promise<Map<string, channel.Key>> => {
   const reused = new Map<string, channel.Key>();
+  const own = commands.map(({ entry }) => entry.channel).filter((k) => k !== 0);
   const generated = commands.filter(({ entry }) => !primitive.isNonZero(entry.name));
-  if (generated.length === 0) return reused;
-  const found = await client.channels.retrieve(generated.map(({ name }) => name));
-  if (found.length === 0) return reused;
+  const [byKey, byName] = await Promise.all([
+    own.length === 0 ? [] : client.channels.retrieve(own),
+    generated.length === 0
+      ? []
+      : client.channels.retrieve(generated.map(({ name }) => name)),
+  ]);
+  if (byKey.length === 0 && byName.length === 0) return reused;
   const servers = await client.modbus.servers.retrieve({});
   const bound = new Set(servers.flatMap(({ writes }) => writes.map((w) => w.channel)));
-  for (const { entry, name } of generated) {
-    const ch = found.find((f) => f.name === name);
-    if (ch == null || bound.has(ch.key)) continue;
-    if (ch.dataType.toString() === commandDataType(entry))
-      reused.set(entry.key, ch.key);
+  for (const { entry, name } of commands) {
+    const candidates = [
+      byKey.find((f) => f.key === entry.channel),
+      primitive.isNonZero(entry.name) ? undefined : byName.find((f) => f.name === name),
+    ];
+    const ch = candidates.find(
+      (c) =>
+        c != null &&
+        !bound.has(c.key) &&
+        c.dataType.toString() === commandDataType(entry),
+    );
+    if (ch == null) continue;
+    reused.set(entry.key, ch.key);
+    bound.add(ch.key);
   }
   return reused;
 };

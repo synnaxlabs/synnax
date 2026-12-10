@@ -230,6 +230,64 @@ describe("Write", () => {
     expect(second).toEqual(first);
   });
 
+  it("should keep the channel of a write that an overlapping write replaced", async () => {
+    const dev = await createModbusServer(client);
+    const wide = Modbus.Task.WRITE_CHANNEL_SCHEMAS.holding_register.parse({
+      type: "holding_register",
+      key: id.create(),
+      address: 0,
+      dataType: "uint32",
+      name: uniqueName("modbus_wide"),
+    });
+    const narrow = Modbus.Task.WRITE_CHANNEL_SCHEMAS.holding_register.parse({
+      type: "holding_register",
+      key: id.create(),
+      address: 0,
+      dataType: "uint16",
+      disabled: true,
+    });
+    const draft = await createDraft(client, {
+      ...Modbus.Task.WRITE_SCHEMAS.config.parse({}),
+      device: dev.key,
+      channels: [wide, narrow],
+    });
+    const deploy = async (wideDisabled: boolean) => {
+      const saved = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: Modbus.Task.WRITE_SCHEMAS,
+      });
+      await client.tasks.create(
+        {
+          ...saved.payload,
+          status: undefined,
+          config: {
+            ...saved.config,
+            channels: saved.config.channels.map((c) => ({
+              ...c,
+              disabled: c.key === wide.key ? wideDisabled : !wideDisabled,
+            })),
+          },
+        },
+        Modbus.Task.WRITE_SCHEMAS,
+      );
+      const { container, unmount } = await renderWrite({ client, taskKey: draft.key });
+      await waitFor(() => expect(getItems()).toHaveLength(2));
+      const deployed = await deployAndAwaitTask(
+        client,
+        container,
+        draft.key,
+        Modbus.Task.WRITE_SCHEMAS,
+      );
+      await reportTaskStopped(client, deployed.payload);
+      unmount();
+      return deployed.config.channels[0].channel;
+    };
+    const first = await deploy(false);
+    expect(first).not.toBe(0);
+    await deploy(true);
+    expect(await deploy(false)).toBe(first);
+  });
+
   it("should reuse a holding register command channel when redeploying", async () => {
     const dev = await createModbusServer(client);
     const draft = await createDraft(client, {
