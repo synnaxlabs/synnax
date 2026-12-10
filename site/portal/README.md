@@ -34,7 +34,7 @@ pnpm --filter @synnaxlabs/portal dev
 - `PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`: the Clerk development instance.
 - `STAFF_ORG_ID`: the "Synnax Labs" organization in the development instance.
 - `LICENSE_KMS_KEY_ARN`: the signing key. The portal signs as your AWS CLI identity,
-  which needs `kms:Sign` on it.
+  which needs `kms:Sign` and `kms:GetPublicKey` on it.
 - `CLERK_WEBHOOK_SIGNING_SECRET`, `CRON_SECRET`: any random strings.
 
 ## Setup

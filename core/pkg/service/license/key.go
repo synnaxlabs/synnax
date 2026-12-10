@@ -63,8 +63,7 @@ func mustPublicKey(params mldsa.Parameters, encoded string) *mldsa.PublicKey {
 	))
 }
 
-// algorithms is every JWS algorithm a license key may be signed with. The portal signs
-// new keys with ML-DSA-87. Keys signed with ML-DSA-44 stay valid.
+// algorithms is every JWS algorithm a license key may be signed with.
 var algorithms = set.New(mldsa.MLDSA44().String(), mldsa.MLDSA87().String())
 
 // claimsVersion is the only claim set version this build understands.
