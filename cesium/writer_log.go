@@ -55,6 +55,9 @@ type logWriter struct {
 	// stamps of its clock before it took the clock. The next sync waits for their
 	// stamps.
 	against int
+	// pinned is true from the switch to the clock until a sync makes the commits before
+	// it durable, and that sync releases the pin of the clock.
+	pinned bool
 	// syncClock is the SyncClock of the writer's config.
 	syncClock func(context.Context) error
 	// whole and cuts hold the series of the frame in writeData and the byte offset that
@@ -450,8 +453,8 @@ func (w *logWriter) write(
 // of its clock from first, the first stamp of the current write. It first commits the
 // samples written before with skip, and returns true when skip refuses that commit. It
 // then claims the clock as an open at first does, and returns the error of that open.
-// The pin of the clock stays until Close, and the next sync waits for the stamps of the
-// commits before first.
+// The pin of the clock stays until a sync makes the commits before first durable, and
+// that sync waits for their stamps. With no such commit pending, the pin goes at once.
 func (w *logWriter) takeClock(
 	ctx context.Context,
 	first telem.TimeStamp,
@@ -473,7 +476,14 @@ func (w *logWriter) takeClock(
 	if w.unstored {
 		return false, nil
 	}
-	return false, w.takeOverKey(lk, first)
+	if err := w.takeOverKey(lk, first); err != nil {
+		return false, err
+	}
+	if w.against == 0 {
+		return false, w.st.Unpin()
+	}
+	w.pinned = true
+	return false, nil
 }
 
 // advance makes last, the last of the n stamps of clock from first, the last stamp of
@@ -1102,7 +1112,8 @@ func (w *logWriter) sync(ctx context.Context) error { return w.syncWith(ctx, tru
 
 // syncWith syncs as sync does. When wait is false, it does not wait for those stamps:
 // when they are still not durable after syncClock, it takes back the commits that no
-// sync made durable.
+// sync made durable. The first sync that succeeds after a switch to the clock releases
+// the pin of the clock.
 func (w *logWriter) syncWith(ctx context.Context, wait bool) error {
 	handles := slices.Clone(w.sealed)
 	for _, lk := range w.keys {
@@ -1142,6 +1153,10 @@ func (w *logWriter) syncWith(ctx context.Context, wait bool) error {
 		flushErr = errors.Join(flushErr, w.takeBack(ctx), w.flush())
 	}
 	err = errors.Join(err, flushErr)
+	if err == nil && w.pinned {
+		w.pinned = false
+		err = w.st.Unpin()
+	}
 	for _, h := range w.sealed {
 		err = errors.Join(err, h.Close())
 	}

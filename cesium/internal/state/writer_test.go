@@ -1486,6 +1486,35 @@ var _ = Describe("Writer", func() {
 				Expect(data.Close()).To(Succeed())
 			})
 
+		It("Should release the pin that TakeClock kept at Unpin, and change nothing "+
+			"at an Unpin with no such pin", func(ctx SpecContext) {
+			data := against(false)
+			durable(create(clockID, 5, 5), create(id, 6, 5), stamps, samples)
+			pinned := held(
+				5,
+				telem.TimeRange{Start: 100, End: telem.TimeStampMax},
+				telem.TimeRange{Start: 100, End: 120},
+				false,
+				BeNil(),
+			)
+			Expect(data.Unpin()).To(Succeed())
+			Expect(s.BeginDelete([]uint32{5}, s.Drops(), 100, 120)).Error().To(pinned)
+			Expect(data.TakeClock(ctx, 200, 4)).To(Succeed())
+			Expect(s.BeginDelete([]uint32{5}, s.Drops(), 100, 120)).Error().To(pinned)
+			Expect(data.Unpin()).To(Succeed())
+			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 100, 120))
+			Expect(d.Release()).To(Succeed())
+			Expect(data.Unpin()).To(Succeed())
+			Expect(s.OpenWriter(ctx, clockWriter(300, false, 5))).Error().To(held(
+				5,
+				telem.TimeRange{Start: 200, End: telem.TimeStampMax},
+				telem.TimeRange{Start: 300, End: telem.TimeStampMax},
+				false,
+				BeNil(),
+			))
+			Expect(data.Close()).To(Succeed())
+		})
+
 		DescribeTable("Should refuse a take as an open of the clock at the first "+
 			"stamp does", func(
 			ctx SpecContext,

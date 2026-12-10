@@ -581,22 +581,90 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				To(Succeed())
 		})
 
-		It("Should keep the pin over the commits before the switch until Close", func(
-			ctx SpecContext,
-		) {
+		// pinOnly is the time between the stored stamps and the switch, which only the
+		// pin of the clock reaches.
+		pinOnly := (15 * telem.SecondTS).Range(16 * telem.SecondTS)
+		pinned := func() types.GomegaMatcher {
+			return SatisfyAll(
+				matchHeld(idx, pinOnly),
+				MatchError(ContainSubstring("reaches the claim of another writer")),
+			)
+		}
+
+		It("Should keep the pin over the commits before the switch until a sync makes "+
+			"them durable", func(ctx SpecContext) {
 			writeClock(ctx, 10, 11, 12)
 			w := openData(ctx, 10*telem.SecondTS)
 			MustSucceed2(w.Write(ctx, values(1, 2, 3), nil))
 			MustSucceed2(w.Write(ctx, stamped([]telem.TimeStamp{20}, 4), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			tr := (10 * telem.SecondTS).Range(12 * telem.SecondTS)
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, tr)).To(SatisfyAll(
-				matchHeld(idx, tr),
-				MatchError(ContainSubstring("reaches the claim of another writer")),
-			))
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, pinOnly)).
+				To(pinned())
+			Expect(w.Sync(ctx)).To(Succeed())
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, pinOnly)).
+				To(Succeed())
 			Expect(w.Close()).To(Succeed())
+		})
+
+		It("Should release the pin at the switch when a sync made the commits before "+
+			"it durable", func(ctx SpecContext) {
+			writeClock(ctx, 10, 11, 12)
+			w := openData(ctx, 10*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, values(1, 2, 3), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Sync(ctx)).To(Succeed())
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, pinOnly)).
+				To(pinned())
+			MustSucceed2(w.Write(ctx, stamped([]telem.TimeStamp{20}, 4), nil))
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, pinOnly)).
+				To(Succeed())
+			Expect(w.Close()).To(Succeed())
+		})
+
+		It("Should free the data before the switch for a delete after a sync and a "+
+			"hand on in place", func(ctx SpecContext) {
+			writeClock(ctx, 10, 11, 12)
+			w := openData(ctx, 10*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, values(1, 2, 3), nil))
+			MustSucceed2(w.Write(ctx, stamped([]telem.TimeStamp{20}, 4), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Sync(ctx)).To(Succeed())
+			next := MustSucceed(db.Handoff(ctx, w, cesium.WriterConfig{
+				Clock:    idx,
+				Channels: []cesium.ChannelKey{idx, data},
+				Start:    30 * telem.SecondTS,
+				Holder:   "next",
+			}))
+			Expect(next).To(BeIdenticalTo(w))
+			tr := (10 * telem.SecondTS).Range(13 * telem.SecondTS)
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, tr)).
 				To(Succeed())
+			Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](4)))
+			Expect(next.Close()).To(Succeed())
+		})
+
+		It("Should release at Close a pin that no sync released", func(
+			ctx SpecContext,
+		) {
+			clock := openHeld(ctx, "clock writer", true, idx)
+			MustSucceed2(clock.Write(ctx, telem.UnaryFrame(
+				idx,
+				telem.NewSeriesSecondsTSV(10, 11),
+			), nil))
+			MustSucceed2(clock.Commit(ctx, nil))
+			w := openData(ctx, 10*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, values(1, 2), nil))
+			MustSucceed2(w.Write(ctx, stamped([]telem.TimeStamp{20}, 3), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(MatchError(ContainSubstring(fmt.Sprintf(
+				"clock %d has not made the stamps from %d to %d durable",
+				idx,
+				10*telem.SecondTS,
+				11*telem.SecondTS,
+			))))
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, pinOnly)).
+				To(Succeed())
+			Expect(clock.Close()).To(Succeed())
 		})
 
 		It("Should wait at a sync for the stamps of the commits before the switch",
@@ -622,8 +690,12 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 						11*telem.SecondTS,
 					))),
 				))
+				Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, pinOnly)).
+					To(pinned())
 				Expect(clock.Sync(ctx)).To(Succeed())
 				Expect(w.Sync(ctx)).To(Succeed())
+				Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, pinOnly)).
+					To(Succeed())
 				Expect(w.Close()).To(Succeed())
 				Expect(clock.Close()).To(Succeed())
 				Expect(read(ctx, data)).To(ConsistOf(

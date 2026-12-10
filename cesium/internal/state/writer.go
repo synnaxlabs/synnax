@@ -143,7 +143,7 @@ type Writer struct {
 	held   map[uint32]*segEntry
 	types  map[uint32]uint8
 	// pin is the pin of the clock of a writer that took its clock, which keeps the
-	// stamps of its earlier commits until Close.
+	// stamps of its earlier commits until Unpin or Close.
 	pin *claim
 	// stretch is the alignment number of the writer's last commit, or zero before its
 	// first.
@@ -1154,14 +1154,7 @@ func (r *closeRequest) run(s *State) {
 		ch := s.core.channels[key]
 		ch.claims = slices.DeleteFunc(ch.claims, func(o *claim) bool { return o == c })
 	}
-	if pin := r.w.pin; pin != nil {
-		ch := s.core.channels[r.w.cfg.Clock]
-		ch.claims = slices.DeleteFunc(
-			ch.claims,
-			func(o *claim) bool { return o == pin },
-		)
-		r.w.pin = nil
-	}
+	s.unpin(r.w)
 	for _, seg := range r.w.held {
 		seg.holder = nil
 	}
@@ -1379,8 +1372,8 @@ func (s *State) takeClock(
 // TakeClock makes w, which writes data against the stored stamps of its clock, a writer
 // of its clock from first, with samples of dataType. It checks and waits as an open of
 // the clock at first does, and returns the errors of that open. It then claims the
-// clock from first, and takes over an open segment of the clock as an open does. The
-// pin of w stays until Close, so the stamps of its earlier commits keep it.
+// clock from first, and takes over an open segment of the clock as an open does. w
+// keeps its pin of the clock over its earlier commits until Unpin or Close.
 func (w *Writer) TakeClock(
 	ctx context.Context,
 	first telem.TimeStamp,
@@ -1402,6 +1395,31 @@ func (w *Writer) TakeClock(
 		}
 	}
 }
+
+type unpinRequest struct{ w *Writer }
+
+func (r *unpinRequest) fail(err error) { r.w.done <- err }
+
+func (r *unpinRequest) run(s *State) {
+	s.unpin(r.w)
+	r.w.done <- nil
+}
+
+// unpin releases the pin of w, when it holds one.
+func (s *State) unpin(w *Writer) {
+	pin := w.pin
+	if pin == nil {
+		return
+	}
+	ch := s.core.channels[w.cfg.Clock]
+	ch.claims = slices.DeleteFunc(ch.claims, func(o *claim) bool { return o == pin })
+	w.pin = nil
+}
+
+// Unpin releases the pin of the clock that w kept at TakeClock. Call it once the
+// commits of w before TakeClock, and their stamps, are durable. A later Unpin, and an
+// Unpin of a writer with no pin, change nothing.
+func (w *Writer) Unpin() error { return w.call(&unpinRequest{w: w}) }
 
 // Close releases the claims and the pin of w, and the open segments it holds, which a
 // later writer may take over. Call it once the last entry of w is durable.
