@@ -196,8 +196,8 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 		}
 
 		It("Should write at the next position of the domain and warn when the index "+
-			"does not stamp the samples of the other writer yet, then refuse the "+
-			"commit of the samples that the index stamps as other samples",
+			"does not stamp the samples of the other writer yet, then drop the samples "+
+			"that the index stamps as other samples with no second report",
 			func(ctx SpecContext) {
 				writeBoth(ctx)
 				Expect(errs).To(Receive(SatisfyAll(
@@ -207,13 +207,8 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 				)))
 				writeIndex(ctx)
 				Expect(mustCommit(ctx, a)).To(Equal(12*telem.SecondTS + 1))
-				refused := SatisfyAll(
-					MatchError(index.ErrDiscontinuous),
-					MatchError(ContainSubstring("no commit stores samples 2 to 2")),
-				)
-				Expect(b.Commit(ctx, nil)).Error().To(refused)
-				Expect(b.Close()).To(refused)
-				closeWriters(a)
+				MustSucceed2(b.Commit(ctx, nil))
+				closeWriters(a, b)
 				Expect(values(ctx, d, telem.TimeRangeMax)).To(Equal([]int64{111, 112}))
 				Expect(errs).ToNot(Receive())
 			},

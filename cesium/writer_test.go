@@ -1129,20 +1129,28 @@ var _ = Describe("Writer Behavior", func() {
 						)
 
 						It(
-							"Should refuse a commit of samples that join an advanced region "+
-								"where the index does not stamp them",
+							"Should store none of the samples that join an advanced region "+
+								"where the index does not stamp them, and report it once",
 							func(ctx SpecContext) {
 								var (
-									idx  = GenerateChannelKey()
-									data = GenerateChannelKey()
+									idx     = GenerateChannelKey()
+									data    = GenerateChannelKey()
+									reports = make(chan error, 4)
 								)
-								createWithIndex(ctx, db, idx, data, telem.Int64T)
+								adb := mustOpenDBOnFS(
+									ctx,
+									MustSucceed(fs.Sub("advanced")),
+									cesium.WithErrorHandler(
+										func(err error) { reports <- err },
+									),
+								)
+								createWithIndex(ctx, adb, idx, data, telem.Int64T)
 
 								By(
 									"Filling the index and the data channel from a co-writer",
 								)
 								wBoth := MustSucceed(
-									db.OpenWriter(ctx, cesium.WriterConfig{
+									adb.OpenWriter(ctx, cesium.WriterConfig{
 										Channels: []cesium.ChannelKey{idx, data},
 										Clock:    idx,
 										Start:    10 * telem.SecondTS,
@@ -1161,7 +1169,7 @@ var _ = Describe("Writer Behavior", func() {
 									"Joining the data channel's advanced region from a later start",
 								)
 								wData := MustSucceed(
-									db.OpenWriter(ctx, cesium.WriterConfig{
+									adb.OpenWriter(ctx, cesium.WriterConfig{
 										Channels: []cesium.ChannelKey{data},
 										Clock:    idx,
 										Start:    13 * telem.SecondTS,
@@ -1176,23 +1184,23 @@ var _ = Describe("Writer Behavior", func() {
 								mustWrite(ctx, wData, dataFrame(6, 7))
 
 								By(
-									"Refusing the commit and every later call of the writer",
+									"Committing none of the samples of the writer, with one report",
 								)
-								refused := MatchError(index.ErrDiscontinuous)
-								Expect(wData.Commit(ctx, nil)).Error().To(refused)
-								Expect(
-									wData.Write(ctx, dataFrame(8), nil),
-								).Error().
-									To(refused)
-								Expect(wData.Commit(ctx, nil)).Error().To(refused)
-								Expect(wData.Close()).To(refused)
+								MustSucceed2(wData.Commit(ctx, nil))
+								MustSucceed2(wData.Write(ctx, dataFrame(8), nil))
+								MustSucceed2(wData.Commit(ctx, nil))
+								Expect(wData.Close()).To(Succeed())
 								Expect(wBoth.Close()).To(Succeed())
+								Expect(
+									reports,
+								).To(Receive(MatchError(index.ErrDiscontinuous)))
+								Expect(reports).ToNot(Receive())
 
 								By("Reading the data of the co-writer at its stamps")
 								read := func(tr telem.TimeRange) []int64 {
 									GinkgoHelper()
 									var out []int64
-									fr := MustSucceed(db.Read(ctx, tr, data))
+									fr := MustSucceed(adb.Read(ctx, tr, data))
 									for _, s := range fr.Get(data).Series {
 										out = append(out, s.Unmarshal[int64]()...)
 									}
@@ -3934,15 +3942,14 @@ var _ = Describe("Writer Behavior", func() {
 								telem.NewSeriesV[int64](1, 2, 3, 4, 5),
 							},
 						))
-						Expect(
-							w.Commit(ctx, nil),
-						).Error().
-							To(MatchError(index.ErrDiscontinuous))
-						Expect(
-							w.Commit(ctx, nil),
-						).Error().
-							To(MatchError(index.ErrDiscontinuous))
-						Expect(w.Close()).To(MatchError(index.ErrDiscontinuous))
+						By("Committing the samples that the index stamps")
+						Expect(mustCommit(ctx, w)).To(Equal(13*telem.SecondTS + 1))
+						Expect(mustCommit(ctx, w)).To(Equal(13*telem.SecondTS + 1))
+						Expect(w.Close()).To(Succeed())
+						fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, disc1))
+						Expect(fr.Get(disc1).Series).To(HaveLen(1))
+						Expect(fr.Get(disc1).Series[0]).
+							To(MatchSeriesDataV[int64](1, 2, 3, 4))
 					})
 					Specify("Index not defined at all", func(ctx SpecContext) {
 						createWithIndex(ctx, db, disc2Index, disc2, telem.Int64T)
@@ -4895,9 +4902,16 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 	var (
 		db          *cesium.DB
 		index, data cesium.ChannelKey
+		// reports receives the errors that the writers of db report.
+		reports chan error
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = mustOpenDBOnFS(ctx, fs.NewMem())
+		reports = make(chan error, 64)
+		db = mustOpenDBOnFS(
+			ctx,
+			fs.NewMem(),
+			cesium.WithErrorHandler(func(err error) { reports <- err }),
+		)
 		index, data = GenerateChannelKey(), GenerateChannelKey()
 		createWithIndex(ctx, db, index, data, telem.Int64T)
 	})
@@ -5174,8 +5188,8 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 		return telem.UnaryFrame(data, telem.NewSeriesV(values...))
 	}
 
-	DescribeTable("Should refuse a write of a writer of the data alone that joins a "+
-		"shared domain at stamps that are not its own",
+	DescribeTable("Should drop the writes of a writer of the data alone that joins a "+
+		"shared domain at stamps that are not its own, with one report",
 		func(
 			ctx SpecContext,
 			dStart, eStart telem.TimeStamp,
@@ -5189,12 +5203,16 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			)
 			d, e := dataAt(ctx, dStart), dataAt(ctx, eStart)
 			mustWrite(ctx, d, dataFrame(first...))
-			refused := matchDiscontinuous("cannot write samples whose stamps start at")
-			Expect(e.Write(ctx, dataFrame(999), nil)).Error().To(refused)
+			dropped := mustWrite(ctx, e, dataFrame(999)).Get(data).Series
+			Expect(dropped).To(HaveLen(1))
+			Expect(dropped[0]).To(MatchSeriesDataV[int64](999))
 			mustWrite(ctx, d, dataFrame(1000))
 			Expect(mustCommit(ctx, d)).To(Equal(end))
-			Expect(e.Close()).To(refused)
+			Expect(mustCommit(ctx, e)).To(Equal(eStart))
+			Expect(e.Close()).To(Succeed())
 			Expect(d.Close()).To(Succeed())
+			Expect(reports).To(Receive(matchDiscontinuous("dropped the samples")))
+			Expect(reports).ToNot(Receive())
 			Expect(values(ctx, telem.TimeRangeMax, data)).
 				To(Equal(append(first, 1000)))
 			Expect(values(ctx, (end - 1).Range(end), data)).To(Equal([]int64{1000}))
@@ -5236,6 +5254,127 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 		),
 	)
 
+	It("Should stream a dropped write at an alignment that no stored sample takes",
+		func(ctx SpecContext) {
+			c := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index},
+				Clock:    index,
+				Start:    10 * telem.SecondTS,
+			}))
+			mustWrite(
+				ctx,
+				c,
+				telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(10, 11)),
+			)
+			d, x := dataAt(ctx, 11*telem.SecondTS), dataAt(ctx, 10*telem.SecondTS)
+			stored := mustWrite(ctx, d, dataFrame(1)).Get(data).Series[0].Alignment
+			dropped := mustWrite(ctx, x, dataFrame(5)).Get(data).Series[0].Alignment
+			Expect(dropped.DomainIndex()).ToNot(Equal(stored.DomainIndex()))
+			Expect(mustWrite(ctx, d, dataFrame(2)).Get(data).Series[0].Alignment).
+				To(Equal(stored.AddSamples(1)))
+			Expect(x.Close()).To(Succeed())
+			Expect(d.Close()).To(Succeed())
+			Expect(c.Close()).To(Succeed())
+			Expect(reports).To(Receive(matchDiscontinuous("dropped the samples")))
+			Expect(reports).ToNot(Receive())
+		})
+
+	It("Should stream each later dropped write of a writer at the next alignment of "+
+		"the domain of its first drop",
+		func(ctx SpecContext) {
+			low := MustSucceed(db.OpenWriter(ctx, config(11*telem.SecondTS)))
+			lowFirst := mustWrite(ctx, low, frameAt(11)).Get(data).Series[0].Alignment
+			high := dataAt(ctx, 10*telem.SecondTS)
+			first := mustWrite(ctx, high, dataFrame(2)).Get(data).Series[0].Alignment
+			second := mustWrite(ctx, high, dataFrame(3)).Get(data).Series[0].Alignment
+			Expect(first.DomainIndex()).ToNot(Equal(lowFirst.DomainIndex()))
+			Expect(second).To(Equal(first.AddSamples(1)))
+			Expect(mustWrite(ctx, low, frameAt(12)).Get(data).Series[0].Alignment).
+				To(Equal(lowFirst.AddSamples(1)))
+			Expect(mustCommit(ctx, low)).To(Equal(12*telem.SecondTS + 1))
+			Expect(high.Close()).To(Succeed())
+			Expect(low.Close()).To(Succeed())
+			Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{11, 12}))
+			Expect(reports).To(Receive(matchDiscontinuous("dropped the samples")))
+			Expect(reports).ToNot(Receive())
+		})
+
+	DescribeTable("Should keep a data channel readable when a writer of the data "+
+		"alone writes it after a commit that skipped it, and store the samples of the "+
+		"first writer with one report",
+		func(ctx SpecContext, finish func(ctx SpecContext, taker, w *cesium.Writer)) {
+			d2 := GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: d2, Index: index, DataType: telem.Int64T},
+			)).To(Succeed())
+			clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index},
+				Clock:    index,
+				Start:    10 * telem.SecondTS,
+			}))
+			mustWrite(
+				ctx,
+				clock,
+				telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(10, 11, 12)),
+			)
+			Expect(mustCommit(ctx, clock)).To(Equal(12*telem.SecondTS + 1))
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{data, d2},
+				Clock:    index,
+				Start:    10 * telem.SecondTS,
+			}))
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{data, d2},
+				[]telem.Series{
+					telem.NewSeriesV[int64](1, 2, 3),
+					telem.NewSeriesV[int64](1, 2, 3),
+				},
+			))
+			end, skipped := MustSucceed2(
+				w.Commit(ctx, func(k cesium.ChannelKey) bool { return k == data }),
+			)
+			Expect(end).To(BeZero())
+			Expect(skipped).To(BeTrue())
+			taker := dataAt(ctx, 10*telem.SecondTS)
+			mustWrite(ctx, taker, dataFrame(7, 8, 9))
+			finish(ctx, taker, w)
+			Expect(clock.Close()).To(Succeed())
+			for _, key := range []cesium.ChannelKey{data, d2} {
+				Expect(values(ctx, telem.TimeRangeMax, key)).
+					To(Equal([]int64{1, 2, 3}))
+				Expect(values(ctx, telem.NewRangeSeconds(12, 13), key)).
+					To(Equal([]int64{3}))
+			}
+			Expect(reports).To(Receive(matchDiscontinuous("")))
+			Expect(reports).ToNot(Receive())
+		},
+		Entry("when the writer of the data alone commits and closes first",
+			func(ctx SpecContext, taker, w *cesium.Writer) {
+				MustSucceed2(taker.Commit(ctx, nil))
+				Expect(taker.Close()).To(Succeed())
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close()).To(Succeed())
+			},
+		),
+		Entry("when the writer of the data alone commits first and closes second",
+			func(ctx SpecContext, taker, w *cesium.Writer) {
+				MustSucceed2(taker.Commit(ctx, nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(taker.Close()).To(Succeed())
+				Expect(w.Close()).To(Succeed())
+			},
+		),
+		Entry("when the first writer commits first",
+			func(ctx SpecContext, taker, w *cesium.Writer) {
+				MustSucceed2(w.Commit(ctx, nil))
+				MustSucceed2(taker.Commit(ctx, nil))
+				Expect(taker.Close()).To(Succeed())
+				Expect(w.Close()).To(Succeed())
+			},
+		),
+	)
+
 	DescribeTable("Should store the samples of writers of the data alone that start "+
 		"at the start of a shared domain, in the order of their writes",
 		func(ctx SpecContext, stampedFirst bool) {
@@ -5262,7 +5401,8 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 	)
 
 	It("Should store the samples before a join that the index stamps as other samples "+
-		"once it can tell, and refuse each commit of samples past it",
+		"once it can tell, and drop the samples past it with one report for each "+
+		"writer that wrote them",
 		func(ctx SpecContext) {
 			c := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{index},
@@ -5283,14 +5423,15 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			)
 			Expect(mustCommit(ctx, c)).To(Equal(20*telem.SecondTS + 1))
 			Expect(c.Close()).To(Succeed())
-			Expect(d.Commit(ctx, nil)).Error().
-				To(matchDiscontinuous("no commit stores samples 2 to 2"))
-			Expect(d.Close()).
-				To(matchDiscontinuous("no commit stores samples 2 to 2"))
-			Expect(e.Commit(ctx, nil)).Error().
-				To(matchDiscontinuous("no commit stores samples 1 to 1"))
-			Expect(e.Close()).
-				To(matchDiscontinuous("no commit stores samples 1 to 1"))
+			MustSucceed2(d.Commit(ctx, nil))
+			Expect(reports).
+				To(Receive(matchDiscontinuous("no commit stores samples 2 to 2")))
+			MustSucceed2(e.Commit(ctx, nil))
+			Expect(reports).
+				To(Receive(matchDiscontinuous("no commit stores samples 1 to 1")))
+			Expect(d.Close()).To(Succeed())
+			Expect(e.Close()).To(Succeed())
+			Expect(reports).ToNot(Receive())
 			Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{1}))
 		})
 

@@ -71,8 +71,6 @@ type idxWriter struct {
 	// writeSkipped is true when a write skipped a channel of the group and no later
 	// write landed in it. The next Commit then commits nothing.
 	writeSkipped bool
-	// warn receives each error that a write survives.
-	warn func(error)
 	// lastCommitEnd stores the end timestamp from the last successful commit,
 	// returned when Commit is called with no new data to commit.
 	lastCommitEnd telem.TimeStamp
@@ -188,7 +186,9 @@ func (w *idxWriter) write(
 			skipped = true
 			continue
 		}
-		w.landed()
+		if !uWriter.Dropped() {
+			w.landed()
+		}
 		series.Alignment = written
 		if idx.written {
 			series.TimeRange = idx.timeRange
@@ -205,9 +205,9 @@ func (w *idxWriter) write(
 // uWriter wrote its domain to another position. It restarts the domain and writes
 // series there. When the index does not stamp the samples of the domain or the first
 // sample of series yet, it writes series at the next position of the domain instead,
-// and sends a warning to the error handler, as those samples read at the wrong stamps.
-// It returns the alignment of the first sample written, and true when skip holds a
-// channel.
+// and the writer reports once that those samples read at the wrong stamps, unless it
+// drops series. It returns the alignment of the first sample written, and true when
+// skip holds a channel.
 func (w *idxWriter) writeAfterGap(
 	ctx context.Context,
 	uWriter *unaryWriterState,
@@ -219,18 +219,13 @@ func (w *idxWriter) writeAfterGap(
 	written, skipped, err := w.restartAt(ctx, uWriter, series, a, stamps, skip)
 	if unstamped := err; errors.Is(unstamped, index.ErrDiscontinuous) ||
 		errors.Is(unstamped, domain.ErrRangeNotFound) {
-		written, skipped, err = uWriter.AppendAtUnless(ctx, series, a, stamps, skip)
-		if err != nil || skipped {
-			return 0, skipped, err
-		}
-		w.warn(channel.Wrap(uWriter.Channel.Key, errors.Wrapf(
+		return uWriter.AppendAtUnless(ctx, series, a, stamps, skip, errors.Wrapf(
 			unstamped,
 			"wrote samples of the writer that starts at %s at the next position of a "+
 				"domain, as the index does not stamp them or the domain yet, so they "+
 				"read at the wrong stamps",
 			w.start,
-		)))
-		return written, false, nil
+		))
 	}
 	if err != nil || skipped {
 		return 0, skipped, err
@@ -736,7 +731,8 @@ func (w *idxWriter) validateIndexSeries(s telem.Series) error {
 // resolveCommitEnd returns the end timestamp for a commit. For an index channel, this
 // returns the high watermark. For a group that does not write its index, it returns the
 // latest stamp of the last sample that each data channel stored, at the position where
-// the channel stored it.
+// the channel stored it, or of the last sample before it that the index stamps when the
+// continuous index ends before it.
 func (w *idxWriter) resolveCommitEnd(
 	ctx context.Context,
 ) (index.TimeStampApproximation, error) {
@@ -753,6 +749,9 @@ func (w *idxWriter) resolveCommitEnd(
 			continue
 		}
 		approx, err := w.idx.Stamp(ctx, chRef, chN-1, index.MustBeContinuous)
+		if errors.Is(err, index.ErrDiscontinuous) {
+			approx, err = w.lastStamped(ctx, chRef, chN, err)
+		}
 		if err != nil {
 			return index.TimeStampApproximation{}, err
 		}
@@ -764,6 +763,25 @@ func (w *idxWriter) resolveCommitEnd(
 		end, ref, n = max(end, approx.Lower), chRef, chN
 	}
 	return index.Exactly(end), nil
+}
+
+// lastStamped returns the stamp of the last of the n samples from the stamp ref that
+// the continuous index holds, when it holds some of them and not all. Otherwise, it
+// returns err.
+func (w *idxWriter) lastStamped(
+	ctx context.Context,
+	ref telem.TimeStamp,
+	n int64,
+	err error,
+) (index.TimeStampApproximation, error) {
+	_, run, cErr := w.idx.Coverage(ctx, ref.Range(telem.TimeStampMax))
+	if cErr != nil {
+		return index.TimeStampApproximation{}, cErr
+	}
+	if run == 0 || run >= n {
+		return index.TimeStampApproximation{}, err
+	}
+	return w.idx.Stamp(ctx, ref, run-1, index.MustBeContinuous)
 }
 
 // stamp returns the stamp of the sample at position i from the start of a group that
