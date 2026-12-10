@@ -460,7 +460,6 @@ var _ = Describe("Calculation records upgrade", func() {
 	})
 })
 
-// storedChannel returns the stored channel with key.
 var _ = Describe("Calculation primaries upgrade", func() {
 	It("Should pick a primary for each calculation that the upgrade builds", func(
 		ctx SpecContext,
@@ -511,8 +510,8 @@ var _ = Describe("Calculation primaries upgrade", func() {
 		var plain, doubled, windowed, ghost, reader channelv1.Channel
 		n := openUpgraded(ctx, func(n testutil.Node) {
 			createV062Store(ctx, n, &plain, &doubled, &windowed)
-			// The records of ghost and its index have no storage channels, so a read
-			// of the index fails.
+			// The records of ghost and its index have no storage channels, so a read of
+			// the index fails.
 			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
 				{Name: "ghost_time", IsIndex: true},
 				{Name: "ghost"},
@@ -546,6 +545,7 @@ var _ = Describe("Calculation primaries upgrade", func() {
 	})
 })
 
+// storedChannel returns the stored channel with key.
 func storedChannel(
 	ctx context.Context,
 	n testutil.Node,

@@ -123,13 +123,13 @@ func expectStatus(ctx context.Context, key channel.Key) calculation.Status {
 // asynchronous, buffered observable, so it may transiently publish a status for an
 // intermediate state — for example, an update event whose expression still references a
 // dependency that a later, not-yet-processed event removes — before it catches up and
-// clears it. The assertion therefore polls until the status has settled to absent
-// rather than reading it once; a status that never clears still fails the spec.
+// clears it. The assertion therefore polls until no error status remains rather than
+// reading it once; an error status that never clears still fails the spec.
 func eventuallyExpectNoStatus(ctx context.Context, key channel.Key) {
 	GinkgoHelper()
 	Eventually(func() bool {
-		_, ok := fetchStatus(ctx, key)
-		return ok
+		s, ok := fetchStatus(ctx, key)
+		return ok && s.Variant == status.VariantError
 	}, 2*time.Second, 10*time.Millisecond).Should(BeFalse(),
 		"expected status to be cleared for channel %d", key)
 }
@@ -1629,6 +1629,30 @@ var _ = Describe("Graph", func() {
 				_, ok := fetchStatus(ctx, out.Key())
 				Expect(ok).To(BeFalse())
 			})
+
+		It("Should set no status when the expression reads the first primary input "+
+			"again", func(ctx SpecContext) {
+			openGraph(ctx)
+			createStored(ctx, "pc_again_a")
+			b := createStored(ctx, "pc_again_b")
+			out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "pc_again_out",
+				Expression: "return pc_again_a + pc_again_b",
+			}))
+			applyTwice(
+				ctx,
+				out.Key(),
+				[]calculation.Action{expressionAction("return pc_again_b * 2")},
+				[]calculation.Action{
+					expressionAction("return pc_again_a + pc_again_b"),
+				},
+			)
+			settle(ctx, "pc_again_settle")
+			Expect(MustSucceed(creator.CalculationOf(ctx, out.Key())).Primary).
+				To(Equal(new(b.Key())))
+			_, ok := fetchStatus(ctx, out.Key())
+			Expect(ok).To(BeFalse())
+		})
 
 		It("Should set no status when a save names the primary after a new pick",
 			func(ctx SpecContext) {

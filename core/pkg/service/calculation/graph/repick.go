@@ -38,8 +38,8 @@ func (g *Graph) takeRepick(output channel.Key) *calculation.Repick {
 
 // announceRepick sets a status of variant info on c, which writes ch, that names the
 // primary input that r replaced and the one it picked. It sets none when c no longer
-// holds the primary that r picked, or when a channel that the status names no longer
-// exists.
+// holds the primary that r picked, when c reads the replaced primary again and it has
+// an index, or when a channel that the status names no longer exists.
 func (g *Graph) announceRepick(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -53,6 +53,10 @@ func (g *Graph) announceRepick(
 	}
 	from, ok := g.repickChannel(ctx, tx, c, r.From)
 	if !ok {
+		return
+	}
+	read := slices.Contains(c.Reads, r.From)
+	if read && from.Index() != 0 {
 		return
 	}
 	description := fmt.Sprintf(
@@ -70,7 +74,7 @@ func (g *Graph) announceRepick(
 			from.Name,
 			picked.Name,
 		)
-		if slices.Contains(c.Reads, r.From) {
+		if read {
 			description = fmt.Sprintf(
 				"Channel %s has no index while another input has one, so %s is the "+
 					"primary input now.",

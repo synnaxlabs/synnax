@@ -227,10 +227,10 @@ func samePrimary(a, b *channel.Key) bool {
 	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
-// Repick is a save that replaced the primary input of a calculation with one it
-// picked, because the expression no longer reads the old primary, or the old primary
-// has no index while another input has one. A save that names a primary, a heal, and
-// an upgrade make none.
+// Repick is a save that replaced the primary input of a calculation with one it picked,
+// because the expression no longer reads the old primary, or the old primary has no
+// index while another input has one. A save that names a primary, a heal, and an
+// upgrade make none.
 type Repick struct {
 	// Output is the key of the output of the calculation.
 	Output channel.Key
@@ -248,8 +248,7 @@ func (s *Service) Repicks(c gorp.Commit) []Repick { return s.repicks.Of(c) }
 // PrimaryMigration returns the migration that picks a primary, as a save does, for each
 // calculation that has none. A calculation whose expression does not analyze keeps none
 // until its next save. It counts a failed read as pick does, and makes no Repick. It
-// runs
-// after Migration, so it sees the calculations that Migration builds.
+// runs after Migration, so it sees the calculations that Migration builds.
 func (s *Service) PrimaryMigration() gorp.Migration {
 	return migrate.New(
 		"v63_pick_calculation_primaries",
