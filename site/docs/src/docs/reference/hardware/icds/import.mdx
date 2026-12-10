@@ -176,7 +176,7 @@ have the same name, each takes the path of its container, such as
 | Entry position, `sizeInBits`, and `byteOrder`                             | Start bit, bit length, and byte order             |
 | `unsigned` or `twosComplement` integer encoding                           | Type: unsigned or integer                         |
 | 32-bit or 64-bit IEEE 754 float encoding                                  | Type: float                                       |
-| A `PolynomialCalibrator` of degree 0 or 1                                 | Scale and offset                                  |
+| A `PolynomialCalibrator` of degree 1                                      | Scale and offset                                  |
 | Calibrated units of the `UnitSet`                                         | Units                                             |
 | `minInclusive` and `maxInclusive` of the `ValidRange`                     | Min and max                                       |
 | One `==` comparison in the `RestrictionCriteria` nearest to the container | An identifier: the field and the value it matches |
@@ -191,16 +191,22 @@ A container that has no restriction, and no base container with one, gets no ide
 A CCSDS header restricts its packets by APID, for example, so each packet type becomes a
 message that matches its APID.
 
-Synnax refuses a file that uses a feature it does not read, and names the container and
-the parameter. It does not read:
+An ICD message matches one field. When restrictions stack, such as an APID on a group of
+packets and a packet type on each packet, Synnax keeps the nearest one and leaves out
+the rest. It then refuses the file if a packet could match two messages: when the
+messages match different parameters, or the same parameter on the same value.
 
-- Command definitions (`MetaCommand`). It reads only telemetry.
+Synnax skips command definitions (`MetaCommand`) and reads only telemetry. It refuses a
+file whose telemetry uses a feature it does not read, and names the container and the
+parameter. It does not read:
+
 - String, binary, time, array, and aggregate parameters.
 - Sizes or locations that depend on another value (`DynamicValue`), `RepeatEntry`,
   `IncludeCondition`, and positions from the end of a container.
 - Restrictions with more than one comparison, a `BooleanExpression`, or another operator
   than `==`.
-- Spline, math, and context calibrators, and polynomials of degree 2 or more.
+- Spline, math, and context calibrators, and polynomials of degree 0, or of degree 2 or
+  more.
 - `leastSignificantBitFirst` bit order, and a `leastSignificantByteFirst` value that
   does not start and end on a byte boundary.
 

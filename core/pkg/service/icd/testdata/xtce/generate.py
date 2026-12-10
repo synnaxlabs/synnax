@@ -18,6 +18,7 @@ import pathlib
 import struct
 
 import space_packet_parser as spp
+from space_packet_parser.common import BoolParameter, StrParameter
 
 # Each packet lists its entries in order, as (name, bits, raw). A raw value of bytes
 # is placed as it is; an integer is placed most significant bit first.
@@ -91,9 +92,11 @@ def encode(message: str, entries: list[tuple[str, int, int | bytes]]) -> bytes:
 def value_of(v: object) -> float | int:
     # An enumeration decodes to its label and a boolean to a bool, so both compare by
     # their raw values.
-    if isinstance(v, (str, bool)):
-        return int(v.raw_value)  # type: ignore[attr-defined]
-    return v  # type: ignore[return-value]
+    if isinstance(v, (StrParameter, BoolParameter)):
+        return int(v.raw_value)
+    if isinstance(v, (int, float)):
+        return v
+    raise TypeError(f"unexpected value {v!r}")
 
 
 def main() -> None:

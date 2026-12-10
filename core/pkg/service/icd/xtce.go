@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"uuid"
@@ -190,6 +191,51 @@ type xtceSeq struct {
 	scope *xtceScope
 	// path is the absolute name reference of the container, such as /Sat/Packet.
 	path string
+	// base is the container that this one extends, if any.
+	base *xtceSeq
+	// refs holds the item that each entry of the EntryList refers to.
+	refs []xtceRef
+}
+
+// xtceRef is the parameter or the container that an entry refers to.
+type xtceRef struct {
+	param     *xtceParam
+	container *xtceSeq
+}
+
+// resolve looks up the references of c, so that a layout does no lookups.
+func (c *xtceSeq) resolve() error {
+	if b := c.def.Base; b != nil {
+		base, ok := lookup(c.scope, b.ContainerRef, containersOf)
+		if !ok {
+			return dataErrorf(
+				"%s: base container %q does not exist", c.path, b.ContainerRef,
+			)
+		}
+		c.base = base
+	}
+	c.refs = make([]xtceRef, len(c.def.EntryList.Entries))
+	for i, e := range c.def.EntryList.Entries {
+		switch e.XMLName.Local {
+		case "ParameterRefEntry":
+			p, ok := lookup(c.scope, e.ParameterRef, parametersOf)
+			if !ok {
+				return dataErrorf(
+					"%s: parameter %q does not exist", c.path, e.ParameterRef,
+				)
+			}
+			c.refs[i].param = p
+		case "ContainerRefEntry":
+			included, ok := lookup(c.scope, e.ContainerRef, containersOf)
+			if !ok {
+				return dataErrorf(
+					"%s: container %q does not exist", c.path, e.ContainerRef,
+				)
+			}
+			c.refs[i].container = included
+		}
+	}
+	return nil
 }
 
 func typesOf(s *xtceScope) map[string]*xtceType       { return s.types }
@@ -361,26 +407,16 @@ func lookup[T any](
 func xtceMessages(order []*xtceSeq) ([]Message, error) {
 	parts := make(set.Set[*xtceSeq])
 	for _, c := range order {
-		if b := c.def.Base; b != nil {
-			base, ok := lookup(c.scope, b.ContainerRef, containersOf)
-			if !ok {
-				return nil, dataErrorf(
-					"%s: base container %q does not exist", c.path, b.ContainerRef,
-				)
-			}
-			parts.Add(base)
+		if err := c.resolve(); err != nil {
+			return nil, err
 		}
-		for _, e := range c.def.EntryList.Entries {
-			if e.XMLName.Local != "ContainerRefEntry" {
-				continue
+		if c.base != nil {
+			parts.Add(c.base)
+		}
+		for _, r := range c.refs {
+			if r.container != nil {
+				parts.Add(r.container)
 			}
-			included, ok := lookup(c.scope, e.ContainerRef, containersOf)
-			if !ok {
-				return nil, dataErrorf(
-					"%s: container %q does not exist", c.path, e.ContainerRef,
-				)
-			}
-			parts.Add(included)
 		}
 	}
 	var seqs []*xtceSeq
@@ -398,19 +434,75 @@ func xtceMessages(order []*xtceSeq) ([]Message, error) {
 		)
 	}
 	messages := make([]Message, 0, len(seqs))
+	matches := make([]xtceMatch, 0, len(seqs))
 	budget := xtceMaxEntries
 	for _, c := range seqs {
 		name := c.def.Name
 		if names[name] > 1 {
 			name = strings.TrimPrefix(c.path, "/")
 		}
-		m, err := xtceMessage(c, name, &budget)
+		m, match, err := xtceMessage(c, name, &budget)
 		if err != nil {
 			return nil, err
 		}
 		messages = append(messages, m)
+		matches = append(matches, match)
+	}
+	if err := checkXTCEMatches(seqs, matches); err != nil {
+		return nil, err
 	}
 	return messages, nil
+}
+
+// xtceMatch is the restriction that a message keeps as its identifier.
+type xtceMatch struct {
+	param *xtceParam
+	raw   uint64
+	// dropped is true when a container further up the base chain also has a
+	// restriction, which the identifier leaves out.
+	dropped bool
+}
+
+// checkXTCEMatches refuses messages that a packet could match more than one of because
+// their identifiers leave out a restriction. An ICD message matches one field, so when
+// any message drops a restriction, every message with an identifier must match the
+// same parameter, each with its own value.
+func checkXTCEMatches(seqs []*xtceSeq, matches []xtceMatch) error {
+	if !slices.ContainsFunc(matches, func(m xtceMatch) bool { return m.dropped }) {
+		return nil
+	}
+	first := -1
+	values := make(map[uint64]int)
+	for i, m := range matches {
+		if m.param == nil {
+			continue
+		}
+		if first < 0 {
+			first = i
+		}
+		if m.param != matches[first].param {
+			return dataErrorf(
+				"%s and %s are matched by different parameters (%s and %s) while a "+
+					"base container restriction is left out, so a packet could match "+
+					"both: an ICD message matches one field",
+				seqs[first].path,
+				seqs[i].path,
+				matches[first].param.name,
+				m.param.name,
+			)
+		}
+		if j, ok := values[m.raw]; ok {
+			return dataErrorf(
+				"%s and %s both match %s on the same value, and only a base container "+
+					"restriction that the ICD leaves out tells them apart",
+				seqs[j].path,
+				seqs[i].path,
+				m.param.name,
+			)
+		}
+		values[m.raw] = i
+	}
+	return nil
 }
 
 // xtcePlaced is a field of a message and the parameter type it came from.
@@ -435,7 +527,7 @@ type xtceLayout struct {
 	budget *int
 }
 
-func xtceMessage(c *xtceSeq, name string, budget *int) (Message, error) {
+func xtceMessage(c *xtceSeq, name string, budget *int) (Message, xtceMatch, error) {
 	l := &xtceLayout{
 		budget:   budget,
 		path:     c.path,
@@ -444,11 +536,11 @@ func xtceMessage(c *xtceSeq, name string, budget *int) (Message, error) {
 		visiting: make(set.Set[*xtceSeq]),
 	}
 	if err := l.addContainer(c, 0); err != nil {
-		return Message{}, err
+		return Message{}, xtceMatch{}, err
 	}
-	id, err := l.identifier(c)
+	id, match, err := l.identifier(c)
 	if err != nil {
-		return Message{}, err
+		return Message{}, xtceMatch{}, err
 	}
 	return Message{
 		Key:  uuid.New(),
@@ -458,7 +550,19 @@ func xtceMessage(c *xtceSeq, name string, budget *int) (Message, error) {
 			Length:     new(uint16((l.end + 7) / 8)),
 			Fields:     l.fields,
 		}},
-	}, nil
+	}, match, nil
+}
+
+// spend takes one unit of layout work from the budget of the import.
+func (l *xtceLayout) spend() error {
+	if *l.budget--; *l.budget < 0 {
+		return dataErrorf(
+			"%s: the document lays out more than %d entries and containers",
+			l.path,
+			xtceMaxEntries,
+		)
+	}
+	return nil
 }
 
 func (l *xtceLayout) unsupported(format string, args ...any) error {
@@ -471,24 +575,22 @@ func (l *xtceLayout) addContainer(c *xtceSeq, start int) error {
 	if l.visiting.Contains(c) {
 		return dataErrorf("%s extends or includes itself", c.path)
 	}
+	if err := l.spend(); err != nil {
+		return err
+	}
 	l.visiting.Add(c)
 	defer l.visiting.Remove(c)
 	if c.def.BinaryEncoding != nil {
 		return l.unsupported("the BinaryEncoding of container %s", c.path)
 	}
-	if b := c.def.Base; b != nil {
-		base, _ := lookup(c.scope, b.ContainerRef, containersOf)
-		if err := l.addContainer(base, start); err != nil {
+	if c.base != nil {
+		if err := l.addContainer(c.base, start); err != nil {
 			return err
 		}
 	}
-	for _, e := range c.def.EntryList.Entries {
-		if *l.budget--; *l.budget < 0 {
-			return dataErrorf(
-				"%s: the document lays out more than %d entries",
-				l.path,
-				xtceMaxEntries,
-			)
+	for i, e := range c.def.EntryList.Entries {
+		if err := l.spend(); err != nil {
+			return err
 		}
 		kind := e.XMLName.Local
 		if e.Repeat != nil {
@@ -503,19 +605,12 @@ func (l *xtceLayout) addContainer(c *xtceSeq, start int) error {
 		}
 		switch kind {
 		case "ParameterRefEntry":
-			p, ok := lookup(c.scope, e.ParameterRef, parametersOf)
-			if !ok {
-				return dataErrorf(
-					"%s: parameter %q does not exist", c.path, e.ParameterRef,
-				)
-			}
-			if err = l.addParameter(p, pos); err != nil {
+			if err = l.addParameter(c.refs[i].param, pos); err != nil {
 				return err
 			}
 		case "ContainerRefEntry":
-			included, _ := lookup(c.scope, e.ContainerRef, containersOf)
 			l.cursor = pos
-			if err = l.addContainer(included, pos); err != nil {
+			if err = l.addContainer(c.refs[i].container, pos); err != nil {
 				return err
 			}
 		default:
@@ -655,7 +750,7 @@ func (l *xtceLayout) baseField(
 		Key:       uuid.New(),
 		Name:      p.name,
 		Scale:     1,
-		BitLength: uint8(size),
+		BitLength: size,
 		Units:     xtceUnits(t.Units),
 	}
 	if enc.Calibrator != nil {
@@ -723,7 +818,7 @@ func (l *xtceLayout) encodingOf(p *xtceParam, t *xtceType) (*xtceEncoding, error
 
 // xtceSize returns the size in bits of an integer or a float encoding, or an error
 // that names an encoding the import does not read.
-func xtceSize(enc *xtceEncoding, float bool) (int, error) {
+func xtceSize(enc *xtceEncoding, float bool) (uint8, error) {
 	text, encoding := strings.TrimSpace(enc.SizeInBits), strings.TrimSpace(enc.Encoding)
 	if float {
 		if text == "" {
@@ -734,10 +829,13 @@ func xtceSize(enc *xtceEncoding, float bool) (int, error) {
 		default:
 			return 0, errors.Newf("the float encoding %s", encoding)
 		}
-		if text != "32" && text != "64" {
+		if text == "64" {
+			return 64, nil
+		}
+		if text != "32" {
 			return 0, errors.Newf("a %s-bit float", text)
 		}
-		return strconv.Atoi(text)
+		return 32, nil
 	}
 	if text == "" {
 		text = "8"
@@ -747,11 +845,11 @@ func xtceSize(enc *xtceEncoding, float bool) (int, error) {
 	default:
 		return 0, errors.Newf("the integer encoding %s", encoding)
 	}
-	size, err := strconv.Atoi(text)
+	size, err := strconv.ParseUint(text, 10, 8)
 	if err != nil || size < 1 || size > maxBitLength {
 		return 0, errors.Newf("an integer of %s bits", text)
 	}
-	return size, nil
+	return uint8(size), nil
 }
 
 func xtceSigned(encoding string) bool {
@@ -868,55 +966,82 @@ func xtceBounds(r *xtceRange, scale, offset float64) (lo, hi *float64, err error
 // identifier returns the identifier of the message of c: the one equality comparison
 // of the restriction nearest to c in its chain of base containers. It returns nil when
 // no container in the chain has a restriction.
-func (l *xtceLayout) identifier(c *xtceSeq) (*Identifier, error) {
-	for s := c; s.def.Base != nil; {
-		b := s.def.Base
-		if b.Restriction != nil {
-			return l.match(s, b.Restriction)
+func (l *xtceLayout) identifier(c *xtceSeq) (*Identifier, xtceMatch, error) {
+	for s := c; s.base != nil; s = s.base {
+		r := s.def.Base.Restriction
+		if r == nil {
+			continue
 		}
-		s, _ = lookup(s.scope, b.ContainerRef, containersOf)
+		id, match, err := l.match(s, r)
+		for a := s.base; a != nil && !match.dropped; a = a.base {
+			match.dropped = a.def.Base != nil && a.def.Base.Restriction != nil
+		}
+		return id, match, err
 	}
-	return nil, nil
+	return nil, xtceMatch{}, nil
 }
 
-func (l *xtceLayout) match(s *xtceSeq, r *xtceCriteria) (*Identifier, error) {
-	var cmp xtceComparison
+// comparison returns the one comparison of the restriction r of s.
+func (l *xtceLayout) comparison(s *xtceSeq, r *xtceCriteria) (xtceComparison, error) {
 	switch {
 	case r.Comparison != nil:
-		cmp = *r.Comparison
+		return *r.Comparison, nil
 	case r.List != nil && len(r.List.Comparisons) == 1:
-		cmp = r.List.Comparisons[0]
+		return r.List.Comparisons[0], nil
 	case r.List != nil:
-		return nil, l.unsupported(
+		return xtceComparison{}, l.unsupported(
 			"the restriction of %s, a ComparisonList with %d comparisons, as an ICD "+
 				"message matches one field",
 			s.path,
 			len(r.List.Comparisons),
 		)
 	case r.Boolean != nil:
-		return nil, l.unsupported("the BooleanExpression restriction of %s", s.path)
+		return xtceComparison{}, l.unsupported(
+			"the BooleanExpression restriction of %s",
+			s.path,
+		)
 	case r.Custom != nil:
-		return nil, l.unsupported("the CustomAlgorithm restriction of %s", s.path)
+		return xtceComparison{}, l.unsupported(
+			"the CustomAlgorithm restriction of %s",
+			s.path,
+		)
 	case r.Next != nil:
-		return nil, l.unsupported("the NextContainer restriction of %s", s.path)
+		return xtceComparison{}, l.unsupported(
+			"the NextContainer restriction of %s",
+			s.path,
+		)
 	default:
-		return nil, dataErrorf("%s: the restriction of %s is empty", l.path, s.path)
+		return xtceComparison{}, dataErrorf(
+			"%s: the restriction of %s is empty",
+			l.path,
+			s.path,
+		)
+	}
+}
+
+func (l *xtceLayout) match(
+	s *xtceSeq,
+	r *xtceCriteria,
+) (*Identifier, xtceMatch, error) {
+	cmp, err := l.comparison(s, r)
+	if err != nil {
+		return nil, xtceMatch{}, err
 	}
 	if op := strings.TrimSpace(cmp.Operator); op != "" && op != "==" {
-		return nil, l.unsupported("the comparison operator %s", op)
+		return nil, xtceMatch{}, l.unsupported("the comparison operator %s", op)
 	}
 	if i := strings.TrimSpace(cmp.Instance); i != "" && i != "0" {
-		return nil, l.unsupported("a comparison of instance %s", i)
+		return nil, xtceMatch{}, l.unsupported("a comparison of instance %s", i)
 	}
 	p, ok := lookup(s.scope, cmp.ParameterRef, parametersOf)
 	if !ok {
-		return nil, dataErrorf(
+		return nil, xtceMatch{}, dataErrorf(
 			"%s: parameter %q does not exist", s.path, cmp.ParameterRef,
 		)
 	}
 	placed, ok := l.byParam[p]
 	if !ok {
-		return nil, dataErrorf(
+		return nil, xtceMatch{}, dataErrorf(
 			"%s: the restriction compares parameter %s, which the message does not "+
 				"hold",
 			l.path,
@@ -925,14 +1050,15 @@ func (l *xtceLayout) match(s *xtceSeq, r *xtceCriteria) (*Identifier, error) {
 	}
 	value, err := xtceRawValue(placed, cmp)
 	if err != nil {
-		return nil, dataErrorf(
+		return nil, xtceMatch{}, dataErrorf(
 			"%s: the restriction on parameter %s: %s", l.path, p.name, err.Error(),
 		)
 	}
+	raw, _ := RawBits(placed.field, value)
 	return &Identifier{Variant: FieldIdentifier{
 		Field: placed.field.Base().Key,
 		Value: value,
-	}}, nil
+	}}, xtceMatch{param: p, raw: raw}, nil
 }
 
 // xtceRawValue returns the raw value that the comparison cmp tests the field of p for.
@@ -1050,8 +1176,10 @@ func xtceUncalibrate(f BinaryBaseField, text string) (int64, error) {
 	if err != nil {
 		return 0, errors.Newf("invalid number %q", text)
 	}
-	raw := (v - f.Offset) / f.Scale
-	if raw != math.Trunc(raw) || math.Abs(raw) > 1<<62 {
+	raw := math.Round((v - f.Offset) / f.Scale)
+	// The tolerance covers the rounding of the decimal value and of the calibrator.
+	tolerance := 1e-9 * max(math.Abs(v), math.Abs(f.Scale), math.Abs(f.Offset))
+	if math.Abs(raw) > 1<<62 || math.Abs(raw*f.Scale+f.Offset-v) > tolerance {
 		return 0, errors.Newf("no raw value decodes to %s", text)
 	}
 	return int64(raw), nil

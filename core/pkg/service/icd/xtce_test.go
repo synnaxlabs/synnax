@@ -122,6 +122,61 @@ func xtceNested(depth int) []byte {
 	return xtceDoc(b.String())
 }
 
+// xtceChain is a document with a chain of empty abstract containers B0 to B<length>,
+// each extending the one before, and leaves containers that each extend the last.
+func xtceChain(length, leaves int) []byte {
+	var b strings.Builder
+	b.WriteString(`<ContainerSet>`)
+	b.WriteString(`<SequenceContainer name="B0" abstract="true"><EntryList/>`)
+	b.WriteString(`</SequenceContainer>`)
+	for i := 1; i <= length; i++ {
+		b.WriteString(
+			`<SequenceContainer name="B` + strconv.Itoa(i) + `" abstract="true">`,
+		)
+		b.WriteString(`<EntryList/><BaseContainer containerRef="B` + strconv.Itoa(i-1))
+		b.WriteString(`"/></SequenceContainer>`)
+	}
+	last := `"/></SequenceContainer>`
+	for i := range leaves {
+		b.WriteString(`<SequenceContainer name="L` + strconv.Itoa(i) + `"><EntryList/>`)
+		b.WriteString(`<BaseContainer containerRef="B` + strconv.Itoa(length) + last)
+	}
+	b.WriteString(`</ContainerSet>`)
+	return xtceDoc(b.String())
+}
+
+// xtceStacked is a document with a header H restricted by APID in a group G, and two
+// leaves that extend G: A with the given restriction, and B with the given restriction.
+// An empty restriction leaves a BaseContainer with none.
+func xtceStacked(a, b string) []byte {
+	leaf := func(name, restriction string) string {
+		if restriction == "" {
+			return `<SequenceContainer name="` + name + `"><EntryList/>
+<BaseContainer containerRef="G"/></SequenceContainer>`
+		}
+		return `<SequenceContainer name="` + name + `"><EntryList/>
+<BaseContainer containerRef="G"><RestrictionCriteria>` + restriction +
+			`</RestrictionCriteria></BaseContainer></SequenceContainer>`
+	}
+	return xtceDoc(xtceTypes + `
+<ParameterSet>
+  <Parameter name="APID" parameterTypeRef="U8"/>
+  <Parameter name="KIND" parameterTypeRef="U8"/>
+</ParameterSet>
+<ContainerSet>
+  <SequenceContainer name="H" abstract="true">
+    <EntryList><ParameterRefEntry parameterRef="APID"/></EntryList>
+  </SequenceContainer>
+  <SequenceContainer name="G" abstract="true">
+    <EntryList><ParameterRefEntry parameterRef="KIND"/></EntryList>
+    <BaseContainer containerRef="H">
+      <RestrictionCriteria><Comparison parameterRef="APID" value="5"/></RestrictionCriteria>
+    </BaseContainer>
+  </SequenceContainer>
+  ` + leaf("A", a) + leaf("B", b) + `
+</ContainerSet>`)
+}
+
 func importXTCE(ctx SpecContext, data []byte) []icd.Message {
 	GinkgoHelper()
 	return MustSucceed(importFile(ctx, icd.ImportFormatXTCE, data))
@@ -336,6 +391,25 @@ var _ = Describe("Import XTCE", func() {
 			`<Comparison parameterRef="K" value="20"/>`,
 			unsignedRaw(5),
 		),
+		Entry("a calibrated value that a decimal scale rounds",
+			`<FloatParameterType name="T"><IntegerDataEncoding>
+<DefaultCalibrator><PolynomialCalibrator>
+  <Term coefficient="0.1" exponent="1"/>
+</PolynomialCalibrator></DefaultCalibrator>
+</IntegerDataEncoding></FloatParameterType>`,
+			`<Comparison parameterRef="K" value="0.3"/>`,
+			unsignedRaw(3),
+		),
+		Entry("a calibrated value that a decimal offset rounds",
+			`<FloatParameterType name="T"><IntegerDataEncoding sizeInBits="12">
+<DefaultCalibrator><PolynomialCalibrator>
+  <Term coefficient="-5" exponent="0"/>
+  <Term coefficient="0.01" exponent="1"/>
+</PolynomialCalibrator></DefaultCalibrator>
+</IntegerDataEncoding></FloatParameterType>`,
+			`<Comparison parameterRef="K" value="28.01"/>`,
+			unsignedRaw(3301),
+		),
 		Entry(
 			"a negative value of a signed field",
 			`<IntegerParameterType name="T">
@@ -367,10 +441,6 @@ var _ = Describe("Import XTCE", func() {
     <BaseContainer containerRef="Group">
       <RestrictionCriteria><Comparison parameterRef="KIND" value="2"/></RestrictionCriteria>
     </BaseContainer>
-  </SequenceContainer>
-  <SequenceContainer name="Plain">
-    <EntryList/>
-    <BaseContainer containerRef="Group"/>
   </SequenceContainer>
 </ContainerSet>`)), "Leaf")
 		name, value := identifierOf(m)
@@ -808,6 +878,105 @@ name="T"><FloatDataEncoding/></EnumeratedParameterType>`),
 		),
 		Entry("containers that include each other into too many entries",
 			xtceNested(40), "lays out more than"),
+		Entry("messages that extend a long chain of empty containers",
+			xtceChain(1100, 1000), "lays out more than 1048576 entries and containers"),
+		Entry("two types with one name", xtceDoc(`<ParameterTypeSet>
+<IntegerParameterType name="T"><IntegerDataEncoding/></IntegerParameterType>
+<IntegerParameterType name="T"><IntegerDataEncoding/></IntegerParameterType>
+</ParameterTypeSet>`), "/S has more than one type named T"),
+		Entry("two parameters with one name", xtceDoc(xtceTypes+`<ParameterSet>
+<Parameter name="A" parameterTypeRef="U8"/><Parameter name="A" parameterTypeRef="U8"/>
+</ParameterSet>`), "/S has more than one parameter named A"),
+		Entry("two containers with one name", xtceDoc(xtceTypes+`<ContainerSet>
+<SequenceContainer name="M"><EntryList/></SequenceContainer>
+<SequenceContainer name="M"><EntryList/></SequenceContainer>
+</ContainerSet>`), "/S has more than one container named M"),
+		Entry("two SpaceSystems with one name", []byte(`<SpaceSystem name="S">
+<SpaceSystem name="X"/><SpaceSystem name="X"/></SpaceSystem>`),
+			"/S has more than one SpaceSystem named X"),
+		Entry("a type with no data encoding",
+			xtceOne(`<IntegerParameterType name="T"/>`),
+			"parameter P: type T has no data encoding"),
+		Entry("a math calibrator", xtceOne(`<FloatParameterType name="T">
+<IntegerDataEncoding><DefaultCalibrator><MathOperationCalibrator/></DefaultCalibrator>
+</IntegerDataEncoding></FloatParameterType>`), "MathOperationCalibrator is not supported"),
+		Entry("an empty calibrator", xtceOne(`<FloatParameterType name="T">
+<IntegerDataEncoding><DefaultCalibrator/></IntegerDataEncoding></FloatParameterType>`),
+			"a DefaultCalibrator with no PolynomialCalibrator is not supported"),
+		Entry("an invalid coefficient", xtceOne(`<FloatParameterType name="T">
+<IntegerDataEncoding><DefaultCalibrator><PolynomialCalibrator>
+<Term coefficient="x" exponent="1"/>
+</PolynomialCalibrator></DefaultCalibrator></IntegerDataEncoding>
+</FloatParameterType>`), `the coefficient "x" is not supported`),
+		Entry("an invalid exponent", xtceOne(`<FloatParameterType name="T">
+<IntegerDataEncoding><DefaultCalibrator><PolynomialCalibrator>
+<Term coefficient="1" exponent="x"/>
+</PolynomialCalibrator></DefaultCalibrator></IntegerDataEncoding>
+</FloatParameterType>`), `the exponent "x" is not supported`),
+		Entry("a byte order list", xtceOne(`<IntegerParameterType name="T">
+<IntegerDataEncoding sizeInBits="16"><ByteOrderList/></IntegerDataEncoding>
+</IntegerParameterType>`), "ByteOrderList is not supported"),
+		Entry("an invalid valid range", xtceOne(`<IntegerParameterType name="T">
+<IntegerDataEncoding/><ValidRange minInclusive="x"/></IntegerParameterType>`),
+			`parameter P: invalid ValidRange minInclusive "x"`),
+		Entry("an invalid location", xtceDoc(xtceTypes+`
+<ParameterSet><Parameter name="A" parameterTypeRef="U8"/></ParameterSet>
+<ContainerSet><SequenceContainer name="M"><EntryList>
+<ParameterRefEntry parameterRef="A">
+<LocationInContainerInBits><FixedValue>x</FixedValue></LocationInContainerInBits>
+</ParameterRefEntry>
+</EntryList></SequenceContainer></ContainerSet>`),
+			`/S/M: invalid LocationInContainerInBits "x"`),
+		Entry("a custom algorithm restriction", xtceRestricted(
+			`<IntegerParameterType name="T"><IntegerDataEncoding/></IntegerParameterType>`,
+			`<CustomAlgorithm/>`,
+		), "the CustomAlgorithm restriction of /S/M is not supported"),
+		Entry("a next container restriction", xtceRestricted(
+			`<IntegerParameterType name="T"><IntegerDataEncoding/></IntegerParameterType>`,
+			`<NextContainer/>`,
+		), "the NextContainer restriction of /S/M is not supported"),
+		Entry("an empty restriction", xtceRestricted(
+			`<IntegerParameterType name="T"><IntegerDataEncoding/></IntegerParameterType>`,
+			``,
+		), "/S/M: the restriction of /S/M is empty"),
+		Entry("a comparison of a later instance", xtceRestricted(
+			`<IntegerParameterType name="T"><IntegerDataEncoding/></IntegerParameterType>`,
+			`<Comparison parameterRef="K" value="1" instance="1"/>`,
+		), "a comparison of instance 1 is not supported"),
+		Entry("an enumeration label for a range of values", xtceRestricted(
+			`<EnumeratedParameterType name="T"><IntegerDataEncoding/>
+<EnumerationList><Enumeration value="1" maxValue="3" label="A"/></EnumerationList>
+</EnumeratedParameterType>`,
+			`<Comparison parameterRef="K" value="A"/>`,
+		), `label "A" stands for a range of values`),
+		Entry(
+			"messages matched by different parameters that leave out a restriction",
+			xtceStacked(`<Comparison parameterRef="KIND" value="2"/>`, ""),
+			"/S/A and /S/B are matched by different parameters (KIND and APID)",
+		),
+		Entry(
+			"messages that only a left-out restriction tells apart",
+			xtceStacked(
+				`<Comparison parameterRef="KIND" value="2"/>`,
+				`<Comparison parameterRef="KIND" value="2"/>`,
+			),
+			"/S/A and /S/B both match KIND on the same value",
+		),
+	)
+
+	It("Should keep the nearest restrictions when they tell every message apart",
+		func(ctx SpecContext) {
+			messages := importXTCE(ctx, xtceStacked(
+				`<Comparison parameterRef="KIND" value="1"/>`,
+				`<Comparison parameterRef="KIND" value="2"/>`,
+			))
+			name, value := identifierOf(messageNamed(messages, "A"))
+			Expect(name).To(Equal("KIND"))
+			Expect(value).To(Equal(unsignedRaw(1)))
+			name, value = identifierOf(messageNamed(messages, "B"))
+			Expect(name).To(Equal("KIND"))
+			Expect(value).To(Equal(unsignedRaw(2)))
+		},
 	)
 
 	It("Should name messages that share a container name by their path",
