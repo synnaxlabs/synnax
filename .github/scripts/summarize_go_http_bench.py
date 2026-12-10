@@ -59,9 +59,10 @@ def table(cases: dict[Case, list[Row]]) -> list[str]:
         worst = max(int(r["p100_us"]) for r in rows)
         got = ",".join(sorted({r.get("negotiated", "-") for r in rows}))
         lines.append(
-            f"| {mode} | {proto} | {rtt} | {conns or '-'} | {clients} | {side} | {variant} "
-            f"| {got} | {median(rows, 'p50_us')} | {median(rows, 'p99_us')} "
-            f"| {median(rows, 'p100_us')} | {worst} | {median(rows, 'rps')} |"
+            f"| {mode} | {proto} | {rtt} | {conns or '-'} | {clients} | {side} "
+            f"| {variant} | {got} | {median(rows, 'p50_us')} "
+            f"| {median(rows, 'p99_us')} | {median(rows, 'p100_us')} "
+            f"| {worst} | {median(rows, 'rps')} |"
         )
     return lines
 

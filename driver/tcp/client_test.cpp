@@ -77,7 +77,7 @@ TEST(Client, ReadAndWrite) {
     asio::write(s.peer, asio::buffer(std::string_view("hello")));
     const auto chunk = ASSERT_NIL_P(client->read(TIMEOUT));
     EXPECT_EQ(text(chunk), "hello");
-    EXPECT_GT(chunk.time, x::telem::TimeStamp(0));
+    EXPECT_GT(chunk.time, x::telem::Timestamp(0));
     ASSERT_NIL(client->write(bytes("world"), TIMEOUT));
     std::array<char, 5> got{};
     asio::read(s.peer, asio::buffer(got));

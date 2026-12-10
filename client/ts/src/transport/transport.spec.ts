@@ -12,7 +12,7 @@ import { createServer, type Server } from "node:http";
 import { Unreachable } from "@synnaxlabs/freighter";
 import { TimeSpan, url } from "@synnaxlabs/x";
 import { afterEach, describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Transport } from "@/transport";
 
