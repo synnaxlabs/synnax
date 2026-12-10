@@ -223,7 +223,12 @@ describe("Palette", () => {
         isIndex: true,
       });
       const [byName, byDescription] = await client.channels.create([
-        { name: `${tok}_pt`, dataType: DataType.FLOAT32, index: index.key },
+        {
+          name: `${tok}_pt`,
+          dataType: DataType.FLOAT32,
+          index: index.key,
+          description: `Pressure at the ${tok} outlet`,
+        },
         {
           name: uniqueName("pt"),
           dataType: DataType.FLOAT32,
@@ -252,7 +257,7 @@ describe("Palette", () => {
       expect(text.indexOf(snippet)).toBeLessThan(text.indexOf("float32"));
       const mark = described.querySelector("mark");
       expect(mark?.textContent).toBe(tok);
-      expect(named.textContent).not.toContain("Pressure");
+      expect(named.textContent).not.toContain("outlet");
       const fact = (result: HTMLElement): HTMLElement =>
         within(result).getByText("float32");
       expect(fact(described).getBoundingClientRect().right).toBe(

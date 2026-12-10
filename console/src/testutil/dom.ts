@@ -9,7 +9,7 @@
 
 import type { xy } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach } from "vitest";
+import { afterEach, beforeEach, onTestFinished } from "vitest";
 
 /**
  * Adds the #root element index.html carries and the notification feed portals into,
@@ -250,4 +250,16 @@ export const installMissingGPU = (): void => {
   afterEach(() => {
     Reflect.deleteProperty(HTMLCanvasElement.prototype, "transferControlToOffscreen");
   });
+};
+
+/**
+ * Sizes the page until the spec ends. The default page is narrower than a dialog, so a
+ * dialog there is always as wide as the page. Call it only in a browser spec.
+ */
+export const resizePage = async (width: number, height: number): Promise<void> => {
+  // jsdom specs import this file too, and vitest/browser loads only in a browser.
+  const { page, server } = await import("vitest/browser");
+  const initial = server.config.browser.viewport;
+  onTestFinished(async () => await page.viewport(initial.width, initial.height));
+  await page.viewport(width, height);
 };
