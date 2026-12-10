@@ -493,8 +493,16 @@ frame. uPlot draws in fixed phases the same way: clear, axes, series, then hooks
 
 As built in phase 11 (PR #10695, 2026-12-09, decided in the build, not by the author):
 the plot draws nine passes, with annotations split into rules, range strips, and breaks,
-and tools into the tooltip and the measure. The x axis break marks and the measure
-handles have no hit test yet, so their clicks still go through the DOM.
+and tools into the tooltip and the measure.
+
+As built in PR #11037 (2026-12-10, decided in the build): `hit` takes the pass it is
+asked in, and the view asks each element once in each of its passes. The x axis hits its
+break marks in the axes pass and the band of each closed break in the breaks pass, above
+the range strips. A click on the x1 ticks opens or closes the break that the worker
+found, and a click on the plot or a range strip only opens it. The measure has no hit,
+by design: it takes only the clicks that no hit took, and places a point at the nearest
+value. A hit on the measure would take a click on a band from the break, and a click on
+a band opens the break in every plot mode (`docs/agents/ux/plots.md:41`).
 
 **The pointer goes to the topmost hit.** The pointer channel of §4.11 reaches the view
 once per frame. The view puts the point in each layout context, then asks `hit` from the
