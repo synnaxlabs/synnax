@@ -532,8 +532,12 @@ var _ = Describe("Channel names", func() {
 		})).
 			To(Succeed())
 		Expect(compileRead(ctx, "names_new", "new_root_ch_3")).To(Succeed())
-		Expect(compileRead(ctx, "names_old", "new_root_ch")).
-			To(MatchError(ContainSubstring("undefined symbol: new_root_ch\n")))
+		Expect(compileRead(ctx, "names_old", "new_root_ch")).To(MatchError(SatisfyAll(
+			ContainSubstring("undefined symbol: new_root_ch\n"),
+			ContainSubstring(`no channel has the name "new_root_ch". open it in the `+
+				`editor to see similar names`),
+			Not(ContainSubstring("new_root_ch_3")),
+		)))
 	})
 })
 

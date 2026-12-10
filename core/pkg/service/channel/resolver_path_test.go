@@ -144,15 +144,17 @@ var _ = Describe("Arc paths", Ordered, func() {
 		return err
 	}
 
-	It("Should suggest the path of a channel in a folder for a missing name", func(
+	It("Should name no channel in a folder that is similar to a missing name", func(
 		ctx SpecContext,
 	) {
 		near := create(ctx, "flow_01")
 		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, near.Key()) })
 		Eventually(func(g Gomega) {
 			g.Expect(analyze(ctx, svc.NewArcSymbolResolver(db), "return flow_02 * 2")).
-				To(MatchError(ContainSubstring(
-					"did you mean: " + standDir + ".flow_01?",
+				To(MatchError(SatisfyAll(
+					ContainSubstring(`no channel has the name "flow_02". open it in `+
+						`the editor to see similar names`),
+					Not(ContainSubstring("flow_01")),
 				)))
 		}).Should(Succeed())
 	})
