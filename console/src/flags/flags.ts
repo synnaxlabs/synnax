@@ -15,12 +15,9 @@
 // Each entry names its owner, its Linear umbrella issue, and the release that removes
 // it.
 //
-// Keep each flag its own `export const`: the bundler folds `FLAGS.typedUDPSockets` to
+// Keep each flag its own `export const`: the bundler folds `FLAGS.typedCANBuses` to
 // a literal, but not a property of an object.
 
-// Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes UDP
-// sockets in their typed table. Turns on when the Driver reads them.
-export const typedUDPSockets = false;
 // Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes CAN
 // buses in their typed table. Turns on when the Driver reads them.
 export const typedCANBuses = false;

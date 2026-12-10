@@ -35,8 +35,6 @@ import { FLAGS } from "@/flags";
 import { Session } from "@/session";
 
 const useNoLinks = () => ({});
-const useTypedUDPLinks = () => ({ udp_socket: UDP.Socket.useLink() });
-const useUDPLinks = FLAGS.typedUDPSockets ? useTypedUDPLinks : useNoLinks;
 const useTypedCANLinks = () => ({ can_bus: CAN.Bus.useLink() });
 const useCANLinks = FLAGS.typedCANBuses ? useTypedCANLinks : useNoLinks;
 
@@ -67,7 +65,7 @@ const useLinks = (): void => {
       table: Table.useLink(),
       task: Task.useLink(),
       tcp_server: TCP.Server.useLink(),
-      ...useUDPLinks(),
+      udp_socket: UDP.Socket.useLink(),
       ...useCANLinks(),
     },
     DEPS,

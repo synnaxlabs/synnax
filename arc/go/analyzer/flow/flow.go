@@ -41,6 +41,15 @@ func freshenKey(node antlr.ParserRuleContext, name string) string {
 }
 
 func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
+	if UsedBody(ctx, ctx.AST) != nil {
+		ctx.Diagnostics.Add(MissingInline(
+			ctx.AST, "'%s' needs a trigger or inline", parser.FunctionName(ctx.AST),
+		))
+		return
+	}
+	if analyzeBodyCall(ctx) {
+		return
+	}
 	funcType, name := resolveFunc(ctx, ctx.AST)
 	if funcType == nil {
 		return
@@ -54,6 +63,7 @@ func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
 	AnalyzeComputedArgs(ctx, args)
 	expression.AnalyzeCall(
 		ctx,
+		"func",
 		name,
 		freshType,
 		args,
@@ -79,6 +89,7 @@ func Analyze(ctx context.Context[parser.IFlowStatementContext]) {
 		analyzeRoutingTable(ctx.Child(routingTable))
 	}
 	rejectTransitionIntoBranch(ctx)
+	rejectArrowIntoBody(ctx)
 	warnTruthyTransitions(ctx)
 }
 
@@ -106,6 +117,55 @@ func rejectTransitionIntoBranch[T antlr.ParserRuleContext](ctx context.Context[T
 			).WithEdits("Change to `->`", fix))
 		}
 	}
+}
+
+// rejectArrowIntoBody blocks a `->` in front of a stage, a sequence, or `next`.
+func rejectArrowIntoBody[T antlr.ParserRuleContext](ctx context.Context[T]) {
+	children := ctx.AST.GetChildren()
+	for i, child := range children {
+		op, ok := child.(parser.IFlowOperatorContext)
+		if !ok || op.ARROW() == nil || i+1 >= len(children) {
+			continue
+		}
+		next, ok := children[i+1].(parser.IFlowNodeContext)
+		if !ok {
+			continue
+		}
+		action := "start a stage or sequence"
+		if next.NEXT() != nil {
+			action = "go to next"
+		} else if !isBody(ctx, next) {
+			continue
+		}
+		ctx.Diagnostics.Add(codes.FlowOperator.Atf(
+			op, "'->' cannot %s, use '=>'", action,
+		).WithEdits(
+			"Change to `=>`",
+			formatter.ReplaceToken(op.ARROW().GetSymbol(), "=>"),
+		))
+	}
+}
+
+// isBody reports whether the flow node is a stage or sequence, by name or in place.
+func isBody[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	node parser.IFlowNodeContext,
+) bool {
+	if isBodyInPlace(node) {
+		return true
+	}
+	var name parser.Name
+	switch {
+	case node.Identifier() != nil:
+		name = parser.IdentifierName(node.Identifier())
+	case node.Function() != nil:
+		name.Head, name.Tail = parser.FunctionNameParts(node.Function())
+	default:
+		return false
+	}
+	sym, err := ctx.Scope.ResolveMember(ctx, name.Head, name.Tail)
+	return err == nil &&
+		(sym.Kind == symbol.KindStage || sym.Kind == symbol.KindSequence)
 }
 
 // warnTruthyTransitions flags a non-boolean value feeding a `=>` transition. That is
@@ -147,15 +207,20 @@ func analyzeNode(
 		AnalyzeSingleExpression(ctx.Child(expr))
 		return
 	}
-	// NEXT and inline stage/sequence declarations are resolved during sequence
-	// analysis, not here. The grammar guarantees flowNode is one of: identifier |
-	// function | expression | stageDeclaration | sequenceDeclaration | NEXT.
+	if body := ctx.AST.InlineBody(); body != nil {
+		AnalyzeInline(ctx.Child(body))
+	}
+	// NEXT and the declaration of an anonymous stage or sequence are resolved during
+	// sequence analysis, not here.
 }
 
 func parseFunction(
 	ctx context.Context[parser.IFunctionContext],
 	prevNode parser.IFlowNodeContext,
 ) {
+	if analyzeBodyCall(ctx) {
+		return
+	}
 	funcType, name := resolveFunc(ctx, ctx.AST)
 	if funcType == nil {
 		return
@@ -181,6 +246,7 @@ func parseFunction(
 	}
 	expression.AnalyzeCall(
 		ctx,
+		"func",
 		name,
 		freshType,
 		args,
@@ -249,7 +315,10 @@ func identifierUpstreamType(
 	if idSym.IsLiteral() {
 		return idSym.Type, true
 	}
-	isChanVar := idSym.Kind == symbol.KindVariable &&
+	if idSym.IsSequenceInput() && idSym.Type.Kind != types.KindChan {
+		return idSym.Type, true
+	}
+	isChanVar := (idSym.Kind == symbol.KindVariable || idSym.IsSequenceInput()) &&
 		idSym.Type.Kind == types.KindChan
 	if idSym.Kind != symbol.KindChannel && !isChanVar {
 		ctx.Diagnostics.Add(
@@ -418,10 +487,14 @@ func analyzeIdentifier(
 		constantType(ctx, ctx.AST, sym)
 		return
 	}
+	if sym.IsParameterized() {
+		ctx.Diagnostics.Add(needsCall(ctx.AST, name))
+		return
+	}
 	// Any other symbol would lower to a read or write of a channel that does not exist.
 	isFlowNode := sym.Kind == symbol.KindChannel || sym.Kind == symbol.KindStage ||
 		sym.Kind == symbol.KindSequence || sym.Kind == symbol.KindVariable ||
-		sym.Kind == symbol.KindStatefulVariable
+		sym.Kind == symbol.KindStatefulVariable || sym.IsSequenceInput()
 	if !isFlowNode {
 		d := codes.ChannelExpected.Atf(ctx.AST, "%s is not a channel", name)
 		if sym.Kind == symbol.KindFunction {
@@ -447,10 +520,16 @@ func analyzeIdentifier(
 			}
 			sym.Reassigned = true
 		}
+		if sym.IsSequenceInput() && sym.Type.Kind != types.KindChan {
+			ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(ctx.AST,
+				"cannot reassign parameter '%s'", name))
+			return
+		}
 	}
 
 	if isLastNode && prevNode != nil &&
-		(sym.Kind == symbol.KindChannel || sym.IsValueVariable()) {
+		(sym.Kind == symbol.KindChannel || sym.IsValueVariable() ||
+			sym.IsSequenceInput()) {
 		checkFlowSink(ctx, prevNode, sym, name)
 	}
 }
@@ -687,6 +766,7 @@ func analyzeRoutingTable(ctx context.Context[parser.IRoutingTableContext]) {
 
 	for _, entry := range ctx.AST.AllRoutingEntry() {
 		rejectTransitionIntoBranch(ctx.Child(entry))
+		rejectArrowIntoBody(ctx.Child(entry))
 	}
 
 	switch {
@@ -803,7 +883,7 @@ func analyzeOutputRoutingEntry(
 	// A routing key only gates its entry, so a bare target would never
 	// receive a value. The entry must define its own source.
 	if len(flowNodes) == 1 && targetParamName == "" &&
-		!isInlineBody(flowNodes[0]) {
+		!isBodyInPlace(flowNodes[0]) {
 		ctx.Diagnostics.Add(
 			codes.RoutingTable.Atf(
 				entry,
@@ -896,10 +976,11 @@ func analyzeRoutingEntryChain(
 	}
 }
 
-// isInlineBody reports whether the flow node is an inline stage or sequence
-// declaration, which is a self-contained routing target.
-func isInlineBody(node parser.IFlowNodeContext) bool {
-	return node.StageDeclaration() != nil || node.SequenceDeclaration() != nil
+// isBodyInPlace reports whether the flow node is a stage or sequence that runs in
+// place, which is a self-contained routing target.
+func isBodyInPlace(node parser.IFlowNodeContext) bool {
+	return node.StageDeclaration() != nil || node.SequenceDeclaration() != nil ||
+		node.InlineBody() != nil
 }
 
 // checkEntryHeadParamMapping type-checks a single-node routing entry's head
@@ -1013,6 +1094,9 @@ func analyzeRoutingTargetWithParam(
 	targetParam *string,
 ) {
 	if fn := ctx.AST.Function(); fn != nil {
+		if analyzeBodyCall(ctx.Child(fn)) {
+			return
+		}
 		fnType, fnName := resolveFunc(ctx, fn)
 		if fnType == nil {
 			return
@@ -1031,6 +1115,7 @@ func analyzeRoutingTargetWithParam(
 		}
 		expression.AnalyzeCall(
 			ctx,
+			"func",
 			fnName,
 			freshType,
 			args,

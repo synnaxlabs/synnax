@@ -205,13 +205,13 @@ var _ = Describe("Channel loops", func() {
 				program(bumpFunc, `count -> bump()`),
 				4, "'count' -> 'count'"),
 			Entry("a call with no trigger in a stage",
-				program(clampFunc, `stage {`, `    clamp(cmd_ch)`, `}`),
+				program(clampFunc, `inline stage {`, `    clamp(cmd_ch)`, `}`),
 				9, "'cmd_ch' -> 'cmd_ch'"),
 			Entry("a call with no trigger that writes each value back",
-				program(clampEachFunc, `stage {`, `    clamp(cmd_ch)`, `}`),
+				program(clampEachFunc, `inline stage {`, `    clamp(cmd_ch)`, `}`),
 				11, "'cmd_ch' -> 'cmd_ch'"),
 			Entry("a call with no trigger that reads and writes a channel by name",
-				program(bumpFunc, `stage {`, `    bump()`, `}`),
+				program(bumpFunc, `inline stage {`, `    bump()`, `}`),
 				5, "'count' -> 'count'"),
 			Entry("a function that returns into the channel that it reads",
 				program(clampReturnFunc, `clamp(cmd_ch) -> cmd_ch`),
@@ -248,7 +248,7 @@ var _ = Describe("Channel loops", func() {
 					`    ch = ch + 1`,
 					`}`,
 					`cmd_ch -> demux(threshold=100.0) -> {`,
-					`    high: stage { increment(ch=count) }`,
+					`    high: inline stage { increment(ch=count) }`,
 					`}`,
 				),
 				12, "'count' -> 'count'"),
@@ -570,7 +570,7 @@ var _ = Describe("Channel loops", func() {
 					`sequence main {`,
 					`    stage s {`,
 					`        a -> b`,
-					`        sequence {`,
+					`        inline sequence {`,
 					`            b -> a`,
 					`        }`,
 					`    }`,
@@ -583,7 +583,7 @@ var _ = Describe("Channel loops", func() {
 					`sequence main {`,
 					`    stage s {`,
 					`        b -> c`,
-					`        sequence {`,
+					`        inline sequence {`,
 					`            c -> a`,
 					`        }`,
 					`    }`,
@@ -647,7 +647,7 @@ var _ = Describe("Channel loops", func() {
 					`    v f32 $= 0.0`,
 					`    stage s {`,
 					`        b -> v`,
-					`        v -> next`,
+					`        v > 0 => next`,
 					`    }`,
 					`    stage t {`,
 					`        a -> v`,
@@ -936,6 +936,148 @@ var _ = Describe("Channel loops", func() {
 		})
 	})
 
+	Describe("Channel parameters", func() {
+		DescribeTable("Should name the channel that a channel parameter is bound to",
+			expectLoop,
+			Entry("a flow in a stage",
+				program(
+					`stage relay(src chan f32, dst chan f32) {`,
+					`    src -> dst`,
+					`}`,
+					`stage main {`,
+					`    inline relay(a, a)`,
+					`}`,
+					`true => main`,
+				),
+				2, "'a' -> 'a'"),
+			Entry("a function call in a stage",
+				program(
+					clampFunc,
+					`stage guard(c chan f32) {`,
+					`    c -> clamp(c)`,
+					`}`,
+					`stage main {`,
+					`    inline guard(cmd_ch)`,
+					`}`,
+					`true => main`,
+				),
+				9, "'cmd_ch' -> 'cmd_ch'"),
+			Entry("a parameter that a stage gives to a second stage",
+				program(
+					`stage relay(src chan f32, dst chan f32) {`,
+					`    src -> dst`,
+					`}`,
+					`stage outer(c chan f32) {`,
+					`    inline relay(c, c)`,
+					`}`,
+					`stage main {`,
+					`    inline outer(a)`,
+					`}`,
+					`true => main`,
+				),
+				2, "'a' -> 'a'"),
+			Entry("an exit to a stage",
+				program(
+					`stage relay(src chan f32, dst chan f32) {`,
+					`    src -> dst`,
+					`}`,
+					`stage main {`,
+					`    tick > 0 => relay(a, a)`,
+					`}`,
+					`true => main`,
+				),
+				2, "'a' -> 'a'"),
+		)
+	})
+
+	Describe("Copies of a stage or sequence", func() {
+		DescribeTable("Should give the line that makes the copy of a body with a loop",
+			func(ctx SpecContext, source string, notes ...string) {
+				diag := analyze(ctx, source)
+				Expect(diag).To(HaveLen(1), diag.String())
+				messages := make([]string, 0, len(diag[0].Notes))
+				for _, note := range diag[0].Notes {
+					messages = append(messages, note.Message)
+				}
+				Expect(messages).To(Equal(notes))
+			},
+			Entry("an inline copy",
+				program(
+					`stage relay(src chan f32, dst chan f32) {`,
+					`    src -> dst`,
+					`}`,
+					`stage main {`,
+					`    inline relay(a, a)`,
+					`}`,
+					`true => main`,
+				),
+				"in the copy of 'relay' from line 5"),
+			Entry("an exit",
+				program(
+					`stage relay(src chan f32, dst chan f32) {`,
+					`    src -> dst`,
+					`}`,
+					`stage main {`,
+					`    tick > 0 => relay(a, a)`,
+					`}`,
+					`true => main`,
+				),
+				"in the copy of 'relay' from line 5"),
+			Entry("a line at the top level",
+				program(`stage s {`, `    a + 1 -> a`, `}`, `true => s`),
+				"in the copy of 's' from line 4"),
+			Entry("a copy in a copy, with the nearest line",
+				program(
+					`stage relay(src chan f32, dst chan f32) {`,
+					`    src -> dst`,
+					`}`,
+					`stage outer(c chan f32) {`,
+					`    inline relay(c, c)`,
+					`}`,
+					`stage main {`,
+					`    inline outer(a)`,
+					`}`,
+					`true => main`,
+				),
+				"in the copy of 'relay' from line 5"),
+			Entry("no line for a body that no line starts",
+				program(`stage s {`, `    a + 1 -> a`, `}`)),
+			Entry("no line for a flow at the top level", `a + 1 -> a`),
+		)
+	})
+
+	Describe("Bodies that no line starts", func() {
+		twoBodies := program(
+			`export stage relay(src chan f32, dst chan f32) {`,
+			`    src -> dst`,
+			`}`,
+			`export stage mirror(dst chan f32, src chan f32) {`,
+			`    src -> dst`,
+			`}`,
+		)
+
+		It("Should keep the channel parameters of two bodies apart",
+			func(ctx SpecContext) {
+				expectNone(ctx, strings.ReplaceAll(twoBodies, "export ", ""))
+			})
+
+		It("Should keep the channel parameters of two bodies of a module apart",
+			func(ctx SpecContext) {
+				parsed := MustSucceed(text.Parse(text.Text{Raw: twoBodies}))
+				_, diag := text.AnalyzeModule(ctx, parsed, newRoot())
+				Expect(*diag).To(BeEmpty(), diag.String())
+			})
+
+		It("Should report a loop through one channel parameter",
+			func(ctx SpecContext) {
+				expectLoop(
+					ctx,
+					program(`stage bump(c chan f32) {`, `    c + 1 -> c`, `}`),
+					2, "'c' -> 'c'",
+				)
+			})
+	})
+
 	Describe("Modules", func() {
 		It("Should report a module function that writes the channel that triggers it",
 			func(ctx SpecContext) {
@@ -978,6 +1120,83 @@ var _ = Describe("Channel loops", func() {
 					3, "'a' -> 'b' -> 'a'",
 				)
 			})
+
+		Describe("A stage of a module with channel parameters", func() {
+			BeforeEach(func() {
+				modules["m"] = program(
+					`export stage relay(src chan f32, dst chan f32) {`,
+					`    src -> dst`,
+					`}`,
+				)
+			})
+
+			DescribeTable("Should report a loop that the arguments make, at the call",
+				expectLoop,
+				Entry("an inline copy with one channel for both parameters",
+					program(
+						`import m`,
+						``,
+						`stage main {`,
+						`    inline m.relay(a, a)`,
+						`}`,
+						`true => main`,
+					),
+					4, "'a' -> 'a'"),
+				Entry("a line at the top level with one channel for both parameters",
+					program(`import m`, ``, `tick > 0 => m.relay(a, a)`),
+					3, "'a' -> 'a'"),
+				Entry("an inline copy and a flow of the program",
+					program(
+						`import m`,
+						``,
+						`stage main {`,
+						`    inline m.relay(a, b)`,
+						`    b -> a`,
+						`}`,
+						`true => main`,
+					),
+					4, "'a' -> 'b' -> 'a'"),
+			)
+
+			DescribeTable("Should warn about two copies that cross their channels",
+				expectWarning,
+				Entry("copies of a stage of a module",
+					program(
+						`import m`,
+						``,
+						`stage main {`,
+						`    inline m.relay(a, b)`,
+						`    inline m.relay(b, a)`,
+						`}`,
+						`true => main`,
+					),
+					4, "'a' -> 'b' -> 'a'"),
+				Entry("copies of a stage of the program",
+					program(
+						`stage relay(src chan f32, dst chan f32) {`,
+						`    src -> dst`,
+						`}`,
+						`stage main {`,
+						`    inline relay(a, b)`,
+						`    inline relay(b, a)`,
+						`}`,
+						`true => main`,
+					),
+					2, "'a' -> 'b' -> 'a'"),
+			)
+
+			It("Should give no diagnostic when the arguments make no loop",
+				func(ctx SpecContext) {
+					expectNone(ctx, program(
+						`import m`,
+						``,
+						`stage main {`,
+						`    inline m.relay(a, b)`,
+						`}`,
+						`true => main`,
+					))
+				})
+		})
 
 		It("Should fail the import of a module that has a loop", func(ctx SpecContext) {
 			modules["m"] = program(`export stage s {`, `    a + 1 -> a`, `}`)

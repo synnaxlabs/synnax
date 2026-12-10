@@ -17,6 +17,7 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/synnax/pkg/service/icd/internal/dbc"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -180,6 +181,8 @@ func newDBCFile(defs []dbc.Def) (dbcFile, error) {
 			case dbc.ObjectTypeNetworkNode,
 				dbc.ObjectTypeSignal,
 				dbc.ObjectTypeEnvironmentVariable:
+			default:
+				panic(errors.Newf("icd: invalid object type %s", d.ObjectType))
 			}
 		case *dbc.AttributeDefaultValueDef:
 			f.defaults[d.AttributeName] = d
@@ -216,6 +219,8 @@ func (f dbcFile) addAttrValue(d *dbc.AttributeValueForObjectDef) {
 	case dbc.ObjectTypeUnspecified:
 		f.networkValues[d.AttributeName] = d
 	case dbc.ObjectTypeNetworkNode, dbc.ObjectTypeEnvironmentVariable:
+	default:
+		panic(errors.Newf("icd: invalid object type %s", d.ObjectType))
 	}
 }
 
@@ -500,6 +505,8 @@ func (f dbcFile) isFloat(s dbc.SignalDef, ref signalRef) (bool, error) {
 	case dbc.SignalValueTypeFloat64:
 		bits = 64
 	case dbc.SignalValueTypeInt:
+	default:
+		panic(errors.Newf("icd: invalid signal value type %d", vt.SignalValueType))
 	}
 	if bits != 0 && s.Size != bits {
 		return false, dataErrorf(

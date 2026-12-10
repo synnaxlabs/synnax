@@ -128,6 +128,21 @@ the current year. Both scripts source the rule from `common/copyright.sh`.
 - `agent/run` — runs Claude Code or Codex headless, then opens a PR, comments on a PR,
   or writes a report under a GitHub App bot identity. `--dry-run` pushes nothing. The
   module docstring in `agent/agent.py` lists the flags and the environment.
+- `python3 scripts/agent/pr_board.py [N ...] [--mine] [--format text|markdown|json]` —
+  the live state and readiness of PRs from one batched, fully paged GraphQL query. Use
+  it, not `gh pr view` or `gh pr checks` loops, for any PR status. It caches each PR for
+  60 s in `~/.cache/synnax-agent/pr`, so parallel sessions share one API budget.
+
+An agent in an isolated worktree runs these by path with literal arguments, so the
+worktree guard accepts them:
+
+- `agent/git-sync-pr <pr>` — from the PR's head branch: fetches, merges the remote head
+  and a `main` or `release/` base, and pushes with no force. It never merges a stacked
+  child's parent; the stack's owner restacks with `gh stack`. It stops when the remote
+  head was force-pushed, and refuses to push when someone pushed after the fetch; run it
+  again. Its last line gives the pushed SHA.
+- `agent/gh-thread-reply <pr> <thread id> <body file>` — replies to a review thread of
+  that PR with the file's text. `agent/gh-thread-resolve <thread id>` resolves one.
 
 ## Toolchain bootstrap
 

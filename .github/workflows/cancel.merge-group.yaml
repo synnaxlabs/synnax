@@ -12,6 +12,9 @@
 # frees their runners. A dequeued pull request wakes Agent - Shepherd.
 
 name: Cancel - Merge group
+# The reason leads the title, so `gh run list -w cancel.merge-group.yaml` counts the
+# destroyed groups by reason.
+run-name: ${{ github.event.reason }} ${{ github.event.merge_group.head_ref }}
 
 on:
   merge_group:
