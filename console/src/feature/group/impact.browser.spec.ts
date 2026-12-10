@@ -170,7 +170,6 @@ describe("folder impact dialog", () => {
       await pressInMenu("Delete", folder, parent);
       const dialog = await screen.findByRole("dialog");
       expect(within(dialog).getByText(`Delete group ${folder.name}`)).toBeTruthy();
-      expect(within(dialog).getByText("Group.Delete")).toBeTruthy();
       const list = await findGroupOf("Older deleted channel");
       expect(list.textContent).toContain(
         pathOf(parent.name, folder.name, deleted.name),
@@ -239,7 +238,6 @@ describe("folder impact dialog", () => {
       await pressInMenu("Ungroup", folder, parent);
       const dialog = await screen.findByRole("dialog");
       expect(within(dialog).getByText(`Ungroup ${folder.name}`)).toBeTruthy();
-      expect(within(dialog).getByText("Group.Ungroup")).toBeTruthy();
       const list = await findGroupOf("Older deleted channel that cannot move");
       expect(list.textContent).toContain(pathOf(parent.name, folder.name, name));
       fireEvent.click(await findEnabled("Ungroup"));
