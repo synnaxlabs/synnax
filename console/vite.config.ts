@@ -20,7 +20,7 @@ import { defineConfig, normalizePath, type Plugin } from "vite";
 import type { TestProjectInlineConfiguration } from "vitest/config";
 import type { BrowserProviderOption } from "vitest/node";
 
-import { Sequencer } from "./scripts/shard";
+import { Sequencer } from "./scripts/shard.ts";
 
 const isDev = process.env.VITE_IS_DEV === "true";
 // Builds compile workspace packages from source, so code splitting reaches into them.
