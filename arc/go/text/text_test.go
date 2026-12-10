@@ -12696,6 +12696,50 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			start => fill(1.0)
 		`, "circular function call: sequence 'drain' cannot start itself with a "+
 			"different argument"),
+		Entry("a variable of a stage that goes back to its declaration", `
+			stage fill {
+				out := drain
+				pressure > 1.0 => out
+			}
+			stage drain {
+				pressure < 1.0 => fill
+			}
+			start => fill
+		`, "circular function call: variable 'out' cannot name stage 'drain', which "+
+			"goes back to this declaration"),
+		Entry("a variable of a sequence that goes back through a stage", `
+			sequence fill {
+				stage open {
+					out := drain
+					pressure > 1.0 => out
+				}
+			}
+			sequence drain {
+				stage close {
+					pressure < 1.0 => rest
+				}
+			}
+			stage rest {
+				start => fill
+			}
+			start => fill
+		`, "circular function call: variable 'out' cannot name sequence 'drain', "+
+			"which goes back to this declaration"),
+		Entry("a variable that goes back through a second variable", `
+			stage fill {
+				out := drain
+				pressure > 1.0 => out
+			}
+			stage drain {
+				back := rest
+				pressure < 1.0 => back
+			}
+			stage rest {
+				start => fill
+			}
+			start => fill
+		`, "circular function call: variable 'out' cannot name stage 'drain', which "+
+			"goes back to this declaration"),
 	)
 
 	DescribeTable("Should place a copy in the scope that holds its use",

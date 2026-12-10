@@ -149,6 +149,8 @@ type shellBuilder struct {
 	bodyCopies ir.Members
 	// pending holds each start of a copy of a body that is lowered after the line.
 	pending []pendingStart
+	// declaring holds each declaration whose copy of a body is being lowered.
+	declaring set.Set[antlr.ParserRuleContext]
 	// edges accumulates every walk-emitted edge, flushed into the program.
 	edges []ir.Edge
 	// sources maps the key of each node of a flow or a call to its statement.
@@ -237,6 +239,7 @@ func newShellBuilder(
 		argNodes:    set.Set[string]{},
 		uses:        map[string]string{},
 		copied:      set.Set[*symbol.Symbol]{},
+		declaring:   set.Set[antlr.ParserRuleContext]{},
 	}
 }
 
@@ -1868,6 +1871,17 @@ func lowerBodyCopy(
 	shell *shellBuilder,
 ) (varEntry, bool) {
 	body, key := sym.Target, sym.QualifiedName()
+	// A copy of a body that reaches its own declaration holds itself with no end.
+	if shell.declaring.Contains(ctx.AST) {
+		ctx.Diagnostics.Add(codes.CircularCall.Atf(
+			ctx.AST,
+			"variable '%s' cannot name %s '%s', which goes back to this declaration",
+			sym.Name, flow.BodyNoun(body), body.Name,
+		))
+		return varEntry{}, false
+	}
+	shell.declaring.Add(ctx.AST)
+	defer shell.declaring.Remove(ctx.AST)
 	if shell.run != nil {
 		// A variable that a body declares has a key for each declaration.
 		key = kg.generate("$"+sym.Name, "")
