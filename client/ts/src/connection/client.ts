@@ -27,7 +27,7 @@ import {
   TimeStamp,
   url,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { auth } from "@/auth";
 import { lifecycle } from "@/connection/lifecycle";

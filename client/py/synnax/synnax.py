@@ -27,6 +27,7 @@ from synnax import (
     access as access_,
     arc,
     auth,
+    can as can_,
     certificate,
     channel,
     color,
@@ -511,6 +512,11 @@ class Synnax(framer.Client):
     def opcua(self) -> opcua_.Client:
         """The clients of the OPC UA resources in the Core."""
         return opcua_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def can(self) -> can_.Client:
+        """The clients of the CAN resources in the Core."""
+        return can_.Client(client=self._transport.unary)
 
     @_Lazy
     def serial(self) -> serial_.Client:

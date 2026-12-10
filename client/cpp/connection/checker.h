@@ -18,6 +18,7 @@
 #include <thread>
 #include <vector>
 
+#include "client/cpp/connection/versions.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
@@ -49,6 +50,7 @@ bool versions_compatible(const std::string &v1, const std::string &v2);
 class Checker {
     std::unique_ptr<CheckClient> client;
     x::telem::TimeSpan poll_freq;
+    std::shared_ptr<Versions> versions;
     std::string client_version;
     std::string name;
     x::telem::TimeSpan clock_skew_threshold;
@@ -71,7 +73,7 @@ public:
     Checker(
         std::unique_ptr<CheckClient> client,
         x::telem::TimeSpan poll_freq,
-        std::string client_version,
+        std::shared_ptr<Versions> versions,
         std::string name = "",
         x::telem::TimeSpan clock_skew_threshold = x::telem::SECOND
     );
