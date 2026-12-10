@@ -276,24 +276,50 @@ class Forwarder {
         "The Core takes frames more slowly than this task writes them, so the task "
         "waits for the Core.";
 
-    struct Entry {
-        Op op;
-        size_t bytes;
+    /// @brief the parts of an entry that most frames do not need.
+    struct Extra {
         /// @brief for an authority change, the filter of the frames queued before it.
-        /// Null uses the filter of the forwarder. A pointer, so a frame entry stays a
-        /// plain move on the write path.
-        std::unique_ptr<const Filter> before;
+        /// Null uses the filter of the forwarder.
+        Filter before;
         /// @brief for an authority change of an outage, its mark in order, or 0.
         std::uint64_t mark = 0;
         /// @brief for an authority change, when the task made it.
         x::telem::TimeStamp changed_at{0};
-        /// @brief true for a frame whose channels were checked at its write. The
-        /// spool does not filter it, since a hand-off of another task after the write
-        /// must not drop it.
-        bool filtered = false;
-        /// @brief for a checked frame, the channels that the task held at the write,
-        /// when not all of them. The spool stores these, and the Core gets the frame.
-        std::optional<x::telem::Frame> held;
+        /// @brief for a frame of which the task held some channels at the write,
+        /// those channels.
+        x::telem::Frame held;
+    };
+
+    /// @brief which channels of a frame the task held at its write. The spool keeps
+    /// those and does not filter the frame, since a hand-off of another task after
+    /// the write must not drop it. The Core gets the whole frame.
+    enum class Held : std::uint8_t {
+        /// @brief the write did not check, so the spool filters the frame.
+        UNCHECKED,
+        ALL,
+        /// @brief the channels in Extra::held.
+        SOME,
+        NONE,
+    };
+
+    struct Entry {
+        Op op;
+        size_t bytes;
+        /// @brief a pointer, so a frame entry stays small and a plain move on the
+        /// write path.
+        std::unique_ptr<Extra> extra;
+        Held held = Held::UNCHECKED;
+
+        [[nodiscard]] const Filter *before() const {
+            return this->extra != nullptr && this->extra->before ? &this->extra->before
+                                                                 : nullptr;
+        }
+
+        [[nodiscard]] std::uint64_t mark() const {
+            return this->extra != nullptr ? this->extra->mark : 0;
+        }
+
+        [[nodiscard]] bool filtered() const { return this->held != Held::UNCHECKED; }
     };
 
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
@@ -761,15 +787,17 @@ class Forwarder {
         const Filter *keep = nullptr;
         size_t tail = this->batch.size();
         for (size_t i = this->batch.size(); i-- > 0;) {
-            if (this->batch[i].before) keep = this->batch[i].before.get();
+            if (const auto *before = this->batch[i].before()) keep = before;
             if (keep == nullptr) tail = i;
             const auto *fr = std::get_if<x::telem::Frame>(&this->batch[i].op);
             if (fr == nullptr) continue;
             const auto &entry = this->batch[i];
-            if (!entry.filtered)
+            if (!entry.filtered())
                 kept[i] = apply(keep ? *keep : this->filter, *fr);
-            else
-                kept[i] = entry.held ? entry.held->shallow_copy() : fr->shallow_copy();
+            else if (entry.held == Held::SOME)
+                kept[i] = entry.extra->held.shallow_copy();
+            else if (entry.held == Held::ALL)
+                kept[i] = fr->shallow_copy();
         }
         // The frames after the last change of the batch keep the channels from before
         // the first change in the queue. The writer queues a change before the
@@ -779,15 +807,15 @@ class Forwarder {
         {
             std::lock_guard lock(this->mu);
             for (const auto &entry: this->queue)
-                if (entry.before) {
-                    queued = entry.before.get();
+                if (const auto *before = entry.before()) {
+                    queued = before;
                     break;
                 }
         }
         if (queued != nullptr)
             for (size_t i = tail; i < this->batch.size(); i++)
                 if (const auto *fr = std::get_if<x::telem::Frame>(&this->batch[i].op);
-                    fr != nullptr && !this->batch[i].filtered)
+                    fr != nullptr && !this->batch[i].filtered())
                     kept[i] = (*queued)(*fr);
         return kept;
     }
@@ -836,12 +864,13 @@ class Forwarder {
                 // The next writer sends the change after the frames before it.
                 this->close_segment();
                 const auto &auth = std::get<::driver::pipeline::Authorities>(entry.op);
-                auto mark = entry.mark;
+                auto mark = entry.mark();
                 if (mark == 0 && this->order != nullptr)
                     mark = this->order->mark_change(
                         this->owner,
                         this->changed_channels(auth),
-                        entry.changed_at
+                        entry.extra != nullptr ? entry.extra->changed_at
+                                               : x::telem::TimeStamp(0)
                     );
                 this->outage.emplace_back(auth);
                 this->outage_changes.push_back(mark);
@@ -935,7 +964,10 @@ class Forwarder {
                     this->outage_changes.pop_back();
                 }
                 this->queue.emplace_front(std::move(this->outage.back()), 0);
-                this->queue.front().mark = mark;
+                if (mark != 0)
+                    this->queue.front().extra = std::make_unique<Extra>(
+                        Extra{.mark = mark}
+                    );
                 this->outage.pop_back();
             }
             this->queue_ops.fetch_add(ops, std::memory_order_relaxed);
@@ -1136,8 +1168,10 @@ class Forwarder {
         const auto *auth = std::get_if<::driver::pipeline::Authorities>(&entry.op);
         if (auth == nullptr) return true;
         const auto channels = this->changed_channels(*auth);
-        const auto time = entry.mark != 0 ? this->order->change_time(entry.mark)
-                                          : entry.changed_at;
+        const auto mark = entry.mark();
+        const auto time = mark != 0              ? this->order->change_time(mark)
+                        : entry.extra != nullptr ? entry.extra->changed_at
+                                                 : x::telem::TimeStamp(0);
         return this->wait_turn(
             [&] { return this->order->blocked(this->owner, channels, time, false); },
             time
@@ -1791,7 +1825,7 @@ class Forwarder {
             const auto start = std::chrono::steady_clock::now();
             const auto err = this->apply(writer, op);
             if (err) return err;
-            if (const auto mark = this->batch.front().mark; mark != 0)
+            if (const auto mark = this->batch.front().mark(); mark != 0)
                 this->order->remove_change(mark);
             const auto end = std::chrono::steady_clock::now();
             this->progressed.store(
@@ -2177,6 +2211,26 @@ public:
         }
     }
 
+    /// @brief the queue entry of fr. filtered and held are as queue_frame takes them.
+    static Entry frame_entry(
+        x::telem::Frame &fr,
+        const size_t bytes,
+        const bool filtered,
+        std::optional<x::telem::Frame> &held
+    ) {
+        Entry entry{.op = std::move(fr), .bytes = bytes};
+        if (!filtered) return entry;
+        if (!held)
+            entry.held = Held::ALL;
+        else if (held->empty())
+            entry.held = Held::NONE;
+        else {
+            entry.held = Held::SOME;
+            entry.extra = std::make_unique<Extra>(Extra{.held = std::move(*held)});
+        }
+        return entry;
+    }
+
     /// @brief queues fr, or starts a spill when the budget is full.
     /// @returns the new spill, which fr goes to, and the Core error that stopped the
     /// forwarder, if any.
@@ -2216,12 +2270,7 @@ public:
                 return {nullptr, this->err};
             }
             if (reserved)
-                wake = this->push_locked({
-                    .op = std::move(fr),
-                    .bytes = bytes,
-                    .filtered = filtered,
-                    .held = std::move(held),
-                });
+                wake = this->push_locked(frame_entry(fr, bytes, filtered, held));
             else if (this->spool != nullptr) {
                 this->spill = std::make_shared<Spill>();
                 run = this->spill;
@@ -2293,16 +2342,17 @@ public:
         const ::driver::pipeline::Authorities &authorities,
         Filter before = nullptr
     ) {
-        Entry entry{
-            .op = authorities,
-            .bytes = authorities_bytes(authorities),
-            .before = before ? std::make_unique<const Filter>(std::move(before))
-                             : nullptr,
-            .changed_at = x::telem::TimeStamp::now(),
-        };
+        Filter kept = before;
+        Entry entry{.op = authorities, .bytes = authorities_bytes(authorities)};
+        // Only the order of a spool reads the time of a change.
+        if (before || this->order != nullptr)
+            entry.extra = std::make_unique<Extra>(Extra{
+                .before = std::move(before),
+                .changed_at = this->order != nullptr ? x::telem::TimeStamp::now()
+                                                     : x::telem::TimeStamp(0),
+            });
         bool wake = false;
         std::vector<std::shared_ptr<Spill>> runs;
-        Filter kept = entry.before ? *entry.before : nullptr;
         {
             std::lock_guard lock(this->mu);
             if (this->err) return this->err;
