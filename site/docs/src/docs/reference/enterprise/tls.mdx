@@ -268,8 +268,12 @@ MLKEM1024 and TLS_AES_256_GCM_SHA384 only. The update check of that Core uses th
 TLS.
 
 The proxy trusts the certificates that the operating system trusts, as the webview does.
-To trust another CA, start the Console with `SYNNAX_CLIENT_CA_CERT` set to the path of a
-PEM file of CA certificates. Other Cores keep the TLS of the webview.
+If your Core uses a private CA, add that CA to the certificate store of the operating
+system first. For scripted or managed installs, you can set `SYNNAX_CLIENT_CA_CERT` to
+the path of a PEM file of CA certificates instead. An app that you open from Finder or
+the Start menu does not read the variables of your shell. On macOS, set the variable
+with `launchctl setenv`. On Windows, set it as a system variable. Other Cores keep the
+TLS of the webview.
 
 The proxy serves only the pages of the Console, with a secret path that changes at each
 start. It offers MLKEM1024, not SecP384r1MLKEM1024, because rustls has no
