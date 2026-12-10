@@ -74,6 +74,24 @@ export const createNIDevice = async (
 };
 
 /**
+ * Creates a typed NI device with the key, rack, name, model, and location of a legacy
+ * row, with no identifier. The generic device tree lists the legacy row, and the NI
+ * configure form reads the typed device.
+ */
+export const createTypedTwin = async (
+  client: Synnax,
+  dev: Pick<device.Device, "key" | "rack" | "name" | "model" | "location">,
+): Promise<ni.device.Device> =>
+  await client.ni.devices.create({
+    key: dev.key,
+    rack: dev.rack,
+    name: dev.name,
+    resourceName: id.create(),
+    model: dev.model,
+    alias: dev.location,
+  });
+
+/**
  * Creates a typed NI device with no legacy row, as the NI scan does. It is configured
  * unless the overrides clear its identifier.
  */

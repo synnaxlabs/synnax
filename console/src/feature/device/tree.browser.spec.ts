@@ -20,6 +20,7 @@ import { describe, expect, it } from "vitest";
 import { Device } from "@/feature/device";
 import { createModbusDevice } from "@/feature/modbus/testutil";
 import { NI } from "@/feature/ni";
+import { createTypedTwin } from "@/feature/ni/task/testutil";
 import { OPCUA } from "@/feature/opcua";
 import { createTestDevice } from "@/platform/device/testutil";
 import { findButton } from "@/platform/modals/testutil";
@@ -188,6 +189,7 @@ describe("device/tree", () => {
       make: NI.Device.MAKE,
       configured: false,
     });
+    await createTypedTwin(client, dev);
     const host = hostDevices(dev);
     await renderDeviceTree(host);
     await openTreeRowContextMenu(dev.name);
@@ -201,6 +203,7 @@ describe("device/tree", () => {
       make: NI.Device.MAKE,
       configured: false,
     });
+    await createTypedTwin(client, dev);
     await renderDeviceTree(hostDevices(dev));
     await openTreeRowContextMenu(dev.name);
     await screen.findByText("Rename");

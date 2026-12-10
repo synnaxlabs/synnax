@@ -18,6 +18,7 @@ import type { z } from "zod";
 
 import { Device } from "@/feature/device";
 import { NI } from "@/feature/ni";
+import { createTypedTwin } from "@/feature/ni/task/testutil";
 import { OPCUA } from "@/feature/opcua";
 import { createTestDevice } from "@/platform/device/testutil";
 import { Modals } from "@/platform/modals";
@@ -84,6 +85,7 @@ describe("device/notifications", () => {
       configured: false,
       make: NI.Device.MAKE,
     });
+    await createTypedTwin(client, dev);
     await addStatus(createCrude(dev));
     fireEvent.click(await screen.findByText("Configure"));
     expect(await screen.findByText(dev.name)).toBeTruthy();

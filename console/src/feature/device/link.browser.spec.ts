@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { Device } from "@/feature/device";
 import { NI } from "@/feature/ni";
+import { createTypedTwin } from "@/feature/ni/task/testutil";
 import { renderLinkedModal, renderLinkHook } from "@/testutil";
 
 const client = createTestClient();
@@ -34,6 +35,7 @@ const createDevice = async (make: string, name: string) => {
 describe("Device.useLink", () => {
   it("should open the configure modal for the linked device", async () => {
     const device = await createDevice(NI.Device.MAKE, "cDAQ Chassis");
+    await createTypedTwin(client, device);
     await renderLinkedModal(Device.useLink, client, device.key);
     expect(await screen.findByDisplayValue("cDAQ Chassis")).toBeTruthy();
   });
