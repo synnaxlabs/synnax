@@ -363,8 +363,9 @@ func (g *Graph) AcceptDefinition(ctx context.Context, key channel.Key) error {
 }
 
 // ClearRuntimeStatus removes the status record for the channel with the given key after
-// the calculation runtime recovers. A node the Graph holds as invalid keeps its status:
-// that record describes the channel definition, not the runtime.
+// the calculation runtime recovers. A node the Graph holds as invalid keeps its status,
+// and so does a status of variant info that names a new primary input: those records
+// describe the channel definition, not the runtime.
 func (g *Graph) ClearRuntimeStatus(ctx context.Context, key channel.Key) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -377,6 +378,10 @@ func (g *Graph) clearRuntimeStatus(ctx context.Context, key channel.Key) error {
 		return nil
 	}
 	return g.db.WithTx(ctx, func(tx gorp.Tx) error {
+		stored, found, err := g.retrieveStatus(ctx, tx, key)
+		if err != nil || (found && stored.Variant == status.VariantInfo) {
+			return err
+		}
 		return g.deleteStatus(ctx, tx, key)
 	})
 }

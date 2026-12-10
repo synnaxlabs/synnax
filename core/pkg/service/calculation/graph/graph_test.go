@@ -1735,6 +1735,21 @@ var _ = Describe("Graph", func() {
 			).To(Equal("Primary input changed"))
 		})
 
+		It("Should keep the status when a calculation start clears the runtime status",
+			func(ctx SpecContext) {
+				g := openGraph(ctx)
+				createStored(ctx, "pc_start_a")
+				createStored(ctx, "pc_start_b")
+				out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "pc_start_out",
+					Expression: "return pc_start_a + pc_start_b",
+				}))
+				setExpression(ctx, out.Key(), "return pc_start_b * 2")
+				picked := expectInfo(ctx, out.Key())
+				Expect(g.ClearRuntimeStatus(ctx, out.Key())).To(Succeed())
+				Expect(MustBeOk(fetchStatus(ctx, out.Key()))).To(Equal(picked))
+			})
+
 		It("Should set no status when the save names the new primary input", func(
 			ctx SpecContext,
 		) {

@@ -238,9 +238,10 @@ func outputError(format string, ch channel.Channel) error {
 // the data type of the output to the type of the expression. It returns the actions it
 // adds to acts: a set of the reads that the new expression changed, and a set of the
 // primary that it picks when that is not the primary that acts leave, or a remove when
-// it picks none. It picks when acts leave no primary, one that the new expression no
-// longer reads, or one with no index beside a read with one, and it attaches a Repick
-// when the pick replaces a primary.
+// it picks none. A primary that an action sets is named, and the save fails on it as
+// compile does, even when it is the stored primary. Otherwise it picks when acts leave
+// no primary, one that the new expression no longer reads, or one with no index beside
+// a read with one, and it attaches a Repick when the pick replaces a primary.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var c Calculation
 	if err := w.table.NewRetrieve().
@@ -274,7 +275,9 @@ func (w Writer) ApplyTo(
 		return nil, err
 	}
 	reduced := next.Primary
-	named := next.Primary != nil && !samePrimary(next.Primary, c.Primary)
+	named := next.Primary != nil && slices.ContainsFunc(acts, func(a Action) bool {
+		return a.Set != nil && slices.Equal(a.Set.Path, []string{"primary"})
+	})
 	if err = w.compile(ctx, output, &next, named); err != nil {
 		return nil, err
 	}
