@@ -150,6 +150,7 @@ type LinkReader struct {
 	svc      *Service
 	readable func(resource.ID) bool
 	keys     map[string]Key
+	folders  map[string]group.Key
 	missing  set.Set[string]
 }
 
@@ -168,6 +169,7 @@ func (s *Service) NewLinkReader(
 		svc:      s,
 		readable: allowAll(readable),
 		keys:     make(map[string]Key),
+		folders:  make(map[string]group.Key),
 		missing:  make(set.Set[string]),
 	}
 }
@@ -214,7 +216,7 @@ func (r *LinkReader) resolve(path string) (Key, error) {
 	var found []Channel
 	if err := r.svc.NewRetrieve().
 		AllowFolders(r.readable).
-		Where(matchNamedPaths(path)).
+		Where(matchNamedPaths(r.folders, path)).
 		Entries(&found).
 		Exec(r.ctx, r.snap); err != nil {
 		return 0, err
