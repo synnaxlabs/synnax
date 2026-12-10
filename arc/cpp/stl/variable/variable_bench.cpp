@@ -169,7 +169,7 @@ runtime::node::Context bench_context() {
         .mark_self_changed = [] {},
         .set_deadline = [](x::telem::TimeSpan, x::telem::TimeSpan) {},
         .report_error = [](const x::errors::Error &) {},
-        .reserve_stamps = [](size_t) { return x::telem::TimeStamp(0); },
+        .reserve_stamps = [](size_t) { return x::telem::Timestamp(0); },
     };
 }
 
@@ -178,7 +178,7 @@ runtime::node::Context bench_context() {
 /// the counters.
 void prime(const runtime::state::Node &src) {
     *src.output(0) = x::telem::Series(std::vector<int64_t>{0});
-    *src.output_time(0) = x::telem::Series(x::telem::TimeStamp(0));
+    *src.output_time(0) = x::telem::Series(x::telem::Timestamp(0));
     src.mark_fresh(0);
 }
 
@@ -195,7 +195,7 @@ void run_feed_bench(
     run_with_alloc_tracking(state, [&] {
         ++t;
         src.output(0)->set(0, t);
-        src.output_time(0)->set(0, x::telem::TimeStamp(t * x::telem::SECOND));
+        src.output_time(0)->set(0, x::telem::Timestamp(t * x::telem::SECOND));
         src.mark_fresh(0);
         p.node->next(ctx);
     });

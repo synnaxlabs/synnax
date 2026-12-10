@@ -44,6 +44,18 @@ const (
 	authSubprotocolPrefix = "synnax.token."
 )
 
+const (
+	headerAccept               = "Accept"
+	headerAcceptEncoding       = "Accept-Encoding"
+	headerAuthorization        = "Authorization"
+	headerContentEncoding      = "Content-Encoding"
+	headerContentLength        = "Content-Length"
+	headerContentType          = "Content-Type"
+	headerCookie               = "Cookie"
+	headerHost                 = "Host"
+	headerSecWebSocketProtocol = "Sec-WebSocket-Protocol"
+)
+
 func parseQueryString(ctx fiber.Ctx) map[string]string {
 	data := make(map[string]string)
 	for key, val := range ctx.RequestCtx().QueryArgs().All() {
@@ -123,6 +135,79 @@ func subprotocolToken(header string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// parseRequest builds the server context of a request that net/http serves. It reads
+// the same params from the request as parseRequestCtx.
+func parseRequest(
+	r *http.Request,
+	target address.Address,
+	stream bool,
+) freighter.Context {
+	ctx := freighter.Context{
+		Context:  r.Context(),
+		Protocol: lo.Ternary(stream, streamProtocol, unaryProtocol),
+		Target:   target,
+		Remote:   address.Address(r.RemoteAddr),
+		Sec:      requestSecurityInfo(r),
+		Role:     freighter.RoleServer,
+		Variant:  lo.Ternary(stream, freighter.VariantStream, freighter.VariantUnary),
+		Params:   make(freighter.Params, len(r.Header)+2),
+	}
+	for k, v := range r.Header {
+		// The subprotocol header can hold the session token, so it never becomes a
+		// param that middleware could log or echo.
+		if len(v) > 0 && !strings.EqualFold(k, headerSecWebSocketProtocol) {
+			ctx.Params[k] = v[0]
+		}
+	}
+	// net/http moves the Host header, and the authority of HTTP/2 and HTTP/3, to Host.
+	if r.Host != "" {
+		ctx.Params[headerHost] = r.Host
+	}
+	// HTTP/2 and HTTP/3 split cookies into one field each.
+	if cookies := r.Header.Values(headerCookie); len(cookies) > 1 {
+		ctx.Params[headerCookie] = strings.Join(cookies, "; ")
+	}
+	// A page picks its query string but not every header, such as Origin, so a query
+	// param never replaces a header the request carries.
+	if r.URL.RawQuery != "" {
+		for k, v := range r.URL.Query() {
+			name, ok := strings.CutPrefix(k, freighterCtxPrefix)
+			if !ok || len(v) == 0 {
+				continue
+			}
+			if _, set := ctx.Params[http.CanonicalHeaderKey(name)]; !set {
+				ctx.Params[name] = v[len(v)-1]
+			}
+		}
+	}
+	if stream {
+		header := r.Header.Get(headerSecWebSocketProtocol)
+		if token, ok := subprotocolToken(header); ok {
+			ctx.Params[headerAuthorization] = "Bearer " + token
+		}
+	}
+	return ctx
+}
+
+// requestSecurityInfo reads the TLS state of the connection that carries r.
+func requestSecurityInfo(r *http.Request) freighter.SecurityInfo {
+	var info freighter.SecurityInfo
+	if r.TLS != nil {
+		info.TLS.Used = true
+		info.TLS.ConnectionState = *r.TLS
+	}
+	return info
+}
+
+// setResponseHeaders copies the string params of ctx into h.
+func setResponseHeaders(h http.Header, ctx freighter.Context) {
+	for k, v := range ctx.Params {
+		if vStr, ok := v.(string); ok {
+			h.Set(k, vStr)
+		}
+	}
 }
 
 func setRequestCtx(req *http.Request, ctx freighter.Context) {

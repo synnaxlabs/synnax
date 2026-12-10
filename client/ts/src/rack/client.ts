@@ -9,7 +9,7 @@
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import { array, deep, filter } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { role } from "@/access/role";
 import { actions } from "@/actions";
@@ -156,6 +156,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      onMissed: (callback) => cache.onMissed(callback),
       applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/rack/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,

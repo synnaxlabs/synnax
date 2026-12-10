@@ -21,7 +21,7 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { expect, type Mock, onTestFinished, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Embedded } from "@/feature/embedded";
 import { Modals } from "@/platform/modals";

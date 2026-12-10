@@ -102,7 +102,7 @@ std::pair<std::unique_ptr<Client>, x::errors::Error> Client::connect(
         };
     if (port == 0)
         return {nullptr, x::errors::Error(transport::CONFIG_ERROR, "the port is 0")};
-    const auto deadline = x::telem::TimeStamp::now() + timeout;
+    const auto deadline = x::telem::Timestamp::now() + timeout;
     auto client = std::unique_ptr<Client>(
         new Client(host + ":" + std::to_string(port))
     );
@@ -117,7 +117,7 @@ std::pair<std::unique_ptr<Client>, x::errors::Error> Client::connect(
     for (const auto &endpoint: endpoints) {
         const auto done = transport::run_for(
             client->ctx,
-            deadline - x::telem::TimeStamp::now(),
+            deadline - x::telem::Timestamp::now(),
             [&socket, &endpoint](transport::Handler handler) {
                 socket.async_connect(
                     endpoint,
@@ -169,12 +169,12 @@ x::errors::Error Client::write(
     const x::telem::TimeSpan timeout
 ) {
     if (this->failure) return this->failure;
-    const auto deadline = x::telem::TimeStamp::now() + timeout;
+    const auto deadline = x::telem::Timestamp::now() + timeout;
     for (std::size_t written = 0; written < data.size();) {
         const auto rest = data.subspan(written);
         const auto done = transport::run_for(
             this->ctx,
-            deadline - x::telem::TimeStamp::now(),
+            deadline - x::telem::Timestamp::now(),
             [this, rest](transport::Handler handler) {
                 this->socket.async_write_some(
                     asio::buffer(rest.data(), rest.size()),

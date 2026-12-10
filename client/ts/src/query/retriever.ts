@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { narrow, type record, unique, zod } from "@synnaxlabs/x";
-import z from "zod";
+import * as z from "zod";
 
 import { NotFoundError, ValidationError } from "@/errors";
 import type { Cache } from "@/query/cache";

@@ -12,35 +12,41 @@ package main
 import (
 	"context"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
+	"time"
 
-	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/logger"
-	"github.com/synnaxlabs/freighter/integration/http"
+	ihttp "github.com/synnaxlabs/freighter/integration/http"
+	"github.com/synnaxlabs/x/errors"
 	xsignal "github.com/synnaxlabs/x/signal"
 	"go.uber.org/zap"
 )
 
 func main() {
-	app := fiber.New(fiber.Config{})
-	app.Use(logger.New())
-	if err := http.BindTo(context.Background(), app); err != nil {
+	configureInstrumentation()
+	handler, err := ihttp.New(context.Background())
+	if err != nil {
 		log.Fatal(err)
+	}
+	srv := &http.Server{
+		Addr:              ":8080",
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
 	}
 	interruptC := make(chan os.Signal, 1)
 	signal.Notify(interruptC, os.Interrupt)
-	configureInstrumentation()
 
-	err := func() error {
+	err = func() error {
 		sCtx, cancel := xsignal.Isolated()
 		sCtx.Go(func(context.Context) error {
-			return app.Listen(":8080", fiber.ListenConfig{DisableStartupMessage: true})
+			return errors.Skip(srv.ListenAndServe(), http.ErrServerClosed)
 		})
 		<-interruptC
-		if err := app.Shutdown(); err != nil {
+		if err := srv.Shutdown(context.Background()); err != nil {
 			return err
 		}
+		handler.Stop()
 		cancel()
 		return sCtx.Wait()
 	}()

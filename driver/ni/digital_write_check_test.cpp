@@ -53,6 +53,10 @@ public:
         this->rec->writes.push_back(data);
         return x::errors::NIL;
     }
+
+    std::pair<bool, x::errors::Error> wait(x::telem::TimeSpan) override {
+        return {false, x::errors::NIL};
+    }
 };
 
 /// @brief a digital write task with one output line on a Core, over recording
@@ -111,7 +115,8 @@ struct Harness {
                     std::unique_ptr<hardware::Writer<std::uint8_t>>,
                     x::errors::Error> {
                 return {std::make_unique<RecordingWriter>(rec), x::errors::NIL};
-            }
+            },
+            nullptr
         );
         auto reads = std::make_shared<std::vector<x::telem::Frame>>();
         reads->emplace_back(cmd.key, std::move(command));

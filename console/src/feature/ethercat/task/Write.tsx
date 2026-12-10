@@ -58,16 +58,10 @@ const path = deep.path<Task.Values<WriteSchemas>>();
 
 const Properties = () => (
   <Flex.Box x grow wrap>
-    <PForm.NumericField
-      path={path.config.executionRate}
-      label="Execution rate"
-      inputProps={EXECUTION_RATE_INPUT_PROPS}
-    />
+    <Task.Fields.ExecutionRate />
     <Task.Fields.StateUpdateRate />
   </Flex.Box>
 );
-
-const EXECUTION_RATE_INPUT_PROPS = { endContent: "Hz", unit: "Hz" } as const;
 
 const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const { itemKey } = props;

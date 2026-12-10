@@ -166,11 +166,11 @@ class ReadTask final : public driver::task::Task {
 
         void writer_opened() override {
             this->writer_open = true;
-            this->wait.opened(x::telem::TimeStamp::now());
+            this->wait.opened(x::telem::Timestamp::now());
         }
 
         void waiting_for_core(const x::errors::Error &err) override {
-            const auto warning = this->wait.failed(err, x::telem::TimeStamp::now());
+            const auto warning = this->wait.failed(err, x::telem::Timestamp::now());
             this->waiting_warned = !warning.empty();
             this->p.state.set_background_warning(common::Background::CoreWait, warning);
         }
@@ -194,7 +194,7 @@ class ReadTask final : public driver::task::Task {
             pipeline::Authorities &authorities
         ) override {
             if (this->waiting_warned &&
-                this->wait.recovered(x::telem::TimeStamp::now())) {
+                this->wait.recovered(x::telem::Timestamp::now())) {
                 this->waiting_warned = false;
                 this->p.state.set_background_warning(common::Background::CoreWait, {});
             }

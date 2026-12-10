@@ -380,7 +380,7 @@ protected:
 
 /// @brief it should read multiple data types from OPC UA server.
 TEST_F(TestReadTask, testBasicReadTask) {
-    auto start = x::telem::TimeStamp::now();
+    auto start = x::telem::Timestamp::now();
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
@@ -426,7 +426,7 @@ TEST_F(TestReadTask, testBasicReadTask) {
     ASSERT_EQ(fr.at<std::int64_t>(this->int64_channel.key, 0), 12345);
     ASSERT_NEAR(fr.at<float>(this->float_channel.key, 0), 3.14159f, 0.0001f);
     ASSERT_NEAR(fr.at<double>(this->double_channel.key, 0), 2.71828, 0.0001);
-    ASSERT_GE(fr.at<x::telem::TimeStamp>(this->index_channel.key, 0), start);
+    ASSERT_GE(fr.at<x::telem::Timestamp>(this->index_channel.key, 0), start);
 }
 
 /// @brief it should skip every channel on the index of a missing node, and name the
@@ -1679,14 +1679,14 @@ TEST_F(TestReadTask, testArrayTimestampsTrailTheClock) {
         std::chrono::milliseconds(25)
     );
     rt->stop("stop_cmd", true);
-    const auto stopped_at = x::telem::TimeStamp::now();
+    const auto stopped_at = x::telem::Timestamp::now();
 
-    std::vector<x::telem::TimeStamp> stamps;
+    std::vector<x::telem::Timestamp> stamps;
     for (const auto &fr: this->mock_factory->writes->snapshot()) {
         if (!fr.contains(this->index_channel.key)) continue;
         for (size_t i = 0; i < fr.length(); i++)
             stamps.push_back(
-                fr.at<x::telem::TimeStamp>(this->index_channel.key, static_cast<int>(i))
+                fr.at<x::telem::Timestamp>(this->index_channel.key, static_cast<int>(i))
             );
     }
     ASSERT_GE(stamps.size(), 3 * testutil::DOUBLE_ARRAY_SIZE);
@@ -1706,14 +1706,14 @@ TEST_F(TestReadTask, testEarlyArrayBlockStartsAfterRunStart) {
     ArrayReadTaskSource
         source(ctx->client, conn_pool, reader, ReadTaskConfig(ctx->client, p));
     ASSERT_NIL(p.error());
-    const auto started_at = x::telem::TimeStamp::now();
+    const auto started_at = x::telem::Timestamp::now();
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     // A stopped breaker ends the block wait at once.
     x::breaker::Breaker breaker;
     x::telem::Frame fr;
     ASSERT_NIL(source.read(breaker, fr).error);
     ASSERT_NIL(source.stop());
-    EXPECT_GE(fr.at<x::telem::TimeStamp>(this->index_channel.key, 0), started_at);
+    EXPECT_GE(fr.at<x::telem::Timestamp>(this->index_channel.key, 0), started_at);
 }
 
 /// @brief it should space the samples of a late block one sample period apart.
@@ -1726,7 +1726,7 @@ TEST_F(TestReadTask, testLateArrayBlockKeepsSamplePeriod) {
     x::breaker::Breaker breaker;
     x::telem::Frame fr;
     ASSERT_NIL(source.read(breaker, fr).error);
-    const auto prev_last = fr.at<x::telem::TimeStamp>(
+    const auto prev_last = fr.at<x::telem::Timestamp>(
         this->index_channel.key,
         static_cast<int>(testutil::DOUBLE_ARRAY_SIZE - 1)
     );
@@ -1736,11 +1736,11 @@ TEST_F(TestReadTask, testLateArrayBlockKeepsSamplePeriod) {
     );
     ASSERT_NIL(source.read(breaker, fr).error);
     ASSERT_NIL(source.stop());
-    EXPECT_GT(fr.at<x::telem::TimeStamp>(this->index_channel.key, 0), prev_last);
+    EXPECT_GT(fr.at<x::telem::Timestamp>(this->index_channel.key, 0), prev_last);
     for (size_t i = 1; i < testutil::DOUBLE_ARRAY_SIZE; i++)
         EXPECT_EQ(
-            fr.at<x::telem::TimeStamp>(this->index_channel.key, static_cast<int>(i)) -
-                fr.at<x::telem::TimeStamp>(
+            fr.at<x::telem::Timestamp>(this->index_channel.key, static_cast<int>(i)) -
+                fr.at<x::telem::Timestamp>(
                     this->index_channel.key,
                     static_cast<int>(i - 1)
                 ),

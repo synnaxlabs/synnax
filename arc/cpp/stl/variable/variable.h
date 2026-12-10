@@ -23,7 +23,7 @@ inline const std::string symbol_name = "variable";
 inline const std::string stateful_symbol_name = "stateful_variable";
 
 /// @brief overwrites ts with a single sample of now, reusing its buffer.
-inline void stamp_now(const runtime::state::Series &ts, const x::telem::TimeStamp now) {
+inline void stamp_now(const runtime::state::Series &ts, const x::telem::Timestamp now) {
     ts->resize(1);
     ts->set(0, now);
 }

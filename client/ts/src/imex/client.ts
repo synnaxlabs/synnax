@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { FileTransport, UploadBody } from "@synnaxlabs/freighter";
-import { z } from "zod";
+import * as z from "zod";
 
 import { group } from "@/group";
 import { resource } from "@/resource";

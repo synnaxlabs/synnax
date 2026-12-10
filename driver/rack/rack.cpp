@@ -204,14 +204,14 @@ bool Rack::should_exit(
 
 void Rack::warn_while_waiting(const x::errors::Error &err) {
     this->task_manager->set_rack_warning(
-        this->wait_warning.failed(err, x::telem::TimeStamp::now())
+        this->wait_warning.failed(err, x::telem::Timestamp::now())
     );
 }
 
 void Rack::reached_core() {
     this->breaker.reset();
     this->task_manager->set_rack_warning(
-        this->wait_warning.reached(x::telem::TimeStamp::now())
+        this->wait_warning.reached(x::telem::Timestamp::now())
     );
 }
 

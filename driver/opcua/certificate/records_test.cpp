@@ -33,7 +33,7 @@ protected:
     synnax::rack::Rack rack;
     std::shared_ptr<synnax::Synnax> as_rack;
     std::filesystem::path dir;
-    x::telem::TimeStamp now = x::telem::TimeStamp::now();
+    x::telem::Timestamp now = x::telem::Timestamp::now();
     std::shared_ptr<Store> store;
 
     void SetUp() override {

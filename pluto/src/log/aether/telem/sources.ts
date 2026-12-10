@@ -27,7 +27,7 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import type { LogEntry, LogSource, LogSourceSpec } from "@/log/aether/telem/types";
 import type { status } from "@/status/aether";

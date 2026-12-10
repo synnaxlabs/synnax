@@ -58,6 +58,20 @@ export const rackItem = (page: Page, name: string): Locator =>
     .filter({ has: page.getByText(name, { exact: true }) })
     .first();
 
+/**
+ * expandTreeParent waits for the tree item between a rack and its device, if the
+ * device has one, and clicks it to show the device.
+ */
+export const expandTreeParent = async (
+  session: capture.CaptureSession,
+  parent?: fixtures.TreeParent,
+): Promise<void> => {
+  if (parent == null) return;
+  const item = capture.treeItem(session.page, parent.prefix, parent.name);
+  await session.waitFor(item);
+  await session.click(item, { text: true });
+};
+
 /** setText replaces the value of the text field with the given label. */
 export const setText = async (
   session: capture.CaptureSession,
@@ -130,6 +144,8 @@ export interface TaskShot {
   rack?: string;
   /** The prefix of the id of the device's tree item. Defaults to `device:`. */
   treePrefix?: string;
+  /** The tree item between the rack and the device, if any. */
+  treeParent?: fixtures.TreeParent;
   /** The context menu item that creates the task. */
   item: string;
   /** Sets the task properties that are not numbers. */
@@ -156,6 +172,7 @@ export const recordTask = async (
     device,
     rack = DRIVER,
     treePrefix = "device:",
+    treeParent,
     item,
     properties,
     rates = {},
@@ -170,6 +187,7 @@ export const recordTask = async (
   const parent = rackItem(page, rack);
   await session.waitFor(parent);
   await session.click(parent, { text: true });
+  await expandTreeParent(session, treeParent);
   const node = capture.treeItem(page, treePrefix, device);
   await session.waitFor(node);
   await session.moveTo({ x: 800, y: 450 });
@@ -232,6 +250,7 @@ export const taskScript =
       await recordTask(session, {
         device: device.name,
         treePrefix: device.treePrefix,
+        treeParent: device.treeParent,
         ...shot,
       });
     } finally {
