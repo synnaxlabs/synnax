@@ -9,7 +9,6 @@
 
 use std::cmp::Ordering;
 use std::io;
-use std::path::PathBuf;
 use std::str::FromStr;
 
 use desktop::tls_proxy;
@@ -134,7 +133,7 @@ pub async fn updater_check<R: Runtime>(
     let core_version: Version = core_version.parse()?;
     let mut builder = webview.updater_builder();
     if cnsa2 {
-        let ca = std::env::var_os(tls_proxy::CA_CERT_VAR).map(PathBuf::from);
+        let ca = std::env::var_os(tls_proxy::CA_CERT_VAR);
         let tls = tls_proxy::config(ca.as_deref())?;
         builder =
             builder.configure_client(move |client| client.tls_backend_preconfigured(tls.clone()));
@@ -183,6 +182,8 @@ pub async fn updater_check<R: Runtime>(
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
+
     use super::*;
 
     fn v(version: &str) -> Version {
@@ -293,5 +294,29 @@ mod tests {
         for secure in [true, false] {
             assert!(!takes(&v("0.61.0"), &v("0.61.0"), &v("0.61.0"), secure));
         }
+    }
+
+    // updater_check passes the raw value of the CA variable, as the proxy does.
+    #[test]
+    fn treats_an_empty_ca_variable_as_unset_in_the_cnsa2_check() {
+        for value in ["", " \n\t"] {
+            assert!(
+                tls_proxy::config(Some(OsStr::new(value))).is_ok(),
+                "{value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn trims_a_padded_ca_variable_in_the_cnsa2_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("ca.pem");
+        let padded = format!(" {}\n", missing.display());
+        let err = tls_proxy::config(Some(OsStr::new(&padded))).unwrap_err();
+        assert!(
+            err.to_string()
+                .starts_with(&format!("cannot read {}:", missing.display())),
+            "{err}"
+        );
     }
 }
