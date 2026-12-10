@@ -686,10 +686,10 @@ describe("Multiplexed", () => {
       let rejectUpdate: ((err: Error) => void) | null = null;
       ms1.update = async () =>
         await new Promise<void>((_, reject) => (rejectUpdate = reject));
-      const closeStream = ms1.close;
+      const origClose = ms1.close.bind(ms1);
       ms1.close = () => {
         rejectUpdate?.(new EOF());
-        closeStream();
+        origClose();
       };
       const { instrumentation, errorSpy } = createErrorSpy();
       const streamer = new cacheStreamer.Multiplexed({
