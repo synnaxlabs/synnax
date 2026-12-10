@@ -15,6 +15,7 @@
 #include <fstream>
 #include <future>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 #include "gtest/gtest.h"
@@ -3585,6 +3586,75 @@ TEST_F(ForwarderSpoolTest, SpillsFramesBeforeAChangeWithTheFilterBeforeIt) {
     auto spooled = this->spooled();
     std::ranges::sort(spooled);
     ASSERT_EQ(spooled, (std::vector<float>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should replay the frames of a spill with the filter from before an
+/// authority change that comes while the replay waits for the spill to store them.
+TEST_F(ForwarderSpoolTest, ReplaysASpillWithTheFilterBeforeAChangeDuringItsEnd) {
+    const auto server = std::make_shared<GatedFactory>();
+    x::defer::defer release_server([&server] { server->allow(1000); });
+    // A frame before the open is backlog, which the budget does not count.
+    auto opened = std::make_shared<std::atomic<bool>>(false);
+    auto entered = std::make_shared<std::promise<void>>();
+    auto release = std::make_shared<std::promise<void>>();
+    auto released = release->get_future().share();
+    auto changed = std::make_shared<std::promise<void>>();
+    auto handed_off = changed->get_future().share();
+    auto first = std::make_shared<std::optional<std::thread::id>>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .on_open = [opened] { *opened = true; },
+         .spool = this->spool,
+         .segment_header = segment_header(),
+         .filter =
+             [=](const x::telem::Frame &fr) {
+                 if (!first->has_value()) {
+                     *first = std::this_thread::get_id();
+                     entered->set_value();
+                     released.wait();
+                     return fr.shallow_copy();
+                 }
+                 // The task gives up its channels at the change.
+                 if (*first == std::this_thread::get_id()) {
+                     handed_off.wait();
+                     return x::telem::Frame();
+                 }
+                 return fr.shallow_copy();
+             },
+         .spill_size = 2 * FRAME_SIZE}
+    );
+    ASSERT_EVENTUALLY_TRUE(opened->load());
+    ASSERT_NIL(forwarder.write(frame(0)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    constexpr int frames = 9;
+    std::thread writer([&] {
+        for (int i = 1; i < frames; i++)
+            ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    });
+    entered->get_future().wait();
+    // The replay ends the spill and waits for its thread. A write that waits for the
+    // full spill returns only once the spill ends.
+    server->allow(1000);
+    writer.join();
+    std::thread change([&] {
+        ASSERT_NIL(forwarder.set_authority(
+            {.keys = {1}, .authorities = {0}},
+            [](const x::telem::Frame &fr) { return fr.shallow_copy(); }
+        ));
+        changed->set_value();
+    });
+    release->set_value();
+    change.join();
+    ASSERT_NIL(forwarder.close());
+    auto written = server->written_values();
+    std::erase(written, GatedFactory::AUTHORITY_MARK);
+    std::vector<float> expected(frames);
+    for (int i = 0; i < frames; i++)
+        expected[i] = static_cast<float>(i);
+    ASSERT_EQ(written, expected);
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 }
