@@ -14,7 +14,10 @@ export interface Size {
   height: number;
 }
 
-const sizes: Record<string, Size | undefined> = SIZES;
+/** The recorded size of each image, by URL. */
+export const RECORDED: Readonly<Record<string, Size>> = SIZES;
+
+const sizes: Readonly<Record<string, Size | undefined>> = RECORDED;
 
 /**
  * Gives the size in pixels of an image on the CDN, from the sizes that

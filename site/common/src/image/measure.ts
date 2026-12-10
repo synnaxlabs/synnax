@@ -21,19 +21,28 @@ type Sizes = Record<string, { width: number; height: number }>;
 const recorded = JSON.parse(await readFile(FILE, "utf8")) as Sizes;
 const args = process.argv.slice(2);
 const urls = args.length > 0 ? args : Object.keys(recorded);
-const measured = await Promise.all(
-  urls.map(async (url) => {
-    const { width, height } = await inferRemoteSize(url);
-    return [url, { width, height }] as const;
-  }),
+const results = await Promise.allSettled(
+  urls.map(async (url) => await inferRemoteSize(url)),
 );
-for (const [url, size] of measured) {
+const failed: string[] = [];
+results.forEach((result, i) => {
+  const url = urls[i];
+  if (result.status === "rejected") {
+    failed.push(url);
+    return;
+  }
+  const { width, height } = result.value;
   const old = recorded[url];
-  if (old?.width !== size.width || old?.height !== size.height)
-    console.log(`${url}: ${size.width}x${size.height}`);
-  recorded[url] = size;
-}
+  if (old?.width !== width || old?.height !== height)
+    console.log(`${url}: ${width}x${height}`);
+  recorded[url] = { width, height };
+});
+// Code point order, as Studio's upload writes it.
 const sorted = Object.fromEntries(
-  Object.entries(recorded).sort(([a], [b]) => a.localeCompare(b)),
+  Object.entries(recorded).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
 );
 await writeFile(FILE, `${JSON.stringify(sorted, null, 2)}\n`);
+if (failed.length > 0) {
+  console.error(`could not measure, run again:\n  ${failed.join("\n  ")}`);
+  process.exitCode = 1;
+}

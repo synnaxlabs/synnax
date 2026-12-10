@@ -17,8 +17,10 @@
 //   pnpm check-site --route /reference/hardware    only routes under the prefix
 //   pnpm check-site --strict                       fail on a broken external link
 
+import { image } from "@synnaxlabs/site-common/image";
 import { map } from "@synnaxlabs/x";
 import { preview } from "astro";
+import { inferRemoteSize } from "astro/assets/utils";
 import fs from "fs";
 import { styleText } from "util";
 
@@ -30,6 +32,7 @@ import { links } from "@/util/checks/links";
 import { media } from "@/util/checks/media";
 import { nav } from "@/util/checks/nav";
 import { notes } from "@/util/checks/notes";
+import { sizes } from "@/util/checks/sizes";
 import { tabs } from "@/util/checks/tabs";
 import { normalizeRoute } from "@/util/route";
 
@@ -66,6 +69,7 @@ const ALL: Check[] = [
   media(fullCrawl),
   notes(fullCrawl),
   nav(fullCrawl),
+  sizes(image.RECORDED, inferRemoteSize),
 ];
 const unknown = names.filter((name) => ALL.every((check) => check.name !== name));
 if (unknown.length > 0) {
