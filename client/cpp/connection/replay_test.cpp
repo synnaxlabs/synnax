@@ -44,7 +44,7 @@ grpc::connectivity::CheckResponse
 answer(const std::string &hash, const bool listed = true) {
     grpc::connectivity::CheckResponse res;
     res.set_node_version("0.0.0");
-    res.set_node_time(x::telem::TimeStamp::now().nanoseconds());
+    res.set_node_time(x::telem::Timestamp::now().nanoseconds());
     res.set_replayable_hash(hash);
     if (listed) *res.mutable_replayable_routes() = routes();
     return res;
@@ -251,14 +251,14 @@ using MockCheckClient = freighter::testutil::
 TEST(CheckerReplayTest, OldCoreAllowsNone) {
     grpc::connectivity::CheckResponse res;
     res.set_node_version("0.0.0");
-    res.set_node_time(x::telem::TimeStamp::now().nanoseconds());
+    res.set_node_time(x::telem::Timestamp::now().nanoseconds());
     Checker checker(
         std::make_unique<MockCheckClient>(
             std::vector(2, res),
             std::vector(2, x::errors::NIL)
         ),
         x::telem::HOUR,
-        "0.0.0"
+        std::make_shared<Versions>("0.0.0")
     );
     EXPECT_FALSE(checker.routes()->allows("/label/retrieve", NO_PARAMS));
 }
@@ -272,7 +272,7 @@ TEST(CheckerReplayTest, TakesTheRoutes) {
             std::vector(2, x::errors::NIL)
         ),
         x::telem::HOUR,
-        "0.0.0"
+        std::make_shared<Versions>("0.0.0")
     );
     EXPECT_TRUE(checker.routes()->allows("/label/retrieve", NO_PARAMS));
     EXPECT_TRUE(checker.routes()->allows("/label/create", KEY));
@@ -286,7 +286,11 @@ TEST(CheckerReplayTest, KeepsTheRoutesOnAHit) {
         std::vector(2, x::errors::NIL)
     );
     const auto *sent = client.get();
-    Checker checker(std::move(client), x::telem::HOUR, "0.0.0");
+    Checker checker(
+        std::move(client),
+        x::telem::HOUR,
+        std::make_shared<Versions>("0.0.0")
+    );
     checker.check();
     const auto requests = sent->sent();
     ASSERT_EQ(requests.size(), 2);

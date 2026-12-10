@@ -17,7 +17,7 @@ import {
 } from "@synnaxlabs/freighter";
 import { TimeSpan, url, uuid } from "@synnaxlabs/x";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { auth } from "@/auth";
 import { connection } from "@/connection";

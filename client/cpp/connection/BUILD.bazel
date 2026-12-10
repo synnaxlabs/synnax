@@ -7,8 +7,24 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "versions",
+    srcs = ["versions.cpp"],
+    hdrs = [
+        "checked.h",
+        "versions.h",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//freighter/cpp:freighter",
+        "//x/cpp/errors",
+        "@protobuf",
+    ],
+)
 
 cc_library(
     name = "connection",
@@ -22,6 +38,7 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        ":versions",
         "//client/cpp/errors",
         "//core/pkg/transport/grpc:api_grpc",
         "//freighter/cpp:freighter",
@@ -36,15 +53,31 @@ cc_library(
 cc_test(
     name = "connection_test",
     srcs = [
+        "checked_test.cpp",
         "checker_test.cpp",
         "replay_test.cpp",
+        "versions_test.cpp",
     ],
     deps = [
         ":connection",
+        ":versions",
+        "//core/pkg/api/channel:channel_grpc",
         "//client/cpp/errors",
         "//freighter/cpp/testutil",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
+        "@protobuf",
+    ],
+)
+
+cc_binary(
+    name = "checked_bench",
+    srcs = ["checked_bench.cpp"],
+    deps = [
+        ":versions",
+        "//core/pkg/api/channel:channel_grpc",
+        "//x/cpp/bench:latency",
+        "@google_benchmark//:benchmark",
     ],
 )
 

@@ -189,6 +189,18 @@ func batchWrites(r graph.Changes, name string) bool {
 	return false
 }
 
+// batchRestores reports whether the change batch creates or updates a channel with the
+// name of prev under a different key.
+func batchRestores(r graph.Changes, prev channel.Channel) bool {
+	for c := range r {
+		if c.Kind != gorp.ChangeDelete && c.Value.Name == prev.Name &&
+			c.Key != prev.Key() {
+			return true
+		}
+	}
+	return false
+}
+
 // makeStale overwrites the stored DataType of an existing channel with a wrong value,
 // without analysis, so the graph has something to repair. It mirrors how a stored
 // DataType drifts from what a calculated channel's expression now infers.
@@ -1629,14 +1641,20 @@ var _ = Describe("Graph", func() {
 			"Should keep a report made from an Observe subscriber on the same batch",
 			func(ctx SpecContext) {
 				g := openGraph(ctx)
-				calc := createBrokenCalc(ctx, "rt_keep", "rt_keep_dep")
+				broken := createDep(ctx, "rt_keep_dep")
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name: "rt_keep", DataType: telem.Int64T,
+					Expression: "return rt_keep_dep + 1",
+				}))
+				deleteDep(ctx, "rt_keep_dep")
 				expectStatus(ctx, calc.Key())
 				reports := make(chan error, 16)
-				// The graph observable lags the writer, so the batches that built the
-				// broken channel can still arrive here. Only the batch that restores
-				// the dependency carries the clear this spec must outlive.
+				// The graph observable lags the writer, so the batch that created the
+				// first dependency can still arrive here, after the graph marked the
+				// channel invalid. Only the batch that restores the dependency carries
+				// the clear this spec must outlive.
 				g.Observe().OnChange(func(ctx context.Context, r graph.Changes) {
-					if !batchWrites(r, "rt_keep_dep") {
+					if !batchRestores(r, broken) {
 						return
 					}
 					reports <- g.SetRuntimeStatus(ctx, calc.Key(), &calculation.Status{
