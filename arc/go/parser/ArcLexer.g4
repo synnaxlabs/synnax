@@ -28,6 +28,7 @@ AS          : 'as';
 SEQUENCE    : 'sequence';
 STAGE       : 'stage';
 NEXT        : 'next';
+INLINE      : 'inline';
 
 // Channel keywords
 CHAN        : 'chan';

@@ -29,11 +29,12 @@ func parse(format ImportFormat, data []byte) ([]Message, error) {
 		return parseCSV(data)
 	case ImportFormatXLSX:
 		return parseXLSX(data)
+	default:
+		return nil, validate.PathedError(
+			errors.Wrapf(validate.ErrValidation, "unsupported format %q", format),
+			"format",
+		)
 	}
-	return nil, validate.PathedError(
-		errors.Wrapf(validate.ErrValidation, "unsupported format %q", format),
-		"format",
-	)
 }
 
 func dataErrorf(format string, args ...any) error {

@@ -56,9 +56,9 @@ std::string mbedtls_message(const int code) {
     return buf.data();
 }
 
-/// @returns the time, clamped as the Core clamps it to the range of a TimeStamp: from
-/// the Unix epoch to the largest TimeStamp. A certificate may expire in 9999.
-telem::TimeStamp to_timestamp(const mbedtls_x509_time &t) {
+/// @returns the time, clamped as the Core clamps it to the range of a Timestamp: from
+/// the Unix epoch to the largest Timestamp. A certificate may expire in 9999.
+telem::Timestamp to_timestamp(const mbedtls_x509_time &t) {
     const int64_t days = date::days_from_civil({
         static_cast<uint16_t>(t.year),
         static_cast<uint8_t>(t.mon),
@@ -68,9 +68,9 @@ telem::TimeStamp to_timestamp(const mbedtls_x509_time &t) {
                             int64_t{t.min} * 60 + t.sec;
     const int64_t max_seconds = std::numeric_limits<int64_t>::max() /
                                 telem::SECOND.nanoseconds();
-    if (seconds < 0) return telem::TimeStamp(0);
-    if (seconds > max_seconds) return telem::TimeStamp::max();
-    return telem::TimeStamp(seconds * telem::SECOND);
+    if (seconds < 0) return telem::Timestamp(0);
+    if (seconds > max_seconds) return telem::Timestamp::max();
+    return telem::Timestamp(seconds * telem::SECOND);
 }
 
 /// @brief a random number generator for mbedTLS key operations.
@@ -439,7 +439,7 @@ std::array<unsigned char, 20> Certificate::sha1_hash() const {
     return hash;
 }
 
-bool Certificate::valid_at(const telem::TimeStamp time) const {
+bool Certificate::valid_at(const telem::Timestamp time) const {
     return time >= this->valid_from && time <= this->valid_to;
 }
 

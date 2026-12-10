@@ -23,8 +23,8 @@ export interface ZoomProps extends Pick<
 > {}
 
 /**
- * The zoom level, as a button that opens the zoom commands. The menu stays open after
- * a pick, so a person can step the zoom more than once.
+ * The zoom level, as a button that opens the zoom commands. The menu stays open after a
+ * pick, so a person can step the zoom more than once.
  */
 export const Zoom = (props: ZoomProps): ReactElement => {
   const zoom = useViewportStore(selectZoom);

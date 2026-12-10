@@ -48,19 +48,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 			createIndexedData := func(ctx SpecContext) {
 				GinkgoHelper()
 				By("Creating channels")
-				Expect(db.CreateChannel(
-					ctx,
-					cesium.Channel{
-						Key:      index,
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-					},
-					cesium.Channel{
-						Key:      basic,
-						DataType: telem.Int64T,
-						Index:    index,
-					},
-				)).To(Succeed())
+				createWithIndex(ctx, db, index, basic, telem.Int64T)
 
 				By("Writing data to the channel")
 				for i := 1; i <= 9; i++ {
@@ -491,7 +479,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 		runCtx, stop := context.WithCancel(ctx)
 		ran := make(chan error, 1)
 		go func() { ran <- db.Run(runCtx) }()
-		Eventually(writing).WithTimeout(5 * time.Second).Should(BeClosed())
+		Eventually(writing).Should(BeClosed())
 		stop()
 		Consistently(ran).WithTimeout(100 * time.Millisecond).ShouldNot(Receive())
 		release()

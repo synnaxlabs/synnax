@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type destructor, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";

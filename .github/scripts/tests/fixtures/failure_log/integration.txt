@@ -1,0 +1,55 @@
+2026-12-09T15:07:08.9859744Z 
+2026-12-09T15:07:08.9859906Z 15:07:08.15 | ni_counter_read_forms > teardown took 19ms 543us 165ns
+2026-12-09T15:07:08.9860501Z 15:07:08.15 | ni_counter_read_forms > FAILED (❌)
+2026-12-09T15:07:08.9860815Z 15:07:08.15 | ni_counter_read_forms > Uptime: 3.5 s
+2026-12-09T15:07:08.9861605Z 15:07:08.89 | ni_counter_read_forms > Trace saved: /home/runner/work/synnax/synnax/integration/tests/results/run-20261209T150220Z-tc_unix/tests/console/task/ni_counter_read_forms/trace.zip
+2026-12-09T15:07:08.9862266Z 
+2026-12-09T15:07:08.9862382Z 15:07:08.98 | tc_unix > Completed sequence 'pages'
+2026-12-09T15:07:08.9862594Z 
+2026-12-09T15:07:09.1258284Z 
+2026-12-09T15:07:09.1258863Z ============================================================
+2026-12-09T15:07:09.1261612Z ✅ enumeration/enumeration_lifecycle (14.5s)
+2026-12-09T15:07:09.1263993Z ✅ device/devices_toolbar (33.3s)
+2026-12-09T15:07:09.1266674Z ✅ schematic/custom_symbols (31.3s)
+2026-12-09T15:07:09.1269113Z ✅ schematic/change_symbol (18.8s)
+2026-12-09T15:07:09.1271264Z ✅ schematic/groups_locks_order (25.8s)
+2026-12-09T15:07:09.1273408Z ✅ schematic/edit_props (39.4s)
+2026-12-09T15:07:09.1275692Z ✅ schematic/select_state_indicator_enumeration (20.1s)
+2026-12-09T15:07:09.1278217Z ✅ channel/channel_context_menu (26.0s)
+2026-12-09T15:07:09.1280312Z ✅ channel/calc_channel_stress (calc_channel_stress_10) (9.4s)
+2026-12-09T15:07:09.1282184Z ✅ channel/calc_channel_stress (calc_channel_stress_100) (9.8s)
+2026-12-09T15:07:09.1284364Z ✅ channel/calc_channel_stress (calc_channel_stress_1000) (10.8s)
+2026-12-09T15:07:09.1286218Z ✅ user/logout_badge (7.2s)
+2026-12-09T15:07:09.1288460Z ✅ cluster/login_forms (2.8s)
+2026-12-09T15:07:09.1290571Z ✅ panel/panel_tabs (15.3s)
+2026-12-09T15:07:09.1292468Z ❌ task/ni_counter_read_forms (7.7s)
+2026-12-09T15:07:09.1295103Z 15:07:09.12 | tc_unix > ERROR: Locator.wait_for: InvalidSelectorError: Error while parsing selector `option[name=/^Radians/s$/i]` - unexpected symbol "$" at position 23 during parsing attribute value
+2026-12-09T15:07:09.1296782Z     at syntaxError (<anonymous>:2050:11)
+2026-12-09T15:07:09.1297282Z     at readAttribute (<anonymous>:2182:7)
+2026-12-09T15:07:09.1297850Z     at parseAttributeSelector (<anonymous>:2195:28)
+2026-12-09T15:07:09.1298417Z     at Object.queryAll (<anonymous>:5578:22)
+2026-12-09T15:07:09.1299013Z     at InjectedScript._queryEngineAll (<anonymous>:7292:49)
+2026-12-09T15:07:09.1299698Z     at InjectedScript.querySelectorAll (<anonymous>:7279:30)
+2026-12-09T15:07:09.1300381Z     at InjectedScript.querySelectorAll (<anonymous>:7272:35)
+2026-12-09T15:07:09.1301030Z     at eval (eval at evaluate (:370:30), <anonymous>:2:42)
+2026-12-09T15:07:09.1302075Z     at UtilityScript.evaluate (<anonymous>:372:16)
+2026-12-09T15:07:09.1302666Z     at UtilityScript.<anonymous> (<anonymous>:1:44)
+2026-12-09T15:07:09.1303160Z Call log:
+2026-12-09T15:07:09.1304487Z   - waiting for dialog[open], [role='dialog'].lyra--visible >> input[placeholder*='Search'] >> internal:or="dialog[open], [role='dialog'].lyra--visible >> internal:role=option[name=/^Radians/s$/i]" >> nth=0 to be visible
+2026-12-09T15:07:09.1306004Z 
+2026-12-09T15:07:09.1306181Z ============================================================
+2026-12-09T15:07:09.1306836Z TEST EXECUTION SUMMARY
+2026-12-09T15:07:09.1307232Z ============================================================
+2026-12-09T15:07:09.1307698Z Total tests: 15
+2026-12-09T15:07:09.1308033Z Total time: 4m 48s
+2026-12-09T15:07:09.1308423Z Passed: 14
+2026-12-09T15:07:09.1309164Z Failed: 1 (includes 1 failed, 0 killed, 0 timeout)
+2026-12-09T15:07:09.1311451Z ============================================================
+2026-12-09T15:07:09.1313030Z 
+2026-12-09T15:07:09.1313074Z 
+2026-12-09T15:07:09.3660292Z 15:07:09.36 | tc_unix > → failure report: /home/runner/work/synnax/synnax/integration/tests/results/run-20261209T150220Z-tc_unix/all-failures.md
+2026-12-09T15:07:09.3661587Z 15:07:09.36 | tc_unix > Fin.
+2026-12-09T15:07:09.3663636Z 15:07:09.36 | tc_unix > 
+2026-12-09T15:07:09.3664235Z Exiting with failure code due to 1/15 failed tests
+2026-12-09T15:07:09.3668154Z 15:07:09.36 | tc_unix > → bundle: /home/runner/work/synnax/synnax/integration/tests/results/run-20261209T150220Z-tc_unix
+2026-12-09T15:07:09.3827383Z ##[error]Process completed with exit code 1.
