@@ -668,19 +668,21 @@ var _ = Describe("Control moved from Cesium", func() {
 				DescribeTable(
 					"Should store nothing at close on a channel that the writer never "+
 						"controlled, when its holder closes in control with no commit",
-					func(ctx SpecContext, onClock bool) {
+					func(ctx SpecContext, holderStamps, onClock bool) {
 						holderKeys := []cesium.ChannelKey{d1}
 						written := telem.UnaryFrame(d1, telem.NewSeriesV[int64](1, 2))
-						never := d1
-						if onClock {
+						if holderStamps {
 							holderKeys = []cesium.ChannelKey{idx, d1}
 							written = telem.MultiFrame(holderKeys, []telem.Series{
 								telem.NewSeriesSecondsTSV(10, 11),
 								telem.NewSeriesV[int64](1, 2),
 							})
-							never = idx
 						} else {
 							stamp(ctx, 10, 11)
+						}
+						never := d1
+						if onClock {
+							never = idx
 						}
 						holder := open(ctx, "holder", 2, holderKeys...)
 						MustSucceed(holder.Write(ctx, written))
@@ -690,8 +692,13 @@ var _ = Describe("Control moved from Cesium", func() {
 						Expect(read(ctx, telem.TimeRangeMax, never)).To(BeEmpty())
 						Expect(read(ctx, telem.TimeRangeMax, d1)).To(BeEmpty())
 					},
-					Entry("on a data channel", false),
-					Entry("on the clock", true),
+					Entry("on a data channel", false, false),
+					Entry(
+						"on a data channel whose stamps the holder did not commit",
+						true,
+						false,
+					),
+					Entry("on the clock", true, true),
 				)
 			})
 
