@@ -55,7 +55,12 @@ const redeemInviteReqZ = z.object({
 });
 const renewResZ = z.object({ session: sessionZ, user: user.userZ.optional() });
 const rotateAPIKeyReqZ = z.object({ token: z.string() });
-const rotateAPIKeyResZ = z.object({ token: z.string(), key: apiKey.apiKeyZ });
+const rotateAPIKeyResZ = z.object({
+  token: z.string(),
+  key: apiKey.apiKeyZ,
+  sessionToken: z.string(),
+  session: sessionZ,
+});
 
 const oidcLoginZ = z.object({
   /** provider is the name of the provider. */
@@ -429,11 +434,10 @@ export class Client {
   }
 
   /**
-   * Gives the API key that the client logged in with a new secret, then logs in with
-   * the new token, so the old token stops working, and ends the old session. The key
-   * lasts as long as it did before, at most the Core's lifetime limit. When that login
-   * fails, the client keeps the old token and session, which still work, and
-   * rotateAPIKey throws.
+   * Gives the API key that the client logged in with a new secret. The Core ends the
+   * client's session and opens a new one on the new secret, which the client then holds.
+   * Later logins use the new token. The key lasts as long as it did before, at most the
+   * Core's lifetime limit.
    * @throws {ValidationError} when the client did not log in with an API key, or when
    * it loads its key, since the loader keeps giving the old token.
    * @throws {AuthError} when the key has expired.
@@ -443,40 +447,15 @@ export class Client {
       throw new ValidationError(
         "cannot rotate an API key that the client loads; rotate it where it is stored",
       );
-    const rotated = await this.client.send(
+    const res = await this.client.send(
       API_KEY_ROTATE_ENDPOINT,
       { token: this.apiKey ?? "" },
       rotateAPIKeyReqZ,
       rotateAPIKeyResZ,
     );
-    const old = this.apiKey;
-    const replaced = this.authState;
-    this.apiKey = rotated.token;
-    // the old token logs in until the new token does, so log in with it now
-    this.authState = { authenticated: false };
-    this.authenticating = this.login();
-    const err = await this.authenticating;
-    if (err != null) {
-      // the old token and session still work, so a later rotation can try again
-      this.apiKey = old;
-      this.authState = replaced;
-      this.authenticating = undefined;
-      throw err;
-    }
-    if (!replaced.authenticated) return rotated;
-    try {
-      await this.sendAs(
-        replaced.token,
-        session.DELETE_ENDPOINT,
-        { keys: [replaced.session.key] },
-        session.deleteReqZ,
-        session.deleteResZ,
-      );
-    } catch {
-      // the caller must get the new token, its only copy; an old session left open
-      // idles out
-    }
-    return rotated;
+    this.apiKey = res.token;
+    this.replaceSession(res.sessionToken, res.session);
+    return { token: res.token, key: res.key };
   }
 
   /**
