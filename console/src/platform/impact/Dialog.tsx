@@ -265,10 +265,7 @@ const TYPE_ICONS: Partial<Record<resource.Type, Icon.FC>> = {
 const nameOf = (r: Pick<ResolvedEntry, "entry" | "resource">): string =>
   r.resource?.name ?? r.entry.path ?? r.entry.record.key;
 
-/**
- * Orders entries by name, with numbers by value (pt_2 before pt_10), then by record, so
- * equal names keep one order.
- */
+/** Orders entries by name, then by record, so equal names keep one order. */
 const ENTRY_ORDER = compare.chain<ResolvedEntry>(
   compare.by(nameOf, compare.natural),
   compare.by((r) => r.key),
