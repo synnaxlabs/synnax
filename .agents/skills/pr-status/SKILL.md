@@ -131,7 +131,7 @@ git merge-tree --write-tree --name-only "origin/$base" "origin/$head"
 An exit code of 1 confirms the conflict.
 
 **Waits on.** What the PR waits on now, in a few words: CI, Sedosaur, open threads, a
-parent PR, a backmerge, the queue, a conflict, or the user. For a merged PR, nothing.
+parent PR, a restack, the queue, a conflict, or the user. For a merged PR, nothing.
 
 <!-- R-0f5f81 inherited -->
 
@@ -156,10 +156,11 @@ the bottom up:
 gh api "repos/synnaxlabs/synnax/compare/$lower...$upper" --jq .behind_by
 ```
 
-Zero means the upper branch contains the lower one. Any other number means that it needs
-a backmerge. For the lowest open PR, if the PR below it merged, set `$lower` to that
-PR's `mergeCommit`, because the branch can be gone. A base chain PR whose base PR merged
-also needs a retarget to `main`.
+Zero means the upper branch contains the lower one. Any other number means that it is
+behind: report the count as information. The pair is broken, and needs a restack by the
+stack's owner, only if it conflicts. For the lowest open PR, if the PR below it merged,
+set `$lower` to that PR's `mergeCommit`, because the branch can be gone. A base chain PR
+whose base PR merged also needs a retarget to `main`.
 
 Also get how far the lowest open PR is behind `main`. Report that count as information.
 It is only a problem if the PR conflicts.
@@ -184,15 +185,15 @@ that starts with a verb, in 12 words or less. Do not copy the title.
 
 **NI ports stack**, bottom to top
 
-❌ #4124 is 1 commit behind #4122. #4122 is 54 commits behind `main`.
+❌ #4124 conflicts with #4122. #4122 is 54 commits behind `main`.
 
 | PR  | State | What | CI  | Review | Conflicts | Waits on |
 | --- | ----- | ---- | --- | ------ | --------- | -------- |
 ```
 
-The line above a stack's table starts with ✅ `Backmerged.` or lists each broken pair
-with ❌. Put merged or closed PRs in one line at the end, with their state icon:
-`🟣 Merged: #4105, #4106. 🔴 Closed: #4110.`
+The line above a stack's table starts with ✅ `No conflicts.` or lists each broken pair
+with ❌. Counts of commits behind are information. Put merged or closed PRs in one line
+at the end, with their state icon: `🟣 Merged: #4105, #4106. 🔴 Closed: #4110.`
 
 Stop after the board, unless the board is part of a progress update. No summary and no
 next steps.

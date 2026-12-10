@@ -56,6 +56,7 @@ const contextMenuItems = (props: Task.ContextMenuItemProps<AOChannel>) => {
 
 const Properties = () => (
   <Flex.Box x>
+    <Task.Fields.ExecutionRate />
     <Task.Fields.StateUpdateRate />
   </Flex.Box>
 );

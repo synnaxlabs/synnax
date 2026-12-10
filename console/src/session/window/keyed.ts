@@ -15,7 +15,7 @@ import type {
 import { UnexpectedError } from "@synnaxlabs/client";
 import { Drift } from "@synnaxlabs/drift";
 import { array, type require } from "@synnaxlabs/x";
-import type z from "zod";
+import type { z } from "zod";
 
 /**
  * Base payload for window-scoped actions. When windowKey is omitted, the inject-key
