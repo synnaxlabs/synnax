@@ -7,14 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Device } from "@/feature/udp/device";
+import { Socket } from "@/feature/udp/socket";
 import { PREFIX, READ_SCHEMAS, WRITE_SCHEMAS } from "@/feature/udp/task/types";
 import { Bus } from "@/platform/bus";
+import type { Task } from "@/platform/task";
 
-export const { INTEGRATION, COMMANDS, ContextMenuItems } = Bus.createIntegration({
-  prefix: PREFIX,
-  name: "UDP",
-  network: Device.NETWORK,
-  read: READ_SCHEMAS,
-  write: WRITE_SCHEMAS,
-});
+const retrieveDevices: Task.CreateUseCreateParams["retrieveDevices"] = async (
+  client,
+  { rack, limit },
+) =>
+  (
+    await client.udp.sockets.retrieve(
+      rack == null ? { limit } : { where: { rack: { eq: rack } }, limit },
+    )
+  ).map(({ key }) => ({ key, configured: true }));
+
+export const { INTEGRATION, COMMANDS, ContextMenuItems, TASK_ITEMS } =
+  Bus.createIntegration({
+    prefix: PREFIX,
+    name: "UDP",
+    network: Socket.NETWORK,
+    retrieveDevices,
+    read: READ_SCHEMAS,
+    write: WRITE_SCHEMAS,
+  });

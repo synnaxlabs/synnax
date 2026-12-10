@@ -8,8 +8,9 @@
 # included in the file licenses/APL.txt.
 
 # Runs the Go benchmarks that .github/bench-go.json lists on the base and the head in
-# one job, interleaved, and compares them with benchstat. A benchmark that regresses
-# runs again in a new job, and fails the workflow only when it regresses again.
+# one job, interleaved, and compares them with benchstat. Each round links new binaries
+# with a random function layout. A benchmark that regresses runs again in a new job,
+# with new layouts, and fails the workflow only when it regresses again.
 
 name: Bench - Go
 
