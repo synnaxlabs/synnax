@@ -25,7 +25,7 @@ const path = deep.path<{ config: { device: device.Key } }>();
 
 /** What a task form offers while it has no device. */
 export interface NoneSelectedParams {
-  /** The message when no device of the make exists. */
+  /** The message when the source has no device. */
   emptyContent: string;
   connect: SelectConnect;
   /** Reads the devices that the task can use. */
