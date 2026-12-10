@@ -63,7 +63,12 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 				Channel: svc,
 				Calculation: MustOpen(calculation.OpenService(
 					ctx,
-					calculation.ServiceConfig{DB: db, Channel: svc},
+					calculation.ServiceConfig{
+						DB:      db,
+						Channel: svc,
+						Framer:  node.Framer,
+						Status:  statusSvc,
+					},
 				)),
 			}
 			MustOpen(graph.Open(ctx, graph.Config{
