@@ -294,6 +294,22 @@ describe("render.Element", () => {
         });
       });
 
+      it("should end a pass when its canvas throws outside the entry", () => {
+        const ctx = timed(() => 0);
+        ctx.stats.enabled = true;
+        const err = new Error("save failed");
+        vi.spyOn(ctx.upper2d, "save").mockImplementation(() => {
+          throw err;
+        });
+        expect(() =>
+          render.drawPasses(PASSES, [texts(ctx.stats, 1)], CTX.canvases, ctx),
+        ).toThrow(err);
+        ctx.stats.addText();
+        const { outside } = ctx.stats.read();
+        expect(outside.text).toBe(1);
+        expect(outside.passes).toEqual({ above: { renders: 1, cpu: 0, text: 0 } });
+      });
+
       it("should record nothing and read no clock while stats are off", () => {
         const clock = vi.fn(() => 0);
         const ctx = timed(clock);
