@@ -190,10 +190,20 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Entry("writing the data", writer.ModePersistStream, writer.ModePersistOnly),
 	)
 
-	It("Should sync the clock for a writer of data while the session that holds the "+
-		"clock writes, with no deadlock", func(ctx SpecContext) {
+	DescribeTable("Should sync the clock for a writer of data while the session that "+
+		"holds the clock writes, with no deadlock", func(
+		ctx SpecContext,
+		clockMode writer.Mode,
+	) {
 		const n = 50
-		clock := open(ctx, "clock", []cesium.ChannelKey{idx}, 10*telem.SecondTS, true)
+		clock := openMode(
+			ctx,
+			"clock",
+			clockMode,
+			[]cesium.ChannelKey{idx},
+			10*telem.SecondTS,
+			true,
+		)
 		stamps := make([]telem.TimeStamp, n)
 		for i := range stamps {
 			stamps[i] = telem.TimeStamp(10 + i)
@@ -241,5 +251,8 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(clock.Close()).To(Succeed())
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Len()).
 			To(Equal(int64(n)))
-	})
+	},
+		Entry("through the shared writer", writer.ModePersistStream),
+		Entry("through its own writer", writer.ModePersistOnly),
+	)
 })
