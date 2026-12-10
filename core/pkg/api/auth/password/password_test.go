@@ -418,6 +418,21 @@ var _ = Describe("Create", func() {
 			Username: nopass.Name, Password: "p",
 		})).Error().ToNot(HaveOccurred())
 	})
+	It("Should deny a caller without access that names the root username", func(
+		ctx SpecContext,
+	) {
+		Expect(create(ctx, bobToken, apipassword.CreateRequest{
+			Subject:  nopass.ResourceID(),
+			Username: configuredRoot, Password: "p",
+		})).Error().To(MatchError(access.ErrDenied))
+	})
+	It("Should report an existing password before the root username", func(
+		ctx SpecContext,
+	) {
+		Expect(create(ctx, bobToken, apipassword.CreateRequest{
+			Username: configuredRoot, Password: "p",
+		})).Error().To(MatchError(auth.ErrPasswordExists))
+	})
 	It("Should reject a subject that is not a user", func(ctx SpecContext) {
 		Expect(create(ctx, rootToken, apipassword.CreateRequest{
 			Subject:  resource.ID{Type: resource.TypeRack, Key: "1"},
