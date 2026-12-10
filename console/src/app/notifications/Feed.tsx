@@ -27,7 +27,6 @@ import { Version } from "@/platform/version";
 const NOTIFICATIONS: Notifications.Notification[] = [
   ...EtherCAT.Device.NOTIFICATIONS,
   ...EtherCAT.Slave.NOTIFICATIONS,
-  ...Device.NOTIFICATIONS,
   ...NI.Device.NOTIFICATIONS,
   ...LabJack.Device.NOTIFICATIONS,
   ...Version.NOTIFICATIONS,
@@ -55,7 +54,6 @@ const RULES: Notifications.Rules = {
   udp_socket: HARDWARE_RULE,
   arc: Arc.NOTIFICATION_RULE,
   channel: Channel.NOTIFICATION_RULE,
-  device: Device.NOTIFICATION_RULE,
   ni_device: NI.Device.NOTIFICATION_RULE,
   rack: Rack.NOTIFICATION_RULE,
   task: Task.createNotificationRule(
