@@ -365,10 +365,7 @@ Where filter Channel {
         @doc value "matches the built-in channels, or every other channel when false."
     }
     virtual     bool               {
-        @doc value """
-            matches virtual channels, or every other channel when false. The channel API
-            counts the output of a calculation as not virtual.
-        """
+        @doc value "matches virtual channels, or every other channel when false."
     }
     path        filter.Set<string> {
         @doc value """

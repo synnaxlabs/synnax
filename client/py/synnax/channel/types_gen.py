@@ -85,8 +85,7 @@ class Where(BaseModel):
         data_type: Selects by data_type.
         is_index: Selects by is_index.
         builtin: Matches the built-in channels, or every other channel when false.
-        virtual: Matches virtual channels, or every other channel when false. The
-            channel API counts the output of a calculation as not virtual.
+        virtual: Matches virtual channels, or every other channel when false.
         path: Matches the channels at full paths: the names of the folders from the top,
             then the channel's name, joined by '.'.
         groups: Matches the channels in any of the given groups.

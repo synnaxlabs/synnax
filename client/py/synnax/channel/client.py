@@ -532,7 +532,7 @@ class Client:
         :param data_type: Keeps channels with this data type.
         :param is_index: Keeps only index or only non-index channels.
         :param builtin: Keeps only built-in or only other channels.
-        :param virtual: Keeps only virtual channels that are not calculated, or only
+        :param virtual: Keeps only virtual channels, calculated ones included, or only
             the other channels.
         :param calculated: Keeps only the channels that calculations write, or only
             the other channels.

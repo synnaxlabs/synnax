@@ -46,7 +46,7 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	DB *gorp.DB
 	// RBAC checks whether the subject can retrieve the calculation of each channel that
-	// a create returns.
+	// a create returns, and which channels a delete by path finds.
 	//
 	// [REQUIRED]
 	RBAC *rbac.Service

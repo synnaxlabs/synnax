@@ -131,8 +131,7 @@ message Where {
   optional .x.filter.pb.Bool is_index = 8;
   // builtin matches the built-in channels, or every other channel when false.
   optional .x.filter.pb.Bool builtin = 9;
-  // virtual matches virtual channels, or every other channel when false. The channel
-  // API counts the output of a calculation as not virtual.
+  // virtual matches virtual channels, or every other channel when false.
   optional bool virtual = 10;
   // path matches the channels at full paths: the names of the folders from the top,
   // then the channel's name, joined by '.'.

@@ -86,8 +86,7 @@ struct Where {
     ::x::filter::Field<::x::filter::Bool> is_index;
     /// @brief builtin matches the built-in channels, or every other channel when false.
     ::x::filter::Field<::x::filter::Bool> builtin;
-    /// @brief virtual_ matches virtual channels, or every other channel when false. The
-    /// channel API counts the output of a calculation as not virtual.
+    /// @brief virtual_ matches virtual channels, or every other channel when false.
     std::optional<bool> virtual_;
     /// @brief path matches the channels at full paths: the names of the folders from
     /// the top, then the channel's name, joined by '.'.

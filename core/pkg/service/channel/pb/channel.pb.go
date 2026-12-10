@@ -732,8 +732,7 @@ type Where struct {
 	IsIndex *pb1.Bool `protobuf:"bytes,8,opt,name=is_index,json=isIndex,proto3,oneof" json:"is_index,omitempty"`
 	// builtin matches the built-in channels, or every other channel when false.
 	Builtin *pb1.Bool `protobuf:"bytes,9,opt,name=builtin,proto3,oneof" json:"builtin,omitempty"`
-	// virtual matches virtual channels, or every other channel when false. The channel
-	// API counts the output of a calculation as not virtual.
+	// virtual matches virtual channels, or every other channel when false.
 	Virtual *bool `protobuf:"varint,10,opt,name=virtual,proto3,oneof" json:"virtual,omitempty"`
 	// path matches the channels at full paths: the names of the folders from the top,
 	// then the channel's name, joined by '.'.

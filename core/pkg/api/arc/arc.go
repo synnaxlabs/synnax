@@ -569,11 +569,10 @@ func (s *Service) CheckCalculations(
 
 // Calculations returns a handler that compiles the calculated channels that a program
 // reading req.Channels needs. A requested channel that does not exist is left out.
-// check runs on the requested channels before the
-// compile, and on every channel in the response after it, so the subject needs
-// retrieve on each. A denial after the compile names no channel, so that it does not
-// show a channel the request did not name. The compile runs outside the snapshot of
-// check.
+// check runs on the requested channels before the compile, and on every channel in the
+// response after it, so the subject needs retrieve on each. A denial after the compile
+// names no channel, so that it does not show a channel the request did not name. The
+// compile runs outside the snapshot of check.
 func (s *Service) Calculations(
 	check freighter.UnaryHandler[CalculationsRequest, struct{}],
 ) freighter.UnaryHandler[CalculationsRequest, CalculationsResponse] {
