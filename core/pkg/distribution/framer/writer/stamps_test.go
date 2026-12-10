@@ -191,6 +191,29 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Entry("writing the data", writer.ModePersistStream, writer.ModePersistOnly),
 	)
 
+	It("Should keep the data of a session that closes while a persist-only session "+
+		"that holds the clock closes", func(ctx SpecContext) {
+		for range 50 {
+			idx, data = GenerateChannelKey(), GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			clock := idleClockIn(ctx, writer.ModePersistOnly)
+			d := open(ctx, "data", []cesium.ChannelKey{data}, 11*telem.SecondTS, true)
+			Expect(d.Write(frame.NewUnary(
+				channel.Key(data),
+				telem.NewSeriesV[int64](1, 2),
+			))).To(BeTrue())
+			closed := make(chan error, 1)
+			go func() { closed <- clock.Close() }()
+			Expect(d.Close()).To(Succeed())
+			Eventually(closed).Should(Receive(BeNil()))
+			Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
+		}
+	})
+
 	It("Should keep the data of an auto commit session that closes before the "+
 		"session that holds the clock syncs its stamps", func(ctx SpecContext) {
 		clock := idleClock(ctx)
