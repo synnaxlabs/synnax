@@ -25,6 +25,7 @@ func DescribeNameOrder[O any](
 	pastBreaker func(gorp.Direction) O,
 	names func(ginkgo.SpecContext, O) []string,
 ) {
+	ginkgo.GinkgoHelper()
 	ginkgo.DescribeTable(
 		"Should walk the "+plural+" by name, ignoring case",
 		func(ctx ginkgo.SpecContext, dir gorp.Direction, expected []string) {
