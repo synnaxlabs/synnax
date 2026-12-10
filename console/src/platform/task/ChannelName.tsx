@@ -9,7 +9,7 @@
 
 import "@/platform/task/ChannelName.css";
 
-import { type channel, channel as clientChannel } from "@synnaxlabs/client";
+import { type channel, channel as clientChannel, impact } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -18,6 +18,7 @@ import { type deep, type optional, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
+import { Impact } from "@/platform/impact";
 import {
   type Anchor,
   type Deploy,
@@ -73,7 +74,8 @@ interface NameProps extends Omit<
 > {
   name: string;
   /** Takes a rename. Without it, the name is read only. */
-  onRename?: (name: string) => void;
+  /** Receives the new name. A promise that resolves false shows the old name again. */
+  onRename?: (name: string) => void | Promise<boolean>;
 }
 
 const Name = ({ name, onRename, className, ...rest }: NameProps) => {
@@ -160,11 +162,13 @@ const Resolved = ({
   ...rest
 }: ResolvedProps) => {
   const canRename = Access.useUpdateGranted(clientChannel.TYPE_RESOURCE_ID);
-  const { update } = Channel.useRename();
+  const plan = Impact.useDialog();
   const result = Channel.useResultName({ key: channel });
   if (result.variant === "success") {
+    const names = [result.data];
     const handleRename = canRename
-      ? (name: string) => update({ key: channel, name })
+      ? async (name: string) =>
+          (await plan({ change: impact.renameChannel(channel, name), names })) != null
       : undefined;
     return lead(icon, <Name {...rest} name={result.data} onRename={handleRename} />);
   }

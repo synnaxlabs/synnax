@@ -27,6 +27,33 @@ const Field = (): ReactElement => {
   );
 };
 
+interface Decision {
+  promise: Promise<boolean>;
+  resolve: (ok: boolean) => void;
+  reject: (err: Error) => void;
+}
+
+const createDecision = (): Decision => {
+  let resolve!: (ok: boolean) => void;
+  let reject!: (err: Error) => void;
+  const promise = new Promise<boolean>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+};
+
+/** Renders a field whose handler decides on each commit later, and starts an edit. */
+const renderDeciding = async (decision: Decision): Promise<HTMLElement> => {
+  const { container } = await renderThemed(
+    <Text.Editable id={ID} value="Name" onChange={() => decision.promise} />,
+  );
+  const el = container.querySelector(`#${ID}`) as HTMLElement;
+  await userEvent.dblClick(el);
+  await expect.poll(() => document.activeElement).toBe(el);
+  return el;
+};
+
 const typeLongName = async (el: Element): Promise<void> => {
   // Text.edit sets contenteditable before the field takes focus and selects its text.
   await expect.poll(() => document.activeElement).toBe(el);
@@ -149,6 +176,84 @@ describe("Editable", () => {
       await expect.poll(() => document.activeElement).toBe(el);
       await userEvent.keyboard("Name{Enter}");
       await expect.poll(() => onChange.mock.calls).toEqual([["Name"]]);
+    });
+  });
+
+  describe("a commit that its handler decides later", () => {
+    it("should show the new name while the handler decides", async () => {
+      const el = await renderDeciding(createDecision());
+      await userEvent.keyboard("Renamed{Enter}");
+      await expect.poll(() => el.getAttribute("contenteditable")).toBe("false");
+      expect(el.textContent).toBe("Renamed");
+    });
+
+    it("should show the old name when the handler resolves false", async () => {
+      const decision = createDecision();
+      const el = await renderDeciding(decision);
+      await userEvent.keyboard("Renamed{Enter}");
+      await expect.poll(() => el.textContent).toBe("Renamed");
+      decision.resolve(false);
+      await expect.poll(() => el.textContent).toBe("Name");
+    });
+
+    it("should keep the new name when the handler resolves true", async () => {
+      const decision = createDecision();
+      const el = await renderDeciding(decision);
+      await userEvent.keyboard("Renamed{Enter}");
+      decision.resolve(true);
+      await decision.promise;
+      await expect.poll(() => el.textContent).toBe("Renamed");
+    });
+
+    it("should show the old name and log the error when the handler fails", async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      const decision = createDecision();
+      const el = await renderDeciding(decision);
+      await userEvent.keyboard("Renamed{Enter}");
+      const err = new Error("plan failed");
+      decision.reject(err);
+      await expect.poll(() => el.textContent).toBe("Name");
+      expect(logged).toHaveBeenCalledWith(err);
+      logged.mockRestore();
+    });
+  });
+
+  describe("revert", () => {
+    it("should show the old name again after an asyncEdit commit", async () => {
+      const onChange = vi.fn();
+      const { container } = await renderThemed(
+        <Text.Editable id={ID} value="Name" onChange={onChange} />,
+      );
+      const el = container.querySelector(`#${ID}`) as HTMLElement;
+      const result = Text.asyncEdit(ID);
+      await expect.poll(() => document.activeElement).toBe(el);
+      await userEvent.keyboard("Renamed{Enter}");
+      expect(await result).toEqual(["Renamed", true]);
+      expect(el.textContent).toBe("Renamed");
+      Text.revert(ID, "Renamed");
+      await expect.poll(() => el.textContent).toBe("Name");
+    });
+
+    it("should keep a commit of other text", async () => {
+      const { container } = await renderThemed(
+        <Text.Editable id={ID} value="Name" onChange={() => {}} />,
+      );
+      const el = container.querySelector(`#${ID}`) as HTMLElement;
+      const result = Text.asyncEdit(ID);
+      await expect.poll(() => document.activeElement).toBe(el);
+      await userEvent.keyboard("Renamed{Enter}");
+      await result;
+      Text.revert(ID, "Other");
+      await expect.poll(() => el.textContent).toBe("Renamed");
+    });
+
+    it("should leave a field with no pending commit alone", async () => {
+      const { container } = await renderThemed(
+        <Text.Editable id={ID} value="Name" onChange={() => {}} />,
+      );
+      const el = container.querySelector(`#${ID}`) as HTMLElement;
+      Text.revert(ID, "Name");
+      await expect.poll(() => el.textContent).toBe("Name");
     });
   });
 });

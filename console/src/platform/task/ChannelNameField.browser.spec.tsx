@@ -14,6 +14,8 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { Modals } from "@/platform/modals";
+import { findLastButton } from "@/platform/modals/testutil";
 import { Task } from "@/platform/task";
 import { renderInTaskForm, renderInTaskFormWithClient } from "@/platform/task/testutil";
 
@@ -78,6 +80,62 @@ describe("ChannelNameField", () => {
 
   describe("with a live client", () => {
     const client = createTestClient();
+
+    const createChannel = async () =>
+      await client.channels.create({
+        name: uniqueName("live"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+
+    /** Creates a program that names the channel, so its rename opens the dialog. */
+    const createProgram = async (name: string) =>
+      await client.arcs.create({
+        name: uniqueName("program"),
+        type: "automation",
+        source: {
+          mode: "text",
+          text: { raw: `func a() f64 {\n    return ${name}\n}` },
+        },
+      });
+
+    /** Renders the field of ch, types name into it, and blurs it to commit. */
+    const renameIn = async (ch: { key: number; name: string }, name: string) => {
+      await renderInTaskFormWithClient(
+        <>
+          <Task.ChannelNameField channel={ch.key} namePath={path.config.name} />
+          <Modals.Stack />
+        </>,
+        { client, values: { config: { name: "" } } },
+      );
+      const input = await screen.findByDisplayValue(ch.name);
+      fireEvent.focus(input);
+      fireEvent.change(input, { target: { value: name } });
+      fireEvent.blur(input);
+      return input;
+    };
+
+    it("should rename a channel that exists on the Core", async () => {
+      const ch = await createChannel();
+      const name = uniqueName("renamed");
+      await renameIn(ch, name);
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(ch.key)).name).toBe(name),
+      );
+      await screen.findByDisplayValue(name);
+    });
+
+    it("should keep the old name when the user cancels the rename", async () => {
+      const ch = await createChannel();
+      await createProgram(ch.name);
+      const name = uniqueName("renamed");
+      const input = await renameIn(ch, name);
+      await screen.findByText(`Rename channel ${ch.name} to ${name}`);
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(input).toHaveProperty("value", ch.name);
+      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
+    });
 
     it("should mark a missing channel and write an edit to the form", async () => {
       const ch = await client.channels.create({

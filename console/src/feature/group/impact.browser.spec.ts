@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type channel,
+  type arc,
+  channel,
   DataType,
   device,
   group,
@@ -29,11 +30,18 @@ import { Device } from "@/feature/device";
 import { Group } from "@/feature/group";
 import { Rack } from "@/feature/rack";
 import { findLastButton, isModalDrawn, pressEscape } from "@/platform/modals/testutil";
+import { Tree } from "@/platform/tree";
 import {
   createResource,
+  expandTreeRow,
+  findTreeRow,
+  getTreeRow,
+  openTreeRowContextMenu,
+  renderLiveTree,
   renderTreeContextMenu,
   retrieveChildGroupKeys,
 } from "@/platform/tree/testutil";
+import { awaitTextEditingElement, commitTextEdit, dragOnto } from "@/testutil";
 
 const client = createTestClient();
 
@@ -63,30 +71,39 @@ const createChannel = async (
   });
 
 /**
- * Creates a channel in folder that a table shows, then deletes it. The table keeps its
- * link, so the Core keeps the deleted channel at its path.
+ * Creates a channel in folder that count tables show, then deletes it. The tables keep
+ * their links, so the Core keeps the deleted channel at its path.
  */
 const createDeleted = async (
   folder: group.Group,
   name: string = uniqueName("ch"),
-): Promise<{ deleted: channel.Channel; holder: table.Table }> => {
+  count: number = 1,
+): Promise<{
+  deleted: channel.Channel;
+  holder: table.Table;
+  holders: table.Table[];
+}> => {
   const deleted = await createChannel(folder, name);
   const proj = await client.projects.create({ name: uniqueName("proj") });
-  const holder = await client.tables.create({
-    project: proj.key,
-    name: uniqueName("table"),
-    columns: [{ key: "a" }],
-    rows: [
-      {
-        key: "r",
-        cells: [{ key: "a", config: { variant: "value", channel: deleted.key } }],
-      },
-    ],
-  });
+  const holders: table.Table[] = [];
+  for (let i = 0; i < count; i++)
+    holders.push(
+      await client.tables.create({
+        project: proj.key,
+        name: uniqueName("table"),
+        columns: [{ key: "a" }],
+        rows: [
+          {
+            key: "r",
+            cells: [{ key: "a", config: { variant: "value", channel: deleted.key } }],
+          },
+        ],
+      }),
+    );
   const change = impact.deleteChannels([deleted.key]);
   const { token } = await client.impact.plan(change);
   await client.impact.apply(change, { token });
-  return { deleted, holder };
+  return { deleted, holder: holders[0], holders };
 };
 
 /** Returns the channel that the cell of holder shows. */
@@ -195,6 +212,65 @@ const SPINNER_DELAY_MS = 150;
 
 /** The class of a button that warns, as the delete of a channel does. */
 const WARNS = "lyra--status-error";
+
+const CHANNEL_ITEMS = { ...Channel.TREE_ITEMS, group: ChannelFolder };
+
+/** Renders the channel tree with top as its one top folder, and opens top. */
+const renderChannelTree = async (top: group.Group): Promise<void> => {
+  await renderLiveTree({
+    client,
+    root: channel.TYPE_RESOURCE_ID,
+    items: CHANNEL_ITEMS,
+    listRoot: (c) => [Tree.createSource(c.groups, [top.key], Tree.toResource("group"))],
+  });
+  await findTreeRow(top.name);
+  expandTreeRow(top.name);
+};
+
+/** Opens the tree row named from, and waits for the row named child inside it. */
+const openRow = async (from: string, child: string): Promise<void> => {
+  await findTreeRow(from);
+  expandTreeRow(from);
+  await findTreeRow(child);
+};
+
+const programText = (path: string): string => `func a() f64 {\n    return ${path}\n}`;
+
+/** Creates a program whose text names the channel at path. */
+const createProgram = async (path: string): Promise<arc.Arc> =>
+  await client.arcs.create({
+    name: uniqueName("program"),
+    type: "automation",
+    source: { mode: "text", text: { raw: programText(path) } },
+  });
+
+const textOf = async (program: arc.Arc): Promise<string> => {
+  const { source } = await client.arcs.retrieve(program.key);
+  if (source.mode !== "text") throw new Error("expected a program written as text");
+  return source.text.raw;
+};
+
+/** Renames the tree row named from to to, in the tree. */
+const renameRow = async (from: string, to: string): Promise<void> => {
+  await openTreeRowContextMenu(from);
+  fireEvent.click(await screen.findByText("Rename"));
+  commitTextEdit(await awaitTextEditingElement(), to);
+};
+
+const nameOf = async (g: group.Group): Promise<string> =>
+  (await client.groups.retrieve({ key: g.key })).name;
+
+const channelKeysIn = async (g: group.Group): Promise<channel.Key[]> =>
+  (await client.channels.retrieve({ where: { groups: [g.key] } })).map(
+    ({ key }) => key,
+  );
+
+/** Waits for the dialog that asks the user, with its title. */
+const findDialog = async (title: string): Promise<HTMLElement> => {
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByText(title);
+  return dialog;
+};
 
 describe("folder impact dialog", () => {
   describe("delete", () => {
@@ -382,6 +458,196 @@ describe("folder impact dialog", () => {
       fireEvent.click(await findEnabled("Ungroup"));
       await expectFolderGone(folder);
       expect(await shownBy(holder)).toBe(moved.key);
+    });
+  });
+
+  describe("rename", () => {
+    it("should rename a folder that no text names with no dialog", async () => {
+      const top = await createFolder();
+      const folder = await createFolder(top);
+      await createChannel(folder);
+      await renderChannelTree(top);
+      const name = uniqueName("folder");
+      await renameRow(folder.name, name);
+      await waitFor(async () => expect(await nameOf(folder)).toBe(name));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("should edit a program that names a channel of the folder on Rename", async () => {
+      const top = await createFolder();
+      const folder = await createFolder(top);
+      const ch = await createChannel(folder);
+      const program = await createProgram(pathOf(top.name, folder.name, ch.name));
+      await renderChannelTree(top);
+      const name = uniqueName("folder");
+      await renameRow(folder.name, name);
+      await findDialog(`Rename group ${folder.name} to ${name}`);
+      const edited = await findGroupOf("Text edited to the new paths");
+      await within(edited).findByText(program.name);
+      fireEvent.click(await findEnabled("Rename"));
+      await waitFor(async () =>
+        expect(await textOf(program)).toBe(
+          programText(pathOf(top.name, name, ch.name)),
+        ),
+      );
+      expect(await nameOf(folder)).toBe(name);
+    });
+
+    it("should show the new name while the dialog asks, and the old one after Cancel", async () => {
+      const top = await createFolder();
+      const folder = await createFolder(top);
+      const ch = await createChannel(folder);
+      const program = await createProgram(pathOf(top.name, folder.name, ch.name));
+      await renderChannelTree(top);
+      const name = uniqueName("folder");
+      await renameRow(folder.name, name);
+      await findEnabled("Rename");
+      expect(getTreeRow(name)).toBeTruthy();
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(getTreeRow(folder.name)).toBeTruthy());
+      expect(screen.queryByText(name)).toBeNull();
+      expect(await nameOf(folder)).toBe(folder.name);
+      expect(await textOf(program)).toBe(
+        programText(pathOf(top.name, folder.name, ch.name)),
+      );
+    });
+
+    it("should rename a folder whose new path a program cannot read", async () => {
+      const top = await createFolder();
+      const folder = await createFolder(top);
+      const ch = await createChannel(folder);
+      const text = programText(pathOf(top.name, folder.name, ch.name));
+      const program = await createProgram(pathOf(top.name, folder.name, ch.name));
+      await renderChannelTree(top);
+      const name = `rig ${uniqueName("folder")}`;
+      await renameRow(folder.name, name);
+      const kept = await findGroupOf("Text that cannot be edited");
+      await within(kept).findByText(program.name);
+      expect(within(kept).getByText("Unreadable name")).toBeTruthy();
+      const rename = await findEnabled("Rename");
+      expect(rename.className).not.toContain(WARNS);
+      fireEvent.click(rename);
+      await waitFor(async () => expect(await nameOf(folder)).toBe(name));
+      expect(await textOf(program)).toBe(text);
+    });
+  });
+
+  describe("move", () => {
+    it("should move a channel that no text names with no dialog", async () => {
+      const top = await createFolder();
+      const from = await createFolder(top);
+      const to = await createFolder(top);
+      const ch = await createChannel(from);
+      await renderChannelTree(top);
+      await openRow(from.name, ch.name);
+      dragOnto(getTreeRow(ch.name), getTreeRow(to.name));
+      await waitFor(async () => expect(await channelKeysIn(to)).toEqual([ch.key]));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("should edit a program that names a channel of a moved folder on Move", async () => {
+      const top = await createFolder();
+      const folder = await createFolder(top);
+      const to = await createFolder(top);
+      const ch = await createChannel(folder);
+      const program = await createProgram(pathOf(top.name, folder.name, ch.name));
+      await renderChannelTree(top);
+      await findTreeRow(folder.name);
+      dragOnto(getTreeRow(folder.name), getTreeRow(to.name));
+      await findDialog(`Move group ${folder.name} to ${pathOf(top.name, to.name)}`);
+      const edited = await findGroupOf("Text edited to the new paths");
+      await within(edited).findByText(program.name);
+      fireEvent.click(await findEnabled("Move"));
+      await waitFor(async () =>
+        expect(await textOf(program)).toBe(
+          programText(pathOf(top.name, to.name, folder.name, ch.name)),
+        ),
+      );
+      expect(await retrieveChildGroupKeys(client, group.resourceID(to.key))).toEqual([
+        folder.key,
+      ]);
+    });
+
+    it("should leave the folder where it was when the user cancels the move", async () => {
+      const top = await createFolder();
+      const folder = await createFolder(top);
+      const to = await createFolder(top);
+      const ch = await createChannel(folder);
+      await createProgram(pathOf(top.name, folder.name, ch.name));
+      await renderChannelTree(top);
+      await findTreeRow(folder.name);
+      dragOnto(getTreeRow(folder.name), getTreeRow(to.name));
+      await findEnabled("Move");
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(await retrieveChildGroupKeys(client, group.resourceID(to.key))).toEqual(
+        [],
+      );
+      expect(getTreeRow(folder.name)).toBeTruthy();
+    });
+
+    it("should reconnect a table that shows a deleted channel at the new path", async () => {
+      const top = await createFolder();
+      const from = await createFolder(top);
+      const to = await createFolder(top);
+      const name = uniqueName("ch");
+      const { holder } = await createDeleted(to, name);
+      const moved = await createChannel(from, name);
+      await renderChannelTree(top);
+      await openRow(from.name, name);
+      dragOnto(getTreeRow(name), getTreeRow(to.name));
+      await findDialog(`Move channel ${name} to ${pathOf(top.name, to.name)}`);
+      const reconnects = await findGroupOf("Reconnects to the moved channel");
+      await within(reconnects).findByText(holder.name);
+      const replaced = await findGroupOf(
+        "Older deleted channel replaced by the moved channel",
+      );
+      expect(replaced.textContent).toContain(pathOf(top.name, to.name, name));
+      fireEvent.click(await findEnabled("Move"));
+      await waitFor(async () => expect(await shownBy(holder)).toBe(moved.key));
+    });
+
+    it("should open with focus off the Reconnect checks, so Space clears none", async () => {
+      const top = await createFolder();
+      const from = await createFolder(top);
+      const to = await createFolder(top);
+      const name = uniqueName("ch");
+      const { holders } = await createDeleted(to, name, 2);
+      await createChannel(from, name);
+      await renderChannelTree(top);
+      await openRow(from.name, name);
+      dragOnto(getTreeRow(name), getTreeRow(to.name));
+      const all = await screen.findByRole("checkbox", { name: "Reconnect all" });
+      const dialog = screen.getByRole("dialog");
+      await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+      expect(document.activeElement?.matches("input")).toBe(false);
+      await userEvent.keyboard(" ");
+      expect(all).toHaveProperty("checked", true);
+      for (const holder of holders)
+        expect(
+          screen.getByRole("checkbox", { name: `${holder.name} Reconnect` }),
+        ).toHaveProperty("checked", true);
+    });
+
+    it("should keep a table on the deleted channel when the user clears Reconnect", async () => {
+      const top = await createFolder();
+      const from = await createFolder(top);
+      const to = await createFolder(top);
+      const name = uniqueName("ch");
+      const { deleted, holder } = await createDeleted(to, name);
+      const moved = await createChannel(from, name);
+      await renderChannelTree(top);
+      await openRow(from.name, name);
+      dragOnto(getTreeRow(name), getTreeRow(to.name));
+      const reconnect = await screen.findByRole("checkbox", {
+        name: `${holder.name} Reconnect`,
+      });
+      expect(reconnect).toHaveProperty("checked", true);
+      fireEvent.click(reconnect);
+      await waitFor(() => expect(reconnect).toHaveProperty("checked", false));
+      fireEvent.click(await findEnabled("Move"));
+      await waitFor(async () => expect(await channelKeysIn(to)).toContain(moved.key));
+      expect(await shownBy(holder)).toBe(deleted.key);
     });
   });
 

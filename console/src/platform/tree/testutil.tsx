@@ -97,6 +97,14 @@ export const createState = (
     shape: PTree.flatten({ nodes, expanded }),
     getChildren: (key) => children.get(key),
     getParent: (key) => parents.get(key),
+    getAncestors: (key) => {
+      const ancestors: Tree.Resource[] = [];
+      for (let p = parents.get(key); p != null && p !== ""; p = parents.get(p)) {
+        const found = lookup(p);
+        if (found != null) ancestors.push(found);
+      }
+      return ancestors;
+    },
     addDraft: () => () => {},
     getResource,
     subscribeResource: () => () => {},

@@ -19,11 +19,44 @@ import { Impact } from "@/platform/impact";
 import { Link } from "@/platform/link";
 import { Tree } from "@/platform/tree";
 
-const useRename = Tree.createUseRename({
+const useRenameInPlace = Tree.createUseRename({
   useUpdate: Group.useRename,
   resourceID: group.resourceID,
   convertKey: String,
 });
+
+// A channel group's name is part of each channel path in it, so its rename and its
+// moves plan through the Core first, which edits the text that names those paths.
+const useRename = () => {
+  const root = Tree.useRoot();
+  const renameInPlace = useRenameInPlace();
+  const renameThroughPlan = Impact.useRename();
+  return (resource: Tree.Resource) => {
+    if (root.type !== "channel") {
+      renameInPlace(resource);
+      return;
+    }
+    const { key } = resource.id;
+    renameThroughPlan({ resource, changeOf: (name) => impact.renameGroup(key, name) });
+  };
+};
+
+const useDrop = (): Tree.Drop => {
+  const root = Tree.useRoot();
+  const move = Impact.useMove();
+  return async ({ client, destination, ancestors, items }) => {
+    if (root.type === "channel") {
+      await move({ items, into: [destination, ...ancestors] });
+      return;
+    }
+    await client.batch.send(
+      client.groups.moveRequests(
+        items.map(({ id }) => id),
+        destination.id,
+      ),
+    );
+  };
+};
 
 const parentOf = ({ parentID }: Tree.ContextMenuProps["selection"]): resource.ID => {
   if (parentID == null)
@@ -130,7 +163,7 @@ export const createTreeItems = (
         return;
       }
       const keys = ids.map(({ key }) => key);
-      openPlan({
+      void openPlan({
         change: isDelete ? impact.deleteGroups(keys) : impact.ungroupGroups(keys),
         names: resources.map(({ name }) => name),
       });
@@ -195,14 +228,7 @@ export const createTreeItems = (
         group.canMove({ ...props, destination: props.destination.id })
       );
     },
-    drop: async ({ client, destination, items }) => {
-      await client.batch.send(
-        client.groups.moveRequests(
-          items.map(({ id }) => id),
-          destination.id,
-        ),
-      );
-    },
+    useDrop,
     haulItems: ({ id }) => [id],
     ContextMenu: TreeContextMenu,
   });

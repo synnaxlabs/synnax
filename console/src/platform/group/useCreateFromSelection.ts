@@ -14,10 +14,13 @@ import { Flux, Group } from "@synnaxlabs/pluto";
 import { uuid, verbs } from "@synnaxlabs/x";
 
 import { placement } from "@/platform/group/placement";
+import { Impact } from "@/platform/impact";
 import type { Tree } from "@/platform/tree";
 
 interface CreateParams extends Tree.ContextMenuProps {
   group: Pick<group.Group, "key" | "name">;
+  /** move moves the selection of the channel tree through the change dialog. */
+  move: (params: Impact.MoveParams) => Promise<boolean>;
 }
 
 const base = Flux.createUpdate<CreateParams>({
@@ -26,14 +29,31 @@ const base = Flux.createUpdate<CreateParams>({
   update: async ({ client, data }) => {
     const {
       selection: { parentID, rootID, top },
+      state: { getAncestors, getResource },
       group: { name, key },
+      move,
     } = data;
     if (parentID == null)
       throw new Error("Cannot group items that sit under more than one parent");
-    await client.batch.send([
-      client.groups.createRequest({ key, name, ...placement(parentID, rootID) }),
-      ...client.groups.moveRequests(top, group.resourceID(key)),
-    ]);
+    const id = group.resourceID(key);
+    const create = client.groups.createRequest({
+      key,
+      name,
+      ...placement(parentID, rootID),
+    });
+    if (rootID.type !== "channel") {
+      await client.batch.send([create, ...client.groups.moveRequests(top, id)]);
+      return data;
+    }
+    // A group's name is part of each channel path in it, so the move plans through the
+    // Core first. The group exists while the dialog asks, and goes again when nothing
+    // moves into it.
+    await client.batch.send([create]);
+    const moved = await move({
+      items: getResource(top),
+      into: [{ id, name }, ...getAncestors(resource.idToString(top[0]))],
+    });
+    if (!moved) await client.groups.delete(key);
     return data;
   },
 });
@@ -51,6 +71,7 @@ const beforeUpdate = async ({ data }: Flux.BeforeUpdateParams<CreateParams>) => 
  */
 export const useCreateFromSelection = () => {
   const { updateAsync } = base.useUpdate({ beforeUpdate });
+  const move = Impact.useMove();
   return (props: Tree.ContextMenuProps) => {
     const {
       selection: { top },
@@ -67,7 +88,7 @@ export const useCreateFromSelection = () => {
     const done = addDraft({ resource: { key, id, name: "" }, parent, children });
     setSelection([key]);
     void (async () => {
-      await updateAsync({ ...props, group: { key: groupKey, name: "" } });
+      await updateAsync({ ...props, group: { key: groupKey, name: "" }, move });
       done();
     })();
   };

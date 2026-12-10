@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type resource } from "@synnaxlabs/client";
+import { channel, impact, type resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Arc, Channel as PChannel } from "@synnaxlabs/pluto";
@@ -20,6 +20,7 @@ import {
 import { Open } from "@/feature/channel/open";
 import { Channel } from "@/platform/channel";
 import { Code } from "@/platform/code";
+import { Impact } from "@/platform/impact";
 import { Palette } from "@/platform/palette";
 import { Panel } from "@/platform/panel";
 import { Search } from "@/platform/search";
@@ -38,7 +39,12 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
   const focused = Panel.useFocusedResource();
   const open = Open.use();
   const editCalculation = Channel.useCalculatedModal();
-  const rename = Search.useRenameAction(item, PChannel.useRename(), "Channel", Number);
+  const plan = Impact.useDialog();
+  const planRename: Search.Rename<channel.Key> = {
+    update: ({ key, name }) =>
+      void plan({ change: impact.renameChannel(key, name), names: [item.name] }),
+  };
+  const rename = Search.useRenameAction(item, planRename, "Channel", Number);
   const canUpdate = Access.useUpdateGranted(item.id);
   const log = ch != null && Open.opensInLog(ch.payload);
   const noun = log ? "log" : "plot";
