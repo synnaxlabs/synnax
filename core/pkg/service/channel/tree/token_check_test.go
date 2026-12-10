@@ -65,10 +65,12 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 			Status:  statuses,
 			Group:   groups,
 		}))
-		svc = MustSucceed(tree.OpenService(tree.ServiceConfig{
-			Channel:  channels,
-			Group:    groups,
-			RecordOf: recordOf,
+		svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
+			Channel:     channels,
+			Group:       groups,
+			RecordOf:    recordOf,
+			DB:          db,
+			TextHolders: map[resource.Type]tree.TextHolder{},
 		}))
 	})
 
