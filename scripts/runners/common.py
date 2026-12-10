@@ -15,7 +15,7 @@ import os
 import re
 import signal
 from collections.abc import Mapping
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import boto3
 import numpy as np
@@ -209,14 +209,27 @@ class Creator(Protocol):
         self, channels: list[sy.Channel], /, *, retrieve_if_name_exists: bool
     ) -> list[sy.Channel]: ...
 
-    def set_expression(self, key: int, expression: str) -> None: ...
+    def retrieve(self, *, name: list[str]) -> list[sy.Channel]: ...
+
+
+class Calculator(Protocol):
+    def create(self, *, name: str, expression: str) -> sy.calculation.Calculation: ...
+
+    def retrieve(
+        self, *, output: list[sy.channel.Key], one: Literal[True]
+    ) -> sy.calculation.Calculation: ...
+
+    def set_expression(self, key: sy.calculation.Key, expression: str) -> None: ...
 
 
 class CreatesChannels(Protocol):
-    """The part of the Core that creates channels."""
+    """The part of the Core that creates channels and calculations."""
 
     @property
     def channels(self) -> Creator: ...
+
+    @property
+    def calculations(self) -> Calculator: ...
 
 
 class Channels:
@@ -249,17 +262,20 @@ class Channels:
             self.create(f"channels on {index.name}", *wanted[i : i + BATCH])
 
     def calculated(self, name: str, *, expression: str) -> None:
-        """Creates, or when the expression changed rewrites, a calculated channel."""
+        """Creates the calculation that writes the channel with the given name, or sets
+        its expression when the expression changed."""
         if not self.enabled:
             return
-        channel = sy.Channel(
-            name=name, data_type=sy.DataType.FLOAT32, expression=expression
-        )
-        found = self.create(f"calculated {name}", channel)[0]
-        if found.expression == expression:
-            return
         try:
-            self.client.channels.set_expression(found.key, expression)
+            found = self.client.channels.retrieve(name=[name])
+            if len(found) == 0:
+                self.client.calculations.create(name=name, expression=expression)
+                return
+            calc = self.client.calculations.retrieve(
+                output=[c.key for c in found], one=True
+            )
+            if calc.expression != expression:
+                self.client.calculations.set_expression(calc.key, expression)
         except Exception as e:
             raise ChannelCreateError(
                 f"calculated {name}: {type(e).__name__}: {e}"
