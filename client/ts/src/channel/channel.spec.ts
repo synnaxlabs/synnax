@@ -1099,7 +1099,7 @@ describe("calculation edits of a calculated channel", () => {
         key,
         calculation.set({
           path: ["operations"],
-          value: calculation.fromChannelOperations(operations),
+          value: [{ type: "avg", duration: TimeSpan.seconds(5) }],
         }),
       );
       await expect

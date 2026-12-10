@@ -251,12 +251,14 @@ export const ZERO_CALCULATED_FORM_VALUES: CalculatedFormValues = {
   operations: [ZERO_OPERATION],
 };
 
-/** @returns the operation that the form edits, from the calculation's operations. */
+/** @returns the form's operations, one for each operation of the calculation. */
 const toFormOperations = (ops: calculation.Operation[]): FormOperation[] => {
-  const [op] = ops;
-  if (op == null) return [ZERO_OPERATION];
-  if (op.type === "derivative") return [{ ...ZERO_OPERATION, type: "derivative" }];
-  return [{ type: op.type, resetChannel: op.reset ?? 0, duration: op.duration }];
+  if (ops.length === 0) return [ZERO_OPERATION];
+  return ops.map((op) =>
+    op.type === "derivative"
+      ? { ...ZERO_OPERATION, type: "derivative" }
+      : { type: op.type, resetChannel: op.reset ?? 0, duration: op.duration },
+  );
 };
 
 /**

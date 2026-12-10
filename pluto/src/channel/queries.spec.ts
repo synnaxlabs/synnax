@@ -766,6 +766,32 @@ describe("queries", () => {
       ]);
     });
 
+    it("should keep the operations after the first when it saves an edit", async () => {
+      const source = await createSource();
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name}`,
+        operations: [
+          { type: "avg", duration: TimeSpan.seconds(5) },
+          { type: "max", duration: TimeSpan.seconds(10) },
+        ],
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      act(() => result.current.form.set(cpath.operations[0].type, "min"));
+      await act(async () => {
+        await result.current.saveAsync();
+      });
+      expect(result.current.variant).toEqual("success");
+      expect((await storedOf(calc.key)).operations).toEqual([
+        { type: "min", duration: TimeSpan.seconds(5) },
+        { type: "max", duration: TimeSpan.seconds(10) },
+      ]);
+    });
+
     it("should refuse a save over a changed expression and show the stored one", async () => {
       const source = await createSource();
       const calc = await client.calculations.create({
