@@ -139,10 +139,7 @@ var _ = Describe("Cluster scan", func() {
 	})
 
 	It("Should mark an unreachable cluster as disconnected", func(ctx SpecContext) {
-		ln := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
-		addr := ln.Addr().String()
-		Expect(ln.Close()).To(Succeed())
-		host, port := MustSucceed2(net.SplitHostPort(addr))
+		host, port := MustSucceed2(net.SplitHostPort(closedAddress()))
 		p := uint16(MustSucceed(strconv.ParseUint(port, 10, 16)))
 		c := create(ctx, newCluster([]xnet.Address{{Host: host, Port: &p}}))
 		start(ctx)
@@ -296,10 +293,7 @@ var _ = Describe("Cluster scan", func() {
 		scanTask.Config = toJSON(map[string]any{"rate": 0.001})
 		Expect(gorp.NewCreate[task.Key, task.Task]().Entry(&scanTask).Exec(ctx, db)).
 			To(Succeed())
-		ln := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
-		addr := ln.Addr().String()
-		Expect(ln.Close()).To(Succeed())
-		host, port := MustSucceed2(net.SplitHostPort(addr))
+		host, port := MustSucceed2(net.SplitHostPort(closedAddress()))
 		p := uint16(MustSucceed(strconv.ParseUint(port, 10, 16)))
 		c := create(ctx, newCluster([]xnet.Address{{Host: host, Port: &p}}))
 		start(ctx)

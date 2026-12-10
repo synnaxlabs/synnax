@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Command fiber serves a Freighter unary echo route through Fiber over HTTP/1.1, for a
-// Core that still runs Fiber. It prints "ready" once it listens.
+// Command echo serves a Freighter unary echo route over HTTP/1.1 for the Go HTTP
+// latency bench. It prints "ready" once it listens. With -protocols, it prints the
+// protocols it serves and exits. A server that lists h2 also takes -tls-addr and -cert,
+// serves h2 over TLS on -tls-addr, and writes its certificate to -cert.
 package main
 
 import (
@@ -34,28 +36,40 @@ type message struct {
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:9090", "address for HTTP/1.1")
+	protocols := flag.Bool("protocols", false, "print the protocols served and exit")
 	flag.Parse()
+	if *protocols {
+		fmt.Println("h1")
+		return
+	}
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
 		os.Interrupt,
 		syscall.SIGTERM,
 	)
-	defer stop()
+	err := run(ctx, *addr)
+	stop()
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(ctx context.Context, addr string) error {
 	router, err := fhttp.NewRouter(
 		ctx,
 		fhttp.RouterConfig{Errors: errors.NewCodec(freighter.ErrorProvider())},
 	)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	router.NewUnaryServer[message, message]("/echo").BindHandler(
 		func(_ context.Context, m message) (message, error) { return m, nil },
 	)
 	app := fiber.New()
 	router.BindTo(app)
-	lis, err := net.Listen("tcp", *addr)
+	lis, err := net.Listen("tcp", addr)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	go func() {
 		err := app.Listener(lis, fiber.ListenConfig{DisableStartupMessage: true})
@@ -65,7 +79,5 @@ func main() {
 	}()
 	fmt.Println("ready")
 	<-ctx.Done()
-	if err := app.Shutdown(); err != nil {
-		log.Fatal(err)
-	}
+	return app.Shutdown()
 }
