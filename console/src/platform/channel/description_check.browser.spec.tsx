@@ -117,6 +117,27 @@ describe("Check: the channel description editor", () => {
     expect((await client.channels.retrieve(ch.key)).description).toEqual("");
   });
 
+  it("should save text at the cap with white space around it and close", async () => {
+    const ch = await newVirtualChannel(client);
+    const textarea = await openEditor(client, ch);
+    await userEvent.fill(textarea, ` ${"a".repeat(1024)}\n`);
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(isOpen()).toBe(false));
+    await expect
+      .poll(async () => (await client.channels.retrieve(ch.key)).description)
+      .toEqual("a".repeat(1024));
+  });
+
+  it("should show the cap for text past it once trimmed and save nothing", async () => {
+    const ch = await newVirtualChannel(client);
+    const textarea = await openEditor(client, ch);
+    await userEvent.fill(textarea, ` ${"a".repeat(1025)}\n`);
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await screen.findByText("Description must be at most 1024 characters long");
+    expect(isOpen()).toBe(true);
+    expect((await client.channels.retrieve(ch.key)).description).toEqual("");
+  });
+
   it.each([
     [360, false],
     [420, false],

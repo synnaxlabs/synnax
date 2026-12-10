@@ -78,6 +78,13 @@ describe("Check: a search result that matches its description", () => {
       "presure",
       "pressure",
     ],
+    ["a word after a dash", "Reads the ox-press line pressure", "press", "press"],
+    [
+      "a word with one letter added",
+      "Measures the inlet pressure upstream of the valve",
+      "pressuure",
+      "pressure",
+    ],
   ])("should show why it matched for %s", async (_, description, term, word) => {
     const ch = await client.channels.create({
       name: `check_${id.create()}`,
