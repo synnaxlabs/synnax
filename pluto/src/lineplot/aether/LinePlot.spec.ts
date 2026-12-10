@@ -45,6 +45,8 @@ const stubLineStateZ = z.object({
   fetching: z.boolean().default(false),
   /** The reason the line asks the plot to draw again on each update, if any. */
   request: render.renderReasonZ.optional(),
+  /** The priority the line asks for with its reason, if any. */
+  priority: z.enum(["high", "low"]).optional(),
 });
 
 // Line needs a live GL context, so a stub with its TYPE stands in for the walk.
@@ -61,7 +63,8 @@ class StubLine extends aether.Leaf<typeof stubLineStateZ> {
   }
 
   override afterUpdate(ctx: aether.Context): void {
-    if (this.state.request != null) render.request(ctx, this.state.request);
+    const { request, priority } = this.state;
+    if (request != null) render.request(ctx, request, priority);
   }
 }
 
@@ -73,7 +76,7 @@ interface Mount {
   setLineLoading: (loading: boolean) => void;
   setLineFetching: (fetching: boolean) => void;
   /** Makes the line ask the plot to draw again for reason. */
-  requestFromLine: (reason: render.RenderReason) => void;
+  requestFromLine: (reason: render.RenderReason, priority?: render.Priority) => void;
   pump: () => void;
   hide: () => void;
   remove: () => void;
@@ -125,10 +128,11 @@ describe("LinePlot", () => {
           loading: false,
           fetching,
         }),
-      requestFromLine: (reason) =>
+      requestFromLine: (reason, priority) =>
         stack.driver.update([...base, "x1", "y1", "l1"], StubLine.TYPE, {
           loading: false,
           request: reason,
+          priority,
         }),
       pump: () => recorder.renderLast(lineplot.LinePlot.TYPE),
       hide: () =>
@@ -308,6 +312,17 @@ describe("LinePlot", () => {
         });
       },
     );
+
+    it("should ask for a tool render at the low priority that a child asks for", () => {
+      const m = mount(false);
+      m.recorder.clear();
+      m.requestFromLine("tool", "low");
+      expect(m.recorder.loopCalls.at(-1)?.args[0]).toMatchObject({
+        priority: "low",
+        reason: "tool",
+        canvases: ["upper2d"],
+      });
+    });
   });
 
   describe("after the WebGL context is restored", () => {

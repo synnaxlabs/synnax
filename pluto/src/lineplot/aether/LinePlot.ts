@@ -182,9 +182,9 @@ export class LinePlot
   override afterUpdate(ctx: aether.Context): void {
     this.internal.handleError = status.useErrorHandler(ctx);
     this.internal.renderCtx = render.Context.use(ctx);
-    render.control(ctx, (r) => {
+    render.control(ctx, (reason, priority) => {
       if (!this.state.visible) return;
-      this.requestRender(r);
+      this.requestRender(reason, priority);
     });
     this.internal.stopListeningRestore?.();
     this.internal.stopListeningRestore = this.internal.renderCtx.onRestore(() => {
@@ -455,7 +455,10 @@ export class LinePlot
     this.syncBreaks(x1?.gaps ?? []);
   }
 
-  requestRender(reason: render.RenderReason): void {
+  requestRender(
+    reason: render.RenderReason,
+    priority: render.Priority = render.priorityOf(reason),
+  ): void {
     const { renderCtx: ctx } = this.internal;
     let canvases = RENDER_CANVASES;
     // Tooltips, measures, and other tools render only the upper2d canvas.
@@ -463,7 +466,7 @@ export class LinePlot
     ctx.loop.set({
       key: this.renderKey,
       render: () => this.render(canvases),
-      priority: render.priorityOf(reason),
+      priority,
       canvases,
       region: this.state.container,
       overscan: xy.construct(this.state.clearOverScan),
