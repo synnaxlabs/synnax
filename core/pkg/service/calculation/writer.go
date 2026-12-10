@@ -236,8 +236,9 @@ func outputError(format string, ch channel.Channel) error {
 // query.ErrNotFound when no calculation has the key. It fails as compile does, and sets
 // the data type of the output to the type of the expression. It returns the actions it
 // adds to acts, such as a set of the reads that the new expression changed. When acts
-// leave a primary that the new expression no longer reads, it picks another, adds a set
-// of the primary, and sets a status of variant info that names both.
+// leave a primary that the new expression no longer reads, or one with no index beside
+// a read with one, it picks another, adds a set of the primary, and sets a status of
+// variant info that names both.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var c Calculation
 	if err := w.table.NewRetrieve().
@@ -312,8 +313,8 @@ func (w Writer) ApplyTo(
 // compile analyzes c as the calculation that writes output. It returns the analysis
 // error when the expression does not compile, and an error wrapping
 // validate.ErrValidation when the calculations the expression reads lead back to
-// output, or the primary of c fails a check of setPrimary, which named passes on. It
-// sets the data type of output to the type of the expression, the reads of c to the
+// output, or when setPrimary refuses the primary of c, which named marks as the user's.
+// It sets the data type of output to the type of the expression, the reads of c to the
 // channels the expression reads, and the primary of c as setPrimary does.
 func (w Writer) compile(
 	ctx context.Context,

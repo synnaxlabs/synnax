@@ -33,21 +33,16 @@ import (
 // of their 16 intervals.
 const rateSamples = 17
 
-// lastSamples returns the last rateSamples samples of each of keys at or before stamp,
-// or fewer when fewer exist.
+// lastSamples returns the last rateSamples samples of each of keys, or fewer when fewer
+// exist.
 func lastSamples(
 	ctx context.Context,
 	frm *framer.Service,
 	keys channel.Keys,
-	stamp telem.TimeStamp,
 ) (framer.Frame, error) {
-	bounds := telem.TimeRangeMax
-	if stamp < telem.TimeStampMax {
-		bounds.End = stamp + 1
-	}
 	it, err := frm.OpenIterator(ctx, framer.IteratorConfig{
 		Keys:      keys,
-		Bounds:    bounds,
+		Bounds:    telem.TimeRangeMax,
 		ChunkSize: rateSamples,
 	})
 	if err != nil {
@@ -63,10 +58,9 @@ func lastSamples(
 	return fr, nil
 }
 
-// medianInterval returns the median interval between the stamps of series, a read of
-// an index, in the stretch of its newest sample: the samples whose alignments share
-// the domain of that sample. It returns false when the stretch holds fewer than 2
-// samples.
+// medianInterval returns the median interval between the stamps of series, a read of an
+// index, in the stretch of its newest sample: the samples whose alignments share the
+// domain of that sample. It returns false when the stretch holds fewer than 2 samples.
 func medianInterval(series []telem.Series) (telem.TimeSpan, bool) {
 	var (
 		newest telem.Alignment
@@ -120,12 +114,7 @@ func (s *Service) pick(
 		if in.Virtual {
 			continue
 		}
-		fr, err := lastSamples(
-			ctx,
-			s.framer,
-			channel.Keys{in.Index()},
-			telem.TimeStampMax,
-		)
+		fr, err := lastSamples(ctx, s.framer, channel.Keys{in.Index()})
 		if err != nil {
 			readErr = errors.Combine(readErr, errors.Wrapf(
 				err,
@@ -180,9 +169,9 @@ func (w Writer) inputs(
 }
 
 // setPrimary keeps the primary of c, which result analyzes, or picks one. A primary
-// that named marks as the user's must be a read of c. A kept primary with no index is
-// refused when another read has one. A primary that c no longer reads gives way to a
-// pick, as does none.
+// that named marks as the user's must be a read of c, and it must have an index when
+// another read has one. A primary that c no longer reads, or a kept one with no index
+// beside a read with one, gives way to a pick, as does none.
 func (w Writer) setPrimary(
 	ctx context.Context,
 	c *Calculation,
@@ -202,12 +191,12 @@ func (w Writer) setPrimary(
 		return err
 	}
 	if read {
-		return checkClock(*c.Primary, inputs)
+		if err = checkClock(*c.Primary, inputs); named || err == nil {
+			return err
+		}
 	}
-	if c.Primary, err = w.svc.pick(ctx, inputs); err != nil {
-		return err
-	}
-	return nil
+	c.Primary, err = w.svc.pick(ctx, inputs)
+	return err
 }
 
 // checkClock returns an error wrapping validate.ErrValidation when primary, one of
@@ -241,8 +230,8 @@ func samePrimary(a, b *channel.Key) bool {
 }
 
 // announcePrimary sets the status of c, which writes output, to say that a save
-// replaced old, a primary that the expression of c no longer reads, with the primary
-// of c.
+// replaced old with the primary of c, since c no longer reads old, or old has no index
+// while another read has one.
 func (w Writer) announcePrimary(
 	ctx context.Context,
 	output channel.Channel,
@@ -253,20 +242,30 @@ func (w Writer) announcePrimary(
 	if c.Primary != nil {
 		keys = append(keys, *c.Primary)
 	}
-	named, err := w.inputs(ctx, keys)
+	chs, err := w.inputs(ctx, keys)
 	if err != nil {
 		return err
 	}
-	description := fmt.Sprintf(
-		"The expression no longer reads %s, and it reads no other channel, so the "+
-			"calculation has no primary input.",
-		named[0].Name,
-	)
-	if c.Primary != nil {
+	var description string
+	switch {
+	case c.Primary == nil:
+		description = fmt.Sprintf(
+			"The expression no longer reads %s, and it reads no other channel, so the "+
+				"calculation has no primary input.",
+			chs[0].Name,
+		)
+	case slices.Contains(c.Reads, old):
+		description = fmt.Sprintf(
+			"Channel %s has no index while another input has one, so %s is the "+
+				"primary input now.",
+			chs[0].Name,
+			chs[1].Name,
+		)
+	default:
 		description = fmt.Sprintf(
 			"The expression no longer reads %s, so %s is the primary input now.",
-			named[0].Name,
-			named[1].Name,
+			chs[0].Name,
+			chs[1].Name,
 		)
 	}
 	return w.svc.status.NewWriter(w.tx).Set(ctx, &Status{
@@ -279,11 +278,10 @@ func (w Writer) announcePrimary(
 	})
 }
 
-// PrimaryMigration returns the migration that picks a primary, as a save does, for
-// each calculation that has none. A calculation whose expression does not analyze
-// keeps none until its next save. A failed read counts its input as having no stored
-// data, with a warning. It runs after Migration, so it sees the calculations that
-// Migration builds.
+// PrimaryMigration returns the migration that picks a primary, as a save does, for each
+// calculation that has none. A calculation whose expression does not analyze keeps none
+// until its next save. A failed read counts its input as having no stored data, with a
+// warning. It runs after Migration, so it sees the calculations that Migration builds.
 func (s *Service) PrimaryMigration() gorp.Migration {
 	return migrate.New(
 		"v63_pick_calculation_primaries",

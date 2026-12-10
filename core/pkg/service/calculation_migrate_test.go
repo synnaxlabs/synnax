@@ -511,8 +511,8 @@ var _ = Describe("Calculation primaries upgrade", func() {
 		var plain, doubled, windowed, ghost, reader channelv1.Channel
 		n := openUpgraded(ctx, func(n testutil.Node) {
 			createV062Store(ctx, n, &plain, &doubled, &windowed)
-			// The records of ghost and its index have no storage channels, so a
-			// read of the index fails.
+			// The records of ghost and its index have no storage channels, so a read
+			// of the index fails.
 			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
 				{Name: "ghost_time", IsIndex: true},
 				{Name: "ghost"},

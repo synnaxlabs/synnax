@@ -1106,6 +1106,44 @@ var _ = Describe("Writer", func() {
 			))
 		})
 
+		It("Should pick again when a kept primary has no index beside an input with "+
+			"one", func(ctx SpecContext) {
+			live := createVirtual(ctx, "live")
+			out := createVirtual(ctx, "out")
+			c := calculation.Calculation{Output: out.Key(), Expression: "return live"}
+			Expect(create(ctx, &c)).To(Succeed())
+			Expect(c.Primary).To(Equal(new(live.Key())))
+			fast := stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+			var computed []calculation.Action
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				computed, err = svc.NewWriter(tx).Apply(
+					ctx,
+					c.Key,
+					calculation.NewSetAction(calculation.SetPayload{
+						Path:  []string{"expression"},
+						Value: "return live + fast",
+					}),
+				)
+				return err
+			})).To(Succeed())
+			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(fast.Key())))
+			Expect(computed).To(ContainElement(calculation.NewSetAction(
+				calculation.SetPayload{
+					Path:  []string{"primary"},
+					Value: new(fast.Key()),
+				},
+			)))
+			var stat calculation.Status
+			Expect(statuses.NewRetrieve[struct{}]().
+				Where(status.MatchOwners[struct{}](calculation.ResourceID(c.Key))).
+				Entry(&stat).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(stat.Description).To(Equal(
+				"Channel live has no index while another input has one, so fast is " +
+					"the primary input now.",
+			))
+		})
+
 		It("Should keep a named primary in the migration", func(ctx SpecContext) {
 			slow := stored(ctx, "slow", every(start, telem.Second, 17))
 			stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
@@ -1211,6 +1249,23 @@ var _ = Describe("Writer", func() {
 			))
 			c.Primary = new(read.Key())
 			Expect(create(ctx, &c)).To(Succeed())
+		})
+
+		It("Should fail on an applied primary that the expression does not read", func(
+			ctx SpecContext,
+		) {
+			read, other := createVirtual(ctx, "read"), createVirtual(ctx, "other")
+			out := createVirtual(ctx, "doubled")
+			c := calculation.Calculation{
+				Output:     out.Key(),
+				Expression: "return read * 2",
+			}
+			Expect(create(ctx, &c)).To(Succeed())
+			Expect(apply(ctx, c.Key, "primary", other.Key())).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("not a channel that the expression reads")),
+			))
+			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(read.Key())))
 		})
 
 		It("Should give the output the data type of the expression", func(

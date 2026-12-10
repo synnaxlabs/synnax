@@ -227,8 +227,9 @@ When you save a calculated channel and do not name a primary input, Synnax picks
 4. If no input has an index, the first input in the expression.
 
 Synnax keeps the primary input when you change the expression, if the expression still
-reads it. If the new expression does not read it, Synnax picks again and shows the
-status "Primary input changed".
+reads it. If the new expression does not read it, or the primary input has no index and
+the new expression reads an input with an index, Synnax picks again and shows the status
+"Primary input changed".
 
 When you upgrade from an earlier version, Synnax picks a primary input for each
 calculated channel.
