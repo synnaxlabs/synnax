@@ -265,23 +265,21 @@ func (r Retrieve[K, E]) Exists(ctx context.Context, snap Snapshot) (bool, error)
 		if r.IsBareKeys() && r.prefix == nil {
 			return r.keysExist(snap, keys)
 		}
-		e := make([]E, 0, len(keys))
-		r.entries.bindMultiple(&e)
+		r.entries = Entries[K, E]{}
 		if _, err := r.execKeys(ctx, snap); err != nil {
 			return false, err
 		}
 		if r.keysRequired() {
-			return len(e) == len(keys), nil
+			return r.entries.changes == len(keys), nil
 		}
-		return len(e) > 0, nil
+		return r.entries.changes > 0, nil
 	}
-	e := make([]E, 0, 1)
-	r.entries.bindMultiple(&e)
+	r.entries = Entries[K, E]{}
 	r.limit = 1
 	if err := r.execFilter(ctx, snap); err != nil {
 		return false, err
 	}
-	return len(e) > 0, nil
+	return r.entries.changes > 0, nil
 }
 
 func (r Retrieve[K, E]) keysExist(snap Snapshot, keys []K) (bool, error) {
@@ -312,11 +310,11 @@ func (r Retrieve[K, E]) Count(
 		return 0, err
 	}
 	if r.HasFilterKeys() {
-		r.entries.bindMultiple(new(make([]E, 0, len(r.filter.keys.Keys()))))
+		r.entries = Entries[K, E]{}
 		if _, err := r.execKeys(ctx, snap); err != nil {
 			return 0, err
 		}
-		return len(r.entries.All()), nil
+		return r.entries.changes, nil
 	}
 	return r.countScan(ctx, snap)
 }
@@ -336,7 +334,10 @@ func (r Retrieve[K, E]) countScan(
 	defer func() {
 		err = errors.Combine(err, iter.Close())
 	}()
-	gorpCtx := newContext(ctx, snap)
+	var (
+		gorpCtx = newContext(ctx, snap)
+		s       = newSink[K, E](nil, false)
+	)
 	for iter.First(); iter.Valid(); iter.Next() {
 		rawKey := iter.Key()
 		rawValue := iter.Iterator.Value()
@@ -347,9 +348,9 @@ func (r Retrieve[K, E]) countScan(
 		if !rawMatched {
 			continue
 		}
-		v := iter.Value()
-		if err = iter.Error(); err != nil {
-			return 0, err
+		v, dErr := s.decode(reader.snap, rawValue)
+		if dErr != nil {
+			return 0, dErr
 		}
 		match, fErr := r.match(gorpCtx, v, rawKey, rawValue)
 		if fErr != nil {
@@ -379,7 +380,7 @@ func (f Filter[K, E]) matchEval(ctx Context, e *E, key, value []byte) (bool, err
 	return f.eval(ctx, e, key, value)
 }
 
-// read decodes the entry at k into e and reports whether k has an entry and whether it
+// read decodes the entry at k into s and reports whether k has an entry and whether it
 // passes the raw and eval filters. It does not check the filter's keys. It decodes only
 // an entry whose key starts with prefix and that passes the raw filter.
 func (f Filter[K, E]) read(
@@ -387,7 +388,7 @@ func (f Filter[K, E]) read(
 	reader Reader[K, E],
 	k K,
 	prefix []byte,
-	e *E,
+	s *sink[K, E],
 ) (found, match bool, err error) {
 	encoded := reader.keyCodec.Encode(k)
 	value, closer, err := reader.snap.Get(encoded)
@@ -401,8 +402,9 @@ func (f Filter[K, E]) read(
 	if match {
 		match, err = f.matchRaw(encoded, value)
 	}
+	var e *E
 	if match && err == nil {
-		err = reader.snap.Decode(value, e)
+		e, err = s.decode(reader.snap, value)
 	}
 	if match && err == nil {
 		match, err = f.matchEval(ctx, e, encoded, value)
@@ -434,8 +436,6 @@ func (r *Retrieve[K, E]) execKeys(ctx context.Context, snap Snapshot) ([]K, erro
 		notFound   []K
 		validCount int
 		gorpCtx    = newContext(ctx, snap)
-		e          E
-		zero       E
 		capacity   = len(keys)
 		stops      = r.limit > 0 && !r.keysRequired()
 	)
@@ -449,12 +449,18 @@ func (r *Retrieve[K, E]) execKeys(ctx context.Context, snap Snapshot) ([]K, erro
 		keys = storageOrder(keys, nil)
 	}
 	r.entries.ensureCap(capacity)
-	for _, k := range keys {
+	// Nothing can reject the one candidate of a read of one key with no eval filter, so
+	// it decodes straight into the bound entry.
+	s := newSink(&r.entries, len(keys) == 1 && r.filter.eval == nil)
+	for i, k := range keys {
 		if stops && validCount == r.limit {
 			break
 		}
-		e = zero
-		found, match, err := r.filter.read(gorpCtx, reader, k, r.prefix, &e)
+		s.left = len(keys) - i
+		if r.limit > 0 {
+			s.left = max(min(s.left, r.limit-validCount), 1)
+		}
+		found, match, err := r.filter.read(gorpCtx, reader, k, r.prefix, &s)
 		if err != nil {
 			return nil, err
 		}
@@ -465,7 +471,7 @@ func (r *Retrieve[K, E]) execKeys(ctx context.Context, snap Snapshot) ([]K, erro
 		if match {
 			validCount++
 			if r.limit == 0 || validCount <= r.limit {
-				r.entries.add(e)
+				s.keep()
 			}
 		}
 	}
@@ -517,6 +523,7 @@ func (r *Retrieve[K, E]) execFilter(ctx context.Context, snap Snapshot) (err err
 		validCount int
 		match      bool
 		gorpCtx    = newContext(ctx, snap)
+		s          = newSink(&r.entries, false)
 	)
 	reader := wrapReader[K, E](snap, r.keyPrefix)
 	iter, err := reader.OpenIterator(
@@ -538,9 +545,12 @@ func (r *Retrieve[K, E]) execFilter(ctx context.Context, snap Snapshot) (err err
 		if !rawMatched {
 			continue
 		}
-		v := iter.Value()
-		if err = iter.Error(); err != nil {
-			return err
+		if r.limit > 0 {
+			s.left = r.limit - validCount
+		}
+		v, dErr := s.decode(reader.snap, rawValue)
+		if dErr != nil {
+			return dErr
 		}
 		match, err = r.match(gorpCtx, v, rawKey, rawValue)
 		if err != nil {
@@ -548,7 +558,7 @@ func (r *Retrieve[K, E]) execFilter(ctx context.Context, snap Snapshot) (err err
 		}
 		if match {
 			validCount += 1
-			r.entries.add(*v)
+			s.keep()
 			if validCount == r.limit {
 				break
 			}
@@ -577,6 +587,7 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 	var (
 		reader  = wrapReader[K, E](snap, r.keyPrefix)
 		matched = make([]E, 0, min(r.limit, minWalkBatch))
+		kept    Entries[K, E]
 		counted = set.New[K]()
 		moved   = make(map[K]E)
 		gorpCtx = newContext(ctx, snap)
@@ -585,6 +596,8 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 	if r.limit > 0 {
 		batch = max(r.limit, minWalkBatch)
 	}
+	kept.bindMultiple(&matched)
+	s := newSink(&kept, false)
 	// A walk with no limit keeps every match and sorts them into place at the end.
 	snapshot := batch == 0
 	for k, holds := range r.orderBy.walk(r.filter.keys, batch) {
@@ -592,8 +605,10 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 		if counted.Contains(k) {
 			continue
 		}
-		var e E
-		_, match, err := r.filter.read(gorpCtx, reader, k, r.prefix, &e)
+		if r.limit > 0 {
+			s.left = r.limit - len(matched)
+		}
+		_, match, err := r.filter.read(gorpCtx, reader, k, r.prefix, &s)
 		if err != nil {
 			return err
 		}
@@ -601,18 +616,18 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 			continue
 		}
 		if snapshot {
-			matched = append(matched, e)
+			s.keep()
 			continue
 		}
 		// A commit between the walk and the read can move the entry, so it is sorted
 		// into place at the end by the value it holds now.
-		if !holds(&e) {
-			moved[k] = e
+		if !holds(s.cur) {
+			moved[k] = s.detach()
 			continue
 		}
 		counted.Add(k)
 		delete(moved, k)
-		matched = append(matched, e)
+		s.keep()
 		if r.limit > 0 && len(matched) == r.limit {
 			break
 		}
