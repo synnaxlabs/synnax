@@ -11,7 +11,6 @@ package calculation
 
 import (
 	"context"
-	"fmt"
 	"slices"
 
 	"github.com/samber/lo"
@@ -21,9 +20,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -99,16 +98,12 @@ func medianInterval(series []telem.Series) (telem.TimeSpan, bool) {
 // use in its text, are inputs: the input with the smallest median interval in its
 // newest stored stretch, the first on a tie. When no input has stored data, it is the
 // first input that is not virtual, or else the first with an index, or else the first.
-// It returns nil for no inputs. A failed read counts its input as having no stored
-// data, and pick returns the failures as its error.
-func (s *Service) pick(
-	ctx context.Context,
-	inputs []channel.Channel,
-) (*channel.Key, error) {
+// It returns nil for no inputs. An input whose read finds no stored channel has no
+// stored data, and so does one whose read fails for another reason, with a warning.
+func (s *Service) pick(ctx context.Context, inputs []channel.Channel) *channel.Key {
 	var (
 		best     *channel.Key
 		bestSpan telem.TimeSpan
-		readErr  error
 	)
 	for _, in := range inputs {
 		if in.Virtual {
@@ -116,11 +111,14 @@ func (s *Service) pick(
 		}
 		fr, err := lastSamples(ctx, s.framer, channel.Keys{in.Index()})
 		if err != nil {
-			readErr = errors.Combine(readErr, errors.Wrapf(
-				err,
-				"failed to read the stored samples of channel %s",
-				in.Name,
-			))
+			if !errors.Is(err, query.ErrNotFound) {
+				s.L.Warn(
+					"picked the primary of a calculation as if an input that failed "+
+						"to read had no stored data",
+					zap.String("channel", in.Name),
+					zap.Error(err),
+				)
+			}
 			continue
 		}
 		span, ok := medianInterval(fr.Get(in.Index()).Series)
@@ -129,22 +127,22 @@ func (s *Service) pick(
 		}
 	}
 	if best != nil {
-		return best, readErr
+		return best
 	}
 	if in, ok := lo.Find(inputs, func(ch channel.Channel) bool {
 		return !ch.Virtual
 	}); ok {
-		return new(in.Key()), readErr
+		return new(in.Key())
 	}
 	if in, ok := lo.Find(inputs, func(ch channel.Channel) bool {
 		return ch.Index() != 0
 	}); ok {
-		return new(in.Key()), readErr
+		return new(in.Key())
 	}
 	if len(inputs) > 0 {
-		return new(inputs[0].Key()), readErr
+		return new(inputs[0].Key())
 	}
-	return nil, readErr
+	return nil
 }
 
 // inputs returns the channels with keys, in the order of keys.
@@ -195,8 +193,8 @@ func (w Writer) setPrimary(
 			return err
 		}
 	}
-	c.Primary, err = w.svc.pick(ctx, inputs)
-	return err
+	c.Primary = w.svc.pick(ctx, inputs)
+	return nil
 }
 
 // checkClock returns an error wrapping validate.ErrValidation when primary, one of
@@ -229,63 +227,33 @@ func samePrimary(a, b *channel.Key) bool {
 	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
-// announcePrimary sets the status of c, which writes output, to say that a save
-// replaced old with the primary of c, since c no longer reads old, or old has no index
-// while another read has one.
-func (w Writer) announcePrimary(
-	ctx context.Context,
-	output channel.Channel,
-	c Calculation,
-	old channel.Key,
-) error {
-	keys := channel.Keys{old}
-	if c.Primary != nil {
-		keys = append(keys, *c.Primary)
-	}
-	chs, err := w.inputs(ctx, keys)
-	if err != nil {
-		return err
-	}
-	var description string
-	switch {
-	case c.Primary == nil:
-		description = fmt.Sprintf(
-			"The expression no longer reads %s, and it reads no other channel, so the "+
-				"calculation has no primary input.",
-			chs[0].Name,
-		)
-	case slices.Contains(c.Reads, old):
-		description = fmt.Sprintf(
-			"Channel %s has no index while another input has one, so %s is the "+
-				"primary input now.",
-			chs[0].Name,
-			chs[1].Name,
-		)
-	default:
-		description = fmt.Sprintf(
-			"The expression no longer reads %s, so %s is the primary input now.",
-			chs[0].Name,
-			chs[1].Name,
-		)
-	}
-	return w.svc.status.NewWriter(w.tx).Set(ctx, &Status{
-		Owner:       new(ResourceID(c.Key)),
-		Name:        output.Name,
-		Variant:     status.VariantInfo,
-		Message:     "Primary input changed",
-		Description: description,
-		Time:        telem.Now(),
-	})
+// Repick is a save that replaced the primary input of a calculation with one it
+// picked, because the expression no longer reads the old primary, or the old primary
+// has no index while another input has one. A save that names a primary, a heal, and
+// an upgrade make none.
+type Repick struct {
+	// Output is the key of the output of the calculation.
+	Output channel.Key
+	// From is the primary that the save replaced.
+	From channel.Key
+	// To is the primary that the save picked, or nil when the expression reads no
+	// channel.
+	To *channel.Key
 }
+
+// Repicks returns each Repick that the transaction of c made, in the order it made
+// them.
+func (s *Service) Repicks(c gorp.Commit) []Repick { return s.repicks.Of(c) }
 
 // PrimaryMigration returns the migration that picks a primary, as a save does, for each
 // calculation that has none. A calculation whose expression does not analyze keeps none
-// until its next save. A failed read counts its input as having no stored data, with a
-// warning. It runs after Migration, so it sees the calculations that Migration builds.
+// until its next save. It counts a failed read as pick does, and makes no Repick. It
+// runs
+// after Migration, so it sees the calculations that Migration builds.
 func (s *Service) PrimaryMigration() gorp.Migration {
 	return migrate.New(
 		"v63_pick_calculation_primaries",
-		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
+		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			var calcs []Calculation
 			if err := s.table.NewRetrieve().Entries(&calcs).Exec(ctx, tx); err != nil {
 				return err
@@ -295,7 +263,7 @@ func (s *Service) PrimaryMigration() gorp.Migration {
 				if c.Primary != nil {
 					continue
 				}
-				if err := w.migratePrimary(ctx, ins, c); err != nil {
+				if err := w.migratePrimary(ctx, c); err != nil {
 					return err
 				}
 			}
@@ -305,11 +273,7 @@ func (s *Service) PrimaryMigration() gorp.Migration {
 }
 
 // migratePrimary picks and stores the primary of c for PrimaryMigration.
-func (w Writer) migratePrimary(
-	ctx context.Context,
-	ins alamos.Instrumentation,
-	c Calculation,
-) error {
+func (w Writer) migratePrimary(ctx context.Context, c Calculation) error {
 	var output channel.Channel
 	if err := w.channels.NewRetrieve().
 		Where(channel.MatchKeys(c.Output)).
@@ -334,15 +298,7 @@ func (w Writer) migratePrimary(
 	if err != nil {
 		return err
 	}
-	primary, readErr := w.svc.pick(ctx, inputs)
-	if readErr != nil {
-		ins.L.Warn(
-			"picked the primary of a calculation as if the inputs that failed to "+
-				"read had no stored data",
-			zap.String("output", output.Name),
-			zap.Error(readErr),
-		)
-	}
+	primary := w.svc.pick(ctx, inputs)
 	if primary == nil {
 		return nil
 	}

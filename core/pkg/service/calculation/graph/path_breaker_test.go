@@ -67,7 +67,6 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 					DB:      pdb,
 					Channel: psvc,
 					Framer:  node.Framer,
-					Status:  pstatus,
 				},
 			)),
 		}

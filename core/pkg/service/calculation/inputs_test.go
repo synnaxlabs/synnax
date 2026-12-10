@@ -25,18 +25,15 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// openChannels opens a channel service and its status and group services over node,
-// and returns the channel and status services.
-func openChannels(
-	ctx context.Context, node testutil.Node,
-) (*channel.Service, *status.Service) {
+// openChannels opens a channel service and its status and group services over node.
+func openChannels(ctx context.Context, node testutil.Node) *channel.Service {
 	GinkgoHelper()
 	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB:        node.DB,
 		NameRules: NameRules(),
 	}))
-	channels := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+	return MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
 		Framer:  node.Framer,
@@ -45,7 +42,6 @@ func openChannels(
 		Status:  statuses,
 		Group:   groups,
 	}))
-	return channels, statuses
 }
 
 var _ = Describe("Service", func() {
@@ -57,13 +53,11 @@ var _ = Describe("Service", func() {
 	BeforeEach(func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		var statuses *status.Service
-		channels, statuses = openChannels(ctx, node)
+		channels = openChannels(ctx, node)
 		svc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      db,
 			Channel: channels,
 			Framer:  node.Framer,
-			Status:  statuses,
 		}))
 	})
 	// createChannel creates ch, and the calculation of expression and ops that writes

@@ -65,7 +65,6 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 					DB:      db,
 					Channel: channels,
 					Framer:  node.Framer,
-					Status:  statuses,
 				},
 			)),
 		}

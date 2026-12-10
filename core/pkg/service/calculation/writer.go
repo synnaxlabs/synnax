@@ -237,8 +237,7 @@ func outputError(format string, ch channel.Channel) error {
 // the data type of the output to the type of the expression. It returns the actions it
 // adds to acts, such as a set of the reads that the new expression changed. When acts
 // leave a primary that the new expression no longer reads, or one with no index beside
-// a read with one, it picks another, adds a set of the primary, and sets a status of
-// variant info that names both.
+// a read with one, it picks another, adds a set of the primary, and attaches a Repick.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var c Calculation
 	if err := w.table.NewRetrieve().
@@ -295,9 +294,11 @@ func (w Writer) ApplyTo(
 			Value: next.Primary,
 		}))
 		if reduced != nil {
-			if err = w.announcePrimary(ctx, output, next, *reduced); err != nil {
-				return nil, err
-			}
+			w.svc.repicks.Add(w.tx, Repick{
+				Output: next.Output,
+				From:   *reduced,
+				To:     next.Primary,
+			})
 		}
 	}
 	w.attach(next, slices.Concat(acts, computed)...)

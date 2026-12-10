@@ -91,7 +91,6 @@ func OpenSignals(ctx context.Context) *Signals {
 			DB:      node.DB,
 			Channel: channelSvc,
 			Framer:  node.Framer,
-			Status:  stat,
 		},
 	))
 	graph := testutil.MustOpen(calcgraph.Open(ctx, calcgraph.Config{

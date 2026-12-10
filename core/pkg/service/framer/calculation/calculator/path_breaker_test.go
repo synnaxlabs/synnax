@@ -74,7 +74,6 @@ var _ = Describe(
 						DB:      pdb,
 						Channel: psvc,
 						Framer:  node.Framer,
-						Status:  statusSvc,
 					},
 				)),
 			}

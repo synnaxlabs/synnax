@@ -72,7 +72,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			DB:      db,
 			Channel: channelSvc,
 			Framer:  node.Framer,
-			Status:  statusSvc,
 		})),
 	}
 })
@@ -1471,6 +1470,274 @@ var _ = Describe("Graph", func() {
 				eventuallyExpectNoStatus(ctx, calc.Key())
 			},
 		)
+	})
+
+	Describe("Primary input changed", func() {
+		// createStored creates a channel named name with an index of its own.
+		createStored := func(ctx context.Context, name string) channel.Channel {
+			GinkgoHelper()
+			index := channel.Channel{
+				Name:     name + "_time",
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			ch := channel.Channel{Name: name, DataType: telem.Int64T}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := channelSvc.NewWriter(tx)
+				if err := w.Create(ctx, &index); err != nil {
+					return err
+				}
+				ch.LocalIndex = index.LocalKey
+				return w.Create(ctx, &ch)
+			})).To(Succeed())
+			return ch
+		}
+		// expectInfo returns the status of the calculation that writes the channel with
+		// key once the Graph gives it a status of variant info.
+		expectInfo := func(ctx context.Context, key channel.Key) calculation.Status {
+			GinkgoHelper()
+			var s calculation.Status
+			Eventually(func(g Gomega) {
+				var ok bool
+				s, ok = fetchStatus(ctx, key)
+				g.Expect(ok).To(BeTrue())
+				g.Expect(s.Variant).To(Equal(status.VariantInfo))
+			}).WithTimeout(2 * time.Second).Should(Succeed())
+			return s
+		}
+		// settle returns once the Graph has reconciled each change committed before it:
+		// the Graph reconciles changes in commit order, so the error status of a
+		// calculation broken after them comes last.
+		settle := func(ctx context.Context, name string) {
+			GinkgoHelper()
+			expectStatus(ctx, createBrokenCalc(ctx, name, name+"_dep").Key())
+		}
+
+		DescribeTable(
+			"Should say why a save picked a new primary input",
+			func(ctx SpecContext, prefix, first, next, description string) {
+				openGraph(ctx)
+				createDep(ctx, prefix+"_v")
+				createStored(ctx, prefix+"_a")
+				createStored(ctx, prefix+"_b")
+				out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_out",
+					Expression: first,
+				}))
+				setExpression(ctx, out.Key(), next)
+				s := expectInfo(ctx, out.Key())
+				Expect(s.Message).To(Equal("Primary input changed"))
+				Expect(s.Description).To(Equal(description))
+				Expect(s.Name).To(Equal(prefix + "_out"))
+				c := MustSucceed(creator.CalculationOf(ctx, out.Key()))
+				Expect(s.Owner).To(HaveValue(Equal(calculation.ResourceID(c.Key))))
+			},
+			Entry(
+				"when the expression no longer reads it",
+				"pc_drop",
+				"return pc_drop_a + pc_drop_b",
+				"return pc_drop_b * 2",
+				"The expression no longer reads pc_drop_a, so pc_drop_b is the "+
+					"primary input now.",
+			),
+			Entry(
+				"when the expression reads no channel",
+				"pc_none",
+				"return pc_none_a",
+				"return 1",
+				"The expression no longer reads pc_none_a, and it reads no other "+
+					"channel, so the calculation has no primary input.",
+			),
+			Entry(
+				"when it has no index beside an input with one",
+				"pc_clock",
+				"return pc_clock_v",
+				"return pc_clock_v + pc_clock_a",
+				"Channel pc_clock_v has no index while another input has one, so "+
+					"pc_clock_a is the primary input now.",
+			),
+		)
+
+		// applyTwice applies first, then next, to the calculation that writes output,
+		// in one transaction, so the Graph reconciles both saves at once.
+		applyTwice := func(
+			ctx context.Context,
+			output channel.Key,
+			first, next []calculation.Action,
+		) {
+			GinkgoHelper()
+			c := MustSucceed(creator.CalculationOf(ctx, output))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := creator.Calculation.NewWriter(tx)
+				if _, err := w.Apply(ctx, c.Key, first...); err != nil {
+					return err
+				}
+				_, err := w.Apply(ctx, c.Key, next...)
+				return err
+			})).To(Succeed())
+		}
+		expressionAction := func(expression string) calculation.Action {
+			return calculation.NewSetAction(calculation.SetPayload{
+				Path:  []string{"expression"},
+				Value: expression,
+			})
+		}
+
+		It("Should name the first and the last primary input of two new picks", func(
+			ctx SpecContext,
+		) {
+			openGraph(ctx)
+			createStored(ctx, "pc_twice_a")
+			createStored(ctx, "pc_twice_b")
+			createStored(ctx, "pc_twice_c")
+			out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "pc_twice_out",
+				Expression: "return pc_twice_a + pc_twice_b + pc_twice_c",
+			}))
+			applyTwice(
+				ctx,
+				out.Key(),
+				[]calculation.Action{
+					expressionAction("return pc_twice_b + pc_twice_c"),
+				},
+				[]calculation.Action{expressionAction("return pc_twice_c * 2")},
+			)
+			Expect(expectInfo(ctx, out.Key()).Description).To(Equal(
+				"The expression no longer reads pc_twice_a, so pc_twice_c is the " +
+					"primary input now.",
+			))
+		})
+
+		It("Should set no status when new picks return to the first primary input",
+			func(ctx SpecContext) {
+				openGraph(ctx)
+				a := createStored(ctx, "pc_back_a")
+				createStored(ctx, "pc_back_b")
+				out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "pc_back_out",
+					Expression: "return pc_back_a + pc_back_b",
+				}))
+				applyTwice(
+					ctx,
+					out.Key(),
+					[]calculation.Action{expressionAction("return pc_back_b * 2")},
+					[]calculation.Action{expressionAction("return pc_back_a * 2")},
+				)
+				settle(ctx, "pc_back_settle")
+				Expect(MustSucceed(creator.CalculationOf(ctx, out.Key())).Primary).
+					To(Equal(new(a.Key())))
+				_, ok := fetchStatus(ctx, out.Key())
+				Expect(ok).To(BeFalse())
+			})
+
+		It("Should set no status when a save names the primary after a new pick",
+			func(ctx SpecContext) {
+				openGraph(ctx)
+				createStored(ctx, "pc_after_a")
+				createStored(ctx, "pc_after_b")
+				named := createStored(ctx, "pc_after_c")
+				out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "pc_after_out",
+					Expression: "return pc_after_a + pc_after_b",
+				}))
+				applyTwice(
+					ctx,
+					out.Key(),
+					[]calculation.Action{expressionAction("return pc_after_b * 2")},
+					[]calculation.Action{
+						expressionAction("return pc_after_b + pc_after_c"),
+						calculation.NewSetAction(calculation.SetPayload{
+							Path:  []string{"primary"},
+							Value: new(named.Key()),
+						}),
+					},
+				)
+				settle(ctx, "pc_after_settle")
+				Expect(MustSucceed(creator.CalculationOf(ctx, out.Key())).Primary).
+					To(Equal(new(named.Key())))
+				_, ok := fetchStatus(ctx, out.Key())
+				Expect(ok).To(BeFalse())
+			})
+
+		It("Should keep the status when the save is the last change", func(
+			ctx SpecContext,
+		) {
+			openGraph(ctx)
+			createStored(ctx, "pc_keep_a")
+			createStored(ctx, "pc_keep_b")
+			out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "pc_keep_out",
+				Expression: "return pc_keep_a + pc_keep_b",
+			}))
+			setExpression(ctx, out.Key(), "return pc_keep_b * 2")
+			expectInfo(ctx, out.Key())
+			settle(ctx, "pc_keep_settle")
+			Expect(
+				expectInfo(ctx, out.Key()).Message,
+			).To(Equal("Primary input changed"))
+		})
+
+		It("Should set no status when the save names the new primary input", func(
+			ctx SpecContext,
+		) {
+			openGraph(ctx)
+			createStored(ctx, "pc_named_a")
+			b := createStored(ctx, "pc_named_b")
+			out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "pc_named_out",
+				Expression: "return pc_named_a + pc_named_b",
+			}))
+			Expect(creator.Apply(
+				ctx,
+				out.Key(),
+				calculation.NewSetAction(calculation.SetPayload{
+					Path:  []string{"expression"},
+					Value: "return pc_named_b * 2",
+				}),
+				calculation.NewSetAction(calculation.SetPayload{
+					Path:  []string{"primary"},
+					Value: new(b.Key()),
+				}),
+			)).To(Succeed())
+			settle(ctx, "pc_named_settle")
+			Expect(MustSucceed(creator.CalculationOf(ctx, out.Key())).Primary).
+				To(Equal(new(b.Key())))
+			_, ok := fetchStatus(ctx, out.Key())
+			Expect(ok).To(BeFalse())
+		})
+
+		It("Should set no status when the upgrade picks a primary input", func(
+			ctx SpecContext,
+		) {
+			openGraph(ctx)
+			a := createStored(ctx, "pc_up_a")
+			out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "pc_up_out",
+				Expression: "return pc_up_a",
+			}))
+			c := MustSucceed(creator.CalculationOf(ctx, out.Key()))
+			Expect(gorp.NewUpdate[calculation.Key, calculation.Calculation]().
+				Where(gorp.MatchKeys[calculation.Key, calculation.Calculation](c.Key)).
+				Change(func(
+					_ gorp.Context,
+					c calculation.Calculation,
+				) calculation.Calculation {
+					c.Primary = nil
+					return c
+				}).
+				Exec(ctx, db)).To(Succeed())
+			settle(ctx, "pc_up_settle_none")
+			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:         db,
+				Namespace:  "pc_up",
+				Migrations: []gorp.Migration{creator.Calculation.PrimaryMigration()},
+			})).To(Succeed())
+			Expect(MustSucceed(creator.CalculationOf(ctx, out.Key())).Primary).
+				To(Equal(new(a.Key())))
+			settle(ctx, "pc_up_settle_picked")
+			_, ok := fetchStatus(ctx, out.Key())
+			Expect(ok).To(BeFalse())
+		})
 	})
 
 	Describe("Observe", func() {

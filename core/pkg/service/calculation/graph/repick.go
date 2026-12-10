@@ -1,0 +1,110 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package graph
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/telem"
+	"go.uber.org/zap"
+)
+
+// takeRepick removes and returns the Repick that the Graph holds for output, or nil
+// when it holds none.
+func (g *Graph) takeRepick(output channel.Key) *calculation.Repick {
+	g.outputs.Lock()
+	defer g.outputs.Unlock()
+	r, ok := g.outputs.repicks[output]
+	if !ok {
+		return nil
+	}
+	delete(g.outputs.repicks, output)
+	return &r
+}
+
+// announceRepick sets a status of variant info on c, which writes ch, that names the
+// primary input that r replaced and the one it picked. It sets none when c no longer
+// holds the primary that r picked, or when a channel that the status names no longer
+// exists.
+func (g *Graph) announceRepick(
+	ctx context.Context,
+	tx gorp.Tx,
+	ch channel.Channel,
+	c calculation.Calculation,
+	r calculation.Repick,
+) {
+	to := lo.FromPtr(r.To)
+	if to != lo.FromPtr(c.Primary) || to == r.From {
+		return
+	}
+	from, ok := g.repickChannel(ctx, tx, c, r.From)
+	if !ok {
+		return
+	}
+	description := fmt.Sprintf(
+		"The expression no longer reads %s, and it reads no other channel, so the "+
+			"calculation has no primary input.",
+		from.Name,
+	)
+	if r.To != nil {
+		picked, ok := g.repickChannel(ctx, tx, c, to)
+		if !ok {
+			return
+		}
+		description = fmt.Sprintf(
+			"The expression no longer reads %s, so %s is the primary input now.",
+			from.Name,
+			picked.Name,
+		)
+		if slices.Contains(c.Reads, r.From) {
+			description = fmt.Sprintf(
+				"Channel %s has no index while another input has one, so %s is the "+
+					"primary input now.",
+				from.Name,
+				picked.Name,
+			)
+		}
+	}
+	g.setNodeStatus(ctx, tx, &calculation.Status{
+		Owner:       new(calculation.ResourceID(c.Key)),
+		Name:        ch.Name,
+		Variant:     status.VariantInfo,
+		Message:     "Primary input changed",
+		Description: description,
+		Time:        telem.Now(),
+	})
+}
+
+// repickChannel returns the channel with key that the Repick of c names, and false when
+// it no longer exists or fails to read, which it logs.
+func (g *Graph) repickChannel(
+	ctx context.Context,
+	tx gorp.Tx,
+	c calculation.Calculation,
+	key channel.Key,
+) (channel.Channel, bool) {
+	ch, found, err := g.fetchChannel(ctx, tx, key)
+	if err != nil {
+		g.L.Warn(
+			"failed to read a channel that a new primary input status names",
+			zap.Stringer("output", c.Output),
+			zap.Stringer("channel", key),
+			zap.Error(err),
+		)
+	}
+	return ch, found
+}

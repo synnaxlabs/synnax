@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
@@ -42,10 +41,6 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Framer *framer.Service
-	// Status stores the status that a save sets when it picks a new primary input.
-	//
-	// [REQUIRED]
-	Status *status.Service
 	// Instrumentation for logging, tracing, and metrics.
 	//
 	// [OPTIONAL]
@@ -60,7 +55,6 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("framer", c.Framer)
-	v.NotNil("status", c.Status)
 	return v.Error()
 }
 
@@ -70,24 +64,25 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Framer = override.Nil(c.Framer, other.Framer)
-	c.Status = override.Nil(c.Status, other.Status)
 	return c
 }
 
 // Service stores calculations.
 type Service struct {
+	alamos.Instrumentation
 	closer   xio.MultiCloser
 	table    *gorp.Table[Key, Calculation]
 	indexes  indexes
 	state    *actions.State[Key, Action]
 	channels *channel.Service
 	framer   *framer.Service
-	status   *status.Service
 	// checks holds the check of each action batch that a transaction attaches.
 	checks *gorp.Attachment[batchCheck[Key]]
 	// outputChecks holds the check of each channel action batch that announces the
 	// calculation fields of an output.
 	outputChecks *gorp.Attachment[batchCheck[channel.Key]]
+	// repicks holds each Repick that a transaction attaches.
+	repicks *gorp.Attachment[Repick]
 }
 
 // batchCheck checks one action batch by the calculation as the batch leaves it.
@@ -121,13 +116,14 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s = &Service{
-		indexes:      newIndexes(),
-		state:        actions.NewState[Key, Action](cfg.DB),
-		channels:     cfg.Channel,
-		framer:       cfg.Framer,
-		status:       cfg.Status,
-		checks:       gorp.NewAttachment[batchCheck[Key]](),
-		outputChecks: gorp.NewAttachment[batchCheck[channel.Key]](),
+		Instrumentation: cfg.Instrumentation,
+		indexes:         newIndexes(),
+		state:           actions.NewState[Key, Action](cfg.DB),
+		channels:        cfg.Channel,
+		framer:          cfg.Framer,
+		checks:          gorp.NewAttachment[batchCheck[Key]](),
+		outputChecks:    gorp.NewAttachment[batchCheck[channel.Key]](),
+		repicks:         gorp.NewAttachment[Repick](),
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()

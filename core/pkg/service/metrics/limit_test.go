@@ -60,7 +60,6 @@ var _ = Describe("Channel limit", func() {
 			DB:      n.DB,
 			Channel: channels,
 			Framer:  n.Framer,
-			Status:  statuses,
 		}))
 		open := func() *metrics.Service {
 			GinkgoHelper()

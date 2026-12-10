@@ -12,6 +12,7 @@ package calculation_test
 import (
 	"context"
 	"slices"
+	"sync"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -90,7 +91,6 @@ var _ = Describe("Writer", func() {
 			DB:      node.DB,
 			Channel: channels,
 			Framer:  node.Framer,
-			Status:  statuses,
 		}))
 		DeferCleanup(func() { Expect(svc.Close()).To(Succeed()) })
 	})
@@ -924,6 +924,41 @@ var _ = Describe("Writer", func() {
 			})).To(Succeed())
 			return created[0]
 		}
+		// apply applies acts to the calculation with key in one transaction, and
+		// returns the actions it computed and the Repicks of its commit.
+		apply := func(
+			ctx SpecContext,
+			key calculation.Key,
+			acts ...calculation.Action,
+		) ([]calculation.Action, []calculation.Repick) {
+			GinkgoHelper()
+			var (
+				mu      sync.Mutex
+				repicks []calculation.Repick
+			)
+			disconnect := node.DB.Observe().OnChange(
+				func(_ context.Context, c gorp.Commit) {
+					mu.Lock()
+					defer mu.Unlock()
+					repicks = append(repicks, svc.Repicks(c)...)
+				},
+			)
+			var computed []calculation.Action
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				computed, err = svc.NewWriter(tx).Apply(ctx, key, acts...)
+				return err
+			})).To(Succeed())
+			disconnect()
+			mu.Lock()
+			defer mu.Unlock()
+			return computed, repicks
+		}
+		setExpression := func(expression string) calculation.Action {
+			return calculation.NewSetAction(calculation.SetPayload{
+				Path:  []string{"expression"},
+				Value: expression,
+			})
+		}
 		start := 10 * telem.SecondTS
 
 		It("Should pick the input with the smallest median interval", func(
@@ -1023,6 +1058,32 @@ var _ = Describe("Writer", func() {
 			Expect(primaryOf(ctx, "return b + a")).To(Equal(new(b.Key())))
 		})
 
+		It("Should pick an index that the same transaction creates", func(
+			ctx SpecContext,
+		) {
+			out := createVirtual(ctx, "out")
+			var (
+				index channel.Channel
+				c     calculation.Calculation
+			)
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				index = channel.Channel{
+					Name:     "fresh_time",
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}
+				if err := channels.NewWriter(tx).Create(ctx, &index); err != nil {
+					return err
+				}
+				c = calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return fresh_time",
+				}
+				return svc.NewWriter(tx).Create(ctx, &c)
+			})).To(Succeed())
+			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(index.Key())))
+		})
+
 		It("Should pick no primary for an expression that reads no channel", func(
 			ctx SpecContext,
 		) {
@@ -1075,18 +1136,7 @@ var _ = Describe("Writer", func() {
 				Expression: "return fast + slow",
 			}
 			Expect(create(ctx, &c)).To(Succeed())
-			var computed []calculation.Action
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				computed, err = svc.NewWriter(tx).Apply(
-					ctx,
-					c.Key,
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: "return slow * 2",
-					}),
-				)
-				return err
-			})).To(Succeed())
+			computed, repicks := apply(ctx, c.Key, setExpression("return slow * 2"))
 			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(slow.Key())))
 			Expect(computed).To(ContainElement(calculation.NewSetAction(
 				calculation.SetPayload{
@@ -1094,16 +1144,11 @@ var _ = Describe("Writer", func() {
 					Value: new(slow.Key()),
 				},
 			)))
-			var stat calculation.Status
-			Expect(statuses.NewRetrieve[struct{}]().
-				Where(status.MatchOwners[struct{}](calculation.ResourceID(c.Key))).
-				Entry(&stat).
-				Exec(ctx, node.DB)).To(Succeed())
-			Expect(stat.Variant).To(Equal(status.VariantInfo))
-			Expect(stat.Message).To(Equal("Primary input changed"))
-			Expect(stat.Description).To(Equal(
-				"The expression no longer reads fast, so slow is the primary input now.",
-			))
+			Expect(repicks).To(Equal([]calculation.Repick{{
+				Output: out.Key(),
+				From:   *c.Primary,
+				To:     new(slow.Key()),
+			}}))
 		})
 
 		It("Should pick again when a kept primary has no index beside an input with "+
@@ -1114,18 +1159,7 @@ var _ = Describe("Writer", func() {
 			Expect(create(ctx, &c)).To(Succeed())
 			Expect(c.Primary).To(Equal(new(live.Key())))
 			fast := stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
-			var computed []calculation.Action
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				computed, err = svc.NewWriter(tx).Apply(
-					ctx,
-					c.Key,
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: "return live + fast",
-					}),
-				)
-				return err
-			})).To(Succeed())
+			computed, repicks := apply(ctx, c.Key, setExpression("return live + fast"))
 			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(fast.Key())))
 			Expect(computed).To(ContainElement(calculation.NewSetAction(
 				calculation.SetPayload{
@@ -1133,15 +1167,68 @@ var _ = Describe("Writer", func() {
 					Value: new(fast.Key()),
 				},
 			)))
-			var stat calculation.Status
-			Expect(statuses.NewRetrieve[struct{}]().
-				Where(status.MatchOwners[struct{}](calculation.ResourceID(c.Key))).
-				Entry(&stat).
-				Exec(ctx, node.DB)).To(Succeed())
-			Expect(stat.Description).To(Equal(
-				"Channel live has no index while another input has one, so fast is " +
-					"the primary input now.",
-			))
+			Expect(repicks).To(Equal([]calculation.Repick{{
+				Output: out.Key(),
+				From:   live.Key(),
+				To:     new(fast.Key()),
+			}}))
+		})
+
+		It("Should mark a re-pick to no primary when the expression reads no channel",
+			func(ctx SpecContext) {
+				live := createVirtual(ctx, "live")
+				out := createVirtual(ctx, "out")
+				c := calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return live",
+				}
+				Expect(create(ctx, &c)).To(Succeed())
+				_, repicks := apply(ctx, c.Key, setExpression("return 1.0"))
+				Expect(retrieve(ctx, out.Key())[0].Primary).To(BeNil())
+				Expect(repicks).To(Equal([]calculation.Repick{{
+					Output: out.Key(),
+					From:   live.Key(),
+				}}))
+			})
+
+		It("Should mark no re-pick when the save names the new primary", func(
+			ctx SpecContext,
+		) {
+			fast := stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+			slow := stored(ctx, "slow", every(start, telem.Second, 17))
+			out := createVirtual(ctx, "out")
+			c := calculation.Calculation{Output: out.Key(), Expression: "return fast"}
+			Expect(create(ctx, &c)).To(Succeed())
+			Expect(c.Primary).To(Equal(new(fast.Key())))
+			_, repicks := apply(
+				ctx,
+				c.Key,
+				setExpression("return slow * 2"),
+				calculation.NewSetAction(calculation.SetPayload{
+					Path:  []string{"primary"},
+					Value: new(slow.Key()),
+				}),
+			)
+			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(slow.Key())))
+			Expect(repicks).To(BeEmpty())
+		})
+
+		It("Should mark no re-pick for the first primary of a calculation", func(
+			ctx SpecContext,
+		) {
+			live := createVirtual(ctx, "live")
+			out := createVirtual(ctx, "out")
+			c := calculation.Calculation{Output: out.Key(), Expression: "return 1.0"}
+			Expect(create(ctx, &c)).To(Succeed())
+			Expect(c.Primary).To(BeNil())
+			computed, repicks := apply(ctx, c.Key, setExpression("return live"))
+			Expect(computed).To(ContainElement(calculation.NewSetAction(
+				calculation.SetPayload{
+					Path:  []string{"primary"},
+					Value: new(live.Key()),
+				},
+			)))
+			Expect(repicks).To(BeEmpty())
 		})
 
 		It("Should keep a named primary in the migration", func(ctx SpecContext) {
@@ -1160,6 +1247,46 @@ var _ = Describe("Writer", func() {
 				Migrations: []gorp.Migration{svc.PrimaryMigration()},
 			})).To(Succeed())
 			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(slow.Key())))
+		})
+
+		It("Should make no Repick when the upgrade picks a primary", func(
+			ctx SpecContext,
+		) {
+			fast := stored(ctx, "fast", every(start, 100*telem.Millisecond, 17))
+			out := createVirtual(ctx, "out")
+			c := calculation.Calculation{Output: out.Key(), Expression: "return fast"}
+			Expect(create(ctx, &c)).To(Succeed())
+			Expect(gorp.NewUpdate[calculation.Key, calculation.Calculation]().
+				Where(gorp.MatchKeys[calculation.Key, calculation.Calculation](c.Key)).
+				Change(func(
+					_ gorp.Context,
+					c calculation.Calculation,
+				) calculation.Calculation {
+					c.Primary = nil
+					return c
+				}).
+				Exec(ctx, node.DB)).To(Succeed())
+			var (
+				mu      sync.Mutex
+				repicks []calculation.Repick
+			)
+			disconnect := node.DB.Observe().OnChange(
+				func(_ context.Context, cm gorp.Commit) {
+					mu.Lock()
+					defer mu.Unlock()
+					repicks = append(repicks, svc.Repicks(cm)...)
+				},
+			)
+			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:         node.DB,
+				Namespace:  "primary_repick_spec",
+				Migrations: []gorp.Migration{svc.PrimaryMigration()},
+			})).To(Succeed())
+			disconnect()
+			Expect(retrieve(ctx, out.Key())[0].Primary).To(Equal(new(fast.Key())))
+			mu.Lock()
+			defer mu.Unlock()
+			Expect(repicks).To(BeEmpty())
 		})
 
 		It("Should keep a primary that the new text still reads", func(
