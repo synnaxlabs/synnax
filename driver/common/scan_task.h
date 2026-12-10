@@ -299,7 +299,6 @@ class ScanTask final : public task::Task, public pipeline::Base {
         std::vector<synnax::device::Action> actions;
     };
 
-    // Signal monitoring infrastructure
     synnax::channel::Channel device_set_channel;
     synnax::channel::Channel device_delete_channel;
     /// @brief the channels of config().signals by key.

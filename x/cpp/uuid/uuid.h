@@ -50,8 +50,7 @@ public:
     /// @returns The parsed UUID, or a nil UUID if parsing fails.
     static UUID parse(json::Parser parser);
 
-    /// @brief Check if this is a nil (all-zeros) UUID.
-    /// @returns true if this UUID is nil, false otherwise.
+    /// @brief returns true if the UUID is nil (all zeros).
     [[nodiscard]] bool is_nil() const;
 
     /// @brief Convert to string representation.

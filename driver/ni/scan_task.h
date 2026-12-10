@@ -50,7 +50,7 @@ class Scanner final : public common::Scanner {
     std::shared_ptr<x::lib::Lazy<daqmx::SugaredAPI>> dmx;
     /// @brief ni system configuration session handle.
     NISysCfgSessionHandle session = nullptr;
-    /// @brief ni filter we use to only find certain ni devices. Null while closed.
+    /// @brief the filter that selects the NI devices to find. Null while closed.
     NISysCfgFilterHandle filter = nullptr;
     /// @brief the comma-separated System Configuration experts that each search asks,
     /// set when the session opens.

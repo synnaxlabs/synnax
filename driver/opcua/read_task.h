@@ -101,7 +101,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// its own index.
     std::vector<synnax::channel::Key> indexes;
 
-    /// @brief Move constructor to allow transfer of ownership
     ReadTaskConfig(ReadTaskConfig &&other) noexcept:
         common::BaseReadTaskConfig(std::move(other)),
         device_key(other.device_key),
@@ -112,8 +111,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         samples_per_chan(other.samples_per_chan),
         indexes(std::move(other.indexes)) {}
 
-    /// @brief delete copy constructor and copy assignment to prevent accidental
-    /// copies.
     ReadTaskConfig(const ReadTaskConfig &) = delete;
 
     const ReadTaskConfig &operator=(const ReadTaskConfig &) = delete;

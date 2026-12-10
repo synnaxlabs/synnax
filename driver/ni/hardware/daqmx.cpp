@@ -173,7 +173,6 @@ int64 SkewTrackingReader<T>::update_skew(const size_t &n_requested) {
            static_cast<int64>(this->total_samples_requested);
 }
 
-// Explicit template instantiation
 template struct SkewTrackingReader<double>;
 
 CounterReader::CounterReader(

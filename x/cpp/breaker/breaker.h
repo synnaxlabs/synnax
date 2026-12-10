@@ -37,7 +37,7 @@ struct Config {
     /// false.
     int max_retries = 50;
     /// @brief sets the rate at which the base_interval will scale on each successive
-    /// call to wait(). We do not recommend setting this factor lower than 1.
+    /// call to wait(). Do not set this factor lower than 1.
     float scale = 1.1f;
     /// @brief the maximum amount of time to wait for a retry.
     telem::TimeSpan max_interval = 1 * telem::MINUTE;
