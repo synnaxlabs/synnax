@@ -59,7 +59,7 @@ TEST_F(SchedulerTest, ReactivationAfterResetStampsFromTheNewCycle) {
     auto &stage_node = mock("stage_node");
     const auto s = build(gated_stage());
 
-    const auto first = x::telem::TimeStamp(5 * x::telem::SECOND);
+    const auto first = x::telem::Timestamp(5 * x::telem::SECOND);
     s->next(
         {.now = first,
          .elapsed = x::telem::MILLISECOND,
@@ -69,9 +69,9 @@ TEST_F(SchedulerTest, ReactivationAfterResetStampsFromTheNewCycle) {
     EXPECT_EQ(stage_node.reset_now[0], first);
 
     (*s).reset();
-    EXPECT_EQ(stage_node.reset_now.back(), x::telem::TimeStamp(0));
+    EXPECT_EQ(stage_node.reset_now.back(), x::telem::Timestamp(0));
 
-    const auto second = x::telem::TimeStamp(9 * x::telem::SECOND);
+    const auto second = x::telem::Timestamp(9 * x::telem::SECOND);
     s->next(
         {.now = second,
          .elapsed = x::telem::MILLISECOND,
@@ -91,7 +91,7 @@ TEST_F(SchedulerTest, BuildActivatesRootWithZeroCycle) {
     const auto reset_now = n.reset_now;
     s->~Scheduler();
     ASSERT_EQ(reset_now.size(), 1);
-    EXPECT_EQ(reset_now[0], x::telem::TimeStamp(0));
+    EXPECT_EQ(reset_now[0], x::telem::Timestamp(0));
 }
 
 // Anonymous top-level scopes cannot be referenced by `=>` from source, so the

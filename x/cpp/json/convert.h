@@ -47,7 +47,7 @@ std::pair<TimeFormat, errors::Error> parse_time_format(const std::string &format
 /// nanoseconds left over, both with the sign of ts. UnixMillisecond and UnixMicrosecond
 /// round the count toward negative infinity and leave nothing over.
 std::pair<std::int64_t, std::int64_t>
-split_unix(telem::TimeStamp ts, TimeFormat format);
+split_unix(telem::Timestamp ts, TimeFormat format);
 }
 
 /// @brief maps enum labels to the samples they stand for.

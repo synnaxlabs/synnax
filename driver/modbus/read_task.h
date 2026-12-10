@@ -500,7 +500,7 @@ public:
                 }
             const auto end = this->sample_clock.end();
             for (size_t j = offset; j < this->config.indexes.size() + offset; ++j)
-                fr.series->at(j).write(x::telem::TimeStamp(end - (end - start) / 2));
+                fr.series->at(j).write(x::telem::Timestamp(end - (end - start) / 2));
         }
         return res;
     }

@@ -61,6 +61,8 @@ class TestIsLintInput:
             "BUILD.bazel",
             "scripts/clang_tidy_wrapper.sh",
             "x/go/analyzers/must/must.go",
+            "x/go/ginkgosuite/ginkgosuite.go",
+            "x/go/cmd/ginkgosuite/main.go",
         ],
     )
     def test_should_match_a_lint_input(self, path: str) -> None:

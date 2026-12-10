@@ -32,7 +32,7 @@ struct Cycle {
     /// @brief the wall clock sampled once at the top of the pass. Producers
     /// that have no upstream timestamp to carry forward stamp their output from
     /// it, so everything one pass writes shares a single reference.
-    x::telem::TimeStamp now;
+    x::telem::Timestamp now;
     /// @brief the time elapsed since the runtime started. Used by time-based
     /// nodes (interval, wait) to track timing.
     x::telem::TimeSpan elapsed;
@@ -67,7 +67,7 @@ struct Context {
     /// @brief takes n distinct timestamps from the cycle and returns the first; the
     /// rest follow 1 ns apart. Reservations in one pass never overlap, and the
     /// runtime's clock resumes above the last stamp reserved.
-    std::function<x::telem::TimeStamp(size_t n)> reserve_stamps;
+    std::function<x::telem::Timestamp(size_t n)> reserve_stamps;
 };
 
 class Node {

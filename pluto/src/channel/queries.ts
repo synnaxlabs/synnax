@@ -10,7 +10,7 @@
 import { actions, channel, DataType, query } from "@synnaxlabs/client";
 import { control, deep, primitive, scheduler, TimeSpan, verbs } from "@synnaxlabs/x";
 import { useEffect } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   PLURAL_RESOURCE_NAME,

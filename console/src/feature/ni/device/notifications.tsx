@@ -19,7 +19,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
 import { errors } from "@synnaxlabs/x";
 import { useEffect, useRef } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { TYPED_HARDWARE } from "@/feature/ni/device/hardware";
 import { SCAN_TYPE } from "@/feature/ni/task/types";

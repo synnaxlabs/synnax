@@ -40,8 +40,8 @@ type Config struct {
 	// passes when any one of them checks it.
 	PublicKeys []string
 	// MLDSAKeys are the base64 ML-DSA-87 public keys that check each ML-DSA signature,
-	// keyed by key ID. A signature passes when one statement in it is signed by the
-	// key of its key ID.
+	// keyed by key ID. A signature passes when one statement in it is signed by the key
+	// of its key ID.
 	MLDSAKeys map[string]string
 	// StallTimeout is how long Download waits for data before it fails.
 	StallTimeout time.Duration
@@ -203,10 +203,10 @@ const (
 // signatures. The minisign signature file holds the base64 text of a minisign
 // signature, as the Tauri signer writes it, and its trusted comment must name the file.
 // A key of cfg.PublicKeys must check it. The ML-DSA signature file holds statements,
-// one per line, and one of them must be signed by the key of cfg.MLDSAKeys that its
-// key ID names, with the name, version, and SHA-512 hash of the file. A file of a
-// release that has no ML-DSA signature fails with ErrSignature. Download returns the
-// error of cfg.Validate first. On any error, Download removes dst.
+// one per line, and one of them must be signed by the key of cfg.MLDSAKeys that its key
+// ID names, with the name, version, and SHA-512 hash of the file. A file of a release
+// that has no ML-DSA signature fails with ErrSignature. Download returns the error of
+// cfg.Validate first. On any error, Download removes dst.
 func Download(ctx context.Context, cfg Config, file File, dst string) (err error) {
 	if err = cfg.Validate(); err != nil {
 		return err

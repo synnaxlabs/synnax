@@ -17,7 +17,7 @@ import {
 } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { color, deep, verbs } from "@synnaxlabs/x";
-import type z from "zod";
+import type { z } from "zod";
 
 import { Flux } from "@/flux";
 

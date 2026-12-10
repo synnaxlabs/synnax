@@ -247,9 +247,9 @@ class Scheduler {
     /// cycle. Reset at the start of every next(); exposed via next_deadline().
     node::Deadline min_deadline;
     /// @brief the stamp the current cycle began at.
-    x::telem::TimeStamp cycle_now = x::telem::TimeStamp(0);
+    x::telem::Timestamp cycle_now = x::telem::Timestamp(0);
     /// @brief the first stamp reserve_stamps has not handed out this cycle.
-    x::telem::TimeStamp next_stamp = x::telem::TimeStamp(0);
+    x::telem::Timestamp next_stamp = x::telem::Timestamp(0);
     /// @brief index into nodes of the node whose next is currently
     /// executing, cached so mark_changed / mark_self_changed callbacks
     /// know whom they came from. NO_INDEX between cycles.
@@ -316,7 +316,7 @@ public:
     /// activate when their handle fires.
     /// @returns the highest stamp nodes reserved during the cycle, or zero when they
     /// reserved none. The caller's clock must resume above it.
-    x::telem::TimeStamp next(const node::Cycle &cycle) {
+    x::telem::Timestamp next(const node::Cycle &cycle) {
         this->min_deadline = node::Deadline{};
         this->cycle_now = cycle.now;
         this->next_stamp = cycle.now;
@@ -335,7 +335,7 @@ public:
         std::ranges::fill(this->changed_flags, 0);
         std::ranges::fill(this->marked_flags, 0);
         this->report_scopes();
-        if (this->next_stamp == this->cycle_now) return x::telem::TimeStamp(0);
+        if (this->next_stamp == this->cycle_now) return x::telem::Timestamp(0);
         return this->next_stamp - int64_t{1};
     }
 
@@ -629,7 +629,7 @@ private:
         }
     }
 
-    x::telem::TimeStamp reserve_stamps(const size_t n) {
+    x::telem::Timestamp reserve_stamps(const size_t n) {
         const auto first = this->next_stamp;
         this->next_stamp = this->next_stamp + static_cast<int64_t>(n);
         return first;
