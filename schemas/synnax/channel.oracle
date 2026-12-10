@@ -436,7 +436,12 @@ Where filter Channel {
     name
     leaseholder
     data_type
-    is_index
+    is_index    {
+        @doc value """
+            selects by is_index. The migration that ends index channels drops it from
+            each stored filter.
+        """
+    }
     builtin     filter.Bool        {
         @doc value "matches the built-in channels, or every other channel when false."
     }
@@ -463,6 +468,7 @@ Where filter Channel {
     }
 
     @doc value         "is a filter that selects channels."
+    @go marshal
     @go output         "core/pkg/service/channel"
     @go request_output "core/pkg/api/channel"
     @request strict    """

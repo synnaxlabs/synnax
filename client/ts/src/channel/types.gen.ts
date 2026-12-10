@@ -115,7 +115,10 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     leaseholder: filter.setZ(node.keyZ).optional(),
     /** dataType selects by data_type. */
     dataType: filter.setZ(telem.dataTypeZ).optional(),
-    /** isIndex selects by is_index. */
+    /**
+     * isIndex selects by is_index. The migration that ends index channels drops it from
+     * each stored filter.
+     */
     isIndex: filter.boolZ.optional(),
     /** builtin matches the built-in channels, or every other channel when false. */
     builtin: filter.boolZ.optional(),

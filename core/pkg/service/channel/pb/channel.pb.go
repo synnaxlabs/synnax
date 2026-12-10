@@ -875,7 +875,8 @@ type Where struct {
 	Leaseholder *NodeKeySet `protobuf:"bytes,6,opt,name=leaseholder,proto3,oneof" json:"leaseholder,omitempty"`
 	// data_type selects by data_type.
 	DataType *TelemDataTypeSet `protobuf:"bytes,7,opt,name=data_type,json=dataType,proto3,oneof" json:"data_type,omitempty"`
-	// is_index selects by is_index.
+	// is_index selects by is_index. The migration that ends index channels drops it from
+	// each stored filter.
 	IsIndex *pb1.Bool `protobuf:"bytes,8,opt,name=is_index,json=isIndex,proto3,oneof" json:"is_index,omitempty"`
 	// builtin matches the built-in channels, or every other channel when false.
 	Builtin *pb1.Bool `protobuf:"bytes,9,opt,name=builtin,proto3,oneof" json:"builtin,omitempty"`

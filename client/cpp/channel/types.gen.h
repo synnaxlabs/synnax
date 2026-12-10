@@ -94,7 +94,8 @@ struct Where {
     ::x::filter::Field<::x::filter::Set<::synnax::node::Key>> leaseholder;
     /// @brief data_type selects by data_type.
     ::x::filter::Field<::x::filter::Set<::x::telem::DataType>> data_type;
-    /// @brief is_index selects by is_index.
+    /// @brief is_index selects by is_index. The migration that ends index channels
+    /// drops it from each stored filter.
     ::x::filter::Field<::x::filter::Bool> is_index;
     /// @brief builtin matches the built-in channels, or every other channel when false.
     ::x::filter::Field<::x::filter::Bool> builtin;

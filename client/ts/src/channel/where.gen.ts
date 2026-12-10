@@ -67,7 +67,10 @@ const inputs = {
   leaseholder: filter.setInputZ(node.keyZ).exactOptional(),
   /** dataType selects by data_type. */
   dataType: filter.setInputZ(telem.dataTypeZ).exactOptional(),
-  /** isIndex selects by is_index. */
+  /**
+   * isIndex selects by is_index. The migration that ends index channels drops it from
+   * each stored filter.
+   */
   isIndex: filter.boolInputZ.exactOptional(),
   /** builtin matches the built-in channels, or every other channel when false. */
   builtin: filter.boolInputZ.exactOptional(),

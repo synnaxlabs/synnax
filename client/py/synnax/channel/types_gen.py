@@ -118,7 +118,8 @@ class Where(BaseModel):
         name: Selects by name.
         leaseholder: Selects by leaseholder.
         data_type: Selects by data_type.
-        is_index: Selects by is_index.
+        is_index: Selects by is_index. The migration that ends index channels drops it
+            from each stored filter.
         builtin: Matches the built-in channels, or every other channel when false.
         virtual: Matches virtual channels that are not calculated, or every other
             channel when false.
