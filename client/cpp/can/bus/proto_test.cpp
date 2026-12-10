@@ -50,7 +50,7 @@ TEST(Bus, RejectsUnknownBackendProto) {
 TEST(Bus, RejectsUnspecifiedBackendProto) {
     auto pb = ASSERT_NIL_P(new_bus().to_proto());
     pb.set_backend(::service::can_bus::pb::BACKEND_UNSPECIFIED);
-    ASSERT_EQ(Bus::from_proto(pb).second.type(), "unrecognized Backend protobuf value");
+    ASSERT_OCCURRED_AS_P(Bus::from_proto(pb), x::errors::DECODE);
 }
 
 /// @brief it should round trip a filter tree through protobuf.
