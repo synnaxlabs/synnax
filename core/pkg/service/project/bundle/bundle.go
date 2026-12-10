@@ -506,7 +506,8 @@ type legacyMember struct {
 // channel return one validation error that lists every such path. Decode migrates the
 // members and resolves every channel path against one snapshot of the DB, which waits
 // for each open transaction and holds off each new one until Decode returns, so a
-// caller runs Decode before its own transaction.
+// caller runs Decode before its own transaction. Decode stops between members once ctx
+// ends, and returns the error of ctx.
 func (s *Service) Decode(
 	ctx context.Context,
 	files zip.Files,
@@ -581,6 +582,9 @@ func (s *Service) decodeMembers(
 ) error {
 	imp := session.NewImport(ctx, s.cfg.ImEx, s.cfg.Channel, snap, readable)
 	for i, m := range b.legacyMembers {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		write, err := imp.Decode(m.env, m.path)
 		if err != nil {
 			return errors.Wrap(err, m.path)
@@ -590,6 +594,9 @@ func (s *Service) decodeMembers(
 	for i, m := range b.members {
 		if m.env.Type == string(resource.TypePanel) {
 			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		write, err := imp.Decode(m.env, m.path)
 		if err != nil {
