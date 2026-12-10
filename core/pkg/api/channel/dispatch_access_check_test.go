@@ -46,12 +46,13 @@ func dispatchCalculation(
 		RBAC:        rbacSvc,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:       db,
-		RBAC:     rbacSvc,
-		Held:     apiauth.HeldTables(),
-		Mirrors:  channel.MirrorTables(),
-		Compound: apicalculation.CompoundTables(),
-		Holders:  layer.TaskHolders,
+		DB:                db,
+		RBAC:              rbacSvc,
+		Held:              apiauth.HeldTables(),
+		Mirrors:           channel.MirrorTables(),
+		Compound:          apicalculation.CompoundTables(),
+		Holders:           layer.TaskHolders,
+		IdempotencySecret: []byte("secret"),
 	}))
 	return bind.WriteRetrievable(binder, svc.Dispatch)(ctx, req)
 }
