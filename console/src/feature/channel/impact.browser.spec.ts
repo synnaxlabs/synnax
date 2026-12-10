@@ -242,6 +242,20 @@ describe("impact dialog", () => {
         .map((el) => el.textContent);
       expect(shown).toEqual(names.toSorted());
     });
+
+    it("orders the numbers in the names of a group by value", async () => {
+      const ch = await createVirtualChannel(client);
+      const prefix = uniqueName("plot");
+      const names = ["10", "2", "1"].map((s) => `${prefix}-${s}`);
+      for (const n of names) await createPlot(client, ch.key, n);
+      await openDelete(client, [ch]);
+      const loses = await screen.findByRole("region", { name: "Loses the channel" });
+      await within(loses).findByText(names[0]);
+      const shown = within(loses)
+        .getAllByText(new RegExp(`^${prefix}-`))
+        .map((el) => el.textContent);
+      expect(shown).toEqual([`${prefix}-1`, `${prefix}-2`, `${prefix}-10`]);
+    });
   });
 
   describe("picks", () => {
