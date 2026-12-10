@@ -1535,6 +1535,98 @@ var _ = Describe("Writer Behavior", func() {
 							expectNoData(ctx, data)
 						},
 					)
+
+					It(
+						"Should commit at Close under the control decision of the held commit",
+						func(ctx SpecContext) {
+							var (
+								idx  = GenerateChannelKey()
+								a, b = GenerateChannelKey(), GenerateChannelKey()
+							)
+							Expect(db.CreateChannel(
+								ctx,
+								cesium.Channel{
+									Key:      idx,
+									IsIndex:  true,
+									DataType: telem.TimestampT,
+								},
+								cesium.Channel{
+									Key:      a,
+									Index:    idx,
+									DataType: telem.Int64T,
+								},
+								cesium.Channel{
+									Key:      b,
+									Index:    idx,
+									DataType: telem.Int64T,
+								},
+							)).To(Succeed())
+							iw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								Channels: []cesium.ChannelKey{idx},
+								Clock:    idx,
+								Start:    10 * telem.SecondTS,
+							}))
+							dw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								Channels: []cesium.ChannelKey{a, b},
+								Clock:    idx,
+								Start:    10 * telem.SecondTS,
+							}))
+							mustWrite(ctx, iw, telem.MultiFrame(
+								[]cesium.ChannelKey{idx},
+								[]telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12)},
+							))
+							mustWrite(ctx, dw, telem.MultiFrame(
+								[]cesium.ChannelKey{a, b},
+								[]telem.Series{
+									telem.NewSeriesV[int64](1, 2, 3),
+									telem.NewSeriesV[int64](4, 5, 6),
+								},
+							))
+							lost := set.New(b)
+							end, skipped := MustSucceed2(dw.Commit(ctx, lost.Contains))
+							Expect(end).To(BeZero())
+							Expect(skipped).To(BeTrue())
+							lost.Add(a)
+							Expect(mustCommit(ctx, iw)).To(Equal(12*telem.SecondTS + 1))
+							Expect(dw.Close()).To(Succeed())
+							Expect(iw.Close()).To(Succeed())
+							expectData(ctx, a)
+							expectNoData(ctx, b)
+						},
+					)
+
+					It(
+						"Should fail Close when the writer wrote after the held commit",
+						func(ctx SpecContext) {
+							idx, data := GenerateChannelKey(), GenerateChannelKey()
+							createWithIndex(ctx, db, idx, data, telem.Int64T)
+							dw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								Channels: []cesium.ChannelKey{data},
+								Clock:    idx,
+								Start:    10 * telem.SecondTS,
+							}))
+							mustWrite(ctx, dw, telem.MultiFrame(
+								[]cesium.ChannelKey{data},
+								[]telem.Series{telem.NewSeriesV[int64](1)},
+							))
+							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
+							mustWrite(ctx, dw, telem.MultiFrame(
+								[]cesium.ChannelKey{data},
+								[]telem.Series{telem.NewSeriesV[int64](2)},
+							))
+							Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
+								[]cesium.ChannelKey{idx},
+								[]telem.Series{telem.NewSeriesSecondsTSV(10, 11)},
+							))).To(Succeed())
+							Expect(dw.Close()).To(SatisfyAll(
+								MatchError(index.ErrDiscontinuous),
+								MatchError(ContainSubstring(
+									"every sample written from 1970-01-01T00:00:10Z",
+								)),
+							))
+							expectNoData(ctx, data)
+						},
+					)
 				})
 
 				Context("Variable Channels", func() {

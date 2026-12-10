@@ -71,6 +71,12 @@ type idxWriter struct {
 	// unstamped is true when the last commit left the samples of the group uncommitted,
 	// as the clock did not stamp them all yet.
 	unstamped bool
+	// unstampedSkip holds the channels that the commit which left the samples unstamped
+	// skipped. A later commit of those samples skips the same channels.
+	unstampedSkip set.Set[ChannelKey]
+	// unstampedCount is the sample count of the group when the samples were left
+	// unstamped.
+	unstampedCount int64
 	// writeSkipped is true when a write skipped a channel of the group and no later
 	// write landed in it. The next Commit then commits nothing.
 	writeSkipped bool
@@ -302,10 +308,10 @@ func (w *idxWriter) Commit(
 	if err != nil {
 		return 0, false, err
 	}
-	w.unstamped = !stamped
-	if w.unstamped {
-		return w.lastCommitEnd, false, nil
+	if !stamped {
+		return w.leaveUnstamped(skip)
 	}
+	w.unstamped = false
 	// because the range is exclusive, we need to add 1 nanosecond to the end
 	end.Lower++
 	// No reader sees a channel of the commit before every channel has committed, so no
@@ -350,6 +356,35 @@ func (w *idxWriter) Commit(
 	}
 	w.lastCommitEnd = end.Lower
 	return end.Lower, false, nil
+}
+
+// leaveUnstamped leaves the samples of the group uncommitted for a later commit, as the
+// clock does not stamp them all yet. It asks skip for each channel first, so a skipped
+// channel answers as it does when the clock stamps the samples. When skip returns true
+// for every channel, the group ends its uncommitted data.
+func (w *idxWriter) leaveUnstamped(
+	skip func(ChannelKey) bool,
+) (telem.TimeStamp, bool, error) {
+	skipped := make(set.Set[ChannelKey])
+	if skip != nil {
+		for key := range w.internal {
+			if skip(key) {
+				skipped.Add(key)
+			}
+		}
+	}
+	if len(skipped) == len(w.internal) {
+		w.unstamped = false
+		w.hasUncommittedData = false
+		return 0, true, nil
+	}
+	w.unstamped = true
+	w.unstampedSkip = skipped
+	w.unstampedCount = w.sampleCount
+	if len(skipped) > 0 {
+		return 0, true, nil
+	}
+	return w.lastCommitEnd, false, nil
 }
 
 // commitData commits every data channel of the group with end, except the channels for
