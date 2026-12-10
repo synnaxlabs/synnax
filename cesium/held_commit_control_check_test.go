@@ -214,10 +214,10 @@ var _ = Describe(
 					Entry("with a write that skips it", false),
 				)
 				DescribeTable(
-					"Should store none of the samples of the channel that a commit "+
-						"skipped, and the samples of the other channel, when a later "+
-						"commit has control, whether the index commits the stamps before "+
-						"or after the skipped commit",
+					"Should store the samples of the channel that a commit skipped, and "+
+						"the samples of the other channel, when a later commit has "+
+						"control, whether the index commits the stamps before or after "+
+						"the skipped commit",
 					func(ctx SpecContext, lagging bool) {
 						idx := GenerateChannelKey()
 						lost, kept := GenerateChannelKey(), GenerateChannelKey()
@@ -283,17 +283,21 @@ var _ = Describe(
 						MustSucceed2(dw.Commit(ctx, nil))
 						Expect(dw.Close()).To(Succeed())
 						Expect(iw.Close()).To(Succeed())
-						Expect(MustSucceed(
-							db.Read(ctx, telem.TimeRangeMax, lost),
-						).Get(lost).Series).To(BeEmpty())
-						series := MustSucceed(
-							db.Read(ctx, telem.TimeRangeMax, kept),
-						).Get(kept).Series
-						Expect(series).To(HaveLen(1))
-						Expect(series[0].Unmarshal[int64]()).To(Equal([]int64{1, 2, 3}))
-						Expect(series[0].TimeRange).To(Equal(
-							(10 * telem.SecondTS).Range(12*telem.SecondTS + 1),
-						))
+						stored := func(key cesium.ChannelKey) {
+							GinkgoHelper()
+							series := MustSucceed(
+								db.Read(ctx, telem.TimeRangeMax, key),
+							).Get(key).Series
+							Expect(series).To(HaveLen(1))
+							Expect(
+								series[0].Unmarshal[int64](),
+							).To(Equal([]int64{1, 2, 3}))
+							Expect(series[0].TimeRange).To(Equal(
+								(10 * telem.SecondTS).Range(12*telem.SecondTS + 1),
+							))
+						}
+						stored(lost)
+						stored(kept)
 					},
 					Entry("when the index commits the stamps first", false),
 					Entry("when the index commits the stamps after the commit", true),
