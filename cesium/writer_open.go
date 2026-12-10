@@ -74,7 +74,7 @@ type WriterConfig struct {
 	// commits are not durable, with no lock of the database held: in Sync and in a
 	// Commit that syncs before it waits for them, and in Close on a background context.
 	// Close does not wait: when the stamps are still not durable, it takes back the
-	// commits that need them, and its error keeps the error of SyncClock.
+	// commits that no sync made durable, and its error keeps the error of SyncClock.
 	//
 	// [OPTIONAL]
 	SyncClock func(ctx context.Context) error

@@ -114,10 +114,10 @@ func (w *idxWriter) persist() error {
 
 // Close releases the writer and makes its commits durable, as Sync does. It does not
 // commit. On the pointer log layout, a writer of channels without their clock does not
-// wait for the stamps of its commits: it takes back those whose stamps SyncClock did
-// not make durable, and returns an error. It returns the error that broke the writer,
-// if any, joined with any error from the release. A second Close returns the same
-// error.
+// wait for the stamps of its commits: when they are still not durable after SyncClock,
+// it takes back the commits that no sync made durable, and returns an error. It returns
+// the error that broke the writer, if any, joined with any error from the release. A
+// second Close returns the same error.
 func (w *Writer) Close() error {
 	w.guard.check()
 	if w.closed {

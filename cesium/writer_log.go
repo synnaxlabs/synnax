@@ -1026,8 +1026,8 @@ func waitEnded(ctx context.Context, err error) bool {
 func (w *logWriter) sync(ctx context.Context) error { return w.syncWith(ctx, true) }
 
 // syncWith syncs as sync does. When wait is false, it does not wait for the stamps of a
-// writer that does not write its clock: after one call of syncClock, it takes back the
-// commits whose stamps are still not durable.
+// writer that does not write its clock: when they are still not durable after
+// syncClock, it takes back the commits that no sync made durable.
 func (w *logWriter) syncWith(ctx context.Context, wait bool) error {
 	handles := slices.Clone(w.sealed)
 	for _, lk := range w.keys {
