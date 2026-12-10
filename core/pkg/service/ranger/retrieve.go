@@ -139,6 +139,7 @@ func (r Retrieve) matchStage(s Stage) gorp.Filter[Key, Range] {
 		)
 	case StageCompleted:
 		return r.indexes.timeRangeEnd.FilterRange(nil, upToNow)
+	default:
+		panic(fmt.Sprintf("ranger: invalid stage %q", s))
 	}
-	panic(fmt.Sprintf("ranger: invalid stage %q", s))
 }

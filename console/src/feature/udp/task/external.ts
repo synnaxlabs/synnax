@@ -11,7 +11,7 @@ import { READ_TYPE, WRITE_TYPE } from "@/feature/udp/task/types";
 import { Panel } from "@/platform/panel";
 import type { Task } from "@/platform/task";
 
-export { COMMANDS, INTEGRATION } from "@/feature/udp/task/integration";
+export { COMMANDS, INTEGRATION, TASK_ITEMS } from "@/feature/udp/task/integration";
 export * from "@/feature/udp/task/types";
 
 export const FORMS: Task.Forms = {
