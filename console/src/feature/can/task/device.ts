@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { device } from "@synnaxlabs/client";
+
 import { Device } from "@/feature/can/device";
 import { Bus } from "@/platform/bus";
 
@@ -14,6 +16,7 @@ import { Bus } from "@/platform/bus";
 export const DEVICE = {
   channels: Bus.createDeviceChannels(Device.SCHEMAS),
   use: Device.use,
+  resourceID: device.resourceID,
   useConnectModal: Device.useConnectModal,
   useNoneSelected: Device.useNoneSelected,
   Select: Device.Select,
