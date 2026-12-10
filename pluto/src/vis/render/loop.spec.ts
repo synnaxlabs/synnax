@@ -955,20 +955,28 @@ describe("Loop", () => {
         /**
          * Draws frames for duration ms from time from, as a display with the given
          * refresh interval shows them: each frame comes at the first refresh after the
-         * last one ended, and each key of MANY asks again before each frame.
-         * @returns how many keys each frame drew, and the time of each frame.
+         * last one ended, and each key of MANY asks again before each frame. each, when
+         * given, runs before each frame too.
+         * @returns how many keys of MANY each frame drew, the time of each frame, and
+         * the time of the next frame.
          */
-        const show = (refresh: number, from: number, duration: number) => {
+        const show = (
+          refresh: number,
+          from: number,
+          duration: number,
+          each?: () => void,
+        ) => {
           const drawn: number[] = [];
           const times: number[] = [];
           let time = from;
           while (time < from + duration) {
             setMany();
+            each?.();
             times.push(time);
-            drawn.push(frameAt(time).length);
+            drawn.push(frameAt(time).filter((k) => MANY.includes(k)).length);
             time = from + (Math.floor((now() - from) / refresh) + 1) * refresh;
           }
-          return { drawn, times };
+          return { drawn, times, next: time };
         };
         return { ...clocked, many, setMany, counts, show };
       };
@@ -1005,6 +1013,28 @@ describe("Loop", () => {
         expect(drawn[0]).toBe(12);
         expect(drawn.slice(-5)).toEqual([6, 6, 6, 6, 6]);
         expect(times.at(-1)! - times.at(-2)!).toBeCloseTo(HZ_120);
+      });
+
+      it("should take the budget of a 60 Hz display again when the window moves back to one from a 120 Hz display", () => {
+        const { show } = createMany();
+        show(HZ_60, 100, 2000);
+        const fast = show(HZ_120, 2100, 1500);
+        expect(fast.drawn.slice(-5)).toEqual([6, 6, 6, 6, 6]);
+        const { drawn } = show(HZ_60, fast.next, 2000);
+        expect(drawn.slice(0, 5)).toEqual([6, 6, 6, 6, 6]);
+        expect(drawn.slice(-5)).toEqual([12, 12, 12, 12, 12]);
+      });
+
+      it("should not raise the budget of a 120 Hz display on the gaps that its own long frames make", () => {
+        const { loop, timed, show } = createMany();
+        show(HZ_60, 100, 2000);
+        const fast = show(HZ_120, 2100, 1500);
+        const slow = () =>
+          loop.set(timed("slow", { priority: "high", cost: 9, region: slot(60) }));
+        const late = show(HZ_120, fast.next, 2500, slow);
+        expect(late.times.at(-1)! - late.times.at(-2)!).toBeCloseTo(2 * HZ_120);
+        const { drawn } = show(HZ_120, late.next, 100);
+        expect(drawn).toEqual(drawn.map(() => 6));
       });
 
       it("should take three quarters of the frame of a display faster than 120 Hz", () => {

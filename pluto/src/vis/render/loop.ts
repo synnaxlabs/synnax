@@ -95,12 +95,13 @@ const FIRST_INTERVAL = 1000 / 120;
 const MAX_INTERVAL = 1000 / 60;
 
 /**
- * How often, in milliseconds, one frame takes the budget of a 120 Hz display while the
- * loop has learned a longer interval. Under load, a frame that fills a longer budget on
- * a faster display misses the next refresh, so the loop would never see the shorter
- * interval, as when a window moves to a faster display.
+ * How often, in milliseconds, the loop learns the frame interval again from the gaps it
+ * saw, so that a slower display gets its longer budget. While the interval is longer
+ * than that of a 120 Hz display, the first frame of each period takes the budget of a
+ * 120 Hz display: under load, a frame that fills a longer budget on a faster display
+ * misses the next refresh, so the loop would never see the shorter interval.
  */
-const PROBE_PERIOD = 1000;
+const PERIOD = 1000;
 
 const CANVAS_BITS: Record<CanvasVariant, number> = { gl: 1, lower2d: 2, upper2d: 4 };
 
@@ -154,9 +155,10 @@ interface LoopParams {
  * requests, and keep what they drew until then. The budget is three quarters of the
  * shortest time between two frames in a row, from the timestamps that
  * requestAnimationFrame gives, and at most that of a 60 Hz display. Until the loop has
- * seen two frames in a row, it assumes a 120 Hz display. While the interval is longer
- * than that of a 120 Hz display, one frame each second takes the budget of a 120 Hz
- * display, so that the loop sees a shorter interval when there is one.
+ * seen two frames in a row, it assumes a 120 Hz display. Each second, it learns the
+ * interval again, so a slower display gets a longer budget. While the interval is
+ * longer than that of a 120 Hz display, one frame each second takes the budget of a
+ * 120 Hz display, so that the loop sees a shorter interval when there is one.
  */
 export class Loop {
   /** Stores the current requests for rendering. */
@@ -176,21 +178,25 @@ export class Loop {
    * The shortest time between the timestamps of two frames in a row, in milliseconds,
    * and at most MAX_INTERVAL, or null until the loop has seen two frames in a row. The
    * display's refresh interval is the shortest time that can pass between two frames.
+   * A shorter gap lowers it at once, and a longer one raises it at the end of a period.
    */
   private interval: number | null = null;
+  /** The shortest gap that counted since the start of the period, or null. */
+  private seen: number | null = null;
+  /**
+   * The timestamp of the frame that started the period: the frame that learned the
+   * interval, or the first frame after a period ended.
+   */
+  private learned = 0;
   /** The timestamp of the last frame, when it asked for the next one. */
   private lastFrame: number | null = null;
   /**
    * The time from the timestamp of the last frame to its end. A frame that ends past
-   * one refresh interval puts two intervals or more before the next frame, so the
-   * first gap counts only when the frame before it ended in the first half of the gap.
+   * one refresh interval puts two intervals or more before the next frame, so a gap
+   * longer than the interval counts only when the frame before it ended in the first
+   * half of the gap.
    */
   private lastLength = 0;
-  /**
-   * The timestamp of the last frame that took the budget of a 120 Hz display while the
-   * interval was longer, or of the frame that learned the interval.
-   */
-  private probed = 0;
   private readonly clear: (region: box.Box, canvases: CanvasVariant[]) => void;
   /** A callback to run after each render call. */
   private readonly afterRender?: () => void;
@@ -467,15 +473,21 @@ export class Loop {
   // clock as performance.now().
   private readonly frame = (time: number): void => {
     const gap = this.lastFrame == null ? 0 : time - this.lastFrame;
-    // A gap can only shorten an interval that the loop has learned, which lowers the
-    // budget. The first gap can raise it, so it must pass the check of lastLength.
-    if (gap > 0 && (this.interval != null || 2 * this.lastLength <= gap)) {
-      if (this.interval == null) this.probed = time;
+    // A gap that can raise the interval, and so the budget, must pass the check of
+    // lastLength.
+    if (gap > 0 && (gap <= (this.interval ?? 0) || 2 * this.lastLength <= gap)) {
+      if (this.interval == null) this.learned = time;
       this.interval = Math.min(this.interval ?? MAX_INTERVAL, gap);
+      this.seen = Math.min(this.seen ?? gap, gap);
+    }
+    let probe = false;
+    if (this.interval != null && time - this.learned >= PERIOD) {
+      if (this.seen != null) this.interval = Math.min(this.seen, MAX_INTERVAL);
+      this.seen = null;
+      this.learned = time;
+      probe = this.interval > FIRST_INTERVAL;
     }
     const interval = this.interval ?? FIRST_INTERVAL;
-    const probe = interval > FIRST_INTERVAL && time - this.probed >= PROBE_PERIOD;
-    if (probe) this.probed = time;
     try {
       this.render(BUDGET_SHARE * (probe ? FIRST_INTERVAL : interval));
     } catch (e) {
