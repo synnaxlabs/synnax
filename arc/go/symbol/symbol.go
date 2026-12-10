@@ -891,18 +891,64 @@ func (s *Symbol) resolveMember(
 	name string,
 	opts resolveOpts,
 ) (*Symbol, error) {
-	child := s.FindChild(name)
-	if child == nil || (!opts.includeInternal && child.Internal) {
+	child, exported := s.member(name, opts)
+	if child == nil {
 		return nil, codes.SymbolUndefined.Mark(
 			&UndefinedSymbolError{ctx: ctx, Name: name, scope: s},
 		)
 	}
-	if !opts.includeInternal && s.UserDefined && !child.Exported {
+	if !exported {
 		return nil, codes.NotExported.Mark(
 			&notExportedError{Name: name, Module: s.Name},
 		)
 	}
 	return child, nil
+}
+
+// member returns the member name of module s, or nil when the caller cannot see one,
+// and whether s exports it to the caller.
+func (s *Symbol) member(name string, opts resolveOpts) (*Symbol, bool) {
+	child := s.FindChild(name)
+	if child == nil || (!opts.includeInternal && child.Internal) {
+		return nil, false
+	}
+	return child, opts.includeInternal || !s.UserDefined || child.Exported
+}
+
+// Captures reports whether a symbol that is not a channel takes text at s, so that Arc
+// does not read text there as a channel. A bare name is taken by a symbol that s or a
+// scope above it declares, by an ambient symbol, or by an import alias. A dotted name
+// is taken only by an import alias for its head whose module holds the rest as a
+// member. Captures consults no channel resolver.
+func (s *Symbol) Captures(text string) bool {
+	head, tail, dotted := strings.Cut(text, ".")
+	if !dotted {
+		sym := s.lexical(text)
+		return sym != nil && sym.Kind != KindChannel
+	}
+	alias := s.findModule(head)
+	if alias == nil || alias.Target == nil || strings.Contains(tail, ".") {
+		return false
+	}
+	member, exported := alias.Target.member(tail, resolveOpts{})
+	return member != nil && exported
+}
+
+// lexical returns the symbol that name resolves to at s through declared and ambient
+// scopes alone, or nil when none holds it.
+func (s *Symbol) lexical(name string) *Symbol {
+	for scope := s; scope != nil; scope = scope.Parent {
+		child := scope.FindChild(name)
+		if child != nil && !child.Internal && child.Kind != KindModule {
+			return child
+		}
+		if r, ok := scope.globalResolver.(scopeResolver); ok {
+			if sym := r.scope.lexical(name); sym != nil {
+				return sym
+			}
+		}
+	}
+	return nil
 }
 
 // channelLookup is one lookup of a channel: by key, or else by path.

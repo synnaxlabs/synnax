@@ -200,6 +200,35 @@ class TestImpact:
         assert applied == planned
         assert client.channels.retrieve(ch.key).name == name
 
+    def test_rename_channel_edits_a_calculation(self, client: sy.Synnax) -> None:
+        """Should edit the expression of a calculation that names the renamed channel"""
+        source = client.channels.create(
+            name=f"test_{random_name()}",
+            data_type=sy.DataType.FLOAT32,
+            virtual=True,
+        )
+        calc = client.channels.create(
+            sy.Channel(
+                name=f"test_{random_name()}",
+                data_type=sy.DataType.FLOAT32,
+                expression=f"return {source.name} * 2",
+            )
+        )
+        name = f"test_{random_name()}"
+        change = sy.impact.rename_channel(source.key, name)
+        planned = client.impact.plan(change)
+        assert [(e.record, e.effect, e.choices, e.notes) for e in planned.entries] == [
+            (calc.resource_id, "update_text", [], [])
+        ]
+        client.impact.apply(change, token=planned.token)
+
+        def edited() -> None:
+            assert client.channels.retrieve(calc.key).expression == (
+                f"return {name} * 2"
+            )
+
+        assert_eventually(edited)
+
     def test_rename_channel_stale_name(self, client: sy.Synnax) -> None:
         """Should refuse the token of a channel rename to another name"""
         ch = client.channels.create(
@@ -262,3 +291,28 @@ class TestImpact:
                     sy.impact.Pick(record=sy.resource.ID("channel:1"), effect="delete")
                 ],
             )
+
+
+@pytest.mark.impact
+class TestEntry:
+    def test_notes(self) -> None:
+        """Should parse the notes of an entry, and none when they are absent"""
+        record = {"type": "arc", "key": str(uuid4())}
+        noted = sy.impact.Entry.model_validate(
+            {
+                "record": record,
+                "effect": "keep",
+                "choices": [],
+                "notes": ["bare_rebind", "unreadable_path"],
+            }
+        )
+        assert noted.notes == ["bare_rebind", "unreadable_path"]
+        bare = sy.impact.Entry.model_validate(
+            {"record": record, "effect": "keep", "choices": []}
+        )
+        assert bare.notes == []
+
+    def test_note(self) -> None:
+        """Should export the type of the notes of an entry"""
+        notes = sy.impact.Entry.model_fields["notes"].annotation
+        assert notes == list[sy.impact.Note]

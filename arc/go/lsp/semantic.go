@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/lsp"
 	"github.com/synnaxlabs/x/set"
@@ -101,7 +102,7 @@ func extractSemanticTokens(
 	docIR ir.IR,
 	cfg parser.Config,
 ) []uint32 {
-	importIdents := importContextIdents(allTokens)
+	importIdents := text.ImportNames(allTokens)
 	channels := pathChannelIdents(ctx, allTokens, importIdents, docIR)
 	var tokens []lsp.Token
 	// Track prev/next token types so classifyToken can handle qualified names (e.g.,
@@ -138,7 +139,7 @@ func extractSemanticTokens(
 			t,
 			prevType,
 			nextType,
-			calleeAt(allTokens, i),
+			text.CalleeAt(allTokens, i),
 			importIdents.Contains(i),
 			docIR,
 			qualifier,
@@ -163,17 +164,17 @@ func pathChannelIdents(
 		return nil
 	}
 	var out set.Set[int]
-	for _, p := range barePaths(tokens, imports) {
-		first := tokens[p.idents[0]]
+	for _, p := range text.Paths(tokens, imports) {
+		first := tokens[p.Idents[0]]
 		scope := symbol.ScopeAt(docIR.Symbols, first.GetLine(), first.GetColumn())
-		sym, err := scope.ResolveName(ctx, p.name, symbol.WithoutUsageTracking)
+		sym, err := scope.ResolveName(ctx, p.Name, symbol.WithoutUsageTracking)
 		if err != nil || sym.Kind != symbol.KindChannel {
 			continue
 		}
 		if out == nil {
 			out = make(set.Set[int])
 		}
-		out.Add(p.idents...)
+		out.Add(p.Idents...)
 	}
 	return out
 }
@@ -193,112 +194,6 @@ func isRoutingKey(tokens []antlr.Token, i int) bool {
 		return tokens[j].GetTokenType() == parser.ArcLexerCOLON
 	}
 	return false
-}
-
-// importContextIdents returns the token indexes that name modules inside an
-// `import` statement (path heads, dotted path tails, and aliases — in both
-// bare and parenthesized block form). The IMPORT keyword itself is excluded.
-// Indexes are into the original tokens slice; the scan skips hidden-channel
-// tokens (whitespace, comments) so it isn't fooled by the WS that separates
-// `import` from the first module name.
-func importContextIdents(tokens []antlr.Token) set.Set[int] {
-	out := make(set.Set[int])
-	visible := defaultChannelTokens(tokens)
-	for vi := 0; vi < len(visible); vi++ {
-		if visible[vi].tt != parser.ArcLexerIMPORT {
-			continue
-		}
-		vi++
-		if vi >= len(visible) {
-			break
-		}
-		if visible[vi].tt == parser.ArcLexerLPAREN {
-			vi = addImportBlockIdents(visible, vi+1, out) - 1
-			continue
-		}
-		vi = addBareImportIdents(visible, vi, out) - 1
-	}
-	return out
-}
-
-// indexedToken is the type of a token and its index into the full token slice.
-type indexedToken struct {
-	idx int
-	tt  int
-}
-
-func defaultChannelTokens(tokens []antlr.Token) []indexedToken {
-	visible := make([]indexedToken, 0, len(tokens))
-	for i, t := range tokens {
-		if t.GetChannel() != antlr.TokenDefaultChannel {
-			continue
-		}
-		visible = append(visible, indexedToken{i, t.GetTokenType()})
-	}
-	return visible
-}
-
-// addImportBlockIdents adds the module names of the parenthesized import block whose
-// contents start at vi, and returns the index after its closing paren.
-func addImportBlockIdents(visible []indexedToken, vi int, out set.Set[int]) int {
-	depth := 1
-	for vi < len(visible) && depth > 0 {
-		switch visible[vi].tt {
-		case parser.ArcLexerLPAREN:
-			depth++
-		case parser.ArcLexerRPAREN:
-			depth--
-		case parser.ArcLexerIDENTIFIER, parser.ArcLexerAUTHORITY:
-			out.Add(visible[vi].idx)
-		}
-		vi++
-	}
-	return vi
-}
-
-// addBareImportIdents adds the module names of the bare import that starts at vi,
-// IDENT|AUTHORITY (DOT IDENT)* (AS IDENT)?, and returns the index after it.
-func addBareImportIdents(visible []indexedToken, vi int, out set.Set[int]) int {
-	const (
-		expectHead = iota
-		afterHead
-		expectTail
-		expectAlias
-	)
-	state := expectHead
-	for ; vi < len(visible); vi++ {
-		tt := visible[vi].tt
-		switch state {
-		case expectHead:
-			if tt != parser.ArcLexerIDENTIFIER && tt != parser.ArcLexerAUTHORITY {
-				return vi
-			}
-			out.Add(visible[vi].idx)
-			state = afterHead
-		case afterHead:
-			switch tt {
-			case parser.ArcLexerDOT:
-				state = expectTail
-			case parser.ArcLexerAS:
-				state = expectAlias
-			default:
-				return vi
-			}
-		case expectTail:
-			if tt != parser.ArcLexerIDENTIFIER {
-				return vi
-			}
-			out.Add(visible[vi].idx)
-			state = afterHead
-		case expectAlias:
-			if tt != parser.ArcLexerIDENTIFIER {
-				return vi
-			}
-			out.Add(visible[vi].idx)
-			return vi + 1
-		}
-	}
-	return vi
 }
 
 // isImportAlias reports whether name is bound as a module alias in the
@@ -718,7 +613,7 @@ func (e *fmtStrEmitter) emitInner(ctx context.Context, seg literal.FmtStrSegment
 			it,
 			prev,
 			next,
-			calleeAt(inner, i),
+			text.CalleeAt(inner, i),
 			false,
 			e.docIR,
 			int(e.at[a].Line)+1,

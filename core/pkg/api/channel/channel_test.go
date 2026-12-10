@@ -412,7 +412,7 @@ var _ = Describe("Service", func() {
 					AuthedCtx(ctx, author),
 					apichannel.DeleteRequest{Keys: channel.Keys{deleted.Key()}},
 				)).Error().ToNot(HaveOccurred())
-				withoutMirrors := bind.Write(
+				withoutMirrors := bind.WritePrepared(
 					MustSucceed(bind.NewService(bind.ServiceConfig{
 						IdempotencySecret: []byte("secret"),
 						Holders:           layer.TaskHolders,
@@ -420,6 +420,7 @@ var _ = Describe("Service", func() {
 						RBAC:              rbacSvc,
 						Held:              apiauth.HeldTables(),
 					})),
+					apiSvc.PrepareDelete,
 					apiSvc.Delete,
 				)
 				Expect(withoutMirrors(
@@ -471,6 +472,40 @@ var _ = Describe("Service", func() {
 				))
 				Expect(res.Keys).To(ConsistOf(calc.Key(), calc.Index(), named.Key()))
 			},
+		)
+
+		DescribeTable("Should delete what is held and skip a key that holds no channel",
+			func(ctx SpecContext, missing bool) {
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				deleter := MustSucceed(rbactestutil.CreateUser(
+					ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
+				))
+				grantOn(
+					ctx,
+					deleter.ResourceID(),
+					[]access.Action{access.ActionRetrieve, access.ActionDelete},
+					resource.ID{Type: resource.TypeChannel},
+				)
+				req := apichannel.DeleteRequest{Keys: channel.Keys{ch.Key()}}
+				if missing {
+					req.Keys = append(req.Keys, channel.Key(1<<30))
+				} else {
+					req.Names = []string{ch.Name}
+				}
+				MustSucceed(deleteChannels(AuthedCtx(ctx, deleter), req))
+				Expect(channelSvc.NewRetrieve().
+					Where(channel.MatchKeys(ch.Key())).
+					Count(ctx, db)).To(BeZero())
+			},
+			Entry("a key that holds no channel", true),
+			Entry("a channel named by key and by path", false),
 		)
 
 		It(

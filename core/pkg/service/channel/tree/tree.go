@@ -41,6 +41,15 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	RecordOf func(holder gorp.Target) resource.ID
+	// DB is the store that the text pass reads text from outside the write lock.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
+	// TextHolders holds the records that name channels in Arc text, by type. A change
+	// of channel paths edits their text.
+	//
+	// [REQUIRED]
+	TextHolders map[resource.Type]TextHolder
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -50,6 +59,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Group = override.Nil(c.Group, other.Group)
 	c.RecordOf = override.Nil(c.RecordOf, other.RecordOf)
+	c.DB = override.Nil(c.DB, other.DB)
+	c.TextHolders = override.Nil(c.TextHolders, other.TextHolders)
 	return c
 }
 
@@ -59,11 +70,17 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("group", c.Group)
 	v.NotNil("record_of", c.RecordOf)
+	v.NotNil("db", c.DB)
+	v.NotNil("text_holders", c.TextHolders)
 	return v.Error()
 }
 
 // Service makes the edits of the channel tree.
-type Service struct{ cfg ServiceConfig }
+type Service struct {
+	cfg ServiceConfig
+	// index holds the reference texts of the text of each holder record.
+	index *textIndex
+}
 
 // These name the changes of the tree in their tokens, as their API arms do.
 const (
@@ -75,13 +92,19 @@ const (
 	moveGroupsChange  = "move_groups"
 )
 
-// OpenService opens a Service with the provided configurations.
-func OpenService(cfgs ...ServiceConfig) (*Service, error) {
+// OpenService opens a Service with the provided configurations. It indexes the text of
+// every holder record, so that a plan with no prepared pass lexes under the write lock
+// only the records written since.
+func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	return &Service{cfg: cfg}, nil
+	s := &Service{cfg: cfg, index: newTextIndex()}
+	if err = s.Refresh(ctx); err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 // PlanDelete returns the plan of the delete of the channel folders groups, as seen by
@@ -132,10 +155,13 @@ func (s *Service) ApplyDelete(
 	return p, nil
 }
 
-// ReplacedEntries returns an entry with the effect delete for each tombstone that the
-// delete of the channels removed replaces, with the effects that its plan returned. It
-// is the impact.Deleter.Entries of channels.
-func (s *Service) ReplacedEntries(
+// DeleteEntries returns an entry with the effect delete for each tombstone that the
+// delete of the channels removed replaces, with the effects that its plan returned.
+// Each text-mode Arc and calculated channel whose text binds a removed channel at a
+// path that Arc cannot read bare through a bare name gets an entry with the effect keep
+// and the note bare_rebind, since that name can bind another channel at the next
+// compile. It skips graph-mode Arcs. It is the impact.Deleter.Entries of channels.
+func (s *Service) DeleteEntries(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	removed []resource.ID,
@@ -145,11 +171,35 @@ func (s *Service) ReplacedEntries(
 	if err != nil {
 		return nil, err
 	}
-	replaced, err := s.cfg.Channel.Replaced(ctx, snap, keys, effects.Weak)
+	var deleted []channel.Channel
+	if err = s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		SkipMissingKeys().
+		Entries(&deleted).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	replaced, err := s.cfg.Channel.Replaced(ctx, snap, deleted, effects.Weak)
 	if err != nil {
 		return nil, err
 	}
-	return s.entries(ctx, snap, replaced, impact.EffectDelete)
+	entries, err := s.entries(ctx, snap, replaced, impact.EffectDelete)
+	if err != nil {
+		return nil, err
+	}
+	rebinds, err := s.rebinds(ctx, snap, deleted)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range rebinds {
+		entries = append(entries, impact.Entry{
+			Record: id,
+			Effect: impact.EffectKeep,
+			Notes:  []impact.Note{impact.NoteBareRebind},
+		})
+	}
+	slices.SortFunc(entries, impact.CompareEntries)
+	return entries, nil
 }
 
 // planDelete returns the plan of the delete of groups with no token, and the IDs of the

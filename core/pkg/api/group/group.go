@@ -109,6 +109,15 @@ type DispatchRequest = actions.DispatchRequest[group.Key, group.Action]
 // the Core adds none.
 type DispatchResponse = actions.DispatchResponse[group.Action]
 
+// PrepareDispatch prepares the text part of a dispatch to a channel folder, outside the
+// write lock, for Dispatch. It returns nil for any other group.
+func (s *Service) PrepareDispatch(
+	ctx context.Context,
+	req DispatchRequest,
+) (*tree.TextPass, error) {
+	return s.tree.PrepareDispatchGroup(ctx, req.Key, req.Actions...)
+}
+
 // Dispatch applies the action sequence to the target group atomically. Subscribers to
 // the group action signals receive the sequence after the transaction commits. A
 // channel folder takes the actions through tree.Service.DispatchGroup.
@@ -116,6 +125,17 @@ func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
+) (DispatchResponse, error) {
+	return s.DispatchPrepared(ctx, tx, req, nil)
+}
+
+// DispatchPrepared applies the action sequence as Dispatch does, with the text part
+// that PrepareDispatch prepared, or nil.
+func (s *Service) DispatchPrepared(
+	ctx context.Context,
+	tx gorp.Tx,
+	req DispatchRequest,
+	pass *tree.TextPass,
 ) (DispatchResponse, error) {
 	var g group.Group
 	if err := s.internal.NewRetrieve().
@@ -130,6 +150,7 @@ func (s *Service) Dispatch(
 			tx,
 			req.DispatchKey,
 			req.Key,
+			pass,
 			req.Actions...,
 		))
 	}

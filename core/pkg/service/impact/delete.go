@@ -102,8 +102,15 @@ func (s *Service) planDelete(
 		if err != nil {
 			return planned{}, err
 		}
-		p.Entries = append(p.Entries, more...)
-		added = added || len(more) > 0
+		for _, e := range more {
+			if p.removes(e.Record) {
+				continue
+			}
+			if !s.foldNotes(&p, e) {
+				p.Entries = append(p.Entries, e)
+				added = true
+			}
+		}
 	}
 	if added {
 		slices.SortFunc(p.Entries, CompareEntries)
@@ -235,6 +242,43 @@ func (s *Service) addEntries(p *planned, removed map[resource.ID]int) {
 	slices.SortFunc(p.Entries, CompareEntries)
 }
 
+// foldNotes gives the notes of e, an entry that a Deleter adds beyond the holders, to
+// the entry that p already gives its record, and reports true, so each record keeps one
+// entry and a note never sets its effect. A record that p.Kept counts leaves the count,
+// and foldNotes reports false, so e takes its place.
+func (s *Service) foldNotes(p *planned, e Entry) bool {
+	i := slices.IndexFunc(p.Entries, func(x Entry) bool { return x.Record == e.Record })
+	if i < 0 {
+		if s.keepsWeak(p, e.Record) {
+			p.Kept--
+		}
+		return false
+	}
+	notes := slices.Concat(p.Entries[i].Notes, e.Notes)
+	slices.Sort(notes)
+	p.Entries[i].Notes = slices.Compact(notes)
+	return true
+}
+
+// keepsWeak reports whether record holds a weak link to a record of p.batches.
+func (s *Service) keepsWeak(p *planned, record resource.ID) bool {
+	for _, b := range p.batches {
+		for _, e := range b.effects.Weak {
+			if s.cfg.RecordOf(e.Holder) == record {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// removes reports whether a batch of p deletes record.
+func (p *planned) removes(record resource.ID) bool {
+	return slices.ContainsFunc(p.batches, func(b batch) bool {
+		return slices.Contains(b.removed, record)
+	})
+}
+
 func hasKey[V any](m map[resource.ID]V, k resource.ID) bool {
 	_, ok := m[k]
 	return ok
@@ -269,11 +313,11 @@ func compareRecords(a, b resource.ID) int {
 }
 
 // Token returns the token of p, the plan of a change to records: a hash of kind,
-// values, the records in sorted order, and each entry's record, effect, and path. kind
-// names the change as its API arm does, so two kinds of change never share a token.
-// values are what the change holds beyond its records, such as the new name of a
-// rename, so two changes of one kind to the same records never share a token. The token
-// detects a stale view, not a forged one, so it needs no cryptographic hash.
+// values, the records in sorted order, and each entry's record, effect, path, and
+// notes. kind names the change as its API arm does, so two kinds of change never share
+// a token. values are what the change holds beyond its records, such as the new name of
+// a rename, so two changes of one kind to the same records never share a token. The
+// token detects a stale view, not a forged one, so it needs no cryptographic hash.
 func Token(kind string, records []resource.ID, p Plan, values ...string) string {
 	sorted := records
 	if !slices.IsSortedFunc(records, compareRecords) {
@@ -300,6 +344,10 @@ func Token(kind string, records []resource.ID, p Plan, values ...string) string 
 		h.String(string(e.Effect))
 		h.Bool(e.Path != nil)
 		h.String(lo.FromPtr(e.Path))
+		h.Len(len(e.Notes))
+		for _, n := range e.Notes {
+			h.String(string(n))
+		}
 	}
 	return h.Sum()
 }

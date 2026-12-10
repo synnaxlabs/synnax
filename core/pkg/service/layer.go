@@ -25,6 +25,8 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/security"
@@ -581,13 +583,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Status:          l.Status,
 		Group:           l.Group,
 	}); !ok(err, l.Channel) {
-		return nil, err
-	}
-	if l.Tree, err = tree.OpenService(tree.ServiceConfig{
-		Channel:  l.Channel,
-		Group:    l.Group,
-		RecordOf: l.TaskHolders.RecordOf,
-	}); !ok(err, nil) {
 		return nil, err
 	}
 	channelGraph, err := calcgraph.Open(ctx, calcgraph.Config{
@@ -1542,6 +1537,19 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Driver) {
 		return nil, err
 	}
+	// Composition migrations rewrite text with no stamp, so the tree opens after them.
+	if l.Tree, err = tree.OpenService(ctx, tree.ServiceConfig{
+		Channel:  l.Channel,
+		Group:    l.Group,
+		RecordOf: l.TaskHolders.RecordOf,
+		DB:       cfg.Distribution.DB,
+		TextHolders: map[resource.Type]tree.TextHolder{
+			resource.TypeArc:     arcText(l.Arc),
+			resource.TypeChannel: expressionText(l.Channel),
+		},
+	}); !ok(err, nil) {
+		return nil, err
+	}
 	if l.Impact, err = impact.OpenService(impact.ServiceConfig{
 		RecordOf: l.TaskHolders.RecordOf,
 		Drops:    set.New(resource.TypeTask),
@@ -1686,7 +1694,7 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 
 // channelDeleter returns the impact.Deleter of channels, which plans and deletes as
 // channel.Service.PlanDelete and channel.Writer.DeletePlanned do, and lists the
-// tombstones that a delete replaces as tree.Service.ReplacedEntries does.
+// tombstones that a delete replaces as tree.Service.DeleteEntries does.
 func channelDeleter(svc *channel.Service, t *tree.Service) impact.Deleter {
 	return impact.Deleter{
 		Plan: func(
@@ -1716,7 +1724,125 @@ func channelDeleter(svc *channel.Service, t *tree.Service) impact.Deleter {
 			}
 			return svc.NewWriter(tx).DeletePlanned(ctx, keys, effects)
 		},
-		Entries: t.ReplacedEntries,
+		Entries: t.DeleteEntries,
+	}
+}
+
+// arcText returns the tree.TextHolder of text-mode Arcs, as the text functions of svc
+// read and edit them.
+func arcText(svc *arc.Service) tree.TextHolder {
+	keyOf := func(id resource.ID) (arc.Key, error) {
+		keys, err := arc.KeysFromResourceIDs([]resource.ID{id})
+		if err != nil {
+			return arc.Key{}, err
+		}
+		return keys[0], nil
+	}
+	return tree.TextHolder{
+		Written: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			since uint64,
+		) ([]resource.ID, uint64, error) {
+			keys, now, err := svc.TextWritten(ctx, snap, since)
+			if err != nil {
+				return nil, 0, err
+			}
+			return arc.ResourceIDs(keys), now, nil
+		},
+		Read: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			id resource.ID,
+		) (string, bool, error) {
+			key, err := keyOf(id)
+			if err != nil {
+				return "", false, err
+			}
+			return svc.ReadText(ctx, snap, key)
+		},
+		Analyze: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			lookups *channel.Lookups,
+			id resource.ID,
+			src string,
+		) (func(line, column int) *symbol.Symbol, bool, error) {
+			key, err := keyOf(id)
+			if err != nil {
+				return nil, false, err
+			}
+			return svc.AnalyzeText(ctx, snap, lookups, key, src)
+		},
+		Edit: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			id resource.ID,
+			edits []text.Edit,
+		) error {
+			key, err := keyOf(id)
+			if err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).EditText(ctx, key, edits)
+		},
+	}
+}
+
+// expressionText returns the tree.TextHolder of calculated channels, as the expression
+// functions of svc read and edit them.
+func expressionText(svc *channel.Service) tree.TextHolder {
+	keyOf := func(id resource.ID) (channel.Key, error) {
+		keys, err := channel.KeysFromResourceIDs([]resource.ID{id})
+		if err != nil {
+			return 0, err
+		}
+		return keys[0], nil
+	}
+	return tree.TextHolder{
+		Written: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			since uint64,
+		) ([]resource.ID, uint64, error) {
+			keys, now, err := svc.ExpressionsWritten(ctx, snap, since)
+			if err != nil {
+				return nil, 0, err
+			}
+			return channel.ResourceIDsFromKeys(keys), now, nil
+		},
+		Read: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			id resource.ID,
+		) (string, bool, error) {
+			key, err := keyOf(id)
+			if err != nil {
+				return "", false, err
+			}
+			return svc.ReadExpression(ctx, snap, key)
+		},
+		Analyze: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			lookups *channel.Lookups,
+			_ resource.ID,
+			src string,
+		) (func(line, column int) *symbol.Symbol, bool, error) {
+			return svc.AnalyzeExpression(ctx, snap, lookups, src)
+		},
+		Edit: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			id resource.ID,
+			edits []text.Edit,
+		) error {
+			key, err := keyOf(id)
+			if err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).EditExpression(ctx, key, edits)
+		},
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -68,7 +70,7 @@ var _ = Describe("Channel moves", Ordered, func() {
 			Held:              apiauth.HeldTables(),
 			Mirrors:           channel.MirrorTables(),
 		}))
-		answer = bind.Read(binder, svc.Plan)
+		answer = svc.PlanHandler(binder)
 		plan = movePlanOf(answer)
 		applyAnswer = svc.ApplyHandler(binder)
 		apply = movePlanOf(applyAnswer)
@@ -362,6 +364,92 @@ var _ = Describe("Channel moves", Ordered, func() {
 				)).Error().To(MatchError(access.ErrDenied))
 			},
 		)
+
+		// createArc creates a text-mode Arc whose function returns body.
+		createArc := func(ctx SpecContext, body string) resource.ID {
+			GinkgoHelper()
+			a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+				Name: UniqueChannelName(),
+				Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
+					Raw: "func a() f64 {\n    return " + body + "\n}",
+				}}},
+			}}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Arc.NewWriter(tx).Create(ctx, &a)
+			})).To(Succeed())
+			return a.ResourceID()
+		}
+		returns := func(ctx SpecContext, id resource.ID) string {
+			GinkgoHelper()
+			keys := MustSucceed(arc.KeysFromResourceIDs([]resource.ID{id}))
+			src, ok := MustSucceed2(layer.Arc.ReadText(ctx, db, keys[0]))
+			Expect(ok).To(BeTrue())
+			return src
+		}
+		fn := func(body string) string { return "func a() f64 {\n    return " + body + "\n}" }
+		// renamed returns the plan of the rename that res carries.
+		renamed := func(res apiimpact.Response) impact.Plan {
+			GinkgoHelper()
+			r, ok := res.Variant.(apiimpact.RenameChannelResponse)
+			Expect(ok).To(BeTrue())
+			return r.Plan
+		}
+
+		It("Should plan and apply the edit of an Arc that names the channel", func(
+			ctx SpecContext,
+		) {
+			live := createChannel(ctx, UniqueChannelName(), nil)
+			a := createArc(ctx, live.Name)
+			u := createUser(ctx, all, channel.ResourceID(live.Key()), a)
+			name := UniqueChannelName()
+			change := renameChannel(live.Key(), name)
+			planned := renamed(MustSucceed(answer(
+				AuthedCtx(ctx, u),
+				apiimpact.PlanRequest{Change: change},
+			)))
+			Expect(planned.Entries).To(ConsistOf(SatisfyAll(
+				HaveField("Record", a),
+				HaveField("Effect", impact.EffectUpdateText),
+			)))
+			MustSucceed(applyAnswer(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+				Change: change,
+				Token:  planned.Token,
+			}))
+			Expect(nameOf(ctx, live.Key())).To(Equal(name))
+			Expect(returns(ctx, a)).To(Equal(fn(name)))
+		})
+
+		It("Should refuse the edit of an Arc that the subject may only retrieve", func(
+			ctx SpecContext,
+		) {
+			live := createChannel(ctx, UniqueChannelName(), nil)
+			a := createArc(ctx, live.Name)
+			u := createUser(ctx, all, channel.ResourceID(live.Key()))
+			MustSucceed(rbactestutil.Grant(
+				ctx,
+				db,
+				layer.RBAC,
+				layer.User,
+				u.Key,
+				[]access.Action{access.ActionRetrieve},
+				a,
+			))
+			name := UniqueChannelName()
+			change := renameChannel(live.Key(), name)
+			planned := renamed(MustSucceed(answer(
+				AuthedCtx(ctx, u),
+				apiimpact.PlanRequest{Change: change},
+			)))
+			Expect(applyAnswer(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+				Change: change,
+				Token:  planned.Token,
+			})).Error().To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(ContainSubstring(a.String())),
+			))
+			Expect(nameOf(ctx, live.Key())).To(Equal(live.Name))
+			Expect(returns(ctx, a)).To(Equal(fn(live.Name)))
+		})
 
 		It("Should refuse a rename of a channel the subject may only retrieve", func(
 			ctx SpecContext,

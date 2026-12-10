@@ -79,7 +79,7 @@ var _ = Describe("Folder ungroups", Ordered, func() {
 			Held:              apiauth.HeldTables(),
 			Mirrors:           channel.MirrorTables(),
 		}))
-		plan = ungroupPlanOf(bind.Read(binder, svc.Plan))
+		plan = ungroupPlanOf(svc.PlanHandler(binder))
 		apply = ungroupPlanOf(svc.ApplyHandler(binder))
 	})
 

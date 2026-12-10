@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/x/debounce"
 	"github.com/synnaxlabs/x/diagnostics"
 	lsp "github.com/synnaxlabs/x/lsp"
@@ -81,7 +82,7 @@ func (c *tokenCache) of(content string) contentTokens {
 	defer c.mu.Unlock()
 	if !c.lexed || c.content != content {
 		tokens := tokenizeContent(content, c.cfg)
-		placeholders := placeholderTokens(tokens, c.cfg)
+		placeholders := text.Placeholders(tokens, c.cfg)
 		placeholderPaths := make([]pathToken, 0, len(placeholders))
 		for _, inner := range placeholders {
 			placeholderPaths = append(placeholderPaths, linePaths(inner)...)
@@ -278,7 +279,7 @@ func (d *document) calleeAt(pos protocol.Position) bool {
 		start, end := diagnostics.TokenStart(t), diagnostics.TokenEnd(t)
 		if start.Line == pos.Line && start.Character <= pos.Character &&
 			pos.Character <= end.Character {
-			return calleeAt(tokens, i)
+			return text.CalleeAt(tokens, i)
 		}
 	}
 	return false

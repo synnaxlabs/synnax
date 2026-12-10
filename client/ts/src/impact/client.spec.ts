@@ -77,7 +77,12 @@ describe("impact", () => {
     const plot = await createPlot(ch.key);
     const plan = await client.impact.plan(deleteOf(ch.key));
     expect(plan.entries).toEqual([
-      { record: lineplot.resourceID(plot.key), effect: "detach", choices: [] },
+      {
+        record: lineplot.resourceID(plot.key),
+        effect: "detach",
+        choices: [],
+        notes: [],
+      },
     ]);
     const applied = await client.impact.apply(deleteOf(ch.key), {
       token: plan.token,
@@ -113,7 +118,12 @@ describe("impact", () => {
     expect(err).toSatisfy(PlanChangedError.matches);
     const now = impact.planOf(err as PlanChangedError);
     expect(now.entries).toEqual([
-      { record: lineplot.resourceID(plot.key), effect: "detach", choices: [] },
+      {
+        record: lineplot.resourceID(plot.key),
+        effect: "detach",
+        choices: [],
+        notes: [],
+      },
     ]);
     expect(now.token).not.toEqual(stale.token);
     expect((await client.channels.retrieve(ch.key)).key).toEqual(ch.key);
@@ -247,6 +257,31 @@ describe("impact", () => {
           token: planned.token,
         }),
       ).rejects.toThrow(PlanChangedError);
+    });
+
+    it("should edit the expression of a calculation that names a renamed channel", async () => {
+      const source = await createChannel();
+      const calc = await client.channels.create({
+        name: id.create(),
+        virtual: true,
+        dataType: DataType.FLOAT32,
+        expression: `return ${source.name} * 2`,
+      });
+      const name = id.create();
+      const change = impact.renameChannel(source.key, name);
+      const planned = await client.impact.plan(change);
+      expect(planned.entries).toEqual([
+        {
+          record: channel.resourceID(calc.key),
+          effect: "update_text",
+          choices: [],
+          notes: [],
+        },
+      ]);
+      await client.impact.apply(change, { token: planned.token });
+      await expect
+        .poll(async () => (await client.channels.retrieve(calc.key)).expression)
+        .toEqual(`return ${name} * 2`);
     });
 
     it("should rename a channel folder", async () => {

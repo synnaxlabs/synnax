@@ -141,7 +141,7 @@ var _ = Describe("Delete by key and by name", func() {
 		}))
 		subject := retriever(ctx, db, layer)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := apiSvc.Delete(subject, tx, req)
+			_, err := apiSvc.Delete(subject, tx, req, struct{}{})
 			return err
 		})).To(MatchError(want))
 		Expect(channelSvc.NewRetrieve().
@@ -166,7 +166,7 @@ var _ = Describe("Delete by key and by name", func() {
 		Expect(oldDelete(ctx, db, channelSvc, req)).To(Succeed())
 		subject := retriever(ctx, db, layer)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := apiSvc.Delete(subject, tx, req)
+			_, err := apiSvc.Delete(subject, tx, req, struct{}{})
 			return err
 		})).To(Succeed())
 		Expect(channelSvc.NewRetrieve().
@@ -240,7 +240,7 @@ var _ = Describe("Delete by key and by name", func() {
 				Expect(oldDelete(ctx, limitedDB, limited.Channel, req)).To(Succeed())
 				subject := retriever(ctx, limitedDB, limited)
 				Expect(limitedDB.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := svc.Delete(subject, tx, req)
+					_, err := svc.Delete(subject, tx, req, struct{}{})
 					return err
 				})).To(Succeed())
 				Expect(MustSucceed(limited.Channel.NewRetrieve().

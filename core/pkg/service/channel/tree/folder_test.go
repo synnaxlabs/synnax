@@ -56,10 +56,12 @@ var _ = Describe("Folder edits", Ordered, func() {
 			Status:  statuses,
 			Group:   groups,
 		}))
-		svc = MustSucceed(tree.OpenService(tree.ServiceConfig{
-			Channel:  channels,
-			Group:    groups,
-			RecordOf: recordOf,
+		svc = MustSucceed(tree.OpenService(ctx, tree.ServiceConfig{
+			Channel:     channels,
+			Group:       groups,
+			RecordOf:    recordOf,
+			DB:          db,
+			TextHolders: map[resource.Type]tree.TextHolder{},
 		}))
 	})
 
@@ -99,7 +101,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 	) (impact.Plan, error) {
 		var applied impact.Plan
 		err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			applied, err = svc.ApplyRenameGroup(ctx, tx, g.Key, name, opts)
+			applied, err = svc.ApplyRenameGroup(ctx, tx, g.Key, name, nil, opts)
 			return err
 		})
 		return applied, err
@@ -112,7 +114,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 	) (impact.Plan, error) {
 		var applied impact.Plan
 		err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			applied, err = svc.ApplyMoveGroups(ctx, tx, keys, parent, opts)
+			applied, err = svc.ApplyMoveGroups(ctx, tx, keys, parent, nil, opts)
 			return err
 		})
 		return applied, err
@@ -127,13 +129,16 @@ var _ = Describe("Folder edits", Ordered, func() {
 			ctx SpecContext,
 		) {
 			g := createFolder(ctx, nil)
-			planned := MustSucceed(svc.PlanRenameGroup(
-				ctx,
-				db,
-				g.Key,
-				UniqueChannelName(),
-				impact.PlanOptions{},
-			))
+			planned := MustSucceed(
+				svc.PlanRenameGroup(
+					ctx,
+					db,
+					g.Key,
+					UniqueChannelName(),
+					nil,
+					impact.PlanOptions{},
+				),
+			)
 			Expect(planned.Entries).To(BeEmpty())
 			Expect(planned.Records).To(Equal([]resource.ID{g.ResourceID()}))
 			Expect(planned.Token).ToNot(BeEmpty())
@@ -143,13 +148,16 @@ var _ = Describe("Folder edits", Ordered, func() {
 			g := createFolder(ctx, nil)
 			plan := func(name string) string {
 				GinkgoHelper()
-				return MustSucceed(svc.PlanRenameGroup(
-					ctx,
-					db,
-					g.Key,
-					name,
-					impact.PlanOptions{},
-				)).Token
+				return MustSucceed(
+					svc.PlanRenameGroup(
+						ctx,
+						db,
+						g.Key,
+						name,
+						nil,
+						impact.PlanOptions{},
+					),
+				).Token
 			}
 			Expect(plan("a")).To(Equal(plan("a")))
 			Expect(plan("a")).ToNot(Equal(plan("b")))
@@ -160,54 +168,54 @@ var _ = Describe("Folder edits", Ordered, func() {
 		) {
 			g := createFolder(ctx, nil)
 			name := UniqueChannelName()
-			byDefault := MustSucceed(svc.PlanRenameGroup(
-				ctx,
-				db,
-				g.Key,
-				name,
-				impact.PlanOptions{},
-			))
-			picked := MustSucceed(svc.PlanRenameGroup(
-				ctx,
-				db,
-				g.Key,
-				name,
-				impact.PlanOptions{
+			byDefault := MustSucceed(
+				svc.PlanRenameGroup(ctx, db, g.Key, name, nil, impact.PlanOptions{}),
+			)
+			picked := MustSucceed(
+				svc.PlanRenameGroup(ctx, db, g.Key, name, nil, impact.PlanOptions{
 					Picks: map[resource.ID]impact.Effect{
 						g.ResourceID(): impact.EffectKeep,
 					},
-				},
-			))
+				}),
+			)
 			Expect(picked).To(Equal(byDefault))
 		})
 
 		It("Should refuse a pick that is not a choice", func(ctx SpecContext) {
 			g := createFolder(ctx, nil)
-			Expect(svc.PlanRenameGroup(
-				ctx,
-				db,
-				g.Key,
-				UniqueChannelName(),
-				impact.PlanOptions{Picks: map[resource.ID]impact.Effect{
-					g.ResourceID(): impact.EffectRestrict,
-				}},
-			)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("restrict is not a choice")),
-			))
+			Expect(
+				svc.PlanRenameGroup(
+					ctx,
+					db,
+					g.Key,
+					UniqueChannelName(),
+					nil,
+					impact.PlanOptions{Picks: map[resource.ID]impact.Effect{
+						g.ResourceID(): impact.EffectRestrict,
+					}},
+				),
+			).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("restrict is not a choice")),
+				))
 		})
 
 		It("Should refuse a group that is not a channel folder", func(
 			ctx SpecContext,
 		) {
 			g := createIn(ctx, resource.TypeRange, nil)
-			Expect(svc.PlanRenameGroup(
-				ctx,
-				db,
-				g.Key,
-				UniqueChannelName(),
-				impact.PlanOptions{},
-			)).Error().To(notChannelFolder)
+			Expect(
+				svc.PlanRenameGroup(
+					ctx,
+					db,
+					g.Key,
+					UniqueChannelName(),
+					nil,
+					impact.PlanOptions{},
+				),
+			).Error().
+				To(notChannelFolder)
 		})
 	})
 
@@ -215,13 +223,9 @@ var _ = Describe("Folder edits", Ordered, func() {
 		It("Should rename the folder as the plan lists", func(ctx SpecContext) {
 			g := createFolder(ctx, nil)
 			name := UniqueChannelName()
-			planned := MustSucceed(svc.PlanRenameGroup(
-				ctx,
-				db,
-				g.Key,
-				name,
-				impact.PlanOptions{},
-			))
+			planned := MustSucceed(
+				svc.PlanRenameGroup(ctx, db, g.Key, name, nil, impact.PlanOptions{}),
+			)
 			applied := MustSucceed(rename(ctx, g, name, impact.ApplyOptions{
 				Token: planned.Token,
 			}))
@@ -243,13 +247,16 @@ var _ = Describe("Folder edits", Ordered, func() {
 		It("Should refuse the token of a plan for another name, before any write",
 			func(ctx SpecContext) {
 				g := createFolder(ctx, nil)
-				other := MustSucceed(svc.PlanRenameGroup(
-					ctx,
-					db,
-					g.Key,
-					UniqueChannelName(),
-					impact.PlanOptions{},
-				))
+				other := MustSucceed(
+					svc.PlanRenameGroup(
+						ctx,
+						db,
+						g.Key,
+						UniqueChannelName(),
+						nil,
+						impact.PlanOptions{},
+					),
+				)
 				name := UniqueChannelName()
 				_, err := rename(ctx, g, name, impact.ApplyOptions{Token: other.Token})
 				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
@@ -329,13 +336,16 @@ var _ = Describe("Folder edits", Ordered, func() {
 			func(ctx SpecContext) {
 				parent := createFolder(ctx, nil)
 				g := createFolder(ctx, nil)
-				planned := MustSucceed(svc.PlanMoveGroups(
-					ctx,
-					db,
-					[]group.Key{g.Key},
-					&parent.Key,
-					impact.PlanOptions{},
-				))
+				planned := MustSucceed(
+					svc.PlanMoveGroups(
+						ctx,
+						db,
+						[]group.Key{g.Key},
+						&parent.Key,
+						nil,
+						impact.PlanOptions{},
+					),
+				)
 				Expect(planned.Entries).To(BeEmpty())
 				Expect(planned.Records).To(Equal([]resource.ID{
 					g.ResourceID(),
@@ -350,13 +360,16 @@ var _ = Describe("Folder edits", Ordered, func() {
 		) {
 			parent := createFolder(ctx, nil)
 			g := createFolder(ctx, &parent)
-			planned := MustSucceed(svc.PlanMoveGroups(
-				ctx,
-				db,
-				[]group.Key{g.Key},
-				nil,
-				impact.PlanOptions{},
-			))
+			planned := MustSucceed(
+				svc.PlanMoveGroups(
+					ctx,
+					db,
+					[]group.Key{g.Key},
+					nil,
+					nil,
+					impact.PlanOptions{},
+				),
+			)
 			Expect(planned.Records).To(Equal([]resource.ID{g.ResourceID()}))
 		})
 
@@ -366,13 +379,16 @@ var _ = Describe("Folder edits", Ordered, func() {
 			a, b := createFolder(ctx, nil), createFolder(ctx, nil)
 			plan := func(keys []group.Key, parent *group.Key) string {
 				GinkgoHelper()
-				return MustSucceed(svc.PlanMoveGroups(
-					ctx,
-					db,
-					keys,
-					parent,
-					impact.PlanOptions{},
-				)).Token
+				return MustSucceed(
+					svc.PlanMoveGroups(
+						ctx,
+						db,
+						keys,
+						parent,
+						nil,
+						impact.PlanOptions{},
+					),
+				).Token
 			}
 			both := plan([]group.Key{a.Key, b.Key}, nil)
 			Expect(plan([]group.Key{a.Key}, &b.Key)).ToNot(Equal(both))
@@ -386,6 +402,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 				ctx,
 				db,
 				[]group.Key{g.Key},
+				nil,
 				nil,
 				impact.PlanOptions{Picks: map[resource.ID]impact.Effect{
 					g.ResourceID(): impact.EffectDetach,
@@ -405,13 +422,17 @@ var _ = Describe("Folder edits", Ordered, func() {
 				if otherIsParent {
 					keys, parent = []group.Key{folder.Key}, &other.Key
 				}
-				Expect(svc.PlanMoveGroups(
-					ctx,
-					db,
-					keys,
-					parent,
-					impact.PlanOptions{},
-				)).Error().To(notChannelFolder)
+				Expect(
+					svc.PlanMoveGroups(
+						ctx,
+						db,
+						keys,
+						parent,
+						nil,
+						impact.PlanOptions{},
+					),
+				).Error().
+					To(notChannelFolder)
 			},
 			Entry("a group of another scope", false),
 			Entry("a parent of another scope", true),
@@ -425,13 +446,16 @@ var _ = Describe("Folder edits", Ordered, func() {
 			parent := createFolder(ctx, nil)
 			a, b := createFolder(ctx, nil), createFolder(ctx, nil)
 			keys := []group.Key{a.Key, b.Key}
-			planned := MustSucceed(svc.PlanMoveGroups(
-				ctx,
-				db,
-				keys,
-				&parent.Key,
-				impact.PlanOptions{},
-			))
+			planned := MustSucceed(
+				svc.PlanMoveGroups(
+					ctx,
+					db,
+					keys,
+					&parent.Key,
+					nil,
+					impact.PlanOptions{},
+				),
+			)
 			applied := MustSucceed(move(ctx, keys, &parent.Key, impact.ApplyOptions{
 				Token: planned.Token,
 			}))
@@ -457,13 +481,16 @@ var _ = Describe("Folder edits", Ordered, func() {
 		It("Should refuse the token of a move of the same folders elsewhere, "+
 			"before any write", func(ctx SpecContext) {
 			a, b := createFolder(ctx, nil), createFolder(ctx, nil)
-			both := MustSucceed(svc.PlanMoveGroups(
-				ctx,
-				db,
-				[]group.Key{a.Key, b.Key},
-				nil,
-				impact.PlanOptions{},
-			))
+			both := MustSucceed(
+				svc.PlanMoveGroups(
+					ctx,
+					db,
+					[]group.Key{a.Key, b.Key},
+					nil,
+					nil,
+					impact.PlanOptions{},
+				),
+			)
 			_, err := move(ctx, []group.Key{a.Key}, &b.Key, impact.ApplyOptions{
 				Token: both.Token,
 			})
@@ -516,7 +543,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 	Describe("DispatchGroup", func() {
 		dispatch := func(ctx SpecContext, g group.Group, acts ...group.Action) error {
 			return db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.DispatchGroup(ctx, tx, "dk", g.Key, acts...)
+				return svc.DispatchGroup(ctx, tx, "dk", g.Key, nil, acts...)
 			})
 		}
 		record := func() *Recorder[group.Key, group.Action] {

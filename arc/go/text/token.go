@@ -1,0 +1,322 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package text
+
+import (
+	"strings"
+	"unicode/utf8"
+
+	"github.com/antlr4-go/antlr/v4"
+	"github.com/synnaxlabs/arc/literal"
+	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/x/set"
+)
+
+// Path is a dotted name in a token stream: an identifier, then one or more pairs of a
+// dot and an identifier.
+type Path struct {
+	// Idents holds the index of each identifier of the path in the token stream.
+	Idents []int
+	// Name is the name that the path holds.
+	Name parser.Name
+}
+
+// Paths returns the dotted names of tokens in order, skipping the identifiers in skip.
+func Paths(tokens []antlr.Token, skip set.Set[int]) []Path {
+	var paths []Path
+	for _, n := range names(tokens, skip) {
+		if len(n.Idents) > 1 {
+			paths = append(paths, n)
+		}
+	}
+	return paths
+}
+
+// names returns the bare and dotted names of tokens in order, skipping the identifiers
+// in skip.
+func names(tokens []antlr.Token, skip set.Set[int]) []Path {
+	var (
+		out []Path
+		cur []int
+	)
+	end := func() {
+		if len(cur) > 0 {
+			out = append(out, Path{Idents: cur, Name: name(tokens, cur)})
+		}
+		cur = nil
+	}
+	expectDot := false
+	for i, t := range tokens {
+		if t.GetChannel() != antlr.TokenDefaultChannel {
+			continue
+		}
+		switch tt := t.GetTokenType(); {
+		case expectDot && tt == parser.ArcLexerDOT:
+			expectDot = false
+		case !expectDot && tt == parser.ArcLexerIDENTIFIER && !skip.Contains(i):
+			cur, expectDot = append(cur, i), true
+		default:
+			// A dot that no identifier follows ends the name before it.
+			end()
+			expectDot = false
+			if tt == parser.ArcLexerIDENTIFIER && !skip.Contains(i) {
+				cur, expectDot = []int{i}, true
+			}
+		}
+	}
+	end()
+	return out
+}
+
+func name(tokens []antlr.Token, idents []int) parser.Name {
+	var tail strings.Builder
+	for i, idx := range idents[1:] {
+		if i > 0 {
+			tail.WriteByte('.')
+		}
+		tail.WriteString(tokens[idx].GetText())
+	}
+	return parser.Name{
+		Head:   tokens[idents[0]].GetText(),
+		Tail:   tail.String(),
+		Callee: callFollows(tokens, idents[len(idents)-1]),
+	}
+}
+
+// callFollows reports whether the next token after i that the parser reads opens a
+// call.
+func callFollows(tokens []antlr.Token, i int) bool {
+	next, ok := visible(tokens, i, 1)
+	return ok && next.GetTokenType() == parser.ArcLexerLPAREN
+}
+
+// CalleeAt reports whether a call follows the name that the identifier at i is a
+// segment of, as in `len(x)` or `math.avg(x)`.
+func CalleeAt(tokens []antlr.Token, i int) bool {
+	for i+2 < len(tokens) && tokens[i+1].GetTokenType() == parser.ArcLexerDOT &&
+		tokens[i+2].GetTokenType() == parser.ArcLexerIDENTIFIER {
+		i += 2
+	}
+	return callFollows(tokens, i)
+}
+
+// visible returns the nearest token that the parser reads from i in the direction step,
+// which is 1 or -1, and false when none is there.
+func visible(tokens []antlr.Token, i, step int) (antlr.Token, bool) {
+	for j := i + step; j >= 0 && j < len(tokens); j += step {
+		if t := tokens[j]; t.GetChannel() == antlr.TokenDefaultChannel {
+			return t, true
+		}
+	}
+	return nil, false
+}
+
+// ImportNames returns the index in tokens of each module name inside an import
+// statement: the path heads, the dotted path tails, and the aliases, in both the bare
+// and the parenthesized form. It leaves out the import keyword.
+func ImportNames(tokens []antlr.Token) set.Set[int] {
+	out := make(set.Set[int])
+	shown := defaultChannelTokens(tokens)
+	for vi := 0; vi < len(shown); vi++ {
+		if shown[vi].tt != parser.ArcLexerIMPORT {
+			continue
+		}
+		vi++
+		if vi >= len(shown) {
+			break
+		}
+		if shown[vi].tt == parser.ArcLexerLPAREN {
+			vi = addImportBlockNames(shown, vi+1, out) - 1
+			continue
+		}
+		vi = addBareImportNames(shown, vi, out) - 1
+	}
+	return out
+}
+
+// indexedToken is the type of a token and its index into the full token slice.
+type indexedToken struct {
+	idx int
+	tt  int
+}
+
+func defaultChannelTokens(tokens []antlr.Token) []indexedToken {
+	shown := make([]indexedToken, 0, len(tokens))
+	for i, t := range tokens {
+		if t.GetChannel() != antlr.TokenDefaultChannel {
+			continue
+		}
+		shown = append(shown, indexedToken{i, t.GetTokenType()})
+	}
+	return shown
+}
+
+// addImportBlockNames adds the module names of the parenthesized import block whose
+// contents start at vi, and returns the index after its closing paren.
+func addImportBlockNames(shown []indexedToken, vi int, out set.Set[int]) int {
+	depth := 1
+	for vi < len(shown) && depth > 0 {
+		switch shown[vi].tt {
+		case parser.ArcLexerLPAREN:
+			depth++
+		case parser.ArcLexerRPAREN:
+			depth--
+		case parser.ArcLexerIDENTIFIER, parser.ArcLexerAUTHORITY:
+			out.Add(shown[vi].idx)
+		}
+		vi++
+	}
+	return vi
+}
+
+// addBareImportNames adds the module names of the bare import that starts at vi,
+// IDENT|AUTHORITY (DOT IDENT)* (AS IDENT)?, and returns the index after it.
+func addBareImportNames(shown []indexedToken, vi int, out set.Set[int]) int {
+	const (
+		expectHead = iota
+		afterHead
+		expectTail
+		expectAlias
+	)
+	state := expectHead
+	for ; vi < len(shown); vi++ {
+		tt := shown[vi].tt
+		switch state {
+		case expectHead:
+			if tt != parser.ArcLexerIDENTIFIER && tt != parser.ArcLexerAUTHORITY {
+				return vi
+			}
+			out.Add(shown[vi].idx)
+			state = afterHead
+		case afterHead:
+			switch tt {
+			case parser.ArcLexerDOT:
+				state = expectTail
+			case parser.ArcLexerAS:
+				state = expectAlias
+			default:
+				return vi
+			}
+		case expectTail:
+			if tt != parser.ArcLexerIDENTIFIER {
+				return vi
+			}
+			out.Add(shown[vi].idx)
+			state = afterHead
+		case expectAlias:
+			if tt != parser.ArcLexerIDENTIFIER {
+				return vi
+			}
+			out.Add(shown[vi].idx)
+			return vi + 1
+		}
+	}
+	return vi
+}
+
+// Placeholders returns the tokens of each placeholder of the format strings in tokens,
+// lexed with cfg. Each token holds its line, its column, and its offsets in runes in
+// the text that tokens come from, so that a token of a placeholder never shares an
+// offset with a token of code.
+func Placeholders(tokens []antlr.Token, cfg parser.Config) [][]antlr.Token {
+	var out [][]antlr.Token
+	for _, t := range tokens {
+		switch t.GetTokenType() {
+		case parser.ArcLexerSTR_LITERAL, parser.ArcLexerSTR_LITERAL_MULTI:
+		default:
+			continue
+		}
+		lit := t.GetText()
+		body, flags, ok := literal.StripQuotes(lit)
+		if !ok || !flags.Format {
+			continue
+		}
+		segs, err := literal.FmtStrSplit(body, flags)
+		if err != nil {
+			continue
+		}
+		at := newPlacer(t)
+		// The body sits between the prefix with its opening quote and the closing
+		// quote.
+		bodyOff := len(lit) - len(body) - 1
+		for _, seg := range segs {
+			if seg.IsPlaceholder {
+				out = append(out, placed(seg, at, bodyOff, cfg))
+			}
+		}
+	}
+	return out
+}
+
+// placed returns the tokens of the placeholder seg, each placed by at. The body of the
+// string starts at the byte bodyOff of its token.
+func placed(
+	seg literal.FmtStrSegment,
+	at placer,
+	bodyOff int,
+	cfg parser.Config,
+) []antlr.Token {
+	lexer := parser.NewLexer(seg.Text, cfg)
+	lexer.RemoveErrorListeners()
+	inner := lexer.GetAllTokens()
+	// A token counts runes, and the offsets of a segment count bytes.
+	runeStart := make([]int, 0, len(seg.Text)+1)
+	for i := range seg.Text {
+		runeStart = append(runeStart, i)
+	}
+	runeStart = append(runeStart, len(seg.Text))
+	out := make([]antlr.Token, 0, len(inner))
+	for _, t := range inner {
+		if t.GetTokenType() == antlr.TokenEOF {
+			continue
+		}
+		start := at[bodyOff+seg.Offsets[runeStart[t.GetStart()]]]
+		end := at[bodyOff+seg.Offsets[runeStart[t.GetStop()+1]]]
+		out = append(out, antlr.CommonTokenFactoryDEFAULT.Create(
+			t.GetSource(),
+			t.GetTokenType(),
+			t.GetText(),
+			t.GetChannel(),
+			start.offset,
+			end.offset-1,
+			start.line,
+			start.column,
+		))
+	}
+	return out
+}
+
+// position is a place in a text: a line from 1, a column in runes from 0, and an offset
+// in runes from the start of the text.
+type position struct {
+	line, column, offset int
+}
+
+// placer holds the position of each byte of the text of a token, and of its end.
+type placer []position
+
+func newPlacer(t antlr.Token) placer {
+	text := t.GetText()
+	at := make(placer, len(text)+1)
+	p := position{line: t.GetLine(), column: t.GetColumn(), offset: t.GetStart()}
+	for i, r := range text {
+		for j := i; j < i+utf8.RuneLen(r); j++ {
+			at[j] = p
+		}
+		p.offset++
+		if r == '\n' {
+			p.line, p.column = p.line+1, 0
+		} else {
+			p.column++
+		}
+	}
+	at[len(text)] = p
+	return at
+}

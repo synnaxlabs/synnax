@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/alamos"
 	"github.com/synnaxlabs/freighter/recovery"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/access/policy"
 	"github.com/synnaxlabs/synnax/pkg/api/access/role"
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
@@ -992,8 +993,12 @@ func (l *Layer) BindTo(t Transport) {
 	t.ChannelCreate.BindHandler(bind.Write(l.binder, l.Channel.Create))
 	t.ChannelRetrieve.BindHandler(bind.Read(l.binder, l.Channel.Retrieve))
 	t.ConnectivityCheck.BindHandler(l.Connectivity.Check)
-	t.ChannelDelete.BindHandler(bind.Write(l.binder, l.Channel.Delete))
-	t.ImpactPlan.BindHandler(bind.Read(l.binder, l.Impact.Plan))
+	t.ChannelDelete.BindHandler(bind.WritePrepared(
+		l.binder,
+		l.Channel.PrepareDelete,
+		l.Channel.Delete,
+	))
+	t.ImpactPlan.BindHandler(l.Impact.PlanHandler(l.binder))
 	t.ImpactApply.BindHandler(l.Impact.ApplyHandler(l.binder))
 	t.ChannelCountLimited.BindHandler(bind.Read(l.binder, l.Channel.CountLimited))
 	t.ChannelDispatch.BindHandler(bind.Write(l.binder, l.Channel.Dispatch))
@@ -1016,11 +1021,28 @@ func (l *Layer) BindTo(t Transport) {
 	// GROUP
 	t.GroupCreate.BindHandler(bind.Write(l.binder, l.Group.Create))
 	t.GroupDelete.BindHandler(bind.Write(l.binder, l.Group.Delete))
-	t.GroupDispatch.BindHandler(bind.Write(l.binder, l.Group.Dispatch))
+	t.GroupDispatch.BindHandler(
+		bind.WritePrepared(l.binder, l.Group.PrepareDispatch, l.Group.DispatchPrepared),
+	)
 	t.GroupRetrieve.BindHandler(bind.Read(l.binder, l.Group.Retrieve))
 
 	// BATCH
-	t.Batch.BindHandler(bind.Write(l.binder, l.Batch.Exec))
+	// A group dispatch in a batch runs the text pass with no prepared pass, so every
+	// batch first brings the text index up to date, outside the transaction.
+	t.Batch.BindHandler(bind.WritePrepared(
+		l.binder,
+		func(ctx context.Context, _ batch.ExecRequest) (struct{}, error) {
+			return struct{}{}, l.config.Service.Tree.Refresh(ctx)
+		},
+		func(
+			ctx context.Context,
+			tx gorp.Tx,
+			req batch.ExecRequest,
+			_ struct{},
+		) (batch.ExecResponse, error) {
+			return l.Batch.Exec(ctx, tx, req)
+		},
+	))
 
 	// RANGE
 	t.RangeRetrieve.BindHandler(bind.Read(l.binder, l.Range.Retrieve))

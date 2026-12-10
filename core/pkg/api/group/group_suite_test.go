@@ -75,7 +75,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	create = bind.Write(binder, apiSvc.Create)
 	del = bind.Write(binder, apiSvc.Delete)
-	dispatch = bind.Write(binder, apiSvc.Dispatch)
+	dispatch = bind.WritePrepared(
+		binder,
+		apiSvc.PrepareDispatch,
+		apiSvc.DispatchPrepared,
+	)
 	retrieveGroups = bind.Read(binder, apiSvc.Retrieve)
 })
 

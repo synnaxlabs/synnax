@@ -46,8 +46,10 @@ type Deleter struct {
 	Stop func(ctx context.Context, records []resource.ID) error
 	// Entries returns the records beyond the holders of removed that the delete
 	// touches, with the effects that Plan returned for removed, such as the tombstones
-	// that a channel delete replaces. Its entries offer no choice. It reads snap only.
-	// Nil adds none.
+	// that a channel delete replaces. Its entries offer no choice. The plan drops an
+	// entry for a record that the delete removes, and an entry for a record that
+	// already holds an effect of the delete gives its notes to that record's entry, so
+	// each record has one. It reads snap only. Nil adds none.
 	Entries func(
 		ctx context.Context,
 		snap gorp.Snapshot,
@@ -130,8 +132,8 @@ type PlanOptions struct {
 // as seen by snap, and the token that Apply checks. A delete pick on a record adds it
 // to the delete, as Apply does. A pick for a record that the plan does not reach has no
 // effect, and the token does not hold it. Plan writes nothing. A pick that is not a
-// choice, or that its entry does not allow, fails with a validation error, and so does
-// a record of a type that the service cannot delete.
+// choice, or that no entry of its record offers, fails with a validation error, and so
+// does a record of a type that the service cannot delete.
 func (s *Service) Plan(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -183,33 +185,60 @@ func NewPicks(opts PlanOptions) (Picks, error) {
 // isChoice reports whether e is a word that a pick may take.
 func isChoice(e Effect) bool {
 	switch e {
-	case EffectCancel, EffectDelete, EffectDrop, EffectRetarget, EffectKeep,
-		EffectUpdateText:
+	case EffectCancel, EffectDelete, EffectDrop, EffectRetarget, EffectKeep:
 		return true
-	case EffectRestrict, EffectCascade, EffectDetach, EffectRename:
+	case EffectRestrict, EffectCascade, EffectDetach, EffectRename, EffectUpdateText:
 		return false
 	}
 	return false
 }
 
-// Of returns the pick for e, or its default, or nothing when e allows no pick. A pick
-// that e does not allow fails with a validation error.
-func (p Picks) Of(e Entry) (Effect, error) {
-	pick, ok := p.named[e.Record]
-	if !ok {
-		if e.Default == nil {
-			return "", nil
+// Of returns the pick for e when e offers it, else the default of e, or nothing when e
+// has no default. A pick names a record and reaches each entry of that record that
+// offers it. Check refuses a pick that no entry of its record offers.
+func (p Picks) Of(e Entry) Effect {
+	if pick, ok := p.named[e.Record]; ok && slices.Contains(e.Choices, pick) {
+		return pick
+	}
+	if e.Default == nil {
+		return ""
+	}
+	return *e.Default
+}
+
+// Check fails with a validation error when a pick names a record of entries that no
+// entry of that record offers, for the smallest such record. A pick for a record that
+// entries do not hold has no effect.
+func (p Picks) Check(entries []Entry) error {
+	if len(p.named) == 0 {
+		return nil
+	}
+	picked, offered := make(set.Set[resource.ID]), make(set.Set[resource.ID])
+	for _, e := range entries {
+		pick, ok := p.named[e.Record]
+		if !ok {
+			continue
 		}
-		return *e.Default, nil
+		picked.Add(e.Record)
+		if slices.Contains(e.Choices, pick) {
+			offered.Add(e.Record)
+		}
 	}
-	if slices.Contains(e.Choices, pick) {
-		return pick, nil
+	var refused []resource.ID
+	for r := range picked {
+		if !offered.Contains(r) {
+			refused = append(refused, r)
+		}
 	}
-	return "", errors.Wrapf(
+	if len(refused) == 0 {
+		return nil
+	}
+	r := slices.MinFunc(refused, compareRecords)
+	return errors.Wrapf(
 		validate.ErrValidation,
 		"entry %s cannot take %s",
-		e.Record,
-		pick,
+		r,
+		p.named[r],
 	)
 }
 
@@ -394,18 +423,17 @@ func withEarlier(entries, earlier []Entry) []Entry {
 
 // choose applies chosen to the entries of p. It returns the records that the picks
 // delete and drop from, and the error of the first entry that takes cancel, in the
-// order that the delete reaches the entries.
+// order that the delete reaches the entries. A pick that chosen.Check refuses fails.
 func choose(
 	p planned,
 	chosen Picks,
 ) (records, drops []resource.ID, cancel *gorp.RestrictError, err error) {
+	if err = chosen.Check(p.Entries); err != nil {
+		return nil, nil, nil, err
+	}
 	var cancelled set.Set[resource.ID]
 	for _, e := range p.Entries {
-		pick, err := chosen.Of(e)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		switch pick {
+		switch pick := chosen.Of(e); pick {
 		case EffectCancel:
 			if cancelled == nil {
 				cancelled = set.New[resource.ID]()

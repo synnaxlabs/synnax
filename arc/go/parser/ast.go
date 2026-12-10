@@ -11,6 +11,7 @@ package parser
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -511,6 +512,19 @@ func unreadableHint(segment string, folder bool) string {
 		"channel name %q cannot be read in Arc yet. rename the channel",
 		segment,
 	)
+}
+
+// ChannelText returns the text that names the channel at path in Arc that cfg lexes,
+// and true. It returns false when cfg does not lex each segment of path as one
+// identifier, or when taken holds the text, as a symbol that is not a channel does.
+func ChannelText(path string, cfg Config, taken func(string) bool) (string, bool) {
+	if slices.ContainsFunc(
+		strings.Split(path, "."),
+		func(segment string) bool { return !readable(segment, cfg) },
+	) || taken(path) {
+		return "", false
+	}
+	return path, true
 }
 
 // readable reports whether cfg lexes segment as one identifier.

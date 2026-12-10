@@ -700,6 +700,15 @@ type DeleteResponse struct {
 	Keys channel.Keys `json:"keys" msgpack:"keys"`
 }
 
+// PrepareDelete brings the text index of the channel tree up to date outside the write
+// lock, so the plan of Delete lexes only the text written since.
+func (s *Service) PrepareDelete(
+	ctx context.Context,
+	_ DeleteRequest,
+) (struct{}, error) {
+	return struct{}{}, s.tree.Refresh(ctx)
+}
+
 // Delete deletes the channels that the request names by key, then those it names by
 // path (channel.Service.KeysByPaths) as the subject of ctx sees them, in two impact
 // deletes with the default of each record that holds them. It returns the key of each
@@ -709,6 +718,7 @@ func (s *Service) Delete(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DeleteRequest,
+	_ struct{},
 ) (DeleteResponse, error) {
 	named, err := LookUpToAct(
 		ctx,

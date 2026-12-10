@@ -72,7 +72,7 @@ var _ = Describe(
 				Held:              apiauth.HeldTables(),
 				Mirrors:           channel.MirrorTables(),
 			}))
-			plan = bind.Read(binder, svc.Plan)
+			plan = svc.PlanHandler(binder)
 			apply = svc.ApplyHandler(binder)
 			proj = project.Project{Name: "refusals"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -425,6 +425,7 @@ var _ = Describe(
 					db,
 					[]channel.Key{live.Key()},
 					&g.Key,
+					nil,
 					impact.PlanOptions{},
 				))
 				Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
@@ -487,6 +488,7 @@ var _ = Describe(
 					db,
 					live.Key(),
 					name,
+					nil,
 					impact.PlanOptions{},
 				))
 				Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{

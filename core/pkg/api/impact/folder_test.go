@@ -68,7 +68,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 			Held:              apiauth.HeldTables(),
 			Mirrors:           channel.MirrorTables(),
 		}))
-		answer = bind.Read(binder, svc.Plan)
+		answer = svc.PlanHandler(binder)
 		plan = folderPlanOf(answer)
 		apply = folderPlanOf(svc.ApplyHandler(binder))
 		proj = project.Project{Name: "folders"}

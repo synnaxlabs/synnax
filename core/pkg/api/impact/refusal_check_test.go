@@ -66,7 +66,7 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 			Held:              apiauth.HeldTables(),
 			Mirrors:           channel.MirrorTables(),
 		}))
-		plan = bind.Read(binder, svc.Plan)
+		plan = svc.PlanHandler(binder)
 		apply = svc.ApplyHandler(binder)
 		proj = project.Project{Name: "refusal checks"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

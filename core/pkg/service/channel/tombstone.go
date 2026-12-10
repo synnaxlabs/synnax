@@ -166,20 +166,16 @@ func (s *Service) TombstonesOf(
 	return out, nil
 }
 
-// Replaced returns the tombstones that the delete of keys replaces, as seen by snap:
+// Replaced returns the tombstones that the delete of deleted replaces, as seen by snap:
 // each waits at the path of a deleted channel that the delete keeps a tombstone of.
 // weak holds the weak effects of the delete's plan.
 func (s *Service) Replaced(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	keys []Key,
+	deleted []Channel,
 	weak []gorp.DeleteEffect,
 ) ([]Tombstone, error) {
-	var (
-		kept     Keys
-		deleting = set.New(keys...)
-		seen     = make(set.Set[Key], len(keys))
-	)
+	held := make(set.Set[Key], len(weak))
 	for _, e := range weak {
 		if e.Target.Table != tableName {
 			continue
@@ -188,24 +184,16 @@ func (s *Service) Replaced(
 		if err != nil {
 			return nil, err
 		}
-		if deleting.Contains(k) && !seen.Contains(k) {
-			seen.Add(k)
-			kept = append(kept, k)
+		held.Add(k)
+	}
+	var paths []path
+	for _, c := range deleted {
+		if held.Contains(c.Key()) {
+			paths = append(paths, pathOf(c.Name, c.Group))
 		}
 	}
-	if len(kept) == 0 {
+	if len(paths) == 0 {
 		return nil, nil
-	}
-	var deleted []Channel
-	if err := s.NewRetrieve().
-		Where(MatchKeys(kept...)).
-		Entries(&deleted).
-		Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	paths := make([]path, len(deleted))
-	for i, c := range deleted {
-		paths[i] = pathOf(c.Name, c.Group)
 	}
 	var out []Tombstone
 	if err := s.tombstones.table.NewRetrieve().
@@ -494,6 +482,35 @@ func (s *Service) Heals(
 	return heals, nil
 }
 
+// Moving returns moves with each index that a moved channel takes along, as
+// Writer.Apply moves it, mapped to the folder of its channel, as snap sees them.
+func (s *Service) Moving(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	moves map[Key]*group.Key,
+) (map[Key]*group.Key, error) {
+	var moving []Channel
+	if err := s.NewRetrieve().
+		Where(MatchKeys(slices.Collect(maps.Keys(moves))...)).
+		Entries(&moving).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	to := maps.Clone(moves)
+	for _, c := range moving {
+		from := c.Group
+		c.Group = moves[c.Key()]
+		takes, err := s.takesIndex(ctx, snap, c.Key(), from, c)
+		if err != nil {
+			return nil, err
+		}
+		if takes {
+			to[c.Index()] = c.Group
+		}
+	}
+	return to, nil
+}
+
 // arrivals maps the new path of each channel that moves or renames takes off its path,
 // and of each index that a moved channel takes along, to the key of that channel or
 // index.
@@ -503,52 +520,25 @@ func (s *Service) arrivals(
 	moves map[Key]*group.Key,
 	renames map[Key]string,
 ) (map[path]Key, error) {
-	keys := slices.Collect(maps.Keys(moves))
+	to, err := s.Moving(ctx, snap, moves)
+	if err != nil {
+		return nil, err
+	}
+	keys := slices.Collect(maps.Keys(to))
 	for k := range renames {
-		if _, ok := moves[k]; !ok {
+		if _, ok := to[k]; !ok {
 			keys = append(keys, k)
 		}
 	}
-	var moving []Channel
-	if err := s.NewRetrieve().
+	var changing []Channel
+	if err = s.NewRetrieve().
 		Where(MatchKeys(keys...)).
-		Entries(&moving).
+		Entries(&changing).
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
-	to := maps.Clone(moves)
-	var taken Keys
-	for _, c := range moving {
-		g, moved := moves[c.Key()]
-		if !moved {
-			continue
-		}
-		from := c.Group
-		c.Group = g
-		takes, err := s.takesIndex(ctx, snap, c.Key(), from, c)
-		if err != nil {
-			return nil, err
-		}
-		if !takes {
-			continue
-		}
-		if _, ok := moves[c.Index()]; !ok {
-			taken = append(taken, c.Index())
-		}
-		to[c.Index()] = c.Group
-	}
-	if len(taken) > 0 {
-		var indexes []Channel
-		if err := s.NewRetrieve().
-			Where(MatchKeys(taken...)).
-			Entries(&indexes).
-			Exec(ctx, snap); err != nil {
-			return nil, err
-		}
-		moving = append(moving, indexes...)
-	}
-	arrivals := make(map[path]Key, len(moving))
-	for _, c := range moving {
+	arrivals := make(map[path]Key, len(changing))
+	for _, c := range changing {
 		g, moved := to[c.Key()]
 		if !moved {
 			g = c.Group

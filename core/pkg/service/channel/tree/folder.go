@@ -16,6 +16,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 )
 
 // folderEdit is a rename or a move of channel folders.
@@ -57,71 +59,96 @@ func moveEdit(groups []group.Key, parent *group.Key) folderEdit {
 
 // PlanRenameGroup returns the plan of the rename of the channel folder key to name, as
 // seen by snap, with the picks of opts, and the token that ApplyRenameGroup checks. The
-// token holds name, so the plan of one name does not apply another. A rename changes no
-// stored path, so the plan lists no entries, and a pick reaches none. A pick that is
-// not a choice, or a group that is not a channel folder, fails with a validation error.
+// token holds name, so the plan of one name does not apply another. Each Arc and
+// calculated channel whose text names a path below the folder is an entry with the
+// effect update_text, and offers no choice. A record whose new text Arc cannot read, or
+// whose text does not parse, carries a note. A pick that names an entry or that is not
+// a choice, or a group that is not a channel folder, fails with a validation error.
+// pass is what PrepareRenameGroup prepared, or nil.
 func (s *Service) PlanRenameGroup(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key group.Key,
 	name string,
+	pass *TextPass,
 	opts impact.PlanOptions,
 ) (impact.Plan, error) {
-	return s.planEdit(ctx, snap, renameEdit(key, name), opts)
+	p, _, err := s.planEdit(ctx, snap, renameEdit(key, name), pass, opts)
+	return p, err
 }
 
-// ApplyRenameGroup renames the channel folder key to name in tx, as PlanRenameGroup
-// plans. It plans the rename in tx, as PlanRenameGroup does, and fails with an
-// impact.PlanChangedError before any write when opts.Token names another plan. An empty
-// token skips the check, and the plan it returns then holds only the records. A name
-// that a sibling holds or that the folder name rule refuses fails, as
-// group.Writer.Rename does.
+// ApplyRenameGroup renames the channel folder key to name in tx, and edits the text
+// that names a path below it, as PlanRenameGroup plans. It plans the rename in tx, as
+// PlanRenameGroup does, and fails with an impact.PlanChangedError before any write when
+// opts.Token names another plan. An empty token skips the check, and the plan it
+// returns then holds only the records. A name that a sibling holds or that the folder
+// name rule refuses fails, as group.Writer.Rename does.
 func (s *Service) ApplyRenameGroup(
 	ctx context.Context,
 	tx gorp.Tx,
 	key group.Key,
 	name string,
+	pass *TextPass,
 	opts impact.ApplyOptions,
 ) (impact.Plan, error) {
-	p, err := s.checkEdit(ctx, tx, renameEdit(key, name), opts)
+	p, t, err := s.checkEdit(ctx, tx, renameEdit(key, name), pass, opts)
 	if err != nil {
 		return impact.Plan{}, err
 	}
 	if err = s.cfg.Group.NewWriter(tx).Rename(ctx, key, name); err != nil {
 		return impact.Plan{}, err
 	}
+	if err = t.apply(ctx, tx, s.cfg.TextHolders); err != nil {
+		return impact.Plan{}, err
+	}
 	return p, nil
+}
+
+// PrepareRenameGroup prepares the text part of the plan of the rename of the channel
+// folder key to name, outside the write lock, for PlanRenameGroup and ApplyRenameGroup.
+func (s *Service) PrepareRenameGroup(
+	ctx context.Context,
+	key group.Key,
+	name string,
+) (*TextPass, error) {
+	return s.prepareEdit(ctx, renameEdit(key, name))
 }
 
 // PlanMoveGroups returns the plan of the move of the channel folders groups into the
 // channel folder parent, or to the top for nil, as seen by snap, with the picks of
-// opts, and the token that ApplyMoveGroups checks. A move changes no stored path, so
-// the plan lists no entries, and a pick reaches none. A pick that is not a choice, or a
-// group or parent that is not a channel folder, fails with a validation error.
+// opts, and the token that ApplyMoveGroups checks. Each Arc and calculated channel
+// whose text names a path below a moved folder is an entry, as PlanRenameGroup lists
+// it. A pick that names an entry or that is not a choice, or a group or parent that is
+// not a channel folder, fails with a validation error. pass is what PrepareMoveGroups
+// prepared, or nil.
 func (s *Service) PlanMoveGroups(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	groups []group.Key,
 	parent *group.Key,
+	pass *TextPass,
 	opts impact.PlanOptions,
 ) (impact.Plan, error) {
-	return s.planEdit(ctx, snap, moveEdit(groups, parent), opts)
+	p, _, err := s.planEdit(ctx, snap, moveEdit(groups, parent), pass, opts)
+	return p, err
 }
 
 // ApplyMoveGroups moves the channel folders groups into the channel folder parent in
-// tx, or to the top for nil, as PlanMoveGroups plans. It plans the move in tx, as
-// PlanMoveGroups does, and fails with an impact.PlanChangedError before any write when
-// opts.Token names another plan. An empty token skips the check, and the plan it
-// returns then holds only the records. A move into a folder's own subtree, or onto a
-// name that a sibling holds, fails, as group.Writer.SetParent does.
+// tx, or to the top for nil, and edits the text that names a path below them, as
+// PlanMoveGroups plans. It plans the move in tx, as PlanMoveGroups does, and fails with
+// an impact.PlanChangedError before any write when opts.Token names another plan. An
+// empty token skips the check, and the plan it returns then holds only the records. A
+// move into a folder's own subtree, or onto a name that a sibling holds, fails, as
+// group.Writer.SetParent does.
 func (s *Service) ApplyMoveGroups(
 	ctx context.Context,
 	tx gorp.Tx,
 	groups []group.Key,
 	parent *group.Key,
+	pass *TextPass,
 	opts impact.ApplyOptions,
 ) (impact.Plan, error) {
-	p, err := s.checkEdit(ctx, tx, moveEdit(groups, parent), opts)
+	p, t, err := s.checkEdit(ctx, tx, moveEdit(groups, parent), pass, opts)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -132,76 +159,230 @@ func (s *Service) ApplyMoveGroups(
 	if err = s.cfg.Group.NewWriter(tx).SetParent(ctx, to, groups...); err != nil {
 		return impact.Plan{}, err
 	}
+	if err = t.apply(ctx, tx, s.cfg.TextHolders); err != nil {
+		return impact.Plan{}, err
+	}
 	return p, nil
 }
 
+// PrepareMoveGroups prepares the text part of the plan of the move of the channel
+// folders groups into parent, outside the write lock, for PlanMoveGroups and
+// ApplyMoveGroups.
+func (s *Service) PrepareMoveGroups(
+	ctx context.Context,
+	groups []group.Key,
+	parent *group.Key,
+) (*TextPass, error) {
+	return s.prepareEdit(ctx, moveEdit(groups, parent))
+}
+
 // DispatchGroup applies acts to the channel folder with key in tx, as
-// group.Writer.Apply does, with dispatchKey on their broadcast. A group that is not a
-// channel folder fails with a validation error.
+// group.Writer.Apply does, with dispatchKey on their broadcast. When the actions change
+// the folder's path, it edits the text that names a path below the folder, as an apply
+// of the rename or move with no picks does. pass is what PrepareDispatchGroup prepared,
+// or nil. A group that is not a channel folder fails with a validation error.
 func (s *Service) DispatchGroup(
 	ctx context.Context,
 	tx gorp.Tx,
 	dispatchKey string,
 	key group.Key,
+	pass *TextPass,
 	acts ...group.Action,
 ) error {
-	if _, _, err := s.channelFolders(ctx, tx, []group.Key{key}); err != nil {
+	c, err := s.dispatchPaths(ctx, tx, key, acts)
+	if err != nil {
 		return err
 	}
-	return s.cfg.Group.NewWriter(tx).
+	holders, err := s.checkTexts(ctx, tx, c, pass)
+	if err != nil {
+		return err
+	}
+	_, t, err := mergeTexts(nil, holders, nil)
+	if err != nil {
+		return err
+	}
+	if err = s.cfg.Group.NewWriter(tx).
 		WithDispatchKey(dispatchKey).
-		Apply(ctx, key, acts...)
+		Apply(ctx, key, acts...); err != nil {
+		return err
+	}
+	return t.apply(ctx, tx, s.cfg.TextHolders)
 }
 
-// planEdit returns the plan of e as snap sees it with the picks of opts, and its token.
-// Its records are the folders of e and the parent of a move. A pick that is not a
-// choice, or a group or parent that is not a channel folder, fails with a validation
-// error.
+// PrepareDispatchGroup prepares the text part of DispatchGroup's apply of acts to the
+// channel folder key, outside the write lock. It returns nil for a group that does not
+// exist or is not a channel folder, which DispatchGroup's caller then refuses or writes
+// another way.
+func (s *Service) PrepareDispatchGroup(
+	ctx context.Context,
+	key group.Key,
+	acts ...group.Action,
+) (*TextPass, error) {
+	var g group.Group
+	err := s.cfg.Group.NewRetrieve().
+		Where(group.MatchKeys(key)).
+		Entry(&g).
+		Exec(ctx, s.cfg.DB)
+	if errors.Is(err, query.ErrNotFound) ||
+		(err == nil && g.Scope != resource.TypeChannel) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.prepare(ctx, func(snap gorp.Snapshot) (change, error) {
+		return s.dispatchPaths(ctx, snap, key, acts)
+	})
+}
+
+// dispatchPaths returns the change of the apply of acts to the channel folder key, as
+// snap sees it. A group that is not a channel folder fails with a validation error.
+func (s *Service) dispatchPaths(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key group.Key,
+	acts []group.Action,
+) (change, error) {
+	folders, _, err := s.channelFolders(ctx, snap, []group.Key{key})
+	if err != nil {
+		return change{}, err
+	}
+	next, err := group.Reduce(folders[0], acts...)
+	if err != nil {
+		return change{}, err
+	}
+	dir, err := parentPath(ctx, snap, next.Parent)
+	if err != nil {
+		return change{}, err
+	}
+	return s.folderPaths(
+		ctx,
+		snap,
+		map[group.Key]string{key: join(dir, next.Name)},
+		nil,
+	)
+}
+
+// planEdit returns the plan of e as snap sees it with the picks of opts, its token, and
+// its text part, checked against pass. Its records are the folders of e and the parent
+// of a move. A pick that names an entry or that is not a choice, or a group or parent
+// that is not a channel folder, fails with a validation error.
 func (s *Service) planEdit(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	e folderEdit,
+	pass *TextPass,
 	opts impact.PlanOptions,
-) (impact.Plan, error) {
-	if _, err := impact.NewPicks(opts); err != nil {
-		return impact.Plan{}, err
-	}
-	_, records, err := s.channelFolders(ctx, snap, e.groups)
+) (impact.Plan, texting, error) {
+	chosen, err := impact.NewPicks(opts)
 	if err != nil {
-		return impact.Plan{}, err
+		return impact.Plan{}, texting{}, err
+	}
+	folders, records, err := s.channelFolders(ctx, snap, e.groups)
+	if err != nil {
+		return impact.Plan{}, texting{}, err
 	}
 	if e.parent != nil {
 		var parent []resource.ID
 		_, parent, err = s.channelFolders(ctx, snap, []group.Key{*e.parent})
 		if err != nil {
-			return impact.Plan{}, err
+			return impact.Plan{}, texting{}, err
 		}
 		records = append(records, parent...)
 	}
-	p := impact.Plan{Records: records}
+	c, err := s.editPaths(ctx, snap, e, folders)
+	if err != nil {
+		return impact.Plan{}, texting{}, err
+	}
+	holders, err := s.checkTexts(ctx, snap, c, pass)
+	if err != nil {
+		return impact.Plan{}, texting{}, err
+	}
+	entries, t, err := mergeTexts(nil, holders, &chosen)
+	if err != nil {
+		return impact.Plan{}, texting{}, err
+	}
+	p := impact.Plan{Records: records, Entries: entries}
 	p.Token = impact.Token(e.kind, p.Records, p, e.values...)
-	return p, nil
+	return p, t, nil
 }
 
 // checkEdit plans e in tx with the picks of opts, as planEdit does, and returns the
-// plan that applying e returns. It fails before any write: a pick that is not a choice
-// with a validation error, and a token that names another plan with an
-// impact.PlanChangedError.
+// plan that applying e returns and its text part. It fails before any write: a pick
+// that planEdit refuses with a validation error, and a token that names another plan
+// with an impact.PlanChangedError.
 func (s *Service) checkEdit(
 	ctx context.Context,
 	tx gorp.Tx,
 	e folderEdit,
+	pass *TextPass,
 	opts impact.ApplyOptions,
-) (impact.Plan, error) {
-	p, err := s.planEdit(ctx, tx, e, impact.PlanOptions{Picks: opts.Picks})
+) (impact.Plan, texting, error) {
+	p, t, err := s.planEdit(ctx, tx, e, pass, impact.PlanOptions{Picks: opts.Picks})
 	if err != nil {
-		return impact.Plan{}, err
+		return impact.Plan{}, texting{}, err
 	}
 	if opts.Token == "" {
-		return impact.Plan{Records: p.Records}, nil
+		return impact.Plan{Records: p.Records}, t, nil
 	}
 	if p.Token != opts.Token {
-		return impact.Plan{}, impact.PlanChangedError{Plan: p}
+		return impact.Plan{}, texting{}, impact.PlanChangedError{Plan: p}
 	}
-	return p, nil
+	return p, t, nil
+}
+
+// prepareEdit prepares the text part of the plan of e, outside the write lock.
+func (s *Service) prepareEdit(ctx context.Context, e folderEdit) (*TextPass, error) {
+	return s.prepare(ctx, func(snap gorp.Snapshot) (change, error) {
+		folders, _, err := s.channelFolders(ctx, snap, e.groups)
+		if err != nil {
+			return change{}, err
+		}
+		return s.editPaths(ctx, snap, e, folders)
+	})
+}
+
+// editPaths returns the change of e to folders, as snap sees it.
+func (s *Service) editPaths(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	e folderEdit,
+	folders []group.Group,
+) (change, error) {
+	to := make(map[group.Key]string, len(folders))
+	if e.kind == renameGroupChange {
+		for _, f := range folders {
+			dir, err := parentPath(ctx, snap, f.Parent)
+			if err != nil {
+				return change{}, err
+			}
+			to[f.Key] = join(dir, e.values[0])
+		}
+	} else {
+		dir, err := folderPath(ctx, snap, e.parent)
+		if err != nil {
+			return change{}, err
+		}
+		for _, f := range folders {
+			to[f.Key] = join(dir, f.Name)
+		}
+	}
+	return s.folderPaths(ctx, snap, to, nil)
+}
+
+// parentPath returns the dotted path of the folder that parent names, or "" when parent
+// names no folder.
+func parentPath(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	parent *resource.ID,
+) (string, error) {
+	if parent == nil || parent.Type != resource.TypeGroup {
+		return "", nil
+	}
+	k, err := group.KeyFromResourceID(*parent)
+	if err != nil {
+		return "", err
+	}
+	return folderPath(ctx, snap, &k)
 }

@@ -37,20 +37,25 @@ type ungrouping struct {
 	// parents maps the key of each of folders to the parent that takes its child
 	// folders.
 	parents map[group.Key]*resource.ID
+	// text is the text part of the plan.
+	text texting
 }
 
 // PlanUngroup returns the plan of the ungroup of the channel folders groups, as seen by
 // snap, and the token that ApplyUngroup checks. Each tombstone in the folders whose new
 // path is taken drops: it is an entry with the effect drop and its current path. A
 // channel that moves onto the path of a tombstone heals it, as PlanMove plans, and each
-// record that the heal moves is an entry with the effect retarget. No entry offers a
-// choice. A group that is not a channel folder fails with a validation error.
+// record that the heal moves is an entry with the effect retarget. Each Arc and
+// calculated channel whose text names a path below the folders is an entry with the
+// effect update_text. No entry offers a choice. A group that is not a channel folder
+// fails with a validation error. pass is what PrepareUngroup prepared, or nil.
 func (s *Service) PlanUngroup(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	groups []group.Key,
+	pass *TextPass,
 ) (impact.Plan, error) {
-	u, err := s.planUngroup(ctx, snap, groups)
+	u, err := s.planUngroup(ctx, snap, groups, pass)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -59,19 +64,20 @@ func (s *Service) PlanUngroup(
 }
 
 // ApplyUngroup ungroups the channel folders groups in tx. It moves their channels,
-// child folders, and tombstones to the parent of the outermost of them, heals each
-// tombstone at a new path of a channel, and deletes the folders. It plans the ungroup
-// in tx, as PlanUngroup does, and fails with an impact.PlanChangedError before any
-// write when token names another plan. An empty token skips the check, and the plan it
-// returns then holds no entries. A member whose new path is taken fails the ungroup, as
-// a move does.
+// child folders, and tombstones to the parent of the outermost of them, edits the text
+// that names a path below them, heals each tombstone at a new path of a channel, and
+// deletes the folders. It plans the ungroup in tx, as PlanUngroup does, and fails with
+// an impact.PlanChangedError before any write when token names another plan. An empty
+// token skips the check, and the plan it returns then holds no entries. A member whose
+// new path is taken fails the ungroup, as a move does.
 func (s *Service) ApplyUngroup(
 	ctx context.Context,
 	tx gorp.Tx,
 	groups []group.Key,
+	pass *TextPass,
 	token string,
 ) (impact.Plan, error) {
-	u, err := s.planUngroup(ctx, tx, groups)
+	u, err := s.planUngroup(ctx, tx, groups, pass)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -92,6 +98,9 @@ func (s *Service) ApplyUngroup(
 	if err = w.MoveTombstones(ctx, u.moves); err != nil {
 		return impact.Plan{}, err
 	}
+	if err = u.text.apply(ctx, tx, s.cfg.TextHolders); err != nil {
+		return impact.Plan{}, err
+	}
 	if err = u.heals.apply(ctx, w, s.cfg.RecordOf); err != nil {
 		return impact.Plan{}, err
 	}
@@ -110,24 +119,15 @@ func (s *Service) planUngroup(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	groups []group.Key,
+	pass *TextPass,
 ) (ungrouping, error) {
 	folders, ids, err := s.channelFolders(ctx, snap, groups)
 	if err != nil {
 		return ungrouping{}, err
 	}
-	byKey := make(map[group.Key]group.Group, len(folders))
-	for _, f := range folders {
-		byKey[f.Key] = f
-	}
-	u := ungrouping{
-		folders: folders,
-		moves:   make(map[group.Key]*group.Key, len(folders)),
-		parents: make(map[group.Key]*resource.ID, len(folders)),
-	}
-	for _, f := range folders {
-		if u.parents[f.Key], u.moves[f.Key], err = outerParent(f, byKey); err != nil {
-			return ungrouping{}, err
-		}
+	u := ungrouping{folders: folders}
+	if u.parents, u.moves, err = ungroupMoves(folders); err != nil {
+		return ungrouping{}, err
 	}
 	dropped, err := s.cfg.Channel.DroppedTombstones(ctx, snap, u.moves)
 	if err != nil {
@@ -151,10 +151,44 @@ func (s *Service) planUngroup(
 	if u.heals, err = s.planHeals(ctx, snap, moves, nil, nil); err != nil {
 		return ungrouping{}, err
 	}
-	entries := slices.Concat(drops, u.heals.entries)
-	slices.SortFunc(entries, impact.CompareEntries)
+	c, err := s.ungroupPaths(ctx, snap, u.moves, dropped)
+	if err != nil {
+		return ungrouping{}, err
+	}
+	holders, err := s.checkTexts(ctx, snap, c, pass)
+	if err != nil {
+		return ungrouping{}, err
+	}
+	var entries []impact.Entry
+	if entries, u.text, err = mergeTexts(
+		slices.Concat(drops, u.heals.entries),
+		holders,
+		nil,
+	); err != nil {
+		return ungrouping{}, err
+	}
 	u.plan = impact.Plan{Records: ids, Entries: entries, Kept: u.heals.kept}
 	return u, nil
+}
+
+// ungroupMoves returns, for each of folders, the parent that takes its child folders
+// and the folder that takes its channels and tombstones, or nil for none.
+func ungroupMoves(
+	folders []group.Group,
+) (map[group.Key]*resource.ID, map[group.Key]*group.Key, error) {
+	byKey := make(map[group.Key]group.Group, len(folders))
+	for _, f := range folders {
+		byKey[f.Key] = f
+	}
+	parents := make(map[group.Key]*resource.ID, len(folders))
+	moves := make(map[group.Key]*group.Key, len(folders))
+	for _, f := range folders {
+		var err error
+		if parents[f.Key], moves[f.Key], err = outerParent(f, byKey); err != nil {
+			return nil, nil, err
+		}
+	}
+	return parents, moves, nil
 }
 
 // outerParent returns the parent of the outermost ancestor of f in ungrouped, or of f
@@ -308,4 +342,51 @@ func (s *Service) moveMembers(ctx context.Context, tx gorp.Tx, u ungrouping) err
 		}
 	}
 	return nil
+}
+
+// PrepareUngroup prepares the text part of the plan of the ungroup of the channel
+// folders groups, outside the write lock, for PlanUngroup and ApplyUngroup.
+func (s *Service) PrepareUngroup(
+	ctx context.Context,
+	groups []group.Key,
+) (*TextPass, error) {
+	return s.prepare(ctx, func(snap gorp.Snapshot) (change, error) {
+		folders, _, err := s.channelFolders(ctx, snap, groups)
+		if err != nil {
+			return change{}, err
+		}
+		_, moves, err := ungroupMoves(folders)
+		if err != nil {
+			return change{}, err
+		}
+		dropped, err := s.cfg.Channel.DroppedTombstones(ctx, snap, moves)
+		if err != nil {
+			return change{}, err
+		}
+		return s.ungroupPaths(ctx, snap, moves, dropped)
+	})
+}
+
+// ungroupPaths returns the change of an ungroup that moves the members of each folder
+// of moves to the folder that it maps to, or to the top for nil, as snap sees it. The
+// tombstones of dropped stay at their paths.
+func (s *Service) ungroupPaths(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	moves map[group.Key]*group.Key,
+	dropped []channel.Tombstone,
+) (change, error) {
+	to := make(map[group.Key]string, len(moves))
+	for k, target := range moves {
+		dir, err := folderPath(ctx, snap, target)
+		if err != nil {
+			return change{}, err
+		}
+		to[k] = dir
+	}
+	gone := make(set.Set[channel.Key], len(dropped))
+	for _, t := range dropped {
+		gone.Add(t.Key)
+	}
+	return s.folderPaths(ctx, snap, to, gone)
 }
