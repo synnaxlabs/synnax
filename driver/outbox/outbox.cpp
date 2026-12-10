@@ -911,7 +911,7 @@ void Outbox::sync_once(
     }
     // A saved offset never passes bytes that are not on the disk. synced_pos waits for
     // a write in progress, so it runs outside the lock to not block a push.
-    if (sent_writer != nullptr)
+    if (offset.has_value() && sent_writer != nullptr)
         offset->pos = std::min(offset->pos, sent_writer->synced_pos());
     if (!offset.has_value() ||
         (this->saved.has_value() && this->saved->segment == offset->segment &&
