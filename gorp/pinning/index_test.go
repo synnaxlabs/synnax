@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package gorp_test
+package pinning_test
 
 import (
 	"runtime"
@@ -20,6 +20,18 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
+
+type txItem struct {
+	Key    int32
+	Name   string
+	Labels []string
+}
+
+func (i txItem) GorpKey() int32 { return i.Key }
+
+type txLabel struct{ Key string }
+
+func (l txLabel) GorpKey() string { return l.Key }
 
 // inUseFrom returns the live heap bytes whose allocation stack passes through a
 // function whose name contains fn.
@@ -60,9 +72,6 @@ var _ = Describe(
 		It(
 			"Should not pin the keys of a big delete and recreate of entries that hold none",
 			func(ctx SpecContext) {
-				prev := runtime.MemProfileRate
-				runtime.MemProfileRate = 1
-				DeferCleanup(func() { runtime.MemProfileRate = prev })
 				db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 				StartRun(db.Run)
 				MustOpen(

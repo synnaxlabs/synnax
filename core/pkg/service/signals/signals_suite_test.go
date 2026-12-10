@@ -11,7 +11,9 @@ package signals_test
 
 import (
 	"context"
+	"flag"
 	"fmt"
+	"os"
 	"sync/atomic"
 	"testing"
 	"uuid"
@@ -36,6 +38,15 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// TestMain records every allocation for the feed memory specs. It sets the rate once,
+// before any spec runs, as the runtime package asks.
+func TestMain(m *testing.M) {
+	if err := flag.Set("test.memprofilerate", "1"); err != nil {
+		panic(err)
+	}
+	os.Exit(m.Run())
+}
 
 func TestSignals(t *testing.T) {
 	RegisterFailHandler(Fail)

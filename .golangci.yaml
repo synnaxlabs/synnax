@@ -103,6 +103,8 @@ linters:
       forbid:
         - pattern: ^fmt\.Errorf$
           msg: use errors.Newf or errors.Wrapf from github.com/synnaxlabs/x/errors
+        - pattern: ^(fmt\.Print(|f|ln)|print|println)$
+          msg: write to an injected io.Writer, such as cmd.OutOrStdout()
     ginkgolinter:
       forbid-focus-container: true
       force-expect-to: true
@@ -141,6 +143,9 @@ linters:
       ignore-rules:
         - performnace
         - teh
+    reassign:
+      patterns:
+        - ".*"
     recvcheck:
       # Decode and patch methods write to their receiver, so they take a pointer even
       # on a value type. MarshalJSONTo takes a value even on a pointer type, as the

@@ -91,7 +91,10 @@ func main() {
 		if rel, err := filepath.Rel(wd, f.Position.Filename); err == nil {
 			f.Position.Filename = rel
 		}
-		fmt.Println(f)
+		if _, err := fmt.Fprintln(os.Stdout, f); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
 	}
 	if len(findings) > 0 {
 		fmt.Fprintf(os.Stderr, summary, len(findings))
