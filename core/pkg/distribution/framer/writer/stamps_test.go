@@ -440,6 +440,28 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
 		})
 
+		It("Should leave the clock to its holder at an empty series of the clock, and "+
+			"switch at its first series with samples", func(ctx SpecContext) {
+			clock := openClock(ctx, 100)
+			Expect(clock.Write(clockAt(10, 11, 12))).To(BeTrue())
+			committed(clock)
+			d := openData(ctx, 200)
+			Expect(d.Write(values(1, 2, 3))).To(BeTrue())
+			committed(d)
+			Expect(d.Write(stamped(nil))).To(BeTrue())
+			Expect(clock.Write(clockAt(13))).To(BeTrue())
+			committed(clock)
+			Expect(d.Write(stamped([]telem.TimeStamp{20}, 4))).To(BeTrue())
+			Expect(clock.Write(clockAt(21))).To(BeFalse())
+			committed(d)
+			Expect(d.Close()).To(Succeed())
+			Expect(clock.Close()).To(Succeed())
+			Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 12, 13, 20)))
+			Expect(
+				stored(ctx, data),
+			).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
+		})
+
 		took := MatchError(ContainSubstring(
 			"the writer writes the index since its first frame that held it",
 		))

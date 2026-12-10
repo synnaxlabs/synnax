@@ -31,12 +31,14 @@ var validateCommand = validate.NewInclusiveBoundsChecker(
 // before forwarding it to the distribution-layer writer, failing the pipeline with a
 // validation error on the first invalid request. It sets the clock of each written
 // series to the index of its channel, or zero for a channel with no index. On the
-// pointer log, it also takes a series of the index of a data channel of the writer.
+// pointer log, it also takes a series of the index of a stored data channel of the
+// writer.
 type validator struct {
 	confluence.LinearTransform[Request, Request]
 	// channels maps each channel key the writer was opened with to its metadata.
 	channels map[channel.Key]channel.Channel
-	// clocks holds the indexes outside channels that the writer takes a series of.
+	// clocks holds the indexes outside channels that the writer takes a series of: the
+	// indexes of its stored channels.
 	clocks set.Set[channel.Key]
 }
 
@@ -47,7 +49,7 @@ func newValidator(
 	v := &validator{channels: channels, clocks: set.New[channel.Key]()}
 	if pointerLogEnabled {
 		for _, ch := range channels {
-			if idx := ch.Index(); idx != 0 {
+			if idx := ch.Index(); idx != 0 && !ch.Virtual {
 				if _, ok := channels[idx]; !ok {
 					v.clocks.Add(idx)
 				}

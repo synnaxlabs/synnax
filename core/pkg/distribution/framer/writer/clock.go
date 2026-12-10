@@ -498,7 +498,7 @@ func (c *clockWriter) Write(
 	return written, skipped, err
 }
 
-// takeClock writes fr, which holds a series of the deferred clock of c, through the own
+// takeClock writes fr, which holds samples of the deferred clock of c, through the own
 // writer of c, which takes the clock. A session of mode that persists and streams frees
 // the clock first, as release does, and one that only persists syncs the writers of the
 // clock instead. A session with gates that does not lead the clock is refused. On
@@ -571,6 +571,18 @@ func (e *clockEntry) ledByOther(m *clockMember) bool {
 func holds(fr cesium.Frame, keys []cesium.ChannelKey) bool {
 	for i, k := range fr.RawKeys() {
 		if !fr.ShouldExcludeRaw(i) && slices.Contains(keys, k) {
+			return true
+		}
+	}
+	return false
+}
+
+// holdsSamples reports whether fr holds a series of key with samples. A Cesium writer
+// takes its clock only at a write with samples, so an empty series of the clock
+// switches nothing.
+func holdsSamples(fr cesium.Frame, key cesium.ChannelKey) bool {
+	for i, k := range fr.RawKeys() {
+		if k == key && !fr.ShouldExcludeRaw(i) && fr.RawSeriesAt(i).Len() > 0 {
 			return true
 		}
 	}

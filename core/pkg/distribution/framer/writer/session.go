@@ -207,7 +207,7 @@ func (s *session) write(
 	// commit session, an own writer commits in its write, and a shared one here.
 	for _, w := range s.ws {
 		var clockRefused bool
-		if w.deferred != nil && holds(st, []cesium.ChannelKey{w.clock}) {
+		if w.deferred != nil && holdsSamples(st, w.clock) {
 			st, clockRefused, err = s.switchClock(ctx, w, st)
 		} else {
 			st, clockRefused, err = w.Write(ctx, st, s.gates.skipWrite, s.gates.drain)
@@ -239,7 +239,7 @@ func (s *session) write(
 	return !refused, s.relay(ctx, st, leased)
 }
 
-// switchClock writes fr, which holds a series of the clock of c, through the own writer
+// switchClock writes fr, which holds samples of the clock of c, through the own writer
 // of the session, which writes data against the clock's stamps and then takes the clock
 // too. At the first such write, the session enters the control of the clock at the
 // highest authority of its data channels on it. While the session does not lead the

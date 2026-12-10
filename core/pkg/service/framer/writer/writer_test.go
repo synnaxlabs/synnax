@@ -453,6 +453,58 @@ var _ = Describe("Writer", func() {
 			Expect(stored.Get(cesium.ChannelKey(idx.Key())).Data()).
 				To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
 		})
+		DescribeTable("Should refuse the index of a virtual channel of the writer on "+
+			"the pointer log",
+			func(
+				ctx SpecContext,
+				call func(w *writer.Writer, idx, data channel.Channel) (bool, error),
+			) {
+				n, channels, writers := openServices(ctx, true)
+				idx := channel.Channel{
+					Name:        UniqueChannelName(),
+					DataType:    telem.TimestampT,
+					IsIndex:     true,
+					Leaseholder: node.KeyFree,
+					Virtual:     true,
+				}
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).Create(ctx, &idx)
+				})).To(Succeed())
+				data := channel.Channel{
+					Name:        UniqueChannelName(),
+					DataType:    telem.Int64T,
+					Leaseholder: node.KeyFree,
+					Virtual:     true,
+					LocalIndex:  idx.LocalKey,
+				}
+				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).Create(ctx, &data)
+				})).To(Succeed())
+				w := MustSucceed(writers.Open(ctx, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{data.Key()},
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+				}))
+				Expect(call(w, idx, data)).Error().To(MatchError(fmt.Sprintf(
+					"channel <%d>: not opened by the writer: validation error",
+					idx.Key(),
+				)))
+				Expect(w.Close()).To(MatchError(validate.ErrValidation))
+			},
+			Entry("in a write", func(w *writer.Writer, idx, data channel.Channel) (
+				bool,
+				error,
+			) {
+				return w.Write(stamped(idx, data))
+			}),
+			Entry("in an end of its domain", func(
+				w *writer.Writer,
+				idx, _ channel.Channel,
+			) (bool, error) {
+				return w.EndDomain(channel.Keys{idx.Key()})
+			}),
+		)
 		It("Should refuse an end of the domain of the clock of a written channel on "+
 			"the old layout", func(ctx SpecContext) {
 			_, idx, _, w := open(ctx, false)
