@@ -694,8 +694,9 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       );
 
     // openUsedSymbol opens the editor on a symbol that two schematics use. The nodes of
-    // used bind the Vent command, and the node of unbound binds nothing.
-    const openUsedSymbol = async () => {
+    // used bind the Vent command, and the node of unbound binds nothing. Each of others
+    // names one more schematic whose node binds nothing.
+    const openUsedSymbol = async (others: string[] = []) => {
       const grp = await createParentGroup();
       const payload = createSymbolPayload(uniqueName("vessel"));
       payload.data.commands = [
@@ -735,6 +736,12 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         name: uniqueName("spare"),
         nodes: [createNode("spare", "Spare vessel", false)],
       });
+      for (const name of others)
+        await client.schematics.create({
+          project: project.key,
+          name,
+          nodes: [createNode("spare", "Spare vessel", false)],
+        });
       await renderEditor(symbol.key, grp.key);
       await waitFor(() => expect(findNameInput().value).toBe(symbol.name));
       return { symbol, used, unbound };
@@ -837,6 +844,21 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await waitFor(async () =>
         expect(await retrieveStoredCommands(used.key)).toEqual([[], []]),
       );
+    });
+
+    it("lists the schematics that use the symbol with the numbers in names by value", async () => {
+      const base = uniqueName("rig");
+      await openUsedSymbol(["10", "2", "1"].map((n) => `${base}-${n}`));
+      removeVent();
+      fireEvent.click(findButton("Save"));
+      await screen.findByText(`${base}-10`);
+      const listed = screen.getAllByText((text) => text.startsWith(base));
+      expect(listed.map((el) => el.textContent)).toEqual([
+        `${base}-1`,
+        `${base}-2`,
+        `${base}-10`,
+      ]);
+      fireEvent.click(findLastButton("Cancel"));
     });
 
     it("keeps the symbol and its bindings when the save confirm is canceled", async () => {
