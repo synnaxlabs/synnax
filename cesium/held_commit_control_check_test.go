@@ -1,0 +1,97 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium_test
+
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	. "github.com/synnaxlabs/cesium/internal/testutil"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe(
+	"Check: the commit of a writer of data alone that lost control",
+	func() {
+		for fsName, openFS := range FileSystems {
+			Context("FS: "+fsName, func() {
+				var db *cesium.DB
+				BeforeEach(func(ctx SpecContext) {
+					db = openDBOnFS(ctx, openFS())
+					DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+				})
+				DescribeTable(
+					"Should skip the commit and store none of the samples, whether the "+
+						"index commits the stamps before or after the commit",
+					func(ctx SpecContext, lagging bool) {
+						idx, data := GenerateChannelKey(), GenerateChannelKey()
+						Expect(db.CreateChannel(
+							ctx,
+							cesium.Channel{
+								Key:      idx,
+								IsIndex:  true,
+								DataType: telem.TimestampT,
+							},
+							cesium.Channel{
+								Key:      data,
+								Index:    idx,
+								DataType: telem.Int64T,
+							},
+						)).To(Succeed())
+						open := func(key cesium.ChannelKey) *cesium.Writer {
+							GinkgoHelper()
+							return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								Channels: []cesium.ChannelKey{key},
+								Clock:    idx,
+								Start:    10 * telem.SecondTS,
+							}))
+						}
+						iw, dw := open(idx), open(data)
+						MustSucceed2(iw.Write(ctx, telem.MultiFrame(
+							[]cesium.ChannelKey{idx},
+							[]telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12)},
+						), nil))
+						commitIndex := func() {
+							GinkgoHelper()
+							Expect(MustSucceed2(iw.Commit(ctx, nil))).To(
+								Equal(12*telem.SecondTS + 1),
+							)
+						}
+						if !lagging {
+							commitIndex()
+						}
+						MustSucceed2(dw.Write(ctx, telem.MultiFrame(
+							[]cesium.ChannelKey{data},
+							[]telem.Series{telem.NewSeriesV[int64](1, 2, 3)},
+						), nil))
+						By("Committing after another writer took control of the data")
+						_, skipped := MustSucceed2(dw.Commit(
+							ctx,
+							func(k cesium.ChannelKey) bool { return k == data },
+						))
+						if lagging {
+							commitIndex()
+						}
+						Expect(dw.Close()).To(Succeed())
+						Expect(iw.Close()).To(Succeed())
+						Expect(MustSucceed(
+							db.Read(ctx, telem.TimeRangeMax, data),
+						).Get(data).Series).To(BeEmpty())
+						Expect(skipped).To(BeTrue())
+					},
+					Entry("when the index commits the stamps first", false),
+					Entry("when the index commits the stamps after the commit", true),
+				)
+			})
+		}
+	},
+)
