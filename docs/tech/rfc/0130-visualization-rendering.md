@@ -428,16 +428,16 @@ coordinates, so `render` imports no view (§4.1).
 - **The layout data**: holds references and scalars, never a copy of sample data. A
   line's layout holds its reduced draw operations and its scales, not its series.
 
-As built in phase 11 (2026-12-09, decided in the build, not by the author): a layout
-holds no box yet. The box comes with element damage in phase 15, its first user.
+As built in phase 11 (PR #10695, 2026-12-09, decided in the build, not by the author): a
+layout holds no box yet. The box comes with element damage in phase 15, its first user.
 `Line.layout` still starts the line's telemetry reads, against "starts no query" above:
 moving them out now would make the tooltip read stale draw operations. The feature
 review names the phase that moves them.
 
-As built in phase 15 (2026-12-09, decided in the build, not by the author): only a
-layout that a view draws by damage has a box, `render.BoxedLayout`. The Diagram and the
-Table draw by damage, and the line plot keeps whole damage (§4.7), so its elements carry
-no box that no code reads. A requestor stays `(reason) => void`.
+As built in phase 15 (PR #10822, 2026-12-09, decided in the build, not by the author):
+only a layout that a view draws by damage has a box, `render.BoxedLayout`. The Diagram
+and the Table draw by damage, and the line plot keeps whole damage (§4.7), so its
+elements carry no box that no code reads. A requestor stays `(reason) => void`.
 `useRequestor(ctx, key)` binds the element key when the requestor is made, and the
 view's handler, `render.Controller`, takes `(reason, key?)`. A bound key cannot be
 passed wrong.
@@ -491,10 +491,10 @@ The passes replace the `raised` closures. The tree no longer decides what is on 
 Inside one pass, elements draw in tree order, so the order stays the same from frame to
 frame. uPlot draws in fixed phases the same way: clear, axes, series, then hooks.
 
-As built in phase 11 (2026-12-09, decided in the build, not by the author): the plot
-draws nine passes, with annotations split into rules, range strips, and breaks, and
-tools into the tooltip and the measure. The x axis break marks and the measure handles
-have no hit test yet, so their clicks still go through the DOM.
+As built in phase 11 (PR #10695, 2026-12-09, decided in the build, not by the author):
+the plot draws nine passes, with annotations split into rules, range strips, and breaks,
+and tools into the tooltip and the measure. The x axis break marks and the measure
+handles have no hit test yet, so their clicks still go through the DOM.
 
 **The pointer goes to the topmost hit.** The pointer channel of §4.11 reaches the view
 once per frame. The view puts the point in each layout context, then asks `hit` from the
@@ -516,13 +516,13 @@ sizes to main, and main keeps its CSS grid with those tracks and a flexible plot
 the size thresholds go (`axis.ts:49-55`). The grid code (`vis/grid`) works on both
 threads, so it moves with the work.
 
-As built in phase 16 (2026-12-09, decided in the build, not by the author): the title
-stays a row of main's grid, and main sends the worker the frame box less the title, so
-the DOM, the four `--pluto-line-plot-*` variables, and the drop highlights stay as
-today. The worker lays out with the last tracks, and lays out once more when the plot
-box moves, in place of uPlot's ordered steps. A frame where the strip and a y tick width
-change at once can take one more frame. A track shrinks only past 7 px, so a small label
-change does not move the plot box.
+As built in phase 16 (PR #10804, 2026-12-09, decided in the build, not by the author):
+the title stays a row of main's grid, and main sends the worker the frame box less the
+title, so the DOM, the four `--pluto-line-plot-*` variables, and the drop highlights
+stay as today. The worker lays out with the last tracks, and lays out once more when the
+plot box moves, in place of uPlot's ordered steps. A frame where the strip and a y tick
+width change at once can take one more frame. A track shrinks only past 7 px, so a small
+label change does not move the plot box.
 
 The DOM keeps CSS layout everywhere. A part in the outer frame sizes itself from its
 content. A part in a track of the inner grid, such as an axis label, gets its place from
@@ -568,29 +568,29 @@ same way. luma.gl and deck.gl differ on purpose: they ask for a frame every fram
 skip the draw when nothing changed (`animation-loop.ts:379-385`, `deck.ts:734-740`), so
 an idle page still wakes 60 times a second.
 
-As built in phases 13 and 14 (2026-12-09, decided in the build, not by the author): a
-frame first picks its requests, then clears all of their damage, then draws them. It
-takes every high request, every redraw a removal forces, and low requests by age while
-the predicted start of the next one stays under the budget, at least one. The prediction
-is each key's last measured render time, so a key whose cost grows can pass the budget
-for one frame. A clock check during the draws would stop after the clears and leave a
-blank region. Each request is timed on every frame. A "data" reason is low; "layout" and
-"tool" are high. The budget is 0.75 of the display's frame interval: the shortest gap
-between the `requestAnimationFrame` timestamps of two frames in a row, capped at 60 Hz,
-and 120 Hz until the first gap. A gap counts only when the frame before it asked for the
-next one and ended within the interval, so a CPU-bound or idle stretch cannot grow the
-budget. A gap counts toward a rise only when the frame before it ended in the first half
-of the gap, and once the loop has learned an interval, a gap longer than two 60 Hz
-frames never counts. Each second, the loop learns the interval again from the gaps that
-counted, so the budget rises when a window moves to a slower display. A shorter gap
-lowers the interval at once. While the interval is longer than 120 Hz, one frame per
-second takes the 120 Hz budget. Under load on a faster display, a full budget misses
-each refresh and every gap reads as 60 Hz; the short frame ends in time, so the loop
-sees the real interval within a second, as when a window moves to a faster display. At
-60 Hz this costs under 1% of the data draws. A fixed 8 ms left the worker idle for about
-10 ms of each 60 Hz frame: in WebKit, with eight live plots, the new budget raises each
-plot's draws from 18 to 29 per second for 4.6 ms more time from event to draw (browser
-bench, contend case, 2026-12-10).
+As built in phases 13 and 14 (PRs #10784 and #10792, 2026-12-09, decided in the build,
+not by the author): a frame first picks its requests, then clears all of their damage,
+then draws them. It takes every high request, every redraw a removal forces, and low
+requests by age while the predicted start of the next one stays under the budget, at
+least one. The prediction is each key's last measured render time, so a key whose cost
+grows can pass the budget for one frame. A clock check during the draws would stop after
+the clears and leave a blank region. Each request is timed on every frame. A "data"
+reason is low; "layout" and "tool" are high. The budget is 0.75 of the display's frame
+interval: the shortest gap between the `requestAnimationFrame` timestamps of two frames
+in a row, capped at 60 Hz, and 120 Hz until the first gap. A gap counts only when the
+frame before it asked for the next one and ended within the interval, so a CPU-bound or
+idle stretch cannot grow the budget. A gap counts toward a rise only when the frame
+before it ended in the first half of the gap, and once the loop has learned an interval,
+a gap longer than two 60 Hz frames never counts. Each second, the loop learns the
+interval again from the gaps that counted, so the budget rises when a window moves to a
+slower display. A shorter gap lowers the interval at once. While the interval is longer
+than 120 Hz, one frame per second takes the 120 Hz budget. Under load on a faster
+display, a full budget misses each refresh and every gap reads as 60 Hz; the short frame
+ends in time, so the loop sees the real interval within a second, as when a window moves
+to a faster display. At 60 Hz this costs under 1% of the data draws. A fixed 8 ms left
+the worker idle for about 10 ms of each 60 Hz frame: in WebKit, with eight live plots,
+the new budget raises each plot's draws from 18 to 29 per second for 4.6 ms more time
+from event to draw (browser bench, contend case, 2026-12-10).
 
 ### 4.7 Damage instead of erase
 
@@ -706,10 +706,10 @@ the last move flushes before the up (`drag.ts:102-107`). Every point is in canva
 pixels. The channel reads the canvas box at most once per frame, not once per event
 through a global query (`Canvas.tsx:243-244`).
 
-As built in phase 17 (2026-12-10, decided in the build, not by the author): the Log
-sends press, drag, release, and wheel to the worker as Aether method calls, not on this
-channel. The channel keeps one point per frame, so it would drop events, and method
-calls keep their order with state updates.
+As built in phase 17 (PR #10939, 2026-12-10, decided in the build, not by the author):
+the Log sends press, drag, release, and wheel to the worker as Aether method calls, not
+on this channel. The channel keeps one point per frame, so it would drop events, and
+method calls keep their order with state updates.
 
 Today each pan move runs a full state parse, a delta, a `postMessage`, and a React
 render on main (`store.ts:498-520`), so the work grows with the input rate. Merged, it
@@ -821,7 +821,7 @@ the bar for a change, because a smaller false difference changes no result.
 | Self-draw fallbacks and `render.useOptionalRequestor`          | `value.ts:124-127`, `controller.ts:27`                                          | 12    |
 | Erase cleanups in each view                                    | `LinePlot.ts:285-286`, `Diagram.ts:82`, `Table.ts:76`                           | 13    |
 | The Diagram's black fill and the Table's GL erase              | `Diagram.ts:91-100`, `Table.ts:76`                                              | 13    |
-| Axis size thresholds                                           | `axis.ts:49-55`                                                                 | 16    |
+| Axis grow threshold; the 7 px shrink threshold stays           | `axis.ts:46`, `axis.ts:49-55`                                                   | 16    |
 
 ### 4.15 Existence ledger
 
