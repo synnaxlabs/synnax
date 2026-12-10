@@ -355,7 +355,7 @@ TEST_F(DrainerTest, DeliversTheFramesBeforeTheDamage) {
 /// @brief it should count an overlap of a frame that a live writer sent as delivered,
 /// and any other overlap as lost.
 TEST_F(DrainerTest, CountsAnOverlapOfSentFramesAsDelivered) {
-    const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     const std::vector times{
         start,
         start + x::telem::SECOND,
@@ -384,7 +384,7 @@ TEST_F(DrainerTest, CountsAnOverlapOfSentFramesAsDelivered) {
 /// @brief it should count a sent frame that the Core refuses for any reason but an
 /// overlap as lost.
 TEST_F(DrainerTest, CountsAnotherRefusalOfSentFramesAsLost) {
-    const auto start = x::telem::TimeStamp::now() - x::telem::HOUR;
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     {
         const auto writer = ASSERT_NIL_P(
             this->spool->open_writer(this->header(this->cluster))
