@@ -47,14 +47,15 @@ export const createEnumeration = async (
 ): Promise<enumeration.Enumeration> =>
   await client.enumerations.create({ name: uniqueName("enumeration"), entries });
 
-/** Creates a schematic whose one select draws the enumeration. */
+/** Creates a schematic, named name, whose one select draws the enumeration. */
 export const createSelectUser = async (
   e: enumeration.Key,
+  name: string = uniqueName("schematic"),
 ): Promise<schematic.Schematic> => {
   const project = await client.projects.create({ name: uniqueName("project") });
   return await client.schematics.create({
     project: project.key,
-    name: uniqueName("schematic"),
+    name,
     nodes: [
       {
         key: "select",
