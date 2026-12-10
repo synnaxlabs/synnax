@@ -300,7 +300,6 @@ describe("Channel select", () => {
   });
 
   describe("drops", () => {
-    const DROP_REGION_CLASS = "lyra-haul-drop-region";
     const TARGET = "Target";
     // Like a line plot axis, the select hides the channels that a plot cannot draw.
     const NUMERIC: Channel.ListQuery = {
@@ -366,7 +365,7 @@ describe("Channel select", () => {
       const drag = async (keys: channel.Key[]): Promise<void> => {
         dragged = keys;
         fireEvent.dragStart(source.element(), { dataTransfer: new DataTransfer() });
-        await expect.element(every).toHaveClass(DROP_REGION_CLASS);
+        await expect.element(every).toHaveAttribute("data-droppable");
       };
       const element = page.getByRole("button", { name: TARGET }).element();
       const drop = () => fireEvent.drop(element, { dataTransfer: new DataTransfer() });
@@ -384,7 +383,7 @@ describe("Channel select", () => {
         />,
       );
       await drag([text.key]);
-      expect(element).not.toHaveClass(DROP_REGION_CLASS);
+      expect(element).not.toHaveAttribute("data-droppable");
       drop();
       expect(onChange).not.toHaveBeenCalled();
     });
@@ -400,7 +399,7 @@ describe("Channel select", () => {
         />,
       );
       await drag([numeric.key, text.key]);
-      expect(element).toHaveClass(DROP_REGION_CLASS);
+      expect(element).toHaveAttribute("data-droppable");
       drop();
       expect(onChange).toHaveBeenCalledExactlyOnceWith(
         [numeric.key],
@@ -419,7 +418,7 @@ describe("Channel select", () => {
         />,
       );
       await drag([text.key]);
-      expect(element).not.toHaveClass(DROP_REGION_CLASS);
+      expect(element).not.toHaveAttribute("data-droppable");
       drop();
       expect(onChange).not.toHaveBeenCalled();
     });
@@ -435,7 +434,7 @@ describe("Channel select", () => {
         />,
       );
       await drag([text.key]);
-      expect(element).not.toHaveClass(DROP_REGION_CLASS);
+      expect(element).not.toHaveAttribute("data-droppable");
       drop();
       expect(onChange).not.toHaveBeenCalled();
     });
@@ -465,7 +464,7 @@ describe("Channel select", () => {
       // A fetch without statuses caches a calculated channel with no status.
       await client.channels.retrieve([calculated.key]);
       await drag([calculated.key]);
-      expect(element).not.toHaveClass(DROP_REGION_CLASS);
+      expect(element).not.toHaveAttribute("data-droppable");
       drop();
       expect(onChange).not.toHaveBeenCalled();
     });
@@ -481,7 +480,7 @@ describe("Channel select", () => {
         />,
       );
       await drag([text.key]);
-      expect(element).toHaveClass(DROP_REGION_CLASS);
+      expect(element).toHaveAttribute("data-droppable");
       drop();
       expect(onChange).toHaveBeenCalledExactlyOnceWith([text.key], expect.anything());
     });
