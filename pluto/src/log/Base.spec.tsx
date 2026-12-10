@@ -14,10 +14,9 @@ import { stubClipboardUnavailable, stubCopyCommand } from "@synnaxlabs/lyra/test
 import { box, color } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { Log } from "@/log";
-import { log as aetherLog } from "@/log/aether";
 import { createAetherSetup, DEFAULT_STATE, initialStateOf } from "@/log/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 
@@ -182,213 +181,269 @@ describe("log/Base", () => {
   });
 
   describe("hold", () => {
-    const scrollingResults = (
-      setState: ReturnType<typeof vi.fn>,
-      state: Record<string, unknown>,
-    ): unknown[] =>
-      setState.mock.calls
-        .map(([updater]) => (typeof updater === "function" ? updater(state) : updater))
-        .map((r) => (r as Record<string, unknown>).scrolling);
+    // Makes the next hold wait for the spec to settle its reply.
+    const deferHold = (hold: Mock<(paused: boolean) => Promise<boolean>>) => {
+      const reply: { settle: (ok: boolean) => void } = { settle: () => {} };
+      hold.mockImplementationOnce(
+        async (paused: boolean) =>
+          await new Promise<boolean>((resolve, reject) => {
+            reply.settle = (ok) =>
+              ok ? resolve(paused) : reject(new Error("timeout"));
+          }),
+      );
+      return async (ok = true) => await act(async () => reply.settle(ok));
+    };
 
-    it("should sync the hold prop into aether scrolling state", () => {
-      const { setState, state } = setupAether({ empty: false, scrolling: false });
+    const renderHeld = (hold: boolean | undefined, onHold = vi.fn()) => {
+      const { rerender, unmount } = renderLog({ hold, onHold });
+      return {
+        onHold,
+        unmount,
+        holdTo: (next: boolean) => rerender(<Log.Base hold={next} onHold={onHold} />),
+      };
+    };
+
+    it("should start the worker paused for a hold prop", () => {
+      const { hold } = setupAether({ empty: false, scrolling: false });
       renderLog({ hold: true });
-      expect(scrollingResults(setState, state)).toContain(true);
+      expect(getAetherInitialState().scrolling).toBe(true);
+      expect(hold).not.toHaveBeenCalled();
     });
 
-    it("should not pause when the hold prop is false", () => {
-      const { setState, state } = setupAether({ empty: false, scrolling: false });
+    it("should start the worker live for a false hold prop", () => {
+      const { hold } = setupAether({ empty: false, scrolling: false });
       renderLog({ hold: false });
-      expect(scrollingResults(setState, state)).not.toContain(true);
+      expect(getAetherInitialState().scrolling).toBe(false);
+      expect(hold).not.toHaveBeenCalled();
     });
 
-    it("should sync a false hold prop into a paused aether state", () => {
-      const { setState, state } = setupAether({ empty: false, scrolling: true });
-      renderLog({ hold: false });
-      expect(scrollingResults(setState, state)).toContain(false);
+    it("should send a hold prop that changes to the worker", () => {
+      const { hold } = setupAether({ empty: false, scrolling: true });
+      renderHeld(true).holdTo(false);
+      expect(hold).toHaveBeenCalledExactlyOnceWith(false);
     });
 
-    it("should leave aether scrolling alone when no hold prop is given", () => {
-      const { setState, state } = setupAether({ empty: false, scrolling: true });
+    it("should send no hold when no hold prop is given", () => {
+      const { hold } = setupAether({ empty: false, scrolling: true });
       renderLog();
-      const results = scrollingResults(setState, state);
-      expect(results).not.toContain(undefined);
-      expect(results).not.toContain(false);
+      expect(hold).not.toHaveBeenCalled();
     });
 
-    it("should write the pause into aether state on H", () => {
-      const { setState, state } = setupAether({ empty: false, scrolling: false });
+    it("should toggle the hold on H", () => {
+      const { hold } = setupAether({ empty: false, scrolling: false });
       renderLog();
       pressH();
-      expect(scrollingResults(setState, state)).toContain(true);
+      expect(hold).toHaveBeenCalledWith(true);
     });
 
-    it("should write the pause into aether state on scroll up", () => {
-      const { setState, state } = setupAether({ empty: false, scrolling: false });
-      const { container } = renderLog();
-      fireEvent.wheel(getLogDiv(container), { deltaY: -100 });
-      expect(scrollingResults(setState, state)).toContain(true);
+    it("should call onHold when the worker pauses", () => {
+      setupAether({ empty: false, scrolling: false });
+      const { onHold } = renderHeld(false);
+      pushAetherState({ scrolling: true });
+      expect(onHold).toHaveBeenCalledExactlyOnceWith(true);
     });
 
-    it("should call onHold on scroll up", () => {
+    it("should not call onHold for a wheel alone", () => {
       setupAether({ empty: false, scrolling: false });
       const onHold = vi.fn();
       const { container } = renderLog({ onHold });
       fireEvent.wheel(getLogDiv(container), { deltaY: -100 });
-      expect(onHold).toHaveBeenCalledWith(true);
-    });
-
-    it("should not call onHold on scroll down", () => {
-      setupAether({ empty: false, scrolling: false });
-      const onHold = vi.fn();
-      const { container } = renderLog({ onHold });
-      fireEvent.wheel(getLogDiv(container), { deltaY: 100 });
       expect(onHold).not.toHaveBeenCalled();
     });
 
-    it("should not call onHold on scroll up when already paused", () => {
-      setupAether({ empty: false, scrolling: true });
-      const onHold = vi.fn();
-      const { container } = renderLog({ hold: true, onHold });
-      fireEvent.wheel(getLogDiv(container), { deltaY: -100 });
-      expect(onHold).not.toHaveBeenCalled();
-    });
-
-    it("should call onHold with the toggled value on H", () => {
+    it("should call onHold when the worker applies H", () => {
       setupAether({ empty: false, scrolling: false });
       const onHold = vi.fn();
       renderLog({ onHold });
       pressH();
-      expect(onHold).toHaveBeenCalledWith(true);
+      pushAetherState({ scrolling: true });
+      expect(onHold).toHaveBeenCalledExactlyOnceWith(true);
     });
 
     it("should call onHold when the worker resumes on its own", () => {
       setupAether({ empty: false, scrolling: true });
-      const onHold = vi.fn();
-      renderLog({ hold: true, onHold });
-      pushAetherState({ scrolling: false, resumedAt: 1 });
+      const { onHold } = renderHeld(true);
+      pushAetherState({ scrolling: false });
       expect(onHold).toHaveBeenCalledExactlyOnceWith(false);
     });
 
     it("should not call onHold when the worker echoes the current hold state", () => {
       setupAether({ empty: false, scrolling: true });
-      const onHold = vi.fn();
-      renderLog({ hold: true, onHold });
+      const { onHold } = renderHeld(true);
       pushAetherState({ scrolling: true });
       expect(onHold).not.toHaveBeenCalled();
     });
 
-    it("should not call onHold when the worker echoes the previous hold state", () => {
-      setupAether({ empty: false, scrolling: true });
-      const onHold = vi.fn();
-      renderLog({ hold: false, onHold });
+    it("should not call onHold when the worker applies a hold the caller set", async () => {
+      const { hold } = setupAether({ empty: false, scrolling: false });
+      const reply = deferHold(hold);
+      const { onHold, holdTo } = renderHeld(false);
+      holdTo(true);
       pushAetherState({ scrolling: true });
+      await reply();
       expect(onHold).not.toHaveBeenCalled();
     });
 
-    it("should not call onHold when a stale push still shows the log live", () => {
-      setupAether({ empty: false, scrolling: false });
-      const onHold = vi.fn();
-      renderLog({ hold: true, onHold });
+    it("should ignore a push sent before the worker applies a pause", async () => {
+      const { hold } = setupAether({ empty: false, scrolling: false });
+      const reply = deferHold(hold);
+      const { onHold, holdTo } = renderHeld(false);
+      holdTo(true);
+      // The push still shows the log live.
       pushAetherState({ scrolling: false });
+      pushAetherState({ scrolling: true });
+      await reply();
+      expect(onHold).not.toHaveBeenCalled();
+    });
+
+    it("should ignore a push sent before the worker applies a resume", async () => {
+      const { hold } = setupAether({ empty: false, scrolling: true });
+      const reply = deferHold(hold);
+      const { onHold, holdTo } = renderHeld(true);
+      holdTo(false);
+      pushAetherState({ scrolling: true });
+      pushAetherState({ scrolling: false });
+      await reply();
       expect(onHold).not.toHaveBeenCalled();
     });
 
     it("should call onHold once per resume", () => {
       setupAether({ empty: false, scrolling: true });
-      const onHold = vi.fn();
-      renderLog({ hold: true, onHold });
-      pushAetherState({ scrolling: false, resumedAt: 1 });
-      pushAetherState({ scrolling: false, resumedAt: 1 });
+      const { onHold } = renderHeld(true);
+      pushAetherState({ scrolling: false });
+      pushAetherState({ scrolling: false });
       expect(onHold).toHaveBeenCalledExactlyOnceWith(false);
     });
 
-    it("should ignore a resume stamp older than the last one seen", () => {
-      setupAether({ empty: false, scrolling: true });
-      const onHold = vi.fn();
-      renderLog({ hold: true, onHold });
-      pushAetherState({ scrolling: false, resumedAt: 2 });
-      pushAetherState({ scrolling: false, resumedAt: 1 });
+    it("should report a pause the worker makes right after it applies a hold", async () => {
+      const { hold } = setupAether({ empty: false, scrolling: true });
+      const reply = deferHold(hold);
+      const { onHold, holdTo } = renderHeld(true);
+      holdTo(false);
+      pushAetherState({ scrolling: false });
+      pushAetherState({ scrolling: true });
+      await reply();
+      expect(onHold).toHaveBeenCalledExactlyOnceWith(true);
+    });
+
+    it("should stop waiting for a hold whose reply fails", async () => {
+      const { hold } = setupAether({ empty: false, scrolling: false });
+      const reply = deferHold(hold);
+      const { onHold, holdTo } = renderHeld(false);
+      holdTo(true);
+      pushAetherState({ scrolling: true });
+      await reply(false);
+      pushAetherState({ scrolling: false });
       expect(onHold).toHaveBeenCalledExactlyOnceWith(false);
     });
 
-    it("should not call onHold on a worker push when hold is uncontrolled", () => {
-      setupAether({ empty: false, scrolling: true });
+    it("should not call onHold for a hold whose reply comes after an unmount", async () => {
+      const { hold } = setupAether({ empty: false, scrolling: false });
+      const reply = deferHold(hold);
+      const { onHold, holdTo, unmount } = renderHeld(false);
+      holdTo(true);
+      pushAetherState({ scrolling: false });
+      unmount();
+      await reply(false);
+      expect(onHold).not.toHaveBeenCalled();
+    });
+
+    it("should call onHold for a log whose hold is not controlled", () => {
+      setupAether({ empty: false, scrolling: false });
       const onHold = vi.fn();
       renderLog({ onHold });
-      pushAetherState({ scrolling: false, resumedAt: 1 });
-      expect(onHold).not.toHaveBeenCalled();
+      pushAetherState({ scrolling: true });
+      pushAetherState({ scrolling: false });
+      expect(onHold.mock.calls).toEqual([[true], [false]]);
     });
   });
 
   describe("mouse interactions", () => {
-    it("should handle mouse down events on left click", () => {
-      const { setState } = setupAether({
-        empty: false,
-        computedLineHeight: 16,
-        visibleStart: 0,
-      });
+    const pressAt = (container: HTMLElement, init: MouseEventInit = {}) =>
+      fireEvent.mouseDown(getLogDiv(container), { button: 0, ...init });
+    const moveTo = (clientY: number, buttons = 1) =>
+      fireEvent.mouseMove(window, { buttons, clientX: 10, clientY });
+
+    it("should send a press at the pointer for a left click", () => {
+      const { press } = setupAether({ empty: false });
       const { container } = renderLog();
-      const logDiv = getLogDiv(container);
-      fireEvent.mouseDown(logDiv, { button: 0, clientY: 50 });
-      expect(setState).toHaveBeenCalled();
+      pressAt(container, { clientX: 30, clientY: 50 });
+      expect(press).toHaveBeenCalledExactlyOnceWith({ x: 30, y: 50 }, false);
     });
 
-    it("should ignore non-left mouse button on mouse down", () => {
-      const { setState } = setupAether({
-        empty: false,
-        computedLineHeight: 16,
-      });
+    it("should ignore a button other than the left", () => {
+      const { press } = setupAether({ empty: false });
       const { container } = renderLog();
-      const logDiv = getLogDiv(container);
-      const callsBefore = setState.mock.calls.length;
-      fireEvent.mouseDown(logDiv, { button: 2, clientY: 50 });
-      expect(setState.mock.calls.length).toBe(callsBefore);
+      fireEvent.mouseDown(getLogDiv(container), { button: 2 });
+      expect(press).not.toHaveBeenCalled();
     });
 
-    it("should handle mouse move events", () => {
-      const { setState } = setupAether({
-        empty: false,
-        computedLineHeight: 16,
-      });
+    it("should send each move of a drag to the worker", () => {
+      const { drag } = setupAether({ empty: false });
       const { container } = renderLog();
-      const logDiv = getLogDiv(container);
-      fireEvent.mouseDown(logDiv, { button: 0, clientY: 50 });
-      const callsAfterDown = setState.mock.calls.length;
-      fireEvent.mouseMove(window, { clientY: 80, buttons: 1 });
-      expect(setState.mock.calls.length).toBeGreaterThan(callsAfterDown);
+      pressAt(container);
+      moveTo(90);
+      moveTo(120);
+      expect(drag.mock.calls).toEqual([[{ x: 10, y: 90 }], [{ x: 10, y: 120 }]]);
     });
 
-    it("should stop extending the selection on mouse up", () => {
-      const { setState } = setupAether({ empty: false, computedLineHeight: 16 });
+    it("should send a press, its moves, and its release in order", () => {
+      const { press, drag, release } = setupAether({ empty: false });
       const { container } = renderLog();
-      fireEvent.mouseDown(getLogDiv(container), { button: 0, clientY: 50 });
+      pressAt(container);
+      moveTo(90);
       fireEvent.mouseUp(window);
-      const callsAfterUp = setState.mock.calls.length;
-      fireEvent.mouseMove(window, { clientY: 80, buttons: 1 });
-      expect(setState.mock.calls.length).toBe(callsAfterUp);
+      const [pressed] = press.mock.invocationCallOrder;
+      const [moved] = drag.mock.invocationCallOrder;
+      const [released] = release.mock.invocationCallOrder;
+      expect(pressed).toBeLessThan(moved);
+      expect(moved).toBeLessThan(released);
     });
 
-    it("should extend selection with shift+click", () => {
-      const { setState } = setupAether({
-        empty: false,
-        computedLineHeight: 16,
-        visibleStart: 0,
-        selectionStart: 0,
-        selectionEnd: 0,
-      });
+    it("should stop sending moves when the button comes up", () => {
+      const { drag, release } = setupAether({ empty: false });
       const { container } = renderLog();
-      const logDiv = getLogDiv(container);
-      fireEvent.mouseDown(logDiv, { button: 0, clientY: 100, shiftKey: true });
-      expect(setState).toHaveBeenCalled();
+      pressAt(container);
+      fireEvent.mouseUp(window);
+      moveTo(80);
+      expect(drag).not.toHaveBeenCalled();
+      expect(release).toHaveBeenCalledOnce();
+    });
+
+    it("should keep one drag for a press that comes before the last release", () => {
+      const { drag } = setupAether({ empty: false });
+      const { container } = renderLog();
+      pressAt(container);
+      pressAt(container);
+      moveTo(80);
+      expect(drag).toHaveBeenCalledOnce();
+    });
+
+    it("should drag the end of a shift-click selection", () => {
+      const { press, drag, release } = setupAether({ empty: false });
+      const { container } = renderLog();
+      pressAt(container, { shiftKey: true, clientX: 30, clientY: 50 });
+      moveTo(90);
+      fireEvent.mouseUp(window);
+      expect(press).toHaveBeenCalledExactlyOnceWith({ x: 30, y: 50 }, true);
+      expect(drag).toHaveBeenCalledExactlyOnceWith({ x: 10, y: 90 });
+      expect(release).toHaveBeenCalledOnce();
+    });
+
+    it("should end the drag when the log unmounts", () => {
+      const { drag, release } = setupAether({ empty: false });
+      const { container, unmount } = renderLog();
+      pressAt(container);
+      unmount();
+      moveTo(80);
+      expect(drag).not.toHaveBeenCalled();
+      expect(release).not.toHaveBeenCalled();
     });
   });
 
   describe("drag past an edge", () => {
-    const ROWS = {
+    const REGION = {
       empty: false,
-      computedLineHeight: 16,
-      rowEntries: [10, 11, 12],
       region: box.construct({ x: 0, y: 0 }, { x: 400, y: 500 }),
     };
 
@@ -400,19 +455,6 @@ describe("log/Base", () => {
       vi.useRealTimers();
     });
 
-    const applyCalls = (
-      setState: ReturnType<typeof vi.fn>,
-      from: number,
-      state: Record<string, unknown>,
-    ): Record<string, unknown> =>
-      setState.mock.calls
-        .slice(from)
-        .reduce(
-          (s: Record<string, unknown>, [set]) =>
-            typeof set === "function" ? set(s) : set,
-          state,
-        );
-
     const advanceFrames = (frames: number) => {
       for (let i = 0; i < frames; i++)
         act(() => {
@@ -420,114 +462,88 @@ describe("log/Base", () => {
         });
     };
 
-    // Applies the state updates the log made from the drag on, in order.
-    const dragTo = (clientY: number, frames: number, props = {}) => {
-      const { setState, state } = setupAether(ROWS);
-      const { container } = renderLog(props);
-      const before = setState.mock.calls.length;
+    // Presses inside the log, then moves the pointer to clientY.
+    const dragTo = (clientY: number) => {
+      const aether = setupAether(REGION);
+      const { container } = renderLog();
       fireEvent.mouseDown(getLogDiv(container), { button: 0, clientY: 30 });
       fireEvent.mouseMove(window, { clientY, buttons: 1 });
-      advanceFrames(frames);
-      return applyCalls(setState, before, state);
+      return aether;
     };
 
-    it("should scroll up and select the top row above the log", () => {
-      const state = dragTo(-50, 3);
-      expect(state.wheelPos).toBeGreaterThan(0);
-      expect(state.scrolling).toBe(true);
-      expect(state.selectionEnd).toBe(aetherLog.selectRow(0));
+    it("should repeat the drag each frame while the pointer is above the log", () => {
+      const { drag } = dragTo(-50);
+      advanceFrames(3);
+      expect(drag).toHaveBeenCalledTimes(4);
+      expect(drag).toHaveBeenLastCalledWith({ x: 0, y: -50 });
     });
 
-    it("should pause the log when it scrolls up", () => {
-      const onHold = vi.fn();
-      dragTo(-50, 1, { onHold });
-      expect(onHold).toHaveBeenCalledWith(true);
+    it("should repeat the drag each frame while the pointer is below the log", () => {
+      const { drag } = dragTo(550);
+      advanceFrames(3);
+      expect(drag).toHaveBeenCalledTimes(4);
+      expect(drag).toHaveBeenLastCalledWith({ x: 0, y: 550 });
     });
 
-    it("should scroll down and select the bottom row below the log", () => {
-      const state = dragTo(550, 3);
-      expect(state.wheelPos).toBeLessThan(0);
-      expect(state.selectionEnd).toBe(aetherLog.selectRow(34));
+    it("should send a drag inside the log once", () => {
+      const { drag } = dragTo(100);
+      advanceFrames(3);
+      expect(drag).toHaveBeenCalledExactlyOnceWith({ x: 0, y: 100 });
     });
 
-    it("should scroll faster the farther the pointer is past the edge", () => {
-      const near = dragTo(-10, 1).wheelPos;
-      const far = dragTo(-100, 1).wheelPos;
-      expect(far).toBeGreaterThan(Number(near));
+    it("should send the last pointer of a frame once", () => {
+      const { drag } = dragTo(-50);
+      fireEvent.mouseMove(window, { clientY: -60, buttons: 1 });
+      advanceFrames(1);
+      expect(drag.mock.calls).toEqual([[{ x: 0, y: -50 }], [{ x: 0, y: -60 }]]);
     });
 
-    it("should not scroll while the pointer is inside the log", () => {
-      const state = dragTo(100, 3);
-      expect(state.wheelPos).toBe(0);
-      expect(state.selectionEnd).toBe(aetherLog.selectRow(5));
+    it("should stop repeating once the pointer comes back inside", () => {
+      const { drag } = dragTo(-50);
+      fireEvent.mouseMove(window, { clientY: 100, buttons: 1 });
+      advanceFrames(3);
+      expect(drag).toHaveBeenCalledTimes(2);
+      expect(drag).toHaveBeenLastCalledWith({ x: 0, y: 100 });
     });
 
-    it("should mark the log as selecting until mouse up", () => {
-      const { setState, state } = setupAether(ROWS);
-      const { container } = renderLog();
-      fireEvent.mouseDown(getLogDiv(container), { button: 0, clientY: 30 });
-      expect(applyCalls(setState, 0, state).selecting).toBe(true);
+    it("should stop repeating on mouse up", () => {
+      const { drag, release } = dragTo(-50);
       fireEvent.mouseUp(window);
-      expect(applyCalls(setState, 0, state).selecting).toBe(false);
+      advanceFrames(2);
+      expect(drag).toHaveBeenCalledOnce();
+      expect(release).toHaveBeenCalledOnce();
     });
 
-    it("should stop scrolling on mouse up", () => {
-      const { setState } = setupAether(ROWS);
-      const { container } = renderLog();
-      fireEvent.mouseDown(getLogDiv(container), { button: 0, clientY: 30 });
-      fireEvent.mouseMove(window, { clientY: -50, buttons: 1 });
-      fireEvent.mouseUp(window);
-      const callsAfterUp = setState.mock.calls.length;
-      act(() => {
-        vi.advanceTimersToNextFrame();
-      });
-      expect(setState.mock.calls.length).toBe(callsAfterUp);
-    });
-
-    it("should stop scrolling when a move arrives with no button held", () => {
-      const { setState } = setupAether(ROWS);
-      const { container } = renderLog();
-      fireEvent.mouseDown(getLogDiv(container), { button: 0, clientY: 30 });
-      fireEvent.mouseMove(window, { clientY: -50, buttons: 1 });
+    it("should stop repeating when a move arrives with no button held", () => {
+      const { drag, release } = dragTo(-50);
       fireEvent.mouseMove(window, { clientY: -60, buttons: 0 });
-      const callsAfterRelease = setState.mock.calls.length;
-      advanceFrames(1);
+      advanceFrames(2);
       fireEvent.mouseMove(window, { clientY: 80, buttons: 1 });
-      expect(setState.mock.calls.length).toBe(callsAfterRelease);
+      expect(drag).toHaveBeenCalledOnce();
+      expect(release).toHaveBeenCalledOnce();
     });
 
-    it("should stop scrolling when the window loses focus", () => {
-      const { setState } = setupAether(ROWS);
-      const { container } = renderLog();
-      fireEvent.mouseDown(getLogDiv(container), { button: 0, clientY: 30 });
-      fireEvent.mouseMove(window, { clientY: -50, buttons: 1 });
+    it("should stop repeating when the window loses focus", () => {
+      const { drag, release } = dragTo(-50);
       fireEvent.blur(window);
-      const callsAfterBlur = setState.mock.calls.length;
-      advanceFrames(1);
-      expect(setState.mock.calls.length).toBe(callsAfterBlur);
+      advanceFrames(2);
+      expect(drag).toHaveBeenCalledOnce();
+      expect(release).toHaveBeenCalledOnce();
     });
   });
 
   describe("wheel events", () => {
-    it("should call setState on scroll up", () => {
-      const { setState } = setupAether({ empty: false });
+    it("should send each wheel to the worker", () => {
+      const { wheel } = setupAether({ empty: false });
       const { container } = renderLog();
-      const logDiv = getLogDiv(container);
-      fireEvent.wheel(logDiv, { deltaY: -100 });
-      expect(setState).toHaveBeenCalled();
-    });
-
-    it("should call setState on scroll down", () => {
-      const { setState } = setupAether({ empty: false, scrolling: false });
-      const { container } = renderLog();
-      const logDiv = getLogDiv(container);
-      fireEvent.wheel(logDiv, { deltaY: 100 });
-      expect(setState).toHaveBeenCalled();
+      fireEvent.wheel(getLogDiv(container), { deltaY: -100 });
+      fireEvent.wheel(getLogDiv(container), { deltaY: 100 });
+      expect(wheel.mock.calls).toEqual([[-100], [100]]);
     });
   });
 
   describe("copy", () => {
-    const SELECTED = { empty: false, selectionStart: 0, rowEntries: [0, 1] };
+    const SELECTED = { empty: false, selectionStart: 0 };
 
     interface Item {
       data: Record<string, Promise<Blob>>;
@@ -569,8 +585,8 @@ describe("log/Base", () => {
       expect(selection).not.toHaveBeenCalled();
     });
 
-    it("should leave the copy event alone when the log has no rows", () => {
-      setupAether({ ...SELECTED, selectionEnd: 0, rowEntries: [] });
+    it("should leave the copy event alone when the log has no lines", () => {
+      setupAether({ ...SELECTED, selectionEnd: 0, empty: true });
       const { container } = renderLog();
       expect(fireEvent.copy(getLogDiv(container))).toBe(true);
     });
@@ -696,51 +712,26 @@ describe("log/Base", () => {
   });
 
   describe("keys", () => {
-    const PRIMED_STATE = {
-      ...DEFAULT_STATE,
-      empty: false,
-      selectionStart: 2,
-      selectionEnd: 7,
-    };
-
-    const findUpdaterResult = (
-      setState: ReturnType<typeof vi.fn>,
-      predicate: (result: Record<string, unknown>) => boolean,
-    ): Record<string, unknown> | undefined => {
-      for (const call of setState.mock.calls) {
-        const updater = call[0];
-        if (typeof updater !== "function") continue;
-        const result = updater(PRIMED_STATE);
-        if (predicate(result)) return result;
-      }
-      return undefined;
-    };
-
-    const isSelectAll = (r: Record<string, unknown>) =>
-      r.selectionStart === 0 && r.selectionEnd === Number.MAX_SAFE_INTEGER;
-    const isClearSelection = (r: Record<string, unknown>) =>
-      r.selectionStart === -1 && r.selectionEnd === -1;
-
     it("should select every entry on Ctrl+A", () => {
-      const { setState } = setupAether({ empty: false });
+      const { selectAll } = setupAether({ empty: false });
       renderLog();
       pressCtrlA();
-      expect(findUpdaterResult(setState, isSelectAll)).toBeDefined();
+      expect(selectAll).toHaveBeenCalledOnce();
     });
 
     it("should clear the selection on Escape", () => {
-      const { setState } = setupAether({
+      const { clearSelection } = setupAether({
         empty: false,
         selectionStart: 2,
         selectionEnd: 7,
       });
       renderLog();
       pressEscape();
-      expect(findUpdaterResult(setState, isClearSelection)).toBeDefined();
+      expect(clearSelection).toHaveBeenCalledOnce();
     });
 
     it("should leave Escape to other areas when nothing is selected", () => {
-      const { setState } = setupAether({ empty: false });
+      const { clearSelection } = setupAether({ empty: false });
       const onEscape = vi.fn();
       render(
         <>
@@ -750,7 +741,7 @@ describe("log/Base", () => {
         { wrapper: Wrapper },
       );
       pressEscape();
-      expect(findUpdaterResult(setState, isClearSelection)).toBeUndefined();
+      expect(clearSelection).not.toHaveBeenCalled();
       expect(onEscape).toHaveBeenCalledOnce();
     });
 
@@ -762,63 +753,6 @@ describe("log/Base", () => {
       expect(undoRedo.undo).toHaveBeenCalledOnce();
       press({ code: "KeyZ", key: "Z", ctrlKey: true, shiftKey: true });
       expect(undoRedo.redo).toHaveBeenCalledOnce();
-    });
-  });
-
-  describe("mouseYToEntryIndex", () => {
-    it("should handle mouse down when computedLineHeight is 0", () => {
-      const { setState } = setupAether({
-        empty: false,
-        computedLineHeight: 0,
-        visibleStart: 0,
-      });
-      const { container } = renderLog();
-      const logDiv = getLogDiv(container);
-      fireEvent.mouseDown(logDiv, { button: 0, clientY: 100 });
-      expect(setState).toHaveBeenCalled();
-    });
-
-    it("should select the entry of a wrapped row", () => {
-      const { setState } = setupAether({
-        empty: false,
-        computedLineHeight: 16,
-        rowEntries: [4, 4, 4, 5],
-        region: box.construct({ x: 0, y: 0 }, { width: 400, height: 600 }),
-      });
-      const { container } = renderLog();
-      fireEvent.mouseDown(getLogDiv(container), { button: 0, clientY: 30 });
-      const update = setState.mock.calls[setState.mock.calls.length - 1][0];
-      expect(update({ selectionStart: -1, selectionEnd: -1 })).toMatchObject({
-        selectionStart: 4,
-      });
-    });
-
-    it("should select the last shown entry below the last row", () => {
-      const { setState } = setupAether({
-        empty: false,
-        computedLineHeight: 16,
-        rowEntries: [0, 0, 1],
-        region: box.construct({ x: 0, y: 0 }, { width: 400, height: 600 }),
-      });
-      const { container } = renderLog();
-      fireEvent.mouseDown(getLogDiv(container), { button: 0, clientY: 400 });
-      const update = setState.mock.calls[setState.mock.calls.length - 1][0];
-      expect(update({ selectionStart: -1, selectionEnd: -1 })).toMatchObject({
-        selectionStart: 1,
-      });
-    });
-
-    it("should compute entry index from clientY position", () => {
-      const { setState } = setupAether({
-        empty: false,
-        computedLineHeight: 16,
-        visibleStart: 5,
-        region: { one: { x: 0, y: 100 }, two: { x: 400, y: 600 } },
-      });
-      const { container } = renderLog();
-      const logDiv = getLogDiv(container);
-      fireEvent.mouseDown(logDiv, { button: 0, clientY: 150 });
-      expect(setState).toHaveBeenCalled();
     });
   });
 });
