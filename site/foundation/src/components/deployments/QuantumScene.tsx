@@ -35,15 +35,18 @@ const BAYS = [
   { x: 395, y: 305, label: "Q.05", open: false },
 ] as const;
 
-// A pair of columns on their pads, joined at the top by a beam. y is the pads' edge.
+// A pair of columns on their pads, joined at the top by a beam. y is the pads' edge,
+// and beamDy is the beam's offset from it.
 const Columns = ({
   x,
   y,
   beam,
+  beamDy,
 }: {
   x: number;
   y: number;
   beam: typeof LIGHT;
+  beamDy: number;
 }): ReactElement => (
   <>
     {[-39, 35].map((dx) => (
@@ -68,7 +71,15 @@ const Columns = ({
         />
       </g>
     ))}
-    <Box x={x - 42} y={y + 1} z={153} width={85} depth={7} height={8} material={beam} />
+    <Box
+      x={x - 42}
+      y={y + beamDy}
+      z={153}
+      width={85}
+      depth={7}
+      height={8}
+      material={beam}
+    />
   </>
 );
 
@@ -92,7 +103,7 @@ const Cryostat = ({
       height={4}
       material={{ top: "#28384a", left: "#1a293a", right: "#132131" }}
     />
-    <Columns x={x} y={y - 42} beam={LIGHT} />
+    <Columns x={x} y={y - 42} beam={LIGHT} beamDy={1} />
     {open ? (
       <g>
         {[-15, 15].map((dx) => (
@@ -144,7 +155,7 @@ const Cryostat = ({
         <Cylinder x={x} y={y} z={89} radius={29} height={3} />
       </g>
     )}
-    <Columns x={x} y={y + 30} beam={METAL} />
+    <Columns x={x} y={y + 30} beam={METAL} beamDy={3} />
     {[-42, 36].map((dx) => (
       <Box
         key={dx}
