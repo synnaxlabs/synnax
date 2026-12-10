@@ -35,6 +35,7 @@ import {
   within,
 } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
 import {
@@ -53,6 +54,7 @@ import { findLastButton, findSurface } from "@/platform/modals/testutil";
 import {
   createResource,
   findTreeRow,
+  findTreeRowIcon,
   HOST_ID,
   openTreeRowContextMenu,
   renderLiveTree,
@@ -666,6 +668,38 @@ describe("channel/tree", () => {
       const edit = await screen.findByText("Edit calculation");
       await act(async () => fireEvent.click(edit));
       expect(await screen.findByDisplayValue(calc.name)).toBeTruthy();
+    });
+
+    it("should show the message and description of a calculation's status", async () => {
+      const source = await createVirtualChannel(client);
+      const calc = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: `return ${source.name} * 2`,
+      });
+      // The Core writes an error status to the calculation once its input is gone.
+      await client.channels.delete(source.key);
+      const description = await waitFor(async () => {
+        const { status } = await client.calculations.retrieve({
+          key: calc.key,
+          includeStatus: true,
+        });
+        expect(status?.variant).toEqual("error");
+        expect(status?.description).toBeTruthy();
+        return status?.description ?? "";
+      });
+      const output = await client.channels.retrieve(calc.output);
+      await renderChannelTree(hostChannels(output));
+      const indicator = await waitFor(async () => {
+        const icon = await findTreeRowIcon(output.name, "status-concentric");
+        assertDefined(icon);
+        return icon;
+      });
+      await userEvent.hover(indicator);
+      const tooltip = await screen.findByRole("tooltip");
+      await waitFor(() => {
+        expect(tooltip.textContent).toContain("Failed to compile calculation");
+        expect(tooltip.textContent).toContain(description);
+      });
     });
 
     it("should offer Reload Console", async () => {
