@@ -30,6 +30,11 @@ client.ni.devices.create(
     ]
 )
 
+ports_by_serial: list[tuple[int, labjack.device.Ports]] = [
+    (440010001, labjack.device.T4Ports()),
+    (470010001, labjack.device.T7Ports()),
+    (480010001, labjack.device.T8Ports()),
+]
 client.labjack.devices.create(
     [
         labjack.device.Device(
@@ -40,11 +45,7 @@ client.labjack.devices.create(
             model=ports.model,
             ports=ports,
         )
-        for serial, ports in [
-            (440010001, labjack.device.T4Ports()),
-            (470010001, labjack.device.T7Ports()),
-            (480010001, labjack.device.T8Ports()),
-        ]
+        for serial, ports in ports_by_serial
     ]
 )
 
