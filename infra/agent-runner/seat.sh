@@ -159,6 +159,9 @@ for i in \$(seq $runners); do
     # A runner registered under another name is removed, then registered again.
     if [ -e \$dir/.runner ] && ! grep -qF \"\\\"\$name\\\"\" \$dir/.runner; then
         cd \$dir
+        # The old runner can take a queued job once the seat boots. Stop it only when
+        # it runs no job, so the job is not canceled.
+        while pgrep -f \"^\$dir/bin/Runner.Worker\" > /dev/null; do sleep 15; done
         if [ -e .service ]; then ./svc.sh stop; ./svc.sh uninstall; fi
         sudo -u runner ./config.sh remove --token $remove
     fi

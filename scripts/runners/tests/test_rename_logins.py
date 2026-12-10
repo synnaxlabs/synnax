@@ -7,14 +7,16 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import sys
 from collections.abc import Sequence
 from typing import Any
 
 import pytest
 from mypy_boto3_secretsmanager.type_defs import TagTypeDef
 
+import rename_logins
 from logins import PREFIX
-from rename_logins import NAME, RECOVERY_DAYS, RENAMES, rename
+from rename_logins import NAME, RECOVERY_DAYS, RENAMES, main, rename
 
 OLD = "claude-1-patrick.claude"
 NEW = "login-patrick-claude"
@@ -144,3 +146,34 @@ class TestRename:
 def test_should_give_every_login_a_valid_and_unique_name() -> None:
     assert all(NAME.fullmatch(new) for new in RENAMES.values())
     assert len(set(RENAMES.values())) == len(RENAMES)
+
+
+class TestMain:
+    @pytest.fixture
+    def full(self, monkeypatch: pytest.MonkeyPatch) -> Store:
+        s = Store()
+        for old in RENAMES:
+            s.put(old, "sk-ant-oat01-x", agent="claude", expires="9")
+        monkeypatch.setattr(rename_logins.boto3, "client", lambda *_, **__: s)
+        return s
+
+    def test_should_only_print_without_apply(
+        self,
+        full: Store,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        monkeypatch.setattr(sys, "argv", ["rename_logins.py"])
+        main()
+        out = capsys.readouterr().out.splitlines()
+        assert out[0].startswith("Dry run")
+        assert len(out) == len(RENAMES) + 1
+        assert full.deleted == {}
+
+    def test_should_rename_every_login_with_apply(
+        self, full: Store, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(sys, "argv", ["rename_logins.py", "--apply"])
+        main()
+        assert set(full.deleted) == {f"{PREFIX}{old}" for old in RENAMES}
+        assert all(f"{PREFIX}{new}" in full.values for new in RENAMES.values())
