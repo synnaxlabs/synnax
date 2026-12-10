@@ -12,8 +12,10 @@ import { describe, expect, it } from "vitest";
 
 import type { calculation } from "@/calculation";
 import { channel } from "@/channel";
+import { framer } from "@/framer";
 import { AccessDeniedError, type Synnax, ValidationError } from "@/index";
 import { query } from "@/query";
+import type { resource } from "@/resource";
 import {
   createTestClient,
   createTestClientWithPolicy,
@@ -32,12 +34,9 @@ const createCalculation = async (
   await root.calculations.create({ name: id.create(), expression });
 
 // Retrieve on the framer type lets the reader stream, so its cache follows the Core.
-const FRAMER = { type: "framer", key: "" };
+const FRAMER = framer.TYPE_RESOURCE_ID;
 
-const createReader = async (
-  objects: { type: string; key: string }[],
-  live = true,
-): Promise<Synnax> => {
+const createReader = async (objects: resource.ID[], live = true): Promise<Synnax> => {
   const reader = await createTestClientWithPolicy(root, {
     name: "check",
     objects: live ? [...objects, FRAMER] : objects,
