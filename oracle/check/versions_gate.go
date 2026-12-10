@@ -722,7 +722,8 @@ func omittedOnlyMembers(members *versions.File, ns string) []string {
 }
 
 // persistedRefs returns the type references through which t's stored bytes reach
-// other types.
+// other types. It follows the same forms as depWalker.decl, so the pin walk and the
+// stored namespaces agree.
 func persistedRefs(t resolution.Type) []resolution.TypeRef {
 	var refs []resolution.TypeRef
 	switch form := t.Form.(type) {
@@ -734,10 +735,25 @@ func persistedRefs(t resolution.Type) []resolution.TypeRef {
 			refs = append(refs, fd.Type)
 		}
 		refs = append(refs, form.Extends...)
+		for _, p := range form.TypeParams {
+			if p.Constraint != nil {
+				refs = append(refs, *p.Constraint)
+			}
+			if p.Default != nil {
+				refs = append(refs, *p.Default)
+			}
+		}
+	case resolution.EnumForm:
+		refs = append(refs, form.Extends...)
+		if form.Narrows() {
+			refs = append(refs, form.Superset)
+		}
 	case resolution.UnionForm:
 		for _, v := range form.Variants {
 			refs = append(refs, v.Type)
 		}
+		refs = append(refs, form.Extends...)
+		refs = append(refs, form.Included...)
 		if form.BorrowsEnum() {
 			refs = append(refs, form.Enum)
 		}
