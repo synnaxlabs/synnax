@@ -5236,9 +5236,14 @@ protected:
         );
     }
 
-    /// @brief sends body to the Core's HTTP API at path, as the test user. The C++
-    /// client cannot edit or delete a channel.
-    static void post(const std::string &path, const nlohmann::json &body) {
+    /// @brief sends body to the Core's HTTP API at path, as the test user, and stores
+    /// the response body in out when out is set. The C++ client cannot edit or delete a
+    /// channel or a calculation.
+    static void post(
+        const std::string &path,
+        const nlohmann::json &body,
+        nlohmann::json *out = nullptr
+    ) {
         const auto cfg = test_client_config();
         httplib::Client http(cfg.host, cfg.port);
         const httplib::Headers accept{{"Accept", "application/json"}};
@@ -5265,6 +5270,7 @@ protected:
             res = http.Post("/api/v1" + path, headers, body.dump(), "application/json");
         ASSERT_TRUE(res);
         ASSERT_EQ(res->status, 200) << res->body;
+        if (out != nullptr) *out = nlohmann::json::parse(res->body);
     }
 
     /// @brief applies action to the channel ch.
@@ -5275,14 +5281,27 @@ protected:
         );
     }
 
-    /// @brief sets the expression of the calculated channel ch.
+    /// @brief sets the expression of the calculation whose output is the calculated
+    /// channel ch.
     static void
     set_expression(const synnax::channel::Channel &ch, const std::string &expression) {
-        nlohmann::json set = {
-            {"path", nlohmann::json::array({"expression"})},
-            {"value", "return " + expression},
+        nlohmann::json found;
+        ASSERT_NO_FATAL_FAILURE(post(
+            "/calculation/retrieve",
+            {{"where", {{"output", {{"eq", ch.key}}}}}},
+            &found
+        ));
+        const auto &calculations = found.at("calculations");
+        ASSERT_EQ(calculations.size(), 1) << found;
+        nlohmann::json action = {
+            {"type", "set_expression"},
+            {"set_expression", {{"expression", "return " + expression}}},
         };
-        dispatch(ch, {{"type", "set"}, {"set", std::move(set)}});
+        post(
+            "/calculation/dispatch",
+            {{"key", calculations.at(0).at("key")},
+             {"actions", nlohmann::json::array({std::move(action)})}}
+        );
     }
 
     /// @brief waits out the reload that the watch of a task asks for when it opens, so
