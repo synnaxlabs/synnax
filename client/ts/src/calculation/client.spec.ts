@@ -20,6 +20,8 @@ import {
   expectLive,
   holdResponses,
   newVirtualChannel,
+  requestsTo,
+  spyOnSend,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -282,6 +284,27 @@ describe("calculation", () => {
       const stored = await storedOf(calc);
       expect(stored.reads).toEqual([next.key]);
       await expect.poll(() => live.getCached()).toEqual(stored);
+    });
+
+    it("should apply the reads that the Core sets on the stream after an expression edit", async () => {
+      const { calc, source } = await createReading();
+      const next = await newVirtualChannel(client);
+      const watcher = createTestClient();
+      await watcher.connect();
+      await waitForStreamLive(watcher.connection);
+      await watcher.calculations.retrieve({ key: calc.key });
+      const live = watcher.calculations.watch({ key: calc.key });
+      expect(live.getCached()?.reads).toEqual([source.key]);
+      const send = spyOnSend(watcher);
+      const expression = `return ${next.name}`;
+      await client.calculations.dispatch(
+        calc.key,
+        calculation.setExpression({ expression }),
+      );
+      await expect
+        .poll(() => live.getCached())
+        .toMatchObject({ expression, reads: [next.key] });
+      expect(requestsTo(send, "/calculation/retrieve")).toEqual([]);
     });
   });
 
