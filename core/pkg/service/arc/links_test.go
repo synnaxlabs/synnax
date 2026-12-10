@@ -155,31 +155,40 @@ var _ = Describe("Channel links", func() {
 		Expect(inputs["source"]).To(HaveKeyWithValue("channel", BeNumerically("==", 0)))
 	})
 
-	It("Should fail the export of a channel input that holds text", func(
-		ctx SpecContext,
-	) {
-		a := createGraphArcWith(ctx, "pump.speed")
-		Expect(svc.Export(ctx, db, arc.ResourceID(a.Base().Key))).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(
-				"Arc %s: input channel of node source: holds text, not a channel key",
-				a.Base().Name,
-			)),
-		))
-	})
+	DescribeTable(
+		"Should export a channel input that holds no channel key as the Arc stores it",
+		func(ctx SpecContext, v any) {
+			inputs := inputsOf(exportFile(ctx, createGraphArcWith(ctx, v)))
+			Expect(inputs["source"]).To(HaveKeyWithValue("channel", BeEquivalentTo(v)))
+		},
+		Entry("text", "pump.speed"),
+		Entry("a negative number", -1),
+		Entry("a fraction", 1.5),
+	)
 
-	It("Should fail the export of a channel input that holds no channel key", func(
-		ctx SpecContext,
-	) {
-		a := createGraphArcWith(ctx, -1)
-		Expect(svc.Export(ctx, db, arc.ResourceID(a.Base().Key))).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(
-				"Arc %s: input channel of node source: holds -1, which is not a channel key",
-				a.Base().Name,
-			)),
-		))
-	})
+	DescribeTable(
+		"Should import a channel input that holds a number that is no channel key as "+
+			"the file holds it",
+		func(ctx SpecContext, value string, expected any) {
+			file := fmt.Sprintf(`{
+				"key": %q,
+				"type": "arc",
+				"version": "0.0.0",
+				"mode": "graph",
+				"text": {"raw": ""},
+				"graph": {
+					"nodes": [{"key": "odd", "position": {"x": 0, "y": 0}}],
+					"edges": [],
+					"props": {"odd": {"key": "on", "channel": %s}}
+				}
+			}`, uuid.New(), value)
+			g := graphOf(MustSucceed(importFile(ctx, []byte(file))).Base())
+			Expect(g.Inputs["odd"]["channel"]).To(BeEquivalentTo(expected))
+		},
+		Entry("a negative number", "-1", -1),
+		Entry("a fraction", "1.5", 1.5),
+		Entry("a number past the range of a channel key", "4294967296", 4294967296),
+	)
 
 	It("Should bind a channel input named by path on import", func(ctx SpecContext) {
 		res := MustSucceed(importFile(ctx, exportFile(ctx, createGraphArc(ctx))))
