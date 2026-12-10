@@ -342,7 +342,7 @@ var _ = Describe("Path rename", func() {
 				"of the expression of a calculation",
 				calculation("return pt * top"),
 				[]v1.Key{1, 3},
-				nil,
+				[]v1.Key{},
 			),
 		)
 
