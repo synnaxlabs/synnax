@@ -404,5 +404,106 @@ var _ = Describe(
 				[]int64{105},
 			),
 		)
+
+		DescribeTable(
+			"Should judge a later write of a writer of the data channel alone, in a "+
+				"session that another writer starts, from the stamp after its last "+
+				"sample",
+			func(ctx SpecContext, later []int, stampFirst, stores bool) {
+				create(ctx)
+				c := open(ctx, 11*telem.SecondTS, idx)
+				write(
+					ctx,
+					c,
+					[]cesium.ChannelKey{idx},
+					telem.NewSeriesSecondsTSV(11, 12),
+				)
+				MustSucceed2(c.Commit(ctx, nil))
+				keys := []cesium.ChannelKey{data}
+				a := open(ctx, 11*telem.SecondTS, data)
+				write(ctx, a, keys, telem.NewSeriesV[int64](110, 120))
+				MustSucceed2(a.Commit(ctx, nil))
+				// b starts a session at 15 s, past the next position of the domain.
+				b := open(ctx, 15*telem.SecondTS, data)
+				write(ctx, b, keys, telem.NewSeriesV[int64](150))
+				stampLater := func() {
+					GinkgoHelper()
+					ts := make([]telem.TimeStamp, len(later))
+					for i, s := range later {
+						ts[i] = telem.TimeStamp(s) * telem.SecondTS
+					}
+					write(ctx, c, []cesium.ChannelKey{idx}, telem.NewSeries(ts))
+					MustSucceed2(c.Commit(ctx, nil))
+				}
+				if stampFirst {
+					stampLater()
+				}
+				next := telem.UnaryFrame(data, telem.NewSeriesV[int64](151))
+				if stampFirst && !stores {
+					Expect(a.Write(ctx, next, nil)).
+						Error().
+						To(MatchError(index.ErrDiscontinuous))
+				} else {
+					MustSucceed2(a.Write(ctx, next, nil))
+				}
+				if !stampFirst {
+					stampLater()
+				}
+				if stores {
+					MustSucceed2(a.Commit(ctx, nil))
+				} else if !stampFirst {
+					Expect(a.Commit(ctx, nil)).
+						Error().
+						To(MatchError(index.ErrDiscontinuous))
+				}
+				MustSucceed2(b.Commit(ctx, nil))
+				expect := func() {
+					GinkgoHelper()
+					samples := []int64{110, 120, 150}
+					seconds := map[int]int64{11: 110, 12: 120, 15: 150}
+					if stores {
+						samples = append(samples, 151)
+						seconds[16] = 151
+					} else {
+						Expect(at(ctx, 16)).To(BeEmpty())
+					}
+					Expect(at(ctx, 13)).To(BeEmpty())
+					Expect(at(ctx, 14)).To(BeEmpty())
+					expectData(ctx, samples, seconds)
+				}
+				expect()
+				if !stores {
+					closeRefused(a)
+				}
+				closeWriters()
+				expect()
+				reopen(ctx)
+				expect()
+			},
+			Entry(
+				"when the index stamps 15 s straight after 12 s after the write",
+				[]int{15, 16},
+				false,
+				true,
+			),
+			Entry(
+				"when the index stamps 13 s first after the write",
+				[]int{13, 14, 15, 16},
+				false,
+				false,
+			),
+			Entry(
+				"when the index stamps 13 s first before the write",
+				[]int{13, 14, 15, 16},
+				true,
+				false,
+			),
+			Entry(
+				"when the index stamps 15 s straight after 12 s before the write",
+				[]int{15, 16},
+				true,
+				true,
+			),
+		)
 	},
 )
