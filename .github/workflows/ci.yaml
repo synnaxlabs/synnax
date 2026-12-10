@@ -1003,7 +1003,11 @@ jobs:
           BASE: ${{ needs.changes.outputs.base }}
           # The check reads only Go code, so the base takes no LFS download.
           GIT_LFS_SKIP_SMUDGE: 1
-        run: git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
+        # A build runner keeps the repo between jobs but empties its temp folder, so a
+        # worktree of an earlier job stays registered at a missing path.
+        run: |
+          git worktree prune
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
 
       # The check compiles nothing, and the modules download faster than a cache
       # restores.
