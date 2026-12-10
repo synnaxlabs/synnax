@@ -419,9 +419,9 @@ Clients expose one namespace per resource: `client.ni.devices`, `client.ni.chass
 `client.mqtt.brokers`, `client.kafka.clusters`, `client.sift.environments`,
 `client.serial.ports`, `client.tcp.servers`, `client.udp.sockets`. Retrieve returns the
 typed struct, and `rename(key, name)` dispatches one `patch.Set` on `name`. The generic
-`client.devices`, Python `sy.Device`, and `synnax::device::Client` are deleted. The
-Python per-make classes keep their keyword constructors as thin wrappers over the
-generated types.
+`client.devices`, Python `sy.Device`, and `synnax::device::Client` are deleted, and so
+are the Python per-make `Device` classes that build legacy rows. The generated typed
+classes take keyword arguments, so no wrapper replaces them.
 
 The cache table is the TS client's, not Pluto's
 (`client/ts/src/device/client.ts:184-218`), and each resource client owns its own, as

@@ -156,19 +156,6 @@ class Task:
     def resource_id(self) -> ID:
         return resource_id(self.key)
 
-    def update_device_properties(
-        self, device_client: device_.Client
-    ) -> device_.Device | None:
-        """Update device properties before task configuration.
-
-        Default implementation for base Task class does nothing and returns None.
-        Tasks that need to update device properties (LabJack, Modbus)
-        should override this method in their respective classes.
-
-        :returns: None - base implementation performs no updates.
-        """
-        return None
-
     def write_bindings(self, client: UnaryClient) -> None:
         """Binds the channels of the task to the resources of its device before task
         configuration. The default binds nothing.
@@ -308,20 +295,6 @@ class Protocol(BaseProtocol):
     def to_payload(self) -> Payload: ...
 
     def set_internal(self, task: Task) -> None: ...
-
-    def update_device_properties(
-        self, device_client: device_.Client
-    ) -> device_.Device | None:
-        """Update device properties before task configuration.
-
-        This method can be overridden by tasks that need to synchronize
-        their configuration with device properties (e.g., Modbus, LabJack).
-        The default implementation does nothing.
-
-        :param device_client: Client for accessing device operations
-        :returns: The updated device, or None if no update was performed.
-        """
-        return None
 
     def write_bindings(self, client: UnaryClient) -> None:
         """Binds the channels of the task to the resources of its device before task
@@ -508,14 +481,12 @@ class Client:
 
         :param task: The task to save.
         :returns: The saved task with its key and rack populated.
-        :raises NotFoundError: If a task that updates device properties names a device
-            that does not exist, or if the task needs an embedded rack and none runs
-            its integration.
-        :raises ValidationError: If any other config names a device that does not
-            exist, if the devices are on different racks, or if the task exists and
-            the config has a field that its type does not declare.
+        :raises NotFoundError: If the task needs an embedded rack and none runs its
+            integration.
+        :raises ValidationError: If the config names a device that does not exist, if
+            the devices are on different racks, or if the task exists and the config has
+            a field that its type does not declare.
         """
-        task.update_device_properties(self._device_client)
         task.write_bindings(self._client)
         pld = task.to_payload()
         stored = self.retrieve(keys=[pld.key])

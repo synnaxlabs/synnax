@@ -8,9 +8,9 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Sequence
-from typing import Final, Literal, TypeAlias, get_args
+from typing import Final, Literal, TypeAlias
 
-from synnax import device, rack as rack_, task
+from synnax import task
 from synnax.labjack import device as labjack_device
 from synnax.labjack.types_gen import (
     ReadChannel,
@@ -125,42 +125,3 @@ class WriteTask(
             channels=list(channels) if channels is not None else [],
         )
         task.assign_keys(self.config.channels)
-
-
-class Device(device.Device):
-    """A LabJack device in the legacy device table. The Driver, ReadTask, and WriteTask
-    use only the LabJack device table, so retrieve a device that the Driver found with
-    ``client.labjack.devices`` instead.
-
-    :param model: LabJack model. Use the module constants T4, T7, or T8.
-    :param serial_number: The serial number of the device, which is also its key.
-    :param name: Human-readable name for the device.
-    :param location: Physical location or description.
-    :param rack: Rack key this device belongs to.
-    :param configured: Whether the device has been configured.
-    """
-
-    def __init__(
-        self,
-        *,
-        model: SUPPORTED_MODELS,
-        serial_number: int,
-        name: str = "",
-        location: str = "",
-        rack: rack_.Key = 0,
-        configured: bool = False,
-    ):
-        valid_models = get_args(SUPPORTED_MODELS)
-        if model not in valid_models:
-            raise ValueError(
-                f"Invalid model '{model}'. Must be one of: {list(valid_models)}"
-            )
-        super().__init__(
-            key=str(serial_number),
-            location=location,
-            rack=rack,
-            name=name,
-            make=MAKE,
-            model=model,
-            configured=configured,
-        )
