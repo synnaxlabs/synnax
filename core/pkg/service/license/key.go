@@ -25,8 +25,8 @@ import (
 // header's key identifier.
 type Anchors = map[string]*mldsa.PublicKey
 
-// anchors holds the production keys. Key 2 is the portal's ML-DSA-44 signing key; its
-// private half lives only in KMS.
+// anchors holds the production keys. Key 2 is the portal's ML-DSA-44 signing key and
+// key 3 its ML-DSA-87 signing key. Their private halves live only in KMS.
 var anchors = Anchors{"2": mustPublicKey(
 	mldsa.MLDSA44(),
 	"FAWBSKFJXIX79I7MUoSMyD+FbKhEuDFhX0cem9a4agSss+xl0DabFEkuKi7HiEzyYM/GxaG+"+
@@ -54,6 +54,56 @@ var anchors = Anchors{"2": mustPublicKey(
 		"AY18QIRrIC1uBqMWSf6+vdDMXbZR0pAmYqfU1zDWxFY45QBOCKyikIchd/KJn4r48qln/twt"+
 		"8BL4pYMYyFbJw5pFLChRYa/g7t+eWokk+jq6OGNTOoZJhOqywaV4DNX0qP3LNamAAFBRHqh2"+
 		"yfCDm9zfYWvq1c+YdJYLYQ==",
+), "3": mustPublicKey(
+	mldsa.MLDSA87(),
+	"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",
 )}
 
 func mustPublicKey(params mldsa.Parameters, encoded string) *mldsa.PublicKey {
