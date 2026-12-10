@@ -91,20 +91,23 @@ jobs:
             echo "not a pull request number: $NUMBER" >&2
             exit 1
           fi
-          .github/scripts/gh_api.sh "repos/${GITHUB_REPOSITORY}/pulls/${NUMBER}" \
-            --jq '"number=\(.number)", "sha=\(.head.sha)"' \
-            >> "$GITHUB_OUTPUT"
+          echo "number=$NUMBER" >> "$GITHUB_OUTPUT"
 
       - name: Report the review gate status
         if: steps.pull.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ steps.pull.outputs.number }}
-          SHA: ${{ steps.pull.outputs.sha }}
+        # The status goes on the head that the script judged, so a push during the run
+        # cannot get the verdict of another commit.
         run: |
-          IFS=$'\t' read -r state description \
+          IFS=$'\t' read -r state description SHA \
             < <(.github/scripts/check_review.sh "$PR")
-          echo "$state: $description"
+          if [ -z "$SHA" ]; then
+            echo "could not judge pull request $PR" >&2
+            exit 1
+          fi
+          echo "$state: $description ($SHA)"
           # GitHub keeps 1000 statuses per commit and context, and the sweep repeats.
           current=$(.github/scripts/gh_api.sh \
             "repos/${GITHUB_REPOSITORY}/commits/${SHA}/status?per_page=100" \

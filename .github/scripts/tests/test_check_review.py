@@ -57,13 +57,16 @@ class Harness:
         self.commits(commit())
         self.reviews("head", review())
 
-    def pull(self, author: str, *labels: str, fork: bool = False) -> None:
-        """Sets the account that opened the pull request, its labels, and whether its
-        head is in a fork."""
+    def pull(
+        self, author: str, *labels: str, fork: bool = False, head: str = "head"
+    ) -> None:
+        """Sets the account that opened the pull request, its labels, whether its
+        head is in a fork, and its head commit."""
         repo = "synnaxlabs/synnax"
+        self.head = head
         payload = {
             "head": {
-                "sha": "head",
+                "sha": head,
                 "repo": {"full_name": f"{author}/synnax" if fork else repo},
             },
             "base": {"ref": "main", "repo": {"full_name": repo}},
@@ -81,12 +84,14 @@ class Harness:
         self.gh.serve(f"api */commits/{sha}/check-runs*", {"check_runs": list(runs)})
 
     def run(self) -> tuple[str, str]:
-        """Runs the script and returns the (state, description) it reports."""
+        """Runs the script and returns the (state, description) it reports, after
+        checking that it names the head it read as the commit of the verdict."""
         result = subprocess.run(
             [str(SCRIPT), "42"], env=self.env, capture_output=True, text=True
         )
         assert result.returncode == 0, result.stderr
-        state, description = result.stdout.rstrip("\n").split("\t")
+        state, description, head = result.stdout.rstrip("\n").split("\t")
+        assert head == self.head
         return state, description
 
 
@@ -158,6 +163,29 @@ class TestReview:
         assert harness.run() == (
             "failure",
             "the Sedosaur review of the head ended cancelled",
+        )
+
+    def test_judges_the_head_it_read(self, harness: Harness) -> None:
+        """Should report the verdict for the head of its one read of the pull request,
+        so a push after an earlier read cannot get another commit's verdict."""
+        harness.pull("someone", head="new")
+        harness.reviews("new")
+        assert harness.run() == (
+            "pending",
+            "waiting for the Sedosaur review of the head",
+        )
+        reads = [c for c in harness.gh.calls() if c[1].endswith("/pulls/42")]
+        assert len(reads) == 1
+
+    @pytest.mark.parametrize("conclusion", ["failure", "cancelled", "neutral"])
+    def test_fails_a_review_that_did_not_succeed(
+        self, harness: Harness, conclusion: str
+    ) -> None:
+        """Should fail a review that failed, was cancelled, or was dismissed."""
+        harness.reviews("head", review(None, conclusion))
+        assert harness.run() == (
+            "failure",
+            f"the Sedosaur review of the head ended {conclusion}",
         )
 
     def test_asks_only_for_the_sedosaur_check_runs(self, harness: Harness) -> None:
