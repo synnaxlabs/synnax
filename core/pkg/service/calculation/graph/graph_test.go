@@ -118,18 +118,40 @@ func expectStatus(ctx context.Context, key channel.Key) calculation.Status {
 	return result
 }
 
+// expectInfo returns the status of the calculation that writes the channel with key
+// once the Graph gives it a status of variant info.
+func expectInfo(ctx context.Context, key channel.Key) calculation.Status {
+	GinkgoHelper()
+	var s calculation.Status
+	Eventually(func(g Gomega) {
+		var ok bool
+		s, ok = fetchStatus(ctx, key)
+		g.Expect(ok).To(BeTrue())
+		g.Expect(s.Variant).To(Equal(status.VariantInfo))
+	}).WithTimeout(2 * time.Second).Should(Succeed())
+	return s
+}
+
+// settle returns once the Graph has reconciled each change committed before it: the
+// Graph reconciles changes in commit order, so the error status of a calculation broken
+// after them comes last.
+func settle(ctx context.Context, name string) {
+	GinkgoHelper()
+	expectStatus(ctx, createBrokenCalc(ctx, name, name+"_dep").Key())
+}
+
 // eventuallyExpectNoStatus asserts that the calculated channel identified by key
 // settles with no error status. The graph observes channel changes through an
 // asynchronous, buffered observable, so it may transiently publish a status for an
 // intermediate state — for example, an update event whose expression still references a
 // dependency that a later, not-yet-processed event removes — before it catches up and
-// clears it. The assertion therefore polls until no error status remains rather than
-// reading it once; an error status that never clears still fails the spec.
+// clears it. The assertion therefore polls until the status has settled to absent
+// rather than reading it once; a status that never clears still fails the spec.
 func eventuallyExpectNoStatus(ctx context.Context, key channel.Key) {
 	GinkgoHelper()
 	Eventually(func() bool {
-		s, ok := fetchStatus(ctx, key)
-		return ok && s.Variant == status.VariantError
+		_, ok := fetchStatus(ctx, key)
+		return ok
 	}, 2*time.Second, 10*time.Millisecond).Should(BeFalse(),
 		"expected status to be cleared for channel %d", key)
 }
@@ -916,13 +938,17 @@ var _ = Describe("Graph", func() {
 
 					By("Updating expression to use a different base")
 					setExpression(ctx, calc.Key(), "return rc_upd_b2 * 2")
-					eventuallyExpectNoStatus(ctx, calc.Key())
+					picked := expectInfo(ctx, calc.Key())
+					Expect(picked.Message).To(Equal("Primary input changed"))
+					Expect(picked.Description).To(Equal("The expression no longer " +
+						"reads rc_upd_b1, so rc_upd_b2 is the primary input now."))
 
 					By("Verifying old base deletion does not affect calc")
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return channelSvc.NewWriter(tx).Delete(ctx, base1.Key(), false)
 					})).To(Succeed())
-					eventuallyExpectNoStatus(ctx, calc.Key())
+					settle(ctx, "rc_upd_settle")
+					Expect(expectInfo(ctx, calc.Key())).To(Equal(picked))
 
 					By("Verifying new base deletion does affect calc")
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1519,26 +1545,6 @@ var _ = Describe("Graph", func() {
 				return w.Create(ctx, &ch)
 			})).To(Succeed())
 			return ch
-		}
-		// expectInfo returns the status of the calculation that writes the channel with
-		// key once the Graph gives it a status of variant info.
-		expectInfo := func(ctx context.Context, key channel.Key) calculation.Status {
-			GinkgoHelper()
-			var s calculation.Status
-			Eventually(func(g Gomega) {
-				var ok bool
-				s, ok = fetchStatus(ctx, key)
-				g.Expect(ok).To(BeTrue())
-				g.Expect(s.Variant).To(Equal(status.VariantInfo))
-			}).WithTimeout(2 * time.Second).Should(Succeed())
-			return s
-		}
-		// settle returns once the Graph has reconciled each change committed before it:
-		// the Graph reconciles changes in commit order, so the error status of a
-		// calculation broken after them comes last.
-		settle := func(ctx context.Context, name string) {
-			GinkgoHelper()
-			expectStatus(ctx, createBrokenCalc(ctx, name, name+"_dep").Key())
 		}
 
 		DescribeTable(
@@ -2602,6 +2608,12 @@ var _ = Describe("Graph", func() {
 				setExpression(ctx, calc.Key(), expr)
 			}
 			setExpression(ctx, calc.Key(), "return cc_rapid_base + 1")
+			// The Graph may take the updates in one batch, in which the primary input
+			// ends where it started, or in several, in which it says that the primary
+			// input changed. An expression change that keeps the primary input clears
+			// either status.
+			settle(ctx, "cc_rapid_settle")
+			setExpression(ctx, calc.Key(), "return cc_rapid_base + 2")
 			eventuallyExpectNoStatus(ctx, calc.Key())
 		})
 	})
