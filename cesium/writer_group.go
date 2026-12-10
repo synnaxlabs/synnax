@@ -395,17 +395,25 @@ func (w *idxWriter) commitData(
 }
 
 // endDomain commits the group with skip, then ends the domains of its data channels and
-// of its index. It ends nothing when the commit skips a channel, and stops at a channel
-// that skip holds. It returns true when the index keeps its domain for skip.
+// of its index. A held channel commits through the stamp of its own last sample. It
+// ends
+// nothing when a commit skips a channel, and stops at a channel that skip holds. It
+// returns true when the index keeps its domain for skip.
 func (w *idxWriter) endDomain(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (bool, error) {
 	// Ending a domain commits at once after a write that skipped a channel.
 	w.writeSkipped = false
-	clear(w.held)
+	held := w.held.Copy()
 	if _, skipped, err := w.Commit(ctx, skip); err != nil || skipped {
 		return skipped, err
+	}
+	for key := range held {
+		_, skipped, err := w.internal[key].CommitHeldUnless(ctx, 0, nil, skip)
+		if err != nil || skipped {
+			return skipped, err
+		}
 	}
 	// A data domain that outlives its index domain cannot resolve its samples, so the
 	// index ends last, and only if every data domain ended.
