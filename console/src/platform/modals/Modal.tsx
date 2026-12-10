@@ -11,7 +11,8 @@ import { context } from "@synnaxlabs/lyra/context";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Modal as Base } from "@synnaxlabs/lyra/modal";
 import { Errors as PErrors } from "@synnaxlabs/pluto";
-import { type ReactElement, useLayoutEffect } from "react";
+import { TimeSpan } from "@synnaxlabs/x";
+import { type ReactElement, useEffect, useLayoutEffect, useState } from "react";
 
 import { Errors } from "@/platform/errors";
 import { useConfirm } from "@/platform/modals/useConfirm";
@@ -35,6 +36,37 @@ export const useBusy = (busy: boolean): void => {
     setBusy(true);
     return () => setBusy(false);
   }, [busy, setBusy]);
+};
+
+/** The longest a modal stays pending. An open modal blocks the page. */
+const PENDING_LIMIT = TimeSpan.milliseconds(300);
+
+interface PendingContextValue {
+  setPending: (pending: boolean) => void;
+  drawn: boolean;
+}
+
+const [PendingContext, usePendingContext] = context.create<PendingContextValue>({
+  displayName: "Modals.PendingContext",
+  defaultValue: { setPending: () => {}, drawn: true },
+});
+
+/**
+ * Keeps the modal unseen while pending is true, for content that waits for its first
+ * data: the modal holds the page and Escape, but it draws nothing and assistive
+ * technology skips it. A click anywhere closes it, as Escape does. It draws once
+ * pending turns false, or 300 ms after it opens. Does nothing outside a modal.
+ * @returns whether the modal draws, so the content can take the focus once it does.
+ */
+export const usePending = (pending: boolean): boolean => {
+  const { setPending, drawn } = usePendingContext();
+  // A layout effect hides the modal before the browser draws it.
+  useLayoutEffect(() => {
+    if (!pending) return;
+    setPending(true);
+    return () => setPending(false);
+  }, [pending, setPending]);
+  return drawn;
 };
 
 const [UnsavedContext, useSetUnsaved] = context.create<
@@ -94,22 +126,32 @@ export const Modal = ({
       unsaved == null ? undefined : async () => !unsaved() || (await confirmDiscard()),
     );
   const handleDismiss = () => dismiss();
+  const [pending, setPending] = useState(false);
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setExpired(true), PENDING_LIMIT.milliseconds);
+    return () => clearTimeout(timer);
+  }, []);
+  const hidden = pending && !expired;
   return (
     <Dialog.Frame
       variant="modal"
       visible
+      pending={hidden}
       onVisibleChange={handleDismiss}
       background={0}
     >
-      <BusyContext value={setBusy}>
-        <UnsavedContext value={setUnsaved}>
-          <DismissContext value={handleDismiss}>
-            <PErrors.SuspenseBoundary FallbackComponent={Fallback}>
-              {render()}
-            </PErrors.SuspenseBoundary>
-          </DismissContext>
-        </UnsavedContext>
-      </BusyContext>
+      <PendingContext value={{ setPending, drawn: !hidden }}>
+        <BusyContext value={setBusy}>
+          <UnsavedContext value={setUnsaved}>
+            <DismissContext value={handleDismiss}>
+              <PErrors.SuspenseBoundary FallbackComponent={Fallback}>
+                {render()}
+              </PErrors.SuspenseBoundary>
+            </DismissContext>
+          </UnsavedContext>
+        </BusyContext>
+      </PendingContext>
     </Dialog.Frame>
   );
 };

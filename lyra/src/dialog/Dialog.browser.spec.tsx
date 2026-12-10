@@ -1006,6 +1006,64 @@ describe("Dialog", () => {
       });
     });
 
+    describe("pending", () => {
+      /** Opens a pending modal, and returns a function that ends its pending state. */
+      const openPending = async (onVisibleChange = vi.fn()) => {
+        let settle = (): void => {};
+        const Pending = (): ReactElement => {
+          const [pending, setPending] = useState(true);
+          settle = () => setPending(false);
+          return (
+            <Dialog.Frame
+              variant="modal"
+              visible
+              pending={pending}
+              onVisibleChange={onVisibleChange}
+            >
+              <Dialog.Dialog aria-label="Pending">
+                <p>Content</p>
+              </Dialog.Dialog>
+            </Dialog.Frame>
+          );
+        };
+        await renderThemed(
+          <Shortcut.Provider>
+            <Pending />
+          </Shortcut.Provider>,
+        );
+        const dialog = document.querySelector("dialog");
+        assert(dialog instanceof HTMLDialogElement);
+        return { dialog, settle: () => act(settle), onVisibleChange };
+      };
+
+      it("should hold the page but draw nothing that the eye or a screen reader finds", async () => {
+        const { dialog } = await openPending();
+        expect(dialog.matches(":modal")).toBe(true);
+        expect(getComputedStyle(dialog).visibility).toBe("hidden");
+        expect(page.getByRole("dialog").query()).toBeNull();
+        expect(page.getByText("Content").query()).not.toBeNull();
+      });
+
+      it("should draw and take the focus once pending ends", async () => {
+        const { dialog, settle } = await openPending();
+        settle();
+        await expect.element(page.getByRole("dialog")).toBeVisible();
+        expect(document.activeElement).toBe(dialog);
+      });
+
+      it("should close on Escape while pending", async () => {
+        const { onVisibleChange } = await openPending();
+        await userEvent.keyboard("{Escape}");
+        expect(onVisibleChange).toHaveBeenCalledWith(false);
+      });
+
+      it("should close on a click on the page while pending", async () => {
+        const { onVisibleChange } = await openPending();
+        await userEvent.click(document.body, { force: true });
+        expect(onVisibleChange).toHaveBeenCalledWith(false);
+      });
+    });
+
     describe("native dialog", () => {
       it("should open as a modal dialog in the top layer", async () => {
         const { dialog } = await openModal(FIELDS);

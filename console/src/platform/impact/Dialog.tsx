@@ -11,7 +11,6 @@ import "@/platform/impact/Dialog.css";
 
 import {
   AccessDeniedError,
-  type channel,
   impact,
   isConnectionError,
   PlanChangedError,
@@ -52,9 +51,9 @@ import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
 
-/** The inputs of the dialog: the channels to delete, and their names. */
+/** The inputs of the dialog: the change to plan, and the names of what it names. */
 export interface DialogParams {
-  channels: channel.Key[];
+  change: impact.Change;
   names: string[];
 }
 
@@ -67,29 +66,182 @@ const SPINNER_DELAY = TimeSpan.milliseconds(150);
 /** A spinner that shows stays at least this long, so it never flashes. */
 const SPINNER_MIN = TimeSpan.milliseconds(300);
 
-/** The effects that the dialog groups its entries by. */
-type GroupEffect = "restrict" | "cascade" | "detach" | "delete";
-
 interface GroupSpec {
-  effect: GroupEffect;
+  effect: impact.Effect;
   title: string;
   /** note says what the group's effect means, under its records. */
   note?: string;
 }
 
-const groupsOf = (plural: boolean): GroupSpec[] => [
-  { effect: "restrict", title: "Blocks the delete" },
-  { effect: "cascade", title: plural ? "Deleted with them" : "Deleted with it" },
-  { effect: "detach", title: plural ? "Loses a channel" : "Loses the channel" },
-  {
-    effect: "delete",
-    title: plural ? "Older deleted channels" : "Older deleted channel",
-    note: plural
-      ? "A new channel with one of their names will not reconnect the records that " +
-        "show them."
-      : "A new channel with its name will not reconnect the records that show it.",
+const PERMANENT = "This action cannot be undone.";
+
+/** NO_RECONNECT says what a list of deleted channels loses. */
+const NO_RECONNECT =
+  "A new channel with one of their names will not reconnect the records that show " +
+  "them.";
+
+/** NO_RECONNECT_ONE says what one deleted channel loses. */
+const NO_RECONNECT_ONE =
+  "A new channel with its name will not reconnect the records that show it.";
+
+/** The text and rules of the dialog that depend on the type of the change. */
+interface ChangeSpec {
+  icon: Icon.ReactElement;
+  breadcrumb: string;
+  /** noun names the change in a sentence: "this delete touches". */
+  noun: string;
+  /** verb is the label of the button that applies the change. */
+  verb: string;
+  /** destructive is true when the apply button warns. */
+  destructive: boolean;
+  message: (names: string[]) => string;
+  /** description says what the change does. empty is true for a plan with no entry. */
+  description: (names: string[], empty: boolean) => string;
+  failure: (names: string[]) => string;
+  denied: (names: string[]) => string;
+  /**
+   * groups lists the groups in order. plural is true for a change of more than one
+   * record, and countOf counts the entries of an effect.
+   */
+  groups: (plural: boolean, countOf: (effect: impact.Effect) => number) => GroupSpec[];
+  /** kept says that count more records keep a link and show a deleted channel. */
+  kept: (count: number, plural: boolean) => string;
+  /** applyEmpty is true when a first plan with no entry applies with no dialog. */
+  applyEmpty: boolean;
+}
+
+/** Returns the line for count records that keep a display link to the channel. */
+const keptOf = (count: number, plural: boolean): string => {
+  const channel = plural ? "a channel" : "the channel";
+  return count === 1
+    ? `1 more record keeps a link and shows ${channel} as deleted.`
+    : `${count} more records keep a link and show ${channel} as deleted.`;
+};
+
+/** Returns `${one} ${name}` for one name, or `${verb} ${count} ${plural}` for more. */
+const nameOrCount = (names: string[], one: string, verb: string, plural: string) =>
+  names.length === 1 ? `${one} ${names[0]}` : `${verb} ${names.length} ${plural}`;
+
+const GROUP_ICON = <Icon.Group />;
+
+const CHANGE_SPECS: Partial<Record<impact.ChangeType, ChangeSpec>> = {
+  delete: {
+    icon: <Icon.Channel />,
+    breadcrumb: "Channel.Delete",
+    noun: "delete",
+    verb: "Delete",
+    destructive: true,
+    message: (names) => nameOrCount(names, "Delete channel", "Delete", "channels"),
+    description: (names, empty) => {
+      const one = names.length === 1;
+      const text = one
+        ? "Deletes the channel and its data."
+        : "Deletes the channels and their data.";
+      if (!empty) return `${text} ${PERMANENT}`;
+      return `${text} Nothing else uses ${one ? "it" : "them"}. ${PERMANENT}`;
+    },
+    failure: (names) =>
+      names.length === 1 ? "Failed to delete channel" : "Failed to delete channels",
+    denied: (names) =>
+      nameOrCount(names, "Cannot delete channel", "Cannot delete", "channels"),
+    groups: (plural) => [
+      { effect: "restrict", title: "Blocks the delete" },
+      { effect: "cascade", title: plural ? "Deleted with them" : "Deleted with it" },
+      { effect: "detach", title: plural ? "Loses a channel" : "Loses the channel" },
+      {
+        effect: "delete",
+        title: plural ? "Older deleted channels" : "Older deleted channel",
+        note: plural ? NO_RECONNECT : NO_RECONNECT_ONE,
+      },
+    ],
+    kept: keptOf,
+    applyEmpty: false,
   },
-];
+  delete_groups: {
+    icon: GROUP_ICON,
+    breadcrumb: "Group.Delete",
+    noun: "delete",
+    verb: "Delete",
+    destructive: true,
+    message: (names) => nameOrCount(names, "Delete group", "Delete", "groups"),
+    description: (names) =>
+      `${names.length === 1 ? "Deletes the group." : "Deletes the groups."} ${PERMANENT}`,
+    failure: (names) =>
+      names.length === 1 ? "Failed to delete group" : "Failed to delete groups",
+    denied: (names) =>
+      nameOrCount(names, "Cannot delete group", "Cannot delete", "groups"),
+    groups: (_, countOf) => {
+      const one = countOf("delete") === 1;
+      return [
+        {
+          effect: "delete",
+          title: one ? "Older deleted channel" : "Older deleted channels",
+          note: one ? NO_RECONNECT_ONE : NO_RECONNECT,
+        },
+      ];
+    },
+    kept: (count) => keptOf(count, true),
+    applyEmpty: true,
+  },
+  ungroup_groups: {
+    icon: GROUP_ICON,
+    breadcrumb: "Group.Ungroup",
+    noun: "ungroup",
+    verb: "Ungroup",
+    destructive: false,
+    message: (names) => nameOrCount(names, "Ungroup", "Ungroup", "groups"),
+    description: (names) =>
+      names.length === 1
+        ? "Moves what the group holds to its parent, then deletes the group."
+        : "Moves what the groups hold to their parents, then deletes the groups.",
+    failure: (names) =>
+      names.length === 1 ? "Failed to ungroup group" : "Failed to ungroup groups",
+    denied: (names) => nameOrCount(names, "Cannot ungroup", "Cannot ungroup", "groups"),
+    groups: (_, countOf) => {
+      const oneDrop = countOf("drop") === 1;
+      const oneRetarget = countOf("retarget") === 1;
+      const oneHeal = countOf("delete") === 1;
+      return [
+        {
+          effect: "drop",
+          title: oneDrop
+            ? "Older deleted channel that cannot move"
+            : "Older deleted channels that cannot move",
+          note: oneDrop
+            ? `The parent already holds its name, so the ungroup deletes it. ${NO_RECONNECT_ONE}`
+            : `The parent already holds each name, so the ungroup deletes them. ${NO_RECONNECT}`,
+        },
+        {
+          effect: "retarget",
+          title: oneRetarget
+            ? "Reconnects to a moved channel"
+            : "Reconnect to moved channels",
+          note: oneRetarget
+            ? "It shows a deleted channel at the path that a moved channel takes, so it " +
+              "will show the moved channel."
+            : "Each one shows a deleted channel at a path that a moved channel takes, " +
+              "so it will show that moved channel.",
+        },
+        {
+          effect: "delete",
+          title: oneHeal
+            ? "Older deleted channel replaced by a moved channel"
+            : "Older deleted channels replaced by moved channels",
+        },
+      ];
+    },
+    kept: (count) => keptOf(count, true),
+    applyEmpty: true,
+  },
+};
+
+/** Returns the spec of change. The dialog plans only the types in CHANGE_SPECS. */
+const specOf = (change: impact.Change): ChangeSpec => {
+  const spec = CHANGE_SPECS[change.type];
+  if (spec == null)
+    throw new Error(`the impact dialog cannot plan a ${change.type} change`);
+  return spec;
+};
 
 /** Picks maps the text form of the record of each picked entry to its pick. */
 type Picks = Record<string, impact.Effect>;
@@ -116,37 +268,8 @@ const picksOf = (picks: Picks): impact.Pick[] =>
     effect,
   }));
 
-const messageOf = (names: string[]): string =>
-  names.length === 1 ? `Delete channel ${names[0]}` : `Delete ${names.length} channels`;
-
-const descriptionOf = (names: string[], empty: boolean): string => {
-  const one = names.length === 1;
-  const text = one
-    ? "Deletes the channel and its data."
-    : "Deletes the channels and their data.";
-  const permanence = "This action cannot be undone.";
-  if (!empty) return `${text} ${permanence}`;
-  return `${text} Nothing else uses ${one ? "it" : "them"}. ${permanence}`;
-};
-
-const failureOf = (names: string[]): string =>
-  names.length === 1 ? "Failed to delete channel" : "Failed to delete channels";
-
-const deniedOf = (names: string[]): string =>
-  names.length === 1
-    ? `Cannot delete channel ${names[0]}`
-    : `Cannot delete ${names.length} channels`;
-
-/** Returns the line for count records that keep a display link to the channel. */
-const keptOf = (count: number, plural: boolean): string => {
-  const channel = plural ? "a channel" : "the channel";
-  return count === 1
-    ? `1 more record keeps a link and shows ${channel} as deleted.`
-    : `${count} more records keep a link and show ${channel} as deleted.`;
-};
-
-const blockedOf = (count: number): string =>
-  count === 1 ? "1 record blocks the delete" : `${count} records block the delete`;
+const blockedOf = (count: number, { noun }: ChangeSpec): string =>
+  count === 1 ? `1 record blocks the ${noun}` : `${count} records block the ${noun}`;
 
 /**
  * Returns what to do about the blockers, counted by kind. The user removes the channel
@@ -174,26 +297,24 @@ const blockedNextOf = (
   return count === 1 ? `${pick}, or cancel.` : `${pick} on each one, or cancel.`;
 };
 
-/** What failed: listing the records, or the delete itself. */
+/** What failed: listing the records, or the change itself. */
 type Step = "plan" | "apply";
 
-const DENIED: Record<Step, string> = {
-  plan:
-    "Your role cannot see a record that this delete touches. Ask an admin for " +
-    "access, then try again.",
-  apply:
-    "Your role cannot see or change a record that this delete touches. Ask an admin " +
-    "for access or to delete it for you, or cancel.",
-};
+const deniedReasonOf = (step: Step, { noun }: ChangeSpec): string =>
+  step === "plan"
+    ? `Your role cannot see a record that this ${noun} touches. Ask an admin for ` +
+      "access, then try again."
+    : `Your role cannot see or change a record that this ${noun} touches. Ask an ` +
+      `admin for access or to ${noun} it for you, or cancel.`;
 
-const UNREACHABLE: Record<Step, string> = {
-  plan: "Check the connection to the Core, then try again.",
-  apply: "Check the connection to the Core, then press Delete again.",
-};
+const unreachableOf = (step: Step, { verb }: ChangeSpec): string =>
+  step === "plan"
+    ? "Check the connection to the Core, then try again."
+    : `Check the connection to the Core, then press ${verb} again.`;
 
-/** The next step when the Core may have the delete but no answer came back. */
-const UNANSWERED =
-  "The Core can still apply the delete. The Channels list shows the outcome.";
+/** The next step when the Core may have the change but no answer came back. */
+const unansweredOf = ({ noun }: ChangeSpec): string =>
+  `The Core can still apply the ${noun}. The Channels list shows the outcome.`;
 
 /** Reports whether err leaves the Core holding a request that it can still apply. */
 const unanswered = (err: unknown): boolean =>
@@ -204,12 +325,13 @@ const unanswered = (err: unknown): boolean =>
  * error's own text and cause chain, as Status.fromException gives them. A denial gives
  * our sentence alone, since its text names users and records by key.
  */
-const reasonOf = (err: unknown, step: Step): string => {
-  if (AccessDeniedError.matches(err)) return DENIED[step];
+const reasonOf = (err: unknown, step: Step, spec: ChangeSpec): string => {
+  if (AccessDeniedError.matches(err)) return deniedReasonOf(step, spec);
   const { description } = Status.fromException(err, "");
   if (!isConnectionError(err)) return description;
-  if (step === "apply" && unanswered(err)) return `${UNANSWERED} ${description}`;
-  return `${UNREACHABLE[step]} ${description}`;
+  if (step === "apply" && unanswered(err))
+    return `${unansweredOf(spec)} ${description}`;
+  return `${unreachableOf(step, spec)} ${description}`;
 };
 
 /** A plan with the records it names, as the dialog shows it. */
@@ -264,6 +386,15 @@ const TYPE_ICONS: Partial<Record<resource.Type, Icon.FC>> = {
 /** Returns the name of the record of r, or the path of the deleted channel. */
 const nameOf = (r: Pick<ResolvedEntry, "entry" | "resource">): string =>
   r.resource?.name ?? r.entry.path ?? r.entry.record.key;
+
+/**
+ * Splits path into its folders, with the last separator, and the name of the channel,
+ * so the folders can show dimmed. A path with no folder has no folders.
+ */
+const splitPath = (path: string): [string | null, string] => {
+  const end = path.lastIndexOf(".") + 1;
+  return end === 0 ? [null, path] : [path.slice(0, end), path.slice(end)];
+};
 
 /** Orders entries by name, then by record, so equal names keep one order. */
 const ENTRY_ORDER = compare.chain<ResolvedEntry>(
@@ -512,6 +643,23 @@ interface EntryProps {
   onPick: (keys: string[], effect: impact.Effect) => void;
 }
 
+/**
+ * Returns the path of a deleted channel as one span of text, with its folders dimmed. A
+ * text element lays out each child apart and centers a lone element with no children,
+ * as it does an icon.
+ */
+const pathText = (path: string): ReactElement => {
+  const [folders, name] = splitPath(path);
+  return (
+    <span>
+      {folders != null && (
+        <span className={CSS.BE("impact", "folders")}>{folders}</span>
+      )}
+      {name}
+    </span>
+  );
+};
+
 const Entry = ({
   resolved: { key, entry, resource: res, fresh },
   index,
@@ -578,7 +726,7 @@ const Entry = ({
     >
       <span className={CSS.BE("impact", "icon")}>{icon}</span>
       <Text.Text id={`${id}-name`} overflow="fade" grow>
-        {name}
+        {res == null && entry.path != null ? pathText(entry.path) : name}
       </Text.Text>
       {fresh && <Badge.Badge status="warning">New</Badge.Badge>}
       {control}
@@ -708,12 +856,15 @@ interface EntriesProps extends Pick<
   "picks" | "unpicked" | "onPick" | "onPickAll" | "disabled"
 > {
   view: View;
+  spec: ChangeSpec;
   plural: boolean;
 }
 
-const Entries = ({ view, plural, ...rest }: EntriesProps): ReactElement => {
+const Entries = ({ view, spec, plural, ...rest }: EntriesProps): ReactElement => {
   const many = view.plan.entries.length > MANY_ENTRIES;
-  const groups = groupsOf(plural);
+  const countOf = (effect: impact.Effect): number =>
+    view.plan.entries.filter((e) => e.effect === effect).length;
+  const groups = spec.groups(plural, countOf);
   const first = groups.find(({ effect }) =>
     view.plan.entries.some((e) => e.effect === effect),
   );
@@ -834,14 +985,18 @@ const updateSelection = (s: Selection, action: SelectionAction): Selection => {
   }
 };
 
+/** Reports whether plan touches nothing. */
+const touchesNothing = (plan: impact.Plan): boolean =>
+  plan.entries.length === 0 && plan.kept === 0;
+
 const Dialog = ({
-  channels,
+  change,
   names,
   close,
 }: Modals.ContentProps<DialogParams, void>): ReactElement => {
   const client = Synnax.use();
   const addStatus = Status.useAdder();
-  const [change] = useState(() => impact.deleteChannels(channels));
+  const spec = specOf(change);
   const [selection, dispatch] = useReducer(updateSelection, INITIAL_SELECTION);
   const { picks, request } = selection;
   // shownPlan is the plan that the user saw when the Core refused a stale token, which
@@ -869,13 +1024,26 @@ const Dialog = ({
     refocus.current?.focus();
     refocus.current = null;
   }, [applying]);
-  Modals.useBusy(applying);
+  // done is true once the apply succeeds. A dialog that showed for a slow unseen apply
+  // stays for its spinner's minimum before it closes, so it never flashes.
+  const [done, setDone] = useState(false);
+  const busy = applying || done;
+  Modals.useBusy(busy);
+  // unseen is true while a first plan that touches nothing applies with no dialog. The
+  // dialog shows only when that apply is slow or fails.
+  const [unseen, setUnseen] = useState(false);
+  const firstPlan = useRef(true);
+  const unseenSlow = useSpinner(unseen && !done);
+  useEffect(() => {
+    if (done && !unseenSlow) close();
+  }, [done, unseenSlow, close]);
   const listing = useSpinner(view == null && planError == null);
-  // The dialog stays unseen until its first plan arrives or the spinner shows, so a
-  // plan inside the spinner delay opens the dialog at its final size. Lyra places a
-  // modal by its size, so it shows two frames later, once that place settles. Once
-  // shown, it stays shown, also while a retry plans again.
-  const ready = view != null || planError != null || listing;
+  // The modal stays pending until the first plan arrives or the spinner shows, so a
+  // plan inside the spinner delay opens the dialog at its final size, and a change that
+  // touches nothing draws no modal at all. Lyra places a modal by its size, so it shows
+  // two frames later, once that place settles. Once shown, it stays shown, also while a
+  // retry plans again.
+  const ready = (view != null && !unseen) || planError != null || listing || unseenSlow;
   const [painted, setPainted] = useState(false);
   useEffect(() => {
     if (!ready || painted) return;
@@ -888,8 +1056,75 @@ const Dialog = ({
       cancelAnimationFrame(second);
     };
   }, [ready, painted]);
+  const drawn = Modals.usePending(!painted);
   const updating = useSpinner(planning && view != null);
   const plural = names.length > 1;
+
+  const apply = async (v: View) => {
+    if (client == null) return;
+    // Each pick but cancel clears its entry as a blocker, and cancel leaves no pick.
+    const blockers = v.plan.entries.filter(
+      (e) => e.effect === "restrict" && picks[recordKey(e)] == null,
+    );
+    if (blockers.length > 0) {
+      const kinds: Record<PickKind, number> = { choice: 0, check: 0, stuck: 0 };
+      for (const e of blockers) kinds[kindOf(e)]++;
+      setUnpicked(new Set(blockers.map(recordKey)));
+      setFooter({
+        variant: "error",
+        message: blockedOf(blockers.length, spec),
+        description: blockedNextOf(kinds, plural),
+      });
+      return;
+    }
+    refocus.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setApplying(true);
+    setFooter(null);
+    let applied: impact.Plan | null = null;
+    let failure: unknown = null;
+    try {
+      applied = await client.impact.apply(change, {
+        token: v.plan.token,
+        picks: picksOf(picks),
+      });
+    } catch (e) {
+      failure = e;
+    }
+    setApplying(false);
+    if (applied != null) {
+      for (const e of v.plan.entries)
+        if (picks[recordKey(e)] === "drop")
+          addStatus({
+            variant: "success",
+            name: nameOf({ entry: e, resource: v.resources.get(recordKey(e)) }),
+            message: "Updated task",
+            description:
+              "Removed each entry that used a deleted channel. Start the task to use the change.",
+          });
+      setDone(true);
+      return;
+    }
+    setUnseen(false);
+    if (!(failure instanceof PlanChangedError)) {
+      setFooter({
+        variant: "error",
+        message: AccessDeniedError.matches(failure)
+          ? spec.denied(names)
+          : unanswered(failure)
+            ? "No answer from the Core"
+            : spec.failure(names),
+        description: reasonOf(failure, "apply", spec),
+      });
+      return;
+    }
+    // The Core refused a stale token. The plan effect loads the current plan once, with
+    // its own failure text and Try again, and marks what is new against this plan.
+    shownPlan.current = v.plan;
+    setChanged(true);
+    dispatch({ type: "keep", plan: impact.planOf(failure) });
+    dispatch({ type: "request" });
+  };
 
   useAsyncEffect(
     async (signal) => {
@@ -907,7 +1142,7 @@ const Dialog = ({
       }
       if (signal.aborted) return;
       if (next == null) {
-        setSettled({ request, error: reasonOf(failure, "plan") });
+        setSettled({ request, error: reasonOf(failure, "plan", spec) });
         return;
       }
       shownPlan.current = null;
@@ -918,6 +1153,12 @@ const Dialog = ({
         if (prev == null || shown != null) return planned;
         return { ...planned, fresh: prev.fresh };
       });
+      const first = firstPlan.current;
+      firstPlan.current = false;
+      if (first && spec.applyEmpty && touchesNothing(planned.plan)) {
+        setUnseen(true);
+        await apply(planned);
+      }
     },
     [client, change, request],
   );
@@ -949,71 +1190,6 @@ const Dialog = ({
     dispatch({ type: "pickAll", keys, picked });
   };
 
-  const handleDelete = async () => {
-    if (client == null || view == null) return;
-    // Each pick but cancel clears its entry as a blocker, and cancel leaves no pick.
-    const blockers = view.plan.entries.filter(
-      (e) => e.effect === "restrict" && picks[recordKey(e)] == null,
-    );
-    if (blockers.length > 0) {
-      const kinds: Record<PickKind, number> = { choice: 0, check: 0, stuck: 0 };
-      for (const e of blockers) kinds[kindOf(e)]++;
-      setUnpicked(new Set(blockers.map(recordKey)));
-      setFooter({
-        variant: "error",
-        message: blockedOf(blockers.length),
-        description: blockedNextOf(kinds, plural),
-      });
-      return;
-    }
-    refocus.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setApplying(true);
-    setFooter(null);
-    let applied: impact.Plan | null = null;
-    let failure: unknown = null;
-    try {
-      applied = await client.impact.apply(change, {
-        token: view.plan.token,
-        picks: picksOf(picks),
-      });
-    } catch (e) {
-      failure = e;
-    }
-    setApplying(false);
-    if (applied != null) {
-      for (const e of view.plan.entries)
-        if (picks[recordKey(e)] === "drop")
-          addStatus({
-            variant: "success",
-            name: nameOf({ entry: e, resource: view.resources.get(recordKey(e)) }),
-            message: "Updated task",
-            description:
-              "Removed each entry that used a deleted channel. Start the task to use the change.",
-          });
-      close();
-      return;
-    }
-    if (!(failure instanceof PlanChangedError)) {
-      setFooter({
-        variant: "error",
-        message: AccessDeniedError.matches(failure)
-          ? deniedOf(names)
-          : unanswered(failure)
-            ? "No answer from the Core"
-            : failureOf(names),
-        description: reasonOf(failure, "apply"),
-      });
-      return;
-    }
-    // The Core refused a stale token. The plan effect loads the current plan once, with
-    // its own failure text and Try again, and marks what is new against this plan.
-    shownPlan.current = view.plan;
-    setChanged(true);
-    dispatch({ type: "keep", plan: impact.planOf(failure) });
-    dispatch({ type: "request" });
-  };
-
   // A held spinner hides a failure until it ends, so the two never show together. A
   // failure shows where its spinner showed: the first plan's in the body, in place of
   // the list, and a later plan's in the footer, under the list it would update.
@@ -1025,20 +1201,16 @@ const Dialog = ({
   // Once the first records show, focus goes to the first pick control. With none it
   // stays on the dialog, so Enter never deletes.
   useEffect(() => {
-    if (focused.current || !painted || shown == null) return;
+    if (focused.current || !drawn || shown == null) return;
     focused.current = true;
     frameRef.current?.querySelector<HTMLElement>(PICK_CONTROLS)?.focus();
-  }, [painted, shown]);
-  const empty = plan != null && plan.entries.length === 0 && plan.kept === 0;
+  }, [drawn, shown]);
+  const empty = plan != null && touchesNothing(plan);
 
   return (
-    <Modal.Frame
-      ref={frameRef}
-      className={CSS.cls(CSS.B("impact"), !painted && CSS.BM("impact", "unpainted"))}
-      aria-labelledby={titleID}
-    >
-      <Modal.Header icon={<Icon.Channel />} closeDisabled={applying}>
-        Channel.Delete
+    <Modal.Frame ref={frameRef} className={CSS.B("impact")} aria-labelledby={titleID}>
+      <Modal.Header icon={spec.icon} closeDisabled={busy}>
+        {spec.breadcrumb}
       </Modal.Header>
       <Modal.Body gap="medium" className={CSS.BE("impact", "body")}>
         {changed && (
@@ -1049,13 +1221,13 @@ const Dialog = ({
           </Note.Note>
         )}
         <Text.Text level="h3" weight={450} id={titleID}>
-          {messageOf(names)}
+          {spec.message(names)}
         </Text.Text>
-        <Text.Text weight={450}>{descriptionOf(names, empty)}</Text.Text>
+        <Text.Text weight={450}>{spec.description(names, empty)}</Text.Text>
         {listing && (
           <Status.Summary
             variant="loading"
-            message="Listing the records that this delete touches"
+            message={`Listing the records that this ${spec.noun} touches`}
           />
         )}
         {listFailed && (
@@ -1068,7 +1240,7 @@ const Dialog = ({
           >
             <Status.Summary
               variant="error"
-              message="Failed to list the records that this delete touches"
+              message={`Failed to list the records that this ${spec.noun} touches`}
               description={failure}
               center={false}
             />
@@ -1081,17 +1253,18 @@ const Dialog = ({
         {shown != null && !empty && (
           <Entries
             view={shown}
+            spec={spec}
             plural={plural}
             picks={picks}
             unpicked={unpicked}
             onPick={handlePick}
             onPickAll={handlePickAll}
-            disabled={applying}
+            disabled={busy}
           />
         )}
         {plan != null && plan.kept > 0 && (
           <Text.Text level="small" color={9}>
-            {keptOf(plan.kept, plural)}
+            {spec.kept(plan.kept, plural)}
           </Text.Text>
         )}
       </Modal.Body>
@@ -1125,20 +1298,22 @@ const Dialog = ({
           <Button.Button
             variant="outlined"
             shortcut={Shortcut.CANCEL_COMMAND}
-            disabled={applying}
+            disabled={busy}
             onClick={() => close()}
           >
             Cancel
           </Button.Button>
           <Button.Button
             variant="filled"
-            status={applying ? "loading" : "error"}
+            status={busy ? "loading" : spec.destructive ? "error" : undefined}
             disabled={shown == null || failure != null || planning || updating}
             command={Shortcut.SUBMIT_COMMAND}
             shortcut
-            onClick={() => void handleDelete()}
+            onClick={() => {
+              if (view != null) void apply(view);
+            }}
           >
-            Delete
+            {spec.verb}
           </Button.Button>
         </Nav.Bar.End>
       </Modal.Footer>
@@ -1147,7 +1322,8 @@ const Dialog = ({
 };
 
 /**
- * Opens a dialog that plans the delete of channels, shows every record that it touches,
- * takes the user's picks, and applies it.
+ * Opens a dialog that plans a change, shows every record that it touches, takes the
+ * user's picks, and applies it. A folder change whose first plan touches nothing
+ * applies with no dialog.
  */
 export const useDialog = Modals.create<DialogParams>(Dialog);

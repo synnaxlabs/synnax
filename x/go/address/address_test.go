@@ -67,6 +67,27 @@ var _ = Describe("Address", func() {
 		})
 	})
 
+	Describe("IPv6", func() {
+		It("Should split a bracketed IPv6 address", func() {
+			addr := address.Address("[::1]:9090")
+			Expect(addr.Host()).To(Equal("::1"))
+			Expect(addr.Port()).To(Equal(9090))
+			Expect(addr.PortString()).To(Equal(":9090"))
+		})
+	})
+
+	Describe("Without a port", func() {
+		DescribeTable("Should return the host and no port",
+			func(addr address.Address, host string) {
+				Expect(addr.Host()).To(Equal(host))
+				Expect(addr.Port()).To(Equal(0))
+				Expect(addr.PortString()).To(BeEmpty())
+			},
+			Entry("a bare host", address.Address("localhost"), "localhost"),
+			Entry("an unbracketed host with colons", address.Address("a:b:c"), "a"),
+		)
+	})
+
 	Describe("Rand", func() {
 		It("Should generate UUID formatted addresses", func() {
 			addr := address.Rand()

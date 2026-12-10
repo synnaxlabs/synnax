@@ -485,7 +485,7 @@ inline Slave Slave::parse(x::json::Parser parser) {
         .pdos = parser.field<PDOs>("pdos", PDOs{}),
         .op_modes = parser
                         .field<std::vector<OpMode>>("op_modes", std::vector<OpMode>{}),
-        .switched_at = parser.field<std::optional<::x::telem::TimeStamp>>(
+        .switched_at = parser.field<std::optional<::x::telem::Timestamp>>(
             "switched_at"
         ),
         .settings = parser.field<std::optional<Settings>>("settings"),
@@ -606,7 +606,7 @@ inline Identity Identity::parse(x::json::Parser parser) {
         .op_modes = parser
                         .field<std::vector<OpMode>>("op_modes", std::vector<OpMode>{}),
         .settings = parser.field<std::optional<Settings>>("settings"),
-        .switched_at = parser.field<std::optional<::x::telem::TimeStamp>>(
+        .switched_at = parser.field<std::optional<::x::telem::Timestamp>>(
             "switched_at"
         ),
     };

@@ -317,6 +317,17 @@ export const findSurface = (): HTMLElement => {
   return surface;
 };
 
+/**
+ * Whether the top open modal draws. A pending modal holds the page but draws nothing. A
+ * dropdown open in the modal does not count as a second modal.
+ */
+export const isModalDrawn = (): boolean => {
+  const modals = document.querySelectorAll("dialog[open]");
+  const top = modals.item(modals.length - 1);
+  if (top == null) throw new Error("no open modal");
+  return getComputedStyle(top).visibility === "visible";
+};
+
 /** Finds the icon-only dismiss button a modal Header renders. */
 export const findDismissButton = (): HTMLButtonElement => {
   const btn = screen

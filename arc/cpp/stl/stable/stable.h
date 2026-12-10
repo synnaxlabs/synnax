@@ -60,7 +60,7 @@ class StableFor : public runtime::node::Node {
     size_t input_idx;
     std::vector<uint8_t> value;
     std::vector<uint8_t> last_sent;
-    x::telem::TimeStamp last_changed{0};
+    x::telem::Timestamp last_changed{0};
 
     /// @brief latches the var-bound live duration at a window start;
     /// an in-flight window completes under the duration it began with.
@@ -88,10 +88,10 @@ public:
         const auto density = input_data->data_type().density();
         const auto *data = reinterpret_cast<const uint8_t *>(input_data->data());
         std::vector<uint8_t> held;
-        std::vector<x::telem::TimeStamp> stamps;
+        std::vector<x::telem::Timestamp> stamps;
         for (size_t i = 0; i < input_data->size(); i++) {
             const auto *current = data + i * density;
-            const auto stamp = x::telem::TimeStamp(input_time->at<int64_t>(i));
+            const auto stamp = x::telem::Timestamp(input_time->at<int64_t>(i));
             if (this->value.empty() ||
                 std::memcmp(this->value.data(), current, density) != 0) {
                 this->value.assign(current, current + density);
@@ -118,7 +118,7 @@ public:
         this->state.absorb_inputs();
         this->value.clear();
         this->last_sent.clear();
-        this->last_changed = x::telem::TimeStamp(0);
+        this->last_changed = x::telem::Timestamp(0);
     }
 
     [[nodiscard]] bool is_output_truthy(size_t output_idx) const override {

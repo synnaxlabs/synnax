@@ -23,7 +23,7 @@ import { expect } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import { CSS } from "@/platform/css";
-import { findLastButton } from "@/platform/modals/testutil";
+import { findLastButton, isModalDrawn } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createHostItems,
@@ -89,7 +89,7 @@ const waitForShown = async (): Promise<void> =>
   await waitFor(() => {
     const frame = document.querySelector<HTMLElement>(`.${CSS.B("impact")}`);
     assertDefined(frame);
-    expect(frame).not.toHaveClass(CSS.BM("impact", "unpainted"));
+    expect(isModalDrawn()).toBe(true);
     // A slow first plan shows the dialog with this spinner and no pick yet.
     expect(within(frame).queryByText(LISTING)).toBeNull();
     const first = frame.querySelector(
@@ -147,9 +147,7 @@ export const findChoiceOf = async (name: string): Promise<HTMLElement> => {
   const choice = await screen.findByRole("button", {
     name: (accessible) => accessible.startsWith(`${name} `),
   });
-  await waitFor(() =>
-    expect(document.querySelector(`.${CSS.BM("impact", "unpainted")}`)).toBeNull(),
-  );
+  await waitFor(() => expect(isModalDrawn()).toBe(true));
   return choice;
 };
 
@@ -163,11 +161,12 @@ export const pickChoice = async (name: string, option: string): Promise<void> =>
   );
 };
 
-/** Waits until the dialog's Delete button takes a click. */
+/** Waits until the dialog draws and its Delete button takes a click. */
 export const waitForDelete = async (): Promise<void> =>
-  await waitFor(() =>
-    expect(findLastButton("Delete").getAttribute("aria-disabled")).toBeNull(),
-  );
+  await waitFor(() => {
+    expect(isModalDrawn()).toBe(true);
+    expect(findLastButton("Delete").getAttribute("aria-disabled")).toBeNull();
+  });
 
 /** Waits until retrieve rejects with a not-found error. */
 export const expectGone = async (retrieve: () => Promise<unknown>): Promise<void> =>
