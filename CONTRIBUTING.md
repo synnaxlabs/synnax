@@ -128,7 +128,11 @@ every entry ahead of it pass. GitHub refuses a queue on a wildcard branch patter
 request into a `release/**` branch must be up to date with that branch before it merges.
 Auto-merge does not update a branch, so a bot updates each behind release pull request
 that has auto-merge on. A person updates the others. The queue also runs the gate again
-on each entry. A release runs the integration suite itself. Nobody bypasses the rules on
+on each entry. The `hold` label keeps a pull request out: the gate stays pending, and a
+bot removes it from the queue and turns its auto-merge off. A merge group that passes
+before the bot acts can still merge. When a person removes an entry from the queue by
+hand, a bot adds the label, except for a pull request from a fork. Remove the label to
+let it merge. A release runs the integration suite itself. Nobody bypasses the rules on
 `main`: when Sedosaur is down, pull requests wait for it. The gate script is
 `.github/scripts/check_review.sh`, the rulesets `.github/rulesets/main.json` and
 `.github/rulesets/release.json`. An admin applies a changed ruleset file by hand; the

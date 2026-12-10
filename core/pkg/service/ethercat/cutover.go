@@ -110,7 +110,7 @@ type network struct {
 // legacyMigration moves each EtherCAT slave of the legacy device table into the slave
 // table, under device.TypedKey of its key. The slaves of each rack and network go under
 // one new master, in bus order. Each moved slave keeps its status. A slave whose
-// properties do not decode or that is invalid is quarantined, and so is each slave of
+// properties do not decode or that is invalid is dropped, and so is each slave of
 // an invalid master. Every EtherCAT slave leaves the legacy table.
 func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
@@ -139,7 +139,7 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 				}
 				if err != nil {
 					reason := errors.Wrap(err, "properties do not decode").Error()
-					if err = m.quarantine(ctx, d, reason); err != nil {
+					if err = m.drop(ctx, d, reason); err != nil {
 						return err
 					}
 					continue
@@ -165,11 +165,9 @@ type move struct {
 	ins alamos.Instrumentation
 }
 
-// quarantine quarantines d and deletes it from the legacy table.
-func (m move) quarantine(ctx context.Context, d device.Device, reason string) error {
-	if err := device.Quarantine(ctx, m.tx, m.ins, d, reason); err != nil {
-		return err
-	}
+// drop drops d and deletes it from the legacy table.
+func (m move) drop(ctx context.Context, d device.Device, reason string) error {
+	device.Drop(m.ins, d, reason)
 	return m.cfg.Legacy.NewWriter(m.tx).Delete(ctx, d.Key)
 }
 
@@ -206,7 +204,7 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 			return err
 		}
 		for _, r := range rows {
-			if err := m.quarantine(ctx, r.Device, err.Error()); err != nil {
+			if err := m.drop(ctx, r.Device, err.Error()); err != nil {
 				return err
 			}
 		}
@@ -259,7 +257,7 @@ func (m move) group(ctx context.Context, rows []legacyRow) (*group.Key, error) {
 }
 
 // slave moves r into the slave table under the master with key mst. It returns false
-// when it quarantines r.
+// when it drops r.
 func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, error) {
 	p := r.props
 	next := slave.Slave{
@@ -292,7 +290,7 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 		if !errors.Is(err, validate.ErrValidation) {
 			return false, err
 		}
-		return false, m.quarantine(ctx, r.Device, err.Error())
+		return false, m.drop(ctx, r.Device, err.Error())
 	}
 	if err := device.CarryStatus[slave.StatusDetails](
 		ctx, m.tx, m.cfg.Status, r.Key, slave.ResourceID(next.Key),
