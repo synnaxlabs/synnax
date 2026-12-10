@@ -41,6 +41,8 @@ from examples.control.tpc.common import (
     OX_VENT_CMD,
     PRESS_ISO_CMD,
     PRESS_PT_1,
+    SENSORS,
+    VALVES,
 )
 
 
@@ -93,6 +95,55 @@ auto_logs = client.channels.create(
 )
 
 
+LABEL_COLORS = {
+    "TPC": "#3774D0",
+    "Baseline": "#8A8A8A",
+    "Tuned": "#7B2CBF",
+    "Nominal": "#2E9E44",
+    "Overshoot": "#E5484D",
+    "Aborted": "#F5A524",
+}
+OVERSHOOT_LIMIT = 2
+
+
+def get_label(name: str) -> sy.Label:
+    """Returns the label with this name, and creates it only when none exists."""
+    existing = client.labels.retrieve(names=[name])
+    if len(existing) > 0:
+        return existing[0]
+    return client.labels.create(name=name, color=LABEL_COLORS[name])
+
+
+def add_labels(rng: sy.Range, *names: str) -> None:
+    rng.add_label(*(get_label(name).key for name in names))
+
+
+SIFT_ASSET = "tpc_test_stand"
+# Command channels are virtual and store no data, so only sensors and valve states
+# go to Sift.
+SIFT_CHANNELS = [*SENSORS, *VALVES.values()]
+
+
+def sift_environment() -> sy.sift.environment.Environment:
+    environments = client.sift.environments.retrieve()
+    if len(environments) == 0:
+        raise RuntimeError("No Sift environment in the Core. Add one in the Console.")
+    return environments[0]
+
+
+def upload_to_sift(env: sy.sift.environment.Environment, rng: sy.Range) -> None:
+    """Queues an upload of the range to Sift. Its labels become tags in Sift."""
+    channels = client.channels.retrieve(SIFT_CHANNELS)
+    status = sy.sift.upload(
+        client.tasks,
+        env,
+        asset=SIFT_ASSET,
+        channels=[ch.key for ch in channels],
+        range_key=rng.key,
+    )
+    print(f"Queued Sift upload of {rng.name} to {SIFT_ASSET} (status {status})")
+
+
 def start_sim_cmd(aut: sy.Controller) -> bool:
     return sim_cmd.key in aut.state and aut[START_SIM_CMD] == 1
 
@@ -104,7 +155,9 @@ def log(aut: sy.Controller, msg: str) -> None:
     )
 
 
-def execute_auto(params: TPCParameters, *, wait_for_confirm: bool = False) -> sy.Range:
+def execute_auto(
+    params: TPCParameters, *, trial: str, wait_for_confirm: bool = False
+) -> sy.Range:
     def run_tpc(auto: sy.Controller) -> bool | np.bool_:
         pressure = auto[FUEL_TANK_PT]
         one_open = auto[TPC_CMD_ACK]
@@ -116,6 +169,25 @@ def execute_auto(params: TPCParameters, *, wait_for_confirm: bool = False) -> sy
             auto[TPC_CMD] = True
             log(auto, "TPC Valve Open")
         return pressure < 15
+
+    open_rngs: list[sy.Range] = []
+
+    def open_rng(name: str, color: str, parent: sy.Range | None = None) -> sy.Range:
+        """Creates a range that stays in progress until close_rng sets its end."""
+        span = sy.TimeRange(sy.Timestamp.now(), sy.Timestamp.MAX)
+        if parent is None:
+            rng = client.ranges.create(name=name, time_range=span, color=color)
+        else:
+            rng = parent.create_child_range(name=name, time_range=span, color=color)
+        add_labels(rng, "TPC", trial)
+        open_rngs.append(rng)
+        return rng
+
+    def close_rng(rng: sy.Range) -> sy.Range:
+        """Ends the range now, which marks it completed."""
+        client.ranges.set_end(rng.key, sy.Timestamp.now())
+        open_rngs.remove(rng)
+        return client.ranges.retrieve(key=rng.key)
 
     with client.control.acquire(
         "Autosequence",
@@ -129,11 +201,8 @@ def execute_auto(params: TPCParameters, *, wait_for_confirm: bool = False) -> sy
             ctrl.wait_until(start_sim_cmd)
             print("Starting TPC Test")
             log(ctrl, "Starting TPC Test")
+        parent_rng = open_rng("TPC Test", "#8B5CF6")
         try:
-            parent_rng = client.ranges.create(
-                name="TPC Test",
-                time_range=sy.TimeRange(sy.Timestamp.now(), sy.Timestamp.now()),
-            )
             log(ctrl, "Starting TPC Test. Setting initial system state.")
             ctrl.set(
                 {
@@ -153,7 +222,7 @@ def execute_auto(params: TPCParameters, *, wait_for_confirm: bool = False) -> sy
             ctrl[TPC_CMD] = True
             ctrl[PRESS_ISO_CMD] = True
 
-            dual_press_start = sy.Timestamp.now()
+            setup_rng = open_rng("Setup", "#D81E5B", parent_rng)
 
             curr_target = params.press_1_step
             while True:
@@ -172,14 +241,8 @@ def execute_auto(params: TPCParameters, *, wait_for_confirm: bool = False) -> sy
                 )
                 ctrl.sleep(params.press_step_delay)
 
-            dual_press_end = sy.Timestamp.now()
-            parent_rng.create_child_range(
-                name="Setup",
-                time_range=sy.TimeRange(dual_press_start, dual_press_end),
-                color="#D81E5B",
-            )
-
-            press_tank_start = sy.Timestamp.now()
+            close_rng(setup_rng)
+            press_rng = open_rng("Pressurization", "#1E90FF", parent_rng)
 
             log(ctrl, "L-Stand Pressurized. Waiting for five seconds")
             ctrl.sleep(params.press_step_delay)
@@ -208,14 +271,8 @@ def execute_auto(params: TPCParameters, *, wait_for_confirm: bool = False) -> sy
             log(ctrl, "Pressurized. Waiting for five seconds")
             ctrl.sleep(2)
 
-            press_tank_end = sy.Timestamp.now()
-            parent_rng.create_child_range(
-                name="Pressurization",
-                time_range=sy.TimeRange(press_tank_start, press_tank_end),
-                color="#1E90FF",
-            )
-
-            start = sy.Timestamp.now()
+            close_rng(press_rng)
+            rng = open_rng("Test", "#bada55", parent_rng)
 
             log(ctrl, "Opening MPV")
             ctrl[PRESS_ISO_CMD] = True
@@ -223,11 +280,7 @@ def execute_auto(params: TPCParameters, *, wait_for_confirm: bool = False) -> sy
             ctrl.wait_until(lambda c: run_tpc(c))
             log(ctrl, "Test complete. Safeing System")
 
-            rng = parent_rng.create_child_range(
-                name="Test",
-                time_range=sy.TimeRange(start, sy.Timestamp.now()),
-                color="#bada55",
-            )
+            rng = close_rng(rng)
             rng.metadata.create(
                 {
                     "l_stand_press_target": f"{params.l_stand_press_target} PSI",
@@ -249,11 +302,12 @@ def execute_auto(params: TPCParameters, *, wait_for_confirm: bool = False) -> sy
                     MPV_CMD: 0,
                 }
             )
-
+            close_rng(parent_rng)
             return rng
 
         except KeyboardInterrupt:
             log(ctrl, "Test interrupted. Safeing System")
+            add_labels(parent_rng, "Aborted")
             ctrl.set(
                 {
                     TPC_CMD: 1,
@@ -263,6 +317,10 @@ def execute_auto(params: TPCParameters, *, wait_for_confirm: bool = False) -> sy
                 }
             )
             raise
+        finally:
+            # A test that stops early still ends every range it opened.
+            for open_ in list(reversed(open_rngs)):
+                close_rng(open_)
 
 
 def perform_analysis(params: TPCParameters, rng: sy.Range) -> TPCParameters:
@@ -272,6 +330,7 @@ def perform_analysis(params: TPCParameters, rng: sy.Range) -> TPCParameters:
     peaks, _ = find_peaks(fuel_pt, height=params.tpc_upper_bound)
     avg_diff = np.mean(fuel_pt[peaks] - params.tpc_upper_bound)
     rng.metadata.create("overshoot_avg", f"{avg_diff} PSI")
+    add_labels(rng, "Overshoot" if avg_diff > OVERSHOOT_LIMIT else "Nominal")
     tpc_upper_bound = params.tpc_upper_bound - avg_diff
     return TPCParameters(
         l_stand_press_target=params.l_stand_press_target,
@@ -294,8 +353,11 @@ if __name__ == "__main__":
         tpc_upper_bound=50,
         tpc_lower_bound=45,
     )
-    res = execute_auto(initial_params, wait_for_confirm=True)
+    sift_env = sift_environment()
+    res = execute_auto(initial_params, trial="Baseline", wait_for_confirm=True)
     next_params = perform_analysis(initial_params, res)
-    res = execute_auto(next_params)
+    upload_to_sift(sift_env, res)
+    res = execute_auto(next_params, trial="Tuned")
     next_params.tpc_upper_bound = initial_params.tpc_upper_bound
     perform_analysis(next_params, res)
+    upload_to_sift(sift_env, res)

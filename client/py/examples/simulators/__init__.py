@@ -14,6 +14,7 @@ from .simdaq import SimDAQ
 from .simulator import Simulator
 from .thermal import ThermalSimDAQ
 from .tpc import TPCSimDAQ
+from .tvc_load_stand import TVCLoadStandSimDAQ
 
 __all__ = [
     "DeviceSim",
@@ -22,5 +23,6 @@ __all__ = [
     "SimDAQ",
     "Simulator",
     "TPCSimDAQ",
+    "TVCLoadStandSimDAQ",
     "ThermalSimDAQ",
 ]

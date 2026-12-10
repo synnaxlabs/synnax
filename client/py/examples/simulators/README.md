@@ -52,6 +52,22 @@ Simulates a rocket engine tank pressurization control system with:
 uv run python -m examples.simulators.tpc --help
 ```
 
+### TVCLoadStandSimDAQ (`tvc_load_stand.py`)
+
+Simulates a thrust vector control (TVC) actuator load test stand. An electromechanical
+actuator pushes against a servo-hydraulic load cylinder, which opposes it with a spring
+force on stroke and damping on speed. It has:
+
+- Position command (`tvc_ema_position_cmd`) - holds the actuator at a position in mm.
+  With no command, the actuator sweeps ±20 mm at 0.5 Hz
+- Load rate command (`tvc_load_rate_cmd`) - sets the spring force in N/mm
+- Actuator position, current, and motor temperature, the load cell, both cylinder
+  pressures, the servo valve spool, and the hydraulic supply pressure
+
+```bash
+uv run python -m examples.simulators.tvc_load_stand --help
+```
+
 ## DeviceSim simulators
 
 DeviceSim simulators expose network protocol endpoints (Modbus TCP, OPC UA) for testing
