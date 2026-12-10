@@ -46,7 +46,7 @@ func main() {
 	protocols := flag.Bool("protocols", false, "print the protocols served and exit")
 	flag.Parse()
 	if *protocols {
-		fmt.Println("alpn")
+		fmt.Fprintln(os.Stdout, "alpn")
 		return
 	}
 	ctx, stop := signal.NotifyContext(
@@ -87,7 +87,7 @@ func run(ctx context.Context, addr address.Address, certFile string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Println("ready")
+	fmt.Fprintln(os.Stdout, "ready")
 	<-ctx.Done()
 	return srv.Close()
 }

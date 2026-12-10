@@ -39,7 +39,7 @@ func main() {
 	protocols := flag.Bool("protocols", false, "print the protocols served and exit")
 	flag.Parse()
 	if *protocols {
-		fmt.Println("h1")
+		fmt.Fprintln(os.Stdout, "h1")
 		return
 	}
 	ctx, stop := signal.NotifyContext(
@@ -77,7 +77,7 @@ func run(ctx context.Context, addr string) error {
 			log.Fatal(err)
 		}
 	}()
-	fmt.Println("ready")
+	fmt.Fprintln(os.Stdout, "ready")
 	<-ctx.Done()
 	return app.Shutdown()
 }
