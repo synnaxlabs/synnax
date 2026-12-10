@@ -127,9 +127,6 @@ func MatchWhere(w Where) (Filter, error) {
 	if l := w.Virtual; l != nil {
 		fs = append(fs, MatchVirtual(*l))
 	}
-	if l := w.Calculated; l != nil {
-		fs = append(fs, MatchCalculated(*l))
-	}
 	if l := w.Path; l != nil {
 		if l.Eq == nil && l.In == nil {
 			return nil, validate.PathedError(filter.ErrNoOperator, "path")
@@ -146,6 +143,9 @@ func MatchWhere(w Where) (Filter, error) {
 	}
 	if l := w.Grouped; l != nil {
 		fs = append(fs, MatchGrouped(*l))
+	}
+	if l := w.Calculated; l != nil {
+		fs = append(fs, MatchCalculated(*l))
 	}
 	return And(fs...), nil
 }

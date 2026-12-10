@@ -530,9 +530,6 @@ func WhereToPB(r channel.Where) (*Where, error) {
 	if r.Virtual != nil {
 		pb.Virtual = r.Virtual
 	}
-	if r.Calculated != nil {
-		pb.Calculated = r.Calculated
-	}
 	if r.Path != nil {
 		var err error
 		pb.Path, err = StringSetToPB(*r.Path)
@@ -545,6 +542,9 @@ func WhereToPB(r channel.Where) (*Where, error) {
 	}
 	if r.Grouped != nil {
 		pb.Grouped = r.Grouped
+	}
+	if r.Calculated != nil {
+		pb.Calculated = r.Calculated
 	}
 	return pb, nil
 }
@@ -621,9 +621,6 @@ func WhereFromPB(pb *Where) (channel.Where, error) {
 	if pb.Virtual != nil {
 		r.Virtual = pb.Virtual
 	}
-	if pb.Calculated != nil {
-		r.Calculated = pb.Calculated
-	}
 	if pb.Path != nil {
 		val, err := StringSetFromPB(pb.Path)
 		if err != nil {
@@ -650,6 +647,9 @@ func WhereFromPB(pb *Where) (channel.Where, error) {
 	}
 	if pb.Grouped != nil {
 		r.Grouped = pb.Grouped
+	}
+	if pb.Calculated != nil {
+		r.Calculated = pb.Calculated
 	}
 	return r, nil
 }

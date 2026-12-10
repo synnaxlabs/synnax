@@ -193,10 +193,6 @@ type Where struct {
 	// Virtual matches virtual channels, or every other channel when false. The channel
 	// API counts the output of a calculation as not virtual.
 	Virtual *bool `json:"virtual,omitzero" msgpack:"virtual,omitempty"`
-	// Calculated matches the channels that calculations write, or every other channel
-	// when false. It counts every calculation, also one that the subject cannot
-	// retrieve.
-	Calculated *bool `json:"calculated,omitzero" msgpack:"calculated,omitempty"`
 	// Path matches the channels at full paths: the names of the folders from the top,
 	// then the channel's name, joined by '.'.
 	Path *filter.Set[string] `json:"path,omitzero" msgpack:"path,omitempty"`
@@ -204,4 +200,8 @@ type Where struct {
 	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
 	// Grouped matches the channels in a group, or in no group when false.
 	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+	// Calculated matches the channels that calculations write, or every other channel
+	// when false. It counts every calculation, also one that the subject cannot
+	// retrieve.
+	Calculated *bool `json:"calculated,omitzero" msgpack:"calculated,omitempty"`
 }

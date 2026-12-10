@@ -28,7 +28,7 @@ import { node } from "@/node";
 export type Lines = filter.Lines<
   Payload,
   Where,
-  "builtin" | "virtual" | "calculated" | "path" | "groups" | "grouped"
+  "builtin" | "virtual" | "path" | "groups" | "grouped" | "calculated"
 >;
 
 const matcher = /* @__PURE__ */ filter.createMatcher<
@@ -77,11 +77,6 @@ const inputs = {
    */
   virtual: z.boolean().exactOptional(),
   /**
-   * calculated matches the channels that calculations write, or every other channel
-   * when false. It counts every calculation, also one that the subject cannot retrieve.
-   */
-  calculated: z.boolean().exactOptional(),
-  /**
    * path matches the channels at full paths: the names of the folders from the top,
    * then the channel's name, joined by '.'.
    */
@@ -90,6 +85,11 @@ const inputs = {
   groups: filter.listInputZ(group.keyZ).exactOptional(),
   /** grouped matches the channels in a group, or in no group when false. */
   grouped: z.boolean().exactOptional(),
+  /**
+   * calculated matches the channels that calculations write, or every other channel
+   * when false. It counts every calculation, also one that the subject cannot retrieve.
+   */
+  calculated: z.boolean().exactOptional(),
 };
 
 /** WhereInput is a Where that takes a value or a list in place of an operator. */
@@ -124,10 +124,10 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "isIndex",
         "builtin",
         "virtual",
-        "calculated",
         "path",
         "groups",
         "grouped",
+        "calculated",
       ]),
     );
 

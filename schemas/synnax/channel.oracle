@@ -473,14 +473,6 @@ Where filter Channel {
             counts the output of a calculation as not virtual.
         """
     }
-    calculated  bool               {
-        @cpp omit
-        @doc value """
-            matches the channels that calculations write, or every other channel when
-            false. It counts every calculation, also one that the subject cannot
-            retrieve.
-        """
-    }
     path        filter.Set<string> {
         @doc value """
             matches the channels at full paths: the names of the folders from the top,
@@ -495,6 +487,14 @@ Where filter Channel {
     grouped     bool               {
         @cpp omit
         @doc value "matches the channels in a group, or in no group when false."
+    }
+    calculated  bool               {
+        @cpp omit
+        @doc value """
+            matches the channels that calculations write, or every other channel when
+            false. It counts every calculation, also one that the subject cannot
+            retrieve.
+        """
     }
 
     @doc value         "is a filter that selects channels."
