@@ -373,8 +373,10 @@ class Cost:
             if (iid := instance_for(r, found=found)) is not None:
                 by_region[REGIONS[found[iid]["region"]]].append(r)
 
+        # Arc types a bare 0 as i64 and adds no mixed types, so a region with no
+        # runners needs a float32 zero to add into the float32 totals.
         def total(terms: list[str]) -> str:
-            return "return " + (" + ".join(terms) if terms else "0")
+            return "return " + (" + ".join(terms) if terms else "f32(0)")
 
         out: dict[str, str] = {}
         for s in (RATE, EST_1D, EST_MTD):

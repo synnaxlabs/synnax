@@ -229,6 +229,20 @@ class TestState:
         assert cost.types == {"c7i_xlarge"}
 
 
+class TestCalculated:
+    """The expressions of the calculated cost channels."""
+
+    def test_should_give_a_region_with_no_runners_a_float32_zero(
+        self, cost: Cost
+    ) -> None:
+        out = cost.calculated({"i-0aaa": {"region": "us-east-1"}})
+        assert out["cost_use1_per_hour"] == f"return {RATE}"
+        assert out["cost_use2_per_hour"] == "return f32(0)"
+        assert out["cost_per_hour"] == (
+            "return cost_use1_per_hour + cost_use2_per_hour"
+        )
+
+
 class TestPriceTable:
     """Tests for the prices a restart looks up before the next fetch."""
 
