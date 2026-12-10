@@ -33,6 +33,7 @@ jobs:
     name: Report queue review gate
     runs-on: [self-hosted, control]
     permissions:
+      checks: read
       contents: read
       pull-requests: read
       statuses: write
