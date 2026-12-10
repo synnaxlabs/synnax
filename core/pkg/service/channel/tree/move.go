@@ -48,7 +48,9 @@ func (s *Service) PlanMove(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p.Token = impact.Token(moveChange, p.Records, p)
+	if p.Token, err = s.token(ctx, snap, moveChange, p); err != nil {
+		return impact.Plan{}, err
+	}
 	return p, nil
 }
 
@@ -76,12 +78,8 @@ func (s *Service) ApplyMove(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	if opts.Token != "" {
-		if t := impact.Token(moveChange, p.Records, p); t != opts.Token {
-			p.Token = t
-			return impact.Plan{}, impact.PlanChangedError{Plan: p}
-		}
-		p.Token = opts.Token
+	if p, err = s.check(ctx, tx, moveChange, p, opts.Token); err != nil {
+		return impact.Plan{}, err
 	}
 	w := s.cfg.Channel.NewWriter(tx)
 	if err = w.SetGroup(ctx, to, keys...); err != nil {

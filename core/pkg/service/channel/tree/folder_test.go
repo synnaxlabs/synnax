@@ -119,6 +119,12 @@ var _ = Describe("Folder edits", Ordered, func() {
 		})
 		return applied, err
 	}
+	renameFolder := func(ctx SpecContext, k group.Key) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return groups.NewWriter(tx).Rename(ctx, k, UniqueChannelName())
+		})).To(Succeed())
+	}
 	notChannelFolder := SatisfyAll(
 		MatchError(validate.ErrValidation),
 		MatchError(ContainSubstring("is not a channel folder")),
@@ -277,6 +283,46 @@ var _ = Describe("Folder edits", Ordered, func() {
 				Expect(changed.Plan.Token).ToNot(Equal(deleted.Token))
 				Expect(retrieve(ctx, g).Name).To(Equal(g.Name))
 			},
+		)
+
+		DescribeTable(
+			"Should fail with the plan as it is now when another viewer changes its path",
+			func(ctx SpecContext, change func(ctx SpecContext, g, parent group.Group)) {
+				parent := createFolder(ctx, nil)
+				g := createFolder(ctx, &parent)
+				name := UniqueChannelName()
+				planRename := func() impact.Plan {
+					GinkgoHelper()
+					return MustSucceed(svc.PlanRenameGroup(
+						ctx,
+						db,
+						g.Key,
+						name,
+						impact.PlanOptions{},
+					))
+				}
+				planned := planRename()
+				change(ctx, g, parent)
+				_, err := rename(
+					ctx,
+					g,
+					name,
+					impact.ApplyOptions{Token: planned.Token},
+				)
+				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
+				Expect(changed.Plan).To(Equal(planRename()))
+				Expect(retrieve(ctx, g).Name).ToNot(Equal(name))
+			},
+			Entry("a rename of the folder", func(ctx SpecContext, g, _ group.Group) {
+				renameFolder(ctx, g.Key)
+			}),
+			Entry(
+				"a rename of its parent",
+				func(ctx SpecContext, _, parent group.Group) {
+					renameFolder(ctx, parent.Key)
+				},
+			),
 		)
 
 		It("Should refuse a name that a sibling holds", func(ctx SpecContext) {
@@ -498,6 +544,49 @@ var _ = Describe("Folder edits", Ordered, func() {
 			Expect(changed.Plan.Token).ToNot(Equal(both.Token))
 			Expect(retrieve(ctx, a).Parent).To(BeNil())
 		})
+
+		DescribeTable(
+			"Should fail with the plan as it is now when another viewer changes a path",
+			func(ctx SpecContext, change func(ctx SpecContext, g, from, to group.Group)) {
+				from, to := createFolder(ctx, nil), createFolder(ctx, nil)
+				g := createFolder(ctx, &from)
+				keys := []group.Key{g.Key}
+				planMove := func() impact.Plan {
+					GinkgoHelper()
+					return MustSucceed(svc.PlanMoveGroups(
+						ctx,
+						db,
+						keys,
+						&to.Key,
+						impact.PlanOptions{},
+					))
+				}
+				planned := planMove()
+				change(ctx, g, from, to)
+				_, err := move(ctx, keys, &to.Key, impact.ApplyOptions{
+					Token: planned.Token,
+				})
+				changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
+				Expect(changed.Plan.Token).ToNot(Equal(planned.Token))
+				Expect(changed.Plan).To(Equal(planMove()))
+				Expect(retrieve(ctx, g).Parent).To(Equal(new(from.ResourceID())))
+			},
+			Entry("a rename of the folder", func(ctx SpecContext, g, _, _ group.Group) {
+				renameFolder(ctx, g.Key)
+			}),
+			Entry(
+				"a rename of its parent",
+				func(ctx SpecContext, _, from, _ group.Group) {
+					renameFolder(ctx, from.Key)
+				},
+			),
+			Entry("a rename of the folder that it moves into", func(
+				ctx SpecContext,
+				_, _, to group.Group,
+			) {
+				renameFolder(ctx, to.Key)
+			}),
+		)
 
 		It("Should refuse a move into a folder's own subtree", func(ctx SpecContext) {
 			outer := createFolder(ctx, nil)
