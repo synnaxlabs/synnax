@@ -66,6 +66,13 @@ public:
         NISysCfgResourceHandle *resourceHandle
     ) override;
 
+    NISYSCFGCFUNC NextExpertInfo(
+        NISysCfgEnumExpertHandle expertEnumHandle,
+        char expertName[],
+        char displayName[],
+        char version[]
+    ) override;
+
     NISYSCFGCFUNC GetResourceProperty(
         NISysCfgResourceHandle resourceHandle,
         NISysCfgResourceProperty propertyID,
@@ -95,6 +102,7 @@ private:
     using CloseHandlePtr = decltype(&NISysCfgCloseHandle);
     using FindHardwarePtr = decltype(&NISysCfgFindHardware);
     using NextResourcePtr = decltype(&NISysCfgNextResource);
+    using NextExpertInfoPtr = decltype(&NISysCfgNextExpertInfo);
     using GetResourcePropertyPtr = decltype(&NISysCfgGetResourceProperty);
     using GetResourceIndexedPropertyPtr = decltype(&NISysCfgGetResourceIndexedProperty);
     using GetStatusDescriptionWPtr = decltype(&NISysCfgGetStatusDescriptionW);
@@ -108,6 +116,7 @@ private:
         CloseHandlePtr CloseHandle;
         FindHardwarePtr FindHardware;
         NextResourcePtr NextResource;
+        NextExpertInfoPtr NextExpertInfo;
         GetResourcePropertyPtr GetResourceProperty;
         GetResourceIndexedPropertyPtr GetResourceIndexedProperty;
         GetStatusDescriptionWPtr GetStatusDescriptionW;

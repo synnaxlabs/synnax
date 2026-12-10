@@ -12,9 +12,11 @@
 #include "client/cpp/arc/arc.h"
 #include "client/cpp/auth/apikey/apikey.h"
 #include "client/cpp/auth/auth.h"
+#include "client/cpp/can/bus/bus.h"
 #include "client/cpp/certificate/certificate.h"
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/connection/checker.h"
+#include "client/cpp/connection/versions.h"
 #include "client/cpp/control/control.h"
 #include "client/cpp/device/device.h"
 #include "client/cpp/enumeration/enumeration.h"
@@ -46,7 +48,8 @@ struct Transport {
     Transport(
         uint16_t port,
         const std::string &ip,
-        const std::shared_ptr<freighter::grpc::Pool> &pool
+        const std::shared_ptr<freighter::grpc::Pool> &pool,
+        const std::shared_ptr<connection::Versions> &versions
     );
 
     void use(const std::shared_ptr<freighter::Middleware> &) const;
@@ -107,6 +110,8 @@ struct Transport {
     std::unique_ptr<tcp::server::RetrieveClient> tcp_server_retrieve;
     std::unique_ptr<serial::port::CreateClient> serial_port_create;
     std::unique_ptr<serial::port::RetrieveClient> serial_port_retrieve;
+    std::unique_ptr<can::bus::CreateClient> can_bus_create;
+    std::unique_ptr<can::bus::RetrieveClient> can_bus_retrieve;
     std::unique_ptr<udp::socket::CreateClient> udp_socket_create;
     std::unique_ptr<udp::socket::RetrieveClient> udp_socket_retrieve;
     std::shared_ptr<status::RetrieveClient> status_retrieve;

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package server serves the HTTP server routes that the C++ client calls over gRPC. It
+// translates requests and responses between protobuf and API types.
 package server
 
 import (

@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Replies to a review thread with the text of a file, then prints the reply URL. It
+# refuses a thread that does not belong to the PR.
+#
+# Usage: gh-thread-reply <pr number> <thread id> <body file>
+
+set -euo pipefail
+
+if [[ $# -ne 3 || ! $1 =~ ^[0-9]+$ || ! $2 =~ ^PRRT_[A-Za-z0-9_-]+$ ]]; then
+    echo "usage: gh-thread-reply <pr number> <thread id (PRRT_...)> <body file>" >&2
+    exit 2
+fi
+pr=$1
+thread=$2
+body=$3
+if [[ ! -s $body ]]; then
+    echo "The body file '$body' is missing or empty." >&2
+    exit 2
+fi
+
+want=$(gh pr view "$pr" --json id --jq .id)
+# shellcheck disable=SC2016
+got=$(gh api graphql -f id="$thread" -f query='query($id: ID!) {
+  node(id: $id) { ... on PullRequestReviewThread { pullRequest { id } } }
+}' --jq '.data.node.pullRequest.id // ""')
+if [[ $got != "$want" ]]; then
+    echo "Thread $thread is not on PR #$pr. Nothing is posted." >&2
+    exit 1
+fi
+
+# shellcheck disable=SC2016
+gh api graphql -f id="$thread" -F body=@"$body" -f query='
+mutation($id: ID!, $body: String!) {
+  addPullRequestReviewThreadReply(
+    input: {pullRequestReviewThreadId: $id, body: $body}
+  ) { comment { url } }
+}' --jq .data.addPullRequestReviewThreadReply.comment.url

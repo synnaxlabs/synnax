@@ -310,7 +310,7 @@
     "height": 1080
   },
   "device-drivers/ethercat/configure-device/ethercat-configure": {
-    "version": "06c1a91377a1",
+    "version": "7943f90006b1",
     "width": 1920,
     "height": 1080
   },
@@ -385,22 +385,22 @@
     "height": 1080
   },
   "hardware/ethercat/read-task": {
-    "version": "98e7ece62a0c",
+    "version": "91ba976e0c82",
     "width": 1920,
     "height": 1080
   },
   "hardware/ethercat/startup-parameters": {
-    "version": "1d663c6d2945",
+    "version": "a71bedd69cdd",
     "width": 1920,
     "height": 1080
   },
   "hardware/ethercat/sync-mode": {
-    "version": "e8b54a2a500a",
+    "version": "07493b1191e1",
     "width": 1920,
     "height": 1080
   },
   "hardware/ethercat/write-task": {
-    "version": "470fda052ac2",
+    "version": "c03a8a6f19fd",
     "width": 1920,
     "height": 1080
   },
@@ -635,7 +635,7 @@
     "height": 1080
   },
   "releases/0-61-0/ethercat-sync": {
-    "version": "b0d596491301",
+    "version": "8d194f01c6af",
     "width": 1920,
     "height": 1080
   },
