@@ -52,6 +52,7 @@ import {
   awaitTextEditingElement,
   CaptureStatuses,
   commitTextEdit,
+  dragHandle,
   fakePickedFile,
   getIconButton,
   interceptFilePicker,
@@ -337,6 +338,25 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await waitFor(async () => {
         const created = await client.schematics.symbols.retrieve(createKey);
         expect(created.name).toBe(name);
+      });
+    });
+
+    it("saves a scale drag at a whole percent", async () => {
+      const createKey = uuid.create();
+      const { picker } = await openCreateModal({ createKey });
+      await loadSVG(picker);
+      fireEvent.change(findNameInput(), {
+        target: { value: uniqueName("scaled_symbol") },
+      });
+      const scale = screen.getByLabelText<HTMLInputElement>("Scale");
+      // Past the 15 px threshold, the scale changes by half a percent per pixel.
+      const { release } = dragHandle(scale, 15 + 7);
+      await waitFor(() => expect(scale.value).toBe("104"));
+      release();
+      fireEvent.click(findButton("Create"));
+      await waitFor(async () => {
+        const created = await client.schematics.symbols.retrieve(createKey);
+        expect(created.data.scale).toBe(1.04);
       });
     });
 
