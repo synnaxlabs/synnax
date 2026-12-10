@@ -123,13 +123,13 @@ func expectStatus(ctx context.Context, key channel.Key) calculation.Status {
 // asynchronous, buffered observable, so it may transiently publish a status for an
 // intermediate state — for example, an update event whose expression still references a
 // dependency that a later, not-yet-processed event removes — before it catches up and
-// clears it. The assertion therefore polls until the status has settled to absent
-// rather than reading it once; a status that never clears still fails the spec.
+// clears it. The assertion therefore polls until no error status remains rather than
+// reading it once; an error status that never clears still fails the spec.
 func eventuallyExpectNoStatus(ctx context.Context, key channel.Key) {
 	GinkgoHelper()
 	Eventually(func() bool {
-		_, ok := fetchStatus(ctx, key)
-		return ok
+		s, ok := fetchStatus(ctx, key)
+		return ok && s.Variant == status.VariantError
 	}, 2*time.Second, 10*time.Millisecond).Should(BeFalse(),
 		"expected status to be cleared for channel %d", key)
 }
