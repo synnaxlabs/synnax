@@ -159,9 +159,9 @@ var _ = Describe("Kept channels", func() {
 			"Stand A",
 			true,
 			func(name string) string {
-				return `"` + name + `" read a channel in a folder whose name Arc ` +
-					`cannot read, but a bare name now reads only a channel that is ` +
-					`not in a folder`
+				return `"` + name + `" read a channel in a folder that Arc cannot ` +
+					`read by its path, but a bare name now reads only a channel that ` +
+					`is not in a folder`
 			},
 		),
 		Entry(
@@ -221,8 +221,8 @@ var _ = Describe("Kept channels", func() {
 			WithAllowed(func(id resource.ID) bool { return id.Type != resource.TypeGroup })
 		res, err := keep(ctx, a, "return "+name+" * 2", kept)
 		Expect(err).To(MatchError(SatisfyAll(
-			ContainSubstring(`"`+name+`" read a channel in a folder whose name Arc `+
-				`cannot read`),
+			ContainSubstring(`"`+name+`" read a channel in a folder that Arc cannot `+
+				`read by its path`),
 			Not(ContainSubstring("Stand A")),
 		)))
 		Expect(res.Deps).To(ConsistOf(kept))

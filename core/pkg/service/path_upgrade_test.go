@@ -29,8 +29,8 @@ import (
 const (
 	// storedStandGuard is the stored compile error of a bare "pt" that read
 	// "Stand A.pt" before, beside a top-level "pt".
-	storedStandGuard = `"pt" read a channel in a folder whose name Arc cannot ` +
-		`read, but a bare name now reads only a channel that is not in a folder`
+	storedStandGuard = `"pt" read a channel in a folder that Arc cannot read by ` +
+		`its path, but a bare name now reads only a channel that is not in a folder`
 	// storedGuardHint is the hint of a stored compile error that names no path.
 	storedGuardHint = "open it in the editor to see the channel and how to fix it"
 )
