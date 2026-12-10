@@ -18,8 +18,9 @@ STALL, and has no GitHub Actions check suite. It removes the pull request from t
 and adds it again, which builds a new merge group with a new event. A dispatched CI run
 is no substitute: it runs the jobs of a dispatch, and CodeQL skips its gate. The pull
 request jumps to the front only when it was first, so no group ahead of it is built
-again. When the queue refuses the add, as for a stacked pull request, the script adds it
-at the back through the asynchronous merge API.
+again. When the queue refuses the add, the script adds it at the back through the
+asynchronous merge API. It skips a stacked pull request, one whose base is not main:
+the API cannot remove it alone.
 
 It prints one line when it requeues a pull request. It retries a failed add; when the
 pull request may be out of the queue, it prints a line that names it and exits with
@@ -52,7 +53,7 @@ QUERY = """query($owner: String!, $name: String!) {
         nodes {
           position
           state
-          pullRequest { id number headRefOid }
+          pullRequest { id number headRefOid baseRefName }
           headCommit {
             oid
             checkSuites(first: 50) { nodes { createdAt } }
@@ -83,11 +84,13 @@ Entry = dict[str, Any]
 def stalled(entries: list[Entry], now: datetime) -> Entry | None:
     """Returns the entry with the lowest position whose merge group waits for checks,
     has a check suite created before now - STALL, and has no GitHub Actions check
-    suite. A merge group with no check suite yet has no known age, so it never
-    stalls."""
+    suite. It skips a stacked pull request. A merge group with no check suite yet has
+    no known age, so it never stalls."""
     for entry in sorted(entries, key=lambda e: e["position"]):
         commit = entry["headCommit"]
         if entry["state"] != "AWAITING_CHECKS" or commit is None:
+            continue
+        if entry["pullRequest"]["baseRefName"] != "main":
             continue
         suites = commit["checkSuites"]["nodes"]
         if not suites or commit["actions"]["totalCount"]:
