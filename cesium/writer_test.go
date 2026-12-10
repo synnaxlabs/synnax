@@ -2841,6 +2841,107 @@ var _ = Describe("Writer Behavior", func() {
 					Expect(tsFrame.Count()).To(Equal(0))
 					Expect(w.Close()).To(Succeed())
 				})
+
+				It("Should commit at its start when the clock holds no stamps", func(
+					ctx SpecContext,
+				) {
+					idx, data := GenerateChannelKey(), GenerateChannelKey()
+					createWithIndex(ctx, db, idx, data, telem.Int64T)
+					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Clock:    idx,
+						Channels: []cesium.ChannelKey{data},
+						Start:    10 * telem.SecondTS,
+						Unstored: true,
+					}))
+					for range 2 {
+						written := mustWrite(
+							ctx,
+							w,
+							telem.UnaryFrame(data, telem.NewSeriesV[int64](1, 2, 3)),
+						)
+						Expect(written.Get(data).Series).To(HaveLen(1))
+						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
+					}
+					Expect(w.Close()).To(Succeed())
+					Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Count()).
+						To(BeZero())
+				})
+
+				It("Should commit one sample at its start when the clock holds no "+
+					"stamps", func(ctx SpecContext) {
+					idx, data := GenerateChannelKey(), GenerateChannelKey()
+					createWithIndex(ctx, db, idx, data, telem.Int64T)
+					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Clock:    idx,
+						Channels: []cesium.ChannelKey{data},
+						Start:    10 * telem.SecondTS,
+						Unstored: true,
+					}))
+					mustWrite(
+						ctx,
+						w,
+						telem.UnaryFrame(data, telem.NewSeriesV[int64](1)),
+					)
+					Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
+					Expect(w.Close()).To(Succeed())
+				})
+
+				It("Should commit at its start when its start is not a stamp of the "+
+					"clock", func(ctx SpecContext) {
+					idx, data := GenerateChannelKey(), GenerateChannelKey()
+					createWithIndex(ctx, db, idx, data, telem.Int64T)
+					Expect(write(ctx, db, 10*telem.SecondTS, telem.UnaryFrame(
+						idx,
+						telem.NewSeriesSecondsTSV(10, 11),
+					))).To(Succeed())
+					start := 10*telem.SecondTS + 500*telem.MillisecondTS
+					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Clock:    idx,
+						Channels: []cesium.ChannelKey{data},
+						Start:    start,
+						Unstored: true,
+					}))
+					mustWrite(
+						ctx,
+						w,
+						telem.UnaryFrame(data, telem.NewSeriesV[int64](1)),
+					)
+					Expect(mustCommit(ctx, w)).To(Equal(start))
+					Expect(w.Close()).To(Succeed())
+					Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Count()).
+						To(BeZero())
+				})
+
+				It("Should commit where its last commit ended when the clock holds no "+
+					"stamp for its last sample", func(ctx SpecContext) {
+					idx, data := GenerateChannelKey(), GenerateChannelKey()
+					createWithIndex(ctx, db, idx, data, telem.Int64T)
+					Expect(write(ctx, db, 10*telem.SecondTS, telem.UnaryFrame(
+						idx,
+						telem.NewSeriesSecondsTSV(10, 11),
+					))).To(Succeed())
+					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+						Clock:    idx,
+						Channels: []cesium.ChannelKey{data},
+						Start:    10 * telem.SecondTS,
+						Unstored: true,
+					}))
+					mustWrite(
+						ctx,
+						w,
+						telem.UnaryFrame(data, telem.NewSeriesV[int64](1, 2)),
+					)
+					Expect(mustCommit(ctx, w)).To(Equal(11*telem.SecondTS + 1))
+					mustWrite(
+						ctx,
+						w,
+						telem.UnaryFrame(data, telem.NewSeriesV[int64](3)),
+					)
+					Expect(mustCommit(ctx, w)).To(Equal(11*telem.SecondTS + 1))
+					Expect(w.Close()).To(Succeed())
+					Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Count()).
+						To(BeZero())
+				})
 			})
 
 			Describe("Domain start", func() {
