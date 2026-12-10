@@ -11981,8 +11981,10 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		Expect(left.Transitions[0].Target.Variant).To(Equal(ir.ExitTarget{}))
 	})
 
-	Describe("The flows of a stage that a variable names a copy of", func() {
-		const monitor = `
+	It("Should keep the flows of a stage of a variable as members of the stage", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, `
 			stage monitor {
 				level := 0.0
 				pressure -> valve
@@ -11990,77 +11992,24 @@ var _ = Describe("Sequences and stages with parameters", func() {
 					pressure -> level
 				}
 			}
-		`
-		split := func(scope ir.Scope) (nodes []string, scopes []ir.Scope) {
-			for _, m := range slices.Concat(scope.Strata...) {
-				if m.Scope != nil {
-					scopes = append(scopes, *m.Scope)
-					continue
-				}
-				nodes = append(nodes, *m.NodeKey)
-			}
-			return nodes, scopes
-		}
-
-		It("Should hold them in one scope next to the named members", func(
-			ctx SpecContext,
-		) {
-			inter := analyze(ctx, monitor+`
-				a := monitor
-			`)
-			nodes, scopes := split(findTopLevelScope(inter, "a"))
-			Expect(nodes).To(ConsistOf(HavePrefix("var_level")))
-			Expect(scopes).To(ConsistOf(
-				And(
-					HaveField("Key", "watch"),
-					HaveField("Liveness", ir.LivenessAlways),
-				),
-				And(
-					HaveField("Key", HavePrefix("$flows")),
-					HaveField("Mode", ir.ScopeModeParallel),
-					HaveField("Liveness", ir.LivenessAlways),
-				),
-			))
-			flows, _ := split(MustBeOk(lo.Find(scopes, func(s ir.Scope) bool {
-				return strings.HasPrefix(s.Key, "$flows")
-			})))
-			Expect(flows).To(HaveLen(2))
-		})
-
-		It("Should hold them in no scope for an inline copy", func(ctx SpecContext) {
-			inter := analyze(ctx, monitor+`
-				a := monitor
-				stage holder {
-					inline a
-				}
-				start => holder
-			`)
-			_, held := split(findTopLevelScope(inter, "holder"))
-			Expect(held).To(HaveLen(1))
-			Expect(held[0].Key).To(HavePrefix("$monitor"))
-			Expect(held[0].Start).To(BeNil())
-			_, scopes := split(held[0])
-			Expect(scopes).ToNot(ContainElement(HaveField("Key", HavePrefix("$flows"))))
-		})
-
-		DescribeTable("Should keep them in a stage that needs no scope for them",
-			func(ctx SpecContext, source, key string) {
-				nodes, scopes := split(findTopLevelScope(analyze(ctx, source), key))
-				Expect(len(nodes)).To(BeNumerically(">", 1))
-				Expect(scopes).ToNot(ContainElement(
-					HaveField("Key", HavePrefix("$flows")),
-				))
-			},
-			Entry("a stage with no named member", `
-				stage plain {
-					pressure -> valve
-				}
-				a := plain
-			`, "a"),
-			Entry("a stage that a line starts", monitor+`
-				start => monitor
-			`, "monitor"),
+			a := monitor
+		`)
+		var (
+			nodes  []string
+			scopes []ir.Scope
 		)
+		for _, m := range slices.Concat(findTopLevelScope(inter, "a").Strata...) {
+			if m.Scope != nil {
+				scopes = append(scopes, *m.Scope)
+				continue
+			}
+			nodes = append(nodes, *m.NodeKey)
+		}
+		Expect(len(nodes)).To(BeNumerically(">", 1))
+		Expect(scopes).To(ConsistOf(And(
+			HaveField("Key", "watch"),
+			HaveField("Liveness", ir.LivenessAlways),
+		)))
 	})
 
 	DescribeTable("Should leave the body of a flow that starts by a variable",

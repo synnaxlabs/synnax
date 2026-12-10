@@ -881,7 +881,7 @@ A `:=` variable can name one copy of a top-level sequence or stage, such as
 `fill_a := fill(10, valve_a)`. The declaration does not start the copy. Each line that
 names the variable uses that copy:
 
-- `=> fill_a` starts the copy, or starts it again.
+- `=> fill_a` starts the copy. It does nothing while the copy runs.
 - `=> fill_a.close` starts the copy at `close`, or moves it there.
 - `inline fill_a` and `inline fill_a.close` run a new copy in place, with the arguments
   of the variable.

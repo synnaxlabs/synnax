@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
+	"github.com/synnaxlabs/arc/analyzer/body"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/statement"
@@ -3399,6 +3400,59 @@ var _ = Describe("Flow variables from module constants", func() {
 			"func f() {v f64} f64 {\n limit := math.inf\n return limit\n}",
 		),
 	)
+})
+
+var _ = Describe("CollectBodyCopies", func() {
+	// collect returns the root scope with the variables of source collected.
+	collect := func(bCtx SpecContext, source string) *symbol.Symbol {
+		GinkgoHelper()
+		ast := MustSucceed(parser.Parse("stage hold {\n}\n" + source))
+		ctx := context.NewRoot(bCtx, ast, NewRoot(nil))
+		body.CollectDeclarations(ctx)
+		statement.CollectBodyCopies(ctx)
+		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		return ctx.Scope
+	}
+
+	It("Should declare a variable that names a copy of a body", func(
+		bCtx SpecContext,
+	) {
+		scope := collect(bCtx, "a := hold")
+		a := MustSucceed(scope.Resolve(bCtx, "a"))
+		Expect(a.NamesBodyCopy()).To(BeTrue())
+		Expect(a.Target).To(BeIdenticalTo(MustSucceed(scope.Resolve(bCtx, "hold"))))
+		Expect(a.CopyOrigin()).To(BeIdenticalTo(a))
+	})
+
+	It("Should declare a variable that names the copy of a variable below it", func(
+		bCtx SpecContext,
+	) {
+		scope := collect(bCtx, "b := a\na := hold")
+		a := MustSucceed(scope.Resolve(bCtx, "a"))
+		b := MustSucceed(scope.Resolve(bCtx, "b"))
+		Expect(b.NamesBodyCopy()).To(BeTrue())
+		Expect(b.Target).To(BeIdenticalTo(a.Target))
+		Expect(b.CopyOrigin()).To(BeIdenticalTo(a))
+	})
+
+	It("Should declare each variable in a chain of three", func(bCtx SpecContext) {
+		scope := collect(bCtx, "c := b\nb := a\na := hold")
+		a := MustSucceed(scope.Resolve(bCtx, "a"))
+		Expect(MustSucceed(scope.Resolve(bCtx, "b")).CopyOrigin()).To(BeIdenticalTo(a))
+		Expect(MustSucceed(scope.Resolve(bCtx, "c")).CopyOrigin()).To(BeIdenticalTo(a))
+	})
+
+	It("Should declare no variable that names no copy of a body", func(
+		bCtx SpecContext,
+	) {
+		scope := collect(bCtx, "x := 5\ny := x")
+		Expect(scope.Resolve(bCtx, "x")).Error().To(
+			MatchError(ContainSubstring("undefined symbol: x")),
+		)
+		Expect(scope.Resolve(bCtx, "y")).Error().To(
+			MatchError(ContainSubstring("undefined symbol: y")),
+		)
+	})
 })
 
 var _ = Describe("Computed initializers", func() {
