@@ -207,16 +207,17 @@ func (w *Writer) Commit(
 }
 
 // EndDomain commits the clock of the writer and the data channels it indexes, except
-// the channels for which skip returns true, then ends their domains. The next write
-// starts a new domain at its first timestamp, which frees the time before that
-// timestamp for another writer. A clock that the writer does not write, or that has no
-// data, keeps its domains.
+// the channels for which skip returns true, then ends their domains. An end also stores
+// the samples that other writers of a channel wrote in the domain and that the clock
+// stamps. The next write starts a new domain at its first timestamp, which frees the
+// time before that timestamp for another writer. A clock that the writer does not
+// write, or that has no data, keeps its domains.
 //
 // A commit that skips a channel ends nothing. EndDomain calls skip again under the
 // claim lock of each channel before it ends the channel's domain, and stops at a
 // skipped channel: the clock keeps its domain, and some of its data channels may end
-// theirs. It returns true when the clock keeps its domain for skip. A nil skip skips
-// nothing.
+// theirs. When the clock has stamps to commit and skip holds it, no channel ends. It
+// returns true when the clock keeps its domain for skip. A nil skip skips nothing.
 func (w *Writer) EndDomain(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
