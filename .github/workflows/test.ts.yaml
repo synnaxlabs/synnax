@@ -417,11 +417,12 @@ jobs:
         shell: bash
         env:
           PACKAGE: ${{ inputs.package }}
-          SHARD: ${{ strategy.job-index }}
+          SHARD: ${{ matrix.shard }}
+        # Each shard runs other spec files, so it keeps its own shaders.
         run: |
-          prefix=mesa-shaders-$ImageOS-$RUNNER_ARCH-$PACKAGE-
+          prefix=mesa-shaders-$ImageOS-$RUNNER_ARCH-$PACKAGE-$SHARD-
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "key=$prefix$(date -u +%F)-$SHARD" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$(date -u +%F)" >> "$GITHUB_OUTPUT"
 
       - name: Restore the shader cache
         id: shader-cache
