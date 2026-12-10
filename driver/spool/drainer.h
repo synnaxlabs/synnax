@@ -121,7 +121,7 @@ class Drainer {
         Reader &reader
     );
     [[nodiscard]] std::pair<synnax::framer::Writer, x::errors::Error>
-    open(const Header &header, x::telem::TimeStamp start) const;
+    open(const Header &header, x::telem::Timestamp start) const;
     void count(std::uint64_t Losses::*cause, std::uint64_t n);
 
 public:
@@ -142,6 +142,6 @@ public:
 /// @returns the earliest sample of an index channel in fr, or the earliest time range
 /// start of its series when it holds no index sample, or std::nullopt when it has
 /// neither.
-std::optional<x::telem::TimeStamp>
+std::optional<x::telem::Timestamp>
 first_timestamp(const Header &header, const x::telem::Frame &fr);
 }

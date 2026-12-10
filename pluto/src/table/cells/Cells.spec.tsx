@@ -13,7 +13,7 @@ import { theme } from "@synnaxlabs/lyra/theme";
 import { box, color as xcolor, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { render, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Aether } from "@/aether";
 import { aether } from "@/aether/aether";

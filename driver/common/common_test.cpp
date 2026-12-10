@@ -65,7 +65,7 @@ TEST(CoreWarning, ShowsOtherErrorsAfterTheDelay) {
 /// @brief it should show no warning before the delay, and one once the wait reaches it.
 TEST(CoreWait, WarnsOnceTheWaitReachesTheDelay) {
     CoreWait wait(x::telem::SECOND);
-    const auto t0 = x::telem::TimeStamp(x::telem::SECOND);
+    const auto t0 = x::telem::Timestamp(x::telem::SECOND);
     ASSERT_TRUE(wait.failed(freighter::TRANSPORT, t0).empty());
     ASSERT_EQ(
         wait.failed(freighter::TRANSPORT, t0 + x::telem::SECOND).message,
@@ -76,7 +76,7 @@ TEST(CoreWait, WarnsOnceTheWaitReachesTheDelay) {
 /// @brief it should keep waiting through an open that fails again before the delay.
 TEST(CoreWait, KeepsWaitingThroughAShortOpen) {
     CoreWait wait(x::telem::SECOND);
-    const auto t0 = x::telem::TimeStamp(x::telem::SECOND);
+    const auto t0 = x::telem::Timestamp(x::telem::SECOND);
     ASSERT_TRUE(wait.failed(freighter::TRANSPORT, t0).empty());
     wait.opened(t0 + x::telem::MILLISECOND * 500);
     ASSERT_FALSE(wait.recovered(t0 + x::telem::MILLISECOND * 600));
@@ -88,7 +88,7 @@ TEST(CoreWait, KeepsWaitingThroughAShortOpen) {
 /// @brief it should end the wait once an open lasts the delay.
 TEST(CoreWait, EndsTheWaitAfterALongOpen) {
     CoreWait wait(x::telem::SECOND);
-    const auto t0 = x::telem::TimeStamp(x::telem::SECOND);
+    const auto t0 = x::telem::Timestamp(x::telem::SECOND);
     ASSERT_TRUE(wait.failed(freighter::TRANSPORT, t0).empty());
     wait.opened(t0 + x::telem::SECOND);
     ASSERT_TRUE(wait.recovered(t0 + x::telem::SECOND * 2));
@@ -98,7 +98,7 @@ TEST(CoreWait, EndsTheWaitAfterALongOpen) {
 /// @brief it should forget the wait on reset, as a restart does.
 TEST(CoreWait, ForgetsTheWaitOnReset) {
     CoreWait wait(x::telem::SECOND);
-    const auto t0 = x::telem::TimeStamp(x::telem::SECOND);
+    const auto t0 = x::telem::Timestamp(x::telem::SECOND);
     ASSERT_TRUE(wait.failed(freighter::TRANSPORT, t0).empty());
     wait.reset();
     ASSERT_TRUE(wait.failed(freighter::TRANSPORT, t0 + x::telem::SECOND * 2).empty());
@@ -126,7 +126,7 @@ TEST(CoreWarning, DescribesTheErrorTextAsASentence) {
 /// @brief it should end a license wait as soon as a request opens.
 TEST(CoreWait, EndsALicenseWaitOnOpen) {
     CoreWait wait(x::telem::SECOND * 30);
-    const auto t0 = x::telem::TimeStamp(x::telem::SECOND);
+    const auto t0 = x::telem::Timestamp(x::telem::SECOND);
     ASSERT_FALSE(wait.failed(synnax::errors::LICENSE_MISSING, t0).empty());
     const auto opened = t0 + x::telem::MILLISECOND;
     wait.opened(opened);

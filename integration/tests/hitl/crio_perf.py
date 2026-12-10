@@ -16,8 +16,9 @@ from operator import eq
 import synnax as sy
 from framework.utils import create_indexed_pair, create_virtual_channel
 from tests.arc.wait_accuracy_samples import _WaitSamples
+from tests.driver.task import DriverTask, status_text
 from tests.hitl import latency
-from tests.hitl.crio_arc import _ArcOnCRIO
+from tests.hitl.crio_arc import CRIOArcLoop, _ArcOnCRIO, create_loop_tasks
 from tests.hitl.crio_ni import CRIOAnalogRead
 from tests.hitl.read_rate import ReadRateCase
 
@@ -90,3 +91,22 @@ class CRIOAnalogReadRate(ReadRateCase[sy.ni.AnalogReadTask], CRIOAnalogRead):
     task_name = "HITL cRIO Analog Read Rate"
     # Up to the 250 kS/s of the NI 9205 across four inputs.
     RATES_HZ = [10_000, 25_000, 50_000, 62_500]
+
+
+class CRIOClockedArcLoop(CRIOArcLoop):
+    """Closes the loop of CRIOArcLoop with a write task that writes AO0 at the ticks of
+    a 1 kHz clock instead of one DAQmx call per command."""
+
+    arc_name_prefix = "CRIOClockedArcLoop"
+
+    def create_tasks(self) -> list[DriverTask[sy.task.StartConfig]]:
+        return create_loop_tasks(self.client, execution_rate=sy.Rate.KHZ)
+
+    def verify_sequence_execution(self) -> None:
+        super().verify_sequence_execution()
+        # A write task that misses ticks of its clock warns and keeps writing, so the
+        # round trips alone do not show it.
+        _, write = self._tasks
+        status = self.client.tasks.retrieve(write.key, include_status=True).status
+        if status is not None and status.variant in ("warning", "error"):
+            self.fail(f"{write.name}: {status_text(status)}")

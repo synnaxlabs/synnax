@@ -537,10 +537,10 @@ TEST(StepEstimator, testAddsARecurringTail) {
 /// @brief it should read the host's wall time by default.
 TEST(HostClock, testReadsTheHostWallTimeByDefault) {
     const HostClock clock;
-    const auto before = telem::TimeStamp::now();
+    const auto before = telem::Timestamp::now();
     const auto now = clock.now();
     EXPECT_GE(now, before);
-    EXPECT_LE(now, telem::TimeStamp::now());
+    EXPECT_LE(now, telem::Timestamp::now());
 }
 
 /// @brief it should read and sleep on the host's steady clock by default.

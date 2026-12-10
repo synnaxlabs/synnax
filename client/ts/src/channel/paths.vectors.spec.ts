@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 
 import { DataType, id } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { group } from "@/group";
 import {

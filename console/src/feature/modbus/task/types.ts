@@ -9,7 +9,7 @@
 
 import { modbus, type task } from "@synnaxlabs/client";
 import { DataType, map } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Task } from "@/platform/task";
 
