@@ -102,16 +102,60 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					Entry("on Prev", first.Start, (*domain.Iterator).Prev, early),
 				)
 
-				It("Should not step after a seek that found no domain", func(
-					ctx SpecContext,
-				) {
-					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
-					Expect(i.SeekGE(ctx, first.Start)).To(BeTrue())
-					Expect(i.SeekGE(ctx, 100*telem.SecondTS)).To(BeFalse())
-					Expect(i.Next()).To(BeFalse())
-					Expect(i.Prev()).To(BeFalse())
-					Expect(i.Close()).To(Succeed())
-				})
+				DescribeTable(
+					"Should turn from its domain after a step that found no domain",
+					func(
+						ctx SpecContext,
+						seek telem.TimeStamp,
+						step, turn func(*domain.Iterator) bool,
+						want telem.TimeRange,
+					) {
+						i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+						Expect(i.SeekGE(ctx, seek)).To(BeTrue())
+						Expect(step(i)).To(BeFalse())
+						Expect(turn(i)).To(BeTrue())
+						Expect(i.TimeRange()).To(Equal(want))
+						Expect(i.Close()).To(Succeed())
+					},
+					Entry(
+						"from Next to Prev",
+						second.Start,
+						(*domain.Iterator).Next,
+						(*domain.Iterator).Prev,
+						first,
+					),
+					Entry(
+						"from Prev to Next",
+						first.Start,
+						(*domain.Iterator).Prev,
+						(*domain.Iterator).Next,
+						second,
+					),
+				)
+
+				DescribeTable(
+					"Should not step until a seek",
+					func(ctx SpecContext, unplace func(SpecContext, *domain.Iterator)) {
+						i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+						Expect(i.SeekGE(ctx, first.Start)).To(BeTrue())
+						unplace(ctx, i)
+						Expect(i.Next()).To(BeFalse())
+						Expect(i.Prev()).To(BeFalse())
+						Expect(i.Close()).To(Succeed())
+					},
+					Entry(
+						"after a seek that found no domain",
+						func(ctx SpecContext, i *domain.Iterator) {
+							Expect(i.SeekGE(ctx, 100*telem.SecondTS)).To(BeFalse())
+						},
+					),
+					Entry("after SetBounds", func(_ SpecContext, i *domain.Iterator) {
+						i.SetBounds(telem.TimeRangeMax)
+					}),
+					Entry("after Close", func(_ SpecContext, i *domain.Iterator) {
+						Expect(i.Close()).To(Succeed())
+					}),
+				)
 
 				It("Should skip the rest of a domain after its head is deleted", func(
 					ctx SpecContext,

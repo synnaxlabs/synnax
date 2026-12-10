@@ -58,9 +58,9 @@ type Iterator struct {
 	rewrites uint64
 	// valid stores whether the iterator is currently valid.
 	valid bool
-	// placed is true from a seek that found a domain until a seek that finds none. A
-	// step that finds no domain keeps the iterator placed on its domain, so a later
-	// step goes on from its read part.
+	// placed is true from a seek that found a domain until a seek that finds none,
+	// SetBounds, or Close. A step that finds no domain keeps the iterator placed on its
+	// domain, so a later step goes on from its read part.
 	placed bool
 	// closed is true once the iterator is closed.
 	closed bool
