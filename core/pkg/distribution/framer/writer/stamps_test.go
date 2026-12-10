@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -245,6 +246,8 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				autoCommit,
 			)
 			stop, clocked := make(chan struct{}), make(chan error, 1)
+			stopClock := sync.OnceFunc(func() { close(stop) })
+			DeferCleanup(stopClock)
 			go func() {
 				defer GinkgoRecover()
 				for i := 0; ; i++ {
@@ -285,7 +288,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				written <- d.Close()
 			}()
 			Eventually(written).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
-			close(stop)
+			stopClock()
 			Eventually(clocked).WithTimeout(10 * time.Second).Should(Receive(BeNil()))
 			Expect(clock.Close()).To(Succeed())
 			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Len()).
