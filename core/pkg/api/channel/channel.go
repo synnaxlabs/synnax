@@ -841,10 +841,9 @@ func (s *Service) PrepareDispatch(
 }
 
 // Dispatch applies the action sequence to the target channel atomically. When it
-// changes
-// a channel's path, it edits the Arc and calculation text that names the old path, and
-// heals the tombstone at each new path with the defaults. Subscribers to the channel
-// action channel receive the sequence after the transaction commits.
+// changes a channel's path, it edits the Arc and calculation text that names the old
+// path, and heals the tombstone at each new path with the defaults. Subscribers to the
+// channel action channel receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
