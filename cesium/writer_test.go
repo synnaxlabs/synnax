@@ -1325,6 +1325,69 @@ var _ = Describe("Writer Behavior", func() {
 
 						Expect(w.Close()).To(Succeed())
 					})
+
+					DescribeTable(
+						"Should hold a commit until the clock commits its stamps",
+						func(ctx SpecContext, committed int) {
+							var (
+								idx     = GenerateChannelKey()
+								data    = GenerateChannelKey()
+								seconds = []telem.TimeStamp{10, 11, 12}
+							)
+							createWithIndex(ctx, db, idx, data, telem.Int64T)
+							iw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								Channels: []cesium.ChannelKey{idx},
+								Clock:    idx,
+								Start:    10 * telem.SecondTS,
+							}))
+							dw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								Channels: []cesium.ChannelKey{data},
+								Clock:    idx,
+								Start:    10 * telem.SecondTS,
+							}))
+							if committed > 0 {
+								mustWrite(ctx, iw, telem.MultiFrame(
+									[]cesium.ChannelKey{idx},
+									[]telem.Series{
+										telem.NewSeriesSecondsTSV(
+											slices.Clone(seconds[:committed])...,
+										),
+									},
+								))
+								Expect(mustCommit(ctx, iw)).To(
+									Equal(seconds[committed-1]*telem.SecondTS + 1),
+								)
+							}
+							mustWrite(ctx, iw, telem.MultiFrame(
+								[]cesium.ChannelKey{idx},
+								[]telem.Series{
+									telem.NewSeriesSecondsTSV(
+										slices.Clone(seconds[committed:])...,
+									),
+								},
+							))
+							mustWrite(ctx, dw, telem.MultiFrame(
+								[]cesium.ChannelKey{data},
+								[]telem.Series{telem.NewSeriesV[int64](1, 2, 3)},
+							))
+							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
+							Expect(MustSucceed(
+								db.Read(ctx, telem.TimeRangeMax, data),
+							).Get(data).Series).To(BeEmpty())
+
+							Expect(mustCommit(ctx, iw)).To(Equal(12*telem.SecondTS + 1))
+							Expect(mustCommit(ctx, dw)).To(Equal(12*telem.SecondTS + 1))
+							Expect(dw.Close()).To(Succeed())
+							Expect(iw.Close()).To(Succeed())
+							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+							Expect(f.Get(data).Series).To(HaveLen(1))
+							Expect(f.SeriesAt(0).Data).To(
+								Equal(telem.NewSeriesV[int64](1, 2, 3).Data),
+							)
+						},
+						Entry("when the clock has committed no stamps", 0),
+						Entry("when the clock has committed only some stamps", 2),
+					)
 				})
 
 				Context("Variable Channels", func() {
