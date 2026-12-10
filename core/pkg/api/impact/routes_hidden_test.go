@@ -513,9 +513,8 @@ var _ = Describe(
 				u         user.User
 			}
 			// setUp makes a folder top, a folder g in it, a channel ch in g, and a
-			// folder
-			// f and a channel live at the top level. It then makes a user that may
-			// retrieve, update, and delete all but top.
+			// folder f and a channel live at the top level. It then makes a user that
+			// may retrieve, update, and delete all but top.
 			setUp := func(ctx SpecContext) fixture {
 				GinkgoHelper()
 				var x fixture
