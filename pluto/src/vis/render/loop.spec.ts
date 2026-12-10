@@ -632,10 +632,28 @@ describe("Loop", () => {
   });
 
   describe("budget", () => {
-    const COST = 4;
+    const COST = 6;
+    /** The frame interval of a 60 Hz display, in milliseconds. */
+    const HZ_60 = 1000 / 60;
+    /** The frame interval of a 120 Hz display, in milliseconds. */
+    const HZ_120 = 1000 / 120;
+    /** The frame interval of a 144 Hz display, in milliseconds. */
+    const HZ_144 = 1000 / 144;
     const KEYS = Array.from({ length: 8 }, (_, i) => `a${i}`);
     /** A region of its own for each of KEYS, away from REGION. */
     const slot = (i: number): box.Box => box.construct(200 + i * 10, 200, 10, 10);
+
+    /** The frames that the loop asked for and that have not come yet. */
+    let pending: FrameRequestCallback[] = [];
+    beforeEach(() => {
+      pending = [];
+      vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) =>
+        pending.push(cb),
+      );
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
 
     interface TimedOptions {
       priority?: render.Priority;
@@ -644,8 +662,11 @@ describe("Loop", () => {
       region?: box.Box;
     }
 
-    /** A loop with a budget of 8 ms on a clock that only its renders move. */
-    const createTimed = () => {
+    /**
+     * A loop on a clock that its frames and its renders move, as performance.now()
+     * does for the timestamps of requestAnimationFrame.
+     */
+    const createClocked = () => {
       let t = 0;
       const draws: string[] = [];
       const clear =
@@ -657,7 +678,6 @@ describe("Loop", () => {
         clear,
         present,
         now: () => t,
-        budget: 8,
       });
       /** A request whose render takes cost ms. */
       const timed = (
@@ -678,15 +698,44 @@ describe("Loop", () => {
           t += cost;
         }),
       });
-      /** Draws the next frame. @returns the keys it drew, in order. */
-      const frame = (): string[] => {
+      /** Draws the frame at time. @returns the keys it drew, in order. */
+      const frameAt = (time: number): string[] => {
         draws.length = 0;
-        vi.advanceTimersToNextFrame();
+        t = time;
+        pending.splice(0).forEach((cb) => cb(time));
         return [...draws];
       };
+      return { loop, clear, present, timed, frameAt, now: () => t };
+    };
+
+    /**
+     * A loop on a 60 Hz display that has seen two frames in a row, so its budget is
+     * 12.5 ms, and two low requests of COST fill it.
+     */
+    const createTimed = () => {
+      const clocked = createClocked();
+      const { loop, timed, frameAt, now } = clocked;
+      let time = 0;
+      /** Draws the next frame of the display. @returns the keys it drew, in order. */
+      const frame = (): string[] => {
+        do time += HZ_60;
+        while (time < now());
+        return frameAt(time);
+      };
+      const warm = () =>
+        [0, 1].forEach((i) =>
+          loop.set(timed(`warm${i}`, { cost: 7, region: slot(20 + i) })),
+        );
+      warm();
+      frame();
+      warm();
+      frame();
+      frame();
+      clocked.clear.mockClear();
+      clocked.present.mockClear();
       /** Draws a low request of each of KEYS once, so the loop knows their costs. */
       const setKeys = (): void => KEYS.forEach((k) => loop.set(timed(k)));
-      return { loop, clear, present, timed, frame, setKeys };
+      return { ...clocked, frame, setKeys };
     };
 
     it("should draw low requests oldest first until the budget, and the rest in later frames", () => {
@@ -700,12 +749,12 @@ describe("Loop", () => {
       expect(frame()).toEqual(["a4", "a5"]);
       expect(frame()).toEqual(["a6", "a7"]);
       expect(frame()).toEqual(["a0"]);
-      expect(vi.getTimerCount()).toBe(0);
+      expect(pending).toEqual([]);
     });
 
     it("should leave a low request whose cost would take the frame past the budget", () => {
       const { loop, timed, frame } = createTimed();
-      const set = () => ["a0", "a1"].forEach((k) => loop.set(timed(k, { cost: 6 })));
+      const set = () => ["a0", "a1"].forEach((k) => loop.set(timed(k, { cost: 7 })));
       set();
       frame();
       set();
@@ -716,7 +765,7 @@ describe("Loop", () => {
     it("should cost a request by the last render of its key on the same canvases", () => {
       const { loop, timed, frame } = createTimed();
       const ALL: render.CanvasVariant[] = ["gl", "lower2d", "upper2d"];
-      const data = () => timed("plot", { cost: 6, canvases: ALL, region: REGION });
+      const data = () => timed("plot", { cost: 7, canvases: ALL, region: REGION });
       loop.set(data());
       loop.set(timed("a0"));
       frame();
@@ -752,7 +801,7 @@ describe("Loop", () => {
     it("should draw one low request in a frame that its high requests fill", () => {
       const { loop, timed, frame } = createTimed();
       const set = () => {
-        loop.set(timed("plot", { priority: "high", cost: 10, region: REGION }));
+        loop.set(timed("plot", { priority: "high", cost: 13, region: REGION }));
         loop.set(timed("a0"));
         loop.set(timed("a1"));
       };
@@ -920,6 +969,138 @@ describe("Loop", () => {
       present.mockClear();
       expect(frame()).toEqual(["plot"]);
       expect(present).toHaveBeenCalledExactlyOnceWith(new Set(["gl"]));
+    });
+
+    describe("from the interval between frames", () => {
+      const MANY = Array.from({ length: 20 }, (_, i) => `b${i}`);
+
+      /** A loop that knows the costs of MANY, each 1 ms to draw. */
+      const createMany = () => {
+        const clocked = createClocked();
+        const { loop, timed, frameAt, now } = clocked;
+        const many = (k: string) =>
+          timed(k, { cost: 1, region: slot(30 + MANY.indexOf(k)) });
+        /** Sets a low request of each of MANY. */
+        const setMany = () => MANY.forEach((k) => loop.set(many(k)));
+        setMany();
+        frameAt(0);
+        /** Draws a frame at each of times. @returns how many keys each drew. */
+        const counts = (...times: number[]) => times.map((t) => frameAt(t).length);
+        /**
+         * Draws frames for duration ms from time from, as a display with the given
+         * refresh interval shows them: each frame comes at the first refresh after the
+         * last one ended, and each key of MANY asks again before each frame.
+         * @returns how many keys each frame drew, and the time of each frame.
+         */
+        const show = (refresh: number, from: number, duration: number) => {
+          const drawn: number[] = [];
+          const times: number[] = [];
+          let time = from;
+          while (time < from + duration) {
+            setMany();
+            times.push(time);
+            drawn.push(frameAt(time).length);
+            time = from + (Math.floor((now() - from) / refresh) + 1) * refresh;
+          }
+          return { drawn, times };
+        };
+        return { ...clocked, many, setMany, counts, show };
+      };
+
+      it("should take three quarters of the frame of a 60 Hz display", () => {
+        const { setMany, counts } = createMany();
+        setMany();
+        expect(counts(100, 100 + HZ_60, 100 + 2 * HZ_60)).toEqual([6, 12, 2]);
+      });
+
+      it("should keep the budget of a 120 Hz display within its frame", () => {
+        const { setMany, counts } = createMany();
+        setMany();
+        const times = [0, 1, 2, 3].map((i) => 100 + i * HZ_120);
+        expect(counts(...times)).toEqual([6, 6, 6, 2]);
+      });
+
+      it("should take the budget of a 120 Hz display after a first gap of 60 Hz on it", () => {
+        const { setMany, counts, show } = createMany();
+        setMany();
+        expect(counts(100, 100 + HZ_60)).toEqual([6, 12]);
+        const { drawn, times } = show(HZ_120, 100 + 4 * HZ_120, 1500);
+        expect(drawn[0]).toBe(12);
+        expect(drawn.slice(-5)).toEqual([6, 6, 6, 6, 6]);
+        expect(times.at(-1)! - times.at(-2)!).toBeCloseTo(HZ_120);
+      });
+
+      it("should take the budget of a 120 Hz display when the window moves to one from a 60 Hz display", () => {
+        const { show } = createMany();
+        const sixty = show(HZ_60, 100, 2000);
+        expect(sixty.drawn.slice(1).filter((n) => n === 6)).toHaveLength(1);
+        expect(sixty.drawn.slice(-3)).toEqual([12, 12, 12]);
+        const { drawn, times } = show(HZ_120, 2100, 1500);
+        expect(drawn[0]).toBe(12);
+        expect(drawn.slice(-5)).toEqual([6, 6, 6, 6, 6]);
+        expect(times.at(-1)! - times.at(-2)!).toBeCloseTo(HZ_120);
+      });
+
+      it("should take three quarters of the frame of a display faster than 120 Hz", () => {
+        const { loop, timed, many, setMany, counts } = createMany();
+        const big = () => timed("big", { cost: 6, region: slot(60) });
+        loop.set(big());
+        counts(50);
+        loop.set(many("b0"));
+        loop.set(big());
+        expect(counts(100)).toEqual([1]);
+        setMany();
+        expect(counts(100 + HZ_144, 100 + 2 * HZ_144)).toEqual([1, 5]);
+      });
+
+      it("should not raise the budget of a display faster than 120 Hz to probe", () => {
+        const { loop, timed, many, setMany, counts, show } = createMany();
+        const big = () => timed("big", { cost: 6, region: slot(60) });
+        loop.set(big());
+        counts(50);
+        loop.set(many("b0"));
+        loop.set(big());
+        counts(100);
+        setMany();
+        expect(counts(100 + HZ_144, 100 + 2 * HZ_144)).toEqual([1, 5]);
+        const { drawn } = show(HZ_144, 100 + 3 * HZ_144, 1500);
+        expect(Math.max(...drawn)).toBe(5);
+      });
+
+      it("should keep the budget of a display faster than 120 Hz within its frame after a frame that missed one", () => {
+        const { loop, timed, setMany, counts } = createMany();
+        setMany();
+        loop.set(timed("hover", { priority: "high", cost: 2, region: slot(60) }));
+        expect(counts(100, 100 + 2 * HZ_144)).toEqual([7, 6]);
+      });
+
+      it("should keep the budget of a 60 Hz display on a host that paces frames slower", () => {
+        const { setMany, counts } = createMany();
+        setMany();
+        expect(counts(100, 150, 200)).toEqual([6, 12, 2]);
+      });
+
+      it("should not grow the budget under a sequence of frames that end late", () => {
+        const { loop, timed, setMany, counts } = createMany();
+        const slow = () =>
+          timed("slow", { priority: "high", cost: 20, region: slot(60) });
+        loop.set(slow());
+        counts(50);
+        setMany();
+        for (let i = 0; i < 3; i++) {
+          loop.set(slow());
+          expect(counts(100 + i * 2 * HZ_60)).toEqual([2]);
+        }
+        expect(counts(100 + 6 * HZ_60)).toEqual([6]);
+      });
+
+      it("should learn nothing from the time after a frame that asked for no next one", () => {
+        const { loop, many, setMany, counts } = createMany();
+        loop.set(many("b0"));
+        expect(counts(100)).toEqual([1]);
+        setMany();
+        expect(counts(100 + 2 * HZ_60)).toEqual([6]);
+      });
     });
   });
 
@@ -1116,8 +1297,7 @@ describe("Loop", () => {
         handleError: vi.fn(),
         clear: vi.fn(),
         stats,
-        now: () => t++,
-        budget: 1,
+        now: () => (t += 7),
       });
       stats.enabled = true;
       const set = () =>
