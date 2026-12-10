@@ -1697,14 +1697,13 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(iw.Close()).To(Succeed())
 							Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, a)).
 								SeriesAt(0).Data).To(Equal(want.Data))
-							if writeSkipped {
-								expectNoData(ctx, b)
-							} else {
-								expectData(ctx, b)
-							}
+							expectData(ctx, b)
+							bEnd := MustSucceed(db.Read(ctx, telem.TimeRangeMax, b)).
+								SeriesAt(0).TimeRange.End
+							Expect(bEnd).To(Equal(12*telem.SecondTS + 1))
 						},
 						Entry("for every channel", false),
-						Entry("for every channel that a write did not skip", true),
+						Entry("after a write that skips one channel", true),
 					)
 
 					DescribeTable(
