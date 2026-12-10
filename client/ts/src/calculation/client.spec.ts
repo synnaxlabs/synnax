@@ -7,91 +7,241 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, TimeSpan } from "@synnaxlabs/x";
+import { id, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { calculation } from "@/calculation";
 import type { channel } from "@/channel";
-import { ExpressionChangedError } from "@/index";
-import { createTestClient } from "@/testutil";
+import { ExpressionChangedError, PathError } from "@/index";
+import { query } from "@/query";
+import {
+  createChannelGroup,
+  createTestClient,
+  expectLive,
+  newVirtualChannel,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
-const createCalculated = async (): Promise<{ ch: channel.Channel; key: string }> => {
-  const ch = await client.channels.create({
+const FAILED = "Failed to compile calculation";
+
+const createCalculation = async (
+  expression = "return 1",
+): Promise<calculation.Calculation> =>
+  await client.calculations.create({ name: id.create(), expression });
+
+/** Reads c with a client that holds nothing in its cache. */
+const storedOf = async (
+  c: calculation.Calculation,
+  includeStatus?: boolean,
+): Promise<calculation.Calculation> =>
+  await createTestClient().calculations.retrieve({ key: c.key, includeStatus });
+
+/**
+ * @returns a calculation that reads a channel. A delete of the channel makes the Core
+ * write an error status to the calculation.
+ */
+const createReading = async (): Promise<{
+  calc: calculation.Calculation;
+  source: channel.Channel;
+}> => {
+  const source = await newVirtualChannel(client);
+  const calc = await client.calculations.create({
     name: id.create(),
-    dataType: DataType.INT64,
-    virtual: true,
-    expression: "return 1",
+    expression: `return ${source.name} * 2`,
   });
-  const key = ch.payload.calculation;
-  if (key == null) throw new Error("the Core sent no calculation key");
-  return { ch, key };
+  return { calc, source };
 };
 
-const storedOf = async (ch: channel.Channel): Promise<channel.Channel> =>
-  await createTestClient().channels.retrieve(ch.key);
-
 describe("calculation", () => {
+  describe("create", () => {
+    it("should create a calculation that writes a virtual channel", async () => {
+      const output = await newVirtualChannel(client);
+      const c = await client.calculations.create({
+        output: output.key,
+        expression: "return 2",
+      });
+      expect(c.output).toEqual(output.key);
+      expect(c.expression).toEqual("return 2");
+      expect(await storedOf(c)).toEqual(c);
+      expect((await client.channels.retrieve(output.key)).calculated).toBe(true);
+    });
+
+    it("should make a virtual output that the create names, typed by the expression", async () => {
+      const { calc, source } = await createReading();
+      const output = await client.channels.retrieve(calc.output);
+      expect(output.virtual).toBe(true);
+      expect(output.calculated).toBe(true);
+      expect(output.dataType.equals(source.dataType)).toBe(true);
+      expect(calc.reads).toEqual([source.key]);
+    });
+
+    it("should make the output in a group", async () => {
+      const folder = await createChannelGroup(client);
+      const name = id.create();
+      const c = await client.calculations.create({
+        name,
+        group: folder.key,
+        expression: "return 1",
+      });
+      const output = await client.channels.retrieve({
+        key: c.output,
+        includePath: true,
+      });
+      expect(output.path).toEqual(`${folder.name}.${name}`);
+    });
+
+    it("should create several calculations in one request", async () => {
+      const names = [id.create(), id.create()];
+      const created = await client.calculations.create(
+        names.map((name) => ({ name, expression: "return 1" })),
+      );
+      expect(created).toHaveLength(2);
+      const outputs = await client.channels.retrieve(created.map((c) => c.output));
+      expect(outputs.map((ch) => ch.name)).toEqual(names);
+    });
+
+    it("should refuse an input that names both an output and a name", async () => {
+      const output = await newVirtualChannel(client);
+      await expect(
+        client.calculations.create({
+          output: output.key,
+          name: id.create(),
+          expression: "return 2",
+        }),
+      ).rejects.toThrow(PathError);
+    });
+
+    it("should refuse an input that names neither an output nor a name", async () => {
+      await expect(
+        client.calculations.create({ expression: "return 2" }),
+      ).rejects.toThrow(PathError);
+    });
+  });
+
+  describe("retrieve", () => {
+    it("should retrieve the calculation that writes an output", async () => {
+      const c = await createCalculation();
+      expect(await client.calculations.retrieve({ output: c.output })).toEqual([c]);
+    });
+
+    it("should hold the status only when the retrieve asks for it", async () => {
+      const { calc, source } = await createReading();
+      await client.channels.delete(source.key);
+      await expect
+        .poll(async () => (await storedOf(calc, true)).status?.message, {
+          interval: 200,
+        })
+        .toEqual(FAILED);
+      const local = createTestClient();
+      expect((await local.calculations.retrieve({ key: calc.key })).status).toBe(
+        undefined,
+      );
+      const withStatus = await local.calculations.retrieve({
+        key: calc.key,
+        includeStatus: true,
+      });
+      expect(withStatus.status?.owner).toEqual(calculation.resourceID(calc.key));
+    });
+
+    it("should show a new status to a watcher with no retrieve", async () => {
+      const { calc, source } = await createReading();
+      const local = createTestClient();
+      await local.connect();
+      await waitForStreamLive(local.connection);
+      await local.calculations.retrieve({ key: calc.key, includeStatus: true });
+      const live = local.calculations.watch({ key: calc.key, includeStatus: true });
+      await client.channels.delete(source.key);
+      await expect
+        .poll(() => {
+          const cached = live.getCached();
+          return query.isLive(cached) ? cached.status?.message : undefined;
+        })
+        .toEqual(FAILED);
+    });
+  });
+
   describe("dispatch", () => {
     it("should set the expression with no base", async () => {
-      const { ch, key } = await createCalculated();
+      const c = await createCalculation();
       await client.calculations.dispatch(
-        key,
+        c.key,
         calculation.setExpression({ expression: "return 2" }),
       );
-      expect((await storedOf(ch)).expression).toEqual("return 2");
+      expect((await storedOf(c)).expression).toEqual("return 2");
+    });
+
+    it("should show the new expression in the cache before the Core answers", async () => {
+      const c = await createCalculation();
+      const live = client.calculations.watch({ key: c.key });
+      const sent = client.calculations.dispatch(
+        c.key,
+        calculation.setExpression({ expression: "return 2" }),
+      );
+      expect(expectLive(live.getCached()).expression).toEqual("return 2");
+      await sent;
     });
 
     it("should set the expression from the stored expression", async () => {
-      const { ch, key } = await createCalculated();
+      const c = await createCalculation();
       await client.calculations.dispatch(
-        key,
+        c.key,
         calculation.setExpression({ expression: "return 2", base: "return 1" }),
       );
-      expect((await storedOf(ch)).expression).toEqual("return 2");
+      expect((await storedOf(c)).expression).toEqual("return 2");
     });
 
     it("should refuse a base that differs from the stored expression, with the stored expression", async () => {
-      const { ch, key } = await createCalculated();
+      const c = await createCalculation();
       await client.calculations.dispatch(
-        key,
+        c.key,
         calculation.setExpression({ expression: "return 2" }),
       );
       const err = await client.calculations
         .dispatch(
-          key,
+          c.key,
           calculation.setExpression({ expression: "return 3", base: "return 1" }),
         )
         .catch((e: unknown) => e);
       expect(err).toBeInstanceOf(ExpressionChangedError);
-      expect(err).toMatchObject({ key, expression: "return 2" });
-      expect((await storedOf(ch)).expression).toEqual("return 2");
+      expect(err).toMatchObject({ key: c.key, expression: "return 2" });
+      expect((await storedOf(c)).expression).toEqual("return 2");
+      await expect
+        .poll(() => client.calculations.watch({ key: c.key }).getCached())
+        .toMatchObject({ expression: "return 2" });
     });
 
     it("should set the expression from a base with setExpression", async () => {
-      const { ch, key } = await createCalculated();
-      await client.calculations.setExpression(key, "return 2", "return 1");
-      expect((await storedOf(ch)).expression).toEqual("return 2");
+      const c = await createCalculation();
+      await client.calculations.setExpression(c.key, "return 2", "return 1");
+      expect((await storedOf(c)).expression).toEqual("return 2");
       await expect(
-        client.calculations.setExpression(key, "return 3", "return 1"),
+        client.calculations.setExpression(c.key, "return 3", "return 1"),
       ).rejects.toThrow(ExpressionChangedError);
-      expect((await storedOf(ch)).expression).toEqual("return 2");
+      expect((await storedOf(c)).expression).toEqual("return 2");
     });
 
-    it("should set the operations of the channel", async () => {
-      const { ch, key } = await createCalculated();
-      const operations: channel.Operation[] = [
-        { type: "avg", resetChannel: 0, duration: TimeSpan.seconds(5) },
+    it("should set the operations", async () => {
+      const c = await createCalculation();
+      const operations: calculation.Operation[] = [
+        { type: "avg", duration: TimeSpan.seconds(5) },
       ];
       await client.calculations.dispatch(
-        key,
-        calculation.set({
-          path: ["operations"],
-          value: calculation.fromChannelOperations(operations),
-        }),
+        c.key,
+        calculation.set({ path: ["operations"], value: operations }),
       );
-      expect((await storedOf(ch)).operations).toEqual(operations);
+      expect((await storedOf(c)).operations).toEqual(operations);
+    });
+  });
+
+  describe("delete", () => {
+    it("should delete a calculation and keep its output", async () => {
+      const c = await createCalculation();
+      await client.calculations.delete(c.key);
+      expect(await client.calculations.retrieve({ output: c.output })).toEqual([]);
+      const output = await createTestClient().channels.retrieve(c.output);
+      expect(output.calculated).toBe(false);
     });
   });
 });
