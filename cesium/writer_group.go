@@ -122,7 +122,6 @@ func (w *idxWriter) write(
 	fr Frame,
 ) (Frame, error) {
 	w.numWriteCalls++
-	uncommitted := w.hasUncommittedData
 	if err := w.validateWrite(fr); err != nil {
 		return fr, err
 	}
@@ -169,7 +168,6 @@ func (w *idxWriter) write(
 		if keySkipped {
 			*excluded = append(*excluded, key)
 			skipped = true
-			w.hold(key)
 			continue
 		}
 		if !incrementedSampleCount {
@@ -184,38 +182,35 @@ func (w *idxWriter) write(
 		}
 		fr.SetRawSeriesAt(i, series)
 	}
-	if skipped && !landed {
-		w.holdBack(idx.skipped, uncommitted, *excluded)
+	switch {
+	case skipped && !landed:
+		w.holdBack(idx.skipped)
+	case skipped:
+		w.hold(*excluded)
 	}
 	return fr, nil
 }
 
 // holdBack ends the uncommitted data of a write that skipped a channel and landed in
-// none. The data that a skipped index held back stays pending for a later commit. While
-// a skip holds samples back, a commit of them also commits the index past this write,
-// so each channel with uncommitted samples becomes pending too. uncommitted is true
-// when a write landed in the group since the last commit, before this write.
-func (w *idxWriter) holdBack(indexSkipped, uncommitted bool, excluded []ChannelKey) {
-	switch {
-	case uncommitted && (indexSkipped || len(w.pending) > 0):
+// none. When the write skipped the index, or a skip holds samples back, the uncommitted
+// samples of each channel stay pending for a later commit.
+func (w *idxWriter) holdBack(indexSkipped bool) {
+	if w.hasUncommittedData && (indexSkipped || len(w.pending) > 0) {
 		w.holdAll()
-	case !indexSkipped && len(w.pending) > 0:
-		for key := range w.internal {
-			if !slices.Contains(excluded, key) {
-				w.pending.Add(key)
-			}
-		}
 	}
 	w.hasUncommittedData = false
 	w.writeSkipped = true
 }
 
-// hold records that a write skipped the data channel key.
-func (w *idxWriter) hold(key ChannelKey) {
+// hold records that a write skipped each data channel of keys while it landed in
+// another channel of the group.
+func (w *idxWriter) hold(keys []ChannelKey) {
 	if w.held == nil {
-		w.held = make(set.Set[ChannelKey], 1)
+		w.held = make(set.Set[ChannelKey], len(keys))
 	}
-	w.held.Add(key)
+	for _, key := range keys {
+		w.held.Add(key)
+	}
 }
 
 // holdAll makes every channel of the group pending.

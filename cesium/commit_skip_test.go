@@ -281,6 +281,58 @@ var _ = Describe("Writer Commit with control after a commit with a skip", func()
 				To(Equal((10 * telem.SecondTS).Range(11*telem.SecondTS + 1)))
 		},
 	)
+
+	It(
+		"Should store the samples before a write that skipped every data channel with "+
+			"the samples that a commit held back, for a writer of data alone",
+		func(ctx SpecContext) {
+			db := mustOpenDBOnFS(ctx, xfs.NewMem())
+			index := GenerateChannelKey()
+			held, other := GenerateChannelKey(), GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: held, Index: index, DataType: telem.Int64T},
+				cesium.Channel{Key: other, Index: index, DataType: telem.Int64T},
+			)).To(Succeed())
+			iw := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index},
+				Clock:    index,
+				Start:    10 * telem.SecondTS,
+			}))
+			mustWrite(ctx, iw, telem.UnaryFrame(
+				index,
+				telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+			))
+			Expect(mustCommit(ctx, iw)).To(Equal(13*telem.SecondTS + 1))
+			keys := []cesium.ChannelKey{held, other}
+			w := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    index,
+				Start:    10 * telem.SecondTS,
+			}))
+			frame := func(values ...int64) cesium.Frame {
+				return telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesV(values...),
+					telem.NewSeriesV(values...),
+				})
+			}
+			mustWrite(ctx, w, frame(1, 2))
+			_, skipped := MustSucceed2(w.Commit(ctx, set.New(held).Contains))
+			Expect(skipped).To(BeTrue())
+			mustWrite(ctx, w, frame(3))
+			_, skipped = MustSucceed2(w.Write(ctx, frame(4), set.New(keys...).Contains))
+			Expect(skipped).To(BeTrue())
+			Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
+			Expect(mustCommit(ctx, w)).To(Equal(12*telem.SecondTS + 1))
+			for _, key := range keys {
+				s := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)
+				Expect(s.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
+				Expect(s.TimeRange()).
+					To(Equal((10 * telem.SecondTS).Range(12*telem.SecondTS + 1)))
+			}
+		},
+	)
 })
 
 var _ = Describe("Writer Commit after a write with a skip", func() {
@@ -582,6 +634,9 @@ var _ = Describe("Writer Commit after a write that skips a data channel", func()
 			Expect(skipped).To(BeTrue())
 			mustWrite(ctx, values, valuesFrame(100, 110))
 			end, refused := MustSucceed2(clock.Commit(ctx, skipData))
+			Expect(refused).To(BeTrue())
+			Expect(end).To(BeZero())
+			end, refused = MustSucceed2(clock.Commit(ctx, skipData))
 			Expect(refused).To(BeTrue())
 			Expect(end).To(BeZero())
 			Expect(stamps(ctx)).To(Equal([]telem.TimeStamp{
