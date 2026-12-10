@@ -326,4 +326,265 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Entry("through the shared writer, at close", writer.ModePersistStream, true),
 		Entry("through its own writer, at close", writer.ModePersistOnly, true),
 	)
+
+	Describe("The switch to the clock through the distribution writer", func() {
+		var data2 cesium.ChannelKey
+		BeforeEach(func(ctx SpecContext) {
+			data2 = GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: data2, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+		})
+		// openAt opens a session of name in mode on keys from start, at auth.
+		openAt := func(
+			ctx context.Context,
+			name string,
+			mode writer.Mode,
+			keys []cesium.ChannelKey,
+			start telem.TimeStamp,
+			auth control.Authority,
+			autoCommit bool,
+		) *writer.Writer {
+			GinkgoHelper()
+			chs := make(channel.Keys, len(keys))
+			for i, k := range keys {
+				chs[i] = channel.Key(k)
+			}
+			return MustSucceed(db.svc.Open(ctx, writer.Config{
+				ControlSubject:           control.Subject{Key: name, Name: name},
+				Keys:                     chs,
+				Start:                    start,
+				Mode:                     mode,
+				Authorities:              []control.Authority{auth},
+				EnableAutoCommit:         new(autoCommit),
+				AutoIndexPersistInterval: telem.Hour,
+				Sync:                     new(true),
+			}))
+		}
+		openClock := func(ctx context.Context, auth control.Authority) *writer.Writer {
+			GinkgoHelper()
+			return openAt(
+				ctx,
+				"clock",
+				writer.ModePersistStream,
+				[]cesium.ChannelKey{idx},
+				10*telem.SecondTS,
+				auth,
+				false,
+			)
+		}
+		openData := func(ctx context.Context, auth control.Authority) *writer.Writer {
+			GinkgoHelper()
+			return openAt(
+				ctx,
+				"data",
+				writer.ModePersistStream,
+				[]cesium.ChannelKey{data},
+				10*telem.SecondTS,
+				auth,
+				false,
+			)
+		}
+		clockAt := func(seconds ...telem.TimeStamp) frame.Frame {
+			return frame.NewUnary(
+				channel.Key(idx),
+				telem.NewSeriesSecondsTSV(seconds...),
+			)
+		}
+		values := func(v ...int64) frame.Frame {
+			return frame.NewUnary(channel.Key(data), telem.NewSeriesV(v...))
+		}
+		stamped := func(seconds []telem.TimeStamp, v ...int64) frame.Frame {
+			return frame.NewMulti(
+				[]channel.Key{channel.Key(idx), channel.Key(data)},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(seconds...),
+					telem.NewSeriesV(v...),
+				},
+			)
+		}
+		committed := func(w *writer.Writer) {
+			GinkgoHelper()
+			_, authorized := MustSucceed2(w.Commit())
+			Expect(authorized).To(BeTrue())
+		}
+		stored := func(ctx context.Context, key cesium.ChannelKey) []byte {
+			GinkgoHelper()
+			return MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Data()
+		}
+		stampsAt := func(seconds ...telem.TimeStamp) []byte {
+			return telem.NewSeriesSecondsTSV(seconds...).Data
+		}
+
+		It("Should commit the samples of the clock's holder, then switch a session of "+
+			"data that takes the clock at a higher authority", func(ctx SpecContext) {
+			clock := openClock(ctx, 100)
+			Expect(clock.Write(clockAt(10, 11, 12))).To(BeTrue())
+			committed(clock)
+			Expect(clock.Write(clockAt(13))).To(BeTrue())
+			d := openData(ctx, 200)
+			Expect(d.Write(values(1, 2, 3))).To(BeTrue())
+			committed(d)
+			Expect(d.Write(stamped([]telem.TimeStamp{20}, 4))).To(BeTrue())
+			Expect(clock.Write(clockAt(21))).To(BeFalse())
+			committed(d)
+			Expect(d.Close()).To(Succeed())
+			Expect(clock.Close()).To(Succeed())
+			Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 12, 13, 20)))
+			Expect(
+				stored(ctx, data),
+			).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
+		})
+
+		It("Should refuse the write of the clock below the authority of its holder, "+
+			"and switch once the holder leaves", func(ctx SpecContext) {
+			clock := openClock(ctx, 200)
+			Expect(clock.Write(clockAt(10, 11, 12))).To(BeTrue())
+			committed(clock)
+			d := openData(ctx, 100)
+			Expect(d.Write(values(1, 2))).To(BeTrue())
+			committed(d)
+			Expect(d.Write(stamped([]telem.TimeStamp{20}, 3))).To(BeFalse())
+			Expect(clock.Close()).To(Succeed())
+			Expect(d.Write(stamped([]telem.TimeStamp{21}, 4))).To(BeTrue())
+			committed(d)
+			Expect(d.Close()).To(Succeed())
+			Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 12, 21)))
+			Expect(stored(ctx, data)).To(Equal(telem.NewSeriesV[int64](1, 2, 4).Data))
+		})
+
+		It("Should hand the clock from a switched session to the next holder at its "+
+			"first write", func(ctx SpecContext) {
+			clock := openClock(ctx, 50)
+			Expect(clock.Write(clockAt(10))).To(BeTrue())
+			committed(clock)
+			d := openData(ctx, 100)
+			Expect(d.Write(values(1))).To(BeTrue())
+			committed(d)
+			Expect(d.Write(stamped([]telem.TimeStamp{20}, 2))).To(BeTrue())
+			committed(d)
+			next := openAt(
+				ctx,
+				"next",
+				writer.ModePersistStream,
+				[]cesium.ChannelKey{idx},
+				10*telem.SecondTS,
+				250,
+				false,
+			)
+			Expect(next.Write(clockAt(30))).To(BeTrue())
+			committed(next)
+			Expect(d.Write(stamped([]telem.TimeStamp{31}, 3))).To(BeFalse())
+			Expect(next.Close()).To(Succeed())
+			Expect(d.Close()).To(Succeed())
+			Expect(clock.Close()).To(Succeed())
+			Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 20, 30)))
+			Expect(stored(ctx, data)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+		})
+
+		It("Should leave the clock writable for its last holder when the switch "+
+			"fails", func(ctx SpecContext) {
+			clock := openClock(ctx, 100)
+			Expect(clock.Write(clockAt(10, 11, 12, 13, 14, 15))).To(BeTrue())
+			committed(clock)
+			d := openData(ctx, 200)
+			Expect(d.Write(values(1, 2))).To(BeTrue())
+			committed(d)
+			Expect(d.Write(stamped([]telem.TimeStamp{12}, 3))).Error().
+				To(MatchError(ContainSubstring("inside its stored data")))
+			Expect(clock.Write(clockAt(16))).To(BeTrue())
+			committed(clock)
+			Expect(clock.Close()).To(Succeed())
+			Expect(d.Close()).To(MatchError(ContainSubstring("inside its stored data")))
+			Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 12, 13, 14, 15, 16)))
+			Expect(stored(ctx, data)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+		})
+
+		It("Should keep the earlier data of a switched session from a delete of the "+
+			"clock until its first sync", func(ctx SpecContext) {
+			clock := openClock(ctx, 100)
+			Expect(clock.Write(clockAt(10, 11, 12, 13, 14, 15))).To(BeTrue())
+			committed(clock)
+			d := openData(ctx, 200)
+			Expect(d.Write(values(1, 2, 3))).To(BeTrue())
+			committed(d)
+			Expect(d.Write(stamped([]telem.TimeStamp{20}, 4))).To(BeTrue())
+			free := (14 * telem.SecondTS).Range(15 * telem.SecondTS)
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, free)).
+				To(MatchError(ContainSubstring("held by another writer")))
+			Eventually(commit(d)).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, free)).
+				To(Succeed())
+			Expect(d.Close()).To(Succeed())
+			Expect(clock.Close()).To(Succeed())
+			Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 12, 13, 15, 20)))
+		})
+
+		It("Should take the clock at the data authority that a SetAuthority set "+
+			"before the switch, and give it up at a SetAuthority of the whole session "+
+			"after it", func(ctx SpecContext) {
+			clock := openClock(ctx, 100)
+			Expect(clock.Write(clockAt(10, 11, 12))).To(BeTrue())
+			committed(clock)
+			d := openData(ctx, 50)
+			Expect(d.Write(values(1))).To(BeTrue())
+			committed(d)
+			Expect(d.SetAuthority(writer.Config{
+				Keys:        channel.Keys{channel.Key(data)},
+				Authorities: []control.Authority{200},
+			})).To(Succeed())
+			Expect(d.Write(stamped([]telem.TimeStamp{20}, 2))).To(BeTrue())
+			committed(d)
+			Expect(d.SetAuthority(writer.Config{
+				Authorities: []control.Authority{10},
+			})).To(Succeed())
+			Expect(clock.Write(clockAt(21))).To(BeTrue())
+			committed(clock)
+			Expect(d.Write(stamped([]telem.TimeStamp{22}, 3))).To(BeFalse())
+			Expect(d.Close()).To(Succeed())
+			Expect(clock.Close()).To(Succeed())
+			Expect(stored(ctx, idx)).To(Equal(stampsAt(10, 11, 12, 20, 21)))
+			Expect(stored(ctx, data)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+		})
+
+		It("Should sync a switched session that only persists for a writer of data "+
+			"against its stamps", func(ctx SpecContext) {
+			clock := openClock(ctx, 100)
+			Expect(clock.Write(clockAt(10, 11))).To(BeTrue())
+			committed(clock)
+			Expect(clock.Close()).To(Succeed())
+			d := openAt(
+				ctx,
+				"data",
+				writer.ModePersistOnly,
+				[]cesium.ChannelKey{data},
+				10*telem.SecondTS,
+				control.AuthorityAbsolute,
+				true,
+			)
+			Expect(d.Write(values(1, 2))).To(BeTrue())
+			Expect(d.Write(stamped([]telem.TimeStamp{20, 21}, 3, 4))).To(BeTrue())
+			other := openAt(
+				ctx,
+				"other",
+				writer.ModePersistStream,
+				[]cesium.ChannelKey{data2},
+				20*telem.SecondTS,
+				control.AuthorityAbsolute,
+				false,
+			)
+			Expect(other.Write(frame.NewUnary(
+				channel.Key(data2),
+				telem.NewSeriesV[int64](5, 6),
+			))).To(BeTrue())
+			Eventually(
+				commit(other),
+			).WithTimeout(5 * time.Second).
+				Should(Receive(BeNil()))
+			Expect(other.Close()).To(Succeed())
+			Expect(d.Close()).To(Succeed())
+			Expect(stored(ctx, data2)).To(Equal(telem.NewSeriesV[int64](5, 6).Data))
+		})
+	})
 })
