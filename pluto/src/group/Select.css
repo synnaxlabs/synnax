@@ -9,15 +9,17 @@
  * included in the file licenses/APL.txt.
  */
 
-/* The groups above follow the name and fade first when the row is narrow, so the name
-   fades last. */
+/* The groups above follow the name and take only the room that it leaves, so the name
+   gives up no width while a group still shows. A large flex-shrink alone still shrinks
+   the name by a fraction of a pixel, which scrolls it and fades its end. */
 .pluto-group__name {
     min-width: 0;
 }
 
 .pluto-group__parents {
+    flex: 1 1 0;
     min-width: 0;
-    flex-shrink: 1000;
+    max-width: max-content;
 }
 
 /* The groups above in a trigger follow the name and take only the room that it leaves,
