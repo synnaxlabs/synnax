@@ -39,26 +39,33 @@ class Harness:
 
     def labels(self, *labels: str, pr: int = 42) -> None:
         """Serves a pull request with the given labels."""
-        self.gh.serve(
-            f"api */pulls/{pr}",
-            {
-                "head": {"sha": f"head{pr}"},
-                "base": {"ref": "main"},
-                "user": {"login": "someone"},
-                "labels": [{"name": n} for n in labels],
-            },
-        )
+        self.pull = {
+            "headRefOid": f"head{pr}",
+            "baseRefName": "main",
+            "isCrossRepository": False,
+            "author": {"__typename": "User", "login": "someone"},
+            "labels": {"nodes": [{"name": n} for n in labels]},
+        }
+        self.serve(pr)
 
     def score(self, score: int, pr: int = 42) -> None:
         """Serves the Sedosaur review that gives a pull request's head a score."""
-        run = {
-            "app": {"slug": "sedosaur"},
-            "external_id": f"{pr}:main",
-            "started_at": "2026-11-07T20:07:30Z",
-            "conclusion": "success",
-            "output": {"title": f"Confidence Score: {score}/5"},
+        self.review = {
+            "externalId": f"{pr}:main",
+            "startedAt": "2026-11-07T20:07:30Z",
+            "conclusion": "SUCCESS",
+            "title": f"Confidence Score: {score}/5",
         }
-        self.gh.serve(f"api */commits/head{pr}/check-runs*", {"check_runs": [run]})
+        self.serve(pr)
+
+    def serve(self, pr: int) -> None:
+        """Serves the GraphQL read of the pull request, once it has one."""
+        if not hasattr(self, "pull"):
+            return
+        suite = {"app": {"slug": "sedosaur"}, "checkRuns": {"nodes": [self.review]}}
+        last = {"oid": f"head{pr}", "checkSuites": {"nodes": [suite]}}
+        node = {**self.pull, "commits": {"nodes": [{"commit": last}]}}
+        self.gh.serve("api graphql", {"data": {"repository": {"pullRequest": node}}})
 
     def run(self, ref: str = QUEUE_REF) -> subprocess.CompletedProcess[str]:
         """Runs the script for a queue ref."""
