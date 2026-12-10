@@ -46,6 +46,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
@@ -1355,7 +1356,10 @@ const Dialog = ({
     }
     refocus.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setApplying(true);
+    // The stack reads the dialog as busy before the request leaves, so an Escape or a
+    // click cannot close the dialog while the change lands. An apply from the plan
+    // effect runs outside an event, where React would commit the state later.
+    flushSync(() => setApplying(true));
     setFooter(null);
     let applied: impact.Plan | null = null;
     let failure: unknown = null;
