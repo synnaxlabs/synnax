@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/telem"
 	xtestutil "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -49,8 +50,11 @@ func openMoveBench(b *testing.B) moveBench {
 	db := gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec))
 	stop := xtestutil.GoRun(ctx, db.Run)
 	m := moveBench{db: db}
+	var services io.MultiCloser
 	var err error
-	closeAll := func() error { return errors.Join(stop(), db.Close(), node.Close()) }
+	closeAll := func() error {
+		return errors.Join(services.Close(), stop(), db.Close(), node.Close())
+	}
 	b.Cleanup(func() {
 		if err := closeAll(); err != nil {
 			b.Errorf("failed to close: %v", err)
@@ -62,10 +66,12 @@ func openMoveBench(b *testing.B) moveBench {
 	}); err != nil {
 		b.Fatalf("failed to open the groups: %v", err)
 	}
+	services = append(services, m.groups)
 	statuses, err := status.OpenService(ctx, status.ServiceConfig{DB: db})
 	if err != nil {
 		b.Fatalf("failed to open the statuses: %v", err)
 	}
+	services = append(services, statuses)
 	if m.channels, err = channel.OpenService(ctx, channel.ServiceConfig{
 		Channel:   node.Channel,
 		Framer:    node.Framer,
@@ -78,6 +84,7 @@ func openMoveBench(b *testing.B) moveBench {
 	}); err != nil {
 		b.Fatalf("failed to open the channels: %v", err)
 	}
+	services = append(services, m.channels)
 	if m.bindings, err = gorp.OpenTable(ctx, gorp.TableConfig[string, binding]{
 		DB:   db,
 		Name: "binding",
@@ -89,6 +96,7 @@ func openMoveBench(b *testing.B) moveBench {
 	}); err != nil {
 		b.Fatalf("failed to open the bindings: %v", err)
 	}
+	services = append(services, m.bindings)
 	if err = m.channels.Heal(ctx); err != nil {
 		b.Fatalf("failed to start healing: %v", err)
 	}
