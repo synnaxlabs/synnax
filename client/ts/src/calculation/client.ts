@@ -63,7 +63,7 @@ export type RetrieveSingleParams = util.SingleStatusParams<Key>;
  * channel. With a name in place of an output, the create makes a virtual output with
  * that name, in group if set, typed by the expression.
  */
-export interface CreateInput extends Omit<New, "output"> {
+export interface CreateInput extends Omit<New, "output" | "reads" | "status"> {
   output?: channel.Key;
   name?: string;
   group?: group.Key;

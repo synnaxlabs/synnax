@@ -269,12 +269,14 @@ export const ZERO_CALCULATED_FORM_VALUES: CalculatedFormValues = {
   operations: [ZERO_OPERATION],
 };
 
-/** @returns the operation that the form edits, from the calculation's operations. */
+/** @returns the form's operations, one for each operation of the calculation. */
 const toFormOperations = (ops: calculation.Operation[]): FormOperation[] => {
-  const [op] = ops;
-  if (op == null) return [ZERO_OPERATION];
-  if (op.type === "derivative") return [{ ...ZERO_OPERATION, type: "derivative" }];
-  return [{ type: op.type, reset: op.reset, duration: op.duration }];
+  if (ops.length === 0) return [ZERO_OPERATION];
+  return ops.map((op) =>
+    op.type === "derivative"
+      ? { ...ZERO_OPERATION, type: "derivative" }
+      : { type: op.type, reset: op.reset, duration: op.duration },
+  );
 };
 
 /**
@@ -388,18 +390,18 @@ const updateCalculatedForm = async ({
   const edits = calculationEdits(stored, base, values);
   const rename =
     stored?.name === values.name ? null : channel.rename({ name: values.name });
-  if (edits.length > 0) {
-    const key = calculationOf(values.calculation);
-    try {
-      // Before the rename, so a refused calculation edit saves nothing.
-      await client.calculations.dispatch(key, edits);
-    } catch (e) {
-      if (e instanceof ExpressionChangedError)
-        discard(calculatedFormPath.expression, e.expression);
-      throw errors.fromUnknown(e);
-    }
-  }
+  // The rename carries no base, so when the calculation edit after it fails, no base
+  // that the Core no longer holds stays in the form.
   if (rename != null) await client.channels.dispatch(values.key, rename);
+  if (edits.length === 0) return;
+  const key = calculationOf(values.calculation);
+  try {
+    await client.calculations.dispatch(key, edits);
+  } catch (e) {
+    if (e instanceof ExpressionChangedError)
+      discard(calculatedFormPath.expression, e.expression);
+    throw errors.fromUnknown(e);
+  }
 };
 
 export const useCalculatedForm = Flux.createForm<
