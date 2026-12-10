@@ -19,7 +19,6 @@ export * from "@/platform/device/ConnectFrame";
 export * from "@/platform/device/createConnectModal";
 export * from "@/platform/device/createStatusTreeItem";
 export * from "@/platform/device/createTypedList";
-export * from "@/platform/device/EditConnectionMenuItem";
 export * from "@/platform/device/Empty";
 export * from "@/platform/device/Find";
 export * from "@/platform/device/integration";

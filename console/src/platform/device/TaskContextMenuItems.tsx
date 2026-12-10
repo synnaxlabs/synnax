@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, query, task } from "@synnaxlabs/client";
-import { Access, Device } from "@synnaxlabs/pluto";
+import type { device } from "@synnaxlabs/client";
 import type { FC } from "react";
 
 import {
@@ -16,7 +15,6 @@ import {
   useConfigureMany,
 } from "@/platform/device/useConfigureMany";
 import { Task } from "@/platform/task";
-import type { Tree } from "@/platform/tree";
 
 export interface TaskContextMenuItemConfig {
   itemKey: string;
@@ -70,48 +68,4 @@ export const createTaskContextMenuItem = ({
   Item.itemKey = itemKey;
   Item.multiDevice = configureMany != null;
   return Item;
-};
-
-export interface TaskContextMenuItemsProps extends Pick<
-  Tree.ContextMenuProps,
-  "client" | "selection"
-> {
-  onConfigure: (deviceKey: device.Key) => void;
-  items: TaskContextMenuItem[];
-}
-
-export const TaskContextMenuItems = ({
-  client,
-  onConfigure,
-  selection: { ids },
-  items,
-}: TaskContextMenuItemsProps) => {
-  const hasCreatePermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
-  const deviceKeys = ids.map(({ key }) => key);
-  const several = deviceKeys.length > 1;
-  const { data: devices } = Device.useResultMultiple(
-    several ? { where: { key: { in: deviceKeys } } } : null,
-  );
-  // A task runs on one rack.
-  const oneRack =
-    devices?.length === deviceKeys.length &&
-    new Set(devices.map(({ rack }) => rack)).size === 1;
-  let shown = items;
-  if (several) shown = oneRack ? items.filter((i) => i.multiDevice) : [];
-  if (!hasCreatePermission || shown.length === 0) return null;
-  const maybeConfigure = () => {
-    const dev = client.devices.watch(deviceKeys[0]).getCached();
-    if (!query.isLive(dev) || !dev.configured) onConfigure(deviceKeys[0]);
-  };
-  return (
-    <>
-      {shown.map((Item) => (
-        <Item
-          key={Item.itemKey}
-          deviceKeys={deviceKeys}
-          beforeCreate={maybeConfigure}
-        />
-      ))}
-    </>
-  );
 };
