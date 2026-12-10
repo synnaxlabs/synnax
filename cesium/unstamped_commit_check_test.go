@@ -11,6 +11,8 @@ package cesium_test
 
 import (
 	"slices"
+	"sync"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -30,7 +32,28 @@ var _ = Describe(
 			fs      xfs.FS
 			opts    []cesium.Option
 			writers []*cesium.Writer
+			mu      sync.Mutex
+			handled []error
 		)
+		// record keeps each error that the DB sends to its error handler.
+		record := func(err error) {
+			mu.Lock()
+			defer mu.Unlock()
+			handled = append(handled, err)
+		}
+		reports := func() []error {
+			mu.Lock()
+			defer mu.Unlock()
+			return slices.Clone(handled)
+		}
+		// expectReports checks that the DB sent n errors to its error handler, and that
+		// each one is a discontinuous write.
+		expectReports := func(n int) {
+			GinkgoHelper()
+			Eventually(reports).Should(HaveLen(n))
+			Consistently(reports, 250*time.Millisecond).Should(HaveLen(n))
+			Expect(reports()).To(HaveEach(MatchError(index.ErrDiscontinuous)))
+		}
 		// closeWriters closes every writer of the spec, then checks each close, so a
 		// failed close leaves no writer for a later spec.
 		closeWriters := func() {
@@ -45,19 +68,13 @@ var _ = Describe(
 				Expect(err).ToNot(HaveOccurred())
 			}
 		}
-		// closeRefused closes w, which a refusal broke, and checks that the close
-		// returns the refusal.
-		closeRefused := func(w *cesium.Writer) {
-			GinkgoHelper()
-			writers = slices.DeleteFunc(
-				writers,
-				func(o *cesium.Writer) bool { return o == w },
-			)
-			Expect(w.Close()).To(MatchError(index.ErrDiscontinuous))
-		}
 		create := func(ctx SpecContext, o ...cesium.Option) {
 			GinkgoHelper()
-			fs, opts = xfs.NewMem(), o
+			mu.Lock()
+			handled = nil
+			mu.Unlock()
+			fs = xfs.NewMem()
+			opts = append([]cesium.Option{cesium.WithErrorHandler(record)}, o...)
 			db = openDBOnFS(ctx, fs, opts...)
 			DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
 			DeferCleanup(closeWriters)
@@ -220,9 +237,9 @@ var _ = Describe(
 		}
 
 		DescribeTable(
-			"Should refuse the write of a writer of the data channel alone whose "+
-				"samples would take stamps that do not follow its start, and store "+
-				"the samples of the other writer at their stamps",
+			"Should drop the write of a writer of the data channel alone whose "+
+				"samples would take stamps that do not follow its start, report it "+
+				"once, and store the samples of the other writer at their stamps",
 			func(
 				ctx SpecContext,
 				stampFirst bool,
@@ -246,15 +263,7 @@ var _ = Describe(
 				d := open(ctx, telem.TimeStamp(first)*telem.SecondTS, data)
 				e := open(ctx, start, data)
 				write(ctx, d, keys, telem.NewSeriesV(int64(10*first)))
-				Expect(
-					e.Write(
-						ctx,
-						telem.UnaryFrame(data, telem.NewSeriesV(values...)),
-						nil,
-					),
-				).
-					Error().
-					To(MatchError(index.ErrDiscontinuous))
+				write(ctx, e, keys, telem.NewSeriesV(values...))
 				write(ctx, d, keys, telem.NewSeriesV(int64(10*(first+1))))
 				if !stampFirst {
 					commitIndex()
@@ -272,9 +281,9 @@ var _ = Describe(
 					)
 				}
 				expect()
-				closeRefused(e)
 				closeWriters()
 				expect()
+				expectReports(1)
 				reopen(ctx)
 				expect()
 			},
@@ -343,8 +352,8 @@ var _ = Describe(
 
 		DescribeTable(
 			"Should store the samples of a shared commit only up to a write that the "+
-				"index stamps later at stamps that do not follow its start, and refuse "+
-				"the commit of each writer with samples past it",
+				"index stamps later at stamps that do not follow its start, and drop "+
+				"the samples past it with one report for each writer that wrote them",
 			func(
 				ctx SpecContext,
 				stamps [][]int,
@@ -363,14 +372,8 @@ var _ = Describe(
 				for _, c := range holders {
 					MustSucceed2(c.Commit(ctx, nil))
 				}
-				Expect(
-					d.Commit(ctx, nil),
-				).Error().
-					To(MatchError(index.ErrDiscontinuous))
-				Expect(
-					e.Commit(ctx, nil),
-				).Error().
-					To(MatchError(index.ErrDiscontinuous))
+				MustSucceed2(d.Commit(ctx, nil))
+				MustSucceed2(e.Commit(ctx, nil))
 				expect := func() {
 					GinkgoHelper()
 					expectData(
@@ -380,10 +383,9 @@ var _ = Describe(
 					)
 				}
 				expect()
-				closeRefused(d)
-				closeRefused(e)
 				closeWriters()
 				expect()
+				expectReports(2)
 				reopen(ctx)
 				expect()
 			},
@@ -413,7 +415,7 @@ var _ = Describe(
 		)
 		const (
 			storesBoth = iota
-			refusesA
+			dropsA
 			misplacesBoth
 		)
 
@@ -452,14 +454,7 @@ var _ = Describe(
 				b := open(ctx, 15*telem.SecondTS, data)
 				write(ctx, b, keys, telem.NewSeriesV[int64](150))
 				stampLater(beforeA)
-				next := telem.UnaryFrame(data, telem.NewSeriesV[int64](151))
-				if outcome == refusesA {
-					Expect(a.Write(ctx, next, nil)).
-						Error().
-						To(MatchError(index.ErrDiscontinuous))
-				} else {
-					MustSucceed2(a.Write(ctx, next, nil))
-				}
+				write(ctx, a, keys, telem.NewSeriesV[int64](151))
 				stampLater(afterA)
 				samples := []int64{110, 120}
 				seconds := map[int]int64{11: 110, 12: 120}
@@ -469,27 +464,24 @@ var _ = Describe(
 					MustSucceed2(b.Commit(ctx, nil))
 					samples = append(samples, 150, 151)
 					seconds[15], seconds[16] = 150, 151
-				case refusesA:
+				case dropsA:
+					MustSucceed2(a.Commit(ctx, nil))
 					MustSucceed2(b.Commit(ctx, nil))
 					samples = append(samples, 150)
 					seconds[15] = 150
 				case misplacesBoth:
-					Expect(a.Commit(ctx, nil)).
-						Error().
-						To(MatchError(index.ErrDiscontinuous))
-					Expect(b.Commit(ctx, nil)).
-						Error().
-						To(MatchError(index.ErrDiscontinuous))
+					MustSucceed2(a.Commit(ctx, nil))
+					MustSucceed2(b.Commit(ctx, nil))
 				}
 				expectData(ctx, samples, seconds)
-				if outcome != storesBoth {
-					closeRefused(a)
-				}
-				if outcome == misplacesBoth {
-					closeRefused(b)
-				}
 				closeWriters()
 				expectData(ctx, samples, seconds)
+				switch outcome {
+				case dropsA:
+					expectReports(1)
+				case misplacesBoth:
+					expectReports(2)
+				}
 				reopen(ctx)
 				expectData(ctx, samples, seconds)
 			},
@@ -521,7 +513,7 @@ var _ = Describe(
 				"when the index stamps 13 s first before both writes",
 				beforeB,
 				[]int{13, 14, 15, 16},
-				refusesA,
+				dropsA,
 			),
 		)
 
@@ -565,8 +557,7 @@ var _ = Describe(
 				"the sample of a writer that starts at 15 s, from the stamp after its "+
 				"last sample",
 			func(ctx SpecContext, later []int, misplaced bool) {
-				errs := make(chan error, 64)
-				create(ctx, cesium.WithErrorHandler(func(err error) { errs <- err }))
+				create(ctx)
 				stampOnce := func(seconds ...int) {
 					GinkgoHelper()
 					ts := make([]telem.TimeStamp, len(seconds))
@@ -590,33 +581,25 @@ var _ = Describe(
 				write(ctx, a, keys, telem.NewSeriesV[int64](111, 112))
 				b := open(ctx, 15*telem.SecondTS, data)
 				write(ctx, b, keys, telem.NewSeriesV[int64](115))
-				Expect(errs).ToNot(Receive())
+				Expect(reports()).To(BeEmpty())
 				write(ctx, a, keys, telem.NewSeriesV[int64](113))
-				Expect(errs).To(Receive(MatchError(index.ErrDiscontinuous)))
+				Expect(reports()).To(ConsistOf(MatchError(index.ErrDiscontinuous)))
 				stampOnce(later...)
 				MustSucceed2(b.Commit(ctx, nil))
 				samples := []int64{111, 112, 115}
 				seconds := map[int]int64{11: 111, 12: 112, 15: 115}
-				if misplaced {
-					Expect(a.Commit(ctx, nil)).
-						Error().
-						To(MatchError(index.ErrDiscontinuous))
-				} else {
-					MustSucceed2(a.Commit(ctx, nil))
+				MustSucceed2(a.Commit(ctx, nil))
+				if !misplaced {
 					samples = append(samples, 113)
 					seconds[16] = 113
 				}
 				expectData(ctx, samples, seconds)
-				if misplaced {
-					closeRefused(a)
-				}
 				closeWriters()
 				expectData(ctx, samples, seconds)
+				expectReports(1)
 				reopen(ctx)
 				expectData(ctx, samples, seconds)
-				if !misplaced {
-					Expect(errs).ToNot(Receive())
-				}
+				Expect(reports()).To(HaveLen(1))
 			},
 			Entry(
 				"when the index stamps 15 s straight after 12 s",
