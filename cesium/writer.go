@@ -109,8 +109,7 @@ func (w *idxWriter) persist() error {
 // only the samples that a Commit held because their clock had no stamps for them yet.
 // If the clock still has none, Close stores none of those samples and returns an error
 // that wraps index.ErrDiscontinuous. It returns the error that broke the writer, if
-// any,
-// joined with any error from the release. A second Close returns the same error.
+// any, joined with any error from the release. A second Close returns the same error.
 func (w *Writer) Close() error {
 	w.guard.check()
 	if w.closed {

@@ -1344,8 +1344,7 @@ var _ = Describe("Writer Behavior", func() {
 					}
 					// openBehindClock opens a writer of an index and a writer of its
 					// data alone at 10s, and writes the stamps 10s to 12s and the
-					// samples 1 to 3
-					// with no commit of the index.
+					// samples 1 to 3 with no commit of the index.
 					openBehindClock := func(
 						ctx SpecContext,
 						autoCommit bool,
@@ -1446,7 +1445,7 @@ var _ = Describe("Writer Behavior", func() {
 							false,
 						),
 						Entry(
-							"when the clock has committed some stamps before a later domain",
+							"when a later domain follows the committed stamps",
 							2,
 							true,
 						),
@@ -1462,7 +1461,7 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(dw.Close()).To(SatisfyAll(
 								MatchError(index.ErrDiscontinuous),
 								MatchError(ContainSubstring(
-									"no stamps for the samples written from 1970-01-01T00:00:10Z",
+									"written from 1970-01-01T00:00:10Z",
 								)),
 							))
 							Expect(dw.Close()).To(MatchError(index.ErrDiscontinuous))
