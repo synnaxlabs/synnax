@@ -19,8 +19,8 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// The vectors are shared with the rule that marks matched words in Lyra, so a result
-// shows the words that made it match.
+// The vectors are shared with the TypeScript search in X, so the two find the same
+// entries and mark the same words.
 const vectorsPath = "../../testdata/search/vectors.json"
 
 type vector struct {

@@ -39,8 +39,9 @@
 - While the field is open, the header holds a toggle that shows the results in their
   groups, and a close button. Esc or the close button ends the search, and the tree
   comes back as it was.
-- In the flat layout, each match shows the name of its group at gray step 8. The start
-  of each word that the term matches takes the primary color.
+- In the flat layout, each match shows the name of its group at gray step 8. The part of
+  each word that the term matches takes the primary color: its start for a prefix, and
+  the whole word for a match within one edit.
 - At most 100 matches show. A closing line says when more exist.
 
 ## Ranges toolbar

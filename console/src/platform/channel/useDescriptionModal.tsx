@@ -48,12 +48,12 @@ const Description = ({
   } = Channel.useSetDescription({ afterSuccess: () => close() });
   Modals.useBusy(variant === "loading");
   const handleSave = () => {
-    const description = value.trim();
-    const parsed = Channel.descriptionZ.safeParse(description);
+    const parsed = Channel.descriptionZ.safeParse(value);
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message);
       return;
     }
+    const description = parsed.data;
     if (description === initialValue) {
       close();
       return;

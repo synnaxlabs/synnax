@@ -298,6 +298,18 @@ describe("Text", () => {
       expect(marks(c.getByText((_, node) => node?.tagName === "P"))).toEqual(["pres"]);
     });
 
+    it("should tint a whole word within one edit of a token", () => {
+      const c = render(<Text.Text highlight="presure">inlet pressure</Text.Text>);
+      const el = c.getByText((_, node) => node?.tagName === "P");
+      expect(marks(el)).toEqual(["pressure"]);
+      expect(el.textContent).toBe("inlet pressure");
+    });
+
+    it("should tint a word after a slash", () => {
+      const c = render(<Text.Text highlight="close">open/close state</Text.Text>);
+      expect(marks(c.getByText((_, node) => node?.tagName === "P"))).toEqual(["close"]);
+    });
+
     it("should not tint a token inside a word", () => {
       const c = render(<Text.Text highlight="sure">pressure</Text.Text>);
       const el = c.getByText("pressure");
