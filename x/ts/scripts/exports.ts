@@ -12,7 +12,7 @@ import path from "node:path";
 
 import { namespaceExports } from "@synnaxlabs/vite-plugin";
 
-import { DIRECTORIES } from "../vite.config";
+import { DIRECTORIES } from "./directories";
 
 const root = path.resolve(import.meta.dirname, "..");
 const manifestPath = path.join(root, "package.json");

@@ -12,8 +12,7 @@
 import { lib } from "@synnaxlabs/vite-plugin";
 import { defineConfig } from "vite";
 
-/** The folders under src/ that x exports but that its root barrel does not. */
-export const DIRECTORIES = ["bench", "testutil"];
+import { DIRECTORIES } from "./scripts/directories";
 
 export default defineConfig({
   base: "/x/",
