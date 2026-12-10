@@ -12,10 +12,12 @@ import { runtime } from "@synnaxlabs/x";
 /** The request fields a transport sends with. */
 export interface FetchInit {
   method: string;
-  body: Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array> | Blob;
+  body?: Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array> | Blob;
   headers: Record<string, string>;
   signal?: AbortSignal;
   duplex?: "half";
+  /** "no-cors" lets a browser send a request whose response has no CORS headers. */
+  mode?: "cors" | "no-cors";
 }
 
 /** The response fields a transport reads. */

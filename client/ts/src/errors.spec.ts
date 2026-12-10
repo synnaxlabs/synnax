@@ -8,8 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type Context,
   FreighterError,
   type Middleware,
+  NoTLS,
+  RequiresTLS,
   Timeout,
   Unreachable,
 } from "@synnaxlabs/freighter";
@@ -44,6 +47,7 @@ import {
   UnexpectedError,
   ValidationError,
 } from "@/index";
+import { createErrorsMiddleware } from "@/errors";
 import { status } from "@/status";
 import { createTestClient } from "@/testutil";
 import { Transport } from "@/transport";
@@ -251,6 +255,44 @@ describe("unreachable Core", () => {
     expect(err).toHaveProperty(
       "message",
       "Cannot reach Core at core.example.com:9090. Check TLS",
+    );
+  });
+});
+
+describe("TLS mismatch", () => {
+  const address = new url.URL({ host: "core.example.com", port: 9090 });
+  const ctx: Context = { target: "", protocol: "http", params: {}, role: "client" };
+
+  const failWith = async (err: Error, browser: boolean): Promise<unknown> =>
+    await createErrorsMiddleware(
+      address,
+      false,
+      browser,
+    )(ctx, async () => {
+      throw err;
+    }).catch((e: unknown) => e);
+
+  test.each<[boolean, string]>([
+    [true, "The Core at core.example.com:9090 uses TLS. Connect with TLS."],
+    [
+      false,
+      "The Core at core.example.com:9090 uses TLS. Set insecure: false or " +
+        "SYNNAX_CLIENT_INSECURE=false.",
+    ],
+  ])("should name a Core with TLS when browser is %s", async (browser, message) => {
+    const cause = new RequiresTLS("http://core.example.com:9090/ uses TLS");
+    const err = await failWith(cause, browser);
+    expect(RequiresTLS.matches(err)).toBe(true);
+    expect(err).toHaveProperty("message", message);
+    expect(err).toHaveProperty("cause", cause);
+  });
+
+  test("should name a Core without TLS in a browser", async () => {
+    const err = await failWith(new NoTLS("no TLS"), true);
+    expect(NoTLS.matches(err)).toBe(true);
+    expect(err).toHaveProperty(
+      "message",
+      "The Core at core.example.com:9090 does not use TLS. Connect without TLS.",
     );
   });
 });

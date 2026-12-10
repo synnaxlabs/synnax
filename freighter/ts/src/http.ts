@@ -23,7 +23,14 @@ import {
   type FetchInit,
   type FetchResponse,
 } from "@/connector";
-import { asTLSFailure, registerErrors, Timeout, Unreachable } from "@/errors";
+import {
+  asTLSFailure,
+  NoTLS,
+  registerErrors,
+  RequiresTLS,
+  Timeout,
+  Unreachable,
+} from "@/errors";
 import type { FileEncoding, FileOptions, FileTransport, UploadBody } from "@/file";
 import { type Context, MiddlewareCollector } from "@/middleware";
 import type { UnaryClient } from "@/unary";
@@ -110,7 +117,10 @@ const isGoAwayRefusal = (err: unknown): boolean =>
   GOAWAY_REFUSAL.test(err.cause.message);
 
 const BROWSER_CERTIFICATE_HINT =
-  "The server may be down, or the browser may not trust its certificate";
+  "The server may be down, may not use TLS, or the browser may not trust its " +
+  "certificate";
+
+const BROWSER_PLAIN_HINT = "The server may be down, or it may use TLS";
 
 const MIXED_CONTENT_HINT =
   "The page uses HTTPS, so the browser may block a connection without TLS. Connect " +
@@ -130,8 +140,10 @@ const browserHint = (target: url.URL, err: Error, delivered: boolean) => {
   if (delivered || !isBrowserFetchFailure(err)) return undefined;
   if (target.protocol === "https") return BROWSER_CERTIFICATE_HINT;
   if (blocksMixedContent(target)) return MIXED_CONTENT_HINT;
-  return undefined;
+  return BROWSER_PLAIN_HINT;
 };
+
+const PROBE_TIMEOUT = TimeSpan.seconds(2);
 
 const HTTP_STATUS_BAD_REQUEST = 400;
 
@@ -265,7 +277,8 @@ export class HTTPClient
    * @throws {Unreachable} if the target cannot be reached.
    * @throws {UntrustedCertificate} if the runtime does not trust the certificate of
    * the target.
-   * @throws {NoTLS} in Node, if the request uses TLS and the target does not.
+   * @throws {NoTLS} if the request uses TLS and the target does not.
+   * @throws {RequiresTLS} if the request does not use TLS and the target does.
    */
   async send<RQ extends z.ZodType, RS extends z.ZodType = RQ>(
     target: string,
@@ -406,11 +419,15 @@ export class HTTPClient
     target: string,
     request: FetchInit,
   ): Promise<FetchResponse> {
-    const cast = (e: unknown, delivered: boolean): Error => {
+    const cast = async (e: unknown, delivered: boolean): Promise<Error> => {
       const err = errors.fromUnknown(e);
       const tls = asTLSFailure(err, url);
       if (tls != null) return tls;
       if (!shouldCastToUnreachable(err)) return err;
+      if (!delivered && isBrowserFetchFailure(err)) {
+        const mismatch = await this.tlsMismatch(url, err);
+        if (mismatch != null) return mismatch;
+      }
       const hint = browserHint(url, err, delivered);
       return new Unreachable({ url, cause: err, delivered, hint });
     };
@@ -419,7 +436,7 @@ export class HTTPClient
         return await this.connector.fetch(target, request);
       } catch (e) {
         if (replayable && isGoAwayRefusal(e)) return await send(false);
-        throw cast(e, false);
+        throw await cast(e, false);
       }
     };
     const res = await send(!(request.body instanceof ReadableStream));
@@ -433,10 +450,40 @@ export class HTTPClient
         try {
           return await res.arrayBuffer();
         } catch (e) {
-          throw cast(e, true);
+          throw await cast(e, true);
         }
       },
     };
+  }
+
+  // A browser hides why a request failed. A request with the other protocol tells
+  // whether the target uses TLS: in no-cors mode, it resolves for any HTTP response,
+  // even one without CORS headers. A Core with TLS redirects a request without TLS, and
+  // a CORS preflight cannot follow a redirect.
+  private async tlsMismatch(
+    target: url.URL,
+    cause: Error,
+  ): Promise<NoTLS | RequiresTLS | null> {
+    const secure = target.protocol === "https";
+    const other = new url.URL({
+      host: target.host,
+      port: target.port,
+      protocol: secure ? "http" : "https",
+    });
+    try {
+      await this.connector.fetch(other.toString(), {
+        method: "GET",
+        headers: {},
+        mode: "no-cors",
+        signal: AbortSignal.timeout(PROBE_TIMEOUT.milliseconds),
+      });
+    } catch {
+      return null;
+    }
+    const name = target.toString();
+    return secure
+      ? new NoTLS(`${name} does not use TLS`, { cause })
+      : new RequiresTLS(`${name} uses TLS`, { cause });
   }
 
   private decodeError(

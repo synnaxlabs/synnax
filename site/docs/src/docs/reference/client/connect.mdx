@@ -472,7 +472,11 @@ Both clients connect with TLS by default. For how to give the Core a certificate
 serve TLS. To connect to it, set `insecure` to `True` in Python or `true` in TypeScript.
 When a client uses TLS and the Core does not, the Python client and the TypeScript
 client in Node.js raise `NoTLS`, which names the fix. In Python, it is `sy.NoTLS`, a
-subclass of `Unreachable`.
+subclass of `Unreachable`. When the TypeScript client connects without TLS and the Core
+uses TLS, it throws `RequiresTLS`. A browser hides why a request failed, so there the
+client sends one more request to find the mismatch. It finds a Core with TLS only when
+the browser trusts its certificate. When it cannot tell, the `Unreachable` error names
+the mismatch as a possible cause.
 
 <Client.Tabs exclude={["console"]}>
 
