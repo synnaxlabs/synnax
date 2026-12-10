@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 import synnax as sy
 from freighter import UnaryClient
 from synnax import task
+from tests.channel import create_indexed
 from x import filter, net
 from x.strings import random_name
 from x.testutil import assert_eventually, untyped
@@ -45,12 +46,7 @@ def _ni_device(client: sy.Synnax, rack: sy.rack.Key) -> sy.ni.device.Device:
 def _ai_channel(
     client: sy.Synnax, port: int, *, device: sy.ni.device.Key
 ) -> sy.ni.AIVoltageChannel:
-    idx = client.channels.create(
-        name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-    )
-    ch = client.channels.create(
-        name=random_name(), data_type=sy.DataType.FLOAT32, index=idx.key
-    )
+    _, ch = create_indexed(client, sy.DataType.FLOAT32)
     return sy.ni.AIVoltageChannel(port=port, channel=ch.key, device=device)
 
 
