@@ -149,6 +149,17 @@ func LoadedPaths(root *symbol.Symbol) []string {
 	return slices.Sorted(maps.Keys(l.units))
 }
 
+// FailedPaths returns the import path of every module that root failed to load, at any
+// depth, sorted. A path that holds no module counts. It is nil when root resolves no
+// modules.
+func FailedPaths(root *symbol.Symbol) []string {
+	l := loaderOf(root)
+	if l == nil {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(l.failed))
+}
+
 // link appends each unit's program to i. A module's top-level members join the
 // root stratum.
 func link(i *ir.IR, units []*unit) {
