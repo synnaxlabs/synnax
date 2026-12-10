@@ -1,0 +1,82 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { stat } from "node:fs/promises";
+
+import { BaseSequencer, type TestSpecification } from "vitest/node";
+
+export interface File {
+  project: string;
+  path: string;
+  size: number;
+}
+
+/**
+ * @returns the shard, from 0, of each file. Each project gives its files to the shards
+ * largest first, each file to the shard with the fewest bytes of that project, and no
+ * shard gets more than its share of the project's files. Every shard so gets about the
+ * same count and bytes of each project.
+ */
+export const deal = (files: File[], count: number): number[] => {
+  const byProject = new Map<string, number[]>();
+  files.forEach(({ project }, i) => {
+    const indices = byProject.get(project) ?? [];
+    indices.push(i);
+    byProject.set(project, indices);
+  });
+  const shards = new Array<number>(files.length);
+  const totals = new Array<number>(count).fill(0);
+  [...byProject.keys()].sort().forEach((project) => {
+    const indices = byProject.get(project) ?? [];
+    indices.sort(
+      (a, b) =>
+        files[b].size - files[a].size || files[a].path.localeCompare(files[b].path),
+    );
+    const cap = Math.ceil(indices.length / count);
+    const bytes = new Array<number>(count).fill(0);
+    const counts = new Array<number>(count).fill(0);
+    indices.forEach((i) => {
+      let best = -1;
+      for (let s = 0; s < count; s++) {
+        if (counts[s] >= cap) continue;
+        if (
+          best === -1 ||
+          bytes[s] < bytes[best] ||
+          (bytes[s] === bytes[best] && totals[s] < totals[best])
+        )
+          best = s;
+      }
+      shards[i] = best;
+      bytes[best] += files[i].size;
+      counts[best]++;
+      totals[best]++;
+    });
+  });
+  return shards;
+};
+
+/**
+ * Shards the spec files by size. Vitest shards by a hash of each path, so one shard can
+ * get twice the Chromium bytes of another, and the Chromium pages run one file at a time.
+ */
+export class Sequencer extends BaseSequencer {
+  override async shard(specs: TestSpecification[]): Promise<TestSpecification[]> {
+    const { shard } = this.ctx.config;
+    if (shard == null) return specs;
+    const files = await Promise.all(
+      specs.map(async ({ project, moduleId }) => ({
+        project: project.name,
+        path: moduleId,
+        size: (await stat(moduleId)).size,
+      })),
+    );
+    const shards = deal(files, shard.count);
+    return specs.filter((_, i) => shards[i] === shard.index - 1);
+  }
+}

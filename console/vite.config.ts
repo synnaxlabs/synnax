@@ -20,6 +20,8 @@ import { defineConfig, normalizePath, type Plugin } from "vite";
 import type { TestProjectInlineConfiguration } from "vitest/config";
 import type { BrowserProviderOption } from "vitest/node";
 
+import { Sequencer } from "./scripts/shard";
+
 const isDev = process.env.VITE_IS_DEV === "true";
 // Builds compile workspace packages from source, so code splitting reaches into them.
 // Specs run against the built packages.
@@ -365,6 +367,7 @@ export default defineConfig({
     // A Core write can take more than the 1 s default, so polls wait as long as Testing
     // Library does.
     expect: { poll: { timeout: 5000 } },
+    sequence: { sequencer: Sequencer },
     // DESKTOP is a build constant, so the specs of each build run as their own project.
     projects: [
       {
