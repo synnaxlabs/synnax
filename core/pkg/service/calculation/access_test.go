@@ -273,6 +273,201 @@ var _ = Describe("Access", func() {
 			Expect(last(reader)).To(BeTrue())
 		})
 
+		It("Should send only the fields that a dispatch changed, with their new values",
+			func(ctx SpecContext) {
+				open, secret := virtual(ctx, "net_open"), virtual(ctx, "net_secret")
+				c := calculate(ctx, open)
+				commit := commitOf(ctx, func(tx gorp.Tx) error {
+					_, err := svc.NewWriter(tx).Apply(
+						ctx,
+						c.Key,
+						calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+							Expression: "return net_secret * 2",
+						}),
+						calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+							Expression: "return net_open * 3",
+						}),
+					)
+					return err
+				})
+				batches := svc.Actions().Of(commit)
+				Expect(batches).To(HaveLen(1))
+				Expect(batches[0].Actions).To(Equal([]calculation.Action{
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: "return net_open * 3",
+					}),
+				}))
+				check := MustBeOk(svc.BatchChecks(commit)(c.Key, batches[0].ID))
+				Expect(check(except(channel.ResourceID(secret.Key())))).To(BeTrue())
+			})
+
+		It("Should send no base of a set of the expression", func(ctx SpecContext) {
+			open, secret := virtual(ctx, "base_open"), virtual(ctx, "base_secret")
+			c := calculate(ctx, secret)
+			expression := fmt.Sprintf("return %s * 3", open.Name)
+			commit := commitOf(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).Apply(
+					ctx,
+					c.Key,
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: expression,
+						Base:       &c.Expression,
+					}),
+				)
+				return err
+			})
+			batches := svc.Actions().Of(commit)
+			Expect(batches).To(HaveLen(1))
+			Expect(batches[0].Actions).To(Equal([]calculation.Action{
+				calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+					Expression: expression,
+				}),
+			}))
+			check := MustBeOk(svc.BatchChecks(commit)(c.Key, batches[0].ID))
+			Expect(check(except(channel.ResourceID(secret.Key())))).To(BeTrue())
+		})
+
+		DescribeTable(
+			"Should send a batch that turns the old record into the stored one",
+			func(
+				ctx SpecContext,
+				name string,
+				acts func(
+					input channel.Channel,
+					c calculation.Calculation,
+				) []calculation.Action,
+			) {
+				input := virtual(ctx, name)
+				c := calculate(ctx, input)
+				commit := commitOf(ctx, func(tx gorp.Tx) error {
+					_, err := svc.NewWriter(tx).Apply(ctx, c.Key, acts(input, c)...)
+					return err
+				})
+				batches := svc.Actions().Of(commit)
+				Expect(batches).To(HaveLen(1))
+				var stored calculation.Calculation
+				Expect(svc.NewRetrieve().
+					Where(calculation.MatchOutputs(c.Output)).
+					Entry(&stored).
+					Exec(ctx, node.DB)).To(Succeed())
+				Expect(calculation.Reduce(c, batches[0].Actions...)).To(Equal(stored))
+			},
+			Entry("several sets of the expression", "net_several",
+				func(
+					input channel.Channel,
+					_ calculation.Calculation,
+				) []calculation.Action {
+					return []calculation.Action{
+						calculation.NewSetExpressionAction(
+							calculation.SetExpressionPayload{
+								Expression: "return 1",
+							},
+						),
+						calculation.NewSetExpressionAction(
+							calculation.SetExpressionPayload{
+								Expression: fmt.Sprintf("return %s * 3", input.Name),
+							},
+						),
+					}
+				},
+			),
+			Entry("the expression with the operations", "net_operations",
+				func(
+					input channel.Channel,
+					_ calculation.Calculation,
+				) []calculation.Action {
+					return []calculation.Action{
+						calculation.NewSetExpressionAction(
+							calculation.SetExpressionPayload{
+								Expression: fmt.Sprintf("return %s * 4", input.Name),
+							},
+						),
+						calculation.NewSetAction(calculation.SetPayload{
+							Path: []string{"operations"},
+							Value: []calculation.Operation{{
+								Variant: calculation.AvgOperation{
+									Window: calculation.Window{Duration: telem.Second},
+								},
+							}},
+						}),
+					}
+				},
+			),
+			Entry("a new primary", "net_new_primary",
+				func(
+					input channel.Channel,
+					_ calculation.Calculation,
+				) []calculation.Action {
+					return []calculation.Action{
+						calculation.NewSetAction(calculation.SetPayload{
+							Path:  []string{"primary"},
+							Value: input.Key(),
+						}),
+					}
+				},
+			),
+			Entry("a set of the expression with a base", "net_base",
+				func(
+					input channel.Channel,
+					c calculation.Calculation,
+				) []calculation.Action {
+					return []calculation.Action{
+						calculation.NewSetExpressionAction(
+							calculation.SetExpressionPayload{
+								Expression: fmt.Sprintf("return %s * 5", input.Name),
+								Base:       &c.Expression,
+							},
+						),
+					}
+				},
+			),
+		)
+
+		It("Should send a set of a new primary and a remove of a cleared one", func(
+			ctx SpecContext,
+		) {
+			input := virtual(ctx, "net_primary")
+			c := calculate(ctx, input)
+			apply := func(act calculation.Action) []calculation.Action {
+				GinkgoHelper()
+				commit := commitOf(ctx, func(tx gorp.Tx) error {
+					_, err := svc.NewWriter(tx).Apply(ctx, c.Key, act)
+					return err
+				})
+				batches := svc.Actions().Of(commit)
+				Expect(batches).To(HaveLen(1))
+				return batches[0].Actions
+			}
+			set := calculation.NewSetAction(calculation.SetPayload{
+				Path:  []string{"primary"},
+				Value: input.Key(),
+			})
+			remove := calculation.NewRemoveAction(calculation.RemovePayload{
+				Key: "primary",
+			})
+			Expect(apply(set)).To(Equal([]calculation.Action{set}))
+			Expect(apply(remove)).To(Equal([]calculation.Action{remove}))
+		})
+
+		It("Should send an empty batch for a dispatch that changes nothing, so its "+
+			"sender receives its echo", func(ctx SpecContext) {
+			input := virtual(ctx, "net_same")
+			c := calculate(ctx, input)
+			commit := commitOf(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).Apply(
+					ctx,
+					c.Key,
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: c.Expression,
+					}),
+				)
+				return err
+			})
+			batches := svc.Actions().Of(commit)
+			Expect(batches).To(HaveLen(1))
+			Expect(batches[0].Actions).To(BeEmpty())
+		})
+
 		It("Should hold no check of a batch that the commit did not attach", func(
 			ctx SpecContext,
 		) {
