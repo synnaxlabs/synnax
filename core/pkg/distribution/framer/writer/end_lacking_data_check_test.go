@@ -1,0 +1,162 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package writer_test
+
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	xcontrol "github.com/synnaxlabs/x/control"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Check: the end by a writer of the clock that lacks its data channel",
+	func() {
+		for fsName, openFS := range FileSystems {
+			Context("FS: "+fsName, func() {
+				DescribeTable(
+					"Should refuse the end, and keep the clock in one series, when "+
+						"another writer controls the data channel",
+					func(
+						ctx SpecContext,
+						pointerLog bool,
+						pending bool,
+						clock []telem.TimeStamp,
+					) {
+						var db *testDB
+						if pointerLog {
+							db = mustOpenLogDBOnFS(ctx, openFS())
+						} else {
+							db = mustOpenDBOnFS(ctx, openFS())
+						}
+						idx, data := GenerateChannelKey(), GenerateChannelKey()
+						Expect(db.CreateChannel(
+							ctx,
+							cesium.Channel{
+								Key:      idx,
+								IsIndex:  true,
+								DataType: telem.TimestampT,
+							},
+							cesium.Channel{
+								Key:      data,
+								Index:    idx,
+								DataType: telem.Int64T,
+							},
+						)).To(Succeed())
+						open := func(
+							subject string,
+							keys []cesium.ChannelKey,
+							authority xcontrol.Authority,
+							mode writer.Mode,
+							start telem.TimeStamp,
+						) *writer.Writer {
+							GinkgoHelper()
+							return MustSucceed(db.OpenWriter(ctx, storageConfig{
+								ControlSubject: xcontrol.Subject{
+									Key:  subject,
+									Name: subject,
+								},
+								Channels:    keys,
+								Authorities: []xcontrol.Authority{authority},
+								Start:       start,
+								Mode:        mode,
+							})).w
+						}
+						stamped := func(seconds []telem.TimeStamp, v ...int64) frame.Frame {
+							return frame.NewMulti(
+								[]channel.Key{channel.Key(idx), channel.Key(data)},
+								[]telem.Series{
+									telem.NewSeriesSecondsTSV(seconds...),
+									telem.NewSeriesV(v...),
+								},
+							)
+						}
+						w := open(
+							"clock",
+							[]cesium.ChannelKey{idx, data},
+							200,
+							writer.ModePersistStream,
+							10*telem.SecondTS,
+						)
+						Expect(w.Write(stamped([]telem.TimeStamp{10, 11}, 1, 2))).
+							To(BeTrue())
+						_, authorized := MustSucceed2(w.Commit())
+						Expect(authorized).To(BeTrue())
+						if pending {
+							Expect(w.Write(stamped([]telem.TimeStamp{12}, 3))).
+								To(BeTrue())
+						}
+						holder := open(
+							"holder",
+							[]cesium.ChannelKey{data},
+							250,
+							writer.ModeStreamOnly,
+							30*telem.SecondTS,
+						)
+						Expect(holder.Write(frame.NewUnary(
+							channel.Key(data),
+							telem.NewSeriesV[int64](9),
+						))).To(BeTrue())
+						Expect(w.Write(stamped([]telem.TimeStamp{13}, 4))).To(BeFalse())
+						By(
+							"Refusing the end while the holder controls the data channel",
+						)
+						ended := MustSucceed(
+							w.EndDomain(
+								channel.KeysFromUint32([]cesium.ChannelKey{idx}),
+							),
+						)
+						Expect(holder.Close()).To(Succeed())
+						Expect(w.Write(stamped([]telem.TimeStamp{14}, 5))).To(BeTrue())
+						MustSucceed2(w.Commit())
+						Expect(w.Close()).To(Succeed())
+						Expect(
+							ended,
+						).To(BeFalse(), "the end by the writer of the clock")
+						series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).
+							Get(idx).Series
+						Expect(series).To(HaveLen(1), "the clock's series")
+						Expect(series[0].Data).
+							To(Equal(telem.NewSeriesSecondsTSV(clock...).Data))
+					},
+					Entry(
+						"old layout, nothing pending",
+						false,
+						false,
+						[]telem.TimeStamp{10, 11, 13, 14},
+					),
+					Entry(
+						"old layout, samples pending",
+						false,
+						true,
+						[]telem.TimeStamp{10, 11, 12, 13, 14},
+					),
+					Entry(
+						"pointer log, nothing pending",
+						true,
+						false,
+						[]telem.TimeStamp{10, 11, 13, 14},
+					),
+					Entry(
+						"pointer log, samples pending",
+						true,
+						true,
+						[]telem.TimeStamp{10, 11, 12, 13, 14},
+					),
+				)
+			})
+		}
+	},
+)
