@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
 )
 
 // rateSamples is how many of the newest stored samples of an input rate it: the median
@@ -99,7 +98,8 @@ func medianInterval(series []telem.Series) (telem.TimeSpan, bool) {
 // newest stored stretch, the first on a tie. When no input has stored data, it is the
 // first input that is not virtual, or else the first with an index, or else the first.
 // It returns nil for no inputs. An input whose read finds no stored channel has no
-// stored data, and so does one whose read fails for another reason, with a warning.
+// stored data, and so does one whose read fails for another reason, which pick gives
+// to the error handler.
 func (s *Service) pick(ctx context.Context, inputs []channel.Channel) *channel.Key {
 	var (
 		best     *channel.Key
@@ -112,12 +112,12 @@ func (s *Service) pick(ctx context.Context, inputs []channel.Channel) *channel.K
 		fr, err := lastSamples(ctx, s.framer, channel.Keys{in.Index()})
 		if err != nil {
 			if !errors.Is(err, query.ErrNotFound) {
-				s.L.Warn(
-					"picked the primary of a calculation as if an input that failed "+
-						"to read had no stored data",
-					zap.String("channel", in.Name),
-					zap.Error(err),
-				)
+				s.handleError(errors.Wrapf(
+					err,
+					"failed to read the timestamps of channel %s to pick the primary "+
+						"input of a calculation",
+					in.Name,
+				))
 			}
 			continue
 		}

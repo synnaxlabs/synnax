@@ -406,8 +406,8 @@ func BootupCore(
 	}
 	cfg.L.Info("using working directory", zap.String("dir", workDir))
 
-	// The storage layer reports its faults before the status service opens, so the
-	// reporter holds them until the service layer binds it.
+	// The storage and service layers report faults before the status service opens, so
+	// the reporter holds them until the service layer binds it.
 	faults := fault.New(fault.Config{Instrumentation: cfg.Child("fault")})
 	var storageLife context.Context
 	storageLayer, err := storage.OpenLayer(stop, storage.LayerConfig{
@@ -461,6 +461,7 @@ func BootupCore(
 		CA:                 ca,
 		Listeners:          presented,
 		Storage:            storageLayer,
+		ErrorHandler:       faults.Handle,
 		RootCredentials:    cfg.rootCredentials,
 		FIPS:               cfg.fips,
 		WeakPasswordHashes: cfg.weakPasswordHashes,
