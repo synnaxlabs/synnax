@@ -1857,7 +1857,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				)
 				Specify(
 					"Restart over the samples of another holder in an earlier file of "+
-						"the domain",
+						"the domain, which drops the samples of the restart",
 					func(ctx SpecContext) {
 						Expect(unary.Write(
 							ctx,
@@ -1891,14 +1891,20 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							unary.Stamps{},
 							nil,
 						))
-						Expect(w2.RestartAtUnless(
+						got, skipped := MustSucceed2(w2.RestartAtUnless(
 							ctx,
 							12*telem.SecondTS,
 							telem.NewSeries([]int64{100}),
 							telem.NewAlignment(6, 0),
 							unary.Stamps{},
 							nil,
-						)).Error().To(MatchError(domain.ErrWriteConflict))
+						))
+						Expect(skipped).To(BeFalse())
+						Expect(w2.Dropped()).To(BeTrue())
+						Expect(got.DomainIndex()).ToNot(Equal(a.DomainIndex()))
+						Expect(reports).To(ConsistOf(MatchError(ContainSubstring(
+							"dropped the samples of the writer from sample 7",
+						))))
 						Expect(
 							MustSucceed(w1.Commit(ctx)),
 						).To(Equal(16*telem.SecondTS + 1))
@@ -2605,21 +2611,29 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							),
 						)
 						DescribeTable(
-							"Over the samples of another holder",
+							"Over the samples of another holder, which drops the samples "+
+								"of the restart with one report",
 							func(
 								ctx SpecContext,
 								start telem.TimeStamp,
 								series telem.Series,
 								last telem.TimeStamp,
 							) {
-								Expect(w2.RestartAtUnless(
+								got, skipped := MustSucceed2(w2.RestartAtUnless(
 									ctx,
 									start,
 									series,
 									b,
 									unary.Stamps{Last: last},
 									nil,
-								)).Error().To(MatchError(domain.ErrWriteConflict))
+								))
+								Expect(skipped).To(BeFalse())
+								Expect(w2.Dropped()).To(BeTrue())
+								Expect(got.DomainIndex()).ToNot(Equal(b.DomainIndex()))
+								Expect(reports).To(ConsistOf(SatisfyAll(
+									MatchError(index.ErrDiscontinuous),
+									MatchError(ContainSubstring("dropped the samples")),
+								)))
 								Expect(values(ctx, telem.TimeRangeMax)).To(BeEmpty())
 								Expect(
 									MustSucceed(w1.Commit(ctx)),

@@ -484,11 +484,12 @@ func (w *Writer) AppendAtUnless(
 // other holder writes between the steps. It changes nothing and returns an error that
 // wraps index.ErrDiscontinuous or domain.ErrRangeNotFound when the index does not stamp
 // the last sample of the domain yet, or the samples of a writer that joined the domain
-// as their own, and one that wraps domain.ErrWriteConflict when the stamps of series
-// from start overlap the domain. When the writer stored a write before and a is in
-// another alignment domain, other holders wrote over those stamps since its last write,
-// so it writes series at the next position of the domain in place of the error, with
-// the alignment of that position.
+// as their own. When the stamps of series from start overlap the domain, the index
+// stamps samples of other holders there, so the writer drops series as WriteAtUnless
+// does. When the writer stored a write before and a is in another alignment domain,
+// other holders wrote over those stamps since its last write, so it writes series at
+// the next position of the domain in place of the drop, with the alignment of that
+// position.
 func (w *Writer) RestartAtUnless(
 	ctx context.Context,
 	start telem.TimeStamp,
@@ -503,8 +504,12 @@ func (w *Writer) RestartAtUnless(
 		}
 		if w.dropping != dw.session && w.pastGap(dw, a) && !w.behind(dw, a) {
 			err = w.endDomainBefore(ctx, dw, start, series.Len(), stamps.Last)
-			if errors.Is(err, domain.ErrWriteConflict) && w.overtaken(dw, a) {
-				a, err = w.writeLocked(ctx, dw, series, a, stamps, derived)
+			if errors.Is(err, domain.ErrWriteConflict) {
+				if w.overtaken(dw, a) {
+					a, err = w.writeLocked(ctx, dw, series, a, stamps, derived)
+					return err
+				}
+				a, err = w.drop(dw, series, dw.tracker.count(dw.Writer))
 				return err
 			}
 			if err != nil {

@@ -5299,6 +5299,49 @@ var _ = Describe("Writer Commit on a shared claim", func() {
 			Expect(reports).ToNot(Receive())
 		})
 
+	DescribeTable("Should store the samples of the first of two writers of the data "+
+		"alone from the same start, and drop the samples of the second with one report",
+		func(ctx SpecContext, clockOpen, firstCommitsFirst bool) {
+			clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index},
+				Clock:    index,
+				Start:    10 * telem.SecondTS,
+			}))
+			mustWrite(
+				ctx,
+				clock,
+				telem.UnaryFrame(index, telem.NewSeriesSecondsTSV(10, 11, 12)),
+			)
+			Expect(mustCommit(ctx, clock)).To(Equal(12*telem.SecondTS + 1))
+			if !clockOpen {
+				Expect(clock.Close()).To(Succeed())
+			}
+			first := dataAt(ctx, 10*telem.SecondTS)
+			mustWrite(ctx, first, dataFrame(1, 2, 3))
+			if firstCommitsFirst {
+				Expect(mustCommit(ctx, first)).To(Equal(12*telem.SecondTS + 1))
+			}
+			second := dataAt(ctx, 10*telem.SecondTS)
+			mustWrite(ctx, second, dataFrame(7, 8, 9))
+			MustSucceed2(first.Commit(ctx, nil))
+			MustSucceed2(second.Commit(ctx, nil))
+			Expect(first.Close()).To(Succeed())
+			Expect(second.Close()).To(Succeed())
+			if clockOpen {
+				Expect(clock.Close()).To(Succeed())
+			}
+			Expect(values(ctx, telem.TimeRangeMax, data)).To(Equal([]int64{1, 2, 3}))
+			Expect(values(ctx, telem.NewRangeSeconds(12, 13), data)).
+				To(Equal([]int64{3}))
+			Expect(reports).To(Receive(matchDiscontinuous("")))
+			Expect(reports).ToNot(Receive())
+		},
+		Entry("with the clock open, before either commit", true, false),
+		Entry("with the clock open, after the commit of the first", true, true),
+		Entry("with the clock closed, before either commit", false, false),
+		Entry("with the clock closed, after the commit of the first", false, true),
+	)
+
 	DescribeTable("Should keep a data channel readable when a writer of the data "+
 		"alone writes it after a commit that skipped it, and store the samples of the "+
 		"first writer with one report",
