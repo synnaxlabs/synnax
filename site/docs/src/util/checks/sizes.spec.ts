@@ -19,14 +19,9 @@ const run = async (
 ): Promise<{ reports: string[]; warnings: string[] }> => {
   const reports: string[] = [];
   const warnings: string[] = [];
-  const ctx = {
-    warn: (message: string) => warnings.push(message),
-  } as unknown as Context;
-  await sizes({ [SRC]: { width: 1600, height: 900 } }, measure).finish?.(
-    ctx,
-    (message) => reports.push(message),
-    vi.fn(),
-  );
+  await sizes({ [SRC]: { width: 1600, height: 900 } }, measure, (message) =>
+    warnings.push(message),
+  ).finish?.({} as Context, (message) => reports.push(message), vi.fn());
   return { reports, warnings };
 };
 

@@ -69,7 +69,7 @@ const ALL: Check[] = [
   media(fullCrawl),
   notes(fullCrawl),
   nav(fullCrawl),
-  sizes(image.RECORDED, inferRemoteSize),
+  sizes(image.RECORDED, inferRemoteSize, (message) => warnUnverified(message)),
 ];
 const unknown = names.filter((name) => ALL.every((check) => check.name !== name));
 if (unknown.length > 0) {

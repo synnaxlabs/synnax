@@ -16,14 +16,15 @@ export type Measure = (url: string) => Promise<image.Size>;
 
 /**
  * Verifies that each recorded image size matches the image on the CDN, which can change
- * at the same URL. An image it cannot measure is a warning.
+ * at the same URL. An image it cannot measure goes to unverified and does not fail.
  */
 export const sizes = (
   recorded: Readonly<Record<string, image.Size>>,
   measure: Measure,
+  unverified: (message: string) => void,
 ): Check => ({
   name: "sizes",
-  finish: async (ctx, report, progress) => {
+  finish: async (_, report, progress) => {
     const entries = Object.entries(recorded);
     let done = 0;
     await Promise.all(
@@ -36,7 +37,7 @@ export const sizes = (
                 `run pnpm --filter @synnaxlabs/site-common image-sizes ${url}`,
             );
         } catch (e) {
-          ctx.warn(`cannot measure ${url}: ${String(e)}`, null);
+          unverified(`cannot measure ${url}: ${String(e)}`);
         } finally {
           progress(++done, entries.length);
         }
