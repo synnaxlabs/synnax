@@ -149,12 +149,12 @@ func checkUnionDefaultConstructible(c *analysisCtx) {
 		own := resolution.UnifiedFields(payload, c.table)
 		fields := resolution.UnifiedVariantFields(uv.Type, uv.Variant, c.table)
 		for _, vf := range fields {
-			if constructible(vf) {
-				continue
-			}
 			if restated, ok := lo.Find(own, func(o resolution.Field) bool {
 				return o.Name == vf.Name
-			}); ok && constructible(restated) {
+			}); ok {
+				vf = resolution.MergeOverrideField(vf, restated)
+			}
+			if constructible(vf) {
 				continue
 			}
 			c.diag.Add(diagnostics.Errorf(

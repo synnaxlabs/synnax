@@ -6076,8 +6076,8 @@ Mode enum {
 
 		DescribeTable(
 			"Should check the fields a union's bases add to the variant",
-			func(union, want string) {
-				source := "Base struct {\n\tname string\n}\n\n" + union +
+			func(base, union, want string) {
+				source := "Base struct {\n\t" + base + "\n}\n\n" + union +
 					"\n\nItem struct {\n\tshape Shape = line\n}\n"
 				_, diag := Analyze(source, "test", loader)
 				if want == "" {
@@ -6088,18 +6088,33 @@ Mode enum {
 			},
 			Entry(
 				"rejecting a required base field",
+				"name string",
 				"Shape union on kind extends Base {\n\tline {}\n}",
 				`defaults to union variant "line", whose field "name" is required`,
 			),
 			Entry(
 				"accepting a base field the variant restates with a default",
+				"name string",
 				"Shape union on kind extends Base {\n\tline {\n\t\tname string = \"a\"\n\t}\n}",
 				"",
 			),
 			Entry(
 				"accepting a base field the variant drops",
+				"name string",
 				"Shape union on kind extends Base {\n\tline {\n\t\t-name\n\t}\n}",
 				"",
+			),
+			Entry(
+				"rejecting a defaulted base field the variant restates as required",
+				`name string = "x"`,
+				"Shape union on kind extends Base {\n\tline {\n\t\tname string\n\t}\n}",
+				`defaults to union variant "line", whose field "name" is required`,
+			),
+			Entry(
+				"rejecting an optional base field the variant restates as required",
+				"name? string",
+				"Shape union on kind extends Base {\n\tline {\n\t\tname string\n\t}\n}",
+				`defaults to union variant "line", whose field "name" is required`,
 			),
 		)
 
