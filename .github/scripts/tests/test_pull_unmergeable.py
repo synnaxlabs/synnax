@@ -216,6 +216,7 @@ class FakeAPI:
         self.writes: list[tuple[str, ...]] = []
         self.queued = False
         self.refuse: set[str] = set()
+        self.flagged = False
 
     def read(self, *args: str) -> str:
         path = args[0]
@@ -229,6 +230,8 @@ class FakeAPI:
         if "/workflows/ci.yaml/runs" in path:
             sha = path.split("head_sha=")[1].split("&")[0]
             return json.dumps(self.runs.get(sha))
+        if path.endswith("/comments"):
+            return "1\n" if self.flagged else ""
         if path.endswith("/jobs?filter=latest&per_page=100"):
             return "".join(json.dumps(j) + "\n" for j in JOBS)
         raise AssertionError(f"unexpected read: {args}")
@@ -277,6 +280,41 @@ class TestSweep:
         with pytest.raises(CommentFailed) as e:
             sweep(api.read, api.write, REPO, NOW)
         assert e.value.args[0].startswith("Removed #10004")
+
+    def test_should_comment_once_on_a_stacked_entry_that_holds_the_queue(self) -> None:
+        child = entry(2, "UNMERGEABLE", base="parent")
+        api = FakeAPI([entry(1, "MERGEABLE"), child, entry(3, "UNMERGEABLE")], {})
+        line = sweep(api.read, api.write, REPO, NOW)
+        assert line is not None
+        assert line.startswith("#10002 holds the merge queue at position 2.")
+        assert "`parent`" in line
+        (comment,) = api.writes
+        assert comment[0] == f"repos/{REPO}/issues/10002/comments"
+        assert comment[-1].startswith("body=<!-- queue:stacked -->")
+
+    def test_should_stay_quiet_on_a_stacked_entry_it_already_flagged(self) -> None:
+        api = FakeAPI([entry(2, "UNMERGEABLE", base="parent")], {})
+        api.flagged = True
+        assert sweep(api.read, api.write, REPO, NOW) is None
+        assert api.writes == []
+
+    def test_should_keep_the_stack_line_when_its_comment_fails(self) -> None:
+        api = FakeAPI([entry(2, "UNMERGEABLE", base="parent")], {})
+        api.refuse = {"comment"}
+        with pytest.raises(CommentFailed) as e:
+            sweep(api.read, api.write, REPO, NOW)
+        assert e.value.args[0].startswith("#10002 holds the merge queue")
+
+    def test_should_ignore_a_stacked_entry_behind_another_unmergeable_one(
+        self,
+    ) -> None:
+        api = FakeAPI(
+            [entry(1, "UNMERGEABLE"), entry(2, "UNMERGEABLE", base="parent")],
+            {"sha1": run()},
+        )
+        line = sweep(api.read, api.write, REPO, NOW)
+        assert line is not None
+        assert line.startswith("Removed #10001")
 
     def test_should_write_nothing_when_no_entry_is_chosen(self) -> None:
         api = FakeAPI([entry(1, "AWAITING_CHECKS")], {})
