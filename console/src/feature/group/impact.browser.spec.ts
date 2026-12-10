@@ -23,7 +23,6 @@ import type { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
 import { Device } from "@/feature/device";
@@ -411,8 +410,11 @@ describe("folder impact dialog", () => {
     });
 
     it("should cancel the delete on a click on the page before its plan arrives", async () => {
+      // In WebKit a real click can outlast the pending limit, so the modal draws first
+      // and the click lands on its surface. This press goes out in the same tick as the
+      // check that the modal is still pending.
       await cancelsCleanly(async () => {
-        await userEvent.click(document.body, { force: true });
+        fireEvent.pointerDown(document.body);
       });
     });
   });
