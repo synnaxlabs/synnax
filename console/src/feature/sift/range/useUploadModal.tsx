@@ -32,7 +32,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, Synnax } from "@synnaxlabs/pluto";
 import { type CrudeTimeRange, deep } from "@synnaxlabs/x";
 import { useState } from "react";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Asset } from "@/feature/sift/asset";
 import { Environment } from "@/feature/sift/environment";

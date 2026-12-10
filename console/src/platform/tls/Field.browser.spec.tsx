@@ -13,7 +13,7 @@ import { deep } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, type Mock, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { selectFromDropdown } from "@/platform/task/testutil";
 import { TLS } from "@/platform/tls";

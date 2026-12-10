@@ -44,9 +44,7 @@ func (c *itemCounter) EnterTopLevelItem(*parser.TopLevelItemContext) { c.count++
 
 func (c *itemCounter) EnterStatement(*parser.StatementContext) { c.count++ }
 
-func (c *itemCounter) EnterStageItem(*parser.StageItemContext) { c.count++ }
-
-func (c *itemCounter) EnterSequenceItem(*parser.SequenceItemContext) { c.count++ }
+func (c *itemCounter) EnterBodyItem(*parser.BodyItemContext) { c.count++ }
 
 func countItems(src string) int {
 	GinkgoHelper()

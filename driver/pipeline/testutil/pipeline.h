@@ -364,12 +364,12 @@ inline double measured_rate(
     const x::sync::List<x::telem::Frame> &writes,
     const synnax::channel::Key index_key
 ) {
-    std::vector<x::telem::TimeStamp> stamps;
+    std::vector<x::telem::Timestamp> stamps;
     for (const auto &fr: writes.snapshot()) {
         if (!fr.contains(index_key)) continue;
         for (size_t i = 0; i < fr.length(); i++)
             stamps.push_back(
-                fr.at<x::telem::TimeStamp>(index_key, static_cast<int>(i))
+                fr.at<x::telem::Timestamp>(index_key, static_cast<int>(i))
             );
     }
     if (stamps.size() < 2) return 0;
