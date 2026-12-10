@@ -30,7 +30,10 @@ var _ = Describe(
 				DescribeTable(
 					"Should refuse the end as a write or a commit is refused, and keep the "+
 						"domain of the holder",
-					func(ctx SpecContext, dataAlone, openedFirst, errOnUnauthorized bool) {
+					func(
+						ctx SpecContext,
+						dataAlone, openedFirst, errOnUnauthorized, joined bool,
+					) {
 						db := mustOpenLogDBOnFS(ctx, openFS())
 						idx, data := GenerateChannelKey(), GenerateChannelKey()
 						Expect(db.CreateChannel(
@@ -91,15 +94,30 @@ var _ = Describe(
 								telem.NewSeriesV[int64](1, 2),
 							))).To(BeTrue())
 						}
+						if joined {
+							By(
+								"Writing the clock and the data, which the holder refuses",
+							)
+							Expect(w.Write(frame.NewMulti(
+								[]channel.Key{channel.Key(idx), channel.Key(data)},
+								[]telem.Series{
+									telem.NewSeriesSecondsTSV(20),
+									telem.NewSeriesV[int64](4),
+								},
+							))).To(BeFalse())
+						}
 						By("Refusing the end by the writer below the holder")
 						end := channel.KeysFromUint32([]cesium.ChannelKey{idx})
-						Expect(w.EndDomain(end)).To(BeFalse())
+						ended := MustSucceed(w.EndDomain(end))
 						By("Keeping one domain for the samples of the holder")
 						Expect(holder.Write(clock(12))).To(BeTrue())
 						_, authorized = MustSucceed2(holder.Commit())
 						Expect(authorized).To(BeTrue())
 						Expect(holder.Close()).To(Succeed())
 						Expect(w.Close()).To(Succeed())
+						Expect(
+							ended,
+						).To(BeFalse(), "the end by the writer below the holder")
 						series := MustSucceed(
 							db.Read(ctx, telem.TimeRangeMax, idx),
 						).Get(idx).Series
@@ -112,11 +130,13 @@ var _ = Describe(
 						false,
 						false,
 						false,
+						false,
 					),
 					Entry(
 						"when the writer opened before the holder",
 						false,
 						true,
+						false,
 						false,
 					),
 					Entry(
@@ -125,6 +145,7 @@ var _ = Describe(
 						false,
 						true,
 						true,
+						false,
 					),
 					Entry(
 						"when a writer of the data alone opened after the holder and "+
@@ -132,6 +153,15 @@ var _ = Describe(
 						true,
 						false,
 						false,
+						false,
+					),
+					Entry(
+						"when a writer of the data alone opened after the holder, wrote, "+
+							"and then wrote the clock with its data",
+						true,
+						false,
+						false,
+						true,
 					),
 				)
 			})
