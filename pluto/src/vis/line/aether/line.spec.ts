@@ -28,16 +28,84 @@ import {
   type Window,
   xy,
 } from "@synnaxlabs/x";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
 import { line } from "@/vis/line/aether";
+import { pair } from "@/vis/line/aether/pair";
 import { lineTest } from "@/vis/line/aether/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 
 describe("line", () => {
+  // The attribute locations of the line programs for the x and y of the start and end
+  // samples of a segment.
+  const LOC = { x0: 1, x1: 2, y0: 3, y1: 4 };
+  // A bridge holds four float32 values.
+  const BRIDGE_STRIDE = 16;
+  const isDraw = (c: { op: string }): boolean => c.op === "drawArraysInstanced";
+  const isPointer = (c: { op: string }): boolean =>
+    c.op === "vertexAttribPointer" || c.op === "vertexAttribIPointer";
+
+  interface Pointer {
+    buffer: unknown;
+    type: number;
+    stride: number;
+    offset: number;
+  }
+
+  interface Draw {
+    args: unknown[];
+    pointers: Map<number, Pointer>;
+    // The bytes of each buffer at the draw, by the buffer.
+    sizes: Map<unknown, number>;
+  }
+
+  // drawsOf returns each instanced draw with the attribute pointers it reads.
+  const drawsOf = (calls: canvasTest.RecordingGL["calls"]): Draw[] => {
+    const pointers = new Map<number, Pointer>();
+    const sizes = new Map<unknown, number>();
+    const draws: Draw[] = [];
+    let bound: unknown = null;
+    for (const c of calls)
+      if (c.op === "bindBuffer") bound = c.args[1];
+      else if (c.op === "bufferData") {
+        const data = c.args[1];
+        sizes.set(
+          bound,
+          typeof data === "number" ? data : (data as ArrayBuffer).byteLength,
+        );
+      } else if (isPointer(c)) {
+        const integer = c.op === "vertexAttribIPointer";
+        pointers.set(Number(c.args[0]), {
+          buffer: bound,
+          type: Number(c.args[2]),
+          stride: Number(c.args[integer ? 3 : 4]),
+          offset: Number(c.args[integer ? 4 : 5]),
+        });
+      } else if (isDraw(c))
+        draws.push({
+          args: c.args,
+          pointers: new Map(pointers),
+          sizes: new Map(sizes),
+        });
+
+    return draws;
+  };
+
+  const isBridge = (d: Draw): boolean =>
+    d.pointers.get(LOC.x0)?.stride === BRIDGE_STRIDE;
+
   describe("Line", () => {
     const series = (
       data: number[],
@@ -70,64 +138,6 @@ describe("line", () => {
       region: box.construct(0, 0, 800, 600),
       dataToDecimalScale: scale.XY.IDENTITY,
     };
-
-    // The attribute locations of the line programs for the x and y of the start and end
-    // samples of a segment.
-    const LOC = { x0: 1, x1: 2, y0: 3, y1: 4 };
-    // A bridge holds four float32 values.
-    const BRIDGE_STRIDE = 16;
-    const isDraw = (c: { op: string }): boolean => c.op === "drawArraysInstanced";
-    const isPointer = (c: { op: string }): boolean =>
-      c.op === "vertexAttribPointer" || c.op === "vertexAttribIPointer";
-
-    interface Pointer {
-      buffer: unknown;
-      type: number;
-      stride: number;
-      offset: number;
-    }
-
-    interface Draw {
-      args: unknown[];
-      pointers: Map<number, Pointer>;
-      // The bytes of each buffer at the draw, by the buffer.
-      sizes: Map<unknown, number>;
-    }
-
-    // drawsOf returns each instanced draw with the attribute pointers it reads.
-    const drawsOf = (calls: canvasTest.RecordingGL["calls"]): Draw[] => {
-      const pointers = new Map<number, Pointer>();
-      const sizes = new Map<unknown, number>();
-      const draws: Draw[] = [];
-      let bound: unknown = null;
-      for (const c of calls)
-        if (c.op === "bindBuffer") bound = c.args[1];
-        else if (c.op === "bufferData") {
-          const data = c.args[1];
-          sizes.set(
-            bound,
-            typeof data === "number" ? data : (data as ArrayBuffer).byteLength,
-          );
-        } else if (isPointer(c)) {
-          const integer = c.op === "vertexAttribIPointer";
-          pointers.set(Number(c.args[0]), {
-            buffer: bound,
-            type: Number(c.args[2]),
-            stride: Number(c.args[integer ? 3 : 4]),
-            offset: Number(c.args[integer ? 4 : 5]),
-          });
-        } else if (isDraw(c))
-          draws.push({
-            args: c.args,
-            pointers: new Map(pointers),
-            sizes: new Map(sizes),
-          });
-
-      return draws;
-    };
-
-    const isBridge = (d: Draw): boolean =>
-      d.pointers.get(LOC.x0)?.stride === BRIDGE_STRIDE;
 
     const mount = (
       x: Series[],
@@ -664,7 +674,7 @@ describe("line", () => {
         const ramp = Array.from({ length: N }, (_, i) => i);
         const y = ramp.map((i) => (i % 997 === 3 ? NaN : Math.sin(i / 10)));
         const m = mount([series(ramp, 0n, RANGE)], [series(y, 0n, RANGE)]);
-        m.xSource.sorted = true;
+        m.xSource.stamps = true;
         const showing = (lower: number, upper: number): line.LineProps => ({
           ...PROPS,
           dataToDecimalScale: new scale.XY(
@@ -689,6 +699,351 @@ describe("line", () => {
             const last = p.offset + (Number(args[3]) - 1) * p.stride + size(p.type);
             expect(last).toBeLessThanOrEqual(sizes.get(p.buffer) ?? 0);
           }
+      });
+
+      describe("two clocks", () => {
+        const RANGE = new TimeRange(TimeStamp.seconds(0), TimeStamp.seconds(100));
+        const onClock = (data: number[], clock: number): Series =>
+          new Series({
+            data: new Float32Array(data),
+            dataType: DataType.FLOAT32,
+            timeRange: RANGE,
+            clock,
+          });
+        const stamps = (seconds: number[], clock: number): MultiSeries =>
+          new MultiSeries([
+            new Series({
+              data: new BigInt64Array(
+                seconds.map((s) => TimeStamp.seconds(s).valueOf()),
+              ),
+              dataType: DataType.TIMESTAMP,
+              timeRange: RANGE,
+              clock,
+            }),
+          ]);
+        // Draws x on clock 1 against y on clock 2, and returns the runs drawn.
+        const drawn = (
+          x: number[],
+          xSeconds: number[],
+          y: number[],
+          ySeconds: number[],
+        ) => {
+          const m = mount([onClock(x, 1)], [onClock(y, 2)]);
+          m.xSource.time = stamps(xSeconds, 1);
+          m.ySource.time = stamps(ySeconds, 2);
+          m.line.render(PROPS);
+          return m.runs();
+        };
+
+        it("should draw one point per y sample with the x held at its stamp", () => {
+          expect(
+            drawn([10, 20, 30], [1, 2, 3], [1, 2, 3, 4], [1, 1.5, 2, 2.5]),
+          ).toEqual([[0, 4]]);
+        });
+
+        it("should join the y samples after the last x stamp to the line", () => {
+          const m = mount([onClock([10, 20], 1)], [onClock([1, 2, 3, 4], 2)]);
+          m.xSource.time = stamps([1, 2], 1);
+          m.ySource.time = stamps([1, 1.5, 2, 2.5], 2);
+          m.line.render(PROPS);
+          expect(m.runs()).toEqual([[0, 3]]);
+          expect(m.bridges()).toEqual([1]);
+        });
+
+        it("should leave a gap at a y sample past the hold limit of x", () => {
+          expect(
+            drawn(
+              [1, 2, 3, 80, 90],
+              [1, 2, 3, 8, 9],
+              [0, 0, 0, 0, 0],
+              [3, 5, 6.5, 8, 9],
+            ),
+          ).toEqual([
+            [0, 2],
+            [3, 2],
+          ]);
+        });
+
+        it("should draw nothing while the time of x is unknown", () => {
+          const m = mount([onClock([10, 20], 1)], [onClock([1, 2], 2)]);
+          m.ySource.time = stamps([1, 2], 2);
+          m.line.render(PROPS);
+          expect(m.runs()).toEqual([]);
+        });
+
+        describe("an XY line", () => {
+          // x holds 10, 20, and 30 at 1, 2, and 3 s, and y's samples come half a second
+          // after each.
+          const mountXY = () => {
+            const m = mount([onClock([10, 20, 30], 1)], [onClock([1, 2, 3], 2)]);
+            m.xSource.time = stamps([1, 2, 3], 1);
+            m.ySource.time = stamps([1.5, 2.5, 3.5], 2);
+            return m;
+          };
+
+          it("should find the y sample under the target by its held x", () => {
+            expect(mountXY().line.findByXValue(PROPS, 20).value).toEqual({
+              x: 20,
+              y: 2,
+            });
+          });
+
+          it("should bound the y samples whose held x is in the window", () => {
+            expect(mountXY().line.yBounds({ lower: 15, upper: 25 }).bounds).toEqual({
+              lower: 2,
+              upper: 2,
+            });
+          });
+
+          it("should share one held x across the calls of a frame", () => {
+            const m = mountXY();
+            const x = vi.spyOn(pair.Hold.prototype, "x");
+            onTestFinished(() => x.mockRestore());
+            const alloc = vi.spyOn(Series, "alloc");
+            onTestFinished(() => alloc.mockRestore());
+            m.line.render(PROPS);
+            const built = alloc.mock.calls.length;
+            m.line.xBounds();
+            m.line.yBounds({ lower: 0, upper: 100 });
+            m.line.findByXValue(PROPS, 20);
+            const [drawn, widened, bounded, found] = x.mock.results.map((r) => r.value);
+            expect(widened).toBe(drawn);
+            expect(bounded).toBe(drawn);
+            expect(found).toBe(drawn);
+            expect(alloc).toHaveBeenCalledTimes(built);
+          });
+
+          // x's look-back holds 7, 8, and 9 before x's first sample at 2 s, and y's
+          // first two samples come before it.
+          const mountBack = (backSeconds: number[]) => {
+            const m = mount([onClock([10, 20, 30], 1)], [onClock([1, 2, 3, 4], 2)]);
+            m.xSource.time = stamps([2, 3, 4], 1);
+            m.ySource.time = stamps([1.2, 1.7, 2.5, 3.5], 2);
+            m.xSource.lookBack = {
+              data: new MultiSeries([onClock([7, 8, 9], 1)]),
+              time: stamps(backSeconds, 1),
+              end: TimeStamp.seconds(2),
+            };
+            return m;
+          };
+
+          // Returns the runs of a render.
+          const rendered = (m: ReturnType<typeof mount>) => {
+            const before = m.runs().length;
+            m.line.render(PROPS);
+            return m.runs().slice(before);
+          };
+
+          it("should hold x's look-back for the y samples before x's first sample", () => {
+            const m = mountBack([0, 0.5, 1]);
+            expect(rendered(m)).toEqual([[2, 2]]);
+            expect(rendered(m)).toEqual([[0, 4]]);
+            expect(m.line.findByXValue(PROPS, 9).value).toEqual({ x: 9, y: 1 });
+          });
+
+          it("should widen x's bounds to the look-back values that y holds", () => {
+            const m = mountBack([0, 0.5, 1]);
+            m.line.render(PROPS);
+            expect(m.line.xBounds().bounds).toEqual({ lower: 9, upper: 30 });
+          });
+
+          it("should keep x's bounds when the look-back is past its hold limit", () => {
+            const m = mountBack([0, 0.1, 0.2]);
+            m.line.render(PROPS);
+            expect(m.line.xBounds().bounds).toEqual({ lower: 10, upper: 30 });
+          });
+
+          it("should narrow x's bounds when a new look-back holds no y sample", () => {
+            const m = mountBack([0, 0.5, 1]);
+            m.line.render(PROPS);
+            expect(m.line.xBounds().bounds).toEqual({ lower: 9, upper: 30 });
+            m.xSource.lookBack = {
+              ...m.xSource.lookBack!,
+              time: stamps([0, 0.1, 0.2], 1),
+            };
+            expect(m.line.xBounds().bounds).toEqual({ lower: 10, upper: 30 });
+          });
+
+          it("should leave a gap where x's look-back is past its hold limit", () => {
+            const m = mountBack([0, 0.1, 0.2]);
+            m.line.render(PROPS);
+            expect(rendered(m)).toEqual([[2, 2]]);
+          });
+
+          it("should ask x for its look-back only while it holds x", () => {
+            const lookBacks = (m: ReturnType<typeof mount>) => {
+              const value = vi.spyOn(m.xSource, "value");
+              m.line.render(PROPS);
+              m.line.render(PROPS);
+              return value.mock.calls.map(([props]) => props?.lookBack);
+            };
+            const one = mount([onClock([10, 20], 1)], [onClock([1, 2], 1)]);
+            one.xSource.time = stamps([1, 2], 1);
+            one.ySource.time = stamps([1, 2], 1);
+            expect(lookBacks(one)).toEqual([undefined, undefined]);
+            expect(lookBacks(mountBack([0, 0.5, 1]))).toEqual([
+              undefined,
+              pair.LOOK_BACK,
+            ]);
+          });
+
+          describe("a held x with no point at some y samples", () => {
+            // Holds NaN at the two y samples before x's first sample.
+            const mountLate = () => {
+              const m = mount([onClock([10, 20, 30], 1)], [onClock([1, 2, 3, 4], 2)]);
+              m.xSource.time = stamps([2, 3, 4], 1);
+              m.ySource.time = stamps([1.2, 1.7, 2.5, 3.5], 2);
+              return m;
+            };
+
+            // x stops for 14 s after 6 s, so the y sample at 10 s is past the hold
+            // limit of 3 s and holds NaN. x resumes before its last stamp, so the NaN
+            // sits inside one op.
+            const mountGap = () => {
+              const m = mount(
+                [onClock([10, 20, 30, 40, 50, 60, 70, 80], 1)],
+                [onClock([1, 2, 3, 4, 5, 6, 100, 8], 2)],
+              );
+              m.xSource.time = stamps([1, 2, 3, 4, 5, 6, 20, 21], 1);
+              m.ySource.time = stamps([1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 10, 20.5], 2);
+              return m;
+            };
+
+            it("should find the first point of x after the y samples before it", () => {
+              const m = mountLate();
+              expect(m.line.findByXValue(PROPS, 10).value).toEqual({ x: 10, y: 3 });
+            });
+
+            it("should find the first point of x after a gap past its limit", () => {
+              const m = mountGap();
+              expect(m.line.findByXValue(PROPS, 65).value).toEqual({ x: 70, y: 8 });
+            });
+
+            it("should take the last point of x for a target past every sample", () => {
+              // The y sample at 30 s is past the hold limit of x's last sample.
+              const m = mount(
+                [onClock([10, 20, 30, 40], 1)],
+                [onClock([1, 2, 3, 4, 5], 2)],
+              );
+              m.xSource.time = stamps([1, 2, 3, 4], 1);
+              m.ySource.time = stamps([1.5, 2.5, 3.5, 4.5, 30], 2);
+              expect(m.line.findByXValue(PROPS, 40.01).value).toEqual({ x: 40, y: 4 });
+            });
+
+            it("should find the drawn point nearest a target across a gap", () => {
+              const m = mountGap();
+              m.line.render(PROPS);
+              expect(m.line.findDrawnByXValue(PROPS, 68).value).toEqual({
+                x: 70,
+                y: 8,
+              });
+              expect(m.line.findDrawnByXValue(PROPS, 62).value).toEqual({
+                x: 60,
+                y: 6,
+              });
+            });
+
+            it("should bound only the y samples whose held x is in the window", () => {
+              expect(mountLate().line.yBounds({ lower: 5, upper: 25 }).bounds).toEqual({
+                lower: 3,
+                upper: 4,
+              });
+              expect(mountGap().line.yBounds({ lower: 0, upper: 100 }).bounds).toEqual({
+                lower: 1,
+                upper: 8,
+              });
+            });
+          });
+
+          it("should delete the buffers of its held series when removed", () => {
+            const m = mountXY();
+            m.line.render(PROPS);
+            const deletes = () => m.calls.filter((c) => c.op === "deleteBuffer").length;
+            expect(deletes()).toBe(0);
+            m.remove();
+            expect(deletes()).toBe(2);
+          });
+        });
+
+        describe("an x that is a time", () => {
+          const SECONDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+          const ns = (seconds: number): number =>
+            Number(TimeStamp.seconds(seconds).valueOf());
+          const showing = (lower: number, upper: number): line.LineProps => ({
+            ...PROPS,
+            dataToDecimalScale: new scale.XY(
+              scale.Transform.scale<number>(ns(lower), ns(upper)).scale(0, 1),
+            ),
+          });
+          // Mounts x as the index of clock 1, and y on clock 2 at SECONDS.
+          const mountTime = (xSeconds: number[]) => {
+            const x = stamps(xSeconds, 1);
+            const m = mount(x.series, [
+              onClock(
+                SECONDS.map((s) => s * 10),
+                2,
+              ),
+            ]);
+            m.xSource.stamps = true;
+            m.xSource.time = x;
+            m.ySource.time = stamps(SECONDS, 2);
+            return m;
+          };
+
+          it("should release the series it held for x when x becomes a time", () => {
+            const m = mount([onClock([10, 20, 30], 1)], [onClock([1, 2, 3], 2)]);
+            m.xSource.time = stamps([1, 2, 3], 1);
+            m.ySource.time = stamps([1.5, 2.5, 3.5], 2);
+            const x = vi.spyOn(pair.Hold.prototype, "x");
+            onTestFinished(() => x.mockRestore());
+            m.line.render(PROPS);
+            const built = (x.mock.results[0].value as MultiSeries).series;
+            expect(built.map((s) => s.refCount)).toEqual([1, 1]);
+            m.xSource.stamps = true;
+            m.line.render(PROPS);
+            expect(built.map((s) => s.refCount)).toEqual([0, 0]);
+          });
+
+          it("should draw y at its own stamps before the first stamp of x", () => {
+            const m = mountTime([6, 7, 8, 9, 10]);
+            m.line.render(showing(0, 11));
+            expect(m.runs()).toEqual([[0, 10]]);
+          });
+
+          it("should draw y across a pause of x past its hold limit", () => {
+            const m = mountTime([1, 2, 3, 8, 9, 10]);
+            m.line.render(showing(0, 11));
+            expect(m.runs()).toEqual([[0, 10]]);
+          });
+
+          it("should find the y sample at its own stamp", () => {
+            const m = mountTime([6, 7, 8, 9, 10]);
+            expect(m.line.findByXValue(showing(0, 11), ns(2)).value).toEqual({
+              x: ns(2),
+              y: 20,
+            });
+          });
+
+          it("should bound the y samples whose stamps are in the window", () => {
+            const m = mountTime([6, 7, 8, 9, 10]);
+            expect(m.line.yBounds({ lower: ns(1.5), upper: ns(3.5) }).bounds).toEqual({
+              lower: 20,
+              upper: 30,
+            });
+          });
+
+          it("should leave the buffer of y's time to the source that holds it", () => {
+            const m = mountTime([6, 7, 8, 9, 10]);
+            const time = m.ySource.time!.series[0];
+            time.acquire();
+            m.line.render(showing(0, 11));
+            m.remove();
+            const deletes = () => m.calls.filter((c) => c.op === "deleteBuffer");
+            expect(deletes()).toHaveLength(0);
+            time.release();
+            expect(deletes()).toHaveLength(1);
+          });
+        });
       });
 
       describe("non-finite samples", () => {
@@ -978,33 +1333,33 @@ describe("line", () => {
           scale.Transform.scale<number>(lower, upper).scale(0, 1),
         ),
       });
-      const mountSorted = (sorted: boolean) => {
+      const mountStamps = (stamps: boolean) => {
         const m = mount([ramp()], [ramp()]);
-        m.xSource.sorted = sorted;
+        m.xSource.stamps = stamps;
         return m;
       };
       it("should draw only the samples in view of an ascending x", () => {
-        const m = mountSorted(true);
+        const m = mountStamps(true);
         m.line.render(showing(50_000, 50_100));
         expect(m.runs()).toEqual([[49_152, 1024]]);
       });
 
       it("should draw more samples as the view widens", () => {
-        const m = mountSorted(true);
+        const m = mountStamps(true);
         m.line.render(showing(50_000, 50_100));
         m.line.render(showing(50_000, 50_700));
         expect(m.runs().at(-1)?.[1]).toBe(2048);
       });
 
       it("should move the samples it draws as the view pans", () => {
-        const m = mountSorted(true);
+        const m = mountStamps(true);
         m.line.render(showing(50_000, 50_100));
         m.line.render(showing(60_000, 60_100));
         expect(m.runs().at(-1)).toEqual([59_392, 1024]);
       });
 
       it("should draw every sample of an x not known to ascend", () => {
-        const m = mountSorted(false);
+        const m = mountStamps(false);
         m.line.render(showing(50_000, 50_100));
         expect(m.runs()).toEqual([[0, N]]);
       });
@@ -1259,7 +1614,7 @@ describe("line", () => {
           { start: 0, end: 100 },
         );
         const m = mount([x], [y]);
-        m.xSource.sorted = true;
+        m.xSource.stamps = true;
         const props: line.LineProps = {
           ...PROPS,
           dataToDecimalScale: new scale.XY(
@@ -1390,6 +1745,144 @@ describe("line", () => {
       });
       return { time: time.key, data: data.key };
     };
+
+    it("should draw one point per y sample of an XY line on two clocks", async () => {
+      const xKeys = await createChannels();
+      const yKeys = await createChannels();
+      const start = TimeStamp.seconds(2_000_000);
+      const at = (n: number, step: TimeSpan) =>
+        Array.from({ length: n }, (_, i) => start.add(step.mult(i)));
+      await synnax.write(start, {
+        [xKeys.time]: at(10, TimeSpan.seconds(1)),
+        [xKeys.data]: Array.from({ length: 10 }, (_, i) => i),
+      });
+      await synnax.write(start, {
+        [yKeys.time]: at(20, TimeSpan.milliseconds(500)),
+        [yKeys.data]: Array.from({ length: 20 }, (_, i) => i),
+      });
+      const window = staticWindow(
+        new TimeRange(start, start.add(TimeSpan.seconds(10))),
+      );
+      const { gl, calls } = canvasTest.createGL();
+      const recorder = canvasTest.record();
+      (recorder as { gl: unknown }).gl = gl;
+      const props: line.LineProps = {
+        region: box.construct(0, 0, 800, 600),
+        dataToDecimalScale: new scale.XY(
+          scale.Transform.scale<number>(0, 10).scale(0, 1),
+        ),
+      };
+      recorder.resize(props.region, 1);
+      const h = renderAether(lineTest.Host, {
+        state: {},
+        render: recorder,
+        telem: { factories: [telem.createFactory(client)] },
+        registry: { [line.Line.TYPE]: line.Line },
+        children: {
+          line: {
+            type: line.Line.TYPE,
+            state: {
+              x: telem.channelData({
+                channel: xKeys.data,
+                xChannel: xKeys.data,
+                window,
+              }),
+              y: telem.channelData({
+                channel: yKeys.data,
+                xChannel: xKeys.data,
+                window,
+              }),
+              color: color.construct("#ff0000"),
+            },
+          },
+        },
+      });
+      const plotted = h.child<line.Line>("line");
+      // The y samples up to x's last stamp draw in runs, and a bridge joins the last.
+      await vi.waitFor(
+        () => {
+          calls.length = 0;
+          plotted.render(props);
+          const runs = drawsOf(calls).filter((d) => !isBridge(d));
+          expect(math.sum(runs.map(({ args }) => Number(args[3]) + 1))).toBe(19);
+        },
+        { timeout: 10_000 },
+      );
+      // y samples every 0.5 s hold the x sample of each whole second.
+      expect(
+        Array.from({ length: 10 }, (_, k) => plotted.findByXValue(props, k).value),
+      ).toEqual(Array.from({ length: 10 }, (_, k) => ({ x: k, y: 2 * k })));
+    });
+
+    it("should hold x's sample from before the window at the left edge", async () => {
+      const xKeys = await createChannels();
+      const yKeys = await createChannels();
+      const start = TimeStamp.seconds(3_000_000);
+      // x holds i at 1 Hz from 20 s before start, so its sample at start holds 20.
+      const xStart = start.sub(TimeSpan.seconds(20));
+      await synnax.write(xStart, {
+        [xKeys.time]: Array.from({ length: 30 }, (_, i) =>
+          xStart.add(TimeSpan.seconds(i)),
+        ),
+        [xKeys.data]: Array.from({ length: 30 }, (_, i) => i),
+      });
+      // y holds j every 100 ms from half a second after start.
+      const yStart = start.add(TimeSpan.milliseconds(500));
+      await synnax.write(yStart, {
+        [yKeys.time]: Array.from({ length: 95 }, (_, j) =>
+          yStart.add(TimeSpan.milliseconds(100 * j)),
+        ),
+        [yKeys.data]: Array.from({ length: 95 }, (_, j) => j),
+      });
+      const window = staticWindow(
+        new TimeRange(yStart, start.add(TimeSpan.seconds(10))),
+      );
+      const { gl } = canvasTest.createGL();
+      const recorder = canvasTest.record();
+      (recorder as { gl: unknown }).gl = gl;
+      const props: line.LineProps = {
+        region: box.construct(0, 0, 800, 600),
+        dataToDecimalScale: new scale.XY(
+          scale.Transform.scale<number>(20, 30).scale(0, 1),
+        ),
+      };
+      recorder.resize(props.region, 1);
+      const h = renderAether(lineTest.Host, {
+        state: {},
+        render: recorder,
+        telem: { factories: [telem.createFactory(client)] },
+        registry: { [line.Line.TYPE]: line.Line },
+        children: {
+          line: {
+            type: line.Line.TYPE,
+            state: {
+              x: telem.channelData({
+                channel: xKeys.data,
+                xChannel: xKeys.data,
+                window,
+              }),
+              y: telem.channelData({
+                channel: yKeys.data,
+                xChannel: xKeys.data,
+                window,
+              }),
+              color: color.construct("#ff0000"),
+            },
+          },
+        },
+      });
+      const plotted = h.child<line.Line>("line");
+      // The five y samples before x's first sample in the window hold x's sample at
+      // start.
+      await vi.waitFor(
+        () => {
+          plotted.render(props);
+          expect(plotted.findByXValue(props, 20).value).toEqual({ x: 20, y: 0 });
+        },
+        { timeout: 10_000 },
+      );
+      expect(plotted.findByXValue(props, 21).value).toEqual({ x: 21, y: 5 });
+    });
 
     it("should pair every reduced x sample with a y sample", async () => {
       const { data, home } = await writeChannels();
