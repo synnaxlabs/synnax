@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { task } from "@synnaxlabs/client";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
 
@@ -35,8 +34,7 @@ const useVisible = () => Access.useCreateGranted(task.TYPE_RESOURCE_ID);
 
 /**
  * Returns what the Console registers for a make: its task integration, its palette
- * commands, the context menu items of its devices, and the items that create its tasks
- * for one device.
+ * commands, and the items that create its tasks for one device.
  */
 export const createIntegration = ({
   prefix,
@@ -97,12 +95,5 @@ export const createIntegration = ({
       useCreate,
     }),
   );
-  const ContextMenuItems = (props: Device.ContextMenuItemsProps) => (
-    <>
-      <Device.EditConnectionMenuItem {...props} />
-      <Menu.Divider />
-      <Device.TaskContextMenuItems {...props} items={taskItems} />
-    </>
-  );
-  return { INTEGRATION, COMMANDS, ContextMenuItems, TASK_ITEMS: taskItems };
+  return { INTEGRATION, COMMANDS, TASK_ITEMS: taskItems };
 };
