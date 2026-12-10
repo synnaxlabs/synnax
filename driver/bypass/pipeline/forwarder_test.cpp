@@ -4357,6 +4357,68 @@ TEST_F(ForwarderSpoolTest, OpensWithAQueuedFrameBeforeTheMarksOfAnother) {
     ASSERT_NIL(b.close());
 }
 
+/// @brief it should end opened() of a forwarder that waits for the marks of another
+/// forwarder before its first open, so the task can close it.
+TEST_F(ForwarderSpoolTest, EndsTheFirstOpenWhileItWaitsForTheMarksOfAnother) {
+    const auto core = std::make_shared<OrderedCore>();
+    Forwarder a(
+        core,
+        {.channels = {1}, .subject = {.key = "a", .name = "a"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    ASSERT_NIL(a.write(at(1, base)));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    // A stays in its backoff, so its mark blocks B on channel 1.
+    core->down = false;
+    Forwarder b(
+        core,
+        {.channels = {1}, .subject = {.key = "b", .name = "b"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    auto opened = std::async(std::launch::async, [&b] { return b.opened(); });
+    ASSERT_EVENTUALLY_TRUE(
+        opened.wait_for(std::chrono::seconds(0)) == std::future_status::ready
+    );
+    ASSERT_NIL(opened.get());
+    ASSERT_NIL(b.close());
+    ASSERT_NIL(a.close());
+}
+
+/// @brief it should spool the frames that a forwarder writes while it waits for the
+/// marks of another forwarder before its open.
+TEST_F(ForwarderSpoolTest, SpoolsTheWritesOfAWaitForTheMarksOfAnother) {
+    const auto core = std::make_shared<OrderedCore>();
+    Forwarder a(
+        core,
+        {.channels = {1}, .subject = {.key = "a", .name = "a"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1})}
+    );
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    ASSERT_NIL(a.write(at(1, base)));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 1));
+    core->down = false;
+    Forwarder b(
+        core,
+        {.channels = {1, 2}, .subject = {.key = "b", .name = "b"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = header_of({1, 2})}
+    );
+    ASSERT_NIL(b.opened());
+    ASSERT_FALSE(marked(*this->spool, 2));
+    ASSERT_NIL(b.write(at(2, base + x::telem::MILLISECOND, 2)));
+    ASSERT_EVENTUALLY_TRUE(marked(*this->spool, 2));
+    ASSERT_NIL(b.close());
+    ASSERT_NIL(a.close());
+}
+
 /// @brief it should open a forwarder whose earliest frame comes before the marks of
 /// another forwarder on a channel that it has not written, so neither waits for good.
 TEST_F(ForwarderSpoolTest, OpensBeforeLaterMarksOnAnUnwrittenChannel) {
@@ -4743,6 +4805,36 @@ TEST_F(ForwarderSpoolTest, StopsWhenTheCoreRefusesEachFrame) {
     ASSERT_NIL(forwarder.opened());
     ASSERT_NIL(forwarder.write(frame(1)));
     ASSERT_EVENTUALLY_TRUE(forwarder.write(frame(2)).matches(x::errors::VALIDATION));
+    static_cast<void>(forwarder.close());
+    EXPECT_LE(server->writer_opens.load(), 3);
+}
+
+/// @brief it should stop when the Core refuses a frame of each writer, though the
+/// client reports each refusal at the write after the refused frame.
+TEST_F(ForwarderSpoolTest, StopsWhenTheCoreRefusesAFrameOfEachWriter) {
+    // Each writer takes ten frames and then refuses the next, since the writers share
+    // the list of written frames.
+    std::vector<int> refuse_at(16);
+    for (int i = 0; i < 16; i++)
+        refuse_at[i] = 10 * (i + 1);
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector<x::errors::Error>{},
+        std::vector<x::errors::Error>{},
+        refuse_at
+    );
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    ASSERT_NIL(forwarder.opened());
+    float value = 0;
+    ASSERT_EVENTUALLY_TRUE(
+        forwarder.write(frame(value++)).matches(x::errors::VALIDATION)
+    );
     static_cast<void>(forwarder.close());
     EXPECT_LE(server->writer_opens.load(), 3);
 }
