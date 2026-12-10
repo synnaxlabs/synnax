@@ -196,7 +196,8 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 		}
 
 		It("Should write at the next position of the domain and warn when the index "+
-			"does not stamp the samples of the other writer yet",
+			"does not stamp the samples of the other writer yet, then refuse the "+
+			"commit of the samples that the index stamps as other samples",
 			func(ctx SpecContext) {
 				writeBoth(ctx)
 				Expect(errs).To(Receive(SatisfyAll(
@@ -206,9 +207,14 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 				)))
 				writeIndex(ctx)
 				Expect(mustCommit(ctx, a)).To(Equal(12*telem.SecondTS + 1))
-				Expect(mustCommit(ctx, b)).To(Equal(15*telem.SecondTS + 1))
-				closeWriters(a, b)
-				Expect(between(ctx, d, 11, 13)).To(Equal([]int64{111, 112}))
+				refused := SatisfyAll(
+					MatchError(index.ErrDiscontinuous),
+					MatchError(ContainSubstring("no commit stores samples 2 to 2")),
+				)
+				Expect(b.Commit(ctx, nil)).Error().To(refused)
+				Expect(b.Close()).To(refused)
+				closeWriters(a)
+				Expect(values(ctx, d, telem.TimeRangeMax)).To(Equal([]int64{111, 112}))
 				Expect(errs).ToNot(Receive())
 			},
 		)
@@ -226,8 +232,9 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 			},
 		)
 
-		It("Should write at the next position of the domain and warn when the index "+
-			"does not stamp the next sample of the writer yet",
+		It("Should refuse a write that joins the domain of another writer from the "+
+			"start of the writer when the index does not stamp the next sample of the "+
+			"writer yet",
 			func(ctx SpecContext) {
 				Expect(write(ctx, db, 11*telem.SecondTS, telem.UnaryFrame(
 					idx,
@@ -235,13 +242,19 @@ var _ = Describe("Writer writes after another holder wrote the domain", func() {
 				))).To(Succeed())
 				writeBoth(ctx)
 				Expect(errs).ToNot(Receive())
-				mustWrite(ctx, a, dataOf(113))
-				Expect(errs).To(Receive(SatisfyAll(
+				refused := SatisfyAll(
 					MatchError(index.ErrDiscontinuous),
-					MatchError(ContainSubstring((11 * telem.SecondTS).String())),
-				)))
-				closeWriters(a, b)
-				Expect(between(ctx, d, 11, 13)).To(Equal([]int64{111, 112}))
+					MatchError(ContainSubstring(
+						"cannot write samples whose stamps start at "+
+							(11*telem.SecondTS).String()+
+							" at sample 1 of the domain that starts at "+
+							(15*telem.SecondTS).String(),
+					)),
+				)
+				Expect(a.Write(ctx, dataOf(113), nil)).Error().To(refused)
+				Expect(a.Close()).To(refused)
+				closeWriters(b)
+				Expect(values(ctx, d, telem.TimeRangeMax)).To(Equal([]int64{111, 112}))
 				Expect(errs).ToNot(Receive())
 			},
 		)

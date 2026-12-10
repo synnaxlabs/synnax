@@ -125,7 +125,7 @@ func (w *idxWriter) write(
 	// Pass 1: the index channel establishes the alignment for the whole frame. Its
 	// sample position is the space every channel it indexes is expressed in, so it must
 	// be written before any of them.
-	idx, err := w.writeIndex(skip, excluded, fr)
+	idx, err := w.writeIndex(ctx, skip, excluded, fr)
 	if err != nil {
 		return fr, err
 	}
@@ -158,6 +158,7 @@ func (w *idxWriter) write(
 			uWriter.SetDomainStart(idx.timeRange.Start)
 		}
 		written, keySkipped, err := uWriter.WriteAtUnless(
+			ctx,
 			series,
 			alignment,
 			idx.last,
@@ -218,7 +219,7 @@ func (w *idxWriter) writeAfterGap(
 	written, skipped, err := w.restartAt(ctx, uWriter, series, a, last, skip)
 	if unstamped := err; errors.Is(unstamped, index.ErrDiscontinuous) ||
 		errors.Is(unstamped, domain.ErrRangeNotFound) {
-		written, skipped, err = uWriter.AppendAtUnless(series, a, last, skip)
+		written, skipped, err = uWriter.AppendAtUnless(ctx, series, a, last, skip)
 		if err != nil || skipped {
 			return 0, skipped, err
 		}
@@ -328,6 +329,7 @@ func (w *idxWriter) dataSeries(
 // writeIndex writes the index series of fr when the group writes its index. When skip
 // holds the index, it adds the index to excluded and returns with skipped set.
 func (w *idxWriter) writeIndex(
+	ctx context.Context,
 	skip func(ChannelKey) bool,
 	excluded *[]ChannelKey,
 	fr Frame,
@@ -350,6 +352,7 @@ func (w *idxWriter) writeIndex(
 		first := series.ValueAt[telem.TimeStamp](0)
 		uWriter.SetDomainStart(first)
 		if idx.alignment, idx.skipped, err = uWriter.WriteUnless(
+			ctx,
 			series,
 			skip,
 		); err != nil {

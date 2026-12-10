@@ -74,6 +74,7 @@ var _ = Describe("DB Metadata Operations", func() {
 						}))
 						MustSucceed2(
 							w.WriteUnless(
+								ctx,
 								telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14),
 								nil,
 							),
@@ -93,11 +94,15 @@ var _ = Describe("DB Metadata Operations", func() {
 							Start: 10 * telem.SecondTS,
 						}))
 						MustSucceed2(
-							w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11, 12), nil),
+							w.WriteUnless(
+								ctx,
+								telem.NewSeriesSecondsTSV(10, 11, 12),
+								nil,
+							),
 						)
 						MustSucceed(w.Commit(ctx))
 						MustSucceed2(
-							w.WriteUnless(telem.NewSeriesSecondsTSV(13, 14), nil),
+							w.WriteUnless(ctx, telem.NewSeriesSecondsTSV(13, 14), nil),
 						)
 						MustSucceed(w.Commit(ctx))
 						Expect(w.Close()).To(Succeed())

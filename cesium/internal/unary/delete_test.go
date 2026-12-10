@@ -1303,7 +1303,11 @@ var _ = Describe("Delete", func() {
 							},
 						))
 						MustSucceed2(
-							w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11, 12), nil),
+							w.WriteUnless(
+								ctx,
+								telem.NewSeriesSecondsTSV(10, 11, 12),
+								nil,
+							),
 						)
 						MustSucceed(w.Commit(ctx))
 						Expect(w.Close()).To(Succeed())
@@ -1605,7 +1609,7 @@ var _ = Describe("Delete", func() {
 					var w *unary.Writer
 					Eventually(opened).Should(Receive(&w))
 					MustSucceed2(
-						w.WriteUnless(telem.NewSeriesV[int64](0, 1, 2, 3), nil),
+						w.WriteUnless(ctx, telem.NewSeriesV[int64](0, 1, 2, 3), nil),
 					)
 					MustSucceed(w.Commit(ctx))
 					Expect(w.Close()).To(Succeed())
@@ -1818,7 +1822,7 @@ func writeCommits(ctx context.Context, db *unary.DB, series ...telem.Series) {
 	GinkgoHelper()
 	w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{Start: 10 * telem.SecondTS}))
 	for _, s := range series {
-		MustSucceed2(w.WriteUnless(s, nil))
+		MustSucceed2(w.WriteUnless(ctx, s, nil))
 		MustSucceed(w.Commit(ctx))
 	}
 	Expect(w.Close()).To(Succeed())
