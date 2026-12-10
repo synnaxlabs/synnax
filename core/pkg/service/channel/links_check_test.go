@@ -174,6 +174,27 @@ var _ = Describe("Link checks", func() {
 			},
 		)
 
+		It("Should read paths through a folder inside a folder of the same name",
+			func(ctx SpecContext) {
+				a := UniqueChannelName()
+				var outer, inner channel.Channel
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					outerKey := folder(ctx, tx, a, nil)
+					outer = create(ctx, tx, UniqueChannelName(), &outerKey)
+					inner = create(ctx, tx, UniqueChannelName(), new(
+						folder(ctx, tx, a, &outerKey),
+					))
+					return nil
+				})).To(Succeed())
+				nested := strconv.Quote(a + "." + a + "." + inner.Name)
+				data := []byte(`{"list": [` + nested + `, ` +
+					strconv.Quote(a+"."+outer.Name) + `, ` + nested + `]}`)
+				Expect(load(ctx, data)).To(Equal(checkFile{
+					List: []channel.Key{inner.Key(), outer.Key(), inner.Key()},
+				}))
+			},
+		)
+
 		It("Should write a folder rename and a move only through the transaction that "+
 			"holds them", func(ctx SpecContext) {
 			a, b := UniqueChannelName(), UniqueChannelName()
@@ -201,6 +222,43 @@ var _ = Describe("Link checks", func() {
 				strconv.Quote(a+"."+inA.Name) + `, ` +
 				strconv.Quote(a+"."+toB.Name) + `]}`))
 		})
+
+		It("Should read a path through a folder that took the name of a renamed one",
+			func(ctx SpecContext) {
+				a, z := UniqueChannelName(), UniqueChannelName()
+				var (
+					aKey          group.Key
+					first, second channel.Channel
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					aKey = folder(ctx, tx, a, nil)
+					first = create(ctx, tx, UniqueChannelName(), &aKey)
+					second = create(ctx, tx, UniqueChannelName(), &aKey)
+					return nil
+				})).To(Succeed())
+				// One import reads the live database, as a bundle decode does, and
+				// another writer changes the folders between two of its files. The
+				// path of second names second both before and after that change.
+				r := svc.NewLinkReader(ctx, db, nil)
+				readPath := func(path string) channel.Key {
+					GinkgoHelper()
+					var f checkFile
+					data := []byte(`{"channel": ` + strconv.Quote(path) + `}`)
+					Expect(json.Unmarshal(data, &f, r.Options())).To(Succeed())
+					return f.Channel
+				}
+				Expect(readPath(a + "." + first.Name)).To(Equal(first.Key()))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := groupSvc.NewWriter(tx).Rename(ctx, aKey, z); err != nil {
+						return err
+					}
+					remade := folder(ctx, tx, a, nil)
+					return svc.NewWriter(tx).SetGroup(ctx, &remade, second.Key())
+				})).To(Succeed())
+				Expect(readPath(a + "." + second.Name)).To(Equal(second.Key()))
+				Expect(r.Err()).To(Succeed())
+			},
+		)
 	})
 
 	Describe("With channel name validation off", Ordered, func() {
