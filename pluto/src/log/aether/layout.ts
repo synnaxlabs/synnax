@@ -240,8 +240,8 @@ const wrapStarts = (
   return starts;
 };
 
-/** @returns how the entry splits into rows. */
-export const layoutEntry = (lines: Lines, entry: number): EntryLayout => {
+// Returns how the entry splits into rows.
+const layoutEntry = (lines: Lines, entry: number): EntryLayout => {
   const { prefix, value, channelKey } = formatEntry(lines, lines.entries[entry]);
   const width = box.width(lines.region) - CONTENT_PADDING * 2 - SCROLLBAR_WIDTH;
   const fullColumns = Math.floor(width / lines.charWidth);
@@ -295,10 +295,8 @@ const rowOf = (layout: EntryLayout, row: number): Row => {
   };
 };
 
-/**
- * @returns whether a day row sits above the entry. Times with no date need no day.
- */
-export const startsDay = (lines: Lines, entry: number): boolean => {
+// Returns whether a day row sits above the entry. Times with no date need no day.
+const startsDay = (lines: Lines, entry: number): boolean => {
   if (lines.timestampsHidden) return false;
   const { entries, timeZone } = lines;
   return entry === 0 || !sameDay(entries[entry], entries[entry - 1], timeZone);
