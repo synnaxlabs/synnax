@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, id, uuid } from "@synnaxlabs/x";
+import { color, id, uuid, zod } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { NotFoundError, PathError } from "@/index";
@@ -202,6 +202,71 @@ describe("View", () => {
         sort: "oldest",
         layout: "timeline",
       });
+    });
+  });
+
+  describe("channel view", () => {
+    it("should store a channel view with its where and layout", async () => {
+      const client = createTestClient();
+      const where = { name: { contains: "pt" }, virtual: false };
+      const v = await client.views.create({
+        name: "Pressures",
+        type: "channel",
+        where,
+        layout: "list",
+      });
+      const stored = await createTestClient().views.retrieve({ key: v.key });
+      expect(stored).toMatchObject({ type: "channel", where, layout: "list" });
+    });
+
+    it("should start a channel view in the tree layout", async () => {
+      const v = await createTestClient().views.create({
+        name: "Channels",
+        type: "channel",
+      });
+      expect(v).toMatchObject({ type: "channel", layout: "tree" });
+    });
+
+    it("should set the where and layout of a channel view", async () => {
+      const client = createTestClient();
+      const v = await client.views.create({ name: "Channels", type: "channel" });
+      await client.views.dispatch(v.key, [
+        view.set({
+          path: ["where"],
+          value: { name: { starts_with: "ox_", case_insensitive: false } },
+        }),
+        view.set({ path: ["layout"], value: "list" }),
+      ]);
+      const expected = {
+        type: "channel",
+        where: { name: { startsWith: "ox_" } },
+        layout: "list",
+      };
+      expect(await client.views.retrieve({ key: v.key })).toMatchObject(expected);
+      const stored = await createTestClient().views.retrieve({ key: v.key });
+      expect(stored).toMatchObject(expected);
+    });
+
+    it("should reject a channel where that the Core cannot run", async () => {
+      await expect(
+        createTestClient().views.create({
+          name: "Bad",
+          type: "channel",
+          where: { name: { regex: "(" } },
+        }),
+      ).rejects.toSatisfy(
+        (e) => PathError.matches(e) && e.path.join(".") === "where.name.regex",
+      );
+    });
+
+    it("should refuse an invalid layout before it sends the edit", async () => {
+      const client = createTestClient();
+      const v = await client.views.create({ name: "Channels", type: "channel" });
+      await expect(
+        client.views.dispatch(v.key, view.set({ path: ["layout"], value: "grid" })),
+      ).rejects.toSatisfy((e) => zod.ParseError.matches(e));
+      const stored = await createTestClient().views.retrieve({ key: v.key });
+      expect(stored).toMatchObject({ type: "channel", layout: "tree" });
     });
   });
 

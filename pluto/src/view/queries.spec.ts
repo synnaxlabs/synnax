@@ -13,7 +13,7 @@ import {
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
-import { color, deep, uuid } from "@synnaxlabs/x";
+import { color, DataType, deep, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -197,6 +197,28 @@ describe("View queries", () => {
         ...view,
         icon: "bell",
         color: color.construct("#00ff00"),
+      });
+    });
+    it("should save the where and layout of a channel view", async () => {
+      const view = await client.views.create({ name: "channel-view", type: "channel" });
+      const { result } = renderHook(() => View.useForm({ query: { key: view.key } }), {
+        wrapper,
+      });
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      const channels = deep.variant(path, "type", "channel");
+      const where = {
+        dataType: { in: [DataType.FLOAT32] },
+        name: { startsWith: "ox_", caseInsensitive: false },
+      };
+      act(() => {
+        result.current.form.set(channels.where, where);
+        result.current.form.set(channels.layout, "list");
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      expect(await createTestClient().views.retrieve(view.key)).toEqual({
+        ...view,
+        where,
+        layout: "list",
       });
     });
     it("should update the form when the view is updated externally", async () => {
