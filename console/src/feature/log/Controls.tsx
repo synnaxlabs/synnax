@@ -27,8 +27,8 @@ import { Session } from "@/session";
 // Keeps a press or a copy in the search box from reaching the log around it.
 const stopPropagation = (e: React.SyntheticEvent): void => e.stopPropagation();
 
-const NEXT_TRIGGER: Triggers.Trigger = ["Enter"];
-const PREVIOUS_TRIGGER: Triggers.Trigger = ["Shift", "Enter"];
+const NEXT_BINDING = Shortcut.parse("Enter");
+const PREVIOUS_BINDING = Shortcut.parse("Shift+Enter");
 
 // A read shows only once it lasts this long, and then stays for at least MIN_SHOWN,
 // so a fast read does not flash.
@@ -114,7 +114,7 @@ const Search = (): ReactElement => {
           tooltip={
             <Text.Text level="small" color={11}>
               Previous match
-              <Triggers.Text trigger={PREVIOUS_TRIGGER} level="small" />
+              <Shortcut.Text binding={PREVIOUS_BINDING} level="small" />
             </Text.Text>
           }
           aria-label="Previous match"
@@ -128,7 +128,7 @@ const Search = (): ReactElement => {
           tooltip={
             <Text.Text level="small" color={11}>
               Next match
-              <Triggers.Text trigger={NEXT_TRIGGER} level="small" />
+              <Shortcut.Text binding={NEXT_BINDING} level="small" />
             </Text.Text>
           }
           aria-label="Next match"
