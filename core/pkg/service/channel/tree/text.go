@@ -231,23 +231,7 @@ func (s *Service) rebinds(
 	cfg := s.textConfig()
 	var out []resource.ID
 	for id := range candidates {
-		h := s.cfg.TextHolders[id.Type]
-		src, ok, err := h.Read(ctx, snap, id)
-		if err != nil {
-			return nil, err
-		}
-		refs := text.References(src, cfg)
-		if !ok || !slices.ContainsFunc(refs, func(r text.Reference) bool {
-			_, named := names[r.Name.Head]
-			return r.Name.Tail == "" && named
-		}) {
-			continue
-		}
-		scopeAt, _, err := h.Analyze(ctx, snap, &channel.Lookups{}, id, src)
-		if err != nil {
-			return nil, err
-		}
-		if found, err := rebound(ctx, scopeAt, refs, names); err != nil {
+		if found, err := s.rebindsRecord(ctx, snap, cfg, id, names); err != nil {
 			return nil, err
 		} else if found {
 			out = append(out, id)
@@ -257,6 +241,35 @@ func (s *Service) rebinds(
 		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Key, b.Key))
 	})
 	return out, nil
+}
+
+// rebindsRecord reports whether the text of the holder record id, as snap sees it,
+// holds a bare reference that Arc binds to a channel of the keys that names maps its
+// name to. It analyzes the text only when a bare reference holds such a name.
+func (s *Service) rebindsRecord(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg parser.Config,
+	id resource.ID,
+	names map[string]set.Set[channel.Key],
+) (bool, error) {
+	h := s.cfg.TextHolders[id.Type]
+	src, ok, err := h.Read(ctx, snap, id)
+	if err != nil || !ok {
+		return false, err
+	}
+	refs := text.References(src, cfg)
+	if !slices.ContainsFunc(refs, func(r text.Reference) bool {
+		_, named := names[r.Name.Head]
+		return r.Name.Tail == "" && named
+	}) {
+		return false, nil
+	}
+	scopeAt, _, err := h.Analyze(ctx, snap, &channel.Lookups{}, id, src)
+	if err != nil {
+		return false, err
+	}
+	return rebound(ctx, scopeAt, refs, names)
 }
 
 // unreadableNames maps the name of each of channels whose path, at the same index in
