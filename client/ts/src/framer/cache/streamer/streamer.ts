@@ -586,9 +586,11 @@ export class Multiplexed {
         this.breaker.reset();
         this.releaseDeferred();
       } catch (e) {
+        // close() ends the stream under an open or update, so its failure is expected.
+        if (this.connMu.closed) return;
         ins?.L.error("failed to update streamer", { error: e });
         const failure = status.fromException(e, "Failed to stream channel");
-        if (isDefinitive(e) && !this.connMu.closed && fresh.length > 0) {
+        if (isDefinitive(e) && fresh.length > 0) {
           // One of the new keys caused the rejection. Retry with one of them, and
           // return the rest one at a time, until the culprit fails alone.
           if (fresh.length === 1) {

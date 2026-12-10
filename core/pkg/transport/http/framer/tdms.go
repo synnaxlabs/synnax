@@ -392,8 +392,9 @@ func newTDMSDataType(dt telem.DataType) (tdmsDataType, error) {
 		return tdmsTimeStamp, nil
 	case telem.StringT, telem.JSONT, telem.UUIDT, telem.BytesT:
 		return tdmsString, nil
+	default:
+		return 0, errors.Newf("data type %s has no TDMS form", dt)
 	}
-	return 0, errors.Newf("data type %s has no TDMS form", dt)
 }
 
 // tdmsNaN returns the NaN sample of t, or nil when t is not a float type.
