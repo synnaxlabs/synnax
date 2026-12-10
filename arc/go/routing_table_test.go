@@ -952,7 +952,7 @@ var _ = Describe("Routing Table Runtime", func() {
 		})
 
 		It(
-			"Should run an inline body entry without an upstream flow",
+			"Should run an anonymous body entry without an upstream flow",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
 					"flag":      {types.Bool(), 100},
@@ -961,8 +961,8 @@ var _ = Describe("Routing Table Runtime", func() {
 				})
 				h := newRuntimeHarness(ctx, `
 				flag -> select() -> {
-				    true: stage { 1 -> stage_out },
-				    false: sequence { 1 -> seq_out }
+				    true: inline stage { 1 -> stage_out },
+				    false: inline sequence { 1 -> seq_out }
 				}
 			`, resolver,
 					channels.Digest{Key: 100, DataType: telem.BooleanT},
@@ -971,7 +971,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				)
 				defer h.Close(ctx)
 
-				// True branch activates the inline stage; its body fires on
+				// True branch activates the anonymous stage; its body fires on
 				// activation with no upstream flow in the entry.
 				h.Step(ctx, 100, telem.NewSeriesV(true))
 
@@ -983,7 +983,7 @@ var _ = Describe("Routing Table Runtime", func() {
 				).To(Equal([]uint8{1}))
 				Expect(out.Get(300).Series).To(BeEmpty())
 
-				// False branch activates the inline sequence the same way.
+				// False branch activates the anonymous sequence the same way.
 				h.Ingest(100, telem.NewSeriesV(false))
 				h.Tick(ctx, 2*telem.Millisecond)
 				h.channelState.ClearReads()

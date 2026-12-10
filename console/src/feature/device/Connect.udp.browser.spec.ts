@@ -10,21 +10,16 @@
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { Device } from "@/feature/device";
 import { createRunningRack } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
 
-vi.mock("@/flags", async (importOriginal) => {
-  const { FLAGS } = await importOriginal<{ FLAGS: object }>();
-  return { FLAGS: { ...FLAGS, typedUDPSockets: true } };
-});
-
 const client = createTestClient();
 
-describe("Device.useConnectModal with typed UDP sockets", () => {
+describe("Device.useConnectModal for UDP", () => {
   it("should create a typed UDP socket from the picker", async () => {
     const rack = await createRunningRack(client, "udp");
     await renderModalOpener(

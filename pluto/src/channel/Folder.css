@@ -9,9 +9,11 @@
  * included in the file licenses/APL.txt.
  */
 
-/* The folders follow the name and fade first when the item is narrow, so the name fades
-   last. */
+/* The folders follow the name and take only the room that it leaves, so the name gives
+   up no width while a folder still shows. A large flex-shrink alone still shrinks the
+   name by a fraction of a pixel, which scrolls it and fades its end. */
 .pluto-channel__folder {
+    flex: 1 1 0;
     min-width: 0;
-    flex-shrink: 1000;
+    max-width: max-content;
 }
