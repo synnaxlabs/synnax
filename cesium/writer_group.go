@@ -68,8 +68,8 @@ type idxWriter struct {
 	// later Commit commits it with the index, and leaves each channel that another
 	// holder's commit stored.
 	dataPending bool
-	// unstamped is true when the last commit left the samples of the group uncommitted,
-	// as the clock did not stamp them all yet.
+	// unstamped is true when a commit held the samples of the group, as the clock did
+	// not stamp them all yet, and no later commit committed or skipped them.
 	unstamped bool
 	// unstampedSkip holds the channels that the commit which held the samples skipped.
 	// Close skips the same channels when it commits those samples.
@@ -391,16 +391,23 @@ func (w *idxWriter) holdUnstamped(
 	return w.lastCommitEnd, false, nil
 }
 
-// commitHeld commits the samples that a commit held, under the skip answers that the
-// commit recorded. It returns false when the clock still does not stamp them all.
-func (w *idxWriter) commitHeld(ctx context.Context) (bool, error) {
+// commitUnstamped commits the samples that the last held commit left, under the skip
+// answers that it recorded. It returns an error that wraps index.ErrDiscontinuous when
+// the clock still does not stamp them all, or when a later write added samples.
+func (w *idxWriter) commitUnstamped(ctx context.Context) error {
+	if w.sampleCount != w.unstampedCount {
+		return unstampedError(w.lastCommitEnd)
+	}
 	end, stamped, err := w.resolveCommitEnd(ctx)
-	if err != nil || !stamped {
-		return false, err
+	if err != nil {
+		return err
+	}
+	if !stamped {
+		return unstampedError(w.lastCommitEnd)
 	}
 	defer w.group.Publish()
 	_, _, err = w.commitData(ctx, end.Lower+1, w.unstampedSkip.Contains)
-	return err == nil, err
+	return err
 }
 
 // commitData commits every data channel of the group with end, except the channels for
@@ -654,8 +661,8 @@ func (w *idxWriter) startUnstampable(ctx context.Context) (bool, error) {
 	return err == nil && !approx.Exact(), err
 }
 
-// unstampedError is the error of a writer closed while its clock did not stamp every
-// sample written from start.
+// unstampedError is the error of a Close that could not finish the held commit of the
+// samples written from start.
 func unstampedError(start telem.TimeStamp) error {
 	return errors.Wrapf(
 		index.ErrDiscontinuous,

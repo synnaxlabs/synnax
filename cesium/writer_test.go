@@ -1377,8 +1377,7 @@ var _ = Describe("Writer Behavior", func() {
 
 					// openPairBehindClock opens a writer of an index that writes the
 					// stamps 10s to 13s with no commit, and a writer of two of its data
-					// channels,
-					// a and b, that each hold the samples 1 to 3.
+					// channels, a and b, that each hold the samples 1 to 3.
 					openPairBehindClock := func(
 						ctx SpecContext,
 					) (a, b cesium.ChannelKey, iw, dw *cesium.Writer) {
@@ -1575,6 +1574,9 @@ var _ = Describe("Writer Behavior", func() {
 							), skipAll))
 							Expect(skipped).To(BeTrue())
 							Expect(mustCommit(ctx, iw)).To(Equal(12*telem.SecondTS + 1))
+							// Later commits leave the held samples to Close.
+							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
+							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
 							Expect(dw.Close()).To(Succeed())
 							Expect(iw.Close()).To(Succeed())
 							expectData(ctx, data)
@@ -1692,6 +1694,23 @@ var _ = Describe("Writer Behavior", func() {
 									"every sample written from 1970-01-01T00:00:10Z",
 								)),
 							))
+							expectNoData(ctx, data)
+						},
+					)
+
+					It(
+						"Should store none of the held samples when a write broke "+
+							"the writer",
+						func(ctx SpecContext) {
+							data, iw, dw := openBehindClock(ctx, false)
+							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
+							Expect(dw.Write(ctx, telem.MultiFrame(
+								[]cesium.ChannelKey{data},
+								[]telem.Series{telem.NewSeriesV[float32](4)},
+							), nil)).Error().To(MatchError(validate.ErrValidation))
+							Expect(mustCommit(ctx, iw)).To(Equal(12*telem.SecondTS + 1))
+							Expect(dw.Close()).To(MatchError(validate.ErrValidation))
+							Expect(iw.Close()).To(Succeed())
 							expectNoData(ctx, data)
 						},
 					)

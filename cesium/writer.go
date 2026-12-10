@@ -105,20 +105,20 @@ func (w *idxWriter) persist() error {
 	return nil
 }
 
-// Close releases the writer and makes its commits durable, as Sync does. When the last
-// commit held samples because the clock did not stamp them yet, Close commits them, and
-// skips the channels that the commit skipped. If the clock still does not stamp them
-// all, or a later write added samples, Close stores none of them and returns an error
-// that wraps index.ErrDiscontinuous. It returns the error that broke the writer, if
-// any,
-// joined with any error from the release. A second Close returns the same error.
+// Close releases the writer and makes its commits durable, as Sync does. When a commit
+// held samples because the clock did not stamp them yet, and no later commit committed
+// or skipped them, Close commits them, and skips the channels that the held commit
+// skipped. If the clock still does not stamp them all, or a later write added samples,
+// Close stores none of them and returns an error that wraps index.ErrDiscontinuous. A
+// broken writer stores none of them. Close returns the error that broke the writer, if
+// any, joined with any error from the release. A second Close returns the same error.
 func (w *Writer) Close() error {
 	w.guard.check()
 	if w.closed {
 		return w.err
 	}
-	if w.log == nil && w.idx.unstamped {
-		w.commitUnstamped()
+	if w.err == nil && w.log == nil && w.idx.unstamped {
+		w.err = w.idx.commitUnstamped(context.Background())
 	}
 	w.closed = true
 	if w.log != nil {
@@ -128,25 +128,6 @@ func (w *Writer) Close() error {
 	err := errors.Join(w.idx.persist(), w.idx.Close())
 	w.err = errors.Combine(w.err, err)
 	return w.err
-}
-
-// commitUnstamped commits the samples that the last commit held, and breaks the writer
-// when the clock still does not stamp them all, or when a later write added samples.
-func (w *Writer) commitUnstamped() {
-	if w.err != nil {
-		return
-	}
-	if w.idx.sampleCount == w.idx.unstampedCount {
-		stamped, err := w.idx.commitHeld(context.Background())
-		if err != nil {
-			w.err = err
-			return
-		}
-		if stamped {
-			return
-		}
-	}
-	w.err = unstampedError(w.idx.lastCommitEnd)
 }
 
 // Write writes fr except the channels for which skip returns true, and returns it
@@ -210,10 +191,11 @@ func (w *Writer) Write(
 // On the old layout, a writer of data channels without their clock commits nothing
 // while the clock does not stamp all its samples yet. It calls skip once for each
 // channel, with no lock held, and returns as with nothing to commit, or true when it
-// skipped a channel. A later commit commits the samples under its own skip, and Close
-// commits them except the channels that this commit skipped. When skip holds every
-// channel, the samples stay uncommitted. The commit fails when the start of the writer
-// lies inside a committed domain of the clock and is not a stamp.
+// skipped a channel. A later commit commits the samples under its own skip, unless a
+// write skipped a channel after this commit and no later write landed. If no later
+// commit does, Close commits them except the channels that this commit skipped. When
+// skip holds every channel, the samples stay uncommitted. The commit fails when the
+// start of the writer lies inside a committed domain of the clock and is not a stamp.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
