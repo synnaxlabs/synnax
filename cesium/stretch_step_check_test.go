@@ -30,6 +30,7 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 			"",
 			cesium.WithFS(xfs.NewMem()),
 			cesium.WithPointerLog(),
+			cesium.WithLogFileSize(minLogFileSize),
 		))
 		DeferCleanup(StartRun(db.Run))
 		Expect(db.CreateChannel(
