@@ -44,6 +44,7 @@ import {
   RouteError,
   UnauthorizedError,
   UnexpectedError,
+  UnsupportedRuntimeError,
   ValidationError,
 } from "@/index";
 import { status } from "@/status";
@@ -61,6 +62,7 @@ const NOT_SENT = new Set([
   ContiguityError.TYPE,
   DisconnectedError.TYPE,
   FreighterError.TYPE,
+  UnsupportedRuntimeError.TYPE,
 ]);
 
 // The Core sends sy.internal for a panic. InternalError holds the client's own failure
