@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/x/address"
 	cfs "github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"golang.org/x/sync/errgroup"
 )
@@ -75,7 +76,7 @@ type Pipeline struct {
 	Sources map[address.Address]entry
 	Sinks   map[address.Address]entry
 	// sources holds the addresses of the sources routed to each stream.
-	sources map[cfs.Closable]map[address.Address]struct{}
+	sources map[cfs.Closable]set.Set[address.Address]
 }
 
 type entry struct {
@@ -163,7 +164,7 @@ func New() *Pipeline {
 	return &Pipeline{
 		Sources: make(map[address.Address]entry),
 		Sinks:   make(map[address.Address]entry),
-		sources: make(map[cfs.Closable]map[address.Address]struct{}),
+		sources: make(map[cfs.Closable]set.Set[address.Address]),
 	}
 }
 

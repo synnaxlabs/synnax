@@ -13,6 +13,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/address"
 	cfs "github.com/synnaxlabs/x/confluence"
+	"github.com/synnaxlabs/x/set"
 )
 
 // Stitch is the method a router uses to stitch together the segments specified in its
@@ -136,9 +137,9 @@ func (p *Pipeline) route[V cfs.Value](
 	stream.SetInletAddress(sinkTarget)
 	source.OutTo(stream)
 	if p.sources[stream] == nil {
-		p.sources[stream] = make(map[address.Address]struct{})
+		p.sources[stream] = set.New[address.Address]()
 	}
-	p.sources[stream][sourceTarget] = struct{}{}
+	p.sources[stream].Add(sourceTarget)
 	stream.SetOutletAddress(sourceTarget)
 	sink.InFrom(stream)
 	return nil
