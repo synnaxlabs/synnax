@@ -28,13 +28,17 @@ const hueOf = (name: string): number => {
    siblings do not collapse onto the same two letters. */
 const initialsOf = (name: string): string => {
   const trimmed = name.trim();
-  const words = trimmed.split(/[\s\-_]+/).filter(Boolean);
+  // Split by code point, so an emoji is not cut in half.
+  const words = trimmed
+    .split(/[\s\-_]+/)
+    .filter(Boolean)
+    .map((w) => Array.from(w));
   if (words.length === 0) return "?";
-  const first = words[0].charAt(0);
+  const first = words[0][0];
   const digit = trimmed.match(/(\d)$/)?.[1];
   if (digit != null && digit !== first) return (first + digit).toUpperCase();
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return (first + words[1].charAt(0)).toUpperCase();
+  if (words.length === 1) return words[0].slice(0, 2).join("").toUpperCase();
+  return (first + words[1][0]).toUpperCase();
 };
 
 export interface AvatarProps {
