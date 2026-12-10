@@ -218,7 +218,7 @@ export const clusterZ = z.object({
    * brokers are the bootstrap brokers of the cluster. A cluster has at least one, and a
    * broker with no port takes 9092.
    */
-  brokers: net.addressZ.array().min(1, "brokers is required"),
+  brokers: net.addressZ.array().min(1, "Brokers is required"),
   /** transport is the transport that the Core connects to the brokers over. */
   transport: transportZ.prefault({ type: "plaintext" }),
   /** auth is the authentication that the brokers require. */

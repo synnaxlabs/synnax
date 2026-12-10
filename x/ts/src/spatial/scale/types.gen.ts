@@ -60,7 +60,7 @@ export const tableScaleZ = z.object({
   /** breakpoints are the breakpoints, in increasing order of raw value. */
   breakpoints: breakpointZ
     .array()
-    .min(2, "must hold at least 2 items")
+    .min(2, "Breakpoints must hold at least 2 items")
     .check(zod.increasing((item: Breakpoint) => item.preScaled, "preScaled")),
 });
 export interface TableScale extends z.infer<typeof tableScaleZ> {}
@@ -72,7 +72,7 @@ export const polynomialScaleZ = z.object({
    * coeffs are the coefficients from the constant term up, so that index i holds the
    * coefficient of x^i.
    */
-  coeffs: z.number().array().min(1, "must be non-empty"),
+  coeffs: z.number().array().min(1, "Coeffs must be non-empty"),
 });
 export interface PolynomialScale extends z.infer<typeof polynomialScaleZ> {}
 

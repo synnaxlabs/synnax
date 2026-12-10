@@ -742,9 +742,9 @@ var _ = Describe("Validation Rules", func() {
 		`
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").ToContain(
-			`points: pointZ.array().min(2, "must hold at least 2 items")`+
+			`points: pointZ.array().min(2, "Points must hold at least 2 items")`+
 				`.check(zod.increasing((item: Point) => item.preScaled, "preScaled")),`,
-			`.array().min(1, "must be non-empty")`+
+			`.array().min(1, "Coeffs must be non-empty")`+
 				`.check(zod.increasing((item: number) => item)),`,
 		)
 	})
@@ -911,7 +911,7 @@ var _ = Describe("Validation Rules", func() {
 		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").
 			ToContain(
-				`names: z.string().array().min(1, "names is required"),`,
+				`names: z.string().array().min(1, "Names is required"),`,
 				`tags: zod.nullToUndefined(z.string().array()),`,
 			)
 	})

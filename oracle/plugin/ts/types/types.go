@@ -1968,16 +1968,21 @@ func (p *Plugin) wrapArray(
 	var b strings.Builder
 	b.WriteString(".array()")
 	rules := validation.Parse(field.Domains["validate"])
+	label := casing.Label(field.Name)
 	switch {
 	case rules.MinLength == nil:
 	case *rules.MinLength == 1:
-		b.WriteString(`.min(1, "must be non-empty")`)
+		fmt.Fprintf(&b, ".min(1, %s)", tsStringLiteral(label+" must be non-empty"))
 	default:
 		fmt.Fprintf(
 			&b,
-			`.min(%d, "must hold at least %d items")`,
+			".min(%d, %s)",
 			*rules.MinLength,
-			*rules.MinLength,
+			tsStringLiteral(fmt.Sprintf(
+				"%s must hold at least %d items",
+				label,
+				*rules.MinLength,
+			)),
 		)
 	}
 	for _, key := range rules.Unique {
@@ -2017,7 +2022,10 @@ func (p *Plugin) wrapArray(
 		// The analyzer refuses a default here, so a missing list fails too.
 		fd.ZodType += array
 		if rules.MinLength == nil {
-			fd.ZodType += fmt.Sprintf(".min(1, \"%s is required\")", field.Name)
+			fd.ZodType += fmt.Sprintf(
+				".min(1, %s)",
+				tsStringLiteral(label+" is required"),
+			)
 		}
 		fd.ZodSchemaType = fmt.Sprintf("z.ZodArray<%s>", fd.ZodSchemaType)
 	default:
