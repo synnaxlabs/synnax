@@ -32,12 +32,20 @@ export const useTwoStep = (target: string): TwoStep => {
   const [factor, setFactor] = useState<secondFactor.CodeFactor | null>(null);
   const [backup, setBackup] = useState<secondFactor.CodeFactor | null>(null);
   const codeMethods = useCodeForm();
+  // The card shows only the error of the action that ran last.
+  const [last, setLast] = useState<"send" | "verify" | null>(null);
 
   // A failed send must not throw out of proceed: after a password reset, the first
   // factor is spent, so the user can only go forward from the card.
-  const send = useAction(async (signIn: SignIn, next: secondFactor.CodeFactor) => {
-    await secondFactor.prepare(signIn, next);
-  });
+  const sendAction = useAction(
+    async (signIn: SignIn, next: secondFactor.CodeFactor) => {
+      await secondFactor.prepare(signIn, next);
+    },
+  );
+  const send = (signIn: SignIn, next: secondFactor.CodeFactor): void => {
+    setLast("send");
+    sendAction.run(signIn, next);
+  };
 
   const proceed = async (loaded: Clerk, res: SignIn): Promise<void> => {
     if (res.status === "complete")
@@ -48,13 +56,13 @@ export const useTwoStep = (target: string): TwoStep => {
         throw new Error("This account needs a step the portal cannot do");
       setFactor(next);
       setBackup(secondFactor.backupCode(res.supportedSecondFactors));
-      send.run(res, next);
+      send(res, next);
       return;
     }
     throw new Error(`Login needs ${res.status ?? "another step"}`);
   };
 
-  const verify = useAction(async () => {
+  const verifyAction = useAction(async () => {
     if (clerk?.client == null || factor == null || !codeMethods.validate()) return;
     const res = await clerk.client.signIn.attemptSecondFactor({
       strategy: factor.strategy,
@@ -65,17 +73,33 @@ export const useTwoStep = (target: string): TwoStep => {
     throw new Error("That code did not work");
   });
 
+  const verify = {
+    ...verifyAction,
+    run: (): void => {
+      setLast("verify");
+      verifyAction.run();
+    },
+  };
+
   const resend = (): void => {
     if (clerk?.client == null || factor == null) return;
-    send.run(clerk.client.signIn, factor);
+    send(clerk.client.signIn, factor);
   };
+
+  const chooseBackup = (): void => {
+    setLast(null);
+    setFactor(backup);
+  };
+
+  const error =
+    last === "send" ? sendAction.error : last === "verify" ? verifyAction.error : null;
 
   const card =
     factor == null ? null : (
       <Card
         title="Two-step verification"
         description={secondFactor.prompt(factor)}
-        error={verify.error ?? send.error}
+        error={error}
         footer={
           <>
             {(factor.strategy === "phone_code" || factor.strategy === "email_code") && (
@@ -83,7 +107,7 @@ export const useTwoStep = (target: string): TwoStep => {
                 el="button"
                 level="small"
                 variant="link"
-                disabled={send.loading}
+                disabled={sendAction.loading}
                 onClick={resend}
               >
                 Send a new code
@@ -94,7 +118,7 @@ export const useTwoStep = (target: string): TwoStep => {
                 el="button"
                 level="small"
                 variant="link"
-                onClick={() => setFactor(backup)}
+                onClick={chooseBackup}
               >
                 Use a backup code
               </Text.Text>

@@ -51,6 +51,7 @@ const PHONE_CODE = {
   phoneNumberId: "idn_phone",
   safeIdentifier: "+1•••55",
 };
+const BACKUP = { strategy: "backup_code" };
 
 const type = (label: string, value: string): void => {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -128,5 +129,48 @@ describe("Reset", () => {
       }),
     );
     await waitFor(() => expect(screen.queryByText("Too many requests")).toBeNull());
+  });
+
+  it("should clear a failed code when a new code is sent", async () => {
+    clerk.client.signIn.attemptFirstFactor.mockResolvedValue({
+      status: "needs_second_factor",
+      supportedSecondFactors: [PHONE_CODE],
+      prepareSecondFactor: vi.fn(async () => ({})),
+    });
+    clerk.client.signIn.attemptSecondFactor.mockResolvedValue({
+      status: "needs_second_factor",
+    });
+    clerk.client.signIn.prepareSecondFactor.mockRejectedValue(
+      new Error("Too many requests"),
+    );
+    await reset();
+    await waitFor(() =>
+      expect(screen.getByText("Enter the code we sent to +1•••55")).toBeTruthy(),
+    );
+    type("Code", "000000");
+    fireEvent.click(screen.getByText("Verify", { selector: "button" }));
+    await waitFor(() =>
+      expect(screen.getByText("That code did not work")).toBeTruthy(),
+    );
+    fireEvent.click(screen.getByText("Send a new code"));
+    await waitFor(() => expect(screen.getByText("Too many requests")).toBeTruthy());
+    expect(screen.queryByText("That code did not work")).toBeNull();
+  });
+
+  it("should clear a failed send when the user picks a backup code", async () => {
+    clerk.client.signIn.attemptFirstFactor.mockResolvedValue({
+      status: "needs_second_factor",
+      supportedSecondFactors: [PHONE_CODE, BACKUP],
+      prepareSecondFactor: vi.fn(async () => {
+        throw new Error("Too many requests");
+      }),
+    });
+    await reset();
+    await waitFor(() => expect(screen.getByText("Too many requests")).toBeTruthy());
+    fireEvent.click(screen.getByText("Use a backup code"));
+    await waitFor(() =>
+      expect(screen.getByText("Enter one of your backup codes")).toBeTruthy(),
+    );
+    expect(screen.queryByText("Too many requests")).toBeNull();
   });
 });
