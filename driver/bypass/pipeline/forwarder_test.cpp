@@ -95,6 +95,10 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
             });
             if (this->factory.unreachable) return freighter::UNREACHABLE;
             this->factory.credits--;
+            if (this->overlap && this->factory.auto_commit) {
+                this->close_err = x::errors::Error(x::errors::OVERLAP, "");
+                return this->close_err;
+            }
             if (this->factory.refuse_writes) {
                 // As on the Core, the write returns no error, and the next commit
                 // reports it.
@@ -156,6 +160,9 @@ public:
     std::atomic<bool> uncontrolled = false;
     /// @brief makes each write leave out its frame for lack of control.
     std::atomic<bool> refuse_writes = false;
+    /// @brief makes a write report the overlap of an earlier write, as a writer with
+    /// auto-commit does.
+    std::atomic<bool> auto_commit = false;
     /// @brief the writes that left out their frame for lack of control.
     std::atomic<size_t> refused = 0;
 
@@ -3446,6 +3453,126 @@ TEST_F(ForwarderSpoolTest, GoesOnPastFramesTheCoreHoldsAfterARestart) {
     ASSERT_EQ(server->written_values(), (std::vector<float>{0, 1, 2, 3, 4}));
     ASSERT_EQ(server->overlapped_opens.load(), 1);
     ASSERT_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should go on past frames that the Core holds after a restart when the
+/// Core reports the overlap at a write, as with auto-commit.
+TEST_F(ForwarderSpoolTest, GoesOnPastHeldFramesWhoseOverlapComesAtAWrite) {
+    const spool::Header header{
+        .cluster = x::uuid::create(),
+        .channels = {1},
+        .indexes = {0},
+        .data_types = {x::telem::FLOAT32_T},
+        .task = x::uuid::create(),
+    };
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (int i = 0; i < 4; i++)
+            ASSERT_NIL(writer->write(stamped(static_cast<float>(i))));
+        ASSERT_NIL(writer->close());
+    }
+    const auto server = std::make_shared<GatedFactory>();
+    server->auto_commit = true;
+    server->hold({0, 1}, stamp(1));
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.spool = this->spool, .segment_header = [header] {
+             return std::pair<spool::Header, x::errors::Error>{header, x::errors::NIL};
+         }}
+    );
+    ASSERT_NIL(forwarder.write(stamped(4)));
+    ASSERT_EVENTUALLY_EQ(server->written_values().size(), 5);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->written_values(), (std::vector<float>{0, 1, 2, 3, 4}));
+    ASSERT_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should back off, and not open again at once, when it fails to store the
+/// read offset past a held frame that an earlier writer sent.
+TEST_F(ForwarderSpoolTest, BacksOffWhenItCannotStoreTheOffsetPastAHeldFrame) {
+    auto failed = std::make_shared<std::atomic<int>>(0);
+    const std::shared_ptr local = ASSERT_NIL_P(
+        spool::Spool::open({
+            .dir = this->dir / "offsets",
+            .on_create = [failed](const std::filesystem::path &path) {
+                if (path.extension() != ".offset") return x::errors::NIL;
+                ++*failed;
+                return x::errors::Error("disk", "full");
+            },
+        })
+    );
+    const spool::Header header{
+        .cluster = x::uuid::create(),
+        .channels = {1},
+        .indexes = {0},
+        .data_types = {x::telem::FLOAT32_T},
+        .task = x::uuid::create(),
+    };
+    {
+        const auto writer = ASSERT_NIL_P(local->open_writer(header));
+        for (int i = 0; i < 4; i++)
+            ASSERT_NIL(writer->write(stamped(static_cast<float>(i))));
+        ASSERT_NIL(writer->close());
+    }
+    const auto server = std::make_shared<GatedFactory>();
+    server->hold({0, 1}, stamp(1));
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = local,
+         .segment_header = [header] {
+             return std::pair<spool::Header, x::errors::Error>{header, x::errors::NIL};
+         }}
+    );
+    ASSERT_EVENTUALLY_EQ(failed->load(), 1);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(failed->load(), 1);
+    // One open for the first replay, and one that commits the held frame alone.
+    ASSERT_EQ(server->starts().size(), 2);
+}
+
+/// @brief it should spool its queue and give the rest of a replay to the drainer when
+/// the Core reports held frames past the drain deadline.
+TEST_F(ForwarderSpoolTest, SharesAReplayWithHeldFramesPastTheDrainDeadline) {
+    const spool::Header header{
+        .cluster = x::uuid::create(),
+        .channels = {1},
+        .indexes = {0},
+        .data_types = {x::telem::FLOAT32_T},
+        .task = x::uuid::create(),
+    };
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (int i = 0; i < 4; i++)
+            ASSERT_NIL(writer->write(stamped(static_cast<float>(i))));
+        ASSERT_NIL(writer->close());
+    }
+    const auto server = std::make_shared<GatedFactory>();
+    server->hold({0, 1}, stamp(1));
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.drain_timeout = SHORT_DRAIN,
+         .spool = this->spool,
+         .segment_header = [header] {
+             return std::pair<spool::Header, x::errors::Error>{header, x::errors::NIL};
+         }}
+    );
+    ASSERT_NIL(forwarder.write(stamped(4)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 1);
+    std::thread closer([&] { ASSERT_NIL(forwarder.close()); });
+    ASSERT_EVENTUALLY_TRUE(server->cancelled());
+    server->allow(1000);
+    closer.join();
+    auto spooled = this->spooled();
+    std::ranges::sort(spooled);
+    ASSERT_EQ(spooled, (std::vector<float>{0, 1, 2, 3, 4}));
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 

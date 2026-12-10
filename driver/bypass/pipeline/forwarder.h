@@ -1192,6 +1192,34 @@ class Forwarder {
         }
     }
 
+    /// @brief handles an overlap that the Core reported for the frames that reader sent
+    /// since the last commit. It holds some of them, such as after a lost commit
+    /// response or a Driver restart. The next writer commits each of them alone, and
+    /// opens at the open time, since the Core holds the time of the next frame too.
+    /// @param marked true when the frames are one frame that an earlier writer sent.
+    /// @returns SPILL_STORED, or SPILL_UNREAD when the read offset fails to store.
+    x::errors::Error overlapped(
+        spool::Reader &reader,
+        const bool marked,
+        const std::uint64_t key,
+        const x::errors::Error &err
+    ) {
+        this->start_held = true;
+        const auto message = "segment " + std::to_string(key) + ": " + err.message();
+        if (!marked) {
+            reader.mark_sent();
+            return x::errors::Error(SPILL_STORED, message);
+        }
+        if (const auto o_err = reader.commit())
+            // A backoff keeps a failing disk from a reopen loop.
+            return x::errors::Error(
+                SPILL_UNREAD,
+                "segment " + std::to_string(key) +
+                    ": failed to store the read offset: " + o_err.message()
+            );
+        return x::errors::Error(SPILL_STORED, message);
+    }
+
     /// @brief sends the frames of run to writer in order. Once commit_interval passes,
     /// and at the end of each segment, it commits on the Core,
     /// then stores the read offset, so a reader of the segment starts after the frames
@@ -1240,6 +1268,9 @@ class Forwarder {
                 const bool marked = fr && reader->sent(reader->offset());
                 if (fr) {
                     if (const auto w_err = writer.write(*fr)) {
+                        // With auto-commit, the Core reports an overlap at a write.
+                        if (w_err.matches(x::errors::OVERLAP))
+                            return this->overlapped(*reader, marked, key, w_err);
                         reader->mark_sent();
                         return w_err;
                     }
@@ -1250,28 +1281,8 @@ class Forwarder {
                         continue;
                 }
                 if (const auto c_err = writer.commit()) {
-                    const auto message = "segment " + std::to_string(key) + ": " +
-                                         c_err.message();
-                    if (c_err.matches(x::errors::OVERLAP)) {
-                        // The Core holds some frames since the last commit, such as
-                        // after a lost commit response or a Driver restart. The next
-                        // writer commits each of them alone, and opens at the open
-                        // time, since the Core holds the time of the next frame too.
-                        this->start_held = true;
-                        if (!marked) {
-                            reader->mark_sent();
-                            return x::errors::Error(SPILL_STORED, message);
-                        }
-                        if (const auto o_err = reader->commit())
-                            // A backoff keeps a failing disk from a reopen loop.
-                            return x::errors::Error(
-                                SPILL_UNREAD,
-                                "segment " + std::to_string(key) +
-                                    ": failed to store the read offset: " +
-                                    o_err.message()
-                            );
-                        return x::errors::Error(SPILL_STORED, message);
-                    }
+                    if (c_err.matches(x::errors::OVERLAP))
+                        return this->overlapped(*reader, marked, key, c_err);
                     if (!c_err.matches(x::errors::UNAUTHORIZED)) {
                         reader->mark_sent();
                         return c_err;
