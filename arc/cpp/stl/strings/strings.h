@@ -291,7 +291,7 @@ format_int_value(const std::string &spec_str, int64_t value, bool is_signed) {
             if (f.width <= 1) return body_c;
             const int pad = f.width - 1;
             if (f.minus) return body_c + std::string(pad, ' ');
-            return std::string(pad, ' ') + body_c;
+            return std::string(pad, f.zero ? '0' : ' ') + body_c;
         }
         case 'q': {
             // %q on a rune mirrors Go's strconv.QuoteRune: wrap in single
@@ -338,8 +338,25 @@ format_int_value(const std::string &spec_str, int64_t value, bool is_signed) {
                     char buf[8];
                     std::snprintf(buf, sizeof(buf), "\\x%02x", static_cast<int>(value));
                     body_q += buf;
-                } else {
+                } else if (!f.plus) {
                     body_q += utf8_encode(value);
+                } else {
+                    char buf[16];
+                    if (value < 0x10000)
+                        std::snprintf(
+                            buf,
+                            sizeof(buf),
+                            "\\u%04x",
+                            static_cast<unsigned>(value)
+                        );
+                    else
+                        std::snprintf(
+                            buf,
+                            sizeof(buf),
+                            "\\U%08x",
+                            static_cast<unsigned>(value)
+                        );
+                    body_q += buf;
                 }
             }
             body_q += '\'';
@@ -348,7 +365,7 @@ format_int_value(const std::string &spec_str, int64_t value, bool is_signed) {
             if (body_runes >= f.width) return body_q;
             const int pad = f.width - body_runes;
             if (f.minus) return body_q + std::string(pad, ' ');
-            return std::string(pad, ' ') + body_q;
+            return std::string(pad, f.zero ? '0' : ' ') + body_q;
         }
         case 'U': {
             std::string hex = convert_base(abs_v, 16, true);

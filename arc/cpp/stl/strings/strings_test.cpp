@@ -414,6 +414,22 @@ TEST(StrModule, FormatI32MatchesGoFmtSprintf) {
     EXPECT_EQ(call_format<int32_t>(f, "call_format_i32", 65, "c"), "A");
 }
 
+/// @brief it should apply the 0 and + flags to the rune verbs %c and %q as Go's fmt
+/// does.
+TEST(StrModule, FormatRuneFlagsMatchGoFmtSprintf) {
+    StrModuleFixture f;
+    const auto fmt = [&f](const int32_t v, const std::string &spec) {
+        return call_format<int32_t>(f, "call_format_i32", v, spec);
+    };
+    EXPECT_EQ(fmt(65, "05c"), "0000A");
+    EXPECT_EQ(fmt(65, "-05c"), "A    ");
+    EXPECT_EQ(fmt(65, "08q"), "00000'A'");
+    EXPECT_EQ(fmt(0xE9, "06q"), "000'\xC3\xA9'");
+    EXPECT_EQ(fmt(0xE9, "q"), "'\xC3\xA9'");
+    EXPECT_EQ(fmt(0xE9, "+q"), "'\\u00e9'");
+    EXPECT_EQ(fmt(0x1F600, "+q"), "'\\U0001f600'");
+}
+
 TEST(StrModule, FormatU32MatchesGoFmtSprintf) {
     StrModuleFixture f;
     EXPECT_EQ(call_format<int32_t>(f, "call_format_u32", 255, "x"), "ff");
