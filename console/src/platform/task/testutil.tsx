@@ -111,9 +111,15 @@ export const createChannelReadOnlyClient = async (
 /**
  * Creates a client that may read but not update tasks, so a task form stays in
  * preview mode.
+ * @param reads - Further types the client may read, such as the servers of the task.
  */
-export const createTaskReadOnlyClient = async (client: Client): Promise<Client> =>
-  await createTestClientWithGrants(client, { retrieve: TASK_FORM_READS });
+export const createTaskReadOnlyClient = async (
+  client: Client,
+  reads: resource.ID[] = [],
+): Promise<Client> =>
+  await createTestClientWithGrants(client, {
+    retrieve: [...TASK_FORM_READS, ...reads],
+  });
 
 export type TaskFormValues = Record<string, unknown>;
 

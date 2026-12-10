@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax, task } from "@synnaxlabs/client";
+import { modbus, type Synnax, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -488,7 +488,7 @@ describe("Read", () => {
       await renderTaskFormTab(Modbus.Task.FORMS[Modbus.Task.READ_TYPE], {
         client,
         taskKey: draft.key,
-        as: await createTaskReadOnlyClient(client),
+        as: await createTaskReadOnlyClient(client, [modbus.server.TYPE_RESOURCE_ID]),
       });
       fireEvent.click(await findByteOrder());
       expect(screen.queryByText("Byte swap")).toBeNull();
@@ -609,7 +609,7 @@ describe("Read", () => {
         {
           client,
           taskKey: draft.key,
-          as: await createTaskReadOnlyClient(client),
+          as: await createTaskReadOnlyClient(client, [modbus.server.TYPE_RESOURCE_ID]),
         },
       );
       await waitFor(() => expect(getItems()).toHaveLength(2));

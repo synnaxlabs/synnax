@@ -61,7 +61,9 @@ type WriterConfig struct {
 	// Unstored makes the writer check, claim, stamp, and commit its frames as any
 	// writer does, and write no sample to disk. It does not check the order of the
 	// clock's stamps. On the pointer log layout it takes no claim, so it opens beside a
-	// writer of the same channels and at any start.
+	// writer of the same channels and at any start. On the old layout, a writer of
+	// channels without their clock commits even when the clock holds no stamp for its
+	// last sample: the commit then ends where the last one ended.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Unstored bool
@@ -268,6 +270,7 @@ func openDomainIdxWriter(u unary.DB, cfg WriterConfig) (*idxWriter, error) {
 	w.idx.highWaterMark = cfg.Start
 	w.writingToIdx = false
 	w.start = cfg.Start
+	w.unstored = cfg.Unstored
 	w.lastCommitEnd = cfg.Start
 	return w, nil
 }

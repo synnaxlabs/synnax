@@ -7,12 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NETWORK } from "@/feature/udp/device/network";
-import { useConnectModal } from "@/feature/udp/device/useConnectModal";
-import { Device } from "@/platform/device";
+export const MAKE = "udp";
 
-export const { Select, useNoneSelected } = Device.createSelect({
-  network: NETWORK,
-  emptyContent: "No UDP devices connected",
-  useConnectModal,
-});
+/** The name a rack lists in its integrations when its Driver runs this one. */
+export const INTEGRATION_KEY = "udp";
