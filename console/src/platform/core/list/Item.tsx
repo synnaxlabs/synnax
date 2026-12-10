@@ -70,11 +70,7 @@ const Base = ({ item, loading, ...rest }: ListItemProps): ReactElement | null =>
     dispatch(Session.Core.rename({ key: item.key, name: value }));
     return true;
   };
-  const status = Synnax.useCheckConnection({
-    host: item.host,
-    port: item.port,
-    insecure: item.insecure,
-  });
+  const status = Synnax.useCheckConnection(Session.Core.reachParamsOf(item));
   let statusVariant = status?.variant ?? "disabled";
   let statusMessage =
     status == null ? Connection.VARIANT_LABELS.disabled : Connection.label(status);

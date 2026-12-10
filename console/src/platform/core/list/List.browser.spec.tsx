@@ -10,7 +10,16 @@
 import type { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+
+const mocks = vi.hoisted((): { engine: "web" | "tauri"; tlsProxy?: string } => ({
+  engine: "tauri",
+}));
+
+vi.mock("@/session/runtime", async (importOriginal) => {
+  const { mockRuntimeEngine } = await import("@/testutil/runtime");
+  return await mockRuntimeEngine(importOriginal, mocks);
+});
 
 import { Core } from "@/platform/core";
 import {
@@ -23,11 +32,13 @@ import { findButton } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
 import {
+  captureFetchURLs,
   CaptureStatuses,
   disableActEnvironment,
   dragOnto,
   getBySelector,
   HaulProvider,
+  TLS_PROXY,
 } from "@/testutil";
 
 const ALPHA = createCore("Alpha", { clusterKey: "cluster-alpha" });
@@ -275,6 +286,25 @@ describe("Core List", () => {
     expect(
       within(tooltip).getByText(`Cannot reach Core at ${BRAVO.host}:${BRAVO.port}`),
     ).toBeTruthy();
+  });
+});
+
+describe("Core List with a CNSA 2.0 Core", () => {
+  it("should check and refresh the Core through the TLS proxy", async () => {
+    mocks.tlsProxy = TLS_PROXY;
+    onTestFinished(() => {
+      mocks.tlsProxy = undefined;
+    });
+    const urls = captureFetchURLs();
+    const core = { ...BRAVO, insecure: false, cnsa2: true };
+    const check = `${TLS_PROXY}/${core.host}/${core.port}/api/v1/connectivity/check`;
+    const checks = (): number => urls().filter((url) => url === check).length;
+    await renderList([core], core);
+    await waitFor(() => expect(checks()).toBeGreaterThan(0));
+    const before = checks();
+    fireEvent.contextMenu(await screen.findByText("Bravo"));
+    fireEvent.click(await screen.findByText("Refresh connection"));
+    await waitFor(() => expect(checks()).toBeGreaterThan(before));
   });
 });
 
