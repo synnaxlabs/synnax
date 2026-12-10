@@ -32,7 +32,9 @@ type WriterConfig struct {
 	EnableAutoCommit *bool
 	// Channels are the keys that the writer writes: its clock, the channels that the
 	// clock times, or both. The writer takes a key listed twice once. A writer of
-	// channels without their clock writes against the stored stamps of the clock.
+	// channels without their clock writes against the stored stamps of the clock. On
+	// the pointer log layout, it also writes the clock from its first write that holds
+	// a series of the clock, and each later write must hold one.
 	//
 	// [REQUIRED]
 	Channels []channel.Key

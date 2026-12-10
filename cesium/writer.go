@@ -140,7 +140,10 @@ func (w *Writer) Close() error {
 // commit of that index then commits nothing. With EnableAutoCommit, Write commits right
 // after it writes, and the bool is also true when that commit skips. Write validates
 // the series of the channels of the writer, and returns the series of other channels
-// unwritten. A call to skip with no lock held that returns true skips at once.
+// unwritten. On the pointer log layout, a writer of channels without their clock takes
+// its clock at the first write that holds a series of it: it commits the samples
+// written before with skip, then fails as an open of the clock at the write's first
+// stamp does. A call to skip with no lock held that returns true skips at once.
 // Otherwise, Write calls skip again under the lock of the channel's claim. A nil skip
 // skips nothing.
 func (w *Writer) Write(

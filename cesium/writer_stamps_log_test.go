@@ -527,7 +527,8 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				To(matchHeld(idx, tr))
 			Expect(w.Close()).To(held)
 			Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, tr)).To(Succeed())
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, tr)).
+				To(Succeed())
 		})
 
 		It("Should keep the pin over the commits before the switch until Close", func(
@@ -544,7 +545,8 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 				MatchError(ContainSubstring("reaches the claim of another writer")),
 			))
 			Expect(w.Close()).To(Succeed())
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, tr)).To(Succeed())
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, tr)).
+				To(Succeed())
 		})
 
 		It("Should wait at a sync for the stamps of the commits before the switch",
