@@ -67,13 +67,14 @@ std::string create_version_warning(
 Checker::Checker(
     std::unique_ptr<CheckClient> client,
     const x::telem::TimeSpan poll_freq,
-    std::string client_version,
+    std::shared_ptr<Versions> versions,
     std::string name,
     const x::telem::TimeSpan clock_skew_threshold
 ):
     client(std::move(client)),
     poll_freq(poll_freq),
-    client_version(std::move(client_version)),
+    versions(std::move(versions)),
+    client_version(this->versions->client_version()),
     name(std::move(name)),
     clock_skew_threshold(clock_skew_threshold.abs()),
     running(true) {
@@ -114,6 +115,7 @@ State Checker::check() {
     {
         std::lock_guard lk(this->mu);
         if (err) {
+            this->versions->forget_core();
             this->current_state.status = Status::FAILED;
             this->current_state.error = err;
             this->current_state.message = err.message();
@@ -133,6 +135,7 @@ State Checker::check() {
                              << skew_calc.skew().abs() << ".";
             }
             const auto &nv = res.node_version();
+            this->versions->set_core(nv);
             if (nv.empty()) {
                 this->current_state.client_server_compatible = false;
                 if (!this->version_warned) {

@@ -560,8 +560,10 @@ Fields of a listener:
 
 <Field.Item name="loopback" id="listener-loopback">
   Binds the listener to the loopback interface only, so no other machine can reach it.
-  The address host must be `localhost` or `127.0.0.1`. By default, a listener binds its
-  port on every network interface.
+  The address host must be `localhost` or `127.0.0.1`. The host `localhost` binds both
+  `127.0.0.1` and the IPv6 loopback address `::1`, if the computer has IPv6. The host
+  `127.0.0.1` binds IPv4 only. By default, a listener binds its port on every network
+  interface.
 </Field.Item>
 
 </Field.List>
