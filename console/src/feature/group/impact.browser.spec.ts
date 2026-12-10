@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type arc,
   type channel,
   DataType,
   device,
@@ -201,6 +202,22 @@ const CLOCK_SLACK_MS = 10;
 /** The class of a button that warns, as the delete of a channel does. */
 const WARNS = "lyra--status-error";
 
+const programText = (path: string): string => `func a() f64 {\n    return ${path}\n}`;
+
+/** Creates a program whose text names the channel at path. */
+const createProgram = async (path: string): Promise<arc.Arc> =>
+  await client.arcs.create({
+    name: uniqueName("program"),
+    type: "automation",
+    source: { mode: "text", text: { raw: programText(path) } },
+  });
+
+const textOf = async (program: arc.Arc): Promise<string> => {
+  const { source } = await client.arcs.retrieve(program.key);
+  if (source.mode !== "text") throw new Error("expected a program written as text");
+  return source.text.raw;
+};
+
 describe("folder impact dialog", () => {
   describe("delete", () => {
     it("should delete a folder that holds nothing with no dialog", async () => {
@@ -258,6 +275,45 @@ describe("folder impact dialog", () => {
       expect(performance.now() - started).toBeGreaterThanOrEqual(
         SPINNER_DELAY_MS + SPINNER_MIN_MS - CLOCK_SLACK_MS,
       );
+      await expectFolderGone(folder);
+    });
+
+    it("should keep a dialog that a slow empty plan showed until its spinner ends", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      const held = holdPlan();
+      const start = performance.now();
+      await pressInMenu("Delete", folder, parent);
+      await waitFor(() => expect(isModalDrawn()).toBe(true));
+      held.answer();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      // The spinner shows SPINNER_DELAY_MS after the plan starts and stays at least
+      // SPINNER_MIN_MS, so a fast apply of the empty plan cannot close the dialog
+      // sooner.
+      expect(performance.now() - start).toBeGreaterThanOrEqual(
+        SPINNER_DELAY_MS + SPINNER_MIN_MS - CLOCK_SLACK_MS,
+      );
+      expect(held.applies()).toBe(1);
+      await expectFolderGone(folder);
+    });
+
+    it("should wait for a press when a retry after a failed first plan touches nothing", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      const plan = vi
+        .spyOn(client.impact, "plan")
+        .mockRejectedValueOnce(new Error("plan failed"));
+      const apply = vi.spyOn(client.impact, "apply");
+      onTestFinished(() => {
+        plan.mockRestore();
+        apply.mockRestore();
+      });
+      await pressInMenu("Delete", folder, parent);
+      fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+      const remove = await findEnabled("Delete");
+      expect(apply).not.toHaveBeenCalled();
+      expect((await client.groups.retrieve({ key: folder.key })).key).toBe(folder.key);
+      fireEvent.click(remove);
       await expectFolderGone(folder);
     });
 
@@ -375,6 +431,21 @@ describe("folder impact dialog", () => {
       fireEvent.click(ungroup);
       await expectFolderGone(folder);
       expect(await shownBy(holder)).toBe(deleted.key);
+    });
+
+    it("should list and edit a program that names a channel of the group", async () => {
+      const parent = await createFolder();
+      const folder = await createFolder(parent);
+      const ch = await createChannel(folder);
+      const program = await createProgram(pathOf(parent.name, folder.name, ch.name));
+      await pressInMenu("Ungroup", folder, parent);
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText(`Ungroup ${folder.name}`)).toBeTruthy();
+      const edited = await findGroupOf("Text edited to the new paths");
+      await within(edited).findByText(program.name);
+      fireEvent.click(await findEnabled("Ungroup"));
+      await expectFolderGone(folder);
+      expect(await textOf(program)).toBe(programText(pathOf(parent.name, ch.name)));
     });
 
     it("should list the records that show a moved channel in place of a deleted one", async () => {

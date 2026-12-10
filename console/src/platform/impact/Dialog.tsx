@@ -125,6 +125,12 @@ const nameOrCount = (names: string[], one: string, verb: string, plural: string)
 
 const GROUP_ICON = <Icon.Group />;
 
+/** Returns the groups of the text that a change of paths edits, or cannot edit. */
+const textGroups = (edited: string): GroupSpec[] => [
+  { effect: "keep", title: "Text that cannot be edited" },
+  { effect: "update_text", title: `Text edited to ${edited}` },
+];
+
 const CHANGE_SPECS: Partial<Record<impact.ChangeType, ChangeSpec>> = {
   delete: {
     icon: <Icon.Channel />,
@@ -203,6 +209,7 @@ const CHANGE_SPECS: Partial<Record<impact.ChangeType, ChangeSpec>> = {
       const oneRetarget = countOf("retarget") === 1;
       const oneHeal = countOf("delete") === 1;
       return [
+        ...textGroups("the new paths"),
         {
           effect: "drop",
           title: oneDrop
@@ -1025,8 +1032,9 @@ const Dialog = ({
     refocus.current?.focus();
     refocus.current = null;
   }, [applying]);
-  // done is true once the apply succeeds. A dialog that showed for a slow unseen apply
-  // stays for its spinner's minimum before it closes, so it never flashes.
+  // done is true once the apply succeeds. A dialog that showed a spinner, for the first
+  // plan or for a slow unseen apply, stays for that spinner's minimum before it closes,
+  // so it never flashes.
   const [done, setDone] = useState(false);
   const busy = applying || done;
   Modals.useBusy(busy);
@@ -1035,10 +1043,10 @@ const Dialog = ({
   const [unseen, setUnseen] = useState(false);
   const firstPlan = useRef(true);
   const unseenSlow = useSpinner(unseen && !done);
-  useEffect(() => {
-    if (done && !unseenSlow) close();
-  }, [done, unseenSlow, close]);
   const listing = useSpinner(view == null && planError == null);
+  useEffect(() => {
+    if (done && !unseenSlow && !listing) close();
+  }, [done, unseenSlow, listing, close]);
   // The modal stays pending until the first plan arrives or the spinner shows, so a
   // plan inside the spinner delay opens the dialog at its final size, and a change that
   // touches nothing draws no modal at all. Lyra places a modal by its size, so it shows
@@ -1145,6 +1153,10 @@ const Dialog = ({
         failure = e;
       }
       if (signal.aborted) return;
+      // Only the first plan can apply with no dialog. A retry after it failed waits for
+      // a press, since the dialog already shows.
+      const first = firstPlan.current;
+      firstPlan.current = false;
       if (next == null) {
         setSettled({ request, error: reasonOf(failure, "plan", spec) });
         return;
@@ -1157,8 +1169,6 @@ const Dialog = ({
         if (prev == null || shown != null) return planned;
         return { ...planned, fresh: prev.fresh };
       });
-      const first = firstPlan.current;
-      firstPlan.current = false;
       if (first && spec.applyEmpty && touchesNothing(planned.plan)) {
         setUnseen(true);
         await apply(planned);
