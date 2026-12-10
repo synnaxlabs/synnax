@@ -13,7 +13,7 @@ import type { Drift } from "@synnaxlabs/drift";
 import { Viewport } from "@synnaxlabs/pluto";
 import { lineplot as etherLineplot } from "@synnaxlabs/pluto/ether";
 import { array, box, deep, dimensions, xy } from "@synnaxlabs/x";
-import z from "zod";
+import * as z from "zod";
 
 import { Window } from "@/session/window";
 

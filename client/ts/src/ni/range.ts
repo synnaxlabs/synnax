@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { closedBounds } from "@synnaxlabs/x";
-import { z } from "zod";
+import * as z from "zod";
 
 // Releases up to 0.62 took minVal and maxVal. A config that still sets them fails
 // instead of quietly taking the default range.

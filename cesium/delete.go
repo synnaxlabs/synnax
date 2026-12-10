@@ -12,6 +12,7 @@ package cesium
 import (
 	"cmp"
 	"context"
+	"os"
 	"path"
 	"slices"
 	"strconv"
@@ -201,13 +202,20 @@ func removeFailedError(key ChannelKey, err error) error {
 }
 
 // removeChannelDir removes the data files of the channel directory name in fs, then its
-// metadata, then the directory, so that a directory with no metadata holds no data.
+// metadata, then the directory, so that a directory with no metadata holds no data. It
+// keeps the files of an undone pointer log layout, and then syncs the directory in
+// place of removing it.
 func removeChannelDir(fs xfs.FS, name string) error {
 	entries, err := fs.List(name)
 	if err != nil {
 		return err
 	}
+	undone := false
 	for _, e := range entries {
+		if undoneFile(e.Name()) {
+			undone = true
+			continue
+		}
 		if e.Name() == meta.File {
 			continue
 		}
@@ -217,6 +225,49 @@ func removeChannelDir(fs xfs.FS, name string) error {
 	}
 	if err = fs.Remove(path.Join(name, meta.File)); err != nil {
 		return err
+	}
+	if undone {
+		return fs.SyncDir(name)
+	}
+	return fs.Remove(name)
+}
+
+// undoneOnly reports whether the channel directory name in fs holds only files of an
+// undone pointer log layout, which a delete keeps.
+func undoneOnly(fs xfs.FS, name string) (bool, error) {
+	entries, err := fs.List(name)
+	if err != nil {
+		return false, err
+	}
+	for _, e := range entries {
+		if !undoneFile(e.Name()) {
+			return false, nil
+		}
+	}
+	return len(entries) > 0, nil
+}
+
+// removeUncreated removes name from fs. When name is a directory that holds files of an
+// undone pointer log layout, it keeps those files, as a delete does.
+func removeUncreated(fs xfs.FS, name string) error {
+	info, err := fs.Stat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fs.Remove(name)
+	}
+	entries, err := fs.List(name)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(entries, func(e xfs.FileInfo) bool {
+		return undoneFile(e.Name())
+	}) {
+		return removeChannelDir(fs, name)
 	}
 	return fs.Remove(name)
 }

@@ -211,7 +211,8 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # A free test bot takes the oldest queued job, so in a merge group the Ubuntu test bot
-  # jobs wait here until the groups ahead queued theirs.
+  # jobs wait here until the groups ahead queued theirs. The wait only polls, so it runs
+  # on a control runner and leaves the hosted runners to the tests.
   turn:
     name: Wait for turn
     needs: [setup, build]
@@ -219,7 +220,7 @@ jobs:
       ${{ github.event_name == 'merge_group' && inputs.ubuntu && !cancelled() &&
       needs.setup.result == 'success' && (needs.build.result == 'success' ||
       needs.build.result == 'skipped') }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, control]
     timeout-minutes: 60
     permissions:
       actions: read

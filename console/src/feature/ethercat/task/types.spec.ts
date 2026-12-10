@@ -9,7 +9,7 @@
 
 import type { ethercat } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { EtherCAT } from "@/feature/ethercat";
 import {

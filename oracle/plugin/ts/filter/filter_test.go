@@ -117,7 +117,7 @@ var _ = Describe("TS Filter Plugin", func() {
 			ExpectContent(resp, "where.gen.ts").
 				ToContain(
 					`import { compare, filter } from "@synnaxlabs/x";`,
-					`import { z } from "zod";`,
+					`import * as z from "zod";`,
 					`import { Cursor, Payload, Where } from "@/thing/types.gen";`,
 					"filter.createMatcher<Payload, Where, \"key\" | \"name\" | "+
 						"\"createdAt\" | \"tags\">({",
