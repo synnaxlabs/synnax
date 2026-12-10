@@ -194,8 +194,7 @@ linters:
       os-setenv: true
       os-temp-dir: true
     staticcheck:
-      # ST1000 (package comments) waits for its findings to be fixed.
-      checks: ["all", "-ST1000"]
+      checks: ["all"]
       dot-import-whitelist:
         - github.com/onsi/ginkgo/v2
         - github.com/onsi/gomega

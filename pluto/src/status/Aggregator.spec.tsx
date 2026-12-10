@@ -12,7 +12,7 @@ import { Status as Base } from "@synnaxlabs/lyra/status";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { Aether } from "@/aether";
 import { aether } from "@/aether/aether";

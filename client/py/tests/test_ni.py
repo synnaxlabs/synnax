@@ -387,6 +387,22 @@ class TestNITask:
         with pytest.raises(sy.ValidationError, match="Set device on each channel"):
             task_type(name="test", device=uuid4(), channels=[])
 
+    @pytest.mark.parametrize(
+        "task_type", [sy.ni.AnalogWriteTask, sy.ni.DigitalWriteTask]
+    )
+    def test_write_task_execution_rate_round_trip(
+        self,
+        task_type: type[sy.ni.AnalogWriteTask] | type[sy.ni.DigitalWriteTask],
+    ) -> None:
+        """Should keep the execution rate through the payload of the task."""
+        assert task_type(name="test").config.execution_rate == sy.Rate(0)
+        payload = task_type(name="test", execution_rate=2 * sy.Rate.KHZ).to_payload()
+        assert payload.config["execution_rate"] == 2000
+        tsk = task_type(
+            sy.Task(name="test", type=task_type.TYPE, config=payload.config)
+        )
+        assert tsk.config.execution_rate == sy.Rate(2000)
+
     def test_analog_read_task_accepts_channel_tuple(self) -> None:
         """Should accept channels as a tuple and store them as a list."""
         ch = sy.ni.AIVoltageChannel(

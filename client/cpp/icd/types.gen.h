@@ -157,7 +157,7 @@ struct ShapesRequest {
 struct ConstantTimestampDefault {
     std::string type = "constant";
     /// @brief value is the timestamp that the default gives.
-    ::x::telem::TimeStamp value = x::telem::TimeStamp(0);
+    ::x::telem::Timestamp value = x::telem::Timestamp(0);
 
     static ConstantTimestampDefault parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -291,7 +291,7 @@ struct BooleanWriteValue {
 struct TimestampWriteValue {
     std::string type = ::x::payload::KIND_TIMESTAMP;
     /// @brief value is the timestamp.
-    ::x::telem::TimeStamp value = x::telem::TimeStamp(0);
+    ::x::telem::Timestamp value = x::telem::Timestamp(0);
 
     static TimestampWriteValue parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

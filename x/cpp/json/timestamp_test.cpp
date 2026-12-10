@@ -29,7 +29,7 @@ void assert_appends(
 ) {
     for (const auto &[ns, format, expected]: cases) {
         std::string out = "x";
-        details::append_timestamp(telem::TimeStamp(ns), format, out);
+        details::append_timestamp(telem::Timestamp(ns), format, out);
         EXPECT_EQ(out, "x" + expected) << ns;
     }
 }
