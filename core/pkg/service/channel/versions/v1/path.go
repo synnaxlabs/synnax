@@ -256,6 +256,22 @@ func (w Rewriter) Channels(
 	return r, wr, true, nil
 }
 
+// Named returns each channel that w.Renames binds to a bare identifier of the text of
+// src, sorted with no repeats, whether or not the text parses or binds. An identifier
+// that the text declares with the name of a channel also counts.
+func (w Rewriter) Named(src Source) []Key {
+	named := make(set.Set[Key])
+	identity := func(i int) int { return i }
+	identifiers(src.Text, w.Config, identity, func(_, _ int, name string) {
+		if key, ok := w.Renames.Bound(name); ok {
+			named.Add(key)
+		}
+	})
+	keys := named.Slice()
+	slices.Sort(keys)
+	return keys
+}
+
 // bare returns, of keys, each channel in a folder that the text that res rewrote still
 // reads by a bare name: Arc cannot read its path with w.Config, or res kept a reference
 // of it. It keeps the order of keys.

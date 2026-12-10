@@ -238,6 +238,23 @@ var _ = Describe("ImEx paths", func() {
 		)))
 	})
 
+	It("Should warn about a name that several channels hold that a text writes", func(
+		ctx SpecContext,
+	) {
+		name := channeltestutil.UniqueChannelName()
+		src := channeltestutil.UniqueChannelName()
+		place := "plant_" + rand.Text()
+		createIn(ctx, "", name)
+		createIn(ctx, place, name)
+		createIn(ctx, "", src)
+		text := "func mirror() { " + name + " = " + src + " }\n" + src + " -> mirror()"
+		b := importText(ctx, 4, "arc", "paths_"+rand.Text(), text)
+		Expect(rawOf(b)).To(Equal(text))
+		Expect(warnings(ctx, b.Name)).To(ConsistOf(
+			ContainSubstring(`"` + name + `", "` + place + "." + name + `"`),
+		))
+	})
+
 	It("Should write the path of each other name of a text that keeps a name that "+
 		"several channels hold", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
@@ -286,6 +303,24 @@ var _ = Describe("ImEx paths", func() {
 		Expect(svc.CompileProgram(ctx, b.Key)).Error().To(MatchError(
 			ContainSubstring(`"` + name + `" reads channel "` + place + "." + name),
 		))
+	})
+
+	It("Should warn about a name that several channels hold in an imported Arc that "+
+		"imports a module", func(ctx SpecContext) {
+		name := channeltestutil.UniqueChannelName()
+		createIn(ctx, "", name)
+		createIn(ctx, "plant_"+rand.Text(), name)
+		module := "m_" + strings.ToLower(rand.Text())
+		importText(ctx, 4, "arc-module", module, "export func f() f32 { return 1.0 }")
+		arcName := "paths_" + rand.Text()
+		text := "import " + module + "\nfunc g() f32 { return " + name + " + " +
+			module + ".f() }"
+		b := importText(ctx, 4, "arc", arcName, text)
+		Expect(rawOf(b)).To(Equal(text))
+		Expect(warnings(ctx, arcName)).To(ConsistOf(SatisfyAll(
+			ContainSubstring(`reads "`+name+`", which more than one channel holds`),
+			ContainSubstring("It reads the top-level channel"),
+		)))
 	})
 
 	It("Should refuse to build an automation that imports a module that reads by a "+

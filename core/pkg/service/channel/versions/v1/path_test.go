@@ -362,6 +362,39 @@ var _ = Describe("Path rename", func() {
 		)
 	})
 
+	Describe("Named", func() {
+		w := pathRewriter(
+			map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("out"), 3: f64("top")},
+			map[v1.Key]string{1: "plant.pt"},
+		)
+
+		DescribeTable("Should return each channel that a bare identifier names",
+			func(src v1.Source, named []v1.Key) {
+				Expect(w.Named(src)).To(Equal(named))
+			},
+			Entry(
+				"of a program",
+				program("func copy() { out = pt + top }"),
+				[]v1.Key{1, 2, 3},
+			),
+			Entry(
+				"of a text that does not parse",
+				program("func { top + pt"),
+				[]v1.Key{1, 3},
+			),
+			Entry(
+				"but not the member of a qualified name",
+				program("import m\nfunc f() f32 { return m.pt + top }"),
+				[]v1.Key{3},
+			),
+			Entry(
+				"and none of a text that names no channel",
+				calculation("return 1"),
+				[]v1.Key{},
+			),
+		)
+	})
+
 	Describe("Reads", func() {
 		DescribeTable("Should return each channel that a calculation read, and each "+
 			"channel in a folder that it names bare",

@@ -84,7 +84,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	MatchTasks func(arcs ...Key) task.Filter
-	// Status is used to check whether an Arc's task is running before undeploying it.
+	// Status reads whether an Arc's task is running before an undeploy, and holds the
+	// warnings that an import of an older file writes.
 	//
 	// [REQUIRED]
 	Status *status.Service

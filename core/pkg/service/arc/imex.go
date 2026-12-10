@@ -86,8 +86,8 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 // writePaths writes, in each text of a, the path of each channel of tx in a folder that
 // a bare name reads, when only that channel holds the name (channel.ImportRename). It
 // returns the lists of a: the channels in folders that the texts still read and write
-// by a bare name (channelv1.Rewriter.Held). For each name that the texts read or write
-// and that several channels hold, it writes a warning status.
+// by a bare name (channelv1.Rewriter.Held). For each name that several channels hold
+// and that a text that analyzes reads or writes, it writes a warning status.
 func (s *Service) writePaths(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -111,15 +111,12 @@ func (s *Service) writePaths(
 		}
 		reads = append(reads, r...)
 		writes = append(writes, wr...)
-		allReads, allWrites, analyzed, err := w.Channels(ctx, src)
+		allReads, allWrites, _, err := w.Channels(ctx, src)
 		if err != nil {
 			return err
 		}
 		used.Add(allReads...)
 		used.Add(allWrites...)
-		if !analyzed {
-			used.Add(r...)
-		}
 		return nil
 	}
 	b := a.Base()
@@ -137,8 +134,7 @@ func (s *Service) writePaths(
 
 // reportRepeats writes a warning status for each channel of used whose name more than
 // one of channels holds, for the text of the Arc named name. It names the channels of
-// that name. When a text does not analyze, used holds only the channels in folders
-// that it still reads by a bare name.
+// that name.
 func (s *Service) reportRepeats(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -165,9 +161,9 @@ func (s *Service) reportRepeats(
 		})
 		reads := "It reads the top-level channel, as a bare name now does. To read " +
 			"another, use its path."
-		if c.Group != nil {
-			reads = "No top-level channel holds the name, so the Arc does not compile " +
-				"until its text reads one of them by its path."
+		if lo.NoneBy(repeated, func(h channel.Channel) bool { return h.Group == nil }) {
+			reads = "No top-level channel holds the name, so the Arc does not " +
+				"compile until its text reads one of them by its path."
 		}
 		st := status.Status[any]{
 			Name:    name,
