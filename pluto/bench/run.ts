@@ -458,7 +458,7 @@ const countsOf = (report: render.StatsReport): Record<string, number> => {
 };
 
 /** @returns the CPU time and text draws of each pass over every request, per frame. */
-const passesOf = (report: render.StatsReport): Record<string, number> => {
+const drawPassesOf = (report: render.StatsReport): Record<string, number> => {
   const frames = Math.max(report.frames.length, 1);
   const totals = new Map<string, { cpu: number; text: number }>();
   for (const r of Object.values(report.requests))
@@ -550,7 +550,7 @@ const measure = async (
     const measures = {
       ...measuresOf(report, seconds),
       ...countsOf(report),
-      ...passesOf(report),
+      ...drawPassesOf(report),
     };
     // The hover case reads the stats between moves, which posts messages of its own.
     if (c.name !== "hover") measures["messages per s"] = (m1 - m0) / seconds;
