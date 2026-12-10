@@ -142,8 +142,8 @@ var _ = Describe("Disabled password method for invites", func() {
 		StartRun(other.Run)
 		disabled := newService(MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 			DB: other,
-			Authenticators: map[auth.Method]auth.Authenticator{
-				auth.MethodOIDC: oidcSvc,
+			Authenticators: auth.Authenticators{
+				OIDC: oidcSvc,
 			},
 		})))
 		Expect(disabled.RedeemInviteWithPassword(
