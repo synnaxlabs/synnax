@@ -2007,14 +2007,14 @@ TEST(FirstTimestampTest, ReadsTheIndexOrTheTimeRange) {
         .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
     };
     x::telem::Frame indexed;
-    indexed.emplace(1, x::telem::Series(x::telem::TimeStamp(30)));
+    indexed.emplace(1, x::telem::Series(x::telem::Timestamp(30)));
     indexed.emplace(2, x::telem::Series(1.5f));
-    ASSERT_EQ(first_timestamp(header, indexed), x::telem::TimeStamp(30));
+    ASSERT_EQ(first_timestamp(header, indexed), x::telem::Timestamp(30));
     x::telem::Frame unindexed;
     auto series = x::telem::Series(1.5f);
-    series.time_range.start = x::telem::TimeStamp(20);
+    series.time_range.start = x::telem::Timestamp(20);
     unindexed.emplace(2, std::move(series));
-    ASSERT_EQ(first_timestamp(header, unindexed), x::telem::TimeStamp(20));
+    ASSERT_EQ(first_timestamp(header, unindexed), x::telem::Timestamp(20));
     x::telem::Frame bare;
     bare.emplace(2, x::telem::Series(1.5f));
     ASSERT_FALSE(first_timestamp(header, bare).has_value());

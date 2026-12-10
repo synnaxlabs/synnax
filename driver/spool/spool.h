@@ -135,7 +135,7 @@ struct Header {
 /// @returns the earliest sample of an index channel in fr, or the earliest time range
 /// start of its series when it holds no index sample, or std::nullopt when it has
 /// neither.
-std::optional<x::telem::TimeStamp>
+std::optional<x::telem::Timestamp>
 first_timestamp(const Header &header, const x::telem::Frame &fr);
 
 /// @brief a segment file that the spool set aside because it failed its checks.
