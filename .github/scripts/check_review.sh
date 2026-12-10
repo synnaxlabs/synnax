@@ -10,7 +10,7 @@
 # included in the file licenses/APL.txt.
 
 # Decides the Review gate commit status for a pull request. Usage: check_review.sh
-# <pr_number>. Prints "<state>	<description>	<head>" where state is pending, failure,
+# <pr_number>. Prints "<state>\t<description>\t<head>" where state is pending, failure,
 # or success, and head is the commit it judged. A pull request with the hold label stays
 # pending. A pull request needs one tier label and a Sedosaur 5/5 of the head. A pull
 # request Dependabot opened and wrote every commit of passes without a review. A fork
