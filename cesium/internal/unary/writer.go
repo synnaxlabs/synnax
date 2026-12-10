@@ -665,20 +665,11 @@ func (w *Writer) writeLocked(
 			return 0, err
 		}
 	}
-	anchor := dw.anchor
-	if dw.Len() == 0 {
-		anchor = position{ref: w.domainStart}
-	}
-	// A write with no stamps of its own has none at the positions of its samples.
-	placed := misplaced
-	if stored && stamps.Last != 0 && !w.Channel.IsIndex {
-		var err error
-		if placed, err = w.place(ctx, anchor, from, stamps); err != nil {
-			return 0, err
-		}
+	anchor, placed, err := w.placeWrite(ctx, dw, from, stamps, stored)
+	if err != nil {
+		return 0, err
 	}
 	if w.Channel.IsIndex && stored {
-		var err error
 		if mark, err = checkOrder(mark, series); err != nil {
 			return 0, err
 		}
@@ -717,20 +708,44 @@ func (w *Writer) writeLocked(
 		dw.first = w
 	}
 	dw.shared = dw.shared || dw.first != w
-	switch count := dw.tracker.count(dw.Writer); placed {
-	case stamped:
-		dw.stamped = count
-		dw.anchor = position{ref: stamps.Ref, at: stamps.At - from}
-	case pending:
-		dw.session.pairings = append(dw.session.pairings, pairing{
-			from:   from,
-			to:     count,
-			anchor: anchor,
-			stamps: stamps,
-		})
-	}
+	notePlaced(dw, pairing{from: from, anchor: anchor, stamps: stamps}, placed)
 	w.noteWrite(dw, from, before, placed == stamped, p)
 	return a, nil
+}
+
+// notePlaced records the verdict of place on the write w, which ends at the last sample
+// of the session of dw. The caller holds the claim's lock.
+func notePlaced(dw *sharedWriter, w pairing, placed verdict) {
+	w.to = dw.tracker.count(dw.Writer)
+	switch placed {
+	case stamped:
+		dw.stamped = w.to
+		dw.anchor = position{ref: w.stamps.Ref, at: w.stamps.At - w.from}
+	case pending:
+		dw.session.pairings = append(dw.session.pairings, w)
+	case misplaced:
+	}
+}
+
+// placeWrite returns the position in the index of the first sample of the session of
+// dw, and the verdict of place on a stored write of data from sample from with stamps.
+// A write with no stamps of its own has none at the positions of its samples.
+func (w *Writer) placeWrite(
+	ctx context.Context,
+	dw *sharedWriter,
+	from int64,
+	stamps Stamps,
+	stored bool,
+) (position, verdict, error) {
+	anchor := dw.anchor
+	if dw.Len() == 0 {
+		anchor = position{ref: w.domainStart}
+	}
+	if !stored || stamps.Last == 0 || w.Channel.IsIndex {
+		return anchor, misplaced, nil
+	}
+	v, err := w.place(ctx, anchor, from, stamps)
+	return anchor, v, err
 }
 
 // place returns stamped when the samples of a write of data from sample from of a
@@ -743,11 +758,10 @@ func (w *Writer) place(
 	from int64,
 	stamps Stamps,
 ) (verdict, error) {
-	switch {
-	case anchor.ref == stamps.Ref:
-	case anchor.ref == stamps.First:
-		anchor.at += stamps.At
-	default:
+	if anchor.ref == stamps.First {
+		anchor = position{ref: stamps.Ref, at: anchor.at + stamps.At}
+	}
+	if anchor.ref != stamps.Ref {
 		d, err := w.idx.Distance(
 			ctx,
 			telem.TimeRange{
@@ -757,7 +771,7 @@ func (w *Writer) place(
 			index.MustBeContinuous,
 		)
 		switch {
-		case unstamped(err), err == nil && !(d.Exact() && d.StartExact && d.EndExact):
+		case unstamped(err), err == nil && (!d.Exact() || !d.StartExact || !d.EndExact):
 			return pending, nil
 		case err != nil:
 			return pending, err
@@ -824,6 +838,7 @@ func (w *Writer) join(ctx context.Context, dw *sharedWriter, from int64) error {
 		)
 	case pending:
 		dw.session.joins = append(dw.session.joins, j)
+	case stamped:
 	}
 	return nil
 }
@@ -833,7 +848,7 @@ func (w *Writer) join(ctx context.Context, dw *sharedWriter, from int64) error {
 // sample of j is a stamp at or after the start of the session, and not after the stamp
 // of position j.from. The verdict stays pending while the index does not stamp the own
 // stamp of j yet, while no committed domain of the index holds it, and while neither it
-// nor that position has a stamp in the run of the domains that hold the session start.
+// nor that position has a stamp in the continuous domains that hold the session start.
 // The caller holds the claim's lock.
 func (w *Writer) judge(ctx context.Context, dw *sharedWriter, j *join) error {
 	if j.offset > 0 {
@@ -1377,10 +1392,10 @@ func (w *Writer) commitTo(
 	if err != nil {
 		return 0, err
 	}
-	switch {
-	case k == n:
+	switch k {
+	case n:
 		end, err = w.commitEnd(ctx, dw, end)
-	case k == dw.session.committed:
+	case dw.session.committed:
 		end = max(end, dw.CommitEnd())
 	default:
 		end, err = w.prefixEnd(ctx, dw, end, k)
