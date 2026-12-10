@@ -58,7 +58,13 @@ edge_kind_from_pb(::arc::ir::pb::EdgeKind pb) {
         case ::arc::ir::pb::EDGE_KIND_CONDITIONAL:
             return {EdgeKind::Conditional, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized EdgeKind protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized EdgeKind protobuf value"
+                )
+            };
     }
 }
 
@@ -92,7 +98,13 @@ scope_mode_from_pb(::arc::ir::pb::ScopeMode pb) {
         case ::arc::ir::pb::SCOPE_MODE_SEQUENTIAL:
             return {ScopeMode::Sequential, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized ScopeMode protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized ScopeMode protobuf value"
+                )
+            };
     }
 }
 
@@ -126,7 +138,13 @@ liveness_from_pb(::arc::ir::pb::Liveness pb) {
         case ::arc::ir::pb::LIVENESS_GATED:
             return {Liveness::Gated, x::errors::NIL};
         default:
-            return {{}, x::errors::Error("unrecognized Liveness protobuf value")};
+            return {
+                {},
+                x::errors::Error(
+                    x::errors::DECODE,
+                    "unrecognized Liveness protobuf value"
+                )
+            };
     }
 }
 
@@ -617,10 +635,7 @@ target_from_proto(const ::arc::ir::pb::Target &pb) {
             return {v, x::errors::NIL};
         }
         default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Target: no variant set")
-            };
+            return {{}, x::errors::Error(x::errors::DECODE, "Target: no variant set")};
     }
 }
 

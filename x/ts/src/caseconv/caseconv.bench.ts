@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { test } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import { caseconv } from "@/caseconv";
 import { record } from "@/record";
