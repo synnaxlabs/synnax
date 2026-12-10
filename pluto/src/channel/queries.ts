@@ -257,15 +257,16 @@ const updateForm = async ({
     return;
   }
   const key = calculationOf(values);
+  // The rename carries no base, so when the calculation edit after it fails, no base
+  // that the Core no longer holds stays in the form.
+  if (rename != null) await client.channels.dispatch(values.key, rename);
   try {
-    // Before the rename, so a refused calculation edit saves nothing.
     await client.calculations.dispatch(key, edits);
   } catch (e) {
     if (e instanceof ExpressionChangedError)
       discard(calculatedFormPath.expression, e.expression);
     throw errors.fromUnknown(e);
   }
-  if (rename != null) await client.channels.dispatch(values.key, rename);
 };
 
 export type FormQuery = RetrieveQuery;

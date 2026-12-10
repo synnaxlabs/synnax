@@ -910,6 +910,47 @@ describe("queries", () => {
       expect(stored.expression).toEqual(edited);
     });
 
+    it("should save no calculation edit when the Core refuses the rename", async () => {
+      const source = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      const taken = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      const existing = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: `return ${source.name}`,
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: existing.key } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      act(() => {
+        result.current.form.set(path.expression, `return ${source.name} * 3`);
+        result.current.form.set(path.name, taken.name);
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(false));
+      expect(
+        (await createTestClient().channels.retrieve(existing.key)).expression,
+      ).toEqual(`return ${source.name}`);
+      const edited = `return ${source.name} * 7`;
+      act(() => {
+        result.current.form.set(path.expression, edited);
+        result.current.form.set(path.name, existing.name);
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      const stored = await createTestClient().channels.retrieve(existing.key);
+      expect(stored.expression).toEqual(edited);
+      expect(stored.name).toEqual(existing.name);
+    });
+
     it("should validate that expression is not empty", async () => {
       const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
         wrapper,
