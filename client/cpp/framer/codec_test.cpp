@@ -10,9 +10,11 @@
 #include <fstream>
 #include <functional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
@@ -101,6 +103,45 @@ x::telem::Frame create_large_equal_frame() {
         std::vector(500, std::vector{1.0f, 2.0f, 3.0f}),
         x::telem::TimeRange{x::telem::Timestamp(1000), x::telem::Timestamp(2000)},
         x::telem::Alignment(10)
+    );
+}
+
+/// @brief it should decode the frames of channels that it never retrieved after
+/// update_decode_only, and throw on an encode while that state is the newest.
+TEST(CodecTests, UpdateDecodeOnly) {
+    const auto frame = create_float_frame(
+        {{1.0f, 2.0f}, {3.0f, 4.0f}},
+        {x::telem::Timestamp(1000), x::telem::Timestamp(2000)},
+        x::telem::Alignment(10)
+    );
+    Codec encoder({65537, 65538}, {x::telem::FLOAT32_T, x::telem::FLOAT32_T});
+    Codec decoder;
+    decoder.update_decode_only({65538, 65537, 65538});
+    for (int i = 0; i < 2; i++) {
+        std::vector<uint8_t> encoded;
+        ASSERT_NIL(encoder.encode(frame, encoded));
+        const auto decoded = ASSERT_NIL_P(decoder.decode(encoded));
+        assert_frames_equal(frame, decoded);
+    }
+    std::vector<uint8_t> encoded;
+    EXPECT_THAT(
+        [&] { static_cast<void>(decoder.encode(frame, encoded)); },
+        ::testing::ThrowsMessage<std::runtime_error>(
+            ::testing::HasSubstr("decode-only state")
+        )
+    );
+}
+
+/// @brief it should leave the codec unchanged on update_decode_only with no channels.
+TEST(CodecTests, UpdateDecodeOnlyNoChannels) {
+    Codec codec;
+    codec.update_decode_only({});
+    std::vector<uint8_t> encoded;
+    EXPECT_THAT(
+        [&] { static_cast<void>(codec.encode(x::telem::Frame(), encoded)); },
+        ::testing::ThrowsMessage<std::runtime_error>(
+            ::testing::HasSubstr("codec is uninitialized")
+        )
     );
 }
 

@@ -41,6 +41,8 @@ type state struct {
 	keys channel.Keys
 	// index maps each requested key to its position in keys.
 	index map[channel.Key]int
+	// decodeOnly is true when the state has no encoder types, so it cannot encode.
+	decodeOnly bool
 	// enc holds what the encoded frames of the state agreed on.
 	enc agreement
 	// dec holds what the decoded frames of the state agreed on.
@@ -118,21 +120,16 @@ func newAgreed(dt telem.DataType, clock uint32) agreed {
 	return a
 }
 
-// newState returns the state of the given keys and their data types, in any order. A
-// key named twice counts once. The data types are the encoder's agreed types; the
-// decoder reads its own from the first frame of the state.
-func newState(keys channel.Keys, dataTypes []telem.DataType) *state {
+// newDecodeOnlyState returns the state of the given keys, in any order, with no
+// encoder types. A key named twice counts once. The decoder reads its types from the
+// first frame of the state.
+func newDecodeOnlyState(keys channel.Keys) *state {
 	sorted := slices.Compact(slices.Sorted(slices.Values(keys)))
-	n := len(sorted)
 	s := &state{
-		keys:  sorted,
-		index: make(map[channel.Key]int, n),
-		enc: agreement{
-			dataTypes: make([]telem.DataType, n),
-			clocks:    make([]uint32, n),
-			all:       sorted,
-		},
-		dec: decoding{all: sorted, series: make([]agreed, n)},
+		keys:       sorted,
+		index:      make(map[channel.Key]int, len(sorted)),
+		decodeOnly: true,
+		dec:        decoding{all: sorted, series: make([]agreed, len(sorted))},
 	}
 	for i, key := range sorted {
 		s.index[key] = i
@@ -140,6 +137,21 @@ func newState(keys channel.Keys, dataTypes []telem.DataType) *state {
 	// The decoder replaces positions when a frame declares clocks, and never changes
 	// index.
 	s.dec.positions = s.index
+	return s
+}
+
+// newState returns the state of the given keys and their data types, in any order. A
+// key named twice counts once. The data types are the encoder's agreed types; the
+// decoder reads its own from the first frame of the state.
+func newState(keys channel.Keys, dataTypes []telem.DataType) *state {
+	s := newDecodeOnlyState(keys)
+	s.decodeOnly = false
+	n := len(s.keys)
+	s.enc = agreement{
+		dataTypes: make([]telem.DataType, n),
+		clocks:    make([]uint32, n),
+		all:       s.keys,
+	}
 	for i, key := range keys {
 		s.enc.dataTypes[s.index[key]] = dataTypes[i]
 	}

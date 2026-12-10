@@ -247,7 +247,8 @@ type ChannelResolver interface {
 
 // NewDynamic creates a new codec that can be dynamically updated by resolving channel
 // data types through the provided ChannelResolver. Codec.Update must be called before
-// the first call to Codec.Encode and Codec.Decode.
+// the first call to Codec.Encode, and Update or UpdateDecodeOnly before the first call
+// to Codec.Decode.
 func NewDynamic(channelResolver ChannelResolver, opts ...Option) *Codec {
 	c := newCodec(opts)
 	c.channelResolver = channelResolver
@@ -277,6 +278,13 @@ func (c *Codec) Update(ctx context.Context, keys []channel.Key) error {
 	}
 	c.update(s)
 	return nil
+}
+
+// UpdateDecodeOnly updates the codec to decode frames of the given keys without
+// resolving their data types, since a decoder reads them from the frames. Encode panics
+// while the state is the codec's newest.
+func (c *Codec) UpdateDecodeOnly(keys []channel.Key) {
+	c.update(newDecodeOnlyState(keys))
 }
 
 // Stage resolves the state of keys as Update does, and holds it until Apply takes it,
@@ -344,8 +352,8 @@ func (c *Codec) resolve(ctx context.Context, keys []channel.Key) (*state, error)
 	return newState(keys, dataTypes), nil
 }
 
-// Initialized returns true if the codec was initialized using NewStatic or Update
-// has been called at least once when using NewDynamic.
+// Initialized returns true if the codec was initialized using NewStatic, or if Update
+// or UpdateDecodeOnly has been called at least once when using NewDynamic.
 func (c *Codec) Initialized() bool {
 	return c.mu.seqNum > 0 || c.mu.updateAvailable.Load()
 }
@@ -469,6 +477,16 @@ func (c *Codec) panicIfNotUpdated(opName string) {
 			"dynamic codec was not updated for first call to " + opName,
 		)
 	}
+}
+
+// encodeState returns the newest state. It panics when UpdateDecodeOnly made the
+// state, since such a state has no types to encode with.
+func (c *Codec) encodeState() *state {
+	s := c.mu.states[c.mu.seqNum]
+	if s.decodeOnly {
+		panic("framer codec: Encode called on a state from UpdateDecodeOnly")
+	}
+	return s
 }
 
 // mergeable returns true when s2 can join s1 in one series: both have the same clock,
@@ -637,7 +655,7 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 	c.processUpdates()
 	c.panicIfNotUpdated("Encode")
 	c.prune(c.mu.seqNum)
-	currState := c.mu.states[c.mu.seqNum]
+	currState := c.encodeState()
 	diff := c.sortSeries(src, currState)
 	mergedSeries := c.mergeContiguousSeries(
 		c.encodeSorter.keys,
