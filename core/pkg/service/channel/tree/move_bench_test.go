@@ -50,7 +50,7 @@ func openMoveBench(b *testing.B) moveBench {
 	db := gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec))
 	stop := xtestutil.GoRun(ctx, db.Run)
 	m := moveBench{db: db}
-	var services io.MultiCloser
+	services := make(io.MultiCloser, 0, 4)
 	var err error
 	closeAll := func() error {
 		return errors.Join(services.Close(), stop(), db.Close(), node.Close())
