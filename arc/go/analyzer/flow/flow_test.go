@@ -4161,3 +4161,62 @@ var _ = Describe("Polymorphic funcs in routing entries", func() {
 		))
 	})
 })
+
+var _ = Describe("Callee diagnostics in a chain", func() {
+	analyze := func(bCtx SpecContext, source string) diagnostics.Diagnostics {
+		GinkgoHelper()
+		root := symbol.NewRoot(nil, append(stl.NewSymbols(), &symbol.Symbol{
+			Name: "x", Kind: symbol.KindChannel, Type: types.Chan(types.F64()), ID: 1,
+		}, &symbol.Symbol{
+			Name: "y", Kind: symbol.KindChannel, Type: types.Chan(types.F64()), ID: 2,
+		}))
+		ctx := context.NewRoot(bCtx, MustSucceed(parser.Parse(source)), root)
+		analyzer.AnalyzeProgram(ctx)
+		return *ctx.Diagnostics
+	}
+	// at returns where each diagnostic of kind starts.
+	at := func(diags diagnostics.Diagnostics, kind diagnostics.Kind) []protocol.Position {
+		var out []protocol.Position
+		for _, d := range diags {
+			if d.Code == kind.Code {
+				out = append(out, d.Range.Start)
+			}
+		}
+		return out
+	}
+
+	DescribeTable(
+		"Should report a callee once, at its own node",
+		func(bCtx SpecContext, source string, kind diagnostics.Kind, pos protocol.Position) {
+			Expect(at(analyze(bCtx, source), kind)).To(Equal([]protocol.Position{pos}))
+		},
+		Entry("an undefined func before a func", `func double() {value f64} f64 {
+	return value * 2.0
+}
+x -> nope() -> double() -> y`, codes.SymbolUndefined, protocol.Position{Line: 3, Character: 5}),
+		Entry("a deprecated func before a func", `func double() {value f64} f64 {
+	return value * 2.0
+}
+x -> avg() -> double() -> y`, codes.DeprecatedSymbol, protocol.Position{Line: 3, Character: 5}),
+		Entry("a deprecated name before a func", `func double() {value f64} f64 {
+	return value * 2.0
+}
+x -> now -> double() -> y`, codes.DeprecatedSymbol, protocol.Position{Line: 3, Character: 5}),
+		Entry("a channel called before a func", `func double() {value f64} f64 {
+	return value * 2.0
+}
+x -> y() -> double() -> y`, codes.NotCallable, protocol.Position{Line: 3, Character: 5}),
+		Entry(
+			"an undefined func before an output routing table",
+			`func sink() {value f64} {}
+x -> nope() -> {
+	high: x -> sink()
+}`,
+			codes.SymbolUndefined,
+			protocol.Position{Line: 1, Character: 5},
+		),
+		Entry("an undefined func after an input routing table", `{
+	x: a
+} -> nope()`, codes.SymbolUndefined, protocol.Position{Line: 2, Character: 5}),
+	)
+})

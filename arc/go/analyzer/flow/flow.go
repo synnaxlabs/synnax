@@ -303,9 +303,9 @@ func identifierUpstreamType(
 	prevIDNode parser.IIdentifierContext,
 ) (types.Type, bool) {
 	idName := parser.IdentifierName(prevIDNode).String()
-	idSym, err := ctx.ResolveName(parser.IdentifierName(prevIDNode))
+	// The identifier's own node reports what resolving its name finds.
+	idSym, err := ctx.Scope.ResolveName(ctx, parser.IdentifierName(prevIDNode))
 	if err != nil {
-		ctx.Diagnostics.Add(diagnostics.Error(err, prevIDNode))
 		return types.Type{}, false
 	}
 	if isFloatConstant(idSym) {
@@ -343,7 +343,7 @@ func funcUpstreamType(
 	if isFedByRoutingTable(ctx) {
 		return types.Type{}, false
 	}
-	prevFuncType, prevFuncName := resolveFunc(ctx, prevFuncNode)
+	prevFuncType, prevFuncName := lookupFunc(ctx, prevFuncNode)
 	if prevFuncType == nil {
 		return types.Type{}, false
 	}
@@ -661,6 +661,21 @@ func resolveFunc[T antlr.ParserRuleContext](
 	return sym, name
 }
 
+// lookupFunc returns the func that fn calls and its name, or nil when fn calls no func.
+// It reports nothing, so it suits a node whose own analysis reports its callee.
+func lookupFunc[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	fn parser.IFunctionContext,
+) (*symbol.Symbol, string) {
+	head, tail := parser.FunctionNameParts(fn)
+	name := parser.FunctionName(fn)
+	sym, err := ctx.Scope.ResolveCallee(ctx, head, tail)
+	if err != nil || sym.Kind != symbol.KindFunction {
+		return nil, name
+	}
+	return sym, name
+}
+
 // resolveFuncOutput returns fn's default output type for chained use, emitting
 // a diagnostic when fn has named outputs or no return value. downstreamDesc
 // is embedded in the no-return message to describe the unsatisfied consumer.
@@ -809,7 +824,7 @@ func analyzeOutputRoutingTable(
 		)
 		return
 	}
-	fnType, fnName := resolveFunc(ctx, prevFunc)
+	fnType, fnName := lookupFunc(ctx, prevFunc)
 	if fnType == nil {
 		return
 	}
@@ -1034,7 +1049,7 @@ func analyzeInputRoutingTable(
 		return
 	}
 
-	fnType, fnName := resolveFunc(ctx, nextFunc)
+	fnType, fnName := lookupFunc(ctx, nextFunc)
 	if fnType == nil {
 		return
 	}
