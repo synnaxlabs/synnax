@@ -131,7 +131,7 @@ func (w *Writer) SetAuthority(cfg Config) error {
 // the pointer log, a key may also be the index of a data channel of the writer. When
 // the writer does not write that index, EndDomain commits and ends nothing on it or its
 // data channels. It returns false, with no error, while another writer controls the
-// index or one of the writer's channels on it.
+// index.
 func (w *Writer) EndDomain(indexes channel.Keys) (authorized bool, err error) {
 	res, err := w.exec(
 		Request{Command: CommandEndDomain, Config: Config{Keys: indexes}},

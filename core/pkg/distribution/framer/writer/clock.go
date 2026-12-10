@@ -734,11 +734,10 @@ func (c *clockWriter) syncEntry(ctx context.Context) error {
 // EndDomain returns false when decide refuses the end, or when the clock keeps its
 // domain: for skip, or when the session does not hold the clock. A session that holds
 // the clock before its first write returns true, since the handoff at that write ends
-// the domain. A session that does not write the clock ends nothing. It returns false
-// while another session leads the clock or controls a channel of the session on it, and
-// true otherwise, or with no entry, in persist only mode off the pointer log. A session
-// that joined the clock but did not take it yet also ends nothing, and returns false,
-// in the same case.
+// the domain. A session that does not write the clock ends nothing, and returns false
+// while another session leads the control of the clock. With no entry, in persist only
+// mode off the pointer log, it returns true. A session that joined the clock but did
+// not take it yet also ends nothing, and returns false, while another session leads.
 func (c *clockWriter) EndDomain(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
@@ -749,16 +748,13 @@ func (c *clockWriter) EndDomain(
 		defer c.entry.mu.RUnlock()
 	}
 	writes, refused := decide(c.clock)
-	// Until the own writer takes the clock, a skip cannot keep the clock's domain, so
-	// the end reads control of the clock and of each channel of the session here.
-	if !writes || c.deferred != nil {
-		if c.entry != nil && (c.entry.ledByOther(c.member) ||
-			slices.ContainsFunc(c.member.keys, skip)) {
-			return false, nil
-		}
-		if !writes {
-			return true, nil
-		}
+	if !writes {
+		return c.entry == nil || c.entry.ctl.c.LeadingState() == nil, nil
+	}
+	// The own writer writes the clock only once it takes it, so a skip of the clock
+	// cannot keep the domain before then.
+	if c.deferred != nil && c.entry.ledByOther(c.member) {
+		return false, nil
 	}
 	if refused {
 		_, _, err := c.commitLocked(ctx, skip)
