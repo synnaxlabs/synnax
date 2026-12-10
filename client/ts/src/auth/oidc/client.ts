@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { z } from "zod";
+import * as z from "zod";
 
 import { invite } from "@/auth/oidc/invite";
 import { type Link, type LinkKey, linkKeyZ, linkZ } from "@/auth/oidc/types.gen";
