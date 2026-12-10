@@ -46,6 +46,13 @@ const openModal = async (
   return handle;
 };
 
+// Create more clears the name before Monaco clears the expression, so a spec that
+// types again waits for both.
+const expectCleared = (): void => {
+  expect(screen.getByPlaceholderText<HTMLInputElement>("Channel name").value).toBe("");
+  expect(document.querySelector(".pluto-editor .view-lines")?.textContent).toBe("");
+};
+
 describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
   describe("operation selection", () => {
     it("should hide the window and reset-channel fields for the none operation", async () => {
@@ -134,12 +141,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         const created = await client.channels.retrieve(name);
         expect(created.expression).toBe("return 1");
       });
-      await waitFor(() =>
-        expect(
-          screen.getByPlaceholderText<HTMLInputElement>("Channel name").value,
-        ).toBe(""),
-      );
-      expect(document.querySelector(".pluto-editor .view-lines")?.textContent).toBe("");
+      await waitFor(() => expectCleared());
     });
 
     it("should focus the name field after a create from the editor", async () => {
@@ -342,11 +344,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await fill(first);
       await clickCreate();
       await waitFor(async () => expect(await folderOf(first)).toEqual(folder.key));
-      await waitFor(() =>
-        expect(
-          screen.getByPlaceholderText<HTMLInputElement>("Channel name").value,
-        ).toBe(""),
-      );
+      await waitFor(() => expectCleared());
       const second = uniqueName("calc_folder");
       await fill(second);
       await clickCreate();
