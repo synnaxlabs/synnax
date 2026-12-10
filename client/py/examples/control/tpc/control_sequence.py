@@ -19,9 +19,6 @@ Terminal 1 - Start the TPC simulator:
 Terminal 2 - Run the control sequence:
     cd client/py
     uv run python -m examples.control.tpc.control_sequence
-
-When the Core has a Sift environment, each Test range uploads to Sift after its
-analysis.
 """
 
 import dataclasses
@@ -44,8 +41,6 @@ from examples.control.tpc.common import (
     OX_VENT_CMD,
     PRESS_ISO_CMD,
     PRESS_PT_1,
-    SENSORS,
-    VALVES,
 )
 
 
@@ -119,36 +114,6 @@ def get_label(name: str) -> sy.Label:
 
 def add_labels(rng: sy.Range, *names: str) -> None:
     rng.add_label(*(get_label(name).key for name in names))
-
-
-SIFT_ASSET = "tpc_test_stand"
-# Command channels are virtual and store no data, so only sensors and valve states
-# go to Sift.
-SIFT_CHANNELS = [*SENSORS, *VALVES.values()]
-
-
-def sift_environment() -> sy.sift.environment.Environment | None:
-    """Returns the first Sift environment in the Core, or None when it has none."""
-    environments = client.sift.environments.retrieve(limit=1)
-    if len(environments) == 0:
-        print("No Sift environment in the Core, so no ranges upload to Sift.")
-        return None
-    return environments[0]
-
-
-def upload_to_sift(env: sy.sift.environment.Environment | None, rng: sy.Range) -> None:
-    """Queues an upload of the range to Sift. Its labels become tags in Sift."""
-    if env is None:
-        return
-    channels = client.channels.retrieve(SIFT_CHANNELS)
-    status = sy.sift.upload(
-        client.tasks,
-        env,
-        asset=SIFT_ASSET,
-        channels=[ch.key for ch in channels],
-        range_key=rng.key,
-    )
-    print(f"Queued Sift upload of {rng.name} to {SIFT_ASSET} (status {status})")
 
 
 def start_sim_cmd(aut: sy.Controller) -> bool:
@@ -360,11 +325,8 @@ if __name__ == "__main__":
         tpc_upper_bound=50,
         tpc_lower_bound=45,
     )
-    sift_env = sift_environment()
     res = execute_auto(initial_params, trial="Baseline", wait_for_confirm=True)
     next_params = perform_analysis(initial_params, res)
-    upload_to_sift(sift_env, res)
     res = execute_auto(next_params, trial="Tuned")
     next_params.tpc_upper_bound = initial_params.tpc_upper_bound
     perform_analysis(next_params, res)
-    upload_to_sift(sift_env, res)
