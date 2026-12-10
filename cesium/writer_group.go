@@ -460,10 +460,10 @@ func (w *idxWriter) commitData(
 // after the group publishes, so the commit ends past the stamps of the samples that
 // another writer added to the channel. Readers can see the stamps of the group before
 // the samples of a held channel. With onlyPending, it commits only the pending
-// channels. It asks skip for a held channel with no samples past the last commit of the
-// writer, and commits nothing for it. It adds each channel that it skipped to skipped,
-// and returns it with true for committed when it committed one. It does not stop at an
-// error, and returns the first error.
+// channels. It leaves a held channel with no samples past the last commit of the
+// writer, and does not ask skip for it. It adds each channel that it skipped to
+// skipped, and returns it with true for committed when it committed one. It does not
+// stop at an error, and returns the first error.
 func (w *idxWriter) commitHeld(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -479,7 +479,7 @@ func (w *idxWriter) commitHeld(
 		switch {
 		case cErr != nil:
 		case end <= w.lastCommitEnd:
-			left, keySkipped = true, skip != nil && skip(key)
+			left = true
 		default:
 			left, keySkipped, cErr = w.internal[key].CommitHeldUnless(
 				ctx,
