@@ -12,13 +12,14 @@ import { serial } from "@synnaxlabs/client";
 import { Bus } from "@/platform/bus";
 
 /** Keeps the channels of serial task deploys in the reads and writes of the port. */
-export const CHANNELS = Bus.createTypedChannelStore<serial.port.Port>({
+export const CHANNELS = Bus.createTypedChannelStore<
+  serial.port.Port,
+  serial.port.Action
+>({
   retrieve: async (client, key) => await client.serial.ports.retrieve({ key }),
-  set: async (client, key, { reads, writes }) => {
-    const actions: serial.port.Action[] = [];
-    if (reads != null) actions.push(serial.port.set({ path: ["reads"], value: reads }));
-    if (writes != null)
-      actions.push(serial.port.set({ path: ["writes"], value: writes }));
+  dispatch: async (client, key, actions) => {
     await client.serial.ports.dispatch(key, actions);
   },
+  set: serial.port.set,
+  remove: serial.port.remove,
 });

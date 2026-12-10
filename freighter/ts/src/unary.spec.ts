@@ -9,7 +9,7 @@
 
 import { type breaker, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import * as z from "zod";
 
 import {
   Interrupted,

@@ -1,0 +1,254 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+"""Removes the first merge queue entry that cannot merge, and says why on its pull
+request.
+
+    python3 pull_unmergeable.py
+
+Under ALLGREEN, an entry whose merge group failed stays in the queue as UNMERGEABLE
+until it reaches the front, and the groups behind it build on its changes. The script
+looks at the UNMERGEABLE entry with the lowest position. An entry behind it can fail
+only because of it, so the script never looks further. It removes the entry when:
+
+- its pull request conflicts, or the queue could build no merge group for it, or
+- the Review gate or the CodeQL gate of its merge group failed, or
+- the CI run of its merge group failed, and Merge - Rerun no longer reruns it: the run
+  is past its first attempt, or it completed more than WAIT ago, or
+- the CI run passed more than WAIT ago, so another required check failed.
+
+It waits while the CI run is in progress, and for WAIT after it passed, since GitHub
+can mark the entry again a little later. After a removal it prints one line that names
+the pull request, then comments the reason on it. A dequeue that fails can still land,
+so the script then reads the queue again. Environment: GH_TOKEN and GITHUB_REPOSITORY.
+"""
+
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+WAIT = timedelta(minutes=10)
+FAILED = ("failure", "timed_out")
+GATE_FAILED = ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE")
+NOT_CHECKS = ("OK", "Fail fast", "Wake the shepherd")
+# A job that Fail fast cancels ends after Fail fast saw the failure.
+CANCEL_MARGIN = timedelta(seconds=10)
+QUERY = """query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    mergeQueue(branch: "main") {
+      entries(first: 100) {
+        nodes {
+          position
+          state
+          pullRequest { id number mergeable }
+          headCommit {
+            oid
+            status { context(name: "Review gate") { state } }
+            checkSuites(first: 50) {
+              nodes {
+                checkRuns(first: 1, filterBy: {checkName: "CodeQL gate"}) {
+                  nodes { conclusion }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}"""
+QUEUED = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) { mergeQueueEntry { position } }
+  }
+}"""
+DEQUEUE = """mutation($id: ID!) {
+  dequeuePullRequest(input: {id: $id}) { clientMutationId }
+}"""
+
+Api = Callable[..., str]
+Entry = dict[str, Any]
+Run = dict[str, Any]
+Job = dict[str, Any]
+
+
+class CommentFailed(Exception):
+    """The entry left the queue, but the comment that says why failed."""
+
+
+def failed_gates(commit: dict[str, Any]) -> list[str]:
+    """Returns the required gates that failed on the merge group commit: the Review
+    gate commit status and the CodeQL gate check run. Each is read by name, since a
+    merge group commit has more checks than a page holds."""
+    failed = []
+    review = ((commit.get("status") or {}).get("context") or {}).get("state")
+    if review in GATE_FAILED:
+        failed.append("Review gate")
+    suites = (commit.get("checkSuites") or {}).get("nodes", [])
+    runs = [r for s in suites for r in s["checkRuns"]["nodes"]]
+    if any(r["conclusion"] in GATE_FAILED for r in runs):
+        failed.append("CodeQL gate")
+    return failed
+
+
+def choose(
+    entries: list[Entry], run_of: Callable[[str], Run | None], now: datetime
+) -> tuple[Entry, Run | None] | None:
+    """Returns the entry to remove and the CI run of its merge group, or None. run_of
+    returns the newest CI run of a commit, or None when it has none."""
+    for entry in sorted(entries, key=lambda e: e["position"]):
+        if entry["state"] != "UNMERGEABLE":
+            continue
+        commit = entry["headCommit"]
+        if entry["pullRequest"]["mergeable"] == "CONFLICTING" or commit is None:
+            return entry, None
+        if failed_gates(commit):
+            return entry, None
+        run = run_of(commit["oid"])
+        if run is None or run["status"] != "completed":
+            return None
+        recent = datetime.fromisoformat(run["updated_at"]) > now - WAIT
+        if recent and (run["conclusion"] == "success" or run["run_attempt"] == 1):
+            return None
+        return entry, run
+    return None
+
+
+def failed_jobs(jobs: list[Job]) -> list[str]:
+    """Returns the jobs that failed the run: each failed or timed out job, and each
+    cancelled job with a runner that ended before Fail fast cancelled the run, such as
+    a job at its timeout."""
+    ends = [j["completed_at"] for j in jobs if j["name"] == "Fail fast"]
+    stop = ends[0] if ends else None
+    out = []
+    for j in jobs:
+        if j["name"] in NOT_CHECKS:
+            continue
+        if j["conclusion"] in FAILED or (
+            j["conclusion"] == "cancelled"
+            and j["runner_id"]
+            and stop is not None
+            and j["completed_at"]
+            and datetime.fromisoformat(j["completed_at"])
+            < datetime.fromisoformat(stop) - CANCEL_MARGIN
+        ):
+            out.append(j["name"])
+    return out
+
+
+def reason(entry: Entry, run: Run | None, failed: list[str]) -> str:
+    """Returns the reason to post for the removal of an entry."""
+    commit = entry["headCommit"]
+    gates = failed_gates(commit) if commit else []
+    if run is None and gates:
+        return f"The required check {', '.join(f'`{g}`' for g in gates)} failed."
+    if run is None:
+        return "It conflicts with `main` or with an entry ahead of it in the queue."
+    link = f"[run {run['id']}]({run['html_url']})"
+    if run["conclusion"] == "success":
+        return f"CI passed in {link}, so another required check failed."
+    jobs = ", ".join(f"`{j}`" for j in failed) or "no job ended as failed"
+    return (
+        f"CI ended `{run['conclusion']}` in {link} on attempt {run['run_attempt']}. "
+        f"Failed: {jobs}."
+    )
+
+
+def _queued(read: Api, repo: str, number: int) -> bool:
+    owner, name = repo.split("/")
+    out = read(
+        "graphql",
+        *("-f", f"query={QUEUED}", "-f", f"owner={owner}", "-f", f"name={name}"),
+        *("-F", f"number={number}"),
+    )
+    pull = json.loads(out)["data"]["repository"]["pullRequest"]
+    return pull["mergeQueueEntry"] is not None
+
+
+def sweep(read: Api, write: Api, repo: str, now: datetime) -> str | None:
+    """Removes the entry that choose picks and comments the reason. Returns a line
+    that names it, or None. Raises CommentFailed, with the line, when only the comment
+    failed. Read calls may be retried; write calls must not be."""
+    owner, name = repo.split("/")
+    out = read(
+        "graphql",
+        *("-f", f"query={QUERY}", "-f", f"owner={owner}", "-f", f"name={name}"),
+    )
+    entries = json.loads(out)["data"]["repository"]["mergeQueue"]["entries"]["nodes"]
+
+    def run_of(sha: str) -> Run | None:
+        runs = read(
+            f"repos/{repo}/actions/workflows/ci.yaml/runs?head_sha={sha}"
+            "&event=merge_group&per_page=1",
+            *("--jq", ".workflow_runs[0]"),
+        )
+        return json.loads(runs) if runs.strip() not in ("", "null") else None
+
+    chosen = choose(entries, run_of, now)
+    if chosen is None:
+        return None
+    entry, run = chosen
+    failed: list[str] = []
+    if run is not None and run["conclusion"] != "success":
+        jobs = read(
+            f"repos/{repo}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100",
+            "--paginate",
+            "--jq",
+            ".jobs[] | {name, conclusion, runner_id, completed_at} | tojson",
+        )
+        failed = failed_jobs([json.loads(j) for j in jobs.split("\n") if j])
+    pull = entry["pullRequest"]
+    why = reason(entry, run, failed)
+    try:
+        write("graphql", "-f", f"query={DEQUEUE}", "-f", f"id={pull['id']}")
+    except subprocess.CalledProcessError:
+        if _queued(read, repo, pull["number"]):
+            raise
+    line = f"Removed #{pull['number']} from the merge queue. {why}"
+    body = (
+        "<!-- queue:pull -->\nRemoved from the merge queue at position "
+        f"{entry['position']}. {why} Fix it, then add the pull request to the queue "
+        "again."
+    )
+    try:
+        write(f"repos/{repo}/issues/{pull['number']}/comments", "-f", f"body={body}")
+    except subprocess.CalledProcessError as e:
+        raise CommentFailed(line) from e
+    return line
+
+
+def _gh(*args: str, retry: bool) -> str:
+    cmd = [str(Path(__file__).parent / "gh_api.sh")] if retry else ["gh", "api"]
+    return subprocess.run(
+        [*cmd, *args], check=True, stdout=subprocess.PIPE, text=True
+    ).stdout
+
+
+def main() -> None:
+    try:
+        line = sweep(
+            lambda *a: _gh(*a, retry=True),
+            lambda *a: _gh(*a, retry=False),
+            os.environ["GITHUB_REPOSITORY"],
+            datetime.now(UTC),
+        )
+    except CommentFailed as e:
+        print(f"{e.args[0]} The comment on the pull request failed.")
+        sys.exit(1)
+    if line is not None:
+        print(line)
+
+
+if __name__ == "__main__":
+    main()

@@ -61,7 +61,8 @@ type nodeImpl struct {
 	strings       *stlstrings.ProgramState
 	channels      *stlchannels.ProgramState
 	// batch is nil when the node's signature does not admit vectorization.
-	batch *batchCall
+	batch        *batchCall
+	inputsJoined bool
 }
 
 // trapCause returns the error that wazero wrapped in its stack trace, or err if none.
@@ -145,7 +146,7 @@ func (n *nodeImpl) Next(ctx node.Context) {
 		n.offsets[j] = 0
 	}
 	stringResults := n.resizeOutputs(maxLength)
-	n.copyInputBounds()
+	n.copyInputBounds(longestInputIdx)
 	// Dispatcher drivers alternate; no input's time is honest, so stamp the clock.
 	stamps := sampleStamps{clock: longestInputIdx < 0 || n.selIdx >= 0}
 	if longestInputIdx >= 0 {
@@ -246,8 +247,14 @@ func (n *nodeImpl) resizeOutputs(maxLength int64) [][]string {
 }
 
 // copyInputBounds copies alignment and time range from the inputs to the outputs.
-// Alignments are summed to guarantee uniqueness across different input sources.
-func (n *nodeImpl) copyInputBounds() {
+// Alignments are summed to guarantee uniqueness across different input sources, unless
+// the inputs are joined: then the outputs take the bounds of the input at stamps.
+func (n *nodeImpl) copyInputBounds(stamps int) {
+	if n.inputsJoined && stamps >= 0 {
+		input := n.Input(stamps)
+		n.setOutputBounds(input.Alignment, input.TimeRange)
+		return
+	}
 	var alignmentSum telem.Alignment
 	var timeRange telem.TimeRange
 	for i := range n.ir.Inputs {
@@ -263,10 +270,17 @@ func (n *nodeImpl) copyInputBounds() {
 			timeRange.End = input.TimeRange.End
 		}
 	}
+	n.setOutputBounds(alignmentSum, timeRange)
+}
+
+func (n *nodeImpl) setOutputBounds(
+	alignment telem.Alignment,
+	timeRange telem.TimeRange,
+) {
 	for i := range n.ir.Outputs {
-		n.Output(i).Alignment = alignmentSum
+		n.Output(i).Alignment = alignment
 		n.Output(i).TimeRange = timeRange
-		n.OutputTime(i).Alignment = alignmentSum
+		n.OutputTime(i).Alignment = alignment
 		n.OutputTime(i).TimeRange = timeRange
 	}
 }
