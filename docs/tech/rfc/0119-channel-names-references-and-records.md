@@ -304,20 +304,21 @@ Channel struct {
   any time (a save, a deploy, a start, a reconfigure, a calculation) refuses a bare name
   only when the Arc's stored lists or a calculation's `reads` (§4.5) hold a channel of
   that name in a folder that Arc cannot read bare. That is the one case where the name
-  would move the program to another channel. The error names the path and offers a
-  folder rename. When the caller cannot retrieve the folder, the error names the
-  channel's key and says that a user who can edit the folder must rename it. A failed
-  compile keeps its lists, so the refusal holds until the fix. In every other case a
-  bare name binds the root channel. When a visible channel of that name sits in such a
-  folder, the compile adds a warning diagnostic (`x/go/diagnostics`), which the Arc
-  editor shows, that names the path and offers a folder rename. A save and a deploy
-  return no new warning. So no create stops a running program, and no owner is blocked
-  by a folder that they cannot fix. The search of the not-found hint finds the folder
-  channel, and the guard never binds by it. The plan of a delete, rename, or move of
-  such a channel, or of its folder, lists each Arc and calculation whose text holds the
-  bare name, since that name can bind another channel at the next compile. The guard and
-  the warning land with Phase 31. With the quotes, the text pass writes each such token
-  as the quoted path, and the guard goes.
+  would move the program to another channel. A calculation save by a caller who can
+  retrieve the channel and its folders gets an error that names the path and offers a
+  folder rename. Every other compile has no viewer to filter for, so its error names
+  only the bare name and points to the editor, which shows the path to a viewer who can
+  see it. A failed compile keeps its lists, so the refusal holds until the fix. In every
+  other case a bare name binds the root channel. When a visible channel of that name
+  sits in such a folder, the compile adds a warning diagnostic (`x/go/diagnostics`),
+  which the Arc editor shows, that names the path and offers a folder rename. A save and
+  a deploy return no new warning. So no create stops a running program, and no owner is
+  blocked by a folder that they cannot fix. The search of the not-found hint finds the
+  folder channel, and the guard never binds by it. The plan of a delete, rename, or move
+  of such a channel, or of its folder, lists each Arc and calculation whose text holds
+  the bare name, since that name can bind another channel at the next compile. The guard
+  and the warning land with Phase 31. With the quotes, the text pass writes each such
+  token as the quoted path, and the guard goes.
 
 ### 4.3 References
 
@@ -531,9 +532,9 @@ The example value is 86 B, or 81 B without `primary`. The Pebble key is
   so the guard of §4.2 holds from the first start. A bare name that matches channels in
   several folders takes the path of the channel that `core/v0.62.0` resolved, the last
   match in Gorp's key order, so a stored program keeps its channel. A warning status
-  gives the count of channels that hold the name and names no path, since the text
-  holds the path it took. The same PR makes a bare name the root channel and rewrites to
-  paths the text that the Core itself writes, such as its metrics
+  gives the count of channels that hold the name and names no path, since the text holds
+  the path it took. The same PR makes a bare name the root channel and rewrites to paths
+  the text that the Core itself writes, such as its metrics
   (`core/pkg/service/metrics/metrics.go:80-93`).
 - **Text pass**: A plan that changes a path (§4.11) lexes the text of every Arc and
   calculation outside the write lock, so a holder whose last compile failed is still
