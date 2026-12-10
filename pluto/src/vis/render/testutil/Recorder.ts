@@ -35,6 +35,7 @@ const PASSTHROUGH: Record<string, unknown> = {
   createProgram: {},
   createShader: {},
   createBuffer: {},
+  createVertexArray: {},
   getShaderParameter: true,
   getProgramParameter: true,
   getUniformLocation: {},

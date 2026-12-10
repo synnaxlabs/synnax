@@ -304,7 +304,8 @@ private:
     bool pending = false;
     /// @brief whether the loop thread should exit once it writes the pending values.
     bool stopping = false;
-    /// @brief an error of the loop thread that the next write() returns.
+    /// @brief the error of the last write of the loop thread, until write() or flush()
+    /// returns it. A later write that succeeds clears it.
     x::errors::Error held_err = x::errors::NIL;
     /// @brief whether the loop thread missed a tick since the sink started.
     bool late = false;
@@ -337,6 +338,14 @@ private:
         return x::errors::NIL;
     }
 
+    /// @brief implements common::Sink to write the pending values of a clocked sink
+    /// and wait for the tick that applies them.
+    x::errors::Error flush() override {
+        this->stop_loop();
+        std::lock_guard lock(this->mu);
+        return std::exchange(this->held_err, x::errors::NIL);
+    }
+
     /// @brief implements common::Sink to stop the hardware and release it. A clocked
     /// sink first writes the pending values and waits for the tick that applies them.
     x::errors::Error stop() override {
@@ -358,8 +367,9 @@ private:
         this->loop.join();
     }
 
-    /// @brief implements common::Sink to show an error of the loop thread until the
-    /// next write() returns it, then a missed tick until the task restarts.
+    /// @brief implements common::Sink to show the error of the last write of the loop
+    /// thread until write() or flush() returns it, then a missed tick until the task
+    /// restarts.
     [[nodiscard]] common::Warning held_warning() override {
         std::lock_guard lock(this->mu);
         if (this->held_err)
@@ -448,6 +458,7 @@ private:
             x::telem::SECOND
         );
         std::size_t late_ticks = 0;
+        bool failed = false;
         // DAQmx flags a write and its wait as late when a tick passed with no write,
         // and still applies the values. So only a write right after the last tick
         // shows that the loop missed one.
@@ -483,10 +494,12 @@ private:
                 }
                 this->warning_changed();
             }
-            if (!err) continue;
+            if (!err && !failed) continue;
+            failed = static_cast<bool>(err);
             {
                 std::lock_guard lock(this->mu);
-                this->roll_back_locked();
+                if (err) this->roll_back_locked();
+                // A write that succeeds after a failed one clears its error.
                 this->held_err = translate_error(err);
             }
             this->warning_changed();

@@ -578,8 +578,9 @@ func renameReason(r channelv1.StagedRename, noun string) (string, error) {
 				"would now also name it",
 			r.From,
 		), nil
+	default:
+		return "", errors.Newf("unknown reason %d", r.Reason)
 	}
-	return "", errors.Newf("unknown reason %d", r.Reason)
 }
 
 // rangeAliasDropMigration deletes the range aliases that an upgraded store holds.
