@@ -461,6 +461,91 @@ var _ = Describe("Calculation records upgrade", func() {
 })
 
 // storedChannel returns the stored channel with key.
+var _ = Describe("Calculation primaries upgrade", func() {
+	It("Should pick a primary for each calculation that the upgrade builds", func(
+		ctx SpecContext,
+	) {
+		var plain, doubled, windowed channelv1.Channel
+		n := openUpgraded(ctx, func(n testutil.Node) {
+			createV062Store(ctx, n, &plain, &doubled, &windowed)
+		})
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(calculationOf(ctx, n, l.Calculation, doubled.Key()).Primary).
+			To(Equal(new(plain.Key())))
+		Expect(calculationOf(ctx, n, l.Calculation, windowed.Key()).Primary).
+			To(BeNil())
+	})
+
+	It("Should keep no primary for a calculation whose expression does not "+
+		"analyze, and pick one at its next save", func(ctx SpecContext) {
+		var plain, doubled, windowed, broken channelv1.Channel
+		n := openUpgraded(ctx, func(n testutil.Node) {
+			createV062Store(ctx, n, &plain, &doubled, &windowed)
+			broken = createV062Channel(ctx, n, channelv1.Channel{
+				Name:       "broken",
+				DataType:   telem.Float32T,
+				Expression: "return missing + plain",
+			})
+		})
+		l := MustOpenContext(layer.Open(ctx, n))
+		c := calculationOf(ctx, n, l.Calculation, broken.Key())
+		Expect(c.Primary).To(BeNil())
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := l.Calculation.NewWriter(tx).Apply(
+				ctx,
+				c.Key,
+				calculation.NewSetAction(calculation.SetPayload{
+					Path:  []string{"expression"},
+					Value: "return plain * 3",
+				}),
+			)
+			return err
+		})).To(Succeed())
+		Expect(calculationOf(ctx, n, l.Calculation, broken.Key()).Primary).
+			To(Equal(new(plain.Key())))
+	})
+
+	It("Should count an input that fails to read as having no stored data", func(
+		ctx SpecContext,
+	) {
+		var plain, doubled, windowed, ghost, reader channelv1.Channel
+		n := openUpgraded(ctx, func(n testutil.Node) {
+			createV062Store(ctx, n, &plain, &doubled, &windowed)
+			// The records of ghost and its index have no storage channels, so a
+			// read of the index fails.
+			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
+				{Name: "ghost_time", IsIndex: true},
+				{Name: "ghost"},
+			}))
+			index := channelv1.Channel{
+				Name:        "ghost_time",
+				Leaseholder: keys[0].Leaseholder,
+				LocalKey:    keys[0].LocalKey,
+				LocalIndex:  keys[0].LocalKey,
+				IsIndex:     true,
+				DataType:    telem.TimestampT,
+			}
+			ghost = channelv1.Channel{
+				Name:        "ghost",
+				Leaseholder: keys[1].Leaseholder,
+				LocalKey:    keys[1].LocalKey,
+				LocalIndex:  keys[0].LocalKey,
+				DataType:    telem.Float32T,
+			}
+			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
+				Set(ctx, index, ghost)).To(Succeed())
+			reader = createV062Channel(ctx, n, channelv1.Channel{
+				Name:       "reader",
+				DataType:   telem.Float32T,
+				Expression: "return plain + ghost",
+			})
+		})
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(calculationOf(ctx, n, l.Calculation, reader.Key()).Primary).
+			To(Equal(new(ghost.Key())))
+	})
+})
+
 func storedChannel(
 	ctx context.Context,
 	n testutil.Node,

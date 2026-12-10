@@ -323,6 +323,38 @@ var _ = Describe("Analyze", func() {
 		)
 	})
 
+	DescribeTable(
+		"TextOrder",
+		func(ctx SpecContext, expression string, order channel.Keys) {
+			r := StaticResolver{}
+			for i, name := range []string{"a", "b", "c"} {
+				r = append(r, symbol.Symbol{
+					Name: name,
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   30 - 10*i,
+				})
+			}
+			a := compiler.NewAnalyzer(r, nil)
+			res := MustSucceed(analyze(ctx, a, formula{
+				Name:       "calc",
+				Expression: expression,
+			}))
+			Expect(res.TextOrder).To(Equal(order))
+			Expect(res.Deps).To(ConsistOf(order))
+		},
+		Entry("against key order", "return a + b", channel.Keys{30, 20}),
+		Entry("with key order", "return b + a", channel.Keys{20, 30}),
+		Entry("for a repeated read", "return c * a + c", channel.Keys{10, 30}),
+		Entry("in parentheses", "return c + b * (a - c)", channel.Keys{10, 20, 30}),
+		Entry(
+			"across statements",
+			"x := b * 2.0\nreturn a + x",
+			channel.Keys{20, 30},
+		),
+		Entry("for no read", "return 1 + 2", channel.Keys{}),
+	)
+
 	Describe("Deps", func() {
 		It(
 			"Should return no deps for a pure literal expression",

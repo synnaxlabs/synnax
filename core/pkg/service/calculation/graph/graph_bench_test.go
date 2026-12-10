@@ -63,6 +63,8 @@ func openBenchEnv(b *testing.B) benchEnv {
 	calcs := lo.Must(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
 		Channel: channels,
+		Framer:  node.Framer,
+		Status:  statuses,
 	}))
 	b.Cleanup(func() {
 		lo.Must0(calcs.Close())

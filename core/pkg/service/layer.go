@@ -605,6 +605,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("calculation"),
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
+		Framer:          cfg.Distribution.Framer,
+		Status:          l.Status,
 	}); !ok(err, l.Calculation) {
 		return nil, err
 	}
@@ -614,10 +616,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("composition"),
 		DB:              cfg.Distribution.DB,
 		Namespace:       "Composition",
-		Migrations: []gorp.Migration{l.Calculation.Migration(
-			l.Status,
-			cfg.Distribution.Channel.IssuedAtFirstOpen,
-		)},
+		Migrations: []gorp.Migration{
+			l.Calculation.Migration(
+				l.Status,
+				cfg.Distribution.Channel.IssuedAtFirstOpen,
+			),
+			l.Calculation.PrimaryMigration(),
+		},
 	}); !ok(err, nil) {
 		return nil, err
 	}

@@ -211,6 +211,51 @@ different times. For correct results, use inputs that share an index.
 
 <Divider.Divider x />
 
+## Primary input
+
+The primary input is the input channel that times the calculated channel. Each
+calculated channel has one primary input when its expression reads a channel.
+
+### How Synnax picks the primary input
+
+When you save a calculated channel and do not name a primary input, Synnax picks one:
+
+1. The input with the highest sample rate, from the newest stored samples of its index.
+   When two inputs have the same rate, the first one in the expression.
+2. If no input has stored samples, the first input that stores its samples.
+3. If every input is virtual, the first input with an index.
+4. If no input has an index, the first input in the expression.
+
+Synnax keeps the primary input when you change the expression, if the expression still
+reads it. If the new expression does not read it, Synnax picks again and shows the
+status "Primary input changed".
+
+When you upgrade from an earlier version, Synnax picks a primary input for each
+calculated channel.
+
+### Name the primary input
+
+<Client.Tabs exclude={["console", "typescript"]}>
+
+  <Fragment slot="python">
+
+```python
+pressure_drop = client.calculations.create(
+    name="filter_pressure_drop",
+    expression="return inlet_pressure - outlet_pressure",
+    primary=client.channels.retrieve("inlet_pressure").key,
+)
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+The primary input must be a channel that the expression reads. A virtual input with no
+index cannot be the primary input when another input has an index.
+
+<Divider.Divider x />
+
 ## Operations
 
 An operation keeps a value across many samples, such as the maximum since a reset. It
@@ -314,6 +359,23 @@ live. The output of `min`, `max`, and `avg` can then be different from the live 
   <Problem.Fix>
     Use inputs that share an index. See [use inputs that share an
     index](#use-inputs-that-share-an-index).
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"channel <name> is not a channel that the expression reads"}>
+  <Problem.Cause>The named primary input is not in the expression.</Problem.Cause>
+  <Problem.Fix>
+    Name a channel that the expression reads, or name no primary input and let Synnax
+    pick one. See [primary input](#primary-input).
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"channel <name> has no index, so it cannot time the calculation while channel <other> has one"}>
+  <Problem.Cause>
+    The named primary input is virtual with no index, and another input has an index.
+  </Problem.Cause>
+  <Problem.Fix>
+    Name an input that has an index, or name no primary input and let Synnax pick one.
   </Problem.Fix>
 </Problem.Item>
 

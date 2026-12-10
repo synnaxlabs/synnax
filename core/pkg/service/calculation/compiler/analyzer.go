@@ -43,6 +43,9 @@ type cachingResolver struct {
 	}
 	unresolved set.Set[string]
 	readErr    error
+	// resolved holds the key of each channel that the analysis resolved, in the order
+	// of its first use.
+	resolved channel.Keys
 }
 
 // Analyzer parses and type-checks the expressions of calculations. Later expressions
@@ -112,6 +115,12 @@ func (r *cachingResolver) Resolve(
 	if resolveErr != nil {
 		return nil, resolveErr
 	}
+	if sym.Kind == symbol.KindChannel && !slices.Contains(
+		r.resolved,
+		channel.Key(sym.ID),
+	) {
+		r.resolved = append(r.resolved, channel.Key(sym.ID))
+	}
 	if t, ok := r.temp.stored[channel.Key(sym.ID)]; ok {
 		analyzed := *sym
 		analyzed.Type = t
@@ -144,6 +153,9 @@ type AnalysisResult struct {
 	ExpressionReturnType types.Type
 	// Deps lists the keys of channels read by the expression.
 	Deps channel.Keys
+	// TextOrder lists the keys of Deps in the order of their first use in the
+	// expression.
+	TextOrder channel.Keys
 	// Reads names each channel that the expression reads, by its key.
 	Reads map[uint32]string
 	// Unresolved lists symbol names that could not be resolved during analysis.
@@ -171,6 +183,7 @@ func (a *Analyzer) AnalyzeExpression(
 	a.resolver.SymbolResolver = guard
 	a.resolver.unresolved = make(set.Set[string])
 	a.resolver.readErr = nil
+	a.resolver.resolved = nil
 	t, parseErr := parser.ParseBlock(fmt.Sprintf("{%s}", expression), a.cfg)
 	if parseErr != nil {
 		return AnalysisResult{}, parseErr
@@ -213,8 +226,12 @@ func (a *Analyzer) AnalyzeExpression(
 		inferredDataType = telem.Float64T
 	}
 	return AnalysisResult{
-		ChanDataType:         inferredDataType,
-		Deps:                 keysOf(readNames),
+		ChanDataType: inferredDataType,
+		Deps:         keysOf(readNames),
+		TextOrder: lo.Filter(a.resolver.resolved, func(k channel.Key, _ int) bool {
+			_, ok := readNames[uint32(k)]
+			return ok
+		}),
 		Reads:                readNames,
 		ExpressionReturnType: dataType,
 	}, nil

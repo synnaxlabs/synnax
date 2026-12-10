@@ -70,7 +70,12 @@ var _ = Describe(
 				Channel: psvc,
 				Calculation: MustOpen(calculation.OpenService(
 					ctx,
-					calculation.ServiceConfig{DB: pdb, Channel: psvc},
+					calculation.ServiceConfig{
+						DB:      pdb,
+						Channel: psvc,
+						Framer:  node.Framer,
+						Status:  statusSvc,
+					},
 				)),
 			}
 			g := group.Group{Name: dir, Scope: resource.TypeChannel}

@@ -61,7 +61,12 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 			Channel: channels,
 			Calculation: MustOpen(calculation.OpenService(
 				ctx,
-				calculation.ServiceConfig{DB: db, Channel: channels},
+				calculation.ServiceConfig{
+					DB:      db,
+					Channel: channels,
+					Framer:  node.Framer,
+					Status:  statuses,
+				},
 			)),
 		}
 		g := group.Group{Name: "math", Scope: resource.TypeChannel}
