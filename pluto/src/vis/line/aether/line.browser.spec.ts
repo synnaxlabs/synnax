@@ -11,6 +11,7 @@ import {
   bounds,
   box,
   color,
+  DataType,
   type dimensions,
   MultiSeries,
   scale,
@@ -51,16 +52,23 @@ interface DrawProps {
   splits?: number[];
   /** The size of the canvas in CSS pixels. */
   size?: dimensions.Dimensions;
+  /** The data type of the y samples. */
+  yType?: DataType;
 }
 
 // seriesSpec returns a source of data cut into series at splits. Each series touches
 // the next in time.
-const seriesSpec = (data: number[], splits: number[]): telem.SeriesSourceSpec => {
+const seriesSpec = (
+  data: number[],
+  splits: number[],
+  dataType: DataType = DataType.FLOAT64,
+): telem.SeriesSourceSpec => {
   const starts = [0, ...splits];
   const series = starts.map(
     (start, i) =>
       new Series({
-        data: new Float64Array(data.slice(start, starts[i + 1])),
+        data: data.slice(start, starts[i + 1]),
+        dataType,
         timeRange: new TimeRange(i, i + 1),
         alignment: BigInt(start),
       }),
@@ -102,6 +110,7 @@ const draw = ({
   dpr = 1,
   splits = [],
   size = { width: WIDTH, height: HEIGHT },
+  yType,
 }: DrawProps): Drawn => {
   const props = propsOf(size);
   const stack = buildStack({
@@ -127,7 +136,7 @@ const draw = ({
   const linePath = [...hostPath, "line"];
   stack.driver.update(linePath, line.Line.TYPE, {
     x: seriesSpec(x, splits),
-    y: seriesSpec(y, splits),
+    y: seriesSpec(y, splits, yType),
     color: color.construct("#000000"),
     strokeWidth,
   });
@@ -361,6 +370,26 @@ describe("line", () => {
           expect(differ(x, x.map(f))).toEqual([]);
         },
       );
+    });
+
+    describe("uint8 samples", () => {
+      // The uint8 program reads y as unsigned integers, so a falling segment must not
+      // wrap below zero.
+      it("should draw uint8 samples as it draws the same float samples", () => {
+        const x = [20, 60, 100, 140, 180];
+        const y = [20, 80, 30, 70, 10];
+        const uint8 = draw({ x, y, strokeWidth: 2, yType: DataType.UINT8 });
+        const float = draw({ x, y, strokeWidth: 2 });
+        expect(uncoveredOnPath(uint8, x, y)).toEqual([]);
+        const differ: xy.XY[] = [];
+        for (let px = 0; px < float.width; px++)
+          for (let py = 0; py < float.height; py++)
+            if (
+              Math.abs(byte(uint8.coverage(px, py)) - byte(float.coverage(px, py))) > 1
+            )
+              differ.push({ x: px, y: py });
+        expect(differ).toEqual([]);
+      });
     });
 
     describe("non-finite samples", () => {

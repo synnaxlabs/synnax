@@ -197,9 +197,13 @@ export class GLProgram extends render.GLProgram {
 
   /** Sets the program as active, with its vertex array bound. */
   override setAsActive(): destructor.Destructor {
+    const { gl } = this.renderCtx;
     const clear = super.setAsActive();
-    this.renderCtx.gl.bindVertexArray(this.vao);
-    return clear;
+    gl.bindVertexArray(this.vao);
+    return () => {
+      gl.bindVertexArray(null);
+      clear();
+    };
   }
 
   bindState(
@@ -668,7 +672,6 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     const clearClip = bounded(span)
       ? ctx.renderCtx.scissor(clip(props, span), xy.ZERO, ["gl"])
       : undefined;
-    const { gl } = ctx.renderCtx;
     try {
       const regionTransform = ctx.renderCtx.scaleRegion(props.region).transform;
       // Each op draws with the program of its y GL data type, one pass per type.
@@ -691,7 +694,6 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
         clearBridgeProg();
       }
     } finally {
-      gl.bindVertexArray(null);
       clearClip?.();
     }
   }

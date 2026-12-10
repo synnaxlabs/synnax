@@ -650,10 +650,12 @@ describe("line", () => {
         const after = m.calls.slice(from);
         expect(m.calls.filter((c) => c.op === "getAttribLocation")).toEqual([]);
         expect(m.calls.filter((c) => c.op === "createVertexArray")).toHaveLength(2);
-        // Each render binds a vertex array for its pass and its bridges, then unbinds.
-        const binds = after.filter((c) => c.op === "bindVertexArray");
-        expect(binds.filter((c) => c.args[0] != null)).toHaveLength(6);
-        expect(binds.at(-1)?.args).toEqual([null]);
+        // Each render binds a vertex array for its pass and for its bridges, and
+        // unbinds it after each.
+        const bound = after
+          .filter((c) => c.op === "bindVertexArray")
+          .map((c) => c.args[0] != null);
+        expect(bound).toEqual(Array.from({ length: 6 }, () => [true, false]).flat());
       });
 
       it("should never read past the samples of a buffer", () => {
@@ -795,8 +797,9 @@ describe("line", () => {
           scale.Transform.scale<number>(lower, upper).scale(0, 1),
         ),
       });
-      // Series upload as static draws or sub data, and the stroke and edge buffers as
-      // dynamic draws. A growing series first sizes its buffer with a static draw.
+      // Series upload as static draws or sub data, the corners of each program's quad
+      // as a static draw when the program compiles, and bridges as dynamic draws. A
+      // growing series first sizes its buffer with a static draw.
       const uploads = (m: ReturnType<typeof mount>): number[][] =>
         m.calls
           .flatMap((c) => {
