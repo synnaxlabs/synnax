@@ -13,6 +13,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -29,31 +30,64 @@ export interface ConnectModalParams {
   coreKey?: string;
 }
 
-// The form asks whether the Core uses TLS, the opposite of the stored insecure.
+const securityZ = z.enum(["none", "tls", "cnsa2"]);
+type Security = z.infer<typeof securityZ>;
+
+// The form shows the stored insecure and cnsa2 as one choice.
 const FORM_SCHEMA = Session.Core.coreZ
   .pick({ name: true, host: true, port: true })
-  .extend({ secure: z.boolean(), cnsa2: z.boolean() });
+  .extend({ security: securityZ });
 
 const ZERO_VALUES: z.infer<typeof FORM_SCHEMA> = {
   name: "",
   host: "",
   port: 9090,
-  secure: false,
-  cnsa2: false,
+  security: "none",
 };
 
+const securityOf = ({
+  insecure,
+  cnsa2,
+}: Pick<Session.Core.Core, "insecure" | "cnsa2">): Security =>
+  insecure ? "none" : cnsa2 ? "cnsa2" : "tls";
+
+// Fits the longest value, so the row keeps its layout when the value changes.
+const SECURITY_WIDTH = "24rem";
+
+const CNSA2_TOOLTIP =
+  "Uses only CNSA 2.0 algorithms: ML-KEM-1024 and AES-256. The Core must start with " +
+  "--key-exchange=cnsa2.";
+
 /**
- * CNSA 2.0 applies only to TLS, and only the desktop Console has the proxy that offers
- * its algorithms.
+ * Only the desktop Console has the proxy that offers the CNSA 2.0 algorithms. In a
+ * browser, a Core that already uses them keeps the value, so a save does not drop it.
  */
-const CNSA2Field = (): ReactElement => {
-  const secure = Form.useFieldValue(path.secure);
+const SecurityField = (): ReactElement => {
+  const security = Form.useFieldValue(path.security);
+  const cnsa2 = Session.Runtime.ENGINE === "tauri" || security === "cnsa2";
   return (
-    <Form.CheckboxField
-      path={path.cnsa2}
-      label="CNSA 2.0"
-      visible={Session.Runtime.ENGINE === "tauri" && secure}
-    />
+    <Form.Field<Security> path={path.security} label="Security">
+      {(p) => (
+        <Select.Simple<Security>
+          resourceName="security"
+          searchHidden
+          triggerProps={{ style: { width: SECURITY_WIDTH } }}
+          {...p}
+        >
+          <Select.Item itemKey="none">None</Select.Item>
+          <Select.Item itemKey="tls">TLS</Select.Item>
+          {cnsa2 && (
+            <Select.Item
+              itemKey="cnsa2"
+              tooltip={CNSA2_TOOLTIP}
+              tooltipLocation="bottom"
+            >
+              TLS (CNSA 2.0)
+            </Select.Item>
+          )}
+        </Select.Simple>
+      )}
+    </Form.Field>
   );
 };
 
@@ -69,8 +103,7 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
             name: existing.name,
             host: existing.host,
             port: existing.port,
-            secure: !existing.insecure,
-            cnsa2: existing.cnsa2,
+            security: securityOf(existing),
           }
         : { ...ZERO_VALUES },
   });
@@ -79,8 +112,12 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
   // save must not wait on (or be gated by) a live connectivity check.
   const handleSubmit = (): void => {
     if (!methods.validate()) return;
-    const { secure, cnsa2, ...address } = methods.value();
-    const data = { ...address, insecure: !secure, cnsa2: secure && cnsa2 };
+    const { security, ...address } = methods.value();
+    const data = {
+      ...address,
+      insecure: security === "none",
+      cnsa2: security === "cnsa2",
+    };
     if (isEdit && existing != null)
       dispatch(
         Session.Core.set({
@@ -113,9 +150,8 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
           <Flex.Box x align="stretch">
             <Form.TextField path={path.host} grow />
             <Form.NumericField path={path.port} />
-            <Form.CheckboxField path={path.secure} />
+            <SecurityField />
           </Flex.Box>
-          <CNSA2Field />
         </Modal.Body>
       </Form.Form>
       <Modal.Footer>

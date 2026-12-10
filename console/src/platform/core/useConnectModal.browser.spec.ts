@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Core } from "@/platform/core";
 import {
@@ -23,7 +23,7 @@ import {
 } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
-import { type ConsolePreloadedState, getBySelector } from "@/testutil";
+import { type ConsolePreloadedState, findDialogTriggerByText } from "@/testutil";
 
 const mocks = vi.hoisted((): { engine: "web" | "tauri"; coreSelectable: boolean } => ({
   engine: "web",
@@ -46,12 +46,27 @@ const openConnect = async (
   return handle;
 };
 
-// The form asks whether the Core uses TLS, so the box is checked for insecure false.
-const secureBox = (): HTMLInputElement =>
-  getBySelector<HTMLInputElement>(document.body, ".lyra-field__secure input");
+// Picks a value of the Security select, which shows shown.
+const pickSecurity = async (shown: string, value: string): Promise<void> => {
+  fireEvent.click(await findDialogTriggerByText(shown));
+  fireEvent.click(await screen.findByRole("option", { name: value }));
+  await findDialogTriggerByText(value);
+};
 
-const cnsa2Box = (): HTMLInputElement | null =>
-  document.body.querySelector<HTMLInputElement>(".lyra-field__cnsa2 input");
+// Opens the Security select, which shows shown, and returns the names of its values.
+const securityValues = async (shown: string): Promise<string[]> => {
+  fireEvent.click(await findDialogTriggerByText(shown));
+  const options = await screen.findAllByRole("option");
+  return options.map((o) => o.textContent);
+};
+
+const savedCore = (
+  store: ModalOpenerHandle<void>["store"],
+  name: string,
+): Session.Core.Core | undefined =>
+  Object.values(store.getState()[Session.Core.SLICE_NAME].cores).find(
+    (c) => c.name === name,
+  );
 
 describe("useConnectModal", () => {
   describe("edit mode", () => {
@@ -64,12 +79,17 @@ describe("useConnectModal", () => {
     });
 
     it.each([
-      [false, true],
-      [true, false],
-    ])("should check Secure for insecure %s: %s", async (insecure, checked) => {
-      const alpha = createCore("Alpha", { insecure });
+      [true, false, "None"],
+      [false, false, "TLS"],
+      [false, true, "TLS (CNSA 2.0)"],
+    ])("should show insecure %s and cnsa2 %s as %s", async (insecure, cnsa2, shown) => {
+      mocks.engine = "tauri";
+      onTestFinished(() => {
+        mocks.engine = "web";
+      });
+      const alpha = createCore("Alpha", { insecure, cnsa2 });
       await openConnect([{ coreKey: alpha.key }], createCoreState([alpha]));
-      expect(secureBox().checked).toBe(checked);
+      expect(await findDialogTriggerByText(shown)).toBeTruthy();
     });
   });
 
@@ -108,40 +128,23 @@ describe("useConnectModal", () => {
 
     it("should not offer CNSA 2.0 in a browser", async () => {
       await openConnect([]);
-      if (!secureBox().checked) fireEvent.click(secureBox());
-      expect(cnsa2Box()).toBeNull();
+      expect(await securityValues("None")).toEqual(["None", "TLS"]);
     });
 
-    it("should offer CNSA 2.0 on desktop only for a secure Core", async () => {
+    it("should offer CNSA 2.0 on desktop", async () => {
       mocks.engine = "tauri";
       await openConnect([]);
-      if (secureBox().checked) fireEvent.click(secureBox());
-      await waitFor(() => expect(cnsa2Box()).toBeNull());
-      fireEvent.click(secureBox());
-      await waitFor(() => expect(cnsa2Box()).not.toBeNull());
+      expect(await securityValues("None")).toEqual(["None", "TLS", "TLS (CNSA 2.0)"]);
     });
 
-    it("should save CNSA 2.0 for a secure Core", async () => {
-      mocks.engine = "tauri";
-      const { store } = await openConnect([]);
-      fillConnectForm("CNSA", "localhost", "9093");
-      if (!secureBox().checked) fireEvent.click(secureBox());
-      await waitFor(() => expect(cnsa2Box()).not.toBeNull());
-      fireEvent.click(cnsa2Box() as HTMLInputElement);
-      fireEvent.click(findButton("Connect"));
-      await waitFor(() => {
-        const created = Object.values(
-          store.getState()[Session.Core.SLICE_NAME].cores,
-        ).find((c) => c.name === "CNSA");
-        expect(created?.cnsa2).toBe(true);
-      });
-    });
-
-    it("should check CNSA 2.0 for an edited CNSA 2.0 Core", async () => {
-      mocks.engine = "tauri";
+    it("should keep CNSA 2.0 for an edited CNSA 2.0 Core in a browser", async () => {
       const alpha = createCore("Alpha", { insecure: false, cnsa2: true });
-      await openConnect([{ coreKey: alpha.key }], createCoreState([alpha]));
-      await waitFor(() => expect(cnsa2Box()?.checked).toBe(true));
+      const { store } = await openConnect(
+        [{ coreKey: alpha.key }],
+        createCoreState([alpha]),
+      );
+      fireEvent.click(findButton("Save"));
+      await waitFor(() => expect(savedCore(store, "Alpha")?.cnsa2).toBe(true));
     });
   });
 
@@ -161,20 +164,33 @@ describe("useConnectModal", () => {
       await waitFor(() => expect(screen.queryByLabelText(/^Name/)).toBeNull());
     });
 
-    it.each([
-      [true, false],
-      [false, true],
-    ])("should save Secure %s as insecure %s", async (secure, insecure) => {
+    it("should save None as insecure by default", async () => {
       const { store } = await openConnect([]);
       fillConnectForm("TLSTest", "localhost", "9092");
-      if (secureBox().checked !== secure) fireEvent.click(secureBox());
       fireEvent.click(findButton("Connect"));
-      await waitFor(() => {
-        const created = Object.values(
-          store.getState()[Session.Core.SLICE_NAME].cores,
-        ).find((c) => c.name === "TLSTest");
-        expect(created?.insecure).toBe(insecure);
+      await waitFor(() =>
+        expect(savedCore(store, "TLSTest")).toMatchObject({
+          insecure: true,
+          cnsa2: false,
+        }),
+      );
+    });
+
+    it.each([
+      ["TLS", false],
+      ["TLS (CNSA 2.0)", true],
+    ])("should save %s as TLS with cnsa2 %s", async (value, cnsa2) => {
+      mocks.engine = "tauri";
+      onTestFinished(() => {
+        mocks.engine = "web";
       });
+      const { store } = await openConnect([]);
+      fillConnectForm("TLSTest", "localhost", "9092");
+      await pickSecurity("None", value);
+      fireEvent.click(findButton("Connect"));
+      await waitFor(() =>
+        expect(savedCore(store, "TLSTest")).toMatchObject({ insecure: false, cnsa2 }),
+      );
     });
 
     it("should rename the edited Core in place and preserve its login", async () => {
