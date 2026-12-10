@@ -607,7 +607,8 @@ struct Config {
     /// Driver's version and integrations, and records an incompatible Core version.
     [[nodiscard]] x::errors::Error load_remote();
 
-    /// @brief checks the Core again, after the Driver lost it.
+    /// @brief checks the Core again, after the Driver lost it, with the client of hold
+    /// when it has one.
     /// @param compatible returns true when this Driver can work with a Core of the
     /// given version.
     /// @returns NEEDS_UPDATE when the Core became incompatible,
